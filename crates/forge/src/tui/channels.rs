@@ -10,15 +10,32 @@ use forge_proto::{ChannelChange, ChannelInfo};
 const KEPT: &str = "It's in channels.toml, to commit with the factory";
 
 impl App {
-    /// The channels forged lists; bots' chats are listed with the bots.
+    /// The channels forged lists; bots' chats are listed with the bots. One
+    /// that's gone was taken out elsewhere (the shell, a hand edit you
+    /// trusted): its messages are forgotten here, as in
+    /// [`Self::channel_removed`], and if it was open, the chat goes to
+    /// `#all` and says why.
     pub(super) fn take_channels(&mut self, list: Vec<ChannelInfo>) -> Vec<Effect> {
-        self.channels = list
+        let listed = list
             .iter()
             .map(|c| c.name.clone())
             .filter(|n| !n.starts_with('@'))
             .collect();
+        let before = std::mem::replace(&mut self.channels, listed);
         self.about = list.into_iter().map(|c| (c.name.clone(), c)).collect();
-        Vec::new()
+        for gone in before.iter().filter(|c| !self.channels.contains(c)) {
+            self.logs.remove(gone);
+        }
+        let open = self.current.clone();
+        if !before.contains(&open) || self.channels.contains(&open) {
+            return Vec::new();
+        }
+        let effects = self.open("all");
+        self.note(&format!(
+            "#{open} isn't in channels.toml anymore, so you're in #all now. {}",
+            crate::cmd::channels::what_stays(&open)
+        ));
+        effects
     }
 
     /// The channel you made: listed, and open. The list itself is asked
@@ -479,6 +496,50 @@ mod tests {
                 .text
                 .starts_with("you removed #ops.")
         );
+    }
+
+    /// Taken out by another client or a hand edit, a channel is only missing
+    /// from the next list.
+    #[test]
+    fn an_open_channel_missing_from_the_list_sends_the_chat_to_all() {
+        let mut app = App::default();
+        app.update(Msg::ChannelMade(info("ops", &["ops"], None)));
+        app.update(Msg::History {
+            channel: "ops".into(),
+            page: crate::tui::messages::tests::page("ops", 3, None),
+        });
+        let effects = app.update(Msg::Channels(vec![info("all", &[], None)]));
+        assert_eq!(app.current, "all");
+        assert_eq!(app.channels, ["all"]);
+        assert_eq!(
+            effects,
+            [Effect::Request(Request::LoadHistory("all".into()))]
+        );
+        assert_eq!(
+            app.entries().last().unwrap().text,
+            "#ops isn't in channels.toml anymore, so you're in #all now. Its messages stay: a \
+             channel made again as #ops shows them to whoever is in it."
+        );
+        assert_eq!(
+            app.update(Msg::ChannelMade(info("ops", &["qa"], None))),
+            [Effect::Request(Request::LoadHistory("ops".into()))],
+            "made again, it loads from forged"
+        );
+    }
+
+    #[test]
+    fn a_list_moves_you_only_from_a_channel_thats_gone() {
+        for open in ["wins", "@qa", "all"] {
+            let mut app = App::default();
+            app.update(Msg::ChannelMade(info("ops", &["ops"], None)));
+            app.update(Msg::ChannelMade(info("wins", &["qa"], None)));
+            app.open(open);
+            let said = app.entries().len();
+            let list = vec![info("all", &[], None), info("wins", &["qa"], None)];
+            assert!(app.update(Msg::Channels(list)).is_empty(), "{open}");
+            assert_eq!(app.current, open);
+            assert_eq!(app.entries().len(), said, "nothing said in {open}");
+        }
     }
 
     /// Forge keeps a removed channel's messages; made again, the channel
