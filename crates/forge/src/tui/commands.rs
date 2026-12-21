@@ -6,10 +6,15 @@
 //! Only your own typing reaches a command: a bot's text that looks like
 //! one is just text, and so is anything posted to a channel.
 
+mod args;
+
+pub use args::{Arg, Args, Takes};
+
 use super::app::{App, Effect, Focus, Request, Screen};
 use super::channels;
 use super::completion::{self, Offers};
 use super::projects;
+use args::{one, purpose, several, text, word, written};
 
 /// The palette's groups, in spec §6.4's order. Groups whose commands
 /// arrive later aren't here yet.
@@ -28,42 +33,6 @@ impl Group {
             Self::Runs => "runs and automations",
             Self::Git => "git",
             Self::Forge => "forge",
-        }
-    }
-}
-
-/// The words a command takes after its name, by what they stand for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Args {
-    None,
-    /// Words it can't run without: `name bots…`.
-    Needs(&'static str),
-    /// Words it may take: `restore snapshot`.
-    May(&'static str),
-    /// Text it can't run without, as many words as it takes.
-    Text(&'static str),
-}
-
-impl Args {
-    /// As the palette shows them: `name bots…`, `[restore snapshot]`.
-    pub fn shown(self) -> String {
-        match self {
-            Self::None => String::new(),
-            Self::Needs(words) | Self::Text(words) => words.to_string(),
-            Self::May(words) => format!("[{words}]"),
-        }
-    }
-
-    /// As a usage line writes them: `<name> <bots…>`, `[restore snapshot]`.
-    fn usage(self) -> String {
-        match self {
-            Self::Needs(words) => words
-                .split(' ')
-                .map(|w| format!("<{w}>"))
-                .collect::<Vec<_>>()
-                .join(" "),
-            Self::Text(words) => format!("<{words}>"),
-            Self::None | Self::May(_) => self.shown(),
         }
     }
 }
@@ -89,10 +58,19 @@ impl std::fmt::Debug for Command {
     }
 }
 
+/// There's one of each name.
+impl PartialEq for Command {
+    fn eq(&self, other: &Self) -> bool {
+        self.name == other.name
+    }
+}
+
+impl Eq for Command {}
+
 impl Command {
     /// Whether it can't run without arguments.
     pub fn needs_args(&self) -> bool {
-        matches!(self.args, Args::Needs(_) | Args::Text(_))
+        matches!(self.args, Args::Needs(_))
     }
 
     /// How to write it: `/resume <run>`.
@@ -103,13 +81,22 @@ impl Command {
         }
     }
 
-    /// Run it with `args`; with words that don't fit it, say how to write
-    /// it instead.
-    pub fn run(&self, app: &mut App, args: &[&str]) -> Vec<Effect> {
-        (self.run)(app, args).unwrap_or_else(|| {
-            app.note(&format!("usage: {}", self.usage()));
-            Vec::new()
-        })
+    /// Run it with `args`. Without the words it needs, its form asks for
+    /// them; with others that don't fit it, say how to write it.
+    pub fn run(&'static self, app: &mut App, args: &[&str]) -> Vec<Effect> {
+        if let Some(effects) = self.run_with(app, args) {
+            return effects;
+        }
+        match self.args {
+            Args::Needs(needs) => app.ask_for(self, needs, args),
+            Args::None | Args::May(_) => app.note(&format!("usage: {}", self.usage())),
+        }
+        Vec::new()
+    }
+
+    /// What it does with `args`; `None` if they don't fit it.
+    pub(super) fn run_with(&self, app: &mut App, args: &[&str]) -> Option<Vec<Effect>> {
+        (self.run)(app, args)
     }
 }
 
@@ -127,7 +114,7 @@ pub const COMMANDS: &[Command] = &[
     Command {
         name: "new-card",
         also: &[],
-        args: Args::Text("title"),
+        args: Args::Needs(&[text("title", "what's to be done")]),
         about: "add one to Backlog",
         group: Group::Board,
         offers: None,
@@ -136,7 +123,7 @@ pub const COMMANDS: &[Command] = &[
     Command {
         name: "move",
         also: &[],
-        args: Args::Needs("card column"),
+        args: Args::Needs(&[one("card"), one("column")]),
         about: "move a card; Ready starts its bot",
         group: Group::Board,
         offers: Some(crate::tui::board::move_words),
@@ -145,7 +132,7 @@ pub const COMMANDS: &[Command] = &[
     Command {
         name: "assign",
         also: &[],
-        args: Args::Needs("card who"),
+        args: Args::Needs(&[one("card"), one("who")]),
         about: "give it to a bot, you or nobody",
         group: Group::Board,
         offers: Some(crate::tui::board::assign_words),
@@ -154,7 +141,7 @@ pub const COMMANDS: &[Command] = &[
     Command {
         name: "workflow",
         also: &[],
-        args: Args::Needs("card workflow"),
+        args: Args::Needs(&[one("card"), one("workflow")]),
         about: "set its workflow, or `none` for the factory's",
         group: Group::Board,
         offers: Some(crate::tui::board::workflow_words),
@@ -193,7 +180,7 @@ pub const COMMANDS: &[Command] = &[
     Command {
         name: "cancel",
         also: &[],
-        args: Args::Needs("run"),
+        args: Args::Needs(&[one("run")]),
         about: "stop a run",
         group: Group::Runs,
         offers: Some(completion::active_runs),
@@ -202,7 +189,7 @@ pub const COMMANDS: &[Command] = &[
     Command {
         name: "discard",
         also: &[],
-        args: Args::Needs("run"),
+        args: Args::Needs(&[one("run")]),
         about: "discard an interrupted run",
         group: Group::Runs,
         offers: Some(completion::interrupted_runs),
@@ -256,26 +243,30 @@ pub const COMMANDS: &[Command] = &[
     Command {
         name: "link-project",
         also: &[],
-        args: Args::Needs("folder"),
+        args: Args::Needs(&[text("folder", "e.g. ~/code/shop")]),
         about: "your code's folder, for bots to work on",
         group: Group::Forge,
         offers: None,
-        run: |app, args| Some(projects::link(app, args)),
+        run: |_, args| projects::link(args),
     },
     Command {
         name: "new-channel",
         also: &[],
-        args: Args::Needs("name bots…"),
+        args: Args::Needs(&[
+            word("name", "e.g. ops"),
+            several("bots"),
+            purpose("e.g. deploys and outages; it may stay empty"),
+        ]),
         // 18 columns, all the words a row has at 80×24.
         about: "e.g. ops qa : logs",
         group: Group::Forge,
         offers: Some(completion::bots_for_a_channel),
-        run: |app, args| Some(channels::create(app, args)),
+        run: |_, args| channels::create(args),
     },
     Command {
         name: "remove-channel",
         also: &[],
-        args: Args::Needs("name"),
+        args: Args::Needs(&[one("name")]),
         about: "e.g. ops",
         group: Group::Forge,
         offers: Some(completion::channels_to_remove),
@@ -284,7 +275,7 @@ pub const COMMANDS: &[Command] = &[
     Command {
         name: "instructions",
         also: &[],
-        args: Args::Text("what it's for"),
+        args: Args::Needs(&[text("what it's for", "e.g. deploys and outages")]),
         about: "what this channel is for; `clear` removes it",
         group: Group::Forge,
         offers: Some(completion::instruction_words),
@@ -293,7 +284,7 @@ pub const COMMANDS: &[Command] = &[
     Command {
         name: "add-bot",
         also: &[],
-        args: Args::Needs("bots…"),
+        args: Args::Needs(&[several("bots")]),
         about: "add bots to this channel",
         group: Group::Forge,
         offers: Some(completion::bots_outside),
@@ -302,7 +293,7 @@ pub const COMMANDS: &[Command] = &[
     Command {
         name: "remove-bot",
         also: &[],
-        args: Args::Needs("bots…"),
+        args: Args::Needs(&[several("bots")]),
         about: "take bots out of this channel",
         group: Group::Forge,
         offers: Some(completion::bots_inside),
@@ -361,7 +352,10 @@ pub const COMMANDS: &[Command] = &[
     Command {
         name: "install",
         also: &[],
-        args: Args::Needs("url [folder] [--at ref]"),
+        args: Args::Needs(&[
+            word("url", "e.g. https://github.com/acme/bots"),
+            written("[folder] [--at ref]"),
+        ]),
         about: "add bots from a template, after a look",
         group: Group::Forge,
         offers: None,
@@ -370,7 +364,7 @@ pub const COMMANDS: &[Command] = &[
     Command {
         name: "connect",
         also: &[],
-        args: Args::Needs("server"),
+        args: Args::Needs(&[word("server", "its id in mcp/servers.toml")]),
         about: "connect an MCP server on this Mac",
         group: Group::Forge,
         offers: None,
@@ -601,17 +595,36 @@ mod tests {
     }
 
     #[test]
-    fn a_command_without_the_arguments_it_needs_says_how_to_write_it() {
+    fn a_command_with_words_that_dont_fit_it_says_how_to_write_it() {
         let mut app = App::default();
         assert!(run(&mut app, "resume soon").is_empty());
         assert_eq!(app.entries().last().unwrap().text, "usage: /resume [run]");
-        assert!(run(&mut app, "cancel soon").is_empty());
-        assert_eq!(app.entries().last().unwrap().text, "usage: /cancel <run>");
         assert!(run(&mut app, "git undo 3").is_empty());
         assert_eq!(
             app.entries().last().unwrap().text,
             "usage: /git [restore snapshot]"
         );
+    }
+
+    #[test]
+    fn what_a_command_takes_is_shown_and_written_out() {
+        let says = |name: &str| {
+            let command = named(name).expect("a command");
+            (command.args.shown(), command.usage())
+        };
+        for (name, shown, usage) in [
+            ("new-channel", "name bots…", "/new-channel <name> <bots…>"),
+            ("move", "card column", "/move <card> <column>"),
+            ("git", "[restore snapshot]", "/git [restore snapshot]"),
+            (
+                "install",
+                "url [folder] [--at ref]",
+                "/install <url> [folder] [--at ref]",
+            ),
+            ("quit", "", "/quit"),
+        ] {
+            assert_eq!(says(name), (shown.into(), usage.into()));
+        }
     }
 
     #[test]

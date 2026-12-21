@@ -55,9 +55,15 @@ impl App {
         match list.what {
             What::Commands => return Some(self.run_selected(list)),
             // A word you chose goes in; else what you typed runs. A word
-            // the command can't run without isn't guessed: it waits.
+            // the command can't run without isn't guessed: its form asks.
             What::Arguments | What::Shell if picked => self.fill_in(list),
-            What::Arguments if list.word.is_empty() && self.needs_a_word() => {}
+            What::Arguments if list.word.is_empty() && self.needs_a_word() => {
+                let typed = self.composer.take();
+                return Some(commands::run(
+                    self,
+                    typed.trim_start().trim_start_matches('/'),
+                ));
+            }
             What::Arguments | What::Shell => return None,
             // A name written out in full is sent, not completed again,
             // even when a longer name starts with it.
@@ -93,8 +99,7 @@ impl App {
     }
 
     /// Enter on a command's name: run the selected command with what you
-    /// typed after it; one that needs arguments you haven't typed is
-    /// filled in instead.
+    /// typed after it; one that needs more opens its form.
     fn run_selected(&mut self, list: &Completion) -> Vec<Effect> {
         let Some(command) = selected_command(list) else {
             let typed = self.composer.take();
@@ -106,10 +111,6 @@ impl App {
             .split_whitespace()
             .map(String::from)
             .collect();
-        if command.needs_args() && args.is_empty() {
-            self.fill_in(list);
-            return Vec::new();
-        }
         self.composer.take();
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         command.run(self, &args)
@@ -141,8 +142,10 @@ fn selected_command(list: &Completion) -> Option<&'static Command> {
 
 #[cfg(test)]
 mod tests {
-    use crate::tui::app::{App, Effect, Focus, Request, Screen};
-    use crate::tui::keys::tests::{ctrl, press, type_text, with_bots};
+    use crate::tui::app::{App, Effect, Focus, Msg, Request, Screen};
+    use crate::tui::keys::KeyMode;
+    use crate::tui::keys::tests::{ctrl, press, run, type_text, with_bots};
+    use forge_proto::RunStatus;
     use ratatui::crossterm::event::KeyCode;
 
     fn names(app: &App) -> Vec<String> {
@@ -240,11 +243,16 @@ mod tests {
     }
 
     #[test]
-    fn enter_fills_in_a_command_that_needs_arguments_then_runs_it() {
+    fn enter_asks_for_what_a_command_needs_and_runs_it_with_what_you_typed() {
         let mut app = with_bots();
+        app.update(Msg::Runs(vec![run(12, "all", RunStatus::Running)]));
         type_text(&mut app, "/can");
         assert!(press(&mut app, KeyCode::Enter).is_empty());
-        assert_eq!(app.composer.text(), "/cancel ");
+        assert_eq!((app.key_mode(), app.composer.text()), (KeyMode::Form, ""));
+        press(&mut app, KeyCode::Esc);
+        type_text(&mut app, "/can");
+        press(&mut app, KeyCode::Tab);
+        assert_eq!(app.composer.text(), "/cancel ", "tab still fills it in");
         type_text(&mut app, "#12");
         assert_eq!(
             press(&mut app, KeyCode::Enter),

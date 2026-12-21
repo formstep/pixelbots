@@ -4,8 +4,9 @@
 use super::board;
 use super::mode::KeyMode;
 use crate::tui::app::{App, ComposerMode, Connection, Focus, RunsTab, Screen};
+use crate::tui::commands::Takes;
 use crate::tui::completion::What;
-use crate::tui::dialog::Dialog;
+use crate::tui::dialog::{Dialog, form};
 use crate::tui::new_factory::{Field, Stage};
 use crate::tui::secrets::Item as SecretItem;
 use crate::tui::settings::Setting;
@@ -51,6 +52,7 @@ pub fn hints(app: &App) -> Vec<Hint> {
             keys
         }
         KeyMode::Warning => warning(app),
+        KeyMode::Form => form(app),
         KeyMode::NewFactory => new_factory(app),
         KeyMode::Install { settled } => install(app, settled),
         KeyMode::Launch { settled } => launch(app, settled),
@@ -86,6 +88,32 @@ fn warning(app: &App) -> Vec<Hint> {
     }
     keys.extend(fixed(&[("any other key", "keep it")]));
     keys
+}
+
+/// A form's keys, for the line they're on.
+fn form(app: &App) -> Vec<Hint> {
+    let Some(Dialog::Form(form)) = &app.dialog else {
+        return Vec::new();
+    };
+    let one = |at: &usize| form.fields[*at].takes == Takes::One;
+    // `esc` comes before how to move: it stays in a narrow footer.
+    fixed(match (&form.stage, &form.at) {
+        (form::Stage::Sent(_), _) => &[("esc", "close")],
+        (_, form::Line::Field(_)) => &[("⏎", "next"), ("esc", "close"), ("↑/↓", "move")],
+        (_, form::Line::Choice(at, _)) if one(at) => &[
+            ("⏎", "pick"),
+            ("tab", "next"),
+            ("esc", "close"),
+            ("↑/↓", "move"),
+        ],
+        (_, form::Line::Choice(..)) => &[
+            ("space", "tick"),
+            ("tab", "next"),
+            ("esc", "close"),
+            ("↑/↓", "move"),
+        ],
+        (_, form::Line::Send) => &[("⏎", "do it"), ("esc", "close"), ("↑/↓", "move")],
+    })
 }
 
 /// The keys of the completion list: the same four, Enter by what it

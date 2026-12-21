@@ -5,6 +5,7 @@
 //! pick in it is in view.
 
 use super::app::{RunsTab, Screen};
+use super::dialog::form::Line as FormLine;
 use super::settings::lines::Line;
 use super::waiting::Item;
 use forge_proto::CardColumn;
@@ -36,6 +37,8 @@ pub enum Target {
         first: usize,
     },
     Listed(Listed),
+    /// A line of the form that's open over the page.
+    Form(FormLine),
     /// Nothing: what's drawn there covers what's under it.
     Covered,
 }
@@ -84,6 +87,8 @@ pub enum List {
     Automations,
     Cards(CardColumn),
     Files,
+    /// The lines of the form open over the page.
+    Form,
     Log,
     Memories,
     Runs,

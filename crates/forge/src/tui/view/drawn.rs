@@ -450,7 +450,8 @@ mod the_chat_screens_as_drawn {
         crate::tui::commands::run(&mut app, "new-channel ops");
         for size in [SMALL_SIZE, (130, 50)] {
             for drawn in print_whole("/new-channel ops, sent", &app, size) {
-                assert_in_order(&drawn, &["/new-channel needs a name and", "deploys and"]);
+                let example = "in one line: /new-channel ops qa : logs";
+                assert_in_order(&drawn, &["New channel", example, "ops", "[ ] "]);
             }
         }
     }

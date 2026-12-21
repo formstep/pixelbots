@@ -40,7 +40,7 @@ impl App {
         let text = forge::text::clean(&text.replace("\r\n", "\n").replace('\r', "\n"));
         let blanked = |c: char| if c.is_whitespace() { ' ' } else { c };
         let line: String = text.chars().map(blanked).collect();
-        if self.new_factory_pasted(&line) || self.launch_pasted(&line) {
+        if self.form_pasted(&line) || self.new_factory_pasted(&line) || self.launch_pasted(&line) {
             return Vec::new();
         }
         // A card or a form that hasn't settled doesn't take keys yet.
@@ -153,6 +153,7 @@ impl App {
         }
         match mode {
             KeyMode::Warning => self.warning_key(key),
+            KeyMode::Form => self.form_key(key),
             KeyMode::NewFactory => self.new_factory_key(key),
             KeyMode::AskEdit(id) => self.editing_key(key, id),
             KeyMode::Card { id, settled: true } => {

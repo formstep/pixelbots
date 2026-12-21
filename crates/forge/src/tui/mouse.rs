@@ -55,6 +55,7 @@ impl App {
             return Vec::new();
         }
         match on {
+            Target::Form(line) => self.click_form(line),
             Target::Link(card) => return self.open_card(card),
             Target::Newest => self.place = Place::Newest,
             Target::Edge | Target::Covered => {}

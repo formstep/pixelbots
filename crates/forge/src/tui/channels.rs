@@ -122,29 +122,21 @@ impl App {
     }
 }
 
-/// What `/new-channel` says when it's sent without a name or bots: an
-/// example to copy rather than the rule.
-const NEW_CHANNEL: &str = "/new-channel needs a name and its bots, e.g. \
-    `/new-channel ops developer qa : deploys and outages`; after ` : ` you can say what it's for";
-
 /// `/new-channel <name> <bots…> [: what it's for]` (spec §6.1). forged
 /// checks the name, the bots and the instructions; `#` and `@` as you'd
-/// write them in chat are fine. Without a name or bots it shows an
-/// example instead.
-pub fn create(app: &mut App, args: &[&str]) -> Vec<Effect> {
+/// write them in chat are fine.
+pub fn create(args: &[&str]) -> Option<Vec<Effect>> {
     let (bots, about) = match args.iter().position(|word| *word == ":") {
         Some(at) => (&args[..at], Some(args[at + 1..].join(" "))),
         None => (args, None),
     };
-    let Some((name, bots)) = bots.split_first().filter(|(_, bots)| !bots.is_empty()) else {
-        app.note(NEW_CHANNEL);
-        return Vec::new();
-    };
-    vec![Effect::Request(Request::NewChannel {
+    let (name, bots) = bots.split_first()?;
+    let bots = self::bots(bots)?;
+    Some(vec![Effect::Request(Request::NewChannel {
         name: name.trim_start_matches('#').to_string(),
-        bots: bots.iter().map(|b| bot(b)).collect(),
+        bots,
         instructions: about.filter(|text| !text.is_empty()),
-    })]
+    })])
 }
 
 /// `/instructions <what it's for>`: say what the open channel is for;
@@ -194,6 +186,7 @@ fn bots(args: &[&str]) -> Option<Vec<String>> {
 mod tests {
     use crate::tui::app::{App, Effect, Msg, Request};
     use crate::tui::commands::run;
+    use crate::tui::keys::KeyMode;
     use forge_proto::{ChannelChange, ChannelInfo, EventRecord};
     use ratatui::crossterm::event::KeyCode;
     use serde_json::json;
@@ -248,29 +241,6 @@ mod tests {
                 })]
             ),
             "{bare:?}"
-        );
-    }
-
-    #[test]
-    fn new_channel_without_a_name_or_bots_shows_an_example_that_works() {
-        let mut app = App::default();
-        for typed in [
-            "new-channel",
-            "new-channel ops",
-            "new-channel #ops : deploys",
-            "new-channel : deploys",
-        ] {
-            assert!(run(&mut app, typed).is_empty(), "{typed}");
-            assert_eq!(app.entries().last().unwrap().text, super::NEW_CHANNEL);
-        }
-        let example = super::NEW_CHANNEL.split('`').nth(1).unwrap();
-        assert_eq!(
-            run(&mut app, example.trim_start_matches('/')),
-            [Effect::Request(Request::NewChannel {
-                name: "ops".into(),
-                bots: vec!["developer".into(), "qa".into()],
-                instructions: Some("deploys and outages".into()),
-            })]
         );
     }
 
@@ -388,14 +358,8 @@ mod tests {
                 }
             ))
         );
-        for (typed, usage) in [
-            ("instructions", "usage: /instructions <what it's for>"),
-            ("add-bot", "usage: /add-bot <bots…>"),
-            ("remove-bot", "usage: /remove-bot <bots…>"),
-        ] {
-            assert!(run(&mut app, typed).is_empty(), "{typed}");
-            assert_eq!(app.entries().last().unwrap().text, usage);
-        }
+        assert!(run(&mut app, "instructions").is_empty());
+        assert_eq!(app.key_mode(), KeyMode::Form, "it asks what for");
     }
 
     #[test]
@@ -432,10 +396,7 @@ mod tests {
         }
         for typed in ["remove-channel", "remove-channel ops qa"] {
             assert!(run(&mut app, typed).is_empty(), "{typed}");
-            assert_eq!(
-                app.entries().last().unwrap().text,
-                "usage: /remove-channel <name>"
-            );
+            assert_eq!(app.key_mode(), KeyMode::Form, "{typed}: which one?");
         }
     }
 

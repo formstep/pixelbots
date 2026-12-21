@@ -601,7 +601,9 @@ mod tests {
             press(&mut app, KeyCode::Enter).is_empty(),
             "a run it needs and you didn't choose isn't guessed"
         );
-        assert_eq!(app.composer.text(), "/discard ");
+        assert_eq!(app.key_mode(), crate::tui::keys::KeyMode::Form, "asked for");
+        press(&mut app, KeyCode::Esc);
+        type_text(&mut app, "/discard ");
         press(&mut app, KeyCode::Tab);
         assert_eq!(app.composer.text(), "/discard 3 ");
         assert!(press(&mut app, KeyCode::Enter).is_empty(), "it asks first");

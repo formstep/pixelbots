@@ -161,6 +161,8 @@ pub enum Request {
     NewFactory(Plan),
     /// Have bots work on the code in a folder (`/link-project`).
     LinkProject(PathBuf),
+    /// One a form sent, which waits to hear what came of it.
+    Filled(Box<Request>),
     /// Make a channel (`/new-channel`).
     NewChannel {
         name: String,
@@ -267,6 +269,10 @@ pub enum Msg {
     },
     /// A line from the client itself, shown in the current channel.
     Note(String),
+    /// Why the folder you named isn't linked.
+    NotLinked(String),
+    /// What came of a request a form sent.
+    Filled(Box<super::dialog::form::Answered>),
     /// Time passed while something on screen moves: the next frame.
     Tick,
     /// The terminal's size, at the start and whenever it changes.
@@ -529,6 +535,11 @@ impl App {
                 self.note(&text);
                 Vec::new()
             }
+            Msg::NotLinked(why) => {
+                self.note(&format!("That folder isn't linked: {why}."));
+                Vec::new()
+            }
+            Msg::Filled(answer) => self.form_answered(*answer),
             Msg::Tick => {
                 self.frame = self.frame.wrapping_add(1);
                 Vec::new()

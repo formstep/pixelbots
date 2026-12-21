@@ -206,6 +206,7 @@ mod tests {
     use crate::tui::app::{Msg, Screen};
     use crate::tui::board::BoardMsg;
     use crate::tui::board::tests::{board, card, running};
+    use crate::tui::keys::KeyMode;
     use crate::tui::keys::tests::{press, type_text, with_bots};
     use crate::tui::view::tests::{flat, screen};
     use forge_proto::{Actor, RunStatus, Set};
@@ -267,7 +268,7 @@ mod tests {
         assert_eq!(app.board.awaiting, None);
 
         assert!(crate::tui::commands::run(&mut app, "new-card").is_empty());
-        assert_eq!(last_note(&app), "usage: /new-card <title>");
+        assert_eq!(app.key_mode(), KeyMode::Form, "it asks for the title");
     }
 
     #[test]
@@ -339,7 +340,8 @@ mod tests {
         assert_eq!(app.board.awaiting, None, "nothing waits");
         for typed in ["/move 64", "/move x ready", "/move 64 ready now"] {
             assert!(enter(&mut app, typed).is_empty(), "{typed}");
-            assert_eq!(last_note(&app), "usage: /move <card> <column>", "{typed}");
+            assert_eq!(app.key_mode(), KeyMode::Form, "{typed}");
+            press(&mut app, KeyCode::Esc);
         }
     }
 
@@ -374,7 +376,7 @@ mod tests {
         assert!(enter(&mut app, "/assign 99 you").is_empty());
         assert_eq!(last_note(&app), "there's no card #99 on the board");
         assert!(enter(&mut app, "/assign 61").is_empty());
-        assert_eq!(last_note(&app), "usage: /assign <card> <who>");
+        assert_eq!(app.key_mode(), KeyMode::Form, "it asks who");
     }
 
     #[test]

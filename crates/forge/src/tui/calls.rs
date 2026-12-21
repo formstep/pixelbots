@@ -8,6 +8,7 @@ use super::activity;
 use super::app::{Msg, Request};
 use super::automations::{AutomationCall, AutomationsMsg};
 use super::board::{BoardCall, BoardMsg, Commented, Hold};
+use super::dialog::form::Answered;
 use super::files::{FilesCall, FilesMsg};
 use super::first_launch::{StarterCall, StarterMsg};
 use super::install::{self, TemplateCall, TemplateMsg};
@@ -42,30 +43,54 @@ pub(super) async fn perform(
     session: Arc<Session>,
     tx: mpsc::UnboundedSender<Input>,
 ) {
-    if let Request::NewFactory(plan) = request {
-        let _ = tx.send(Input::App(Msg::FactoryMade(
-            projects::make_factory(plan).await,
-        )));
-        return;
-    }
-    let Some(client) = session.client() else {
-        let _ = tx.send(Input::App(unsent(&request)));
-        return;
-    };
-    let factory = session.factory();
-    let reply = match call(&client, factory, request).await {
-        Ok(Some(msg)) => msg,
-        Ok(None) => return,
-        Err(e) => Msg::Note(format!("forge: {e}")),
+    let msg = match request {
+        Request::Filled(request) => answered(*request, &session).await,
+        request => said(request, &session).await.map(|(msg, _)| msg),
     };
     // The TUI may have quit meanwhile; then nobody needs the answer.
-    let _ = tx.send(Input::App(reply));
+    if let Some(msg) = msg {
+        let _ = tx.send(Input::App(msg));
+    }
+}
+
+/// What came of `request`, for the form that sent it.
+async fn answered(request: Request, session: &Session) -> Option<Msg> {
+    let (msg, refused) = said(request.clone(), session).await?;
+    Some(Msg::Filled(Box::new(Answered {
+        request,
+        msg,
+        refused,
+    })))
+}
+
+/// What the app hears of `request`, if anything, and why it wasn't done if
+/// it wasn't.
+async fn said(request: Request, session: &Session) -> Option<(Msg, Option<String>)> {
+    if let Request::NewFactory(plan) = request {
+        let made = projects::make_factory(plan).await;
+        return Some((Msg::FactoryMade(made), None));
+    }
+    let Some(client) = session.client() else {
+        let why = "Forge's background service isn't connected yet".to_string();
+        return Some((unsent(&request, why.clone()), Some(why)));
+    };
+    let msg = match call(&client, session.factory(), request).await {
+        Ok(msg) => msg?,
+        Err(e) => {
+            let why = e.to_string();
+            return Some((Msg::Note(format!("forge: {why}")), Some(why)));
+        }
+    };
+    let refused = match &msg {
+        Msg::Board(BoardMsg::Changed(Err(why))) | Msg::NotLinked(why) => Some(why.clone()),
+        _ => None,
+    };
+    Some((msg, refused))
 }
 
 /// What the app hears about a request that never reached forged: an
 /// answer's card comes back to be answered again.
-fn unsent(request: &Request) -> Msg {
-    let why = "Forge's background service isn't connected yet".to_string();
+fn unsent(request: &Request, why: String) -> Msg {
     match request {
         Request::Resolve { id, .. } => Msg::Answered {
             id: *id,
@@ -290,8 +315,9 @@ async fn call(
             Msg::Log { search, events }
         }
         Request::Board(call) => Msg::Board(board(client, factory, call).await),
-        // Made on a connection of its own, by [`perform`].
-        Request::NewFactory(_) => return Ok(None),
+        // Made on a connection of its own, and what a form sent: neither
+        // comes here, see [`said`] and [`perform`].
+        Request::NewFactory(_) | Request::Filled(_) => return Ok(None),
         Request::LinkProject(folder) => projects::linked(client, factory, &folder).await,
         Request::NewChannel {
             name,
@@ -907,12 +933,15 @@ mod tests {
             command: None,
         };
         assert!(matches!(
-            unsent(&answer),
+            unsent(&answer, "no connection".into()),
             Msg::Answered {
                 id: 7,
                 reply: Err(_)
             }
         ));
-        assert!(matches!(unsent(&Request::LoadAsks), Msg::Note(_)));
+        assert!(matches!(
+            unsent(&Request::LoadAsks, String::new()),
+            Msg::Note(_)
+        ));
     }
 }

@@ -1,0 +1,398 @@
+//! A command's form: what opens it, what its keys do, and that it sends
+//! what the command typed out in full would.
+
+use super::*;
+use crate::tui::app::{Focus, Screen};
+use crate::tui::board::tests::{board, card};
+use crate::tui::board::{BoardCall, BoardMsg};
+use crate::tui::commands::{Args, COMMANDS, run};
+use crate::tui::dialog::Warning;
+use crate::tui::keys::KeyMode;
+use crate::tui::keys::tests::{press, run as listed_run, type_text, with_bots};
+use crate::tui::mouse::tests::click;
+use crate::tui::spots::Target;
+use crate::tui::view::tests::screen;
+use forge_proto::{CardColumn, ChannelChange, ChannelInfo, RunStatus};
+use ratatui::crossterm::event::KeyModifiers;
+use ratatui::layout::Position;
+
+fn channel(name: &str, members: &[&str]) -> ChannelInfo {
+    ChannelInfo {
+        name: name.into(),
+        members: members.iter().map(ToString::to_string).collect(),
+        default_bot: None,
+        instructions: None,
+    }
+}
+
+/// In a channel `#ops` with only the developer, with a board, a running
+/// run and a stopped one: something to pick for every command.
+fn busy() -> App {
+    let mut app = with_bots();
+    app.update(Msg::ChannelMade(channel("ops", &["developer"])));
+    app.update(Msg::Board(BoardMsg::Loaded(board())));
+    app.update(Msg::Runs(vec![
+        listed_run(8, "all", RunStatus::Running),
+        listed_run(7, "all", RunStatus::Interrupted),
+    ]));
+    app
+}
+
+/// `typed` in the composer, then `⏎`.
+fn enter(app: &mut App, typed: &str) -> Vec<Effect> {
+    app.show(Screen::Chat, Focus::Typing);
+    app.composer = typed.into();
+    press(app, KeyCode::Enter)
+}
+
+/// What `typed` opens a form with.
+fn asked(typed: &str) -> App {
+    let mut app = busy();
+    assert!(enter(&mut app, typed).is_empty(), "{typed}");
+    assert!(app.composer.is_empty(), "{typed}");
+    form(&app);
+    app
+}
+
+fn form(app: &App) -> &Form {
+    match &app.dialog {
+        Some(Dialog::Form(form)) => form,
+        other => panic!("no form: {other:?}"),
+    }
+}
+
+/// On a field to write in.
+pub fn writing() -> App {
+    asked("/new-channel")
+}
+
+/// On a list of which you can pick more than one.
+pub fn ticking() -> App {
+    asked("/new-channel releases")
+}
+
+/// On a list of which you pick one.
+pub fn picking() -> App {
+    asked("/move #64")
+}
+
+/// On the line that sends, with all it needs.
+pub fn filled_in() -> App {
+    let mut app = asked("/new-channel releases");
+    for key in [KeyCode::Char(' '), KeyCode::Tab] {
+        press(&mut app, key);
+    }
+    type_text(&mut app, "what ships and when");
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(form(&app).at, Line::Send);
+    app
+}
+
+/// Sent, with forged's answer on its way.
+pub fn sent() -> App {
+    let mut app = filled_in();
+    let effects = press(&mut app, KeyCode::Enter);
+    assert!(matches!(effects[..], [Effect::Request(Request::Filled(_))]));
+    app
+}
+
+/// forged said no.
+pub fn refused() -> App {
+    let mut app = sent();
+    let answer = answer(&app, Msg::Note("forge: taken".into()), Some("taken"));
+    app.update(answer);
+    app
+}
+
+/// forged's answer to what the form of `app` sent.
+fn answer(app: &App, msg: Msg, refused: Option<&str>) -> Msg {
+    let Stage::Sent(request) = &form(app).stage else {
+        panic!("nothing is sent");
+    };
+    Msg::Filled(Box::new(Answered {
+        request: (**request).clone(),
+        msg,
+        refused: refused.map(String::from),
+    }))
+}
+
+fn last_note(app: &App) -> &str {
+    app.entries().last().map_or("", |entry| entry.text.as_str())
+}
+
+#[test]
+fn the_form_sends_what_the_command_typed_in_full_would() {
+    let mut app = writing();
+    type_text(&mut app, "releases");
+    press(&mut app, KeyCode::Enter);
+    let bots: Vec<String> = app.bots.iter().map(|b| b.id.clone()).collect();
+    assert!(bots.len() > 1);
+    for _ in &bots {
+        press(&mut app, KeyCode::Char(' '));
+        press(&mut app, KeyCode::Down);
+    }
+    type_text(&mut app, "what ships: and when");
+    press(&mut app, KeyCode::Enter);
+    let sent = press(&mut app, KeyCode::Enter);
+
+    let typed = format!(
+        "/new-channel releases {} : what ships: and when",
+        bots.join(" ")
+    );
+    let mut plain = busy();
+    let [Effect::Request(request)] = &*enter(&mut plain, &typed) else {
+        panic!("typed in full, it's sent as it is");
+    };
+    assert_eq!(plain.dialog, None);
+    assert_eq!(
+        sent,
+        [Effect::Request(Request::Filled(Box::new(request.clone())))]
+    );
+}
+
+/// Whatever fits of what you typed is in the form, and the keys are on the
+/// first thing that's missing.
+#[test]
+fn a_form_starts_with_what_you_typed() {
+    let first_card = busy().board.info.expect("a board").cards[0].number;
+    let on = |at, word: &str| Line::Choice(at, word.to_string());
+    let cases: [(&str, &[&str], Line); 9] = [
+        ("/new-channel", &[], Line::Field(0)),
+        ("/new-channel #releases", &["releases"], on(1, "lead")),
+        (
+            "/new-channel releases : what ships",
+            &["releases", ":", "what ships"],
+            on(1, "lead"),
+        ),
+        ("/move", &[], on(0, &first_card.to_string())),
+        ("/move #64", &["64"], on(1, "ready")),
+        ("/cancel soon", &[], on(0, "8")),
+        ("/remove-channel", &[], on(0, "ops")),
+        ("/add-bot ", &[], on(0, "lead")),
+        ("/link-project", &[], Line::Field(0)),
+    ];
+    for (typed, words, at) in cases {
+        let app = asked(typed);
+        assert_eq!(form(&app).words(), words, "{typed}");
+        assert_eq!(form(&app).at, at, "{typed}");
+    }
+}
+
+/// Every command that needs words has a form that gets it to run, by its
+/// keys alone.
+#[test]
+fn every_command_that_needs_words_runs_from_its_form() {
+    let mut forms = 0;
+    for command in COMMANDS {
+        if !matches!(command.args, Args::Needs(_)) {
+            continue;
+        }
+        forms += 1;
+        let name = command.name;
+        let mut app = asked(&format!("/{name}"));
+        for _ in 0..form(&app).fields.len() {
+            match form(&app).at.clone() {
+                Line::Field(_) => {
+                    type_text(&mut app, "one");
+                    press(&mut app, KeyCode::Enter);
+                }
+                Line::Choice(at, _) if form(&app).fields[at].takes == Takes::One => {
+                    press(&mut app, KeyCode::Enter);
+                }
+                Line::Choice(..) => {
+                    press(&mut app, KeyCode::Char(' '));
+                    press(&mut app, KeyCode::Tab);
+                }
+                Line::Send => panic!("/{name}: it sends too soon"),
+            }
+        }
+        assert_eq!(form(&app).at, Line::Send, "/{name}");
+        let effects = press(&mut app, KeyCode::Enter);
+        match &app.dialog {
+            Some(Dialog::Warning(Warning { .. })) => assert!(effects.is_empty(), "/{name}"),
+            Some(Dialog::Form(form)) => {
+                assert_eq!(form.refused, None, "/{name}");
+                assert!(matches!(form.stage, Stage::Sent(_)), "/{name}");
+                assert_eq!(effects.len(), 1, "/{name}");
+            }
+            None => assert!(!effects.is_empty(), "/{name}: nothing came of it"),
+        }
+    }
+    assert!(forms >= 12, "{forms}");
+}
+
+#[test]
+fn a_refusal_keeps_the_form_and_what_you_wrote() {
+    let mut app = sent();
+    assert!(press(&mut app, KeyCode::Enter).is_empty(), "it's sent once");
+    type_text(&mut app, "x");
+    let words = form(&app).words();
+    let no = answer(
+        &app,
+        Msg::Note("forge: there's a #releases already".into()),
+        Some("there's a #releases already"),
+    );
+    let notes = app.entries().len();
+    app.update(no);
+    assert_eq!(app.entries().len(), notes, "said once, in the form");
+    assert_eq!(form(&app).words(), words);
+    let shown = screen(&app, 80, 24);
+    assert!(shown.contains("there's a #releases already"), "{shown}");
+    // It can be sent again as it is, and closes once it's done.
+    assert_eq!(press(&mut app, KeyCode::Enter).len(), 1);
+    let made = Msg::ChannelMade(channel("releases", &["lead"]));
+    app.update(answer(&app, made, None));
+    assert_eq!((&app.dialog, app.current.as_str()), (&None, "releases"));
+}
+
+#[test]
+fn a_form_closed_before_the_answer_leaves_it_to_the_chat() {
+    let mut app = sent();
+    let no = answer(&app, Msg::Note("forge: taken".into()), Some("taken"));
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(app.dialog, None);
+    app.update(no.clone());
+    assert_eq!(last_note(&app), "forge: taken");
+    // Another form open by then isn't the one it answers.
+    enter(&mut app, "/new-channel");
+    app.update(no);
+    assert_eq!(form(&app).refused, None);
+}
+
+/// The board waits for its answer whether a form hears it or not.
+#[test]
+fn a_card_from_a_form_is_answered_on_the_board_too() {
+    let mut app = asked("/new-card");
+    type_text(&mut app, "Rotate the API keys");
+    press(&mut app, KeyCode::Enter);
+    let effects = press(&mut app, KeyCode::Enter);
+    let [Effect::Request(Request::Filled(request))] = &*effects else {
+        panic!("{effects:?}");
+    };
+    assert!(matches!(
+        &**request,
+        Request::Board(BoardCall::Create { title, .. }) if title == "Rotate the API keys"
+    ));
+    let no = Msg::Board(BoardMsg::Changed(Err("no room".into())));
+    app.update(answer(&app, no, Some("no room")));
+    assert_eq!(form(&app).refused.as_deref(), Some("no room"));
+    assert_eq!(app.board.awaiting, None);
+    assert_eq!(press(&mut app, KeyCode::Enter).len(), 1, "sent again");
+    let made = card(66, CardColumn::Backlog, "Rotate the API keys");
+    let made = Msg::Board(BoardMsg::Changed(Ok(Box::new(made))));
+    app.update(answer(&app, made, None));
+    assert_eq!((&app.dialog, last_note(&app)), (&None, "#66 · backlog"));
+}
+
+/// What the command itself has against it is said in the form too, not
+/// behind it.
+#[test]
+fn what_the_command_says_instead_of_running_is_said_in_the_form() {
+    let mut app = busy();
+    app.open("@developer");
+    enter(&mut app, "/instructions");
+    type_text(&mut app, "deploys");
+    press(&mut app, KeyCode::Enter);
+    let notes = app.entries().len();
+    assert!(press(&mut app, KeyCode::Enter).is_empty());
+    let why = form(&app).refused.clone().expect("why");
+    assert!(why.starts_with("this is a bot's chat"), "{why}");
+    assert_eq!((app.entries().len(), form(&app).words().len()), (notes, 1));
+}
+
+#[test]
+fn what_is_missing_is_asked_for_and_nothing_is_sent() {
+    let mut app = writing();
+    assert!(press(&mut app, KeyCode::Enter).is_empty());
+    assert_eq!(form(&app).at, Line::Field(0), "the name can't be empty");
+    assert!(form(&app).refused.is_some());
+    type_text(&mut app, "releases");
+    assert_eq!(form(&app).refused, None);
+    while form(&app).at != Line::Send {
+        press(&mut app, KeyCode::Down);
+    }
+    assert!(press(&mut app, KeyCode::Enter).is_empty());
+    assert_eq!(form(&app).at, Line::Choice(1, "lead".into()));
+    assert_eq!(form(&app).refused.as_deref(), Some("tick at least one"));
+}
+
+/// Only `⏎` on the last line sends: a paste with line breaks doesn't, nor
+/// does a click, nor `⏎` held with another key.
+#[test]
+fn nothing_but_enter_on_the_last_line_sends() {
+    let mut app = writing();
+    assert!(app.paste("rele\nases\n").is_empty());
+    assert_eq!(form(&app).words(), ["rele ases"]);
+    let mut app = ticking();
+    let before = form(&app).clone();
+    assert!(app.paste("y\n").is_empty(), "no field to go in");
+    assert_eq!(form(&app), &before);
+
+    let mut app = filled_in();
+    screen(&app, 108, 40);
+    app.panes.width = 108;
+    app.panes.height = 40;
+    let at = |app: &App, line: &Line| {
+        let target = Some(Target::Form(line.clone()));
+        let mut cells = (0..40).flat_map(|y| (0..108).map(move |x| Position::new(x, y)));
+        cells.find(|at| app.spots.at(*at) == target).expect("drawn")
+    };
+    let send = at(&app, &Line::Send);
+    assert!(click(&mut app, send).is_empty());
+    assert_eq!(form(&app).stage, Stage::Asking);
+    for held in [KeyModifiers::CONTROL, KeyModifiers::ALT] {
+        assert!(app.key(KeyEvent::new(KeyCode::Enter, held)).is_empty());
+        assert_eq!(form(&app).stage, Stage::Asking);
+    }
+    // A click on a choice picks it, or puts it back.
+    let lead = Line::Choice(1, "lead".into());
+    let on_lead = at(&app, &lead);
+    assert!(form(&app).fields[1].has("lead"));
+    click(&mut app, on_lead);
+    assert!(!form(&app).fields[1].has("lead"));
+    assert_eq!(form(&app).at, lead);
+}
+
+/// A choice that goes from the list while you look moves nothing under
+/// your keys, and one you had picked isn't sent.
+#[test]
+fn a_choice_that_is_gone_is_not_sent() {
+    let mut app = asked("/cancel");
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(form(&app).words(), ["8"]);
+    app.update(Msg::Runs(vec![
+        listed_run(9, "all", RunStatus::Running),
+        listed_run(8, "all", RunStatus::Completed),
+    ]));
+    assert!(press(&mut app, KeyCode::Enter).is_empty());
+    assert_eq!(form(&app).stage, Stage::Asking);
+    let why = form(&app).refused.as_deref();
+    assert_eq!(
+        why,
+        Some("one you picked is gone from the list; pick again")
+    );
+}
+
+#[test]
+fn with_nothing_to_pick_the_command_says_so() {
+    let mut app = with_bots();
+    for name in ["cancel", "move", "remove-channel"] {
+        assert!(run(&mut app, name).is_empty());
+        let said = format!("there's nothing /{name} could take now");
+        assert_eq!((last_note(&app), &app.dialog), (said.as_str(), &None));
+    }
+}
+
+#[test]
+fn removing_a_channel_from_its_form_still_asks_first() {
+    let mut app = asked("/remove-channel");
+    press(&mut app, KeyCode::Enter);
+    assert!(press(&mut app, KeyCode::Enter).is_empty());
+    assert_eq!(app.key_mode(), KeyMode::Warning);
+    let effects = press(&mut app, KeyCode::Char('y'));
+    assert!(matches!(
+        &*effects,
+        [Effect::Request(Request::ChangeChannel { name, change: ChannelChange::Remove {} })]
+            if name == "ops"
+    ));
+}

@@ -81,15 +81,15 @@ fn checked(plan: &Plan, here: &Here) -> Result<String, (Field, String)> {
 
 /// `/link-project`: what forged linked, or why it didn't.
 pub async fn linked(client: &Client, factory: Option<String>, folder: &Path) -> Msg {
-    Msg::Note(match link(client, factory, folder).await {
+    match link(client, factory, folder).await {
         Ok(p) => {
             let path = p.path.clone();
             let written = on_disk(move || Here::now().written(Path::new(&path))).await;
             let folder = written.unwrap_or(p.path);
-            format!("Bots can work on {} now, in {folder}.", p.id)
+            Msg::Note(format!("Bots can work on {} now, in {folder}.", p.id))
         }
-        Err(why) => format!("That folder isn't linked: {why}."),
-    })
+        Err(why) => Msg::NotLinked(why),
+    }
 }
 
 /// Link the project in `folder`, named after it. A name that's another

@@ -9,6 +9,8 @@ use crate::tui::completion::What;
 pub enum KeyMode {
     /// Asked over the page before something goes: `y` or not.
     Warning,
+    /// A command's form over the page.
+    Form,
     /// Editing an ask's command in the composer.
     AskEdit(u64),
     /// An ask's card in the chat (spec §17.3, focused card). It takes the
@@ -350,6 +352,15 @@ mod tests {
     pub(super) const FIXTURES: &[Fixture] = &[
         ("a warning", crate::tui::dialog::tests::removing),
         ("a warning on runs", crate::tui::dialog::tests::discarding),
+        ("a form, writing", crate::tui::dialog::form::tests::writing),
+        ("a form, ticking", crate::tui::dialog::form::tests::ticking),
+        ("a form, picking", crate::tui::dialog::form::tests::picking),
+        (
+            "a form, filled in",
+            crate::tui::dialog::form::tests::filled_in,
+        ),
+        ("a form, refused", crate::tui::dialog::form::tests::refused),
+        ("a form, sent", crate::tui::dialog::form::tests::sent),
         ("typing, empty", with_bots),
         ("typing, a message", || {
             let mut app = with_bots();
@@ -774,6 +785,7 @@ mod tests {
         assert!(has(|m| matches!(m, KeyMode::Card { settled: true, .. })));
         assert!(has(|m| matches!(m, KeyMode::Card { settled: false, .. })));
         assert!(has(|m| *m == KeyMode::Warning));
+        assert!(has(|m| *m == KeyMode::Form));
         assert!(has(|m| *m == KeyMode::NewFactory));
         assert!(has(|m| matches!(m, KeyMode::Launch { settled: true })));
         assert!(has(|m| matches!(m, KeyMode::Launch { settled: false })));

@@ -1,7 +1,9 @@
 //! What Forge asks over the page, whichever it is, until a key ends it: a
 //! warning before something goes for good (spec §17.3, "delete
-//! (confirms)"). It has every key but `^q`, and neither a paste nor the
-//! mouse answers it.
+//! (confirms)"), or a command's [`form`]. It has every key but `^q`, and
+//! neither a paste nor the mouse answers a warning or sends a form.
+
+pub mod form;
 
 use super::app::{App, Effect, Request};
 use super::keys::KeyMode;
@@ -13,6 +15,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Dialog {
     Warning(Warning),
+    Form(form::Form),
 }
 
 impl Dialog {
@@ -20,6 +23,7 @@ impl Dialog {
     pub fn mode(&self) -> KeyMode {
         match self {
             Self::Warning(_) => KeyMode::Warning,
+            Self::Form(_) => KeyMode::Form,
         }
     }
 }
@@ -196,7 +200,7 @@ pub(crate) mod tests {
         let mut app = removing();
         let shot = screen(&app, 108, 40);
         assert!(shot.contains("Remove #ops?"), "{shot}");
-        assert!(shot.contains("Its messages stay"), "{shot}");
+        assert!(shot.contains("messages stay"), "{shot}");
         let effects = press(&mut app, KeyCode::Char('y'));
         assert!(
             matches!(sent(&effects), Some(Request::ChangeChannel { name, change: ChannelChange::Remove {} })
