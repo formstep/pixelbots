@@ -166,7 +166,7 @@ impl Panes {
         } else {
             hrule(frame, t, rule);
         }
-        paint(frame, detail_area, &detail(detail_area));
+        paint_targets(frame, &app.spots, detail_area, &detail(detail_area));
         app.spots.pane(list_area, Pane::List);
         app.spots.pane(detail_area, Pane::Text);
     }

@@ -9,7 +9,7 @@ mod columns;
 
 use super::avatar;
 use super::chrome::hrule;
-use super::rows::{Row, paint};
+use super::rows::{Row, paint, paint_targets};
 use super::text::{tail, tail_cut};
 use super::{MARGIN, Theme};
 use crate::tui::app::{App, Connection, Screen};
@@ -93,7 +93,8 @@ pub(super) fn board(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
         Some(prompt) => draw_prompt(frame, app, t, prompt, under),
         None => {
             if let Some(card) = b.current() {
-                paint(frame, under, &summary(app, card, t, under.width));
+                let rows = summary(app, card, t, under.width);
+                paint_targets(frame, &app.spots, under, &rows);
             }
         }
     }

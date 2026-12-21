@@ -101,9 +101,8 @@ pub(super) fn bar(mark: &'static str, style: Style) -> [Span<'static>; 2] {
 }
 
 /// A row of what's yours: [`MINE`] at its left.
-pub(super) fn mine(t: &Theme, mut spans: Vec<Span<'static>>) -> Row {
-    spans.splice(0..0, bar(MINE, t.accent));
-    Row::new(0, spans)
+pub(super) fn mine(t: &Theme, spans: Vec<Span<'static>>) -> Row {
+    Row::new(0, spans).after(bar(MINE, t.accent))
 }
 
 impl Words<'_> {

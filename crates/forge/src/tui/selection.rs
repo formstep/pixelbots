@@ -124,7 +124,18 @@ impl Selection {
     /// their sides, and characters you can't see.
     fn text(&self, drawn: &Buffer, spots: &Spots) -> String {
         let taken = self.cells(drawn, spots);
-        let rows: Vec<String> = taken.iter().map(|row| row.text(drawn)).collect();
+        let goes_on = |n: usize| taken.get(n + 1).is_some_and(|below| below.broken.is_some());
+        let rows: Vec<String> = taken
+            .iter()
+            .enumerate()
+            .map(|(n, row)| {
+                let mut text = row.text(drawn);
+                if !goes_on(n) {
+                    text.truncate(text.trim_end().len());
+                }
+                text
+            })
+            .collect();
         // Rows no view told us the text of: what they're all set in by.
         let indent = |row: &str| row.len() - row.trim_start_matches(' ').len();
         let margin = std::iter::zip(&taken, &rows)
@@ -159,7 +170,7 @@ pub struct Taken {
 }
 
 impl Taken {
-    /// Its text on `drawn`, without the blanks at the end.
+    /// Its text on `drawn`.
     fn text(&self, drawn: &Buffer) -> String {
         let mut row = String::new();
         let mut next = self.columns.start;
@@ -172,7 +183,6 @@ impl Taken {
             let wide = forge::columns::wide(cell.symbol());
             next = x.saturating_add(u16::try_from(wide).unwrap_or(1).max(1));
         }
-        row.truncate(row.trim_end().len());
         row
     }
 }
@@ -277,6 +287,13 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tui::app::tests::{message, posted};
+    use crate::tui::keys::asks::tests::ask;
+    use crate::tui::mouse::tests::at;
+    use crate::tui::theme::Theme;
+    use crate::tui::view::tests::buffer;
+    use forge_proto::MessageInfo;
+    use ratatui::crossterm::event::{MouseButton, MouseEventKind};
     use ratatui::style::Style;
 
     fn drawn(rows: &[&str]) -> Buffer {
@@ -299,26 +316,58 @@ mod tests {
     /// `said` by a bot, dragged over from its first row to its last in a
     /// terminal `width` columns wide.
     fn copied(said: &str, width: u16) -> String {
-        use crate::tui::app::tests::{message, posted};
-        use crate::tui::mouse::tests::at;
-        use crate::tui::view::tests::buffer;
-        use ratatui::crossterm::event::{MouseButton, MouseEventKind};
+        copied_from(&message(1, "all", "qa", "bot", said), width, "│", "│")
+    }
+
+    /// `message` dragged over from the first row that has `first` to the
+    /// last one that has `last`.
+    fn copied_from(message: &MessageInfo, width: u16, first: &str, last: &str) -> String {
+        dragged(posted(1, message), width, first, last)
+    }
+
+    /// What `msg` brings, dragged over the same way.
+    fn dragged(msg: Msg, width: u16, first: &str, last: &str) -> String {
         let mut app = App::default();
         app.update(Msg::Resized { width, height: 40 });
-        app.update(posted(1, &message(1, "all", "qa", "bot", said)));
-        let theme = crate::tui::theme::Theme::plain();
+        app.update(msg);
+        let theme = Theme::plain();
         let shown = buffer(&app, &theme, width, 40);
         // Beside the divider, which the mouse takes hold of.
         let left = app.panes.sidebar() + 2;
-        let said = |y: &u16| (left..width).any(|x| shown[(x, *y)].symbol() == "│");
-        let rows: Vec<u16> = (0..40).filter(said).collect();
-        let (first, last) = (rows[0], rows[rows.len() - 1]);
+        let row = |y: u16| {
+            let cells = (left..width).map(|x| shown[(x, y)].symbol());
+            cells.collect::<String>()
+        };
+        let from = (0..40).find(|y| row(*y).contains(first)).expect(first);
+        let to = (0..40).rfind(|y| row(*y).contains(last)).expect(last);
         let button = MouseButton::Left;
-        app.mouse(at(MouseEventKind::Down(button), left, first));
-        app.mouse(at(MouseEventKind::Drag(button), width - 1, last));
-        app.mouse(at(MouseEventKind::Up(button), width - 1, last));
+        app.mouse(at(MouseEventKind::Down(button), left, from));
+        app.mouse(at(MouseEventKind::Drag(button), width - 1, to));
+        app.mouse(at(MouseEventKind::Up(button), width - 1, to));
         app.selected_text(&buffer(&app, &theme, width, 40))
             .expect("the text")
+    }
+
+    /// A command's blanks are part of it, wherever a row of it ends, and so
+    /// is how far a line of what it printed is set in.
+    #[test]
+    fn a_command_is_copied_as_it_was_run_at_every_width() {
+        let run = format!("rm -rf build dist {}  end", "a/b c ".repeat(12));
+        let shell = format!("$ {run}\n{run}\n    set in\n[exit code 0]");
+        for width in 60..120 {
+            let text = copied(&format!("```sh\n{run}\n```"), width);
+            assert_eq!(text, format!("sh\n{run}"), "a block, {width} columns");
+            let shell = message(1, "all", "you", "shell", &shell);
+            let text = copied_from(&shell, width, "$ rm", "set in");
+            assert_eq!(
+                text,
+                format!("$ {run}\n{run}\n    set in"),
+                "in your shell, {width} columns"
+            );
+            let asks = Msg::Asks(vec![ask(1, "all", &run, &[])]);
+            let text = dragged(asks, width, "$ rm", "end");
+            assert_eq!(text, format!("$ {run}"), "in an ask, {width} columns");
+        }
     }
 
     /// A command broken in two would run its first half when it's pasted.

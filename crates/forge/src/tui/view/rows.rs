@@ -35,6 +35,7 @@ impl Row {
         all.extend(spans);
         Self {
             line: Line::from(all),
+            edge: indent,
             ..Self::default()
         }
     }
@@ -57,6 +58,12 @@ impl Row {
     #[must_use]
     pub fn worded(mut self, edge: usize, broken: Option<Broken>) -> Self {
         self.edge = u16::try_from(edge).unwrap_or(u16::MAX);
+        self.broken(broken)
+    }
+
+    /// The row going on from the one above it as `broken` says.
+    #[must_use]
+    pub fn broken(mut self, broken: Option<Broken>) -> Self {
         self.broken = broken;
         self
     }

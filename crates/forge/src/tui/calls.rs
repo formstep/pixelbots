@@ -2,12 +2,13 @@
 //! one RPC, and its answer comes back to the app as a [`Msg`]. Nothing
 //! here draws or reads a key; the connection itself is the runtime's.
 
+mod board;
 mod projects;
 
 use super::activity;
 use super::app::{Msg, Request};
 use super::automations::{AutomationCall, AutomationsMsg};
-use super::board::{BoardCall, BoardMsg, Commented, Hold};
+use super::board::BoardMsg;
 use super::dialog::form::Answered;
 use super::files::{FilesCall, FilesMsg};
 use super::first_launch::{StarterCall, StarterMsg};
@@ -21,17 +22,15 @@ use forge::Client;
 use forge_proto::{
     ApprovalInfo, ApprovalListParams, ApprovalResolveParams, ArtifactDetail, ArtifactInfo,
     ArtifactListParams, ArtifactParams, ArtifactPinParams, AutomationHistoryParams, AutomationInfo,
-    AutomationParams, AutomationStarted, AutomationsPaused, BoardParams, CardCommentParams,
-    CardCreateParams, CardEditParams, CardInfo, CardMoveParams, CardParams, CardPriority,
-    ChannelChange, ChannelCreateParams, ChannelUpdateParams, CommentResult, EventQueryParams,
-    EventRecord, FactoryParams, GitRestoreParams, GitSnapshotsParams, HistoryParams,
-    McpConnectParams, McpConnectReply, McpServerInfo, McpServerParams, MeInfo, MemoryCreateParams,
-    MemoryInfo, MemoryList, MemoryListParams, MemoryParams, MemoryUpdateParams, MessageInfo,
-    MessageShareParams, PostParams, PostPreview, PostResult, ProjectInfo, ProposalEditParams,
-    RestoreResult, RunListParams, RunParams, RunSummary, SecretNameParams, SecretSetParams,
-    SetupLaterParams, SetupListParams, SetupStartParams, SetupStarted, SnapshotInfo,
-    StarterAddParams, StarterSuggestParams, TemplateInstallParams, TemplatePreviewParams,
-    WorkflowRunInfo, WorkflowRunParams, method,
+    AutomationParams, AutomationStarted, AutomationsPaused, ChannelChange, ChannelCreateParams,
+    ChannelUpdateParams, EventQueryParams, EventRecord, FactoryParams, GitRestoreParams,
+    GitSnapshotsParams, HistoryParams, McpConnectParams, McpConnectReply, McpServerInfo,
+    McpServerParams, MeInfo, MemoryCreateParams, MemoryInfo, MemoryList, MemoryListParams,
+    MemoryParams, MemoryUpdateParams, MessageInfo, MessageShareParams, PostParams, PostPreview,
+    PostResult, ProjectInfo, ProposalEditParams, RestoreResult, RunListParams, RunParams,
+    RunSummary, SecretNameParams, SecretSetParams, SetupLaterParams, SetupListParams,
+    SetupStartParams, SetupStarted, SnapshotInfo, StarterAddParams, StarterSuggestParams,
+    TemplateInstallParams, TemplatePreviewParams, method,
 };
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -96,7 +95,7 @@ fn unsent(request: &Request, why: String) -> Msg {
             id: *id,
             reply: Err(why),
         },
-        Request::Board(call) => Msg::Board(board_refused(call, why)),
+        Request::Board(call) => Msg::Board(board::refused(call, why)),
         Request::Automations(call) => Msg::Automations(AutomationsMsg::Failed(call.clone(), why)),
         Request::Template(call) => Msg::Template(TemplateMsg::Failed(call.clone(), why)),
         Request::Starter(call) => Msg::Starter(StarterMsg::Failed(call.clone(), why)),
@@ -108,139 +107,6 @@ fn unsent(request: &Request, why: String) -> Msg {
         },
         _ => Msg::Note(why),
     }
-}
-
-/// A board call forged didn't take, said where the board shows it; a
-/// prompt you sent stays open.
-fn board_refused(call: &BoardCall, why: String) -> BoardMsg {
-    match call {
-        BoardCall::Load | BoardCall::Open(_) => BoardMsg::Failed(why),
-        BoardCall::Comment { .. } | BoardCall::CommentPreview { .. } => {
-            BoardMsg::Commented(Err(why))
-        }
-        BoardCall::Create { .. } | BoardCall::Edit(_) | BoardCall::Move { .. } => {
-            BoardMsg::Changed(Err(why))
-        }
-        BoardCall::Hold { .. } => BoardMsg::Held(Err(why)),
-        // Offers only: none to offer until it's there.
-        BoardCall::Workflows => BoardMsg::Workflows(Vec::new()),
-    }
-}
-
-/// Make a board call; whatever forged says comes back as a [`BoardMsg`].
-async fn board(client: &Client, factory: Option<String>, call: BoardCall) -> BoardMsg {
-    let reply = match call.clone() {
-        BoardCall::Load => client
-            .call(
-                method::BOARD_SHOW,
-                BoardParams {
-                    factory,
-                    project: None,
-                },
-            )
-            .await
-            .map(BoardMsg::Loaded),
-        BoardCall::Open(number) => client
-            .call(method::CARD_SHOW, CardParams { factory, number })
-            .await
-            .map(|d| BoardMsg::Opened(Box::new(d))),
-        BoardCall::Create { column, title } => {
-            let params = CardCreateParams {
-                factory,
-                project: None,
-                column,
-                title,
-                description: String::new(),
-                priority: CardPriority::Normal,
-                labels: Vec::new(),
-                assignee: None,
-                due: None,
-                blocked_by: Vec::new(),
-            };
-            changed_card(client.call(method::CARD_CREATE, params).await)
-        }
-        BoardCall::Edit(params) => changed_card(
-            client
-                .call(method::CARD_EDIT, CardEditParams { factory, ..params })
-                .await,
-        ),
-        BoardCall::Move {
-            number,
-            version,
-            column,
-        } => {
-            let params = CardMoveParams {
-                factory,
-                number,
-                version,
-                column,
-            };
-            changed_card(client.call(method::CARD_MOVE, params).await)
-        }
-        BoardCall::Comment { number, text } => {
-            let params = CardCommentParams {
-                factory,
-                number,
-                text,
-            };
-            client
-                .call::<_, CommentResult>(method::CARD_COMMENT, params)
-                .await
-                .map(|done| {
-                    BoardMsg::Commented(Ok(Commented {
-                        number,
-                        started: done.runs.into_iter().map(|r| (r.bot, r.number)).collect(),
-                        unknown: done.unknown_mentions,
-                    }))
-                })
-        }
-        BoardCall::CommentPreview { number, text } => {
-            let params = CardCommentParams {
-                factory,
-                number,
-                text: text.clone(),
-            };
-            client
-                .call(method::CARD_COMMENT_PREVIEW, params)
-                .await
-                .map(|preview| BoardMsg::Previewed {
-                    number,
-                    text,
-                    preview,
-                })
-        }
-        BoardCall::Hold { run, hold } => held(client, factory, run, hold).await,
-        BoardCall::Workflows => client
-            .call(method::WORKFLOW_LIST, FactoryParams { factory })
-            .await
-            .map(BoardMsg::Workflows),
-    };
-    reply.unwrap_or_else(|e| board_refused(&call, e.to_string()))
-}
-
-/// Pause workflow run `run`, or let it go on; what it is now.
-async fn held(
-    client: &Client,
-    factory: Option<String>,
-    run: u64,
-    hold: Hold,
-) -> Result<BoardMsg, forge::ClientError> {
-    let method = match hold {
-        Hold::Pause => method::WORKFLOW_PAUSE,
-        Hold::Resume => method::WORKFLOW_RESUME,
-    };
-    let params = WorkflowRunParams {
-        factory,
-        number: run,
-    };
-    let now: WorkflowRunInfo = client.call(method, params).await?;
-    Ok(BoardMsg::Held(Ok((now.number, now.status))))
-}
-
-fn changed_card(
-    reply: Result<CardInfo, forge::ClientError>,
-) -> Result<BoardMsg, forge::ClientError> {
-    reply.map(|c| BoardMsg::Changed(Ok(Box::new(c))))
 }
 
 async fn call(
@@ -314,7 +180,7 @@ async fn call(
             let events = log_page(client, factory, &search).await?;
             Msg::Log { search, events }
         }
-        Request::Board(call) => Msg::Board(board(client, factory, call).await),
+        Request::Board(call) => Msg::Board(board::make(client, factory, call).await),
         // Made on a connection of its own, and what a form sent: neither
         // comes here, see [`said`] and [`perform`].
         Request::NewFactory(_) | Request::Filled(_) => return Ok(None),

@@ -454,6 +454,22 @@ fn the_screen_on_show_loads_again_what_an_event_changes() {
     assert_eq!(heard(&mut app, "artifact.pinned"), []);
 }
 
+/// Until you go to the runs, the newest is selected, wherever else you are
+/// in a list as they start.
+#[test]
+fn runs_that_start_while_you_are_elsewhere_leave_the_newest_selected() {
+    use crate::tui::keys::tests::run;
+    let mut app = App::default();
+    app.update(Msg::Runs(vec![run(7, "all", RunStatus::Completed)]));
+    app.show(Screen::Board, Focus::Within);
+    app.update(Msg::Runs(vec![
+        run(8, "all", RunStatus::Running),
+        run(7, "all", RunStatus::Completed),
+    ]));
+    app.show(Screen::Runs, Focus::Within);
+    assert_eq!(app.selected_run().map(|r| r.number), Some(8));
+}
+
 /// `d` and `r` act on the run you chose, also once a newer one comes above.
 #[test]
 fn the_selected_run_stays_selected_when_another_starts() {

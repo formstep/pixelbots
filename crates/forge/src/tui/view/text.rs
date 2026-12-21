@@ -2,6 +2,7 @@
 //! wrapping, cutting, clock times and short forms of paths and counts.
 //! Nothing here knows what the text is about.
 
+use crate::tui::spots::Broken;
 use forge::columns::{drawn, wide};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
@@ -197,6 +198,52 @@ pub(super) fn wrap_styled(parts: &[(&str, Style)], width: usize) -> Vec<Line<'st
     lines.into_iter().map(|pieces| spans(&pieces)).collect()
 }
 
+/// `parts`, a line that isn't Forge's such as a command or what it printed,
+/// in rows `width` wide: broken at spaces, or in a word that's longer than
+/// a row. Every blank of it is in a row but the one space a row is broken
+/// at, so the rows put together again are the line.
+pub(super) fn wrap_whole(
+    parts: &[(&str, Style)],
+    width: usize,
+) -> Vec<(Line<'static>, Option<Broken>)> {
+    let pieces = parts
+        .iter()
+        .flat_map(|(text, style)| drawn(text).map(|(piece, w)| (piece, w, *style)));
+    let mut rows = Vec::new();
+    let mut row: Vec<(&str, usize, Style)> = Vec::new();
+    let (mut used, mut broken) = (0, None);
+    let line = |row: &[(&str, usize, Style)]| {
+        let pieces: Vec<(&str, Style)> = row.iter().map(|(p, _, style)| (*p, *style)).collect();
+        spans(&pieces)
+    };
+    for piece in pieces {
+        if row.is_empty() || used + piece.1 <= width {
+            used += piece.1;
+            row.push(piece);
+            continue;
+        }
+        // What it starts with is how far it's set in: no place to break.
+        let set_in = row.iter().take_while(|(p, _, _)| *p == " ").count();
+        let space = row.iter().rposition(|(p, _, _)| *p == " ");
+        let (kept, next, how) = match space.filter(|at| *at > set_in) {
+            _ if piece.0 == " " => (row.len(), None, Broken::Space),
+            Some(at) => (at, Some(at + 1), Broken::Space),
+            None => (row.len(), Some(row.len()), Broken::Word),
+        };
+        rows.push((line(&row[..kept]), broken.replace(how)));
+        row = match next {
+            Some(from) => row.split_off(from),
+            None => Vec::new(),
+        };
+        if next.is_some() {
+            row.push(piece);
+        }
+        used = row.iter().map(|(_, w, _)| w).sum();
+    }
+    rows.push((line(&row), broken));
+    rows
+}
+
 /// Pieces with the same style in a row, as one span each.
 fn spans(pieces: &[(&str, Style)]) -> Line<'static> {
     let mut out: Vec<Span<'static>> = Vec::new();
@@ -229,6 +276,39 @@ mod tests {
         let split = wrap_styled(&[("abcdefghij", bold)], 4);
         let text: Vec<String> = split.iter().map(ToString::to_string).collect();
         assert_eq!(text, ["abcd", "efgh", "ij"], "nothing is cut off");
+    }
+
+    /// Put together again as it says it was broken, a line is what it was,
+    /// at every width.
+    #[test]
+    fn a_line_that_is_not_ours_keeps_every_blank() {
+        let lines = [
+            "rm -rf build dist",
+            "    if x  {   y }  ",
+            "cargo test --workspace --locked",
+            "  one  two   three    four",
+            "naïve 👩‍👩‍👧 漢字 text",
+            "",
+            "   ",
+        ];
+        let plain = Style::new();
+        for line in lines {
+            for width in 2..40 {
+                let mut again = String::new();
+                for (row, broken) in wrap_whole(&[(line, plain)], width) {
+                    if broken == Some(Broken::Space) {
+                        again.push(' ');
+                    }
+                    let row = row.to_string();
+                    assert!(wide(&row) <= width, "{width}: {row:?}");
+                    again.push_str(&row);
+                }
+                assert_eq!(again, line, "{width} columns");
+            }
+        }
+        let rows = wrap_whole(&[("    let a = 1;", plain)], 10);
+        let rows: Vec<String> = rows.iter().map(|(row, _)| row.to_string()).collect();
+        assert_eq!(rows, ["    let a", "= 1;"]);
     }
 
     /// Emoji, joined ones, flags, accents apart from their letter and wide

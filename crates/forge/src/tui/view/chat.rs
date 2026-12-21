@@ -17,7 +17,7 @@ use super::chrome::{branch, hrule};
 use super::field::{At, Shown};
 use super::first_launch;
 use super::install;
-use super::rows::{Row, paint, paint_targets};
+use super::rows::{Row, paint_targets};
 use super::sidebar::sidebar;
 use super::text::{tail_cut, wrap};
 use super::words::{HANG, link};
@@ -312,12 +312,12 @@ fn channel(frame: &mut Frame<'_>, app: &App, t: &Theme, main: Rect) -> Channel {
     };
     frame.render_widget(title_of(app, t, usize::from(inner.width)), title_line);
     app.spots.pane(main, Pane::Text);
-    paint(frame, purpose_area, &purpose);
+    paint_targets(frame, &app.spots, purpose_area, &purpose);
     let flow = message_rows(app, t, body.width);
     let (part, shown) = flow.shown(app.chat_place(), messages);
     paint_targets(frame, &app.spots, part, shown);
     note_links(app, t, part, shown);
-    paint(frame, card_area, &asked);
+    paint_targets(frame, &app.spots, card_area, &asked);
     if let Some(at) = cursor {
         at.put(frame, card_area);
     }

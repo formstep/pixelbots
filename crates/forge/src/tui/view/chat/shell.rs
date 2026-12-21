@@ -10,7 +10,7 @@ use super::{HANG, Theme};
 use crate::tui::details::Level;
 use crate::tui::messages::Entry;
 use crate::tui::view::rows::Row;
-use crate::tui::view::text::{clock, wrap};
+use crate::tui::view::text::{clock, wrap, wrap_whole};
 use crate::tui::view::words::{bar, mine};
 use ratatui::style::Modifier;
 use ratatui::text::Span;
@@ -43,21 +43,24 @@ pub(super) fn block(e: &Entry, t: &Theme, width: usize, level: Level) -> Block {
     let room = width.saturating_sub(4);
     // What it printed isn't your words, and may say anything: it has a
     // faint bar of its own, set in, so no line of it passes for a notice.
-    let line = |text: String, style| {
-        let [bar, gap] = bar(PRINTED, t.theirs);
-        Row::new(HANG, vec![bar, gap, Span::styled(text, style)])
+    let set_in = " ".repeat(HANG.into());
+    let line = |row: Row| {
+        row.after(bar(PRINTED, t.theirs))
+            .after([Span::raw(set_in.clone()), Span::raw("")])
     };
-    for part in command.map(|c| wrap(c, width)).unwrap_or_default() {
-        rows.push(mine(t, vec![Span::styled(part, t.strong)]));
+    for (part, broken) in command.map_or_else(Vec::new, |c| wrap_whole(&[(c, t.strong)], width)) {
+        rows.push(mine(t, part.spans).broken(broken));
     }
     let (above, shown) = folded(printed, level);
     if above > 0 {
         let lines = if above == 1 { "line" } else { "lines" };
-        rows.push(line(format!("⋯ {above} {lines} above"), t.muted));
+        let folded = format!("⋯ {above} {lines} above");
+        rows.push(line(Row::text(0, folded, t.muted)));
     }
     if !shown.is_empty() {
-        for part in wrap(shown, room) {
-            rows.push(line(part, t.text));
+        let printed = shown.split('\n');
+        for (part, broken) in printed.flat_map(|l| wrap_whole(&[(l, t.text)], room)) {
+            rows.push(line(Row::line(part).broken(broken)));
         }
     }
     let mut foot = vec![ending.replace("exit code", "exit")];

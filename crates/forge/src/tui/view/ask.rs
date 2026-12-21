@@ -7,12 +7,13 @@
 
 use super::Theme;
 use super::rows::Row;
-use super::text::{tail_cut, tilde_home, wrap_styled};
+use super::text::{tail_cut, tilde_home, wrap_styled, wrap_whole};
 use crate::tui::app::App;
+use crate::tui::spots::Broken;
 use forge::asks::{
     Act, Answer, Proposed, ProposedKind, given_words, trust_words, whole_text, write_words,
 };
-use forge::columns::cut;
+use forge::columns::{cut, wide};
 use forge::text::{clean, closed_up, one_line, place};
 use forge_proto::{
     ApprovalInfo, Ask, AskTarget, BudgetAsk, DiffKind, DiffLine, FileOp, GrantScope, Keep,
@@ -212,13 +213,13 @@ impl<'t> Card<'t> {
         self.apart(Last::Boxed);
         let inner = self.inner().saturating_sub(GOES_ON.len());
         let what = clean(what).replace(['\n', '\t'], " ");
-        let lines = wrap_styled(&[(lead, t.muted), (&what, t.text)], inner);
-        for (i, line) in lines.into_iter().enumerate() {
+        let lines = wrap_whole(&[(lead, t.muted), (&what, t.text)], inner);
+        for (line, broken) in lines {
             let mut spans = line.spans;
-            if i > 0 {
+            if broken.is_some() {
                 spans.insert(0, Span::raw(GOES_ON));
             }
-            self.inset_row(spans);
+            self.inset_row(spans, broken.map(|how| (how, GOES_ON.len())));
         }
         self.last = Last::Boxed;
     }
@@ -231,7 +232,7 @@ impl<'t> Card<'t> {
             (Last::Boxed, Last::Diff) | (Last::Diff, Last::Boxed)
         );
         if beside && self.room == Room::Roomy {
-            self.inset_row(Vec::new());
+            self.inset_row(Vec::new(), None);
         }
     }
 
@@ -245,10 +246,14 @@ impl<'t> Card<'t> {
 
     /// One row of the box [`Card::inset`] draws: a column inside the panel
     /// on each side, its text on the card's edge of text.
-    fn inset_row(&mut self, mut spans: Vec<Span<'static>>) {
+    /// One that `goes_on` from the row above says how, and the columns
+    /// before its words.
+    fn inset_row(&mut self, mut spans: Vec<Span<'static>>, goes_on: Option<(Broken, usize)>) {
         let (t, width) = (self.t, self.width);
         spans.insert(0, Span::styled(t.edge, t.muted));
-        let row = Row::new(0, spans).fill(0, width, t.panel);
+        let (broken, set_in) = goes_on.unzip();
+        let row = Row::new(0, spans).worded(wide(t.edge) + set_in.unwrap_or(0), broken);
+        let row = row.fill(0, width, t.panel);
         self.rows
             .push(row.fill(1, width.saturating_sub(2), t.inset));
     }
@@ -264,7 +269,7 @@ impl<'t> Card<'t> {
             DiffKind::Gap => {
                 let s = if line.line == 1 { "" } else { "s" };
                 let gap = format!("     ⋯ {} unchanged line{s}", line.line);
-                self.inset_row(vec![Span::styled(gap, t.muted)]);
+                self.inset_row(vec![Span::styled(gap, t.muted)], None);
                 return;
             }
         };
@@ -272,15 +277,12 @@ impl<'t> Card<'t> {
         let text = clean(&line.text).replace('\t', "    ");
         let room = self.inner().saturating_sub(lead.len()).max(2);
         for (i, piece) in cut(&text, room).into_iter().enumerate() {
-            let lead = if i == 0 {
-                lead.clone()
-            } else {
-                " ".repeat(lead.len())
+            let (lead, goes_on) = match i {
+                0 => (lead.clone(), None),
+                _ => (" ".repeat(lead.len()), Some((Broken::Word, lead.len()))),
             };
-            self.inset_row(vec![
-                Span::styled(lead, t.muted),
-                Span::styled(piece.to_string(), style),
-            ]);
+            let words = Span::styled(piece.to_string(), style);
+            self.inset_row(vec![Span::styled(lead, t.muted), words], goes_on);
         }
     }
 

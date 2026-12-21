@@ -6,7 +6,7 @@
 
 use super::chrome::{Grip, edge, hrule};
 use super::rows::{Row, paint, paint_targets};
-use super::text::{day, day_label, tail_cut, wrap};
+use super::text::{day, day_label, tail_cut, wrap, wrap_whole};
 use super::words::Words;
 use super::{MARGIN, PICKED, Theme};
 use crate::tui::app::{App, Screen};
@@ -379,8 +379,10 @@ fn text_rows(a: &ArtifactInfo, text: &str, t: &Theme, width: usize) -> Vec<Row> 
     let marked = |path: &str| Path::new(path).extension().is_some_and(|e| e == "md");
     // What a run made and Forge keeps has no file: it's a bot's text.
     if !a.path.as_deref().is_none_or(marked) {
-        let lines = text.lines().flat_map(|l| wrap(l, width));
-        return lines.map(|l| Row::text(0, l, t.text)).collect();
+        let lines = text.lines().flat_map(|l| wrap_whole(&[(l, t.text)], width));
+        return lines
+            .map(|(line, broken)| Row::line(line).broken(broken))
+            .collect();
     }
     let words = Words {
         text: &text,

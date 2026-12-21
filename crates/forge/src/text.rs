@@ -228,6 +228,20 @@ pub fn quoted(word: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    /// The client doesn't use forge-core, so its list is a copy.
+    #[test]
+    fn what_hides_is_what_forged_says_hides() {
+        let list = |source: &str| {
+            let (_, from) = source.split_once("fn hides(c: char)").expect("the list");
+            let (list, _) = from.split_once("\n}\n").expect("its end");
+            let quoted = list.split('\'').skip(1).step_by(2).map(String::from);
+            quoted.collect::<Vec<_>>()
+        };
+        let theirs = list(include_str!("../../forge-core/src/text.rs"));
+        assert!(theirs.len() > 20, "{theirs:?}");
+        assert_eq!(list(include_str!("text.rs")), theirs);
+    }
+
     use super::*;
 
     #[test]
