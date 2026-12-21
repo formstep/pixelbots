@@ -72,8 +72,8 @@ the protocol, so it waits for Onur's review) are in. Next by themselves: #74, th
 protocol too). #19 and #20 in Backlog are Onur's; #77 is a flaky test. #74 is run #113, waiting
 on ask 207 (a `sed -i` into `forge-proto`, Onur's to answer). Designer's #78 (an
 easier-to-read chat, run #114) is paused by the weekly limit until 2026-12-22, 10:00; its
-sketch goes to Onur, then a build card. After #113: make a card so bots search with `search_files`, not `grep` (#113
-asked 20 times to grep).
+sketch goes to Onur, then a build card. After #113: make a card so bots search with
+`search_files`, not `grep` (#113 asked 20 times to grep).
 
 Traps:
 
