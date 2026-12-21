@@ -61,11 +61,16 @@ pub fn sidebar_width(terminal: u16, wanted: Option<u16>) -> u16 {
         80..110 => 26,
         _ => 30,
     };
-    // One column is the divider's.
-    let most = terminal.saturating_sub(MAIN_MIN + 1).min(SIDEBAR_MAX);
-    wanted
-        .unwrap_or(usual)
-        .clamp(SIDEBAR_MIN, most.max(SIDEBAR_MIN))
+    wanted.unwrap_or(usual).clamp(SIDEBAR_MIN, widest(terminal))
+}
+
+/// The widest the sidebar gets in a terminal `terminal` columns wide: as
+/// wide as leaves the channel [`MAIN_MIN`] columns and the divider one, up
+/// to [`SIDEBAR_MAX`], and never under [`SIDEBAR_MIN`].
+pub fn widest(terminal: u16) -> u16 {
+    terminal
+        .saturating_sub(MAIN_MIN + 1)
+        .clamp(SIDEBAR_MIN, SIDEBAR_MAX)
 }
 
 #[cfg(test)]

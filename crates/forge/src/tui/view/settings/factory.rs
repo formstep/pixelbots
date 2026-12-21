@@ -1,13 +1,14 @@
 //! The factory's settings that forged reports, as the Settings screen
-//! draws them (spec §17.2), read only, each part with where to change it:
-//! the projects and their folders, the automations as they're switched on
-//! this Mac, and what Settings doesn't show (the default model, budgets,
-//! each bot's model and permissions) with the file that says it. With
-//! details off a project's folder and an automation's file fold away;
-//! an automation switched off after failing never does. The secrets and
-//! servers are `view::secrets`'.
+//! draws them (spec §17.2), each part with what it is and where it's
+//! changed: the projects and which is the default, which Settings can't
+//! change; the automations as they're switched on this Mac, which it can;
+//! and what it doesn't show (the default model, budgets, each bot's model
+//! and permissions) with the file that holds it. With details on, a
+//! project's folder, an automation's file and the keys inside each file
+//! show; an automation switched off after failing says so either way. The
+//! secrets and servers are `view::secrets`'.
 
-use super::{Page, UNDER, marked, said};
+use super::{Page, Value};
 use crate::tui::app::{App, Screen};
 use crate::tui::automations::Said;
 use crate::tui::details::Level;
@@ -18,14 +19,17 @@ use forge::automations::{none_start, none_start_briefly, starts, switch};
 use forge::text::clean;
 use forge_proto::AutomationSwitch;
 
-/// The projects: which one interactive runs work in, and with details on,
-/// each one's folder on this Mac.
-pub(super) fn projects(page: &mut Page, app: &App, t: &Theme, line: &Line) {
+/// The projects: what one is, which is the default, and with details on,
+/// each one's folder on this Mac. Settings can't change them.
+pub(super) fn projects(page: &mut Page, app: &App, t: &Theme) {
     page.heading(
         t,
         "Projects",
-        "The code bots work on, in its folder on this Mac; `forge project link <id> <folder>` \
-         links one or moves it.",
+        &[
+            "The code the bots work on, each in its folder on this Mac. When a message or a \
+             card names no project, bots work in the default: the first one you linked.",
+            "`forge project link <id> <folder>` in a terminal links one, or moves its folder.",
+        ],
     );
     let list = match &app.settings.projects {
         None => return page.say("Loading the projects…", t.muted),
@@ -37,7 +41,6 @@ pub(super) fn projects(page: &mut Page, app: &App, t: &Theme, line: &Line) {
     }
     let details = app.details.level(Screen::Settings) == Level::Details;
     for p in list {
-        let picked = *line == Line::Project(p.id.clone());
         let folder = details.then(|| tilde_home(&p.path));
         let state = match (p.default, folder) {
             (true, Some(folder)) => format!("default · {folder}"),
@@ -45,15 +48,7 @@ pub(super) fn projects(page: &mut Page, app: &App, t: &Theme, line: &Line) {
             (false, Some(folder)) => folder,
             (false, None) => String::new(),
         };
-        page.line(
-            marked(t, &p.id, &state, t.muted, picked, page.width()),
-            picked,
-        );
-    }
-    let picked = list.iter().find(|p| *line == Line::Project(p.id.clone()));
-    if picked.is_some_and(|p| p.default) {
-        let what = "Interactive runs work here unless a card or a message names another.";
-        page.under(said(what, UNDER, page.width(), t.muted));
+        page.fixed(t, &p.id, &[(state, t.muted)]);
     }
 }
 
@@ -63,8 +58,11 @@ pub(super) fn automations(page: &mut Page, app: &App, t: &Theme, line: &Line) {
     page.heading(
         t,
         "Automations on this Mac",
-        "Each is a file in the factory's automations/; space switches the selected one on or \
-         off on this Mac only.",
+        &[
+            "Work that starts on its own when something happens, such as a commit to main. \
+           Each is a file in the factory's automations/; switching one here changes this Mac \
+           only.",
+        ],
     );
     let tab = &app.automations;
     if let Some(why) = tab.unlisted() {
@@ -102,10 +100,7 @@ pub(super) fn automations(page: &mut Page, app: &App, t: &Theme, line: &Line) {
             AutomationSwitch::Off => t.muted,
             AutomationSwitch::Tripped => t.bad,
         };
-        page.line(
-            marked(t, &a.name, switch(a), style, picked, page.width()),
-            picked,
-        );
+        page.line(t, &a.name, &[(switch(a).to_string(), style)], picked);
     }
     let Some(a) = tab
         .shown()
@@ -114,66 +109,53 @@ pub(super) fn automations(page: &mut Page, app: &App, t: &Theme, line: &Line) {
     else {
         return;
     };
-    let width = page.width();
-    let mut rows = said(
-        &format!("{}, it starts {}.", clean(&a.when), clean(&starts(a))),
-        UNDER,
-        width,
-        t.text,
-    );
+    let what = format!("{}, it starts {}.", clean(&a.when), clean(&starts(a)));
+    let mut rows = page.said(&capitalized(&what), t.muted);
     if level == Level::Details {
         let file = format!("automations/{}.toml", clean(&a.name));
-        rows.extend(said(&file, UNDER, width, t.muted));
+        rows.extend(page.said(&file, t.muted));
     }
-    rows.extend(said(
+    rows.extend(page.said(
         "The Runs screen's automations tab shows what it did.",
-        UNDER,
-        width,
         t.muted,
     ));
     page.under(rows);
 }
 
-/// What Settings doesn't show, and the file to open for it: forge.toml
-/// for the default model and budgets, each bot's bot.toml for its model
-/// and permissions.
-pub(super) fn files(page: &mut Page, app: &App, t: &Theme, line: &Line) {
+/// `text` with its first letter a capital, to open a sentence.
+fn capitalized(text: &str) -> String {
+    let mut chars = text.chars();
+    chars.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(chars).collect()
+    })
+}
+
+/// What Settings doesn't show, and the file that holds it: forge.toml for
+/// the default model and budgets, each bot's bot.toml for its model and
+/// permissions; with details on, the keys in it. Settings can't change
+/// them.
+pub(super) fn files(page: &mut Page, app: &App, t: &Theme) {
     page.heading(
         t,
         "In the factory's files",
-        "Not shown here: open the file in the factory's folder to read or change them.",
+        &[
+            "The rest of the factory's settings, and the file that holds each. Edit them in the \
+           factory's folder; a change to permissions waits for your yes.",
+        ],
     );
-    let width = page.width();
-    let picked = *line == Line::Defaults;
-    page.line(
-        marked(
-            t,
-            "the default model and budgets",
-            "forge.toml",
-            t.text,
-            picked,
-            width,
-        ),
-        picked,
-    );
-    for b in &app.bots {
-        let picked = *line == Line::Bot(b.id.clone());
-        let name = format!("{}'s model and permissions", b.id);
-        let file = format!("bots/{}/bot.toml", b.id);
-        page.line(marked(t, &name, &file, t.text, picked, width), picked);
-    }
-    if app.details.level(Screen::Settings) == Level::Overview {
-        return;
-    }
-    // With details on, where in the file.
-    let said_of = match line {
-        Line::Defaults => "forge.toml: [defaults] model, and [budgets]".to_string(),
-        Line::Bot(id) => format!(
-            "bots/{id}/bot.toml: [model] model (forge.toml's [defaults] model if it names \
-             none) and [permissions]",
-            id = clean(id)
-        ),
-        _ => return,
+    let details = app.details.level(Screen::Settings) == Level::Details;
+    let (factory, bot) = if details {
+        (
+            "[defaults] model, [budgets]",
+            "[model] model, [permissions]",
+        )
+    } else {
+        ("default model, budgets", "model, permissions")
     };
-    page.under(said(&said_of, UNDER, width, t.muted));
+    let value = |text: String| -> [Value; 1] { [(text, t.text)] };
+    page.fixed(t, "the factory", &value(format!("forge.toml · {factory}")));
+    for b in &app.bots {
+        let file = format!("bots/{}/bot.toml · {bot}", clean(&b.id));
+        page.fixed(t, &b.id, &value(file));
+    }
 }

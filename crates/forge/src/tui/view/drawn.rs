@@ -1,10 +1,10 @@
 //! The chat and Waiting as whole screens, beside the sketch they're built
-//! from (DESIGN.md), and Settings, Files and a run's steps where they
-//! scroll. To look at
-//! them, all or one by its test's name:
+//! from (DESIGN.md), Files and a run's steps where they scroll, and
+//! Settings (`settings`). To look at them, all or one by its test's name:
 //!
 //! ```sh
 //! cargo test -p forge --locked --bin forge the_chat_screens_as_drawn -- --nocapture --test-threads 1
+//! cargo test -p forge --locked --bin forge the_settings_screens_as_drawn -- --nocapture --test-threads 1
 //! ```
 
 use super::tests::{app, buffer};
@@ -18,10 +18,6 @@ use crate::tui::files::FilesMsg;
 use crate::tui::files::tests::file;
 use crate::tui::keys::asks::tests::{ask, settle, show};
 use crate::tui::keys::tests::{crowded, press, run};
-use crate::tui::settings::Setting;
-use crate::tui::settings::lines::Line;
-use crate::tui::settings::lines::tests::{on_factory, select};
-use crate::tui::settings::tests::on_settings;
 use crate::tui::theme::Theme;
 use forge_proto::{
     ApprovalInfo, ArtifactKind, Ask, AskTarget, AskedWrite, DiffKind, DiffLine, FileOp, Keep,
@@ -31,6 +27,7 @@ use ratatui::buffer::Buffer;
 use ratatui::crossterm::event::KeyCode;
 use ratatui::style::Modifier;
 
+mod settings;
 mod words;
 
 const SAID: &str = "I found the cause. **Checks:**\n\
@@ -432,26 +429,6 @@ mod the_chat_screens_as_drawn {
         }
     }
 
-    /// Card #50: This Mac's last line brings into view the text that the
-    /// line after it has no room for.
-    #[test]
-    fn settings_while_it_loads() {
-        let mut app = on_settings();
-        select(&mut app, &Line::Mac(Setting::Sidebar));
-        for size in [SMALL_SIZE, (164, 40)] {
-            for drawn in print_whole("settings, This Mac's last line", &app, size) {
-                assert_in_order(&drawn, &["› the sidebar's width", "Loading the projects…"]);
-            }
-        }
-        select(&mut app, &Line::Defaults);
-        for size in [SMALL_SIZE, (164, 40)] {
-            for drawn in print_whole("settings, the line after", &app, size) {
-                let words = ["Loading the secrets…", "› the default model"];
-                assert_in_order(&drawn, &words);
-            }
-        }
-    }
-
     /// Card #65: the `/` menu, all of it and narrowed to `/new-channel`,
     /// which `/new` shows unpicked and `/new-ch` picked.
     #[test]
@@ -473,17 +450,6 @@ mod the_chat_screens_as_drawn {
         for size in [SMALL_SIZE, (130, 50)] {
             for drawn in print_whole("/new-channel ops, sent", &app, size) {
                 assert_in_order(&drawn, &["/new-channel needs a name and", "deploys and"]);
-            }
-        }
-    }
-
-    #[test]
-    fn settings_once_loaded() {
-        let mut app = on_factory();
-        select(&mut app, &Line::Project("docs".into()));
-        for size in [SMALL_SIZE, (164, 40)] {
-            for drawn in print_whole("settings, the last project", &app, size) {
-                assert_in_order(&drawn, &["Projects", "shop", "› docs"]);
             }
         }
     }

@@ -25,6 +25,8 @@ mod sidebar;
 mod text;
 mod waiting;
 
+pub use settings::Walk as SettingsWalk;
+
 use super::app::{App, Screen};
 use super::messages::Place;
 use super::theme::Theme;
@@ -77,6 +79,18 @@ pub fn steps_scroll(app: &App) -> bool {
 /// bottom, which then follows new steps.
 pub fn steps_paged(app: &App, down: bool) -> Option<usize> {
     runs::window(app, body(app)).and_then(|w| w.paged(down))
+}
+
+/// What `↓` (`down`) or `↑` does on the Settings screen as it's laid out
+/// now: move to the next line, or read on past rows no line stands on.
+pub fn settings_walk(app: &App, down: bool) -> SettingsWalk {
+    settings::walk(app, body(app), down)
+}
+
+/// Whether the Settings screen's selected line is on screen now, so that
+/// keys can act on it.
+pub fn settings_picked_shown(app: &App) -> bool {
+    settings::picked_shown(app, body(app))
 }
 
 /// The screen's body in the terminal as it is now.
