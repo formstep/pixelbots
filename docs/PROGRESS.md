@@ -769,6 +769,13 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     cursor is; the arrows, `home`/`end` and `alt` with an arrow move it; `alt+⏎`, or `\` then `⏎`,
     starts a new line in a message; `↑` with nothing written brings back the message you sent here
     before". A message may then have several lines, and a paste into one keeps its lines.
+  - §17.3's **The mouse**, now three things and "No click answers an ask, runs a command or starts a
+    bot", → "Everything but copying has a key too. The wheel scrolls the text it's over, and moves
+    through the list it's over as `↑`/`↓` do, never out of it. A click goes to a screen or tab, a
+    channel, a bot, a line of a list, a card (again to open it) or a place in what you're writing.
+    Dragging over text copies it, within the part of the screen it starts in; dragging the sidebar's
+    edge resizes it. No click answers an ask, runs a command, changes a setting or starts a bot.
+    `/mouse` gives the mouse back to the terminal until you run it again."
   - §13.1, before "Forge opens straight into `#all`" → "With no factory yet, Forge asks which code
     the bots work on and where the factory goes, and makes it: the Git checkout you started it in
     and `~/factories/<its name>` are filled in. It opens no folder that holds a factory already; it
@@ -1307,11 +1314,11 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 
 - **TUI polish, mouse and completion** (spec §6.2, §6.4, §6.5, §17.1–§17.4 reworded; accept
   or reword). Decide:
-  - *Mouse capture is on by default.* It's what lets you drag the sidebar's edge and scroll
-    with the wheel, but a plain drag no longer selects text in most terminals: hold `option`
-    (iTerm2, Terminal.app) or `shift`, or `/mouse` gives the mouse back until you run it
-    again. Say if you'd rather have it off by default, or remembered between sessions (the
-    dragged width and `/mouse` last only while the TUI is open).
+  - *Mouse capture is on by default.* It's what lets you click, scroll with the wheel and
+    drag the sidebar's edge. Dragging over text copies it, as the terminal would; `/mouse`
+    gives the mouse back, and is remembered on this Mac. With it off most terminals turn the
+    wheel into `↑`/`↓`, which bring back your old messages in the chat. Say if you'd rather
+    have it off by default.
   - *`!` completion reads your shell's history file* (`$HISTFILE`, else `~/.zsh_history` or
     `~/.bash_history`; the last 512 KiB, once, kept in memory). It can hold secrets: lines
     show only in the list above the composer when what you typed starts one, never go to

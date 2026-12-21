@@ -166,6 +166,7 @@ panel, and its text is on the card's text edge. What Forge says about the box st
 - Keep a bot's words in the box or under its name, so they can't pass for Forge's.
 - Give things of one kind the same space around them on every screen.
 - Leave at least one blank cell between two columns, whatever is in the first.
+- Keep a list still while what's picked in it is in view, so a row you point at stays there.
 
 **Don't**
 
