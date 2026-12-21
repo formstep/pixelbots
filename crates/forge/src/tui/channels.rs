@@ -51,6 +51,7 @@ impl App {
     ) -> Vec<Effect> {
         let name = &now.name;
         let said = match (change, &now.instructions) {
+            (ChannelChange::Remove {}, _) => return self.channel_removed(name),
             (ChannelChange::Instructions { .. }, Some(about)) => {
                 format!("#{name} is now for: {about}")
             }
@@ -69,6 +70,25 @@ impl App {
         self.note(&format!("{}. {KEPT}", said.trim_end_matches('.')));
         self.about.insert(now.name.clone(), now);
         Vec::new()
+    }
+
+    /// forged took the channel `name` out: no longer listed, and if it was
+    /// open, the chat goes to `#all`. Its messages are forgotten here; a
+    /// channel made again under its name loads them from forged.
+    fn channel_removed(&mut self, name: &str) -> Vec<Effect> {
+        self.channels.retain(|c| c != name);
+        self.about.remove(name);
+        self.logs.remove(name);
+        let effects = if self.current == name {
+            self.open("all")
+        } else {
+            Vec::new()
+        };
+        self.note(&format!(
+            "you removed #{name}. It's out of channels.toml, to commit with the factory. {}",
+            crate::cmd::channels::what_stays(name)
+        ));
+        effects
     }
 
     /// A change to the open channel, for forged to make; in a bot's chat
@@ -131,6 +151,19 @@ pub fn add(app: &mut App, args: &[&str]) -> Option<Vec<Effect>> {
 pub fn remove(app: &mut App, args: &[&str]) -> Option<Vec<Effect>> {
     let bots = bots(args)?;
     Some(app.change_here(ChannelChange::RemoveBots { bots }))
+}
+
+/// `/remove-channel <name>`: take a channel out, `#ops` or `ops`. forged
+/// refuses `#all`, a bot's chat and a channel an automation posts in, and
+/// says why.
+pub fn remove_channel(_: &mut App, args: &[&str]) -> Option<Vec<Effect>> {
+    let [name] = args else {
+        return None;
+    };
+    Some(vec![Effect::Request(Request::ChangeChannel {
+        name: name.strip_prefix('#').unwrap_or(name).to_string(),
+        change: ChannelChange::Remove {},
+    })])
 }
 
 /// A bot as you'd write it in chat, `@qa` or `qa`.
@@ -365,6 +398,110 @@ mod tests {
                 "{typed}"
             );
         }
+    }
+
+    #[test]
+    fn remove_channel_names_one_channel_with_or_without_a_hash() {
+        let mut app = App::default();
+        let remove = ChannelChange::Remove {};
+        for (typed, name) in [
+            ("remove-channel ops", "ops"),
+            ("remove-channel #ops", "ops"),
+            ("remove-channel @qa", "@qa"),
+            ("remove-channel all", "all"),
+        ] {
+            let effects = run(&mut app, typed);
+            assert_eq!(asked(&effects), Some((name, &remove)), "{typed}");
+        }
+        for typed in ["remove-channel", "remove-channel ops qa"] {
+            assert!(run(&mut app, typed).is_empty(), "{typed}");
+            assert_eq!(
+                app.entries().last().unwrap().text,
+                "usage: /remove-channel <name>"
+            );
+        }
+    }
+
+    /// The events forged sends for one removal (the scenario
+    /// `a_channel_removed_leaves_channels_toml_and_keeps_its_messages`): a
+    /// `factory.loaded` of the load after, and no event of the channel's.
+    #[test]
+    fn a_channel_removed_while_open_leaves_the_sidebar_and_the_chat_goes_to_all() {
+        let mut app = App::default();
+        app.update(Msg::ChannelMade(info("ops", &["ops", "qa"], None)));
+        app.update(Msg::ChannelMade(info("wins", &["qa"], None)));
+        app.open("ops");
+        let loaded = json!({ "snapshot": "cd34", "bots": 2, "channels": 2 });
+        let mut effects = app.update(event(3, "factory.loaded", "factory", loaded));
+        effects.extend(app.update(Msg::ChannelChanged {
+            now: info("ops", &["ops", "qa"], None),
+            change: ChannelChange::Remove {},
+        }));
+        assert_eq!(lists(&effects), 1, "{effects:?}");
+        assert_eq!(app.current, "all");
+        assert!(effects.contains(&Effect::Request(Request::LoadHistory("all".into()))));
+        assert_eq!(
+            app.channels,
+            ["all", "wins"],
+            "gone at once, before the list"
+        );
+        assert!(!app.about.contains_key("ops"));
+        assert_eq!(
+            app.entries().last().unwrap().text,
+            "you removed #ops. It's out of channels.toml, to commit with the factory. Its \
+             messages stay: a channel made again as #ops shows them to whoever is in it.",
+            "said in #all, where you are now"
+        );
+        // The list forged sends after doesn't bring it back.
+        app.update(Msg::Channels(vec![
+            info("all", &[], None),
+            info("wins", &["qa"], None),
+        ]));
+        assert_eq!(app.channels, ["all", "wins"]);
+    }
+
+    #[test]
+    fn a_channel_removed_elsewhere_leaves_you_where_you_are() {
+        let mut app = App::default();
+        app.update(Msg::ChannelMade(info("ops", &["ops", "qa"], None)));
+        app.update(Msg::ChannelMade(info("wins", &["qa"], None)));
+        let effects = app.update(Msg::ChannelChanged {
+            now: info("ops", &["ops", "qa"], None),
+            change: ChannelChange::Remove {},
+        });
+        assert!(effects.is_empty(), "{effects:?}");
+        assert_eq!(app.current, "wins");
+        assert_eq!(app.channels, ["all", "wins"]);
+        assert!(
+            app.entries()
+                .last()
+                .unwrap()
+                .text
+                .starts_with("you removed #ops.")
+        );
+    }
+
+    /// Forge keeps a removed channel's messages; made again, the channel
+    /// loads them from forged rather than showing what was open before.
+    #[test]
+    fn a_channel_made_again_loads_its_messages_from_forged() {
+        let mut app = App::default();
+        app.update(Msg::ChannelMade(info("ops", &["ops"], None)));
+        app.update(Msg::History {
+            channel: "ops".into(),
+            page: crate::tui::messages::tests::page("ops", 3, None),
+        });
+        assert!(app.open("ops").is_empty(), "loaded");
+        app.update(Msg::ChannelChanged {
+            now: info("ops", &["ops"], None),
+            change: ChannelChange::Remove {},
+        });
+        let effects = app.update(Msg::ChannelMade(info("ops", &["qa"], None)));
+        assert_eq!(app.current, "ops");
+        assert_eq!(
+            effects,
+            [Effect::Request(Request::LoadHistory("ops".into()))]
+        );
     }
 
     #[test]

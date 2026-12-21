@@ -3,11 +3,14 @@
 //! `/new-channel`): the checks, and the file's new text with the channel
 //! appended, so what was there keeps its layout and comments. Reading the
 //! files from disk is the loader's; writing one is the daemon's. Changing a
-//! channel that's there (its instructions, its bots) is in `change`.
+//! channel that's there (its instructions, its bots) is in `change`, and
+//! taking one out in `remove`.
 
 mod change;
+mod remove;
 
 pub use change::{ChangeError, Changed, ChannelChange, change_channel};
+pub use remove::{Removed, remove_channel};
 
 use super::load::{Issues, parse};
 use super::schema::{ChannelToml, ChannelsToml};

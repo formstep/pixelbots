@@ -27,7 +27,7 @@ fn a_channel_to_make_has_a_name_and_bots_and_nothing_else() {
 }
 
 #[test]
-fn a_channel_update_makes_one_change_of_the_three_and_nothing_else() {
+fn a_channel_update_makes_one_change_of_the_four_and_nothing_else() {
     let read = |v: serde_json::Value| serde_json::from_value::<ChannelUpdateParams>(v);
     let set = read(json!({
         "name": "ops", "change": { "kind": "instructions", "text": "Incidents." }
@@ -47,7 +47,19 @@ fn a_channel_update_makes_one_change_of_the_three_and_nothing_else() {
         }
     );
     read(json!({ "name": "ops", "change": { "kind": "remove_bots", "bots": ["qa"] } })).unwrap();
+    let remove = json!({ "name": "ops", "change": { "kind": "remove" } });
+    assert_eq!(
+        read(remove.clone()).unwrap().change,
+        ChannelChange::Remove {}
+    );
+    assert_eq!(
+        serde_json::to_value(read(remove.clone()).unwrap()).unwrap()["change"],
+        remove["change"],
+        "round trip"
+    );
     for bad in [
+        json!({ "name": "ops", "change": { "kind": "remove", "bots": ["qa"] } }),
+        json!({ "name": "ops", "change": "remove" }),
         json!({ "name": "ops" }),
         json!({ "change": { "kind": "instructions", "text": "x" } }),
         json!({ "name": "ops", "change": { "kind": "rename", "to": "x" } }),

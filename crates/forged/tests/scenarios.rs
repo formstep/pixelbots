@@ -36,6 +36,8 @@ mod card_refs;
 mod card_workflows;
 #[path = "scenarios/channel_changes.rs"]
 mod channel_changes;
+#[path = "scenarios/channel_removal.rs"]
+mod channel_removal;
 #[path = "scenarios/channels.rs"]
 mod channels;
 #[path = "scenarios/commands.rs"]

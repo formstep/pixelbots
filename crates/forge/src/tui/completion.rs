@@ -399,6 +399,37 @@ pub fn a_bot(app: &App, before: &[&str]) -> Vec<Item> {
     bots(app, before, |_| true)
 }
 
+/// The channels `/remove-channel` can take out: every channel but `#all`,
+/// and, as far as the Runs screen has listed them, those no automation
+/// posts in. forged refuses the rest anyway.
+pub fn channels_to_remove(app: &App, before: &[&str]) -> Vec<Item> {
+    if !before.is_empty() {
+        return Vec::new();
+    }
+    let automations = app.automations.list.iter().flat_map(|l| &l.automations);
+    let posted_in = |name: &str| {
+        automations
+            .clone()
+            .any(|a| a.channel.as_deref() == Some(name))
+    };
+    app.channels
+        .iter()
+        .filter(|name| *name != "all" && !posted_in(name))
+        .map(|name| Item {
+            from: 0,
+            insert: format!("{name} "),
+            label: format!("#{}", clean(name)),
+            about: app
+                .about
+                .get(name)
+                .and_then(|c| c.instructions.as_deref())
+                .map(clean)
+                .unwrap_or_default(),
+            kind: Kind::Word,
+        })
+        .collect()
+}
+
 /// The bots `/new-channel` can start with: after the channel's name, and
 /// before the ` : ` that starts what it's for.
 pub fn bots_for_a_channel(app: &App, before: &[&str]) -> Vec<Item> {
@@ -633,6 +664,38 @@ mod tests {
         app.composer = "/new-channel launch developer ".into();
         assert_eq!(labels(&app), ["lead"], "not a bot twice");
         app.composer = "/new-channel launch developer : for p".into();
+        assert_eq!(app.completion().map(|l| l.what), Some(What::Commands));
+    }
+
+    #[test]
+    fn remove_channel_offers_the_channels_it_can_take_out() {
+        let mut app = with_channels();
+        app.composer = "/remove-channel ".into();
+        assert_eq!(labels(&app), ["#ops"], "not #all, nor a bot's chat");
+        app.composer = "/remove-channel #o".into();
+        assert_eq!(labels(&app), ["#ops"]);
+        assert_eq!(press(&mut app, KeyCode::Tab), [], "tab fills it in");
+        assert_eq!(app.composer.text(), "/remove-channel ops ");
+        app.composer = "/remove-channel ops ".into();
+        assert_eq!(
+            app.completion().map(|l| l.what),
+            Some(What::Commands),
+            "one channel at a time"
+        );
+        // One an automation posts in, as the Runs screen listed it, stays.
+        let mut watch = crate::tui::settings::lines::tests::automation(
+            "watch",
+            forge_proto::AutomationSwitch::On,
+        );
+        watch.channel = Some("ops".into());
+        app.automations.list = Some(forge_proto::AutomationList {
+            host: None,
+            here: true,
+            this_mac: None,
+            paused_at_ms: None,
+            automations: vec![watch],
+        });
+        app.composer = "/remove-channel ".into();
         assert_eq!(app.completion().map(|l| l.what), Some(What::Commands));
     }
 

@@ -16,8 +16,8 @@ mod schema;
 mod skills;
 
 pub use channels::{
-    Added, ChangeError, Changed, ChannelChange, MAX_INSTRUCTIONS, NewChannelError, add_channel,
-    change_channel,
+    Added, ChangeError, Changed, ChannelChange, MAX_INSTRUCTIONS, NewChannelError, Removed,
+    add_channel, change_channel, remove_channel,
 };
 pub use duration::parse_duration;
 pub use grants::{GrantError, grant_in_bot_toml};

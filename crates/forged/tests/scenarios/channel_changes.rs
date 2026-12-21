@@ -383,7 +383,11 @@ async fn a_channel_isnt_changed_over_an_edit_that_waits_for_you() {
     let held = channel(&client, "incidents").await.expect("incidents");
     assert_eq!(held.instructions, None, "held until you trust it");
 
-    for change in [about("Incidents only."), add(&["lead"])] {
+    for change in [
+        about("Incidents only."),
+        add(&["lead"]),
+        ChannelChange::Remove {},
+    ] {
         let refused = update(&client, "incidents", change)
             .await
             .expect_err("not over a held change");

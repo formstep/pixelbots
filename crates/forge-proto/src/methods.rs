@@ -365,7 +365,7 @@ pub struct ChannelUpdateParams {
     pub change: ChannelChange,
 }
 
-/// The one thing a `channel.update` changes.
+/// The one thing a `channel.update` changes, or the channel taken out.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ChannelChange {
@@ -375,6 +375,14 @@ pub enum ChannelChange {
     AddBots { bots: Vec<String> },
     /// Bots to take out of it; one bot at least stays.
     RemoveBots { bots: Vec<String> },
+    /// Take the channel out of `channels.toml`; the answer is the channel
+    /// as it was. Its messages stay. A forged from before refuses it as
+    /// invalid params.
+    #[expect(
+        clippy::empty_enum_variants_with_brackets,
+        reason = "braced, serde refuses a field beside its kind; a unit variant takes any"
+    )]
+    Remove {},
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
