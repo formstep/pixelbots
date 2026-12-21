@@ -2,7 +2,9 @@
 //! appended to the factory's `channels.toml`, uncommitted until you commit
 //! it, and the factory is loaded again so the channel shows at once.
 //! `channel.update` (`/channel`) changes one that's there the same way:
-//! what it's for, or its bots.
+//! what it's for, or its bots; or takes it out (`/remove-channel`), unless
+//! it's `#all`, a bot's chat or one an automation posts in. Its messages
+//! stay in the store.
 //!
 //! A channel an installed template has is changed in the template's
 //! `channels.toml`, your copy of it (ADR 21); a new one goes in the
@@ -22,10 +24,12 @@
 
 use super::{Failure, admitting, factory_edit, host};
 use crate::daemon::Daemon;
+use crate::host::FactoryHost;
 use forge_core::automation::{Action, Automation};
 use forge_core::config::Factory;
 use forge_core::config::{
     ChangeError, ChannelChange, ChannelToml, NewChannelError, add_channel, change_channel,
+    remove_channel,
 };
 use forge_proto::{ChannelCreateParams, ChannelInfo, ChannelUpdateParams, code};
 use std::sync::Arc;
@@ -56,14 +60,9 @@ pub async fn update(daemon: &Arc<Daemon>, p: ChannelUpdateParams) -> Result<Chan
         forge_proto::ChannelChange::Instructions { text } => ChannelChange::Instructions(text),
         forge_proto::ChannelChange::AddBots { bots } => ChannelChange::Add(bots),
         forge_proto::ChannelChange::RemoveBots { bots } => ChannelChange::Remove(bots),
+        forge_proto::ChannelChange::Remove {} => return remove(daemon, &host, &p.name).await,
     };
-    // The file the channel is in as loaded; one that has moved since is
-    // refused as not there.
-    let file = host
-        .loaded()
-        .ok()
-        .and_then(|l| l.factory.channel(&p.name).map(ChannelToml::file))
-        .unwrap_or_else(|| FILE.to_string());
+    let file = file_of(&host, &p.name);
     let channel = factory_edit::change(daemon, &host, &file, None, |text, factory| {
         let changed =
             change_channel(text, &factory.bots, &p.name, &wanted).map_err(|e| unchanged(&e))?;
@@ -72,6 +71,53 @@ pub async fn update(daemon: &Arc<Daemon>, p: ChannelUpdateParams) -> Result<Chan
     })
     .await?;
     Ok(info(&channel))
+}
+
+/// Take the channel `name` out of the `channels.toml` it's in (spec §4.1,
+/// `/remove-channel`), unless an automation posts there; answer the
+/// channel as it was. Its messages stay in the store, so a channel made
+/// later under its name shows them again.
+async fn remove(
+    daemon: &Arc<Daemon>,
+    host: &FactoryHost,
+    name: &str,
+) -> Result<ChannelInfo, Failure> {
+    let file = file_of(host, name);
+    let channel = factory_edit::change(daemon, host, &file, None, |text, factory| {
+        let removed = remove_channel(text, &factory.bots, name).map_err(|e| unchanged(&e))?;
+        unused_by_automations(factory, name)?;
+        Ok((removed.text, removed.channel))
+    })
+    .await?;
+    Ok(info(&channel))
+}
+
+/// The file the channel `name` is in as loaded; the factory's for one that
+/// isn't, which refuses it as not there.
+fn file_of(host: &FactoryHost, name: &str) -> String {
+    host.loaded()
+        .ok()
+        .and_then(|l| l.factory.channel(name).map(ChannelToml::file))
+        .unwrap_or_else(|| FILE.to_string())
+}
+
+/// Refuse to take out the channel `name` while an automation posts there,
+/// naming its file: the factory wouldn't load without the channel.
+fn unused_by_automations(factory: &Factory, name: &str) -> Result<(), Failure> {
+    let posting = |a: &&Automation| a.channel.as_ref().is_some_and(|c| c.as_str() == name);
+    match factory.automations.values().find(posting) {
+        Some(a) => Err(Failure::new(
+            code::CONFLICT,
+            format!(
+                "the automation `{}` posts in #{name}; change its channel in {}automations/{}.toml \
+                 first",
+                a.name,
+                forge_core::template::top(a.template.as_ref()),
+                a.name
+            ),
+        )),
+        None => Ok(()),
+    }
 }
 
 /// Refuse `channel` as it would be if a bot an automation sends to it
@@ -129,8 +175,10 @@ fn unchanged(e: &ChangeError) -> Failure {
         | ChangeError::AlreadyIn(..)
         | ChangeError::NotIn(..)
         | ChangeError::LastBot(_)
-        | ChangeError::Everyone => code::CONFLICT,
-        ChangeError::Instructions(_)
+        | ChangeError::Everyone
+        | ChangeError::AllStays => code::CONFLICT,
+        ChangeError::BotsChat(_)
+        | ChangeError::Instructions(_)
         | ChangeError::NoBots
         | ChangeError::UnknownBot(_)
         | ChangeError::Repeated(_) => code::INVALID_PARAMS,

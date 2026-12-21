@@ -119,7 +119,9 @@ name = "retro"
 members = ["retro-bot"]
 ```
 
-`/new-channel`, `/add-bot`, `/remove-bot` and `/instructions` in the TUI change this file for you.
+`/new-channel`, `/add-bot`, `/remove-bot`, `/instructions` and `/remove-channel` in the TUI
+change this file for you. A channel you remove keeps its messages in Forge: make it again under
+its name and whoever is in it sees them.
 
 Bots leave each other notes and ask each other questions without you. A bot that writes
 `@developer` starts nothing: it waits in Waiting until you say yes. Its `@you` lands there too.

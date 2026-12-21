@@ -122,6 +122,10 @@ fn not_tools(ask: u64) -> Vec<(&'static str, Value)> {
                 "change": { "kind": "add_bots", "bots": ["lead"] }
             }),
         ),
+        (
+            method::CHANNEL_UPDATE,
+            json!({ "name": "incidents", "change": { "kind": "remove" } }),
+        ),
         (method::ME_SET, json!({ "handle": "developer-is-you" })),
         (method::ME_GET, Value::Null),
         (method::MESSAGE_SHARE, json!({ "id": "m" })),

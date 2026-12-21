@@ -263,6 +263,15 @@ pub const COMMANDS: &[Command] = &[
         run: |app, args| Some(channels::create(app, args)),
     },
     Command {
+        name: "remove-channel",
+        also: &[],
+        args: Args::Needs("name"),
+        about: "e.g. ops",
+        group: Group::Forge,
+        offers: Some(completion::channels_to_remove),
+        run: channels::remove_channel,
+    },
+    Command {
         name: "instructions",
         also: &[],
         args: Args::Text("what it's for"),
@@ -528,6 +537,7 @@ mod tests {
             let args: &[&str] = match command.name {
                 "resume" | "cancel" | "discard" => &["7"],
                 "new-channel" => &["ops", "ops"],
+                "remove-channel" => &["ops"],
                 "instructions" => &["Incidents."],
                 "add-bot" | "remove-bot" | "setup" => &["qa"],
                 "connect" => &["github"],
@@ -582,7 +592,10 @@ mod tests {
     fn the_palette_narrows_to_the_commands_a_word_starts() {
         let names = |word: &str| -> Vec<&str> { matching(word).iter().map(|c| c.name).collect() };
         assert_eq!(names("").len(), COMMANDS.len());
-        assert_eq!(names("r"), ["runs", "resume", "remove-bot"]);
+        assert_eq!(
+            names("r"),
+            ["runs", "resume", "remove-channel", "remove-bot"]
+        );
         assert_eq!(names("h"), ["help"]);
         assert_eq!(names("q"), ["quit"], "by another name too");
         assert_eq!(names("new"), ["new-card", "new-channel"]);

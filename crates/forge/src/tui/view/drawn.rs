@@ -454,6 +454,55 @@ mod the_chat_screens_as_drawn {
         }
     }
 
+    /// Card #69: `/remove-channel` in the `/` menu, unpicked (`/rem`) and
+    /// picked, the channels it offers, and what's said once the open
+    /// channel is removed and the chat is in `#all`.
+    #[test]
+    fn the_remove_channel_screens() {
+        use forge_proto::{ChannelChange, ChannelInfo};
+        let channel = |name: &str, about: Option<&str>| ChannelInfo {
+            name: name.into(),
+            members: vec!["developer".into()],
+            default_bot: None,
+            instructions: about.map(String::from),
+        };
+        let with_channels = || {
+            let mut app = app();
+            app.update(Msg::Channels(vec![
+                channel("all", None),
+                channel("ops", Some("Deploys and outages: what broke, who's on it.")),
+                channel("friday-wins", None),
+            ]));
+            app
+        };
+        for typed in ["/rem", "/remove-c", "/remove-channel "] {
+            let mut app = with_channels();
+            crate::tui::keys::tests::type_text(&mut app, typed);
+            for size in [SMALL_SIZE, (130, 50)] {
+                for drawn in print_whole(&format!("the palette, {typed}"), &app, size) {
+                    let row: &[&str] = match typed {
+                        "/remove-channel " => &["#ops", "Deploys and"],
+                        _ => &["/remove-channel name", "e.g. ops"],
+                    };
+                    let shown = |r: &&String| row.iter().all(|w| r.contains(w));
+                    assert!(drawn.iter().any(|r| shown(&r)), "{typed} at {size:?}");
+                }
+            }
+        }
+        let mut app = with_channels();
+        app.open("ops");
+        app.update(Msg::ChannelChanged {
+            now: channel("ops", None),
+            change: ChannelChange::Remove {},
+        });
+        for size in [SMALL_SIZE, (130, 50)] {
+            for drawn in print_whole("#ops removed while open", &app, size) {
+                assert_in_order(&drawn, &["you removed #ops", "whoever is in it."]);
+                assert!(!drawn.iter().any(|r| r.contains("# ops")), "not listed");
+            }
+        }
+    }
+
     /// Card #70: a run of 107 steps, six of them failed, at its newest,
     /// paged back once, and at its first step; always with its details.
     /// `failed`'s 107 steps, six of them failed.

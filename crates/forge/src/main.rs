@@ -51,7 +51,7 @@ enum Command {
         #[arg(long)]
         since: Option<i64>,
     },
-    /// The factory's channels: make one.
+    /// The factory's channels: make one, or take one out.
     #[command(subcommand)]
     Channel(cmd::channels::ChannelCommand),
     /// List recent runs.
@@ -222,6 +222,28 @@ mod tests {
         );
         let no_bots = Cli::try_parse_from(["forge", "channel", "create", "ops"]);
         assert!(no_bots.is_err(), "a channel needs one bot at least");
+    }
+
+    #[test]
+    fn channel_remove_takes_one_name() {
+        use super::{Cli, Command, cmd::channels::ChannelCommand};
+        use clap::Parser;
+        let cli = Cli::try_parse_from(["forge", "channel", "remove", "#ops"]).expect("a name");
+        let Some(Command::Channel(removed)) = cli.command else {
+            panic!("not a channel command");
+        };
+        assert_eq!(
+            removed,
+            ChannelCommand::Remove {
+                name: "#ops".into()
+            }
+        );
+        for words in [
+            &["forge", "channel", "remove"][..],
+            &["forge", "channel", "remove", "ops", "qa"],
+        ] {
+            assert!(Cli::try_parse_from(words).is_err(), "{words:?}");
+        }
     }
 
     /// Every `forge …` command a `sh` block of the user guide shows is one

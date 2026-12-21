@@ -691,7 +691,8 @@ async fn preview(
 }
 
 /// Change what a channel is for, or its bots (`/instructions`, `/add-bot`,
-/// `/remove-bot`).
+/// `/remove-bot`), or take it out (`/remove-channel`): a forged from
+/// before that refuses it, which is said plainly.
 async fn change_channel(
     client: &Client,
     factory: Option<String>,
@@ -703,8 +704,13 @@ async fn change_channel(
         name,
         change: change.clone(),
     };
-    let now = client.call(method::CHANNEL_UPDATE, params).await?;
-    Ok(Msg::ChannelChanged { now, change })
+    match client.call(method::CHANNEL_UPDATE, params).await {
+        Ok(now) => Ok(Msg::ChannelChanged { now, change }),
+        Err(e) if crate::cmd::channels::unknown_to_forged(&e) => {
+            Ok(Msg::Note(crate::cmd::channels::OLDER_FORGED.into()))
+        }
+        Err(e) => Err(e),
+    }
 }
 
 /// The newest runs.
