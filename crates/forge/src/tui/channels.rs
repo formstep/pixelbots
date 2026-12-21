@@ -170,17 +170,14 @@ pub fn remove(app: &mut App, args: &[&str]) -> Option<Vec<Effect>> {
     Some(app.change_here(ChannelChange::RemoveBots { bots }))
 }
 
-/// `/remove-channel <name>`: take a channel out, `#ops` or `ops`. forged
-/// refuses `#all`, a bot's chat and a channel an automation posts in, and
-/// says why.
-pub fn remove_channel(_: &mut App, args: &[&str]) -> Option<Vec<Effect>> {
+/// `/remove-channel <name>`: take a channel out, `#ops` or `ops`, once
+/// you've said yes to a warning. forged refuses `#all`, a bot's chat and a
+/// channel an automation posts in, and says why.
+pub fn remove_channel(app: &mut App, args: &[&str]) -> Option<Vec<Effect>> {
     let [name] = args else {
         return None;
     };
-    Some(vec![Effect::Request(Request::ChangeChannel {
-        name: name.strip_prefix('#').unwrap_or(name).to_string(),
-        change: ChannelChange::Remove {},
-    })])
+    Some(app.warn_of_channel(name.strip_prefix('#').unwrap_or(name)))
 }
 
 /// A bot as you'd write it in chat, `@qa` or `qa`.
@@ -198,6 +195,7 @@ mod tests {
     use crate::tui::app::{App, Effect, Msg, Request};
     use crate::tui::commands::run;
     use forge_proto::{ChannelChange, ChannelInfo, EventRecord};
+    use ratatui::crossterm::event::KeyCode;
     use serde_json::json;
 
     fn info(name: &str, members: &[&str], about: Option<&str>) -> ChannelInfo {
@@ -420,15 +418,17 @@ mod tests {
     #[test]
     fn remove_channel_names_one_channel_with_or_without_a_hash() {
         let mut app = App::default();
+        app.update(Msg::ChannelMade(info("ops", &["qa"], None)));
         let remove = ChannelChange::Remove {};
-        for (typed, name) in [
-            ("remove-channel ops", "ops"),
-            ("remove-channel #ops", "ops"),
-            ("remove-channel @qa", "@qa"),
-            ("remove-channel all", "all"),
-        ] {
+        // forged refuses these and says why, so there's nothing to warn of.
+        for (typed, name) in [("remove-channel @qa", "@qa"), ("remove-channel all", "all")] {
             let effects = run(&mut app, typed);
             assert_eq!(asked(&effects), Some((name, &remove)), "{typed}");
+        }
+        for typed in ["remove-channel ops", "remove-channel #ops"] {
+            assert!(run(&mut app, typed).is_empty(), "{typed}: it asks first");
+            let effects = app.key(KeyCode::Char('y').into());
+            assert_eq!(asked(&effects), Some(("ops", &remove)), "{typed}");
         }
         for typed in ["remove-channel", "remove-channel ops qa"] {
             assert!(run(&mut app, typed).is_empty(), "{typed}");

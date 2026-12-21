@@ -776,6 +776,10 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     Dragging over text copies it, within the part of the screen it starts in; dragging the sidebar's
     edge resizes it. No click answers an ask, runs a command, changes a setting or starts a bot.
     `/mouse` gives the mouse back to the terminal until you run it again."
+  - §17.3, after the table: "What can't be undone asks first, in a box over the page: what goes, what
+    stays, `y` for yes and any other key for no. `⏎`, a paste and the mouse never say yes." You asked
+    for it on 2026-12-21. `/remove-channel` and discarding a run (`d`, `/discard`: it deletes the
+    worktree the run had, with changes it hadn't committed) ask now; a memory and a secret already did.
   - §17.3, new: "Scrolled up, the chat says `↓ newer messages` on the rule above the composer; a click
     on it goes to the newest, and so does `end` while nothing is written."
   - §13.1, before "Forge opens straight into `#all`" → "With no factory yet, Forge asks which code

@@ -142,6 +142,8 @@ pub(super) fn screens() -> Vec<(&'static str, App)> {
         ("files", files),
         ("runs", on(Screen::Runs)),
         ("settings", on_factory()),
+        ("warning", crate::tui::dialog::tests::removing()),
+        ("warning-run", crate::tui::dialog::tests::discarding()),
         ("new-factory", new_factory::asked()),
         ("new-factory-refused", refused),
         ("first-launch", picked),

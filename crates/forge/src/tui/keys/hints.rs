@@ -5,6 +5,7 @@ use super::board;
 use super::mode::KeyMode;
 use crate::tui::app::{App, ComposerMode, Connection, Focus, RunsTab, Screen};
 use crate::tui::completion::What;
+use crate::tui::dialog::Dialog;
 use crate::tui::new_factory::{Field, Stage};
 use crate::tui::secrets::Item as SecretItem;
 use crate::tui::settings::Setting;
@@ -49,6 +50,7 @@ pub fn hints(app: &App) -> Vec<Hint> {
             keys.extend(fixed(&[("esc", "later")]));
             keys
         }
+        KeyMode::Warning => warning(app),
         KeyMode::NewFactory => new_factory(app),
         KeyMode::Install { settled } => install(app, settled),
         KeyMode::Launch { settled } => launch(app, settled),
@@ -73,6 +75,16 @@ pub fn hints(app: &App) -> Vec<Hint> {
     if let KeyMode::Navigating(_) = mode {
         keys.extend(fixed(&[("^q", "quit")]));
     }
+    keys
+}
+
+/// A warning's two answers.
+fn warning(app: &App) -> Vec<Hint> {
+    let mut keys = Vec::new();
+    if let Some(Dialog::Warning(warning)) = &app.dialog {
+        keys.extend(fixed(&[("y", warning.does)]));
+    }
+    keys.extend(fixed(&[("any other key", "keep it")]));
     keys
 }
 

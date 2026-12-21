@@ -9,6 +9,7 @@ mod board;
 mod card;
 mod chat;
 mod chrome;
+mod dialog;
 #[cfg(test)]
 mod drawn;
 mod field;
@@ -182,6 +183,14 @@ fn solid(buffer: &mut Buffer) {
 }
 
 fn draw_in(frame: &mut Frame<'_>, app: &App, t: &Theme) {
+    draw_page(frame, app, t);
+    if let Some(open) = &app.dialog {
+        let [_, _, body, _, _] = parts(frame.area());
+        dialog::dialog(frame, app, open, t, body);
+    }
+}
+
+fn draw_page(frame: &mut Frame<'_>, app: &App, t: &Theme) {
     app.spots.clear();
     // The TUI's own background, whatever the terminal's theme is.
     let area = frame.area();

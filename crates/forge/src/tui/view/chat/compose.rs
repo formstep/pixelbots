@@ -41,8 +41,9 @@ pub(super) fn compose(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect, r
     let blank = blank(room);
     // Nothing written, the keys are a card's or a form's while one is open.
     let form = app.card().is_some() || app.launch_form().is_some();
-    let typing =
-        app.focus == Focus::Typing && (!form || app.composer_mode() != ComposerMode::Empty);
+    let typing = app.dialog.is_none()
+        && app.focus == Focus::Typing
+        && (!form || app.composer_mode() != ComposerMode::Empty);
     let yours = if typing { t.accent } else { t.muted };
     let barred = |spans: Vec<Span<'static>>| {
         let bar = bar(MINE, yours).to_vec();

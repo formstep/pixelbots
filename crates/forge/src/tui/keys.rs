@@ -106,6 +106,10 @@ impl App {
 
     fn handle(&mut self, key: KeyEvent) -> Vec<Effect> {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        // What's asked over the page has every key but the one that quits.
+        if self.dialog.is_some() && !(ctrl && key.code == KeyCode::Char('q')) {
+            return self.key_in(self.key_mode(), key);
+        }
         // Keys that work everywhere.
         match key.code {
             KeyCode::Char('c') if ctrl => return self.stop_run(),
@@ -144,6 +148,7 @@ impl App {
             return Vec::new();
         }
         match mode {
+            KeyMode::Warning => self.warning_key(key),
             KeyMode::NewFactory => self.new_factory_key(key),
             KeyMode::AskEdit(id) => self.editing_key(key, id),
             KeyMode::Card { id, settled: true } => {

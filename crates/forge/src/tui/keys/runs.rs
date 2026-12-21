@@ -34,10 +34,7 @@ impl App {
                     .collect();
             }
             KeyCode::Char('d') => {
-                return selected
-                    .map(|n| Effect::Request(Request::Discard(n)))
-                    .into_iter()
-                    .collect();
+                return selected.map_or_else(Vec::new, |n| self.warn_of_discard(n));
             }
             _ => {}
         }

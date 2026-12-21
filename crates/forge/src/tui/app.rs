@@ -341,6 +341,8 @@ pub struct App {
     pub(super) laid: Laid,
     /// The text you're selecting with the mouse, or just did.
     pub(super) selection: Option<Selection>,
+    /// What's asked over the page, which has the keys while it is.
+    pub dialog: Option<super::dialog::Dialog>,
     /// Where the parts of the screen stand, as last drawn.
     pub(super) spots: Spots,
     /// Newest event seen; resubscribing starts after it.
@@ -421,6 +423,7 @@ impl Default for App {
             launch_offered: false,
             laid: Laid::default(),
             selection: None,
+            dialog: None,
             spots: Spots::default(),
             completing: Completing::default(),
             handle: None,
@@ -615,6 +618,8 @@ impl App {
     /// settling, if the terminal has room for one.
     pub fn drawn(&mut self, at: Instant) {
         let room = self.panes.height >= CARD_HEIGHT;
+        // A dialog over it hides it: it settles once that's gone.
+        let room = room && self.dialog.is_none();
         let card = self.card().filter(|_| room).map(|a| a.id);
         self.asks.drawn(card, at);
         // The form settles as a card does, from when it's first drawn

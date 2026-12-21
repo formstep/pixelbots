@@ -16,6 +16,7 @@ mod commands;
 mod completion;
 mod composer;
 mod details;
+mod dialog;
 mod editor;
 mod files;
 mod first_launch;

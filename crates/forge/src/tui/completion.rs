@@ -604,8 +604,9 @@ mod tests {
         assert_eq!(app.composer.text(), "/discard ");
         press(&mut app, KeyCode::Tab);
         assert_eq!(app.composer.text(), "/discard 3 ");
+        assert!(press(&mut app, KeyCode::Enter).is_empty(), "it asks first");
         assert_eq!(
-            press(&mut app, KeyCode::Enter),
+            press(&mut app, KeyCode::Char('y')),
             [Effect::Request(Request::Discard(3))]
         );
 

@@ -7,6 +7,8 @@ use crate::tui::completion::What;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KeyMode {
+    /// Asked over the page before something goes: `y` or not.
+    Warning,
     /// Editing an ask's command in the composer.
     AskEdit(u64),
     /// An ask's card in the chat (spec §17.3, focused card). It takes the
@@ -45,6 +47,9 @@ impl KeyMode {
 impl App {
     /// The mode the keys are in now.
     pub fn key_mode(&self) -> KeyMode {
+        if let Some(dialog) = &self.dialog {
+            return dialog.mode();
+        }
         if let ComposerMode::AskEdit(id) = self.composer_mode() {
             return KeyMode::AskEdit(id);
         }
@@ -341,6 +346,8 @@ mod tests {
 
     /// An app in every mode the keys can be in, and on every screen.
     pub(super) const FIXTURES: &[Fixture] = &[
+        ("a warning", crate::tui::dialog::tests::removing),
+        ("a warning on runs", crate::tui::dialog::tests::discarding),
         ("typing, empty", with_bots),
         ("typing, a message", || {
             let mut app = with_bots();
@@ -764,6 +771,7 @@ mod tests {
         assert!(has(|m| matches!(m, KeyMode::AskEdit(_))));
         assert!(has(|m| matches!(m, KeyMode::Card { settled: true, .. })));
         assert!(has(|m| matches!(m, KeyMode::Card { settled: false, .. })));
+        assert!(has(|m| *m == KeyMode::Warning));
         assert!(has(|m| *m == KeyMode::NewFactory));
         assert!(has(|m| matches!(m, KeyMode::Launch { settled: true })));
         assert!(has(|m| matches!(m, KeyMode::Launch { settled: false })));

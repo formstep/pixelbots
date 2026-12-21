@@ -46,7 +46,10 @@ impl App {
         let mode = self.key_mode();
         // What you're writing or confirming on a page stays before you
         // until a key ends it.
-        if matches!(mode, KeyMode::Entering(_) | KeyMode::AskEdit(_)) {
+        if matches!(
+            mode,
+            KeyMode::Entering(_) | KeyMode::AskEdit(_) | KeyMode::Warning
+        ) {
             return Vec::new();
         }
         let Some(target) = self.spots.at(at) else {

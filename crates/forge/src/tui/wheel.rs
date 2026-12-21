@@ -49,7 +49,7 @@ impl App {
         let by = turn.notches;
         self.selection_over();
         match self.key_mode() {
-            KeyMode::NewFactory | KeyMode::Entering(_) => return Vec::new(),
+            KeyMode::Warning | KeyMode::NewFactory | KeyMode::Entering(_) => return Vec::new(),
             KeyMode::Install { .. } => {
                 self.scroll_install(by * NOTCH);
                 return Vec::new();

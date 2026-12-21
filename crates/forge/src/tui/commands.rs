@@ -206,7 +206,7 @@ pub const COMMANDS: &[Command] = &[
         about: "discard an interrupted run",
         group: Group::Runs,
         offers: Some(completion::interrupted_runs),
-        run: |_, args| on_run(args, Request::Discard),
+        run: |app, args| Some(app.warn_of_discard(run_number(args)?)),
     },
     Command {
         name: "automations",
@@ -509,8 +509,11 @@ fn mouse(app: &mut App) -> Vec<Effect> {
 
 /// `request` for the run `args` names: `7` or `#7`.
 fn on_run(args: &[&str], request: fn(u64) -> Request) -> Option<Vec<Effect>> {
-    let number = args.first()?.trim_start_matches('#').parse().ok()?;
-    Some(vec![Effect::Request(request(number))])
+    Some(vec![Effect::Request(request(run_number(args)?))])
+}
+
+fn run_number(args: &[&str]) -> Option<u64> {
+    args.first()?.trim_start_matches('#').parse().ok()
 }
 
 /// `/git` lists the snapshots; `/git restore <n>` puts one back.
@@ -572,7 +575,10 @@ mod tests {
             app.screen = Screen::Files;
             let effects = command.run(&mut app, args);
             let note = app.entries().last().map(|e| e.text.clone());
-            let did = !effects.is_empty() || app.screen != Screen::Files || note.is_some();
+            let did = !effects.is_empty()
+                || app.screen != Screen::Files
+                || app.dialog.is_some()
+                || note.is_some();
             assert!(did, "{}: does nothing", command.name);
             assert!(
                 !note.is_some_and(|n| n.starts_with("usage:")),

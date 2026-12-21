@@ -150,6 +150,12 @@ impl Spots {
         let mut from_top = panes.iter().rev();
         from_top.find(|(area, _)| area.contains(at)).copied()
     }
+
+    /// The place of the pane drawn last, over the others.
+    #[cfg(test)]
+    pub fn last_pane(&self) -> Option<Rect> {
+        self.panes.borrow().last().map(|(area, _)| *area)
+    }
 }
 
 #[cfg(test)]
