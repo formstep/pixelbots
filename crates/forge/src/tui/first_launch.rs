@@ -190,7 +190,7 @@ impl App {
     /// elsewhere), a form opened for none has nothing left to ask.
     pub(crate) fn bots_loaded(&mut self, bots: Vec<BotInfo>) -> Vec<Effect> {
         self.bots = bots;
-        if self.bots.is_empty() && !self.launch_offered {
+        if self.bots.is_empty() && !self.launch_offered && !self.making_factory() {
             self.launch_offered = true;
             return self.open_launch();
         }

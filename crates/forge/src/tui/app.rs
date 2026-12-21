@@ -15,6 +15,7 @@ use super::install::{InstallForm, TemplateCall, TemplateMsg};
 use super::log::EventLog;
 use super::memory::{MemoryCall, MemoryEdit, MemoryTab};
 use super::messages::{ChannelLog, Page, Place};
+use super::new_factory::{Made, NewFactory, Plan};
 use super::panes::Panes;
 pub use super::screens::{Focus, RunsTab, Screen};
 use super::secrets::{SecretCall, SecretsMsg, SecretsPage};
@@ -22,6 +23,7 @@ use super::settings::Settings;
 use super::setups::{SetupCall, SetupMsg};
 use super::waiting::Selection;
 use crate::replies::{Replies, Stream};
+use forge::folders::Here;
 use forge_proto::{
     ApprovalInfo, BotInfo, ChannelChange, ChannelInfo, Check, EventRecord, GrantScope, MemoryList,
     MessageInfo, PostPreview, ProjectInfo, RunChanged, RunDelta, RunDetail, RunStatus, RunSummary,
@@ -48,11 +50,6 @@ pub enum Connection {
     /// (several are registered and none was named, or the one named isn't).
     Refused(String),
 }
-
-/// What a first launch with no factory says, once.
-pub const WELCOME: &str = "Welcome to Forge. Its bots work in a factory: a folder that says \
-    who they are and what they may do, kept apart from your code. To make one, run `forge \
-    factory init ~/factories/<name>` in a terminal; it opens here.";
 
 /// Something the runtime should do for the app.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -158,6 +155,10 @@ pub enum Request {
     Doctor,
     /// Share a message hidden from bots with them.
     Share(String),
+    /// Make a factory, where there's none yet.
+    NewFactory(Plan),
+    /// Have bots work on the code in a folder (`/link-project`).
+    LinkProject(PathBuf),
     /// Make a channel (`/new-channel`).
     NewChannel {
         name: String,
@@ -197,8 +198,11 @@ pub enum Msg {
         factory: String,
     },
     Disconnected,
-    /// forged answers, but no factory is registered.
-    NoFactory,
+    /// forged answers, but no factory is registered; where you are is what
+    /// Forge suggests one from.
+    NoFactory(Here),
+    /// What came of making one.
+    FactoryMade(Made),
     /// forged answers, but won't serve a factory here, and says why.
     Refused(String),
     Event(EventRecord),
@@ -347,6 +351,8 @@ pub struct App {
     pub files: FilesTab,
     /// `/install`'s form, while it's open.
     pub install: Option<InstallForm>,
+    /// What Forge asks while there's no factory.
+    pub new_factory: Option<NewFactory>,
     /// First launch's form, while it's open.
     pub launch: Option<LaunchForm>,
     /// First launch's form opened by itself once: it doesn't again.
@@ -402,6 +408,7 @@ impl Default for App {
             secrets: SecretsPage::default(),
             files: FilesTab::default(),
             install: None,
+            new_factory: None,
             launch: None,
             launch_offered: false,
             completing: Completing::default(),
@@ -423,7 +430,8 @@ impl App {
                 self.connection = Connection::Lost;
                 Vec::new()
             }
-            Msg::NoFactory => self.unserved(Connection::NoFactory, WELCOME),
+            Msg::NoFactory(here) => self.no_factory(here),
+            Msg::FactoryMade(made) => self.factory_made(made),
             Msg::Refused(why) => {
                 let text = format!("forge: {why}");
                 self.unserved(Connection::Refused(why), &text)
@@ -567,6 +575,7 @@ impl App {
     /// forged answered: load everything that shows.
     fn connected(&mut self, daemon: String, factory: String) -> Vec<Effect> {
         self.connection = Connection::Connected { daemon, factory };
+        self.factory_open();
         // Replies cut off by a restart end with the run's events; the asks
         // are loaded again, unanswered ones with cards.
         self.replies.reconnected();

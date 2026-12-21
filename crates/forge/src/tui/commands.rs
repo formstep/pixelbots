@@ -9,6 +9,7 @@
 use super::app::{App, Effect, Focus, Request, Screen};
 use super::channels;
 use super::completion::{self, Offers};
+use super::projects;
 
 /// The palette's groups, in spec §6.4's order. Groups whose commands
 /// arrive later aren't here yet.
@@ -251,6 +252,15 @@ pub const COMMANDS: &[Command] = &[
         group: Group::Forge,
         offers: None,
         run: |app, _| Some(app.share_here()),
+    },
+    Command {
+        name: "link-project",
+        also: &[],
+        args: Args::Needs("folder"),
+        about: "your code's folder, for bots to work on",
+        group: Group::Forge,
+        offers: None,
+        run: |app, args| Some(projects::link(app, args)),
     },
     Command {
         name: "new-channel",

@@ -2,6 +2,8 @@
 //! one RPC, and its answer comes back to the app as a [`Msg`]. Nothing
 //! here draws or reads a key; the connection itself is the runtime's.
 
+mod projects;
+
 use super::activity;
 use super::app::{Msg, Request};
 use super::automations::{AutomationCall, AutomationsMsg};
@@ -40,6 +42,12 @@ pub(super) async fn perform(
     session: Arc<Session>,
     tx: mpsc::UnboundedSender<Input>,
 ) {
+    if let Request::NewFactory(plan) = request {
+        let _ = tx.send(Input::App(Msg::FactoryMade(
+            projects::make_factory(plan).await,
+        )));
+        return;
+    }
     let Some(client) = session.client() else {
         let _ = tx.send(Input::App(unsent(&request)));
         return;
@@ -282,6 +290,9 @@ async fn call(
             Msg::Log { search, events }
         }
         Request::Board(call) => Msg::Board(board(client, factory, call).await),
+        // Made on a connection of its own, by [`perform`].
+        Request::NewFactory(_) => return Ok(None),
+        Request::LinkProject(folder) => projects::linked(client, factory, &folder).await,
         Request::NewChannel {
             name,
             bots,

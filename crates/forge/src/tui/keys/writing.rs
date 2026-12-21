@@ -3,10 +3,10 @@
 //! before. `composer` says what each does to the text.
 
 use crate::tui::app::App;
-use crate::tui::composer::{Composer, Step};
+use crate::tui::composer::{Composer, Edit, Step};
 use crate::tui::messages::Author;
 use crate::tui::view;
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::crossterm::event::{KeyEvent, KeyModifiers};
 
 /// Which of your messages is before or after the one in the composer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -19,25 +19,12 @@ impl App {
     /// A key that changes the text or moves in it, the same whatever the
     /// composer holds.
     pub(super) fn write(&mut self, key: KeyEvent) {
-        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
-        let alt = key.modifiers.contains(KeyModifiers::ALT);
-        let step = |one, word| if ctrl || alt { word } else { one };
-        match key.code {
-            KeyCode::Left => self.composer.go(step(Step::Left, Step::WordLeft)),
-            KeyCode::Right => self.composer.go(step(Step::Right, Step::WordRight)),
-            KeyCode::Home => self.composer.go(Step::Home),
-            KeyCode::End => self.composer.go(Step::End),
-            KeyCode::Backspace => self.composer.delete(step(Step::Left, Step::WordLeft)),
-            KeyCode::Delete => self.composer.delete(step(Step::Right, Step::WordRight)),
-            KeyCode::Char('a') if ctrl => self.composer.go(Step::Home),
-            KeyCode::Char('e') if ctrl => self.composer.go(Step::End),
-            KeyCode::Char('w') if ctrl => self.composer.delete(Step::WordLeft),
-            KeyCode::Char('u') if ctrl => self.composer.clear(),
-            // What Terminal.app and iTerm2 send for option and an arrow.
-            KeyCode::Char('b') if alt => self.composer.go(Step::WordLeft),
-            KeyCode::Char('f') if alt => self.composer.go(Step::WordRight),
-            KeyCode::Char(c) if !ctrl => self.composer.push(c),
-            _ => {}
+        match Edit::of(key) {
+            Some(Edit::Go(step)) => self.composer.go(step),
+            Some(Edit::Delete(step)) => self.composer.delete(step),
+            Some(Edit::Clear) => self.composer.clear(),
+            Some(Edit::Write(c)) => self.composer.push(c),
+            None => {}
         }
     }
 

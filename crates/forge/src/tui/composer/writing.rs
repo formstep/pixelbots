@@ -1,9 +1,11 @@
 //! A text being written: its letters and where in them you are. How it's
 //! laid out in rows is here too, since `↑` and `↓` move by the rows you
-//! see: the view draws the same ones. Which keys do what is `keys`'.
+//! see: the view draws the same ones. So are the keys that change it, the
+//! same wherever you write.
 
 use forge::columns::{drawn, wide};
 use forge::text::one_line;
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use std::ops::Range;
 
 /// Letters, and the place in them where the next one goes.
@@ -24,6 +26,42 @@ pub enum Step {
     /// To the start or the end of the line: up to the line break.
     Home,
     End,
+}
+
+/// A change to a text, or a move in it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Edit {
+    Go(Step),
+    /// Take away what's between the cursor and where the step leads.
+    Delete(Step),
+    Clear,
+    Write(char),
+}
+
+impl Edit {
+    /// What `key` does to the text you're writing, if it's one of its keys.
+    pub fn of(key: KeyEvent) -> Option<Self> {
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let alt = key.modifiers.contains(KeyModifiers::ALT);
+        let step = |one, word| if ctrl || alt { word } else { one };
+        Some(match key.code {
+            KeyCode::Left => Self::Go(step(Step::Left, Step::WordLeft)),
+            KeyCode::Right => Self::Go(step(Step::Right, Step::WordRight)),
+            KeyCode::Home => Self::Go(Step::Home),
+            KeyCode::End => Self::Go(Step::End),
+            KeyCode::Backspace => Self::Delete(step(Step::Left, Step::WordLeft)),
+            KeyCode::Delete => Self::Delete(step(Step::Right, Step::WordRight)),
+            KeyCode::Char('a') if ctrl => Self::Go(Step::Home),
+            KeyCode::Char('e') if ctrl => Self::Go(Step::End),
+            KeyCode::Char('w') if ctrl => Self::Delete(Step::WordLeft),
+            KeyCode::Char('u') if ctrl => Self::Clear,
+            // What Terminal.app and iTerm2 send for option and an arrow.
+            KeyCode::Char('b') if alt => Self::Go(Step::WordLeft),
+            KeyCode::Char('f') if alt => Self::Go(Step::WordRight),
+            KeyCode::Char(c) if !ctrl => Self::Write(c),
+            _ => return None,
+        })
+    }
 }
 
 /// What a line break in the text does to its rows.
@@ -85,6 +123,15 @@ impl Writing {
 
     pub fn go(&mut self, step: Step) {
         self.at = self.after(step);
+    }
+
+    pub fn edit(&mut self, edit: Edit) {
+        match edit {
+            Edit::Go(step) => self.go(step),
+            Edit::Delete(step) => self.delete(step),
+            Edit::Clear => *self = Self::default(),
+            Edit::Write(c) => self.insert(c),
+        }
     }
 
     /// Where `step` leads from the cursor.

@@ -66,11 +66,7 @@ pub(super) fn board(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     title_line(frame, app, t, inside(title));
     match (&b.info, &app.connection) {
         (None, Connection::Lost) => {
-            let text = "Forge's background service isn't running; `forge daemon start` starts it";
-            paint(frame, inside(body), &[Row::text(0, text, t.muted)]);
-        }
-        (None, Connection::NoFactory) => {
-            let text = "no factory yet; `forge factory init ~/factories/<name>` makes one";
+            let text = "Forge stopped, and is starting again. The board comes back with it.";
             paint(frame, inside(body), &[Row::text(0, text, t.muted)]);
         }
         (None, Connection::Refused(why)) => {

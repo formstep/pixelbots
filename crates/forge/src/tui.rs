@@ -25,8 +25,10 @@ mod markup;
 mod memory;
 mod messages;
 mod mouse;
+mod new_factory;
 mod notices;
 mod panes;
+mod projects;
 mod screens;
 mod secrets;
 mod settings;
@@ -39,6 +41,7 @@ mod waiting;
 use crate::launch;
 use app::{App, Editing, Effect, Msg, Request};
 use forge::Client;
+use forge::folders::Here;
 use forge_proto::{
     DaemonStatus, FactoryParams, PostResult, ProjectInfo, ShellRecordParams, SubscribeParams,
     SubscribeResult, method, notify,
@@ -686,7 +689,7 @@ fn subscribe_failed(e: forge::ClientError, status: Option<&DaemonStatus>) -> Vec
 /// registered yet (its status lists none), or it can't tell which.
 fn unserved(why: String, status: Option<&DaemonStatus>) -> Msg {
     match status {
-        Some(s) if s.factories.is_empty() => Msg::NoFactory,
+        Some(s) if s.factories.is_empty() => Msg::NoFactory(Here::now()),
         _ => Msg::Refused(why),
     }
 }
@@ -708,7 +711,7 @@ mod tests {
         let none = status(serde_json::json!([]));
         assert!(matches!(
             unserved("why".into(), Some(&none)),
-            Msg::NoFactory
+            Msg::NoFactory(_)
         ));
         let one = status(
             serde_json::json!([{ "id": "acme", "name": "acme", "path": "/f",

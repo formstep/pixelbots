@@ -138,10 +138,7 @@ pub async fn factory(
             bots,
         } => {
             let path = absolute(&folder)?;
-            let base = path
-                .file_name()
-                .map(|n| n.to_string_lossy().to_lowercase().replace([' ', '_'], "-"))
-                .unwrap_or_default();
+            let base = forge::folders::id_of(&path).unwrap_or_default();
             let params = InitParams {
                 id: id.unwrap_or_else(|| base.clone()),
                 name: name.unwrap_or(base),

@@ -16,6 +16,8 @@ pub enum KeyMode {
     /// `/install`'s form in the chat: like a card, it takes the keys once
     /// its preview has been on screen long enough to be seen.
     Install { settled: bool },
+    /// Writing the folders of the first factory, in the chat's place.
+    NewFactory,
     /// First launch's form in the chat, the same way.
     Launch { settled: bool },
     /// Writing in the composer with the completion list open.
@@ -45,6 +47,9 @@ impl App {
     pub fn key_mode(&self) -> KeyMode {
         if let ComposerMode::AskEdit(id) = self.composer_mode() {
             return KeyMode::AskEdit(id);
+        }
+        if self.new_factory_form().is_some() && self.focus == Focus::Typing {
+            return KeyMode::NewFactory;
         }
         if self.install_form().is_some() {
             return KeyMode::Install {
@@ -76,6 +81,7 @@ impl App {
                 None => KeyMode::Typing(self.composer_mode()),
             },
             Focus::Navigating => KeyMode::Navigating(self.screen),
+            Focus::Within if self.nothing_to_show() => KeyMode::Navigating(self.screen),
             Focus::Within if self.entering() => KeyMode::Entering(self.screen),
             Focus::Within => KeyMode::Within(self.screen),
         }
@@ -115,6 +121,7 @@ mod tests {
     use crate::tui::keys::hints;
     use crate::tui::keys::tests::{press, run, type_text, with_bots};
     use crate::tui::memory::tests::{listed, memory};
+    use crate::tui::new_factory::tests::{asked, naming};
     use crate::tui::secrets::tests::on_secrets;
     use crate::tui::settings::Setting;
     use crate::tui::settings::lines::Line;
@@ -549,6 +556,23 @@ mod tests {
             press(&mut app, KeyCode::Char('p'));
             app
         }),
+        ("no factory yet", asked),
+        ("no factory yet, naming its folder", naming),
+        ("no factory yet, being made", || {
+            let mut app = naming();
+            press(&mut app, KeyCode::Enter);
+            app
+        }),
+        ("no factory yet, on the board", || {
+            let mut app = asked();
+            app.show(Screen::Board, Focus::Within);
+            app
+        }),
+        ("no factory yet, around the screens", || {
+            let mut app = asked();
+            press(&mut app, KeyCode::Esc);
+            app
+        }),
         ("first launch, asking to read", asking),
         ("first launch, not yet seen", || {
             let mut app = asking();
@@ -711,6 +735,7 @@ mod tests {
             "deleting a secret",
             "editing an ask's command",
             "a permission ask",
+            "no factory yet",
             "first launch, your answer",
         ];
         for (name, fixture) in FIXTURES.iter().filter(|(n, _)| fixtures.contains(n)) {
@@ -739,6 +764,7 @@ mod tests {
         assert!(has(|m| matches!(m, KeyMode::AskEdit(_))));
         assert!(has(|m| matches!(m, KeyMode::Card { settled: true, .. })));
         assert!(has(|m| matches!(m, KeyMode::Card { settled: false, .. })));
+        assert!(has(|m| *m == KeyMode::NewFactory));
         assert!(has(|m| matches!(m, KeyMode::Launch { settled: true })));
         assert!(has(|m| matches!(m, KeyMode::Launch { settled: false })));
         assert!(has(|m| matches!(m, KeyMode::Completing(What::Commands))));

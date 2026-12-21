@@ -68,26 +68,16 @@ fn take(app: &mut App, got: &[Got<'_>], seq: &mut i64) {
     }
 }
 
-/// With no factory forged answers but serves nothing, and the runtime
-/// retries: the welcome says once how to make one, and isn't an outage.
+/// forged that won't serve a factory here isn't an outage, and says why
+/// once, however often the runtime tries.
 #[test]
-fn a_first_launch_without_a_factory_says_how_to_make_one_once() {
+fn a_refusal_is_said_once_and_connecting_ends_it() {
     let mut app = App::default();
-    for _ in 0..3 {
-        app.update(Msg::NoFactory);
-    }
-    let shown: Vec<&str> = app.entries().iter().map(|e| e.text.as_str()).collect();
-    assert_eq!(shown, [WELCOME]);
-    assert_eq!(app.connection, Connection::NoFactory);
-
     for why in ["several factories", "several factories", "no factory `x`"] {
         app.update(Msg::Refused(why.into()));
     }
     let shown: Vec<&str> = app.entries().iter().map(|e| e.text.as_str()).collect();
-    assert_eq!(
-        shown,
-        [WELCOME, "forge: several factories", "forge: no factory `x`"]
-    );
+    assert_eq!(shown, ["forge: several factories", "forge: no factory `x`"]);
 
     app.update(Msg::Connected {
         daemon: "0.1.0".into(),

@@ -3,8 +3,9 @@
 
 use super::board;
 use super::mode::KeyMode;
-use crate::tui::app::{App, ComposerMode, RunsTab, Screen};
+use crate::tui::app::{App, ComposerMode, Connection, RunsTab, Screen};
 use crate::tui::completion::What;
+use crate::tui::new_factory::{Field, Stage};
 use crate::tui::secrets::Item as SecretItem;
 use crate::tui::settings::Setting;
 use crate::tui::settings::lines::Line;
@@ -46,10 +47,12 @@ pub fn hints(app: &App) -> Vec<Hint> {
             keys.extend(fixed(&[("esc", "later")]));
             keys
         }
+        KeyMode::NewFactory => new_factory(app),
         KeyMode::Install { settled } => install(app, settled),
         KeyMode::Launch { settled } => launch(app, settled),
         KeyMode::Completing(what) => completing(app, what),
         KeyMode::Typing(composer) => typing(app, composer),
+        KeyMode::Navigating(_) if app.connection == Connection::NoFactory => no_factory(app),
         KeyMode::Navigating(screen) => navigating(screen, app.chat_bot().is_some()),
         KeyMode::Within(screen) | KeyMode::Entering(screen) => match screen {
             Screen::Board => board::hints(app),
@@ -273,6 +276,32 @@ fn install(app: &App, settled: bool) -> Vec<Hint> {
     }
     keys.push(("esc", "cancel"));
     fixed(&keys)
+}
+
+/// Around the screens with no factory: the chat asks for one, Settings has
+/// the app's own look, and the others have nothing to step into.
+fn no_factory(app: &App) -> Vec<Hint> {
+    let mut keys = vec![("←/→", "screens")];
+    match app.screen {
+        Screen::Chat => keys.push(("⏎", "make a factory")),
+        Screen::Settings => keys.push(("↓", "settings")),
+        _ => {}
+    }
+    fixed(&keys)
+}
+
+/// The folders of the first factory: `⏎` goes from one to the next, and
+/// from the last has it made.
+fn new_factory(app: &App) -> Vec<Hint> {
+    let Some(form) = app.new_factory_form() else {
+        return Vec::new();
+    };
+    let [enter, other] = match (form.stage, form.field) {
+        (Stage::Making | Stage::Made, _) => return fixed(&[("esc", "screens")]),
+        (Stage::Asking, Field::Project) => [("⏎", "next"), ("tab", "the factory")],
+        (Stage::Asking, Field::Factory) => [("⏎", "make the factory"), ("tab", "your code")],
+    };
+    fixed(&[enter, other, ("esc", "screens")])
 }
 
 /// First launch's form: `y`/`n` to its question, your answer, then the

@@ -6,7 +6,7 @@ mod writing;
 
 use forge_proto::PlannedRun;
 use std::ops::Range;
-pub use writing::{Breaks, Step, Writing};
+pub use writing::{Breaks, Edit, Step, Writing};
 
 /// The composer's text and what it is for.
 #[derive(Debug, Clone, PartialEq)]

@@ -5,6 +5,8 @@
 
 use super::*;
 use crate::tui::first_launch::tests as launch;
+use crate::tui::new_factory::tests as new_factory;
+use crate::tui::new_factory::{Field, Made};
 use crate::tui::settings::lines::tests::on_factory;
 use ratatui::style::Color;
 use std::fmt::Write as _;
@@ -114,6 +116,13 @@ fn screens() -> Vec<(&'static str, App)> {
     let mut card = on(Screen::Board);
     card.board.column = 2;
     crate::tui::view::board::tests::open_with(&mut card, REPORT);
+    let mut refused = new_factory::naming();
+    refused.update(Msg::FactoryMade(Made::Refused(
+        Field::Factory,
+        "There's a factory in ~/factories/shop already. To open it, run `forge factory \
+         register ~/factories/shop` in a terminal; for a new one, name another folder."
+            .into(),
+    )));
     vec![
         ("chat", talked()),
         ("chat-details", detailed(talked())),
@@ -129,6 +138,8 @@ fn screens() -> Vec<(&'static str, App)> {
         ("files", files),
         ("runs", on(Screen::Runs)),
         ("settings", on_factory()),
+        ("new-factory", new_factory::asked()),
+        ("new-factory-refused", refused),
         ("first-launch", launch::asking()),
     ]
 }

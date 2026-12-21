@@ -16,6 +16,7 @@ mod first_launch;
 mod install;
 mod log;
 mod memory;
+mod new_factory;
 mod palette;
 mod rows;
 mod runs;
@@ -28,6 +29,7 @@ mod words;
 
 pub use settings::Walk as SettingsWalk;
 
+use self::rows::Row;
 use super::app::{App, Screen};
 use super::messages::Place;
 use super::theme::Theme;
@@ -164,6 +166,21 @@ fn draw_in(frame: &mut Frame<'_>, app: &App, t: &Theme) {
     let [header, under, body, over, footer] = parts(area);
     chrome::header(frame, app, t, header, under);
     chrome::footer(frame, app, t, over, footer);
+    if app.nothing_to_show() {
+        let pad = u16::from(body.height >= ROOMY);
+        let mut rows = vec![Row::blank(); usize::from(pad)];
+        rows.push(Row::text(MARGIN, "No factory yet.", t.strong));
+        rows.push(Row::text(
+            MARGIN,
+            "The chat asks what it needs to make one.",
+            t.muted,
+        ));
+        rows::paint(frame, body, &rows);
+        return;
+    }
+    if let Some(form) = app.new_factory_form() {
+        return new_factory::new_factory(frame, app, form, t, body);
+    }
     match app.screen {
         Screen::Chat => chat::chat(frame, app, t, body),
         Screen::Board => board::board(frame, app, t, body),
@@ -671,7 +688,7 @@ pub(crate) mod tests {
     #[test]
     fn no_factory_yet_isnt_shown_as_a_lost_daemon() {
         let mut app = App::default();
-        app.update(Msg::NoFactory);
+        app.update(Msg::NoFactory(crate::tui::new_factory::tests::in_shop()));
         let text = screen(&app, 80, 24);
         let footer = text.lines().last().unwrap();
         assert!(footer.ends_with("○ no factory yet"), "{footer}");

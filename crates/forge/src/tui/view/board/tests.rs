@@ -339,7 +339,7 @@ fn the_board_says_when_its_loading_empty_or_forged_is_down() {
     app.screen = Screen::Board;
     assert!(screen(&app, 90, 26).contains("loading the board…"));
     app.update(Msg::Disconnected);
-    assert!(screen(&app, 90, 26).contains("`forge daemon start` starts it"));
+    assert!(screen(&app, 90, 26).contains("Forge stopped, and is starting again."));
     app.update(Msg::Board(BoardMsg::Loaded(BoardInfo {
         project: None,
         cards: Vec::new(),
