@@ -8,7 +8,7 @@
 use super::Theme;
 use super::rows::Row;
 use super::text::{tail_cut, tilde_home, wrap_styled};
-use crate::tui::app::{App, Screen};
+use crate::tui::app::App;
 use forge::asks::{
     Act, Answer, Proposed, ProposedKind, answers, given_words, trust_words, whole_text, write_words,
 };
@@ -28,6 +28,11 @@ const PAD: u16 = 2;
 const WIDEST: u16 = 102;
 /// The column of an answer's key, and the gap before what it does.
 const KEY: usize = 3;
+/// Before the answer you've picked, in the columns inside the card's edge.
+const PICKED: &str = "› ";
+/// Before what an ask wants, in the same columns: what waits on you has
+/// this sign everywhere.
+const WAITS: &str = "◆ ";
 
 /// How much room the card has: with blank lines around its parts, or none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -89,6 +94,8 @@ struct Card<'t> {
     /// be shown, what goes before them is left out, not cut: no part of a
     /// rule a bot's words make stands alone above them.
     answers: Option<usize>,
+    /// The answer you've picked, before `⏎` gives it.
+    picked: Option<Act>,
     rule: Rule,
 }
 
@@ -103,6 +110,7 @@ impl<'t> Card<'t> {
             stays: 0,
             extra: None,
             answers: None,
+            picked: None,
             rule: Rule::InSight,
         }
     }
@@ -136,14 +144,41 @@ impl<'t> Card<'t> {
     fn answers(&mut self, ask: &Ask) {
         self.answers = Some(self.rows.len());
         let t = self.t;
-        for (i, a) in answers(ask).into_iter().filter(Answer::offered).enumerate() {
+        for (i, a) in answers(ask).iter().filter(|a| a.offered()).enumerate() {
             let style = if i == 0 { t.accent } else { t.muted };
-            self.keyed(&a.key().to_string(), style, &[(&a.label, t.text)]);
+            self.answer(a, style, &[(&a.label, t.text)]);
         }
     }
 
-    /// An answer: its key, then what it does, wrapped beside the key.
-    /// Without a key, what's said of the answer above, under its words.
+    /// An answer: its key, then what it does, wrapped beside the key. The
+    /// one you've picked is lit across the card.
+    fn answer(&mut self, answer: &Answer, key_style: Style, parts: &[(&str, Style)]) {
+        let from = self.rows.len();
+        self.keyed(&answer.key().to_string(), key_style, parts);
+        if self.picked != Some(answer.act) {
+            return;
+        }
+        let (t, width) = (self.t, self.width);
+        for (i, row) in self.rows[from..].iter_mut().enumerate() {
+            let mut lit = std::mem::take(row).fill(0, width, t.picked);
+            if i == 0 {
+                lit = lit.marked(PICKED, t.accent);
+            }
+            *row = lit;
+        }
+    }
+
+    /// What an ask wants, in bold, after the sign that it waits on you.
+    fn title(&mut self, title: &str) {
+        let from = self.rows.len();
+        self.text(&[(title, self.t.strong)]);
+        if let Some(row) = self.rows.get_mut(from) {
+            *row = std::mem::take(row).marked(WAITS, self.t.accent);
+        }
+    }
+
+    /// `key`, then what it does, wrapped beside it. Without a key, what's
+    /// said of the answer above, under its words.
     fn keyed(&mut self, key: &str, key_style: Style, parts: &[(&str, Style)]) {
         let key = Span::styled(format!("{key:<KEY$}"), key_style);
         self.wrapped(Some(key), parts);
@@ -362,6 +397,7 @@ fn built<'t>(
 ) -> Card<'t> {
     let mut card = Card::new(t, width, room);
     card.rule = rule;
+    card.picked = app.asks.picked(a.id);
     card.gap();
     match &a.ask {
         Ask::Permission(p) => permission(&mut card, app, a, p),
@@ -524,7 +560,7 @@ fn proposed(card: &mut Card<'_>, a: &ApprovalInfo, p: &Proposed<'_>) {
         ),
     };
     let t = card.t;
-    card.text(&[(&p.title(), t.strong)]);
+    card.title(&p.title());
     if p.tainted {
         card.text(&[
             (p.file, t.muted),
@@ -597,9 +633,13 @@ fn permission(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, p: &PermissionAs
     let run = a.run.and_then(|n| app.runs.iter().find(|r| r.number == n));
     let as_you = run.is_some_and(|r| r.mode == "interactive") && p.works_as_the_run();
     let edited = app.edit_for(a.id).is_some();
+    let as_whom = match &p.target {
+        AskTarget::Command { .. } => "runs as you on this Mac",
+        _ => "as you",
+    };
     let context = [
         (!where_.is_empty()).then_some(where_.as_str()),
-        as_you.then_some("as you"),
+        as_you.then_some(as_whom),
         edited.then_some("edited by you"),
     ];
     let context = context
@@ -607,7 +647,7 @@ fn permission(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, p: &PermissionAs
         .flatten()
         .collect::<Vec<_>>()
         .join(" · ");
-    card.text(&[(&title, t.strong)]);
+    card.title(&title);
     card.gap();
     match &p.target {
         // The folder may be one a bot named, and a secret's command is in
@@ -706,19 +746,20 @@ fn permission_answers(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, p: &Perm
     };
     card.gap();
     card.answers = Some(card.rows.len());
-    for answer in answers(&a.ask).into_iter().filter(Answer::offered) {
-        let key = answer.key().to_string();
+    // In Waiting it's answered as asked: a command is edited where it was
+    // asked.
+    for answer in app.answers_shown(&a.ask) {
         let label = answer.label.as_ref();
         match answer.act {
             Act::Answer(GrantScope::Run) => {
-                card.keyed(
-                    &key,
+                card.answer(
+                    &answer,
                     t.accent,
                     &[(label, t.text), (" · recommended", t.accent)],
                 );
             }
-            Act::Answer(GrantScope::Mac) => card.keyed(
-                &key,
+            Act::Answer(GrantScope::Mac) => card.answer(
+                &answer,
                 t.muted,
                 &[
                     ("always allow ", t.text),
@@ -726,22 +767,19 @@ fn permission_answers(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, p: &Perm
                     (&format!(" for {bot}, on this Mac"), t.text),
                 ],
             ),
-            Act::Answer(GrantScope::Team) => card.keyed(
-                &key,
+            Act::Answer(GrantScope::Team) => card.answer(
+                &answer,
                 t.muted,
                 &[
                     (label, t.text),
                     (&format!(" · proposes {bot}'s bot.toml"), t.muted),
                 ],
             ),
-            // Waiting answers it as asked; its command is edited where it
-            // was asked.
-            Act::Edit if app.screen == Screen::Waiting => {}
             Act::Edit => {
                 card.extra = Some(card.rows.len());
-                card.keyed(&key, t.muted, &[("edit the command first", t.text)]);
+                card.answer(&answer, t.muted, &[("edit the command first", t.text)]);
             }
-            Act::Answer(_) => card.keyed(&key, t.muted, &[(label, t.text)]),
+            Act::Answer(_) => card.answer(&answer, t.muted, &[(label, t.text)]),
         }
         if answer.act == Act::Answer(GrantScope::Once)
             && let Keep::OnlyOnce(why) = &p.keep
@@ -757,7 +795,7 @@ fn permission_answers(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, p: &Perm
 fn proposal(card: &mut Card<'_>, ask: &Ask, p: &ProposalAsk) {
     let t = card.t;
     let title = format!("{} proposes a rule for the team", p.bot);
-    card.text(&[(&title, t.strong)]);
+    card.title(&title);
     card.text(&[(&p.file, t.muted)]);
     card.gap();
     for rule in &p.rules {
@@ -779,7 +817,7 @@ fn budget(card: &mut Card<'_>, a: &ApprovalInfo, b: &BudgetAsk) {
 /// The head of an ask answered `y` or `n`: its title, and a warning under
 /// it if there's one.
 fn about(card: &mut Card<'_>, title: &str, warn: Option<&str>) {
-    card.text(&[(title, card.t.strong)]);
+    card.title(title);
     if let Some(warn) = warn {
         card.text(&[(warn, card.t.bad)]);
     }

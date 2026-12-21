@@ -749,6 +749,9 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   - §17.4, after "the message's text starts under the name", add "Messages one bot writes in one run,
     with nothing between them, stand under one name until 5 minutes have passed; with details on,
     each has its own."
+  - §17.3, "a question, permission ask or approval takes the keys until answered or dismissed" → add
+    "`↑`/`↓` pick one of its answers (`tab` in Waiting, whose arrows move its list) and `⏎` gives the
+    one picked; none is picked at first; each answer's own key works as before".
   - From designer's sketch (card #78), not built, yours to choose: lines of at most 80 columns
     instead of 100 (code and tables keep 100), a fainter `│` before a bot's words, and a `tainted`
     mark on the messages a bot wrote after reading outside content (this one changes `forge-proto`).

@@ -195,13 +195,13 @@ const PLAIN: &str = r#"│   ✢ developer 01:00 · run #1
 │     forge 01:00 · run #1 ended
 │
 │
-│     developer wants to run a command it isn't allowed yet
+│   ◆ developer wants to run a command it isn't allowed yet
 │
 │   │ $ cargo test --workspace --locked
 │   │ in /code/shop
 │   │ reason: check the fix
 │
-│     as you
+│     runs as you on this Mac
 │
 │     1  allow once
 │     2  allow for this run · recommended
@@ -227,13 +227,13 @@ const COLOR: &str = r"│   │ • see #61 and #61
 const COLOR_ASK: &str = r"│     forge 01:00 · run #1 ended
 │
 │
-│     developer wants to run a command it isn't allowed yet
+│   ◆ developer wants to run a command it isn't allowed yet
 │
 │     $ cargo test --workspace --locked
 │     in /code/shop
 │     reason: check the fix
 │
-│     as you
+│     runs as you on this Mac
 │
 │     1  allow once";
 
@@ -255,16 +255,16 @@ const FOLD: &str = r"│   │ │ }
 │
 │
 │
-│     developer wants to run a command it isn't allowed yet";
+│   ◆ developer wants to run a command it isn't allowed yet";
 
 const SMALL: &str = r"│     forge 01:00 · run #1 ended
 │
-│     developer wants to run a command it isn't
+│   ◆ developer wants to run a command it isn't
 │     allowed yet
 │     $ cargo test --workspace --locked
 │     in /code/shop
 │     reason: check the fix
-│     as you
+│     runs as you on this Mac
 │     1  allow once
 │     2  allow for this run · recommended
 │     3  always allow `cargo test …` for
@@ -291,7 +291,7 @@ const SMALL_FOLDED: &str = r"│   ▌ Fix the flaky checkout test, see #61
 │
 │     forge 01:00 · run #1 ended";
 
-const FILE: &str = r"│     developer wants to write a file it isn't allowed to yet
+const FILE: &str = r"│   ◆ developer wants to write a file it isn't allowed to yet
 │
 │   │ write src/checkout/retry.rs
 │   │
@@ -315,7 +315,7 @@ const FILE: &str = r"│     developer wants to write a file it isn't allowed to
 │";
 
 const SMALL_FILE: &str = r"│
-│     developer wants to write a file it isn't
+│   ◆ developer wants to write a file it isn't
 │     allowed to yet
 │     write src/checkout/retry.rs
 │       12   fn retry() {

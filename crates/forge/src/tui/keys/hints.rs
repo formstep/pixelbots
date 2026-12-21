@@ -33,10 +33,15 @@ pub fn hints(app: &App) -> Vec<Hint> {
     let mut keys = match mode {
         KeyMode::AskEdit(_) => fixed(&[("⏎", "keep edit"), ("esc", "drop edit")]),
         KeyMode::Card { .. } => {
-            let mut keys = app
-                .card()
-                .map(|card| answers(&card.ask))
-                .unwrap_or_default();
+            let mut keys = match app.focus_mode() {
+                // Arrows move around there: the card's own come after ⏎.
+                KeyMode::Navigating(_) => fixed(&[("⏎", "pick an answer")]),
+                _ => fixed(&[("↑/↓", "pick")]),
+            };
+            if let Some(card) = app.card() {
+                keys.extend(giving(app, card.id));
+                keys.extend(answers(&card.ask));
+            }
             keys.extend(fixed(&[("esc", "later")]));
             keys
         }
@@ -379,11 +384,15 @@ fn waiting(app: &App) -> Vec<Hint> {
     match (app.waiting_selected(), app.card()) {
         (Some(Item::Run(_)), _) => keys.extend(fixed(&[("r", "resume"), ("d", "discard")])),
         // A command is edited where it was asked, not here.
-        (Some(Item::Ask(_)), Some(card)) => keys.extend(
-            answers(&card.ask)
-                .into_iter()
-                .filter(|(k, _)| k != "e" || !matches!(card.ask, Ask::Permission(_))),
-        ),
+        (Some(Item::Ask(_)), Some(card)) => {
+            keys.extend(fixed(&[("tab", "pick")]));
+            keys.extend(giving(app, card.id));
+            keys.extend(
+                answers(&card.ask)
+                    .into_iter()
+                    .filter(|(k, _)| k != "e" || !matches!(card.ask, Ask::Permission(_))),
+            );
+        }
         _ => {}
     }
     if app.waiting_selected().is_some() {
@@ -391,6 +400,15 @@ fn waiting(app: &App) -> Vec<Hint> {
     }
     keys.extend(fixed(&[("esc", "back to the chat")]));
     keys
+}
+
+/// `⏎`, once you've picked an answer in ask `id`'s card: the card shows
+/// which.
+fn giving(app: &App, id: u64) -> Vec<Hint> {
+    match app.asks.picked(id) {
+        Some(_) => fixed(&[("⏎", "give it")]),
+        None => Vec::new(),
+    }
 }
 
 /// The answers an ask takes (see [`forge::asks::answers`]), each by its

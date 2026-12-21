@@ -139,8 +139,10 @@ about the box stands outside it.
 - **Tool call:** a muted verb in a column of 9 cells, then what it acted on: `propose  term Order`,
   `call     github create_issue`. Folded, one muted line under the words, edits first:
   `· 2 edits · 3 commands · 4 reads · 1 failed`, or `· 9 steps · 1 failed` where that doesn't fit.
-- **Ask card:** the head, in bold; the box with the exact command and folder; the facts (`as you`);
-  the answers, each by its key, `e` too.
+- **Ask card:** the head, in bold after `◆`, the sign of what waits; the box with the exact command
+  and folder; the facts (`runs as you on this Mac`); the answers, each by its key, `e` too. `↑/↓`
+  pick an answer, marked `›` and lit across the card, and `⏎` gives it. None is picked at first, so
+  a `⏎` meant for something else answers nothing.
 - **Status:** a glyph and a word, the same pair everywhere.
 - **Spark:** made from the bot's id; spins while it works, still otherwise.
 

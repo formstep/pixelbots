@@ -343,7 +343,8 @@ mod tests {
         press(&mut app, KeyCode::Up);
         settle(&mut app);
         assert!(
-            hint_line(&app).starts_with("↑/↓ item · 1–4 allow · y allow for this run · n deny"),
+            hint_line(&app)
+                .starts_with("↑/↓ item · tab pick · 1–4 allow · y allow for this run · n deny"),
             "{}",
             hint_line(&app)
         );
@@ -368,7 +369,7 @@ mod tests {
         press(&mut app, KeyCode::Down);
         settle(&mut app);
         assert!(
-            hint_line(&app).starts_with("↑/↓ item · y start it · n start nothing"),
+            hint_line(&app).starts_with("↑/↓ item · tab pick · y start it · n start nothing"),
             "{}",
             hint_line(&app)
         );
@@ -405,7 +406,8 @@ mod tests {
         press(&mut app, KeyCode::Up);
         settle(&mut app);
         assert!(
-            hint_line(&app).starts_with("↑/↓ item · y accept it · e edit it first · n reject it"),
+            hint_line(&app)
+                .starts_with("↑/↓ item · tab pick · y accept it · e edit it first · n reject it"),
             "{}",
             hint_line(&app)
         );
@@ -421,7 +423,7 @@ mod tests {
         press(&mut app, KeyCode::Up);
         settle(&mut app);
         assert!(
-            hint_line(&app).starts_with("↑/↓ item · y accept it · n reject it"),
+            hint_line(&app).starts_with("↑/↓ item · tab pick · y accept it · n reject it"),
             "{}",
             hint_line(&app)
         );

@@ -2,6 +2,7 @@
 //! or the row a list is on gets its background. A paragraph can't do it,
 //! because a background must reach past the text to the block's edge.
 
+use forge::columns::wide;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
@@ -31,7 +32,18 @@ impl Row {
         }
     }
 
-    /// One span of text after `indent` blank columns.
+    /// The row with `mark` in its first columns, which are blank: its
+    /// indent.
+    #[must_use]
+    pub fn marked(mut self, mark: &str, style: Style) -> Self {
+        let indent = self.line.spans.first().map_or(0, |s| s.content.len());
+        let rest = indent.saturating_sub(wide(mark));
+        let mark = Span::styled(mark.to_string(), style);
+        let blanks = Span::raw(" ".repeat(rest));
+        self.line.spans.splice(..1, [mark, blanks]);
+        self
+    }
+
     /// A line as it is.
     pub fn line(line: Line<'static>) -> Self {
         Self {
@@ -40,6 +52,7 @@ impl Row {
         }
     }
 
+    /// One span of text after `indent` blank columns.
     pub fn text(indent: u16, text: impl Into<String>, style: Style) -> Self {
         Self::new(indent, vec![Span::styled(text.into(), style)])
     }

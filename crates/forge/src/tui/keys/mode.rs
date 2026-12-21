@@ -574,8 +574,12 @@ mod tests {
     }
 
     /// Hints that name a key which, in that state, does nothing yet: `⏎`
-    /// says what it will do once you've written something.
-    const SAID_AHEAD: &[(&str, &str)] = &[("typing, empty", "⏎")];
+    /// says what it will do once you've written something, and a card just
+    /// drawn what its arrows do a moment later, so the footer doesn't jump.
+    const SAID_AHEAD: &[(&str, &str)] = &[
+        ("typing, empty", "⏎"),
+        ("a permission ask not yet seen", "↑/↓"),
+    ];
 
     #[test]
     fn every_key_the_footer_names_does_something() {

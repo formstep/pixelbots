@@ -1,7 +1,9 @@
 //! The asks waiting on you, and what you did with each so far (spec §8.4,
 //! §17.3): put it off, answered it and wait for forged's reply, or edited
-//! its command. One place, so whatever goes with an ask goes when it does.
+//! its command, or picked an answer. One place, so whatever goes with an ask
+//! goes when it does.
 
+use forge::asks::Act;
 use forge_proto::{ApprovalInfo, Ask, AskTarget, PermissionAsk};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -24,6 +26,9 @@ pub struct Asks {
     /// Your edited command for an ask, used by the answer you pick next;
     /// kept until the ask is gone, so a refused answer loses no edit.
     edit: Option<(u64, String)>,
+    /// The answer you're on in an ask's card, before `⏎` gives it. There's
+    /// none until you pick one, so no `⏎` typed for something else answers.
+    picked: Option<(u64, Act)>,
     /// The card last drawn, and when it first was.
     shown: Option<(u64, Instant)>,
 }
@@ -66,11 +71,13 @@ impl Asks {
     /// esc: its card goes; it waits under Waiting.
     pub fn put_off(&mut self, id: u64) {
         self.held.insert(id, Held::Later);
+        self.picked = None;
     }
 
     /// You answered it: its card goes until forged replies.
     pub fn answer(&mut self, id: u64) {
         self.held.insert(id, Held::Answering);
+        self.picked = None;
     }
 
     /// forged refused your answer: the ask is yours again.
@@ -111,11 +118,38 @@ impl Asks {
             })) if line.trim() == command
         );
         self.edit = (!command.is_empty() && !as_asked).then_some((id, command));
+        // What you picked was for the command as it stood.
+        self.picked = None;
+    }
+
+    /// The answer you've picked in ask `id`'s card, if you have.
+    pub fn picked(&self, id: u64) -> Option<Act> {
+        self.picked
+            .filter(|(ask, _)| *ask == id)
+            .map(|(_, act)| act)
+    }
+
+    /// Move the pick in ask `id`'s card `by` of its `answers`, stopping at
+    /// the ends; the first move lands on the end it comes from.
+    pub fn pick(&mut self, id: u64, answers: &[Act], by: isize) {
+        let Some(last) = answers.len().checked_sub(1) else {
+            return;
+        };
+        let here = self.picked(id);
+        let here = here.and_then(|act| answers.iter().position(|a| *a == act));
+        let next = match here {
+            Some(here) => here.saturating_add_signed(by).min(last),
+            None if by < 0 => last,
+            None => 0,
+        };
+        self.picked = Some((id, answers[next]));
     }
 
     /// The screen was drawn at `at` with `card` on it: a card first shown
     /// now starts settling.
     pub fn drawn(&mut self, card: Option<u64>, at: Instant) {
+        // A pick lasts while its card is on screen.
+        self.picked = self.picked.filter(|(id, _)| card == Some(*id));
         self.shown = match (self.shown, card) {
             (Some((shown, since)), Some(id)) if shown == id => Some((shown, since)),
             (_, Some(id)) => Some((id, at)),
