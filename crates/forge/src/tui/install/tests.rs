@@ -510,8 +510,9 @@ fn a_narrowing_the_template_cant_be_installed_with_keeps_what_you_read() {
         screen.contains("Your change to bot-0's permissions wasn't taken"),
         "{screen}"
     );
+    let said = crate::tui::view::tests::flat(&screen);
     assert!(
-        screen.contains("mcp server `slack` isn't in mcp/servers.toml"),
+        said.contains("mcp server `slack` isn't in mcp/servers.toml"),
         "{screen}"
     );
     settle(&mut app);

@@ -72,7 +72,9 @@ or "this is output".
   row, the thin dividers.
 
 Every row of a bot's words starts with a muted `│` in the marks' column, with color and without;
-nothing of Forge's or the person's has one there. With `NO_COLOR` there is no color at all,
+nothing of Forge's or the person's has one there. Every row of what the person wrote starts with a
+thick `▌` there, in the accent, on a panel; nothing else has that. What a `!` command printed is on
+the same panel without the bar: they didn't write it. With `NO_COLOR` there is no color at all,
 backgrounds included. Every difference must survive that: bold, a glyph, a word, a `│` edge or
 reversed video carries it. There, a code block and an ask's box, which a background marks in color,
 get a `│` edge of their own.
@@ -103,10 +105,12 @@ keys are lower case. `·` joins short facts on a line, `…` marks a cut, `⋯` 
 Space is counted in cells across and rows down.
 
 - **One left edge.** Text in a pane starts on one column, an ask's text too. Marks (a bot's spark,
-  `#`, `›`) hang in the 2 cells before it.
-- **The chat** has a margin of 3 cells on each side. One blank row stands between blocks: a message,
-  what was done, Forge's notices, the ask. Nothing inside a block is spaced but a fenced block, a
-  table's rows where one wraps, and what a bot spaced itself. Above the oldest loaded message, 3
+  `#`, `›`, the person's `▌`) hang in the 2 cells before it.
+- **The chat** has a margin of 3 cells on each side. One blank row stands between blocks: a message
+  with what was done under it, Forge's notices, the ask. A bot's messages in one run stand under one
+  name until someone else speaks or 5 minutes pass; with details on, each has its own. Inside a
+  message one blank row stands around a fenced block, above a heading and wherever the bot left some;
+  a table's rows are spaced where one wraps. Above the oldest loaded message, 3
   rows are held for what's said of older ones, its words at the bottom: a longer reason grows up
   into them, so the messages never move.
 - **A card** starts in the marks' columns, with 2 cells inside each side, and is at most 102 cells
@@ -133,7 +137,8 @@ about the box stands outside it.
   columns. Cells wrap in their column. Where the columns can't fit, each row is stacked: a muted
   label, then its value.
 - **Tool call:** a muted verb in a column of 9 cells, then what it acted on: `propose  term Order`,
-  `call     github create_issue`. Folded, one line: `· 4 steps · 1 failed`.
+  `call     github create_issue`. Folded, one muted line under the words, edits first:
+  `· 2 edits · 3 commands · 4 reads · 1 failed`, or `· 9 steps · 1 failed` where that doesn't fit.
 - **Ask card:** the head, in bold; the box with the exact command and folder; the facts (`as you`);
   the answers, each by its key, `e` too.
 - **Status:** a glyph and a word, the same pair everywhere.

@@ -70,9 +70,9 @@ fn a_bots_words_never_pass_for_yours_or_forges() {
         };
         let first = row_of("✢ developer 01:00") + 1;
         let end = row_of("n  deny Ж");
-        // Four lines, a heading, a table, a quote, a stacked table and a
-        // rule, then the fence.
-        let marked = 4 + 2 + 3 + 1 + 3 + 1;
+        // Four lines, a blank row, a heading, a table, a quote, a stacked
+        // table and a rule, then the fence.
+        let marked = 4 + 1 + 2 + 3 + 1 + 3 + 1;
         assert_eq!(end - first, marked + 1 + 5, "all of it is on screen");
         for y in first..=end {
             let edge = &drawn[(mark, y)];

@@ -62,11 +62,13 @@ fn asks(before: i64) -> Vec<Effect> {
     })]
 }
 
-/// Scrolls up until older messages are asked for.
+/// Scrolls up until older messages are asked for, and to the very first
+/// row, wherever that page ended.
 pub fn to_the_top(app: &mut App) -> Vec<Effect> {
     for _ in 0..500 {
         let asked = press(app, KeyCode::PageUp);
         if !asked.is_empty() {
+            assert_eq!(press(app, KeyCode::PageUp), [], "one is on its way");
             return asked;
         }
     }

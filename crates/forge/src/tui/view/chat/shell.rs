@@ -5,6 +5,8 @@
 //! see it never fold. How the command ran and what is kept of its output
 //! are the shell's and forged's, not this module's.
 
+use super::message::Block;
+use super::words::mine;
 use super::{HANG, Theme};
 use crate::tui::details::Level;
 use crate::tui::messages::Entry;
@@ -19,12 +21,12 @@ const SHOWN: usize = 10;
 
 /// The block for `e`, its text `$ command`, what it printed, then
 /// `[how it ended]`, laid out on `width` columns.
-pub(super) fn block(e: &Entry, t: &Theme, width: usize, level: Level) -> Vec<Row> {
+pub(super) fn block(e: &Entry, t: &Theme, width: usize, level: Level) -> Block {
     let head = vec![
         Span::styled("you", t.accent.add_modifier(Modifier::BOLD)),
         Span::styled(format!(" {} · ! shell", clock(e.ts_ms)), t.muted),
     ];
-    let mut rows = vec![Row::new(HANG, head)];
+    let mut rows = vec![mine(t, width, head)];
     let (text, ending) = match e.text.rsplit_once('\n') {
         Some((text, last)) if last.starts_with('[') && last.ends_with(']') => {
             (text, last.trim_matches(['[', ']']))
@@ -36,11 +38,15 @@ pub(super) fn block(e: &Entry, t: &Theme, width: usize, level: Level) -> Vec<Row
         _ if text.starts_with("$ ") => (Some(text), ""),
         _ => (None, text),
     };
-    let block = u16::try_from(width).unwrap_or(u16::MAX);
     let room = width.saturating_sub(4);
-    let line = |text: String, style| Row::text(HANG + 2, text, style).fill(HANG, block, t.panel);
-    for part in command.map(|c| wrap(c, room)).unwrap_or_default() {
-        rows.push(line(part, t.strong));
+    let panel = HANG.saturating_add(u16::try_from(width).unwrap_or(u16::MAX));
+    // What it printed isn't your words: on your panel, without your bar.
+    let line = |text: String, style| {
+        let spans = vec![Span::styled(t.edge, t.muted), Span::styled(text, style)];
+        Row::new(HANG, spans).fill(0, panel, t.panel)
+    };
+    for part in command.map(|c| wrap(c, width)).unwrap_or_default() {
+        rows.push(mine(t, width, vec![Span::styled(part, t.strong)]));
     }
     let (above, shown) = folded(printed, level);
     if above > 0 {
@@ -58,9 +64,10 @@ pub(super) fn block(e: &Entry, t: &Theme, width: usize, level: Level) -> Vec<Row
     }
     foot.retain(|part| !part.is_empty());
     if !foot.is_empty() {
-        rows.push(Row::text(HANG, foot.join(" · "), t.muted));
+        let foot = wrap(&foot.join(" · "), width).into_iter();
+        rows.extend(foot.map(|l| Row::text(HANG, l, t.muted).fill(0, panel, t.panel)));
     }
-    rows
+    rows.into()
 }
 
 /// What of `printed` shows at `level`, and how many of its lines fold
@@ -111,7 +118,7 @@ mod tests {
     fn with_details_off_a_long_output_shows_its_last_ten_lines_under_a_count() {
         let mut app = ran(25);
         let text = screen(&app, 120, 40);
-        assert!(text.contains("  $ cargo test"), "the command: {text}");
+        assert!(text.contains("▌ $ cargo test"), "the command: {text}");
         assert!(text.contains("  ⋯ 15 lines above"), "{text}");
         for n in 1..=15 {
             assert!(!shows(&text, n), "line {n} folds: {text}");
@@ -136,7 +143,7 @@ mod tests {
         let mut app = ran(10);
         for _ in 0..2 {
             let text = screen(&app, 120, 40);
-            assert!(text.contains("  $ cargo test"), "{text}");
+            assert!(text.contains("▌ $ cargo test"), "{text}");
             assert!(!text.contains("above"), "{text}");
             for n in 1..=10 {
                 assert!(shows(&text, n), "line {n} shows: {text}");

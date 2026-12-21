@@ -114,6 +114,11 @@ impl Line {
     pub fn is_blank(&self) -> bool {
         self.quote.is_none() && self.pieces.is_empty() && self.rule.is_none()
     }
+
+    pub fn is_heading(&self) -> bool {
+        let heads = |piece: &Piece| piece.look.voice == Voice::Heading;
+        self.rule == Some(Rule::Under) || self.pieces.iter().any(heads)
+    }
 }
 
 /// A line that's drawn, not written.

@@ -322,10 +322,7 @@ pub(crate) mod tests {
             rows[1]
         );
         assert!(text.contains("  # all"), "{text}");
-        assert!(
-            text.contains("# all   @ a bot to ask it, @all for every bot"),
-            "{text}"
-        );
+        assert!(text.contains("# all   every bot is in it"), "{text}");
         assert!(
             text.contains("  ·✢· developer"),
             "at work, spinning: {text}"
@@ -551,7 +548,7 @@ pub(crate) mod tests {
         app.update(posted(1, &ran));
         let text = screen(&app, 120, 32);
         assert!(text.contains("· ! shell"), "{text}");
-        assert!(text.contains("  $ cargo test"), "{text}");
+        assert!(text.contains("▌ $ cargo test"), "{text}");
         assert!(text.contains("  running 1 test"), "{text}");
         assert!(text.contains("exit 101"), "{text}");
         assert!(!text.contains("[exit code"), "{text}");

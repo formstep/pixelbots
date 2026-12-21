@@ -237,18 +237,18 @@ const COLOR_ASK: &str = r"│     forge 01:00 · run #1 ended
 │
 │     1  allow once";
 
-/// Details off, the same size: a short chat's four spare rows stand above
+/// Details off, the same size: a short chat's five spare rows stand above
 /// the ask's blank row and the top of its panel.
-const FOLDED: &str = r"│     you 01:00
-│     Fix the flaky checkout test, see #61
+const FOLDED: &str = r"│   ▌ you 01:00
+│   ▌ Fix the flaky checkout test, see #61
 │
 │   ✢ developer 01:00
 │   │ I found the cause. Checks:";
 const FOLD: &str = r"│   │ │ }
-│
-│     · 7 steps
+│     · 1 command · 4 reads · 2 other steps
 │
 │     forge 01:00 · run #1 ended
+│
 │
 │
 │
@@ -275,7 +275,7 @@ const SMALL: &str = r"│     forge 01:00 · run #1 ended
 │     e  edit the command first
 ├─────────────────────────────────────────────────────";
 
-const SMALL_FOLDED: &str = r"│     Fix the flaky checkout test, see #61
+const SMALL_FOLDED: &str = r"│   ▌ Fix the flaky checkout test, see #61
 │
 │   ✢ developer 01:00
 │   │ I found the cause. Checks:
@@ -287,8 +287,7 @@ const SMALL_FOLDED: &str = r"│     Fix the flaky checkout test, see #61
 │   │ │ fn retry() {
 │   │ │     sleep(1);
 │   │ │ }
-│
-│     · 7 steps
+│     · 1 command · 4 reads · 2 other steps
 │
 │     forge 01:00 · run #1 ended";
 

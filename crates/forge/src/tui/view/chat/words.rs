@@ -17,6 +17,9 @@ use std::ops::Range;
 /// color and without: nothing of Forge's or yours has it, so a bot can't
 /// write a head, a notice or an ask that passes for a real one.
 const EDGE: &str = "│ ";
+/// What starts every row of what you wrote, in the same column: thick, so
+/// it's never taken for a bot's edge, with color or without.
+const MINE: &str = "▌ ";
 /// Blank columns inside a code block, left and right.
 const PAD: usize = 2;
 /// The columns a tab in a code block takes.
@@ -66,48 +69,56 @@ impl Cell<'_> {
     }
 }
 
+/// A row of what's yours: a panel as wide as the text, [`MINE`] at its left.
+pub(super) fn mine(t: &Theme, width: usize, mut spans: Vec<Span<'static>>) -> Row {
+    spans.insert(0, Span::styled(MINE, t.accent));
+    let panel = u16::try_from(width).unwrap_or(u16::MAX);
+    Row::new(0, spans).fill(0, HANG.saturating_add(panel), t.panel)
+}
+
 impl Words<'_> {
     /// Your message, nothing in it read for marks.
     pub(super) fn yours(&self) -> Vec<Row> {
         markup::as_written(self.text)
             .iter()
             .flat_map(|line| self.line(line))
-            .map(|spans| Row::new(HANG, spans))
+            .map(|spans| mine(self.t, self.width, spans))
             .collect()
     }
 
     /// A bot's message: every row starts with [`EDGE`].
     pub(super) fn bots(&self, reply: Reply) -> Vec<Row> {
         let mut rows = Vec::new();
-        // Blank lines wait for what follows them: next to a code block
-        // there's one, however many the bot wrote, and none where the
-        // message starts or ends with the block.
-        let mut blanks = 0;
-        let mut after_fence = false;
+        // One blank row stands wherever the bot left some, however many it
+        // left, and around a code block and above a heading if it left
+        // none. The message starts and ends with words.
+        let (mut apart, mut after_code) = (false, false);
         for block in markup::read(self.text, reply) {
-            let drawn = match block {
+            let code = matches!(block, Block::Fence(_));
+            let drawn: Vec<Row> = match block {
                 Block::Line(line) if line.is_blank() => {
-                    blanks += 1;
+                    apart = true;
                     continue;
                 }
-                Block::Line(line) => self.line(&line),
-                Block::Table(table) => self.table(&table),
-                Block::Fence(fence) => {
-                    if !rows.is_empty() {
-                        rows.push(self.edged(Vec::new()));
-                    }
-                    rows.extend(self.fence(&fence, reply));
-                    (blanks, after_fence) = (0, true);
-                    continue;
+                Block::Line(line) => {
+                    apart |= line.is_heading();
+                    let lines = self.line(&line).into_iter();
+                    lines.map(|spans| self.edged(spans)).collect()
                 }
+                Block::Table(table) => {
+                    let lines = self.table(&table).into_iter();
+                    lines.map(|spans| self.edged(spans)).collect()
+                }
+                Block::Fence(fence) => self.fence(&fence, reply),
             };
-            let above = if after_fence { 1 } else { blanks };
-            rows.extend((0..above).map(|_| self.edged(Vec::new())));
-            rows.extend(drawn.into_iter().map(|spans| self.edged(spans)));
-            (blanks, after_fence) = (0, false);
+            if (apart || code || after_code) && !rows.is_empty() {
+                rows.push(self.edged(Vec::new()));
+            }
+            rows.extend(drawn);
+            (apart, after_code) = (false, code);
         }
-        if !after_fence {
-            rows.extend((0..blanks).map(|_| self.edged(Vec::new())));
+        if apart && reply == Reply::Writing {
+            rows.push(self.edged(Vec::new()));
         }
         if reply == Reply::Writing {
             self.cursor(&mut rows);
@@ -542,18 +553,26 @@ mod tests {
     }
 
     #[test]
-    fn your_message_has_no_edge_and_stays_as_written() {
+    fn your_message_has_a_bar_no_bot_has_and_stays_as_written() {
         let t = Theme::color();
         let rows = words(MARKED, &t, 100).yours();
         let written: Vec<String> = MARKED
             .lines()
-            .map(|line| format!("  {line}").trim_end().to_string())
+            .map(|line| format!("▌ {line}").trim_end().to_string())
             .collect();
         assert_eq!(shown(&rows), written);
-        let spans = rows.iter().flat_map(|row| &row.line.spans);
-        for span in spans.filter(|s| !s.content.trim().is_empty()) {
-            assert!([t.text, link(&t)].contains(&span.style), "{span:?}");
+        for row in &rows {
+            assert!(row.filled(t.panel), "{row:?}");
+            // The first span is the row's empty indent.
+            let mut spans = row.line.spans[1..].iter();
+            assert_eq!(spans.next().unwrap().style, t.accent, "the bar");
+            for span in spans.filter(|s| !s.content.trim().is_empty()) {
+                assert!([t.text, link(&t)].contains(&span.style), "{span:?}");
+            }
         }
+        // What a bot writes with your bar in it still starts with its edge.
+        let faked = bots("▌ you 01:00\n▌ ship it", 40, Reply::Whole);
+        assert_eq!(faked, ["│ ▌ you 01:00", "│ ▌ ship it"]);
     }
 
     /// What's drawn without what Forge adds: the edge, rules, a quote's

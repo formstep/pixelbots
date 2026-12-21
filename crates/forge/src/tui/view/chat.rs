@@ -6,34 +6,31 @@
 
 mod confirm;
 mod flow;
+mod message;
 mod shell;
 mod steps;
 mod words;
 
 use super::Theme;
 use super::ask::{Room, card};
-use super::avatar;
 use super::chrome::{branch, hrule, vrule};
 use super::first_launch;
 use super::install;
 use super::rows::{Row, paint};
 use super::sidebar::sidebar;
-use super::text::{clock, tail, tail_cut, wrap};
-use crate::replies::Stream;
-use crate::tui::app::{App, ComposerMode, Focus, Screen};
-use crate::tui::cards;
-use crate::tui::markup::Reply;
-use crate::tui::messages::{Author, Entry, Older, Place, Spot};
+use super::text::{tail, tail_cut, wrap};
+use crate::tui::app::{App, ComposerMode, Focus};
+use crate::tui::messages::Place;
 use crate::tui::panes::sidebar_width;
 use flow::Flow;
 pub(in crate::tui) use flow::Scrolled;
 use forge::columns::wide;
 use forge::text::{clean, one_line};
+use message::message_rows;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use words::Words;
 
 /// Blank columns left and right of the channel.
 const MARGIN: u16 = 3;
@@ -317,22 +314,20 @@ fn channel(frame: &mut Frame<'_>, app: &App, t: &Theme, main: Rect) -> Rect {
     over
 }
 
-/// What the open channel is: its name, how to ask its bots (only the
-/// ones you @mention answer, spec §6.2) and which bots are in it, or
-/// what the bot does.
+/// What the open channel is: its name and which bots are in it, or what
+/// the bot does. How to ask one is the composer's to say.
 fn title_of(app: &App, t: &Theme, width: usize) -> Line<'static> {
     let (name, about) = if let Some(id) = app.current.strip_prefix('@') {
         let bot = app.bots.iter().find(|b| b.id == id);
         let about = bot.map(|b| clean(&b.description)).unwrap_or_default();
         (id.to_string(), about)
     } else {
-        let mut about = vec!["@ a bot to ask it, @all for every bot".to_string()];
-        match app.about.get(&app.current).map(|c| c.members.as_slice()) {
-            Some([]) => about.push("every bot is in it".into()),
-            Some(bots) => about.push(format!("with {}", clean(&bots.join(", ")))),
-            None => {}
-        }
-        (format!("# {}", app.current), about.join(" · "))
+        let about = match app.about.get(&app.current).map(|c| c.members.as_slice()) {
+            Some([]) => "every bot is in it".to_string(),
+            Some(bots) => format!("with {}", clean(&bots.join(", "))),
+            None => String::new(),
+        };
+        (format!("# {}", app.current), about)
     };
     let name = tail_cut(&name, width);
     let room = width.saturating_sub(wide(&name) + 3);
@@ -398,184 +393,6 @@ fn compose(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     }
 }
 
-/// Every message of the open channel as rows of text `width` wide, after
-/// the columns marks hang in.
-fn message_rows(app: &App, t: &Theme, width: u16) -> Flow {
-    let entries = app.entries();
-    let width = usize::from(width).max(10);
-    if entries.is_empty() && app.streams_here().next().is_none() {
-        let empty = "Nothing here yet. Write a message; @bot asks a bot.";
-        let lines = wrap(empty, width).into_iter();
-        return Flow::of(lines.map(|l| Row::text(HANG, l, t.muted)).collect());
-    }
-    let page = Page { app, t, width };
-    let mut flow = Flow::new(app.older(), t, width);
-    // Notices are one line each and stand together; messages stand apart.
-    let mut after_notice = false;
-    for (i, e) in entries.iter().enumerate() {
-        let notice = matches!(e.kind, Author::Forge | Author::Local);
-        let block = match e.kind {
-            Author::Forge | Author::Local => page.notice(i, e),
-            Author::You => page.yours(e),
-            Author::Shell => shell::block(e, t, page.width, app.details.level(Screen::Chat)),
-            Author::Bot => page.reply(i, e),
-        };
-        if !block.is_empty() {
-            let together = notice && after_notice;
-            if !flow.is_empty() && !together {
-                flow.gap();
-            }
-            after_notice = notice;
-        }
-        flow.push(e.spot(), block);
-    }
-    for s in app.streams_here() {
-        if !flow.is_empty() {
-            flow.gap();
-        }
-        flow.push(Some(Spot::Reply(s.reply.clone())), page.stream(s));
-    }
-    flow
-}
-
-/// What the messages are laid out on.
-struct Page<'a> {
-    app: &'a App,
-    t: &'a Theme,
-    /// Columns for text, right of the marks.
-    width: usize,
-}
-
-impl Page<'_> {
-    /// What a message says, each card it names that the board has drawn
-    /// as a link (spec §6.2).
-    fn words<'a>(&'a self, text: &'a str) -> Words<'a> {
-        // Cards are named by the message as written: where the wrap cuts
-        // a long word or parts `run` from its number, no card appears.
-        let links = cards::named(text)
-            .into_iter()
-            .filter(|(_, number)| self.app.board.card(*number).is_some())
-            .map(|(at, _)| at)
-            .collect();
-        Words {
-            text,
-            links,
-            t: self.t,
-            width: self.width,
-        }
-    }
-
-    /// Forge's own notice: one compact muted line (mockup `Main`).
-    fn notice(&self, index: usize, e: &Entry) -> Vec<Row> {
-        let Some(text) = self.app.notice(index) else {
-            return Vec::new();
-        };
-        let line = format!("forge {} · {text}", clock(e.ts_ms));
-        wrap(&line, self.width)
-            .into_iter()
-            .map(|l| Row::text(HANG, l, self.t.muted))
-            .collect()
-    }
-
-    /// Your message: `you` in the accent and nothing beside it, on the
-    /// edge bots' names are on.
-    fn yours(&self, e: &Entry) -> Vec<Row> {
-        let mut head = vec![
-            Span::styled("you", self.t.accent.add_modifier(Modifier::BOLD)),
-            Span::styled(format!(" {}", clock(e.ts_ms)), self.t.muted),
-        ];
-        if e.hidden {
-            head.push(Span::styled(
-                " · hidden from bots · /share shows it",
-                self.t.muted,
-            ));
-        }
-        let mut rows = vec![Row::new(HANG, head)];
-        rows.extend(self.words(&e.text).yours());
-        rows
-    }
-
-    /// A bot's message: its spark and its name, when and in which run,
-    /// what it wrote, then, a blank row below, what it did with its tools.
-    fn reply(&self, index: usize, e: &Entry) -> Vec<Row> {
-        let t = self.t;
-        let run = e.run_id.as_deref();
-        let mut head = vec![
-            avatar::mark(self.app, t, &e.author),
-            Span::raw(" "),
-            Span::styled(e.author.clone(), self.name(&e.author)),
-            Span::styled(format!(" {}", clock(e.ts_ms)), t.muted),
-        ];
-        let number = run.and_then(|id| self.app.run_number(id));
-        if let Some(n) = number.filter(|_| self.details()) {
-            head.push(Span::styled(format!(" · run #{n}"), t.muted));
-        }
-        let mut rows = vec![Row::new(0, head)];
-        let says = !e.text.trim().is_empty();
-        if says {
-            rows.extend(self.words(&e.text).bots(Reply::Whole));
-        }
-        if let Some(run) = run {
-            let (from, until) = span_of(self.app, index, run);
-            let calls: Vec<_> = self.app.activity.between(run, from, until).collect();
-            if says && !calls.is_empty() {
-                rows.push(Row::blank());
-            }
-            if self.details() {
-                rows.extend(steps::each(&calls, t, self.width));
-            } else {
-                rows.extend(steps::folded(&calls, t));
-            }
-        }
-        rows
-    }
-
-    /// A reply being written: its bot's spark spins, as in the sidebar.
-    fn stream(&self, s: &Stream) -> Vec<Row> {
-        let mut head = vec![
-            avatar::mark_writing(self.app, self.t, &s.bot),
-            Span::raw(" "),
-            Span::styled(s.bot.clone(), self.name(&s.bot)),
-            Span::styled("  ● writing", self.t.good),
-        ];
-        if self.details() {
-            head.push(Span::styled(format!(" · run #{}", s.run), self.t.muted));
-        }
-        let mut rows = vec![Row::new(0, head)];
-        rows.extend(self.words(s.text()).bots(Reply::Writing));
-        rows
-    }
-
-    /// Whether the chat shows its details: each call and run numbers.
-    fn details(&self) -> bool {
-        self.app.details.shows(Screen::Chat)
-    }
-
-    /// A bot's name: bold, in the bot's hue.
-    fn name(&self, bot: &str) -> Style {
-        avatar::hue(self.app, self.t, bot).add_modifier(Modifier::BOLD)
-    }
-}
-
-/// The time from a bot's message at `index` to its run's next message
-/// here: what the run did in between belongs under this one. The run's
-/// first message also takes what it did before writing anything; with older
-/// messages not loaded, only its number tells that it's the first, so the
-/// message keeps its rows when they come.
-fn span_of(app: &App, index: usize, run: &str) -> (i64, Option<i64>) {
-    let entries = app.entries();
-    let same = |e: &&Entry| e.kind == Author::Bot && e.run_id.as_deref() == Some(run);
-    let all_here = *app.older() == Older::None || entries[index].reply == Some(0);
-    let first = all_here && !entries[..index].iter().any(|e| same(&e));
-    let from = if first {
-        i64::MIN
-    } else {
-        entries[index].ts_ms
-    };
-    let until = entries[index + 1..].iter().find(same).map(|e| e.ts_ms);
-    (from, until)
-}
-
 #[cfg(test)]
 mod tests {
     use crate::tui::app::tests::{delta, message, posted};
@@ -610,8 +427,8 @@ mod tests {
             &message(4, "all", "forge", "forge", "run #1 ended"),
         ));
         let text = screen(&app, 120, 32);
-        for row in ["│     you ", "│     fix the build", "│     and the docs"] {
-            assert!(text.contains(row), "nothing beside {row:?}:\n{text}");
+        for row in ["│   ▌ you ", "│   ▌ fix the build", "│   ▌ and the docs"] {
+            assert!(text.contains(row), "your bar beside {row:?}:\n{text}");
         }
         assert!(text.contains("│   ✢ developer "), "{text}");
         assert!(text.contains("│   │ Done."), "under its name: {text}");
@@ -636,10 +453,9 @@ mod tests {
     #[test]
     fn the_reply_being_written_twinkles_and_stored_ones_stay_still() {
         let mut app = app();
-        app.update(posted(
-            1,
-            &message(1, "all", "developer", "bot", "Earlier."),
-        ));
+        let mut earlier = message(1, "all", "developer", "bot", "Earlier.");
+        earlier.run_id = Some("run-0".into());
+        app.update(posted(1, &earlier));
         app.update(delta("On it"));
         assert!(app.animating());
         let first = screen(&app, 120, 32);
@@ -862,10 +678,7 @@ mod tests {
             channel("long", Some(long.trim())),
         ]));
         let bare = screen(&app, 120, 24);
-        assert!(
-            bare.contains("# all   @ a bot to ask it, @all for every bot · with developer, qa"),
-            "{bare}"
-        );
+        assert!(bare.contains("# all   with developer, qa"), "{bare}");
         app.open("wins");
         let text = screen(&app, 120, 24);
         let rows: Vec<&str> = text.lines().collect();
