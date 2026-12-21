@@ -5,13 +5,13 @@
 //! scroll under a line that names each one that went wrong. The log tab is
 //! drawn by `log`, the automations tab by `automations`.
 
-use super::chrome::{Grip, edge, hrule, tabs};
-use super::rows::{Row, paint};
+use super::chrome::{Grip, TAB_GAP, edge, hrule, note_tabs, tabs};
+use super::rows::{Row, paint, paint_spots};
 use super::text::{clock, day, day_label, short_count, tail_cut, tilde_home, wrap};
 use super::{MARGIN, PICKED, Theme};
 use crate::tui::activity::words;
 use crate::tui::app::{App, RunsTab};
-use crate::tui::spots::{List, Pane};
+use crate::tui::spots::{List, Listed, Pane};
 use forge::columns::wide;
 use forge::text::clean;
 use forge_proto::{RunDetail, RunStatus, RunSummary, StepInfo, StepKind, StepStatus};
@@ -160,7 +160,7 @@ impl Panes {
         let height = usize::from(list_area.height);
         let keep = selected.saturating_sub(usize::from(height > 2))..selected + 2;
         let start = app.spots.top(kind, keep, rows.len(), height);
-        paint(frame, list_area, &rows[start..]);
+        paint_spots(frame, &app.spots, list_area, &rows[start..]);
         if self.side_by_side() {
             edge(frame, t, rule, Grip::Free);
         } else {
@@ -186,6 +186,8 @@ fn tab_row(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     let names = RunsTab::ALL.map(RunsTab::name);
     let at = RunsTab::ALL.iter().position(|tab| *tab == app.runs_tab);
     let (mut spans, (from, width)) = tabs(&names, at.unwrap_or_default(), t);
+    let spots = RunsTab::ALL.map(|tab| (tab.name(), Listed::RunsTab(tab).into()));
+    note_tabs(app, area, 0, TAB_GAP, spots);
     if app.runs_tab == RunsTab::Automations && app.automations.list.is_some() {
         spans.push(Span::styled(
             format!("   {} on", app.automations.on()),
@@ -247,6 +249,7 @@ fn list_rows(app: &App, t: &Theme, width: u16) -> (Vec<Row>, usize) {
             line = line.marked(PICKED, t.accent);
         }
         for row in [line, Row::text(MARGIN, about(r, inner), t.muted)] {
+            let row = row.on(Listed::Run(r.number));
             rows.push(if picked {
                 row.fill(0, width, t.picked)
             } else {

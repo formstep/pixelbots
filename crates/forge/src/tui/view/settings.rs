@@ -13,13 +13,14 @@ mod factory;
 #[cfg(test)]
 pub(super) mod tests;
 
-use super::rows::{Row, paint};
+use super::rows::{Row, paint_spots};
 use super::text::wrap;
 use super::{PICKED, Theme};
 use crate::tui::app::{App, Screen};
 use crate::tui::panes::{SIDEBAR_FROM, SIDEBAR_MIN, widest};
 use crate::tui::settings::Setting;
 use crate::tui::settings::lines::Line;
+use crate::tui::spots::Listed;
 use forge::columns::wide;
 use forge::text::clean;
 use ratatui::Frame;
@@ -42,7 +43,7 @@ const MOST: usize = 100;
 
 pub(super) fn settings(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     let (page, top) = shown(app, t, size(area));
-    paint(frame, area, &page.rows[top..]);
+    paint_spots(frame, &app.spots, area, &page.rows[top..]);
 }
 
 fn size(area: Rect) -> (usize, usize) {
@@ -126,6 +127,18 @@ pub fn walk(app: &App, area: Rect, down: bool) -> Walk {
     }
 }
 
+/// The page's row on top that leaves `line`, clicked on row `y` of the
+/// screen, under the pointer, or as near it as shows what's said of it.
+pub fn top_for(app: &App, area: Rect, line: &Line, y: u16) -> usize {
+    let (width, height) = size(area);
+    let page = page(app, &Theme::plain(), line, width);
+    let (start, end) = page.picked.unwrap_or_default();
+    start
+        .saturating_sub(usize::from(y.saturating_sub(area.y)))
+        .max(end.saturating_sub(height))
+        .min(start)
+}
+
 /// Whether the selected line is on screen in the body `area`: the keys
 /// act on it only then.
 pub fn picked_shown(app: &App, area: Rect) -> bool {
@@ -137,7 +150,7 @@ pub fn picked_shown(app: &App, area: Rect) -> bool {
 
 /// The whole screen at `width`, with `line` selected.
 fn page(app: &App, t: &Theme, line: &Line, width: usize) -> Page {
-    let mut page = Page::new(width);
+    let mut page = Page::new(width, line.clone());
     mac(&mut page, app, t, line);
     factory::projects(&mut page, app, t);
     factory::automations(&mut page, app, t, line);
@@ -168,6 +181,8 @@ pub(super) type Value = (String, Style);
 /// The screen's rows as its parts add them, and which of them hold the
 /// selected line and what's said of it: the rows it scrolls to.
 pub(super) struct Page {
+    /// The line selected.
+    on: Line,
     rows: Vec<Row>,
     width: usize,
     /// The first row of each line the keys can be on, from the top.
@@ -179,8 +194,9 @@ pub(super) struct Page {
 }
 
 impl Page {
-    fn new(width: usize) -> Self {
+    fn new(width: usize, on: Line) -> Self {
         Self {
+            on,
             rows: Vec::new(),
             width,
             lines: Vec::new(),
@@ -231,14 +247,16 @@ impl Page {
 
     /// A line the keys can be on: `name` and its `value`; the selected one
     /// is lit across the page and starts the rows to show.
-    pub(super) fn line(&mut self, t: &Theme, name: &str, value: &[Value], picked: bool) {
+    pub(super) fn line(&mut self, t: &Theme, line: &Line, name: &str, value: &[Value]) {
         let at = self.rows.len();
         self.lines.push(at);
-        let rows = self.laid(t, name, value, picked);
+        let picked = *line == self.on;
+        let rows = self.laid(t, name, value, picked).into_iter();
+        let rows = rows.map(|row| row.on(Listed::Setting(line.clone())));
         if picked {
             let across = u16::try_from(self.width).unwrap_or(u16::MAX);
             let lit = |row: Row| row.fill(0, across, t.picked);
-            self.rows.extend(rows.into_iter().map(lit));
+            self.rows.extend(rows.map(lit));
             self.picked = Some((at, self.rows.len()));
         } else {
             self.rows.extend(rows);
@@ -333,8 +351,7 @@ fn mac(page: &mut Page, app: &App, t: &Theme, line: &Line) {
     for setting in Setting::ALL {
         let value = [value(app, t, setting)];
         if app.changeable(setting) {
-            let picked = *line == Line::Mac(setting);
-            page.line(t, &name(setting), &value, picked);
+            page.line(t, &Line::Mac(setting), &name(setting), &value);
         } else {
             page.fixed(t, &name(setting), &value);
         }

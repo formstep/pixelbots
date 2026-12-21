@@ -60,6 +60,13 @@ impl EventLog {
         self.from_newest = self.from_newest.saturating_add_signed(-by).min(last);
     }
 
+    /// Select the event numbered `seq`, if it's still kept.
+    pub fn pick(&mut self, seq: i64) {
+        if let Some(from_newest) = self.events.iter().rev().position(|e| e.seq == seq) {
+            self.from_newest = from_newest;
+        }
+    }
+
     /// The selected event's index in `events`.
     pub fn selected(&self) -> Option<usize> {
         self.events.len().checked_sub(1 + self.from_newest)

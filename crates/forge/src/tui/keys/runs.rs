@@ -51,8 +51,16 @@ impl App {
         self.load_detail()
     }
 
+    /// Select run `number`, if it's listed.
+    pub(in crate::tui) fn pick_run(&mut self, number: u64) -> Vec<Effect> {
+        if let Some(at) = self.runs.iter().position(|r| r.number == number) {
+            self.run_cursor = at;
+        }
+        self.load_detail()
+    }
+
     /// Show a tab of the Runs screen; the log loads the first time.
-    fn show_runs_tab(&mut self, tab: RunsTab) -> Vec<Effect> {
+    pub(in crate::tui) fn show_runs_tab(&mut self, tab: RunsTab) -> Vec<Effect> {
         self.runs_tab = tab;
         match tab {
             RunsTab::Log if !self.log.loaded => {

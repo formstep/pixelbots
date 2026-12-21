@@ -783,6 +783,7 @@ pub(crate) mod tests {
             width: 120,
             height: 40,
         });
+        crate::tui::view::tests::screen(&app, 120, 40);
         app.mouse(at(MouseEventKind::Down(MouseButton::Left), 30, 10));
         app.mouse(at(MouseEventKind::Drag(MouseButton::Left), 38, 10));
         app.mouse(at(MouseEventKind::Up(MouseButton::Left), 38, 10));

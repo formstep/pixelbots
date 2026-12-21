@@ -37,14 +37,7 @@ impl App {
             KeyCode::Char('l') | KeyCode::Right => self.board.step_column(1),
             KeyCode::Char('j') | KeyCode::Down => self.board.step_card(1),
             KeyCode::Char('k') | KeyCode::Up => self.board.step_card(-1),
-            KeyCode::Enter => {
-                if let Some(n) = self.board.current().map(|c| c.number) {
-                    self.board.open = Some(n);
-                    self.board.detail = None;
-                    self.board.scroll = 0;
-                    return board(BoardCall::Open(n));
-                }
-            }
+            KeyCode::Enter => return self.open_current_card(),
             KeyCode::Char('a') => {
                 self.board.prompt = Some(Prompt::New {
                     column: self.board.current_column(),
@@ -54,6 +47,17 @@ impl App {
             _ => {}
         }
         Vec::new()
+    }
+
+    /// Open the card the keys are on, with its comments and activity.
+    pub(in crate::tui) fn open_current_card(&mut self) -> Vec<Effect> {
+        let Some(n) = self.board.current().map(|c| c.number) else {
+            return Vec::new();
+        };
+        self.board.open = Some(n);
+        self.board.detail = None;
+        self.board.scroll = 0;
+        board(BoardCall::Open(n))
     }
 
     /// Scroll the open card `by` rows, no further than its last.

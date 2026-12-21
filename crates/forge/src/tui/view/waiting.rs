@@ -5,12 +5,12 @@
 
 use super::ask::{Room, card};
 use super::chat::panes;
-use super::rows::{Row, paint};
+use super::rows::{Row, paint, paint_spots};
 use super::sidebar::sidebar;
 use super::text::{cell, clock, tail_cut, wrap};
 use super::{MARGIN, Theme};
 use crate::tui::app::App;
-use crate::tui::spots::List;
+use crate::tui::spots::{List, Listed};
 use crate::tui::waiting::{Group, Item};
 use forge::columns::wide;
 use forge::text::{clean, place};
@@ -90,7 +90,7 @@ pub(super) fn waiting(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     rows.push(Row::blank());
     rows.extend(full);
     rows.truncate(height);
-    paint(frame, inner, &rows);
+    paint_spots(frame, &app.spots, inner, &rows);
 }
 
 /// A sentence of Forge's on the edge of text, wrapped in `width` columns.
@@ -159,7 +159,8 @@ fn line(app: &App, t: &Theme, group: Group, item: Item, picked: bool, width: u16
             Span::raw(" ".repeat(gap)),
             Span::styled(source, t.muted),
         ],
-    );
+    )
+    .on(Listed::Item(item));
     if picked {
         row.fill(0, across, t.picked)
     } else {

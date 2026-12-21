@@ -2,11 +2,11 @@
 //! words, newest at the bottom, the selected one on a highlighted row.
 
 use super::Theme;
-use super::rows::{Row, paint};
+use super::rows::{Row, paint, paint_spots};
 use super::text::{cell, clock_seconds, tail_cut};
 use crate::tui::app::App;
 use crate::tui::log::{describe, subject};
-use crate::tui::spots::List;
+use crate::tui::spots::{List, Listed};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::text::Span;
@@ -48,7 +48,7 @@ pub(super) fn log(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
             }
             spans.push(Span::styled(cell(&subject(e), SUBJECT), t.muted));
             spans.push(Span::styled(tail_cut(&describe(e), room), t.text));
-            let row = Row::new(0, spans);
+            let row = Row::new(0, spans).on(Listed::Event(e.seq));
             if start + i == selected {
                 // One column wider on each side, like a list's row.
                 row.fill(0, area.width, t.picked)
@@ -57,5 +57,5 @@ pub(super) fn log(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
             }
         })
         .collect();
-    paint(frame, area, &rows);
+    paint_spots(frame, &app.spots, area, &rows);
 }

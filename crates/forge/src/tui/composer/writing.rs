@@ -194,16 +194,17 @@ impl Writing {
         (row, wide(&one_line(&self.text[start..self.at])))
     }
 
-    /// Move `by` rows of a text laid out `width` columns wide, to the
-    /// column you're in or the row's end. `false` when there's no such row,
-    /// and nothing moves.
-    pub fn step_row(&mut self, by: isize, width: usize, breaks: Breaks) -> bool {
-        let rows = self.rows(width, breaks);
-        let (row, column) = self.place(&rows);
-        let to = row.checked_add_signed(by).and_then(|to| rows.get(to));
-        let Some(to) = to.cloned() else {
-            return false;
+    /// Put the cursor at `column` of `row` of its `rows`, or at the row's
+    /// end; below the last row, at the end of all.
+    pub fn go_to(&mut self, rows: &[Range<usize>], row: usize, column: usize) {
+        self.at = match rows.get(row) {
+            Some(to) => self.within(rows, to.clone(), column),
+            None => self.text.len(),
         };
+    }
+
+    /// Where `column` of the row `to` is in the text, or the row's end.
+    fn within(&self, rows: &[Range<usize>], to: Range<usize>, column: usize) -> usize {
         // Past the spaces a row ends in is the next row's first letter.
         let last = rows.iter().any(|r| r.start == to.end) && to.end < self.text.len();
         let (mut at, mut columns) = (to.start, 0);
@@ -215,7 +216,20 @@ impl Writing {
             }
             at = next;
         }
-        self.at = at;
+        at
+    }
+
+    /// Move `by` rows of a text laid out `width` columns wide, to the
+    /// column you're in or the row's end. `false` when there's no such row,
+    /// and nothing moves.
+    pub fn step_row(&mut self, by: isize, width: usize, breaks: Breaks) -> bool {
+        let rows = self.rows(width, breaks);
+        let (row, column) = self.place(&rows);
+        let to = row.checked_add_signed(by).and_then(|to| rows.get(to));
+        let Some(to) = to.cloned() else {
+            return false;
+        };
+        self.at = self.within(&rows, to, column);
         true
     }
 }

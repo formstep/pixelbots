@@ -5,14 +5,14 @@
 //! Files screen's details (spec §17.1).
 
 use super::chrome::{Grip, edge, hrule};
-use super::rows::{Row, paint};
+use super::rows::{Row, paint, paint_spots};
 use super::text::{day, day_label, tail_cut, wrap};
 use super::words::Words;
 use super::{MARGIN, PICKED, Theme};
 use crate::tui::app::{App, Screen};
 use crate::tui::details::Level;
 use crate::tui::files::{Collection, FilesTab, kind_name};
-use crate::tui::spots::{List, Pane};
+use crate::tui::spots::{List, Listed, Pane};
 use forge::columns::wide;
 use forge::text::clean;
 use forge_proto::{ArtifactInfo, ArtifactKind};
@@ -45,7 +45,7 @@ pub(super) fn files(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
         let loading = Row::text(0, "Loading the files…", t.muted);
         paint(frame, inside(list), &[loading]);
     } else {
-        paint(frame, list, &shown_rows(app, t, list, level));
+        paint_spots(frame, &app.spots, list, &shown_rows(app, t, list, level));
         paint(frame, detail, &detail_rows(tab, t, detail, level));
         app.spots.pane(list, Pane::List);
         app.spots.pane(detail, Pane::Text);
@@ -188,10 +188,11 @@ fn list_rows(tab: &FilesTab, t: &Theme, width: u16, level: Level) -> (Vec<Row>, 
         if Some(a.id) == selected {
             at = Some(rows.len());
             let row = line(name, &made, t.strong, t.muted, width);
-            let row = row.marked(PICKED, t.accent);
+            let row = row.marked(PICKED, t.accent).on(Listed::File(a.id));
             rows.push(row.fill(0, across, t.picked));
         } else {
-            rows.push(line(name, &made, t.text, t.muted, width));
+            let row = line(name, &made, t.text, t.muted, width);
+            rows.push(row.on(Listed::File(a.id)));
         }
     };
     let ordered = tab.ordered();

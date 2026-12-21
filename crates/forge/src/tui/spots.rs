@@ -4,10 +4,59 @@
 //! where each list was scrolled to, so that it stays still while what you
 //! pick in it is in view.
 
+use super::app::{RunsTab, Screen};
+use super::settings::lines::Line;
+use super::waiting::Item;
 use forge_proto::CardColumn;
 use ratatui::layout::{Position, Rect};
 use std::cell::RefCell;
 use std::ops::Range;
+
+/// What a click on a part of the screen goes to. It names the thing and
+/// not a row, so one that has moved since it was drawn is still the one
+/// you clicked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Spot {
+    /// A screen's name in the header.
+    Screen(Screen),
+    /// What waits on you: the count in the header, its row in the sidebar.
+    Waiting,
+    /// A channel or a bot's chat in the sidebar.
+    Channel(String),
+    /// The sidebar's edge, which you can drag.
+    Edge,
+    /// What you write: where its text stands and the first of its rows
+    /// shown.
+    Composer {
+        text: Rect,
+        first: usize,
+    },
+    Listed(Listed),
+    /// Nothing: what's drawn there covers what's under it.
+    Covered,
+}
+
+/// What a screen's own list holds, where the keys can be.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Listed {
+    RunsTab(RunsTab),
+    Item(Item),
+    Column(CardColumn),
+    Card(u64),
+    File(u64),
+    Run(u64),
+    Automation(String),
+    /// An event in the log, by its sequence number.
+    Event(i64),
+    Memory(i64),
+    Setting(Line),
+}
+
+impl From<Listed> for Spot {
+    fn from(listed: Listed) -> Self {
+        Self::Listed(listed)
+    }
+}
 
 /// A part of a screen the wheel turns on its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,6 +86,7 @@ pub enum List {
 /// The parts of the screen, the last one drawn on top.
 #[derive(Debug, Default)]
 pub struct Spots {
+    clicks: RefCell<Vec<(Rect, Spot)>>,
     panes: RefCell<Vec<(Rect, Pane)>>,
     /// The first row each list showed.
     tops: RefCell<Vec<(List, usize)>>,
@@ -45,7 +95,19 @@ pub struct Spots {
 impl Spots {
     /// Forget where the parts were: the screen is being drawn again.
     pub fn clear(&self) {
+        self.clicks.borrow_mut().clear();
         self.panes.borrow_mut().clear();
+    }
+
+    pub fn note(&self, area: Rect, spot: impl Into<Spot>) {
+        self.clicks.borrow_mut().push((area, spot.into()));
+    }
+
+    /// What a click at `at` is on, if anything.
+    pub fn at(&self, at: Position) -> Option<Spot> {
+        let clicks = self.clicks.borrow();
+        let on_top = clicks.iter().rev().find(|(area, _)| area.contains(at));
+        on_top.map(|(_, spot)| spot.clone())
     }
 
     pub fn pane(&self, area: Rect, pane: Pane) {

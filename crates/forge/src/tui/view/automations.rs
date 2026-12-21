@@ -9,6 +9,7 @@ use super::text::{cell, tail_cut, wrap};
 use super::{MARGIN, PICKED, Theme};
 use crate::tui::app::App;
 use crate::tui::automations::{KINDS, Said};
+use crate::tui::spots::Listed;
 use forge::automations::{came_of, near, none_start, starts, switch, times};
 use forge::columns::wide;
 use forge::text::{clean, one_line};
@@ -77,7 +78,7 @@ pub(super) fn list_rows(app: &App, t: &Theme, width: u16) -> (Vec<Row>, usize) {
         }
         rows.push(Row::text(MARGIN, *heading, t.muted));
         for a in of_kind {
-            let row = line(a, t, inner, now);
+            let row = line(a, t, inner, now).on(Listed::Automation(a.name.clone()));
             if current.is_some_and(|c| c.name == a.name) {
                 selected = rows.len();
                 let row = row.marked(PICKED, t.accent);

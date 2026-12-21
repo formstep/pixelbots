@@ -48,8 +48,8 @@ pub(super) fn secrets(page: &mut Page, app: &App, t: &Theme, line: &Line) {
         );
     }
     for s in list {
-        let picked = *line == Line::Secret(s.name.clone());
-        page.line(t, &s.name, &[secret_value(t, s)], picked);
+        let line = Line::Secret(s.name.clone());
+        page.line(t, &line, &s.name, &[secret_value(t, s)]);
     }
     if let Some(Item::Secret(s)) = app.secrets.find(line) {
         let rows = detail(page, app, t, s);
@@ -77,8 +77,8 @@ pub(super) fn servers(page: &mut Page, app: &App, t: &Theme, line: &Line) {
     let details = app.details.shows(Screen::Settings);
     for s in &app.secrets.servers {
         if connectable(s) {
-            let picked = *line == Line::Server(s.id.clone());
-            page.line(t, &s.id, &[server_value(t, s)], picked);
+            let line = Line::Server(s.id.clone());
+            page.line(t, &line, &s.id, &[server_value(t, s)]);
             continue;
         }
         let mut value = vec![match &s.last_error {

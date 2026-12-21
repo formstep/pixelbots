@@ -7,9 +7,9 @@
 use super::{Theme, said, state_style};
 use crate::tui::app::App;
 use crate::tui::board::COLUMNS;
-use crate::tui::spots::{List, Pane};
+use crate::tui::spots::{List, Listed, Pane};
 use crate::tui::view::avatar;
-use crate::tui::view::rows::{Row, paint};
+use crate::tui::view::rows::{Row, paint_spots};
 use crate::tui::view::text::{tail_cut, wrap};
 use crate::tui::view::{MARGIN, PICKED};
 use forge::cards::{State, column as column_name, state};
@@ -50,7 +50,8 @@ pub(super) fn columns(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect, p
             height: rect.height,
             pad: usize::from(pad),
         };
-        paint(frame, rect, &column(app, t, *col, &place));
+        app.spots.note(rect, Listed::Column(*col));
+        paint_spots(frame, &app.spots, rect, &column(app, t, *col, &place));
         app.spots.pane(rect, Pane::Column(*col));
     }
 }
@@ -234,6 +235,10 @@ fn card_rows(
         rows.push(Row::new(MARGIN, vec![before, Span::styled(line, style)]));
     }
     rows.push(Row::new(MARGIN, who_and_state(app, card, t, text)));
+    rows = rows
+        .into_iter()
+        .map(|row| row.on(Listed::Card(card.number)))
+        .collect();
     if chosen {
         rows[0] = std::mem::take(&mut rows[0]).marked(PICKED, t.accent);
         rows = rows.into_iter().map(|row| place.lit(row, t)).collect();

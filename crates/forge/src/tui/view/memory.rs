@@ -7,12 +7,12 @@
 use super::Theme;
 use super::chat::panes;
 use super::chrome::tabs;
-use super::rows::{Row, paint};
+use super::rows::{Row, paint, paint_spots};
 use super::sidebar::sidebar;
 use super::text::{clock, tail_cut, wrap};
 use crate::tui::app::{App, Screen};
 use crate::tui::details::Level;
-use crate::tui::spots::List;
+use crate::tui::spots::{List, Listed};
 use forge::columns::wide;
 use forge::text::clean;
 use forge_proto::MemoryInfo;
@@ -109,7 +109,7 @@ pub(super) fn memory(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     rows.push(Row::blank());
     rows.extend(full);
     rows.truncate(height);
-    paint(frame, inner, &rows);
+    paint_spots(frame, &app.spots, inner, &rows);
 }
 
 /// One memory in the list: a mark if it's selected, `!` if it's marked,
@@ -140,7 +140,8 @@ fn line(t: &Theme, m: &MemoryInfo, picked: bool, width: usize, level: Level) -> 
             Span::raw(" ".repeat(gap)),
             Span::styled(source, t.muted),
         ],
-    );
+    )
+    .on(Listed::Memory(m.id));
     if picked {
         let across = u16::try_from(width).unwrap_or(u16::MAX) + PAD * 2;
         row.fill(0, across, t.picked)

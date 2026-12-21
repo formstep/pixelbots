@@ -334,6 +334,14 @@ impl Board {
             .map(|c| c.number);
     }
 
+    /// Take the keys to card `number`, if it's on the board.
+    pub fn pick(&mut self, number: u64) {
+        if let Some(column) = self.card(number).map(|c| c.column) {
+            self.column = index(column);
+            self.selected = Some(number);
+        }
+    }
+
     /// Move `by` cards in `column`, where the pointer is: the first turn of
     /// the wheel there only takes the keys to it.
     pub fn step_in(&mut self, column: CardColumn, by: isize) {

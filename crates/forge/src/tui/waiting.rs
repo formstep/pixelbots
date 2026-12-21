@@ -163,6 +163,17 @@ impl App {
         Vec::new()
     }
 
+    /// Select `item`, if it still waits.
+    pub(super) fn pick_item(&mut self, item: Item) {
+        let place = self.waiting_items().iter().position(|(_, i)| *i == item);
+        if let Some(place) = place {
+            self.waiting_at = Selection {
+                picked: Some(item),
+                place,
+            };
+        }
+    }
+
     /// `o`: the channel the item arose in, in the chat.
     fn open_source(&mut self, item: Item) -> Vec<Effect> {
         let channel = match item {

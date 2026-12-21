@@ -7,10 +7,11 @@
 
 use super::avatar;
 use super::chrome::{Grip, edge};
-use super::rows::{Row, paint};
+use super::rows::{Row, paint_spots};
 use super::text::tail_cut;
 use super::{MARGIN, PICKED, Theme};
 use crate::tui::app::{App, Focus, Screen};
+use crate::tui::spots::Spot;
 use forge::columns::wide;
 use forge_proto::{BotInfo, BotStatus};
 use ratatui::Frame;
@@ -33,6 +34,13 @@ pub(super) fn sidebar(frame: &mut Frame<'_>, app: &App, t: &Theme, [area, rule]:
         Grip::Free
     };
     edge(frame, t, rule, grip);
+    // The column on each side is easier to hit.
+    let near = Rect {
+        x: rule.x.saturating_sub(1),
+        width: 3,
+        ..rule
+    };
+    app.spots.note(near, Spot::Edge);
 }
 
 /// Its rows: Waiting, the channels and the bots.
@@ -49,7 +57,7 @@ fn listed(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     rows.extend([waiting(app, t, width), Row::blank()]);
     let room = usize::from(area.height).saturating_sub(rows.len());
     rows.extend(list(app, t, area.width, roomy).fitted(room, t));
-    paint(frame, area, &rows);
+    paint_spots(frame, &app.spots, area, &rows);
 }
 
 /// The channels and the bots under their headings, however many rows
@@ -111,20 +119,20 @@ fn list(app: &App, t: &Theme, across: u16, roomy: bool) -> List {
     let mut rows = vec![Row::text(MARGIN, "channels", t.muted)];
     let mut starts = Vec::new();
     let mut at = 0;
-    for (i, row) in app.sidebar_rows().iter().enumerate() {
+    for (i, name) in app.sidebar_rows().iter().enumerate() {
         if i == app.channels.len() {
             rows.push(Row::blank());
             rows.push(Row::text(MARGIN, "bots", t.muted));
         }
         starts.push(rows.len());
-        let current = *row == app.current;
+        let current = *name == app.current;
         if current {
             at = rows.len();
         }
         // While Waiting is open, it is what's open.
         let open = current && app.screen != Screen::Waiting;
         let cursor = navigating && open;
-        let bot = row
+        let bot = name
             .strip_prefix('@')
             .and_then(|id| app.bots.iter().find(|b| b.id == id));
         let lines = match bot {
@@ -132,11 +140,11 @@ fn list(app: &App, t: &Theme, across: u16, roomy: bool) -> List {
             Some(bot) => vec![one_line(app, bot, t, width)],
             None => vec![vec![
                 Span::styled("# ", if open { t.accent } else { t.muted }),
-                Span::styled(tail_cut(row, usize::from(width).saturating_sub(2)), t.text),
+                Span::styled(tail_cut(name, usize::from(width).saturating_sub(2)), t.text),
             ]],
         };
         for (n, spans) in lines.into_iter().enumerate() {
-            let mut row = Row::new(MARGIN, spans);
+            let mut row = Row::new(MARGIN, spans).on(Spot::Channel(name.clone()));
             // The row ↑/↓ move from, while you navigate.
             if cursor && n == 0 {
                 row = row.marked(PICKED, t.accent);
@@ -168,7 +176,7 @@ fn waiting(app: &App, t: &Theme, width: u16) -> Row {
             Span::styled(count, t.accent),
         ]
     };
-    let row = Row::new(MARGIN, spans);
+    let row = Row::new(MARGIN, spans).on(Spot::Waiting);
     if open {
         let across = width.saturating_add(MARGIN * 2);
         row.marked(PICKED, t.accent).fill(0, across, t.picked)

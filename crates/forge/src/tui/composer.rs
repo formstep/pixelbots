@@ -152,6 +152,12 @@ impl Composer {
         self.writing().rows(width, self.breaks())
     }
 
+    /// Put the cursor at `column` of `row` of those rows.
+    pub fn go_to(&mut self, width: usize, row: usize, column: usize) {
+        let rows = self.rows(width);
+        self.writing_mut().go_to(&rows, row, column);
+    }
+
     /// Move `by` of those rows; `false` when there's none there.
     pub fn step_row(&mut self, by: isize, width: usize) -> bool {
         let breaks = self.breaks();

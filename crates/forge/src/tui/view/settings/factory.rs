@@ -95,13 +95,13 @@ pub(super) fn automations(page: &mut Page, app: &App, t: &Theme, line: &Line) {
         page.say("No automations yet.", t.muted);
     }
     for a in tab.shown() {
-        let picked = *line == Line::Automation(a.name.clone());
         let style = match a.switch {
             AutomationSwitch::On => t.good,
             AutomationSwitch::Off => t.muted,
             AutomationSwitch::Tripped => t.bad,
         };
-        page.line(t, &a.name, &[(switch(a).to_string(), style)], picked);
+        let line = Line::Automation(a.name.clone());
+        page.line(t, &line, &a.name, &[(switch(a).to_string(), style)]);
     }
     let Some(a) = tab
         .shown()

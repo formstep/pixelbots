@@ -4,6 +4,7 @@
 
 use super::{HANG, Room, first_launch};
 use crate::tui::app::{App, ComposerMode, Focus};
+use crate::tui::spots::Spot;
 use crate::tui::view::Theme;
 use crate::tui::view::rows::{Row, paint};
 use crate::tui::view::text::whole_parts;
@@ -66,6 +67,12 @@ pub(super) fn compose(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect, r
     }
     rows.extend((0..blank).map(|_| barred(Vec::new())));
     paint(frame, area, &rows);
+    let text = Rect {
+        x: area.x + HANG,
+        y: area.y + blank,
+        ..area
+    };
+    app.spots.note(area, Spot::Composer { text, first });
 
     if typing {
         let right = |columns: usize| area.x + HANG + u16::try_from(columns).unwrap_or(u16::MAX / 2);

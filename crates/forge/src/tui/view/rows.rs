@@ -2,6 +2,7 @@
 //! or the row a list is on gets its background. A paragraph can't do it,
 //! because a background must reach past the text to the block's edge.
 
+use crate::tui::spots::{Spot, Spots};
 use forge::columns::wide;
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -15,6 +16,8 @@ pub(super) struct Row {
     /// Column where a stretch starts, its width and its style, in order:
     /// a later one paints over an earlier one.
     fills: Vec<(u16, u16, Style)>,
+    /// What a click on it goes to, where it's drawn with [`paint_spots`].
+    spot: Option<Spot>,
 }
 
 impl Row {
@@ -28,7 +31,7 @@ impl Row {
         all.extend(spans);
         Self {
             line: Line::from(all),
-            fills: Vec::new(),
+            ..Self::default()
         }
     }
 
@@ -60,7 +63,7 @@ impl Row {
     pub fn line(line: Line<'static>) -> Self {
         Self {
             line,
-            fills: Vec::new(),
+            ..Self::default()
         }
     }
 
@@ -75,10 +78,27 @@ impl Row {
         self
     }
 
+    /// The row as part of `spot`, which a click on it goes to.
+    #[must_use]
+    pub fn on(mut self, spot: impl Into<Spot>) -> Self {
+        self.spot = Some(spot.into());
+        self
+    }
+
     /// Whether part of the row is filled with `style`.
     #[cfg(test)]
     pub fn filled(&self, style: Style) -> bool {
         self.fills.iter().any(|(_, _, s)| *s == style)
+    }
+}
+
+/// [`paint`], and note in `spots` what a click on each row goes to.
+pub(super) fn paint_spots(frame: &mut Frame<'_>, spots: &Spots, area: Rect, rows: &[Row]) {
+    paint(frame, area, rows);
+    for (y, row) in (area.y..area.bottom()).zip(rows) {
+        if let Some(spot) = &row.spot {
+            spots.note(Rect::new(area.x, y, area.width, 1), spot.clone());
+        }
     }
 }
 

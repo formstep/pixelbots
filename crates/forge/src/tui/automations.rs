@@ -123,6 +123,12 @@ impl AutomationsTab {
         self.select(self.at().saturating_add_signed(by).min(last))
     }
 
+    /// Select the one named `name`, if it's listed.
+    pub(super) fn pick(&mut self, name: &str) -> Vec<Effect> {
+        let at = self.shown().iter().position(|a| a.name == name);
+        at.map_or_else(Vec::new, |at| self.select(at))
+    }
+
     fn select(&mut self, at: usize) -> Vec<Effect> {
         self.selected = self.shown().get(at).map(|a| a.name.clone());
         self.load_happened()

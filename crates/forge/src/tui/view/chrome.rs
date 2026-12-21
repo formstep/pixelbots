@@ -5,6 +5,7 @@
 use super::Theme;
 use crate::tui::app::{App, Connection, Focus, Screen};
 use crate::tui::keys::{FIRST_TO_GO, Hint, hints};
+use crate::tui::spots::Spot;
 use forge::columns::wide;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Position, Rect};
@@ -41,6 +42,15 @@ pub(super) fn header(frame: &mut Frame<'_>, app: &App, t: &Theme, line: Rect, ru
         tabs = marked(tabs, app.screen.index(), t, apart);
     }
     spans.extend(tabs);
+    // A tab's rule is a part of it.
+    let tab = Rect { height: 2, ..line };
+    note_tabs(
+        app,
+        tab,
+        before,
+        apart,
+        Screen::ALL.map(|s| (s.name(), Spot::Screen(s))),
+    );
     let left: usize = spans.iter().map(Span::width).sum();
     // The factory shows only if there's room.
     let place = place(app);
@@ -50,6 +60,8 @@ pub(super) fn header(frame: &mut Frame<'_>, app: &App, t: &Theme, line: Rect, ru
     }
     let gap = width.saturating_sub(used(&right)).max(2);
     spans.push(Span::raw(" ".repeat(gap)));
+    let count = part(line, left + gap, waits);
+    app.spots.note(count, Spot::Waiting);
     spans.extend(right);
     frame.render_widget(Line::from(spans), line);
 
@@ -88,8 +100,34 @@ fn marked(tabs: Vec<Span<'static>>, current: usize, t: &Theme, gap: usize) -> Ve
     out
 }
 
+/// Note `tabs`, each its name and what it goes to, `gap` columns apart from
+/// column `from` of `area` on. Where there's room, the column on each side
+/// of a name is a part of it.
+pub(super) fn note_tabs<const N: usize>(
+    app: &App,
+    area: Rect,
+    from: usize,
+    gap: usize,
+    tabs: [(&str, Spot); N],
+) {
+    let beside = gap / 2;
+    let mut at = from;
+    for (name, spot) in tabs {
+        let tab = part(area, at.saturating_sub(beside), wide(name) + 2 * beside);
+        app.spots.note(tab, spot);
+        at += wide(name) + gap;
+    }
+}
+
+/// The columns of `area` from `from` on, `width` of them.
+fn part(area: Rect, from: usize, width: usize) -> Rect {
+    let columns = |n: usize| u16::try_from(n).unwrap_or(u16::MAX);
+    let x = area.x.saturating_add(columns(from));
+    Rect::new(x, area.y, columns(width), area.height).intersection(area)
+}
+
 /// The columns between two tabs, where there's room.
-const TAB_GAP: usize = 2;
+pub(super) const TAB_GAP: usize = 2;
 
 /// Tabs side by side: the current one in the text color, the others muted.
 /// Also where the current one starts and how wide it is, for its underline.

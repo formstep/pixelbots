@@ -34,6 +34,7 @@ pub(in crate::tui) use self::chat::Laid;
 use self::rows::Row;
 use super::app::{App, Screen};
 use super::messages::Place;
+use super::settings::lines::Line;
 use super::theme::Theme;
 use ratatui::Frame;
 use ratatui::buffer::Buffer;
@@ -124,6 +125,12 @@ pub fn steps_moved(app: &App, by: isize) -> Option<usize> {
 /// now: move to the next line, or read on past rows no line stands on.
 pub fn settings_walk(app: &App, down: bool) -> SettingsWalk {
     settings::walk(app, body(app), down)
+}
+
+/// The Settings page's row on top once `line`, clicked on row `y`, is
+/// selected, so that it stays under the pointer.
+pub fn settings_top_for(app: &App, line: &Line, y: u16) -> usize {
+    settings::top_for(app, body(app), line, y)
 }
 
 /// Whether the Settings screen's selected line is on screen now, so that
