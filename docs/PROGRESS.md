@@ -244,18 +244,42 @@ Started on `draft/m7`, whose copy of this file says what's built.
     setups; the README again once M4 to M6 are merged; walking the TUI's keys, GitHub, MCP
     sign-ins, the login item, the browser and a snapshot's restore as the guide says.
 - [ ] Every acceptance criterion in §20 checked, each with the test or demo that shows it
-  - Met (read on `draft/m6`, 2026-12-19): 3, 6, 7, 10, 11.
-  - Partly: 1 (nobody has watched launchd bring forged back; no installer yet); 2 (no starter
-    bot has a `[setup]`); 4 (a message without a mention reaching the lead contradicts your
-    2026-12-15 call, under "Needs you"); 5 (a mention in backticks still asks, under "Needs
-    you"); 8 (a command you allow in an interactive run isn't sandboxed, the accepted risk);
-    9 (a command a kill cut goes on, as nothing reaps it; the Runs screen's unknown-outcome line
-    is tested only from a run built by hand); 12 (two Forge homes on one Mac both count as its
-    host; nothing trips a workflow automation's breaker); 13 (pushing waits on ADR 14); 15 (no
-    finished-workflow trigger, no proposal forms); 16 (a `.env` value a bot writes can probe
-    another, under "Needs you"); 17 (`at_80_by_24_no_screen_hides_something_without_saying_so`
-    lists what 24 rows still hide unsaid; at 80 columns the footer drops keys, card #32); 18
-    (nothing has gone through build-feature, and nothing can auto-merge yet).
+  - Met (read on `draft/m6`, 2026-12-19): 3 (`reports_every_problem_at_once`), 6
+    (`an_ask_shows_in_place_with_its_five_answers`, `never_always_wins`), 7
+    (`every_part_of_a_chain_must_be_allowed`, `refuses_shell_features`), 10 (M2), 11 (M3).
+  - Partly, with what shows the met half:
+    - 1: the plist is tested and a killed forged resumes (`survives_kill.rs`); nobody has watched
+      launchd bring it back, and there's no installer yet.
+    - 2: first launch and setups (`starting.rs`, `setups.rs`); no starter bot has a `[setup]`.
+    - 4: `@bot` then `⏎` (`a_mention_is_previewed_then_needs_a_second_enter`); a message without
+      a mention reaching the lead contradicts your 2026-12-15 call (under "Needs you").
+    - 5: every run has its authorization; a mention in backticks still asks (ADR 33).
+    - 8: a bot's file tools refuse the factory checkout (`refused_paths_change_nothing`) and its
+      own changes go through proposals and trust; a command you allow in an interactive run
+      isn't sandboxed, the accepted risk under "Needs you".
+    - 9: a cut-off call is reported, not repeated
+      (`a_call_cut_off_by_a_crash_is_reported_not_repeated`,
+      `survives_kill::chaos::killed_at_seeded_points_no_call_runs_twice`), and `forge run show`
+      names it (`show_names_each_step_whose_outcome_is_unknown`); the Runs screen's line
+      (`an_unknown_outcome_is_shown_among_steps_that_dont_fit`) is drawn only from a run built by
+      hand, and a command a kill cut goes on, as nothing reaps it.
+    - 12: `review_on_commit_posts_once_for_each_commit_even_after_a_restart`,
+      `a_mac_that_slept_catches_up_once`, `an_automation_that_keeps_failing_switches_itself_off`;
+      two Forge homes on one Mac both count as its host, and nothing trips a workflow
+      automation's breaker.
+    - 13: build-feature reaches its `pr` step; pushing waits on ADR 14.
+    - 15: a retro after Done (ADR 25); no finished-workflow trigger, no proposal forms.
+    - 16: `nothing_kept_at_runtime_is_written_in_the_factorys_folder`,
+      `a_clone_of_the_factory_runs_the_same_bots_channels_and_skills`,
+      `a_workflow_an_automation_starts_leaves_a_factory_in_its_project_as_committed`,
+      `redaction.rs`, `secrets.rs`; a `.env` value a bot writes can probe another (under "Needs
+      you").
+    - 17: `every_mode_fits_80_by_24_and_draws_no_color_when_color_is_off` draws every screen,
+      form, ask and the palette at 80×24, with color and under `NO_COLOR`;
+      `at_80_by_24_no_screen_hides_something_without_saying_so` lists what 24 rows still hide
+      unsaid; at 80 columns the footer drops keys (card #32).
+    - 18: forge-dev's bots ship cards, each read and gated; nothing has gone through
+      build-feature, and nothing can auto-merge yet.
   - Not met: 14 (M7, M8).
 
 ## Nice to have, after 1.0
@@ -288,7 +312,11 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   (2026-12-20, card #57; then 1,078 passes) and forge-mcp's
   `remote::talking::a_server_that_asks_without_end_is_hung_up_on` (gate 84). Since b43b061 a wait
   that runs out lists the events that came instead, and since 4939e00 a call to Chrome ends at
-  its time and names the call that got no reply: read those if either fails again.
+  its time and names the call that got no reply: read those if either fails again. Also once:
+  Chrome not starting within 30 s in `what_a_page_reached_is_in_the_result_that_could_carry_it`
+  under gate 27's load (3 of 3 alone; the last browser "flake" was a real bug), and
+  `browser::proxy::tests::only_a_socks5_connect_of_a_name_or_an_address_is_taken` waiting 5 s
+  for a hang-up on `main`, most likely the accept race ADR 34's lock closes.
 - A proposal accepted and rejected at once (2026-12-19): writing a skill, a rule for the team or
   a brief checks again, under the factory-file lock, that the approval still waits
   (`factory_edit::pending`), so a reject that wins the lock leaves nothing written for an
@@ -315,6 +343,28 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   reachable only around the palette (fold it in, with a test that a command is never posted);
   the ELOOP check copies `workspace.rs`'s; the new `channels.toml` gets the default mode, not
   the old file's.
+- Not toggled, or not tested end to end (HANDOFF §3.4 asks for each to be said):
+  - a comment's mentions: the write-side "only once written" check, a backstop behind the card
+    check in the same transaction (M2);
+  - a skill change: the write-side folder check, toggled only with the read's (M2);
+  - lead's cards in Ready (ADR 15): the write-side checks are backstops, as after your answer
+    the gate decides the call again and refuses first; a start that changed or can't happen
+    between that decision and the write isn't tested, and 6895bb1's message, which says every
+    refusal is toggled, overstates those two;
+  - an automation's workflow (ADR 16): a step's run ending doesn't start it again, untested end
+    to end;
+  - a check's commands sharing the plant list (`Sandbox::keeping`) isn't toggled alone: each
+    command's own list and the take-out after the last catch all but a plant landing between
+    two commands, which no scenario can time;
+  - `setups::added` from `starter.add`: no test reaches it while no starter bot has a `[setup]`;
+  - the workflow chaos test: leaving a step open when its run completed after that look's
+    commits were written guards a race inside one forged; turned off, the test still passes.
+- Where the code is newer than the spec's words: migration 31 names things as the code does,
+  not as Appendix A's line does (`workflow` for `workflow_id`, `config_snapshot` for
+  `config_hash`, `card` and `project` columns, a worktree's path, branch and base commit for
+  `worktree_id`, `budget_tokens` for `budget_json`, plus `round`, `channel` and `error`); a
+  `tests` check's "configured test commands" (§9.3) are the step's `commands`, as the spec
+  doesn't say where they live.
 - Status glyphs and tones in one place: `glyphs` returns a glyph and a tone, `Theme` maps
   tones to styles, the bot-row glyphs move there too (M0-verify review).
 - `FactorySummary` carries `state` and `problem`, one fact twice; fold the problem into the
@@ -749,9 +799,10 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 
 - **Merge M4** (`draft/m4-3`, `git merge --squash`; never auto-merged: it changes the sandbox
   and the git safety net). The review's fixes are in and the gate is clean at 37cfbb4; what it
-  left is under "From the M4 review" in the follow-ups. What M4 leaves is built where its boxes
-  say: which run made a commit and one worktree per workflow run on `draft/m5`; `error_source`
-  events wait for M7's Sentry source, started on `draft/m7`.
+  left is under "From the M4 review" in the follow-ups. Say whether what M4 leaves goes
+  where its boxes propose: which run made a commit and one worktree per workflow run to M5
+  (built on `draft/m5`), `error_source` events to M7 (whose Sentry source is started on
+  `draft/m7`).
 
 - **ADR 13: which run moved a ref is observed, not read from trailers** (M5, `draft/m5`;
   accept, or say what to change). It changes the git safety net. Three things in it are yours
