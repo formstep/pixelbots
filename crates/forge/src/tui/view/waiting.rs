@@ -3,12 +3,12 @@
 //! group, with the selected item in full under the list: an ask's card with
 //! its answers, or an interrupted run and what resuming does.
 
-use super::Theme;
 use super::ask::{Room, card};
 use super::chat::panes;
 use super::rows::{Row, paint};
 use super::sidebar::sidebar;
 use super::text::{cell, clock, tail_cut, wrap};
+use super::{MARGIN, Theme};
 use crate::tui::app::App;
 use crate::tui::waiting::{Group, Item};
 use forge::columns::wide;
@@ -18,8 +18,6 @@ use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::Span;
 
-/// Blank columns left and right of the list.
-const MARGIN: u16 = 3;
 /// Blank columns before the page's text, an ask's too, and after it: the
 /// selected item is lit and an ask's card starts at the first of them.
 const PAD: u16 = 2;

@@ -23,8 +23,8 @@ use std::ops::Range;
 /// one for the current chat.
 const COUNTED: usize = 3;
 
-///
-/// `rule` is the column of its edge, which you can drag.
+/// The sidebar in `area`; `rule` is the column of its edge, which you can
+/// drag.
 pub(super) fn sidebar(frame: &mut Frame<'_>, app: &App, t: &Theme, [area, rule]: [Rect; 2]) {
     listed(frame, app, t, area);
     let grip = if app.panes.dragging {

@@ -7,7 +7,7 @@
 use clap::Subcommand;
 use forge::Client;
 use forge::templates::{GUTTER, Line, Shown, Tone, installed, short, shown, source, updated};
-use forge::text::one_line;
+use forge::text::{one_line, quoted};
 use forge_proto::{
     TemplateInfo, TemplateInstallParams, TemplateInstalled, TemplateListParams, TemplatePreview,
     TemplatePreviewParams, TemplateUpdate, TemplateUpdateParams, method,
@@ -230,16 +230,6 @@ fn applied(u: &TemplateUpdate) -> String {
         named(&u.written),
         forge::setups::waiting(&u.setups, "forge setup")
     ))
-}
-
-/// `word` as a shell reads it back: as it is if it's plain, else in single
-/// quotes.
-fn quoted(word: &str) -> String {
-    let plain = |c: char| c.is_ascii_alphanumeric() || "/._-:@%+=,".contains(c);
-    if !word.is_empty() && word.chars().all(plain) {
-        return word.to_string();
-    }
-    format!("'{}'", word.replace('\'', r"'\''"))
 }
 
 fn list_line(t: &TemplateInfo) -> String {

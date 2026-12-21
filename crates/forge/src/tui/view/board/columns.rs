@@ -1,7 +1,8 @@
 //! The board's columns (spec §17.2, mockup `Board`): each one's name and
 //! count, then its cards, their titles on up to two rows, or on one where a
-//! short terminal then shows more of them. The card the keys are on is lit across its column and stays in
-//! view; its mark hangs left of the text, so choosing a card moves no word.
+//! short terminal then shows more of them. The card the keys are on is lit
+//! across its column and stays in view; its mark hangs left of the text, so
+//! choosing a card moves no word.
 
 use super::{Theme, said, state_style};
 use crate::tui::app::App;

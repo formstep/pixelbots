@@ -5,6 +5,7 @@ use crate::launch;
 use crate::tui::app::Msg;
 use crate::tui::new_factory::{Field, Made, Plan};
 use forge::folders::{Here, id_of};
+use forge::text::quoted;
 use forge::{Client, ClientError};
 use forge_proto::{
     FactoryParams, FactorySummary, InitParams, ProjectInfo, ProjectLinkParams, method,
@@ -53,10 +54,11 @@ fn checked(plan: &Plan, here: &Here) -> Result<String, (Field, String)> {
     // What its files let bots do comes with it, so it's opened by name
     // rather than taken for a new one.
     if plan.factory.join("forge.toml").exists() {
-        let folder = here.written(&plan.factory);
         let why = format!(
-            "There's a factory in {folder} already. To open it, run `forge factory register \
-             {folder}` in a terminal; for a new one, name another folder."
+            "There's a factory in {} already. To open it, run `forge factory register {}` in a \
+             terminal; for a new one, name another folder.",
+            here.written(&plan.factory),
+            quoted(&plan.factory.display().to_string())
         );
         return Err((Field::Factory, why));
     }
@@ -120,7 +122,7 @@ fn taken(projects: &[ProjectInfo], project: &str, path: &Path) -> Option<String>
         "there's a project {project} already, in {}; `forge project link <another name> {}` in a \
          terminal links this one beside it",
         other.path,
-        path.display()
+        quoted(&path.display().to_string())
     ))
 }
 
@@ -153,7 +155,8 @@ mod tests {
         std::fs::write(shop.join("forge.toml"), "").expect("a factory");
         let (field, why) = checked(&plan("shop", "shop"), &here).expect_err("one is there");
         assert_eq!(field, Field::Factory);
-        assert!(why.contains("forge factory register ~/shop"), "{why}");
+        let command = format!("`forge factory register {}`", shop.display());
+        assert!(why.contains(&command), "{why}");
     }
 
     #[test]

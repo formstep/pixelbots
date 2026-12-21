@@ -266,6 +266,12 @@ impl App {
             if command.is_empty() {
                 return Vec::new();
             }
+            // A message of several lines that `!` was put before: a line
+            // you didn't mean to run may be among them.
+            if command.contains('\n') {
+                self.note("a `!` command is one line; this has several, and none of it ran");
+                return Vec::new();
+            }
             self.composer.clear();
             let mut effects = self.open_shell_channel();
             effects.push(Effect::Shell {
@@ -774,6 +780,24 @@ pub(crate) mod tests {
         );
         type_text(&mut app, "!  ");
         assert!(press(&mut app, KeyCode::Enter).is_empty(), "nothing to run");
+    }
+
+    /// A message can have several lines; `!` put before it makes it no
+    /// command, as you may not see all that would run.
+    #[test]
+    fn a_shell_command_of_several_lines_runs_none_of_them() {
+        let mut app = App::default();
+        app.paste("ls\nrm -rf x");
+        press(&mut app, KeyCode::Home);
+        ctrl(&mut app, 'a');
+        press(&mut app, KeyCode::Up);
+        ctrl(&mut app, 'a');
+        press(&mut app, KeyCode::Char('!'));
+        assert_eq!(app.composer.text(), "!ls\nrm -rf x");
+        assert!(press(&mut app, KeyCode::Enter).is_empty());
+        assert_eq!(app.composer.text(), "!ls\nrm -rf x", "yours to put right");
+        let said = &app.entries().last().expect("a note").text;
+        assert!(said.contains("none of it ran"), "{said}");
     }
 
     #[test]

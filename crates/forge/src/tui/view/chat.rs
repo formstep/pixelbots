@@ -12,7 +12,6 @@ mod message;
 mod shell;
 mod steps;
 
-use super::Theme;
 use super::ask::{Room, card};
 use super::chrome::{branch, hrule};
 use super::field::{At, Shown};
@@ -22,6 +21,7 @@ use super::rows::{Row, paint};
 use super::sidebar::sidebar;
 use super::text::{tail_cut, wrap};
 use super::words::{HANG, link};
+use super::{MARGIN, Theme};
 use crate::tui::app::App;
 use crate::tui::messages::Place;
 use crate::tui::panes::sidebar_width;
@@ -35,8 +35,6 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::text::{Line, Span};
 
-/// Blank columns left and right of the channel.
-const MARGIN: u16 = 3;
 /// The widest a line of a message gets, so it reads in one sweep on a wide
 /// terminal.
 const MEASURE: u16 = 100;
