@@ -1,9 +1,9 @@
 # Handoff: continuing Forge
 
 This file is for whoever picks up Forge next, most likely Claude Code working in this repository
-on Onur's Mac. It says what exists, exactly where the last session stopped, how to work here,
-and what needs Onur. Progress is tracked in [PROGRESS.md](PROGRESS.md); keep both files current
-as you work.
+on Onur's Mac. It says where things stand, how to work here, and what needs Onur. Progress is
+tracked in [PROGRESS.md](PROGRESS.md). Keep both files current and short: what git, an ADR or
+`DOGFOOD-LOG.md` already records doesn't belong here.
 
 ## 1. What Forge is
 
@@ -14,191 +14,79 @@ automations and workflows are files in a Git repository called a *factory*.
 
 **Sources of truth, in order:**
 
-1. [docs/spec.md](spec.md): the specification (v2, final). Behavior is defined there. If code
-   and spec disagree, the spec wins unless Onur says otherwise; propose spec changes, don't
-   make them silently.
-2. [forge-dev/knowledge/adr/](../forge-dev/knowledge/adr/): decisions made after the spec
-   (0006 Claude Code runs the bots, 0007 bots browse with `forge browser`, 0008 secrets reach
-   commands never bots, 0009 MCP connections are kept per server).
+1. [docs/spec.md](spec.md): the specification. If code and spec disagree, the spec wins unless
+   Onur says otherwise; propose spec changes, don't make them silently.
+2. [forge-dev/knowledge/adr/](../forge-dev/knowledge/adr/): decisions made after the spec. Each
+   says whether it's accepted or proposed; a proposed one is built but waits for Onur.
 3. [AGENTS.md](../AGENTS.md) and the skills in [forge-dev/skills/](../forge-dev/skills/): how
    code is written and reviewed here.
-4. [docs/design/](design/): HTML mockups of every TUI screen, and
-   [design/concept.md](design/concept.md) (how cards, channels, runs and bots fit; awaiting
-   Onur's decision, see PROGRESS "Needs you"). The spec decides behavior where they differ.
+4. [docs/design/](design/): HTML mockups of the TUI's screens. The spec decides where they
+   differ.
 
-## 2. Pick up here (2026-12-19)
+## 2. Pick up here (2026-12-21)
 
-**Done:** M0, M0-verify, M1, M2 and M3 are ticked in PROGRESS.md. M3 was ticked once the
-re-reads of its asks and secrets had no blockers (2e51db5 squashes `m3-fix`); what they left
-is under "Follow-ups" in PROGRESS.md.
+**Branches.** Each is stacked on the one before it. Nothing past `main` is merged, and every
+merge into `main` is Onur's.
 
-**In progress: M4 (automations and worktrees)**, on the branch `draft/m4-3`, in the worktree
-`.claude/worktrees/m4`. Not merged. On it, besides the automations:
+- `main` (495f76c, also on GitHub): M0 to M3.
+- `draft/m4-3`: M4. Reviewed; waits for Onur's `git merge --squash` (it changes the sandbox and
+  the git safety net).
+- `draft/m5`: M5's workflow engine and build-feature, up to the pull request.
+- `draft/m6`: M6, plus everything forge-dev's bots built since 2026-12-19. **Work goes on
+  here**, in the worktree `.claude/worktrees/m4` (named before the branch moved).
+- `draft/m7`: M7 so far (a Sentry error opens an incident), in `.claude/worktrees/m7`. It merges
+  `draft/m6` now and then (last at 3ff1316) and keeps M7's entries in its own copies of this file
+  and PROGRESS.md: in a conflict on them, take `draft/m6`'s and add M7's entries back.
+- Apart, for Onur's review: `feat/bot-search-edit` (bots' `search_files` and `edit_file`, ADR
+  12) and `feat/unshared-descriptors` (ADR 34's lock, also on `draft/m6` as 28e129e).
 
-- GitHub: forged fetches a pull request's commits with the factory's token, which goes to git
-  on file 3 through a credential helper of forged's own, never in the environment or the
-  arguments; a project whose own config could send it elsewhere isn't given it (ADR 10).
-- The sandbox keeps git's settings, hooks and other repositories out of a run's folder by name.
-  What a command moves in whole, past the names, forged moves to a quarantine folder after it,
-  before its own git or the next command runs, and what it can't read or move stops the folder
-  (`platform/sandbox/planted.rs`, spec §8.6). Forge guarantees its own git (ADR 11, Onur's
-  choice) by running it walled: a Seatbelt profile of its own lets it write only the run's
-  folder and what git writes as it works in its repository, start only git and reach no
-  network (`platform/sandbox/walled.rs`). Its git at a project's own path (fetches, trust
-  checks, `worktree add`) isn't walled yet; ADR 11 lists each. For git you run in a run's folder
-  the scan is best-effort; three ways past it are known and left for later.
-  Forge removes a run's worktree itself, not by git: a folder at a time from `/`, none a
-  link (`platform/beneath.rs`), with the data folder's real path found as forged starts, and
-  only the project's own record of it. Four re-reads in a row found a way for the old
-  removal to delete outside the sandbox; the M4 branch has each fixed and a test for it.
+A change Onur asks for lands on the lowest branch it belongs to and is merged forward.
 
-Next, in order:
+**Forge building Forge.** With Onur's OK (no token cap since 2026-12-19), forge-dev's bots run
+in the real Claude Code on cards from forge-dev's board, in a Forge apart from his:
+`/Users/onur/git/forge-dogfood`. `source env.sh` there first. `bin/` is its release build,
+`forge/` the clone the bots work in (branch `dogfood-run`: `draft/m6` plus
+`feat/bot-search-edit`), `DOGFOOD-LOG.md` the operator's log, newest last. Tell Onur before
+bots start, and keep their TUI open in a tab of the Claude app's Terminal panel.
 
-1. **Onur merges M4** (`git merge --squash draft/m4-3` into `main`; never auto-merged: it
-   changes the sandbox and the git safety net), and says where M4's leftovers go ("Needs you"
-   in PROGRESS.md). `main` is merged in already. The review of the whole branch (four parts,
-   2026-12-19) found six blockers, each fixed with a test that was shown to fail without the
-   fix. Three re-reads of the fixes followed; the third found a blocker in one of them (a
-   narrowed sandbox deny), now undone, and what they found is fixed the same way. What's left
-   is under "The M4 review" in PROGRESS.md's follow-ups. The sandbox again refuses `touch .`
-   and a `tar` with a `./` entry in a sandboxed run's folder (b4fa3e8 says why).
-2. M5 (workflows and build-feature), on `draft/m5`, which starts from `draft/m4-3` (stacked:
-   a change Onur asks for in M4 is made on `draft/m4-3` and merged forward; once M4 is
-   squashed into `main`, `main` is merged into `draft/m5`). Built there so far (2026-12-19):
-   workflow files, the engine that goes on from stored attempts (a killed forged resumes at
-   its step), a worktree and branch per workflow run, forged committing each step's work (ADR
-   14), `tests` checks in the sandbox, and `workflow.*` (start, list, runs, get_run, pause,
-   resume, cancel), the worktree made by the engine's first look (so a card's transaction can
-   start a run), a card in Ready starting its workflow, `forge workflow`, and lead's
-   cards in Ready (ADR 15, proposed; no bot has its rule until Onur accepts), automations
-   that start a workflow (ADR 16, proposed; none on `pull_request` may start one whose check
-   would run a pull request's code), and the board's workflows in the TUI (`space` pauses a
-   card's workflow run, `/workflow` names a card's), and gates (ADR 17, proposed: a step
-   `action = "approve"` that only your answer in Waiting passes), and the wording check (ADR 18,
-   proposed: `glossary_lint` reads the factory glossary's `Avoid` column against the branch's
-   diff), and a bot's brief as a proposal you accept (ADR 19, proposed: `propose_brief`, by
-   its own rule, which no bot has yet; accepting makes `knowledge/briefs/<name>.md`). The
-   build-feature workflow runs from a card in Ready to its `pr` step with the fake model.
-   PROGRESS.md's M5 entry says what each is tested by and what's left; what the spec leaves
-   open is under "Needs you". What's left of M5 waits on Onur: pushing (ADR 14) for `open_pr`,
-   `merge` and `revert`, and with it `wait_checks` and the watch; giving lead its
-   `ready_card` and `propose_brief` rules (ADR 15, ADR 19); and the designer gate (ADR 17).
-3. M6 (first launch, setup, templates, retro), on `draft/m6`, which starts from `draft/m5`
-   (stacked the same way). Started 2026-12-19 with templates, as ADR 21 (proposed) says: what a
-   template may hold, `template.toml` and `forge.lock` (`forge_core::template`), and a factory
-   that loads its installed templates from `templates/<name>/`, their automations off on every
-   Mac until switched on; forged reading a template's commit (fetched from `https://`, or
-   read in place on this Mac by a walled git), and `template.preview`/`template.install`/
-   `template.list`, `forge template preview|install|list` and the TUI's `/install` form with
-   `p`, which narrows a bot's permissions before it's installed and nothing else
-   (`forge_core::config::narrowed`), and updating one (ADR 26, proposed: `template.update` and
-   `forge template update`, file by file, never merging lines; the TUI has no `/update` yet).
-   First launch (ADR 22,
-   proposed): the `starter` template as files in forge-core, `starter.suggest` (reads your
-   project only with your yes, bounded: `forge_core::launch`) and `starter.add`, and the TUI's
-   form in `#all` while a factory has no bots (`/starter` opens it again). Setup routines
-   (ADR 23), domain-expert's proposals (ADR 24) and retros as automations on a card coming
-   into Done (ADR 25) followed; PROGRESS.md's M6 entry says what's left of each.
+The loop, per card:
 
-**Forge building Forge (2026-12-19).** With Onur's OK (no token cap), the forge-dev bots run
-in the real Claude Code on cards from PROGRESS.md's follow-ups, in a Forge apart from his:
-`/Users/onur/git/forge-dogfood` (`env.sh` sets its home, `bin/` holds its build, `forge/` is
-the clone they work in, on the branch `dogfood-run`). Every bot commit is read, gated in the
-clone, then cherry-picked onto `draft/m6`; the author line is Onur's, as the clone's git says.
-What Onur should know:
+1. Moving a card to Done starts the next card blocked by it at once, even beside a run working
+   in the same checkout. Don't move one while another run works there.
+2. Answer the bots' asks as Onur (`forge approval list`, `forge approval resolve N once`). Not
+   these, which wait for him: anything touching the code that limits bots (§3, "Safety"), and
+   any command that names `impeccable`.
+3. A card about a screen goes as two: `designer` sketches (it never edits files; it works from
+   the impeccable skill and `PRODUCT.md` and `DESIGN.md` at the root), `developer` builds,
+   designer checks. A card's run isn't given its comments, so put the sketch in the build card's
+   text. The two ask each other questions without an ask; developer's `@designer` for the check
+   waits in Waiting. In a card comment, write a bot's name without `@`: your mention starts it.
+4. Judge the work by the clone's diff, not the bot's last words. Read it whole, break each
+   check it adds and see a test fail, then run the gate: `scripts/check.sh` on the exact commit
+   in the `.claude/worktrees/check` worktree.
+5. Cherry-pick onto `draft/m6` with your own tests or fixes, merge `draft/m6` into
+   `dogfood-run`, put a new release build in `bin/`, move the card to Done, log it.
 
-- Bot commits on `draft/m6`: 53f36a3, 878fc2d, 9d0d279, 38c3897, 244d740, ca9e31d, d8f451d,
-  870c12c, ee98f55, 36eda02, c8e1542, c282a67, e6765da, 066d69b, a980412, 8279014, 959ecfb,
-  f92e9b4, ddf3d5a, ca1b8b3 (committed by the operator: its card had lost its text), f364591
-  (its review fixes), ff9c1a5 (its scenario raced the automations' first look: e39b534),
-  be33502, 4e706f5, 1a45a2b (ADR 27's first card), d2b56fd, 0f43346, 19af458 (board tests moved
-  out of a file past 1000 lines), 3a3b1c4, 9f314dd, 666ec15, 9cc978c, e830096 (ADR 27's last
-  card and its fix), 847ddb3, 0413d2a (card #47: what's cut at 24 rows says so, or is listed),
-  f3e28ff (card #48: the user guide), d76ba26 (the operator's correction to it; its body wrongly says
-  that a bot with no `ready_card` rule asks: it's refused, and the guide says it right), 64e1a45
-  (card #51: the chat and the approval card, sketched and checked by
-  designer; the reviewer bot didn't review it, the operator read it whole), 57f31de (the operator's
-  test for it: an ask is never drawn as markup), af268b1 and 4667ba0 (card #54: the rest of Markdown
-  in the chat, sketched by designer, and what reviewer found in it), 10104e3 and 1aa43ab (the operator's
-  tests for it: a line set in on purpose is no heading, and a table ends a stray comment), 943ce1d
-  (card #49: the sidebar keeps the open chat in view), 548c092 (the operator's test for it: a
-  sidebar too low for the counts still draws the open chat), a20dabe (card
-  #50: Settings and Files reach every row at 80×24) ca79e8e (the operator's: the last file by
-  folder hides no row) and 4b7fb2e (the operator's tests for card #50), 5f3886c (card #55: scrolling
-  up loads a chat's older messages) and e533759 (the operator's
-  tests for it), 064b985 (card #56: a letter with thousands of marks is measured in time with its
-  length) and 9b47880 (its time limit), b43b061 (card #57: a test's wait that runs out lists what
-  came instead; the card stays open), 2a753c2 (card #58: a shell lists interrupted runs and starts a
-  workflow on its card's project) and 3943025 (the operator's test for it), edb2ca5 (card #59: an
-  empty group of files says so on its heading's row), cbdd9fa (card #60: a run stopped before its
-  session said anything starts it afresh), 7be04d3 and 285a60c (card #65: `/new-channel`
-  shows an example to copy), 4939e00 and 7b28798 (card #63: a call to Chrome has a time limit),
-  573d072 and 8dcdb7b (card #70: the Runs screen always shows its details; the second is
-  designer's three fixes to the first) and 3f895a4 (the operator's split of `drawn.rs`, which
-  they took past 1000 lines).
-  The bots run the `draft/m6` line plus the unmerged
-  `feat/bot-search-edit` tools. forge-dev's reviewer reviews a developer's commit when the
-  developer asks (one re-review per card); the operator approves those asks. In a card
-  comment the operator writes a bot's name without `@`: a mention from you starts that bot at once
-  (spec §6.2), beside whatever runs in the same checkout.
-- forge-dev has a `designer` (Onur, 2026-12-20): it decides how the TUI's screens look and work,
-  with the impeccable skill and `PRODUCT.md` and `DESIGN.md` at the root. It never edits files
-  (`write = "never"`): it sketches, `developer` builds, it checks. A card about a screen goes as
-  two: the sketch to designer, then the build to developer, blocked by the first. A card's run
-  isn't given the card's comments, so the operator puts the sketch in the build card's text. The
-  two ask each other questions and leave notes with no ask; developer's `@designer` for the check
-  waits in Waiting. Impeccable is in whole, with its launcher, which downloads a program into
-  `~/.impeccable` and runs it: an ask for a command that names `impeccable` is only Onur's to
-  allow, never the operator's. Deny it, and the run goes on without.
-- The dogfood forged predates schema 36 (`card_comments.tainted`), a one-way migration: copy
-  its `home` (the database) before putting a newer build in `bin/`, and build it from 18887af
-  or later, whose migration 36 counts a bot's older comments as tainted. A copy of its
-  database migrated cleanly with that build.
-- The TUI in Onur's Terminal tab is the client from before the merge of the confirm line.
-- Cards for him: #19 (the redactor blanks `GIT_CONFIG_KEY_n` values in a bot's commands, so
-  two scenarios fail in every bot's run; the bots now report "the two #19 failures" without
-  naming them, so the clone's gate, run without that environment, is the only real check) and
-  #20 (a completed run's card: green or muted), both in Backlog.
-- Secrets code changed on `draft/m6` (spec §22.2, for Onur's review, never auto-merged):
-  5be082f and 05eed4e (`forge-core/src/redact.rs`): a `.env` value a bot writes can no longer
-  uncover or confirm a kept secret. 05eed4e also changes three asserts in `forged/src/log.rs`
-  and `forged/src/mcp/tests.rs`: a kept bearer token now shows as `[redacted]`, not `Bearer
-  [redacted]`. A `.env` value can still probe another `.env` value; that's in PROGRESS.md under
-  Needs you.
-- After a kill, forged can resume a run's Claude Code session while the `claude` the killed
-  forged started is still going: the chaos soak saw two fake `claude`s save one session at
-  once (a follow-up in PROGRESS.md). Any fix lands in `sessions.rs` or `runs/claude.rs`, code
-  that decides what bots may do: Onur's.
-- Same root, wider: a SIGKILL leaves every command forged started going, and the next forged
-  doesn't reap stale process groups as spec §14.1 says (not built). A cut command writes on
-  after forged marked it unknown, and a cut-off check runs again beside its first run
-  (`workflow_chaos.rs` shows both; a Needs-you entry asks whether I build the reaper in
-  `runner.rs` and `platform/process.rs`).
-- Approval 40 was denied: a developer's report quoted `` `@developer @qa` `` and Forge asked to
-  start qa (a Needs-you entry in PROGRESS.md: a mention in backticks).
-- gate84 once failed `remote::talking::a_server_that_asks_without_end_is_hung_up_on`
-  (forge-mcp); it passed on every run since.
-- Who moves a finished card to Done on forge-dev: so far the operator, after the review and the
-  gate; moving it starts the next card blocked by it.
+Now: card #71 (Settings, built from designer's #73 sketch) is run #105, developer, live; its
+changes are uncommitted in the clone. Next by themselves: #69, #74, #68 (#68 changes the
+protocol, so it waits for Onur's review). #19 and #20 in Backlog are Onur's.
 
-**Also waiting, apart from M4:** the branch `feat/bot-search-edit` (worktree
-`.claude/worktrees/bot-tools`, off `main`) gives bots `search_files` and `edit_file` (ADR 12),
-the first two dogfooding gaps. It's for Onur to accept and merge: it changes what bots may do.
-Its own HANDOFF and PROGRESS say what it changes, what's known and not fixed, and how it merges
-with M4.
+Traps:
 
-**Waiting for Onur** (PROGRESS.md "Needs you"): merging M4 and where what it leaves goes; ADR 13
-(M5's first slice: which run moved a ref, observed by forged); ADR 14 (forged, not the step's
-bot, commits a workflow step's work, and the token for its push); ADR 15 (lead's
-cards in Ready), ADR 16 (an automation that starts a workflow), ADR 17 (gates), ADR 18 (the
-wording check), ADR 19 (a bot's brief as a proposal) and ADR 20 (the regression proof); ADR 21
-(installing a template, M6), ADR 22 (first launch), ADR 23 (setups), ADR 24 (a bot's glossary
-term or decision as a proposal), ADR 25 (retros), ADR 26 (updating a template) and ADR 34 (a
-lock, so no program inherits a connection Forge is accepting); six
-things M5's workflows need that the spec doesn't say (the avoid list, `regression_proof`'s
-test, gates, which workflow a card starts, pushing, a workflow run in the TUI); two
-Forge homes on one Mac both counting as its automation host; a planted rebase's `exec` lines;
-a kept secret that is a program's name (§16.2); and the earlier ones listed there.
+- Start the dogfood `forged` and its TUI with no inherited descriptors (`os.closerange(3,
+  1024)` before exec): one started from the Claude app's terminal passes that terminal's fd 11
+  to every bot command (under "Needs you").
+- Replacing `bin/forge`: copy to a new file and `mv` it over. `cp` onto the running binary gets
+  the new one killed at start.
+- Copy `home/` before a newer build: its migrations are one-way.
+- The account's 5-hour limit pauses runs, and Forge resumes them by itself. `forge run resume`
+  refuses a run waiting for the limit (card #76); `forge daemon restart` resumes it.
+- `forge factory reload` back to a config the store had announces nothing (card #75): reopen
+  the TUI.
+
+**Waiting for Onur:** everything is under "Needs you" in PROGRESS.md. First: merging M4, the
+proposed ADRs (10, 13 to 26, 28 to 31, 33, 34), each built behind its ADR, and the descriptor
+`forged` inherits.
 
 ## 3. How to work here
 
@@ -230,11 +118,8 @@ Read [AGENTS.md](../AGENTS.md) first; it's binding. In short:
    it builds.
 4. **Toggle every refusal:**
    - Break the check, show the test that covers it fails, restore it.
-   - If no test can catch a refusal, record it in PROGRESS Follow-ups with why. For example,
-     headless Chrome already denies downloads in a created context, so Forge's own deny stays
-     as belt and braces.
-   - If a toggle makes a wait hang (the browser gate's `settled()`), run a targeted test, not
-     the whole suite.
+   - If no test can catch a refusal, record it in PROGRESS Follow-ups with why.
+   - If a toggle makes a wait hang, run a targeted test, not the whole suite.
    - Never remove or weaken a test for something Forge refuses.
 5. **Commit locally** after each verified slice:
    - Use Conventional Commits, with a body that says why (`fix(forged): …`), and the co-author
@@ -248,30 +133,19 @@ Read [AGENTS.md](../AGENTS.md) first; it's binding. In short:
      reviewers, one per part.
    - Fix what they block, then have the fixes re-read.
    - A milestone ticks only when every reviewer says no blockers.
-7. **Then the [observer pass](trials/observer.md)**, from outside Forge:
-   - `forge-dogfood/observe.sh` (what the bots did, read-only);
-   - the logs;
-   - the [newcomer trial](trials/newcomer.md) on a release build;
-   - the TUI's shots beside `docs/design/`.
-
-   The observer pass doesn't hold the milestone's tick; what it finds goes to PROGRESS.md's
-   follow-ups. Only its newcomer trial runs real Claude Code, approved 2026-12-15 within the
-   shared cap of 3M tokens a day.
-8. **Update [PROGRESS.md](PROGRESS.md):**
-   - tick what's done, with the commit;
-   - add follow-ups you found;
-   - move anything that needs Onur to *Needs you*, with exactly what's needed.
-9. **Keep docs true:**
-   - README's "what works";
-   - this file's section 2;
-   - the glossary ([forge-dev/knowledge/GLOSSARY.md](../forge-dev/knowledge/GLOSSARY.md)) for
-     new terms;
-   - an ADR for any decision the spec doesn't already make.
+7. **Then the [observer pass](trials/observer.md)**, from outside Forge: `forge-dogfood/observe.sh`
+   (what the bots did, read-only), the logs, the [newcomer trial](trials/newcomer.md) on a release
+   build (real Claude Code: ask Onur before each), and the TUI's shots beside `docs/design/`. It
+   doesn't hold the milestone's tick; what it finds goes to PROGRESS.md's follow-ups.
+8. **Update [PROGRESS.md](PROGRESS.md):** tick what's done with the commit, add follow-ups you
+   found, move anything that needs Onur to *Needs you* with exactly what's needed, and take out
+   what's fixed or answered.
+9. **Keep docs true:** README's "what works", this file's section 2, the glossary
+   ([forge-dev/knowledge/GLOSSARY.md](../forge-dev/knowledge/GLOSSARY.md)) for new terms, an ADR
+   for any decision the spec doesn't already make.
 
 A flaky test is a finding. Before calling it fixed, loop it under load: 4 at once, 20 rounds,
-with the test binary from `target/debug/deps`. The tainted-browser test, for example, went
-from 6 failures in 80 (a tunnel kept open) to 8 in 80 (Chrome's icon fetch), and then passed
-80 of 80 once both were fixed.
+with the test binary from `target/debug/deps`.
 
 ### Safety while developing
 
@@ -287,7 +161,7 @@ from 6 failures in 80 (a tunnel kept open) to 8 in 80 (Chrome's icon fetch), and
     never uses the Keychain. Only the installed Forge, in its default home, does.
   - Stop the daemons you start (`forge daemon stop` with the same `FORGE_HOME`), and only
     those.
-- **Don't spend Onur's Claude subscription without his OK:**
+- **Don't spend Onur's Claude subscription without his OK** (forge-dev's bots have it, §2):
   - Develop with the fake `claude`: `export FORGE_CLAUDE=$PWD/target/debug/forge-fake-claude`
     after `cargo build --bins` (`FORGE_FAKE_DELAY_MS` sets its speed).
   - Tests with the real Claude Code are opt-in: `FORGE_LIVE_CLAUDE=1 cargo test -- --ignored
@@ -324,44 +198,22 @@ To compare the TUI with the design canvas (`docs/design/`), `scripts/tui_shots.s
 runs a scripted bot through a throwaway daemon. It saves each screen as HTML, and as PNG when
 Google Chrome is installed (set `PYTHON` to an interpreter with pyte).
 
-## 4. Architecture map
+## 4. Architecture
 
 ```text
 crates/
-  forge-proto/   protocol (version 12): methods (methods.rs, methods/tests.rs refuse unknown
-                 fields), wire codec, paths, MCP and secrets types (mcp.rs)
-  forge-core/    ids, config (config.rs + config/{schema,load,load/mcp,guarded}.rs), command
-                 parser, permission engine (permissions.rs: commands, files, board, MCP tools),
-                 git classifier (git.rs + git/), trust decisions, approvals and asks
-                 (approval.rs), budgets, redaction (redact.rs), text you'd see (text.rs:
-                 hides, unseen), where a credential may go (address.rs: keeps_secrets, on
-                 `url`), browser commands and page URLs (browser.rs), secret names and grants
-                 (secret.rs), run states, authorization, mentions, digests
-  forge-store/   Store actor, migrations, one module per table (runs, steps, approvals,
-                 run_grants, the board's tables, MCP tools and trust in mcp.rs, …)
-  forge-llm/     chat types, the fake model, serving it to the fake `claude`
-  forge-mcp/     MCP client on rmcp: connection.rs (stdio and Streamable HTTP; refuses a
-                 credential to an address that isn't https or loopback), child.rs (a local
-                 server's process group), supervisor.rs (instances, restarts with backoff,
-                 the stop fence), tool.rs (tools and their hashes), auth.rs (OAuth:
-                 registration, PKCE, refresh), fake.rs + fake/ (the fake server, stdio and
-                 HTTP, with OAuth)
-  forged/        daemon.rs (registry, drain, background work), host.rs (one factory),
-                 runs.rs + runs/{agent,agent/{gate,mcp,board,questions},claude,session,
-                 journal,budgets,replies,trust,opening}.rs, tools.rs + tools/{files,command,
-                 command/{browser,given},mcp,questions}.rs, runner.rs, permits.rs, asks.rs,
-                 redaction.rs, browser.rs + browser/{chrome,cdp,page,proxy,proxy/tests,tests}.rs
-                 (a headless Chrome per run; proxy.rs is the gate: the page context's proxy
-                 notes and refuses, Chrome's own refuses everything), mcp.rs + mcp/{kept,
-                 sign_ins,trust,tests}.rs (transport, `/connect`, trust asks), rpc.rs + rpc/,
-                 platform/{secrets,login_env,…}.rs (the Keychain or a files store), server.rs,
-                 sessions.rs, bridge.rs, trust.rs, git.rs, workspace.rs, local.rs, board.rs
-  forge/         client.rs, text.rs (clean: escape stripping), asks.rs, cmd/ (CLI: mcp,
-                 approvals, admin, …), tui.rs + tui/ (app, keys, board, waiting, secrets,
-                 composer, completion, panes, mouse, view/…)
+  forge-proto/   protocol (PROTOCOL_VERSION in lib.rs): methods, wire codec, paths
+  forge-core/    domain, no I/O: ids, config and its loading, the command parser, permissions,
+                 the git classifier, trust, approvals, redaction, secrets, the browser's
+                 commands, automations, workflows, templates, the starter bots, the glossary
+  forge-store/   the Store actor, migrations, one module per table
+  forge-llm/     the fake model behind the fake `claude`
+  forge-mcp/     MCP client: stdio and Streamable HTTP, OAuth, supervisor, fake server
+  forged/        daemon.rs and host.rs (one factory), runs/ (Claude Code sessions, the gate),
+                 tools/, runner/, platform/ (sandbox, secrets, process), browser/, mcp/,
+                 automations/, workflows/, worktrees.rs, github/, rpc/
+  forge/         client.rs, cmd/ (the CLI), tui.rs and tui/ (app, keys, view/)
   forge-testkit/ factory fixtures
-forge-dev/       the factory whose bots develop Forge (spec §22): bots, skills, glossary, ADRs
-docs/            spec.md, HANDOFF.md, PROGRESS.md, design/, trials/
 ```
 
 Patterns to keep:
@@ -381,33 +233,22 @@ Patterns to keep:
 ## 5. Known gaps and debt
 
 - The database schema is a subset of spec Appendix A; tables are added with each milestone
-  through new migrations (never edit an existing migration).
-- The protocol is version 12; `forge` and `forged` of different builds refuse each other at
-  hello, so update both.
+  through new migrations (never edit an existing migration). Two branches that each add one
+  renumber at the merge (M7's moved up when `draft/m6` took 37).
+- `forge` and `forged` of different protocol versions refuse each other at hello: update both.
 - Slash commands live in one table, `forge::tui::commands::COMMANDS`: the palette lists it and
   Enter runs from it. A new command goes there, and only once it works.
-- **Factory-file trust (spec §8.6)**:
-  - It covers `forge.toml`, each `bots/*/bot.toml`, `policies/*.toml`, `automations/**`,
-    `workflows/**`, `mcp/servers.toml` and `channels.toml`.
-  - A change applies by itself only when the file matches the factory's last commit.
-  - Forms that write these files record what they write as trusted (`factory_files::trust`).
-  - Edits are noticed at the next load; there's no file watcher yet.
-- The `!` shell sets the TUI aside and runs your command on your own terminal under
-  `script(1)`, like `:!` in vim.
-- An `always` answer keeps the program plus up to two subcommand words, or the exact command
-  when there's no subcommand word. A factory policy `ask` can't be lifted by any grant.
+- Factory-file trust (spec §8.6) covers `forge.toml`, each `bots/*/bot.toml`, `policies/*.toml`,
+  `automations/**`, `workflows/**`, `mcp/servers.toml` and `channels.toml`. A change applies by
+  itself only when the file matches the factory's last commit; forms that write these files
+  record what they write as trusted. Edits are noticed at the next load; there's no file watcher.
 - Git: `forge-core/src/git/options.rs` is generated by `scripts/git_options.py`; regenerate it
   after a git upgrade and review the diff.
-- MCP (both in Follow-ups):
-  - a running server instance isn't matched to an edited or removed entry until a connect, a
-    disconnect or a restart;
-  - per-run instances started outside a run aren't stopped by a run's end.
 - The browser: Chrome may add features that dial out from every context. The idle test
   (`a_page_on_this_mac_taints_nothing_however_long_it_is_open`) is what notices. If it fails
   after a Chrome update, find the feature with a proxy probe and add it to `--disable-features`
-  in `browser/chrome.rs`; the two so far are `PreconnectToSearch` and `AimEnabled`.
-- PROGRESS.md's Follow-ups section is long. Read it before starting a milestone: some items
-  belong to it.
+  in `browser/chrome.rs`.
+- No source file past 1000 lines: `check.sh` refuses it. Split by topic when one grows.
 
 ## 6. Decisions that belong to Onur
 
@@ -421,18 +262,10 @@ Also ask before:
 
 - pushing anywhere. The repo is github.com/formstep/forge, private, with only `main` (Onur's choice,
   2026-12-20); the drafts stay here. He wants GitHub Actions off and Formstep's way instead:
-  `scripts/check.sh` by hand on the exact commit, which `ci.yml` only calls. `main` went up twice
-  on his yes, last as 495f76c;
+  `scripts/check.sh` by hand on the exact commit, which `ci.yml` only calls;
 - spending on model APIs;
 - adding a dependency with a non-permissive license;
 - changing the spec's behavior.
-
-Everything else waiting on him is under "Needs you" in PROGRESS.md, among it:
-
-- the browser's behaviour;
-- secrets being stricter than the spec;
-- `forge-core` depending on `url`;
-- the concept doc.
 
 ## 7. The goal
 
@@ -443,6 +276,4 @@ Paste this in Claude Code, ideally in auto mode so turns run unattended, from th
 ```
 
 The goal ends when the checklist is done or everything left needs Onur. A new session starts at
-§2 "Pick up here": finish M3's review first, then go on to M4. If a usage limit pauses it,
-resume with `claude --continue`. To work one milestone at a time instead, replace "from
-M0-verify through GA" with one milestone name.
+§2. If a usage limit pauses it, resume with `claude --continue`.
