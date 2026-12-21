@@ -152,18 +152,19 @@ You need a Mac, Rust, and [Claude Code](https://code.claude.com) signed in to yo
 cargo build --release
 export PATH="$PWD/target/release:$PATH"
 claude                                    # once, to sign in to Claude Code
-forge factory init ~/factories/acme       # your team's folder
 cd ~/code/shop                            # your project's folder
-forge project link shop .                 # the bots work in this checkout
 forge
 ```
 
-The first time it opens, Forge offers to read your project's folder and suggest bots that fit it.
+The first time it opens, Forge asks which code the bots work on and where your factory goes: the
+folder that says who your bots are and what they may do. Both are filled in, so `⏎` twice makes
+it. (`forge factory init` and `forge project link` do the same from a script.) Then it offers to
+read your project's folder and suggest bots that fit it.
 Pick some, then say hello in `#all`. `/` lists everything you can do from there.
 
 From then on, Forge starts when you log in. `forge daemon uninstall` ends that.
 
-**Only looking?** Run this from the repository before `forge factory init`. Forge then starts in
+**Only looking?** Run this from the repository before `forge`. Forge then starts in
 the background only, and its bots give canned answers without calling Claude:
 
 ```sh

@@ -10,6 +10,8 @@ forge project link shop ~/code/shop
 forge project list
 ```
 
+In the app, `/link-project ~/code/shop` does the same, with the folder's name as the project's.
+
 A bot asked in chat works in your checkout, in the files you have open: commit or stash your
 own work first if you want it kept apart. Each project has its own board. Don't link the
 factory's folder: bots never change files there.

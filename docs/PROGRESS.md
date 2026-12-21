@@ -177,6 +177,8 @@ On `draft/m6`, stacked on `draft/m5`.
   (`forge_core::launch`); `starter.add`; the TUI's form in `#all` while a factory has no bots,
   and `/starter` (`starting.rs`, `first_launch/tests.rs`). `forge factory init` writes no bots;
   `--bots` adds them.
+- [x] The first factory made in the TUI, with your code linked to it, and `/link-project`
+  (`new_factory/tests.rs`, `calls/projects.rs`; the spec's words are under "Needs you")
 - [x] domain-expert's glossary terms and ADRs as proposals, applied only when you accept them
   (ADR 24; `propose_glossary_term`, `propose_adr`, `knowledge_proposals.rs`)
 - [x] Setup routines, one bot at a time, postponable (ADR 23; `/setup`, `forge setup`,
@@ -765,6 +767,12 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     cursor is; the arrows, `home`/`end` and `alt` with an arrow move it; `alt+⏎`, or `\` then `⏎`,
     starts a new line in a message; `↑` with nothing written brings back the message you sent here
     before". A message may then have several lines, and a paste into one keeps its lines.
+  - §13.1, before "Forge opens straight into `#all`" → "With no factory yet, Forge asks which code
+    the bots work on and where the factory goes, and makes it: the Git checkout you started it in
+    and `~/factories/<its name>` are filled in. It opens no folder that holds a factory already; it
+    names the command that does."
+  - §6.4's **forge** commands → add `/link-project <folder>`: it links your code to the factory under
+    its folder's name, and refuses a name that's another folder's already.
   - From designer's sketch (card #78), not built, yours to choose: lines of at most 80 columns
     instead of 100 (code and tables keep 100), a fainter `│` before a bot's words, and a `tainted`
     mark on the messages a bot wrote after reading outside content (this one changes `forge-proto`).

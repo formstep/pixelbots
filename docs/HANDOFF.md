@@ -67,13 +67,17 @@ The loop, per card:
 5. Cherry-pick onto `draft/m6` with your own tests or fixes, merge `draft/m6` into
    `dogfood-run`, put a new release build in `bin/`, move the card to Done, log it.
 
-Now: cards #71 (Settings; a69456d, 1b723da) and #69 (`/remove-channel`; 90e390c, which changes
-the protocol, so it waits for Onur's review) are in. Next by themselves: #74, then #68 (the
-protocol too). #19 and #20 in Backlog are Onur's; #77 is a flaky test. #74 is run #113, waiting
-on ask 207 (a `sed -i` into `forge-proto`, Onur's to answer). Designer's #78 (an
-easier-to-read chat, run #114) is paused by the weekly limit until 2026-12-22, 10:00; its
-sketch goes to Onur, then a build card. After #113: make a card so bots search with
-`search_files`, not `grep` (#113 asked 20 times to grep).
+Now: the bots run on Opus 5.6. Card #69 (`/remove-channel`; 90e390c) changes the protocol, so it
+waits for Onur's review. #74 is run #113, waiting on ask 258 (`git apply` of its patch to
+`forge-proto`, Onur's to answer); #68 follows by itself (the protocol too). #19 and #20 in
+Backlog are Onur's; #77 is a flaky test. Designer's #78 (an easier-to-read chat) is sketched;
+ask 256 waits for Onur. After #113: make a card so bots search with `search_files`, not `grep`
+(#113 asked 20 times to grep).
+
+The TUI's look is the operator's meanwhile, not the bots': Onur asked for it on 2026-12-21, after
+OpenCode, and it's on `draft/m6` from bb0d4ec on. `scripts/tui_pages.sh` draws every screen from
+the tests' fixtures; DESIGN.md has the rules (one margin, solid lines, one lit bar). The release
+build in `bin/` doesn't have it until the next one.
 
 Traps:
 
@@ -89,8 +93,8 @@ Traps:
   the TUI.
 
 **Waiting for Onur:** everything is under "Needs you" in PROGRESS.md. First: merging M4, the
-proposed ADRs (10, 13 to 26, 28 to 31, 33, 34), each built behind its ADR, and the descriptor
-`forged` inherits.
+proposed ADRs (10, 13 to 26, 28 to 31, 33 to 35), each built behind its ADR but 28 to 31 and 35,
+and the descriptor `forged` inherits.
 
 ## 3. How to work here
 
