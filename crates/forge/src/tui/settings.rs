@@ -18,6 +18,7 @@ pub mod lines;
 use super::app::{App, Effect, Screen};
 use super::details::Details;
 use super::panes::{SIDEBAR_FROM, SIDEBAR_MAX, SIDEBAR_MIN, widest};
+use super::view::{self, SettingsWalk};
 use anyhow::Context;
 use forge_proto::ProjectInfo;
 use lines::Line;
@@ -318,8 +319,8 @@ impl App {
         }
         match (key.code, &line) {
             (KeyCode::Esc, _) => self.step_out(),
-            (KeyCode::Up | KeyCode::Char('k'), _) => self.walk(false),
-            (KeyCode::Down | KeyCode::Char('j'), _) => self.walk(true),
+            (KeyCode::Up | KeyCode::Char('k'), _) => self.walk_on(false),
+            (KeyCode::Down | KeyCode::Char('j'), _) => self.walk_on(true),
             (KeyCode::Enter, Line::Mac(setting)) => return self.change_setting(*setting),
             (KeyCode::Char(' '), Line::Mac(setting)) if setting.switches() => {
                 return self.change_setting(*setting);
@@ -340,11 +341,16 @@ impl App {
     /// `↓` (`down`) or `↑`: the next line or the one before, or on through
     /// rows no line stands on that haven't been shown yet; up from the
     /// first line and the page's top, the header again.
-    fn walk(&mut self, down: bool) {
-        use crate::tui::view::SettingsWalk;
-        match crate::tui::view::settings_walk(self, down) {
+    fn walk_on(&mut self, down: bool) {
+        let walk = view::settings_walk(self, down);
+        self.walk(walk, if down { 1 } else { -1 });
+    }
+
+    /// Do what `walk` says, one line on (`1`) or back (`-1`).
+    pub(super) fn walk(&mut self, walk: SettingsWalk, way: isize) {
+        match walk {
             SettingsWalk::Move => {
-                self.settings_step(if down { 1 } else { -1 });
+                self.settings_step(way);
                 self.settings.read = None;
             }
             SettingsWalk::Read(top) => self.settings.read = Some(top),

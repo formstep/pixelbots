@@ -57,7 +57,7 @@ impl App {
     }
 
     /// Scroll the open card `by` rows, no further than its last.
-    pub(super) fn scroll_card(&mut self, by: isize) {
+    pub(in crate::tui) fn scroll_card(&mut self, by: isize) {
         let most = crate::tui::view::card_scroll_most(self);
         // Scrolled past its end in a shorter terminal, it's at its end now.
         let from = self.board.scroll.min(most);

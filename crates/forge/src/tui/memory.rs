@@ -158,7 +158,7 @@ impl App {
         Vec::new()
     }
 
-    fn pick_memory(&mut self, by: isize) {
+    pub(super) fn pick_memory(&mut self, by: isize) {
         let all = self.memory.memories();
         let Some(last) = all.len().checked_sub(1) else {
             return;

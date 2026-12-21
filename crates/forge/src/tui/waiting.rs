@@ -146,7 +146,7 @@ impl App {
     }
 
     /// Move the selection `by` items, stopping at the ends.
-    fn pick(&mut self, by: isize) -> Vec<Effect> {
+    pub(super) fn pick(&mut self, by: isize) -> Vec<Effect> {
         let items = self.waiting_items();
         let Some(last) = items.len().checked_sub(1) else {
             return Vec::new();

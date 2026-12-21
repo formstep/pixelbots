@@ -187,8 +187,8 @@ impl App {
             KeyCode::Esc => self.step_out(),
             // Up from the first file is the header again.
             KeyCode::Up | KeyCode::Char('k') if at == 0 => self.step_out(),
-            KeyCode::Up | KeyCode::Char('k') => return self.pick_file(at - 1),
-            KeyCode::Down | KeyCode::Char('j') => return self.pick_file(at + 1),
+            KeyCode::Up | KeyCode::Char('k') => return self.step_file(-1),
+            KeyCode::Down | KeyCode::Char('j') => return self.step_file(1),
             KeyCode::Char(' ') => {
                 if let Some(a) = self.files.current() {
                     let call = FilesCall::Pin {
@@ -219,6 +219,12 @@ impl App {
             .iter()
             .position(|a| Some(a.id) == id)
             .unwrap_or(0)
+    }
+
+    /// Move `by` files in the list, stopping at its ends.
+    pub(super) fn step_file(&mut self, by: isize) -> Vec<Effect> {
+        let last = self.files.ordered().len().saturating_sub(1);
+        self.pick_file(self.files_at().saturating_add_signed(by).min(last))
     }
 
     fn pick_file(&mut self, at: usize) -> Vec<Effect> {

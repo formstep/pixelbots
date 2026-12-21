@@ -34,9 +34,11 @@ mod secrets;
 mod settings;
 mod setups;
 mod shell;
+mod spots;
 mod theme;
 mod view;
 mod waiting;
+mod wheel;
 
 use crate::launch;
 use app::{App, Editing, Effect, Msg, Request};
@@ -59,6 +61,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 use tokio::task::JoinSet;
+use wheel::Turn;
 
 /// How long a frame of what moves on screen lasts.
 const FRAME: Duration = Duration::from_millis(220);
@@ -71,7 +74,17 @@ enum Input {
     /// Text pasted in one go, newlines and all.
     Paste(String),
     Mouse(MouseEvent),
+    Wheel(Turn),
     App(Msg),
+}
+
+/// `input` after those waiting. Turns of the wheel in a row are one: what
+/// they pass on the way isn't drawn, so nothing is asked for it.
+fn queue(waiting: &mut Vec<Input>, input: Input) {
+    match (waiting.last_mut(), input) {
+        (Some(Input::Wheel(turn)), Input::Wheel(next)) => *turn = turn.and(next),
+        (_, input) => waiting.push(input),
+    }
 }
 
 /// Lets your `!` shell take the keyboard from the TUI while it runs.
@@ -221,13 +234,14 @@ async fn event_loop(
         // stream of deltas doesn't redraw once per word.
         let mut inputs = vec![first_input];
         while let Ok(more) = rx.try_recv() {
-            inputs.push(more);
+            queue(&mut inputs, more);
         }
         for input in inputs {
             let effects = match input {
                 Input::Key(key) => app.key(key),
                 Input::Paste(text) => app.paste(&text),
                 Input::Mouse(mouse) => app.mouse(mouse),
+                Input::Wheel(turn) => app.wheel(turn),
                 Input::App(msg) => app.update(msg),
             };
             session.last_seq.store(app.last_seq, Ordering::Relaxed);
@@ -352,9 +366,19 @@ fn read_keys(tx: &mpsc::UnboundedSender<Input>, gate: &KeyGate) {
         let input = match event {
             Ok(Event::Key(key)) if key.kind == KeyEventKind::Press => Input::Key(key),
             Ok(Event::Paste(text)) => Input::Paste(text),
-            // The pointer just moving does nothing here; passing it on
-            // would draw a still screen again at every move.
-            Ok(Event::Mouse(mouse)) if mouse.kind != MouseEventKind::Moved => Input::Mouse(mouse),
+            // The pointer just moving does nothing here, nor does a turn
+            // sideways; passing them on would draw a still screen again at
+            // every one.
+            Ok(Event::Mouse(mouse)) => match (mouse.kind, Turn::of(mouse)) {
+                (_, Some(turn)) => Input::Wheel(turn),
+                (
+                    MouseEventKind::Moved
+                    | MouseEventKind::ScrollLeft
+                    | MouseEventKind::ScrollRight,
+                    None,
+                ) => continue,
+                (_, None) => Input::Mouse(mouse),
+            },
             Ok(Event::Resize(width, height)) => Input::App(Msg::Resized { width, height }),
             Ok(_) => continue,
             Err(_) => return,
@@ -739,6 +763,28 @@ mod tests {
             matches!(said.as_slice(), [Msg::Note(n), Msg::Disconnected]
                 if n == "can't subscribe: forged closed the connection"),
             "{said:?}"
+        );
+    }
+    /// Notches already waiting when the first is taken are one turn; a key
+    /// between two keeps its place.
+    #[test]
+    fn turns_of_the_wheel_in_a_row_are_one() {
+        let turn = |notches| {
+            let at = ratatui::layout::Position::new(60, 10);
+            Input::Wheel(Turn { at, notches })
+        };
+        let mut waiting = vec![turn(1)];
+        let key = Input::Key(KeyEvent::from(event::KeyCode::Esc));
+        for input in [turn(1), turn(1), key, turn(-1), turn(-1)] {
+            queue(&mut waiting, input);
+        }
+        assert!(
+            matches!(
+                waiting.as_slice(),
+                [Input::Wheel(down), Input::Key(_), Input::Wheel(up)]
+                    if (down.notches, up.notches) == (3, -2)
+            ),
+            "three down, a key, two up"
         );
     }
 }

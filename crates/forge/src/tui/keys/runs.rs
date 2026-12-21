@@ -24,13 +24,9 @@ impl App {
             // Up from the first run is the header again.
             KeyCode::Char('k') | KeyCode::Up if self.run_cursor == 0 => self.step_out(),
             KeyCode::Char('j') | KeyCode::Down => {
-                self.run_cursor = (self.run_cursor + 1).min(self.runs.len().saturating_sub(1));
-                return self.load_detail();
+                return self.step_run(1);
             }
-            KeyCode::Char('k') | KeyCode::Up => {
-                self.run_cursor = self.run_cursor.saturating_sub(1);
-                return self.load_detail();
-            }
+            KeyCode::Char('k') | KeyCode::Up => return self.step_run(-1),
             KeyCode::Char('r') => {
                 return selected
                     .map(|n| Effect::Request(Request::Resume(n)))
@@ -46,6 +42,13 @@ impl App {
             _ => {}
         }
         Vec::new()
+    }
+
+    /// Move `by` runs in the list, stopping at its ends.
+    pub(in crate::tui) fn step_run(&mut self, by: isize) -> Vec<Effect> {
+        let last = self.runs.len().saturating_sub(1);
+        self.run_cursor = self.run_cursor.saturating_add_signed(by).min(last);
+        self.load_detail()
     }
 
     /// Show a tab of the Runs screen; the log loads the first time.
@@ -80,8 +83,8 @@ impl App {
             return Vec::new();
         }
         match key.code {
-            KeyCode::Char('j') | KeyCode::Down => self.log.down(),
-            KeyCode::Char('k') | KeyCode::Up => self.log.up(),
+            KeyCode::Char('j') | KeyCode::Down => self.log.step(1),
+            KeyCode::Char('k') | KeyCode::Up => self.log.step(-1),
             KeyCode::Char('f') => self.log.typing = Some(self.log.search.clone()),
             KeyCode::Esc if !self.log.search.is_empty() => {
                 self.log.search.clear();

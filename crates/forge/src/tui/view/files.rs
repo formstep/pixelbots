@@ -12,6 +12,7 @@ use super::{MARGIN, PICKED, Theme};
 use crate::tui::app::{App, Screen};
 use crate::tui::details::Level;
 use crate::tui::files::{Collection, FilesTab, kind_name};
+use crate::tui::spots::Pane;
 use forge::columns::wide;
 use forge::text::clean;
 use forge_proto::{ArtifactInfo, ArtifactKind};
@@ -46,6 +47,8 @@ pub(super) fn files(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     } else {
         paint(frame, list, &shown_rows(tab, t, list, level));
         paint(frame, detail, &detail_rows(tab, t, detail, level));
+        app.spots.pane(list, Pane::List);
+        app.spots.pane(detail, Pane::Text);
     }
     if beside {
         edge(frame, t, rule, Grip::Free);

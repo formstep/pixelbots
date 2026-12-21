@@ -7,6 +7,7 @@
 use super::{Theme, said, state_style};
 use crate::tui::app::App;
 use crate::tui::board::COLUMNS;
+use crate::tui::spots::Pane;
 use crate::tui::view::avatar;
 use crate::tui::view::rows::{Row, paint};
 use crate::tui::view::text::{tail_cut, wrap};
@@ -50,6 +51,7 @@ pub(super) fn columns(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect, p
             pad: usize::from(pad),
         };
         paint(frame, rect, &column(app, t, *col, &place));
+        app.spots.pane(rect, Pane::Column(*col));
     }
 }
 

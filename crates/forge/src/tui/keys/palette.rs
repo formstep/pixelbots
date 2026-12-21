@@ -11,16 +11,23 @@ use crate::tui::completion::{Completion, Item, What};
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
 impl App {
+    /// Pick the item `by` below the picked one, stopping at the ends.
+    pub(in crate::tui) fn pick_completion(&mut self, by: isize) {
+        let Some(list) = self.completion() else {
+            return;
+        };
+        let end = list.items.len().saturating_sub(1);
+        let at = list.selected.saturating_add_signed(by).min(end);
+        self.completing.picked = list.items.get(at).map(|item| item.insert.clone());
+    }
+
     /// A key while the list shows; `None` for a key it leaves to the
     /// composer (letters, backspace, an Enter that sends).
     pub(super) fn palette_key(&mut self, key: KeyEvent) -> Option<Vec<Effect>> {
         let list = self.completion()?;
-        let pick = |at: usize| list.items.get(at).map(|item| item.insert.clone());
         match key.code {
-            KeyCode::Up => self.completing.picked = pick(list.selected.saturating_sub(1)),
-            KeyCode::Down => {
-                self.completing.picked = pick(list.selected + 1).or(pick(list.selected));
-            }
+            KeyCode::Up => self.pick_completion(-1),
+            KeyCode::Down => self.pick_completion(1),
             KeyCode::Tab => self.fill_in(&list),
             KeyCode::Esc => self.close(list.what),
             KeyCode::Enter if !self.starts_a_line(key) => return self.enter(&list),

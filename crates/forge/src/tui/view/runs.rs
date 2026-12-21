@@ -11,6 +11,7 @@ use super::text::{clock, day, day_label, short_count, tail_cut, tilde_home, wrap
 use super::{MARGIN, PICKED, Theme};
 use crate::tui::activity::words;
 use crate::tui::app::{App, RunsTab};
+use crate::tui::spots::Pane;
 use forge::columns::wide;
 use forge::text::clean;
 use forge_proto::{RunDetail, RunStatus, RunSummary, StepInfo, StepKind, StepStatus};
@@ -33,12 +34,14 @@ pub(super) fn runs(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
         RunsTab::Log => super::log::log(frame, app, t, inside(panes.body)),
         RunsTab::Runs => panes.for_steps().draw(
             frame,
+            app,
             t,
             |t, width| list_rows(app, t, width),
             |area| detail_rows(app, t, area, panes.pad),
         ),
         RunsTab::Automations => panes.draw(
             frame,
+            app,
             t,
             |t, width| super::automations::list_rows(app, t, width),
             |area| super::automations::detail_rows(app, t, area),
@@ -142,6 +145,7 @@ impl Panes {
     fn draw(
         &self,
         frame: &mut Frame<'_>,
+        app: &App,
         t: &Theme,
         list: impl Fn(&Theme, u16) -> (Vec<Row>, usize),
         detail: impl Fn(Rect) -> Vec<Row>,
@@ -161,6 +165,8 @@ impl Panes {
             hrule(frame, t, rule);
         }
         paint(frame, detail_area, &detail(detail_area));
+        app.spots.pane(list_area, Pane::List);
+        app.spots.pane(detail_area, Pane::Text);
     }
 }
 
@@ -209,7 +215,7 @@ fn tab_row(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
 /// starts on.
 fn list_rows(app: &App, t: &Theme, width: u16) -> (Vec<Row>, usize) {
     if app.runs.is_empty() {
-        let empty = "No runs yet. Ask a bot something in chat (g c).";
+        let empty = "No runs yet. Ask a bot something in the chat.";
         return (vec![Row::text(MARGIN, empty, t.muted)], 0);
     }
     let today = day(jiff::Timestamp::now().as_millisecond());
@@ -495,6 +501,13 @@ impl Window {
                 Some(from)
             }
         }
+    }
+
+    /// The first step shown `by` steps on, or back when it's less than 0;
+    /// `None` as in [`Self::paged`].
+    pub(super) fn moved(&self, by: isize) -> Option<usize> {
+        let from = self.from.saturating_add_signed(by);
+        Some(from).filter(|from| *from < self.last)
     }
 
     /// The first step of the window whose steps end at `to`, with both

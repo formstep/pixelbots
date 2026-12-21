@@ -21,6 +21,7 @@ pub use super::screens::{Focus, RunsTab, Screen};
 use super::secrets::{SecretCall, SecretsMsg, SecretsPage};
 use super::settings::Settings;
 use super::setups::{SetupCall, SetupMsg};
+use super::spots::Spots;
 use super::view::Laid;
 use super::waiting::Selection;
 use crate::replies::{Replies, Stream};
@@ -338,6 +339,8 @@ pub struct App {
     pub place: Place,
     /// What the chats say, as last laid out.
     pub(super) laid: Laid,
+    /// Where the parts of the screen stand, as last drawn.
+    pub(super) spots: Spots,
     /// Newest event seen; resubscribing starts after it.
     pub last_seq: i64,
     /// The asks waiting on you, and what you did with each so far.
@@ -415,6 +418,7 @@ impl Default for App {
             launch: None,
             launch_offered: false,
             laid: Laid::default(),
+            spots: Spots::default(),
             completing: Completing::default(),
             handle: None,
             shell_folder: None,

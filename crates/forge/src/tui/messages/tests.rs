@@ -9,6 +9,7 @@ use crate::tui::app::tests::{delta, message, posted};
 use crate::tui::keys::tests::{press, with_bots};
 use crate::tui::mouse::tests::at;
 use crate::tui::view::tests::screen;
+use crate::tui::wheel::Turn;
 use ratatui::crossterm::event::{KeyCode, MouseEventKind};
 
 type Size = (u16, u16);
@@ -105,7 +106,10 @@ fn seqs(app: &App) -> Vec<i64> {
 #[test]
 fn scrolling_up_by_key_or_by_wheel_loads_every_page_to_the_first_message() {
     let key = |app: &mut App| press(app, KeyCode::PageUp);
-    let wheel = |app: &mut App| app.mouse(at(MouseEventKind::ScrollUp, 60, 10));
+    let wheel = |app: &mut App| {
+        let notch = at(MouseEventKind::ScrollUp, 60, 10);
+        app.wheel(Turn::of(notch).expect("a notch"))
+    };
     let ways: [fn(&mut App) -> Vec<Effect>; 2] = [key, wheel];
     for size in SIZES {
         for up in ways {

@@ -11,6 +11,7 @@ use super::text::{cell, tail_cut};
 use crate::tui::app::App;
 use crate::tui::commands::{self, Command, Group};
 use crate::tui::completion::{Completion, Item, Kind, What};
+use crate::tui::spots::Pane;
 use forge::columns::wide;
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -79,6 +80,7 @@ pub(super) fn palette(frame: &mut Frame<'_>, app: &App, list: &Completion, t: &T
     frame.render_widget(Clear, panel);
     frame.buffer_mut().set_style(panel, t.panel);
     paint(frame, panel, &rows);
+    app.spots.pane(panel, Pane::Completions);
 }
 
 /// A plain list in at most `height` lines, scrolled so the picked item

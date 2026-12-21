@@ -117,6 +117,12 @@ impl AutomationsTab {
             .count()
     }
 
+    /// Move `by` automations in the list, stopping at its ends.
+    pub(super) fn step(&mut self, by: isize) -> Vec<Effect> {
+        let last = self.shown().len().saturating_sub(1);
+        self.select(self.at().saturating_add_signed(by).min(last))
+    }
+
     fn select(&mut self, at: usize) -> Vec<Effect> {
         self.selected = self.shown().get(at).map(|a| a.name.clone());
         self.load_happened()

@@ -85,7 +85,7 @@ fn talked() -> App {
 }
 
 /// Each screen by its name.
-fn screens() -> Vec<(&'static str, App)> {
+pub(super) fn screens() -> Vec<(&'static str, App)> {
     let mut empty = app();
     empty.update(Msg::Runs(Vec::new()));
     let mut navigating = talked();

@@ -1,15 +1,13 @@
-//! What the mouse does (spec §17.3): drag the divider between the sidebar
-//! and the chat to resize them, turn the wheel to scroll the open
-//! channel, and click a card's number in a message to open that card.
-//! Nothing else: no click answers an ask, runs a command or starts a
-//! bot, so a stray click never does anything you'd regret.
+//! What the mouse's button does (spec §17.3): drag the divider between the
+//! sidebar and the chat to resize them, and click a card's number in a
+//! message to open that card. Nothing else: no click answers an ask, runs
+//! a command or starts a bot, so a stray click never does anything you'd
+//! regret.
 
 use super::app::{App, Effect, Screen};
 use super::panes::{SIDEBAR_MAX, SIDEBAR_MIN};
 use ratatui::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 
-/// Lines one notch of the wheel scrolls.
-const NOTCH: isize = 3;
 /// Lines above the screen's body: the header and its rule. As many are
 /// below it: the footer and its rule.
 const CHROME: u16 = 2;
@@ -34,8 +32,6 @@ impl App {
                 self.panes.wanted = Some(mouse.column.clamp(SIDEBAR_MIN, SIDEBAR_MAX));
             }
             MouseEventKind::Up(_) => self.panes.dragging = false,
-            MouseEventKind::ScrollUp => return self.scroll_chat(-NOTCH),
-            MouseEventKind::ScrollDown => return self.scroll_chat(NOTCH),
             _ => {}
         }
         Vec::new()
@@ -134,18 +130,9 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_wheel_scrolls_the_channel_and_a_click_on_no_link_does_nothing() {
-        use crate::tui::messages::{Place, tests::opened};
+    fn a_click_on_nothing_does_nothing() {
+        use crate::tui::messages::tests::opened;
         let mut app = opened(100, (120, 40));
-        app.mouse(at(MouseEventKind::ScrollUp, 60, 10));
-        let up = app.place.clone();
-        assert_ne!(up, Place::Newest);
-        app.mouse(at(MouseEventKind::ScrollUp, 60, 10));
-        app.mouse(at(MouseEventKind::ScrollDown, 60, 10));
-        assert_eq!(app.place, up, "as far down as up");
-        app.mouse(at(MouseEventKind::ScrollDown, 60, 10));
-        app.mouse(at(MouseEventKind::ScrollDown, 60, 10));
-        assert_eq!(app.place, Place::Newest);
         let before = (app.current.clone(), app.focus, app.screen);
         for kind in [DOWN, UP, MouseEventKind::Down(MouseButton::Right)] {
             assert!(app.mouse(at(kind, 5, 6)).is_empty());

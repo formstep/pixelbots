@@ -334,6 +334,17 @@ impl Board {
             .map(|c| c.number);
     }
 
+    /// Move `by` cards in `column`, where the pointer is: the first turn of
+    /// the wheel there only takes the keys to it.
+    pub fn step_in(&mut self, column: CardColumn, by: isize) {
+        let (at, to) = (index(self.current_column()), index(column));
+        if at == to {
+            self.step_card(by);
+        } else {
+            self.step_column(to.cast_signed() - at.cast_signed());
+        }
+    }
+
     /// Move the keys up (`-1`) or down (`1`) the column.
     pub fn step_card(&mut self, by: isize) {
         let here = self.cards_in(self.current_column());

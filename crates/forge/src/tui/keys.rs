@@ -2,7 +2,7 @@
 //! [`mode::KeyMode`], which the footer's [`hints`] match on too.
 
 pub(crate) mod asks;
-mod board;
+pub(super) mod board;
 mod hints;
 mod mode;
 mod nav;
@@ -13,7 +13,7 @@ mod writing;
 use super::app::{App, ComposerMode, Effect, Focus, Request, Screen};
 use super::commands;
 use forge_proto::RunStatus;
-use mode::KeyMode;
+pub(super) use mode::KeyMode;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 /// Whether `key` is held with ctrl or alt, so it's not the letter or the

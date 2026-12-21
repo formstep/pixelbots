@@ -113,6 +113,13 @@ pub fn steps_paged(app: &App, down: bool) -> Option<usize> {
     runs::window(app, body(app)).and_then(|w| w.paged(down))
 }
 
+/// The first of the selected run's steps shown `by` steps on, or back when
+/// it's less than 0, as the Runs tab is laid out now; `None` as in
+/// [`steps_paged`].
+pub fn steps_moved(app: &App, by: isize) -> Option<usize> {
+    runs::window(app, body(app)).and_then(|w| w.moved(by))
+}
+
 /// What `↓` (`down`) or `↑` does on the Settings screen as it's laid out
 /// now: move to the next line, or read on past rows no line stands on.
 pub fn settings_walk(app: &App, down: bool) -> SettingsWalk {
@@ -162,6 +169,7 @@ fn solid(buffer: &mut Buffer) {
 }
 
 fn draw_in(frame: &mut Frame<'_>, app: &App, t: &Theme) {
+    app.spots.clear();
     // The TUI's own background, whatever the terminal's theme is.
     let area = frame.area();
     frame.buffer_mut().set_style(area, t.canvas);
