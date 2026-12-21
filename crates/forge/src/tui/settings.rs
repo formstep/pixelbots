@@ -4,8 +4,10 @@
 //! folder, never in forged's `local.toml`: it's read once when the TUI
 //! starts and handed to the app, and the runtime writes it again whenever
 //! it changes. A missing or broken file is the defaults. `NO_COLOR` still
-//! wins over colors on. The Settings screen's state and its keys are here;
-//! its parts and lines are `lines`', and how it's drawn is
+//! wins over colors on. The Settings screen's state and its keys are here:
+//! `⏎` acts on the selected line, the sidebar's width changes with `⏎` and
+//! `←`/`→` and is kept only on `⏎`, and nothing acts on a line `↑`/`↓`
+//! have read past. Its parts and lines are `lines`', and how it's drawn is
 //! `view::settings`'s. The factory's settings that forged reports are read
 //! only here, beyond what their own modules do: switching an automation on
 //! this Mac (`automations`) and a secret's value or a server's connection
@@ -15,7 +17,7 @@ pub mod lines;
 
 use super::app::{App, Effect, Screen};
 use super::details::Details;
-use super::panes::{SIDEBAR_MAX, SIDEBAR_MIN};
+use super::panes::{SIDEBAR_FROM, SIDEBAR_MAX, SIDEBAR_MIN, widest};
 use anyhow::Context;
 use forge_proto::ProjectInfo;
 use lines::Line;
@@ -178,7 +180,8 @@ pub enum Setting {
     Details(Screen),
     Colors,
     Mouse,
-    /// Shown, but changed by dragging the divider in the chat.
+    /// Changed here with `⏎` and `←`/`→`, or by dragging the divider in
+    /// the chat.
     Sidebar,
 }
 
@@ -200,7 +203,7 @@ impl Setting {
         all
     };
 
-    /// Whether `space` changes it.
+    /// Whether it's on or off, so `space` switches it as `⏎` does.
     pub fn switches(self) -> bool {
         self != Self::Sidebar
     }
@@ -223,6 +226,12 @@ pub struct Settings {
     /// Whether `/secrets` opened the screen, to land on the secrets once
     /// they're listed.
     pub to_secrets: bool,
+    /// The sidebar's width while `⏎` changes it: kept as the display's
+    /// only on `⏎` again, dropped on `esc` or when you leave the screen.
+    pub resizing: Option<u16>,
+    /// The page's top row while `↑`/`↓` read past rows no line stands on;
+    /// `None` while the page shows the selected line's view.
+    pub read: Option<usize>,
 }
 
 impl Default for Settings {
@@ -234,6 +243,8 @@ impl Default for Settings {
             selected: Line::default(),
             projects: None,
             to_secrets: false,
+            resizing: None,
+            read: None,
         }
     }
 }
@@ -243,14 +254,6 @@ impl Settings {
     /// set.
     pub fn colored(&self) -> bool {
         self.colors && !self.no_color
-    }
-
-    /// The projects as listed; none until they are.
-    pub fn listed_projects(&self) -> &[ProjectInfo] {
-        match &self.projects {
-            Some(Ok(list)) => list,
-            _ => &[],
-        }
     }
 }
 
@@ -292,51 +295,108 @@ impl App {
         }
     }
 
-    /// A key in the Settings screen's list: a value being typed or a
-    /// delete waiting for `y` takes it first; then the arrows move, and
-    /// the selected line's part acts on the rest.
+    /// A key in the Settings screen's list: a value being typed, a delete
+    /// waiting for `y` or a width being changed takes it first; then the
+    /// arrows move, `⏎` acts on the selected line as its footer says, and
+    /// `space` and `s` are the same as `⏎` where they switch or set.
     pub(in crate::tui) fn settings_key(&mut self, key: KeyEvent) -> Vec<Effect> {
         if let Some(effects) = self.secrets_entering_key(key) {
             return effects;
         }
+        if self.settings.resizing.is_some() {
+            self.resizing_key(key);
+            return Vec::new();
+        }
         // You've moved on: a late list doesn't take you to the secrets.
         self.settings.to_secrets = false;
         let line = self.settings_line();
+        let acting = matches!(key.code, KeyCode::Enter | KeyCode::Char(' ' | 's' | 'd'));
+        // Nothing acts on a line you can't see: the page shows it again.
+        if acting && !crate::tui::view::settings_picked_shown(self) {
+            self.settings.read = None;
+            return Vec::new();
+        }
         match (key.code, &line) {
             (KeyCode::Esc, _) => self.step_out(),
-            // Up from the first line is the header again.
-            (KeyCode::Up | KeyCode::Char('k'), _) => {
-                if !self.settings_step(-1) {
-                    self.step_out();
-                }
+            (KeyCode::Up | KeyCode::Char('k'), _) => self.walk(false),
+            (KeyCode::Down | KeyCode::Char('j'), _) => self.walk(true),
+            (KeyCode::Enter, Line::Mac(setting)) => return self.change_setting(*setting),
+            (KeyCode::Char(' '), Line::Mac(setting)) if setting.switches() => {
+                return self.change_setting(*setting);
             }
-            (KeyCode::Down | KeyCode::Char('j'), _) => {
-                self.settings_step(1);
+            (KeyCode::Char('d'), Line::Mac(Setting::Sidebar)) => self.panes.wanted = None,
+            (KeyCode::Enter | KeyCode::Char(' '), Line::Automation(name)) => {
+                return self.automations.switch(name);
             }
-            (KeyCode::Char(' '), Line::Mac(setting)) => return self.switch_setting(*setting),
-            (KeyCode::Char(' '), Line::Automation(name)) => return self.automations.switch(name),
-            (KeyCode::Char('s' | 'd'), Line::Secret(_) | Line::Server(_)) => {
-                return self.secret_key(&line, key);
+            (KeyCode::Enter | KeyCode::Char('s'), Line::Secret(_) | Line::Server(_)) => {
+                return self.set_secret(&line);
             }
+            (KeyCode::Char('d'), Line::Secret(_) | Line::Server(_)) => self.ask_to_delete(&line),
             _ => {}
         }
         Vec::new()
     }
 
-    /// `space`: change `setting`.
-    fn switch_setting(&mut self, setting: Setting) -> Vec<Effect> {
-        match setting {
-            Setting::Details(screen) => {
-                self.switch_details_of(screen);
-                Vec::new()
+    /// `↓` (`down`) or `↑`: the next line or the one before, or on through
+    /// rows no line stands on that haven't been shown yet; up from the
+    /// first line and the page's top, the header again.
+    fn walk(&mut self, down: bool) {
+        use crate::tui::view::SettingsWalk;
+        match crate::tui::view::settings_walk(self, down) {
+            SettingsWalk::Move => {
+                self.settings_step(if down { 1 } else { -1 });
+                self.settings.read = None;
             }
-            Setting::Colors => {
-                self.settings.colors = !self.settings.colors;
-                Vec::new()
-            }
-            Setting::Mouse => vec![self.switch_mouse()],
-            Setting::Sidebar => Vec::new(),
+            SettingsWalk::Read(top) => self.settings.read = Some(top),
+            SettingsWalk::Out => self.step_out(),
+            SettingsWalk::Stay => {}
         }
+    }
+
+    /// `⏎` on `setting`: switch it, or start changing the sidebar's width
+    /// from what it is now.
+    fn change_setting(&mut self, setting: Setting) -> Vec<Effect> {
+        match setting {
+            Setting::Details(screen) => self.switch_details_of(screen),
+            Setting::Colors => self.settings.colors = !self.settings.colors,
+            Setting::Mouse => return vec![self.switch_mouse()],
+            Setting::Sidebar => self.settings.resizing = Some(self.panes.sidebar()),
+        }
+        Vec::new()
+    }
+
+    /// A key while the sidebar's width is changed: `←`/`→` take a column
+    /// off or add one, within what fits; `⏎` keeps it and `esc` puts the
+    /// old one back. No other key does anything.
+    fn resizing_key(&mut self, key: KeyEvent) {
+        let Some(width) = self.resizing() else {
+            self.settings.resizing = None;
+            return;
+        };
+        let widest = widest(self.panes.width);
+        match key.code {
+            KeyCode::Left | KeyCode::Char('h') => {
+                self.settings.resizing = Some(width.saturating_sub(1).max(SIDEBAR_MIN));
+            }
+            KeyCode::Right | KeyCode::Char('l') => {
+                self.settings.resizing = Some((width + 1).min(widest));
+            }
+            KeyCode::Enter => {
+                self.panes.wanted = Some(width);
+                self.settings.resizing = None;
+            }
+            KeyCode::Esc => self.settings.resizing = None,
+            _ => {}
+        }
+    }
+
+    /// The sidebar's width being changed, within what fits the terminal
+    /// now; `None` unless it's being changed and the terminal has a
+    /// sidebar.
+    pub fn resizing(&self) -> Option<u16> {
+        let width = self.settings.resizing?;
+        (self.panes.width >= SIDEBAR_FROM)
+            .then(|| width.clamp(SIDEBAR_MIN, widest(self.panes.width)))
     }
 }
 
@@ -491,54 +551,199 @@ pub(crate) mod tests {
         }
     }
 
+    /// What `key` does on `line` of a fresh `fixture`: what it asks of
+    /// forged, and the app after it, as its `Debug` prints it.
+    fn after(fixture: fn() -> App, line: &Line, key: KeyCode) -> (Vec<Effect>, String) {
+        let mut app = fixture();
+        crate::tui::settings::lines::tests::select(&mut app, line);
+        let effects = press(&mut app, key);
+        (effects, format!("{app:?}"))
+    }
+
+    /// The app before any key on `line`, as [`after`] prints it.
+    fn before(fixture: fn() -> App, line: &Line) -> String {
+        let mut app = fixture();
+        crate::tui::settings::lines::tests::select(&mut app, line);
+        format!("{app:?}")
+    }
+
     #[test]
-    fn space_changes_the_selected_setting_and_the_sidebar_only_shows() {
+    fn enter_changes_something_on_every_line_you_can_pick() {
+        use crate::tui::settings::lines::tests::on_factory;
+        for line in on_factory().settings_lines() {
+            let (effects, now) = after(on_factory, &line, KeyCode::Enter);
+            assert!(
+                !effects.is_empty() || now != before(on_factory, &line),
+                "⏎ did nothing on {line:?}"
+            );
+        }
         let mut app = on_settings();
         assert_eq!((app.screen, app.focus), (Screen::Settings, Focus::Within));
-        assert_eq!(
-            app.settings_line(),
-            Line::Mac(Setting::Details(Screen::Chat))
-        );
-        press(&mut app, KeyCode::Char(' '));
+        press(&mut app, KeyCode::Enter);
         assert!(app.details.shows(Screen::Chat));
-        select(&mut app, Setting::Details(Screen::Board));
-        press(&mut app, KeyCode::Char(' '));
-        assert!(app.details.shows(Screen::Board), "{:?}", app.details);
         select(&mut app, Setting::Colors);
-        press(&mut app, KeyCode::Char(' '));
-        assert!(!app.settings.colors);
+        press(&mut app, KeyCode::Enter);
         assert!(!app.display().colors);
-
         select(&mut app, Setting::Mouse);
-        assert_eq!(press(&mut app, KeyCode::Char(' ')), [Effect::ReleaseMouse]);
+        assert_eq!(press(&mut app, KeyCode::Enter), [Effect::ReleaseMouse]);
         assert!(!app.display().mouse);
-        assert_eq!(press(&mut app, KeyCode::Char(' ')), [Effect::CaptureMouse]);
-
-        select(&mut app, Setting::Sidebar);
-        let before = app.display();
-        assert_eq!(press(&mut app, KeyCode::Char(' ')), []);
-        assert_eq!(app.display(), before, "dragged, not switched");
-        press(&mut app, KeyCode::Down);
-        assert_eq!(
-            app.settings_line(),
-            Line::Defaults,
-            "This Mac's last line, then the factory's, here only its files"
-        );
-        for _ in 0..app.settings_lines().len() {
-            press(&mut app, KeyCode::Down);
-        }
-        assert_eq!(
-            app.settings_line(),
-            Line::Bot("developer".into()),
-            "the last line"
-        );
-        assert_eq!(press(&mut app, KeyCode::Char(' ')), [], "read only");
-
+        assert_eq!(press(&mut app, KeyCode::Enter), [Effect::CaptureMouse]);
         while app.settings_line() != Line::default() {
             press(&mut app, KeyCode::Up);
         }
         press(&mut app, KeyCode::Up);
         assert_eq!(app.focus, Focus::Navigating, "up from the top");
+    }
+
+    #[test]
+    fn space_and_s_do_as_enter_where_they_switch_or_set_and_nothing_else() {
+        use crate::tui::settings::lines::tests::on_factory;
+        for line in on_factory().settings_lines() {
+            let enter = after(on_factory, &line, KeyCode::Enter);
+            let second = match line {
+                Line::Mac(Setting::Sidebar) => {
+                    let space = after(on_factory, &line, KeyCode::Char(' '));
+                    assert_eq!(space, (Vec::new(), before(on_factory, &line)));
+                    continue;
+                }
+                Line::Mac(_) | Line::Automation(_) => KeyCode::Char(' '),
+                Line::Secret(_) | Line::Server(_) => KeyCode::Char('s'),
+            };
+            assert_eq!(after(on_factory, &line, second), enter, "{line:?}");
+        }
+    }
+
+    #[test]
+    fn the_sidebars_width_changes_within_its_ends_and_is_kept_only_on_enter() {
+        for (width, widest) in [(80, 35), (130, 48)] {
+            let mut app = on_settings();
+            app.update(crate::tui::app::Msg::Resized { width, height: 30 });
+            select(&mut app, Setting::Sidebar);
+            let usual = app.panes.sidebar();
+            press(&mut app, KeyCode::Enter);
+            assert_eq!(app.resizing(), Some(usual), "{width}");
+            for _ in 0..60 {
+                press(&mut app, KeyCode::Right);
+            }
+            assert_eq!(app.resizing(), Some(widest), "{width}");
+            assert_eq!(app.display().sidebar, None, "not kept yet");
+            for _ in 0..60 {
+                press(&mut app, KeyCode::Left);
+            }
+            assert_eq!(app.resizing(), Some(SIDEBAR_MIN), "{width}");
+            for key in [KeyCode::Down, KeyCode::Up, KeyCode::Char('v')] {
+                press(&mut app, key);
+            }
+            assert_eq!(app.settings_line(), Line::Mac(Setting::Sidebar));
+            assert!(!app.details.shows(Screen::Settings), "v is nothing here");
+            press(&mut app, KeyCode::Right);
+            press(&mut app, KeyCode::Enter);
+            assert_eq!(app.settings.resizing, None);
+            assert_eq!(app.display().sidebar, Some(SIDEBAR_MIN + 1), "kept");
+            assert_eq!(app.panes.sidebar(), SIDEBAR_MIN + 1);
+
+            // Put back on esc, and when you leave the screen.
+            press(&mut app, KeyCode::Enter);
+            press(&mut app, KeyCode::Right);
+            press(&mut app, KeyCode::Esc);
+            assert_eq!(app.settings.resizing, None);
+            assert_eq!(app.focus, Focus::Within, "esc left the width only");
+            assert_eq!(app.display().sidebar, Some(SIDEBAR_MIN + 1));
+            press(&mut app, KeyCode::Enter);
+            press(&mut app, KeyCode::Right);
+            crate::tui::keys::tests::ctrl(&mut app, 'j');
+            app.show(Screen::Settings, Focus::Within);
+            assert_eq!(app.settings.resizing, None);
+            assert_eq!(app.display().sidebar, Some(SIDEBAR_MIN + 1));
+
+            // `d`: the terminal's width again.
+            press(&mut app, KeyCode::Char('d'));
+            assert_eq!(app.display().sidebar, None);
+            assert_eq!(app.panes.sidebar(), usual);
+        }
+    }
+
+    /// The footer's keys as drawn, without the commands and the shell
+    /// every list has.
+    fn hint_line(app: &App) -> String {
+        crate::tui::keys::tests::hint_line(app)
+            .replace(" · / commands · ! shell", "")
+            .replace(" · ", "   ")
+    }
+
+    #[test]
+    fn the_footer_says_what_enter_does_on_each_line() {
+        use crate::tui::settings::lines::tests::on_factory;
+        let mut app = on_factory();
+        let mut said = |line: Line| {
+            crate::tui::settings::lines::tests::select(&mut app, &line);
+            let said = hint_line(&app);
+            while app.settings_line() != Line::default() {
+                press(&mut app, KeyCode::Up);
+            }
+            said
+        };
+        let rows = [
+            (
+                Line::Mac(Setting::Details(Screen::Chat)),
+                "↑/↓ setting   ⏎ switch on   esc screens",
+            ),
+            (
+                Line::Mac(Setting::Colors),
+                "↑/↓ setting   ⏎ switch off   esc screens",
+            ),
+            (
+                Line::Mac(Setting::Mouse),
+                "↑/↓ setting   ⏎ give it back   esc screens",
+            ),
+            (
+                Line::Mac(Setting::Sidebar),
+                "↑/↓ setting   ⏎ change   esc screens",
+            ),
+            (
+                Line::Automation("review-on-commit".into()),
+                "↑/↓ setting   ⏎ switch off   esc screens",
+            ),
+            (
+                Line::Automation("heal-incident".into()),
+                "↑/↓ setting   ⏎ switch on   esc screens",
+            ),
+            (
+                Line::Secret("STRIPE_TEST_KEY".into()),
+                "↑/↓ setting   ⏎ replace   d delete   esc screens",
+            ),
+            (
+                Line::Server("github".into()),
+                "↑/↓ setting   ⏎ connect   esc screens",
+            ),
+        ];
+        for (line, footer) in rows {
+            assert_eq!(said(line.clone()), footer, "{line:?}");
+        }
+
+        let mut app = on_settings();
+        select(&mut app, Setting::Mouse);
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(hint_line(&app), "↑/↓ setting   ⏎ take it   esc screens");
+        select(&mut app, Setting::Sidebar);
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(
+            hint_line(&app),
+            "←/→ narrower, wider   ⏎ keep   esc put back"
+        );
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(
+            hint_line(&app),
+            "↑/↓ setting   ⏎ change   d terminal's width   esc screens"
+        );
+
+        let mut app = crate::tui::secrets::tests::on_secrets();
+        assert_eq!(hint_line(&app), "↑/↓ setting   ⏎ set   esc screens");
+        crate::tui::settings::lines::tests::select(&mut app, &Line::Server("docs".into()));
+        assert_eq!(
+            hint_line(&app),
+            "↑/↓ setting   ⏎ connect again   d disconnect   esc screens"
+        );
     }
 
     #[test]

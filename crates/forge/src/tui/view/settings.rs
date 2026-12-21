@@ -1,19 +1,23 @@
-//! The Settings screen (spec §17.2), part by part: This Mac, a line for
-//! each of this Mac's display settings with what it is now, and with
-//! details on the file that keeps them; then the factory's settings that
-//! forged reports, read only, each part with where to change it
-//! (`factory`, and `view::secrets` for the secrets and servers). What's
-//! said of the selected line stands under its part, and the screen scrolls
-//! to keep both in view, and so that moving through the lines shows the
-//! text between them too.
+//! The Settings screen (spec §17.2), part by part, all laid out one way:
+//! a part's heading, a plain sentence saying what it is and, when it isn't
+//! changed here, where it is; then its rows, each a name at the text edge
+//! and a value in the one column the whole page shares; then what's said
+//! of the selected line. This Mac's display is drawn here; the factory's
+//! parts in `factory`, and the secrets and servers in `view::secrets`. A
+//! row the keys can't stop on is drawn the same, without the mark. The
+//! screen scrolls to keep the selected line and what's said of it in view,
+//! so that moving through the lines shows the text between them too, and
+//! on the last line to the page's end.
 
 mod factory;
+#[cfg(test)]
+pub(super) mod tests;
 
 use super::Theme;
 use super::rows::{Row, paint};
-use super::text::{cell, tail_cut, wrap};
+use super::text::wrap;
 use crate::tui::app::{App, Screen};
-use crate::tui::panes::SIDEBAR_FROM;
+use crate::tui::panes::{SIDEBAR_FROM, SIDEBAR_MIN, widest};
 use crate::tui::settings::Setting;
 use crate::tui::settings::lines::Line;
 use forge::columns::wide;
@@ -24,72 +28,165 @@ use ratatui::style::Style;
 use ratatui::text::Span;
 use std::ops::Range;
 
-/// Blank columns left and right of the list.
+/// Blank columns left and right of the page.
 const MARGIN: u16 = 3;
-/// The columns a setting's name takes, before what it is now.
-const NAME: usize = 26;
-/// Where what's said of a selected line starts.
-pub(super) const UNDER: u16 = 2;
+/// The text edge: where headings, sentences, names and what's said of a
+/// line start, after the two columns of the selected line's mark.
+pub(super) const EDGE: u16 = 2;
+/// Where values start, from the text edge.
+const VALUE: usize = 28;
+/// The widest name that stands beside its value; a longer one takes rows
+/// of its own and its value goes under it.
+const NAME: usize = VALUE - 2;
+/// The widest text gets, from the text edge, however wide the screen.
+const MOST: usize = 100;
 
 pub(super) fn settings(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
-    let inner = Rect {
+    let inner = inner(area);
+    let (page, top) = shown(app, t, size(inner));
+    paint(frame, inner, &page.rows[top..]);
+}
+
+/// The page's room in the screen's body `area`: all of it but the margins.
+fn inner(area: Rect) -> Rect {
+    Rect {
         x: area.x + MARGIN.min(area.width),
         width: area.width.saturating_sub(MARGIN * 2),
         ..area
-    };
-    let size = (usize::from(inner.width), usize::from(inner.height));
+    }
+}
+
+fn size(inner: Rect) -> (usize, usize) {
+    (usize::from(inner.width), usize::from(inner.height))
+}
+
+/// The page as it's shown in a room `size` big, and its row on top: the
+/// selected line's view, or where you've read on to past it.
+fn shown(app: &App, t: &Theme, size: (usize, usize)) -> (Page, usize) {
     let (page, top) = scrolled(app, t, &app.settings_line(), size);
-    paint(frame, inner, &page.rows[top..]);
+    let top = match app.settings.read {
+        Some(read) => read.min(page.rows.len().saturating_sub(size.1)),
+        None => top,
+    };
+    (page, top)
+}
+
+/// What `↓` (or `↑`) does on the Settings screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Walk {
+    /// Select the next line (or the one before).
+    Move,
+    /// Leave the selection where it is and show the page from this row:
+    /// rows no line stands on haven't been shown on the way yet.
+    Read(usize),
+    /// Up from the first line, with the page's top shown: the header.
+    Out,
+    /// The page's end is shown, and no line follows.
+    Stay,
+}
+
+/// What `↓` (`down`) or `↑` does with the Settings screen in the body
+/// `area`. Down, it reads on by a screen less 2 rows while the next line's
+/// view would skip rows below this view, or after the last line until the
+/// page's end shows; it reads on too while the selected line is below the
+/// view. Up mirrors it: it reads back while the selected line is above the
+/// view, or while the line before's view would skip rows above this one,
+/// or from the first line until the page's top shows. Else it moves.
+pub fn walk(app: &App, area: Rect, down: bool) -> Walk {
+    let t = Theme::plain();
+    let (width, height) = size(inner(area));
+    let (page, top) = shown(app, &t, (width, height));
+    let Some((start, _)) = page.picked else {
+        return if down { Walk::Stay } else { Walk::Out };
+    };
+    let step = height.saturating_sub(2).max(1);
+    let lines = app.settings_lines();
+    let at = lines.iter().position(|l| *l == app.settings_line());
+    // Where a line's view starts and ends, as rows of any line's page.
+    let view_of = |line: &Line| {
+        let (page, top) = scrolled(app, &t, line, (width, height));
+        (page.base(top), page.base(top + height))
+    };
+    let (shown_top, shown_end) = (page.base(top), page.base(top + height));
+    if down {
+        let last_top = page.rows.len().saturating_sub(height);
+        let next = at.and_then(|at| lines.get(at + 1));
+        let unread = match next {
+            _ if start >= top + height => true,
+            Some(next) => view_of(next).0 > shown_end,
+            None => top < last_top,
+        };
+        return match (unread, next) {
+            (true, _) => Walk::Read((top + step).min(last_top)),
+            (false, Some(_)) => Walk::Move,
+            (false, None) => Walk::Stay,
+        };
+    }
+    let before = at
+        .and_then(|at| at.checked_sub(1))
+        .and_then(|at| lines.get(at));
+    let unread = match before {
+        _ if start < top => true,
+        Some(before) => view_of(before).1 < shown_top,
+        None => top > 0,
+    };
+    match (unread, before) {
+        (true, _) => Walk::Read(top.saturating_sub(step)),
+        (false, Some(_)) => Walk::Move,
+        (false, None) => Walk::Out,
+    }
+}
+
+/// Whether the selected line is on screen in the body `area`: the keys
+/// act on it only then.
+pub fn picked_shown(app: &App, area: Rect) -> bool {
+    let (_, height) = size(inner(area));
+    let (page, top) = shown(app, &Theme::plain(), size(inner(area)));
+    page.picked
+        .is_some_and(|(start, _)| (top..top + height).contains(&start))
 }
 
 /// The whole screen at `width`, with `line` selected.
 fn page(app: &App, t: &Theme, line: &Line, width: usize) -> Page {
     let mut page = Page::new(width);
     mac(&mut page, app, t, line);
-    factory::projects(&mut page, app, t, line);
+    factory::projects(&mut page, app, t);
     factory::automations(&mut page, app, t, line);
     super::secrets::secrets(&mut page, app, t, line);
     super::secrets::servers(&mut page, app, t, line);
-    factory::files(&mut page, app, t, line);
+    factory::files(&mut page, app, t);
     page
 }
 
 /// The screen with `line` selected, and the row it's drawn from: the top,
 /// or as far down as the line and what's said of it need to fit. No key
-/// stops on the text between a part's last line and the next line, so
-/// where the next line's view would leave some of it out, this line's goes
-/// on to the text's end, as far as keeps the line in view.
+/// stops on what follows the last line, so its view goes on to the page's
+/// end, as far as keeps the line in view.
 fn scrolled(app: &App, t: &Theme, line: &Line, (width, height): (usize, usize)) -> (Page, usize) {
     let page = page(app, t, line, width);
     let Some((start, end)) = page.picked else {
         return (page, 0);
     };
-    let top_for = |end: usize| end.saturating_sub(height).min(start);
-    let Some(text) = page.text_after(start, end) else {
-        return (page, top_for(end));
-    };
-    let mut after = app.settings_lines().into_iter().skip_while(|l| l != line);
-    let above_next = after.nth(1).map_or(0, |next| {
-        let (page, top) = scrolled(app, t, &next, (width, height));
-        page.picked.map_or(0, |(start, _)| start - top)
-    });
-    let end = if text.len() > above_next {
-        text.end
-    } else {
-        end
-    };
-    (page, top_for(end))
+    let last = page.lines.last().is_some_and(|last| *last == start);
+    let end = if last { page.rows.len() } else { end };
+    let top = end.saturating_sub(height).min(start);
+    (page, top)
 }
+
+/// A value, or one paragraph of it, in its style.
+pub(super) type Value = (String, Style);
 
 /// The screen's rows as its parts add them, and which of them hold the
 /// selected line and what's said of it: the rows it scrolls to.
 pub(super) struct Page {
     rows: Vec<Row>,
     width: usize,
-    /// The rows that are lines the keys can be on, from the top.
+    /// The first row of each line the keys can be on, from the top.
     lines: Vec<usize>,
     /// The first of the selected line's rows, and the one after the last.
     picked: Option<(usize, usize)>,
+    /// The rows of what's said of the selected line, its blank row first.
+    help: Option<Range<usize>>,
 }
 
 impl Page {
@@ -99,138 +196,163 @@ impl Page {
             width,
             lines: Vec::new(),
             picked: None,
+            help: None,
         }
     }
 
-    /// How many columns a row has.
-    pub(super) fn width(&self) -> usize {
-        self.width
+    /// `row` as it stands on the page whatever line is selected: what's
+    /// said of a line is left out, so the pages of two lines agree.
+    fn base(&self, row: usize) -> usize {
+        match &self.help {
+            Some(help) if row >= help.end => row - help.len(),
+            Some(help) if row >= help.start => help.start,
+            _ => row,
+        }
     }
 
-    /// `text` wrapped to the page, in `style`.
+    /// The columns text has from the text edge.
+    fn text_width(&self) -> usize {
+        self.width.saturating_sub(usize::from(EDGE)).min(MOST)
+    }
+
+    /// `text` wrapped from the text edge, in `style`.
+    pub(super) fn said(&self, text: &str, style: Style) -> Vec<Row> {
+        wrap(text, self.text_width())
+            .into_iter()
+            .map(|l| Row::text(EDGE, l, style))
+            .collect()
+    }
+
+    /// `text` wrapped from the text edge, in `style`, on the page.
     pub(super) fn say(&mut self, text: &str, style: Style) {
-        self.rows.extend(said(text, 0, self.width, style));
+        let rows = self.said(text, style);
+        self.rows.extend(rows);
     }
 
-    /// A part's heading after a blank line, and under it what the part is
-    /// and where it's changed.
-    pub(super) fn heading(&mut self, t: &Theme, title: &str, about: &str) {
+    /// A part's heading after a blank row, under it what the part is and
+    /// where it's changed, each a paragraph of its own, and a blank row.
+    pub(super) fn heading(&mut self, t: &Theme, title: &str, about: &[&str]) {
         self.rows.push(Row::blank());
-        self.rows.push(Row::text(0, title, t.strong));
-        self.say(about, t.muted);
-        self.rows.push(Row::blank());
-    }
-
-    /// One of a part's lines; the selected one starts the rows to show.
-    pub(super) fn line(&mut self, row: Row, picked: bool) {
-        self.lines.push(self.rows.len());
-        if picked {
-            self.picked = Some((self.rows.len(), self.rows.len() + 1));
+        self.rows.push(Row::text(EDGE, title, t.strong));
+        for said in about {
+            self.say(said, t.muted);
         }
-        self.rows.push(row);
+        self.rows.push(Row::blank());
     }
 
-    /// What's said of the selected line, under its part, after a blank
-    /// line: the rows to show go to its end.
+    /// A line the keys can be on: `name` and its `value`; the selected one
+    /// starts the rows to show.
+    pub(super) fn line(&mut self, t: &Theme, name: &str, value: &[Value], picked: bool) {
+        let at = self.rows.len();
+        self.lines.push(at);
+        let rows = self.laid(t, name, value, picked);
+        self.rows.extend(rows);
+        if picked {
+            self.picked = Some((at, self.rows.len()));
+        }
+    }
+
+    /// A row Settings can't change: `name` and its `value`, never marked.
+    pub(super) fn fixed(&mut self, t: &Theme, name: &str, value: &[Value]) {
+        let rows = self.laid(t, name, value, false);
+        self.rows.extend(rows);
+    }
+
+    /// `name` at the text edge, after the mark if it's `picked`, and each
+    /// paragraph of `value` wrapped in the value column: beside the name
+    /// if it fits there, else under it. Nothing is cut.
+    fn laid(&self, t: &Theme, name: &str, value: &[Value], picked: bool) -> Vec<Row> {
+        let room = self.text_width().saturating_sub(VALUE).max(1);
+        // A value that fits keeps its spaces: the sidebar's closed arrow.
+        let fitted = |text: &str| {
+            let text = clean(text);
+            if wide(&text) <= room {
+                vec![text]
+            } else {
+                wrap(&text, room)
+            }
+        };
+        let mut values = value
+            .iter()
+            .filter(|(text, _)| !text.is_empty())
+            .flat_map(|(text, style)| fitted(text).into_iter().map(|l| (l, *style)));
+        let (mark, style) = if picked {
+            ("› ", t.strong)
+        } else {
+            ("  ", t.text)
+        };
+        let name = clean(name);
+        let beside = wide(&name) <= NAME;
+        let names = if beside {
+            vec![name]
+        } else {
+            wrap(&name, self.text_width())
+        };
+        let mut rows = Vec::new();
+        for (n, name) in names.into_iter().enumerate() {
+            let mark = if n == 0 { mark } else { "  " };
+            let gap = VALUE - wide(&name).min(VALUE);
+            let mut spans = vec![Span::styled(mark, t.accent), Span::styled(name, style)];
+            if let Some((text, style)) = beside.then(|| values.next()).flatten() {
+                spans.push(Span::raw(" ".repeat(gap)));
+                spans.push(Span::styled(text, style));
+            }
+            rows.push(Row::new(0, spans));
+        }
+        let column = EDGE + u16::try_from(VALUE).unwrap_or(u16::MAX);
+        rows.extend(values.map(|(text, style)| Row::text(column, text, style)));
+        rows
+    }
+
+    /// What's said of the selected line, under its part after a blank
+    /// row: the rows to show go to its end.
     pub(super) fn under(&mut self, rows: Vec<Row>) {
         if rows.is_empty() {
             return;
         }
+        let first = self.rows.len();
         self.rows.push(Row::blank());
         self.rows.extend(rows);
+        self.help = Some(first..self.rows.len());
         if let Some((start, _)) = self.picked {
             self.picked = Some((start, self.rows.len()));
         }
     }
-
-    /// The rows between the line at `start`, with what's said of it up to
-    /// `end`, and the next line, if it's a part's last and one follows.
-    fn text_after(&self, start: usize, end: usize) -> Option<Range<usize>> {
-        let next = self.lines.iter().copied().find(|at| *at > start)?;
-        (end < next).then_some(end..next)
-    }
 }
 
-/// `text` wrapped to `width` after `indent` columns, in `style`.
-pub(super) fn said(text: &str, indent: u16, width: usize, style: Style) -> Vec<Row> {
-    let room = width.saturating_sub(usize::from(indent));
-    wrap(text, room)
-        .into_iter()
-        .map(|l| Row::text(indent, l, style))
-        .collect()
-}
-
-/// A line of the factory's parts: a mark if it's selected, `name`, and
-/// `state` at the right edge in `state_style`; the name gives way first.
-pub(super) fn marked(
-    t: &Theme,
-    name: &str,
-    state: &str,
-    state_style: Style,
-    picked: bool,
-    width: usize,
-) -> Row {
-    let state = tail_cut(&clean(state), width.saturating_sub(8));
-    let name = tail_cut(&clean(name), width.saturating_sub(4 + wide(&state)));
-    let gap = width.saturating_sub(2 + wide(&name) + wide(&state));
-    let (mark, style) = if picked {
-        ("› ", t.strong)
-    } else {
-        ("  ", t.text)
-    };
-    Row::new(
-        0,
-        vec![
-            Span::styled(mark, t.accent),
-            Span::styled(name, style),
-            Span::raw(" ".repeat(gap)),
-            Span::styled(state, state_style),
-        ],
-    )
-}
-
-/// This Mac's part: how the TUI shows things here.
+/// This Mac's part: how Forge looks and works here.
 fn mac(page: &mut Page, app: &App, t: &Theme, line: &Line) {
-    page.rows.push(Row::blank());
-    page.rows.push(Row::text(0, "This Mac", t.strong));
-    page.say(
-        "How this TUI shows things on this Mac, kept for the next time it opens; \
-         not shared with the team.",
-        t.muted,
-    );
+    let mut about = vec![
+        "How Forge looks and works on this Mac, kept for next time and never shared with \
+         your team."
+            .to_string(),
+    ];
+    if app.settings.no_color {
+        about.push("Colors stay off: NO_COLOR is set where Forge started.".into());
+    }
     if app.details.shows(Screen::Settings)
         && let Some(file) = &app.settings.file
     {
-        page.say(&format!("kept in {}", file.display()), t.muted);
+        about.push(format!("kept in {}", file.display()));
     }
-    page.rows.push(Row::blank());
+    let about: Vec<&str> = about.iter().map(String::as_str).collect();
+    page.heading(t, "This Mac", &about);
     for setting in Setting::ALL {
-        let picked = *line == Line::Mac(setting);
-        page.line(self::line(app, t, setting, picked, page.width), picked);
+        let value = [value(app, t, setting)];
+        if app.changeable(setting) {
+            let picked = *line == Line::Mac(setting);
+            page.line(t, &name(setting), &value, picked);
+        } else {
+            page.fixed(t, &name(setting), &value);
+        }
     }
     if let Line::Mac(setting) = line {
-        page.under(said(&about(app, *setting), 0, page.width, t.muted));
+        let rows = help(app, *setting)
+            .iter()
+            .flat_map(|said| page.said(said, t.muted))
+            .collect();
+        page.under(rows);
     }
-}
-
-/// One setting: a mark if it's selected, its name, and what it is now.
-fn line(app: &App, t: &Theme, setting: Setting, picked: bool, width: usize) -> Row {
-    let (mark, style) = if picked {
-        ("› ", t.strong)
-    } else {
-        ("  ", t.text)
-    };
-    let room = width.saturating_sub(2);
-    let name = cell(&name(setting), NAME.min(room));
-    let value = cell(&value(app, setting), room.saturating_sub(NAME));
-    Row::new(
-        0,
-        vec![
-            Span::styled(mark, t.accent),
-            Span::styled(name, style),
-            Span::styled(value.trim_end().to_string(), t.text),
-        ],
-    )
 }
 
 fn name(setting: Setting) -> String {
@@ -252,372 +374,67 @@ fn place(screen: Screen) -> &'static str {
     }
 }
 
-/// What a setting is now, in words.
-fn value(app: &App, setting: Setting) -> String {
+/// What a setting is now, in words: while the sidebar's width is being
+/// changed, between the arrows that can still change it, in the accent.
+fn value(app: &App, t: &Theme, setting: Setting) -> Value {
     let on_off = |on: bool| if on { "on" } else { "off" }.to_string();
-    match setting {
+    let text = match setting {
         Setting::Details(screen) => on_off(app.details.shows(screen)),
-        Setting::Colors if app.settings.colors && app.settings.no_color => {
-            "off while NO_COLOR is set".into()
-        }
+        Setting::Colors if app.settings.no_color => "off while NO_COLOR is set".into(),
         Setting::Colors => on_off(app.settings.colors),
-        Setting::Mouse if app.mouse_captured => "forge takes it".into(),
+        Setting::Mouse if app.mouse_captured => "Forge takes it".into(),
         Setting::Mouse => "the terminal has it".into(),
-        Setting::Sidebar => match (app.panes.sidebar(), app.panes.wanted) {
-            (0, _) => "hidden in this terminal".into(),
-            (w, Some(_)) => format!("{w} columns, as you dragged it"),
-            (w, None) => format!("{w} columns, by the terminal's width"),
-        },
-    }
-}
-
-/// What the selected setting does, and how to change it.
-fn about(app: &App, setting: Setting) -> String {
-    match setting {
-        Setting::Details(_) => "Details are each step, run and step numbers, ids, paths and \
-                                tokens; v shows or hides them on their screen too."
-            .into(),
-        Setting::Colors if app.settings.no_color => "NO_COLOR is set where forge started: it \
-                                                      wins over colors on until it isn't."
-            .into(),
-        Setting::Colors => "Off, the screen has no color at all; a status still has its \
-                            glyph and its word."
-            .into(),
-        Setting::Mouse => "Taken, forge drags the sidebar's edge and scrolls with the wheel; \
-                           given back, a drag selects text. /mouse switches it too."
-            .into(),
-        Setting::Sidebar => format!(
-            "Drag the line beside the chat's sidebar to change it; under {SIDEBAR_FROM} \
-             columns the sidebar hides."
-        ),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::scrolled;
-    use crate::tui::app::{App, Focus, Msg, Screen};
-    use crate::tui::automations::{AutomationCall, AutomationsMsg};
-    use crate::tui::keys::tests::press;
-    use crate::tui::settings::lines::Line;
-    use crate::tui::settings::lines::tests::{on_factory, select as select_line};
-    use crate::tui::settings::tests::{on_settings, select};
-    use crate::tui::settings::{Display, Setting};
-    use crate::tui::theme::Theme;
-    use crate::tui::view::tests::{flat, screen};
-    use ratatui::Terminal;
-    use ratatui::backend::TestBackend;
-    use ratatui::crossterm::event::KeyCode;
-    use ratatui::style::Color;
-
-    /// A setting's line as drawn: its mark, its name in its column, and
-    /// what it is now.
-    fn line(mark: &str, name: &str, value: &str) -> String {
-        format!("{mark} {name:<26}{value}")
-    }
-
-    #[test]
-    fn each_row_between_two_lines_shows_with_one_of_them_at_any_height() {
-        let t = Theme::plain();
-        for app in [on_settings(), on_factory()] {
-            let lines = app.settings_lines();
-            for height in 10..60 {
-                for pair in lines.windows(2) {
-                    let (page, top) = scrolled(&app, &t, &pair[0], (74, height));
-                    let (start, end) = page.picked.expect("the selected line");
-                    let Some(text) = page.text_after(start, end) else {
-                        continue;
-                    };
-                    let (after, next_top) = scrolled(&app, &t, &pair[1], (74, height));
-                    let (next, _) = after.picked.expect("the selected line");
-                    let below = (top + height).saturating_sub(end);
-                    let shown = below + (next - next_top);
-                    // With the line on the top row, no more can show.
-                    assert!(
-                        shown >= text.len() || top == start,
-                        "{height} rows, after {:?}: {shown} of {}",
-                        pair[0],
-                        text.len()
-                    );
-                }
+        Setting::Sidebar if !app.changeable(setting) => {
+            format!("hidden under {SIDEBAR_FROM} columns")
+        }
+        Setting::Sidebar => match (app.resizing(), app.panes.wanted) {
+            (Some(width), _) => {
+                let narrower = if width > SIDEBAR_MIN { "‹" } else { " " };
+                let wider = if width < widest(app.panes.width) {
+                    "›"
+                } else {
+                    " "
+                };
+                return (format!("{narrower} {width} columns {wider}"), t.accent);
             }
+            (None, Some(_)) => format!("{} columns, as you set it", app.panes.sidebar()),
+            (None, None) => format!("{} columns, by the terminal's width", app.panes.sidebar()),
+        },
+    };
+    (text, t.text)
+}
+
+/// What the selected setting is and does, a paragraph each.
+fn help(app: &App, setting: Setting) -> Vec<String> {
+    let said: &[&str] = match setting {
+        Setting::Details(_) => &[
+            "Details are each step, run and step numbers, ids, paths and tokens.",
+            "v shows or hides them on their own screen too.",
+        ],
+        Setting::Colors => {
+            &["Off, the screen has no color at all; a status still has its glyph and its word."]
         }
-    }
-
-    #[test]
-    fn the_settings_screen_lists_this_macs_display() {
-        let mut app = on_settings();
-        let text = screen(&app, 80, 24);
-        assert!(
-            text.starts_with("  forge   chat  board  files  runs  settings"),
-            "a tab after runs: {text}"
-        );
-        assert!(text.contains("This Mac"), "{text}");
-        for (mark, name, value) in [
-            ("›", "details on the chat", "off"),
-            (" ", "details on files", "off"),
-            (" ", "details on a bot's memory", "off"),
-            (" ", "colors", "on"),
-            (" ", "the mouse", "forge takes it"),
-            (
-                " ",
-                "the sidebar's width",
-                "26 columns, by the terminal's width",
-            ),
-        ] {
-            assert!(text.contains(&line(mark, name, value)), "{name}: {text}");
+        Setting::Mouse => &[
+            "Taken, the wheel scrolls and you drag the sidebar's edge in the chat.",
+            "Given back, a drag selects text. /mouse switches it too.",
+        ],
+        Setting::Sidebar => {
+            if let Some(width) = app.resizing() {
+                let chat = app.panes.width.saturating_sub(width + 1);
+                let widest = widest(app.panes.width);
+                return vec![format!(
+                    "The chat keeps {chat} columns in this terminal; {SIDEBAR_MIN} to \
+                     {widest} fit here."
+                )];
+            }
+            return vec![
+                format!(
+                    "The chat's list of channels and bots; under {SIDEBAR_FROM} columns it \
+                     hides."
+                ),
+                "Dragging its edge in the chat changes it too.".into(),
+            ];
         }
-        assert!(!text.contains("tui.toml"), "where it's kept is a detail");
-        // At 60 columns the five tabs fit 2 apart beside what waits on
-        // you; narrower, they close up so that it still fits.
-        for (focus, width, tabs) in [
-            (
-                Focus::Within,
-                60,
-                "  forge   chat  board  files  runs  settings   ◆ 0 waiting",
-            ),
-            (
-                Focus::Navigating,
-                60,
-                "  forge   chat  board  files  runs ‹settings›  ◆ 0 waiting",
-            ),
-            (
-                Focus::Within,
-                58,
-                "  forge   chat board files runs settings     ◆ 0 waiting",
-            ),
-            (
-                Focus::Navigating,
-                58,
-                "  forge   chat board files runs‹settings›    ◆ 0 waiting",
-            ),
-        ] {
-            app.focus = focus;
-            let narrow = screen(&app, width, 20);
-            assert_eq!(narrow.lines().next(), Some(tabs), "{narrow}");
-        }
-        app.focus = Focus::Within;
-
-        press(&mut app, KeyCode::Char(' '));
-        select(&mut app, Setting::Mouse);
-        press(&mut app, KeyCode::Char(' '));
-        app.panes.wanted = Some(34);
-        let text = screen(&app, 80, 24);
-        assert!(
-            text.contains(&line(" ", "details on the chat", "on")),
-            "{text}"
-        );
-        assert!(
-            text.contains(&line("›", "the mouse", "the terminal has it")),
-            "{text}"
-        );
-        assert!(
-            text.contains(&line(
-                " ",
-                "the sidebar's width",
-                "34 columns, as you dragged it"
-            )),
-            "{text}"
-        );
-        assert!(
-            flat(&text).contains("given back, a drag selects text"),
-            "{text}"
-        );
-    }
-
-    #[test]
-    fn with_details_on_it_says_where_the_display_is_kept() {
-        let mut app = on_settings();
-        press(&mut app, KeyCode::Char('v'));
-        assert!(app.details.shows(Screen::Settings));
-        let text = screen(&app, 80, 24);
-        assert!(
-            flat(&text).contains("kept in /Users/erik/Library/Application Support/forge/tui.toml"),
-            "{text}"
-        );
-        assert!(
-            text.contains(&line(" ", "details on settings", "on")),
-            "{text}"
-        );
-    }
-
-    #[test]
-    fn no_color_wins_over_colors_on_and_the_screen_says_so() {
-        let drawn = |app: &App| {
-            let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
-            terminal.draw(|f| crate::tui::view::draw(f, app)).unwrap();
-            terminal.backend().buffer().clone()
-        };
-        let colored = |app: &App| {
-            drawn(app)
-                .content()
-                .iter()
-                .any(|c| c.fg != Color::Reset || c.bg != Color::Reset)
-        };
-        let file = std::path::PathBuf::from("/t/tui.toml");
-        let mut app = App::with_display(Display::default(), false, file.clone());
-        assert!(colored(&app), "colors on");
-        app.settings.colors = false;
-        assert!(!colored(&app), "colors off: no color at all");
-
-        let mut app = App::with_display(Display::default(), true, file);
-        app.update(Msg::Resized {
-            width: 80,
-            height: 24,
-        });
-        assert!(!colored(&app), "NO_COLOR wins over colors on");
-        app.show(Screen::Settings, crate::tui::app::Focus::Within);
-        select(&mut app, Setting::Colors);
-        let text = screen(&app, 80, 24);
-        assert!(
-            text.contains(&line("›", "colors", "off while NO_COLOR is set")),
-            "{text}"
-        );
-        assert!(
-            flat(&text).contains("NO_COLOR is set where forge started"),
-            "{text}"
-        );
-    }
-
-    /// Each of the factory's parts at 80×24, scrolled to the selected line.
-    fn drawn_on(app: &mut App, on: &Line) -> String {
-        select_line(app, on);
-        screen(app, 80, 24)
-    }
-
-    #[test]
-    fn settings_shows_the_factorys_settings_in_words_and_where_to_change_them() {
-        let mut app = on_factory();
-        let text = drawn_on(&mut app, &Line::Project("shop".into()));
-        let words = flat(&text);
-        assert!(text.contains("Projects"), "{text}");
-        assert!(
-            words.contains("`forge project link <id> <folder>` links one"),
-            "{text}"
-        );
-        assert!(text.contains("› shop"), "{text}");
-        assert!(text.trim_end().contains("default"), "{text}");
-        assert!(text.contains("  docs"), "{text}");
-        assert!(!text.contains("/code/"), "a folder is a detail: {text}");
-        assert!(
-            words.contains("Interactive runs work here unless"),
-            "{text}"
-        );
-
-        let text = drawn_on(&mut app, &Line::Automation("heal-incident".into()));
-        let words = flat(&text);
-        assert!(text.contains("Automations on this Mac"), "{text}");
-        assert!(
-            words.contains("space switches the selected one on or off on this Mac only"),
-            "{text}"
-        );
-        assert!(words.contains("review-on-commit on"), "{text}");
-        assert!(
-            words.contains("heal-incident off after failing"),
-            "what went wrong never folds: {text}"
-        );
-        assert!(
-            words.contains("on a commit to main, it starts reviewer."),
-            "{text}"
-        );
-        assert!(!text.contains(".toml"), "its file is a detail: {text}");
-
-        let text = drawn_on(&mut app, &Line::Server("github".into()));
-        let words = flat(&text);
-        assert!(text.contains("MCP servers"), "{text}");
-        assert!(words.contains("mcp/servers.toml"), "{text}");
-        assert!(text.contains("STRIPE_TEST_KEY"), "{text}");
-        assert!(text.contains("token · not connected · × failed"), "{text}");
-        assert!(
-            words.contains("× it failed: 401 Unauthorized"),
-            "why never folds: {text}"
-        );
-        assert!(text.contains("needs nothing"), "{text}");
-        assert!(
-            text.contains("https://github.example/mcp"),
-            "where its token goes never folds: {text}"
-        );
-        assert!(!text.contains("not running"), "how it runs folds: {text}");
-        let text = drawn_on(&mut app, &Line::Server("files".into()));
-        assert!(
-            !text.contains("https://"),
-            "where a server that needs nothing is, is a detail: {text}"
-        );
-
-        let text = drawn_on(&mut app, &Line::Bot("developer".into()));
-        assert!(text.contains("In the factory's files"), "{text}");
-        for (what, file) in [
-            ("the default model and budgets", "forge.toml"),
-            (
-                "developer's model and permissions",
-                "bots/developer/bot.toml",
-            ),
-            ("lead's model and permissions", "bots/lead/bot.toml"),
-        ] {
-            let row = text.lines().find(|r| r.contains(what));
-            assert!(
-                row.is_some_and(|r| r.trim_end().ends_with(file)),
-                "{what}: {text}"
-            );
-        }
-        assert!(!text.contains("[permissions]"), "{text}");
-    }
-
-    #[test]
-    fn with_details_on_settings_shows_folders_files_and_how_servers_run() {
-        let mut app = on_factory();
-        press(&mut app, KeyCode::Char('v'));
-        assert!(app.details.shows(Screen::Settings));
-
-        let text = drawn_on(&mut app, &Line::Project("shop".into()));
-        assert!(text.contains("default · /code/shop"), "{text}");
-        assert!(text.contains("/code/docs"), "{text}");
-
-        let text = drawn_on(&mut app, &Line::Automation("heal-incident".into()));
-        assert!(
-            flat(&text).contains("automations/heal-incident.toml"),
-            "{text}"
-        );
-        assert!(
-            flat(&text).contains("heal-incident off after failing"),
-            "{text}"
-        );
-
-        let text = drawn_on(&mut app, &Line::Server("github".into()));
-        let words = flat(&text);
-        assert!(text.contains("https://github.example/mcp"), "{text}");
-        assert!(
-            text.contains("shared · not running · tools not listed yet"),
-            "{text}"
-        );
-        assert!(words.contains("× it failed: 401 Unauthorized"), "{text}");
-
-        let text = drawn_on(&mut app, &Line::Bot("developer".into()));
-        assert!(
-            flat(&text).contains("bots/developer/bot.toml: [model] model"),
-            "{text}"
-        );
-        assert!(flat(&text).contains("[permissions]"), "{text}");
-    }
-
-    #[test]
-    fn a_part_that_cant_be_listed_says_why() {
-        let mut app = on_factory();
-        app.update(Msg::Projects(Err("no factory `acme`".into())));
-        app.update(Msg::Automations(AutomationsMsg::Failed(
-            AutomationCall::Load,
-            "forge: refused".into(),
-        )));
-        app.automations.list = None;
-        let text = drawn_on(&mut app, &Line::Secret("STRIPE_TEST_KEY".into()));
-        let words = flat(&text);
-        assert!(
-            words.contains("× can't list them: no factory `acme`"),
-            "{text}"
-        );
-        assert!(
-            words.contains("× can't list them: forge: refused"),
-            "{text}"
-        );
-    }
+    };
+    said.iter().map(ToString::to_string).collect()
 }

@@ -5,7 +5,8 @@ use super::board;
 use super::mode::KeyMode;
 use crate::tui::app::{App, ComposerMode, RunsTab, Screen};
 use crate::tui::completion::What;
-use crate::tui::secrets::{Item as SecretItem, connectable};
+use crate::tui::secrets::Item as SecretItem;
+use crate::tui::settings::Setting;
 use crate::tui::settings::lines::Line;
 use crate::tui::waiting::Item;
 use forge::asks::{Act, Answer};
@@ -151,10 +152,12 @@ fn memory(app: &App) -> Vec<Hint> {
     fixed(&keys)
 }
 
-/// On the Settings screen: `space` changes the selected setting of this
-/// Mac's, except the sidebar's width, which is dragged, or switches an
-/// automation; `s` and `d` set or delete a secret's value, or connect or
-/// disconnect a server. A value is typed hidden, a delete waits for `y`.
+/// On the Settings screen: `⏎` acts on the selected line, and the footer
+/// says how; `d` deletes a secret's value, disconnects a server or gives
+/// the sidebar the terminal's width again. `space` and `s` do as `⏎` where
+/// they switch or set, unsaid. A value is typed hidden, a delete waits for
+/// `y`, and a width being changed takes only `←`/`→`, `⏎` and `esc`. While
+/// `↑`/`↓` read past the selected line, only they and `esc` are said.
 fn settings(app: &App) -> Vec<Hint> {
     let page = &app.secrets;
     if page.entering.is_some() {
@@ -163,32 +166,51 @@ fn settings(app: &App) -> Vec<Hint> {
     if page.deleting.is_some() {
         return fixed(&[("y", "delete it"), ("any other key", "keep it")]);
     }
+    if app.settings.resizing.is_some() {
+        return fixed(&[
+            ("←/→", "narrower, wider"),
+            ("⏎", "keep"),
+            ("esc", "put back"),
+        ]);
+    }
+    // Nothing acts on a line you've read past.
+    if !crate::tui::view::settings_picked_shown(app) {
+        return fixed(&[("↑/↓", "setting"), ("esc", "screens")]);
+    }
+    let on_off = |on: bool| if on { "switch off" } else { "switch on" };
     let mut keys = vec![("↑/↓", "setting")];
     let line = app.settings_line();
     match (&line, page.find(&line)) {
-        (Line::Mac(setting), _) if setting.switches() => keys.push(("space", "switch")),
+        (Line::Mac(Setting::Details(screen)), _) => {
+            keys.push(("⏎", on_off(app.details.shows(*screen))));
+        }
+        (Line::Mac(Setting::Colors), _) => keys.push(("⏎", on_off(app.settings.colors))),
+        (Line::Mac(Setting::Mouse), _) if app.mouse_captured => keys.push(("⏎", "give it back")),
+        (Line::Mac(Setting::Mouse), _) => keys.push(("⏎", "take it")),
+        (Line::Mac(Setting::Sidebar), _) => {
+            keys.push(("⏎", "change"));
+            if app.panes.wanted.is_some() {
+                keys.push(("d", "terminal's width"));
+            }
+        }
         (Line::Automation(name), _) => {
             let on = app
                 .automations
                 .shown()
                 .into_iter()
                 .find(|a| a.name == *name);
-            match on.map(|a| a.switch) {
-                Some(AutomationSwitch::On) => keys.push(("space", "switch off")),
-                Some(_) => keys.push(("space", "switch on")),
-                None => {}
+            if let Some(a) = on {
+                keys.push(("⏎", on_off(a.switch == AutomationSwitch::On)));
             }
         }
         (_, Some(SecretItem::Secret(s))) if s.set => {
-            keys.extend([("s", "replace"), ("d", "delete")]);
+            keys.extend([("⏎", "replace"), ("d", "delete")]);
         }
-        (_, Some(SecretItem::Secret(_))) => keys.push(("s", "set")),
-        (_, Some(SecretItem::Server(s))) if connectable(s) => {
-            keys.push(("s", "connect"));
-            if s.connected {
-                keys.push(("d", "disconnect"));
-            }
+        (_, Some(SecretItem::Secret(_))) => keys.push(("⏎", "set")),
+        (_, Some(SecretItem::Server(s))) if s.connected => {
+            keys.extend([("⏎", "connect again"), ("d", "disconnect")]);
         }
+        (_, Some(SecretItem::Server(_))) => keys.push(("⏎", "connect")),
         _ => {}
     }
     keys.push(("esc", "screens"));

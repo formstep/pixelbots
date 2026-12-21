@@ -68,6 +68,12 @@ const HIDDEN: &[(&str, Details, &str)] = &[
         "the settings above the secret scroll out unsaid while the delete waits for y",
     ),
     (
+        "in the settings, changing the sidebar's width",
+        Details::Both,
+        "the rest of the settings stay out of view while the width is changed; ⏎ or esc \
+         gives ↑/↓ back",
+    ),
+    (
         "first launch, the bots",
         Details::Both,
         "the empty chat's hint gives way to the form",
@@ -367,7 +373,13 @@ fn walking_settings_and_files_either_way_shows_every_row_of_the_list() {
                 let mut last = String::new();
                 for _ in 0..PRESSES {
                     let at = format!("{name}, {}, {code:?}", said(on));
-                    assert!(marks_a_line(&walked), "{at}: the selected line is cut");
+                    // Settings reads past its selected line to show rows
+                    // no line stands on; nothing acts on it meanwhile.
+                    let reading = walked.settings.read.is_some();
+                    assert!(
+                        marks_a_line(&walked) || reading,
+                        "{at}: the selected line is cut"
+                    );
                     seen.extend(panes(&walked, SHORT).0.swap_remove(0));
                     last = format!("{walked:?}");
                     // Up from the first line leaves the list.

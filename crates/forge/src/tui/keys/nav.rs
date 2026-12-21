@@ -12,6 +12,10 @@ impl App {
     /// Show `screen` with the keys on `focus`, or on the nearest focus that
     /// screen has; what it shows is loaded.
     pub(crate) fn show(&mut self, screen: Screen, focus: Focus) -> Vec<Effect> {
+        // A sidebar width not kept with ⏎ is put back when you leave, and
+        // Settings shows its selected line again when you come back.
+        self.settings.resizing = None;
+        self.settings.read = None;
         self.screen = screen;
         self.focus = screen.focus(focus);
         match screen {

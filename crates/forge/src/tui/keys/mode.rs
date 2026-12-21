@@ -27,8 +27,8 @@ pub enum KeyMode {
     /// In a screen's own list: letters act on what's selected.
     Within(Screen),
     /// In a screen's own list, writing or confirming: a board prompt, the
-    /// log's search, a memory's delete waiting for `y`. Letters are text
-    /// or the answer.
+    /// log's search, a memory's delete waiting for `y`, the sidebar's
+    /// width being changed. Letters are text or the answer, or nothing.
     Entering(Screen),
 }
 
@@ -87,7 +87,7 @@ impl App {
             Screen::Board => self.board.prompt.is_some(),
             Screen::Runs => self.runs_tab == RunsTab::Log && self.log.typing.is_some(),
             Screen::Memory => self.memory.deleting.is_some(),
-            Screen::Settings => self.secrets.entering(),
+            Screen::Settings => self.secrets.entering() || self.settings.resizing.is_some(),
             Screen::Chat | Screen::Waiting | Screen::Files => false,
         }
     }
@@ -468,14 +468,17 @@ mod tests {
             select(&mut app, Setting::Sidebar);
             app
         }),
+        ("in the settings, changing the sidebar's width", || {
+            let mut app = on_settings();
+            select(&mut app, Setting::Sidebar);
+            press(&mut app, KeyCode::Enter);
+            app
+        }),
         ("in the settings, NO_COLOR set", || {
             let mut app = on_settings();
             app.settings.no_color = true;
-            select(&mut app, Setting::Colors);
+            select(&mut app, Setting::Mouse);
             app
-        }),
-        ("in the settings, on the default project", || {
-            on_factory_line(&Line::Project("shop".into()))
         }),
         ("in the settings, on an automation", || {
             on_factory_line(&Line::Automation("review-on-commit".into()))
@@ -485,12 +488,6 @@ mod tests {
         }),
         ("in the settings, on a server that failed", || {
             on_factory_line(&Line::Server("github".into()))
-        }),
-        ("in the settings, on a server that needs nothing", || {
-            on_factory_line(&Line::Server("files".into()))
-        }),
-        ("in the settings, on a bot's file", || {
-            on_factory_line(&Line::Bot("developer".into()))
         }),
         ("a permission ask", permission),
         ("a permission ask no rule can keep", || {
