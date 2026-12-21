@@ -10,7 +10,8 @@ use forge::{Client, ClientError};
 use forge_proto::{
     FactoryParams, FactorySummary, InitParams, ProjectInfo, ProjectLinkParams, method,
 };
-use std::path::Path;
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
 
 /// Make the factory of `plan` and link its project. It has a connection of
 /// its own: the TUI's is for a factory it's subscribed to.
@@ -110,9 +111,7 @@ async fn link(
         .await
         .map_err(said)?;
     let written = folder.to_path_buf();
-    let path = on_disk(move || written.canonicalize())
-        .await?
-        .map_err(|e| format!("{}: {e}", folder.display()))?;
+    let path = on_disk(move || found(&written, &Here::now())).await??;
     if let Some(why) = taken(&projects, &project, &path) {
         return Err(why);
     }
@@ -125,6 +124,20 @@ async fn link(
         .call(method::PROJECT_LINK, params)
         .await
         .map_err(said)
+}
+
+/// Where `folder` really is; or why it can't be linked, in words rather
+/// than the system's.
+fn found(folder: &Path, here: &Here) -> Result<PathBuf, String> {
+    let written = here.written(folder);
+    let path = folder.canonicalize().map_err(|e| match e.kind() {
+        ErrorKind::NotFound | ErrorKind::NotADirectory => format!("there's no folder {written}"),
+        why => format!("{written} can't be opened: {why}"),
+    })?;
+    if !path.is_dir() {
+        return Err(format!("{written} is a file, not a folder"));
+    }
+    Ok(path)
 }
 
 /// Why `project` can't name the folder at `path`: it's another's already.
@@ -171,6 +184,41 @@ mod tests {
         assert_eq!(field, Field::Factory);
         let command = format!("`forge factory register {}`", shop.display());
         assert!(why.contains(&command), "{why}");
+    }
+
+    #[test]
+    fn a_folder_to_link_is_found_or_refused_in_words() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let dir = tempfile::tempdir().expect("a folder");
+        let home = dir.path().canonicalize().expect("its real path");
+        let here = Here {
+            folder: home.clone(),
+            home: Some(home.clone()),
+            checkout: None,
+        };
+        let shop = home.join("shop");
+        std::fs::create_dir(&shop).expect("a project");
+        std::fs::write(home.join("notes"), "").expect("a file");
+        symlink(&shop, home.join("link")).expect("a link");
+        assert_eq!(found(&shop, &here), Ok(shop.clone()));
+        assert_eq!(found(&home.join("link"), &here), Ok(shop.clone()));
+
+        let shut = home.join("shut");
+        std::fs::create_dir(&shut).expect("a folder");
+        let mode = |mode| std::fs::Permissions::from_mode(mode);
+        std::fs::set_permissions(&shut, mode(0)).expect("shut");
+        for (wrong, why) in [
+            ("shpo", "there's no folder ~/shpo"),
+            ("notes/shop", "there's no folder ~/notes/shop"),
+            ("notes", "~/notes is a file, not a folder"),
+            (
+                "shut/shop",
+                "~/shut/shop can't be opened: permission denied",
+            ),
+        ] {
+            assert_eq!(found(&home.join(wrong), &here), Err(why.to_string()));
+        }
+        std::fs::set_permissions(&shut, mode(0o700)).expect("open again");
     }
 
     #[test]
