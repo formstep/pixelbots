@@ -10,7 +10,7 @@ use super::rows::Row;
 use super::text::{tail_cut, tilde_home, wrap_styled};
 use crate::tui::app::App;
 use forge::asks::{
-    Act, Answer, Proposed, ProposedKind, answers, given_words, trust_words, whole_text, write_words,
+    Act, Answer, Proposed, ProposedKind, given_words, trust_words, whole_text, write_words,
 };
 use forge::columns::cut;
 use forge::text::{clean, closed_up, one_line, place};
@@ -20,6 +20,7 @@ use forge_proto::{
 };
 use ratatui::style::Style;
 use ratatui::text::Span;
+use std::ops::Range;
 
 /// Blank columns inside the card's edge.
 const PAD: u16 = 2;
@@ -95,8 +96,12 @@ struct Card<'t> {
     /// be shown, what goes before them is left out, not cut: no part of a
     /// rule a bot's words make stands alone above them.
     answers: Option<usize>,
+    /// The answers it takes, until they're on it.
+    takes: Vec<Answer>,
     /// The answer you've picked, before `⏎` gives it.
     picked: Option<Act>,
+    /// That answer's rows.
+    lit: Range<usize>,
     rule: Rule,
 }
 
@@ -111,7 +116,9 @@ impl<'t> Card<'t> {
             stays: 0,
             extra: None,
             answers: None,
+            takes: Vec::new(),
             picked: None,
+            lit: 0..0,
             rule: Rule::InSight,
         }
     }
@@ -140,12 +147,12 @@ impl<'t> Card<'t> {
         self.wrapped(Vec::new(), parts);
     }
 
-    /// The answers `ask` takes (see [`answers`]), each by its key, the
-    /// first marked as the one you'd most likely give.
-    fn answers(&mut self, ask: &Ask) {
+    /// The answers it takes, each by its key, the first marked as the one
+    /// you'd most likely give.
+    fn answers(&mut self) {
         self.answers = Some(self.rows.len());
         let t = self.t;
-        for (i, a) in answers(ask).iter().filter(|a| a.offered()).enumerate() {
+        for (i, a) in std::mem::take(&mut self.takes).iter().enumerate() {
             let style = if i == 0 { t.accent } else { t.muted };
             self.answer(a, style, &[(&a.label, t.text)]);
         }
@@ -161,6 +168,7 @@ impl<'t> Card<'t> {
         let key = Span::styled(format!("{:<KEY$}", answer.key()), key_style);
         self.wrapped(vec![mark, key], parts);
         if picked {
+            self.lit = from..self.rows.len();
             for row in &mut self.rows[from..] {
                 *row = std::mem::take(row).fill(0, self.width, self.t.picked);
             }
@@ -308,7 +316,9 @@ impl<'t> Card<'t> {
 
     /// The card of ask `id` in at most `most` rows. One that's taller
     /// keeps its title and its answers: a line between them says how many
-    /// rows it leaves out, and what shows them.
+    /// rows it leaves out, and what shows them. Where not even the answers
+    /// fit, the one you've picked is among those that show: `⏎` never
+    /// gives one you can't see.
     fn fit(mut self, id: u64, most: usize) -> Vec<Row> {
         let Cut {
             rows, room, from, ..
@@ -321,7 +331,13 @@ impl<'t> Card<'t> {
         let end = (all - from).min(room.saturating_sub(1));
         let start = room - end;
         let says = self.left_out(id, all - start - end);
-        self.rows.splice(start..all - end, says);
+        let last = if self.lit.is_empty() {
+            all
+        } else {
+            all.min(self.lit.start + end)
+        };
+        self.rows.truncate(last);
+        self.rows.splice(start..last - end, says);
         self.rows.truncate(most);
         self.rows
     }
@@ -332,7 +348,8 @@ impl<'t> Card<'t> {
         let room = most.saturating_sub(self.left_out(id, all).len());
         let staying = room.saturating_sub(1);
         let rows = if all > most && all - self.stays > staying {
-            self.extra.unwrap_or(all)
+            let extra = self.extra.filter(|_| self.picked != Some(Act::Edit));
+            extra.unwrap_or(all)
         } else {
             all
         };
@@ -393,18 +410,19 @@ fn built<'t>(
     let mut card = Card::new(t, width, room);
     card.rule = rule;
     card.picked = app.asks.picked(a.id);
+    card.takes = app.answers_shown(&a.ask);
     card.gap();
     match &a.ask {
         Ask::Permission(p) => permission(&mut card, app, a, p),
         Ask::Budget(b) => budget(&mut card, a, b),
-        Ask::Trust(ask) => trust(&mut card, &a.ask, ask),
+        Ask::Trust(ask) => trust(&mut card, ask),
         Ask::Mention(m) => {
             let title = format!("{} mentioned you in {}", clean(&m.bot), place(&m.channel));
             let why = format!("! {} had read content from outside", clean(&m.bot));
             let why = m.tainted.then_some(why.as_str());
             about(&mut card, &title, why);
             card.quote(&m.text);
-            yes_no(&mut card, &[], &a.ask);
+            yes_no(&mut card, &[]);
         }
         Ask::RunStart(r) => {
             let (bot, by) = (clean(&r.bot), clean(&r.by));
@@ -431,19 +449,19 @@ fn built<'t>(
             let why = r.tainted.then_some(why.as_str());
             about(&mut card, &title, why);
             card.quote(&r.text);
-            yes_no(&mut card, &[&would, &what], &a.ask);
+            yes_no(&mut card, &[&would, &what]);
         }
-        Ask::Proposal(p) => proposal(&mut card, &a.ask, p),
+        Ask::Proposal(p) => proposal(&mut card, p),
         Ask::SkillChange(s) => proposed(&mut card, a, &s.into()),
         Ask::Brief(b) => proposed(&mut card, a, &b.into()),
         Ask::Term(t) => proposed(&mut card, a, &t.into()),
         Ask::Decision(d) => proposed(&mut card, a, &d.into()),
-        Ask::McpTools(m) => mcp_tools(&mut card, a.id, &a.ask, m),
+        Ask::McpTools(m) => mcp_tools(&mut card, a.id, m),
         Ask::Gate(_) => {
             about(&mut card, &forge::asks::what(a), None);
             let what = "Yes passes the step and the workflow run goes on. No stops it there: \
                         the run waits for you, and resuming it asks again.";
-            yes_no(&mut card, &[what], &a.ask);
+            yes_no(&mut card, &[what]);
         }
     }
     card.gap();
@@ -461,7 +479,7 @@ const MAX_DESCRIPTION: usize = 300;
 /// the server's own words. What doesn't fit (a long description, each
 /// tool's input schema) is named, and `forge approval show` prints it: an
 /// OK covers all the model is shown.
-fn mcp_tools(card: &mut Card<'_>, id: u64, ask: &Ask, m: &forge_proto::McpToolsAsk) {
+fn mcp_tools(card: &mut Card<'_>, id: u64, m: &forge_proto::McpToolsAsk) {
     let warn = if m.server_only() {
         "! Its command line or address is the factory's; OK it only if you know it."
     } else {
@@ -484,7 +502,7 @@ fn mcp_tools(card: &mut Card<'_>, id: u64, ask: &Ask, m: &forge_proto::McpToolsA
     if m.server_only() {
         let what = "It's new, or its entry in mcp/servers.toml changed. Forge starts it for bots \
                     only once you OK it, and then asks about its tools.";
-        yes_no(card, &[what], ask);
+        yes_no(card, &[what]);
         return;
     }
     let schemas = format!(
@@ -496,12 +514,12 @@ fn mcp_tools(card: &mut Card<'_>, id: u64, ask: &Ask, m: &forge_proto::McpToolsA
     let what = "Bots are offered only these versions; each call is still ruled by their \
                 permissions.";
     card.stay();
-    decided(card, &[what], ask);
+    decided(card, &[what]);
 }
 
 /// A factory file that changed outside Forge (spec §8.6): what changed,
 /// since your OK puts it in force.
-fn trust(card: &mut Card<'_>, ask: &Ask, trust: &TrustAsk) {
+fn trust(card: &mut Card<'_>, trust: &TrustAsk) {
     let (title, _, _) = trust_words(trust);
     let unsaid = "Forge can't show what changed: read the file before you answer.";
     let unsaid = (trust.diff.is_empty() && !trust.stale).then_some(unsaid);
@@ -515,7 +533,7 @@ fn trust(card: &mut Card<'_>, ask: &Ask, trust: &TrustAsk) {
     }
     let why = "It decides what bots may do; the change isn't in the factory's last commit.";
     card.stay();
-    decided(card, &[why], ask);
+    decided(card, &[why]);
 }
 
 /// A text a bot proposes for a factory file, a change to one of its skills
@@ -572,7 +590,7 @@ fn proposed(card: &mut Card<'_>, a: &ApprovalInfo, p: &Proposed<'_>) {
     if p.stale {
         card.text(&[(&stale, t.bad)]);
     }
-    decided(card, &[what], &a.ask);
+    decided(card, &[what]);
 }
 
 /// What a permission ask is about, in a line, and where it acts.
@@ -702,7 +720,7 @@ fn permission(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, p: &PermissionAs
         card.text(&[(&context, t.muted)]);
     }
     card.gap();
-    permission_answers(card, app, a, p);
+    permission_answers(card, a, p);
 }
 
 /// The longest rules an answer says in its own line.
@@ -724,7 +742,7 @@ fn in_quotes(rules: &[String]) -> Option<String> {
 }
 
 /// The answers to a permission ask, each with what it keeps.
-fn permission_answers(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, p: &PermissionAsk) {
+fn permission_answers(card: &mut Card<'_>, a: &ApprovalInfo, p: &PermissionAsk) {
     let t = card.t;
     let bot = a.requested_by.as_str();
     let keeps = match &p.keep {
@@ -741,9 +759,7 @@ fn permission_answers(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, p: &Perm
     };
     card.gap();
     card.answers = Some(card.rows.len());
-    // In Waiting it's answered as asked: a command is edited where it was
-    // asked.
-    for answer in app.answers_shown(&a.ask) {
+    for answer in std::mem::take(&mut card.takes) {
         let label = answer.label.as_ref();
         match answer.act {
             Act::Answer(GrantScope::Run) => {
@@ -787,7 +803,7 @@ fn permission_answers(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, p: &Perm
 
 /// Rules proposed for the team (spec §8.4): what would be added to the
 /// bot's `bot.toml`, as a diff, and what accepting does.
-fn proposal(card: &mut Card<'_>, ask: &Ask, p: &ProposalAsk) {
+fn proposal(card: &mut Card<'_>, p: &ProposalAsk) {
     let t = card.t;
     let title = format!("{} proposes a rule for the team", p.bot);
     card.title(&title);
@@ -798,7 +814,7 @@ fn proposal(card: &mut Card<'_>, ask: &Ask, p: &ProposalAsk) {
     }
     let what = "Accepting writes it into the file as yours, uncommitted: commit and push it to \
                 share it. Rejecting changes nothing.";
-    yes_no(card, &[what], ask);
+    yes_no(card, &[what]);
 }
 
 /// A run that reached a budget, asking whether to go on (spec §7.3).
@@ -806,7 +822,7 @@ fn budget(card: &mut Card<'_>, a: &ApprovalInfo, b: &BudgetAsk) {
     let run = a.run.map(|n| format!(" · run #{n}")).unwrap_or_default();
     let title = format!("{} reached {}{run}", a.requested_by, b.reached);
     about(card, &title, None);
-    yes_no(card, &[], &a.ask);
+    yes_no(card, &[]);
 }
 
 /// The head of an ask answered `y` or `n`: its title, and a warning under
@@ -821,19 +837,19 @@ fn about(card: &mut Card<'_>, title: &str, warn: Option<&str>) {
 
 /// The part of a yes-or-no ask that stays on screen: what a yes does, then
 /// the answers.
-fn yes_no(card: &mut Card<'_>, what: &[&str], ask: &Ask) {
+fn yes_no(card: &mut Card<'_>, what: &[&str]) {
     card.stay();
     card.gap();
-    decided(card, what, ask);
+    decided(card, what);
 }
 
 /// What a yes does, going on from the facts before it, then the answers.
-fn decided(card: &mut Card<'_>, what: &[&str], ask: &Ask) {
+fn decided(card: &mut Card<'_>, what: &[&str]) {
     for part in what {
         card.text(&[(part, card.t.muted)]);
     }
     card.gap();
-    card.answers(ask);
+    card.answers();
 }
 
 #[cfg(test)]

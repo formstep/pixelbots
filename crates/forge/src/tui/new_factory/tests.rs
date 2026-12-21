@@ -164,6 +164,53 @@ fn a_factory_made_elsewhere_opens_in_its_place() {
     assert!(screen(&app, 80, 24).contains("hello"));
 }
 
+/// And so is one it couldn't make, once another is open: a refusal is said
+/// in the chat, not in a form over it.
+#[test]
+fn a_factory_refused_after_another_opened_leaves_the_chat() {
+    let mut app = asked();
+    press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::Enter);
+    app.update(connected());
+    let why = "The folder isn't empty.";
+    app.update(Msg::FactoryMade(Made::Refused(Field::Factory, why.into())));
+    assert!(app.new_factory.is_none());
+    let said = &app.entries().last().expect("a note").text;
+    assert!(said.contains(why), "{said}");
+}
+
+/// Why forged serves none here is said in the chat, which the form would
+/// cover, whether you're still writing or yours was just made.
+#[test]
+fn why_forged_serves_no_factory_shows_in_the_chat() {
+    let why = "no factory `foo` is open";
+    let mut made = asked();
+    press(&mut made, KeyCode::Enter);
+    press(&mut made, KeyCode::Enter);
+    made.update(Msg::FactoryMade(Made::All));
+    for mut app in [asked(), made] {
+        app.update(Msg::Refused(why.into()));
+        let text = screen(&app, 108, 24);
+        assert!(text.contains(&format!("forge: {why}")), "{text}");
+    }
+}
+
+/// An ask can come while the form is up. Its card isn't on screen, so no
+/// key answers it.
+#[test]
+fn an_ask_under_the_form_takes_no_key() {
+    use crate::tui::keys::asks::tests::{ask, show};
+    let mut app = asked();
+    app.focus = Focus::Navigating;
+    show(&mut app, vec![ask(7, "all", "ls", &["ls"])]);
+    assert!(!screen(&app, 108, 40).contains("allow once"));
+    assert!(app.live_card().is_none());
+    for key in ['1', '2', 'y', 'n', 'e'] {
+        let effects = press(&mut app, KeyCode::Char(key));
+        assert!(effects.is_empty(), "{key}: {effects:?}");
+    }
+}
+
 #[test]
 fn other_screens_say_where_to_make_one_and_a_command_can_be_written() {
     let mut app = asked();

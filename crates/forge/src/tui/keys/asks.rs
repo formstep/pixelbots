@@ -1,6 +1,7 @@
 //! The keys of an ask shown in place: a permission ask (spec §8.4), a
 //! budget ask (§7.3) or a trust ask (§8.6), and editing an ask's command.
 
+use super::held;
 use crate::tui::app::{App, Composer, Editing, Effect, Focus, Request, Screen};
 use forge::asks::{Act, Answer, answers};
 use forge_proto::{Ask, AskTarget, PermissionAsk};
@@ -9,11 +10,22 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent};
 impl App {
     /// An ask's card has the keys of its answers (see
     /// [`forge::asks::answers`]); arrows, or tab, pick one of them and
-    /// `⏎` gives it; esc puts it off (spec §8.4, mockup `QaChat`).
+    /// `⏎` gives it; esc puts it off (spec §8.4, mockup `QaChat`). A key
+    /// held with ctrl or alt is none of them: `^y` and `alt+⏎` are for
+    /// writing, and must answer nothing when an ask has the keys.
     pub(super) fn card_key(&mut self, key: KeyEvent, id: u64) -> Vec<Effect> {
         let Some(ask) = self.card().map(|a| a.ask.clone()) else {
             return Vec::new();
         };
+        if held(key) {
+            return Vec::new();
+        }
+        // From moving around into the card, whose arrows pick then: `⏎`
+        // gives no answer on the way in.
+        if key.code == KeyCode::Enter && self.focus == Focus::Navigating {
+            self.focus = Focus::Typing;
+            return Vec::new();
+        }
         let gives = |answer: &Answer| match key.code {
             KeyCode::Char(c) => answer.keys.contains(&c),
             KeyCode::Enter => self.asks.picked(id) == Some(answer.act),
@@ -26,8 +38,6 @@ impl App {
             KeyCode::Esc => self.asks.put_off(id),
             KeyCode::Down | KeyCode::Tab => self.pick_answer(id, &ask, 1),
             KeyCode::Up | KeyCode::BackTab => self.pick_answer(id, &ask, -1),
-            // From moving around into the card, whose arrows pick then.
-            KeyCode::Enter if self.focus == Focus::Navigating => self.focus = Focus::Typing,
             _ => {}
         }
         Vec::new()
@@ -780,6 +790,63 @@ pub(crate) mod tests {
             press(&mut app, KeyCode::Enter),
             [resolve(7, GrantScope::Once)]
         );
+    }
+
+    /// While you move around, tab is for a bot's memory: it picks no answer
+    /// for the `⏎` after it, and that `⏎` only goes into the card, even if
+    /// you'd picked one before.
+    #[test]
+    fn moving_around_no_key_but_an_answers_own_answers() {
+        use crate::tui::app::Focus;
+        for keys in [
+            [KeyCode::Tab, KeyCode::Enter],
+            [KeyCode::BackTab, KeyCode::Enter],
+            [KeyCode::Down, KeyCode::Enter],
+            [KeyCode::Up, KeyCode::Enter],
+        ] {
+            for picked in [0, 1] {
+                let mut app = with_bots();
+                app.open("@developer");
+                show(&mut app, vec![ask(7, "@developer", "ls", &["ls"])]);
+                for _ in 0..picked {
+                    press(&mut app, KeyCode::Down);
+                }
+                app.focus = Focus::Navigating;
+                assert!(!hint_line(&app).contains("give it"), "{keys:?}");
+                for key in keys {
+                    let effects = press(&mut app, key);
+                    let answers =
+                        |e: &Effect| matches!(e, Effect::Request(Request::Resolve { .. }));
+                    assert!(!effects.iter().any(answers), "{keys:?}: {effects:?}");
+                }
+            }
+        }
+    }
+
+    /// `^y` brings back what `^u` cut, in a shell, and `alt+⏎` starts a new
+    /// line here: an ask that has the keys by then isn't answered by them.
+    #[test]
+    fn a_key_held_with_ctrl_or_alt_answers_nothing() {
+        use ratatui::crossterm::event::{KeyEvent, KeyModifiers};
+        for held in [KeyModifiers::CONTROL, KeyModifiers::ALT] {
+            for picked in [0, 1] {
+                for key in ['1', '2', '3', '4', 'y', 'n', 'e']
+                    .map(KeyCode::Char)
+                    .into_iter()
+                    .chain([KeyCode::Enter, KeyCode::Down, KeyCode::Tab])
+                {
+                    let mut app = asked(vec![ask(7, "all", "ls", &["ls"])]);
+                    for _ in 0..picked {
+                        press(&mut app, KeyCode::Down);
+                    }
+                    let before = app.asks.picked(7);
+                    let effects = app.key(KeyEvent::new(key, held));
+                    assert!(effects.is_empty(), "{held:?} {key:?}: {effects:?}");
+                    assert!(app.card().is_some() && app.composer.is_empty());
+                    assert_eq!(app.asks.picked(7), before, "{held:?} {key:?}");
+                }
+            }
+        }
     }
 
     #[test]

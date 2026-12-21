@@ -3,7 +3,7 @@
 
 use super::board;
 use super::mode::KeyMode;
-use crate::tui::app::{App, ComposerMode, Connection, RunsTab, Screen};
+use crate::tui::app::{App, ComposerMode, Connection, Focus, RunsTab, Screen};
 use crate::tui::completion::What;
 use crate::tui::new_factory::{Field, Stage};
 use crate::tui::secrets::Item as SecretItem;
@@ -41,7 +41,9 @@ pub fn hints(app: &App) -> Vec<Hint> {
                 _ => fixed(&[("↑/↓", "pick")]),
             };
             if let Some(card) = app.card() {
-                keys.extend(giving(app, card.id));
+                if app.focus != Focus::Navigating {
+                    keys.extend(giving(app, card.id));
+                }
                 keys.extend(answers(&card.ask));
             }
             keys.extend(fixed(&[("esc", "later")]));

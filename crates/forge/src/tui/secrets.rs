@@ -14,6 +14,7 @@
 //! your editor, which would write it to a file).
 
 use crate::tui::app::{App, Effect, Focus, Request, Screen};
+use crate::tui::keys::held;
 use crate::tui::settings::lines::Line;
 use forge_proto::{McpConnect, McpServerInfo, SecretInfo};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -244,7 +245,7 @@ impl App {
             return Some(self.entry_key(entry, key));
         }
         let call = self.secrets.deleting.take()?;
-        if key.code == KeyCode::Char('y') {
+        if key.code == KeyCode::Char('y') && !held(key) {
             return Some(vec![Effect::Request(Request::Secrets(call))]);
         }
         Some(Vec::new())

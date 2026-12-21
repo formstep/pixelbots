@@ -605,7 +605,7 @@ pub(crate) mod tests {
         let text = screen(&app, 120, 32);
         assert!(text.contains("· ! shell"), "{text}");
         assert!(text.contains("▌ $ cargo test"), "{text}");
-        assert!(text.contains("  running 1 test"), "{text}");
+        assert!(text.contains("  │ running 1 test"), "{text}");
         assert!(text.contains("exit 101"), "{text}");
         assert!(!text.contains("[exit code"), "{text}");
     }

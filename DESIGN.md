@@ -64,7 +64,7 @@ and a list open over the page. Nothing else has one: not a side pane, a message,
 - **Bots' hues** color a bot's spark and its name, nothing else. None is near the accent, green or
   coral.
 - **Marks** color what a bot marks up in its words: a heading and a list's bullets, code between
-  backticks (the backticks themselves are hardly there), a link's words, and the parts of a code
+  backticks (the backticks themselves are muted), a link's words, and the parts of a code
   block that names its language; a block that names none is in the color of code. They're cool
   colors, none near the accent, green or coral, so nothing a bot writes looks like a status or like
   yours. An added or removed line of a `diff` block is green or coral: it's a diff.
@@ -73,8 +73,8 @@ and a list open over the page. Nothing else has one: not a side pane, a message,
 
 Every row of a bot's words starts with a muted `│` in the marks' column, with color and without;
 nothing of Forge's or the person's has one there. Every row of what the person wrote starts with a
-thick `▌` there, in the accent; nothing else has that. What a `!` command printed stands under it
-without the bar: they didn't write it. With `NO_COLOR` there is no color at all, backgrounds
+thick `▌` there, in the accent; nothing else has that. What a `!` command printed has a faint
+bar of its own under theirs, set in by 2 cells: they didn't write it, and it can say anything. With `NO_COLOR` there is no color at all, backgrounds
 included. Every difference must survive that: bold, a glyph, a word, a `│` edge or reversed video
 carries it. There, a code block and an ask's box, told apart by colors otherwise, get a `│` edge of
 their own.
@@ -90,8 +90,7 @@ In a bot's message, marks are drawn as what they mean. `**bold**` is bold in the
 `*italic*` is italic. Headings are bold in their color: a first has a muted rule under it, as wide
 as its words, and those below a second are italic too. A list's bullets are `•`, a list item's rows
 hang under its first word, and a fenced block is set in by 2 cells with its spaces kept. Code is in
-its color between backticks as dim as a divider; with `NO_COLOR` they're plain, so every word is in
-the same cell either way. Struck words keep their `~~` and a task its box, muted, and each row of a
+its color between muted backticks, so every word is in the same cell with `NO_COLOR` too. Struck words keep their `~~` and a task its box, muted, and each row of a
 quote starts with a muted `▎`. A link is its words, in their color, then its address in parentheses,
 muted and whole, never underlined: only a card's number opens. Each line the bot wrote stays a line.
 Anything else, and any mark that doesn't close, stays as written. An ask is never read for markup.

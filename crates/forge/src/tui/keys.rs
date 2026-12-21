@@ -16,6 +16,13 @@ use forge_proto::RunStatus;
 use mode::KeyMode;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
+/// Whether `key` is held with ctrl or alt, so it's not the letter or the
+/// `⏎` that answers something.
+pub(super) fn held(key: KeyEvent) -> bool {
+    key.modifiers
+        .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
+}
+
 impl App {
     /// Text pasted in one go: it's text where you're writing, and never
     /// keys, which could answer an ask, delete something or run a command.
@@ -133,15 +140,20 @@ impl App {
             KeyMode::NewFactory => self.new_factory_key(key),
             KeyMode::AskEdit(id) => self.editing_key(key, id),
             KeyMode::Card { id, settled: true } => {
-                let arrow = matches!(
+                let moves = matches!(
                     key.code,
-                    KeyCode::Left | KeyCode::Right | KeyCode::Up | KeyCode::Down
+                    KeyCode::Left
+                        | KeyCode::Right
+                        | KeyCode::Up
+                        | KeyCode::Down
+                        | KeyCode::Tab
+                        | KeyCode::BackTab
                 );
                 let under = self.focus_mode();
                 match key.code {
                     // Neither answers an ask, so the card doesn't hold them.
-                    KeyCode::Char('/') => self.start_command(),
-                    _ if arrow && matches!(under, KeyMode::Navigating(_)) => {
+                    KeyCode::Char('/') if key.modifiers.is_empty() => self.start_command(),
+                    _ if moves && matches!(under, KeyMode::Navigating(_)) => {
                         self.key_in(under, key)
                     }
                     _ => self.card_key(key, id),

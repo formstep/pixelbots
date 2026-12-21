@@ -10,6 +10,7 @@
 //! never moves the keys onto another.
 
 use crate::tui::app::{App, Editing, Effect, Focus, Request, Screen};
+use crate::tui::keys::held;
 use forge_proto::{MemoryInfo, MemoryList};
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
@@ -118,7 +119,7 @@ impl App {
     /// A key on the Memory tab.
     pub(super) fn memory_key(&mut self, key: KeyEvent) -> Vec<Effect> {
         if let Some(id) = self.memory.deleting.take() {
-            if key.code == KeyCode::Char('y') {
+            if key.code == KeyCode::Char('y') && !held(key) {
                 return vec![Effect::Request(Request::Memory(MemoryCall::Delete(id)))];
             }
             return Vec::new();

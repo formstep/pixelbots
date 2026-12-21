@@ -69,7 +69,7 @@ pub(super) fn compose(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect, r
 
     if typing {
         let right = |columns: usize| area.x + HANG + u16::try_from(columns).unwrap_or(u16::MAX / 2);
-        let down = area.y + blank + u16::try_from(row - first).unwrap_or(0);
+        let down = area.y + blank + u16::try_from(row.saturating_sub(first)).unwrap_or(0);
         frame.set_cursor_position((right(column.min(width)), down));
     }
 }

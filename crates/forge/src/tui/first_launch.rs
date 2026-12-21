@@ -12,6 +12,7 @@
 
 use crate::tui::app::{App, CARD_SETTLE, Editing, Effect, Request};
 use crate::tui::composer::{Edit, Writing};
+use crate::tui::keys::held;
 use forge::text::one_line;
 use forge_proto::{BotInfo, StarterAdded, StarterBot, StarterSuggestions};
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
@@ -388,6 +389,10 @@ impl App {
         let Some(form) = self.launch.as_mut() else {
             return Vec::new();
         };
+        // `^y` and `alt+⏎` are for writing: they agree to nothing.
+        if held(key) && (form.step != Step::Answering || key.code == KeyCode::Enter) {
+            return Vec::new();
+        }
         match (form.step, key.code) {
             (Step::Asking, KeyCode::Up | KeyCode::Down | KeyCode::Tab | KeyCode::BackTab) => {
                 let forth = matches!(key.code, KeyCode::Down | KeyCode::Tab);

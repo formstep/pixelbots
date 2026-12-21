@@ -309,11 +309,10 @@ impl Words<'_> {
     fn style(&self, look: Look) -> Style {
         let (t, marks) = (self.t, &self.t.marks);
         let mut style = match (look.voice, look) {
-            (Voice::Mark | Voice::Address | Voice::Blank, _) => return t.muted,
+            (Voice::Mark | Voice::Address | Voice::Blank | Voice::Ticks, _) => return t.muted,
             (Voice::Marker, _) => return marks.marker,
             (_, Look { struck: true, .. }) => t.struck,
             (Voice::Code, _) => return marks.code,
-            (Voice::Ticks, _) => return marks.tick,
             (Voice::Link, _) => marks.link,
             (Voice::Heading, _) => marks.heading,
             (Voice::Words, Look { bold: true, .. }) => t.strong,

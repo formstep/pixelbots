@@ -780,3 +780,41 @@ fn a_gate_shows_in_waiting_in_forges_words() {
         assert!(text.contains(said), "{said:?} in {text}");
     }
 }
+
+/// However short the terminal, the answer you've picked is on screen with
+/// its mark, since `⏎` gives it.
+#[test]
+fn the_picked_answer_shows_at_any_height_a_card_takes_keys_in() {
+    use crate::tui::app::CARD_HEIGHT;
+    use crate::tui::keys::tests::press;
+    use ratatui::crossterm::event::KeyCode;
+    let mut asks = long_asks();
+    asks.push((
+        "a short command",
+        ask(9, "all", "cargo test", &["cargo test"]),
+    ));
+    for (kind, asked) in asks {
+        for (width, height) in [
+            (60, CARD_HEIGHT),
+            (60, 18),
+            (80, CARD_HEIGHT),
+            (80, 16),
+            (80, 20),
+        ] {
+            let mut app = app();
+            app.update(Msg::Resized { width, height });
+            show(&mut app, vec![asked.clone()]);
+            let answers = app.answers_shown(&asked.ask);
+            for answer in answers {
+                press(&mut app, KeyCode::Down);
+                assert_eq!(app.asks.picked(asked.id), Some(answer.act));
+                let text = screen(&app, width, height);
+                let marked = format!("› {}", answer.key());
+                assert!(
+                    text.lines().any(|row| row.contains(&marked)),
+                    "{kind} at {width}x{height}, {marked}:\n{text}"
+                );
+            }
+        }
+    }
+}

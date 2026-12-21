@@ -14,6 +14,7 @@
 //! template again with it, to be read again before it installs.
 
 use crate::tui::app::{App, CARD_SETTLE, Editing, Effect, Request};
+use crate::tui::keys::held;
 use forge::templates::{Tone, installed, source};
 use forge::text::one_line;
 use forge_proto::{TemplateInstalled, TemplatePreview};
@@ -395,6 +396,10 @@ impl App {
 
     /// A key for the form once it has settled.
     pub(super) fn install_key(&mut self, key: KeyEvent) -> Vec<Effect> {
+        // `^y` and `alt+⏎` are for writing: they install nothing.
+        if held(key) {
+            return Vec::new();
+        }
         if self.install.as_ref().is_some_and(|f| f.picking) {
             if let KeyCode::Char(d @ '1'..='9') = key.code {
                 let nth = d.to_digit(10).map_or(0, |d| d as usize - 1);

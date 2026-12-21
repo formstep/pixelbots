@@ -49,8 +49,6 @@ pub struct Marks {
     pub heading: Style,
     /// Words between backticks, and code in no language Forge knows.
     pub code: Style,
-    /// Their backticks, hardly there: the color says it's code.
-    pub tick: Style,
     /// A list item's marker.
     pub marker: Style,
     /// Words that point somewhere.
@@ -130,7 +128,6 @@ impl Theme {
             marks: Marks {
                 heading: Style::new().fg(HEADING).add_modifier(Modifier::BOLD),
                 code: Style::new().fg(CODE),
-                tick: Style::new().fg(RULE),
                 marker: Style::new().fg(HEADING),
                 link: Style::new().fg(LINK),
             },
@@ -189,7 +186,6 @@ impl Theme {
             marks: Marks {
                 heading: none.add_modifier(Modifier::BOLD),
                 code: none,
-                tick: none,
                 marker: none,
                 link: none,
             },

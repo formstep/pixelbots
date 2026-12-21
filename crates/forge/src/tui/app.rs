@@ -437,6 +437,8 @@ impl App {
             Msg::NoFactory(here) => self.no_factory(here),
             Msg::FactoryMade(made) => self.factory_made(made),
             Msg::Refused(why) => {
+                // Why is said in the chat, which the form would cover.
+                self.close_new_factory();
                 let text = format!("forge: {why}");
                 self.unserved(Connection::Refused(why), &text)
             }
@@ -579,7 +581,7 @@ impl App {
     /// forged answered: load everything that shows.
     fn connected(&mut self, daemon: String, factory: String) -> Vec<Effect> {
         self.connection = Connection::Connected { daemon, factory };
-        self.factory_open();
+        self.close_new_factory();
         // Replies cut off by a restart end with the run's events; the asks
         // are loaded again, unanswered ones with cards.
         self.replies.reconnected();
@@ -840,7 +842,9 @@ impl App {
             return self.waiting_ask();
         }
         // A form is where the card goes, and yours to finish.
-        if !self.card_room() || self.install.is_some() || self.launch.is_some() {
+        let form =
+            self.install.is_some() || self.launch.is_some() || self.new_factory_form().is_some();
+        if !self.card_room() || form {
             return None;
         }
         self.asks.card_in(&self.current)

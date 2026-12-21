@@ -149,8 +149,9 @@ impl App {
         form.is_some_and(|form| form.stage == Stage::Making)
     }
 
-    /// A factory is open: nothing is left to ask.
-    pub(super) fn factory_open(&mut self) {
+    /// Close the form, unless forged is making what it asked for: a
+    /// factory is open, or forged said why it serves none here.
+    pub(super) fn close_new_factory(&mut self) {
         if !self.making_factory() {
             self.new_factory = None;
         }
@@ -164,7 +165,13 @@ impl App {
             Made::Refused(field, why) => {
                 form.stage = Stage::Asking;
                 form.field = field;
-                form.refused = Some(why);
+                form.refused = Some(why.clone());
+                // A factory opened meanwhile, made elsewhere: nothing is
+                // left to ask, only to say.
+                if matches!(self.connection, Connection::Connected { .. }) {
+                    self.close_new_factory();
+                    self.note(&format!("The factory you asked for wasn't made: {why}"));
+                }
                 return Vec::new();
             }
             Made::Unlinked(why) => {
@@ -179,7 +186,7 @@ impl App {
         if !matches!(self.connection, Connection::Connected { .. }) {
             return Vec::new();
         }
-        self.factory_open();
+        self.close_new_factory();
         self.launch_offered = true;
         self.open_launch()
     }
