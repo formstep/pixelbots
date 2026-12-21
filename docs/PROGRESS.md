@@ -732,6 +732,27 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 
 ## Needs you
 
+- **ADR 35: a channel for a piece of work, and one bot on several cards** (your request of
+  2026-12-21; accept, change or refuse). Lead proposes the channel and you open it with a key; its
+  cards talk there; progress stands at its top; Forge and lead post short updates. A bot works on
+  several cards at once, each in its own worktree, and you still see one bot. Three points to settle
+  are at its end.
+
+- **The spec's words for the new look of the TUI** (you asked for the polish on 2026-12-21; built
+  on `draft/m6`, the spec not changed yet). Say yes, or what to change:
+  - §17.1, "one accent color, green and coral for status and diffs only" → add "a bot's Markdown and
+    code have cool colors of their own, none near those".
+  - §17.1, "(a bot's spark, `#`, `›`)" → "(a bot's spark, `#`, `›`, your `▌`)".
+  - §17.4, "your messages are headed "you" in the accent and nothing beside them" → "your messages
+    are headed "you" in the accent, on a panel, with a thick `▌` in the accent before every row; a
+    bot's rows have a thin `│`, and nothing else has either there".
+  - §17.4, after "the message's text starts under the name", add "Messages one bot writes in one run,
+    with nothing between them, stand under one name until 5 minutes have passed; with details on,
+    each has its own."
+  - From designer's sketch (card #78), not built, yours to choose: lines of at most 80 columns
+    instead of 100 (code and tables keep 100), a fainter `│` before a bot's words, and a `tainted`
+    mark on the messages a bot wrote after reading outside content (this one changes `forge-proto`).
+
 - **What you asked for on the call, 2026-12-20** (the pages; accept, change or refuse each ADR on
   its own). The call was written down by speech recognition, so check that each says what you
   meant. Nothing below is built or in the spec until you say so.
