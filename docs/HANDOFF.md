@@ -206,6 +206,9 @@ To compare the TUI with the design canvas (`docs/design/`), `scripts/tui_shots.s
 runs a scripted bot through a throwaway daemon. It saves each screen as HTML, and as PNG when
 Google Chrome is installed (set `PYTHON` to an interpreter with pyte).
 
+A step of `drive_tui.py` can be a mouse report (`"\x1b[<64;60;10M"` turns the wheel up at column 60).
+Letting go of a drag runs `pbcopy`: put a stand-in first in `PATH`, or it's your clipboard.
+
 ## 4. Architecture
 
 ```text
@@ -234,6 +237,10 @@ Patterns to keep:
 - **Store rows become protocol types only in `forged/src/rpc.rs`** (and its submodules).
 - **The TUI is state + effects:** `tui/app.rs` and `tui/keys.rs` are pure (messages in,
   effects out) and unit-tested; `tui.rs` performs effects and owns the terminal and socket.
+- **The mouse acts on what was drawn:** the views note where things stand as they draw
+  (`tui/spots.rs`), and a click finds its target there. No click, wheel turn or drag answers an
+  ask, runs a command, changes a setting or starts a bot; `view/drawn/pointer.rs` tries every spot
+  on every screen.
 - **Time and ids are injected** (`Clock`, `IdGen` in forge-core) in core logic.
 - **What you OK is what the model reads:** an ask shows every field an OK covers
   (`McpServer::settings` names each field, so a new one doesn't compile until it's shown).
