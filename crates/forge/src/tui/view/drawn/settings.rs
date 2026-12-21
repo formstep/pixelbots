@@ -130,7 +130,7 @@ mod the_settings_screens_as_drawn {
     use super::*;
 
     #[test]
-    fn the_top_of_the_page() {
+    fn the_top_shows_this_macs_rows_and_the_first_one_switches_on() {
         let mut app = sketched();
         for drawn in print("the top, the first row picked", &mut app, (80, 24)) {
             assert_holds(&drawn, TOP, "the top");
@@ -184,7 +184,7 @@ mod the_settings_screens_as_drawn {
     }
 
     #[test]
-    fn an_automation_picked() {
+    fn an_automation_picked_scrolls_past_the_projects_that_cant_be() {
         let mut app = sketched();
         select(&mut app, &Line::Automation("heal-incident".into()));
         for drawn in print("an automation picked", &mut app, (80, 24)) {
@@ -197,7 +197,7 @@ mod the_settings_screens_as_drawn {
     }
 
     #[test]
-    fn the_last_row_picked() {
+    fn the_last_row_picked_scrolls_to_the_factorys_files_at_the_end() {
         let mut app = sketched();
         select(&mut app, &Line::Server("github".into()));
         for drawn in print("the last row picked", &mut app, (80, 24)) {
@@ -222,7 +222,7 @@ mod the_settings_screens_as_drawn {
     }
 
     #[test]
-    fn a_small_terminal() {
+    fn at_60_columns_the_sidebar_is_hidden_and_the_help_wraps() {
         let mut app = sketched();
         select(&mut app, &Line::Mac(Setting::Mouse));
         for drawn in print("the mouse picked", &mut app, (60, 20)) {

@@ -663,6 +663,27 @@ pub(crate) mod tests {
         }
     }
 
+    #[test]
+    fn a_width_change_ends_when_the_terminal_narrows_past_the_sidebar() {
+        use crate::tui::app::Msg;
+        let mut app = on_settings();
+        app.update(Msg::Resized {
+            width: 80,
+            height: 30,
+        });
+        select(&mut app, Setting::Sidebar);
+        press(&mut app, KeyCode::Enter);
+        assert!(app.resizing().is_some());
+        app.update(Msg::Resized {
+            width: 60,
+            height: 30,
+        });
+        assert!(!hint_line(&app).contains("←/→"), "{}", hint_line(&app));
+        assert_eq!(app.settings.resizing, None, "not armed again by widening");
+        press(&mut app, KeyCode::Esc);
+        assert_eq!(app.focus, Focus::Navigating, "esc steps out at once");
+    }
+
     /// The footer's keys as drawn, without the commands and the shell
     /// every list has.
     fn hint_line(app: &App) -> String {

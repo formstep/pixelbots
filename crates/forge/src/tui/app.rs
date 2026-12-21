@@ -514,10 +514,14 @@ impl App {
     }
 
     /// The terminal's size now. Another one wraps the chat anew, so blank
-    /// rows that kept its messages in place go.
+    /// rows that kept its messages in place go, and under the sidebar's
+    /// width a width being changed is dropped, as the sidebar is.
     fn resized(&mut self, width: u16, height: u16) -> Vec<Effect> {
         let was = (self.panes.width, self.panes.height);
         (self.panes.width, self.panes.height) = (width, height);
+        if width < super::panes::SIDEBAR_FROM {
+            self.settings.resizing = None;
+        }
         if was != (width, height)
             && self.place != Place::Newest
             && let Some(place) = super::view::without_blanks(self)

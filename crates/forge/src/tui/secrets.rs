@@ -640,6 +640,9 @@ pub(crate) mod tests {
             "{:?}",
             app.settings_lines()
         );
+        // And ⏎ or s on it, were it reached, connects nothing.
+        assert_eq!(app.set_secret(&Line::Server("files".into())), []);
+        assert!(app.secrets.entering.is_none());
     }
 
     #[test]
