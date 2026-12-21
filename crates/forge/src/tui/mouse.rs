@@ -8,6 +8,7 @@
 
 use super::app::{App, Effect, Focus, Screen};
 use super::keys::KeyMode;
+use super::messages::Place;
 use super::panes::{SIDEBAR_MAX, SIDEBAR_MIN};
 use super::spots::{Listed, Target};
 use super::view;
@@ -53,6 +54,7 @@ impl App {
         };
         match target {
             Target::Link(card) => return self.open_card(card),
+            Target::Newest => self.place = Place::Newest,
             Target::Edge | Target::Covered => {}
             Target::Screen(Screen::Chat) => return self.show(Screen::Chat, Focus::Typing),
             Target::Screen(screen) => return self.show(screen, Focus::Navigating),
@@ -172,7 +174,7 @@ pub(crate) mod tests {
     }
 
     /// Clicks the last place `text` is drawn at.
-    fn click_on(app: &mut App, text: &str) -> Vec<Effect> {
+    pub fn click_on(app: &mut App, text: &str) -> Vec<Effect> {
         let Panes { width, height, .. } = app.panes;
         let shot = screen(app, width, height);
         let found = shot.lines().enumerate().filter_map(|(y, row)| {

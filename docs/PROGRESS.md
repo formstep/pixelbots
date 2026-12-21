@@ -776,6 +776,8 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     Dragging over text copies it, within the part of the screen it starts in; dragging the sidebar's
     edge resizes it. No click answers an ask, runs a command, changes a setting or starts a bot.
     `/mouse` gives the mouse back to the terminal until you run it again."
+  - §17.3, new: "Scrolled up, the chat says `↓ newer messages` on the rule above the composer; a click
+    on it goes to the newest, and so does `end` while nothing is written."
   - §13.1, before "Forge opens straight into `#all`" → "With no factory yet, Forge asks which code
     the bots work on and where the factory goes, and makes it: the Git checkout you started it in
     and `~/factories/<its name>` are filled in. It opens no folder that holds a factory already; it

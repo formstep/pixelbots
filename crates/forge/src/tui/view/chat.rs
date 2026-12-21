@@ -113,7 +113,7 @@ pub(super) fn chat(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     if side.width > 0 {
         sidebar(frame, app, t, [side, rule]);
     }
-    let over = channel(frame, app, t, main);
+    let Channel { over, more_below } = channel(frame, app, t, main);
     // The rule above the composer runs from the sidebar's to the edge.
     let across = Rect {
         x: rule.x,
@@ -125,6 +125,31 @@ pub(super) fn chat(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     } else {
         hrule(frame, t, across);
     }
+    // Held still to select text in, the chat goes on after by itself.
+    let held = app.selection.as_ref().is_some_and(|s| s.held);
+    if more_below && !held {
+        newer(frame, app, t, over);
+    }
+}
+
+/// On the rule above the composer, that there's more below what you read,
+/// and the key that goes there.
+fn newer(frame: &mut Frame<'_>, app: &App, t: &Theme, over: Rect) {
+    let key = if app.end_is_newest() { "end" } else { "pgdn" };
+    let words = Line::from(vec![
+        Span::styled(" ↓ newer messages ", t.accent),
+        Span::styled(format!("{key} "), t.muted),
+    ]);
+    let width = u16::try_from(words.width()).unwrap_or(u16::MAX);
+    let at = Rect {
+        x: over.right().saturating_sub(MARGIN + width).max(over.x),
+        width,
+        height: 1,
+        ..over
+    }
+    .intersection(over);
+    frame.render_widget(words, at);
+    app.spots.note(at, Target::Newest);
 }
 
 /// Where each part of the open channel goes, and the parts whose height
@@ -255,9 +280,17 @@ impl Parts {
     }
 }
 
-/// The open channel in `main`; returns the line of the rule above the
-/// composer, for the caller to draw across.
-fn channel(frame: &mut Frame<'_>, app: &App, t: &Theme, main: Rect) -> Rect {
+/// The open channel as it was drawn.
+struct Channel {
+    /// The line of the rule above the composer, for the caller to draw
+    /// across.
+    over: Rect,
+    /// Whether there are messages below those that show.
+    more_below: bool,
+}
+
+/// The open channel in `main`.
+fn channel(frame: &mut Frame<'_>, app: &App, t: &Theme, main: Rect) -> Channel {
     let Parts {
         inner,
         body,
@@ -307,7 +340,10 @@ fn channel(frame: &mut Frame<'_>, app: &App, t: &Theme, main: Rect) -> Rect {
         frame.render_widget(line, confirm_area);
     }
     compose::compose(frame, app, t, composer, blanks);
-    over
+    Channel {
+        over,
+        more_below: flow.more_below(&app.place, usize::from(messages.height)),
+    }
 }
 
 /// Note where the links to cards are in the messages' rows `shown` in

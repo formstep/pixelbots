@@ -12,6 +12,7 @@ mod writing;
 
 use super::app::{App, ComposerMode, Effect, Focus, Request, Screen};
 use super::commands;
+use super::messages::Place;
 use forge_proto::RunStatus;
 pub(super) use mode::KeyMode;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -113,6 +114,10 @@ impl App {
             KeyCode::Char('k') if ctrl => return self.step_channel(-1),
             KeyCode::PageUp => return self.page(-10),
             KeyCode::PageDown => return self.page(10),
+            KeyCode::End if self.end_is_newest() => {
+                self.place = Place::Newest;
+                return Vec::new();
+            }
             _ => {}
         }
         self.key_in(self.key_mode(), key)

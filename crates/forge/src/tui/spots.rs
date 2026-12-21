@@ -25,6 +25,8 @@ pub enum Target {
     Channel(String),
     /// A link to a card in a message.
     Link(u64),
+    /// The chat's newest message, from above it.
+    Newest,
     /// The sidebar's edge, which you can drag.
     Edge,
     /// What you write: where its text stands and the first of its rows

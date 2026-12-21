@@ -137,6 +137,11 @@ impl Flow {
         self.at(top)
     }
 
+    /// Whether there are rows below what a pane shows at `place`.
+    pub fn more_below(&self, place: &Place, height: usize) -> bool {
+        self.top(place, height) < self.last(height)
+    }
+
     /// `place` by the message on top, even at the newest.
     pub fn held(&self, place: &Place, height: usize) -> Place {
         self.at(self.top(place, height))
