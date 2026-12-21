@@ -13,7 +13,7 @@ use crate::tui::spots::Listed;
 use forge::automations::{came_of, near, none_start, starts, switch, times};
 use forge::columns::wide;
 use forge::text::{clean, one_line};
-use forge_proto::{AutomationAction, AutomationInfo, AutomationSwitch};
+use forge_proto::{AutomationAction, AutomationFire, AutomationInfo, AutomationSwitch};
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::Span;
@@ -107,18 +107,21 @@ fn line(a: &AutomationInfo, t: &Theme, width: usize, now_ms: i64) -> Row {
     let room = |bot: bool| width.saturating_sub(NAME + if bot { BOT } else { 0 } + wide(&state));
     // The times before the bot, which the detail names; when it's next
     // before when it was last, which the detail tells.
-    let all = times(a, now_ms);
+    let last = |said: &str| {
+        let at = |fire: &AutomationFire| format!("{said}{}", near(fire.fired_at_ms, now_ms));
+        a.last.as_ref().map(at)
+    };
+    // One that failed isn't due, and when it last ran is when it failed.
+    let all = match a.switch {
+        AutomationSwitch::Tripped => last("").unwrap_or_default(),
+        _ => times(a, now_ms),
+    };
     let bot = wide(&all) <= room(true);
     let times = if bot || wide(&all) <= room(false) {
         all
     } else {
         let next = a.next_ms.map(|next| format!("next {}", near(next, now_ms)));
-        let last = || {
-            a.last
-                .as_ref()
-                .map(|l| format!("last {}", near(l.fired_at_ms, now_ms)))
-        };
-        next.or_else(last).unwrap_or_default()
+        next.or_else(|| last("last ")).unwrap_or_default()
     };
     let room = room(bot);
     let mut spans = vec![Span::styled(cell(&a.name, NAME), t.strong)];
@@ -381,6 +384,7 @@ mod tests {
     #[test]
     fn what_last_happened_and_the_times_fit() {
         let now = jiff::Timestamp::now().as_millisecond();
+        let yesterday = now - 24 * 3_600_000;
         let fire = AutomationFire {
             event: "commit c41e7a2".into(),
             outcome: FireOutcome::Started,
@@ -389,7 +393,7 @@ mod tests {
                 status: RunStatus::Completed,
             }),
             workflow_run: None,
-            fired_at_ms: now - 3_600_000,
+            fired_at_ms: yesterday,
         };
         // Tomorrow whatever the hour, so the row says `tomorrow …` and is as
         // long at 23:00 as at 09:00: `now` + 26 hours is two days ahead
@@ -435,7 +439,7 @@ mod tests {
         let text = screen(&app, 120, 30);
         let next = format!("next {}", forge::automations::near(tomorrow_noon, now));
         assert!(text.contains(&format!("on  {next}")), "{next}: {text}");
-        let was = format!("last {}", forge::automations::near(now - 3_600_000, now));
+        let was = forge::automations::near(yesterday, now);
         assert!(
             text.contains(&format!("off, failed  {was}")),
             "{was}: {text}"
