@@ -21,6 +21,7 @@ pub use super::screens::{Focus, RunsTab, Screen};
 use super::secrets::{SecretCall, SecretsMsg, SecretsPage};
 use super::settings::Settings;
 use super::setups::{SetupCall, SetupMsg};
+use super::view::Laid;
 use super::waiting::Selection;
 use crate::replies::{Replies, Stream};
 use forge::folders::Here;
@@ -335,6 +336,8 @@ pub struct App {
     pub(super) recalled: Option<i64>,
     /// Where the open chat is scrolled to.
     pub place: Place,
+    /// What the chats say, as last laid out.
+    pub(super) laid: Laid,
     /// Newest event seen; resubscribing starts after it.
     pub last_seq: i64,
     /// The asks waiting on you, and what you did with each so far.
@@ -411,6 +414,7 @@ impl Default for App {
             new_factory: None,
             launch: None,
             launch_offered: false,
+            laid: Laid::default(),
             completing: Completing::default(),
             handle: None,
             shell_folder: None,

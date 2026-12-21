@@ -7,6 +7,7 @@
 mod compose;
 mod confirm;
 mod flow;
+mod laid;
 mod message;
 mod shell;
 mod steps;
@@ -28,6 +29,7 @@ use flow::Flow;
 pub(in crate::tui) use flow::Scrolled;
 use forge::columns::wide;
 use forge::text::clean;
+pub(in crate::tui) use laid::Laid;
 use message::message_rows;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};

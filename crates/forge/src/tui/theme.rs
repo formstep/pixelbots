@@ -44,7 +44,7 @@ const NUMBER: Color = Color::Rgb(0xDF, 0xA8, 0xCC);
 
 /// How what a bot marks up in its words is drawn. Each has as many columns
 /// with color as without: where things are never depends on it.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Marks {
     pub heading: Style,
     /// Words between backticks, and code in no language Forge knows.
@@ -58,7 +58,7 @@ pub struct Marks {
 }
 
 /// How the parts of a code block are drawn; plain ones are the text's.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Code {
     pub keyword: Style,
     pub kind: Style,
@@ -68,7 +68,7 @@ pub struct Code {
     pub comment: Style,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Theme {
     /// What the whole screen is painted with before anything is drawn.
     pub canvas: Style,

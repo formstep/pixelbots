@@ -1,7 +1,6 @@
-//! The composer: what you're writing, or what you could write, on a panel
-//! with your bar beside it, as your messages have. It's as tall as what's
-//! in it, up to a third of the pane, and then shows the rows around the
-//! cursor.
+//! The composer: what you're writing, or what you could write, with your
+//! bar beside it, as your messages have. It's as tall as what's in it, up
+//! to a third of the pane, and then shows the rows around the cursor.
 
 use super::{HANG, Room, first_launch};
 use crate::tui::app::{App, ComposerMode, Focus};
@@ -31,7 +30,7 @@ pub(super) fn height(app: &App, width: u16, height: u16, room: Room) -> u16 {
     u16::try_from(rows).unwrap_or(1) + 2 * blank(room)
 }
 
-/// The blank rows of the panel over your text, and as many under it.
+/// The blank rows over your text, beside your bar, and as many under it.
 fn blank(room: Room) -> u16 {
     u16::from(room == Room::Roomy)
 }

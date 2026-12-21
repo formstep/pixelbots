@@ -30,6 +30,7 @@ mod words;
 
 pub use settings::Walk as SettingsWalk;
 
+pub(in crate::tui) use self::chat::Laid;
 use self::rows::Row;
 use super::app::{App, Screen};
 use super::messages::Place;

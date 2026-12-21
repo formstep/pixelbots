@@ -6,6 +6,7 @@
 //! which rows a pane shows [`flow`](super::flow)'s.
 
 use super::flow::Flow;
+use super::laid::Said;
 use super::{HANG, Theme, shell, steps};
 use crate::replies::Stream;
 use crate::tui::app::{App, Screen};
@@ -19,6 +20,7 @@ use crate::tui::view::words::{Words, mine};
 use forge_proto::{RunStatus, RunSummary};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::Span;
+use std::rc::Rc;
 
 /// How long after a bot last said who it is its next message says it again,
 /// so a long run's messages still tell when they came.
@@ -27,6 +29,7 @@ const HEAD_AGAIN_MS: i64 = 5 * 60 * 1000;
 /// Every message of the open channel as rows of text `width` wide, after
 /// the columns marks hang in.
 pub(super) fn message_rows(app: &App, t: &Theme, width: u16) -> Flow {
+    app.laid.next_layout();
     let entries = app.entries();
     let width = usize::from(width).max(10);
     if entries.is_empty() && app.streams_here().next().is_none() {
@@ -156,7 +159,7 @@ struct Page<'a> {
 impl Page<'_> {
     /// What a message says, each card it names that the board has drawn
     /// as a link (spec §6.2).
-    fn words<'a>(&'a self, text: &'a str) -> Words<'a> {
+    fn said(&self, text: &str, by: Said) -> Rc<[Row]> {
         // Cards are named by the message as written: where the wrap cuts
         // a long word or parts `run` from its number, no card appears.
         let links = cards::named(text)
@@ -164,12 +167,13 @@ impl Page<'_> {
             .filter(|(_, number)| self.app.board.card(*number).is_some())
             .map(|(at, _)| at)
             .collect();
-        Words {
+        let words = Words {
             text,
             links,
             t: self.t,
             width: self.width,
-        }
+        };
+        self.app.laid.rows(words, by)
     }
 
     /// Forge's own notice: one compact muted line (mockup `Main`).
@@ -203,7 +207,7 @@ impl Page<'_> {
             ));
         }
         let mut rows = vec![mine(self.t, head)];
-        rows.extend(self.words(&e.text).yours());
+        rows.extend_from_slice(&self.said(&e.text, Said::ByYou));
         rows.into()
     }
 
@@ -230,7 +234,7 @@ impl Page<'_> {
         let head = rows.len();
         let says = !e.text.trim().is_empty();
         if says {
-            rows.extend(self.words(&e.text).bots(Reply::Whole));
+            rows.extend_from_slice(&self.said(&e.text, Said::ByBot(Reply::Whole)));
         }
         if let Some(run) = run {
             let (from, until) = span_of(self.app, index, run);
@@ -254,7 +258,7 @@ impl Page<'_> {
             rows.push(self.busy(&s.bot, s.run, "writing"));
         }
         let head = rows.len();
-        rows.extend(self.words(s.text()).bots(Reply::Writing));
+        rows.extend_from_slice(&self.said(s.text(), Said::ByBot(Reply::Writing)));
         Block { rows, head }
     }
 
