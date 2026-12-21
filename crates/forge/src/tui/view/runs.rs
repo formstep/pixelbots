@@ -6,7 +6,7 @@
 //! drawn by `log`, the automations tab by `automations`.
 
 use super::chrome::{Grip, TAB_GAP, edge, hrule, note_tabs, tabs};
-use super::rows::{Row, paint, paint_spots};
+use super::rows::{Row, paint, paint_targets};
 use super::text::{clock, day, day_label, short_count, tail_cut, tilde_home, wrap};
 use super::{MARGIN, PICKED, Theme};
 use crate::tui::activity::words;
@@ -160,7 +160,7 @@ impl Panes {
         let height = usize::from(list_area.height);
         let keep = selected.saturating_sub(usize::from(height > 2))..selected + 2;
         let start = app.spots.top(kind, keep, rows.len(), height);
-        paint_spots(frame, &app.spots, list_area, &rows[start..]);
+        paint_targets(frame, &app.spots, list_area, &rows[start..]);
         if self.side_by_side() {
             edge(frame, t, rule, Grip::Free);
         } else {

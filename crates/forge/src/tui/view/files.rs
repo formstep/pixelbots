@@ -5,7 +5,7 @@
 //! Files screen's details (spec §17.1).
 
 use super::chrome::{Grip, edge, hrule};
-use super::rows::{Row, paint, paint_spots};
+use super::rows::{Row, paint, paint_targets};
 use super::text::{day, day_label, tail_cut, wrap};
 use super::words::Words;
 use super::{MARGIN, PICKED, Theme};
@@ -45,7 +45,7 @@ pub(super) fn files(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
         let loading = Row::text(0, "Loading the files…", t.muted);
         paint(frame, inside(list), &[loading]);
     } else {
-        paint_spots(frame, &app.spots, list, &shown_rows(app, t, list, level));
+        paint_targets(frame, &app.spots, list, &shown_rows(app, t, list, level));
         paint(frame, detail, &detail_rows(tab, t, detail, level));
         app.spots.pane(list, Pane::List);
         app.spots.pane(detail, Pane::Text);

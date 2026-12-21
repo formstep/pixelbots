@@ -450,8 +450,9 @@ const HELP: [&str; 6] = [
     "@bot asks a bot · a message without @ goes to the channel's bot · ! runs a command in your \
      shell",
     "/ lists the commands; keep typing to narrow them, ↑/↓ pick one, ⏎ runs it",
-    "drag the line beside the sidebar to resize it · the wheel scrolls · to select text hold \
-     option (shift in some terminals), or /mouse gives the terminal its mouse back",
+    "click a screen, a channel or a line to go to it, a card again to open it · the wheel \
+     scrolls what it's over · drag over text to copy it, or the sidebar's edge to resize it · \
+     /mouse gives the terminal its mouse back",
     "^c stops the run here · ^q leaves forge; the bots keep working",
 ];
 
@@ -494,12 +495,12 @@ fn asks(app: &mut App) -> Vec<Effect> {
     effects
 }
 
-/// `/mouse`: give the mouse back to the terminal, so a plain drag selects
-/// text as it did, or take it again to drag the divider and scroll.
+/// `/mouse`: give the mouse back to the terminal, or take it again to
+/// click, scroll and copy.
 fn mouse(app: &mut App) -> Vec<Effect> {
     let effect = app.switch_mouse();
     app.note(if app.mouse_captured {
-        "forge has the mouse: drag the line beside the sidebar, scroll with the wheel"
+        "forge has the mouse: click, scroll with the wheel, drag over text to copy it"
     } else {
         "the terminal has the mouse: drag selects text · /mouse takes it back"
     });

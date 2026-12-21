@@ -16,13 +16,15 @@ use std::ops::Range;
 /// not a row, so one that has moved since it was drawn is still the one
 /// you clicked.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Spot {
+pub enum Target {
     /// A screen's name in the header.
     Screen(Screen),
     /// What waits on you: the count in the header, its row in the sidebar.
     Waiting,
     /// A channel or a bot's chat in the sidebar.
     Channel(String),
+    /// A link to a card in a message.
+    Link(u64),
     /// The sidebar's edge, which you can drag.
     Edge,
     /// What you write: where its text stands and the first of its rows
@@ -52,7 +54,7 @@ pub enum Listed {
     Setting(Line),
 }
 
-impl From<Listed> for Spot {
+impl From<Listed> for Target {
     fn from(listed: Listed) -> Self {
         Self::Listed(listed)
     }
@@ -86,7 +88,7 @@ pub enum List {
 /// The parts of the screen, the last one drawn on top.
 #[derive(Debug, Default)]
 pub struct Spots {
-    clicks: RefCell<Vec<(Rect, Spot)>>,
+    clicks: RefCell<Vec<(Rect, Target)>>,
     panes: RefCell<Vec<(Rect, Pane)>>,
     /// The first row each list showed.
     tops: RefCell<Vec<(List, usize)>>,
@@ -99,15 +101,15 @@ impl Spots {
         self.panes.borrow_mut().clear();
     }
 
-    pub fn note(&self, area: Rect, spot: impl Into<Spot>) {
-        self.clicks.borrow_mut().push((area, spot.into()));
+    pub fn note(&self, area: Rect, target: impl Into<Target>) {
+        self.clicks.borrow_mut().push((area, target.into()));
     }
 
     /// What a click at `at` is on, if anything.
-    pub fn at(&self, at: Position) -> Option<Spot> {
+    pub fn at(&self, at: Position) -> Option<Target> {
         let clicks = self.clicks.borrow();
         let on_top = clicks.iter().rev().find(|(area, _)| area.contains(at));
-        on_top.map(|(_, spot)| spot.clone())
+        on_top.map(|(_, target)| target.clone())
     }
 
     pub fn pane(&self, area: Rect, pane: Pane) {
@@ -140,11 +142,11 @@ impl Spots {
         tops.push((list, top));
     }
 
-    /// The pane at `at`, if one is there.
-    pub fn pane_at(&self, at: Position) -> Option<Pane> {
+    /// The pane at `at` and all of its place, if one is there.
+    pub fn pane_at(&self, at: Position) -> Option<(Rect, Pane)> {
         let panes = self.panes.borrow();
-        let on_top = panes.iter().rev().find(|(area, _)| area.contains(at));
-        on_top.map(|(_, pane)| *pane)
+        let mut from_top = panes.iter().rev();
+        from_top.find(|(area, _)| area.contains(at)).copied()
     }
 }
 

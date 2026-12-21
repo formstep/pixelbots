@@ -5,12 +5,12 @@
 
 use super::ask::{Room, card};
 use super::chat::panes;
-use super::rows::{Row, paint, paint_spots};
+use super::rows::{Row, paint, paint_targets};
 use super::sidebar::sidebar;
 use super::text::{cell, clock, tail_cut, wrap};
 use super::{MARGIN, Theme};
 use crate::tui::app::App;
-use crate::tui::spots::{List, Listed};
+use crate::tui::spots::{List, Listed, Pane};
 use crate::tui::waiting::{Group, Item};
 use forge::columns::wide;
 use forge::text::{clean, place};
@@ -42,6 +42,7 @@ pub(super) fn waiting(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     } else {
         Room::Tight
     };
+    app.spots.pane(main, Pane::List);
     let items = app.waiting_items();
     let mut rows = vec![Row::blank(); usize::from(room == Room::Roomy)];
     if items.is_empty() {
@@ -90,7 +91,7 @@ pub(super) fn waiting(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     rows.push(Row::blank());
     rows.extend(full);
     rows.truncate(height);
-    paint_spots(frame, &app.spots, inner, &rows);
+    paint_targets(frame, &app.spots, inner, &rows);
 }
 
 /// A sentence of Forge's on the edge of text, wrapped in `width` columns.

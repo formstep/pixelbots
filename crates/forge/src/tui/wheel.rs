@@ -47,6 +47,7 @@ impl Turn {
 impl App {
     pub fn wheel(&mut self, turn: Turn) -> Vec<Effect> {
         let by = turn.notches;
+        self.selection_over();
         match self.key_mode() {
             KeyMode::NewFactory | KeyMode::Entering(_) => return Vec::new(),
             KeyMode::Install { .. } => {
@@ -56,7 +57,7 @@ impl App {
             _ if self.nothing_to_show() => return Vec::new(),
             _ => {}
         }
-        let pane = self.spots.pane_at(turn.at);
+        let pane = self.spots.pane_at(turn.at).map(|(_, pane)| pane);
         match self.screen {
             Screen::Chat if pane == Some(Pane::Completions) => self.pick_completion(by),
             Screen::Chat => return self.scroll_chat(by * NOTCH),

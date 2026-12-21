@@ -7,11 +7,11 @@
 
 use super::avatar;
 use super::chrome::{Grip, edge};
-use super::rows::{Row, paint_spots};
+use super::rows::{Row, paint_targets};
 use super::text::tail_cut;
 use super::{MARGIN, PICKED, Theme};
 use crate::tui::app::{App, Focus, Screen};
-use crate::tui::spots::Spot;
+use crate::tui::spots::Target;
 use forge::columns::wide;
 use forge_proto::{BotInfo, BotStatus};
 use ratatui::Frame;
@@ -40,7 +40,7 @@ pub(super) fn sidebar(frame: &mut Frame<'_>, app: &App, t: &Theme, [area, rule]:
         width: 3,
         ..rule
     };
-    app.spots.note(near, Spot::Edge);
+    app.spots.note(near, Target::Edge);
 }
 
 /// Its rows: Waiting, the channels and the bots.
@@ -57,7 +57,7 @@ fn listed(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     rows.extend([waiting(app, t, width), Row::blank()]);
     let room = usize::from(area.height).saturating_sub(rows.len());
     rows.extend(list(app, t, area.width, roomy).fitted(room, t));
-    paint_spots(frame, &app.spots, area, &rows);
+    paint_targets(frame, &app.spots, area, &rows);
 }
 
 /// The channels and the bots under their headings, however many rows
@@ -144,7 +144,7 @@ fn list(app: &App, t: &Theme, across: u16, roomy: bool) -> List {
             ]],
         };
         for (n, spans) in lines.into_iter().enumerate() {
-            let mut row = Row::new(MARGIN, spans).on(Spot::Channel(name.clone()));
+            let mut row = Row::new(MARGIN, spans).on(Target::Channel(name.clone()));
             // The row ↑/↓ move from, while you navigate.
             if cursor && n == 0 {
                 row = row.marked(PICKED, t.accent);
@@ -176,7 +176,7 @@ fn waiting(app: &App, t: &Theme, width: u16) -> Row {
             Span::styled(count, t.accent),
         ]
     };
-    let row = Row::new(MARGIN, spans).on(Spot::Waiting);
+    let row = Row::new(MARGIN, spans).on(Target::Waiting);
     if open {
         let across = width.saturating_add(MARGIN * 2);
         row.marked(PICKED, t.accent).fill(0, across, t.picked)

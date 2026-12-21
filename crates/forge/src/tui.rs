@@ -11,6 +11,7 @@ mod board;
 mod calls;
 mod cards;
 mod channels;
+mod clipboard;
 mod commands;
 mod completion;
 mod composer;
@@ -31,6 +32,7 @@ mod panes;
 mod projects;
 mod screens;
 mod secrets;
+mod selection;
 mod settings;
 mod setups;
 mod shell;
@@ -66,6 +68,14 @@ use wheel::Turn;
 /// How long a frame of what moves on screen lasts.
 const FRAME: Duration = Duration::from_millis(220);
 
+/// Put `text` on the clipboard, and say why if it can't be.
+async fn copy(text: String, tx: mpsc::UnboundedSender<Input>) {
+    let copied = tokio::task::spawn_blocking(move || clipboard::copy(&text)).await;
+    if let Ok(Err(why)) = copied {
+        let _ = tx.send(Input::App(Msg::Note(format!("couldn't copy that: {why}"))));
+    }
+}
+
 /// How long to wait before trying to reach forged again.
 const RETRY: Duration = Duration::from_secs(1);
 
@@ -76,6 +86,17 @@ enum Input {
     Mouse(MouseEvent),
     Wheel(Turn),
     App(Msg),
+}
+
+/// `first` and everything already waiting after it, all of it taken before
+/// the screen is drawn again: a fast stream of deltas doesn't redraw once
+/// per word.
+fn with_waiting(first: Input, rx: &mut mpsc::UnboundedReceiver<Input>) -> Vec<Input> {
+    let mut inputs = vec![first];
+    while let Ok(more) = rx.try_recv() {
+        queue(&mut inputs, more);
+    }
+    inputs
 }
 
 /// `input` after those waiting. Turns of the wheel in a row are one: what
@@ -218,8 +239,11 @@ async fn event_loop(
     let mut frames = tokio::time::interval(FRAME);
     frames.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
-        terminal.draw(|frame| view::draw(frame, &app))?;
+        let shown = terminal.draw(|frame| view::draw(frame, &app))?;
         app.drawn(Instant::now());
+        if let Some(text) = app.selected_text(shown.buffer) {
+            calls.spawn(copy(text, tx.clone()));
+        }
         let next = tokio::select! {
             input = rx.recv() => input,
             _ = frames.tick(), if app.animating() => Some(Input::App(Msg::Tick)),
@@ -230,13 +254,7 @@ async fn event_loop(
         // Reap what finished, so the sets don't grow.
         while calls.try_join_next().is_some() {}
         while records.try_join_next().is_some() {}
-        // Take everything already waiting before drawing again, so a fast
-        // stream of deltas doesn't redraw once per word.
-        let mut inputs = vec![first_input];
-        while let Ok(more) = rx.try_recv() {
-            queue(&mut inputs, more);
-        }
-        for input in inputs {
+        for input in with_waiting(first_input, &mut rx) {
             let effects = match input {
                 Input::Key(key) => app.key(key),
                 Input::Paste(text) => app.paste(&text),

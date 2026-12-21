@@ -134,6 +134,15 @@ impl Flow {
         if top >= self.last(height) {
             return Place::Newest;
         }
+        self.at(top)
+    }
+
+    /// `place` by the message on top, even at the newest.
+    pub fn held(&self, place: &Place, height: usize) -> Place {
+        self.at(self.top(place, height))
+    }
+
+    fn at(&self, top: isize) -> Place {
         let here = self.drawn().rfind(|b| signed(b.words) <= top);
         let block = here.or_else(|| self.drawn().next());
         Place::At {

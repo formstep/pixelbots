@@ -142,8 +142,7 @@ fn a_card_opens_wherever_a_message_names_it() {
 /// Whether a click on the `#61` after each of `before` in `said` opens it,
 /// and one right before it doesn't.
 fn assert_opens(said: &str, before: &[&str]) {
-    use crate::tui::mouse::tests::at;
-    use ratatui::crossterm::event::{MouseButton, MouseEventKind};
+    use crate::tui::mouse::tests::click;
     for size in [(108, 50), (80, 40)] {
         let drawn = |t: &Theme| buffer(&chat(said, &[]), t, size.0, size.1);
         let (color, plain) = (drawn(&Theme::color()), drawn(&Theme::plain()));
@@ -160,18 +159,19 @@ fn assert_opens(said: &str, before: &[&str]) {
             let y = text.iter().position(|row| row.contains(before)).unwrap();
             let x = text[y][..text[y].find(before).unwrap()].chars().count() + before.len();
             let (x, y) = (u16::try_from(x).unwrap(), u16::try_from(y).unwrap());
-            let click = |x| {
+            let clicked = |x| {
                 let mut app = chat(said, &[]);
                 app.update(Msg::Resized {
                     width: size.0,
                     height: size.1,
                 });
-                app.mouse(at(MouseEventKind::Down(MouseButton::Left), x, y));
+                buffer(&app, &Theme::color(), size.0, size.1);
+                click(&mut app, (x, y).into());
                 (app.screen, app.board.open)
             };
             assert_eq!(color[(x, y)].symbol(), "#", "{before}{size:?}");
-            assert_eq!(click(x), (Screen::Board, Some(61)), "{before}{size:?}");
-            assert_eq!(click(x - 1), (Screen::Chat, None), "{before}{size:?}");
+            assert_eq!(clicked(x), (Screen::Board, Some(61)), "{before}{size:?}");
+            assert_eq!(clicked(x - 1), (Screen::Chat, None), "{before}{size:?}");
         }
     }
 }

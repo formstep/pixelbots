@@ -7,12 +7,12 @@
 use super::Theme;
 use super::chat::panes;
 use super::chrome::tabs;
-use super::rows::{Row, paint, paint_spots};
+use super::rows::{Row, paint, paint_targets};
 use super::sidebar::sidebar;
 use super::text::{clock, tail_cut, wrap};
 use crate::tui::app::{App, Screen};
 use crate::tui::details::Level;
-use crate::tui::spots::{List, Listed};
+use crate::tui::spots::{List, Listed, Pane};
 use forge::columns::wide;
 use forge::text::clean;
 use forge_proto::MemoryInfo;
@@ -38,6 +38,7 @@ pub(super) fn memory(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
         ..main
     };
     let width = usize::from(inner.width).saturating_sub(usize::from(PAD * 2));
+    app.spots.pane(main, Pane::List);
     let tab = &app.memory;
     let bot = clean(&tab.bot);
     let (spans, (from, under)) = tabs(&["chat", "memory"], 1, t);
@@ -109,7 +110,7 @@ pub(super) fn memory(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     rows.push(Row::blank());
     rows.extend(full);
     rows.truncate(height);
-    paint_spots(frame, &app.spots, inner, &rows);
+    paint_targets(frame, &app.spots, inner, &rows);
 }
 
 /// One memory in the list: a mark if it's selected, `!` if it's marked,

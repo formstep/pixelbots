@@ -2,7 +2,7 @@
 //! words, newest at the bottom, the selected one on a highlighted row.
 
 use super::Theme;
-use super::rows::{Row, paint, paint_spots};
+use super::rows::{Row, paint, paint_targets};
 use super::text::{cell, clock_seconds, tail_cut};
 use crate::tui::app::App;
 use crate::tui::log::{describe, subject};
@@ -57,5 +57,5 @@ pub(super) fn log(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
             }
         })
         .collect();
-    paint_spots(frame, &app.spots, area, &rows);
+    paint_targets(frame, &app.spots, area, &rows);
 }

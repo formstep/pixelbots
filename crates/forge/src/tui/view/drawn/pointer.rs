@@ -76,6 +76,31 @@ fn the_wheel_only_looks_wherever_it_turns() {
     }
 }
 
+#[test]
+fn a_drag_over_a_screen_changes_nothing_on_it() {
+    use crate::tui::mouse::tests::at;
+    use ratatui::crossterm::event::{MouseButton, MouseEventKind};
+    let left = MouseButton::Left;
+    for (name, mut app) in screens() {
+        app.update(Msg::Resized {
+            width: 108,
+            height: 40,
+        });
+        screen(&app, 108, 40);
+        let before = (kept(&app), keys_at(&app));
+        for (from, to) in [((40, 0), (3, 39)), ((60, 38), (60, 5)), ((5, 8), (90, 9))] {
+            for (kind, (x, y)) in [
+                (MouseEventKind::Down(left), from),
+                (MouseEventKind::Drag(left), to),
+                (MouseEventKind::Up(left), to),
+            ] {
+                assert!(app.mouse(at(kind, x, y)).is_empty(), "{name}: {kind:?}");
+            }
+            assert_eq!((kept(&app), keys_at(&app)), before, "{name}");
+        }
+    }
+}
+
 /// Every place there is to click on every screen, clicked twice.
 #[test]
 fn no_click_answers_an_ask_or_starts_or_changes_anything() {

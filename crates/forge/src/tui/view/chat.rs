@@ -25,6 +25,7 @@ use super::{MARGIN, Theme};
 use crate::tui::app::App;
 use crate::tui::messages::Place;
 use crate::tui::panes::sidebar_width;
+use crate::tui::spots::{Pane, Target};
 use flow::Flow;
 pub(in crate::tui) use flow::Scrolled;
 use forge::columns::wide;
@@ -50,36 +51,6 @@ pub(super) fn panes(app: &App, area: Rect) -> [Rect; 3] {
     .areas(area)
 }
 
-/// The card named by the link drawn at `column`, `row` of a chat screen
-/// whose body is `area`, if one is: what a click there opens.
-pub(in crate::tui) fn card_at(app: &App, area: Rect, column: u16, row: u16) -> Option<u64> {
-    // The list above the composer covers the messages while it shows.
-    if app.completion().is_some() {
-        return None;
-    }
-    // Where things are doesn't depend on their colours.
-    let t = Theme::plain();
-    let [_, _, main] = panes(app, area);
-    let parts = Parts::of(app, &t, main);
-    let messages = parts.messages;
-    if !messages.contains(ratatui::layout::Position::new(column, row)) {
-        return None;
-    }
-    let flow = message_rows(app, &t, parts.body.width);
-    let (part, shown) = flow.shown(&app.place, messages);
-    let line = &shown.get(usize::from(row.checked_sub(part.y)?))?.line;
-    let mut left = usize::from(column - messages.x);
-    for span in &line.spans {
-        let width = wide(&span.content);
-        if left < width {
-            let number = span.content.strip_prefix('#')?.parse().ok()?;
-            return (span.style == link(&t)).then_some(number);
-        }
-        left -= width;
-    }
-    None
-}
-
 /// The open channel's rows in a chat screen whose body is `area`, and how
 /// many of them show.
 fn flow_in(app: &App, area: Rect) -> (Flow, usize) {
@@ -94,6 +65,13 @@ fn flow_in(app: &App, area: Rect) -> (Flow, usize) {
 pub(in crate::tui) fn scrolled(app: &App, area: Rect, by: isize) -> Scrolled {
     let (flow, height) = flow_in(app, area);
     flow.scrolled(&app.place, height, by)
+}
+
+/// The chat's place now, by the message on top even at the newest, so that
+/// it stays there while more comes.
+pub(in crate::tui) fn held(app: &App, area: Rect) -> Place {
+    let (flow, height) = flow_in(app, area);
+    flow.held(&app.place, height)
 }
 
 /// The chat's place without blank rows above its first one, if it has any.
@@ -302,10 +280,12 @@ fn channel(frame: &mut Frame<'_>, app: &App, t: &Theme, main: Rect) -> Rect {
         ..title
     };
     frame.render_widget(title_of(app, t, usize::from(inner.width)), title_line);
+    app.spots.pane(main, Pane::Text);
     paint(frame, purpose_area, &purpose);
     let flow = message_rows(app, t, body.width);
     let (part, shown) = flow.shown(&app.place, messages);
     paint(frame, part, shown);
+    note_links(app, t, part, shown);
     paint(frame, card_area, &asked);
     if let Some(at) = cursor {
         at.put(frame, card_area);
@@ -328,6 +308,25 @@ fn channel(frame: &mut Frame<'_>, app: &App, t: &Theme, main: Rect) -> Rect {
     }
     compose::compose(frame, app, t, composer, blanks);
     over
+}
+
+/// Note where the links to cards are in the messages' rows `shown` in
+/// `area`: a click on one opens its card.
+fn note_links(app: &App, t: &Theme, area: Rect, shown: &[Row]) {
+    for (y, row) in (area.y..area.bottom()).zip(shown) {
+        let mut x = area.x;
+        for span in &row.line.spans {
+            let width = u16::try_from(span.width()).unwrap_or(u16::MAX);
+            let card = span.content.strip_prefix('#').map(str::parse);
+            if let Some(Ok(card)) = card
+                && span.style == link(t)
+            {
+                app.spots
+                    .note(Rect::new(x, y, width, 1), Target::Link(card));
+            }
+            x = x.saturating_add(width);
+        }
+    }
 }
 
 /// What the open channel is: its name and which bots are in it, or what
@@ -482,7 +481,7 @@ mod tests {
         use crate::tui::app::{Msg, Screen};
         use crate::tui::board::BoardMsg;
         use crate::tui::board::tests::board;
-        use crate::tui::mouse::tests::at;
+        use crate::tui::mouse::tests::{at, click};
         use ratatui::crossterm::event::{MouseButton, MouseEventKind};
         use ratatui::style::Modifier;
 
@@ -523,7 +522,6 @@ mod tests {
             "it starts a line"
         );
         assert!(!painted[wrapped].modifier.contains(Modifier::UNDERLINED));
-        let down = MouseEventKind::Down(MouseButton::Left);
         let misses = [
             cell_of(&painted, "#777"),
             cell_of(&painted, "#58"),
@@ -533,7 +531,7 @@ mod tests {
             (x - 1, y),
         ];
         for (x, y) in misses.into_iter().chain([(x + 3, y), (x, y - 1)]) {
-            assert!(app.mouse(at(down, x, y)).is_empty(), "{x},{y}");
+            assert!(click(&mut app, (x, y).into()).is_empty(), "{x},{y}");
             assert_eq!(app.screen, Screen::Chat, "{x},{y}");
         }
         let right = MouseEventKind::Down(MouseButton::Right);
@@ -541,7 +539,7 @@ mod tests {
             app.mouse(at(right, x, y)).is_empty(),
             "only the left button"
         );
-        assert!(!app.mouse(at(down, x + 2, y)).is_empty());
+        assert!(!click(&mut app, (x + 2, y).into()).is_empty());
         assert_eq!((app.screen, app.board.open), (Screen::Board, Some(61)));
     }
 

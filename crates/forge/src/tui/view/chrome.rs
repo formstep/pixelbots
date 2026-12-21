@@ -5,7 +5,7 @@
 use super::Theme;
 use crate::tui::app::{App, Connection, Focus, Screen};
 use crate::tui::keys::{FIRST_TO_GO, Hint, hints};
-use crate::tui::spots::Spot;
+use crate::tui::spots::Target;
 use forge::columns::wide;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Position, Rect};
@@ -49,7 +49,7 @@ pub(super) fn header(frame: &mut Frame<'_>, app: &App, t: &Theme, line: Rect, ru
         tab,
         before,
         apart,
-        Screen::ALL.map(|s| (s.name(), Spot::Screen(s))),
+        Screen::ALL.map(|s| (s.name(), Target::Screen(s))),
     );
     let left: usize = spans.iter().map(Span::width).sum();
     // The factory shows only if there's room.
@@ -61,7 +61,7 @@ pub(super) fn header(frame: &mut Frame<'_>, app: &App, t: &Theme, line: Rect, ru
     let gap = width.saturating_sub(used(&right)).max(2);
     spans.push(Span::raw(" ".repeat(gap)));
     let count = part(line, left + gap, waits);
-    app.spots.note(count, Spot::Waiting);
+    app.spots.note(count, Target::Waiting);
     spans.extend(right);
     frame.render_widget(Line::from(spans), line);
 
@@ -108,7 +108,7 @@ pub(super) fn note_tabs<const N: usize>(
     area: Rect,
     from: usize,
     gap: usize,
-    tabs: [(&str, Spot); N],
+    tabs: [(&str, Target); N],
 ) {
     let beside = gap / 2;
     let mut at = from;
@@ -194,7 +194,11 @@ const BETWEEN: usize = 2;
 /// narrow terminal.
 pub(super) fn footer(frame: &mut Frame<'_>, app: &App, t: &Theme, rule: Rect, line: Rect) {
     hrule(frame, t, rule);
-    let hints = hints(app);
+    let hints = match app.copied() {
+        Some(1) => vec![("copied".into(), "1 line".into())],
+        Some(rows) => vec![("copied".into(), format!("{rows} lines").into())],
+        None => hints(app),
+    };
     let width = usize::from(line.width);
     let all = hints_width(&hints.iter().collect::<Vec<_>>());
     let room_beside = |state: &[Span<'_>]| {

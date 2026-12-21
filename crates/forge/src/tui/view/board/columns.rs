@@ -9,7 +9,7 @@ use crate::tui::app::App;
 use crate::tui::board::COLUMNS;
 use crate::tui::spots::{List, Listed, Pane};
 use crate::tui::view::avatar;
-use crate::tui::view::rows::{Row, paint_spots};
+use crate::tui::view::rows::{Row, paint_targets};
 use crate::tui::view::text::{tail_cut, wrap};
 use crate::tui::view::{MARGIN, PICKED};
 use forge::cards::{State, column as column_name, state};
@@ -51,7 +51,7 @@ pub(super) fn columns(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect, p
             pad: usize::from(pad),
         };
         app.spots.note(rect, Listed::Column(*col));
-        paint_spots(frame, &app.spots, rect, &column(app, t, *col, &place));
+        paint_targets(frame, &app.spots, rect, &column(app, t, *col, &place));
         app.spots.pane(rect, Pane::Column(*col));
     }
 }

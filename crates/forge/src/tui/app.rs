@@ -19,11 +19,11 @@ use super::new_factory::{Made, NewFactory, Plan};
 use super::panes::Panes;
 pub use super::screens::{Focus, RunsTab, Screen};
 use super::secrets::{SecretCall, SecretsMsg, SecretsPage};
+use super::selection::Selection;
 use super::settings::Settings;
 use super::setups::{SetupCall, SetupMsg};
 use super::spots::Spots;
 use super::view::Laid;
-use super::waiting::Selection;
 use crate::replies::{Replies, Stream};
 use forge::folders::Here;
 use forge_proto::{
@@ -339,6 +339,8 @@ pub struct App {
     pub place: Place,
     /// What the chats say, as last laid out.
     pub(super) laid: Laid,
+    /// The text you're selecting with the mouse, or just did.
+    pub(super) selection: Option<Selection>,
     /// Where the parts of the screen stand, as last drawn.
     pub(super) spots: Spots,
     /// Newest event seen; resubscribing starts after it.
@@ -346,7 +348,7 @@ pub struct App {
     /// The asks waiting on you, and what you did with each so far.
     pub asks: Asks,
     /// The item Waiting has selected.
-    pub waiting_at: Selection,
+    pub waiting_at: super::waiting::Selection,
     /// The Board screen.
     pub board: Board,
     /// The Memory tab of a bot.
@@ -375,7 +377,7 @@ pub struct App {
     /// The terminal's size and how wide you dragged the sidebar.
     pub panes: Panes,
     /// Whether the TUI has the mouse (to drag the divider and scroll);
-    /// `/mouse` gives it back to the terminal, to select text as usual.
+    /// `/mouse` gives it back to the terminal.
     pub mouse_captured: bool,
     /// The Settings screen, and the colors it switches.
     pub settings: Settings,
@@ -408,7 +410,7 @@ impl Default for App {
             place: Place::default(),
             last_seq: 0,
             asks: Asks::default(),
-            waiting_at: Selection::default(),
+            waiting_at: super::waiting::Selection::default(),
             board: Board::default(),
             memory: MemoryTab::default(),
             secrets: SecretsPage::default(),
@@ -418,6 +420,7 @@ impl Default for App {
             launch: None,
             launch_offered: false,
             laid: Laid::default(),
+            selection: None,
             spots: Spots::default(),
             completing: Completing::default(),
             handle: None,
@@ -432,6 +435,7 @@ impl Default for App {
 
 impl App {
     pub fn update(&mut self, msg: Msg) -> Vec<Effect> {
+        self.selection_met(&msg);
         match msg {
             Msg::Connected { daemon, factory } => self.connected(daemon, factory),
             Msg::Disconnected => {

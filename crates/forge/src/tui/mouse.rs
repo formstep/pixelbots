@@ -1,14 +1,15 @@
 //! What the mouse's button does (spec §17.3). A click goes where the arrow
 //! keys and `⏎` could: to a screen, a channel, a line of a list, a card, or
-//! a place in what you're writing; dragging the sidebar's edge resizes it.
-//! No click answers an ask, runs a command, changes a setting or starts a
+//! a place in what you're writing. Dragging the sidebar's edge resizes it;
+//! dragging over text selects it (`selection`), so a click counts once you
+//! let go. No click answers an ask, runs a command, changes a setting or starts a
 //! bot, so a stray one never does anything you'd regret. What's where is
 //! what the views noted as they drew it (`spots`).
 
 use super::app::{App, Effect, Focus, Screen};
 use super::keys::KeyMode;
 use super::panes::{SIDEBAR_MAX, SIDEBAR_MIN};
-use super::spots::{Listed, Spot};
+use super::spots::{Listed, Target};
 use super::view;
 use ratatui::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::{Position, Rect};
@@ -17,38 +18,47 @@ impl App {
     pub fn mouse(&mut self, mouse: MouseEvent) -> Vec<Effect> {
         let at = Position::new(mouse.column, mouse.row);
         match mouse.kind {
-            MouseEventKind::Down(MouseButton::Left) => return self.click(at),
+            MouseEventKind::Down(MouseButton::Left) => {
+                self.panes.dragging = self.spots.at(at) == Some(Target::Edge);
+                if !self.panes.dragging {
+                    self.press(at);
+                }
+            }
             MouseEventKind::Drag(MouseButton::Left) if self.panes.dragging => {
                 // The edge follows the pointer; what the terminal has
                 // room for is decided when it's drawn.
                 self.panes.wanted = Some(at.x.clamp(SIDEBAR_MIN, SIDEBAR_MAX));
             }
-            MouseEventKind::Up(_) => self.panes.dragging = false,
+            MouseEventKind::Drag(MouseButton::Left) => self.select_to(at),
+            MouseEventKind::Up(_) => {
+                self.panes.dragging = false;
+                if let Some(at) = self.let_go() {
+                    return self.click(at);
+                }
+            }
             _ => {}
         }
         Vec::new()
     }
 
     fn click(&mut self, at: Position) -> Vec<Effect> {
-        let spot = self.spots.at(at);
-        self.panes.dragging = spot == Some(Spot::Edge);
         let mode = self.key_mode();
         // What you're writing or confirming on a page stays before you
         // until a key ends it.
         if matches!(mode, KeyMode::Entering(_) | KeyMode::AskEdit(_)) {
             return Vec::new();
         }
-        let Some(spot) = spot else {
-            let card = view::card_at(self, at.x, at.y);
-            return card.map_or_else(Vec::new, |card| self.open_card(card));
+        let Some(target) = self.spots.at(at) else {
+            return Vec::new();
         };
-        match spot {
-            Spot::Edge | Spot::Covered => {}
-            Spot::Screen(Screen::Chat) => return self.show(Screen::Chat, Focus::Typing),
-            Spot::Screen(screen) => return self.show(screen, Focus::Navigating),
-            Spot::Waiting => return self.open_waiting(),
-            Spot::Channel(name) => return self.go_to_channel(&name),
-            Spot::Composer { text, first } => {
+        match target {
+            Target::Link(card) => return self.open_card(card),
+            Target::Edge | Target::Covered => {}
+            Target::Screen(Screen::Chat) => return self.show(Screen::Chat, Focus::Typing),
+            Target::Screen(screen) => return self.show(screen, Focus::Navigating),
+            Target::Waiting => return self.open_waiting(),
+            Target::Channel(name) => return self.go_to_channel(&name),
+            Target::Composer { text, first } => {
                 // An ask or a form over it has the keys.
                 if matches!(
                     mode,
@@ -57,7 +67,7 @@ impl App {
                     self.write_at(at, text, first);
                 }
             }
-            Spot::Listed(listed) => return self.click_listed(listed, at.y),
+            Target::Listed(listed) => return self.click_listed(listed, at.y),
         }
         Vec::new()
     }
@@ -136,9 +146,8 @@ pub(crate) mod tests {
     /// `app` with the button pressed and let go at `at`.
     pub(crate) fn click(app: &mut App, at: Position) -> Vec<Effect> {
         let button = |kind| self::at(kind, at.x, at.y);
-        let effects = app.mouse(button(DOWN));
-        assert!(app.mouse(button(UP)).is_empty(), "letting go does nothing");
-        effects
+        assert!(app.mouse(button(DOWN)).is_empty(), "it may be a drag");
+        app.mouse(button(UP))
     }
 
     /// `app` drawn in a terminal this big.
@@ -153,7 +162,7 @@ pub(crate) mod tests {
     }
 
     /// Clicks the first cell of `spot`.
-    fn click_spot(app: &mut App, spot: impl Into<Spot>) -> Vec<Effect> {
+    fn click_target(app: &mut App, spot: impl Into<Target>) -> Vec<Effect> {
         let Panes { width, height, .. } = app.panes;
         screen(app, width, height);
         let spot = Some(spot.into());
@@ -245,9 +254,9 @@ pub(crate) mod tests {
         let mut app = with_bots();
         type_text(&mut app, "half a thought");
         let mut app = drawn(app, 120, 40);
-        click_spot(&mut app, Spot::Screen(Screen::Board));
+        click_target(&mut app, Target::Screen(Screen::Board));
         assert_eq!((app.screen, app.focus), (Screen::Board, Focus::Navigating));
-        click_spot(&mut app, Spot::Screen(Screen::Chat));
+        click_target(&mut app, Target::Screen(Screen::Chat));
         assert_eq!((app.screen, app.focus), (Screen::Chat, Focus::Typing));
         assert_eq!(app.composer.text(), "half a thought");
 
@@ -260,7 +269,7 @@ pub(crate) mod tests {
         click_on(&mut app, "0 waiting");
         assert_eq!((app.screen, app.focus), (Screen::Waiting, Focus::Within));
         // Waiting covers the chat; its row in the sidebar goes back to it.
-        click_spot(&mut app, Spot::Channel("@developer".into()));
+        click_target(&mut app, Target::Channel("@developer".into()));
         assert_eq!(
             (app.screen, app.current.as_str()),
             (Screen::Chat, "@developer")
@@ -286,10 +295,10 @@ pub(crate) mod tests {
                 .map(|n| run(n, "all", RunStatus::Completed))
                 .collect(),
         ));
-        click_spot(&mut app, Spot::Screen(Screen::Runs));
+        click_target(&mut app, Target::Screen(Screen::Runs));
         click_on(&mut app, "run #3");
         assert_eq!(app.runs[app.run_cursor].number, 3);
-        click_spot(&mut app, Listed::RunsTab(RunsTab::Log));
+        click_target(&mut app, Listed::RunsTab(RunsTab::Log));
         assert_eq!(app.runs_tab, RunsTab::Log);
 
         let mut app = drawn(crate::tui::keys::board::tests::on_board(), 164, 40);
@@ -297,10 +306,10 @@ pub(crate) mod tests {
         let here = app.board.current().map(|c| c.number);
         let other = cards.iter().map(|c| c.number).find(|n| Some(*n) != here);
         let card = other.expect("another card");
-        assert!(click_spot(&mut app, Listed::Card(card)).is_empty());
+        assert!(click_target(&mut app, Listed::Card(card)).is_empty());
         assert_eq!(app.board.current().map(|c| c.number), Some(card));
         assert_eq!(app.board.open, None);
-        click_spot(&mut app, Listed::Card(card));
+        click_target(&mut app, Listed::Card(card));
         assert_eq!(app.board.open, Some(card));
     }
 
@@ -353,10 +362,45 @@ pub(crate) mod tests {
         type_text(&mut app, "Export");
         let mut app = drawn(app, 164, 40);
         let before = format!("{:?}", app.board.prompt);
-        click_spot(&mut app, Spot::Screen(Screen::Chat));
+        click_target(&mut app, Target::Screen(Screen::Chat));
         click_on(&mut app, "done");
         assert_eq!(app.screen, Screen::Board);
         assert_eq!(format!("{:?}", app.board.prompt), before);
+    }
+
+    /// Dragged over, text is copied once, from the chat alone, and what's
+    /// said meanwhile doesn't move it.
+    #[test]
+    fn text_dragged_over_is_copied_and_the_chat_stays_still() {
+        use crate::tui::app::tests::{message, posted};
+        use crate::tui::messages::{Place, tests::opened};
+        let mut app = opened(60, (120, 40));
+        let shot = screen(&app, 120, 40);
+        let row = |shot: &str, text: &str| shot.lines().position(|l| l.contains(text));
+        let words = "message 56";
+        let y = u16::try_from(row(&shot, words).expect("on screen")).expect("a row");
+        assert!(app.mouse(at(DOWN, 34, y)).is_empty());
+        assert!(app.mouse(at(DRAG, 1, y + 1)).is_empty());
+        assert!(app.mouse(at(DRAG, 119, y)).is_empty());
+        for id in 100..110 {
+            app.update(posted(id, &message(id, "all", "qa", "bot", "one more")));
+        }
+        let shot = screen(&app, 120, 40);
+        assert_eq!(row(&shot, words), Some(usize::from(y)), "{shot}");
+        assert_eq!(app.copied(), None);
+        assert!(app.mouse(at(UP, 119, y)).is_empty());
+
+        let drawn =
+            crate::tui::view::tests::buffer(&app, &crate::tui::theme::Theme::color(), 120, 40);
+        let copied = app.selected_text(&drawn).expect("the text");
+        assert!(
+            copied.ends_with(words) && !copied.contains('#'),
+            "{copied:?}"
+        );
+        assert_eq!(app.selected_text(&drawn), None, "once");
+        assert!(screen(&app, 120, 40).contains("copied 1 line"));
+        app.key(KeyCode::Esc.into());
+        assert_eq!((app.copied(), &app.place), (None, &Place::Newest));
     }
 
     /// The line you click stays under the pointer, whatever is said of the

@@ -53,19 +53,17 @@ const MARGIN: u16 = 3;
 /// The mark of the row a list is on, in the [`MARGIN`].
 const PICKED: &str = " ›";
 
-/// The card named by the link drawn at `column`, `row` of the chat
-/// screen, if one is there.
-pub fn card_at(app: &App, column: u16, row: u16) -> Option<u64> {
-    let all = Rect::new(0, 0, app.panes.width, app.panes.height);
-    let [_, _, body, _, _] = parts(all);
-    chat::card_at(app, body, column, row)
-}
-
 /// Where scrolling the chat `by` rows ends up, as it's laid out now.
 pub fn scroll_chat(app: &App, by: isize) -> chat::Scrolled {
     let all = Rect::new(0, 0, app.panes.width, app.panes.height);
     let [_, _, body, _, _] = parts(all);
     chat::scrolled(app, body, by)
+}
+
+/// The chat's place now, by the message on top even at the newest, so that
+/// it stays there while more comes.
+pub fn held_place(app: &App) -> Place {
+    chat::held(app, body(app))
 }
 
 /// The chat's place without blank rows above its first one, if it has any.
@@ -160,8 +158,16 @@ fn parts(area: Rect) -> [Rect; 5] {
 }
 
 pub fn draw(frame: &mut Frame<'_>, app: &App) {
-    draw_in(frame, app, &Theme::shown(app.settings.colored()));
+    let t = Theme::shown(app.settings.colored());
+    draw_in(frame, app, &t);
     solid(frame.buffer_mut());
+    if let Some(selection) = app.selection.as_ref().filter(|s| !s.is_click()) {
+        for (y, columns) in selection.rows() {
+            let row = Rect::new(columns.start, y, columns.len().try_into().unwrap_or(0), 1);
+            let row = row.intersection(frame.area());
+            frame.buffer_mut().set_style(row, t.picked);
+        }
+    }
 }
 
 /// Leave out the characters drawn in the color they stand on, as those of

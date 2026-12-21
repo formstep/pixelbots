@@ -13,7 +13,7 @@ mod factory;
 #[cfg(test)]
 pub(super) mod tests;
 
-use super::rows::{Row, paint_spots};
+use super::rows::{Row, paint_targets};
 use super::text::wrap;
 use super::{PICKED, Theme};
 use crate::tui::app::{App, Screen};
@@ -43,7 +43,7 @@ const MOST: usize = 100;
 
 pub(super) fn settings(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     let (page, top) = shown(app, t, size(area));
-    paint_spots(frame, &app.spots, area, &page.rows[top..]);
+    paint_targets(frame, &app.spots, area, &page.rows[top..]);
 }
 
 fn size(area: Rect) -> (usize, usize) {
