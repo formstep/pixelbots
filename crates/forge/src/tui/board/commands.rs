@@ -8,6 +8,7 @@
 
 use super::{Awaiting, Board, BoardCall, COLUMNS, Choice};
 use crate::tui::app::{App, Effect, Request};
+use crate::tui::commands::{Ran, Refusal};
 use crate::tui::completion::{Item, Kind};
 use forge::text::clean;
 use forge_proto::{CardColumn, CardInfo};
@@ -46,28 +47,24 @@ pub(super) fn number(typed: &str) -> Option<u64> {
 
 impl App {
     /// `/new-card <title>`: a card in Backlog.
-    pub(crate) fn new_card(&mut self, args: &[&str]) -> Option<Vec<Effect>> {
+    pub(crate) fn new_card(&mut self, args: &[&str]) -> Ran {
         if args.is_empty() {
-            return None;
+            return Err(Refusal::Words);
         }
         let call = BoardCall::Create {
             column: CardColumn::Backlog,
             title: args.join(" "),
         };
-        Some(
-            self.ask_board(Ok(call), Awaiting::Chat)
-                .into_iter()
-                .collect(),
-        )
+        Ok(vec![self.ask_board(Ok(call), Awaiting::Chat)?])
     }
 
     /// `/move <card> <column>`: into Ready, the card starts its bot, as a
     /// move on the board does.
-    pub(crate) fn move_card_to(&mut self, args: &[&str]) -> Option<Vec<Effect>> {
+    pub(crate) fn move_card_to(&mut self, args: &[&str]) -> Ran {
         let [card, to] = args else {
-            return None;
+            return Err(Refusal::Words);
         };
-        let number = number(card)?;
+        let number = number(card).ok_or(Refusal::Words)?;
         let call = column(to).ok_or_else(|| no_column(to)).and_then(|column| {
             let card = self.board.seen(number)?;
             if card.column == column {
@@ -80,16 +77,16 @@ impl App {
                 column,
             })
         });
-        Some(self.ask_board(call, Awaiting::Chat).into_iter().collect())
+        Ok(vec![self.ask_board(call, Awaiting::Chat)?])
     }
 
     /// `/assign <card> <who>`: a bot, `you` or `nobody`. forged says if
     /// there's no such bot.
-    pub(crate) fn assign_card(&mut self, args: &[&str]) -> Option<Vec<Effect>> {
+    pub(crate) fn assign_card(&mut self, args: &[&str]) -> Ran {
         let [card, who] = args else {
-            return None;
+            return Err(Refusal::Words);
         };
-        let number = number(card)?;
+        let number = number(card).ok_or(Refusal::Words)?;
         let choice = match who.trim_start_matches('@') {
             "you" => Choice::You,
             "nobody" => Choice::Nobody,
@@ -99,34 +96,30 @@ impl App {
             .board
             .seen(number)
             .map(|card| BoardCall::Edit(Board::assign(number, card.version, &choice)));
-        Some(self.ask_board(call, Awaiting::Chat).into_iter().collect())
+        Ok(vec![self.ask_board(call, Awaiting::Chat)?])
     }
 
     /// A change a slash command asks for: sent, waiting as `awaiting`
-    /// says; or, saying why in the chat, nothing. One change at a time, as
-    /// on the board, so no answer is taken for another's.
+    /// says; or why not. One change at a time, as on the board, so no
+    /// answer is taken for another's.
     pub(super) fn ask_board(
         &mut self,
         call: Result<BoardCall, String>,
         awaiting: Awaiting,
-    ) -> Option<Effect> {
-        let waits = "the board waits for forged's answer to a change; try again once it's in";
-        let call = call.and_then(|call| match self.board.awaiting {
-            Some(_) => Err(waits.to_string()),
-            None => Ok(call),
-        });
-        match call {
-            Ok(call) => {
-                self.board.awaiting = Some(awaiting);
-                Some(Effect::Request(Request::Board(call)))
-            }
-            Err(why) => {
-                self.note(&why);
-                None
-            }
+    ) -> Result<Effect, Refusal> {
+        let call = call.map_err(Refusal::Why)?;
+        if self.board.awaiting.is_some() {
+            let waits = "the board waits for forged's answer to a change; try again once it's in";
+            return Err(Refusal::Why(waits.into()));
         }
+        self.board.awaiting = Some(awaiting);
+        Ok(Effect::Request(Request::Board(call)))
     }
 }
+
+/// What a move into Ready does, for a list of columns and a form's last
+/// line.
+pub const STARTS: &str = "starts its bot or workflow";
 
 /// The board's cards that `keep` keeps, in its order: `12`, shown `#12`.
 pub(super) fn cards(app: &App, keep: impl Fn(&CardInfo) -> bool) -> Vec<Item> {
@@ -161,7 +154,7 @@ pub fn move_words(app: &App, before: &[&str]) -> Vec<Item> {
                     insert: word(*c).to_string(),
                     label: word(*c).to_string(),
                     about: match c {
-                        CardColumn::Ready => "starts its bot or workflow".into(),
+                        CardColumn::Ready => STARTS.into(),
                         _ => String::new(),
                     },
                     kind: Kind::Word,

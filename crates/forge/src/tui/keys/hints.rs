@@ -95,25 +95,24 @@ fn form(app: &App) -> Vec<Hint> {
     let Some(Dialog::Form(form)) = &app.dialog else {
         return Vec::new();
     };
-    let one = |at: &usize| form.fields[*at].takes == Takes::One;
-    // `esc` comes before how to move: it stays in a narrow footer.
-    fixed(match (&form.stage, &form.at) {
-        (form::Stage::Sent(_), _) => &[("esc", "close")],
-        (_, form::Line::Field(_)) => &[("⏎", "next"), ("esc", "close"), ("↑/↓", "move")],
-        (_, form::Line::Choice(at, _)) if one(at) => &[
-            ("⏎", "pick"),
-            ("tab", "next"),
-            ("esc", "close"),
-            ("↑/↓", "move"),
-        ],
-        (_, form::Line::Choice(..)) => &[
-            ("space", "tick"),
-            ("tab", "next"),
-            ("esc", "close"),
-            ("↑/↓", "move"),
-        ],
-        (_, form::Line::Send) => &[("⏎", "do it"), ("esc", "close"), ("↑/↓", "move")],
-    })
+    if let form::Stage::Sent(_) = form.stage {
+        return fixed(&[("esc", "close; it goes on")]);
+    }
+    let sends = form.command.says().map_or("do it", |says| says.key);
+    let (enter, tab) = match &form.at {
+        form::Line::Field(_) => ("next", None),
+        form::Line::Choice(at, _) if form.fields[*at].takes == Takes::One => ("pick", Some("next")),
+        form::Line::Choice(at, word) if form.fields[*at].has(word) => ("untick", Some("next")),
+        form::Line::Choice(..) => ("tick", Some("next")),
+        form::Line::Send if form.needs().is_empty() => (sends, Some("top")),
+        form::Line::Send => ("what's missing", None),
+    };
+    let mut keys = fixed(&[("↑/↓", "move"), ("⏎", enter)]);
+    if let Some(to) = tab {
+        keys.extend(fixed(&[("tab", to)]));
+    }
+    keys.extend(fixed(&[("esc", "close")]));
+    keys
 }
 
 /// The keys of the completion list: the same four, Enter by what it

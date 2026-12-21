@@ -5,33 +5,49 @@
 //! so a refusal loses nothing you wrote.
 //!
 //! One rule for its keys: `⏎` acts on the line you're on. It leaves a
-//! field for the next, picks a choice, and on the last line sends.
+//! field for the next, picks a choice, and on the last line sends, once
+//! you've had the time to read what that line says.
 
-use super::Dialog;
-use crate::tui::app::{App, Effect, Msg, Request};
-use crate::tui::commands::{Arg, Command, Takes};
+mod keys;
+
+use crate::tui::app::{App, CARD_SETTLE, Msg, Request};
+use crate::tui::commands::{Arg, Command, Says, Takes};
 use crate::tui::completion::Item;
-use crate::tui::composer::{Edit, Writing};
-use crate::tui::keys::held;
-use crate::tui::spots::List;
-use ratatui::crossterm::event::{KeyCode, KeyEvent};
+use crate::tui::composer::Writing;
+use std::time::Instant;
 
 /// A command's words, being filled in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Form {
     pub command: &'static Command,
+    /// The channel that was open as it was: what it says and does is about
+    /// that one.
+    pub channel: String,
     pub fields: Vec<Field>,
     /// The line the keys are on.
     pub at: Line,
     pub stage: Stage,
     /// Why it wasn't sent, or why forged didn't do it.
-    pub refused: Option<String>,
+    pub refused: Option<Refused>,
+    /// When `⏎` last came. One held down, or pressed twice, goes through
+    /// the lines faster than you read them, and would send at the last.
+    entered: Option<Instant>,
+}
+
+/// Why a form is still open.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Refused {
+    /// The field with this number can't stay as it is.
+    Field(usize, String),
+    /// What the command, or forged, has against it.
+    All(String),
 }
 
 /// One thing the command takes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Field {
     pub name: &'static str,
+    pub hint: &'static str,
     pub takes: Takes,
     pub filled: Filled,
 }
@@ -100,6 +116,7 @@ impl Field {
         };
         Some(Self {
             name: arg.name,
+            hint: arg.hint,
             takes: arg.takes,
             filled,
         })
@@ -114,6 +131,11 @@ impl Field {
             Filled::Written(writing) => writing.text().trim().is_empty(),
             Filled::Picked(words) => words.is_empty(),
         }
+    }
+
+    /// Whether it has to be filled in and isn't.
+    fn is_missing(&self) -> bool {
+        !matches!(self.takes, Takes::Purpose(_)) && self.is_empty()
     }
 
     /// Pick `word`, or put it back; of those that take one, only it.
@@ -212,35 +234,75 @@ impl Form {
         self.at = lines[to].clone();
     }
 
-    /// Go to the next field, or the one before.
+    /// Go to the next field, or the one before; after the line that sends
+    /// comes the first again.
     fn step_field(&mut self, app: &App, by: isize) {
         let last = self.fields.len();
-        let at = self.at.field().unwrap_or(last);
-        self.at = self.line_of(app, at.saturating_add_signed(by).min(last));
+        let to = match self.at.field() {
+            None if by > 0 => 0,
+            at => at.unwrap_or(last).saturating_add_signed(by).min(last),
+        };
+        self.at = self.line_of(app, to);
     }
 
-    /// The first field that can't stay as it is, and why.
-    fn lacks(&self, app: &App) -> Option<(usize, &'static str)> {
-        self.fields.iter().enumerate().find_map(|(at, field)| {
+    /// The names of the fields still to fill in.
+    pub fn needs(&self) -> Vec<&'static str> {
+        let missing = self.fields.iter().filter(|field| field.is_missing());
+        missing.map(|field| field.name).collect()
+    }
+
+    /// The first field that's still to fill in, and what to do about it.
+    fn lacks(&self) -> Option<(usize, &'static str)> {
+        let at = self.fields.iter().position(Field::is_missing)?;
+        let why = match self.fields[at].takes {
+            Takes::One => "pick one",
+            Takes::Several => "tick one or more",
+            _ => "it can't stay empty",
+        };
+        Some((at, why))
+    }
+
+    /// Put back what you picked that isn't offered any more. The first
+    /// field that had some, and what it lost.
+    fn drop_gone(&mut self, app: &App) -> Option<(usize, String)> {
+        let mut first = None;
+        for at in 0..self.fields.len() {
             let offers = self.offers(app, at);
-            let gone = |word: &String| !offers.iter().any(|item| offered(item) == word);
-            let why = match &field.filled {
-                Filled::Written(_) if matches!(field.takes, Takes::Purpose(_)) => return None,
-                Filled::Written(_) => field.is_empty().then_some("this can't stay empty"),
-                Filled::Picked(words) if words.iter().any(gone) => {
-                    Some("one you picked is gone from the list; pick again")
-                }
-                Filled::Picked(_) if field.takes == Takes::Several => {
-                    field.is_empty().then_some("tick at least one")
-                }
-                Filled::Picked(_) => field.is_empty().then_some("pick one"),
+            let Filled::Picked(words) = &mut self.fields[at].filled else {
+                continue;
             };
-            why.map(|why| (at, why))
-        })
+            let offered = |word: &String| offers.iter().any(|item| offered(item) == word);
+            let (stay, gone): (Vec<_>, Vec<_>) = words.drain(..).partition(offered);
+            *words = stay;
+            let why = match (gone.as_slice(), words.as_slice()) {
+                ([], _) => continue,
+                (_, []) => "what you picked is gone; pick again".to_string(),
+                (gone, _) => format!("{} is gone; the rest stay ticked", gone.join(", ")),
+            };
+            first.get_or_insert((at, why));
+        }
+        first
     }
 
-    /// Fill in what you typed after the command's name, as far as it fits.
-    fn fill(&mut self, app: &App, typed: &[&str]) {
+    /// The last line's words: what `⏎` on it does with what you filled in,
+    /// or what it would, and what that needs.
+    pub fn act(&self, says: &Says) -> String {
+        let words = self.words();
+        let words: Vec<&str> = words.iter().map(String::as_str).collect();
+        match (&self.stage, self.needs().as_slice()) {
+            (Stage::Sent(_), _) => says.sent(&words, &self.channel),
+            (_, []) => (says.ready)(&words, &self.channel),
+            (_, [needs @ .., last]) => {
+                let and = if needs.is_empty() { "" } else { " and " };
+                format!("{} · needs {}{and}{last}", says.act, needs.join(", "))
+            }
+        }
+    }
+
+    /// Fill in what you typed after the command's name, as far as it fits;
+    /// what doesn't is left out, and returned.
+    fn fill(&mut self, app: &App, typed: &[&str]) -> Vec<String> {
+        let mut left = Vec::new();
         let has_purpose = |field: &Field| matches!(field.takes, Takes::Purpose(_));
         let colon = typed.iter().position(|word| *word == ":");
         let (typed, about) = match colon.filter(|_| self.fields.iter().any(has_purpose)) {
@@ -250,15 +312,19 @@ impl Form {
         let mut typed = typed.iter().map(|word| word.trim_start_matches(['#', '@']));
         for at in 0..self.fields.len() {
             let offers = self.offers(app, at);
-            let fits = |word: &&str| offers.iter().any(|item| offered(item) == *word);
+            let mut fits = |word: &&str| {
+                let fits = offers.iter().any(|item| offered(item) == *word);
+                if !fits {
+                    left.push((*word).to_string());
+                }
+                fits
+            };
             let words: Vec<String> = match self.fields[at].takes {
                 Takes::Several => typed.by_ref().filter(fits).map(String::from).collect(),
-                Takes::One => typed
-                    .next()
-                    .filter(fits)
-                    .map(String::from)
-                    .into_iter()
-                    .collect(),
+                Takes::One => {
+                    let word = typed.next().filter(&mut fits);
+                    word.map(String::from).into_iter().collect()
+                }
                 Takes::Word(_) => typed.next().map(String::from).into_iter().collect(),
                 Takes::Text(_) => vec![typed.by_ref().collect::<Vec<_>>().join(" ")],
                 Takes::Purpose(_) => vec![about.clone()],
@@ -269,209 +335,29 @@ impl Form {
                 Filled::Written(writing) => *writing = words.concat().into(),
             }
         }
-    }
-}
-
-impl App {
-    /// Ask for the words `command` needs and `typed` lacks. With nothing
-    /// to pick for one of them, it can't run now, and that's said instead.
-    pub(in crate::tui) fn ask_for(
-        &mut self,
-        command: &'static Command,
-        needs: &'static [Arg],
-        typed: &[&str],
-    ) {
-        let mut form = Form {
-            command,
-            fields: needs.iter().filter_map(Field::of).collect(),
-            at: Line::Send,
-            stage: Stage::Asking,
-            refused: None,
-        };
-        form.fill(self, typed);
-        let picks = |field: &Field| matches!(field.filled, Filled::Picked(_));
-        let nothing = |at| picks(&form.fields[at]) && form.offers(self, at).is_empty();
-        if (0..form.fields.len()).any(nothing) {
-            self.note(&format!("there's nothing /{} could take now", command.name));
-            return;
-        }
-        let first = form.lacks(self).map_or(form.fields.len(), |(at, _)| at);
-        form.at = form.line_of(self, first);
-        self.spots.scrolled(List::Form, 0);
-        self.dialog = Some(Dialog::Form(form));
+        left.extend(typed.map(String::from));
+        left
     }
 
-    /// A key while a form is open.
-    pub(in crate::tui) fn form_key(&mut self, key: KeyEvent) -> Vec<Effect> {
-        let Some(Dialog::Form(mut form)) = self.dialog.take() else {
-            return Vec::new();
-        };
-        if key.code == KeyCode::Esc {
-            return Vec::new();
-        }
-        // Sent, what you wrote stays as it was sent.
-        if form.stage == Stage::Asking {
-            match key.code {
-                KeyCode::Up => form.step(self, -1),
-                KeyCode::Down => form.step(self, 1),
-                KeyCode::Tab => form.step_field(self, 1),
-                KeyCode::BackTab => form.step_field(self, -1),
-                KeyCode::Enter if held(key) => {}
-                KeyCode::Enter if form.at == Line::Send => return self.send_form(form),
-                KeyCode::Enter => self.act_on_line(&mut form),
-                _ => self.write_in(&mut form, key),
-            }
-        }
-        self.dialog = Some(Dialog::Form(form));
-        Vec::new()
-    }
-
-    /// `⏎` on a field or a choice.
-    fn act_on_line(&self, form: &mut Form) {
-        form.refused = None;
-        match form.at.clone() {
-            Line::Choice(at, word) => {
-                form.fields[at].pick(&word);
-                if form.fields[at].takes == Takes::One {
-                    form.step_field(self, 1);
-                }
-            }
-            Line::Field(at) => match form.lacks(self) {
-                Some((lacks, why)) if lacks == at => form.refused = Some(why.into()),
-                _ => form.step_field(self, 1),
-            },
-            Line::Send => {}
-        }
-    }
-
-    /// Any other key: a letter in a field, `space` on a choice.
-    fn write_in(&self, form: &mut Form, key: KeyEvent) {
-        match &form.at {
-            Line::Field(at) => {
-                let Some(edit) = Edit::of(key) else {
-                    return;
-                };
-                if let Filled::Written(writing) = &mut form.fields[*at].filled {
-                    writing.edit(edit);
-                    form.refused = None;
-                }
-            }
-            Line::Choice(..) if key.code == KeyCode::Char(' ') && !held(key) => {
-                self.act_on_line(form);
-            }
-            Line::Choice(..) | Line::Send => {}
-        }
-    }
-
-    /// Text you pasted, in the field you're in; whether it went there.
-    pub(in crate::tui) fn form_pasted(&mut self, line: &str) -> bool {
-        let Some(Dialog::Form(form)) = &mut self.dialog else {
+    /// Start its first field with `now`, if you typed nothing for it;
+    /// whether it did.
+    fn start_with(&mut self, now: String) -> bool {
+        let Some(first) = self.fields.first_mut() else {
             return false;
         };
-        let (Line::Field(at), Stage::Asking) = (&form.at, &form.stage) else {
-            return false;
-        };
-        let Filled::Written(writing) = &mut form.fields[*at].filled else {
-            return false;
-        };
-        line.chars().for_each(|c| writing.insert(c));
-        form.refused = None;
-        true
+        let starts = first.is_empty() && !now.is_empty();
+        if let (true, Filled::Written(writing)) = (starts, &mut first.filled) {
+            *writing = now.into();
+        }
+        starts
     }
 
-    /// The line you clicked: the keys are on it, and a choice is picked or
-    /// put back. The one that sends waits for its `⏎`.
-    pub(in crate::tui) fn click_form(&mut self, line: Line) {
-        let Some(Dialog::Form(mut form)) = self.dialog.take() else {
-            return;
-        };
-        if form.stage == Stage::Asking && form.lines(self).contains(&line) {
-            let choice = matches!(line, Line::Choice(..));
-            form.at = line;
-            if choice {
-                self.act_on_line(&mut form);
-            }
-        }
-        self.dialog = Some(Dialog::Form(form));
+    /// Whether `⏎` comes soon after the one before it, that opened the
+    /// form or went on from a line of it: that one isn't meant to send.
+    fn hurried(&mut self) -> bool {
+        let before = self.entered.replace(Instant::now());
+        before.is_some_and(|at| at.elapsed() < CARD_SETTLE)
     }
-
-    /// `⏎` on the last line: the command runs with the form's words.
-    fn send_form(&mut self, mut form: Form) -> Vec<Effect> {
-        form.refused = None;
-        if let Some((at, why)) = form.lacks(self) {
-            form.at = form.line_of(self, at);
-            form.refused = Some(why.into());
-            self.dialog = Some(Dialog::Form(form));
-            return Vec::new();
-        }
-        let words = form.words();
-        let words: Vec<&str> = words.iter().map(String::as_str).collect();
-        let said = self.entries().len();
-        let effects = form.command.run_with(self, &words);
-        // It may have asked something itself, as `/remove-channel` does.
-        if self.dialog.is_some() {
-            return effects.unwrap_or_default();
-        }
-        match effects.as_deref() {
-            None => form.refused = Some(format!("usage: {}", form.command.usage())),
-            Some([]) => match self.unsaid(said) {
-                Some(why) => form.refused = Some(why),
-                None => return Vec::new(),
-            },
-            Some([Effect::Request(request)]) if says_what_came(request) => {
-                form.stage = Stage::Sent(Box::new(request.clone()));
-                let request = Effect::Request(Request::Filled(Box::new(request.clone())));
-                self.dialog = Some(Dialog::Form(form));
-                return vec![request];
-            }
-            Some(_) => return effects.unwrap_or_default(),
-        }
-        self.dialog = Some(Dialog::Form(form));
-        Vec::new()
-    }
-
-    /// forged answered what a form sent. Done, the form closes; refused, it
-    /// says why. One you've closed meanwhile says it in the chat.
-    pub(in crate::tui) fn form_answered(&mut self, answer: Answered) -> Vec<Effect> {
-        let Answered {
-            request,
-            msg,
-            refused,
-        } = answer;
-        let waits = match &mut self.dialog {
-            Some(Dialog::Form(form)) if form.stage == Stage::Sent(Box::new(request)) => Some(form),
-            _ => None,
-        };
-        match (waits, refused) {
-            (None, _) => self.update(msg),
-            (Some(_), None) => {
-                self.dialog = None;
-                self.update(msg)
-            }
-            (Some(form), Some(why)) => {
-                form.stage = Stage::Asking;
-                form.refused = Some(why);
-                // The board has to know too; a note would only repeat it.
-                match msg {
-                    Msg::Board(_) => self.update(msg),
-                    _ => Vec::new(),
-                }
-            }
-        }
-    }
-}
-
-/// Whether what comes of `request` is only said, so the form waits to say
-/// it. The others open what they're about, which says it there.
-fn says_what_came(request: &Request) -> bool {
-    matches!(
-        request,
-        Request::NewChannel { .. }
-            | Request::ChangeChannel { .. }
-            | Request::LinkProject(_)
-            | Request::Cancel(_)
-            | Request::Board(_)
-    )
 }
 
 #[cfg(test)]

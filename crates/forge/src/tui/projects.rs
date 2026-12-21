@@ -2,16 +2,17 @@
 //! folder you wrote, for forged to check. Settings lists what's linked.
 
 use super::app::{Effect, Request};
+use super::commands::{Ran, Refusal};
 use forge::folders::Here;
 
 /// `/link-project <folder>`: a folder's name may have spaces.
-pub fn link(args: &[&str]) -> Option<Vec<Effect>> {
+pub fn link(args: &[&str]) -> Ran {
     let folder = args.join(" ");
     if folder.trim().is_empty() {
-        return None;
+        return Err(Refusal::Words);
     }
     let folder = Here::now().whole(&folder);
-    Some(vec![Effect::Request(Request::LinkProject(folder))])
+    Ok(vec![Effect::Request(Request::LinkProject(folder))])
 }
 
 #[cfg(test)]

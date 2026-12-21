@@ -52,7 +52,8 @@ then here.
 Forge is read in glances. Most of a screen is plain text on a dark canvas; what asks for the person
 is in the one accent; a bot is told by its spark and its hue. Space does the work that boxes and
 lines do elsewhere. A gray background is rare, and means "this needs you": what's picked, an ask,
-and a list open over the page. Nothing else has one: not a side pane, a message, code or a field.
+and a list or a box open over the page. Nothing else has one: not a side pane, a message, code or a
+field.
 
 ## Colors
 
@@ -155,12 +156,25 @@ panel, and its text is on the card's text edge. What Forge says about the box st
   and folder; the facts (`runs as you on this Mac`); the answers, each by its key, `e` too. `↑/↓`
   pick an answer, marked `›` and lit across the card, and `⏎` gives it. None is picked at first, so
   a `⏎` meant for something else answers nothing.
-- **Box over the page:** a panel 3 cells inside the page, at most 72 wide, near the top, for a warning
-  or a command's form. A warning is its question in bold, what goes and what stays, and `y` in coral.
-  A form is the command's name in bold, a part for each thing it takes (its name in bold, then a field
-  or a list), and `do it`. The line the keys are on is marked `›` and lit across the box; why it wasn't
-  sent stands under that line in coral. Longer than the page, it scrolls and says `↓ 4 more`.
-- **Choice:** `[ ]` and `[x]` where you may pick several, `( )` and `(x)` where you pick one.
+- **Box over the page:** a panel for a warning or a command's form, at most 72 wide, 3 rows down. It
+  stands in the chat's pane where that's at least 66 wide, else across the page, and its rows are
+  blank to each side, so no cut words show beside it. Its text starts 3 cells in; `›` and `!` hang 2
+  cells before that.
+- **Warning:** `!` in coral and the question in bold, then `goes` and `stays`, muted, each with its
+  words beside it, then `y` in coral and `any other key`. Nothing in it is lit and it has no `⏎`.
+- **Form:** a title that says the whole action and names the channel it changes, at most a line or two
+  on what comes of it, then its parts: a name in bold, with a muted hint after `·` if it may stay
+  empty or takes more than one, and a field or a list under it. The line the keys are on is marked
+  `›`; a choice is lit too, a field isn't.
+- **A form's last line** says what it does with what you've filled in (`make #releases`) and is always
+  in view. Until it can be sent it's muted and names what it needs. Its words stand after a column of
+  3 cells, which has `⏎` while the keys are on it. Under it, `×` and Forge's reason in coral if it was
+  refused; a part that's missing says so beside its name instead. Neither moves another row.
+- **A list in a form** has at most 12 rows, and fewer before the last line would go out of view. Its
+  last row then counts the rest: `↑ 2 more · ↓ 3 more`. Blank rows stay while each list has 5 rows;
+  after that they go, but for the one above the last line.
+- **Choice:** `[ ]` and `[x]` where you may pick several, `( )` and `(x)` where you pick one. A bot has
+  its spark before its name.
 - **Status:** a glyph and a word, the same pair everywhere.
 - **Spark:** made from the bot's id; spins while it works, still otherwise.
 

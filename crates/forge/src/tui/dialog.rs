@@ -6,8 +6,8 @@
 pub mod form;
 
 use super::app::{App, Effect, Request};
+use super::commands::{Ran, Refusal};
 use super::keys::KeyMode;
-use crate::cmd::channels::what_stays;
 use forge_proto::{ChannelChange, RunStatus};
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
@@ -33,15 +33,18 @@ impl Dialog {
 pub struct Warning {
     /// The question: `Remove #ops?`
     pub asks: String,
-    /// What's lost and what stays.
-    pub says: String,
-    /// What `y` does, in two words.
+    /// What's lost.
+    pub goes: String,
+    pub stays: String,
+    /// What `y` does: `remove #ops`.
+    pub act: String,
+    /// The same in two words, for the footer.
     pub does: &'static str,
-    goes: Goes,
+    about: About,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Goes {
+enum About {
     Channel(String),
     /// A run, and whether it had stopped halfway when you were asked.
     Run {
@@ -53,24 +56,25 @@ enum Goes {
 impl App {
     /// Ask before the channel `name` goes. `#all` and a bot's chat never
     /// do: forged says why.
-    pub(super) fn warn_of_channel(&mut self, name: &str) -> Vec<Effect> {
+    pub(super) fn warn_of_channel(&mut self, name: &str) -> Ran {
         if name == "all" || name.starts_with('@') {
-            return remove(name);
+            return Ok(remove(name));
         }
         if !self.channels.iter().any(|c| c == name) {
-            self.note(&format!("there's no #{name} to remove"));
-            return Vec::new();
+            let why = format!("there's no #{name} to remove");
+            return Err(Refusal::Why(why));
         }
         self.dialog = Some(Dialog::Warning(Warning {
             asks: format!("Remove #{name}?"),
-            says: format!(
-                "It goes from the sidebar, and its bots don't read it any more. {}",
-                what_stays(name)
+            goes: "The channel, from the sidebar. Its bots stop reading it.".into(),
+            stays: format!(
+                "Its messages. A channel made again as #{name} shows them to whoever is in it."
             ),
+            act: format!("remove #{name}"),
             does: "remove it",
-            goes: Goes::Channel(name.to_string()),
+            about: About::Channel(name.to_string()),
         }));
-        Vec::new()
+        Ok(Vec::new())
     }
 
     /// Ask before run `number` is discarded. One that has ended has
@@ -83,11 +87,13 @@ impl App {
         }
         self.dialog = Some(Dialog::Warning(Warning {
             asks: format!("Discard run #{number}?"),
-            says: "It can't be resumed after. If it worked in a worktree of its own, that goes \
-                   too, with every change it hadn't committed. What it wrote in the chat stays."
-                .to_string(),
+            goes: "The run: it can't be resumed. If it had a worktree of its own, that goes too, \
+                   with every change it hadn't committed."
+                .into(),
+            stays: "What it wrote in the chat.".into(),
+            act: format!("discard run #{number}"),
             does: "discard it",
-            goes: Goes::Run {
+            about: About::Run {
                 number,
                 interrupted: status == Some(RunStatus::Interrupted),
             },
@@ -104,19 +110,19 @@ impl App {
             return Vec::new();
         }
         // What you were asked about may have changed while you read.
-        match warning.goes {
-            Goes::Channel(name) if self.channels.contains(&name) => remove(&name),
-            Goes::Channel(name) => {
+        match warning.about {
+            About::Channel(name) if self.channels.contains(&name) => remove(&name),
+            About::Channel(name) => {
                 self.note(&format!("#{name} is gone already"));
                 Vec::new()
             }
-            Goes::Run {
+            About::Run {
                 number,
                 interrupted,
             } if interrupted == (self.status_of(number) == Some(RunStatus::Interrupted)) => {
                 vec![Effect::Request(Request::Discard(number))]
             }
-            Goes::Run { number, .. } => {
+            About::Run { number, .. } => {
                 self.note(&format!(
                     "run #{number} went on or stopped while you were asked; it isn't discarded"
                 ));
@@ -200,7 +206,7 @@ pub(crate) mod tests {
         let mut app = removing();
         let shot = screen(&app, 108, 40);
         assert!(shot.contains("Remove #ops?"), "{shot}");
-        assert!(shot.contains("messages stay"), "{shot}");
+        assert!(shot.contains("stays  Its messages."), "{shot}");
         let effects = press(&mut app, KeyCode::Char('y'));
         assert!(
             matches!(sent(&effects), Some(Request::ChangeChannel { name, change: ChannelChange::Remove {} })
@@ -291,9 +297,12 @@ pub(crate) mod tests {
     fn what_cant_go_isnt_warned_of() {
         let mut app = with_channel("ops");
         app.update(Msg::Runs(vec![run(7, "all", RunStatus::Completed)]));
-        assert_eq!(app.warn_of_channel("all").len(), 1);
+        assert_eq!(app.warn_of_channel("all").map(|e| e.len()), Ok(1));
         assert_eq!(app.warn_of_discard(7).len(), 1);
-        assert!(app.warn_of_channel("nope").is_empty());
+        assert_eq!(
+            app.warn_of_channel("nope"),
+            Err(Refusal::Why("there's no #nope to remove".into()))
+        );
         assert_eq!(app.dialog, None);
     }
 }

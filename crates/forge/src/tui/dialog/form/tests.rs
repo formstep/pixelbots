@@ -2,18 +2,18 @@
 //! what the command typed out in full would.
 
 use super::*;
-use crate::tui::app::{Focus, Screen};
+use crate::tui::app::{Effect, Focus, Screen};
 use crate::tui::board::tests::{board, card};
 use crate::tui::board::{BoardCall, BoardMsg};
-use crate::tui::commands::{Args, COMMANDS, run};
-use crate::tui::dialog::Warning;
+use crate::tui::commands::{Args, COMMANDS};
+use crate::tui::dialog::{Dialog, Warning};
 use crate::tui::keys::KeyMode;
 use crate::tui::keys::tests::{press, run as listed_run, type_text, with_bots};
 use crate::tui::mouse::tests::click;
 use crate::tui::spots::Target;
-use crate::tui::view::tests::screen;
+use crate::tui::view::tests::{flat, screen};
 use forge_proto::{CardColumn, ChannelChange, ChannelInfo, RunStatus};
-use ratatui::crossterm::event::KeyModifiers;
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::Position;
 
 fn channel(name: &str, members: &[&str]) -> ChannelInfo {
@@ -61,6 +61,28 @@ fn form(app: &App) -> &Form {
     }
 }
 
+/// Long enough after the last `⏎` for the last line to take one.
+fn settle(app: &mut App) {
+    if let Some(Dialog::Form(form)) = &mut app.dialog {
+        form.entered = None;
+    }
+}
+
+/// `⏎` on the last line, once you've read it.
+fn send(app: &mut App) -> Vec<Effect> {
+    settle(app);
+    press(app, KeyCode::Enter)
+}
+
+/// Why the form is still open, and the part that's about.
+fn why(app: &App) -> Option<(Option<usize>, &str)> {
+    match &form(app).refused {
+        Some(Refused::Field(at, why)) => Some((Some(*at), why)),
+        Some(Refused::All(why)) => Some((None, why)),
+        None => None,
+    }
+}
+
 /// On a field to write in.
 pub fn writing() -> App {
     asked("/new-channel")
@@ -85,6 +107,7 @@ pub fn filled_in() -> App {
     type_text(&mut app, "what ships and when");
     press(&mut app, KeyCode::Enter);
     assert_eq!(form(&app).at, Line::Send);
+    settle(&mut app);
     app
 }
 
@@ -101,6 +124,62 @@ pub fn refused() -> App {
     let mut app = sent();
     let answer = answer(&app, Msg::Note("forge: taken".into()), Some("taken"));
     app.update(answer);
+    settle(&mut app);
+    app
+}
+
+/// Two parts still missing, and nine bots to pick from.
+pub fn with_nine_bots() -> App {
+    let mut app = busy();
+    let about = [
+        ("architect", "Keeps the codebase's structure sound"),
+        ("designer", "Mocks screens before they're built"),
+        ("developer", "Builds features and fixes bugs"),
+        ("domain-expert", "Keeps the glossary"),
+        ("lead", "Turns requests into specs and cards"),
+        ("ops", "Watches production"),
+        ("qa", "Tests the app"),
+        ("retro-bot", "Looks back after work and proposes changes"),
+        ("reviewer", "Reviews every change"),
+    ];
+    let like = app.bots[0].clone();
+    let bot = |(id, description): (&str, &str)| forge_proto::BotInfo {
+        id: id.into(),
+        name: id.into(),
+        description: description.into(),
+        ..like.clone()
+    };
+    app.update(Msg::Bots(about.map(bot).into()));
+    enter(&mut app, "/new-channel");
+    app
+}
+
+/// The last line tried too soon: the bots are missing, and the list is
+/// longer than its place.
+pub fn missing() -> App {
+    let mut app = with_nine_bots();
+    type_text(&mut app, "releases");
+    press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::Tab);
+    press(&mut app, KeyCode::Tab);
+    send(&mut app);
+    assert!(matches!(form(&app).refused, Some(Refused::Field(1, _))));
+    app
+}
+
+/// Forty cards to pick one from, the last picked, and another list below.
+pub fn with_forty_cards() -> App {
+    let mut app = busy();
+    let cards = (31..=70).map(|n| card(n, CardColumn::Backlog, "Audit the session cookies"));
+    app.update(Msg::Board(BoardMsg::Loaded(forge_proto::BoardInfo {
+        cards: cards.collect(),
+        ..board()
+    })));
+    enter(&mut app, "/move");
+    for _ in 0..39 {
+        press(&mut app, KeyCode::Down);
+    }
+    press(&mut app, KeyCode::Enter);
     app
 }
 
@@ -133,7 +212,7 @@ fn the_form_sends_what_the_command_typed_in_full_would() {
     }
     type_text(&mut app, "what ships: and when");
     press(&mut app, KeyCode::Enter);
-    let sent = press(&mut app, KeyCode::Enter);
+    let sent = send(&mut app);
 
     let typed = format!(
         "/new-channel releases {} : what ships: and when",
@@ -184,7 +263,7 @@ fn a_form_starts_with_what_you_typed() {
 fn every_command_that_needs_words_runs_from_its_form() {
     let mut forms = 0;
     for command in COMMANDS {
-        if !matches!(command.args, Args::Needs(_)) {
+        if !matches!(command.args, Args::Needs(..)) {
             continue;
         }
         forms += 1;
@@ -207,7 +286,7 @@ fn every_command_that_needs_words_runs_from_its_form() {
             }
         }
         assert_eq!(form(&app).at, Line::Send, "/{name}");
-        let effects = press(&mut app, KeyCode::Enter);
+        let effects = send(&mut app);
         match &app.dialog {
             Some(Dialog::Warning(Warning { .. })) => assert!(effects.is_empty(), "/{name}"),
             Some(Dialog::Form(form)) => {
@@ -239,7 +318,7 @@ fn a_refusal_keeps_the_form_and_what_you_wrote() {
     let shown = screen(&app, 80, 24);
     assert!(shown.contains("there's a #releases already"), "{shown}");
     // It can be sent again as it is, and closes once it's done.
-    assert_eq!(press(&mut app, KeyCode::Enter).len(), 1);
+    assert_eq!(send(&mut app).len(), 1);
     let made = Msg::ChannelMade(channel("releases", &["lead"]));
     app.update(answer(&app, made, None));
     assert_eq!((&app.dialog, app.current.as_str()), (&None, "releases"));
@@ -253,10 +332,14 @@ fn a_form_closed_before_the_answer_leaves_it_to_the_chat() {
     assert_eq!(app.dialog, None);
     app.update(no.clone());
     assert_eq!(last_note(&app), "forge: taken");
-    // Another form open by then isn't the one it answers.
-    enter(&mut app, "/new-channel");
+    // Another form that waits by then isn't the one it answers.
+    enter(&mut app, "/new-card");
+    type_text(&mut app, "Rotate the API keys");
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(send(&mut app).len(), 1);
+    let waits = form(&app).clone();
     app.update(no);
-    assert_eq!(form(&app).refused, None);
+    assert_eq!(form(&app), &waits);
 }
 
 /// The board waits for its answer whether a form hears it or not.
@@ -265,7 +348,7 @@ fn a_card_from_a_form_is_answered_on_the_board_too() {
     let mut app = asked("/new-card");
     type_text(&mut app, "Rotate the API keys");
     press(&mut app, KeyCode::Enter);
-    let effects = press(&mut app, KeyCode::Enter);
+    let effects = send(&mut app);
     let [Effect::Request(Request::Filled(request))] = &*effects else {
         panic!("{effects:?}");
     };
@@ -274,10 +357,12 @@ fn a_card_from_a_form_is_answered_on_the_board_too() {
         Request::Board(BoardCall::Create { title, .. }) if title == "Rotate the API keys"
     ));
     let no = Msg::Board(BoardMsg::Changed(Err("no room".into())));
+    let notes = app.entries().len();
     app.update(answer(&app, no, Some("no room")));
-    assert_eq!(form(&app).refused.as_deref(), Some("no room"));
+    assert_eq!(why(&app), Some((None, "no room")));
     assert_eq!(app.board.awaiting, None);
-    assert_eq!(press(&mut app, KeyCode::Enter).len(), 1, "sent again");
+    assert_eq!((app.entries().len(), &app.board.notice), (notes, &None));
+    assert_eq!(send(&mut app).len(), 1, "sent again");
     let made = card(66, CardColumn::Backlog, "Rotate the API keys");
     let made = Msg::Board(BoardMsg::Changed(Ok(Box::new(made))));
     app.update(answer(&app, made, None));
@@ -288,16 +373,67 @@ fn a_card_from_a_form_is_answered_on_the_board_too() {
 /// behind it.
 #[test]
 fn what_the_command_says_instead_of_running_is_said_in_the_form() {
-    let mut app = busy();
-    app.open("@developer");
-    enter(&mut app, "/instructions");
-    type_text(&mut app, "deploys");
+    let mut app = asked("/move #64");
     press(&mut app, KeyCode::Enter);
+    app.board.awaiting = Some(crate::tui::board::Awaiting::Move);
     let notes = app.entries().len();
-    assert!(press(&mut app, KeyCode::Enter).is_empty());
-    let why = form(&app).refused.clone().expect("why");
-    assert!(why.starts_with("this is a bot's chat"), "{why}");
-    assert_eq!((app.entries().len(), form(&app).words().len()), (notes, 1));
+    assert!(send(&mut app).is_empty());
+    let (part, said) = why(&app).expect("why");
+    assert!(said.starts_with("the board waits"), "{said}");
+    assert_eq!((app.entries().len(), part), (notes, None));
+    assert_eq!(form(&app).words(), ["64", "ready"]);
+}
+
+/// The form is about the channel its title names. Should another be open
+/// by the time it's sent, nothing is done to that one.
+#[test]
+fn a_form_acts_only_on_the_channel_it_was_opened_in() {
+    for command in ["/add-bot", "/remove-bot", "/instructions"] {
+        let mut app = asked(command);
+        assert!(screen(&app, 108, 40).contains("#ops"));
+        while form(&app).at != Line::Send {
+            match form(&app).at {
+                Line::Field(_) => type_text(&mut app, "x"),
+                _ => assert!(press(&mut app, KeyCode::Char(' ')).is_empty()),
+            }
+            press(&mut app, KeyCode::Tab);
+        }
+        app.current = "all".into();
+        assert!(send(&mut app).is_empty(), "{command}");
+        let (_, said) = why(&app).expect("why");
+        assert_eq!(said, "#all is open now, and this is about #ops");
+    }
+}
+
+/// A channel that's made while you're in a form is listed, and opens
+/// nothing over the one the form is about.
+#[test]
+fn a_channel_made_meanwhile_leaves_the_form_its_channel() {
+    let mut app = asked("/add-bot");
+    app.update(Msg::ChannelMade(channel("releases", &["lead"])));
+    assert_eq!(app.current, "ops");
+    assert!(app.channels.contains(&"releases".to_string()));
+}
+
+/// Held down or pressed twice, the `⏎` that opened the form or picked a
+/// choice doesn't go on to send it: you haven't read what it does.
+#[test]
+fn an_enter_held_down_sends_nothing() {
+    for typed in ["/move #64", "/cancel", "/discard", "/remove-channel"] {
+        let mut app = busy();
+        app.show(Screen::Chat, Focus::Typing);
+        app.composer = typed.into();
+        for _ in 0..40 {
+            assert!(press(&mut app, KeyCode::Enter).is_empty(), "{typed}");
+        }
+        assert_eq!(form(&app).at, Line::Send, "{typed}");
+        assert_eq!(form(&app).stage, Stage::Asking, "{typed}");
+        send(&mut app);
+        assert!(
+            !matches!(&app.dialog, Some(Dialog::Form(f)) if f.stage == Stage::Asking),
+            "{typed}: once let go, it takes one"
+        );
+    }
 }
 
 #[test]
@@ -305,15 +441,119 @@ fn what_is_missing_is_asked_for_and_nothing_is_sent() {
     let mut app = writing();
     assert!(press(&mut app, KeyCode::Enter).is_empty());
     assert_eq!(form(&app).at, Line::Field(0), "the name can't be empty");
-    assert!(form(&app).refused.is_some());
+    assert_eq!(why(&app), Some((Some(0), "it can't stay empty")));
     type_text(&mut app, "releases");
     assert_eq!(form(&app).refused, None);
     while form(&app).at != Line::Send {
         press(&mut app, KeyCode::Down);
     }
-    assert!(press(&mut app, KeyCode::Enter).is_empty());
+    assert!(send(&mut app).is_empty());
     assert_eq!(form(&app).at, Line::Choice(1, "lead".into()));
-    assert_eq!(form(&app).refused.as_deref(), Some("tick at least one"));
+    assert_eq!(why(&app), Some((Some(1), "tick one or more")));
+}
+
+/// The last line says what it needs, then what it does, then that it's
+/// being done, whatever you've filled in.
+#[test]
+fn the_last_line_says_what_enter_does() {
+    let act = |app: &App| {
+        let form = form(app);
+        form.act(form.command.says().expect("its words"))
+    };
+    let mut app = writing();
+    assert_eq!(act(&app), "make the channel · needs name and bots");
+    type_text(&mut app, "releases");
+    assert_eq!(act(&app), "make the channel · needs bots");
+    assert_eq!(act(&filled_in()), "make #releases");
+    assert_eq!(act(&sent()), "making #releases…");
+    let cases = [
+        (
+            "/move #64",
+            "move #64 to ready · starts its bot or workflow",
+        ),
+        ("/assign #64", "assign #64 to lead"),
+        ("/workflow #64", "set #64's workflow to the factory's"),
+        ("/cancel", "stop run #8"),
+        ("/discard", "discard run #7 · asks first"),
+        ("/remove-channel", "remove #ops · asks first"),
+        ("/add-bot", "add lead to #ops"),
+        ("/remove-bot", "take developer out of #ops"),
+    ];
+    for (typed, says) in cases {
+        let mut app = asked(typed);
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(act(&app), says, "{typed}");
+    }
+    let app = asked("/add-bot");
+    let says = form(&app).command.says().expect("its words");
+    let two = (says.ready)(&["lead", "qa"], "ops");
+    assert_eq!(two, "add 2 bots to #ops");
+}
+
+/// What forged says, or what's missing, moves nothing else of the form.
+#[test]
+fn a_refusal_moves_no_row() {
+    let row_of = |app: &App, words: &str| {
+        let shown = screen(app, 80, 24);
+        shown.lines().position(|row| row.contains(words))
+    };
+    for words in ["New channel", "what ships", "make #releases"] {
+        let before = row_of(&filled_in(), words);
+        assert!(before.is_some(), "{words}");
+        assert_eq!(row_of(&refused(), words), before, "{words}");
+    }
+    let (open, missing) = (with_nine_bots(), missing());
+    for words in ["New channel", "architect", "needs"] {
+        assert_eq!(row_of(&open, words), row_of(&missing, words), "{words}");
+    }
+}
+
+/// `tab` on the last line goes back to the first part: after a name that's
+/// taken, that's one key away.
+#[test]
+fn tab_goes_round_and_back() {
+    let mut app = refused();
+    press(&mut app, KeyCode::Tab);
+    assert_eq!(form(&app).at, Line::Field(0));
+    press(&mut app, KeyCode::BackTab);
+    assert_eq!(form(&app).at, Line::Field(0));
+    for _ in 0..3 {
+        press(&mut app, KeyCode::Tab);
+    }
+    assert_eq!(form(&app).at, Line::Send);
+}
+
+/// What a channel is for is there to change, with the keys in it.
+#[test]
+fn instructions_start_with_what_the_channel_has() {
+    let mut app = busy();
+    let has = ChannelInfo {
+        instructions: Some("deploys".into()),
+        ..channel("ops", &["developer"])
+    };
+    app.update(Msg::ChannelMade(has));
+    enter(&mut app, "/instructions");
+    assert_eq!(form(&app).at, Line::Field(0));
+    type_text(&mut app, " and outages");
+    assert_eq!(form(&app).words(), ["deploys and outages"]);
+    let shown = flat(&screen(&app, 108, 40));
+    assert!(shown.contains("`clear` takes them away"), "{shown}");
+}
+
+/// What you typed that the form has no place for isn't dropped in silence.
+#[test]
+fn words_that_are_left_out_are_said() {
+    let cases = [
+        ("/install https://x.example/a --at", Line::Field(0), "--at"),
+        ("/cancel soon", Line::Choice(0, "8".into()), "soon"),
+    ];
+    for (typed, at, left) in cases {
+        let app = asked(typed);
+        let (part, said) = why(&app).expect("why");
+        let starts = format!("left out: {left} · usage: /");
+        assert!(said.starts_with(&starts), "{typed}: {said}");
+        assert_eq!((part, &form(&app).at), (None, &at), "{typed}");
+    }
 }
 
 /// Only `⏎` on the last line sends: a paste with line breaks doesn't, nor
@@ -360,34 +600,86 @@ fn a_choice_that_is_gone_is_not_sent() {
     let mut app = asked("/cancel");
     press(&mut app, KeyCode::Enter);
     assert_eq!(form(&app).words(), ["8"]);
+    settle(&mut app);
     app.update(Msg::Runs(vec![
         listed_run(9, "all", RunStatus::Running),
         listed_run(8, "all", RunStatus::Completed),
     ]));
     assert!(press(&mut app, KeyCode::Enter).is_empty());
     assert_eq!(form(&app).stage, Stage::Asking);
-    let why = form(&app).refused.as_deref();
-    assert_eq!(
-        why,
-        Some("one you picked is gone from the list; pick again")
+    let gone = "what you picked is gone; pick again";
+    assert_eq!(why(&app), Some((Some(0), gone)));
+    assert!(
+        form(&app).words().is_empty(),
+        "nor does it stand in the way"
     );
 }
 
+/// One of the bots you ticked goes: it's said once, and the rest can be
+/// sent.
+#[test]
+fn a_bot_that_is_gone_is_named_and_the_rest_stay_ticked() {
+    let mut app = ticking();
+    for key in [KeyCode::Enter, KeyCode::Down, KeyCode::Enter] {
+        press(&mut app, key);
+    }
+    let words = form(&app).words();
+    let gone = words.last().expect("a second bot").clone();
+    let stay = app.bots.iter().filter(|bot| bot.id != gone).cloned();
+    app.update(Msg::Bots(stay.collect()));
+    while form(&app).at != Line::Send {
+        press(&mut app, KeyCode::Tab);
+    }
+    assert!(send(&mut app).is_empty());
+    let said = format!("{gone} is gone; the rest stay ticked");
+    assert_eq!(why(&app), Some((Some(1), said.as_str())));
+    while form(&app).at != Line::Send {
+        press(&mut app, KeyCode::Tab);
+    }
+    assert_eq!(send(&mut app).len(), 1);
+}
+
+/// No form opens that nothing could come of: the chat says why.
 #[test]
 fn with_nothing_to_pick_the_command_says_so() {
     let mut app = with_bots();
-    for name in ["cancel", "move", "remove-channel"] {
-        assert!(run(&mut app, name).is_empty());
-        let said = format!("there's nothing /{name} could take now");
-        assert_eq!((last_note(&app), &app.dialog), (said.as_str(), &None));
+    let said = |app: &mut App, typed: &str| {
+        assert!(enter(app, typed).is_empty(), "{typed}");
+        assert_eq!(app.dialog, None, "{typed}");
+        last_note(app).to_string()
+    };
+    assert_eq!(said(&mut app, "/cancel"), "no run is going");
+    assert_eq!(said(&mut app, "/discard"), "no run is interrupted");
+    let loading = "the board is still loading; try again in a moment";
+    assert_eq!(said(&mut app, "/move"), loading);
+    app.update(Msg::Board(BoardMsg::Loaded(forge_proto::BoardInfo {
+        cards: Vec::new(),
+        ..board()
+    })));
+    let none = "there's no card to pick; /new-card makes one";
+    assert_eq!(said(&mut app, "/assign"), none);
+    assert!(said(&mut app, "/remove-channel").starts_with("there's no channel to remove"));
+    for command in ["/add-bot", "/remove-bot"] {
+        assert!(said(&mut app, command).starts_with("every bot is in #all"));
     }
+    let every: Vec<String> = app.bots.iter().map(|b| b.id.clone()).collect();
+    let every: Vec<&str> = every.iter().map(String::as_str).collect();
+    app.update(Msg::ChannelMade(channel("ops", &every)));
+    assert_eq!(said(&mut app, "/add-bot"), "every bot is in #ops already");
+    app.open("@developer");
+    for command in ["/add-bot", "/remove-bot", "/instructions"] {
+        assert!(said(&mut app, command).starts_with("this is a bot's chat"));
+    }
+    app.open("all");
+    app.update(Msg::Bots(Vec::new()));
+    assert!(said(&mut app, "/new-channel").starts_with("the factory has no bots yet"));
 }
 
 #[test]
 fn removing_a_channel_from_its_form_still_asks_first() {
     let mut app = asked("/remove-channel");
     press(&mut app, KeyCode::Enter);
-    assert!(press(&mut app, KeyCode::Enter).is_empty());
+    assert!(send(&mut app).is_empty());
     assert_eq!(app.key_mode(), KeyMode::Warning);
     let effects = press(&mut app, KeyCode::Char('y'));
     assert!(matches!(

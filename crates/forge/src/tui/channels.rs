@@ -4,6 +4,7 @@
 //! here decides what a channel may be.
 
 use super::app::{App, Effect, Request};
+use super::commands::{Ran, Refusal};
 use forge_proto::{ChannelChange, ChannelInfo};
 
 /// Where a channel you made or changed is kept, said after each.
@@ -38,14 +39,19 @@ impl App {
         effects
     }
 
-    /// The channel you made: listed, and open. The list itself is asked
+    /// The channel you made: listed, and open unless something is asked over
+    /// the page. The list itself is asked
     /// for again by the `factory.loaded` event of the load that made it,
     /// not here.
     pub(super) fn channel_made(&mut self, made: ChannelInfo) -> Vec<Effect> {
         if !self.channels.contains(&made.name) {
             self.channels.push(made.name.clone());
         }
-        let effects = self.open(&made.name);
+        // A form or a warning is about the channel it was opened in.
+        let effects = match self.dialog {
+            Some(_) => Vec::new(),
+            None => self.open(&made.name),
+        };
         let purpose = match &made.instructions {
             Some(about) => format!("it's for: {about}"),
             None => "say what it's for with /instructions".to_string(),
@@ -108,31 +114,28 @@ impl App {
         effects
     }
 
-    /// A change to the open channel, for forged to make; in a bot's chat
-    /// there's no channel to change, and it says so.
-    fn change_here(&mut self, change: ChannelChange) -> Vec<Effect> {
+    /// The open channel, for a command that changes it: in a bot's chat
+    /// there's none.
+    fn channel_here(&self) -> Result<String, Refusal> {
         if self.current.starts_with('@') {
-            self.note("this is a bot's chat; open a channel (esc, then ↑/↓) to change it");
-            return Vec::new();
+            let why = "this is a bot's chat; open a channel (esc, then ↑/↓) to change it";
+            return Err(Refusal::Why(why.into()));
         }
-        vec![Effect::Request(Request::ChangeChannel {
-            name: self.current.clone(),
-            change,
-        })]
+        Ok(self.current.clone())
     }
 }
 
 /// `/new-channel <name> <bots…> [: what it's for]` (spec §6.1). forged
 /// checks the name, the bots and the instructions; `#` and `@` as you'd
 /// write them in chat are fine.
-pub fn create(args: &[&str]) -> Option<Vec<Effect>> {
+pub fn create(args: &[&str]) -> Ran {
     let (bots, about) = match args.iter().position(|word| *word == ":") {
         Some(at) => (&args[..at], Some(args[at + 1..].join(" "))),
         None => (args, None),
     };
-    let (name, bots) = bots.split_first()?;
+    let (name, bots) = bots.split_first().ok_or(Refusal::Words)?;
     let bots = self::bots(bots)?;
-    Some(vec![Effect::Request(Request::NewChannel {
+    Ok(vec![Effect::Request(Request::NewChannel {
         name: name.trim_start_matches('#').to_string(),
         bots,
         instructions: about.filter(|text| !text.is_empty()),
@@ -141,35 +144,43 @@ pub fn create(args: &[&str]) -> Option<Vec<Effect>> {
 
 /// `/instructions <what it's for>`: say what the open channel is for;
 /// `/instructions clear` takes that away.
-pub fn instructions(app: &mut App, args: &[&str]) -> Option<Vec<Effect>> {
+pub fn instructions(app: &mut App, args: &[&str]) -> Ran {
+    let name = app.channel_here()?;
     let text = match args {
-        [] => return None,
+        [] => return Err(Refusal::Words),
         ["clear"] => String::new(),
         words => words.join(" "),
     };
-    Some(app.change_here(ChannelChange::Instructions { text }))
+    Ok(change(name, ChannelChange::Instructions { text }))
 }
 
 /// `/add-bot <bots…>`: add bots to the open channel.
-pub fn add(app: &mut App, args: &[&str]) -> Option<Vec<Effect>> {
+pub fn add(app: &mut App, args: &[&str]) -> Ran {
+    let name = app.channel_here()?;
     let bots = bots(args)?;
-    Some(app.change_here(ChannelChange::AddBots { bots }))
+    Ok(change(name, ChannelChange::AddBots { bots }))
 }
 
 /// `/remove-bot <bots…>`: take bots out of the open channel.
-pub fn remove(app: &mut App, args: &[&str]) -> Option<Vec<Effect>> {
+pub fn remove(app: &mut App, args: &[&str]) -> Ran {
+    let name = app.channel_here()?;
     let bots = bots(args)?;
-    Some(app.change_here(ChannelChange::RemoveBots { bots }))
+    Ok(change(name, ChannelChange::RemoveBots { bots }))
 }
 
-/// `/remove-channel <name>`: take a channel out, `#ops` or `ops`, once
+/// `/remove-channel <channel>`: take a channel out, `#ops` or `ops`, once
 /// you've said yes to a warning. forged refuses `#all`, a bot's chat and a
 /// channel an automation posts in, and says why.
-pub fn remove_channel(app: &mut App, args: &[&str]) -> Option<Vec<Effect>> {
+pub fn remove_channel(app: &mut App, args: &[&str]) -> Ran {
     let [name] = args else {
-        return None;
+        return Err(Refusal::Words);
     };
-    Some(app.warn_of_channel(name.strip_prefix('#').unwrap_or(name)))
+    app.warn_of_channel(name.strip_prefix('#').unwrap_or(name))
+}
+
+/// A change to the channel `name`, for forged to make.
+fn change(name: String, change: ChannelChange) -> Vec<Effect> {
+    vec![Effect::Request(Request::ChangeChannel { name, change })]
 }
 
 /// A bot as you'd write it in chat, `@qa` or `qa`.
@@ -178,8 +189,11 @@ fn bot(word: &str) -> String {
 }
 
 /// The bots named, one at least.
-fn bots(args: &[&str]) -> Option<Vec<String>> {
-    (!args.is_empty()).then(|| args.iter().map(|b| bot(b)).collect())
+fn bots(args: &[&str]) -> Result<Vec<String>, Refusal> {
+    if args.is_empty() {
+        return Err(Refusal::Words);
+    }
+    Ok(args.iter().map(|b| bot(b)).collect())
 }
 
 #[cfg(test)]

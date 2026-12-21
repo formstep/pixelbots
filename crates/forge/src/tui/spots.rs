@@ -86,6 +86,8 @@ pub enum Pane {
 pub enum List {
     Automations,
     Cards(CardColumn),
+    /// What the field with this number of the open form offers.
+    Choices(usize),
     Files,
     /// The lines of the form open over the page.
     Form,

@@ -292,14 +292,6 @@ impl App {
         });
     }
 
-    /// Take back what [`Self::note`] added to the `before` lines there
-    /// were, to say it elsewhere.
-    pub fn unsaid(&mut self, before: usize) -> Option<String> {
-        let entries = &mut self.logs.get_mut(&self.current)?.entries;
-        let note = (entries.len() > before).then(|| entries.pop())??;
-        Some(note.text)
-    }
-
     /// Open a channel or bot chat at its newest message, loading its
     /// history the first time.
     pub fn open(&mut self, channel: &str) -> Vec<Effect> {

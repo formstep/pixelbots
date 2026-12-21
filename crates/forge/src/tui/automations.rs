@@ -5,6 +5,7 @@
 //! screen lists the same automations and switches them the same way.
 
 use crate::tui::app::{App, Effect, Request, Screen};
+use crate::tui::commands::{Ran, Refusal};
 use crate::tui::screens::{Focus, RunsTab};
 use forge_proto::{AutomationFire, AutomationInfo, AutomationList, AutomationSwitch, TriggerKind};
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
@@ -206,12 +207,12 @@ impl App {
     }
 
     /// `/automate`: the kill switch, or the tab.
-    pub fn automate(&mut self, args: &[&str]) -> Option<Vec<Effect>> {
+    pub fn automate(&mut self, args: &[&str]) -> Ran {
         match args {
-            [] => Some(self.open_automations()),
-            ["pause-all"] => Some(vec![call(AutomationCall::PauseAll)]),
-            ["resume-all"] => Some(vec![call(AutomationCall::ResumeAll)]),
-            _ => None,
+            [] => Ok(self.open_automations()),
+            ["pause-all"] => Ok(vec![call(AutomationCall::PauseAll)]),
+            ["resume-all"] => Ok(vec![call(AutomationCall::ResumeAll)]),
+            _ => Err(Refusal::Words),
         }
     }
 

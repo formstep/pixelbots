@@ -751,7 +751,7 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   - §17.1, "You can drag the line between the sidebar and the chat" → "the sidebar's edge": space
     is between them, not a line; every line down a screen is solid, as you asked.
   - §17.1, new: "A gray background is only behind what needs you: what's picked, an ask, and a list
-    open over the page", as you asked.
+    or a box open over the page", as you asked.
   - §17.2, "Each card is two lines" → "Each card is its title, over two lines when it's long, and a
     line for its bot and state".
   - §17.1, "and as `● on` before how to send" → "then as `● Forge is on`, and as `● on` before how to
@@ -782,10 +782,12 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     worktree the run had, with changes it hadn't committed) ask now; a memory and a secret already did.
   - §6.4, after "it never guesses a run": "A command sent without words it needs opens its form over the
     page, with what you typed filled in: a field for each word that's yours, a list to pick from for
-    each the command offers. `⏎` acts on the line you're on, and on the last one sends; `space` ticks,
-    `tab` goes on, `esc` closes. A refusal is said in the form, which keeps what you wrote. Typed in
-    full, a command runs without one." You asked for it for `/new-channel` on 2026-12-21; the others
-    that need words have it too.
+    each the command offers. `⏎` acts on the line you're on: it leaves a field, picks or ticks a
+    choice, and on the last line, which says what it will do, sends; held down, it stops there. `tab`
+    goes to the next part, `esc` closes. A refusal is said in the form, which keeps what you wrote. No
+    form opens that nothing could come of: the chat says why. Typed in full, a command runs without
+    one." You asked for it for `/new-channel` on 2026-12-21; the others that need words have it too,
+    and all look as designer sketched them for card #79.
   - §17.3, "The TUI has four focus states" → "five", the fifth: "**a box over the page** (a warning or
     a command's form has every key but `^q`, and an ask that comes meanwhile waits behind it)". `^c`
     doesn't stop a run while one is open; `esc` closes it first.

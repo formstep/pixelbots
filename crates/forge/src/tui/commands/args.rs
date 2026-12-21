@@ -2,12 +2,15 @@
 //! commands says it, a usage line writes it, and the form that opens when
 //! some of it is missing asks for it.
 
+use super::says::Says;
+
 /// The words a command takes after its name, by what they stand for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy)]
 pub enum Args {
     None,
-    /// Words it can't run without.
-    Needs(&'static [Arg]),
+    /// Words it can't run without, and what the form that asks for them
+    /// says.
+    Needs(&'static [Arg], &'static Says),
     /// Words it may take: `restore snapshot`.
     May(&'static str),
 }
@@ -16,6 +19,8 @@ pub enum Args {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Arg {
     pub name: &'static str,
+    /// What to know before you fill it in; empty if there's nothing.
+    pub hint: &'static str,
     pub takes: Takes,
 }
 
@@ -36,35 +41,44 @@ pub enum Takes {
     Written,
 }
 
+impl Arg {
+    const fn new(name: &'static str, takes: Takes) -> Self {
+        Self {
+            name,
+            hint: "",
+            takes,
+        }
+    }
+
+    /// With what to know before you fill it in.
+    pub const fn hint(self, hint: &'static str) -> Self {
+        Self { hint, ..self }
+    }
+}
+
 pub const fn word(name: &'static str, such_as: &'static str) -> Arg {
-    let takes = Takes::Word(such_as);
-    Arg { name, takes }
+    Arg::new(name, Takes::Word(such_as))
 }
 
 pub const fn text(name: &'static str, such_as: &'static str) -> Arg {
-    let takes = Takes::Text(such_as);
-    Arg { name, takes }
+    Arg::new(name, Takes::Text(such_as))
 }
 
 pub const fn one(name: &'static str) -> Arg {
-    let takes = Takes::One;
-    Arg { name, takes }
+    Arg::new(name, Takes::One)
 }
 
 pub const fn several(name: &'static str) -> Arg {
-    let takes = Takes::Several;
-    Arg { name, takes }
+    Arg::new(name, Takes::Several).hint("one or more")
 }
 
 pub const fn purpose(such_as: &'static str) -> Arg {
-    let (name, takes) = ("what it's for", Takes::Purpose(such_as));
-    Arg { name, takes }
+    Arg::new("what it's for", Takes::Purpose(such_as)).hint("may stay empty")
 }
 
 /// Words it may take, written as `name` says: `[--at ref]`.
 pub const fn written(name: &'static str) -> Arg {
-    let takes = Takes::Written;
-    Arg { name, takes }
+    Arg::new(name, Takes::Written)
 }
 
 impl Args {
@@ -84,7 +98,7 @@ impl Args {
         let args = match self {
             Self::None => return String::new(),
             Self::May(words) => return format!("[{words}]"),
-            Self::Needs(args) => args,
+            Self::Needs(args, _) => args,
         };
         let words = args.iter().filter_map(|arg| match arg.takes {
             Takes::Word(_) | Takes::Text(_) | Takes::One => Some(write(arg.name)),

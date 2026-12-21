@@ -361,6 +361,18 @@ mod tests {
         ),
         ("a form, refused", crate::tui::dialog::form::tests::refused),
         ("a form, sent", crate::tui::dialog::form::tests::sent),
+        (
+            "a form, long",
+            crate::tui::dialog::form::tests::with_nine_bots,
+        ),
+        (
+            "a form, missing a part",
+            crate::tui::dialog::form::tests::missing,
+        ),
+        (
+            "a form, two lists",
+            crate::tui::dialog::form::tests::with_forty_cards,
+        ),
         ("typing, empty", with_bots),
         ("typing, a message", || {
             let mut app = with_bots();

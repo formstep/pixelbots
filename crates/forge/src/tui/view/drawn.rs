@@ -450,8 +450,8 @@ mod the_chat_screens_as_drawn {
         crate::tui::commands::run(&mut app, "new-channel ops");
         for size in [SMALL_SIZE, (130, 50)] {
             for drawn in print_whole("/new-channel ops, sent", &app, size) {
-                let example = "in one line: /new-channel ops qa : logs";
-                assert_in_order(&drawn, &["New channel", example, "ops", "[ ] "]);
+                let last = "make the channel · needs bots";
+                assert_in_order(&drawn, &["New channel", "ops", "[ ] ", last]);
             }
         }
     }
@@ -484,7 +484,7 @@ mod the_chat_screens_as_drawn {
                 for drawn in print_whole(&format!("the palette, {typed}"), &app, size) {
                     let row: &[&str] = match typed {
                         "/remove-channel " => &["#ops", "Deploys and"],
-                        _ => &["/remove-channel name", "e.g. ops"],
+                        _ => &["/remove-channel channel", "e.g. ops"],
                     };
                     let shown = |r: &&String| row.iter().all(|w| r.contains(w));
                     assert!(drawn.iter().any(|r| shown(&r)), "{typed} at {size:?}");

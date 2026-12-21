@@ -4,6 +4,7 @@
 //! setup off.
 
 use crate::tui::app::{App, Effect, Focus, Request, Screen};
+use crate::tui::commands::{Ran, Refusal};
 use forge::setups::listed;
 use forge_proto::SetupList;
 
@@ -27,14 +28,14 @@ pub enum SetupMsg {
 }
 
 /// `/setup [bot]`.
-pub(crate) fn command(_: &mut App, args: &[&str]) -> Option<Vec<Effect>> {
+pub(crate) fn command(_: &mut App, args: &[&str]) -> Ran {
     let call = match args {
         [] => SetupCall::List,
         [bot] => SetupCall::Start(bot.trim_start_matches('@').to_string()),
         [bot, "later"] => SetupCall::Later(bot.trim_start_matches('@').to_string()),
-        _ => return None,
+        _ => return Err(Refusal::Words),
     };
-    Some(vec![Effect::Request(Request::Setup(call))])
+    Ok(vec![Effect::Request(Request::Setup(call))])
 }
 
 impl App {

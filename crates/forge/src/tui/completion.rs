@@ -389,12 +389,13 @@ pub fn bots_outside(app: &App, before: &[&str]) -> Vec<Item> {
     bots(app, before, |id| !here.iter().any(|m| m == id))
 }
 
-/// The bots `/remove-bot` can take out: those in the open channel.
+/// The bots `/remove-bot` can take out: those in the open channel, but
+/// for one that every bot is in.
 pub fn bots_inside(app: &App, before: &[&str]) -> Vec<Item> {
-    let here = app.members_here();
-    bots(app, before, |id| {
-        here.as_ref().is_none_or(|h| h.iter().any(|m| m == id))
-    })
+    let Some(here) = app.members_here() else {
+        return Vec::new();
+    };
+    bots(app, before, |id| here.iter().any(|m| m == id))
 }
 
 /// The bot whose memory `/memory` opens: one of them.

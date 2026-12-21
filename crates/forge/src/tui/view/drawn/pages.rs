@@ -150,6 +150,15 @@ pub(super) fn screens() -> Vec<(&'static str, App)> {
         ("form-filled", crate::tui::dialog::form::tests::filled_in()),
         ("form-refused", crate::tui::dialog::form::tests::refused()),
         ("form-sent", crate::tui::dialog::form::tests::sent()),
+        (
+            "form-long",
+            crate::tui::dialog::form::tests::with_nine_bots(),
+        ),
+        ("form-missing", crate::tui::dialog::form::tests::missing()),
+        (
+            "form-cards",
+            crate::tui::dialog::form::tests::with_forty_cards(),
+        ),
         ("new-factory", new_factory::asked()),
         ("new-factory-refused", refused),
         ("first-launch", picked),
