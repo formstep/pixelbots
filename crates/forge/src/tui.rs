@@ -699,7 +699,7 @@ async fn stay_connected(
                             }
                             _ => None,
                         };
-                        subscribe_failed(e, status.as_ref())
+                        subscribe_failed(e, status.as_ref()).await
                     }
                 }
             }
@@ -717,9 +717,9 @@ async fn stay_connected(
 /// What the TUI is told when subscribing failed with `e`: forged refusing
 /// is forged up but serving no factory here ([`unserved`]), not an outage;
 /// anything else is forged gone.
-fn subscribe_failed(e: forge::ClientError, status: Option<&DaemonStatus>) -> Vec<Msg> {
+async fn subscribe_failed(e: forge::ClientError, status: Option<&DaemonStatus>) -> Vec<Msg> {
     match e {
-        forge::ClientError::Rpc(refused) => vec![unserved(refused.message, status)],
+        forge::ClientError::Rpc(refused) => vec![unserved(refused.message, status).await],
         e => vec![
             Msg::Note(format!("can't subscribe: {e}")),
             Msg::Disconnected,
@@ -729,10 +729,14 @@ fn subscribe_failed(e: forge::ClientError, status: Option<&DaemonStatus>) -> Vec
 
 /// forged refused to serve a factory here, saying `why`: none is
 /// registered yet (its status lists none), or it can't tell which.
-fn unserved(why: String, status: Option<&DaemonStatus>) -> Msg {
-    match status {
-        Some(s) if s.factories.is_empty() => Msg::NoFactory(Here::now()),
-        _ => Msg::Refused(why),
+async fn unserved(why: String, status: Option<&DaemonStatus>) -> Msg {
+    if status.is_none_or(|s| !s.factories.is_empty()) {
+        return Msg::Refused(why);
+    }
+    // It looks for the Git checkout you're in, on a disk that may be slow.
+    match tokio::task::spawn_blocking(Here::now).await {
+        Ok(here) => Msg::NoFactory(here),
+        Err(e) => Msg::Refused(format!("{why}; looking where you are failed: {e}")),
     }
 }
 
@@ -742,8 +746,8 @@ mod tests {
 
     /// forged refusing to subscribe is no factory yet only when its status
     /// lists none; else its reason is shown.
-    #[test]
-    fn a_refusal_with_no_factory_registered_is_a_first_launch() {
+    #[tokio::test]
+    async fn a_refusal_with_no_factory_registered_is_a_first_launch() {
         let status = |factories: serde_json::Value| -> DaemonStatus {
             serde_json::from_value(serde_json::json!({ "version": "1", "protocol": 1,
                 "pid": 1, "started_at_ms": 0, "data_dir": "/d", "socket": "/s",
@@ -752,7 +756,7 @@ mod tests {
         };
         let none = status(serde_json::json!([]));
         assert!(matches!(
-            unserved("why".into(), Some(&none)),
+            unserved("why".into(), Some(&none)).await,
             Msg::NoFactory(_)
         ));
         let one = status(
@@ -760,29 +764,30 @@ mod tests {
             "state": "ok", "bots": 4, "channels": 1 }]),
         );
         for given in [Some(&one), None] {
-            assert!(matches!(unserved("why".into(), given), Msg::Refused(w) if w == "why"));
+            assert!(matches!(unserved("why".into(), given).await, Msg::Refused(w) if w == "why"));
         }
     }
 
     /// A refusal is forged up: never "forged down"; a closed connection is.
-    #[test]
-    fn only_a_subscription_forged_couldnt_answer_is_forged_down() {
+    #[tokio::test]
+    async fn only_a_subscription_forged_couldnt_answer_is_forged_down() {
         let refused = forge::ClientError::Rpc(forge_proto::RpcError::new(
             forge_proto::code::CONFLICT,
             "no factory is registered",
         ));
-        let said = subscribe_failed(refused, None);
+        let said = subscribe_failed(refused, None).await;
         assert!(
             matches!(said.as_slice(), [Msg::Refused(w)] if w == "no factory is registered"),
             "{said:?}"
         );
-        let said = subscribe_failed(forge::ClientError::Closed, None);
+        let said = subscribe_failed(forge::ClientError::Closed, None).await;
         assert!(
             matches!(said.as_slice(), [Msg::Note(n), Msg::Disconnected]
                 if n == "can't subscribe: forged closed the connection"),
             "{said:?}"
         );
     }
+
     /// Notches already waiting when the first is taken are one turn; a key
     /// between two keeps its place.
     #[test]

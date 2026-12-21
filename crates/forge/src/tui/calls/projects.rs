@@ -15,11 +15,13 @@ use std::path::Path;
 /// Make the factory of `plan` and link its project. It has a connection of
 /// its own: the TUI's is for a factory it's subscribed to.
 pub async fn make_factory(plan: Plan) -> Made {
-    let id = match checked(&plan, &Here::now()) {
-        Ok(id) => id,
-        Err((field, why)) => return Made::Refused(field, why),
-    };
     let refused = |why: String| Made::Refused(Field::Factory, why);
+    let to_check = plan.clone();
+    let id = match on_disk(move || checked(&to_check, &Here::now())).await {
+        Ok(Ok(id)) => id,
+        Ok(Err((field, why))) => return Made::Refused(field, why),
+        Err(why) => return refused(why),
+    };
     let client = match launch::connect().await {
         Ok(client) => client,
         Err(e) => return refused(format!("{e:#}")),
@@ -42,6 +44,15 @@ pub async fn make_factory(plan: Plan) -> Made {
         Ok(_) => Made::All,
         Err(why) => Made::Unlinked(why),
     }
+}
+
+/// What `look` finds on disk, off the threads that draw and answer: a
+/// folder may be on a disk that's slow or gone.
+async fn on_disk<T: Send + 'static>(
+    look: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, String> {
+    let looked = tokio::task::spawn_blocking(look).await;
+    looked.map_err(|e| format!("looking at the folder failed: {e}"))
 }
 
 /// The factory's id, or the field that won't do and why. Said before the
@@ -72,7 +83,9 @@ fn checked(plan: &Plan, here: &Here) -> Result<String, (Field, String)> {
 pub async fn linked(client: &Client, factory: Option<String>, folder: &Path) -> Msg {
     Msg::Note(match link(client, factory, folder).await {
         Ok(p) => {
-            let folder = Here::now().written(Path::new(&p.path));
+            let path = p.path.clone();
+            let written = on_disk(move || Here::now().written(Path::new(&path))).await;
+            let folder = written.unwrap_or(p.path);
             format!("Bots can work on {} now, in {folder}.", p.id)
         }
         Err(why) => format!("That folder isn't linked: {why}."),
@@ -96,8 +109,9 @@ async fn link(
         .call(method::PROJECT_LIST, params)
         .await
         .map_err(said)?;
-    let path = folder
-        .canonicalize()
+    let written = folder.to_path_buf();
+    let path = on_disk(move || written.canonicalize())
+        .await?
         .map_err(|e| format!("{}: {e}", folder.display()))?;
     if let Some(why) = taken(&projects, &project, &path) {
         return Err(why);
