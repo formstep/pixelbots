@@ -3,13 +3,14 @@
 The plan to Forge 1.0, from the release plan in [spec.md](spec.md) §19 and the acceptance
 criteria in §20. Tick an item (`[x]`) with the commit that finished it. An item that can't be
 finished without Onur moves to **Needs you** at the bottom, with exactly what is needed.
-Each milestone ends with its *usable when* scenario, written as a test.
+Each milestone ends with its *usable when* scenario, written as a test. What's fixed or
+answered comes out of this file: git and the ADRs keep the story.
 
-## M0: Daemon and chat (built)
+## M0: Daemon and chat
 
 - [x] forged: socket, versioning, factories, store, event log and subscriptions, run journal,
   interrupt and resume, suspend on shutdown, config snapshots, `/doctor`
-- [x] xAI streaming adapter with a Keychain key; fake provider
+- [x] xAI streaming adapter with a Keychain key; fake provider (replaced by Claude Code, ADR 6)
 - [x] TUI: chat with channels and bot chats, streamed replies, mention confirm, runs screen,
   reconnect; CLI
 - [x] Usable when: `kill -9` mid-reply → interrupted → `r` resumes; two clients stream the same
@@ -17,822 +18,193 @@ Each milestone ends with its *usable when* scenario, written as a test.
 
 ## M0-verify: close the gaps
 
-- [x] First commit of the M0 tree as it was handed over (`chore: Forge at M0`) (deb2a6e)
-- [x] `cargo test --workspace --locked` passes on macOS: 81 tests, clippy clean after marking
-  the off-macOS file secret store (6843302)
-- [x] Two TUI windows stream the same reply (drive two `scripts/drive_tui.py` sessions against
-  one daemon): seen on macOS, both windows showed the same partial and final text;
-  repeatable with `scripts/two_windows.sh` (3818752)
-- [x] Typed run and bot statuses in `forge-proto` (enums instead of strings); also step,
-  wait-reason, check and factory states (d5f5346)
-- [x] `cargo deny check` and the MSRV check (`cargo +1.89 check --workspace --locked`) pass,
-  or `deny.toml` / `rust-version` are corrected: rusqlite 0.41 for a SQLite advisory raised the
-  MSRV to 1.89, jiff replaced the unmaintained chrono (ADR 3); both checks pass (ddf61df)
-- [x] Remove the empty `examples/` folder and `target/forge-import.tar.gz` (both untracked; the
-  archive held only older copies of files committed in deb2a6e) (e0c60e9)
-- Closed: `survives_kill.rs` passes on macOS; thermo-nuclear review of deb2a6e..e0c60e9 found
-  two blockers, both fixed in e0c60e9.
+- [x] First commit of the M0 tree as it was handed over (deb2a6e)
+- [x] `cargo test --workspace --locked` passes on macOS (6843302)
+- [x] Two TUI windows stream the same reply (`scripts/two_windows.sh`, 3818752)
+- [x] Typed run, bot, step, wait-reason, check and factory states in `forge-proto` (d5f5346)
+- [x] `cargo deny check` and the MSRV check pass: rusqlite 0.41, Rust 1.89, jiff (ADR 3) (ddf61df)
+- [x] Remove the empty `examples/` folder and `target/forge-import.tar.gz` (e0c60e9)
 
 ## M1: Bots that change code safely (spec §7.1, §7.3, §8, §6.5, §10.4, §16.2)
 
-Started after e0c60e9 (review its changes with `git diff e0c60e9..HEAD`).
-
-
-- [x] Tool calling in `forge-llm`: streamed OpenAI-style tool calls, usage, retries; the fake
-  provider scripts tool calls (§12, §18) (855b61d; replaced by Claude Code, f32b60f)
-- [x] Agent loop: model turn → tool calls → results → next turn, each tool call a journaled
-  step with side-effect flag and idempotency key; unknown steps reported to the model on resume
-  (§7.4, §16.4) (8c77637; the loop is now Claude Code's, f32b60f)
-- [x] Bots run in Claude Code on your subscription (ADR 0006, Onur's change): a headless
-  session per run with Claude Code's tools off and Forge's tools as its only MCP server
-  (`forged mcp`, a token per session that reaches that run's tools and nothing else), its
-  first event checked for foreign tools and API keys; asks and budgets hold the call open
-  without a slot, and a session that ended first is resumed with a note; usage limits wait;
-  the HTTP providers are removed; a fake `claude` runs every scenario through the real MCP
-  path, and a live check with Claude Code 2.1.326 held a call 150 s (§12) (f32b60f, 1c1132b)
-- [x] Projects: `project.link` with a path per Mac in `local.toml`; interactive runs work in
-  your checkout (§7.1, §14.4) (c2e242c)
-- [x] File tools: read, list, write with the stale-write check; real-path checks (no `.git` at
-  any depth, case-insensitive; no symlink escapes; inside the workspace) (§7.1, §8.6) (8c77637)
-- [x] Command runner: parse, check every segment, run argv directly in its own process group,
-  env allowlist from captured login environment, `CI=1`, stdin closed, 10 min timeout, 5 MB
-  output cap, stop = SIGTERM then SIGKILL (§8.2, §14.1) (8afe4b7)
-- [x] Permission rules in force: team rules, personal grants in `local.toml`, run grants,
-  factory `policies/` ceilings, `never` wins (§8.3, §8.5) (5682c5d)
-- [x] Permission asks: the run waits (`waiting: permission`), an approval is stored, the ask
-  shows the exact parsed command and the bot's reason, answers: once · this run · always on
-  this Mac · always for the team (a proposal to `bot.toml`) · deny, with an editable command;
-  answered in place in the TUI (§8.4, §17.3) (88dd36d, 834b224)
-- [x] Git safety net: refused git forms, hooks off unless allowed, safe git environment,
-  snapshot refs before destructive commands, restore (§8.6) (f8abd0f, c2d444f)
+- [x] Tool calling in `forge-llm` (§12, §18) (855b61d; replaced by Claude Code, f32b60f)
+- [x] Agent loop, each tool call a journaled step (§7.4, §16.4) (8c77637; now Claude Code's)
+- [x] Bots run in Claude Code on your subscription (ADR 6): a headless session per run, Forge's
+  tools its only MCP server, a token per session that reaches that run's tools only (f32b60f,
+  1c1132b)
+- [x] Projects: `project.link`, a path per Mac in `local.toml` (§7.1, §14.4) (c2e242c)
+- [x] File tools with the stale-write and real-path checks (§7.1, §8.6) (8c77637)
+- [x] Command runner: every segment checked, own process group, env allowlist, caps, SIGTERM
+  then SIGKILL (§8.2, §14.1) (8afe4b7)
+- [x] Permission rules: team rules, personal grants, run grants, policies, `never` wins (§8.3,
+  §8.5) (5682c5d)
+- [x] Permission asks with five answers, answered in place in the TUI (§8.4, §17.3) (88dd36d,
+  834b224)
+- [x] Git safety net: refused forms, hooks off, safe environment, snapshots from the
+  repository's state, restore (§8.6) (f8abd0f, c2d444f, d75507a–36d7d18)
 - [x] Redaction of command output and tool results (§16.2) (b743c1d)
-- [x] Your `!` shell in the TUI (PTY in the client), recorded with `shell.record`; hidden from
-  bots unless shared; in a bot chat the bot reacts (§6.5) (db571c4)
-- [x] Runs screen tabs `runs · log`, the log backed by `event.query` (§10.4) (4e64b8f)
-- [x] Run budgets: tokens, tool calls, wall time, per-tool timeout; `waiting: budget` asks to
-  continue (§7.3) (a5132cc)
-- [x] Factory-file trust: permission, automation, workflow and MCP files apply only if they
-  match the last commit or a Forge form wrote them; otherwise one-key confirm (§8.6) (11903b2)
+- [x] Your `!` shell, hidden from bots unless shared (§6.5) (db571c4)
+- [x] Runs screen tabs `runs · log` (§10.4) (4e64b8f)
+- [x] Run budgets; `waiting: budget` asks to continue (§7.3) (a5132cc)
+- [x] Factory-file trust (§8.6) (11903b2)
 - [x] Usable when (§19): developer fixes a failing test in your checkout after one ask for
   `cargo test`; `cargo test && rm -rf x` is refused; a `bot.toml` edited by a command isn't
-  applied until you confirm; a bot's `reset --hard` can be restored (393e37c, the scenario
-  `m1_bots_change_code_safely`; review fixes efa5e3b–a0a4e29)
-- [x] Dogfooding begins: `forge-dev` registered with this repo as its project (§22.3), on a
-  release build with a home of its own in `/Users/onur/git/forge-dogfood` (not your installed
-  Forge; you OK'd spending your subscription on 2026-12-15). Card #1: the developer bot
-  reproduced `forge say` cutting replies, wrote a failing test and fixed the server's order;
-  stopped at 1.6M tokens and finished by hand (03d78ca; the server half waits for you).
+  applied until you confirm; a bot's `reset --hard` can be restored (393e37c,
+  `m1_bots_change_code_safely`)
+- [x] Dogfooding begins: forge-dev on a release build in `/Users/onur/git/forge-dogfood`
+  (§22.3); card #1 (03d78ca)
 
-Closed: thermo-nuclear reviews of `e0c60e9..HEAD` (core and store, the daemon's runtime,
-RPC, protocol and client). The first found blockers (loose asks and answers, free-string
-store columns, a split composer, git reads that wrote files, secrets in a capped ask,
-untested refusals); they were fixed in efa5e3b–a0a4e29. The second, adversarial, defeated
-the git safety net in ways those fixes missed (a planted repository's programs run by a
-local push, `./git`, a symlink made earlier in the same line, `clone --bundle-uri`, losses a
-snapshot can't undo, look-alike program names on APFS) and found house-rule breaks; they
-were fixed in 79b4ce8 and 86dbd2d, each with a test that fails without its fix. A third
-review, of those two commits, found more ways to lose work or reach outside (pruning through
-`tag <x>` or your git config, `reflog drop`, letters a Mac's disk takes for ASCII beyond `ſ`,
-files git opens from the repository's top, remote names counted as files) and that
-`update-ref -d`, `branch -M` and `tag -d|-f` lose commits no snapshot kept; fixed in
-209b3eb–75426a2. Its fixer found that a fetch moving tags by force, the fetch refspecs and
-reflog expiry in your git config, and `core.logAllRefUpdates=false` lose commits too; fixed
-in 4e499d6–c3403cb. A fourth, of the switch to Claude Code (f32b60f), found that a
-resumed session could miss results Forge had and that a call you approved after the model
-spoke was dropped; fixed in a878d47 with its cheap suggestions. It also showed that a
-command you let a bot run can answer Forge's asks over the socket as you: that follows from
-unsandboxed commands, which spec §16.9 accepts, and is under "Needs you". A final
-thermo-nuclear review of all those fixes (1c1132b..c3403cb) found that a snapshot missed a
-ref named in another case or with letters the disk folds, every stash entry behind
-`update-ref -d refs/Stash`, a restore that didn't move refs back, and fetch and push by a
-remote's name refused in a project inside a larger repository; fixed in 93ae6a5–184e2dd,
-with snapshots for a symbolic ref and `stash drop 1` found on the way. Every fix has a test
-that fails without it. A sixth review, of those fixes, got past them again (a symbolic ref
-to the stash, `fetch --refmap`, a `--list --no-list` that hid a refused name, a restore of
-`stash drop 'refs/stash@{1}'` that stopped halfway). What a snapshot saved was read from the
-command's words while git resolves names its own way, so snapshots now come from the
-repository's state: every local ref, stash entry and branch reflog is recorded before a git
-write and what it lost is kept after (d75507a–36d7d18, with a corpus scenario that replays
-every earlier reviewer's command). A seventh review, bounded to blockers, found the state backstop holds every earlier bypass,
-but it broke three restores and relaxed a refusal; fixed in d4f0b93 and c7fce94. It also found
-losses older than the backstop: shallow fetches are now refused (f9f0526), and the old
-words-based snapshot path it left behind is gone (f1b1c7d), each with a test that fails
-without its fix. Onur accepted the backstop with its two remaining gaps on 2026-12-15 (a
-commit only a reflog entry's old side keeps after your own `gc` expired older entries; an
-older stash entry behind a broken newest one; ignored tests in `scenarios/review7.rs`), and
-the spec §8.6 changes that came with it. An eighth review, of everything after the seventh
-(36d7d18..f1b1c7d, with the TUI polish), found three blockers: a tangled broken-ref refusal
-in the git net (one check now, refusing beside any broken ref as before the backstop,
-05c766e), TUI notices read by parsing the daemon's English (each notice now names its
-approval as data, 9ef171f), and chat activity read by key from a text search (typed events
-loaded by kind, c6edfcc–6d0ff4f). A ninth review, of those fixes, found no blockers; its
-comment fixes are in the commit after. What the reviews suggested is under "Follow-ups".
+Closed after nine thermo-nuclear reviews; what they suggested is under "Follow-ups".
 
 ## M2: Workspace (spec §10.1, §10.2, §5.3–5.5, §6.1–6.4, §16.1)
 
-- [x] Board: boards, columns, cards, comments, activity; Ready starts the assigned bot. Built
-  (e83520a..247e63a): cards with every field §10.1 names, comments, activity as events, the
-  start rules, `forge card`, the TUI board (`<` `>` move, `@` assigns), `card.search`
-  and `board.list` with `forge card search|boards` (66f56c6..179e0f0); bots make cards and
-  comment, as themselves, each action under its own `[permissions.board]` rule (cc1890d..).
-  Review 12 (of the board, the search and the fixes since review 11) found one blocker, a card
-  on a project not linked here starting its bot with no project, fixed in 0d37e51; from its
-  suggestions, a bot's card text stays fenced after you edit it and the fence makes every `<`
-  inert (32a584b), reordered blockers start nothing and a search is at most 200 characters
-  (d893b5b), and the start logic is in `cards/ready.rs` (651b374). From review 12 since: an
-  edit that makes a card in Ready startable (you assign its bot, drop what it waits for)
-  starts it once (`scenarios/ready.rs`); forged refusing a subscription isn't shown as forged
-  down (`subscribe_failed`, 26ba9a4's flag, tested); what `board.show` does with each board
-  `board.list` lists is pinned (`each_listed_board_opens_or_says_why_not`) and under "Needs
-  you". A comment's `@bot` asks (the Waiting item). Proposing a glossary term (§8.1) comes
-  with domain-expert (M6), product-owner's cards in Ready with build-feature (M5, §9.3); bots'
-  board actions are in the M2 review's scope; review 12's other two suggestions are
-  follow-ups. Where it differs from the spec is under "Needs you".
-- [x] Waiting screen and approvals of every kind; bot-written and external @mentions go there.
-  Built: a bot's `@bot` waits as a run-start approval, once per run and bot, and approving it
-  starts the bot with `you_approved` in the same transaction that answers it, reading the
-  request fenced as a bot's words (91a5184; protocol 8; `scenarios/requests.rs`, each refusal
-  toggled); the TUI's Waiting, `↑` above the sidebar's first channel, lists permission,
-  budget, run-start, mention and trust asks and interrupted runs by kind, oldest first, answers
-  them with their cards' keys, and holds its selection by item (e821be8); rules proposed for
-  the team are listed and answered there and in the chat too (the Proposals item). Mentions
-  in card comments (`rpc/comments.rs`, `requests::from_comment`; `scenarios/comment_mentions.rs`,
-  each refusal toggled but the write-side "only once written" check, a backstop behind the
-  card check made in the same transaction): your comment's `@bot` goes to that bot's chat as your message
-  `On card #N: …` and starts it there as that message would, as the card's run if it's the
-  card's bot; the TUI shows what it starts first (`card.comment_preview`), `⏎` comments and
-  starts, `esc` goes back to writing, and an edit asks again. A bot's comment's `@bot` goes
-  to that bot's chat as the bot's message and waits in Waiting as its request, once per run
-  and bot with its chat mentions, only once the comment is written (a denied one asks
-  nobody); its `@you` waits as a mention. Neither asks the commenting bot, nor anyone for
-  `@all` (a card has no channel). A tainted run's request or mention is marked `!` in
-  Waiting, the chat and `forge approval list`, and the run it starts is tainted. Gates (M5),
-  reconnects (M3) and escalations (M7) come with their milestones; the `question` kind is under
-  "Needs you" (a bot's question to another needs no approval), as are mentions found in your
-  `!` output.
-- [x] Memory: `memory.save`, full-text search, taint marks, Memory tab, 500 per bot.
-  A bot saves a note with `save_memory` (no ask), written with the call's result; whether
-  its run is tainted is read in that transaction and marks it `!`. A run starts with the
-  bot's memories that share words with its request (the message, or the card's title and
-  description; SQLite FTS5, stemmed, best match then newest; at most 8 and 6000 characters),
-  after its instructions, each fenced as data and without the secrets known now; they count
-  as used, and a `!` one taints the run (`run.tainted`). Private to the bot; a deleted one is
-  gone from every list and run. Refused, for a bot's save and for yours: empty or longer
-  than 2000 characters, a character you wouldn't see, a secret in the text or the tags (with
-  every linked project's `.env`), more than 8 tags or one that isn't a plain word, and an
-  501st memory. `memory.list/search/create/update/delete` (bots can't call them), `forge
-  memory`, the log's lines, and the Memory tab (`tab` in a bot's chat, or `/memory`): read,
-  `e` edit in your editor, `a` add, `d` then `y` delete, `u` least used first to prune
-  (store migration 19, `scenarios/memories.rs`, each refusal toggled). Taint itself is set by
-  the Trust labels item below.
-- [x] Notes (`bot.note`) and questions (`bot.ask`, answer-only runs, depth 3).
-  **Notes:** a bot leaves another a note with `leave_note`, freely, written with the call's
-  result and marked `!` if its run had read untrusted content. The other bot's next run is
-  given it after its memories, fenced as a bot's words and without the secrets known now (a
-  `!` one taints that run); it's read and marked delivered in the transaction that journals
-  the run's seed, so one run gets it, applied when that run completes and sent again if it
-  doesn't. The log shows the trail and the sidebar the count (` · 1 note`). Refused: to
-  yourself, to a bot that isn't there, a secret, text a memory couldn't hold, a 21st waiting
-  (store migration 20, `scenarios/notes.rs`). **Questions:** `ask_bot` starts the asked
-  bot's answer-only run (authorization `question`, depth + 1, no ask to you), linked to the
-  call so a run driven again, or after a restart, finds the one run its call started (unique
-  index, migration 21). The asking run waits without a slot (`waiting · question`, shown as at
-  work) and goes on with the answer, fenced as the bot's words; a tainted answer taints it,
-  and what the answering runs spent counts against its budget. The answering run reads only
-  (files, skills, a question within depth): the rest isn't offered and is refused; it says
-  nothing in the channel and its mentions ask nobody; it gets its memories but not the
-  notes. Refused: yourself, a bot that isn't there, past 3 deep, a run that has read untrusted
-  content, a secret. Stopping or discarding either run: the asker is told, or the answering
-  runs stop with it; an asker whose session dies meanwhile hears the answer in the next. One
-  slot is enough, even three deep (`max_concurrent_runs` below 4 now holds). The board and the
-  Runs screen show a run waiting for an answer as at work, not asking you. Protocol 10
-  (`scenarios/questions.rs`; each refusal toggled).
+- [x] Board: boards, columns, cards, comments, activity; Ready starts the assigned bot; bots
+  make cards and comment under `[permissions.board]` (e83520a..247e63a, 66f56c6..179e0f0,
+  `scenarios/ready.rs`)
+- [x] Waiting screen and approvals of every kind; bot-written and external @mentions go there
+  (91a5184, e821be8; `scenarios/requests.rs`, `scenarios/comment_mentions.rs`)
+- [x] Memory: `save_memory`, full-text search, taint marks, Memory tab, 500 per bot
+  (`scenarios/memories.rs`)
+- [x] Notes (`leave_note`) and questions (`ask_bot`, answer-only runs, depth 3)
+  (`scenarios/notes.rs`, `scenarios/questions.rs`)
 - [x] Custom channels (`/new-channel`), message visibility, the slash command palette
-  (8641ecd..1da7fc8): `channel.create` appends a channel to `channels.toml` (refusals each
-  tested; bots can't call it), a bot reads only the channels it's in (asked elsewhere, only
-  the message that asked it), and `/` shows the palette from the one command table Enter runs
-  from. Visibility itself (shell output hidden until `/share` shares it) was there from M1.
-- [x] Channel instructions and changing a channel's bots (`channel.update`; `/instructions`,
-  `/add-bot`, `/remove-bot`): written through the trust guard, given fenced to member bots
-  only, each refusal tested, bots can't call it. What comes next for channels (inbox, tool
-  limit, rituals) is proposed in [design/channels.md](design/channels.md), not built.
-- [x] TUI navigation and look: `esc`, then `←`/`→` between screens and `↑`/`↓` between
-  channels and bots; `/` opens commands from every screen; a spark per bot that turns while
-  it works; the footer says in words whether Forge's background service runs.
-- [x] TUI polish, responsive layout and completion (dd92a5f and the commits after it on
-  `worktree-agent-a84d1345946e62cb4`): a bot's spark sits left of its name over a message
-  (no tile); one text edge per pane with marks hanging before it; message lines stop at 100
-  columns; the sidebar narrows, hides under 64 columns and is resized by dragging its edge;
-  the footer's state shortens before its keys go; one completion list for `/` commands and
-  their arguments, `@` mentions and `!` shell lines (programs on `$PATH`, paths, shell
-  history; read-only, on this Mac, never sent to forged). Screenshots before and after at
-  60×20, 80×24, 120×40 and 200×56 were taken with a throwaway daemon.
-- [x] Files screen collections; artifacts (§10.2): the Files screen lists what there is to
-  read by collection (pinned; knowledge: glossary, decisions, specs; made by runs; brought in;
-  code), each file with who made it, in which run and when (for a factory file, its last
-  commit's author and `Forge-Run` trailer), the selected one beside the list, and the folder
-  tree one key away (`t`); `space` pins. Store table `artifacts` (migration 23, Appendix A),
-  kept in step with `knowledge/GLOSSARY.md`, `knowledge/adr/*.md` and `knowledge/briefs/` when
-  listed, so a pin outlives a reload and goes with a file that's renamed or deleted.
-  `artifact.list/get/pin` (protocol 11) ask for a file by id, never a path, and show it only
-  if it's a regular file inside the factory (no link), at most 256 KiB and text, without the
-  secrets known now (`scenarios/files.rs`; each refusal toggled). What runs make and what's
-  brought in have nothing to make them yet, and the code link has no Git screen to open
-  (under "Needs you").
-- [x] Proposals: diff, accept, reject, edit; skill changes apply only when accepted.
-  Rules proposed for the team ("always, shared with the team") are accepted or rejected in
-  Waiting and the chat; accepting writes them into `bots/<bot>/bot.toml` keeping its layout,
-  trusted as yours and uncommitted, only while that file is the version in force, nothing
-  says never and no factory policy asks each time for them, and none holds a secret; a link
-  is never followed, and accept, reject and a second accept never cross (`config::grants`,
-  `rpc/factory_edit.rs`, `scenarios/proposals.rs`). A bot is told its skills and reads one
-  with `read_skill`; `propose_skill_change` leaves the whole new `SKILL.md` waiting as a
-  proposal (store table `proposals`, migration 18, protocol 9) while the run goes on, shown
-  in Waiting, the chat and `forge approval show` as a diff from the file as it is. Refused:
-  a skill the bot doesn't list, empty, too big or unchanged text, front matter that doesn't
-  name the skill, characters a diff wouldn't show, a secret in the text or the reason, a
-  second change to the same skill while one waits. You may replace its text (`e` opens your
-  editor; `forge approval text|edit`; `proposal.get`/`proposal.edit`), checked the same way.
-  Accepting writes it only over the version it was made to, never through a link, never with
-  a secret the project knows by then; an edit and an accept never cross; rejecting changes
-  nothing. A tainted run's change is marked (`scenarios/skill_changes.rs`, each refusal
-  toggled but the write-side folder check, a backstop behind the read's, toggled with it).
-  Proposals are listed and answered as approvals (under "Needs you"). Glossary terms and
-  ADRs (domain-expert, M6), automations (M4) and retro proposals (M6) come with their
-  milestones.
-- [x] Trust labels on content and tainted runs (§16.1). Content keeps its label (`you`,
-  `factory`, `bot`, `external`); what you print with `!` is external, and a message or card a
-  tainted run writes is marked so as it's written (migration 22). A run is tainted, in the
-  transaction that gives it the content and with what it read (`runs.taint_sources`, shown on
-  the Runs screen and in the log), when it reads shared shell output, a tainted run's message
-  (its channel's history, or a request you approved), a card a tainted run made (named or
-  started), a `!` memory or note, or a tainted run's answer. A tainted run can't widen its
-  permissions: its asks keep no rule, and an answer for the run, the Mac or the team is
-  refused where it's taken, even for an ask from before the taint; it asks before a `git push`
-  whatever its rules allow (a `never` still refuses); it asks no bot a question
-  (`scenarios/tainted.rs`; each refusal toggled).
+  (8641ecd..1da7fc8)
+- [x] Channel instructions and changing a channel's bots (`channel.update`). What could come
+  next for channels is proposed in [design/channels.md](design/channels.md), not built.
+- [x] TUI navigation and look
+- [x] TUI polish, responsive layout and completion (dd92a5f and after)
+- [x] Files screen collections; artifacts (§10.2) (`scenarios/files.rs`). Nothing makes a file
+  from a run or brings one in yet, and the code link has no Git screen (under "Needs you").
+- [x] Proposals: diff, accept, reject, edit; skill changes apply only when accepted
+  (`scenarios/proposals.rs`, `scenarios/skill_changes.rs`)
+- [x] Trust labels on content and tainted runs (§16.1) (`scenarios/tainted.rs`)
 - [x] Usable when: you @qa from a card comment and press Enter; developer's @qa lands in
-  Waiting; qa's skill change shows as a diff and applies only when you accept it (the
-  scenario `comment_mentions::you_at_qa_from_a_comment_and_developers_at_qa_waits_and_qas_skill_change_waits_for_you`
-  and the TUI's `a_comment_that_mentions_a_bot_says_what_it_starts_before_it_is_sent`)
+  Waiting; qa's skill change shows as a diff and applies only when you accept it
+  (`comment_mentions::you_at_qa_from_a_comment_and_developers_at_qa_waits_and_qas_skill_change_waits_for_you`,
+  the TUI's `a_comment_that_mentions_a_bot_says_what_it_starts_before_it_is_sent`)
 
-The thermo-nuclear review of M2 (80603a1..244afff; four reviewers: RPC, store and proto; the
-run engine and tools; forge-core; the TUI and CLI) found six security blockers and held
-fourteen structural findings as blockers. All are fixed (f5f5889..b8da50b), among them:
-- a tainted run asks before any git command that reaches another repository;
-- a step's summary is kept without secrets;
-- one check for characters you wouldn't see;
-- a comment and its runs are written in one transaction;
-- a comment's trust follows from its author;
-- one `KeyMode` for the keys and the footer, with a test that every key the footer names
-  does something.
-
-The four reviewers re-read the fixes (244afff..8458e2e) and each said "approval bar: yes".
-One regression they found is fixed in 7d24f20: your own Windows line ends were refused. What
-they left is under "Follow-ups".
+Closed by the thermo-nuclear review of 80603a1..244afff and its re-read; what it left is under
+"Follow-ups".
 
 ## M3: MCP, the browser and secrets (spec §11, §16.2, ADR 7, ADR 8)
 
 - [x] `forge-mcp` on rmcp: stdio and Streamable HTTP clients, supervisor, tool cache with
-  schema hashes. Only `forge-mcp` sees rmcp. A local server starts in a process group of its
-  own, in a folder of Forge's, with only the basic variables of your login environment and
-  the ones its entry lists (never a credential); stopping it stops its group, and what it
-  last wrote to stderr says why it failed. The supervisor keeps one instance the factory's
-  runs share, or one per run (`instances = "per-run"`, stopped as the run ends), starts it
-  when first used and again after it stops (waiting 1 s, 2 s, … up to a minute while it keeps
-  failing), and lists its tools again only when the server says they changed. Each tool is
-  kept (`mcp_tools`) with the SHA-256 of everything the model is shown of it.
-  `mcp/servers.toml` is checked as it loads; `forge mcp servers|tools|test`. Tested against a
-  fake server run as a process and over HTTP (`forge-mcp/tests/servers.rs`) and in
-  `scenarios/mcp.rs`; each refusal toggled.
-- [x] OAuth with tokens in the Keychain; `/connect` (ADR 9). An entry says what connecting
-  takes: `auth = "oauth"` (you sign in, in your browser: Forge registers itself with the
-  server's authorization server, the browser comes back once to a listener on `127.0.0.1`,
-  the tokens are kept and refreshed as they run out, one instance at a time), `auth =
-  "token"`, or a local server's `secrets` (variables whose values you type). What `/connect`
-  gives a server is one Keychain item of its own, bound to the server's address or command
-  line: an entry that now says otherwise gets nothing. Plain http with a token, or a sign-in
-  page that isn't https, is refused; values are redacted like secrets and never journaled;
-  connecting or disconnecting starts the server again. `forge mcp connect|disconnect`, and
-  `/connect <server>` and server lines on the Secrets page (`s` connects, `d` disconnects).
-  Tested against the fake's own OAuth server (registration, PKCE, tokens that last 2 s,
-  refresh tokens that work once) in `forge-mcp/tests/oauth.rs` and `scenarios/mcp_connect.rs`,
-  where a sign-in survives two restarts with a refresh between; each refusal toggled.
-- [x] Trust for new servers and changed tools; MCP tools as permissions, offered through
-  Forge's own MCP server to every bot whose rules don't forbid them; per-run instances. A
-  server's tools are offered only as you OK'd them, of the server as its entry is now: a run
-  that starts while a server is new (or its entry changed) asks about it by its command line
-  or address, and Forge doesn't start it for bots before you OK it; then its tools are listed
-  and asked about in Waiting, each in the server's own words (`forge mcp tools` asks about
-  both at once). Later listings ask about new and changed tools, once per set: a set you
-  turned down isn't asked again until it changes, and an OK is for the entry shown. A run is
-  offered each OK'd tool as `<server>__<tool>` (a name Claude Code can't take isn't offered),
-  but none a rule says never for, and none in a run answering a question. Each call is a
-  permission like a command (`[[permissions.mcp]]`, a server's tools or named ones; policies
-  only cap): asked about by default, `server.tool` kept for the run, this Mac or the team; a
-  tainted run asks each time and keeps nothing; a never refuses even after an answer. The
-  server must list the version offered, else the call is refused and the new version asked
-  about. What a server returns, a failure too, taints the run in the transaction that gives it
-  to the model, redacted and cut at 100 000 characters, with its first PNG or JPEG (told by
-  its bytes) as an image; what a server that can't be reached said goes to the log, not to a
-  clean run. `instances = "per-run"` runs one instance per run, stopped as it ends.
-  `scenarios/mcp_trust.rs`, `scenarios/mcp_calls.rs`; each refusal toggled.
-- [x] `forge browser`: a command the runner runs inside forged, a headless Chrome per run
-  with a throwaway profile, element refs, screenshots a bot reads (the read tool returns
-  images), the built-in `browser` skill; pages outside `localhost` taint, and a tainted run
-  asks before opening one. A line that runs Forge must be one `forge browser` command alone;
-  it's ruled, asked about and journaled as a command, and a screenshot's path is a write the
-  bot's file rules decide. Chrome is driven over a pipe (it ends when forged does). The page
-  lives in a browser context whose every connection goes through the run's SOCKS proxy, which
-  notes each host before a byte flows; Chrome's own connections go to a second proxy that
-  refuses them all. A clean run's browser goes anywhere, and the hosts outside this Mac it
-  connected to come back with the result that could carry them and taint the run in its
-  transaction; a run tainted by anything closes its browser to all but this Mac at once,
-  cutting what's open, and a `goto` outside asks, then opens only that host while it loads and
-  cuts it after. Each command starts once what was cut has closed. `read_file`
-  gives a PNG or JPEG to the model as an image (MCP image content), and the journal keeps
-  what it was, not its pixels. What a page says is redacted like any command's output, and
-  downloads are refused (the console says so). `/doctor` names the Chrome. Real-Chrome tests run in the gate
-  (`browser/tests.rs`: images, fetches, beacons, WebSockets, workers, service workers,
-  redirects, popups, odd addresses), with `scenarios/browser.rs`; each refusal toggled.
-- [x] Secrets for bots' commands (ADR 8): `secrets` in `bot.toml` grants a secret to command
-  rules, its value only in those commands' environment, never the bot's; per-factory names in
-  the Keychain; a tainted run asks first; a missing secret stops the command and names it; the
-  journal keeps the names given; the Secrets page (`/secrets`). The store is the Keychain for
-  the installed daemon and 0600 files under the Forge home for a daemon with a home of its own
-  (2d3ac17), so development and tests never touch the Keychain. The value reaches only the
-  command it's granted to, not the next command of the line or of a pipe (7e1eb8d,
-  `scenarios/secrets.rs`; each refusal toggled). The Secrets page and `forge secret
-  set|list|delete` set, replace and delete values, typed hidden; granting from the page is a
-  follow-up, and which MCP servers use a secret comes with MCP.
+  schema hashes (`forge-mcp/tests/servers.rs`, `scenarios/mcp.rs`)
+- [x] OAuth, kept per server; `/connect` (ADR 9) (`forge-mcp/tests/oauth.rs`,
+  `scenarios/mcp_connect.rs`)
+- [x] Trust for new servers and changed tools; MCP tools as permissions; per-run instances
+  (`scenarios/mcp_trust.rs`, `scenarios/mcp_calls.rs`)
+- [x] `forge browser`: a headless Chrome per run behind the gate's proxies; a page outside this
+  Mac taints its run (ADR 7; `browser/tests.rs`, `scenarios/browser.rs`)
+- [x] Secrets for bots' commands (ADR 8): granted to command rules, never to the bot; the
+  Secrets page (2d3ac17, 7e1eb8d, `scenarios/secrets.rs`)
 - [x] Usable when: qa screenshots a page at two widths with `forge browser` and reads them,
   with `forge browser eval` asking; a remote OAuth server survives a daemon restart; qa's
   `npm test` gets `STRIPE_TEST_KEY` while the run's model, chat and journal show only its name
-  (the scenarios pass: `browser::qa_screenshots_a_page_at_two_widths_and_reads_them_and_eval_asks_first`,
-  `mcp_connect::a_remote_oauth_server_stays_signed_in_across_restarts`,
-  `milestones::m3_qas_npm_test_gets_its_secret_while_only_its_name_shows`; ticked 2026-12-18,
-  once the re-reads below had no blockers)
+  (2e51db5, `milestones::m3_qas_npm_test_gets_its_secret_while_only_its_name_shows`)
 
-The thermo-nuclear review of M3 (d28efb0..62d9eb4; four reviewers: the TUI, CLI and protocol;
-secrets, rules and MCP calls in runs; the MCP client and trust; the browser) found blockers in
-each part. Fixed in 3cf1f8d..1b80f89, each refusal toggled: a paste is never keys; the CLI
-cleans servers' words; secrets stay redacted after a restart and before any cut, and are at
-least 8 characters; one URL parser decides where a credential may go; an MCP ask shows all an
-OK covers; a run's browser taints by what its page context connected to (a proxy that notes
-each host before a byte flows), cuts what's open when the run is tainted, and refuses
-Chrome's own connections; a disconnected server's credentials can't come back through a stale
-transport or a refresh; forged owns the work it does on its own; every refusal has a test.
-The re-reads since (2026-12-16 and 17) settled T3, B2 and S8 and kept finding blockers, fixed
-up to 22e4920. The latest, of 4255134 (asks and secrets) and 22e4920 (the MCP client), found 11,
-fixed in d1e8197, c6d38d5 and the commit that says so here: a secret is hidden word by word, so
-it hides no command and none shows for how it's quoted; asks stored in an older shape still
-read; an OK acts only on the file or folder the ask showed; a diff shows each line end and byte
-that changes; what a bot named stands in the ask's box, not in Forge's line; an MCP server that
-never stops talking doesn't hold up its stop; its tools are listed each time one is called, so
-one that changed unsaid isn't; what it writes to stderr and says of its tools is cleared of
-secrets before it's cut, shown or kept; a client secret it gave is kept with the sign-in.
-
-Those refusals were toggled and read again (2026-12-18). The MCP client, supervisor and trust
-(1a963c3..9553b94) had no blockers. Asks and secrets took four more re-reads, each finding one
-blocker the last had missed, fixed on `m3-fix` and squashed into the commit that ticks M3: a
-secret running across a line's operators, redirects or a program's name can't be shown, so the
-line never runs and offers nothing to keep (`CommandLine::shown_all`, read once for the line,
-its commands, files and rules; `scenarios/shown.rs`); a run's step summaries and `tool.called`
-events show a command as its card does, an MCP call cleared name by name before JSON escapes it,
-a tool's name cleared before it's cut; a chat notice and a card for such a line offer only deny;
-a refusal for a `never` that came while you thought names the rule, not the line's words; values
-are found in linear time. The last re-read had no blockers; what it and the others left is under
-"Follow-ups", and a kept secret that is a program's name is under "Needs you".
+Closed after the thermo-nuclear review and its re-reads; what they left is under "Follow-ups".
 
 ## M4: Automations and worktrees (spec §9.1, §7.1, §8.6)
 
 Built on `draft/m4-3`, not merged: the squash into `main` is Onur's (it changes the sandbox and
-the git safety net). Each box names the tests that show it.
+the git safety net).
 
 - [ ] Automation files, all v1 triggers, guards, circuit breaker, kill switch, automation host,
-  catch-up after sleep, local switches. Built: every trigger's file and event
-  (`automation.rs`), the breaker (`an_automation_that_keeps_failing_switches_itself_off`), the
-  kill switch and switches (`you_switch_automations_off_pause_them_and_start_one_by_hand`),
-  the host, catch-up, the depth cap (`automations_that_start_each_other_come_to_an_end`,
-  `automations_that_make_cards_for_each_other_come_to_an_end`), budgets
-  (`a_card_that_comes_into_a_column_starts_one_and_its_budget_holds`,
-  `automations_stop_when_the_factory_used_its_tokens_of_the_day`). Skipping a commit or pull
-  request its own bot made, and `skip_if_author` for those, needed Forge to know which run made
-  a commit: built on `draft/m5` (ADR 13, `a_commit_a_run_made_leads_on_from_it` and the rest of
-  M5's first box). Left: `error_source` matches but has no events until M7's Sentry source.
+  catch-up after sleep, local switches. Built and tested (`automation.rs`, the breaker, the
+  switches, the host, catch-up, the depth cap, budgets); skipping a commit its own bot made is
+  built on `draft/m5` (ADR 13). Left: `error_source` has no events until M7's Sentry source.
 - [ ] Worktree manager (create, share per workflow run, remove, sweep orphans). Built: a
-  snapshot per automated run, removed with it, remade if half made, swept after a week
-  (`a_review_reads_a_copy_of_the_commit_that_goes_with_it`,
-  `a_worktree_that_is_nobodys_is_swept_after_a_week`, `beneath.rs`'s tests). Sharing one per
-  workflow run, and its sweep, are built on `draft/m5` (the workflow engine's box,
-  `a_workflow_runs_worktree_goes_a_week_after_the_run_ends`).
-- [x] Sandbox for automated commands (decision §21.2; default on, behind a setting):
-  `Sandbox::Automated` by default, `sandbox` in `bot.toml`
-  (`a_bots_setting_says_which_of_its_runs_are_sandboxed`, `platform/sandbox.rs`'s tests, the
-  wall around forged's git in `walled/tests.rs`).
-- [x] Waiting asks with macOS notifications (`an_automated_run_reads_and_asks_for_the_rest`,
-  `asks_you_werent_told_of_are_told_of_once_forged_is_back`).
-- [x] Native GitHub: PRs, required checks, merge pinned to a SHA (`github/tests.rs`:
-  `the_checks_waited_for_are_those_required`, `a_merge_is_of_the_commit_checked_only`; the
-  `pull_request` trigger in `scenarios/github.rs`). Nothing opens or merges a pull request
-  yet: M5's build-feature does.
-- [x] Usable when: review-on-commit posts once per commit, even after a restart
-  (`review_on_commit_posts_once_for_each_commit_even_after_a_restart`); closing the lid across
-  a scheduled time gives exactly one catch-up run (`a_mac_that_slept_catches_up_once`); a
-  daemon that isn't the host doesn't fire
-  (`a_mac_that_isnt_the_host_starts_nothing_nor_what_is_old_once_it_is`,
-  `a_mac_that_isnt_the_host_starts_none_by_hand_either`). Two Forge homes on one Mac both
-  count as its host: see "Needs you".
+  snapshot per automated run, removed with it, swept after a week (`beneath.rs`); one per
+  workflow run, and its sweep, on `draft/m5`.
+- [x] Sandbox for automated commands (decision §21.2; on by default, `sandbox` in `bot.toml`;
+  `platform/sandbox.rs`, `walled/tests.rs`)
+- [x] Waiting asks with macOS notifications (`an_automated_run_reads_and_asks_for_the_rest`)
+- [x] Native GitHub: PRs, required checks, merge pinned to a SHA (`github/tests.rs`). Nothing
+  opens or merges a pull request yet: M5's build-feature does.
+- [x] Usable when: review-on-commit posts once per commit, even after a restart; closing the
+  lid across a scheduled time gives exactly one catch-up run; a daemon that isn't the host
+  doesn't fire (`review_on_commit_posts_once_for_each_commit_even_after_a_restart`,
+  `a_mac_that_slept_catches_up_once`,
+  `a_mac_that_isnt_the_host_starts_nothing_nor_what_is_old_once_it_is`). Two Forge homes on
+  one Mac both count as its host: see "Needs you".
 
 ## M5: Workflows and build-feature (spec §9.2, §9.3, Appendix B)
 
-On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once M4 is in.
+On `draft/m5`, stacked on `draft/m4-3`. Each part rests on a proposed ADR (under "Needs you").
 
-- [x] Which run moved a ref (ADR 13, proposed, so Onur's to accept): forged lists the refs
-  around every command line that can move them and keeps what moved (`run_moves`, migration
-  30); a commit event is caused by the run that left its branch there, a pull request opened
-  or updated by the run that left any ref at its head (a review, merge or close by no run);
-  else by a run of the same repository with such a command under way, else by one unsettled
-  (a crash in `run_command`, refs unreadable after, a plant stuck), until the next look of
-  that kind ends the mark. A sandboxed line in a worktree Forge made can't move your refs
-  (probed: `Operation not permitted` on `.git/refs` and the worktree's index), so it lists
-  none and is never a suspect. The event's run is that run's child, and its bot's own
-  automations skip it (`a_line_moves_what_it_moves_whatever_its_words`,
-  `a_sandboxed_line_in_a_made_worktree_moves_nothing`,
-  `a_stuck_plant_keeps_the_snapshot_saved_before`, `a_commit_a_run_made_leads_on_from_it`,
-  `a_commit_seen_while_its_command_runs_is_its_runs`,
-  `a_commit_while_a_sandboxed_command_runs_is_yours`,
-  `a_commit_while_your_bots_command_runs_is_taken_for_its`,
-  `a_commit_is_its_runs_seen_from_another_project_of_its_repository`,
-  `a_mark_ends_at_the_next_look_though_nothing_moved`,
-  `a_pull_request_a_runs_commit_heads_is_its_runs`, `automations::movers` tests,
-  `a_run_cut_short_in_a_command_is_unsettled`, `run_moves` tests; each toggled). Not yet
-  tested: the cap reached through commits, which needs a step that may commit (the workflow
-  engine's first test). `c2f82a1`'s message says each refusal had a test; these were added
-  after it.
+- [x] Which run moved a ref (ADR 13): forged lists the refs around every command line that can
+  move them (`run_moves`, migration 30); a commit or pull request event is caused by the run
+  that moved it, and that bot's own automations skip it. Not yet tested: the cap reached
+  through commits.
 - [ ] Workflow engine: bot, check and system steps, attempts, gates, outputs, resume at a step.
-  Built on `draft/m5`, each refusal tested and toggled:
-  - Workflow files load with every mistake refused (`config::load::workflows`); a run keeps the
-    version it started with. Migration 31 (`workflow_runs`, `workflow_steps`, `runs.workflow_run`)
-    names things as the code does, not as spec Appendix A's line does (`workflow` for
-    `workflow_id`, `config_snapshot` for `config_hash`, `card` and `project` columns, a worktree's
-    path, branch and base commit for `worktree_id`, `budget_tokens` for `budget_json`, plus
-    `round`, `channel` and `error`); the spec line is older than the code.
-  - The engine (`forged::workflows`) decides each step from the stored attempts (pure
-    `Workflow::next`), so a killed forged goes on where it was
-    (`a_workflow_killed_in_step_3_resumes_at_step_3`, on a branch). A run that works in a branch
-    gets a worktree on `forge/<id>-<n>`; a step's bot is held to automated runs' rules
-    (`Run::unattended`), may not move a ref there, and runs sandboxed or not at all. forged
-    commits a step's work with its walled git, records the move as the step's run's (ADR 13),
-    and moves the branch before the run goes on (ADR 14's first half; `workflow_commits.rs`).
-  - Check steps: `tests` runs the step's `commands` (the spec doesn't say where "configured test
-    commands" live; they're the step's) in the sandbox on the branch's commit, puts the worktree
-    back after, sends a failure back to `on_fail`'s step fenced and tainting, and runs again as
-    the same attempt after a stop (`workflow_checks.rs`). `glossary_lint` and `regression_proof`
-    are below; `permission_fixtures` pauses and asks.
-  - System steps pause and ask: `open_pr`, `merge` and `revert` push or write to GitHub with
-    your token, which ADR 14 asks Onur for (the token goes to `git fetch` only, today).
-  - `workflow.start`, `list`, `runs`, `get_run`, `pause`, `resume` and `cancel` (protocol 16;
-    `workflow_control.rs`). A run's worktree is made by its first look, not by `start`, so a
-    card's or an automation's transaction can start one; one that can't be made asks you.
-  - A card in Ready starts its workflow (`card_workflows.rs`): the one named on it
-    (`cards.workflow`, migration 32, Appendix A's `workflow_id`; `forge card edit --workflow`),
-    else the factory's one workflow with `input = "card"`, else one run of its bot as before.
-    Two such workflows and none named: it can't start, and says so; a card on the factory's own
-    board starts its bot rather than a default workflow that works in a branch. Each step is
-    given the card, fenced by who wrote it; a tainted card taints the step. It never starts
-    beside a workflow run it started that still goes, and only you change a Ready card's
-    workflow. `workflow.start` takes a card only for a workflow for cards, on the board of the
-    project it works on, and only one that can be worked now. A card shows its workflow run
-    (`● workflow run #3`, `◆ … asks you` when paused) in `forge card` and on the board; `forge
-    workflow list/runs/show/start/pause/resume/cancel` is the CLI.
-  - product-owner's cards in Ready (§9.3, ADR 15, proposed, so Onur's to accept; the code that
-    decides what bots may do, never auto-merged): a `ready_card` board rule of its own (no rule
-    is `never`, so the tool isn't offered) and a `create_ready_card` tool. forged makes the card
-    only for your own request, read from the stored run as it's decided and again as it's
-    written: a message you typed started the run (not shell output, a bot's, a card's or another
-    run's), `you_confirmed`, interactive, no automation or workflow, and not tainted. A card
-    that can't start is refused before any ask; the ask says the assignee and what it starts,
-    and an OK keeps `ready_card`, never `create_card`; if what it starts changed while the ask
-    waited, nothing is written. The card and its start are one savepoint in the run's
-    transaction (`Tx::unless_refused`), and what it starts is in the asking run's chain, one
-    deeper (`ready_cards.rs`, `your_request_s_bot_makes_a_card_in_ready_only_whole`,
-    `a_refused_part_of_a_write_leaves_nothing_behind`, `only_your_own_untainted_request…`,
-    `a_run_is_your_request_only_from…`, `a_card_in_ready_s_ask_reads_back_only_whole`; each
-    toggled; the write-side checks are backstops, as after your answer the gate decides the
-    call again and refuses first: the run's check is unit-tested, a start that changed or
-    can't happen between that decision and the write isn't; `6895bb1`'s message says every
-    refusal is toggled, which overstates those two). A policy only caps `ready_card`. No bot
-    has the rule until ADR 15 is accepted. Its gate (27) had one failure, Chrome not starting
-    within 30s in `what_a_page_reached_is_in_the_result_that_could_carry_it` under the gate's
-    load; it passed 3/3 alone. If it recurs, look into it: the last browser "flake" was a
-    real bug.
-  - An automation starts a workflow (§9.1, `action.workflow`; ADR 16, proposed;
-    `automation_workflows.rs`, `an_automation_starts_a_workflow_that_starts_from_what_it_gives`,
-    `its_own_workflow_runs_work_never_starts_it`, `a_workflow_run_it_started_is_its…`): the
-    file names a workflow whose input its trigger gives and no `instruction`; anything else is
-    refused at load, naming both. A run of it starts in the event's transaction from the
-    event's commit, on its card if it starts from one, `standing_policy`, in the chain of the
-    run that did it, one deeper. Each step is told what happened, what others wrote of it
-    fenced, and is tainted as a bot's run would be; a telling that can't be read pauses the
-    run. Its own work doesn't start it again: run end to end for a commit forged made of a
-    step's work and a card a step made (a step's run ending goes the same way, by its run,
-    untested end to end); the branch forged makes for the run has no new commit, so it starts
-    nothing. One that can't start is written down as `refused` and said once a day in `#all`;
-    by hand, one that starts from a pull request or an incident doesn't start (only an event
-    gives a pull request, whose number is stored; Forge opens no incidents until M7, and no
-    `error_source` event exists yet, so that pair only loads). No `pull_request` automation
-    starts a workflow with a `tests` or `regression_proof` check, refused at load
-    (`no_pull_request_starts_a_workflow_that_runs_its_code_in_a_check`, toggled): the run's
-    branch starts at the pull request's commit, which may be anyone's, and the check would run
-    it unasked in a sandbox that reads your files and reaches the network. `daily_tokens`
-    counts its steps' runs; `forge automation run` says the workflow run it started;
-    `pause-all` lists the workflow runs still going. Toggled as built, but the pull-request
-    path (the event's number into the run's inputs, its title fenced and tainting a step) has
-    no end-to-end test yet: the GitHub fake gives no pull request to a workflow automation in
-    any scenario. Not yet: nothing trips its circuit breaker (under "Needs you").
-  - The board's workflows in the TUI (§9.3, §10.1, mockup `Palette`; `board/workflows.rs`,
-    `space_pauses_a_cards_workflow_run_and_lets_only_one_you_paused_go_on`,
-    `slash_workflow_names_a_cards_workflow_and_starts_nothing`,
-    `a_card_tells_a_workflow_run_you_paused_from_one_that_asks_you`): `space` on a card pauses
-    its running workflow run and lets one you paused go on, hinted only when it would act; a
-    workflow run a step paused asks you, and `space` only says how to resume it
-    (`!forge workflow resume N`), so no key pressed in passing gives its steps their attempts
-    again. A card's workflow run says whether you paused it (`you_paused`, protocol 16), so the
-    board shows `■ workflow run #3 paused` apart from `◆ … asks you`. `/workflow <card>
-    <workflow|none>` names the workflow a card starts in Ready, offering cards not done and the
-    workflows for cards (loaded with the board and again on `factory.loaded`); it starts
-    nothing. The open card shows its workflow and its workflow run. The board reloads on
-    `workflow.*` events, so a run that pauses or ends by itself shows without a key. Driven in
-    a pseudo-terminal on a throwaway daemon with the fake `claude`: `/workflow 1 feature`,
-    `>` into Ready, `space` (paused), `space` (goes on).
-  - Gates (§9.3 step 3, §7.2's `waiting_gate`; ADR 17, proposed; `gates.rs`,
-    `a_gate_is_a_step_you_approve`, `a_gate_is_asked_for_its_workflow_run_and_closes_with_it`,
-    `a_gate_asks_in_forges_facts_only`, `a_gate_shows_in_waiting_in_forges_words`): a system
-    step `action = "approve"` begins its attempt, asks you in Waiting (kind `gate`, in Forge's
-    words: workflow, run, step, card, the commit its branch is at) and has the run wait
-    (`waiting_gate`), in one transaction. Only your answer moves it: looks, `pause`, `resume`
-    and `space` don't, and `run`, `mac` and `team` answers are refused. `once` passes the step
-    and the run goes on; `deny` fails it and the run pauses ("you stopped it at `approve`"),
-    and resuming asks again. Cancelling the run closes the ask (migration 34,
-    `approvals.workflow_run_id`); an answer whose run no longer waits at that attempt is
-    refused; a restarted forged finds the run waiting and the ask open. The card shows
-    `◆ workflow run #3 asks you`. Each safeguard toggled. Driven in the TUI on a throwaway
-    daemon: the gate in Waiting under `gate`, `y`, the run finished. Not yet: reviewer
-    approving, and "if the card needs design" (ADR 17 leaves both to Onur).
-  - The wording check, `glossary_lint` (§9.3 step 7; ADR 18, proposed; `wording_check.rs`,
-    `forge_core::glossary`'s tests, `a_diff_is_read_up_to_the_most_asked_and_runs_no_program`):
-    forged reads the `Avoid` column of the factory folder's `knowledge/GLOSSARY.md` (never the
-    branch's) and the branch's `git diff` from its base, walled, with no diff or text-conversion
-    program and at most 16 MB, and fails on an added line that uses an avoided word, whole and
-    in any case, outside a `GLOSSARY.md`. It says `path:line`, the word and its term, at most
-    50, never the line; the step's `on_fail` sends the work back. No glossary, or no `Avoid`
-    column, passes and says so; a glossary forged can't read asks you. The check runs no
-    command. Each safeguard toggled. A retried step now reads "what it found" from a check, as
-    the wording check runs no command. forge-dev's own glossary has no `Avoid` column; adding
-    one is Onur's, with domain-expert.
-  - The regression proof, `regression_proof` (§16.3, Appendix B's heal-incident; ADR 20,
-    proposed; `regression_proofs.rs`): the new test is every path the passed attempts of the
-    steps it `needs` committed, of those the base and the head differ on, so a test written
-    before a `retry:fix` still counts and a file a later step deleted doesn't. forged runs the
-    step's `commands`, sandboxed as a `tests` check's, three times: on the base alone (they
-    must pass, or the run asks you: a base that fails alone would prove any test), on the base
-    with the new test's files as the head has them (they must exit with a code that isn't
-    zero) and on the head (they must pass). The base runs put the worktree's files at the base
-    with `git read-tree` and move no ref, so a forged stopped there finds the branch at the
-    head and runs the same attempt again; the worktree is put back to the head after. No new
-    test, a test that passes on the base, or one that fails on the head fails the step, saying
-    which; a command that timed out, was stopped or couldn't start, no `commands` and no
-    `needs` ask you. Each rule toggled. A long suite takes three times as long: `commands`
-    should run the regression tests. What a process left by one run plants is taken out against
-    the list Forge kept when it made the worktree, the same for all three runs. A check's
-    commands share that list (`Sandbox::keeping`) as a bot's do; that alone isn't toggled, as
-    each command's own list and the take-out after the last catch all but a plant landing in the
-    moment between two commands, which no scenario can time.
-  - A workflow run's worktree is swept a week after the run ends, never while it goes on or
-    waits however old, and its branch stays; a folder no run knows of goes a week after it last
-    changed (`a_workflow_runs_worktree_goes_a_week_after_the_run_ends`, each rule toggled; the
-    run's end moved back in the store, with a restart, stands in for a test clock).
-  - Not yet: a Workflows tab or screen (§10.4 gives Runs three tabs and no mockup shows one;
-    under "Needs you"), and where a card goes as its workflow run opens a pull request or ends
-    (§9.3 doesn't say; it stays where it is, as after a run).
-- [ ] build-feature: product-owner intake → spec in `knowledge/briefs/` → cards in Ready →
-  worktree → developer, qa, reviewer, wording check → PR with your merge; designer gate
+  Built, each refusal toggled:
+  - workflow files (`config::load::workflows`) and migration 31; the engine
+    (`forged::workflows`, pure `Workflow::next`) goes on where a killed forged left it
+    (`a_workflow_killed_in_step_3_resumes_at_step_3`); a worktree and a branch `forge/<id>-<n>`
+    per run; forged commits each step's work (ADR 14, `workflow_commits.rs`);
+  - checks: `tests` in the sandbox (`workflow_checks.rs`), `glossary_lint` (ADR 18,
+    `wording_check.rs`), `regression_proof` (ADR 20, `regression_proofs.rs`);
+    `permission_fixtures` pauses and asks;
+  - system steps `open_pr`, `merge` and `revert` pause and ask: they push, which ADR 14 asks
+    Onur for;
+  - `workflow.*` and `forge workflow` (protocol 16, `workflow_control.rs`); a card in Ready
+    starts its workflow (`card_workflows.rs`); lead's cards in Ready (ADR 15,
+    `ready_cards.rs`; no bot has the rule until it's accepted); an automation starts a
+    workflow (ADR 16, `automation_workflows.rs`; none on `pull_request` may start one whose
+    check runs the pull request's code); the board's workflows in the TUI
+    (`board/workflows.rs`); gates (ADR 17, `gates.rs`); a workflow run's worktree is swept a
+    week after the run ends.
+  - Not yet: a Workflows tab or screen (under "Needs you"); where a card goes as its workflow
+    run opens a pull request or ends (§9.3 doesn't say; it stays put); an end-to-end test of
+    a `pull_request` automation's workflow; anything tripping a workflow automation's circuit
+    breaker; reviewer approving a gate, and "if the card needs design" (ADR 17).
+- [ ] build-feature: lead's intake → spec in `knowledge/briefs/` → cards in Ready → worktree →
+  developer, qa, reviewer, wording check → PR with your merge; designer gate
 - [ ] Usable when: "Customers want CSV export" becomes a spec and 3 cards; Ready produces a PR
   with tests while your checkout stays untouched; killing the daemon in step 3 resumes at step 3
-  - Shown short of the pull request, with the fake model
-    (`build_feature_goes_from_a_card_in_ready_to_its_pull_request`, run 5 times): a card moved
-    into Ready runs developer, qa, a `tests` check, reviewer, a gate you pass and the wording
-    check on its own branch, and stops at `pr`; forged stopped while qa's write waits on you
-    starts again with that same attempt and run waiting, and begins no step again; your
-    checkout's HEAD and files never change. Left, each waiting on Onur: the pull request
-    (pushing, ADR 14), the spec in `knowledge/briefs/` and product-owner's cards in Ready
-    (ADR 15, ADR 19), and the designer gate.
-  - The spec in `knowledge/briefs/` as a proposal (ADR 19, proposed; `brief_proposals.rs`): with
-    its own `propose_brief` rule, a bot proposes a brief by name and text; it waits in Waiting
-    as the lines it adds, the run goes on, and you accept it (Forge makes the file, uncommitted,
-    in folders it makes, never over a file or through a link), edit it first (`e`) or reject
-    it. In one run from your message, product-owner proposes the brief and makes its card in
-    Ready, which starts work while the brief waits. No bot has the rule yet: that's Onur's,
-    with ADR 15.
+  - Shown short of the pull request with the fake model
+    (`build_feature_goes_from_a_card_in_ready_to_its_pull_request`); the brief as a proposal is
+    built (ADR 19, `propose_brief`, `brief_proposals.rs`). Left, each waiting on Onur: pushing
+    (ADR 14), lead's `ready_card` and `propose_brief` rules (ADR 15, ADR 19), the designer gate.
 
 ## M6: First launch, setup, templates, retro (spec §13, §6.3, §5.4)
 
-- [x] First launch interview and bot suggestions from the `starter` template
-  - On `draft/m6`, as ADR 22 (proposed) says. Built: the `starter` template as files built
-    into forge-core (`crates/forge-core/starter`, the nine bots of `docs/design/Launch.html`,
-    none with an MCP rule, a secret, a command rule, `ready_card` or `propose_brief`);
-    `starter.suggest`, which reads the factory's project (or the folder you're in, when none
-    is linked) only once you say yes, and only a project's folder in a repository, within
-    bounds (names and a few known files, never through a link, past 4 folders down, 5000
-    names or a 256 KB file: `forge_core::launch`), and ticks each bot by Forge's own rules over
-    what it found and the words of your answer, saying why when it doesn't; and `starter.add`,
-    which writes the bots you pick as the factory's own, narrowed by `p` as a template's are,
-    after a trial load, trusted as yours (`rpc/starter.rs`, scenarios in `starting.rs`).
-    `forge factory init` writes no bots now; `--bots <ids>|all` adds them at once.
-  - The TUI's form (`tui/first_launch.rs`, `view/first_launch.rs`, as `docs/design/Launch.html`
-    draws it): it opens in `#all` when the factory has no bots, names the folder and asks
-    before anything is read (`y`/`n`, which take keys only once seen), takes your answer,
-    then lists the bots ticked or with why not; `space` ticks, `p` opens a bot's `bot.toml`
-    in your editor and forged checks what you save (the reply changes only that bot's
-    permissions and refusals, and only for what you last saved), `⏎` adds the ticked bots
-    with their narrowings, held while one is checked or refused, and `esc` leaves with
-    nothing added (not while forged writes). `/starter` opens it again; a bot the factory
-    has is shown, never added. Like `/install`'s form it gives way while you type a command
-    (`/install` a template instead, which closes it once the factory has bots), hides an ask
-    card until it's gone, and in a terminal too short to settle takes no keys. Tests in
-    `first_launch/tests.rs` and the footer fixtures; each refusal shown to fail without it.
-    Driven by hand in a throwaway factory at 120x40, 90x26 and 90x12: read, answer, a
-    widening refused, a narrowing taken and written, five bots added and `#retro`, and a
-    template installed over the form.
-- [x] domain-expert's glossary terms and ADRs as proposals (§8.1 "propose a glossary term",
-  its own permission; §5.4), shown as a diff and applied only when you accept them
-  - On `draft/m6`, as ADR 24 (proposed) says. `propose_glossary_term` and `propose_adr` are
-    board actions of their own (`board = { propose_glossary_term = "ask" }`), never with no
-    rule, and go the brief's way (`tools/knowledge.rs`: one proposal path for briefs, terms
-    and decisions). A term is a row (`forge_core::glossary::entry`) written into the glossary
-    as it is when you accept it, keeping the row's other cells; terms proposed together don't
-    stale each other, and one of a term waits at a time. A decision is numbered when you
-    accept it, one after the highest; one of its name is never made twice. You see the row as
-    a diff of the glossary now, and a decision with the number it would get now; `e` edits a
-    term's meaning or a decision's text. Each refusal toggled. Scenarios in
-    `knowledge_proposals.rs`; the brief's pass unchanged.
-- [x] Setup routines, one bot at a time, postponable
-  - On `draft/m6`, as ADR 23 (proposed) says. A `[setup]`'s skill must be one of the bot's
-    `context.skills` (load refuses it otherwise). Bots with a setup that `/install`,
-    `starter.add` or `factory init --bots` add are recorded as waiting (store migration 35,
-    `forge_store::setups`); nothing starts one by itself, not a reload or a restart.
-    `setup.start` (`/setup <bot>`, `forge setup <bot>`; a session can't call it) starts the
-    bot's setup run in its chat, `system` authorization, interactive, told to read its setup
-    skill and interview you, refused while another bot's setup is open or its own run hasn't
-    ended (`forged::setups`). The setup stays open across the runs your answers start in the
-    bot's chat: each is told it again (`context::setup_again`) and offered `finish_setup`
-    (`tools/setup.rs`), which closes it as done and offers the next, never starting it; only an
-    interactive run in the bot's own chat that the setup or your message started is part of it
-    (`setups::may_be_part`), and `finish_setup` anywhere else changes nothing. A setup run that
-    fails or is cancelled leaves it open and says how to go on; `setup.later` (`/setup <bot>
-    later`, `forge setup <bot> later`) puts it off. `setup.list` (`/setup`, `forge setup`) says
-    where each is. The notes after adding bots name the setups waiting. Scenarios in
-    `scenarios/setups.rs` (two at once, an ask holding one, cancel, put off, finished by its
-    bot, `finish_setup` from another bot, another channel, a card's run or once put off,
-    restart, a bot that left, one that left mid-setup), the store's, the loader's and
-    `may_be_part`'s tests, the TUI's in `tui/setups.rs`; each refusal shown to fail without it.
-    `starter.add` records waiting setups the same way (`setups::added`), but no test reaches it
-    while no starter bot has a `[setup]`.
-  - None of the starter's bots has a `[setup]` yet (ADR 23 says why): domain-expert's, qa's
-    and ops's come with the boxes that give them what their setups need.
+On `draft/m6`, stacked on `draft/m5`.
+
+- [x] First launch interview and bot suggestions from the `starter` template (ADR 22):
+  `starter.suggest` reads your project only once you say yes, within bounds
+  (`forge_core::launch`); `starter.add`; the TUI's form in `#all` while a factory has no bots,
+  and `/starter` (`starting.rs`, `first_launch/tests.rs`). `forge factory init` writes no bots;
+  `--bots` adds them.
+- [x] domain-expert's glossary terms and ADRs as proposals, applied only when you accept them
+  (ADR 24; `propose_glossary_term`, `propose_adr`, `knowledge_proposals.rs`)
+- [x] Setup routines, one bot at a time, postponable (ADR 23; `/setup`, `forge setup`,
+  `scenarios/setups.rs`). No starter bot has a `[setup]` yet: domain-expert's, qa's and ops's
+  come with what their setups need.
 - [ ] Templates: `/install <url>` pinned to a commit, full preview, automations off, `forge.lock`
-  - On `draft/m6`, as ADR 21 (proposed) says. Built: what a template may hold (the layout of
-    §13.2, caps of 500 files, 1 MB a file, 16 MB in all, paths that are names), its
-    `template.toml` (a newer Forge it requires is refused), `forge.lock`, and which URLs,
-    refs and folders are taken (`template::source`)
-    (`forge_core::template`, its tests). A factory loads each installed template from
-    `templates/<name>/` (`config/load/templates.rs`): its bots, their skills from the
-    template's own `skills/`, its channels and automations, each refused at load when its name
-    is the factory's or another template's (with `<template>-<id>` suggested), as is a skill
-    folder whose name another has, and a template's `#all`. A template's paths are ASCII names
-    and no two differ only in case, which a Mac takes as one file. Its `bot.toml`s, `channels.toml` and automations are guarded. Its automations start
-    off on every Mac (`Automation::first_switch`; the store keeps a switch only once you or
-    forged switches it) and stay off however often one fails by hand; what you accept for its
-    bot (a team rule, a skill change) and a change to its channel go in the template's files,
-    and a new channel can't take its channel's name. Tested by `load::templates` (forge-core),
-    the store's `one_first_off_stays_off_until_its_switched_on` and the scenarios in
-    `scenarios/templates.rs`; each refusal and each place that reads the first switch was
-    shown to fail without it.
-  - forged reads a template's commit (`git/template.rs`): one on `https://` is fetched, one
-    commit deep, into a new bare repository under Forge's data that's dropped once read, with
-    a size limit checked as it grows (the fetch and all it started are stopped) and a time
-    limit; one on this Mac is read where it is by a git walled to write nothing and read
-    nothing of Forge's data (`walled::reading`), since fetching it would start the other end
-    through a shell under that repository's own config. git gets no `HOME`, global or system
-    config, no protocol but `https`, and fetches no object a repository lacks (a promisor's).
-    A repository's `refs/replace` doesn't change what a commit names. Links, submodules, files
-    that aren't text and what isn't a template's are refused before any file is read. Tested
-    by `git::template` and the walled tests; each refusal and wall was shown to fail without
-    it. Fetching from `https://` is tested with `file://` URLs, and by an ignored `live_` test
-    against a public GitHub repository.
-  - `template.preview`, `template.install` and `template.list` (`rpc/templates.rs`, protocol
-    16): a preview reads the commit, then loads the factory as forged would with the template
-    in it (a copy of what the loader reads, under Forge's data, with the template's guarded
-    files as installing would trust them) and shows its bots, channels, skills, automations,
-    MCP needs and every file in full, with why it can't be installed (a clash, installed
-    already); nothing is written. Installing takes the commit in full and the preview's
-    digest of every file, reads that commit again and refuses if anything differs, writes
-    `templates/<name>/` at once (made beside it and moved in) and its entry in `forge.lock`,
-    trusts its guarded files on this Mac and switches its automations off here, even under a
-    name this Mac kept a switch for. A factory that doesn't load gets no template, nor one
-    whose `templates/` leads out of it or whose `forge.lock` doesn't read; a template half
-    there (its folder or its pin) counts as installed. A file that holds a secret, or text
-    shaped like a key, is refused. A grant this Mac kept for a bot of the template's bot's id
-    is shown with its permissions. The copy and the install write folder by folder, never
-    through a link. Copies a stopped forged left are dropped at start. A bot's session can't
-    call any of them. Tested by `scenarios/installing.rs` (a 15 MB template is shown whole),
-    the sessions scenario and `rpc::templates`; each refusal was shown to fail without it.
-    The ignored `live_` test fetched a public repository from GitHub once (2026-12-19).
-  - [x] `forge template preview|install|list`: two steps, the preview's commit and digest in
-    the command it prints; a refused template exits non-zero with no command. Every line of
-    a file is printed after a gutter, so none passes for Forge's. forged refuses a file
-    holding a control character, a bidirectional control or a character drawn as nothing
-    (the tag characters among them). Tried by hand against a throwaway forged (preview,
-    a wrong digest, install, list, installing again); unit tests for the text, the gutter
-    and the paths; each refusal was shown to fail without it.
-  - [x] `/install <url> [folder] [--at ref]` in the TUI: a form inline in the chat where an
-    ask's card goes, showing the preview with each file by path, `v` every file in full
-    (after the gutter), `⏎` installing that commit and digest and `esc` dropping it. Like a
-    card, it isn't drawn over a draft and takes no key until it's been on screen 400 ms;
-    `⏎` works only once the form was read to its end and nothing in it is refused. A reply
-    for an earlier `/install`, or after `esc`, is dropped; a refused install leaves nothing
-    armed. The new bots and channels show at once. Tested in `tui::install` (each refusal
-    shown to fail without it) and the footer's "every hinted key acts" test, and driven
-    with `scripts/drive_tui.py` against a throwaway forged: fetched, read, installed, and
-    `#retro` and `retro-bot` in the sidebar. A card or the form settling now redraws the
-    screen, so the footer names `⏎` once it works. The template's words in Forge's lines are
-    one space apart and their wrapped rows hang a column in (tested at every width from 80
-    to 160); forged says a path that isn't ASCII escaped (driven through the CLI and the TUI
-    with an escape sequence and U+202E in a name). The form's rows are laid out once per
-    width and `v`, so a 15 MB template's 311,000 rows scroll at once after `v` (the layout
-    takes a few seconds in a debug build). One `/install` is answered at a time, each
-    told apart by its number.
-  - [x] `p` in `/install`'s form narrows a bot's permissions before installing (ADR 21): it
-    opens the bot's `bot.toml` in your editor (with several bots, by number); forged takes
-    what you save only if nothing but `[permissions]` differs and they let the bot do less
-    as the rules decide (`forge_core::config::narrowed`), and refuses it with every way it
-    widens. The form then shows the bot's permissions against the template's (`−`/`+`), to be
-    read again; a refusal is said at the form's top and `p` opens what you wrote. Installing
-    checks the narrowing again, writes your `bot.toml`, trusts those bytes, and keeps the
-    template's hashes in `forge.lock`. The CLI doesn't narrow. Tested by `config::narrowing`
-    (each widening refused, and every set of up to three rules from a pool decided no more
-    loosely by the rule set than the template's, wherever the check takes it), the
-    scenarios `a_bot_narrowed_before_installing_is_installed_narrowed` and
-    `only_narrowing_is_taken_and_nothing_else`, and `tui::install`; driven with an editor
-    script against a throwaway forged (a widening refused and said, then a narrowing shown
-    `−`/`+`, read and installed). A narrowing the factory couldn't load the template with
-    (a `never` for a server it lacks) is refused the same way, keeping the preview you read.
-    What git says when a fetch or a command fails reaches you with what a screen wouldn't
-    show as it is escaped, cut to 300 characters, since a server writes its `remote:` lines.
-    A template's TOML files are checked for what their strings say once read, not only how
-    they're written (`"\u202e"` is ASCII in the file), keys too, and under `[permissions]`
-    no string holds a line break or a tab, which could start a line that reads as another
-    rule (`template::check_toml`); a narrowed `bot.toml` is checked the same way.
-  - Updating, as ADR 26 (proposed) says: `template.update` (`forge template update <name>
-    [--at <ref>] [--take <file>]…`) sorts each of the template's files by three hashes (the
-    lock's, your copy's, the new commit's): the template's change is taken, yours stays, and a
-    file you both changed stays yours unless you take the template's by name; lines are never
-    merged. It shows every file it writes or removes, a file you both changed with its text at
-    the commit installed (or why that commit can't be read), the bots whose permissions change
-    (`−`/`+`), the automations it switches off and the bots it adds with a setup; applying
-    takes the commit and a digest of all that, your copy and the lock included. Refused: a
-    template not installed, a commit naming another template, a file taken that you didn't
-    both change, a guarded file waiting for your trust, a secret, a result the factory
-    wouldn't load, a link or too many files in your copy, and an apply without the whole
-    commit and its digest. Applying switches off what it adds or changes (an automation whose
-    bot it rewrites too) first, then writes and removes files (and the folders it empties) and
-    `forge.lock`, then trusts or forgets the guarded files; a copy that has the template's
-    changes already is only pinned. Tested by `scenarios/updating.rs`, `template::update`'s
-    tests and `templates::tests`; each refusal and step was shown to fail without its code.
+  - Built (ADR 21): what a template may hold and `forge.lock` (`forge_core::template`); a
+    factory loads `templates/<name>/` with its automations off on every Mac until switched on
+    (`scenarios/templates.rs`); forged reads a template's commit over `https://`, or walled on
+    this Mac (`git/template.rs`); `template.preview|install|list` (`scenarios/installing.rs`),
+    `forge template`, `/install` in the TUI (`tui::install`) with `p` to narrow a bot's
+    permissions (`config::narrowing`); updating, file by file (ADR 26, `template.update`,
+    `scenarios/updating.rs`).
   - Left: `/update` in the TUI (the CLI's only for now).
 - [ ] retro-bot retros and proposals that open the right form
-  - On `draft/m6`, as ADR 25 (proposed) says. Built: a retro is an automation on a card coming
-    into Done (`once_per = "card"`, so once a card), whose `[action] channel` sends its run and
-    what it tells to `#retro` (a channel the factory lacks, one its bot isn't in, or one for a
-    workflow is refused at load, and so is `/remove-bot` of that bot there); the run is told
-    it answers there and given the channel's instructions, and the listing says where. A card
-    automation's run is given the card's story, its runs in Forge's words and its comments, a
-    bot's fenced; a comment keeps its run's taint (schema 36; a bot's comment from before counts
-    as tainted, its run unknown), and taints the run reading it
-    (`automations/story.rs`). Tested by `scenarios/retros.rs`, the load test
-    `a_bot_s_runs_answer_in_a_channel_it_is_in`,
-    `a_bot_an_automation_answers_in_a_channel_stays_in_it`, the store's comment test and
-    `story`'s tests; each refusal and each part was shown to fail without its code.
-  - Left: the starter writing the retro automation (proposed off at first), a workflow
-    finishing as a trigger (M4's box), and proposals: `/new-skill` and `/edit-bot` don't
-    exist, retro-bot has no skills to propose a change to, and what a numbered proposal is and
-    what inviting the bots concerned asks are open (ADR 25, Needs you).
+  - Built (ADR 25): a retro is an automation on a card coming into Done, answering in `#retro`
+    and given the card's story (`automations/story.rs`, `scenarios/retros.rs`).
+  - Left: the starter writing the retro automation (off at first), a finished workflow as a
+    trigger, and proposals: `/new-skill` and `/edit-bot` don't exist, retro-bot has no skills
+    to change, and what a numbered proposal is and what inviting the bots concerned asks are
+    open (ADR 25, under "Needs you").
 - [ ] Usable when: on a fresh repo, a new user goes from `forge` to a working team with a
   glossary in under 20 minutes; `/install` previews everything and lands uncommitted with
   automations off; a retro proposal opens the right form
 
 ## M7: heal-incident with your merge (spec §9.4)
+
+Started on `draft/m7`, whose copy of this file says what's built.
 
 - [ ] Sentry error source, incidents (INC-n), structured incident records
 - [ ] Regression proof check; PR with a human merge; wait for deploy; watch; revert proposal
@@ -851,160 +223,40 @@ On `draft/m5`, stacked on `draft/m4-3` (unmerged): `main` is merged into it once
 
 - [ ] Chaos tests (kill at random step boundaries, no side effect twice) and migration tests
   from every released schema (§18)
-  - Built (2026-12-19, `draft/m6`), the tool path: `survives_kill.rs`'s
-    `chaos::killed_at_seeded_points_no_call_runs_twice` kills forged (SIGKILL) at points a seed
-    picks while a bot makes eight calls, each leaving a mark, and some of them ask you (the test
-    says yes). A kill can take a call before it reaches forged: the session then tells the model
-    it was interrupted, and there's no step and no mark. Kills land just after calls are
-    journaled, inside a call after its mark and before its result, or just after a yes; the
-    gated seeds have each kind. Each time the run comes back (interrupted after a cut command,
-    and resumed; or waiting on an ask, or going on by itself after a yes, and otherwise not)
-    until it ends; then no mark is there twice, a call that finished left its mark once, a call
-    a kill cut shows unknown and isn't run again, each kill inside a call left an unknown step,
-    and no call was asked about twice. Four seeds in the gate; `chaos_soak` (ignored) runs 200
-    more. It fails if forged runs a call it journaled again, forgets a yes after a restart,
-    doesn't mark a cut step unknown, or lets a run that ran a command go on by itself (each
-    tried). The soak found one bug, in the fake `claude`: it saved its session in place, so a
-    kill while saving left an empty file `--resume` couldn't read (now written whole, then
-    renamed, each process its own new file: two of its processes saved one session at once, so
-    the `claude` a killed forged started can still be going when the next forged resumes its
-    session; whether real Claude Code minds is under follow-ups).
-  - The workflow path: `workflow_chaos::a_workflow_killed_at_seeded_points_does_each_step_once`
-    runs four of the developer's steps on a branch, each meant to run a program that leaves a
-    mark in the run's worktree (in about one seed in ten a step makes its neighbour's call too
-    and the last makes none: a kill landed after a step's model had said it was done and before
-    forged saw its run end, so forged resumed the session, as it should not knowing, and the
-    shared script's next turn went to it; the model's requests show it, and the checks hold
-    either way), and kills forged just after a call is journaled, inside a call, just as a
-    step's run completes, or just as the branch takes a step's commit. Kills at a run's
-    completion land before the branch has the step's work (in the gate and one soak, all 139:
-    its files not yet committed, or staged for a commit not yet on the branch), and the gated
-    seeds have one, and each kind of kill. After each restart a step's run cut in a command is
-    interrupted and resumed. At the end each step had one attempt and a run of its own, no
-    commit is on the branch twice, no mark twice, every finished call's mark is in its own
-    step's commit, a call is unknown for each kill inside one, and the run said it was done
-    once. It finds the run's worktree by its branch: by path it found the main checkout wherever
-    the temporary folder's path goes through a link, as macOS's default does (card #30's bot saw
-    that). Three seeds in the gate; `workflow_chaos_soak` (ignored) runs 100 more. It fails if
-    forged runs a journaled call again, doesn't mark a cut call unknown, lets a step's run that
-    ran a command go on by itself, goes on to the next step before the branch has a step's
-    commit, or, after a kill as the branch took one, doesn't see it's there already (each
-    tried). Leaving a step open when its run completed after that look's commits were written
-    guards a race inside one forged (each look after a restart writes its commits afresh):
-    turned off, the test still passes. `a_check_a_kill_cut_off_runs_again_as_the_same_attempt`
-    kills forged while a check's command runs: the check runs again when forged starts, as the
-    same attempt (it fails if a cut-off check starts a new attempt, or isn't run again, which it
-    shows by timing out).
-  - A kill doesn't stop the commands forged started: they go on after it, and the next forged
-    doesn't reap them, though spec §14.1 says it reaps stale process groups at startup
-    (follow-ups; not built). So a call forged marks unknown and doesn't run again still goes on:
-    in the test a cut command's late write was left in the run's worktree after the run said it
-    was done, and in a longer run it could go into a later step's commit. A cut-off check runs
-    again while its first run's command is still going, in the same worktree;
-    `a_killed_forgeds_check_command_is_stopped_when_forged_starts` (ignored) shows it and passes
-    once reaping is built.
-  - Left: reaping (above), and migration tests from every released schema (none is released yet;
-    each migration has its own test in `forge-store/src/migrations.rs`).
+  - Built (`draft/m6`): seeded `kill -9`s of forged on the tool path
+    (`survives_kill.rs`'s `chaos::killed_at_seeded_points_no_call_runs_twice`) and the workflow
+    path (`workflow_chaos::a_workflow_killed_at_seeded_points_does_each_step_once`,
+    `a_check_a_kill_cut_off_runs_again_as_the_same_attempt`); ignored soaks (`chaos_soak`,
+    `workflow_chaos_soak`) run hundreds more seeds.
+  - Left: reaping a killed forged's commands (spec §14.1, under "Needs you");
+    `a_killed_forgeds_check_command_is_stopped_when_forged_starts` (ignored) passes once it's
+    built. Migration tests from every released schema (none is released yet).
 - [ ] Signed and notarized release; `forge upgrade` / `forge rollback` (§22.1)
 - [x] Simpler pages (ADR 27, accepted 2026-12-19; spec §17.1, §17.2): every screen shows the
-  work in words and `v` (`/details` in the chat) shows the details, remembered per screen on
-  this Mac; what you approve and what went wrong never fold; a Settings page (this Mac's
-  display, the factory's settings forged reports, read only); the `git` tab hidden until Git is
-  built. Built by forge-dev's bots from cards, each read and gated before it's taken.
-  - Built (cards #38 to #44; 1a45a2b, d2b56fd, 0f43346, 3a3b1c4, 9f314dd, 666ec15, 9cc978c,
-    e830096): each fold has a test that fails without it, and the 80×24 test draws every changed
-    screen with details off and on. The last review found one thing that mustn't fold and did: a
-    server's address, right where you type its token. It shows now. `scripts/tui_shots.sh`
-    shoots the chat, board, card and runs both ways, and Settings.
-    Card #46 (847ddb3) then took out a details switch that changed nothing (Waiting's: what waits
-    on you never folds) and a line on Files about the Git screen that isn't there yet.
+  work in words and `v` the details; what you approve and what went wrong never fold; a
+  read-only Settings page (cards #38 to #44 and #46: 1a45a2b, d2b56fd, 0f43346, 3a3b1c4,
+  9f314dd, 666ec15, 9cc978c, e830096, 847ddb3)
 - [ ] Docs
-  - The README says what `draft/m6` has (card #36, be33502): its Try-it steps run as written in
-    a throwaway home with the fake `claude` (factory init, project link, `forge say` with
-    `--bots all`), each command in its table matches `forge <command> --help`, and it says which
-    parts rest on proposed ADRs.
-  - A user guide in `docs/guide/` (card #48), for someone who has done the README's Try-it
-    steps: bots (the factory's folder, `bot.toml`, `system.md`, skills, asking in a channel and
-    a bot's chat, memories, models and budgets), asks (rules, the five answers, `never` and
-    policies, factory-file trust, snapshots and `forge git restore`), the board and automations
-    (cards and Ready, each trigger, switching them off and `pause-all`, workflows and their
-    steps), connections (projects, GitHub, MCP servers, secrets, the browser) and trouble
-    (`forge doctor`, the daemon, waiting, failed and interrupted runs, where data and logs are).
-    It says what's built; what isn't (pull requests opened or merged, system steps other than
-    `approve`, error sources, stopping a killed forged's commands) is a line each. Its examples
-    are checked: every `toml` block loads as the factory file its first line names
-    (`crates/forge-core/tests/guide.rs`), every `forge …` line of a `sh` block parses with the
-    CLI's own clap definition (`every_forge_command_in_the_guide_parses` in
-    `crates/forge/src/main.rs`).
-  - Left: whether these are the docs 1.0 needs (yours to say); templates and setups have no
-    page yet; the README again once M4 to M6 are merged.
-  - Followed end to end on 2026-12-20 with the fake `claude`, in a throwaway home: its files
-    and shell commands in order, a card's run, a commit and a card into Done starting bots, a
-    workflow through its gate, a run cut off by `kill -9` and resumed. It left out what a new
-    user trips on, now in it: `factory init` makes no Git repository, no automation starts until
-    `forge.toml` names a host, a workflow's card needs a bot. It also found three faults in
-    Forge. Fixed on card #58 (2a753c2): `forge approval list` hid interrupted runs, and a
-    workflow start ignored its card's project. Fixed on card #60 (cbdd9fa): a run suspended
-    before its session was saved failed on resume. Not walked: the TUI's keys and commands, GitHub, MCP servers and
-    their sign-ins, the login item (`forge daemon install`), the browser, restoring a git
-    snapshot, and the answers besides `once` (their own tests cover them).
+  - The README says what `draft/m6` has (be33502). A user guide in `docs/guide/` (card #48),
+    its examples checked (`crates/forge-core/tests/guide.rs`,
+    `every_forge_command_in_the_guide_parses`), was followed end to end on 2026-12-20.
+  - Left: whether these are the docs 1.0 needs (yours to say); a page for templates and
+    setups; the README again once M4 to M6 are merged; walking the TUI's keys, GitHub, MCP
+    sign-ins, the login item, the browser and a snapshot's restore as the guide says.
 - [ ] Every acceptance criterion in §20 checked, each with the test or demo that shows it
-  - Where each stands (read on `draft/m6`, 2026-12-19; M4 to M6 unmerged). Met: 3 (one load
-    reports every problem, a bad reload degrades the factory: `reports_every_problem_at_once`),
-    6 (`an_ask_shows_in_place_with_its_five_answers`, `never_always_wins`), 7
-    (`every_part_of_a_chain_must_be_allowed`, `refuses_shell_features`), 10 (M2), 11 (M3).
-  - Partly: 1 (the plist is tested and a killed forged resumes, `survives_kill.rs`; nobody has
-    watched launchd bring it back after a reboot, and there's no installer yet); 2 (first launch
-    and setups are tested, `starting.rs`, `setups.rs`, but no starter bot has a `[setup]`); 4
-    (`@bot` then `⏎` is, `a_mention_is_previewed_then_needs_a_second_enter`; a message without a
-    mention reaching product-owner contradicts your 2026-12-15 call, see Needs you); 5 (every
-    run has its authorization; a mention in backticks still asks, Needs you); 8 (a bot's file
-    tools refuse the whole factory checkout, `refused_paths_change_nothing`, and its own changes
-    go through proposals and trust; a command you allow in an interactive run isn't sandboxed
-    and could write there, the accepted risk under Needs you); 9 (a cut-off call is reported,
-    not repeated, `a_call_cut_off_by_a_crash_is_reported_not_repeated`; an unknown outcome is
-    shown on the Runs screen, even among steps that don't fit,
-    `an_unknown_outcome_is_shown_among_steps_that_dont_fit`, and by `forge run show`,
-    `show_names_each_step_whose_outcome_is_unknown`, both from a `RunDetail` built by hand; and
-    `forge run show`'s text (`forge::runs::shown`) from runs a crash left, card #37: after a
-    restart it names the cut step in §7.4's words and the way on,
-    `a_call_cut_off_by_a_crash_is_reported_not_repeated`, and after each real `kill -9` inside a
-    command, `survives_kill::chaos::killed_at_seeded_points_no_call_runs_twice`; the Runs
-    screen's line is still only drawn from one built by hand; the chaos tests above are GA's,
-    and a command a kill cut goes on, as nothing reaps it, spec §14.1); 12 (once per event, the
-    host only, catch-up and the breaker:
-    `review_on_commit_posts_once_for_each_commit_even_after_a_restart`,
-    `a_mac_that_slept_catches_up_once`, `an_automation_that_keeps_failing_switches_itself_off`;
-    two Forge homes on one Mac both count as its host, Needs you, and nothing trips the breaker
-    of an automation that starts a workflow); 13 (build-feature reaches its `pr` step; pushing
-    waits on ADR 14); 15 (a retro after Done, ADR 25; no finished workflow trigger, no proposal
-    forms); 16 (a run's memory, note, card, comment, ask and a pinned file leave the factory's
-    folder and its commits as they were, all of it in the data folder,
-    `nothing_kept_at_runtime_is_written_in_the_factorys_folder`; a clone, with no data folder,
-    loads in a second home with the same bots, channels and skills,
-    `a_clone_of_the_factory_runs_the_same_bots_channels_and_skills`, card #30; and with the
-    factory a folder in its project, as forge-dev is, a workflow an automation starts leaves
-    only its branch in the project,
-    `a_workflow_an_automation_starts_leaves_a_factory_in_its_project_as_committed`, card #35;
-    secrets: `redaction.rs`, `secrets.rs`, but a value a bot writes to a `.env` can probe
-    another, Needs you, and how a command line is shown hides by whole words, above); 17 (the
-    footer's keys act; `every_mode_fits_80_by_24_and_draws_no_color_when_color_is_off` draws
-    every screen, form, ask and the palette at 80×24, in color and under `NO_COLOR`, with no
-    panic, no cell with a color under `NO_COLOR`, and a footer that starts with how to move and
-    shows only keys valid there, in order; what a screen holds at 24 rows is compared with the
-    same app 400 rows tall, details off and on, for those and 14 fuller fixtures, card #47:
-    `at_80_by_24_no_screen_hides_something_without_saying_so` lets a row only the tall one
-    has be said (`12 more`, `· pgdn`, `⋯`) or reached with a movement key the footer shows,
-    and lists what's hidden unsaid today, failing once an entry no longer holds: the chat's
-    older rows, settings' text above a secret being set, Waiting's heading under 30 rows, and
-    the empty chat's
-    hint under first launch; a `more` line covers its whole pane, and no count is checked;
-    the width check catches only a character wider than counted, the buffer being 80 wide; at
-    80 columns the footer drops keys from its end, `esc` on most lists and asks, card #32 on
-    forge-dev); 18 (forge-dev's bots ship cards, each read and gated before it's taken;
-    nothing has gone through build-feature, which needs M5 merged and ADR 14, and nothing can
-    auto-merge yet).
-  - Not met: 14 (no Sentry source, incidents, heal-incident, auto-merge or auto-revert: M7, M8).
+  - Met (read on `draft/m6`, 2026-12-19): 3, 6, 7, 10, 11.
+  - Partly: 1 (nobody has watched launchd bring forged back; no installer yet); 2 (no starter
+    bot has a `[setup]`); 4 (a message without a mention reaching the lead contradicts your
+    2026-12-15 call, under "Needs you"); 5 (a mention in backticks still asks, under "Needs
+    you"); 8 (a command you allow in an interactive run isn't sandboxed, the accepted risk);
+    9 (a command a kill cut goes on, as nothing reaps it; the Runs screen's unknown-outcome line
+    is tested only from a run built by hand); 12 (two Forge homes on one Mac both count as its
+    host; nothing trips a workflow automation's breaker); 13 (pushing waits on ADR 14); 15 (no
+    finished-workflow trigger, no proposal forms); 16 (a `.env` value a bot writes can probe
+    another, under "Needs you"); 17 (`at_80_by_24_no_screen_hides_something_without_saying_so`
+    lists what 24 rows still hide unsaid; at 80 columns the footer drops keys, card #32); 18
+    (nothing has gone through build-feature, and nothing can auto-merge yet).
+  - Not met: 14 (M7, M8).
 
 ## Nice to have, after 1.0
 
@@ -1023,7 +275,6 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   - *To settle:* whether a plugin and a template are one thing, whether pages belong in it, and
     how far a plugin by a stranger may change what Forge does, since it must never loosen
     what bots may do.
-
 - **An insights page** (Onur, 2026-12-16): the tokens spent, and other metrics. The spec has a
   `usage.summary` call for it (§14) but no page. *To settle:* which numbers, and over what time
   (per bot, run, day).
