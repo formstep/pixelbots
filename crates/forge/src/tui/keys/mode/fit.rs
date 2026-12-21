@@ -63,11 +63,6 @@ const HIDDEN: &[(&str, Details, &str)] = &[
         "the settings above the secret scroll out unsaid while its value is typed",
     ),
     (
-        "deleting a secret",
-        Details::Both,
-        "the settings above the secret scroll out unsaid while the delete waits for y",
-    ),
-    (
         "in the settings, changing the sidebar's width",
         Details::Both,
         "the rest of the settings stay out of view while the width is changed; ⏎ or esc \

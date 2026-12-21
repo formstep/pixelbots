@@ -1,8 +1,8 @@
 //! A bot's Memory tab (spec §5.3, §17.2): the notes the bot saved, and
 //! yours, to read, edit, delete and prune. It opens from the bot's chat
 //! (`tab` there, or `/memory`) and holds the keys like a list: arrows pick
-//! a memory, `e` edits it in your editor, `a` writes a new one, `d` then
-//! `y` deletes it, `u` lists the least used first, and `tab` or `esc` go
+//! a memory, `e` edits it in your editor, `a` writes a new one, `d`
+//! deletes it once you say `y`, `u` lists the least used first, and `tab` or `esc` go
 //! back to the chat. A memory marked `!` was saved after its run read
 //! untrusted content.
 //!
@@ -10,7 +10,6 @@
 //! never moves the keys onto another.
 
 use crate::tui::app::{App, Editing, Effect, Focus, Request, Screen};
-use crate::tui::keys::held;
 use forge_proto::{MemoryInfo, MemoryList};
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
@@ -25,9 +24,6 @@ pub struct MemoryTab {
     pub selected: Option<i64>,
     /// Whether the least used are listed first, to prune.
     pub least_used: bool,
-    /// The memory `d` asked to delete: `y` deletes it, any other key keeps
-    /// it.
-    pub deleting: Option<i64>,
 }
 
 /// A call to forged for the Memory tab.
@@ -96,7 +92,6 @@ impl App {
                 ..MemoryTab::default()
             };
         }
-        self.memory.deleting = None;
         let mut effects = self.show(Screen::Memory, Focus::Within);
         effects.push(self.memory.load());
         effects
@@ -118,12 +113,6 @@ impl App {
 
     /// A key on the Memory tab.
     pub(super) fn memory_key(&mut self, key: KeyEvent) -> Vec<Effect> {
-        if let Some(id) = self.memory.deleting.take() {
-            if key.code == KeyCode::Char('y') && !held(key) {
-                return vec![Effect::Request(Request::Memory(MemoryCall::Delete(id)))];
-            }
-            return Vec::new();
-        }
         let current = self.memory.current().cloned();
         match key.code {
             KeyCode::Up | KeyCode::Char('k') => self.pick_memory(-1),
@@ -147,7 +136,11 @@ impl App {
                     text: String::new(),
                 }))];
             }
-            KeyCode::Char('d') => self.memory.deleting = current.map(|m| m.id),
+            KeyCode::Char('d') => {
+                if let Some(m) = current {
+                    self.warn_of_memory(&m);
+                }
+            }
             KeyCode::Char('u') => {
                 self.memory.least_used = !self.memory.least_used;
                 self.memory.selected = None;
@@ -256,9 +249,9 @@ pub(crate) mod tests {
         );
         // `d` asks; only `y` deletes.
         assert_eq!(press(&mut app, KeyCode::Char('d')), []);
-        assert_eq!(app.memory.deleting, Some(2));
+        assert!(app.dialog.is_some());
         assert_eq!(press(&mut app, KeyCode::Char('n')), []);
-        assert_eq!(app.memory.deleting, None);
+        assert_eq!(app.dialog, None);
         press(&mut app, KeyCode::Char('d'));
         assert_eq!(
             press(&mut app, KeyCode::Char('y')),

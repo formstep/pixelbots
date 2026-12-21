@@ -15,7 +15,7 @@ use super::rows::Row;
 use super::settings::{EDGE, Page, Value};
 use super::text::clock;
 use crate::tui::app::{App, Screen};
-use crate::tui::secrets::{Item, SecretCall, connectable};
+use crate::tui::secrets::{Item, connectable};
 use crate::tui::settings::lines::Line;
 use forge::text::clean;
 use forge_proto::{McpConnect, McpServerInfo, SecretInfo};
@@ -174,11 +174,6 @@ fn detail(page: &Page, app: &App, t: &Theme, s: &SecretInfo) -> Vec<Row> {
             ],
         ));
     }
-    if matches!(&app.secrets.deleting, Some(SecretCall::Delete(name)) if *name == s.name) {
-        rows.push(Row::blank());
-        let asked = format!("Delete this Mac's value for {}?", clean(&s.name));
-        rows.extend(page.said(&asked, t.strong));
-    }
     rows
 }
 
@@ -217,11 +212,6 @@ fn server_detail(page: &Page, app: &App, t: &Theme, s: &McpServerInfo) -> Vec<Ro
                 Span::styled("▏", t.accent),
             ],
         ));
-    }
-    if matches!(&app.secrets.deleting, Some(SecretCall::Disconnect(id)) if *id == s.id) {
-        rows.push(Row::blank());
-        let asked = format!("Disconnect {} on this Mac?", clean(&s.id));
-        rows.extend(page.said(&asked, t.strong));
     }
     rows
 }

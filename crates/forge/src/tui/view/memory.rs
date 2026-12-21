@@ -94,7 +94,7 @@ pub(super) fn memory(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
         return;
     };
     let level = app.details.level(Screen::Memory);
-    let full = detail(app, t, selected, width, level);
+    let full = detail(t, selected, width, level);
     let height = usize::from(inner.height);
     let left = height.saturating_sub(rows.len() + 1 + full.len()).max(1);
     let all = &list.memories;
@@ -169,10 +169,9 @@ fn yours(m: &MemoryInfo) -> Option<&'static str> {
     }
 }
 
-/// The selected memory in full: its text, whether it's yours, what its `!`
-/// means, and a delete waiting for `y`; with details, its id, run, tags and
-/// use too.
-fn detail(app: &App, t: &Theme, m: &MemoryInfo, width: usize, level: Level) -> Vec<Row> {
+/// The selected memory in full: its text, whether it's yours and what its
+/// `!` means; with details, its id, run, tags and use too.
+fn detail(t: &Theme, m: &MemoryInfo, width: usize, level: Level) -> Vec<Row> {
     let mut rows: Vec<Row> = Vec::new();
     let mut text = Vec::new();
     for line in m.text.lines() {
@@ -209,19 +208,6 @@ fn detail(app: &App, t: &Theme, m: &MemoryInfo, width: usize, level: Level) -> V
             .into_iter()
             .map(|l| Row::text(PAD, l, t.accent)),
         );
-    }
-    if app.memory.deleting == Some(m.id) {
-        rows.push(Row::text(
-            PAD,
-            tail_cut(
-                &format!(
-                    "Delete memory {}? y deletes it; any other key keeps it.",
-                    m.id
-                ),
-                width,
-            ),
-            t.strong,
-        ));
     }
     rows
 }
@@ -277,20 +263,14 @@ mod tests {
         app.switch_details();
 
         press(&mut app, KeyCode::Down);
-        press(&mut app, KeyCode::Char('d'));
         let shot = screen(&app, 100, 24);
-        for said in [
-            "! Saved after its run read untrusted content",
-            "Delete memory 2? y deletes it; any other key keeps it.",
-            "y delete it",
-        ] {
-            assert!(shot.contains(said), "{said}:\n{shot}");
-        }
+        let said = "! Saved after its run read untrusted content";
+        assert!(shot.contains(said), "{shot}");
         // What its mark means never folds.
         assert!(!app.details.shows(Screen::Memory));
         // Small, the list and the selected one still fit.
         let shot = screen(&app, 60, 16);
-        assert!(shot.contains("Delete memory 2?"), "{shot}");
+        assert!(shot.contains("! Saved after its run"), "{shot}");
     }
 
     /// Without its details a memory still says whether you wrote or edited

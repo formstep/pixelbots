@@ -8,13 +8,12 @@
 //! `⏎` (or `s`) sets or replaces the selected secret's value, typed on one
 //! line that shows a dot for each character; `⏎` keeps it and `esc` drops
 //! it. On a server, `⏎` connects it: you sign in, in your browser, or type
-//! its token or each of its keys the same way. `d` then `y` deletes this Mac's value,
-//! or disconnects the server. A value is never shown, and the page never
+//! its token or each of its keys the same way. `d` deletes this Mac's value,
+//! or disconnects the server, once you say `y`. A value is never shown, and the page never
 //! holds one after it's sent: it goes to forged and nowhere else (not to
 //! your editor, which would write it to a file).
 
 use crate::tui::app::{App, Effect, Focus, Request, Screen};
-use crate::tui::keys::held;
 use crate::tui::settings::lines::Line;
 use forge_proto::{McpConnect, McpServerInfo, SecretInfo};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -54,9 +53,6 @@ pub struct SecretsPage {
     pub servers: Vec<McpServerInfo>,
     /// A value being typed for a secret or a server.
     pub entering: Option<Entry>,
-    /// What `d` asked: deleting a secret's value or disconnecting a
-    /// server, sent on `y`; any other key keeps it.
-    pub deleting: Option<SecretCall>,
     /// The server `/connect` named, to connect once the page is listed.
     pub connecting: Option<String>,
 }
@@ -139,11 +135,6 @@ impl SecretsPage {
             Line::Server(id) => self.servers.iter().find(|s| s.id == *id).map(Item::Server),
             _ => None,
         }
-    }
-
-    /// Whether a value is being typed or a delete waits for `y`.
-    pub fn entering(&self) -> bool {
-        self.entering.is_some() || self.deleting.is_some()
     }
 
     /// Text pasted while a value is typed: all of it is the value's,
@@ -238,17 +229,11 @@ impl App {
         Vec::new()
     }
 
-    /// A key while a value is typed or a delete waits for `y`, which takes
-    /// it whatever it is; `None` while neither does.
+    /// A key while a value is typed, which takes it whatever it is; `None`
+    /// while none is.
     pub(in crate::tui) fn secrets_entering_key(&mut self, key: KeyEvent) -> Option<Vec<Effect>> {
-        if let Some(entry) = self.secrets.entering.take() {
-            return Some(self.entry_key(entry, key));
-        }
-        let call = self.secrets.deleting.take()?;
-        if key.code == KeyCode::Char('y') && !held(key) {
-            return Some(vec![Effect::Request(Request::Secrets(call))]);
-        }
-        Some(Vec::new())
+        let entry = self.secrets.entering.take()?;
+        Some(self.entry_key(entry, key))
     }
 
     /// `⏎` or `s` on the secret or server `line` names: type a secret's
@@ -274,13 +259,17 @@ impl App {
     /// `d` on the secret or server `line` names: ask to delete a value set
     /// here, or to disconnect a server connected here.
     pub(in crate::tui) fn ask_to_delete(&mut self, line: &Line) {
-        self.secrets.deleting = match self.secrets.find(line) {
-            Some(Item::Secret(s)) if s.set => Some(SecretCall::Delete(s.name.clone())),
-            Some(Item::Server(s)) if s.connected && connectable(s) => {
-                Some(SecretCall::Disconnect(s.id.clone()))
+        match self.secrets.find(line) {
+            Some(Item::Secret(s)) if s.set => {
+                let name = s.name.clone();
+                self.warn_of_secret(&name);
             }
-            _ => return,
-        };
+            Some(Item::Server(s)) if s.connected && connectable(s) => {
+                let server = s.clone();
+                self.warn_of_server(&server);
+            }
+            _ => {}
+        }
     }
 
     /// A key while a value is typed: every character is part of it, `⏎`
@@ -466,7 +455,7 @@ pub(crate) mod tests {
         press(&mut app, KeyCode::Char('s'));
         let key = "-----BEGIN KEY-----\nsdyk\n-----END KEY-----\n";
         assert!(app.paste(key).is_empty(), "nothing sent, nothing deleted");
-        assert!(app.secrets.deleting.is_none());
+        assert!(app.dialog.is_none());
         assert_eq!(
             press(&mut app, KeyCode::Enter),
             vec![Effect::Request(Request::Secrets(SecretCall::Set {
@@ -479,7 +468,7 @@ pub(crate) mod tests {
         press(&mut app, KeyCode::Char('s'));
         press(&mut app, KeyCode::Esc);
         assert!(app.paste("dy!ls\n").is_empty());
-        assert!(app.secrets.deleting.is_none() && app.secrets.entering.is_none());
+        assert!(app.dialog.is_none() && app.secrets.entering.is_none());
         assert_eq!(app.screen, Screen::Settings);
         assert!(app.composer.is_empty());
         // In the composer it's text, sent only on ⏎.
@@ -508,10 +497,7 @@ pub(crate) mod tests {
     fn only_a_value_set_here_can_be_deleted_and_only_after_y() {
         let mut app = on_secrets();
         press(&mut app, KeyCode::Char('d'));
-        assert!(
-            app.secrets.deleting.is_none(),
-            "DATABASE_URL isn't set here"
-        );
+        assert!(app.dialog.is_none(), "DATABASE_URL isn't set here");
         press(&mut app, KeyCode::Down);
         press(&mut app, KeyCode::Char('d'));
         assert!(press(&mut app, KeyCode::Char('x')).is_empty(), "kept");
@@ -571,7 +557,7 @@ pub(crate) mod tests {
         let shown = screen(&app, 80, 24);
         assert!(shown.contains("https://github.example/mcp"), "{shown}");
         press(&mut app, KeyCode::Char('s'));
-        assert!(app.secrets.entering(), "s takes its token");
+        assert!(app.secrets.entering.is_some(), "s takes its token");
         typed(&mut app, "ghp_1");
         let shown = screen(&app, 80, 24);
         let address = shown.find("https://github.example/mcp");
@@ -713,7 +699,7 @@ pub(crate) mod tests {
         }
         press(&mut app, KeyCode::Char('d'));
         assert!(press(&mut app, KeyCode::Char('n')).is_empty(), "kept");
-        assert!(app.secrets.deleting.is_none());
+        assert!(app.dialog.is_none());
         press(&mut app, KeyCode::Char('d'));
         assert_eq!(
             press(&mut app, KeyCode::Char('y')),
@@ -723,6 +709,6 @@ pub(crate) mod tests {
         );
         press(&mut app, KeyCode::Up);
         press(&mut app, KeyCode::Char('d'));
-        assert!(app.secrets.deleting.is_none(), "db isn't connected");
+        assert!(app.dialog.is_none(), "db isn't connected");
     }
 }

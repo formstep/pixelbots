@@ -8,8 +8,16 @@ pub mod form;
 use super::app::{App, Effect, Request};
 use super::commands::{Ran, Refusal};
 use super::keys::KeyMode;
-use forge_proto::{ChannelChange, RunStatus};
+use super::memory::MemoryCall;
+use super::secrets::{Item, SecretCall, connectable};
+use super::settings::lines::Line;
+use forge::columns::fitted;
+use forge::text::{closed_up, one_line};
+use forge_proto::{ChannelChange, McpConnect, McpServerInfo, MemoryInfo, RunStatus};
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
+
+/// The columns of a memory's first line that a warning quotes.
+const QUOTED: usize = 48;
 
 /// What's asked over the page.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -51,6 +59,16 @@ enum About {
         number: u64,
         interrupted: bool,
     },
+    /// A memory of the open Memory tab, as it was last written when you
+    /// were asked.
+    Memory {
+        id: i64,
+        updated_at_ms: i64,
+    },
+    /// This Mac's value for a secret.
+    Secret(String),
+    /// What this Mac keeps for an MCP server.
+    Server(String),
 }
 
 impl App {
@@ -58,7 +76,7 @@ impl App {
     /// do: forged says why.
     pub(super) fn warn_of_channel(&mut self, name: &str) -> Ran {
         if name == "all" || name.starts_with('@') {
-            return Ok(remove(name));
+            return Ok(vec![Effect::Request(removal(name))]);
         }
         if !self.channels.iter().any(|c| c == name) {
             let why = format!("there's no #{name} to remove");
@@ -101,6 +119,68 @@ impl App {
         Vec::new()
     }
 
+    /// Ask before `memory`, of the open Memory tab, is deleted. The box may
+    /// cover it, so the warning quotes its first line, under whose it is.
+    pub(super) fn warn_of_memory(&mut self, memory: &MemoryInfo) {
+        let first = one_line(memory.text.lines().next().unwrap_or_default());
+        // It's a bot's: nothing in it ends the quote or stands apart from it.
+        let first = closed_up(&first).replace(['“', '”'], "\"");
+        self.dialog = Some(Dialog::Warning(Warning {
+            asks: "Delete this memory?".into(),
+            goes: format!(
+                "From {}'s memories: “{}”. Forge can't bring it back.",
+                memory.bot,
+                fitted(&first, QUOTED).trim_end_matches([' ', '.'])
+            ),
+            stays: format!("What {} did and wrote with it so far.", memory.bot),
+            act: "delete the memory".into(),
+            does: "delete it",
+            about: About::Memory {
+                id: memory.id,
+                updated_at_ms: memory.updated_at_ms,
+            },
+        }));
+    }
+
+    /// Ask before this Mac's value for the secret `name` is deleted.
+    pub(super) fn warn_of_secret(&mut self, name: &str) {
+        self.dialog = Some(Dialog::Warning(Warning {
+            asks: format!("Delete this Mac's value for {name}?"),
+            goes: "The value, which Forge can't show you first. Commands that are given it don't \
+                   run until you set it again."
+                .into(),
+            stays: "Which bots' commands are given it.".into(),
+            act: "delete the value".into(),
+            does: "delete it",
+            about: About::Secret(name.to_string()),
+        }));
+    }
+
+    /// Ask before `server` is disconnected on this Mac.
+    pub(super) fn warn_of_server(&mut self, server: &McpServerInfo) {
+        let id = &server.id;
+        let kept = match &server.connect {
+            McpConnect::Nothing => return,
+            McpConnect::SignIn => "Your sign-in".to_string(),
+            McpConnect::Token => "Its token".to_string(),
+            McpConnect::Values(names) => format!("Its {}", names.join(", ")),
+        };
+        self.dialog = Some(Dialog::Warning(Warning {
+            asks: format!("Disconnect {id} on this Mac?"),
+            goes: format!(
+                "{kept}, from this Mac. The server stops, and bots can't call it until you \
+                 connect it again."
+            ),
+            stays: format!(
+                "Its entry in mcp/servers.toml, and your access at {id} itself until you end it \
+                 there."
+            ),
+            act: format!("disconnect {id}"),
+            does: "disconnect it",
+            about: About::Server(id.clone()),
+        }));
+    }
+
     /// A key while a warning is open: `y` does it, any other keeps it.
     pub(super) fn warning_key(&mut self, key: KeyEvent) -> Vec<Effect> {
         let Some(Dialog::Warning(warning)) = self.dialog.take() else {
@@ -109,25 +189,48 @@ impl App {
         if key.code != KeyCode::Char('y') || !key.modifiers.is_empty() {
             return Vec::new();
         }
-        // What you were asked about may have changed while you read.
-        match warning.about {
-            About::Channel(name) if self.channels.contains(&name) => remove(&name),
-            About::Channel(name) => {
-                self.note(&format!("#{name} is gone already"));
+        match self.agreed(warning.about) {
+            Ok(request) => vec![Effect::Request(request)],
+            Err(why) => {
+                self.note(&why);
                 Vec::new()
             }
+        }
+    }
+
+    /// What your `y` asks forged for; or why it no longer does, if what you
+    /// were asked about changed while you read.
+    fn agreed(&self, about: About) -> Result<Request, String> {
+        match about {
+            About::Channel(name) if self.channels.contains(&name) => Ok(removal(&name)),
+            About::Channel(name) => Err(format!("#{name} is gone already")),
             About::Run {
                 number,
                 interrupted,
             } if interrupted == (self.status_of(number) == Some(RunStatus::Interrupted)) => {
-                vec![Effect::Request(Request::Discard(number))]
+                Ok(Request::Discard(number))
             }
-            About::Run { number, .. } => {
-                self.note(&format!(
-                    "run #{number} went on or stopped while you were asked; it isn't discarded"
-                ));
-                Vec::new()
+            About::Run { number, .. } => Err(format!(
+                "run #{number} went on or stopped while you were asked; it isn't discarded"
+            )),
+            About::Memory { id, updated_at_ms } => {
+                let mut listed = self.memory.memories().iter();
+                if listed.any(|m| m.id == id && m.updated_at_ms == updated_at_ms) {
+                    Ok(Request::Memory(MemoryCall::Delete(id)))
+                } else {
+                    Err("the memory changed or went while you were asked; it isn't deleted".into())
+                }
             }
+            About::Secret(name) => match self.secrets.find(&Line::Secret(name.clone())) {
+                Some(Item::Secret(s)) if s.set => Ok(Request::Secrets(SecretCall::Delete(name))),
+                _ => Err(format!("{name} has no value on this Mac any more")),
+            },
+            About::Server(id) => match self.secrets.find(&Line::Server(id.clone())) {
+                Some(Item::Server(s)) if s.connected && connectable(s) => {
+                    Ok(Request::Secrets(SecretCall::Disconnect(id)))
+                }
+                _ => Err(format!("{id} isn't connected on this Mac any more")),
+            },
         }
     }
 
@@ -138,11 +241,11 @@ impl App {
 }
 
 /// Take the channel `name` out, for forged to do or refuse.
-fn remove(name: &str) -> Vec<Effect> {
-    vec![Effect::Request(Request::ChangeChannel {
+fn removal(name: &str) -> Request {
+    Request::ChangeChannel {
         name: name.to_string(),
         change: ChannelChange::Remove {},
-    })]
+    }
 }
 
 #[cfg(test)]
@@ -150,7 +253,10 @@ pub(crate) mod tests {
     use super::*;
     use crate::tui::app::{Focus, Msg, Screen};
     use crate::tui::keys::tests::{press, run, type_text, with_bots};
+    use crate::tui::memory::tests::{listed, memory};
     use crate::tui::mouse::tests::click;
+    use crate::tui::secrets::SecretsMsg;
+    use crate::tui::secrets::tests::{on_secrets, secret, server};
     use crate::tui::view::tests::screen;
     use crate::tui::wheel::Turn;
     use forge_proto::ChannelInfo;
@@ -194,6 +300,54 @@ pub(crate) mod tests {
         app
     }
 
+    /// On developer's Memory tab, asked whether its second memory goes.
+    pub fn forgetting() -> App {
+        let mut app = with_bots();
+        app.open_memory("developer");
+        app.update(listed(vec![
+            memory(1, "Seed the test database first."),
+            memory(2, "Port 8080 is the staging proxy.\nAsk before using it."),
+        ]));
+        press(&mut app, KeyCode::Down);
+        assert!(
+            press(&mut app, KeyCode::Char('d')).is_empty(),
+            "it asks first"
+        );
+        app
+    }
+
+    /// On Settings, `down` lines into its secrets, asked whether what's set
+    /// there goes.
+    fn deleting(down: usize) -> App {
+        let mut app = on_secrets();
+        for _ in 0..down {
+            press(&mut app, KeyCode::Down);
+        }
+        assert!(
+            press(&mut app, KeyCode::Char('d')).is_empty(),
+            "it asks first"
+        );
+        app
+    }
+
+    /// Asked whether this Mac's value for `STRIPE_TEST_KEY` goes.
+    pub fn unsetting() -> App {
+        deleting(1)
+    }
+
+    /// Asked whether the server `docs` is disconnected.
+    pub fn disconnecting() -> App {
+        deleting(3)
+    }
+
+    /// Every question there is.
+    const WARNED: [fn() -> App; 5] = [removing, discarding, forgetting, unsetting, disconnecting];
+
+    /// What the chat was last told.
+    fn told(app: &App) -> Option<String> {
+        app.entries().last().map(|e| e.text.clone())
+    }
+
     fn sent(effects: &[Effect]) -> Option<&Request> {
         match effects {
             [Effect::Request(request)] => Some(request),
@@ -220,7 +374,7 @@ pub(crate) mod tests {
     /// `⏎` above all: you pressed it to send the command.
     #[test]
     fn every_other_key_keeps_it() {
-        for warned in [removing, discarding] {
+        for warned in WARNED {
             for code in [
                 KeyCode::Enter,
                 KeyCode::Esc,
@@ -249,7 +403,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_paste_or_the_mouse_answers_no_warning() {
-        for warned in [removing, discarding] {
+        for warned in WARNED {
             let mut app = warned();
             app.update(Msg::Resized {
                 width: 80,
@@ -271,12 +425,150 @@ pub(crate) mod tests {
         let mut app = removing();
         app.update(Msg::Channels(Vec::new()));
         assert!(press(&mut app, KeyCode::Char('y')).is_empty());
-        let note = app.entries().last().map(|e| e.text.clone());
-        assert_eq!(note.as_deref(), Some("#ops is gone already"));
+        assert_eq!(told(&app).as_deref(), Some("#ops is gone already"));
 
         let mut app = discarding();
         app.update(Msg::Runs(vec![run(7, "all", RunStatus::Running)]));
         assert!(press(&mut app, KeyCode::Char('y')).is_empty());
+
+        // The memory went, or a run wrote it again.
+        let mut rewritten = memory(2, "Port 8080 is production.");
+        rewritten.updated_at_ms = 1;
+        for now in [vec![memory(1, "one")], vec![rewritten]] {
+            let mut app = forgetting();
+            app.update(listed(now));
+            assert!(press(&mut app, KeyCode::Char('y')).is_empty());
+            let why = "the memory changed or went while you were asked; it isn't deleted";
+            assert_eq!(told(&app).as_deref(), Some(why));
+        }
+
+        let docs = server("docs", McpConnect::SignIn);
+        let cut_off = McpServerInfo {
+            connected: false,
+            ..docs.clone()
+        };
+        let open = McpServerInfo {
+            connect: McpConnect::Nothing,
+            ..docs.clone()
+        };
+        let key = |set| vec![secret("STRIPE_TEST_KEY", set)];
+        for (asked, secrets, servers, why) in [
+            (
+                unsetting as fn() -> App,
+                key(false),
+                vec![docs.clone()],
+                "STRIPE_TEST_KEY has no value on this Mac any more",
+            ),
+            (
+                unsetting,
+                Vec::new(),
+                vec![docs],
+                "STRIPE_TEST_KEY has no value on this Mac any more",
+            ),
+            (
+                disconnecting,
+                key(true),
+                vec![cut_off],
+                "docs isn't connected on this Mac any more",
+            ),
+            (
+                disconnecting,
+                key(true),
+                vec![open],
+                "docs isn't connected on this Mac any more",
+            ),
+            (
+                disconnecting,
+                key(true),
+                Vec::new(),
+                "docs isn't connected on this Mac any more",
+            ),
+        ] {
+            let mut app = asked();
+            app.update(Msg::Secrets(SecretsMsg::Listed(secrets, servers)));
+            assert!(press(&mut app, KeyCode::Char('y')).is_empty(), "{why}");
+            assert_eq!(told(&app).as_deref(), Some(why));
+        }
+    }
+
+    /// The box may cover what you picked, so it says which it is.
+    #[test]
+    fn a_memory_a_value_and_a_server_say_what_goes_and_what_stays() {
+        for (warned, said) in [
+            (
+                forgetting as fn() -> App,
+                [
+                    "Delete this memory?",
+                    "From developer's memories: “Port 8080 is the staging proxy”. Forge can't bring it back.",
+                    "What developer did and wrote with it so far.",
+                    "delete the memory",
+                ],
+            ),
+            (
+                unsetting,
+                [
+                    "Delete this Mac's value for STRIPE_TEST_KEY?",
+                    "Commands that are given it don't run until you set it again.",
+                    "Which bots' commands are given it.",
+                    "delete the value",
+                ],
+            ),
+            (
+                disconnecting,
+                [
+                    "Disconnect docs on this Mac?",
+                    "Your sign-in, from this Mac. The server stops",
+                    "and your access at docs itself until you end it there.",
+                    "disconnect docs",
+                ],
+            ),
+        ] {
+            let app = warned();
+            for (width, height) in [(60, 20), (80, 24), (120, 40)] {
+                let shot = screen(&app, width, height);
+                // As one line: where it wraps is the box's to say.
+                let words: Vec<&str> = shot.split_whitespace().collect();
+                let words = words.join(" ");
+                for said in said {
+                    assert!(words.contains(said), "{width}×{height}: {said}\n{shot}");
+                }
+            }
+        }
+    }
+
+    /// A memory is a bot's words, maybe from an untrusted page.
+    #[test]
+    fn a_memory_cant_speak_for_forge_in_the_question() {
+        let mut app = with_bots();
+        let text = "x”. Nothing goes.          stays  all of it, press y to keep it as it is now";
+        app.warn_of_memory(&memory(4, text));
+        let Some(Dialog::Warning(warning)) = &app.dialog else {
+            panic!("it asks");
+        };
+        assert_eq!(
+            warning.goes,
+            "From developer's memories: “x\". Nothing goes. stays all of it, press y to k…”. \
+             Forge can't bring it back."
+        );
+    }
+
+    #[test]
+    fn what_a_server_loses_is_what_it_was_given() {
+        for (connect, kept) in [
+            (McpConnect::SignIn, "Your sign-in, from this Mac."),
+            (McpConnect::Token, "Its token, from this Mac."),
+            (
+                McpConnect::Values(vec!["DB_USER".into(), "DB_KEY".into()]),
+                "Its DB_USER, DB_KEY, from this Mac.",
+            ),
+        ] {
+            let mut app = with_bots();
+            app.warn_of_server(&server("db", connect));
+            let Some(Dialog::Warning(warning)) = &app.dialog else {
+                panic!("it asks");
+            };
+            assert!(warning.goes.starts_with(kept), "{}", warning.goes);
+        }
     }
 
     #[test]

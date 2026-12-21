@@ -32,9 +32,9 @@ pub enum KeyMode {
     Navigating(Screen),
     /// In a screen's own list: letters act on what's selected.
     Within(Screen),
-    /// In a screen's own list, writing or confirming: a board prompt, the
-    /// log's search, a memory's delete waiting for `y`, the sidebar's
-    /// width being changed. Letters are text or the answer, or nothing.
+    /// In a screen's own list, writing or changing: a board prompt, the
+    /// log's search, a secret's value, the sidebar's width. Letters are
+    /// text, or nothing.
     Entering(Screen),
 }
 
@@ -94,14 +94,13 @@ impl App {
         }
     }
 
-    /// Whether the screen's list is writing or confirming something.
+    /// Whether the screen's list is writing or changing something.
     fn entering(&self) -> bool {
         match self.screen {
             Screen::Board => self.board.prompt.is_some(),
             Screen::Runs => self.runs_tab == RunsTab::Log && self.log.typing.is_some(),
-            Screen::Memory => self.memory.deleting.is_some(),
-            Screen::Settings => self.secrets.entering() || self.settings.resizing.is_some(),
-            Screen::Chat | Screen::Waiting | Screen::Files => false,
+            Screen::Settings => self.secrets.entering.is_some() || self.settings.resizing.is_some(),
+            Screen::Chat | Screen::Waiting | Screen::Files | Screen::Memory => false,
         }
     }
 }
@@ -352,6 +351,12 @@ mod tests {
     pub(super) const FIXTURES: &[Fixture] = &[
         ("a warning", crate::tui::dialog::tests::removing),
         ("a warning on runs", crate::tui::dialog::tests::discarding),
+        ("deleting a memory", crate::tui::dialog::tests::forgetting),
+        ("deleting a secret", crate::tui::dialog::tests::unsetting),
+        (
+            "disconnecting a server",
+            crate::tui::dialog::tests::disconnecting,
+        ),
         ("a form, writing", crate::tui::dialog::form::tests::writing),
         ("a form, ticking", crate::tui::dialog::form::tests::ticking),
         ("a form, picking", crate::tui::dialog::form::tests::picking),
@@ -479,11 +484,6 @@ mod tests {
             app
         }),
         ("in a bot's memory", memories),
-        ("deleting a memory", || {
-            let mut app = memories();
-            press(&mut app, KeyCode::Char('d'));
-            app
-        }),
         ("on the settings' secrets", on_secrets),
         ("on a secret set here", || {
             let mut app = on_secrets();
@@ -494,12 +494,6 @@ mod tests {
             let mut app = on_secrets();
             press(&mut app, KeyCode::Char('s'));
             type_text(&mut app, "x");
-            app
-        }),
-        ("deleting a secret", || {
-            let mut app = on_secrets();
-            press(&mut app, KeyCode::Down);
-            press(&mut app, KeyCode::Char('d'));
             app
         }),
         ("in the settings", on_settings),
@@ -765,6 +759,7 @@ mod tests {
             "deleting a memory",
             "typing a secret's value",
             "deleting a secret",
+            "disconnecting a server",
             "editing an ask's command",
             "a permission ask",
             "no factory yet",
@@ -818,12 +813,7 @@ mod tests {
         ] {
             assert!(modes.contains(&KeyMode::Within(screen)), "{screen:?}");
         }
-        for screen in [
-            Screen::Board,
-            Screen::Runs,
-            Screen::Memory,
-            Screen::Settings,
-        ] {
+        for screen in [Screen::Board, Screen::Runs, Screen::Settings] {
             assert!(modes.contains(&KeyMode::Entering(screen)), "{screen:?}");
         }
     }

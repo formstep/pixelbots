@@ -779,7 +779,8 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   - §17.3, after the table: "What can't be undone asks first, in a box over the page: what goes, what
     stays, `y` for yes and any other key for no. `⏎`, a paste and the mouse never say yes." You asked
     for it on 2026-12-21. `/remove-channel` and discarding a run (`d`, `/discard`: it deletes the
-    worktree the run had, with changes it hadn't committed) ask now; a memory and a secret already did.
+    worktree the run had, with changes it hadn't committed) ask now, and deleting a memory or a secret's
+    value and disconnecting a server ask in the same box; they asked on their own line before.
   - §6.4, after "it never guesses a run": "A command sent without words it needs opens its form over the
     page, with what you typed filled in: a field for each word that's yours, a list to pick from for
     each the command offers. `⏎` acts on the line you're on: it leaves a field, picks or ticks a

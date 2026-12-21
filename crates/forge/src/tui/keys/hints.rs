@@ -190,11 +190,8 @@ fn navigating(screen: Screen, bot_chat: bool) -> Vec<Hint> {
     fixed(&keys)
 }
 
-/// On a bot's Memory tab: a delete waits for `y`.
+/// On a bot's Memory tab.
 fn memory(app: &App) -> Vec<Hint> {
-    if app.memory.deleting.is_some() {
-        return fixed(&[("y", "delete it"), ("any other key", "keep it")]);
-    }
     let order = if app.memory.least_used {
         "newest first"
     } else {
@@ -211,16 +208,13 @@ fn memory(app: &App) -> Vec<Hint> {
 /// On the Settings screen: `⏎` acts on the selected line, and the footer
 /// says how; `d` deletes a secret's value, disconnects a server or gives
 /// the sidebar the terminal's width again. `space` and `s` do as `⏎` where
-/// they switch or set, unsaid. A value is typed hidden, a delete waits for
-/// `y`, and a width being changed takes only `←`/`→`, `⏎` and `esc`. While
+/// they switch or set, unsaid. A value is typed hidden, and a width being
+/// changed takes only `←`/`→`, `⏎` and `esc`. While
 /// `↑`/`↓` read past the selected line, only they and `esc` are said.
 fn settings(app: &App) -> Vec<Hint> {
     let page = &app.secrets;
     if page.entering.is_some() {
         return fixed(&[("⏎", "keep it"), ("esc", "cancel")]);
-    }
-    if page.deleting.is_some() {
-        return fixed(&[("y", "delete it"), ("any other key", "keep it")]);
     }
     if app.settings.resizing.is_some() {
         return fixed(&[
