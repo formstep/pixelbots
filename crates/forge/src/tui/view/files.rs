@@ -188,7 +188,7 @@ fn list_rows(tab: &FilesTab, t: &Theme, width: u16, level: Level) -> (Vec<Row>, 
                 if !rows.is_empty() {
                     rows.push(Row::blank());
                 }
-                let dir = tail_cut(&format!("{dir}/"), width);
+                let dir = tail_cut(&format!("{}/", clean(dir)), width);
                 rows.push(Row::text(MARGIN, dir, t.strong));
             }
             item(&mut rows, a, name);
@@ -408,6 +408,21 @@ mod tests {
         let mut app = with_bots();
         app.show(Screen::Files, Focus::Navigating);
         app
+    }
+
+    /// A folder's name is a file's path, which a bot may have made: it's
+    /// drawn without the letters of an escape, as the file's name is.
+    #[test]
+    fn a_folder_is_drawn_clean() {
+        let mut app = on_files();
+        let mut listed = knowledge();
+        listed[0].path = Some("know\u{1b}[2Jledge/GLOSSARY.md".into());
+        app.update(Msg::Files(FilesMsg::Listed(listed)));
+        press(&mut app, KeyCode::Down);
+        press(&mut app, KeyCode::Char('t'));
+        let shot = screen(&app, 80, 24);
+        assert!(shot.lines().any(|row| row.trim() == "knowledge/"), "{shot}");
+        assert!(!shot.contains("[2J"), "{shot}");
     }
 
     #[test]
