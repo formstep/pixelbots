@@ -128,10 +128,9 @@ impl App {
     /// `o`: the Runs screen, on the run the card started.
     fn open_run(&mut self) -> Vec<Effect> {
         let Some(n) = self.board.run_of() else {
-            self.board.notice = Some(crate::tui::board::Notice {
-                text: "this card hasn't started a run".into(),
-                refused: true,
-            });
+            self.board.notice = Some(crate::tui::board::Notice::refusal(
+                "this card hasn't started a run".into(),
+            ));
             return Vec::new();
         };
         let mut effects = self.show(Screen::Runs, Focus::Within);

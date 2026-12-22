@@ -4,7 +4,7 @@
 //! card starts its workflow when it comes into Ready, and a workflow run a
 //! step paused, which asks you, goes on only when you say so in words.
 
-use super::{Awaiting, Board, BoardCall, boxes};
+use super::{Awaiting, Board, BoardCall, Notice, boxes};
 use crate::tui::app::{App, Effect, Request};
 use crate::tui::commands::{Ran, Refusal};
 use crate::tui::completion::{Item, Kind};
@@ -83,22 +83,14 @@ impl Board {
     pub fn held(&mut self, reply: Result<(u64, WorkflowStatus), String>) {
         self.awaiting = None;
         self.notice = Some(match reply {
-            Ok((run, WorkflowStatus::Paused)) => super::Notice {
-                text: format!("workflow run #{run} paused: it starts no step more"),
-                refused: false,
-            },
-            Ok((run, WorkflowStatus::Running)) => super::Notice {
-                text: format!("workflow run #{run} goes on: its steps get their attempts again"),
-                refused: false,
-            },
-            Ok((run, status)) => super::Notice {
-                text: format!("workflow run #{run} {status}"),
-                refused: false,
-            },
-            Err(why) => super::Notice {
-                text: clean(&why),
-                refused: true,
-            },
+            Ok((run, WorkflowStatus::Paused)) => Notice::news(format!(
+                "workflow run #{run} paused: it starts no step more"
+            )),
+            Ok((run, WorkflowStatus::Running)) => Notice::news(format!(
+                "workflow run #{run} goes on: its steps get their attempts again"
+            )),
+            Ok((run, status)) => Notice::news(format!("workflow run #{run} {status}")),
+            Err(why) => Notice::refusal(clean(&why)),
         });
     }
 }
@@ -113,10 +105,7 @@ impl App {
                 vec![Effect::Request(Request::Board(call))]
             }
             Err(why) => {
-                self.board.notice = Some(super::Notice {
-                    text: why,
-                    refused: true,
-                });
+                self.board.notice = Some(Notice::refusal(why));
                 Vec::new()
             }
         }

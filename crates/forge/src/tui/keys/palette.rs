@@ -58,11 +58,7 @@ impl App {
             // the command can't run without isn't guessed: its form asks.
             What::Arguments | What::Shell if picked => self.fill_in(list),
             What::Arguments if list.word.is_empty() && self.needs_a_word() => {
-                let typed = self.composer.take();
-                return Some(commands::run(
-                    self,
-                    typed.trim_start().trim_start_matches('/'),
-                ));
+                return Some(self.run_typed());
             }
             What::Arguments | What::Shell => return None,
             // A name written out in full is sent, not completed again,
@@ -102,9 +98,7 @@ impl App {
     /// typed after it; one that needs more opens its form.
     fn run_selected(&mut self, list: &Completion) -> Vec<Effect> {
         let Some(command) = selected_command(list) else {
-            let typed = self.composer.take();
-            let typed = typed.trim_start().trim_start_matches('/').to_string();
-            return commands::run(self, &typed);
+            return self.run_typed();
         };
         let args: Vec<String> = self
             .typed_args()
@@ -114,6 +108,12 @@ impl App {
         self.composer.take();
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         command.run(self, &args)
+    }
+
+    /// Run the command in the composer as you typed it, which empties it.
+    fn run_typed(&mut self) -> Vec<Effect> {
+        let typed = self.composer.take();
+        commands::run(self, typed.trim_start().trim_start_matches('/'))
     }
 
     /// Whether the command being written can't run with the words typed
