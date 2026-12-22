@@ -259,7 +259,7 @@ pub(crate) mod tests {
     use super::*;
     use crate::tui::activity::tests::{call, called, event};
     use crate::tui::app::tests::{delta, message, posted};
-    use crate::tui::app::{Focus, Msg, RunsTab};
+    use crate::tui::app::{Effect, Focus, Msg, RunsTab};
     use crate::tui::keys::asks::tests::{ask, budget_ask, show, trust_ask};
     use crate::tui::keys::tests::run;
     use forge_proto::{
@@ -806,6 +806,38 @@ pub(crate) mod tests {
         });
         let text = screen(&app, 80, 24);
         assert!(text.contains("● Forge is on"), "{text}");
+    }
+
+    /// It isn't off, and waiting for it won't help: you open forge again.
+    #[test]
+    fn a_forged_of_another_version_says_to_open_forge_again() {
+        let mut app = app();
+        app.update(Msg::Disconnected);
+        app.update(Msg::AnotherVersion);
+        app.update(Msg::AnotherVersion);
+        let text = flat(&screen(&app, 80, 24));
+        let said = text.matches("/quit, then open `forge` again").count();
+        assert_eq!(said, 1, "{text}");
+        for (width, says) in [
+            (164, "! another version of Forge runs · open it again"),
+            (80, "! another version of Forge runs"),
+            (60, "! open it again"),
+        ] {
+            let text = screen(&app, width, 24);
+            let footer = text.lines().last().unwrap();
+            assert!(footer.ends_with(says), "{footer}");
+        }
+        app.show(Screen::Board, Focus::Navigating);
+        let text = flat(&screen(&app, 80, 24));
+        assert!(
+            text.contains("Another version of Forge runs now."),
+            "{text}"
+        );
+        app.show(Screen::Chat, Focus::Typing);
+        crate::tui::keys::tests::type_text(&mut app, "/quit");
+        let enter = ratatui::crossterm::event::KeyCode::Enter;
+        let effects = crate::tui::keys::tests::press(&mut app, enter);
+        assert_eq!(effects, [Effect::Quit], "it closes without a forged to ask");
     }
 
     #[test]

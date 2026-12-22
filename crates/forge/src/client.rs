@@ -32,6 +32,14 @@ pub enum ClientError {
     Decode(String),
 }
 
+impl ClientError {
+    /// Whether forged runs but speaks no protocol this build does: one of
+    /// the two was upgraded, or went back, without the other.
+    pub fn is_another_version(&self) -> bool {
+        matches!(self, Self::Rpc(refused) if refused.code == code::VERSION_MISMATCH)
+    }
+}
+
 type Pending = Arc<Mutex<HashMap<u64, oneshot::Sender<Response>>>>;
 
 #[derive(Debug)]

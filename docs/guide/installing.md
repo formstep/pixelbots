@@ -52,6 +52,9 @@ factory's folder (see [where Forge keeps things](trouble.md#where-forge-keeps-th
 Until the new forged runs, `forge status`, `forge doctor` and the TUI's footer say that another
 build does. `forge daemon install` starts the one that belongs to your `forge`.
 
+A TUI that's open meanwhile goes on with the new forged. If the two no longer understand each other,
+its footer says that another version runs: `/quit`, then open `forge` again.
+
 ## Go back
 
 ```sh

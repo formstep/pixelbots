@@ -68,6 +68,10 @@ pub(super) fn board(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
             let text = "Forge stopped, and is starting again. The board comes back with it.";
             paint(frame, inside(body), &[Row::text(0, text, t.muted)]);
         }
+        (None, Connection::AnotherVersion) => {
+            let text = "Another version of Forge runs now. /quit, then open `forge` again.";
+            paint(frame, inside(body), &[Row::text(0, text, t.muted)]);
+        }
         (None, Connection::Refused(why)) => {
             paint(frame, inside(body), &[Row::text(0, why, t.muted)]);
         }

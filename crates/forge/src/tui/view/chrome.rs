@@ -323,6 +323,12 @@ fn service(app: &App, t: &Theme, words: Words) -> Vec<Span<'static>> {
             "× off",
             t.bad,
         ),
+        Connection::AnotherVersion => by(
+            "! another version of Forge runs · open it again",
+            "! another version of Forge runs",
+            "! open it again",
+            t.bad,
+        ),
         Connection::NoFactory => one("○ no factory yet", t.muted),
         Connection::Refused(_) => one("× no factory open", t.bad),
     }
