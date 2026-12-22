@@ -777,7 +777,9 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 - **A stopped command's leftovers are killed, for your review** (`7cf3a69`; the command runner). A
   command that was cancelled or ran out of time could leave a process running, if the command
   itself ended at SIGTERM and what it had started ignored it and held no output. Forge now waits
-  until nobody runs in the command's groups, and kills whoever does after five seconds. Card #84's
+  until nobody runs in the command's groups, and kills whoever does after five seconds. The judge's
+  note: were a group's id given to another program within the 20 ms between two looks, that one
+  would be killed; ids would have to run round once in that time. Card #84's
   flaky test was this wait missing. The other flaky test (card #77, `f9e5c5b`) checks that a session's
   token is refused once its run has ended. It waits now until the session is closed, and takes
   either of the two refusals until then; anything but a refusal still fails it.
