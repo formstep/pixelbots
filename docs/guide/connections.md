@@ -8,7 +8,12 @@ is belongs to your Mac alone, so each teammate links their own:
 ```sh
 forge project link shop ~/code/shop
 forge project list
+forge project default shop
 ```
+
+The first project you link is the default on this Mac: the board shows its cards, and work that
+names no project goes to it. Change it with `forge project default`, or on the Settings screen.
+Runs already started and cards already made keep their project.
 
 A bot asked in chat works in your checkout, in the files you have open: commit or stash your
 own work first if you want it kept apart. Each project has its own board. Don't link the

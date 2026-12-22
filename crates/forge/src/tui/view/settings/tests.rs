@@ -47,9 +47,8 @@ pub(in crate::tui::view) fn fresh() -> App {
     app
 }
 
-/// The factory with 12 projects: more rows between two lines than two
-/// screens hold.
-pub(in crate::tui::view) fn twelve_projects() -> App {
+/// The factory with 12 projects, all but the default to pick.
+fn twelve_projects() -> App {
     let mut app = on_factory();
     let project = |n| ProjectInfo {
         id: format!("project-{n}"),
@@ -57,6 +56,20 @@ pub(in crate::tui::view) fn twelve_projects() -> App {
         default: n == 1,
     };
     app.update(Msg::Projects(Ok((1..=12).map(project).collect())));
+    app
+}
+
+/// The factory with 40 servers that need nothing between two to connect:
+/// more rows between two lines than two screens hold.
+pub(in crate::tui::view) fn idle_servers() -> App {
+    use crate::tui::secrets::tests::server;
+    use forge_proto::McpConnect;
+    let mut app = on_factory();
+    let idle = (1..=40).map(|n| server(&format!("files-{n}"), McpConnect::Nothing));
+    let mut servers = vec![server("github", McpConnect::Token)];
+    servers.extend(idle);
+    servers.push(server("sentry", McpConnect::Token));
+    app.update(Msg::Secrets(SecretsMsg::Listed(Vec::new(), servers)));
     app
 }
 
@@ -89,6 +102,7 @@ fn walking_down_and_back_up_shows_every_row_at_any_height() {
         ("a few of each", on_factory),
         ("nothing to change but This Mac's", fresh),
         ("12 projects", twelve_projects),
+        ("40 idle servers", idle_servers),
     ] {
         for width in [60, 80, 130] {
             for height in 10..=60 {
@@ -468,7 +482,7 @@ fn settings_shows_the_factorys_settings_in_words_and_where_they_are_changed() {
     let words = flat(&text);
     assert!(has_row(&text, "  Projects"), "{text}");
     assert!(
-        words.contains("bots work in the default: the first one you linked."),
+        words.contains("bots work in the default, which you can change here."),
         "{text}"
     );
     assert!(

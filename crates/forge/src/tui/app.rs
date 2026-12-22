@@ -129,6 +129,8 @@ pub enum Request {
     LoadProject,
     /// Load the factory's projects and their folders, for Settings.
     LoadProjects,
+    /// Make a linked project the default on this Mac.
+    MakeDefault(String),
     /// Load your handle, to complete `@` with.
     LoadMe,
     /// Load the folder your `!` commands run in, to complete paths from.
@@ -230,6 +232,8 @@ pub enum Msg {
     /// The factory's projects and their folders, or why forged couldn't
     /// list them.
     Projects(Result<Vec<ProjectInfo>, String>),
+    /// The project you made the default, or why it isn't.
+    DefaultProject(Result<ProjectInfo, String>),
     /// The folder your `!` commands run in.
     ShellFolder(PathBuf),
     /// Your handle on this Mac, if you set one (spec §6.2).
@@ -462,7 +466,11 @@ impl App {
                 Vec::new()
             }
             Msg::Projects(listed) => {
-                self.settings.projects = Some(listed);
+                self.projects_listed(listed);
+                Vec::new()
+            }
+            Msg::DefaultProject(answer) => {
+                self.default_answered(answer);
                 Vec::new()
             }
             Msg::ShellFolder(folder) => {
@@ -680,7 +688,7 @@ impl App {
                 Effect::Request(Request::LoadChannels),
                 Effect::Request(Request::LoadBots),
             ],
-            "project.linked" => vec![
+            "project.linked" | "project.default_set" => vec![
                 Effect::Request(Request::LoadProject),
                 Effect::Request(Request::LoadShellFolder),
             ],

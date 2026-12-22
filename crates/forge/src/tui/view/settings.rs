@@ -150,7 +150,7 @@ pub fn picked_shown(app: &App, area: Rect) -> bool {
 fn page(app: &App, t: &Theme, line: &Line, width: usize) -> Page {
     let mut page = Page::new(width);
     mac(&mut page, app, t, line);
-    factory::projects(&mut page, app, t);
+    factory::projects(&mut page, app, t, line);
     factory::automations(&mut page, app, t, line);
     super::secrets::secrets(&mut page, app, t, line);
     super::secrets::servers(&mut page, app, t, line);

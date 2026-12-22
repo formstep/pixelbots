@@ -69,6 +69,7 @@ fn unsent(request: &Request) -> Msg {
         Request::Starter(call) => Msg::Starter(StarterMsg::Failed(call.clone(), why)),
         Request::Setup(_) => Msg::Setup(SetupMsg::Failed(why)),
         Request::LoadProjects => Msg::Projects(Err(why)),
+        Request::MakeDefault(_) => Msg::DefaultProject(Err(why)),
         Request::LoadOlder { channel, .. } => Msg::Older {
             channel: channel.clone(),
             answer: Err(why),
@@ -245,6 +246,10 @@ async fn call(
         Request::LoadRun(n) => Msg::Run(Box::new(client.call(method::RUN_GET, run(n)).await?)),
         Request::LoadProject => project(client, factory).await?,
         Request::LoadProjects => projects(client, factory).await,
+        Request::MakeDefault(id) => {
+            let made = crate::cmd::projects::make_default(client, factory, id).await;
+            Msg::DefaultProject(made.map_err(|e| forge::text::clean(&e.to_string())))
+        }
         Request::LoadMe => Msg::Me(client.call::<_, MeInfo>(method::ME_GET, ()).await?.handle),
         Request::LoadShellFolder => Msg::ShellFolder(shell_folder_from(client, factory).await),
         Request::LoadActivity => Msg::Activity(
@@ -903,5 +908,9 @@ mod tests {
             }
         ));
         assert!(matches!(unsent(&Request::LoadAsks), Msg::Note(_)));
+        assert!(matches!(
+            unsent(&Request::MakeDefault("docs".into())),
+            Msg::DefaultProject(Err(_))
+        ));
     }
 }

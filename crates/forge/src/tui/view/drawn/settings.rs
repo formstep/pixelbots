@@ -2,7 +2,8 @@
 //! each frame of the sketch at its size, in color and with `NO_COLOR`, and
 //! the rows the sketch leaves to words: a width at its end, a width you
 //! set, a long secret's name, a server that needs nothing and failed, the
-//! parts while they load or can't be listed, and no project linked.
+//! parts while they load or can't be listed, and no project linked; and
+//! the default project as it's changed (card #74).
 
 use super::*;
 use crate::tui::secrets::SecretsMsg;
@@ -60,7 +61,7 @@ const TOP: &str = "     This Mac
 
      Projects
      The code the bots work on, each in its folder on this Mac. When a
-     message or a card names no project, bots work in the default: the first";
+     message or a card names no project, bots work in the default, which you";
 
 const WIDTH: &str = "     the mouse                   Forge takes it
    › the sidebar's width         ‹ 28 columns ›
@@ -71,8 +72,8 @@ const WIDTH: &str = "     the mouse                   Forge takes it
 
 const AUTOMATION: &str = "     Projects
      The code the bots work on, each in its folder on this Mac. When a
-     message or a card names no project, bots work in the default: the first
-     one you linked.
+     message or a card names no project, bots work in the default, which you
+     can change here.
      `forge project link <id> <folder>` in a terminal links one, or moves its
      folder.
 
@@ -89,6 +90,20 @@ const AUTOMATION: &str = "     Projects
 
      On a commit to main, it starts reviewer.
      The Runs screen's automations tab shows what it did.";
+
+const PROJECT: &str = "     Projects
+     The code the bots work on, each in its folder on this Mac. When a
+     message or a card names no project, bots work in the default, which you
+     can change here.
+     `forge project link <id> <folder>` in a terminal links one, or moves its
+     folder.
+
+     shop                        default
+   › docs
+
+     ⏎ makes it the default on this Mac: the board shows its cards, and new
+     work that names no project goes to it.
+     Runs already started and cards already made keep their project.";
 
 const LAST: &str = "     MCP servers
      Tools from outside Forge that bots can call, listed in the factory's
@@ -184,7 +199,74 @@ mod the_settings_screens_as_drawn {
     }
 
     #[test]
-    fn an_automation_picked_scrolls_past_the_projects_that_cant_be() {
+    fn a_project_picked_becomes_the_default_or_says_why_not() {
+        let picked = || {
+            let mut app = sketched();
+            select(&mut app, &Line::Project("docs".into()));
+            app
+        };
+        let docs = forge_proto::ProjectInfo {
+            id: "docs".into(),
+            path: "/code/docs".into(),
+            default: true,
+        };
+        let older = "this forged can't change the default project yet; restart it with \
+                     `forge daemon restart`";
+        for size in [(80, 24), (130, 50)] {
+            let mut app = picked();
+            for drawn in print("a project picked", &mut app, size) {
+                if size == (80, 24) {
+                    assert_holds(&drawn, PROJECT, "a project picked");
+                }
+                assert!(has(&drawn, "   › docs"), "{}", drawn.join("\n"));
+                let footer = drawn.last().expect("a footer");
+                assert!(
+                    footer.starts_with("  ↑/↓ setting   ⏎ make it the default   esc screens"),
+                    "{footer}"
+                );
+            }
+            app.switch_details_of(Screen::Settings);
+            for drawn in print("a project picked, details on", &mut app, size) {
+                let rows = "     shop                        default · /code/shop
+   › docs                        /code/docs";
+                assert_holds(&drawn, rows, "the folders");
+            }
+
+            let mut app = picked();
+            press(&mut app, KeyCode::Enter);
+            app.update(Msg::DefaultProject(Ok(docs.clone())));
+            for drawn in print("the default just changed", &mut app, size) {
+                let rows = "     docs is the default on this Mac now.
+   › shop
+     docs                        default";
+                assert_holds(&drawn, rows, "changed");
+            }
+
+            let mut app = picked();
+            press(&mut app, KeyCode::Enter);
+            app.update(Msg::DefaultProject(Err(older.into())));
+            for drawn in print("the default not changed", &mut app, size) {
+                let words = drawn.join(" ");
+                let words: Vec<&str> = words.split_whitespace().collect();
+                let said = format!("folder. × {older} shop default › docs");
+                assert!(words.join(" ").contains(&said), "{}", drawn.join("\n"));
+            }
+
+            let mut app = sketched();
+            let only = crate::tui::settings::lines::tests::projects()[..1].to_vec();
+            app.update(Msg::Projects(Ok(only)));
+            select(&mut app, &Line::Automation("review-on-commit".into()));
+            for drawn in print("one project only", &mut app, size) {
+                let row = "     shop                        default";
+                assert!(has(&drawn, row), "{}", drawn.join("\n"));
+                let offered = drawn.join(" ").contains("which you");
+                assert!(!offered, "nothing to change: {}", drawn.join("\n"));
+            }
+        }
+    }
+
+    #[test]
+    fn an_automation_picked_scrolls_past_the_projects() {
         let mut app = sketched();
         select(&mut app, &Line::Automation("heal-incident".into()));
         for drawn in print("an automation picked", &mut app, (80, 24)) {
@@ -264,11 +346,11 @@ mod the_settings_screens_as_drawn {
     /// the top shows every row of the page, reading on past the lines.
     #[test]
     fn reading_on_with_down() {
-        use crate::tui::view::settings::tests::{fresh, twelve_projects};
+        use crate::tui::view::settings::tests::{fresh, idle_servers};
         let strip = |row: &str| row.replace('›', " ").trim_end().to_string();
         for (name, fixture) in [
             ("a fresh factory", fresh as fn() -> App),
-            ("12 projects", twelve_projects),
+            ("40 idle servers", idle_servers),
         ] {
             let mut app = fixture();
             app.update(Msg::Resized {

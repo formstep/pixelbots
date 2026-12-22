@@ -190,6 +190,8 @@ fn not_tools(ask: u64) -> Vec<(&'static str, Value)> {
             json!({ "repo": "acme/shop", "token": "ghp_theirs_0123456789" }),
         ),
         (method::GITHUB_DISCONNECT, Value::Null),
+        // Where work that names no project goes: one linked, so yours works.
+        (method::PROJECT_DEFAULT, json!({ "project": "app" })),
     ]
     .into_iter()
     .chain(starting_and_installing())

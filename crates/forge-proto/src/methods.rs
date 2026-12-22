@@ -35,6 +35,8 @@ pub mod method {
 
     pub const PROJECT_LIST: &str = "project.list";
     pub const PROJECT_LINK: &str = "project.link";
+    /// Make a linked project the one runs work in when none is named.
+    pub const PROJECT_DEFAULT: &str = "project.default";
 
     pub const RUN_LIST: &str = "run.list";
     pub const RUN_GET: &str = "run.get";
@@ -529,6 +531,16 @@ pub struct ProjectInfo {
     pub path: String,
     /// Interactive runs work here unless told otherwise.
     pub default: bool,
+}
+
+/// `project.default`: the project to make the default on this Mac, one
+/// linked here. Answers with it as it is now, a [`ProjectInfo`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectDefaultParams {
+    #[serde(default)]
+    pub factory: Option<String>,
+    /// e.g. `app`
+    pub project: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
