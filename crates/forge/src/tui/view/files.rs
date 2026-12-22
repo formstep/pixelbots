@@ -8,7 +8,7 @@ use super::chrome::{Grip, edge, hrule};
 use super::rows::{Row, paint, paint_targets};
 use super::text::{day, day_label, tail_cut, wrap, wrap_whole};
 use super::words::Words;
-use super::{MARGIN, PICKED, Theme, inside};
+use super::{BESIDE, MARGIN, PICKED, Theme, inside, list_and_detail};
 use crate::tui::app::{App, Screen};
 use crate::tui::details::Level;
 use crate::tui::files::{Collection, FilesTab, kind_name};
@@ -24,8 +24,6 @@ use std::path::Path;
 
 /// The list's width when the file stands beside it.
 const LIST: u16 = 64;
-/// Where the file stands beside the list, not under it.
-const WIDE: u16 = 110;
 /// The widest a file's text runs, so it reads in one sweep on a wide
 /// terminal.
 const READABLE: usize = 100;
@@ -33,7 +31,7 @@ const READABLE: usize = 100;
 pub(super) fn files(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     let tab = &app.files;
     let level = app.details.level(Screen::Files);
-    let beside = area.width >= WIDE;
+    let beside = area.width >= BESIDE;
     let [list, rule, detail] = panes(tab, t, area, level);
     let [_, head, _] = parts(area);
     let head = Rect {
@@ -67,24 +65,8 @@ pub(super) fn files(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
 /// the screen's name is.
 fn panes(tab: &FilesTab, t: &Theme, area: Rect, level: Level) -> [Rect; 3] {
     let [pad, _, body] = parts(area);
-    let [list, rule, detail] = if area.width >= WIDE {
-        let [list, rule, detail] = Layout::horizontal([
-            Constraint::Length(LIST),
-            Constraint::Length(1),
-            Constraint::Min(0),
-        ])
-        .areas(area);
-        let list = Rect {
-            y: body.y,
-            height: body.height,
-            ..list
-        };
-        let detail = Rect {
-            y: detail.y + pad.height,
-            height: detail.height.saturating_sub(pad.height),
-            ..detail
-        };
-        [list, rule, detail]
+    let [list, rule, detail] = if area.width >= BESIDE {
+        list_and_detail(area, body, pad.height, LIST)
     } else if tab.list.is_none() {
         [body, Rect::ZERO, Rect::ZERO]
     } else {

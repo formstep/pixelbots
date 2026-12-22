@@ -8,7 +8,7 @@
 use super::chrome::{Grip, TAB_GAP, edge, hrule, note_tabs, tabs};
 use super::rows::{Row, paint, paint_targets};
 use super::text::{clock, day, day_label, short_count, tail_cut, tilde_home, wrap};
-use super::{MARGIN, PICKED, Theme, inside};
+use super::{BESIDE, MARGIN, PICKED, Theme, inside, list_and_detail};
 use crate::tui::activity::words;
 use crate::tui::app::{App, RunsTab};
 use crate::tui::spots::{List, Listed, Pane};
@@ -99,7 +99,7 @@ impl Panes {
 
     /// Whether the detail stands beside the list, not under it.
     fn side_by_side(&self) -> bool {
-        self.area.width >= 110
+        self.area.width >= BESIDE
     }
 
     /// Where the list goes, the rule between, and the detail, without its
@@ -113,23 +113,7 @@ impl Panes {
             most,
         } = *self;
         let [list, rule, detail] = if self.side_by_side() {
-            let [list, rule, detail] = Layout::horizontal([
-                Constraint::Length(LIST),
-                Constraint::Length(1),
-                Constraint::Min(0),
-            ])
-            .areas(area);
-            let list = Rect {
-                y: body.y,
-                height: body.height,
-                ..list
-            };
-            let detail = Rect {
-                y: detail.y + pad,
-                height: detail.height.saturating_sub(pad),
-                ..detail
-            };
-            [list, rule, detail]
+            list_and_detail(area, body, pad, LIST)
         } else {
             let wanted = u16::try_from(wanted(body.width)).unwrap_or(u16::MAX);
             Layout::vertical([

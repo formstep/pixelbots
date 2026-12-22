@@ -91,13 +91,18 @@ pub(super) fn list_rows(app: &App, t: &Theme, width: u16) -> (Vec<Row>, usize) {
     (rows, selected)
 }
 
-/// `review-on-commit  reviewer  on   last 11:17`
-fn line(a: &AutomationInfo, t: &Theme, width: usize, now_ms: i64) -> Row {
-    let style = match a.switch {
+/// How an automation's switch is lit: on, off, or off after failing.
+pub(super) fn switch_style(switch: AutomationSwitch, t: &Theme) -> Style {
+    match switch {
         AutomationSwitch::On => t.good,
         AutomationSwitch::Off => t.muted,
         AutomationSwitch::Tripped => t.bad,
-    };
+    }
+}
+
+/// `review-on-commit  reviewer  on   last 11:17`
+fn line(a: &AutomationInfo, t: &Theme, width: usize, now_ms: i64) -> Row {
+    let style = switch_style(a.switch, t);
     // Short in the list, which gives the time the room; the detail says
     // it in full.
     let state = match a.switch {

@@ -65,6 +65,33 @@ fn inside(area: Rect) -> Rect {
     }
 }
 
+/// The width from which a screen's detail stands beside its list, not
+/// under it.
+const BESIDE: u16 = 110;
+
+/// A list `width` columns wide, the rule after it and the detail beside
+/// them, in a screen's `area`. The list starts where the screen's `body`
+/// does, under its name; the detail higher, under the `pad` on top.
+fn list_and_detail(area: Rect, body: Rect, pad: u16, width: u16) -> [Rect; 3] {
+    let [list, rule, detail] = Layout::horizontal([
+        Constraint::Length(width),
+        Constraint::Length(1),
+        Constraint::Min(0),
+    ])
+    .areas(area);
+    let list = Rect {
+        y: body.y,
+        height: body.height,
+        ..list
+    };
+    let detail = Rect {
+        y: detail.y + pad,
+        height: detail.height.saturating_sub(pad),
+        ..detail
+    };
+    [list, rule, detail]
+}
+
 /// Where scrolling the chat `by` rows ends up, as it's laid out now.
 pub fn scroll_chat(app: &App, by: isize) -> chat::Scrolled {
     let all = Rect::new(0, 0, app.panes.width, app.panes.height);

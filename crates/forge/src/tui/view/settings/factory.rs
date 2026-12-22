@@ -14,10 +14,10 @@ use crate::tui::automations::Said;
 use crate::tui::details::Level;
 use crate::tui::settings::lines::Line;
 use crate::tui::view::Theme;
+use crate::tui::view::automations::switch_style;
 use crate::tui::view::text::tilde_home;
 use forge::automations::{none_start, none_start_briefly, starts, switch};
 use forge::text::clean;
-use forge_proto::AutomationSwitch;
 
 /// The projects: what one is, which is the default and that another can
 /// be, and with details on, each one's folder on this Mac.
@@ -119,11 +119,7 @@ pub(super) fn automations(page: &mut Page, app: &App, t: &Theme, line: &Line) {
         page.say("No automations yet.", t.muted);
     }
     for a in tab.shown() {
-        let style = match a.switch {
-            AutomationSwitch::On => t.good,
-            AutomationSwitch::Off => t.muted,
-            AutomationSwitch::Tripped => t.bad,
-        };
+        let style = switch_style(a.switch, t);
         let line = Line::Automation(a.name.clone());
         page.line(t, &line, &a.name, &[(switch(a).to_string(), style)]);
     }
