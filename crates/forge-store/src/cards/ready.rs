@@ -198,3 +198,134 @@ fn after(was: &Who, by: &Who) -> Who {
         _ => by.clone(),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cards::testing::{bot, new};
+    use crate::cards::{Edit, NewCard, create, edit};
+    use crate::testing::store;
+    use forge_core::board::Priority;
+
+    /// The numbers of the cards a change starts, and their bots.
+    fn started_by(
+        tx: &mut Tx<'_>,
+        before: Option<&Card>,
+        after: &Card,
+    ) -> Result<Vec<(i64, String)>> {
+        Ok(starting(tx.conn(), before, after)?
+            .into_iter()
+            .map(|(card, bot)| (card.number, bot.to_string()))
+            .collect())
+    }
+
+    #[tokio::test]
+    async fn a_card_starts_when_it_comes_into_ready_and_nothing_holds_it() {
+        let (_dir, store) = store().await;
+        let (outcomes, _) = store
+            .write(1, |tx| {
+                let dev = bot("developer");
+                let mut seen = Vec::new();
+                // Made in Ready for a bot: it starts.
+                let first = create(tx, &new("Endpoint", Column::Ready, Some(&dev)), &Who::You)?;
+                seen.push(started_by(tx, None, &first)?);
+                // Waiting for #1, which isn't done: it doesn't.
+                let waits = NewCard {
+                    blocked_by: &[first.number],
+                    ..new("Docs", Column::Ready, Some(&dev))
+                };
+                let second = create(tx, &waits, &Who::You)?;
+                seen.push(started_by(tx, None, &second)?);
+                // Yours, or nobody's: there's no bot to start.
+                let yours = create(tx, &new("Yours", Column::Ready, Some(&Who::You)), &Who::You)?;
+                seen.push(started_by(tx, None, &yours)?);
+                // #1 reaches Done: #2, which waited for it, starts.
+                let card = move_to(tx, first.number, 1, Column::InProgress, &Who::Forge)?;
+                let done = move_to(tx, first.number, card.version, Column::Done, &Who::You)?;
+                seen.push(started_by(tx, Some(&card), &done)?);
+                // A title changed in Ready starts nothing.
+                let renamed = Edit {
+                    title: Some("Document the CSV".into()),
+                    ..Edit::default()
+                };
+                let after = edit(tx, second.number, 1, &renamed, &Who::You)?;
+                seen.push(started_by(tx, Some(&second), &after)?);
+                Ok(seen)
+            })
+            .await
+            .unwrap();
+        let dev = |n: i64| vec![(n, "developer".to_string())];
+        assert_eq!(outcomes, [dev(1), vec![], vec![], dev(2), vec![]]);
+    }
+
+    #[tokio::test]
+    async fn a_card_never_starts_beside_a_run_it_started_that_still_goes() {
+        let (_dir, store) = store().await;
+        let ((while_live, once_ended), _) = store
+            .write(1, |tx| {
+                let dev = bot("developer");
+                let card = create(tx, &new("Endpoint", Column::Ready, Some(&dev)), &Who::You)?;
+                let run = crate::testing::insert_run(tx, "r1")?;
+                tx.conn()
+                    .execute("UPDATE runs SET card = ?1", [card.number])?;
+                let bot = Slug::new("developer").unwrap();
+                let what = Started::Run {
+                    number: run.number,
+                    bot: &bot,
+                };
+                let card = started(tx, &card, what)?;
+                assert_eq!(card.column, Column::InProgress);
+                // You move it back to Ready while its run goes on.
+                let back = move_to(tx, card.number, card.version, Column::Ready, &Who::You)?;
+                let while_live = started_by(tx, Some(&card), &back)?;
+                runs::set_status(tx, "r1", forge_core::run::RunStatus::Cancelled, None, None)?;
+                // Moving it out and back once the run ended starts it again.
+                let out = move_to(tx, back.number, back.version, Column::Backlog, &Who::You)?;
+                let again = move_to(tx, out.number, out.version, Column::Ready, &Who::You)?;
+                Ok((while_live, started_by(tx, Some(&out), &again)?))
+            })
+            .await
+            .unwrap();
+        assert_eq!(while_live, []);
+        assert_eq!(once_ended, [(1, "developer".to_string())]);
+    }
+
+    #[tokio::test]
+    async fn a_cards_text_stays_a_bots_once_a_bot_wrote_it() {
+        let (_dir, store) = store().await;
+        let (authors, _) = store
+            .write(1, |tx| {
+                let qa = bot("qa");
+                let card = create(tx, &new("Flaky test", Column::Backlog, None), &qa)?;
+                let mut seen = vec![authors(tx.conn(), card.number)?];
+                let retitled = Edit {
+                    title: Some("Fix the flaky test".into()),
+                    priority: Some(Priority::High),
+                    ..Edit::default()
+                };
+                let card = edit(tx, card.number, 1, &retitled, &Who::You)?;
+                seen.push(authors(tx.conn(), card.number)?);
+                let described = Edit {
+                    description: Some("It fails on Mondays.".into()),
+                    ..Edit::default()
+                };
+                edit(tx, card.number, card.version, &described, &bot("developer"))?;
+                seen.push(authors(tx.conn(), card.number)?);
+                Ok(seen)
+            })
+            .await
+            .unwrap();
+        let pair = |a: &Authors| (a.title.name().to_string(), a.description.name().to_string());
+        let shown: Vec<(String, String)> = authors.iter().map(pair).collect();
+        let pairs = |t: &str, d: &str| (t.to_string(), d.to_string());
+        assert_eq!(
+            shown,
+            [
+                pairs("qa", "qa"),
+                pairs("qa", "qa"),
+                pairs("qa", "developer")
+            ],
+            "your edit of qa's title keeps it qa's: one keystroke mustn't make it yours"
+        );
+    }
+}
