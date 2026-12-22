@@ -1,13 +1,13 @@
 //! What opens a form, what its keys and the mouse do in it, and what comes
 //! of sending it.
 
-use super::{Answered, Field, Filled, Fills, Form, Last, Line, Refused, Stage, offered};
+use super::{Answered, BREAK, Field, Filled, Fills, Form, Last, Line, Refused, Stage, offered};
 use crate::tui::app::{App, Effect, Msg, Request};
 use crate::tui::board::Awaiting;
 use crate::tui::commands::{Arg, Command, Says, Takes, Title};
 use crate::tui::composer::Edit;
 use crate::tui::dialog::Dialog;
-use crate::tui::keys::held;
+use crate::tui::keys::{alt, held};
 use crate::tui::spots::List;
 use forge::text::place;
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
@@ -99,7 +99,12 @@ impl App {
                 KeyCode::Down => form.step(self, 1),
                 KeyCode::Tab => form.step_field(self, 1),
                 KeyCode::BackTab => form.step_field(self, -1),
-                KeyCode::Enter if held(key) => {}
+                KeyCode::Enter if held(key) => {
+                    if let (Some(writing), true) = (form.lines_here(), alt(key)) {
+                        writing.insert(BREAK);
+                        form.refused = None;
+                    }
+                }
                 KeyCode::Enter => {
                     let hurried = form.hurried();
                     match form.at {
@@ -169,18 +174,26 @@ impl App {
         }
     }
 
-    /// Text you pasted, in the field you're in; whether it went there.
-    pub(in crate::tui) fn form_pasted(&mut self, line: &str) -> bool {
+    /// Text you pasted, in the field you're in, as one `line` or with the
+    /// breaks of `text` where the field takes them; whether it went there.
+    pub(in crate::tui) fn form_pasted(&mut self, line: &str, text: &str) -> bool {
         let Some(Dialog::Form(form)) = &mut self.dialog else {
             return false;
         };
         let (Line::Field(at), Stage::Asking) = (&form.at, &form.stage) else {
             return false;
         };
-        let Filled::Written(writing) = &mut form.fields[*at].filled else {
+        let field = &mut form.fields[*at];
+        let Filled::Written(writing) = &mut field.filled else {
             return false;
         };
-        line.chars().for_each(|c| writing.insert(c));
+        if let Takes::Lines(_) = field.takes {
+            // Both are the same text, character by character.
+            let kept = text.trim_end_matches('\n').chars().zip(line.chars());
+            kept.for_each(|(c, blanked)| writing.insert(if c == '\n' { BREAK } else { blanked }));
+        } else {
+            line.chars().for_each(|c| writing.insert(c));
+        }
         form.refused = None;
         true
     }
@@ -211,8 +224,7 @@ impl App {
         let gone = form.drop_gone(self);
         let lacks = || form.lacks().map(|(at, why)| (at, why.to_string()));
         if let Some((at, why)) = gone.or_else(lacks) {
-            form.at = form.line_of(self, at);
-            form.refused = Some(Refused::Field(at, why));
+            form.refuse(self, Refused::Field(at, why));
             self.dialog = Some(Dialog::Form(form));
             return Vec::new();
         }
@@ -220,7 +232,7 @@ impl App {
             return Vec::new();
         }
         match self.run_form(&form) {
-            Err(why) => form.refused = Some(Refused::All(why)),
+            Err(why) => form.refuse(self, why),
             // It may have asked something itself, as `/remove-channel` does.
             Ok(effects) if self.dialog.is_some() => return effects,
             Ok(effects) => match (effects.as_slice(), form.doing()) {
@@ -250,17 +262,19 @@ impl App {
     }
 
     /// Run the form's command with its words, or change its card.
-    fn run_form(&mut self, form: &Form) -> Result<Vec<Effect>, String> {
+    fn run_form(&mut self, form: &Form) -> Result<Vec<Effect>, Refused> {
         match &form.fills {
             Fills::Command { command, .. } => {
                 let words = form.words();
                 let words: Vec<&str> = words.iter().map(String::as_str).collect();
                 let ran = command.run_with(self, &words);
-                ran.map_err(|refusal| refusal.why(command))
+                ran.map_err(|refusal| Refused::All(refusal.why(command)))
             }
             Fills::Card(card) => {
-                let asked = self.ask_board(card.call(&form.fields), Awaiting::Prompt)?;
-                Ok(vec![asked])
+                let call = card.call(&form.fields);
+                let call = call.map_err(|(at, why)| Refused::Field(at, why))?;
+                let asked = self.ask_board(call, Awaiting::Prompt);
+                Ok(vec![asked.map_err(Refused::All)?])
             }
         }
     }

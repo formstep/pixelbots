@@ -158,6 +158,9 @@ pub(super) fn screens() -> Vec<(&'static str, App)> {
             crate::tui::dialog::form::tests::with_nine_bots(),
         ),
         ("form-missing", crate::tui::dialog::form::tests::missing()),
+        ("form-new", crate::tui::board::form_tests::adding()),
+        ("form-assign", crate::tui::board::form_tests::assigning()),
+        ("form-edit", crate::tui::board::form_tests::editing()),
         (
             "form-cards",
             crate::tui::dialog::form::tests::with_forty_cards(),

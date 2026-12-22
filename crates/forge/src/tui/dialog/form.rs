@@ -14,7 +14,8 @@ use crate::tui::app::{App, CARD_SETTLE, Msg, Request};
 use crate::tui::board::CardForm;
 use crate::tui::commands::{Arg, Command, Says, Takes};
 use crate::tui::completion::Item;
-use crate::tui::composer::Writing;
+use crate::tui::composer::{Breaks, Writing};
+use crate::tui::view;
 use forge::text::all_of;
 use std::borrow::Cow;
 use std::time::Instant;
@@ -145,6 +146,15 @@ pub struct Answered {
     pub refused: Option<String>,
 }
 
+/// The mark a line break shows as in a field that takes several lines, and
+/// what one is in its text: a row of its own would push the other fields
+/// out of view.
+pub const BREAK: char = '↵';
+
+/// The most parts a form has with their names above them. With more, they
+/// stand beside.
+const FEW: usize = 3;
+
 /// The word an offer stands for.
 pub fn offered(item: &Item) -> &str {
     item.insert.trim()
@@ -155,9 +165,12 @@ impl Field {
     pub fn new(name: &'static str, takes: Takes) -> Self {
         let filled = match takes {
             Takes::One | Takes::Several => Filled::Picked(Vec::new()),
-            Takes::Word(_) | Takes::Text(_) | Takes::Purpose(_) | Takes::Written => {
-                Filled::Written(Writing::default())
-            }
+            Takes::Word(_)
+            | Takes::Text(_)
+            | Takes::May(_)
+            | Takes::Lines(_)
+            | Takes::Purpose(_)
+            | Takes::Written => Filled::Written(Writing::default()),
         };
         Self {
             name,
@@ -171,6 +184,16 @@ impl Field {
         let hint = arg.hint.into();
         let field = Self::new(arg.name, arg.takes);
         (arg.takes != Takes::Written).then_some(Self { hint, ..field })
+    }
+
+    /// The field with `text` written in it, or picked.
+    #[must_use]
+    pub fn holding(mut self, text: &str) -> Self {
+        match &mut self.filled {
+            Filled::Written(writing) => *writing = text.into(),
+            Filled::Picked(words) => *words = vec![text.to_string()],
+        }
+        self
     }
 
     /// What's written in it, or picked.
@@ -194,7 +217,11 @@ impl Field {
 
     /// Whether it has to be filled in and isn't.
     fn is_missing(&self) -> bool {
-        !matches!(self.takes, Takes::Purpose(_)) && self.is_empty()
+        let may_be = matches!(
+            self.takes,
+            Takes::Purpose(_) | Takes::May(_) | Takes::Lines(_)
+        );
+        !may_be && self.is_empty()
     }
 
     /// Pick `word`, or put it back; of those that take one, only it.
@@ -260,6 +287,12 @@ impl Form {
         }
     }
 
+    /// Whether the names of its parts stand beside them. What's wrong with
+    /// one is then said under the last line.
+    pub fn has_names_beside(&self) -> bool {
+        self.fields.len() > FEW
+    }
+
     /// Whether `1`–`9` pick from its list.
     pub fn has_digits(&self) -> bool {
         matches!(&self.fills, Fills::Card(card) if card.has_digits())
@@ -322,8 +355,17 @@ impl Form {
         chosen.or(here.next()).cloned().unwrap_or(Line::Send)
     }
 
-    /// Move `by` lines, stopping at the ends.
+    /// Move `by` lines, stopping at the ends: by the rows of the field
+    /// you're in first.
     fn step(&mut self, app: &App, by: isize) {
+        if let Line::Field(at) = self.at {
+            let width = view::form_width(app, self);
+            if let Filled::Written(writing) = &mut self.fields[at].filled
+                && writing.step_row(by, width, Breaks::Marked)
+            {
+                return;
+            }
+        }
         let lines = self.lines(app);
         let at = lines.iter().position(|line| *line == self.at);
         // The choice you were on is gone: its field's first is next.
@@ -361,6 +403,14 @@ impl Form {
             _ => "it can't stay empty",
         };
         Some((at, why))
+    }
+
+    /// Say why it isn't sent, with the keys on the field that's about.
+    fn refuse(&mut self, app: &App, why: Refused) {
+        if let Refused::Field(at, _) = &why {
+            self.at = self.line_of(app, *at);
+        }
+        self.refused = Some(why);
     }
 
     /// Put back what you picked that isn't offered any more. The first
@@ -450,7 +500,9 @@ impl Form {
                     word.map(String::from).into_iter().collect()
                 }
                 Takes::Word(_) => typed.next().map(String::from).into_iter().collect(),
-                Takes::Text(_) => vec![typed.by_ref().collect::<Vec<_>>().join(" ")],
+                Takes::Text(_) | Takes::May(_) | Takes::Lines(_) => {
+                    vec![typed.by_ref().collect::<Vec<_>>().join(" ")]
+                }
                 Takes::Purpose(_) => vec![about.clone()],
                 Takes::Written => Vec::new(),
             };
@@ -474,6 +526,15 @@ impl Form {
             *writing = now.into();
         }
         starts
+    }
+
+    /// The text of the field you're in, if it takes several lines.
+    fn lines_here(&mut self) -> Option<&mut Writing> {
+        let field = self.fields.get_mut(self.at.field()?)?;
+        match (&mut field.filled, field.takes) {
+            (Filled::Written(writing), Takes::Lines(_)) => Some(writing),
+            _ => None,
+        }
     }
 
     /// Whether `⏎` comes soon after the one before it, that opened the

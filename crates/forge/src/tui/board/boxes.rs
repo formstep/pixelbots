@@ -1,10 +1,15 @@
-//! The forms over the board (spec §10.1, §17.2): `a` makes a card and `@`
-//! says who one is for. What each says, offers and sends is here; its keys
-//! and how it's drawn are every form's (`tui::dialog::form`).
+//! The forms over the board (spec §10.1, §17.2): `a` makes a card, `e`
+//! edits one and `@` says who one is for. What each says, offers and sends
+//! is here; its keys and how it's drawn are every form's
+//! (`tui::dialog::form`).
 //!
 //! A form is about the card as it was when it opened: it sends the version
 //! you saw, so a card changed meanwhile is refused and not overwritten.
 //! What `⏎` would start is read from the board as it is now.
+
+mod edit;
+
+pub use edit::unchanged;
 
 use super::commands::{assigning, held_by, keeps, starts_when};
 use super::{Board, BoardCall, Choice, assign_words};
@@ -13,6 +18,7 @@ use crate::tui::commands::Takes;
 use crate::tui::completion::Item;
 use crate::tui::dialog::form::{Field, Fills, Form, Head, Last};
 use crate::tui::dialog::quotable;
+use edit::Edit;
 use forge::cards::{at_work, column};
 use forge_proto::{CardColumn, CardInfo};
 
@@ -22,6 +28,7 @@ pub enum CardForm {
     /// A new card in this column.
     New(CardColumn),
     Assign(Assign),
+    Edit(Edit),
 }
 
 /// Who a card is for.
@@ -63,6 +70,12 @@ impl App {
         }
         self.open_form(form(who));
     }
+
+    /// `e`: ask what of `card` to change.
+    pub(in crate::tui) fn ask_edit(&mut self, card: &CardInfo) {
+        let (edit, fields) = Edit::of(card);
+        self.open_form(Form::new(Fills::Card(CardForm::Edit(edit)), fields));
+    }
 }
 
 impl CardForm {
@@ -82,6 +95,10 @@ impl CardForm {
                 about: Some(card.title.clone()),
                 under: app.board.card(card.number).map_or_else(String::new, given),
             },
+            Self::Edit(card) => Head {
+                title: format!("Edit #{}", card.number),
+                ..Head::default()
+            },
         }
     }
 
@@ -90,6 +107,7 @@ impl CardForm {
         match self {
             Self::New(_) => "make the card".into(),
             Self::Assign(card) => format!("assign #{}", card.number),
+            Self::Edit(card) => format!("save #{}", card.number),
         }
     }
 
@@ -98,6 +116,7 @@ impl CardForm {
         match self {
             Self::New(_) => "making",
             Self::Assign(_) => "assigning",
+            Self::Edit(_) => "saving",
         }
     }
 
@@ -106,6 +125,7 @@ impl CardForm {
         match self {
             Self::New(_) => "make it",
             Self::Assign(_) => "assign it",
+            Self::Edit(_) => "save it",
         }
     }
 
@@ -119,6 +139,7 @@ impl CardForm {
         match self {
             Self::New(_) => Vec::new(),
             Self::Assign(card) => assign_words(app, &[&card.number.to_string()]),
+            Self::Edit(_) => edit::priorities(),
         }
     }
 
@@ -133,12 +154,14 @@ impl CardForm {
                     None => Last::Does(assigning(app, &number, &who)),
                 }
             }
+            Self::Edit(card) => card.last(app, fields),
         }
     }
 
-    /// What it asks forged for.
-    pub fn call(&self, fields: &[Field]) -> BoardCall {
-        match self {
+    /// What it asks forged for; or the part of `fields` that won't do, and
+    /// why.
+    pub fn call(&self, fields: &[Field]) -> Result<BoardCall, (usize, String)> {
+        Ok(match self {
             Self::New(to) => BoardCall::Create {
                 column: *to,
                 title: text(fields, 0),
@@ -147,7 +170,8 @@ impl CardForm {
                 let who = Choice::from(text(fields, 0).as_str());
                 BoardCall::Edit(Board::assign(card.number, card.version, &who))
             }
-        }
+            Self::Edit(card) => BoardCall::Edit(card.change(fields)?),
+        })
     }
 }
 

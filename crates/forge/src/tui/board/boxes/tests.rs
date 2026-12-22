@@ -1,5 +1,7 @@
 //! The board's forms: what opens each, what it says and what it sends.
 
+pub use super::edit::tests::{editing, send};
+
 use super::*;
 use crate::tui::app::{Effect, Msg, Request, Screen};
 use crate::tui::board::tests::{board, card, running};
@@ -34,19 +36,19 @@ pub fn assigning() -> App {
     app
 }
 
-fn form(app: &App) -> &Form {
+pub(super) fn form(app: &App) -> &Form {
     match &app.dialog {
         Some(Dialog::Form(form)) => form,
         other => panic!("no form: {other:?}"),
     }
 }
 
-fn last(app: &App) -> Last {
+pub(super) fn last(app: &App) -> Last {
     form(app).last(app)
 }
 
 /// The call a form sent, if it sent one.
-fn call(effects: &[Effect]) -> Option<&BoardCall> {
+pub(super) fn call(effects: &[Effect]) -> Option<&BoardCall> {
     match effects {
         [Effect::Request(Request::Filled(request))] => match &**request {
             Request::Board(call) => Some(call),
@@ -72,7 +74,7 @@ pub fn answer(app: &mut App, reply: Result<CardInfo, &str>) {
 }
 
 /// The board as loaded again, with `change` made to card `number`.
-fn reload(app: &mut App, number: u64, change: impl FnOnce(&mut CardInfo)) {
+pub(super) fn reload(app: &mut App, number: u64, change: impl FnOnce(&mut CardInfo)) {
     let mut now = app.board.info.clone().expect("a board");
     let mut cards = now.cards.iter_mut();
     change(cards.find(|c| c.number == number).expect("the card"));

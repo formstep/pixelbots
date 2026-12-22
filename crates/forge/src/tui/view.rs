@@ -34,6 +34,7 @@ pub use settings::Walk as SettingsWalk;
 pub(in crate::tui) use self::chat::Laid;
 use self::rows::Row;
 use super::app::{App, Screen};
+use super::dialog::form::Form;
 use super::messages::Place;
 use super::selection::Taken;
 use super::settings::lines::Line;
@@ -105,6 +106,12 @@ pub fn card_scroll_most(app: &App) -> usize {
 /// `↑` and `↓` move by the rows it makes there.
 pub fn composer_width(app: &App) -> usize {
     chat::composer_width(app, body(app))
+}
+
+/// The columns your text has in a field of `form`, as it's laid out now:
+/// `↑` and `↓` move by the rows it makes there.
+pub fn form_width(app: &App, form: &Form) -> usize {
+    dialog::form_width(app, form, body(app))
 }
 
 /// The first of the selected run's steps shown a page on (`down`) or

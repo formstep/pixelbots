@@ -123,6 +123,11 @@ fn form(app: &App) -> Vec<Hint> {
     if form.has_digits() {
         keys.extend(fixed(&[("1–9", "pick")]));
     }
+    if let form::Line::Field(at) = form.at
+        && let Takes::Lines(_) = form.fields[at].takes
+    {
+        keys.extend(fixed(&[("alt+⏎", "new line")]));
+    }
     if let Some(to) = tab {
         keys.extend(fixed(&[("tab", to)]));
     }

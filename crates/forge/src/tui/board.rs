@@ -8,14 +8,12 @@
 
 mod boxes;
 mod commands;
-mod form;
 mod workflows;
 
 pub use boxes::CardForm;
 #[cfg(test)]
 pub(crate) use boxes::tests as form_tests;
 pub use commands::{STARTS, assign_words, assigning, has_it, move_words};
-pub use form::{Field, Form};
 pub use workflows::{Hold, words as workflow_words};
 
 use forge::text::clean;
@@ -102,27 +100,14 @@ pub enum BoardMsg {
     Failed(String),
 }
 
-/// What you are writing on the board.
+/// The comment you're writing on a card, under the board.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Prompt {
-    Comment {
-        number: u64,
-        text: String,
-        /// What its `@bot`s would start, once forged said: `⏎` then
-        /// comments and starts them, `esc` goes back to writing.
-        confirm: Option<Confirm>,
-    },
-    Edit(Box<Form>),
-}
-
-impl Prompt {
-    /// Whether you've written something in it, or may have.
-    pub fn is_written_in(&self) -> bool {
-        match self {
-            Self::Comment { text, .. } => !text.trim().is_empty(),
-            Self::Edit(_) => true,
-        }
-    }
+pub struct Prompt {
+    pub number: u64,
+    pub text: String,
+    /// What its `@bot`s would start, once forged said: `⏎` then comments
+    /// and starts them, `esc` goes back to writing.
+    pub confirm: Option<Confirm>,
 }
 
 /// Who a card can be assigned to.
@@ -200,16 +185,25 @@ pub struct Board {
 }
 
 impl Prompt {
-    /// Text pasted into the prompt, on one line.
-    pub fn paste(&mut self, line: &str) {
-        match self {
-            // An edit asks again what the comment would start.
-            Self::Comment { text, confirm, .. } => {
-                text.push_str(line);
-                *confirm = None;
-            }
-            Self::Edit(form) => line.chars().for_each(|c| form.push(c)),
+    /// An empty one, on card `number`.
+    pub fn on(number: u64) -> Self {
+        Self {
+            number,
+            text: String::new(),
+            confirm: None,
         }
+    }
+
+    /// Whether you've written something in it.
+    pub fn is_written_in(&self) -> bool {
+        !self.text.trim().is_empty()
+    }
+
+    /// Text pasted into it, on one line. An edit asks again what the
+    /// comment would start.
+    pub fn paste(&mut self, line: &str) {
+        self.text.push_str(line);
+        self.confirm = None;
     }
 }
 
@@ -390,7 +384,7 @@ impl Board {
         };
         CardEditParams {
             assignee: Some(assignee),
-            ..form::unchanged(number, version)
+            ..boxes::unchanged(number, version)
         }
     }
 
@@ -433,25 +427,17 @@ impl Board {
     /// forged said what the comment you're writing would start: with an
     /// `@` in it, it waits for you to confirm; else it's sent.
     pub fn previewed(&mut self, number: u64, text: String, preview: PostPreview) -> Vec<BoardCall> {
-        let Some(Prompt::Comment {
-            number: writing,
-            text: written,
-            confirm,
-        }) = &mut self.prompt
-        else {
+        // One you changed meanwhile is yours to send again.
+        let asked = |prompt: &&mut Prompt| prompt.number == number && prompt.text.trim() == text;
+        let Some(prompt) = self.prompt.as_mut().filter(asked) else {
             self.awaiting = None;
             return Vec::new();
         };
-        if *writing != number || written.trim() != text {
-            // You changed it meanwhile: it's yours to send again.
-            self.awaiting = None;
-            return Vec::new();
-        }
         if !preview.mentioned {
             return vec![BoardCall::Comment { number, text }];
         }
         self.awaiting = None;
-        *confirm = Some(Confirm {
+        prompt.confirm = Some(Confirm {
             runs: preview.runs,
             unknown: preview.unknown_mentions,
         });
@@ -634,10 +620,9 @@ pub(crate) mod tests {
     fn a_refused_change_keeps_what_you_wrote_and_says_why() {
         let mut b = Board::default();
         b.loaded(board());
-        b.prompt = Some(Prompt::Comment {
-            number: 61,
+        b.prompt = Some(Prompt {
             text: "Needs a header row.".into(),
-            confirm: None,
+            ..Prompt::on(61)
         });
         b.awaiting = Some(Awaiting::Prompt);
         b.commented(Err("there's no card #61\u{1b}[2J".into()));

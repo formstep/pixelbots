@@ -4,8 +4,8 @@ use super::super::Theme;
 use super::super::tests::buffer;
 use super::{assert_holds, rows};
 use crate::tui::app::App;
-use crate::tui::board::form_tests::{adding, assigning};
-use crate::tui::keys::tests::press;
+use crate::tui::board::form_tests::{adding, answer, assigning, editing, send};
+use crate::tui::keys::tests::{ctrl, press, type_text};
 use ratatui::crossterm::event::KeyCode;
 
 /// `app` drawn at `size` in color and without, printed too. Each has to
@@ -90,4 +90,108 @@ fn a_long_title_stays_in_its_quotes() {
     let sketch = "      Assign #63 “Document every column of the CSV e…”
       It starts its bot or workflow when #61 is done.";
     drawn("a long title", &app, (60, 20), sketch);
+}
+
+/// `sketch` moved `by` columns.
+fn moved(sketch: &str, by: usize) -> String {
+    let row = |row: &str| match row {
+        "" => String::new(),
+        row => format!("{}{row}", " ".repeat(by)),
+    };
+    sketch.lines().map(row).collect::<Vec<_>>().join("\n")
+}
+
+#[test]
+fn what_a_card_holds() {
+    let app = editing();
+    let sketch = "       Edit #61
+
+     › title       ▌ Export endpoint GET /orders.csv
+       description ▌ Paid orders of one day, as CSV.↵Same filters as the
+                   ▌ orders page.
+       priority    ( ) low
+                   (x) normal
+                   ( ) high
+                   ( ) urgent
+       labels      ▌ api, export
+       due         ▌ e.g. 2026-12-31
+       blocked by  ▌ #60
+
+          save #61 · nothing changed yet";
+    drawn("a card's parts", &app, (80, 24), sketch);
+    drawn("a card's parts", &app, (108, 40), &moved(sketch, 14));
+    // The blank row under the title goes first.
+    let narrow = "      Edit #61
+    › title       ▌ Export endpoint GET /orders.csv
+      description ▌ Paid orders of one day, as
+                  ▌ CSV.↵Same filters as the orders
+                  ▌ page.
+      priority    ( ) low
+                  (x) normal
+                  ( ) high
+                  ( ) urgent
+      labels      ▌ api, export
+      due         ▌ e.g. 2026-12-31
+      blocked by  ▌ #60
+
+         save #61 · nothing changed yet";
+    drawn("a card's parts", &app, (60, 20), narrow);
+}
+
+/// A field shows up to four rows, or two where there's no room for those,
+/// and counts the others: the rows at the cursor while you write in it, else
+/// its first.
+#[test]
+fn a_long_description_says_what_is_out_of_view() {
+    let mut app = editing();
+    press(&mut app, KeyCode::Tab);
+    type_text(&mut app, &" Then a word on every column of it.".repeat(14));
+    let end = "       description ▌ column of it. Then a word on every column of it.
+       ↑ 8         ▌ Then a word on every column of it. Then a word on
+                   ▌ every column of it. Then a word on every column of
+     ›             ▌ it.
+       priority    ( ) low";
+    drawn("its end", &app, (80, 24), end);
+    let end = "      description ▌ Then a word on every column of
+    › ↑ 17        ▌ it.
+      priority    ( ) low";
+    drawn("its end", &app, (60, 20), end);
+    for _ in 0..9 {
+        press(&mut app, KeyCode::Up);
+    }
+    let between = "     › description ▌ Then a word on every column of it. Then a word on
+       ↑ 2 ↓ 6     ▌ every column of it. Then a word on every column of
+                   ▌ it. Then a word on every column of it. Then a word
+                   ▌ on every column of it. Then a word on every column
+       priority    ( ) low";
+    drawn("on its way up", &app, (80, 24), between);
+    press(&mut app, KeyCode::Tab);
+    let start = "      description ▌ Paid orders of one day, as
+      ↓ 17        ▌ CSV.↵Same filters as the orders
+      priority    ( ) low
+    ›             (x) normal";
+    drawn("its start", &app, (60, 20), start);
+}
+
+/// What's wrong with a part is said under the last line, where forged's
+/// refusals are too.
+#[test]
+fn why_a_card_isnt_saved_stands_under_the_last_line() {
+    let mut app = editing();
+    ctrl(&mut app, 'u');
+    press(&mut app, KeyCode::Enter);
+    let sketch = "       blocked by  ▌ #60
+
+          save #61 · needs title
+       ×  title: it can't stay empty";
+    drawn("no title", &app, (80, 24), sketch);
+
+    type_text(&mut app, "Export orders as CSV");
+    send(&mut app);
+    let why = "card #61 changed since you opened it (version 4, now 5); open it again";
+    answer(&mut app, Err(why));
+    let sketch = "     › ⏎  save #61's title
+       ×  card #61 changed since you opened it (version 4, now 5); open
+          it again";
+    drawn("changed meanwhile", &app, (80, 24), sketch);
 }

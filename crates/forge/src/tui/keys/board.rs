@@ -5,7 +5,7 @@
 
 use super::Hint;
 use crate::tui::app::{App, Effect, Focus, Request, Screen};
-use crate::tui::board::{Awaiting, BoardCall, COLUMNS, Form, Prompt};
+use crate::tui::board::{Awaiting, BoardCall, COLUMNS, Prompt};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 impl App {
@@ -82,17 +82,13 @@ impl App {
             KeyCode::Char('>') => self.move_card(1),
             KeyCode::Char('e') => {
                 if let Some(c) = &card {
-                    self.board.prompt = Some(Prompt::Edit(Box::new(Form::of(c))));
+                    self.ask_edit(c);
                 }
                 Vec::new()
             }
             KeyCode::Char('c') => {
                 if let Some(c) = &card {
-                    self.board.prompt = Some(Prompt::Comment {
-                        number: c.number,
-                        text: String::new(),
-                        confirm: None,
-                    });
+                    self.board.prompt = Some(Prompt::on(c.number));
                 }
                 Vec::new()
             }
@@ -154,67 +150,36 @@ impl App {
         };
         if key.code == KeyCode::Esc {
             // Confirming a comment's runs, esc goes back to writing it.
-            if let Prompt::Comment { confirm, .. } = prompt
-                && confirm.is_some()
-            {
-                *confirm = None;
+            if prompt.confirm.take().is_some() {
                 return Vec::new();
             }
             self.board.prompt = None;
             self.board.awaiting = None;
             return Vec::new();
         }
-        match (key.code, prompt) {
-            (KeyCode::Enter, _) => return self.submit_prompt(),
-            (KeyCode::Tab, Prompt::Edit(form)) => form.next(1),
-            (KeyCode::BackTab, Prompt::Edit(form)) => form.next(-1),
-            (KeyCode::Backspace, Prompt::Edit(form)) => form.pop(),
-            (KeyCode::Char('u'), Prompt::Edit(form)) if ctrl => form.clear(),
-            (KeyCode::Char(c), Prompt::Edit(form)) if !ctrl => form.push(c),
-            // An edit asks again what the comment would start.
-            (code, Prompt::Comment { text, confirm, .. }) => {
-                if edit_line(code, ctrl, text) {
-                    *confirm = None;
-                }
-            }
-            _ => {}
+        if key.code == KeyCode::Enter {
+            return self.submit_prompt();
+        }
+        // An edit asks again what the comment would start.
+        if edit_line(key.code, ctrl, &mut prompt.text) {
+            prompt.confirm = None;
         }
         Vec::new()
     }
 
-    /// ⏎ in a prompt: send it, and keep it until forged answers; once.
+    /// ⏎ in a comment: send it, and keep it until forged answers; once.
     fn submit_prompt(&mut self) -> Vec<Effect> {
         if self.board.awaiting.is_some() {
             return Vec::new();
         }
-        let call = match &self.board.prompt {
-            Some(Prompt::Comment {
-                number,
-                text,
-                confirm,
-            }) if !text.trim().is_empty() => {
-                let (number, text) = (*number, text.trim().to_string());
-                // First what its `@bot`s would start; confirmed, it's sent.
-                match confirm {
-                    Some(_) => BoardCall::Comment { number, text },
-                    None => BoardCall::CommentPreview { number, text },
-                }
-            }
-            Some(Prompt::Edit(form)) => match form.change() {
-                Ok(Some(edit)) => BoardCall::Edit(edit),
-                Ok(None) => {
-                    self.board.prompt = None;
-                    return Vec::new();
-                }
-                Err(why) => {
-                    self.board.notice = Some(crate::tui::board::Notice {
-                        text: why,
-                        refused: true,
-                    });
-                    return Vec::new();
-                }
-            },
-            _ => return Vec::new(),
+        let Some(prompt) = self.board.prompt.as_ref().filter(|p| p.is_written_in()) else {
+            return Vec::new();
+        };
+        let (number, text) = (prompt.number, prompt.text.trim().to_string());
+        // First what its `@bot`s would start; confirmed, it's sent.
+        let call = match prompt.confirm {
+            Some(_) => BoardCall::Comment { number, text },
+            None => BoardCall::CommentPreview { number, text },
         };
         self.board.awaiting = Some(Awaiting::Prompt);
         board(call)
@@ -241,16 +206,8 @@ fn board(call: BoardCall) -> Vec<Effect> {
 /// The keys valid on the board right now.
 pub fn hints(app: &App) -> Vec<Hint> {
     let pairs: &[(&'static str, &'static str)] = match &app.board.prompt {
-        Some(Prompt::Comment {
-            confirm: Some(_), ..
-        }) => &[("⏎", "comment and start"), ("esc", "edit")],
-        Some(Prompt::Comment { .. }) => &[("⏎", "comment"), ("esc", "cancel"), ("^u", "clear")],
-        Some(Prompt::Edit(_)) => &[
-            ("⏎", "save"),
-            ("tab", "next field"),
-            ("⇧tab", "previous"),
-            ("esc", "cancel"),
-        ],
+        Some(prompt) if prompt.confirm.is_some() => &[("⏎", "comment and start"), ("esc", "edit")],
+        Some(_) => &[("⏎", "comment"), ("esc", "cancel"), ("^u", "clear")],
         None if app.board.open.is_some() => &[
             ("c", "comment"),
             ("e", "edit"),
@@ -431,35 +388,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_edit_form_sends_what_changed() {
-        let mut app = on_board();
-        press(&mut app, KeyCode::Char('e'));
-        assert_eq!(
-            press(&mut app, KeyCode::Enter),
-            [],
-            "nothing changed, nothing sent"
-        );
-        assert_eq!(app.board.prompt, None);
-        press(&mut app, KeyCode::Char('e'));
-        press(&mut app, KeyCode::Tab);
-        type_text(&mut app, "Keys rotate monthly.");
-        press(&mut app, KeyCode::BackTab);
-        ctrl(&mut app, 'u');
-        type_text(&mut app, "Rotate keys");
-        let Some(BoardCall::Edit(edit)) = call(&press(&mut app, KeyCode::Enter)).cloned() else {
-            panic!("no edit");
-        };
-        assert_eq!(
-            (
-                edit.title.as_deref(),
-                edit.description.as_deref(),
-                edit.priority
-            ),
-            (Some("Rotate keys"), Some("Keys rotate monthly."), None)
-        );
-    }
-
-    #[test]
     fn enter_opens_a_card_where_c_comments_and_esc_goes_back() {
         let mut app = on_board();
         assert_eq!(
@@ -549,7 +477,7 @@ pub(crate) mod tests {
         press(&mut app, KeyCode::Esc);
         assert!(matches!(
             &app.board.prompt,
-            Some(Prompt::Comment { text, confirm: None, .. }) if text == "@qa check @ghost"
+            Some(Prompt { text, confirm: None, .. }) if text == "@qa check @ghost"
         ));
         press(&mut app, KeyCode::Enter);
         preview(&mut app);

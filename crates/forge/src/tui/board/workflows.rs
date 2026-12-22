@@ -4,7 +4,7 @@
 //! card starts its workflow when it comes into Ready, and a workflow run a
 //! step paused, which asks you, goes on only when you say so in words.
 
-use super::{Awaiting, Board, BoardCall, form};
+use super::{Awaiting, Board, BoardCall, boxes};
 use crate::tui::app::{App, Effect, Request};
 use crate::tui::commands::{Ran, Refusal};
 use crate::tui::completion::{Item, Kind};
@@ -137,7 +137,7 @@ impl App {
         let call = self.board.seen(number).map(|card| {
             BoardCall::Edit(CardEditParams {
                 workflow: Some(to),
-                ..form::unchanged(number, card.version)
+                ..boxes::unchanged(number, card.version)
             })
         });
         // Said on the board it opens, as its keys' answers are.
