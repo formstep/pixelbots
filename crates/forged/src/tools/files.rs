@@ -219,16 +219,18 @@ impl Held {
             old,
             made,
         } = self;
+        let mut emptied = false;
         let mut fill = |bytes: &[u8]| {
             file.set_len(0)?;
+            emptied = true;
             file.seek(SeekFrom::Start(0))?;
             file.write_all(bytes)
         };
         // A write that fails halfway, as on a full disk, gives back what the
         // file held: it may be what you haven't committed.
         if let Err(e) = fill(bytes) {
-            let lost = fill(&old).is_err();
-            let lost = if lost {
+            let put_back = fill(&old).is_ok();
+            let lost = if emptied && !put_back {
                 ", nor what it held put back"
             } else {
                 ""
@@ -828,5 +830,23 @@ pub(crate) mod tests {
         assert_eq!(f.on_disk("src/lib.rs"), yours);
         // It's as the bot last saw it, so a smaller change goes through.
         assert!(f.write("src/lib.rs", "small\n").ok);
+    }
+
+    /// A file that can't even be emptied holds what it held: the bot isn't
+    /// told that it's lost.
+    #[test]
+    fn a_file_that_cant_be_emptied_isnt_said_to_be_lost() {
+        let f = fixture();
+        let real = f.root.join("src/lib.rs");
+        let held = Held {
+            // For reading only, so it can't be.
+            file: File::open(&real).unwrap(),
+            shown: "src/lib.rs".into(),
+            old: std::fs::read(&real).unwrap(),
+            real,
+            made: false,
+        };
+        let why = held.replace(b"the bot's").err().expect("it can't be");
+        assert!(why.starts_with("`src/lib.rs` can't be written: "), "{why}");
     }
 }
