@@ -137,8 +137,8 @@ so details may still change; [PROGRESS.md](docs/PROGRESS.md) says which.
 
 What 0.x is for: one person, on their own Mac, with their own projects. Bots chat, read, write
 and run commands within the rules you set, from messages, cards and automations; they use a
-browser, MCP servers and secrets you grant. What they did can be looked up and undone, and an
-upgrade keeps your data.
+browser, MCP servers and secrets you grant. Each step they took can be looked up, work a git command
+of theirs would have lost can be brought back, and an upgrade keeps your data.
 
 What it isn't for yet: running it for others or on their subscription, templates by people you
 don't know, and leaving what matters to it unwatched.
