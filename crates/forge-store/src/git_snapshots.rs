@@ -2,7 +2,7 @@
 //! ref is, what it saved and whether you restored it. Each one is announced
 //! as `git.snapshot`, each restore as `git.restored`.
 
-use crate::{Result, StoreError, Tx, unknown};
+use crate::{Result, StoreError, Tx, named};
 use forge_core::git::{Saved, SnapshotKind};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::json;
@@ -86,8 +86,6 @@ const COLUMNS: &str = "id, git_ref, repo, commit_sha, head_sha, branch, kind, co
                        run_id, project, restored_at, created_at, files";
 
 fn row(r: &Row<'_>) -> rusqlite::Result<GitSnapshot> {
-    let kind: String = r.get(6)?;
-    let saved: String = r.get(8)?;
     Ok(GitSnapshot {
         id: r.get(0)?,
         git_ref: r.get(1)?,
@@ -95,11 +93,9 @@ fn row(r: &Row<'_>) -> rusqlite::Result<GitSnapshot> {
         commit: r.get(3)?,
         head: r.get(4)?,
         branch: r.get(5)?,
-        kind: SnapshotKind::parse(&kind).ok_or_else(|| unknown("snapshot kind", &kind))?,
+        kind: named(r, 6, "snapshot kind", SnapshotKind::parse)?,
         command: r.get(7)?,
-        saved: serde_json::from_str(&saved).map_err(|e| {
-            rusqlite::Error::FromSqlConversionFailure(8, rusqlite::types::Type::Text, e.into())
-        })?,
+        saved: crate::json(r, 8)?,
         run_id: r.get(9)?,
         project: r.get(10)?,
         restored_at: r.get(11)?,

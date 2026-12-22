@@ -2,7 +2,7 @@
 //! asked for, how it was decided and by which rule or answer. Each one is
 //! announced as `permission.decided` for the log.
 
-use crate::{Result, Tx, unknown};
+use crate::{Result, Tx, named, unknown};
 use forge_core::permissions::{Capability, DecidedBy, Verdict};
 use rusqlite::{Connection, Row, params};
 use serde::Serialize;
@@ -61,10 +61,9 @@ pub fn outcomes(conn: &Connection, run_id: &str) -> Result<Outcomes> {
     let mut counted = Outcomes::default();
     let mut rows = st.query([run_id])?;
     while let Some(r) = rows.next()? {
-        let outcome: String = r.get(0)?;
         let n: i64 = r.get(1)?;
         let n = u64::try_from(n).unwrap_or_default();
-        match Verdict::parse(&outcome).ok_or_else(|| unknown("verdict", &outcome))? {
+        match named(r, 0, "verdict", Verdict::parse)? {
             Verdict::Allow => counted.allowed = n,
             Verdict::Ask => counted.asked = n,
             Verdict::Deny => counted.refused = n,
@@ -89,16 +88,13 @@ impl Outcomes {
 }
 
 fn from_row(r: &Row<'_>) -> rusqlite::Result<Decision> {
-    let capability: String = r.get(2)?;
-    let outcome: String = r.get(4)?;
     let source: Option<String> = r.get(6)?;
     Ok(Decision {
         run_id: r.get(0)?,
         call_key: r.get(1)?,
-        capability: Capability::parse(&capability)
-            .ok_or_else(|| unknown("capability", &capability))?,
+        capability: named(r, 2, "capability", Capability::parse)?,
         target: r.get(3)?,
-        outcome: Verdict::parse(&outcome).ok_or_else(|| unknown("verdict", &outcome))?,
+        outcome: named(r, 4, "verdict", Verdict::parse)?,
         matched_rule: r.get(5)?,
         source: source
             .map(|s| DecidedBy::parse(&s).ok_or_else(|| unknown("decider", &s)))

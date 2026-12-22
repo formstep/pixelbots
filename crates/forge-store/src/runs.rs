@@ -2,7 +2,7 @@
 //! against [`RunStatus::can_transition_to`] and appends `run.<status>`.
 
 use crate::workflow_runs::WorkflowRun;
-use crate::{Result, StoreError, Tx, counters, steps};
+use crate::{Result, StoreError, Tx, counters, json_if_any, named, steps, unknown};
 use forge_core::authz::Authorization;
 use forge_core::budget::RunBudget;
 use forge_core::run::{RunMode, RunStatus, StepKind, WaitReason, WorkspaceKind};
@@ -106,28 +106,20 @@ const COLUMNS: &str = "id, number, bot, channel, status, wait_reason, authorizat
     project, workspace_path, tokens_cached, budget, running_ms, card, taint_sources, \
     automation, at_commit, workflow_run";
 
-fn parse<T>(what: &str, value: &str, f: impl Fn(&str) -> Option<T>) -> rusqlite::Result<T> {
-    f(value).ok_or_else(|| crate::unknown(what, value))
-}
-
 fn from_row(r: &Row<'_>) -> rusqlite::Result<Run> {
-    let status: String = r.get(4)?;
     let wait: Option<String> = r.get(5)?;
-    let authorization: String = r.get(6)?;
-    let mode: String = r.get(7)?;
-    let workspace: String = r.get(8)?;
     Ok(Run {
         id: r.get(0)?,
         number: r.get(1)?,
         bot: r.get(2)?,
         channel: r.get(3)?,
-        status: parse("run status", &status, RunStatus::parse)?,
+        status: named(r, 4, "run status", RunStatus::parse)?,
         wait_reason: wait
-            .map(|w| parse("wait reason", &w, WaitReason::parse))
+            .map(|w| WaitReason::parse(&w).ok_or_else(|| unknown("wait reason", &w)))
             .transpose()?,
-        authorization: parse("authorization", &authorization, Authorization::parse)?,
-        mode: parse("run mode", &mode, RunMode::parse)?,
-        workspace: parse("workspace", &workspace, WorkspaceKind::parse)?,
+        authorization: named(r, 6, "authorization", Authorization::parse)?,
+        mode: named(r, 7, "run mode", RunMode::parse)?,
+        workspace: named(r, 8, "workspace", WorkspaceKind::parse)?,
         root_id: r.get(9)?,
         parent_id: r.get(10)?,
         depth: r.get(11)?,
@@ -144,26 +136,10 @@ fn from_row(r: &Row<'_>) -> rusqlite::Result<Run> {
         project: r.get(22)?,
         workspace_path: r.get(23)?,
         tokens_cached: r.get(24)?,
-        budget: r
-            .get::<_, Option<String>>(25)?
-            .map(|json| {
-                serde_json::from_str(&json).map_err(|e| {
-                    rusqlite::Error::FromSqlConversionFailure(
-                        25,
-                        rusqlite::types::Type::Text,
-                        e.into(),
-                    )
-                })
-            })
-            .transpose()?,
+        budget: json_if_any(r, 25)?,
         running_ms: r.get(26)?,
         card: r.get(27)?,
-        taint_sources: {
-            let json: String = r.get(28)?;
-            serde_json::from_str(&json).map_err(|e| {
-                rusqlite::Error::FromSqlConversionFailure(28, rusqlite::types::Type::Text, e.into())
-            })?
-        },
+        taint_sources: crate::json(r, 28)?,
         automation: r.get(29)?,
         at_commit: r.get(30)?,
         workflow_run: r.get(31)?,
@@ -565,6 +541,54 @@ mod tests {
             idempotency_key: None,
             summary: None,
         }
+    }
+
+    /// A newer Forge's status, or JSON cut short, is an error that says
+    /// what doesn't read: never a run with a guessed status or no budget.
+    #[tokio::test]
+    async fn a_row_that_doesnt_read_is_an_error_not_a_guess() {
+        let (_dir, store) = store().await;
+        store.write(5, |tx| insert(tx, new_run("a"))).await.unwrap();
+        let broken = |column: &'static str, value: &'static str| {
+            let store = store.clone();
+            async move {
+                let (was, _) = store
+                    .write(6, move |tx| {
+                        let read = format!("SELECT {column} FROM runs");
+                        let was: Option<String> = tx.conn().query_row(&read, [], |r| r.get(0))?;
+                        tx.conn()
+                            .execute(&format!("UPDATE runs SET {column} = ?1"), [value])?;
+                        Ok(was)
+                    })
+                    .await
+                    .unwrap();
+                let read = store.read(|c| get(c, "a")).await;
+                store
+                    .write(7, move |tx| {
+                        tx.conn()
+                            .execute(&format!("UPDATE runs SET {column} = ?1"), [was])?;
+                        Ok(())
+                    })
+                    .await
+                    .unwrap();
+                read.unwrap_err().to_string()
+            }
+        };
+        let status = broken("status", "hibernating").await;
+        assert!(
+            status.contains("unknown run status `hibernating`"),
+            "{status}"
+        );
+        let mode = broken("mode", "dreaming").await;
+        assert!(mode.contains("unknown run mode `dreaming`"), "{mode}");
+        let wait = broken("wait_reason", "the tide").await;
+        assert!(wait.contains("unknown wait reason `the tide`"), "{wait}");
+        let budget = broken("budget", r#"{"limits":"#).await;
+        assert!(budget.contains("index: 25"), "{budget}");
+        let sources = broken("taint_sources", "not a list").await;
+        assert!(sources.contains("index: 28"), "{sources}");
+        let run = store.read(|c| get(c, "a")).await.unwrap().unwrap();
+        assert_eq!(run.budget, None, "a run from before budgets has none");
     }
 
     #[tokio::test]

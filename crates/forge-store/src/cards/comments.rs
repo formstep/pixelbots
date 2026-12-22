@@ -5,7 +5,7 @@
 //! caller's. The card itself, and changing it, are the parent module's.
 
 use super::{found, subject, who};
-use crate::{Result, Tx, unknown};
+use crate::{Result, Tx, named};
 use forge_core::board::{self, Who};
 use forge_core::chat::Trust;
 use rusqlite::{Connection, params};
@@ -72,13 +72,12 @@ pub fn comments(conn: &Connection, number: i64) -> Result<Vec<Comment>> {
     )?;
     let rows = stmt.query_map([number], |r| {
         let author: String = r.get(2)?;
-        let trust: String = r.get(4)?;
         Ok(Comment {
             id: r.get(0)?,
             card: r.get(1)?,
             author: who(&author)?,
             body: r.get(3)?,
-            trust: Trust::parse(&trust).ok_or_else(|| unknown("trust", &trust))?,
+            trust: named(r, 4, "trust", Trust::parse)?,
             tainted: r.get(6)?,
             created_at: r.get(5)?,
         })

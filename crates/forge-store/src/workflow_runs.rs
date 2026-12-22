@@ -5,7 +5,7 @@
 //! a workflow run in no chain is the root of its own, so a chain's root
 //! may name a workflow run rather than a run.
 
-use crate::{Result, StoreError, Tx, counters};
+use crate::{Result, StoreError, Tx, counters, named};
 use forge_core::authz::Authorization;
 use forge_core::workflow::{AttemptStatus, Tried, WorkflowStatus};
 use rusqlite::{Connection, OptionalExtension, Row, params};
@@ -114,33 +114,22 @@ const COLUMNS: &str = "id, number, workflow, version, config_snapshot, inputs, s
     project, card, worktree_path, branch, base_sha, authorization, root_id, depth, budget_tokens, \
     error, started_at, updated_at, ended_at, round, automation";
 
-fn json_at(r: &Row<'_>, at: usize) -> rusqlite::Result<Value> {
-    let text: String = r.get(at)?;
-    serde_json::from_str(&text).map_err(|e| {
-        rusqlite::Error::FromSqlConversionFailure(at, rusqlite::types::Type::Text, e.into())
-    })
-}
-
 fn from_row(r: &Row<'_>) -> rusqlite::Result<WorkflowRun> {
-    let status: String = r.get(6)?;
-    let authorization: String = r.get(13)?;
     Ok(WorkflowRun {
         id: r.get(0)?,
         number: r.get(1)?,
         workflow: r.get(2)?,
         version: r.get(3)?,
         config_snapshot: r.get(4)?,
-        inputs: json_at(r, 5)?,
-        status: WorkflowStatus::parse(&status)
-            .ok_or_else(|| crate::unknown("workflow status", &status))?,
+        inputs: crate::json(r, 5)?,
+        status: named(r, 6, "workflow status", WorkflowStatus::parse)?,
         channel: r.get(7)?,
         project: r.get(8)?,
         card: r.get(9)?,
         worktree_path: r.get(10)?,
         branch: r.get(11)?,
         base_sha: r.get(12)?,
-        authorization: Authorization::parse(&authorization)
-            .ok_or_else(|| crate::unknown("authorization", &authorization))?,
+        authorization: named(r, 13, "authorization", Authorization::parse)?,
         root_id: r.get(14)?,
         depth: r.get(15)?,
         budget_tokens: r.get(16)?,
@@ -298,26 +287,13 @@ const ATTEMPT_COLUMNS: &str =
     "workflow_run_id, step, attempt, status, run_id, outputs, error, started_at, ended_at, round";
 
 fn attempt_from_row(r: &Row<'_>) -> rusqlite::Result<Attempt> {
-    let status: String = r.get(3)?;
-    let outputs: Option<String> = r.get(5)?;
     Ok(Attempt {
         workflow_run_id: r.get(0)?,
         step: r.get(1)?,
         attempt: r.get(2)?,
-        status: AttemptStatus::parse(&status)
-            .ok_or_else(|| crate::unknown("attempt status", &status))?,
+        status: named(r, 3, "attempt status", AttemptStatus::parse)?,
         run_id: r.get(4)?,
-        outputs: outputs
-            .map(|text| {
-                serde_json::from_str(&text).map_err(|e| {
-                    rusqlite::Error::FromSqlConversionFailure(
-                        5,
-                        rusqlite::types::Type::Text,
-                        e.into(),
-                    )
-                })
-            })
-            .transpose()?,
+        outputs: crate::json_if_any(r, 5)?,
         error: r.get(6)?,
         started_at_ms: r.get(7)?,
         ended_at_ms: r.get(8)?,

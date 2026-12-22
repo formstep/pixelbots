@@ -4,7 +4,7 @@
 //! (`automation_fires`), the commits the watched refs had when they were
 //! last looked at (`watched_refs`), and whether all of them are paused.
 
-use crate::{Result, Tx, unknown};
+use crate::{Result, Tx, named, unknown};
 use forge_core::automation::{FireOutcome, Switch};
 use forge_core::run::RunStatus;
 use forge_core::workflow::WorkflowStatus;
@@ -30,9 +30,8 @@ pub fn state(conn: &Connection, automation: &str, first: Switch) -> Result<State
              WHERE automation = ?1",
             [automation],
             |r| {
-                let switch: String = r.get(0)?;
                 Ok(State {
-                    switch: Switch::parse(&switch).ok_or_else(|| unknown("switch", &switch))?,
+                    switch: named(r, 0, "switch", Switch::parse)?,
                     switched_at_ms: r.get(1)?,
                     looked_until_ms: r.get(2)?,
                 })
@@ -162,7 +161,6 @@ pub fn fires(conn: &Connection, automation: &str, limit: u32) -> Result<Vec<Fire
 }
 
 fn fire(r: &Row<'_>) -> rusqlite::Result<Fire> {
-    let outcome: String = r.get(2)?;
     let run = match r.get::<_, Option<String>>(4)? {
         Some(status) => {
             let status = RunStatus::parse(&status).ok_or_else(|| unknown("run status", &status))?;
@@ -181,7 +179,7 @@ fn fire(r: &Row<'_>) -> rusqlite::Result<Fire> {
     Ok(Fire {
         automation: r.get(0)?,
         event_key: r.get(1)?,
-        outcome: FireOutcome::parse(&outcome).ok_or_else(|| unknown("fire outcome", &outcome))?,
+        outcome: named(r, 2, "fire outcome", FireOutcome::parse)?,
         run,
         workflow_run,
         fired_at_ms: r.get(5)?,

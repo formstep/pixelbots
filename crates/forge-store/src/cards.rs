@@ -22,7 +22,7 @@ pub use boards::{Count, Scope, counts, search};
 pub use comments::{Comment, comment, comments};
 pub use ready::{Authors, Started, authors, not_workable, started, starting, starts, waiting_for};
 
-use crate::{Result, StoreError, Tx, counters, unknown};
+use crate::{Result, StoreError, Tx, counters, named, unknown};
 use forge_core::board::{self, Change, Column, Due, Priority, Readiness, Who};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::json;
@@ -114,18 +114,16 @@ fn json<T: serde::de::DeserializeOwned>(r: &Row<'_>, at: usize) -> rusqlite::Res
 }
 
 fn from_row(r: &Row<'_>) -> rusqlite::Result<Card> {
-    let column: String = r.get(2)?;
-    let priority: String = r.get(5)?;
     let assignee: Option<String> = r.get(7)?;
     let created_by: String = r.get(10)?;
     let due: Option<String> = r.get(13)?;
     Ok(Card {
         number: r.get(0)?,
         project: r.get(1)?,
-        column: Column::parse(&column).ok_or_else(|| unknown("column", &column))?,
+        column: named(r, 2, "column", Column::parse)?,
         title: r.get(3)?,
         description: r.get(4)?,
-        priority: Priority::parse(&priority).ok_or_else(|| unknown("priority", &priority))?,
+        priority: named(r, 5, "priority", Priority::parse)?,
         labels: json(r, 6)?,
         assignee: assignee.as_deref().map(who).transpose()?,
         due: due

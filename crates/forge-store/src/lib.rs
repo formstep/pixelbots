@@ -43,7 +43,8 @@ pub mod workflow_runs;
 pub use migrations::SCHEMA_VERSION;
 pub use rusqlite::Connection;
 
-use rusqlite::{OpenFlags, Transaction};
+use rusqlite::{OpenFlags, Row, Transaction};
+use serde::de::DeserializeOwned;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use tokio::sync::oneshot;
@@ -220,6 +221,39 @@ pub(crate) fn unknown(what: &str, value: &str) -> rusqlite::Error {
         rusqlite::types::Type::Text,
         format!("unknown {what} `{value}`").into(),
     )
+}
+
+/// Column `at` read as the state or kind it names: `what`, in the words of
+/// the error for a name this build doesn't know.
+pub(crate) fn named<T>(
+    r: &Row<'_>,
+    at: usize,
+    what: &str,
+    parse: impl FnOnce(&str) -> Option<T>,
+) -> rusqlite::Result<T> {
+    let name: String = r.get(at)?;
+    parse(&name).ok_or_else(|| unknown(what, &name))
+}
+
+/// Column `at` read from the JSON it holds.
+pub(crate) fn json<T: DeserializeOwned>(r: &Row<'_>, at: usize) -> rusqlite::Result<T> {
+    let text: String = r.get(at)?;
+    from_json(at, &text)
+}
+
+/// Column `at` read from the JSON it holds, if it holds any.
+pub(crate) fn json_if_any<T: DeserializeOwned>(
+    r: &Row<'_>,
+    at: usize,
+) -> rusqlite::Result<Option<T>> {
+    let text: Option<String> = r.get(at)?;
+    text.map(|text| from_json(at, &text)).transpose()
+}
+
+fn from_json<T: DeserializeOwned>(at: usize, text: &str) -> rusqlite::Result<T> {
+    serde_json::from_str(text).map_err(|e| {
+        rusqlite::Error::FromSqlConversionFailure(at, rusqlite::types::Type::Text, e.into())
+    })
 }
 
 #[cfg(test)]

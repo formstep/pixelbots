@@ -5,7 +5,7 @@
 //! a board is the daemon's to say, since it knows which are linked.
 
 use super::{COLUMNS, Card, from_row};
-use crate::{Result, unknown};
+use crate::{Result, named};
 use forge_core::board::Column;
 use rusqlite::{Connection, Statement, params};
 
@@ -88,10 +88,9 @@ pub fn counts(conn: &Connection) -> Result<Vec<Count>> {
          GROUP BY project, column_key ORDER BY project, column_key",
     )?;
     let rows = stmt.query_map([], |r| {
-        let column: String = r.get(1)?;
         Ok(Count {
             project: r.get(0)?,
-            column: Column::parse(&column).ok_or_else(|| unknown("column", &column))?,
+            column: named(r, 1, "column", Column::parse)?,
             cards: r.get(2)?,
         })
     })?;
