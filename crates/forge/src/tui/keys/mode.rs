@@ -347,10 +347,15 @@ mod tests {
         card(vec![ask(7, "all", "cargo test", &["cargo test"])])
     }
 
-    /// A chat of three messages, all of them on screen at 80×24, and
+    /// A chat of `messages`, three of which fit on screen at 80×24, and
     /// the card of a mention in message `id`.
-    fn mentioned(id: &str) -> App {
-        let mut app = crate::tui::messages::tests::opened(3, (80, 24));
+    fn mentioned(messages: i64, id: &str) -> App {
+        let mut app = crate::tui::messages::tests::opened(messages, (80, 24));
+        // As it is once an ask comes: `○ starting…` leaves the keys less room.
+        app.update(Msg::Connected {
+            daemon: "0.1.0".into(),
+            factory: "acme".into(),
+        });
         let written = forge_proto::Written::Message { id: id.into() };
         show(&mut app, vec![written_as(mention_ask(8), written)]);
         app
@@ -553,10 +558,16 @@ mod tests {
             app.drawn(Instant::now());
             app
         }),
-        ("a mention whose message isn't there", || mentioned("m0")),
+        ("a mention, its message in view", || mentioned(3, "m2")),
+        ("a mention under a long chat", || mentioned(40, "m2")),
+        ("a mention whose message isn't there", || mentioned(3, "m0")),
+        ("a mention in a comment", || {
+            let written = forge_proto::Written::Card { number: 61 };
+            card(vec![written_as(mention_ask(8), written)])
+        }),
         ("a mention from before", || card(vec![mention_ask(8)])),
         ("waiting, a mention selected", || {
-            let mut app = mentioned("m2");
+            let mut app = mentioned(3, "m2");
             app.open_waiting();
             settle(&mut app);
             app

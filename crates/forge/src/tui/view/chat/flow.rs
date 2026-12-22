@@ -188,6 +188,14 @@ impl Flow {
         })
     }
 
+    /// Whether the first row of `spot`'s message, its head if it has one, is
+    /// among those a pane shows at `place`.
+    pub fn starts_in_view(&self, spot: &Spot, place: &Place, height: usize) -> bool {
+        let top = self.top(place, height);
+        let block = self.blocks.iter().find(|b| b.spot == *spot);
+        block.is_some_and(|b| (top..top + signed(height)).contains(&signed(b.start)))
+    }
+
     /// The place with the very first row on top.
     pub fn first(&self, height: usize) -> Place {
         self.place(0, height)

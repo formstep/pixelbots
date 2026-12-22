@@ -369,7 +369,7 @@ impl App {
     }
 }
 
-pub use hints::{Hint, goes_first, hints};
+pub use hints::{Goes, Hint, goes, hints};
 
 #[cfg(test)]
 pub(crate) mod tests {

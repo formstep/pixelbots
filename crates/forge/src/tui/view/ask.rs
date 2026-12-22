@@ -10,7 +10,7 @@ mod mention;
 use super::Theme;
 use super::rows::Row;
 use super::text::{tail_cut, tilde_home, wrap_styled, wrap_whole};
-use crate::tui::app::App;
+use crate::tui::app::{App, Screen};
 use crate::tui::mentions::Stands;
 use crate::tui::spots::Broken;
 use forge::asks::{
@@ -53,6 +53,22 @@ pub(super) enum Room {
 enum Rule {
     InSight,
     LeftOut,
+}
+
+/// Where the first row of a mention's message is in the chat above its
+/// card: in view, the card doesn't offer to show it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Start {
+    InView,
+    /// Scrolled out, or not loaded.
+    OutOfView,
+}
+
+/// What decides which of its words a card says, besides its room.
+#[derive(Debug, Clone, Copy)]
+struct Says {
+    rule: Rule,
+    start: Start,
 }
 
 /// What the last row put on a card is: it decides whether a blank one goes
@@ -392,10 +408,24 @@ pub(super) fn card(
     room: Room,
     most: usize,
 ) -> Vec<Row> {
+    card_in_chat(app, a, t, width, room, most, Start::OutOfView)
+}
+
+/// [`card`] under the chat, where a mention's message starts at `start`.
+pub(super) fn card_in_chat(
+    app: &App,
+    a: &ApprovalInfo,
+    t: &Theme,
+    width: u16,
+    room: Room,
+    most: usize,
+    start: Start,
+) -> Vec<Row> {
     let width = width.min(WIDEST);
-    let card = built(app, a, t, width, room, most, Rule::InSight);
+    let says = |rule| Says { rule, start };
+    let card = built(app, a, t, width, room, most, says(Rule::InSight));
     if card.cut(a.id, most).before_answers {
-        let card = built(app, a, t, width, card.room, most, Rule::LeftOut);
+        let card = built(app, a, t, width, card.room, most, says(Rule::LeftOut));
         return card.fit(a.id, most);
     }
     card.fit(a.id, most)
@@ -410,10 +440,10 @@ fn built<'t>(
     width: u16,
     room: Room,
     most: usize,
-    rule: Rule,
+    says: Says,
 ) -> Card<'t> {
     let mut card = Card::new(t, width, room);
-    card.rule = rule;
+    card.rule = says.rule;
     card.picked = app.asks.picked(a.id);
     card.takes = app.answers_shown(&a.ask);
     card.gap();
@@ -421,7 +451,15 @@ fn built<'t>(
         Ask::Permission(p) => permission(&mut card, app, a, p),
         Ask::Budget(b) => budget(&mut card, a, b),
         Ask::Trust(ask) => trust(&mut card, ask),
-        Ask::Mention(m) => mention::mention(&mut card, m, Stands::of(a, m), a.created_at_ms),
+        Ask::Mention(m) => {
+            // Waiting has the message itself above the card.
+            let does = match (app.screen, says.start) {
+                (Screen::Waiting, _) => Some("opens it"),
+                (_, Start::OutOfView) => Some("shows it"),
+                (_, Start::InView) => None,
+            };
+            mention::mention(&mut card, m, Stands::of(a, m), a.created_at_ms, does);
+        }
         Ask::RunStart(r) => {
             let (bot, by) = (clean(&r.bot), clean(&r.by));
             let title = format!("{by} asks {bot} for work in {}", place(&r.channel));
@@ -465,7 +503,7 @@ fn built<'t>(
     card.gap();
     // Blank lines go before words do.
     if card.rows.len() > most && room == Room::Roomy {
-        return built(app, a, t, width, Room::Tight, most, rule);
+        return built(app, a, t, width, Room::Tight, most, says);
     }
     card
 }
