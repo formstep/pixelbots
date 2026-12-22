@@ -26,6 +26,11 @@ const NO_LAUNCHD: &str = "FORGE_NO_LAUNCHD";
 /// How long forged gets to come up.
 const COMES_UP_WITHIN: Duration = Duration::from_secs(10);
 
+/// How often forge tries its socket while forged comes up. A try costs next
+/// to nothing, and forged is there within a few of them: a longer wait is
+/// most of what starting it takes.
+const TRIED_AGAIN_AFTER: Duration = Duration::from_millis(10);
+
 /// How often forge asks launchd again while forged isn't up: a forged that
 /// was still stopping is gone by then, and has to be loaded again.
 const ASKED_AGAIN_AFTER: Duration = Duration::from_secs(1);
@@ -43,7 +48,7 @@ pub async fn connect() -> anyhow::Result<Client> {
     let mut asked = tokio::time::Instant::now();
     let deadline = asked + COMES_UP_WITHIN;
     loop {
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        tokio::time::sleep(TRIED_AGAIN_AFTER).await;
         match Client::connect(&socket).await {
             Ok(c) => return Ok(c),
             Err(ClientError::Io(_)) if tokio::time::Instant::now() < deadline => {
