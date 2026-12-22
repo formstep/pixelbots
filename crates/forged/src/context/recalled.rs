@@ -38,10 +38,10 @@ pub fn recalled(found: &[Memory], secrets: &Redactor) -> Option<Recalled> {
     let (mut ids, mut tainted, mut used) = (Vec::new(), false, 0);
     for m in found {
         let body = secrets.redact(&m.body);
-        if !ids.is_empty() && used + body.len() > MEMORY_CHARS {
+        used += body.chars().count();
+        if !ids.is_empty() && used > MEMORY_CHARS {
             break;
         }
-        used += body.len();
         let from = match (m.created_by.as_str(), m.run) {
             ("you", _) => "written by the person".to_string(),
             (_, Some(run)) => format!("saved by you in run #{run}"),
@@ -54,7 +54,8 @@ pub fn recalled(found: &[Memory], secrets: &Redactor) -> Option<Recalled> {
         };
         let _ = write!(text, "\n\nMemory {} ({from}{edited}", m.id);
         if !m.tags.is_empty() {
-            let _ = write!(text, "; tags: {}", m.tags.join(", "));
+            let tags = m.tags.join(", ");
+            let _ = write!(text, "; tags: {}", secrets.redact(&tags));
         }
         if m.tainted {
             text.push_str(
@@ -139,6 +140,22 @@ mod tests {
         let alone =
             recalled(&[memory(5, &"y".repeat(MEMORY_CHARS * 2), false)], &none).expect("one");
         assert_eq!((alone.ids, alone.tainted), (vec![5], false));
+        // Characters, whatever they take: a memory in Japanese isn't three.
+        let third = "あ".repeat(MEMORY_CHARS / 3);
+        let found = [1, 2, 3, 4].map(|id| memory(id, &third, false));
+        assert_eq!(recalled(&found, &none).expect("three").ids, [1, 2, 3]);
+    }
+
+    /// A tag may be a word that became a secret since the memory was saved.
+    #[test]
+    fn a_memorys_tags_are_given_without_secrets() {
+        let secrets = Redactor::new(["tok-4f9a2c7e1b".to_string()]);
+        let tagged = Memory {
+            tags: vec!["db".into(), "tok-4f9a2c7e1b".into()],
+            ..memory(1, "Seed it first.", false)
+        };
+        let given = recalled(&[tagged], &secrets).expect("a memory").text;
+        assert!(given.contains("; tags: db, [redacted])"), "{given}");
     }
 
     #[test]
