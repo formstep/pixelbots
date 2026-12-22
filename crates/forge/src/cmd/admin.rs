@@ -166,29 +166,7 @@ pub async fn factory(
             println!("{}", factory_line(&f));
             let picked = !bots.is_empty();
             if picked {
-                let bots = if bots.iter().any(|b| b == "all") {
-                    let ask = forge_proto::StarterSuggestParams {
-                        factory: Some(f.id.clone()),
-                        ..Default::default()
-                    };
-                    let all: forge_proto::StarterSuggestions =
-                        client.call(method::STARTER_SUGGEST, ask).await?;
-                    all.bots.into_iter().map(|b| b.id).collect()
-                } else {
-                    bots
-                };
-                let params = forge_proto::StarterAddParams {
-                    factory: Some(f.id.clone()),
-                    bots,
-                    narrowed: std::collections::BTreeMap::new(),
-                };
-                let added: forge_proto::StarterAdded =
-                    client.call(method::STARTER_ADD, params).await?;
-                println!(
-                    "added {}.{}",
-                    clean(&added.bots.join(", ")),
-                    forge::setups::waiting(&added.setups, "forge setup")
-                );
+                println!("{}", add_starters(client, &f.id, bots).await?);
             }
             println!(
                 "next: link the folder with your code, `forge project link <name> <folder>`, \
@@ -235,6 +213,33 @@ pub async fn factory(
         }
     }
     Ok(())
+}
+
+/// Add the starter bots named to the factory, every one of them for `all`:
+/// which were added, and whose setups wait for you.
+async fn add_starters(client: &Client, factory: &str, bots: Vec<String>) -> anyhow::Result<String> {
+    let bots = if bots.iter().any(|b| b == "all") {
+        let ask = forge_proto::StarterSuggestParams {
+            factory: Some(factory.to_string()),
+            ..Default::default()
+        };
+        let all: forge_proto::StarterSuggestions =
+            client.call(method::STARTER_SUGGEST, ask).await?;
+        all.bots.into_iter().map(|b| b.id).collect()
+    } else {
+        bots
+    };
+    let params = forge_proto::StarterAddParams {
+        factory: Some(factory.to_string()),
+        bots,
+        narrowed: std::collections::BTreeMap::new(),
+    };
+    let added: forge_proto::StarterAdded = client.call(method::STARTER_ADD, params).await?;
+    Ok(format!(
+        "added {}.{}",
+        clean(&added.bots.join(", ")),
+        forge::setups::waiting(&added.setups, "forge setup")
+    ))
 }
 
 /// Load the factory's files again, and say which changes to them wait for

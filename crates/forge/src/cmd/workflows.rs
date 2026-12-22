@@ -109,18 +109,23 @@ pub async fn workflow(
             println!("{}", started_line(&r));
         }
         WorkflowCommand::Pause { number } => {
-            let r: WorkflowRunInfo = client.call(method::WORKFLOW_PAUSE, run(number)).await?;
-            println!("workflow run #{} is {}", r.number, r.status.as_str());
+            change(client, method::WORKFLOW_PAUSE, run(number)).await?;
         }
         WorkflowCommand::Resume { number } => {
-            let r: WorkflowRunInfo = client.call(method::WORKFLOW_RESUME, run(number)).await?;
-            println!("workflow run #{} is {}", r.number, r.status.as_str());
+            change(client, method::WORKFLOW_RESUME, run(number)).await?;
         }
         WorkflowCommand::Cancel { number } => {
-            let r: WorkflowRunInfo = client.call(method::WORKFLOW_CANCEL, run(number)).await?;
-            println!("workflow run #{} is {}", r.number, r.status.as_str());
+            change(client, method::WORKFLOW_CANCEL, run(number)).await?;
         }
     }
+    Ok(())
+}
+
+/// Pause a workflow run, let it go on or cancel it, as `how` names, and
+/// say what it is now.
+async fn change(client: &Client, how: &str, run: WorkflowRunParams) -> anyhow::Result<()> {
+    let r: WorkflowRunInfo = client.call(how, run).await?;
+    println!("workflow run #{} is {}", r.number, r.status.as_str());
     Ok(())
 }
 
