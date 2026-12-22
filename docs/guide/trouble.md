@@ -55,6 +55,12 @@ prints events as they happen.
 limit resets. Answer what's in Waiting (`forge approval list`); a usage limit needs nothing,
 the run goes on by itself.
 
+**Claude Code doesn't start.** A run is `waiting` for `start` when Claude Code was started and
+has said nothing for a minute. macOS may be holding it to ask you about it, as it can after an
+update of Claude Code: look for its window, also behind others and on other desktops. The run
+goes on by itself once Claude Code starts, and the time it stood still doesn't count towards its
+budget. If there's no window, run `claude` in a terminal to see what it says.
+
 **A run failed.** `forge run show 12` says why. Ask the bot again, in its chat or by moving its
 card back into Ready.
 

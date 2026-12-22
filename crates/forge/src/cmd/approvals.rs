@@ -9,7 +9,7 @@ use forge::asks::{
     Act, Proposed, ProposedKind, answers, given_words, what, whole_text, write_words,
 };
 use forge::columns::hung;
-use forge::runs::{interrupted, waiting_line};
+use forge::runs::{interrupted, not_starting, waiting_line};
 use forge::text::{Out, clean, printed};
 use forge_proto::{
     ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, Ask, AskTarget,
@@ -138,12 +138,12 @@ pub async fn approval(
     Ok(())
 }
 
-/// How many of the newest runs are looked through for interrupted ones: the
-/// most forged gives.
+/// How many of the newest runs are looked through for ones that wait on
+/// you: the most forged gives.
 const RUNS: u32 = 500;
 
 /// What waits on you, a line each: the asks (`all`: answered ones too),
-/// then the interrupted runs.
+/// then the runs whose Claude Code doesn't start, then the interrupted ones.
 async fn waiting(
     client: &Client,
     factory: Option<String>,
@@ -157,7 +157,8 @@ async fn waiting(
     let asks: Vec<ApprovalInfo> = client.call(method::APPROVAL_LIST, params).await?;
     let runs = super::runs::fetch(client, factory, RUNS).await?;
     let mut lines: Vec<String> = asks.iter().map(line).collect();
-    lines.extend(interrupted(&runs).into_iter().map(waiting_line));
+    let runs = not_starting(&runs).into_iter().chain(interrupted(&runs));
+    lines.extend(runs.map(waiting_line));
     if lines.is_empty() {
         lines.push("nothing waits on you".into());
     }

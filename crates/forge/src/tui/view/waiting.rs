@@ -1,7 +1,8 @@
 //! Waiting (spec §10.4, §17.2; mockup `Waiting`): the sidebar, then
 //! everything waiting on you, grouped by kind and oldest first in each
 //! group, with the selected item in full under the list: an ask's card with
-//! its answers, or an interrupted run and what resuming does.
+//! its answers, an interrupted run and what resuming does, or a run whose
+//! Claude Code doesn't start and where to look.
 
 use super::ask::{Room, card};
 use super::chat::panes;
@@ -120,6 +121,15 @@ fn line(app: &App, t: &Theme, group: Group, item: Item, picked: bool, width: u16
                 (what, source)
             },
         ),
+        Item::Starting(n) => app.runs.iter().find(|r| r.number == n).map_or_else(
+            || (String::new(), Vec::new()),
+            |r| {
+                (
+                    format!("run #{n} waits for Claude Code to start"),
+                    vec![clean(&r.bot), place(&r.channel), clock(r.updated_at_ms)],
+                )
+            },
+        ),
         Item::Run(n) => app.runs.iter().find(|r| r.number == n).map_or_else(
             || (String::new(), Vec::new()),
             |r| {
@@ -183,6 +193,19 @@ fn detail(
             .card()
             .map(|a| card(app, a, t, width, room, most))
             .unwrap_or_default(),
+        Some(Item::Starting(n)) => {
+            let Some(run) = app.runs.iter().find(|r| r.number == n) else {
+                return Vec::new();
+            };
+            let held = format!(
+                "{}'s run #{n} in {} has started Claude Code, which says nothing.",
+                clean(&run.bot),
+                place(&run.channel)
+            );
+            let mut rows = said(&held, t.strong, width);
+            rows.extend(said(forge::runs::DOESNT_START, t.muted, width));
+            rows
+        }
         Some(Item::Run(n)) => {
             let Some(run) = app.runs.iter().find(|r| r.number == n) else {
                 return Vec::new();
@@ -295,6 +318,25 @@ mod tests {
         );
         assert!(shown.contains("$ cargo test 6"), "its card:\n{shown}");
         assert!(shown.contains("n  deny"), "its answers:\n{shown}");
+    }
+
+    #[test]
+    fn a_run_whose_claude_code_doesnt_start_says_where_to_look() {
+        let mut app = waiting(Vec::new(), &[]);
+        let mut held = run(113, "all", RunStatus::Waiting);
+        held.wait_reason = Some(forge_proto::WaitReason::Start);
+        app.update(Msg::Runs(vec![held]));
+        for (width, height) in [(120, 40), (80, 24), (60, 20)] {
+            let shown = super::super::tests::flat(&screen(&app, width, height));
+            for says in [
+                "› not started run #113 waits",
+                "which says nothing",
+                "macOS may be asking you about it",
+                "once Claude Code starts.",
+            ] {
+                assert!(shown.contains(says), "{width}: {says}\n{shown}");
+            }
+        }
     }
 
     #[test]

@@ -2,8 +2,9 @@
 //! you, grouped by kind and oldest first in each group. It opens from the
 //! chat, `↑` above the sidebar's first channel, and holds the keys like a
 //! list: arrows pick an item, an ask is answered with the keys its card
-//! shows, an interrupted run is resumed (`r`) or discarded (`d`), `o` opens
-//! where it arose and `esc` goes back to the chat.
+//! shows, an interrupted run is resumed (`r`) or discarded (`d`), one whose
+//! Claude Code doesn't start is stopped (`^c`), `o` opens where it arose and
+//! `esc` goes back to the chat.
 //!
 //! The selection is held by what it is, not by its place, so an item
 //! answered elsewhere never moves a key onto another one; the item that
@@ -19,6 +20,8 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent};
 pub enum Item {
     /// An ask, by approval id.
     Ask(u64),
+    /// A run whose Claude Code doesn't start, by number.
+    Starting(u64),
     /// An interrupted run, by number.
     Run(u64),
 }
@@ -33,6 +36,7 @@ pub enum Group {
     Mention,
     Trust,
     Proposal,
+    Starting,
     Interrupted,
 }
 
@@ -47,6 +51,7 @@ impl Group {
             Self::Mention => "mention",
             Self::Trust => "trust",
             Self::Proposal => "proposal",
+            Self::Starting => "not started",
             Self::Interrupted => "interrupted",
         }
     }
@@ -87,6 +92,8 @@ impl App {
             .into_iter()
             .map(|(g, a)| (g, Item::Ask(a.id)))
             .collect();
+        let runs = forge::runs::not_starting(&self.runs).into_iter();
+        items.extend(runs.map(|r| (Group::Starting, Item::Starting(r.number))));
         let runs = forge::runs::interrupted(&self.runs).into_iter();
         items.extend(runs.map(|r| (Group::Interrupted, Item::Run(r.number))));
         items
@@ -176,7 +183,7 @@ impl App {
     fn open_source(&mut self, item: Item) -> Vec<Effect> {
         let channel = match item {
             Item::Ask(id) => self.asks.get(id).and_then(|a| a.channel.clone()),
-            Item::Run(n) => self
+            Item::Run(n) | Item::Starting(n) => self
                 .runs
                 .iter()
                 .find(|r| r.number == n)
@@ -198,6 +205,7 @@ mod tests {
     use crate::tui::keys::tests::{hint_line, press, run, with_bots};
     use forge_proto::{
         ApprovalStatus, GrantScope, MentionAsk, ProposalAsk, RunStartAsk, RunStatus, Trust,
+        WaitReason,
     };
 
     fn request(id: u64, at: i64) -> ApprovalInfo {
@@ -265,6 +273,35 @@ mod tests {
 
     fn items(app: &App) -> Vec<Item> {
         app.waiting_items().into_iter().map(|(_, i)| i).collect()
+    }
+
+    /// It has no answer: you look for macOS's window, or stop it.
+    #[test]
+    fn a_run_whose_claude_code_doesnt_start_waits_on_you_until_it_does() {
+        let mut app = waiting_on(Vec::new(), &[9]);
+        let mut held = run(8, "all", RunStatus::Waiting);
+        held.wait_reason = Some(WaitReason::Start);
+        app.update(Msg::Runs(vec![
+            held.clone(),
+            run(9, "all", RunStatus::Interrupted),
+        ]));
+        press(&mut app, KeyCode::Up);
+        assert_eq!(items(&app), [Item::Starting(8), Item::Run(9)]);
+        assert_eq!(app.waiting(), 2);
+        assert!(
+            hint_line(&app).contains("^c stop it"),
+            "{}",
+            hint_line(&app)
+        );
+        for key in ['r', 'd', 'y'] {
+            assert_eq!(press(&mut app, KeyCode::Char(key)), [], "{key}");
+        }
+        assert_eq!(app.run_to_stop(), Some(8));
+        press(&mut app, KeyCode::Down);
+        assert_eq!(app.run_to_stop(), None, "an interrupted run is discarded");
+        held.wait_reason = Some(WaitReason::Provider);
+        app.update(Msg::Runs(vec![held]));
+        assert_eq!(items(&app), [], "a usage limit resets by itself");
     }
 
     #[test]

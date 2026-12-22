@@ -4,7 +4,7 @@
 //! on with it. Fetching runs and acting on them stays with the commands.
 
 use crate::text::{clean, place};
-use forge_proto::{RunDetail, RunStatus, RunSummary, StepStatus};
+use forge_proto::{RunDetail, RunStatus, RunSummary, StepStatus, WaitReason};
 
 /// One run on one line: number, status, bot, channel, tokens.
 pub fn line(r: &RunSummary) -> String {
@@ -27,24 +27,46 @@ pub fn line(r: &RunSummary) -> String {
 /// The interrupted runs, which wait on you to resume or discard them, in
 /// the order Waiting lists them: by number.
 pub fn interrupted(runs: &[RunSummary]) -> Vec<&RunSummary> {
-    let mut found: Vec<_> = runs
-        .iter()
-        .filter(|r| r.status == RunStatus::Interrupted)
-        .collect();
+    by_number(runs, |r| r.status == RunStatus::Interrupted)
+}
+
+/// The runs whose Claude Code was started and says nothing, in the order
+/// Waiting lists them: by number. They wait on you to look why.
+pub fn not_starting(runs: &[RunSummary]) -> Vec<&RunSummary> {
+    by_number(runs, doesnt_start)
+}
+
+/// Whether the run waits for its Claude Code to start.
+pub fn doesnt_start(run: &RunSummary) -> bool {
+    run.status == RunStatus::Waiting && run.wait_reason == Some(WaitReason::Start)
+}
+
+fn by_number(runs: &[RunSummary], which: impl Fn(&RunSummary) -> bool) -> Vec<&RunSummary> {
+    let mut found: Vec<_> = runs.iter().filter(|r| which(r)).collect();
     found.sort_unstable_by_key(|r| r.number);
     found
 }
 
-/// An interrupted run among the asks `forge approval list` prints, with the
-/// commands that answer it. The asks' id column stays blank: a run's number
-/// there would read as an approval's.
+/// Why a run's Claude Code may not start, and what becomes of the run.
+pub const DOESNT_START: &str = "macOS may be asking you about it, in a window of its own, as it \
+                                can after an update of Claude Code. The run goes on by itself \
+                                once Claude Code starts.";
+
+/// A run that waits on you among the asks `forge approval list` prints,
+/// with the commands that answer it. The asks' id column stays blank: a
+/// run's number there would read as an approval's.
 pub fn waiting_line(r: &RunSummary) -> String {
+    let n = r.number;
+    let who = format!("{} (run #{n}) in {}", clean(&r.bot), place(&r.channel));
+    if doesnt_start(r) {
+        return format!(
+            "      not started  {who}: Claude Code says nothing; is macOS asking you about it? \
+             · forge run cancel {n}"
+        );
+    }
     format!(
-        "      {}  {} (run #{n}) in {}: forge run resume {n} · forge run discard {n}",
-        r.status,
-        clean(&r.bot),
-        place(&r.channel),
-        n = r.number
+        "      {}  {who}: forge run resume {n} · forge run discard {n}",
+        r.status
     )
 }
 
@@ -186,6 +208,29 @@ mod tests {
             waiting_line(&r),
             "      interrupted  dev (run #4) in #all: forge run resume 4 · forge run discard 4"
         );
+    }
+
+    #[test]
+    fn a_run_whose_claude_code_says_nothing_says_where_to_look() {
+        let r = RunSummary {
+            status: RunStatus::Waiting,
+            wait_reason: Some(WaitReason::Start),
+            ..summary()
+        };
+        let line = waiting_line(&r);
+        assert!(line.contains("is macOS asking you about it?"), "{line}");
+        assert!(line.ends_with("forge run cancel 4"), "{line}");
+        let limited = RunSummary {
+            wait_reason: Some(WaitReason::Provider),
+            ..r.clone()
+        };
+        let second = RunSummary {
+            number: 2,
+            ..r.clone()
+        };
+        let runs = [r, limited, second];
+        let numbers: Vec<u64> = not_starting(&runs).iter().map(|r| r.number).collect();
+        assert_eq!(numbers, [2, 4], "a usage limit resets by itself");
     }
 
     /// A run's error can quote a model or a command: it prints cleaned.

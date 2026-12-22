@@ -346,7 +346,11 @@ impl App {
                 .runs
                 .iter()
                 .find(|r| r.channel == self.current && r.status.is_active()),
-            Screen::Files | Screen::Settings | Screen::Waiting | Screen::Memory => None,
+            Screen::Waiting => match self.waiting_selected() {
+                Some(crate::tui::waiting::Item::Starting(n)) => return Some(n),
+                _ => None,
+            },
+            Screen::Files | Screen::Settings | Screen::Memory => None,
         };
         run.map(|r| r.number)
     }
