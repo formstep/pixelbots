@@ -217,19 +217,7 @@ pub async fn factory(
             }
         }
         FactoryCommand::Reload => {
-            let params = super::factory_params(factory.clone());
-            let loaded = registered(client.call(method::FACTORY_RELOAD, params).await);
-            if let Ok(f) = &loaded {
-                println!("{}", factory_line(f));
-            }
-            // After a problem too: it's in the version in force, and the
-            // change that waits may be its repair.
-            let held = super::approvals::held_files(client, factory).await;
-            for line in held.iter().flatten() {
-                println!("{line}");
-            }
-            loaded?;
-            held?;
+            reload(client, factory).await?;
         }
         FactoryCommand::List => {
             let list: Vec<FactorySummary> = client.call(method::FACTORY_LIST, ()).await?;
@@ -238,6 +226,24 @@ pub async fn factory(
             }
         }
     }
+    Ok(())
+}
+
+/// Load the factory's files again, and say which changes to them wait for
+/// your yes. After a problem too: it's in the version in force, and the
+/// change that waits may be its repair.
+async fn reload(client: &Client, factory: Option<String>) -> anyhow::Result<()> {
+    let params = super::factory_params(factory.clone());
+    let loaded = registered(client.call(method::FACTORY_RELOAD, params).await);
+    if let Ok(f) = &loaded {
+        println!("{}", factory_line(f));
+    }
+    let held = super::approvals::held_files(client, factory).await;
+    for line in held.iter().flatten() {
+        println!("{line}");
+    }
+    loaded?;
+    held?;
     Ok(())
 }
 
