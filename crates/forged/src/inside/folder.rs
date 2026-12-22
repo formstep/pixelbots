@@ -66,12 +66,15 @@ impl Folder {
     /// The folder `rel` in it, each folder on the way opened from the one
     /// above, never through a link or a `..`, and made if it's missing.
     pub fn make(&self, rel: &str) -> Result<Self, Astray> {
+        let parts = Path::new(rel).components().map(|part| match part {
+            Component::Normal(name) => Ok(name),
+            _ => Err(Astray::Out(rel.into())),
+        });
+        // Every part first, so nothing is made on the way to a refusal.
+        let parts = parts.collect::<Result<Vec<_>, _>>()?;
         let mut way = PathBuf::new();
         let mut at = self.0.try_clone().map_err(|e| Astray::Io(way.clone(), e))?;
-        for part in Path::new(rel).components() {
-            let Component::Normal(name) = part else {
-                return Err(Astray::Out(rel.into()));
-            };
+        for name in parts {
             way.push(name);
             let opened = match beneath::inner(at.as_fd(), name) {
                 Err(Errno::ENOENT) => mkdirat(&at, name, Mode::from_bits_truncate(0o777))
@@ -329,6 +332,8 @@ mod tests {
             );
         }
         assert_eq!(std::fs::read_dir(top.path()).unwrap().count(), 1);
+        let made = std::fs::read_dir(&inner).unwrap().count();
+        assert_eq!(made, 0, "nor on the way to a refused one");
         std::fs::write(inner.join("file"), "x").unwrap();
         symlink(outside.path(), inner.join("link")).unwrap();
         for rel in ["file/a", "link", "link/a"] {
