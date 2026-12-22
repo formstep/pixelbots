@@ -284,23 +284,18 @@ pub(crate) mod testing {
         runs::insert(
             tx,
             runs::NewRun {
-                id,
-                bot: "developer",
-                channel: "all",
-                authorization: Authorization::YouConfirmed,
-                mode: RunMode::Interactive,
-                workspace: WorkspaceKind::Checkout,
-                parent: None,
-                trigger_message: None,
-                config_snapshot: "snap",
                 budget_tokens: 1000,
                 project: Some("shop"),
                 workspace_path: Some("/p"),
-                budget: None,
-                card: None,
-                automation: None,
-                at_commit: None,
-                workflow: None,
+                ..runs::NewRun::new(
+                    id,
+                    "developer",
+                    "all",
+                    Authorization::YouConfirmed,
+                    RunMode::Interactive,
+                    WorkspaceKind::Checkout,
+                    "snap",
+                )
             },
         )
     }

@@ -140,23 +140,17 @@ mod tests {
 
     fn run<'a>(id: &'a str, project: Option<&'a str>) -> NewRun<'a> {
         NewRun {
-            id,
-            bot: "developer",
-            channel: "all",
-            authorization: Authorization::YouConfirmed,
-            mode: RunMode::Interactive,
-            workspace: WorkspaceKind::None,
-            parent: None,
-            trigger_message: None,
-            config_snapshot: "snap",
             budget_tokens: 1000,
             project,
-            workspace_path: None,
-            budget: None,
-            card: None,
-            automation: None,
-            at_commit: None,
-            workflow: None,
+            ..NewRun::new(
+                id,
+                "developer",
+                "all",
+                Authorization::YouConfirmed,
+                RunMode::Interactive,
+                WorkspaceKind::None,
+                "snap",
+            )
         }
     }
 

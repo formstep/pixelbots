@@ -79,23 +79,17 @@ mod tests {
         let run = runs::insert(
             tx,
             runs::NewRun {
-                id,
-                bot: "qa",
-                channel: "all",
-                authorization: Authorization::Question,
-                mode: RunMode::Question,
-                workspace: WorkspaceKind::Checkout,
                 parent: Some(parent),
-                trigger_message: None,
-                config_snapshot: "snap",
                 budget_tokens: 1000,
-                project: None,
-                workspace_path: None,
-                budget: None,
-                card: None,
-                automation: None,
-                at_commit: None,
-                workflow: None,
+                ..runs::NewRun::new(
+                    id,
+                    "qa",
+                    "all",
+                    Authorization::Question,
+                    RunMode::Question,
+                    WorkspaceKind::Checkout,
+                    "snap",
+                )
             },
         )?;
         link(tx, id, key)?;
