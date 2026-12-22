@@ -1,12 +1,12 @@
 //! The Settings screen's list (spec §17.2): the lines the keys can be on,
 //! in the order they stand, This Mac's display first and then the
 //! factory's settings that can be changed here. A row Settings can't
-//! change is drawn but isn't a line: a project, the factory's files, a
-//! server that needs nothing, colors while `NO_COLOR` is set and the
+//! change is drawn but isn't a line: the default project, the factory's
+//! files, a server that needs nothing, colors while `NO_COLOR` is set and the
 //! sidebar's width in a terminal too narrow for a sidebar. Moving in it,
 //! what it loads and listens for, and `/secrets` landing on its secrets
 //! are here. What a line's own keys do is its part's module's (`settings`
-//! for This Mac, `automations`, `secrets`); drawing it is
+//! for This Mac, `projects`, `automations`, `secrets`); drawing it is
 //! `view::settings`'.
 
 use super::Setting;
@@ -19,6 +19,8 @@ use crate::tui::secrets::{SecretCall, connectable};
 pub enum Part {
     /// This Mac's display.
     Mac,
+    /// The factory's projects that aren't the default on this Mac.
+    Projects,
     /// The factory's automations, as they're switched on this Mac.
     Automations,
     Secrets,
@@ -30,6 +32,7 @@ pub enum Part {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Line {
     Mac(Setting),
+    Project(String),
     Automation(String),
     Secret(String),
     Server(String),
@@ -46,6 +49,7 @@ impl Line {
     pub fn part(&self) -> Part {
         match self {
             Self::Mac(_) => Part::Mac,
+            Self::Project(_) => Part::Projects,
             Self::Automation(_) => Part::Automations,
             Self::Secret(_) => Part::Secrets,
             Self::Server(_) => Part::Servers,
@@ -68,10 +72,12 @@ impl App {
     /// listed yet has none.
     pub fn settings_lines(&self) -> Vec<Line> {
         let mac = Setting::ALL.into_iter().filter(|s| self.changeable(*s));
+        let projects = self.projects_to_pick();
         let automations = self.automations.shown().into_iter();
         let secrets = self.secrets.secrets().iter();
         let servers = self.secrets.servers.iter().filter(|s| connectable(s));
         mac.map(Line::Mac)
+            .chain(projects.map(|p| Line::Project(p.id.clone())))
             .chain(automations.map(|a| Line::Automation(a.name.clone())))
             .chain(secrets.map(|s| Line::Secret(s.name.clone())))
             .chain(servers.map(|s| Line::Server(s.id.clone())))
@@ -118,9 +124,11 @@ impl App {
     }
 
     /// What the Settings screen shows, asked for again. A value half
-    /// typed is dropped: you left it.
+    /// typed is dropped: you left it. What was said of the default project
+    /// goes too.
     pub(in crate::tui) fn load_settings(&mut self) -> Vec<Effect> {
         self.secrets.entering = None;
+        self.settings.default_project.said = None;
         vec![
             Effect::Request(Request::LoadProjects),
             Self::load_automations(),
@@ -130,14 +138,16 @@ impl App {
 
     /// What the Settings screen loads again for an event of `kind`: a
     /// factory load may change the automations, the secrets bots are
-    /// granted and the servers; a link, the projects.
+    /// granted and the servers; a link or another default, the projects.
     pub(in crate::tui) fn settings_heard(kind: &str) -> Vec<Effect> {
         match kind {
             "factory.loaded" => vec![
                 Self::load_automations(),
                 Effect::Request(Request::Secrets(SecretCall::Load)),
             ],
-            "project.linked" => vec![Effect::Request(Request::LoadProjects)],
+            kind if kind.starts_with("project.") => {
+                vec![Effect::Request(Request::LoadProjects)]
+            }
             kind if kind.starts_with("automation.") => vec![Self::load_automations()],
             _ => Vec::new(),
         }
@@ -255,12 +265,13 @@ pub(crate) mod tests {
         assert_eq!(
             lines[Setting::ALL.len()..],
             [
+                Line::Project("docs".into()),
                 Line::Automation("review-on-commit".into()),
                 Line::Automation("heal-incident".into()),
                 Line::Secret("STRIPE_TEST_KEY".into()),
                 Line::Server("github".into()),
             ],
-            "no project, no server that needs nothing, no file"
+            "not the default project, no server that needs nothing, no file"
         );
     }
 
@@ -385,11 +396,17 @@ pub(crate) mod tests {
         );
         let effects = heard(&mut app, "automation.disabled");
         assert!(effects.contains(&App::load_automations()), "{effects:?}");
-        let effects = heard(&mut app, "project.linked");
-        assert!(
-            effects.contains(&Effect::Request(Request::LoadProjects)),
-            "{effects:?}"
-        );
+        for kind in ["project.linked", "project.default_set"] {
+            let effects = heard(&mut app, kind);
+            // The list here, the header, and the folder `!` runs in.
+            for load in [
+                Request::LoadProjects,
+                Request::LoadProject,
+                Request::LoadShellFolder,
+            ] {
+                assert!(effects.contains(&Effect::Request(load)), "{effects:?}");
+            }
+        }
         app.show(Screen::Board, Focus::Navigating);
         let effects = heard(&mut app, "automation.disabled");
         assert!(!effects.contains(&App::load_automations()), "{effects:?}");

@@ -241,7 +241,8 @@ impl Board {
         if e.kind == "factory.loaded" {
             return vec![BoardCall::Workflows];
         }
-        let shown = ["card.", "run.", "workflow."];
+        // The board is the default project's, which `project.` may change.
+        let shown = ["card.", "run.", "workflow.", "project."];
         if !shown.iter().any(|k| e.kind.starts_with(k)) {
             return Vec::new();
         }
@@ -707,6 +708,11 @@ pub(crate) mod tests {
             "a card's work held"
         );
         assert_eq!(b.heard(&event("workflow.completed")), both);
+        assert_eq!(
+            b.heard(&event("project.default_set")),
+            both,
+            "another project's board"
+        );
         assert_eq!(b.heard(&event("run.queued")), []);
         assert_eq!(b.heard(&event("message.posted")), []);
         assert_eq!(b.heard(&event("factory.loaded")), [BoardCall::Workflows]);

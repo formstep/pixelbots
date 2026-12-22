@@ -515,6 +515,9 @@ mod tests {
             select(&mut app, Setting::Mouse);
             app
         }),
+        ("in the settings, on a project", || {
+            on_factory_line(&Line::Project("docs".into()))
+        }),
         ("in the settings, on an automation", || {
             on_factory_line(&Line::Automation("review-on-commit".into()))
         }),

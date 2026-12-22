@@ -115,6 +115,7 @@ pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value) -> Rep
 
         method::PROJECT_LIST => ok(projects::list(daemon, &params(p)?)?),
         method::PROJECT_LINK => ok(projects::link(daemon, params(p)?).await?),
+        method::PROJECT_DEFAULT => ok(projects::make_default(daemon, params(p)?).await?),
 
         method::RUN_LIST => ok(runs::list(daemon, params(p)?).await?),
         method::RUN_GET => ok(runs::get(daemon, params(p)?).await?),

@@ -10,10 +10,11 @@
 //! have read past. Its parts and lines are `lines`', and how it's drawn is
 //! `view::settings`'s. The factory's settings that forged reports are read
 //! only here, beyond what their own modules do: switching an automation on
-//! this Mac (`automations`) and a secret's value or a server's connection
-//! (`secrets`).
+//! this Mac (`automations`), which project is the default (`projects`) and
+//! a secret's value or a server's connection (`secrets`).
 
 pub mod lines;
+pub mod projects;
 
 use super::app::{App, Effect, Screen};
 use super::details::Details;
@@ -22,6 +23,7 @@ use super::view::{self, SettingsWalk};
 use anyhow::Context;
 use forge_proto::ProjectInfo;
 use lines::Line;
+use projects::DefaultProject;
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -224,6 +226,8 @@ pub struct Settings {
     /// The factory's projects and their folders, once forged listed them,
     /// or why it couldn't.
     pub projects: Option<Result<Vec<ProjectInfo>, String>>,
+    /// Which of them is the default, as it's changed here.
+    pub default_project: DefaultProject,
     /// Whether `/secrets` opened the screen, to land on the secrets once
     /// they're listed.
     pub to_secrets: bool,
@@ -243,6 +247,7 @@ impl Default for Settings {
             file: None,
             selected: Line::default(),
             projects: None,
+            default_project: DefaultProject::default(),
             to_secrets: false,
             resizing: None,
             read: None,
@@ -326,6 +331,9 @@ impl App {
                 return self.change_setting(*setting);
             }
             (KeyCode::Char('d'), Line::Mac(Setting::Sidebar)) => self.panes.wanted = None,
+            (KeyCode::Enter | KeyCode::Char(' '), Line::Project(id)) => {
+                return self.ask_for_default(id);
+            }
             (KeyCode::Enter | KeyCode::Char(' '), Line::Automation(name)) => {
                 return self.automations.switch(name);
             }
@@ -612,7 +620,7 @@ pub(crate) mod tests {
                     assert_eq!(space, (Vec::new(), before(on_factory, &line)));
                     continue;
                 }
-                Line::Mac(_) | Line::Automation(_) => KeyCode::Char(' '),
+                Line::Mac(_) | Line::Project(_) | Line::Automation(_) => KeyCode::Char(' '),
                 Line::Secret(_) | Line::Server(_) => KeyCode::Char('s'),
             };
             assert_eq!(after(on_factory, &line, second), enter, "{line:?}");
@@ -726,6 +734,10 @@ pub(crate) mod tests {
             (
                 Line::Mac(Setting::Sidebar),
                 "↑/↓ setting   ⏎ change   esc screens",
+            ),
+            (
+                Line::Project("docs".into()),
+                "↑/↓ setting   ⏎ make it the default   esc screens",
             ),
             (
                 Line::Automation("review-on-commit".into()),

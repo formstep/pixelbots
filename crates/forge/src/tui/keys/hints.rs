@@ -253,6 +253,7 @@ fn settings(app: &App) -> Vec<Hint> {
                 keys.push(("d", "terminal's width"));
             }
         }
+        (Line::Project(_), _) => keys.push(("⏎", "make it the default")),
         (Line::Automation(name), _) => {
             let on = app
                 .automations

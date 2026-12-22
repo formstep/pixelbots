@@ -1,7 +1,7 @@
 //! The factory's settings that forged reports, as the Settings screen
 //! draws them (spec §17.2), each part with what it is and where it's
-//! changed: the projects and which is the default, which Settings can't
-//! change; the automations as they're switched on this Mac, which it can;
+//! changed: the projects and which is the default, and the automations as
+//! they're switched on this Mac, which Settings can change;
 //! and what it doesn't show (the default model, budgets, each bot's model
 //! and permissions) with the file that holds it. With details on, a
 //! project's folder, an automation's file and the keys inside each file
@@ -19,19 +19,26 @@ use forge::automations::{none_start, none_start_briefly, starts, switch};
 use forge::text::clean;
 use forge_proto::AutomationSwitch;
 
-/// The projects: what one is, which is the default, and with details on,
-/// each one's folder on this Mac. Settings can't change them.
-pub(super) fn projects(page: &mut Page, app: &App, t: &Theme) {
+/// The projects: what one is, which is the default and that another can
+/// be, and with details on, each one's folder on this Mac.
+pub(super) fn projects(page: &mut Page, app: &App, t: &Theme, line: &Line) {
+    let about = if app.projects_to_pick().next().is_some() {
+        "The code the bots work on, each in its folder on this Mac. When a message or a card \
+         names no project, bots work in the default, which you can change here."
+    } else {
+        "The code the bots work on, each in its folder on this Mac. When a message or a card \
+         names no project, bots work in the default."
+    };
     page.heading(
         t,
         "Projects",
         &[
-            "The code the bots work on, each in its folder on this Mac. When a message or a \
-             card names no project, bots work in the default: the first one you linked.",
+            about,
             "/link-project <folder> links one, named after its folder; `forge project link <id> \
              <folder>` in a terminal moves it.",
         ],
     );
+    answered(page, t, app.settings.default_project.said.as_ref());
     let list = match &app.settings.projects {
         None => return page.say("Loading the projects…", t.muted),
         Some(Err(why)) => return page.say(&format!("× can't list them: {}", clean(why)), t.bad),
@@ -43,13 +50,34 @@ pub(super) fn projects(page: &mut Page, app: &App, t: &Theme) {
     let details = app.details.level(Screen::Settings) == Level::Details;
     for p in list {
         let folder = details.then(|| tilde_home(&p.path));
-        let state = match (p.default, folder) {
-            (true, Some(folder)) => format!("default · {folder}"),
-            (true, None) => "default".into(),
-            (false, Some(folder)) => folder,
-            (false, None) => String::new(),
-        };
-        page.fixed(t, &p.id, &[(state, t.muted)]);
+        if p.default {
+            let state = folder.map_or("default".into(), |f| format!("default · {f}"));
+            page.fixed(t, &p.id, &[(state, t.muted)]);
+        } else {
+            let value = [(folder.unwrap_or_default(), t.muted)];
+            page.line(t, &Line::Project(p.id.clone()), &p.id, &value);
+        }
+    }
+    if let Line::Project(_) = line {
+        let mut rows = page.said(
+            "⏎ makes it the default on this Mac: the board shows its cards, and new work that \
+             names no project goes to it.",
+            t.muted,
+        );
+        rows.extend(page.said(
+            "Runs already started and cards already made keep their project.",
+            t.muted,
+        ));
+        page.under(rows);
+    }
+}
+
+/// What forged last said to what you asked in a part, above its rows.
+fn answered(page: &mut Page, t: &Theme, said: Option<&Said>) {
+    match said {
+        Some(Said::Did(note)) => page.say(&clean(note), t.muted),
+        Some(Said::Failed(why)) => page.say(&format!("× {}", clean(why)), t.bad),
+        None => {}
     }
 }
 
@@ -69,11 +97,7 @@ pub(super) fn automations(page: &mut Page, app: &App, t: &Theme, line: &Line) {
     if let Some(why) = tab.unlisted() {
         page.say(&format!("× can't list them: {}", clean(why)), t.bad);
     }
-    match tab.said() {
-        Some(Said::Did(note)) => page.say(&clean(note), t.muted),
-        Some(Said::Failed(why)) => page.say(&format!("× {}", clean(why)), t.bad),
-        None => {}
-    }
+    answered(page, t, tab.said());
     let Some(list) = &tab.list else {
         if tab.unlisted().is_none() {
             page.say("Loading the automations…", t.muted);

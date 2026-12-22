@@ -1,7 +1,7 @@
 //! `local.toml`: a factory's settings that belong to this Mac, not to Git
 //! (spec §4, §8.5, §14.4): project paths and their GitHub repositories,
-//! because they differ per person, and personal grants, which are never
-//! shared. Later also local automation
+//! because they differ per person, which project is the default here, and
+//! personal grants, which are never shared. Later also local automation
 //! switches and trust records.
 //!
 //! The daemon owns the file: it reads it when the factory opens and writes it
@@ -45,6 +45,15 @@ pub struct ProjectEntry {
 pub struct Project {
     pub id: Slug,
     pub path: PathBuf,
+}
+
+/// Why a project can't be made the default.
+#[derive(Debug, thiserror::Error)]
+pub enum DefaultError {
+    #[error("no project `{0}` is linked on this Mac; link it with `forge project link`")]
+    NotLinked(Slug),
+    #[error(transparent)]
+    Write(#[from] anyhow::Error),
 }
 
 #[derive(Debug)]
@@ -123,6 +132,18 @@ impl Local {
             entry.path.clone_from(&path);
         })?;
         Ok(Project { id, path })
+    }
+
+    /// Make project `id`, linked here, the one runs work in by default.
+    pub fn make_default(&self, id: &Slug) -> Result<Project, DefaultError> {
+        let Some(path) = self.lock().projects.get(id).map(|p| p.path.clone()) else {
+            return Err(DefaultError::NotLinked(id.clone()));
+        };
+        self.update(|state| state.default_project = Some(id.clone()))?;
+        Ok(Project {
+            id: id.clone(),
+            path,
+        })
     }
 
     /// The GitHub repository of project `id`, if you connected one.
@@ -213,6 +234,35 @@ mod tests {
         assert_eq!(
             again.default_project().unwrap().path,
             PathBuf::from("/code/app")
+        );
+    }
+
+    #[test]
+    fn the_default_is_any_linked_project_and_is_written_down() {
+        let dir = tempfile::tempdir().unwrap();
+        let local = Local::open(dir.path()).unwrap();
+        local.link(slug("app"), "/code/app".into()).unwrap();
+        local.link(slug("web"), "/code/web".into()).unwrap();
+
+        let made = local.make_default(&slug("web")).unwrap();
+        assert_eq!(made.path, PathBuf::from("/code/web"));
+        let again = Local::open(dir.path()).unwrap();
+        assert_eq!(again.default_project(), Some(made));
+
+        let refused = again.make_default(&slug("docs")).unwrap_err();
+        assert!(matches!(refused, DefaultError::NotLinked(_)), "{refused}");
+        assert_eq!(
+            refused.to_string(),
+            "no project `docs` is linked on this Mac; link it with `forge project link`"
+        );
+        assert_eq!(
+            Local::open(dir.path())
+                .unwrap()
+                .default_project()
+                .unwrap()
+                .id,
+            slug("web"),
+            "a refusal changes nothing"
         );
     }
 
