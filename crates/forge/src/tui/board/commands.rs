@@ -56,7 +56,7 @@ impl App {
             column: CardColumn::Backlog,
             title: args.join(" "),
         };
-        Ok(vec![self.ask_board(Ok(call), Awaiting::Chat)?])
+        Ok(vec![self.ask_board(call, Awaiting::Chat)?])
     }
 
     /// `/move <card> <column>`: into Ready, the card starts its bot, as a
@@ -78,7 +78,7 @@ impl App {
                 column,
             })
         });
-        Ok(vec![self.ask_board(call, Awaiting::Chat)?])
+        Ok(vec![self.ask_board(call?, Awaiting::Chat)?])
     }
 
     /// `/assign <card> <who>`: a bot, `you` or `nobody`. forged says if
@@ -88,30 +88,25 @@ impl App {
             return Err(Refusal::Words);
         };
         let number = number(card).ok_or(Refusal::Words)?;
-        let choice = match who.trim_start_matches('@') {
-            "you" => Choice::You,
-            "nobody" => Choice::Nobody,
-            bot => Choice::Bot(bot.to_string()),
-        };
+        let choice = Choice::from(who.trim_start_matches('@'));
         let call = self
             .board
             .seen(number)
             .map(|card| BoardCall::Edit(Board::assign(number, card.version, &choice)));
-        Ok(vec![self.ask_board(call, Awaiting::Chat)?])
+        Ok(vec![self.ask_board(call?, Awaiting::Chat)?])
     }
 
     /// A change a slash command asks for: sent, waiting as `awaiting`
     /// says; or why not. One change at a time, as on the board, so no
     /// answer is taken for another's.
-    pub(super) fn ask_board(
+    pub(in crate::tui) fn ask_board(
         &mut self,
-        call: Result<BoardCall, String>,
+        call: BoardCall,
         awaiting: Awaiting,
-    ) -> Result<Effect, Refusal> {
-        let call = call.map_err(Refusal::Why)?;
+    ) -> Result<Effect, String> {
         if self.board.awaiting.is_some() {
             let waits = "the board waits for forged's answer to a change; try again once it's in";
-            return Err(Refusal::Why(waits.into()));
+            return Err(waits.into());
         }
         self.board.awaiting = Some(awaiting);
         Ok(Effect::Request(Request::Board(call)))
@@ -204,12 +199,17 @@ pub(super) fn held_by(card: &CardInfo) -> &str {
 /// already, so that giving it to them changes nothing.
 pub fn has_it(app: &App, number: &str, who: &str) -> Option<String> {
     let card = app.board.card(number.parse().ok()?)?;
+    keeps(number, held_by(card), who)
+}
+
+/// The same for a card that `had` had.
+pub(super) fn keeps(number: &str, had: &str, who: &str) -> Option<String> {
     let has = if who == Choice::You.name() {
         "have"
     } else {
         "has"
     };
-    (held_by(card) == who).then(|| format!("assign #{number} · {who} {has} it"))
+    (had == who).then(|| format!("assign #{number} · {who} {has} it"))
 }
 
 /// What giving the card `number` to `who` does, for a form's last line:
@@ -222,13 +222,16 @@ pub fn assigning(app: &App, number: &str, who: &str) -> String {
     let also = match starts.map(|c| c.waits_for.as_slice()) {
         None => String::new(),
         Some([]) => format!(" · {STARTS}"),
-        Some(waits) => {
-            let cards: Vec<String> = waits.iter().map(|n| format!("#{n}")).collect();
-            let are = if waits.len() == 1 { "is" } else { "are" };
-            format!(" · starts when {} {are} done", all_of(&cards))
-        }
+        Some(waits) => format!(" · starts {}", starts_when(waits)),
     };
     format!("assign #{number} to {who}{also}")
+}
+
+/// When a card that `waits` for these starts: `when #61 is done`.
+pub(super) fn starts_when(waits: &[u64]) -> String {
+    let cards: Vec<String> = waits.iter().map(|n| format!("#{n}")).collect();
+    let are = if waits.len() == 1 { "is" } else { "are" };
+    format!("when {} {are} done", all_of(&cards))
 }
 
 #[cfg(test)]

@@ -9,12 +9,12 @@ use super::super::text::{tail_cut, wrap};
 use super::super::{PICKED, Theme};
 use super::{Boxed, PAD};
 use crate::tui::app::App;
-use crate::tui::commands::{Says, Takes, Title};
+use crate::tui::commands::Takes;
 use crate::tui::completion::{Item, Kind};
 use crate::tui::dialog::form::{Field, Filled, Form, Last, Line, Refused, Stage, offered};
 use crate::tui::spots::{List, Target};
 use forge::columns::wide;
-use forge::text::{clean, place};
+use forge::text::clean;
 use ratatui::style::Style;
 use ratatui::text::Span;
 
@@ -33,9 +33,6 @@ const HUNG: usize = 3;
 
 /// The form in a box with room for `width` columns and `room` rows.
 pub(super) fn form(app: &App, form: &Form, t: &Theme, [width, room]: [usize; 2]) -> Boxed {
-    let Some(says) = form.command.says() else {
-        return Boxed::default();
-    };
     let page = Page {
         app,
         form,
@@ -44,9 +41,9 @@ pub(super) fn form(app: &App, form: &Form, t: &Theme, [width, room]: [usize; 2])
     };
     let why = page.why();
     let mut boxed = Boxed {
-        head: page.head(says),
+        head: page.head(),
         grows: WHY.saturating_sub(why.len()),
-        foot: page.foot(says).into_iter().chain(why).collect(),
+        foot: page.foot().into_iter().chain(why).collect(),
         ..Boxed::default()
     };
     let fields = form.fields.iter().enumerate();
@@ -169,16 +166,21 @@ impl Page<'_> {
         lines.map(move |line| Row::text(PAD, line, style))
     }
 
-    /// The title, and what comes of it.
-    fn head(&self, says: &Says) -> Vec<Row> {
-        let title = match says.title {
-            Title::Plain(title) => title.to_string(),
-            Title::Here(title) => format!("{title} {}", place(&self.form.channel)),
+    /// The title, and what comes of it. A card it's about is on the title's
+    /// row, cut if it's long.
+    fn head(&self) -> Vec<Row> {
+        let head = self.form.head(self.app);
+        let mut rows: Vec<Row> = match head.about {
+            None => self.say(&head.title, self.t.strong).collect(),
+            Some(about) => {
+                let room = self.width.saturating_sub(wide(&head.title) + 3);
+                let about = format!(" “{}”", tail_cut(&clean(&about), room));
+                let title = Span::styled(head.title, self.t.strong);
+                vec![Row::new(PAD, vec![title, Span::styled(about, self.t.text)])]
+            }
         };
-        let mut rows: Vec<Row> = self.say(&title, self.t.strong).collect();
-        let under = (says.under)(self.app);
-        if !under.is_empty() {
-            rows.extend(self.say(under, self.t.muted));
+        if !head.under.is_empty() {
+            rows.extend(self.say(&head.under, self.t.muted));
         }
         rows
     }
@@ -194,7 +196,7 @@ impl Page<'_> {
                 (format!("  × {}", clean(why)), self.t.bad)
             }
             _ if field.hint.is_empty() => (String::new(), self.t.muted),
-            _ => (format!(" · {}", field.hint), self.t.muted),
+            _ => (format!(" · {}", clean(&field.hint)), self.t.muted),
         };
         let beside = Span::styled(tail_cut(&beside, room), style);
         Row::new(PAD, vec![name, beside])
@@ -260,10 +262,11 @@ impl Page<'_> {
         let names = offers.iter().map(|item| wide(&clean(&item.label)));
         let names = names.max().unwrap_or(0);
         let sparks = offers.iter().any(|item| item.kind == Kind::Bot);
-        let visible = offers.iter().skip(top).take(shown);
+        let digit = |row: usize| self.form.has_digits().then_some(row + 1);
+        let visible = offers.iter().enumerate().skip(top).take(shown);
         let mut rows: Vec<Row> = visible
-            .map(|item| {
-                let choice = self.choice(field, item, sparks, names);
+            .map(|(row, item)| {
+                let choice = self.choice(field, item, digit(row), sparks, names);
                 self.line(&line(item), choice)
             })
             .collect();
@@ -276,9 +279,17 @@ impl Page<'_> {
         (rows, keys.map(|row| row.saturating_sub(top)))
     }
 
-    /// A word to pick: whether it is, its name in a column `names` wide,
-    /// after a bot's spark in a list that has `sparks`, and what it is.
-    fn choice(&self, field: &Field, item: &Item, sparks: bool, names: usize) -> Vec<Span<'static>> {
+    /// A word to pick: whether it is, the digit that picks it where they do,
+    /// its name in a column `names` wide, after a bot's spark in a list that
+    /// has `sparks`, and what it is.
+    fn choice(
+        &self,
+        field: &Field,
+        item: &Item,
+        digit: Option<usize>,
+        sparks: bool,
+        names: usize,
+    ) -> Vec<Span<'static>> {
         let t = self.t;
         let picked = field.has(offered(item));
         let tick = match (field.takes, picked) {
@@ -289,6 +300,16 @@ impl Page<'_> {
         };
         let mut spans = vec![Span::styled(tick, if picked { t.accent } else { t.muted })];
         let mut room = self.width.saturating_sub(wide(tick));
+        if let Some(digit) = digit {
+            // From the tenth on, there's no key for it.
+            let digit = if digit < 10 {
+                digit.to_string()
+            } else {
+                String::new()
+            };
+            spans.push(Span::styled(format!("{digit:<2}"), t.strong));
+            room = room.saturating_sub(2);
+        }
         if sparks {
             spans.push(match item.kind {
                 Kind::Bot => avatar::mark(self.app, t, offered(item)),
@@ -310,8 +331,8 @@ impl Page<'_> {
     }
 
     /// The last line, and a blank row above it.
-    fn foot(&self, says: &Says) -> Vec<Row> {
-        let last = self.form.last(self.app, says);
+    fn foot(&self) -> Vec<Row> {
+        let last = self.form.last(self.app);
         let style = match last {
             Last::Does(_) => self.t.strong,
             Last::Needs(_) | Last::Same(_) | Last::Sent(_) => self.t.muted,

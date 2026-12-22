@@ -62,7 +62,7 @@ fn form(app: &App) -> &Form {
 }
 
 /// Long enough after the last `⏎` for the last line to take one.
-fn settle(app: &mut App) {
+pub fn settle(app: &mut App) {
     if let Some(Dialog::Form(form)) = &mut app.dialog {
         form.entered = None;
     }
@@ -128,28 +128,34 @@ pub fn refused() -> App {
     app
 }
 
+/// The bots of a whole factory, each with what it does.
+pub const NINE_BOTS: [(&str, &str); 9] = [
+    ("architect", "Keeps the codebase's structure sound"),
+    ("designer", "Mocks screens before they're built"),
+    ("developer", "Builds features and fixes bugs"),
+    ("domain-expert", "Keeps the glossary"),
+    ("lead", "Turns requests into specs and cards"),
+    ("ops", "Watches production"),
+    ("qa", "Tests the app"),
+    ("retro-bot", "Looks back after work and proposes changes"),
+    ("reviewer", "Reviews every change"),
+];
+
+/// `named` as bots, otherwise like the first one `app` has.
+pub fn bots(app: &App, named: &[(&str, &str)]) -> Vec<forge_proto::BotInfo> {
+    let bot = |(id, description): &(&str, &str)| forge_proto::BotInfo {
+        id: (*id).into(),
+        name: (*id).into(),
+        description: (*description).into(),
+        ..app.bots[0].clone()
+    };
+    named.iter().map(bot).collect()
+}
+
 /// Two parts still missing, and nine bots to pick from.
 pub fn with_nine_bots() -> App {
     let mut app = busy();
-    let about = [
-        ("architect", "Keeps the codebase's structure sound"),
-        ("designer", "Mocks screens before they're built"),
-        ("developer", "Builds features and fixes bugs"),
-        ("domain-expert", "Keeps the glossary"),
-        ("lead", "Turns requests into specs and cards"),
-        ("ops", "Watches production"),
-        ("qa", "Tests the app"),
-        ("retro-bot", "Looks back after work and proposes changes"),
-        ("reviewer", "Reviews every change"),
-    ];
-    let like = app.bots[0].clone();
-    let bot = |(id, description): (&str, &str)| forge_proto::BotInfo {
-        id: id.into(),
-        name: id.into(),
-        description: description.into(),
-        ..like.clone()
-    };
-    app.update(Msg::Bots(about.map(bot).into()));
+    app.update(Msg::Bots(bots(&app, &NINE_BOTS)));
     enter(&mut app, "/new-channel");
     app
 }
@@ -456,11 +462,7 @@ fn what_is_missing_is_asked_for_and_nothing_is_sent() {
 /// being done, whatever you've filled in.
 #[test]
 fn the_last_line_says_what_enter_does() {
-    let act = |app: &App| {
-        let form = form(app);
-        let last = form.last(app, form.command.says().expect("its words"));
-        last.words().to_string()
-    };
+    let act = |app: &App| form(app).last(app).words().to_string();
     let mut app = writing();
     assert_eq!(act(&app), "make the channel · needs name and bots");
     type_text(&mut app, "releases");
@@ -486,8 +488,7 @@ fn the_last_line_says_what_enter_does() {
         assert_eq!(act(&app), says, "{typed}");
     }
     let app = asked("/add-bot");
-    let says = form(&app).command.says().expect("its words");
-    let two = (says.ready)(&app, &["lead", "qa"], "ops");
+    let two = (crate::tui::commands::ADD_BOT.ready)(&app, &["lead", "qa"], "ops");
     assert_eq!(two, "add 2 bots to #ops");
 }
 

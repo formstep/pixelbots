@@ -141,7 +141,7 @@ impl App {
             })
         });
         // Said on the board it opens, as its keys' answers are.
-        let send = self.ask_board(call, Awaiting::Move)?;
+        let send = self.ask_board(call?, Awaiting::Move)?;
         let mut effects = self.open_card(number);
         effects.push(send);
         Ok(effects)

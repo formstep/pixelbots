@@ -7,14 +7,13 @@
 
 mod columns;
 
-use super::avatar;
 use super::chrome::hrule;
 use super::rows::{Row, paint, paint_targets};
 use super::text::{tail, tail_cut};
 use super::{MARGIN, Theme};
 use crate::tui::app::{App, Connection, Screen};
-use crate::tui::board::{Board, Choice, Confirm, Field, Prompt};
-use forge::cards::{State, column as column_name, state, workflow_state};
+use crate::tui::board::{Board, Confirm, Field, Prompt};
+use forge::cards::{State, state, workflow_state};
 use forge::columns::wide;
 use forge::glyphs::StatusTone;
 use forge::text::clean;
@@ -274,9 +273,8 @@ fn prompt_height(prompt: &Prompt) -> u16 {
         Prompt::Comment {
             confirm: Some(_), ..
         } => 3,
-        Prompt::New { .. } | Prompt::Comment { .. } => 2,
+        Prompt::Comment { .. } => 2,
         Prompt::Edit(_) => 2 + u16::try_from(Field::ALL.len()).unwrap_or(6),
-        Prompt::Assign { choices, .. } => 2 + u16::try_from(choices.len()).unwrap_or(12).min(12),
     }
 }
 
@@ -288,10 +286,6 @@ fn draw_prompt(frame: &mut Frame<'_>, app: &App, t: &Theme, prompt: &Prompt, are
         (label, tail(text, room))
     };
     let (label, typed, y) = match prompt {
-        Prompt::New { column, title } => {
-            let (label, typed) = line(format!("new card in {}", column_name(*column)), title);
-            (label, typed, area.y)
-        }
         Prompt::Comment {
             number,
             text,
@@ -344,15 +338,6 @@ fn draw_prompt(frame: &mut Frame<'_>, app: &App, t: &Theme, prompt: &Prompt, are
             let x = area.x + u16::try_from(2 + LABEL + wide(&typed)).unwrap_or(u16::MAX);
             let y = area.y + 1 + u16::try_from(form.at).unwrap_or(0);
             frame.set_cursor_position((x.min(area.right().saturating_sub(1)), y));
-            return;
-        }
-        Prompt::Assign {
-            number,
-            choices,
-            at,
-            ..
-        } => {
-            paint(frame, area, &assign_rows(app, t, *number, choices, *at));
             return;
         }
     };
@@ -426,36 +411,6 @@ fn confirm_line(
         spans.push(Span::styled(keys, t.muted));
     }
     Line::from(spans)
-}
-
-fn assign_rows(app: &App, t: &Theme, number: u64, choices: &[Choice], at: usize) -> Vec<Row> {
-    let mut rows = vec![Row::text(0, format!("assign #{number} to"), t.strong)];
-    for (i, choice) in choices.iter().enumerate() {
-        let key = if i < 9 {
-            format!("{} ", i + 1)
-        } else {
-            "  ".into()
-        };
-        let mut spans = vec![
-            Span::styled(if i == at { "› " } else { "  " }, t.accent),
-            Span::styled(key, t.strong),
-        ];
-        match choice {
-            Choice::Bot(id) => {
-                spans.extend(super::avatar::line(app, t, id));
-                spans.push(Span::raw(" "));
-            }
-            Choice::You | Choice::Nobody => spans.push(Span::raw(" ".repeat(avatar::WIDTH))),
-        }
-        spans.push(Span::styled(clean(choice.name()), t.text));
-        let row = Row::new(0, spans);
-        rows.push(if i == at {
-            row.fill(0, 40, t.picked)
-        } else {
-            row
-        });
-    }
-    rows
 }
 
 #[cfg(test)]

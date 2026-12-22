@@ -307,11 +307,12 @@ fn an_open_card_shows_its_comments_and_activity_in_words() {
 #[test]
 fn a_prompt_shows_under_the_columns_where_you_type() {
     let mut app = on_board();
-    app.board.prompt = Some(Prompt::New {
-        column: forge_proto::CardColumn::Backlog,
-        title: "Fix the CSV quoting".into(),
+    app.board.prompt = Some(Prompt::Comment {
+        number: 64,
+        text: "Rotate them monthly".into(),
+        confirm: None,
     });
-    assert!(screen(&app, 90, 26).contains("new card in backlog › Fix the CSV quoting"));
+    assert!(screen(&app, 90, 26).contains("comment on #64 › Rotate them monthly"));
     let first = app.board.current().cloned().unwrap();
     app.board.prompt = Some(Prompt::Edit(Box::new(Form::of(&first))));
     let shown = screen(&app, 164, 40);
@@ -320,17 +321,6 @@ fn a_prompt_shows_under_the_columns_where_you_type() {
         "{shown}"
     );
     assert!(shown.contains("  blocked by"), "{shown}");
-    app.board.prompt = Some(Prompt::Assign {
-        number: 64,
-        version: 1,
-        choices: Board::choices(&["developer".into(), "qa".into()]),
-        at: 1,
-    });
-    let shown = screen(&app, 90, 26);
-    assert!(shown.contains("assign #64 to"), "{shown}");
-    assert!(shown.contains("  1 ·✢· developer"), "{shown}");
-    assert!(shown.contains("› 2  ❋  qa"), "{shown}");
-    assert!(shown.contains("    4     nobody"), "{shown}");
 }
 
 #[test]

@@ -62,8 +62,11 @@ impl App {
                     effects.extend(self.typing(key));
                 }
             }
-            KeyMode::Entering(Screen::Board)
-                if self.board.prompt.as_mut().is_some_and(|p| p.paste(&line)) => {}
+            KeyMode::Entering(Screen::Board) if self.board.prompt.is_some() => {
+                if let Some(prompt) = &mut self.board.prompt {
+                    prompt.paste(&line);
+                }
+            }
             KeyMode::Entering(Screen::Runs) if self.log.typing.is_some() => {
                 if let Some(typed) = &mut self.log.typing {
                     typed.push_str(&line);

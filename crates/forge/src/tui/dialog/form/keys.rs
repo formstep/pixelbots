@@ -1,9 +1,10 @@
 //! What opens a form, what its keys and the mouse do in it, and what comes
 //! of sending it.
 
-use super::{Answered, Field, Filled, Form, Last, Line, Refused, Stage};
+use super::{Answered, Field, Filled, Fills, Form, Last, Line, Refused, Stage, offered};
 use crate::tui::app::{App, Effect, Msg, Request};
-use crate::tui::commands::{Arg, Command, Refusal, Says, Takes, Title};
+use crate::tui::board::Awaiting;
+use crate::tui::commands::{Arg, Command, Says, Takes, Title};
 use crate::tui::composer::Edit;
 use crate::tui::dialog::Dialog;
 use crate::tui::keys::held;
@@ -23,15 +24,13 @@ impl App {
         says: &'static Says,
         typed: &[&str],
     ) -> Result<(), String> {
-        let mut form = Form {
+        let fills = Fills::Command {
             command,
             channel: self.current.clone(),
-            fields: needs.iter().filter_map(Field::of).collect(),
-            at: Line::Send,
-            stage: Stage::Asking,
-            refused: None,
-            entered: Some(Instant::now()),
         };
+        let mut form = Form::new(fills, needs.iter().filter_map(Field::of).collect());
+        // The `⏎` that opens it is one of those it settles after.
+        form.entered = Some(Instant::now());
         let left = form.fill(self, typed);
         let picks = |field: &Field| matches!(field.filled, Filled::Picked(_));
         let nothing = |at| picks(&form.fields[at]) && form.offers(self, at).is_empty();
@@ -49,12 +48,40 @@ impl App {
             let (left, usage) = (left.join(" "), command.usage());
             form.refused = Some(Refused::All(format!("left out: {left} · usage: {usage}")));
         }
+        self.put_over(form);
+        Ok(())
+    }
+
+    /// Open `form` with the keys on its first line. A letter opens it, so
+    /// the first `⏎` in it is one you mean.
+    pub(in crate::tui) fn open_form(&mut self, mut form: Form) {
+        form.at = form.line_of(self, 0);
+        self.put_over(form);
+    }
+
+    fn put_over(&mut self, form: Form) {
         self.spots.scrolled(List::Form, 0);
         for at in 0..form.fields.len() {
             self.spots.scrolled(List::Choices(at), 0);
         }
         self.dialog = Some(Dialog::Form(form));
-        Ok(())
+    }
+
+    /// Before and after what isn't a key of yours: where the last line then
+    /// says something else while the keys are on it, `⏎` waits until you've
+    /// had the time to read it.
+    pub(in crate::tui) fn reads(&self) -> Option<Last> {
+        match &self.dialog {
+            Some(Dialog::Form(form)) if form.at == Line::Send => Some(form.last(self)),
+            _ => None,
+        }
+    }
+
+    pub(in crate::tui) fn reread(&mut self, before: Option<&Last>) {
+        let changed = before.is_some() && self.reads().as_ref() != before;
+        if let (true, Some(Dialog::Form(form))) = (changed, &mut self.dialog) {
+            form.entered = Some(Instant::now());
+        }
     }
 
     /// A key while a form is open.
@@ -81,11 +108,26 @@ impl App {
                         _ => self.act_on_line(&mut form),
                     }
                 }
+                KeyCode::Char(digit @ '1'..='9') if form.has_digits() && !held(key) => {
+                    self.pick_by(&mut form, digit);
+                }
                 _ => self.write_in(&mut form, key),
             }
         }
         self.dialog = Some(Dialog::Form(form));
         Vec::new()
+    }
+
+    /// Pick the choice `digit` counts to from the top of the whole list, and
+    /// go to the last line, which says what `⏎` then does. It sends nothing.
+    fn pick_by(&self, form: &mut Form, digit: char) {
+        let nth = digit.to_digit(10).and_then(|d| usize::try_from(d).ok());
+        let offers = form.offers(self, 0);
+        if let Some(item) = nth.and_then(|nth| offers.get(nth - 1)) {
+            form.fields[0].pick(offered(item));
+            form.refused = None;
+            form.at = Line::Send;
+        }
     }
 
     /// `⏎` on a field or a choice.
@@ -174,16 +216,15 @@ impl App {
             self.dialog = Some(Dialog::Form(form));
             return Vec::new();
         }
-        let last = form.command.says().map(|says| form.last(self, says));
-        if let Some(Last::Same(_)) = last {
+        if let Last::Same(_) = form.last(self) {
             return Vec::new();
         }
         match self.run_form(&form) {
             Err(why) => form.refused = Some(Refused::All(why)),
             // It may have asked something itself, as `/remove-channel` does.
             Ok(effects) if self.dialog.is_some() => return effects,
-            Ok(effects) => match (effects.as_slice(), form.command.says()) {
-                ([Effect::Request(request)], Some(Says { doing: Some(_), .. })) => {
+            Ok(effects) => match (effects.as_slice(), form.doing()) {
+                ([Effect::Request(request)], Some(_)) => {
                     let request = Box::new(request.clone());
                     form.stage = Stage::Sent(request.clone());
                     self.dialog = Some(Dialog::Form(form));
@@ -199,22 +240,29 @@ impl App {
     /// Why a form about the channel it was opened in can't be sent now,
     /// if another one is open by now.
     fn elsewhere(&self, form: &Form) -> Option<String> {
-        let title = form.command.says()?.title;
-        let moved = matches!(title, Title::Here(_)) && self.current != form.channel;
-        let (now, then) = (place(&self.current), place(&form.channel));
+        let Fills::Command { command, channel } = &form.fills else {
+            return None;
+        };
+        let title = command.says()?.title;
+        let moved = matches!(title, Title::Here(_)) && self.current != *channel;
+        let (now, then) = (place(&self.current), place(channel));
         moved.then(|| format!("{now} is open now, and this is about {then}"))
     }
 
-    /// Run the form's command with its words.
+    /// Run the form's command with its words, or change its card.
     fn run_form(&mut self, form: &Form) -> Result<Vec<Effect>, String> {
-        let words = form.words();
-        let words: Vec<&str> = words.iter().map(String::as_str).collect();
-        form.command
-            .run_with(self, &words)
-            .map_err(|refusal| match refusal {
-                Refusal::Words => format!("usage: {}", form.command.usage()),
-                Refusal::Why(why) => why,
-            })
+        match &form.fills {
+            Fills::Command { command, .. } => {
+                let words = form.words();
+                let words: Vec<&str> = words.iter().map(String::as_str).collect();
+                let ran = command.run_with(self, &words);
+                ran.map_err(|refusal| refusal.why(command))
+            }
+            Fills::Card(card) => {
+                let asked = self.ask_board(card.call(&form.fields), Awaiting::Prompt)?;
+                Ok(vec![asked])
+            }
+        }
     }
 
     /// forged answered what a form sent. Done, the form closes; refused, it

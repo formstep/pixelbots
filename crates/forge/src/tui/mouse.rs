@@ -359,18 +359,22 @@ pub(crate) mod tests {
         assert_eq!(app.focus, Focus::Navigating);
     }
 
-    /// A title half written isn't lost to a stray click.
+    /// A comment or a title half written isn't lost to a stray click.
     #[test]
     fn no_click_leaves_what_you_write_on_the_board() {
-        let mut app = crate::tui::keys::board::tests::on_board();
-        press(&mut app, KeyCode::Char('a'));
-        type_text(&mut app, "Export");
-        let mut app = drawn(app, 164, 40);
-        let before = format!("{:?}", app.board.prompt);
-        click_target(&mut app, Target::Screen(Screen::Chat));
-        click_on(&mut app, "done");
-        assert_eq!(app.screen, Screen::Board);
-        assert_eq!(format!("{:?}", app.board.prompt), before);
+        for (opens, elsewhere) in [('c', "done"), ('a', "backlog")] {
+            let mut app = crate::tui::keys::board::tests::on_board();
+            press(&mut app, KeyCode::Char(opens));
+            type_text(&mut app, "Export");
+            let mut app = drawn(app, 164, 40);
+            let written = |app: &App| format!("{:?} {:?}", app.board.prompt, app.dialog);
+            let before = written(&app);
+            assert!(before.contains("Export"), "{before}");
+            click_target(&mut app, Target::Screen(Screen::Chat));
+            click_on(&mut app, elsewhere);
+            assert_eq!(app.screen, Screen::Board, "{opens}");
+            assert_eq!(written(&app), before);
+        }
     }
 
     /// Dragged over, text is copied once, from the chat alone, and what's

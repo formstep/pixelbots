@@ -27,6 +27,7 @@ use ratatui::buffer::Buffer;
 use ratatui::crossterm::event::KeyCode;
 use ratatui::style::Modifier;
 
+mod boxes;
 mod pages;
 mod pointer;
 mod settings;

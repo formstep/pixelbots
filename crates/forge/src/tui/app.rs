@@ -449,6 +449,13 @@ impl Default for App {
 impl App {
     pub fn update(&mut self, msg: Msg) -> Vec<Effect> {
         self.selection_met(&msg);
+        let read = self.reads();
+        let effects = self.told(msg);
+        self.reread(read.as_ref());
+        effects
+    }
+
+    fn told(&mut self, msg: Msg) -> Vec<Effect> {
         match msg {
             Msg::Connected { daemon, factory } => self.connected(daemon, factory),
             Msg::Disconnected => {
