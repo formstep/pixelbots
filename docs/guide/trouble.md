@@ -37,7 +37,8 @@ forge daemon install
 `restart` suspends running runs, and they go on by themselves when forged is back. `stop` waits
 until forged has ended, which can take a minute or two while runs reach the end of a step; the
 next `forge` command starts it again, and a TUI that's open waits for it. `install` sets up the
-login item if `forge doctor` says forged wasn't started by launchd; `uninstall` removes it.
+login item if `forge doctor` says forged wasn't started by launchd; `uninstall` removes it. A Forge
+you keep apart with `FORGE_NO_LAUNCHD` refuses both: a Mac has one login item, the Forge's you use.
 
 ## Runs
 
