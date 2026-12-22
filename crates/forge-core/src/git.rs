@@ -49,7 +49,8 @@ str_enum!(
         /// `checkout -- <paths>`, `checkout .`, `restore <paths>`, `mv -f`:
         /// discards edits.
         DiscardChanges => "discard_changes",
-        /// `push --force` or a `+refspec`: can drop commits on the remote.
+        /// `push --force`, a `+refspec`, or a push that deletes a branch
+        /// there: can drop commits on the remote.
         ForcePush => "force_push",
         /// `branch -D`, or `branch -M`/`-C` onto a branch that exists:
         /// deletes an unmerged branch, with its reflog.
