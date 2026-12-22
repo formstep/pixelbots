@@ -230,7 +230,7 @@ pub async fn add(daemon: &Daemon, p: StarterAddParams) -> Result<StarterAdded, F
             factory_files::trust(tx, &rel, &Version::new(bytes), TrustSource::You)?;
         }
         for bot in &wait {
-            forge_store::setups::wait_for(tx, bot)?;
+            crate::setups::added_waits(tx, bot)?;
         }
         Ok(())
     })

@@ -175,6 +175,50 @@ git = { read = "always", write = "always", push = "always", hooks = "never" }"#,
     assert!(!root.join("copy").exists());
 }
 
+/// git starts `git-remote-<name>` from the `PATH` for an address
+/// `<name>::<rest>` or a `<name>://` it doesn't know. A bot's command
+/// starts none, though the repository's config allows the transport.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_address_starts_no_program_from_the_path() {
+    use std::os::unix::fs::PermissionsExt;
+    let mut d = Daemon::start_with(
+        [
+            command("git fetch x::y"),
+            command("git fetch x://y"),
+            command("git pull x::y main"),
+            command("git push x::y HEAD"),
+            command("git clone x://y copy"),
+            command("git fetch helped"),
+            FakeTurn::text("Done."),
+        ],
+        |f| bot_toml(f, "developer", GIT_OPEN),
+    )
+    .await;
+    let bin = d.home.path().join("bin");
+    let ran = d.home.path().canonicalize().unwrap().join("ran");
+    std::fs::create_dir_all(&bin).unwrap();
+    let helper = bin.join("git-remote-x");
+    std::fs::write(&helper, format!("#!/bin/sh\ntouch '{}'\n", ran.display())).unwrap();
+    std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o755)).unwrap();
+    // Your login environment, with the helper on its `PATH`, is read at start.
+    d.restart().await;
+
+    let dir = tempfile::tempdir().unwrap();
+    repo(dir.path());
+    git(dir.path(), &["config", "protocol.x.allow", "always"]);
+    git(dir.path(), &["config", "remote.helped.url", "x::y"]);
+    let root = d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    run_to_end(&client, &mut notes, "@developer try", "completed").await;
+    let results = last_results(&d);
+    assert_eq!(results.len(), 6, "{results:#?}");
+    for result in &results {
+        assert!(result.contains("transport 'x' not allowed"), "{result}");
+    }
+    assert!(!ran.exists(), "git started the helper: {results:#?}");
+    assert!(!root.join("copy").exists());
+}
+
 /// A snapshot keeps `HEAD` and the worktree, not the reflog entries
 /// `reflog drop`, `expire` or `delete` remove, and `gc` then takes the
 /// commits only they reached: they're refused.

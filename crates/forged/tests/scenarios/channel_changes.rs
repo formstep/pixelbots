@@ -3,7 +3,7 @@
 //! bots join and leave, and every change is one line of `channels.toml`
 //! or nothing.
 
-use crate::harness::{Daemon, event, post, reload};
+use crate::harness::{Daemon, event, post, reload, rpc};
 use forge::Client;
 use forge_llm::{FakeTurn, Role};
 use forge_proto::{
@@ -12,13 +12,6 @@ use forge_proto::{
 };
 use std::path::Path;
 use tokio::sync::mpsc::UnboundedReceiver;
-
-fn rpc(e: forge::ClientError) -> RpcError {
-    match e {
-        forge::ClientError::Rpc(rpc) => rpc,
-        other => panic!("forged went away: {other}"),
-    }
-}
 
 async fn update(
     client: &Client,

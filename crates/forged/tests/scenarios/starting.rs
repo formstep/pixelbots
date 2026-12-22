@@ -2,21 +2,14 @@
 //! suggested from what your project's folder holds, read only with your OK,
 //! and the ones you pick are written into the factory as its own.
 
-use crate::harness::{Daemon, git, post};
+use crate::harness::{Daemon, git, post, rpc};
 use crate::templates::waiting;
 use forge_proto::{
-    Ask, BotInfo, ChannelInfo, FactoryParams, RpcError, StarterAddParams, StarterAdded,
-    StarterSuggestParams, StarterSuggestions, code, method,
+    Ask, BotInfo, ChannelInfo, FactoryParams, StarterAddParams, StarterAdded, StarterSuggestParams,
+    StarterSuggestions, code, method,
 };
 use std::collections::BTreeMap;
 use std::path::Path;
-
-fn rpc(e: forge::ClientError) -> RpcError {
-    match e {
-        forge::ClientError::Rpc(rpc) => rpc,
-        other => panic!("forged went away: {other}"),
-    }
-}
 
 /// A factory with no bots yet, as `forge factory init` makes one.
 async fn empty() -> Daemon {

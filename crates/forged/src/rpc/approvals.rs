@@ -682,9 +682,7 @@ mod tests {
 
     #[tokio::test]
     async fn nothing_is_answered_while_forged_shuts_down() {
-        let home = tempfile::tempdir().expect("a home");
-        let cfg = crate::daemon::DaemonConfig::in_dir(home.path().to_path_buf());
-        let daemon = Daemon::start(cfg).await.expect("forged starts");
+        let (_home, daemon) = crate::testing::forged().await;
         daemon.drain(Duration::ZERO).await;
         let refused = resolve(
             &daemon,

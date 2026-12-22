@@ -43,12 +43,7 @@ async fn daemon_with(
         if !developer.is_empty() {
             crate::harness::bot_toml(f, "developer", &developer);
         }
-        forge_testkit::write(
-            f,
-            "bots/qa/bot.toml",
-            "[bot]\nid = \"qa\"\nname = \"QA\"\n\n[model]\nmodel = \"opus\"\n",
-        );
-        forge_testkit::write(f, "bots/qa/system.md", "Test it.");
+        crate::harness::qa_bot(f);
         file_permissions(f, "qa", "read = \"ask\"");
         let forge = format!("{}\n{toml}\n", forge_testkit::FORGE_TOML);
         forge_testkit::write(f, "forge.toml", &forge);

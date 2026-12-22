@@ -9,23 +9,24 @@
 //! or one Forge stopped in the middle of) and resumes the session with a
 //! note saying what happened.
 
+mod limit;
 mod resume;
 mod starting;
 
 use super::StopKind;
 use super::agent::{Agent, End, Settled};
 use super::claude::{self, Event, Launch, Start};
-use crate::host::post_notice;
 use crate::requests::{self, Said};
 use crate::sessions::{Link, SessionCall};
 use forge_core::budget::Next;
 use forge_core::chat::{Asked, Writer, asked};
-use forge_core::run::{RunMode, RunStatus, StepKind, StepStatus, WaitReason};
+use forge_core::run::{RunMode, RunStatus, StepKind, StepStatus};
 use forge_llm::{ChatMessage, ToolCall};
 use forge_proto::{RunDelta, ToolCallResult, ToolInfo};
 use forge_store::messages::{self, NewMessage};
 use forge_store::steps::{self, NewStep};
 use forge_store::{StoreError, runs};
+use limit::Limit;
 use resume::resume_note;
 use serde_json::Value;
 use starting::Starting;
@@ -33,13 +34,6 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::{mpsc, oneshot};
-
-/// The subscription's limit, reached.
-#[derive(Debug, Clone, Copy)]
-struct Limit {
-    /// When it resets (seconds since the epoch), if Claude Code said.
-    resets_at: Option<i64>,
-}
 
 /// How long a call waits for the model message that makes it: Claude Code
 /// writes the message before it calls, but its output and its call come
@@ -515,7 +509,7 @@ impl Agent {
 
     /// Go on after your answer: take a slot again, and run.
     async fn go_on(&mut self) -> Result<Option<End>, StoreError> {
-        let Some(slots) = super::acquire_slots(&self.daemon, &self.host, &self.control).await
+        let Some(slots) = super::slots::acquire(&self.daemon, &self.host, &self.control).await
         else {
             return Ok(Some(self.stopped(None)));
         };
@@ -643,7 +637,7 @@ impl Agent {
             Event::Done { ok: false, text } => {
                 if let Some(limit) = seen.limit {
                     self.end_turn(seen).await?;
-                    self.wait_for_limit(limit.resets_at).await?;
+                    self.wait_for_limit(limit).await?;
                     return Ok(Some(End::Waiting));
                 }
                 let why = if text.is_empty() {
@@ -855,62 +849,6 @@ impl Agent {
                 runs::set_status(tx, &run_id, RunStatus::Completed, None, None).map(drop)
             })
             .await
-    }
-
-    /// The subscription's limit is reached: the run waits until it resets,
-    /// then goes on by itself. If forged stops first, the run is
-    /// interrupted, for you to resume.
-    async fn wait_for_limit(&self, resets_at: Option<i64>) -> Result<(), StoreError> {
-        let (run_id, channel, number) = (
-            self.run.id.clone(),
-            self.run.channel.clone(),
-            self.run.number,
-        );
-        let notice_id = self.daemon.ids.new_uuid().to_string();
-        let now_s = self.daemon.now_ms() / 1000;
-        let when = resets_at.map_or_else(
-            || "when it resets".to_string(),
-            |at| {
-                format!(
-                    "when it resets, in about {} minutes",
-                    (at - now_s).max(0) / 60 + 1
-                )
-            },
-        );
-        self.host
-            .write(self.daemon.now_ms(), move |tx| {
-                runs::set_status(
-                    tx,
-                    &run_id,
-                    RunStatus::Waiting,
-                    Some(WaitReason::Provider),
-                    None,
-                )?;
-                let text = format!(
-                    "Run #{number} reached your Claude usage limit; it goes on by itself {when}."
-                );
-                post_notice(tx, &notice_id, &channel, &text, Some(&run_id))
-            })
-            .await?;
-        // An hour if Claude Code didn't say; a minute past the reset if it did.
-        let wait = resets_at.map_or(3600, |at| (at - now_s).max(0) + 60);
-        let (daemon, host, run) = (
-            Arc::clone(&self.daemon),
-            Arc::clone(&self.host),
-            self.run.clone(),
-        );
-        tokio::spawn(async move {
-            tokio::time::sleep(Duration::from_secs(u64::try_from(wait).unwrap_or(3600))).await;
-            let id = run.id.clone();
-            let still = host.store.read(move |c| runs::get(c, &id)).await;
-            if let Ok(Some(r)) = still
-                && r.status == RunStatus::Waiting
-                && r.wait_reason == Some(WaitReason::Provider)
-            {
-                super::spawn(daemon, host, r);
-            }
-        });
-        Ok(())
     }
 
     /// The tools the session is offered.

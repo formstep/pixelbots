@@ -18,7 +18,7 @@ use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader, Lines};
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdout, Command};
 
 /// The name Forge's MCP server has in a session; its tools are
@@ -195,7 +195,7 @@ pub struct Session {
     child: Child,
     /// Its process group, which `forged mcp` is in too.
     pub group: i32,
-    events: Lines<BufReader<ChildStdout>>,
+    events: Events<ChildStdout>,
     stderr: Arc<Mutex<String>>,
 }
 
@@ -283,19 +283,14 @@ impl Session {
         Ok(Self {
             child,
             group,
-            events: BufReader::new(stdout).lines(),
+            events: Events::of(stdout),
             stderr,
         })
     }
 
     /// The next event; `None` when the session's output ends.
     pub async fn next(&mut self) -> Option<Event> {
-        loop {
-            let line = self.events.next_line().await.ok()??;
-            if let Some(event) = parse(&line) {
-                return Some(event);
-            }
-        }
+        self.events.next().await
     }
 
     /// End the session now: `SIGKILL` to its group, so a call it was
@@ -312,6 +307,41 @@ impl Session {
         let failed = status.is_none_or(|s| !s.success());
         let tail = self.stderr.lock().map(|t| t.trim().to_string()).ok();
         failed.then(|| tail.unwrap_or_default())
+    }
+}
+
+/// The events in a session's output, a line each.
+#[derive(Debug)]
+struct Events<R> {
+    output: BufReader<R>,
+    /// The line being read. Kept here, so a wait for the next event that's
+    /// given up in the middle of a line loses none of it.
+    line: Vec<u8>,
+}
+
+impl<R: AsyncRead + Unpin> Events<R> {
+    fn of(output: R) -> Self {
+        Self {
+            output: BufReader::new(output),
+            line: Vec::new(),
+        }
+    }
+
+    /// The next event; `None` when the output ends. Lines Forge doesn't
+    /// use are passed over, one that isn't UTF-8 among them: its bytes
+    /// that aren't are replaced, and it's read like any other.
+    async fn next(&mut self) -> Option<Event> {
+        loop {
+            let read = self.output.read_until(b'\n', &mut self.line).await.ok()?;
+            if read == 0 && self.line.is_empty() {
+                return None;
+            }
+            let event = parse(&String::from_utf8_lossy(&self.line));
+            self.line.clear();
+            if event.is_some() {
+                return event;
+            }
+        }
     }
 }
 
@@ -776,5 +806,69 @@ mod tests {
         assert!(matches!(parse(failed), Some(Event::Done { ok: false, .. })));
         assert_eq!(parse(r#"{"type":"user"}"#), None);
         assert_eq!(parse("not json"), None);
+    }
+
+    const DONE: &[u8] = br#"{"type":"result","subtype":"success","is_error":false,"result":"ok"}"#;
+
+    fn done() -> Event {
+        Event::Done {
+            ok: true,
+            text: "ok".into(),
+        }
+    }
+
+    /// A line that isn't UTF-8 is a line Forge doesn't use, like any other
+    /// it can't read: the session's output goes on after it. Taken as the
+    /// output's end, the run would fail with its session still working.
+    #[tokio::test]
+    async fn a_line_that_isnt_utf8_doesnt_end_the_sessions_output() {
+        let output = [b"\xff\xfe not text\n", DONE, b"\n"].concat();
+        let mut events = Events::of(output.as_slice());
+        assert_eq!(events.next().await, Some(done()));
+        assert_eq!(events.next().await, None);
+    }
+
+    /// A byte that isn't UTF-8 inside an event doesn't lose the event: the
+    /// byte is replaced, and the rest is read.
+    #[tokio::test]
+    async fn an_event_with_a_byte_that_isnt_utf8_is_still_read() {
+        let output = [
+            &br#"{"type":"result","subtype":"success","is_error":false,"result":"o"#[..],
+            b"\xffk\"}\n",
+        ]
+        .concat();
+        let mut events = Events::of(output.as_slice());
+        let read = events.next().await;
+        let Some(Event::Done { ok: true, text }) = read else {
+            panic!("{read:?}");
+        };
+        assert_eq!(text, "o\u{fffd}k");
+    }
+
+    /// The run stops waiting for the next event in the middle of a line
+    /// (a call it holds comes first) and waits again: no part of the line
+    /// is lost.
+    #[tokio::test]
+    async fn a_line_read_in_two_waits_is_read_whole() {
+        use std::pin::pin;
+        use std::task::{Context, Poll, Waker};
+        let (mut session, output) = tokio::io::duplex(1024);
+        let mut events = Events::of(output);
+        let (first, rest) = DONE.split_at(20);
+        session.write_all(first).await.expect("written");
+        let waited = pin!(events.next()).poll(&mut Context::from_waker(Waker::noop()));
+        assert_eq!(waited, Poll::Pending, "the line isn't whole yet");
+        session.write_all(rest).await.expect("written");
+        session.write_all(b"\n").await.expect("written");
+        drop(session);
+        assert_eq!(events.next().await, Some(done()));
+    }
+
+    /// Output that ends without a newline still gives its last event.
+    #[tokio::test]
+    async fn the_last_line_needs_no_newline() {
+        let mut events = Events::of(DONE);
+        assert_eq!(events.next().await, Some(done()));
+        assert_eq!(events.next().await, None);
     }
 }

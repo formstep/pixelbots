@@ -253,7 +253,6 @@ fn raise(tx: &mut Tx<'_>, ask: &McpToolsAsk, notice_id: &str) -> Result<(), Stor
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::daemon::DaemonConfig;
     use forge_core::config::{Instances, Reach};
     use forge_core::ids::Slug;
     use std::time::{Duration, Instant};
@@ -285,18 +284,7 @@ mod tests {
     /// server it was starting: nothing forged started outlives it.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_listing_under_way_ends_with_forged_and_its_server_too() {
-        let home = tempfile::tempdir().expect("a home");
-        let cfg = DaemonConfig {
-            login_env: Some(crate::platform::login_env::Env::from([(
-                "PATH".to_string(),
-                "/usr/bin:/bin".to_string(),
-            )])),
-            ..DaemonConfig::in_dir(home.path().to_path_buf())
-        };
-        let daemon = Daemon::start(cfg).await.expect("forged starts");
-        let factory = home.path().join("acme");
-        forge_testkit::write_factory(&factory);
-        let host = daemon.register("acme", &factory).await.expect("registered");
+        let (home, daemon, host) = crate::testing::forged_with_factory().await;
         // A server that never answers: it's started, and waited for.
         let pid_file = home.path().join("server.pid");
         let server = McpServer {

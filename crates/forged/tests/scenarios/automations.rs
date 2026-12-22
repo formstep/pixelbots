@@ -1,12 +1,12 @@
 //! Automations (spec §9.1): what starts one, once, on the Mac the factory
 //! names, whatever forged was doing meanwhile.
 
-use crate::harness::{self, Daemon, MAC, command, event, git, history, next_event, run_detail};
+use crate::harness::{
+    self, Daemon, MAC, command, event, git, history, next_event, run_detail, runs,
+};
 use forge::Client;
 use forge_llm::{FakeTurn, LlmError};
-use forge_proto::{
-    CardInfo, EventRecord, GrantScope, Notification, RunListParams, RunSummary, method,
-};
+use forge_proto::{CardInfo, EventRecord, GrantScope, Notification, RunSummary, method};
 use serde_json::json;
 use std::path::Path;
 use std::time::Duration;
@@ -95,14 +95,6 @@ pub async fn looked(d: &Daemon) {
     })
     .await
     .expect("it looks");
-}
-
-pub async fn runs(client: &Client) -> Vec<RunSummary> {
-    let params = RunListParams {
-        factory: None,
-        limit: 50,
-    };
-    client.call(method::RUN_LIST, params).await.expect("runs")
 }
 
 /// The run the next automation to fire starts, once it has ended.

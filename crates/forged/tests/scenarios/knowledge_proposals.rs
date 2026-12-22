@@ -6,13 +6,13 @@
 //! numbered then. Rejecting writes nothing; you may edit what's written
 //! first.
 
-use crate::harness::{Daemon, bot_toml, git, resolve, run_to_end, tool_results};
+use crate::harness::{Daemon, approvals, bot_toml, git, resolve, run_to_end, tool_results};
 use forge::Client;
 use forge_core::glossary::avoid_list;
 use forge_llm::FakeTurn;
 use forge_proto::{
-    ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalStatus, Ask, DecisionAsk, DiffKind,
-    GrantScope, ProposalEditParams, RpcError, TermAsk, code, method,
+    ApprovalInfo, ApprovalParams, ApprovalStatus, Ask, DecisionAsk, DiffKind, GrantScope,
+    ProposalEditParams, RpcError, TermAsk, code, method,
 };
 use serde_json::json;
 use std::path::Path;
@@ -76,20 +76,6 @@ fn adr_files(d: &Daemon) -> Vec<String> {
         .unwrap_or_default();
     names.sort();
     names
-}
-
-async fn approvals(client: &Client) -> Vec<ApprovalInfo> {
-    client
-        .call(
-            method::APPROVAL_LIST,
-            ApprovalListParams {
-                factory: None,
-                all: false,
-                limit: 100,
-            },
-        )
-        .await
-        .expect("approval.list")
 }
 
 async fn terms(client: &Client) -> Vec<(u64, TermAsk)> {

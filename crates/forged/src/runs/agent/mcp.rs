@@ -99,7 +99,7 @@ impl Agent {
         let listing = crate::mcp::tools(&self.daemon, &self.host, &call.server, Some(&self.run.id));
         let listed = tokio::select! {
             listed = listing => listed,
-            () = self.control.token.cancelled() => return Err(STOPPED.into()),
+            () = self.control.cancelled() => return Err(STOPPED.into()),
         };
         let listed = listed.map_err(|e| match e {
             // What went wrong is the server's to say: not for the
@@ -153,7 +153,7 @@ impl Agent {
         );
         let called = tokio::select! {
             called = called => called,
-            () = self.control.token.cancelled() => {
+            () = self.control.cancelled() => {
                 return Outcome::refused(STOPPED);
             }
         };

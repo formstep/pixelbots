@@ -2,9 +2,9 @@
 //! channels and automations work as the factory's own do, from its folder
 //! under `templates/`, but its automations wait for you to switch them on.
 
-use crate::automations::{MANY_LOOKS, commit, project, runs, seen, started, with};
+use crate::automations::{MANY_LOOKS, commit, project, seen, started, with};
 use crate::harness::{
-    Daemon, MAC, chat_seen, command, resolve, run_answering, run_to_end, tool_results,
+    Daemon, MAC, chat_seen, command, resolve, run_answering, run_to_end, runs, tool_results,
 };
 use forge_llm::{FakeTurn, LlmError};
 use forge_proto::{

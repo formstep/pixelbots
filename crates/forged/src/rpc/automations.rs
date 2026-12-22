@@ -14,7 +14,7 @@ use forge_proto::{
     FireOutcome, FiredRun, FiredWorkflowRun, TriggerKind, code,
 };
 use forge_store::automations::{Fire, State};
-use forge_store::{StoreError, Tx, automations as store};
+use forge_store::{StoreError, automations as store};
 use std::sync::Arc;
 
 /// How each automation is here: its switch, and what last happened to it.
@@ -139,17 +139,24 @@ pub async fn run_now(
 
 /// The kill switch: nothing starts by itself until you say so again. What
 /// automations started already goes on, for you to cancel.
+///
+/// The pause is kept first, on its own: it holds whatever listing what's
+/// under way does. If that can't be listed, the answer is the failure,
+/// which says so: an empty list would say nothing goes on.
 pub async fn pause_all(daemon: &Daemon, p: FactoryParams) -> Result<AutomationsPaused, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
-    let (under_way, workflow_runs) = host
-        .write(daemon.now_ms(), |tx: &mut Tx<'_>| {
-            store::pause_all(tx)?;
-            Ok((
-                store::under_way(tx.conn())?,
-                store::workflows_under_way(tx.conn())?,
-            ))
-        })
-        .await?;
+    host.write(daemon.now_ms(), store::pause_all).await?;
+    let listed = host
+        .store
+        .read(|c| Ok((store::under_way(c)?, store::workflows_under_way(c)?)))
+        .await;
+    let (under_way, workflow_runs) = listed.map_err(|e| {
+        let why = format!(
+            "every automation is paused, but what they started that still goes on can't be \
+             listed: {e}"
+        );
+        Failure::new(code::INTERNAL, why)
+    })?;
     Ok(AutomationsPaused {
         under_way: under_way.into_iter().map(wire).collect(),
         workflow_runs: workflow_runs.into_iter().map(wire).collect(),
@@ -253,5 +260,61 @@ fn fire(f: &Fire) -> AutomationFire {
             status: super::workflows::status(status),
         }),
         fired_at_ms: f.fired_at_ms,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::forged_with_factory;
+    use forge_core::authz::Authorization;
+    use forge_core::run::{RunMode, WorkspaceKind};
+    use forge_store::runs::{self, NewRun};
+
+    /// The kill switch holds though what's under way can't be listed: here
+    /// a run an automation started has a status that isn't text. The
+    /// answer is the failure, which says that everything is paused.
+    #[tokio::test]
+    async fn everything_is_paused_though_whats_under_way_cant_be_listed() {
+        let (_home, daemon, host) = forged_with_factory().await;
+        let made = host.write(1, |tx| {
+            forge_store::snapshots::put(tx, "snap", "{}")?;
+            forge_store::channels::ensure(tx, "all", "factory")?;
+            let run = NewRun {
+                id: "r",
+                bot: "developer",
+                channel: "all",
+                authorization: Authorization::System,
+                mode: RunMode::Interactive,
+                workspace: WorkspaceKind::None,
+                parent: None,
+                trigger_message: None,
+                config_snapshot: "snap",
+                budget_tokens: 1000,
+                budget: None,
+                project: None,
+                workspace_path: None,
+                card: None,
+                automation: Some("nightly"),
+                at_commit: None,
+                workflow: None,
+            };
+            runs::insert(tx, run)?;
+            tx.conn()
+                .execute_batch("UPDATE runs SET status = X'00' WHERE id = 'r'")?;
+            Ok(())
+        });
+        made.await.expect("the run is made");
+
+        let answer = pause_all(&daemon, FactoryParams { factory: None }).await;
+
+        let failed = answer.expect_err("the list can't be read").into_rpc();
+        assert!(
+            failed.message.starts_with("every automation is paused"),
+            "{}",
+            failed.message
+        );
+        let paused = host.store.read(store::paused_at).await;
+        assert!(paused.expect("read").is_some(), "the pause was kept");
     }
 }

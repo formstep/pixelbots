@@ -3,12 +3,12 @@
 //! card lists the messages that name it. Only what you type names a card:
 //! shell output and bots' words start nothing.
 
-use crate::harness::{Daemon, command, event, events, next_event, post, resolve};
+use crate::harness::{Daemon, command, event, events, next_event, post, resolve, runs};
 use forge::client::Client;
 use forge_llm::FakeTurn;
 use forge_proto::{
     CardColumn, CardDetail, CardInfo, GrantScope, Notification, PostParams, PostPreview,
-    RunListParams, RunSummary, ShellRecordParams, method,
+    RunSummary, ShellRecordParams, method,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -28,19 +28,6 @@ async fn card(client: &Client, fields: Value) -> CardInfo {
 
 async fn shown(client: &Client, number: u64) -> CardDetail {
     call(client, method::CARD_SHOW, json!({ "number": number })).await
-}
-
-async fn runs(client: &Client) -> Vec<RunSummary> {
-    call(
-        client,
-        method::RUN_LIST,
-        serde_json::to_value(RunListParams {
-            factory: None,
-            limit: 50,
-        })
-        .expect("params"),
-    )
-    .await
 }
 
 fn kinds(detail: &CardDetail) -> Vec<&str> {

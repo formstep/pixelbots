@@ -1,7 +1,7 @@
 //! Whose run a commit is, when bots commit and automations watch (ADR 13).
 
-use crate::automations::{MANY_LOOKS, commit, runs, seen, started, with};
-use crate::harness::{self, Daemon, MAC, command, git, next_event};
+use crate::automations::{MANY_LOOKS, commit, seen, started, with};
+use crate::harness::{self, Daemon, MAC, command, git, next_event, runs};
 use forge_llm::FakeTurn;
 use forge_proto::{EventRecord, ProjectInfo, ProjectLinkParams, method};
 use std::time::Duration;

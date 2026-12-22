@@ -833,6 +833,76 @@ mod tests {
         assert!(!out.ok);
     }
 
+    /// A line is refused when it's prepared, before any rule is asked or
+    /// anything shown, if a secret runs across what's always shown of it;
+    /// the same words quoted, so the secret is one word, are prepared.
+    #[test]
+    fn a_line_that_cant_be_shown_without_a_secret_isnt_prepared() {
+        let (_dir, ws) = fixture();
+        let secrets = Redactor::new([
+            "abc;def12345".to_string(),
+            "correct horse battery".to_string(),
+        ]);
+        let prepared = |command: &str| {
+            let args = CommandArgs {
+                command: command.into(),
+                cwd: None,
+                reason: None,
+            };
+            prepare(&args, &ws, &secrets).map(drop)
+        };
+        for (command, why) in [
+            ("echo abc;def12345", "a secret goes on across"),
+            (
+                "env PASS=correct horse battery ./login",
+                "a secret goes on into the name of the program",
+            ),
+        ] {
+            let told = prepared(command).expect_err(command);
+            assert!(told.contains(why), "{command}: {told}");
+            assert!(told.ends_with("Nothing was run."), "{told}");
+            assert!(
+                !told.contains("def12345") && !told.contains("horse"),
+                "{told}"
+            );
+        }
+        for command in [
+            "echo 'abc;def12345'",
+            "env PASS='correct horse battery' ./login",
+        ] {
+            prepared(command).expect(command);
+        }
+    }
+
+    /// The bot's value for a variable would be lost where Forge gives the
+    /// command a secret of that name: the line is refused, by the command
+    /// that's given it only.
+    #[test]
+    fn a_line_that_sets_a_secret_its_command_is_given_is_refused() {
+        use forge_core::secret::{SecretGrantToml, SecretGrants, SecretName};
+        let grants = SecretGrants::parse(&[SecretGrantToml {
+            name: SecretName::new("STRIPE_TEST_KEY").unwrap(),
+            commands: vec!["npm test".into()],
+        }])
+        .unwrap();
+        let checked = |command: &str| {
+            let line = parse(command).unwrap();
+            check_variables(&line, &Given::new(&grants, &line))
+        };
+        let told = checked("env STRIPE_TEST_KEY=mine npm test").unwrap_err();
+        assert!(told.contains("it sets `STRIPE_TEST_KEY`"), "{told}");
+        assert!(told.ends_with("Nothing was run."), "{told}");
+        assert!(!told.contains("mine"), "{told}");
+        for allowed in [
+            "npm test",
+            "env OTHER=1 npm test",
+            // Not the command that's given it.
+            "env STRIPE_TEST_KEY=mine npm run lint && npm test",
+        ] {
+            assert_eq!(checked(allowed), Ok(()), "{allowed}");
+        }
+    }
+
     #[test]
     fn durations_read_naturally() {
         assert_eq!(humanize(Duration::from_secs(600)), "10m");

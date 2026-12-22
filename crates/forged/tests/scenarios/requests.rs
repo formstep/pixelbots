@@ -23,12 +23,7 @@ fn saying(text: &str) -> FakeTurn {
 /// developer may run `echo`.
 async fn daemon(turns: Vec<FakeTurn>) -> Daemon {
     Daemon::start_with(turns, |f| {
-        forge_testkit::write(
-            f,
-            "bots/qa/bot.toml",
-            "[bot]\nid = \"qa\"\nname = \"QA\"\n\n[model]\nmodel = \"opus\"\n",
-        );
-        forge_testkit::write(f, "bots/qa/system.md", "Test it.");
+        crate::harness::qa_bot(f);
         forge_testkit::write(
             f,
             "bots/developer/bot.toml",

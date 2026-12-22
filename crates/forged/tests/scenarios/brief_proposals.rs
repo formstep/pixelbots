@@ -6,15 +6,14 @@
 //! may replace its text with yours first.
 
 use crate::harness::{
-    Daemon, approval_notices, bot_toml, event, git, next_ask, post, resolve, run_to_end,
+    Daemon, approval_notices, approvals, bot_toml, event, git, next_ask, post, resolve, run_to_end,
     tool_results,
 };
 use forge::Client;
 use forge_llm::FakeTurn;
 use forge_proto::{
-    Actor, ApprovalInfo, ApprovalListParams, ApprovalNotice, ApprovalParams, ApprovalStatus, Ask,
-    BriefAsk, CardDetail, DiffKind, GrantScope, ProposalEditParams, ProposalText, RpcError, code,
-    method,
+    Actor, ApprovalInfo, ApprovalNotice, ApprovalParams, ApprovalStatus, Ask, BriefAsk, CardDetail,
+    DiffKind, GrantScope, ProposalEditParams, ProposalText, RpcError, code, method,
 };
 use serde_json::json;
 use std::path::{Path, PathBuf};
@@ -51,20 +50,6 @@ async fn daemon(turns: Vec<FakeTurn>) -> Daemon {
 
 fn brief_md(d: &Daemon) -> PathBuf {
     d.factory_path().join(FILE)
-}
-
-async fn approvals(client: &Client) -> Vec<ApprovalInfo> {
-    client
-        .call(
-            method::APPROVAL_LIST,
-            ApprovalListParams {
-                factory: None,
-                all: false,
-                limit: 100,
-            },
-        )
-        .await
-        .expect("approval.list")
 }
 
 /// The briefs waiting on you.

@@ -149,7 +149,6 @@ fn in_force(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::daemon::{Daemon, DaemonConfig};
     use forge_core::command::parse;
     use forge_core::permissions::Verdict;
 
@@ -188,10 +187,7 @@ mod tests {
     /// files are changed as `change` does, with the key granted when it
     /// started.
     async fn after(change: impl FnOnce(&std::path::Path)) -> RunSecrets {
-        let home = tempfile::tempdir().expect("a home");
-        let daemon = Daemon::start(DaemonConfig::in_dir(home.path().to_path_buf()))
-            .await
-            .expect("forged starts");
+        let (home, daemon) = crate::testing::forged().await;
         let factory = home.path().join("test-factory");
         forge_testkit::write_factory(&factory);
         forge_testkit::write(&factory, "bots/qa/system.md", "Test it.");

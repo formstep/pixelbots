@@ -2,7 +2,7 @@
 //! read and shown in full, nothing written; then installed as you saw it,
 //! uncommitted, its guarded files trusted and its automations off.
 
-use crate::harness::{Daemon, git};
+use crate::harness::{Daemon, git, rpc};
 use crate::templates::{RETRO, switched, waiting};
 use forge_core::automation::Switch;
 use forge_core::template::ForgeLock;
@@ -60,14 +60,6 @@ fn nothing_left(d: &Daemon) {
     for left in ["template-fetches", "template-tries"] {
         let empty = std::fs::read_dir(data.join(left)).map_or(true, |mut e| e.next().is_none());
         assert!(empty, "{left} keeps what it read");
-    }
-}
-
-/// forged's refusal, which a failed call must be.
-pub fn rpc(e: forge::ClientError) -> forge_proto::RpcError {
-    match e {
-        forge::ClientError::Rpc(e) => e,
-        other => panic!("not refused by forged: {other}"),
     }
 }
 

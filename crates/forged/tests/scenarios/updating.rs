@@ -3,8 +3,8 @@
 //! a file you both changed kept unless you take it; shown first, applied
 //! only as shown.
 
-use crate::harness::{Daemon, git};
-use crate::installing::{install, preview, repository, rpc};
+use crate::harness::{Daemon, git, rpc};
+use crate::installing::{install, preview, repository};
 use crate::templates::{RETRO, switched, waiting};
 use forge::Client;
 use forge_core::template::ForgeLock;

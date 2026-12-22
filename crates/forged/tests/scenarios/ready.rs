@@ -3,13 +3,12 @@
 //! for is done, with the card as the run's task and its text fenced where a
 //! bot wrote it.
 
-use crate::harness::{Daemon, command, event, next_ask, next_event, resolve};
+use crate::harness::{Daemon, command, event, next_ask, next_event, resolve, runs};
 use forge::client::{Client, ClientError};
 use forge_core::board::{Column, Priority, Who};
 use forge_llm::FakeTurn;
 use forge_proto::{
-    CardColumn, CardDetail, CardInfo, GrantScope, MessageInfo, RunListParams, RunStatus,
-    RunSummary, code, method,
+    CardColumn, CardDetail, CardInfo, GrantScope, MessageInfo, RunStatus, code, method,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -26,19 +25,6 @@ async fn move_to(client: &Client, card: &CardInfo, column: &str) -> CardInfo {
         client,
         method::CARD_MOVE,
         json!({ "number": card.number, "version": card.version, "column": column }),
-    )
-    .await
-}
-
-async fn runs(client: &Client) -> Vec<RunSummary> {
-    call(
-        client,
-        method::RUN_LIST,
-        serde_json::to_value(RunListParams {
-            factory: None,
-            limit: 50,
-        })
-        .expect("params"),
     )
     .await
 }

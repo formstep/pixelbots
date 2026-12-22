@@ -2,23 +2,7 @@
 //! kind its entry says, or not at all.
 
 use super::*;
-use crate::daemon::DaemonConfig;
-
-async fn daemon() -> (tempfile::TempDir, Arc<Daemon>, Arc<FactoryHost>) {
-    let home = tempfile::tempdir().expect("a home");
-    let cfg = DaemonConfig {
-        login_env: Some(login_env::Env::from([(
-            "PATH".to_string(),
-            "/usr/bin:/bin".to_string(),
-        )])),
-        ..DaemonConfig::in_dir(home.path().to_path_buf())
-    };
-    let daemon = Daemon::start(cfg).await.expect("forged starts");
-    let factory = home.path().join("acme");
-    forge_testkit::write_factory(&factory);
-    let host = daemon.register("acme", &factory).await.expect("registered");
-    (home, daemon, host)
-}
+use crate::testing::forged_with_factory;
 
 fn local(secrets: &[&str]) -> McpServer {
     McpServer {
@@ -73,7 +57,7 @@ async fn refused(daemon: &Daemon, host: &FactoryHost, server: &McpServer, why: &
 
 #[tokio::test]
 async fn a_local_server_gets_each_variable_its_entry_lists_or_doesnt_start() {
-    let (_home, daemon, host) = daemon().await;
+    let (_home, daemon, host) = forged_with_factory().await;
     let one = local(&["TRACKER_TOKEN"]);
     keep(&daemon, &host, &one, values(&[("TRACKER_TOKEN", "t-1")]));
     let Ok(Transport::Stdio(launch)) = transport(&daemon, &host, &one).await else {
@@ -98,7 +82,7 @@ async fn a_local_server_gets_each_variable_its_entry_lists_or_doesnt_start() {
 
 #[tokio::test]
 async fn a_remote_server_is_sent_only_the_kind_of_sign_in_its_entry_says() {
-    let (_home, daemon, host) = daemon().await;
+    let (_home, daemon, host) = forged_with_factory().await;
     let token = remote(Auth::Token);
     keep(&daemon, &host, &token, Given::Token("t-1".into()));
     let Ok(Transport::Http(sent)) = transport(&daemon, &host, &token).await else {
@@ -160,7 +144,7 @@ fn about_to_keep(
 /// however late they come.
 #[tokio::test]
 async fn a_sign_in_still_being_kept_at_disconnect_isnt() {
-    let (_home, daemon, host) = daemon().await;
+    let (_home, daemon, host) = forged_with_factory().await;
     let server = remote(Auth::OAuth);
     let (go_on, how) = about_to_keep(&daemon, &host, &server);
     disconnect(&daemon, &host, &server)
@@ -175,7 +159,7 @@ async fn a_sign_in_still_being_kept_at_disconnect_isnt() {
 /// The same when you connect it again: only the newest sign-in is kept.
 #[tokio::test]
 async fn a_sign_in_still_being_kept_when_you_start_another_isnt() {
-    let (_home, daemon, host) = daemon().await;
+    let (_home, daemon, host) = forged_with_factory().await;
     let server = remote(Auth::OAuth);
     let (old, how_old) = about_to_keep(&daemon, &host, &server);
     let (new, how_new) = about_to_keep(&daemon, &host, &server);
@@ -192,7 +176,7 @@ async fn a_sign_in_still_being_kept_when_you_start_another_isnt() {
 /// And when you give the server a token instead, its entry changed.
 #[tokio::test]
 async fn a_sign_in_still_being_kept_doesnt_replace_a_token_you_gave() {
-    let (_home, daemon, host) = daemon().await;
+    let (_home, daemon, host) = forged_with_factory().await;
     let (go_on, how) = about_to_keep(&daemon, &host, &remote(Auth::OAuth));
     let server = remote(Auth::Token);
     let values = BTreeMap::from([("token".to_string(), "tok_given_since".to_string())]);
@@ -212,7 +196,7 @@ async fn a_sign_in_still_being_kept_doesnt_replace_a_token_you_gave() {
 /// same.
 #[tokio::test]
 async fn a_server_is_stopped_though_what_it_was_given_cant_be_forgotten() {
-    let (home, daemon, host) = daemon().await;
+    let (home, daemon, host) = forged_with_factory().await;
     let server = remote(Auth::Token);
     let instance = instance(&host, &server, None);
     let before = daemon.mcp.fence(&instance);
@@ -235,7 +219,7 @@ async fn a_server_is_stopped_though_what_it_was_given_cant_be_forgotten() {
 #[tokio::test]
 async fn a_sign_in_still_starting_is_given_up() {
     for since in [None, Some("tok_given_since")] {
-        let (home, daemon, host) = daemon().await;
+        let (home, daemon, host) = forged_with_factory().await;
         let file = home.path().join("tools.json");
         std::fs::write(&file, r#"{ "oauth": { "hold": "metadata" } }"#).expect("written");
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
@@ -278,7 +262,7 @@ async fn a_sign_in_still_starting_is_given_up() {
 /// What can't be started says why to whoever asked, and to who waits.
 #[tokio::test]
 async fn a_sign_in_that_cant_start_says_why() {
-    let (_home, daemon, host) = daemon().await;
+    let (_home, daemon, host) = forged_with_factory().await;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("a port");
@@ -338,7 +322,7 @@ fn what_a_server_lists_holds_no_secret_wherever_it_put_it() {
 #[tokio::test]
 async fn a_token_a_server_says_back_is_neither_shown_nor_logged() {
     use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
-    let (_home, daemon, host) = daemon().await;
+    let (_home, daemon, host) = forged_with_factory().await;
     let log = crate::log::InMemory::default();
     let to = log.clone();
     let subscriber = crate::log::subscriber(move || to.clone(), daemon.cfg.secrets.clone());
@@ -388,7 +372,7 @@ async fn a_token_a_server_says_back_is_neither_shown_nor_logged() {
 /// of what it was sent.
 #[tokio::test]
 async fn what_a_server_says_went_wrong_is_cut_once_its_without_secrets() {
-    let (_home, daemon, _host) = daemon().await;
+    let (_home, daemon, _host) = forged_with_factory().await;
     let token = "ghp_abcdefghijklmnopqrstuvwxyz0123456789";
     for before in MAX_SAID - 80..MAX_SAID {
         let long = format!("{} {token} {}", "é".repeat(before), "x".repeat(MAX_SAID));

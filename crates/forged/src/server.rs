@@ -18,13 +18,20 @@ use std::path::Path;
 use std::sync::Arc;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
-use tokio::sync::{broadcast, mpsc, watch};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, broadcast, mpsc, watch};
 use tokio::task::JoinSet;
 
 /// The longest request line accepted.
 const MAX_LINE: u64 = 4 * 1024 * 1024;
 /// Events sent per read of the log while a subscriber catches up.
 const REPLAY_BATCH: u32 = 500;
+/// How many events and deltas a subscriber may be sent ahead of what it
+/// has read.
+const AHEAD: usize = 1024;
+/// How many answers a connection may owe its client at once: requests it
+/// has taken whose answers the client hasn't been written yet. At that
+/// many, no more is read from the client until it takes one.
+const OWED: usize = 256;
 
 /// Bind the socket. The daemon lock is held, so an existing socket file is
 /// left over from a daemon that died and can go.
@@ -71,7 +78,24 @@ struct Connection {
     session: Option<String>,
     /// Subscriptions; aborted when the connection ends.
     subscriptions: JoinSet<()>,
+    /// The requests being answered. A client that goes away is still done
+    /// what it asked for: the connection ends when they have. They stop
+    /// with the connection when forged stops.
+    requests: JoinSet<()>,
+    /// A place for each answer the client may still be owed ([`OWED`]).
+    owed: Arc<Semaphore>,
 }
+
+/// An answer on its way to the client. It holds its place among those the
+/// connection may owe until it's written, or the client has gone.
+struct Answer {
+    line: String,
+    place: OwnedSemaphorePermit,
+}
+
+/// Where a connection's answers are queued: never more than [`OWED`], as
+/// each holds a place.
+type Answers = mpsc::UnboundedSender<Answer>;
 
 impl Connection {
     fn new(daemon: Arc<Daemon>) -> Self {
@@ -80,48 +104,78 @@ impl Connection {
             hello: false,
             session: None,
             subscriptions: JoinSet::new(),
+            requests: JoinSet::new(),
+            owed: Arc::new(Semaphore::new(OWED)),
         }
     }
 
     async fn run(mut self, stream: UnixStream) {
         let (read, mut write) = stream.into_split();
-        let (out, mut outbox) = mpsc::unbounded_channel::<String>();
+        let (out, mut outbox) = mpsc::unbounded_channel::<Answer>();
+        // What subscriptions send waits here for the client to read, and
+        // they wait with it: a client that stops reading is sent no more.
+        let (notes, mut ahead) = mpsc::channel::<String>(AHEAD);
         let writer = tokio::spawn(async move {
-            while let Some(line) = outbox.recv().await {
+            loop {
+                // An answer first: one asked for after a subscription
+                // began comes before the events that waited meanwhile.
+                let (line, place) = tokio::select! {
+                    biased;
+                    answer = outbox.recv() => match answer {
+                        Some(Answer { line, place }) => (line, Some(place)),
+                        None => break,
+                    },
+                    Some(line) = ahead.recv() => (line, None),
+                };
                 if write.write_all(line.as_bytes()).await.is_err() {
                     break;
                 }
+                // The client has the answer: its place is free.
+                drop(place);
             }
         });
 
         let mut reader = BufReader::new(read);
         let mut line = String::new();
         loop {
+            // A client that doesn't take its answers is asked no more of:
+            // what it sends waits in the socket, not in forged's memory.
+            let Ok(place) = Arc::clone(&self.owed).acquire_owned().await else {
+                break;
+            };
+            while self.requests.try_join_next().is_some() {}
             line.clear();
             match (&mut reader).take(MAX_LINE + 1).read_line(&mut line).await {
                 Ok(0) | Err(_) => break,
                 Ok(_) if !line.ends_with('\n') => {
                     let too_big = RpcError::new(code::INVALID_REQUEST, "message too large");
-                    send(&out, &Response::err(None, too_big));
+                    send(&out, place, &Response::err(None, too_big));
                     break;
                 }
                 Ok(_) => {}
             }
             match decode(&line) {
-                Ok(Incoming::Request(req)) => self.request(req, &out).await,
+                Ok(Incoming::Request(req)) => self.request(req, place, &out, &notes).await,
                 // Clients don't send notifications or responses in this protocol.
                 Ok(_) => {}
-                Err(e) => {
-                    send(&out, &Response::err(None, e));
-                }
+                Err(e) => send(&out, place, &Response::err(None, e)),
             }
         }
         self.subscriptions.abort_all();
+        while self.requests.join_next().await.is_some() {}
         drop(out);
         let _ = writer.await;
     }
 
-    async fn request(&mut self, req: Request, out: &mpsc::UnboundedSender<String>) {
+    /// Answer `req` on `out`, in the place `place` among the answers owed;
+    /// a subscription it begins sends on `notes`.
+    async fn request(
+        &mut self,
+        req: Request,
+        place: OwnedSemaphorePermit,
+        out: &Answers,
+        notes: &mpsc::Sender<String>,
+    ) {
         let reply = match req.method.as_str() {
             method::HELLO => self.hello(&req),
             _ if !self.hello => Err(RpcError::new(
@@ -130,18 +184,19 @@ impl Connection {
             )),
             method::TOOL_LIST | method::TOOL_CALL => {
                 let Some(token) = self.session.clone() else {
-                    let only = "only a bot's session calls tools";
-                    send(
-                        out,
-                        &respond(req.id, Err(RpcError::new(code::FORBIDDEN, only))),
-                    );
+                    let only = RpcError::new(code::FORBIDDEN, "only a bot's session calls tools");
+                    send(out, place, &respond(req.id, Err(only)));
                     return;
                 };
                 let daemon = Arc::clone(&self.daemon);
                 let out = out.clone();
-                tokio::spawn(async move {
+                self.requests.spawn(async move {
                     let result = tools(&daemon, &token, &req.method, req.params).await;
-                    send(&out, &respond(req.id, result.map_err(Failure::into_rpc)));
+                    send(
+                        &out,
+                        place,
+                        &respond(req.id, result.map_err(Failure::into_rpc)),
+                    );
                 });
                 return;
             }
@@ -149,9 +204,19 @@ impl Connection {
                 code::FORBIDDEN,
                 "a bot's session calls its tools and nothing else",
             )),
-            method::SUBSCRIBE => match self.subscribe(&req, out).await {
-                // The subscription sent its own reply before its first event.
-                Ok(()) => return,
+            method::SUBSCRIBE => match self.subscription(&req).await {
+                Ok(begun) => {
+                    // Its answer is queued before its first event is.
+                    send(out, place, &Response::ok(req.id, &begun.result));
+                    self.subscriptions.spawn(forward(
+                        begun.host,
+                        begun.cursor,
+                        begun.wake,
+                        begun.deltas,
+                        notes.clone(),
+                    ));
+                    return;
+                }
                 Err(e) => Err(e),
             },
             _ => {
@@ -159,14 +224,18 @@ impl Connection {
                 // the connection; its response is sent when it's ready.
                 let daemon = Arc::clone(&self.daemon);
                 let out = out.clone();
-                tokio::spawn(async move {
+                self.requests.spawn(async move {
                     let result = rpc::handle(&daemon, &req.method, req.params).await;
-                    send(&out, &respond(req.id, result.map_err(Failure::into_rpc)));
+                    send(
+                        &out,
+                        place,
+                        &respond(req.id, result.map_err(Failure::into_rpc)),
+                    );
                 });
                 return;
             }
         };
-        send(out, &respond(req.id, reply));
+        send(out, place, &respond(req.id, reply));
     }
 
     fn hello(&mut self, req: &Request) -> Result<serde_json::Value, RpcError> {
@@ -215,11 +284,9 @@ impl Connection {
         .unwrap_or_default())
     }
 
-    async fn subscribe(
-        &mut self,
-        req: &Request,
-        out: &mpsc::UnboundedSender<String>,
-    ) -> Result<(), RpcError> {
+    /// What a subscription `req` asks for begins with: its answer, and
+    /// where its events are read from.
+    async fn subscription(&self, req: &Request) -> Result<Subscription, RpcError> {
         let params: SubscribeParams = rpc::params(req.params.clone()).map_err(Failure::into_rpc)?;
         let host = rpc::host(&self.daemon, params.factory.as_deref()).map_err(Failure::into_rpc)?;
         // Subscribe to wake-ups before reading the log, so nothing written in
@@ -232,30 +299,39 @@ impl Connection {
             .await
             .map_err(|e| Failure::from(e).into_rpc())?;
 
-        let result = SubscribeResult {
-            factory: host.id.clone(),
-            last_seq,
-        };
-        send(out, &Response::ok(req.id, result));
-        self.subscriptions.spawn(forward(
+        Ok(Subscription {
+            result: SubscribeResult {
+                factory: host.id.clone(),
+                last_seq,
+            },
             host,
-            params.since_seq.unwrap_or(last_seq),
+            cursor: params.since_seq.unwrap_or(last_seq),
             wake,
             deltas,
-            out.clone(),
-        ));
-        Ok(())
+        })
     }
 }
 
+/// A subscription about to begin: its answer, and what [`forward`] sends
+/// its events from.
+struct Subscription {
+    result: SubscribeResult,
+    host: Arc<FactoryHost>,
+    cursor: i64,
+    wake: watch::Receiver<i64>,
+    deltas: Option<broadcast::Receiver<RunDelta>>,
+}
+
 /// Send stored events after `cursor` in order, then live events and deltas,
-/// until the client goes away.
+/// until the client goes away. While the client doesn't read, no more
+/// lines wait for it than `out` holds: the events after those stay in the
+/// log until it reads, and the deltas meanwhile are skipped.
 async fn forward(
     host: Arc<FactoryHost>,
     mut cursor: i64,
     mut wake: watch::Receiver<i64>,
     mut deltas: Option<broadcast::Receiver<RunDelta>>,
-    out: mpsc::UnboundedSender<String>,
+    out: mpsc::Sender<String>,
 ) {
     loop {
         loop {
@@ -278,7 +354,7 @@ async fn forward(
                     subject: e.subject,
                     data: e.data,
                 };
-                if !send(&out, &Notification::new(notify::EVENT, record)) {
+                if !note(&out, &Notification::new(notify::EVENT, record)).await {
                     return;
                 }
             }
@@ -289,7 +365,7 @@ async fn forward(
         tokio::select! {
             changed = wake.changed() => if changed.is_err() { return },
             Some(delta) = next_delta(&mut deltas) => {
-                if !send(&out, &Notification::new(notify::RUN_DELTA, delta)) {
+                if !note(&out, &Notification::new(notify::RUN_DELTA, delta)).await {
                     return;
                 }
             },
@@ -312,7 +388,6 @@ async fn next_delta(deltas: &mut Option<broadcast::Receiver<RunDelta>>) -> Optio
     }
 }
 
-/// Queue a line for the client; false once the client has gone.
 /// A session's `tool.*` request.
 async fn tools(
     daemon: &Daemon,
@@ -330,13 +405,211 @@ async fn tools(
     value(serde_json::to_value(call))
 }
 
-fn send(out: &mpsc::UnboundedSender<String>, msg: &impl serde::Serialize) -> bool {
-    out.send(encode(msg)).is_ok()
+/// Queue an answer for the client, in its place among those owed. Once
+/// the client has gone, nothing is queued and the place is free.
+fn send(out: &Answers, place: OwnedSemaphorePermit, msg: &impl serde::Serialize) {
+    let answer = Answer {
+        line: encode(msg),
+        place,
+    };
+    // Nobody is left to answer when this fails.
+    let _gone = out.send(answer);
+}
+
+/// Queue a subscription's line for the client, once it has read enough of
+/// those before it; false once the client has gone.
+async fn note(out: &mpsc::Sender<String>, msg: &Notification) -> bool {
+    out.send(encode(msg)).await.is_ok()
 }
 
 fn respond(id: u64, result: Result<serde_json::Value, RpcError>) -> Response {
     match result {
         Ok(value) => Response::ok(id, value),
         Err(e) => Response::err(Some(id), e),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{forged, forged_with_factory};
+    use std::collections::BTreeSet;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    fn hello() -> String {
+        let params = HelloParams {
+            client: "test".into(),
+            protocol: PROTOCOL_VERSION,
+            session: None,
+        };
+        encode(&Request::new(0, method::HELLO, params))
+    }
+
+    /// A client that asks and asks and reads no answer is asked no more
+    /// of once forged owes it [`OWED`] answers: the rest of what it sends
+    /// waits in the socket, not answered into forged's memory. When it
+    /// reads, every answer comes.
+    #[tokio::test]
+    async fn a_client_that_takes_no_answers_is_owed_only_so_many() {
+        const ASKED: usize = 3 * OWED;
+        let (_home, daemon) = forged().await;
+        let (client, served) = UnixStream::pair().expect("a socket");
+        let connection = Connection::new(Arc::clone(&daemon));
+        let owed = Arc::clone(&connection.owed);
+        let serving = tokio::spawn(connection.run(served));
+        let (answers, mut asks) = client.into_split();
+
+        // Each asks for a method there isn't, by a long name: the answer
+        // names it, so a few fill the socket both ways.
+        let sent = Arc::new(AtomicUsize::new(0));
+        let asking = tokio::spawn({
+            let sent = Arc::clone(&sent);
+            async move {
+                asks.write_all(hello().as_bytes()).await.expect("hello");
+                let nowhere = "x".repeat(8000);
+                for id in 1..=ASKED {
+                    let ask = encode(&Request::new(id as u64, nowhere.as_str(), ()));
+                    asks.write_all(ask.as_bytes()).await.expect("asked");
+                    sent.fetch_add(1, Ordering::SeqCst);
+                }
+                asks
+            }
+        });
+        let all_taken = || sent.load(Ordering::SeqCst) == ASKED;
+        tokio::time::timeout(Duration::from_secs(30), async {
+            while owed.available_permits() > 0 {
+                assert!(!all_taken(), "every request was taken, and no answer read");
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("forged stops taking requests");
+        for _ in 0..1000 {
+            tokio::task::yield_now().await;
+            assert!(!all_taken(), "the rest wait in the socket");
+        }
+
+        let mut answers = BufReader::new(answers).lines();
+        let mut answered = BTreeSet::new();
+        while answered.len() <= ASKED {
+            let line = answers.next_line().await.expect("read").expect("an answer");
+            let answer: Response = serde_json::from_str(&line).expect("a response");
+            answered.insert(answer.id.expect("its request's id"));
+        }
+        assert_eq!(answered, (0..=ASKED as u64).collect::<BTreeSet<_>>());
+        drop(asking.await.expect("all asked"));
+        serving.await.expect("the connection ends");
+    }
+
+    /// A client that asks a bot and goes away without waiting for the
+    /// answer has asked it: the connection ends once what it asked for is
+    /// done, so the run it started is driven, not left queued until forged
+    /// starts again.
+    #[tokio::test]
+    async fn what_a_client_asked_for_is_done_though_it_left() {
+        let (_home, daemon, host) = forged_with_factory().await;
+        let (mut client, served) = UnixStream::pair().expect("a socket");
+        let serving = tokio::spawn(Connection::new(Arc::clone(&daemon)).run(served));
+        let post = forge_proto::PostParams {
+            factory: None,
+            channel: "all".into(),
+            text: "@developer ship it".into(),
+        };
+        let asked = hello() + &encode(&Request::new(1, method::CHANNEL_POST, post));
+        client.write_all(asked.as_bytes()).await.expect("asked");
+        drop(client);
+        serving.await.expect("the connection ends");
+
+        // There's no `claude` here: a run that's driven fails for it.
+        let mut wake = host.seq.subscribe();
+        let driven = async {
+            loop {
+                let run = host.store.read(|c| forge_store::runs::by_number(c, 1));
+                if let Some(run) = run.await.expect("read")
+                    && run.status != forge_core::run::RunStatus::Queued
+                {
+                    return run.status;
+                }
+                wake.changed().await.expect("the store is open");
+            }
+        };
+        let status = tokio::time::timeout(Duration::from_secs(10), driven).await;
+        assert_eq!(status, Ok(forge_core::run::RunStatus::Failed));
+    }
+
+    /// A request still being answered when its connection is given up, as
+    /// every connection is when forged stops, stops with it: nothing is
+    /// left answering nobody.
+    #[tokio::test]
+    async fn a_request_being_answered_stops_with_its_connection() {
+        use crate::sessions::{Link, SessionCall};
+        let (_home, daemon) = forged().await;
+        let (calls, mut called) = mpsc::unbounded_channel();
+        let run_id = "r1".to_string();
+        let session = daemon
+            .sessions
+            .open(Link { run_id, calls })
+            .expect("a session");
+        let (mut client, served) = UnixStream::pair().expect("a socket");
+        let serving = tokio::spawn(Connection::new(Arc::clone(&daemon)).run(served));
+        let hello = HelloParams {
+            client: "test".into(),
+            protocol: PROTOCOL_VERSION,
+            session: Some(session.token.clone()),
+        };
+        let asked = encode(&Request::new(0, method::HELLO, hello))
+            + &encode(&Request::new(1, method::TOOL_LIST, ()));
+        client.write_all(asked.as_bytes()).await.expect("asked");
+        // Its run has the request, and doesn't answer.
+        let Some(SessionCall::List { mut reply }) = called.recv().await else {
+            panic!("the session's request reaches its run");
+        };
+
+        serving.abort();
+        tokio::time::timeout(Duration::from_secs(10), reply.closed())
+            .await
+            .expect("nobody waits for the answer");
+    }
+
+    /// A client that stops reading (a `forge` suspended with ctrl-z, or
+    /// piped into a pager) is sent no more than a few events ahead: what it
+    /// hasn't taken stays in the log, not in forged's memory, and it gets
+    /// every one of them, in order, once it reads again.
+    #[tokio::test]
+    async fn a_subscriber_that_stops_reading_is_kept_only_a_few_events_ahead() {
+        let (_home, daemon, host) = forged_with_factory().await;
+        let logged = 3 * AHEAD;
+        host.write(daemon.now_ms(), move |tx| {
+            for n in 0..logged {
+                tx.event("test.happened", "test", serde_json::json!({ "n": n }))?;
+            }
+            Ok(())
+        })
+        .await
+        .expect("logged");
+        let last = *host.seq.borrow();
+
+        let (out, mut outbox) = mpsc::channel(AHEAD);
+        let wake = host.seq.subscribe();
+        let forwarding = tokio::spawn(forward(Arc::clone(&host), 0, wake, None, out));
+        // Nobody reads: let the forwarder get as far as it will, and each
+        // time give it a turn of the store, which it reads the log from.
+        for _ in 0..logged {
+            host.store.read(|_| Ok(())).await.expect("a turn");
+            tokio::task::yield_now().await;
+            assert!(outbox.len() <= AHEAD, "{} lines wait", outbox.len());
+        }
+        assert_eq!(outbox.len(), AHEAD, "as far ahead as it goes");
+
+        let mut seen = 0;
+        while seen < last {
+            let line = outbox.recv().await.expect("the next event");
+            let note: Notification = serde_json::from_str(&line).expect("a notification");
+            let event: EventRecord = serde_json::from_value(note.params).expect("an event");
+            assert_eq!(event.seq, seen + 1, "in order, none left out");
+            seen = event.seq;
+        }
+        forwarding.abort();
     }
 }

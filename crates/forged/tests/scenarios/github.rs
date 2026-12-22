@@ -1,8 +1,8 @@
 //! GitHub (spec §9.1, §16.2): a project connected to its repository with
 //! your token, and the pull requests that start automations.
 
-use crate::automations::{MANY_LOOKS, commit, project, runs, started, with};
-use crate::harness::{self, Daemon, MAC, git};
+use crate::automations::{MANY_LOOKS, commit, project, started, with};
+use crate::harness::{self, Daemon, MAC, git, runs};
 use forge_llm::FakeTurn;
 use forge_proto::{GithubConnectParams, GithubConnected, GithubDisconnectParams, method};
 use forge_testkit::github::FakeGithub;

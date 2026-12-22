@@ -387,7 +387,7 @@ async fn applied(
             automations::switch(tx, name, Switch::Off)?;
         }
         for bot in &wait {
-            forge_store::setups::wait_for(tx, bot)?;
+            crate::setups::added_waits(tx, bot)?;
         }
         Ok(())
     })

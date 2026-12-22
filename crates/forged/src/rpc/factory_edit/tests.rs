@@ -3,24 +3,13 @@
 //! written before its answer.
 
 use super::*;
-use crate::daemon::DaemonConfig;
+use crate::testing::forged_with_factory;
 use forge_core::approval::{Ask, BriefAsk, DecisionAsk, TermAsk, YesNo};
 use forge_store::approvals::NewApproval;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 const TEXT: &str = "# Export\n\nA CSV of the board.\n";
-
-async fn daemon() -> (tempfile::TempDir, Arc<Daemon>, Arc<FactoryHost>) {
-    let home = tempfile::tempdir().expect("a home");
-    let daemon = Daemon::start(DaemonConfig::in_dir(home.path().to_path_buf()))
-        .await
-        .expect("forged starts");
-    let factory = home.path().join("acme");
-    forge_testkit::write_factory(&factory);
-    let host = daemon.register("acme", &factory).await.expect("registered");
-    (home, daemon, host)
-}
 
 /// A brief `export` waiting for an answer.
 async fn asked(daemon: &Daemon, host: &FactoryHost) -> i64 {
@@ -70,7 +59,7 @@ async fn status(host: &FactoryHost, id: i64) -> ApprovalStatus {
 /// the check is made under the lock, before anything else.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_brief_is_made_only_for_an_approval_still_waiting() {
-    let (_home, daemon, host) = daemon().await;
+    let (_home, daemon, host) = forged_with_factory().await;
     let id = asked(&daemon, &host).await;
     answer(&daemon, &host, id, Resolution::yes_no(YesNo::No))
         .await
@@ -101,7 +90,7 @@ async fn a_brief_is_made_only_for_an_approval_still_waiting() {
 /// already writes nothing, and what it would write isn't read.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_term_or_a_decision_is_written_only_for_an_approval_still_waiting() {
-    let (_home, daemon, host) = daemon().await;
+    let (_home, daemon, host) = forged_with_factory().await;
     let entry = Entry::new("Order", "What a customer buys.", &[]).expect("an entry");
     let name = Slug::new("store-events").expect("a slug");
     let asks = [
@@ -152,7 +141,7 @@ async fn a_term_or_a_decision_is_written_only_for_an_approval_still_waiting() {
 /// left beside it is no matter.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_brief_written_before_its_answer_is_answered_now() {
-    let (_home, daemon, host) = daemon().await;
+    let (_home, daemon, host) = forged_with_factory().await;
     let briefs = host.path.join("knowledge/briefs");
     std::fs::create_dir_all(&briefs).unwrap();
     let file = briefs.join("export.md");
@@ -193,7 +182,7 @@ async fn a_brief_written_before_its_answer_is_answered_now() {
 /// A copy a crash left beside the brief is written over, never followed.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_copy_a_crash_left_is_replaced() {
-    let (_home, daemon, host) = daemon().await;
+    let (_home, daemon, host) = forged_with_factory().await;
     let briefs = host.path.join("knowledge/briefs");
     std::fs::create_dir_all(&briefs).unwrap();
     let outside = tempfile::tempdir().unwrap();

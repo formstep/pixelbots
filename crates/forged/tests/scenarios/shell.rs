@@ -2,7 +2,7 @@
 //! bot's chat the bot sees it and reacts; anywhere else it's hidden from
 //! bots until you share it. Secrets are removed from it first (spec §16.2).
 
-use crate::harness::{Daemon, chat_seen, event, events, post};
+use crate::harness::{Daemon, chat_seen, event, events, post, rpc};
 use forge::Client;
 use forge_llm::FakeTurn;
 use forge_proto::{
@@ -45,13 +45,6 @@ async fn share(client: &Client, id: &str) -> Result<MessageInfo, RpcError> {
         )
         .await
         .map_err(rpc)
-}
-
-fn rpc(e: forge::ClientError) -> RpcError {
-    match e {
-        forge::ClientError::Rpc(rpc) => rpc,
-        other => panic!("forged went away: {other}"),
-    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

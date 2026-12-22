@@ -5,7 +5,7 @@
 //! given one is tainted. None holds a secret; a bot keeps at most 500.
 
 use crate::harness::{
-    Daemon, command, event, last_results, next_ask, post, resolve, run_to_end, tool_results,
+    Daemon, command, event, last_results, next_ask, post, resolve, rpc, run_to_end, tool_results,
 };
 use forge::Client;
 use forge_core::memory::MAX_PER_BOT;
@@ -28,12 +28,7 @@ fn save(text: &str, tags: &[&str]) -> FakeTurn {
 /// a secret.
 async fn daemon(turns: Vec<FakeTurn>) -> (Daemon, tempfile::TempDir) {
     let d = Daemon::start_with(turns, |f| {
-        forge_testkit::write(
-            f,
-            "bots/qa/bot.toml",
-            "[bot]\nid = \"qa\"\nname = \"QA\"\n\n[model]\nmodel = \"opus\"\n",
-        );
-        forge_testkit::write(f, "bots/qa/system.md", "Test it.");
+        crate::harness::qa_bot(f);
     })
     .await;
     let dir = tempfile::tempdir().expect("a project folder");
@@ -92,13 +87,6 @@ async fn delete(client: &Client, id: i64) -> Result<MemoryInfo, RpcError> {
         .call(method::MEMORY_DELETE, MemoryParams { factory: None, id })
         .await
         .map_err(rpc)
-}
-
-fn rpc(e: forge::ClientError) -> RpcError {
-    match e {
-        forge::ClientError::Rpc(rpc) => rpc,
-        other => panic!("the call failed: {other}"),
-    }
 }
 
 fn refused(e: &RpcError, code: i64, says: &str) {
