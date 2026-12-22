@@ -91,7 +91,7 @@ impl Connection {
         let (out, mut outbox) = mpsc::unbounded_channel::<String>();
         // What subscriptions send waits here for the client to read, and
         // they wait with it: a client that stops reading is sent no more.
-        let (notes, mut noted) = mpsc::channel::<String>(AHEAD);
+        let (notes, mut ahead) = mpsc::channel::<String>(AHEAD);
         let writer = tokio::spawn(async move {
             loop {
                 // An answer first: one asked for after a subscription
@@ -99,7 +99,7 @@ impl Connection {
                 let line = tokio::select! {
                     biased;
                     line = outbox.recv() => line,
-                    Some(line) = noted.recv() => Some(line),
+                    Some(line) = ahead.recv() => Some(line),
                 };
                 let Some(line) = line else { break };
                 if write.write_all(line.as_bytes()).await.is_err() {
