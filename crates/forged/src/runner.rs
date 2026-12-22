@@ -13,7 +13,7 @@
 //! against the workspace like any other path.
 
 use crate::git::{self, Snapshot};
-use crate::platform::process::{self, group_runs, signal_group};
+use crate::platform::process::{self, signal_group};
 use crate::platform::sandbox::{Plants, Sandbox};
 use crate::workspace::{PathError, Workspace};
 use forge_core::command::{CommandLine, Op, RedirectKind, Segment};
@@ -602,15 +602,10 @@ async fn stop(pgids: &[u32], children: &mut [Child]) {
         for c in children.iter_mut() {
             let _ = c.wait().await;
         }
-        // Nobody tells when a process that isn't a child ends.
-        while pgids.iter().any(|pgid| group_runs(*pgid)) {
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
+        process::groups_end(pgids).await;
     };
     if timeout(KILL_GRACE, all).await.is_err() {
-        for pgid in pgids {
-            let _ = signal_group(*pgid, Signal::SIGKILL);
-        }
+        process::kill_groups(pgids).await;
         for c in children.iter_mut() {
             let _ = c.wait().await;
         }

@@ -18,10 +18,9 @@
 
 use super::settings::FORCED;
 use super::{Fed, GIT_TIMEOUT, MOST_SAID, command, git, git_most};
-use crate::platform::process::{self, signal_group};
+use crate::platform::process;
 use crate::platform::sandbox::walled;
 use forge_core::template::{Listed, MAX_FILE, Source, check_listing, check_text, check_toml};
-use nix::sys::signal::Signal;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -129,6 +128,10 @@ fn env(path: &str, wall: Option<(String, String)>) -> Vec<(String, String)> {
         ("protocol.allow", "never"),
         ("protocol.https.allow", "always"),
         ("http.followRedirects", "initial"),
+        // A fetch would start it after itself, on its own (in no group it's
+        // stopped with), with a lock file in the copy that's to be removed.
+        ("maintenance.auto", "false"),
+        ("gc.auto", "0"),
     ]);
     let mut env: Vec<(String, String)> = [
         ("PATH", path),
@@ -220,8 +223,9 @@ async fn fetch(
                     None
                 };
                 if let Some(why) = stop {
+                    // Its folder goes next: nothing may write there then.
                     if let Some(group) = child.id() {
-                        let _ = signal_group(group, Signal::SIGKILL);
+                        process::kill_groups(&[group]).await;
                     }
                     let _ = child.start_kill();
                     let _ = child.wait().await;
