@@ -3,24 +3,16 @@
 //! card lists the messages that name it. Only what you type names a card:
 //! shell output and bots' words start nothing.
 
-use crate::harness::{Daemon, command, event, events, next_event, post, resolve, runs};
+use crate::harness::{Daemon, call, command, event, events, next_event, post, resolve, runs};
 use forge::client::Client;
 use forge_llm::FakeTurn;
 use forge_proto::{
     CardColumn, CardDetail, CardInfo, GrantScope, Notification, PostParams, PostPreview,
     RunSummary, ShellRecordParams, method,
 };
-use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use tokio::sync::mpsc::UnboundedReceiver;
-
-async fn call<R: DeserializeOwned>(client: &Client, method: &str, params: Value) -> R {
-    client
-        .call(method, params.clone())
-        .await
-        .unwrap_or_else(|e| panic!("{method} {params}: {e}"))
-}
 
 async fn card(client: &Client, fields: Value) -> CardInfo {
     call(client, method::CARD_CREATE, fields).await
