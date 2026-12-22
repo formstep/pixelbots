@@ -129,7 +129,7 @@ impl App {
         let [card, workflow] = args else {
             return Err(Refusal::Words);
         };
-        let number = super::commands::number(card).ok_or(Refusal::Words)?;
+        let number = forge::text::number(card).ok_or(Refusal::Words)?;
         let to = match *workflow {
             "none" => Set::Clear,
             name => Set::To(name.to_string()),

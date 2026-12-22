@@ -18,6 +18,7 @@ use super::messages::Page;
 use super::secrets::{SecretCall, SecretsMsg};
 use super::setups::{SetupCall, SetupMsg};
 use super::{Input, Session, shell_folder_from};
+use crate::cmd::{admin, mcp};
 use crate::launch;
 use forge::Client;
 use forge_proto::{
@@ -295,7 +296,7 @@ async fn secrets(
                 value: value.reveal(),
             };
             let () = client.call(method::SECRET_SET, params).await?;
-            Msg::Secrets(SecretsMsg::Changed(format!("{name} set on this Mac")))
+            Msg::Secrets(SecretsMsg::Changed(admin::secret_set(&name)))
         }
         SecretCall::Delete(name) => {
             let params = SecretNameParams {
@@ -303,7 +304,7 @@ async fn secrets(
                 name: name.clone(),
             };
             let () = client.call(method::SECRET_DELETE, params).await?;
-            Msg::Secrets(SecretsMsg::Changed(format!("{name} deleted from this Mac")))
+            Msg::Secrets(SecretsMsg::Changed(admin::secret_deleted(&name)))
         }
         SecretCall::Connect { server, values } => {
             let params = McpConnectParams {
@@ -312,9 +313,7 @@ async fn secrets(
                 values: values.into_iter().map(|(k, v)| (k, v.reveal())).collect(),
             };
             let _: McpConnectReply = client.call(method::MCP_CONNECT, params).await?;
-            Msg::Secrets(SecretsMsg::Changed(format!(
-                "{server} connected on this Mac"
-            )))
+            Msg::Secrets(SecretsMsg::Changed(mcp::connected(&server)))
         }
         SecretCall::SignIn(server) => {
             let params = McpConnectParams {
@@ -325,9 +324,7 @@ async fn secrets(
             let reply: McpConnectReply = client.call(method::MCP_CONNECT, params).await?;
             match reply.sign_in {
                 Some(page) => Msg::Secrets(SecretsMsg::SignIn { server, page }),
-                None => Msg::Secrets(SecretsMsg::Changed(format!(
-                    "{server} connected on this Mac"
-                ))),
+                None => Msg::Secrets(SecretsMsg::Changed(mcp::connected(&server))),
             }
         }
         SecretCall::SignedIn(server) => {
@@ -336,9 +333,7 @@ async fn secrets(
                 server: server.clone(),
             };
             let () = client.call(method::MCP_CONNECT_WAIT, params).await?;
-            Msg::Secrets(SecretsMsg::Changed(format!(
-                "{server} connected on this Mac"
-            )))
+            Msg::Secrets(SecretsMsg::Changed(mcp::connected(&server)))
         }
         SecretCall::Disconnect(server) => {
             let params = McpServerParams {
@@ -346,9 +341,7 @@ async fn secrets(
                 server: server.clone(),
             };
             let () = client.call(method::MCP_DISCONNECT, params).await?;
-            Msg::Secrets(SecretsMsg::Changed(format!(
-                "{server} disconnected on this Mac"
-            )))
+            Msg::Secrets(SecretsMsg::Changed(mcp::disconnected(&server)))
         }
     })
 }
@@ -391,10 +384,6 @@ async fn files(
     }
 }
 
-/// A call for first launch's form. The folder you're in goes with each
-/// suggestion asked for, for forged to name the one it would read; once
-/// you've said yes, the folder you said yes to goes instead, and only that
-/// one is read.
 /// A call for `/setup`; what forged refused is said as it said it.
 async fn setup(client: &Client, factory: Option<String>, call: SetupCall) -> SetupMsg {
     let reply = match call {
@@ -414,6 +403,10 @@ async fn setup(client: &Client, factory: Option<String>, call: SetupCall) -> Set
     reply.unwrap_or_else(|e| SetupMsg::Failed(forge::text::clean(&e.to_string())))
 }
 
+/// A call for first launch's form. The folder you're in goes with each
+/// suggestion asked for, for forged to name the one it would read; once
+/// you've said yes, the folder you said yes to goes instead, and only that
+/// one is read.
 async fn starter(client: &Client, factory: Option<String>, call: StarterCall) -> StarterMsg {
     let asked = call.clone();
     let here = std::env::current_dir()
@@ -544,11 +537,11 @@ async fn automation_call(
         }
         AutomationCall::SwitchOn(name) => {
             let now: AutomationInfo = client.call(method::AUTOMATION_ENABLE, one(name)).await?;
-            format!("{} is on", now.name)
+            forge::automations::switched_on(&now)
         }
         AutomationCall::SwitchOff(name) => {
             let now: AutomationInfo = client.call(method::AUTOMATION_DISABLE, one(name)).await?;
-            format!("{} is off on this Mac", now.name)
+            forge::automations::switched_off(&now)
         }
         AutomationCall::RunNow(name) => {
             let run: AutomationStarted = client.call(method::AUTOMATION_RUN_NOW, one(name)).await?;
@@ -775,7 +768,7 @@ async fn snapshots(client: &Client, factory: Option<String>) -> Result<Msg, forg
         )
         .await?;
     Ok(Msg::Note(if found.is_empty() {
-        "no snapshots yet".into()
+        crate::cmd::git::NONE.into()
     } else {
         found
             .iter()
@@ -786,7 +779,7 @@ async fn snapshots(client: &Client, factory: Option<String>) -> Result<Msg, forg
 }
 
 fn changed(run: &RunSummary) -> Msg {
-    Msg::Note(format!("run #{} is {}", run.number, run.status))
+    Msg::Note(forge::runs::is_now(run))
 }
 
 #[cfg(test)]

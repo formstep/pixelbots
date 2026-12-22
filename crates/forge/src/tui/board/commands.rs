@@ -11,7 +11,7 @@ use crate::tui::app::{App, Effect, Request};
 use crate::tui::commands::{Ran, Refusal};
 use crate::tui::completion::{Item, Kind};
 use forge::cards::at_work;
-use forge::text::{all_of, clean};
+use forge::text::{all_of, clean, number};
 use forge_proto::{Actor, CardColumn, CardInfo};
 
 /// A column as `/move` takes it, as `forge card move` does: `in-progress`.
@@ -39,11 +39,6 @@ fn no_column(typed: &str) -> String {
         clean(typed),
         all.join(", ")
     )
-}
-
-/// The card number `typed` names: `7` or `#7`.
-pub(super) fn number(typed: &str) -> Option<u64> {
-    typed.trim_start_matches('#').parse().ok()
 }
 
 impl App {

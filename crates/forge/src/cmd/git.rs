@@ -29,7 +29,7 @@ pub async fn git(
                 .call(method::GIT_SNAPSHOTS, GitSnapshotsParams { factory, limit })
                 .await?;
             if found.is_empty() {
-                println!("no snapshots yet");
+                println!("{NONE}");
             }
             for s in &found {
                 println!("{}", line(s));
@@ -44,6 +44,9 @@ pub async fn git(
     }
     Ok(())
 }
+
+/// What's said where there's no snapshot to list.
+pub const NONE: &str = "no snapshots yet";
 
 /// One line per snapshot: id, what it was saved before, where.
 pub fn line(s: &SnapshotInfo) -> String {

@@ -566,16 +566,12 @@ fn on_run(args: &[&str], request: fn(u64) -> Request) -> Ran {
 
 fn run_number(args: &[&str]) -> Result<u64, Refusal> {
     let number = args.first().ok_or(Refusal::Words)?;
-    number
-        .trim_start_matches('#')
-        .parse()
-        .ok()
-        .ok_or(Refusal::Words)
+    forge::text::number(number).ok_or(Refusal::Words)
 }
 
 /// `/git` lists the snapshots; `/git restore <n>` puts one back.
 fn git(_: &mut App, args: &[&str]) -> Ran {
-    let number = |w: Option<&&str>| w.and_then(|n| n.trim_start_matches('#').parse::<u64>().ok());
+    let number = |w: Option<&&str>| w.and_then(|n| forge::text::number(n));
     match (args.first().copied(), number(args.get(1))) {
         (Some("restore"), Some(n)) => Ok(vec![Effect::Request(Request::GitRestore(n))]),
         (Some("restore") | None, None) => Ok(vec![Effect::Request(Request::GitSnapshots)]),

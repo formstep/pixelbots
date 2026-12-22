@@ -274,7 +274,7 @@ pub async fn secret(
                 value,
             };
             let () = client.call(method::SECRET_SET, params).await?;
-            println!("✓ {name} set on this Mac");
+            println!("✓ {}", secret_set(&name));
         }
         SecretCommand::List => {
             let list: Vec<SecretInfo> = client
@@ -298,10 +298,21 @@ pub async fn secret(
                 name: name.clone(),
             };
             let () = client.call(method::SECRET_DELETE, params).await?;
-            println!("✓ {name} deleted from this Mac");
+            println!("✓ {}", secret_deleted(&name));
         }
     }
     Ok(())
+}
+
+/// What setting this Mac's value for the secret `name` came to, as
+/// Settings says it too.
+pub fn secret_set(name: &str) -> String {
+    format!("{name} set on this Mac")
+}
+
+/// What deleting this Mac's value for it came to.
+pub fn secret_deleted(name: &str) -> String {
+    format!("{name} deleted from this Mac")
 }
 
 /// A secret as listed: `✓ STRIPE_TEST_KEY  qa: npm test · last given 2026-12-16 14:03`.

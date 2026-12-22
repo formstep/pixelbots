@@ -198,9 +198,8 @@ pub fn numbers(text: &str) -> Result<Vec<u64>, String> {
     list(text)
         .iter()
         .map(|n| {
-            n.trim_start_matches('#')
-                .parse()
-                .map_err(|_bad| format!("`{n}` isn't a card number; write them as #61, #62"))
+            crate::text::number(n)
+                .ok_or_else(|| format!("`{n}` isn't a card number; write them as #61, #62"))
         })
         .collect()
 }

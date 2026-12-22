@@ -24,6 +24,12 @@ pub fn line(r: &RunSummary) -> String {
     )
 }
 
+/// What a run is once you've resumed, cancelled or discarded it: `run #4
+/// is cancelled`.
+pub fn is_now(r: &RunSummary) -> String {
+    format!("run #{} is {}", r.number, r.status)
+}
+
 /// The interrupted runs, which wait on you to resume or discard them, in
 /// the order Waiting lists them: by number.
 pub fn interrupted(runs: &[RunSummary]) -> Vec<&RunSummary> {
@@ -195,6 +201,15 @@ mod tests {
         );
         let none = shown(&detail(&[Finished, Finished]));
         assert!(!none.iter().any(|l| l.contains("unknown")), "{none:#?}");
+    }
+
+    #[test]
+    fn a_run_you_changed_says_what_it_is_now() {
+        let r = RunSummary {
+            status: RunStatus::Cancelled,
+            ..summary()
+        };
+        assert_eq!(is_now(&r), "run #4 is cancelled");
     }
 
     #[test]

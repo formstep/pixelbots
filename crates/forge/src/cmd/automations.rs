@@ -3,7 +3,9 @@
 
 use clap::Subcommand;
 use forge::Client;
-use forge::automations::{came_of, near, none_start, starts, switch, times};
+use forge::automations::{
+    came_of, near, none_start, starts, switch, switched_off, switched_on, times,
+};
 use forge::text::clean;
 use forge_proto::{
     AutomationAction, AutomationFire, AutomationHistoryParams, AutomationInfo, AutomationList,
@@ -43,13 +45,13 @@ pub async fn automation(
         AutomationCommand::Show { name } => show(client, factory, name).await?,
         AutomationCommand::On { name } => {
             let now: AutomationInfo = client.call(method::AUTOMATION_ENABLE, params(name)).await?;
-            println!("{} is on", clean(&now.name));
+            println!("{}", switched_on(&now));
         }
         AutomationCommand::Off { name } => {
             let now: AutomationInfo = client
                 .call(method::AUTOMATION_DISABLE, params(name))
                 .await?;
-            println!("{} is off on this Mac", clean(&now.name));
+            println!("{}", switched_off(&now));
         }
         AutomationCommand::Run { name } => {
             let run: AutomationStarted = client
@@ -199,6 +201,8 @@ mod tests {
             line(&a, 0),
             "nightly                  on                 qa               every night"
         );
+        assert_eq!(switched_on(&a), "nightly is on");
+        assert_eq!(switched_off(&a), "nightly is off on this Mac");
         let fire = AutomationFire {
             event: odd("at 02:00"),
             outcome: FireOutcome::NoProject,

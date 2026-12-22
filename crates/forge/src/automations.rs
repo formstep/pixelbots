@@ -97,6 +97,16 @@ pub fn started(started: &AutomationStarted) -> String {
     }
 }
 
+/// What switching it on did.
+pub fn switched_on(automation: &AutomationInfo) -> String {
+    format!("{} is on", clean(&automation.name))
+}
+
+/// What switching it off did.
+pub fn switched_off(automation: &AutomationInfo) -> String {
+    format!("{} is off on this Mac", clean(&automation.name))
+}
+
 /// Whether it's switched on here.
 pub fn switch(automation: &AutomationInfo) -> &'static str {
     match automation.switch {
