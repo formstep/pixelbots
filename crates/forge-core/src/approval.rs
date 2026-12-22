@@ -601,12 +601,6 @@ impl ApprovalKind {
     }
 }
 
-impl ApprovalStatus {
-    pub fn is_open(self) -> bool {
-        self == Self::Pending
-    }
-}
-
 impl GrantScope {
     pub fn allows(self) -> bool {
         self != Self::Deny

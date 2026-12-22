@@ -428,6 +428,52 @@ mod tests {
         );
     }
 
+    /// The same change of the clocks, for a time missed across it.
+    #[test]
+    fn a_time_missed_as_the_clocks_changed_is_due_once() {
+        let daily = cron("30 2 * * *");
+        let due = |after, until| shown(daily.due(after, until, &oslo()));
+        // Skipped: it comes as much later, and not before.
+        let before = at("2026-03-29T01:00");
+        assert_eq!(due(before, at("2026-03-29T03:29")), "never");
+        assert_eq!(due(before, at("2026-03-29T03:30")), "Sun 2026-03-29 03:30");
+        // Repeated: the first 02:30 is it, the second an hour later isn't.
+        let first = at("2026-10-25T02:30");
+        let second = first + 1.hour();
+        assert_eq!(due(at("2026-10-25T01:00"), first), "Sun 2026-10-25 02:30");
+        assert_eq!(due(first, second + 10.minutes()), "never");
+        assert_eq!(
+            due(at("2026-10-25T01:00"), second + 10.minutes()),
+            "Sun 2026-10-25 02:30"
+        );
+    }
+
+    /// A month that lacks the day is passed over, a year too.
+    #[test]
+    fn a_day_a_month_lacks_waits_for_a_month_that_has_it() {
+        for (line, after, next) in [
+            ("0 9 31 * *", "2027-01-31T09:00", "Wed 2027-03-31 09:00"),
+            ("0 9 30 * *", "2027-01-30T09:00", "Tue 2027-03-30 09:00"),
+            ("0 9 29 * *", "2027-01-29T09:00", "Mon 2027-03-29 09:00"),
+            ("0 9 29 * *", "2028-01-29T09:00", "Tue 2028-02-29 09:00"),
+            ("0 9 31 3,4 *", "2027-03-31T09:00", "Fri 2028-03-31 09:00"),
+            ("59 23 31 12 *", "2026-12-31T23:59", "Fri 2027-12-31 23:59"),
+            ("0 0 1 * *", "2026-12-31T23:59:59", "Fri 2027-01-01 00:00"),
+        ] {
+            assert_eq!(
+                shown(cron(line).next(at(after), &oslo())),
+                next,
+                "{line} after {after}"
+            );
+        }
+        // Missed over the short months: the newest day there was.
+        let monthly = cron("0 9 31 * *");
+        assert_eq!(
+            shown(monthly.due(at("2027-01-31T09:00"), at("2027-05-30T12:00"), &oslo())),
+            "Wed 2027-03-31 09:00"
+        );
+    }
+
     #[test]
     fn a_line_cron_wouldnt_read_is_refused_with_why() {
         for (line, why) in [

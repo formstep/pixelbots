@@ -20,7 +20,7 @@ pub use fetch::Fetch;
 pub use refname::RefName;
 use refusals::{
     loses_unrecoverably, may_touch_forge_refs, names_outside, pushes_to_itself, ref_not_ascii,
-    refused_command,
+    refused_command, strategy_not_gits,
 };
 pub use saved::Saved;
 
@@ -36,11 +36,14 @@ str_enum!(
 str_enum!(
     /// A command that can lose work; the daemon saves a snapshot ref before it.
     Destructive {
-        /// `reset --hard` or `reset --merge`/`--keep`: discards changes.
+        /// `reset --hard` or `reset --merge`/`--keep`, and `--abort` or
+        /// `--skip` of a merge, rebase, cherry-pick, revert or `am`, which
+        /// reset so: discards changes.
         ResetHard => "reset_hard",
-        /// `clean -f`: deletes untracked files.
+        /// `clean` but as a dry run: deletes untracked files.
         Clean => "clean",
-        /// `checkout -- <paths>`, `checkout .`, `restore <paths>`: discards edits.
+        /// `checkout -- <paths>`, `checkout .`, `restore <paths>`, `mv -f`:
+        /// discards edits.
         DiscardChanges => "discard_changes",
         /// `push --force` or a `+refspec`: can drop commits on the remote.
         ForcePush => "force_push",
@@ -308,6 +311,9 @@ pub fn classify(argv: &[String]) -> Result<GitCommand, GitRefusal> {
     if let Some(form) = loses_unrecoverably(sub, &given) {
         return Err(GitRefusal::Unrecoverable(form));
     }
+    if let Some(form) = strategy_not_gits(sub, &given) {
+        return Err(GitRefusal::RunsPrograms(form));
+    }
     let Some(found) = found else {
         return Err(GitRefusal::Unknown(sub.into()));
     };
@@ -376,8 +382,8 @@ fn refusal(why: Refused, shown: &str) -> GitRefusal {
 /// options that name a file, and the command's words when they're files
 /// (`apply`, `bisect replay`) or folders (`init`, `clone`, `worktree add`,
 /// `submodule add`, which clones into one). The words of `fetch`, `pull`,
-/// `push` and `remote` name repositories and refs. `-` is stdin; a
-/// repository can be a URL instead.
+/// `push` and `remote` name repositories and refs, and so does the value of
+/// `push --repo`. `-` is stdin; a repository can be a URL instead.
 fn opened(sub: &Sub, args: &Args<'_>) -> (Vec<String>, Vec<String>) {
     let values = args
         .options
@@ -401,7 +407,14 @@ fn opened(sub: &Sub, args: &Args<'_>) -> (Vec<String>, Vec<String>) {
         (sub.positionals == Positionals::Repositories || sub.name == "clone") && is_url(w)
     };
     let kept = |w: &&str| *w != "-" && !url(w);
-    let words = words.iter().copied().filter(kept).map(String::from);
+    // `git push --repo=<repository>` names one where no word does.
+    let repo = args
+        .options
+        .iter()
+        .filter(|o| sub.name == "push" && o.spec.long == "repo")
+        .filter_map(|o| o.value);
+    let words = repo.chain(words.iter().copied());
+    let words = words.filter(kept).map(String::from);
     let files = values.filter(kept).map(String::from);
     if sub.positionals == Positionals::Repositories && sub.name != "submodule" {
         (files.collect(), words.collect())
@@ -649,6 +662,10 @@ mod tests {
             ("git push origin main", &["origin", "main"]),
             ("git remote add up https://example.com/x.git", &["up"]),
             ("git remote add mine sub.git", &["mine", "sub.git"]),
+            // `--repo` names the repository where no word does.
+            ("git push --repo=link", &["link"]),
+            ("git push --repo link main", &["link", "main"]),
+            ("git push --repo=https://example.com/x.git", &[]),
         ] {
             assert_eq!(read(cmd), (vec![], named(repositories)), "{cmd}");
         }

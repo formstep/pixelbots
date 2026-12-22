@@ -166,3 +166,36 @@ pub mod code {
     /// nothing else, and only a bot's session calls tools.
     pub const FORBIDDEN: i64 = 7;
 }
+
+/// What the tests of the wire's shapes ask of a type.
+#[cfg(test)]
+pub(crate) mod testing {
+    use serde::Serialize;
+    use serde::de::DeserializeOwned;
+    use serde_json::Value;
+    use std::fmt::Debug;
+
+    /// `value` goes out as exactly `wire`, and `wire` is read as `value`:
+    /// a field renamed, added or left out on either side fails one of the
+    /// two.
+    pub(crate) fn on_the_wire<T>(value: &T, wire: &Value)
+    where
+        T: Serialize + DeserializeOwned + PartialEq + Debug,
+    {
+        assert_eq!(&serde_json::to_value(value).expect("it's sent"), wire);
+        let read: T = serde_json::from_value(wire.clone()).expect("it's read");
+        assert_eq!(&read, value);
+    }
+
+    /// What a peer that says only `wire` is taken to mean.
+    pub(crate) fn read<T: DeserializeOwned>(wire: Value) -> T {
+        let shown = wire.to_string();
+        serde_json::from_value(wire).unwrap_or_else(|e| panic!("{shown}: {e}"))
+    }
+
+    /// `wire` isn't a `T`: one field too many, too few, or of another kind.
+    pub(crate) fn refused<T: DeserializeOwned + Debug>(wire: Value) {
+        let shown = wire.to_string();
+        serde_json::from_value::<T>(wire).expect_err(&shown);
+    }
+}

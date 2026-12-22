@@ -62,17 +62,19 @@ fn from_row(r: &Row<'_>) -> rusqlite::Result<Setup> {
 }
 
 /// `bot` was added with a setup: it waits for you to start it. One under
-/// way goes on.
+/// way goes on, and nothing is said of it.
 pub fn wait_for(tx: &mut Tx<'_>, bot: &str) -> Result<()> {
     let at = tx.now_ms();
-    tx.conn().execute(
+    let waits = tx.conn().execute(
         "INSERT INTO setups (bot, state, run_id, added_at, updated_at)
          VALUES (?1, 'waiting', NULL, ?2, ?2)
          ON CONFLICT(bot) DO UPDATE SET state = 'waiting', updated_at = ?2
          WHERE setups.state != 'started'",
         params![bot, at],
     )?;
-    tx.event("setup.waiting", bot, json!({ "bot": bot }))?;
+    if waits == 1 {
+        tx.event("setup.waiting", bot, json!({ "bot": bot }))?;
+    }
     Ok(())
 }
 
@@ -190,6 +192,32 @@ mod tests {
                         ("qa".to_string(), State::Done)
                     ]
                 );
+                Ok(())
+            })
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_setup_under_way_isnt_said_to_wait() {
+        let (_dir, store) = store().await;
+        store
+            .write(10, |tx| {
+                wait_for(tx, "qa")?;
+                insert_run(tx, "r1")?;
+                started(tx, "qa", "r1")?;
+                // Added again while open: it goes on, and the log says so.
+                wait_for(tx, "qa")?;
+                let said: Vec<String> = crate::events::about(tx.conn(), "qa", 10)?
+                    .into_iter()
+                    .map(|e| e.kind)
+                    .collect();
+                assert_eq!(said, ["setup.waiting", "setup.started"]);
+                // Done, and added again, it waits again.
+                assert!(close(tx, "qa", true)?);
+                wait_for(tx, "qa")?;
+                let last = crate::events::about(tx.conn(), "qa", 1)?;
+                assert_eq!(last[0].kind, "setup.waiting");
                 Ok(())
             })
             .await

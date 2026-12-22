@@ -12,17 +12,18 @@
 //! Which cards a change starts, and who wrote what a started card asks,
 //! are in `ready` ([`starting`], [`authors`]); starting them is the
 //! daemon's. Reading every board at once (a [`search`], the [`counts`]) is
-//! in `boards`.
+//! in `boards`, and what is said under a card in `comments`.
 
 mod boards;
+mod comments;
 mod ready;
 
 pub use boards::{Count, Scope, counts, search};
+pub use comments::{Comment, comment, comments};
 pub use ready::{Authors, Started, authors, not_workable, started, starting, starts, waiting_for};
 
-use crate::{Result, StoreError, Tx, counters, unknown};
+use crate::{Result, StoreError, Tx, counters, named, unknown};
 use forge_core::board::{self, Change, Column, Due, Priority, Readiness, Who};
-use forge_core::chat::Trust;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::json;
 
@@ -100,20 +101,6 @@ pub struct Edit {
     pub workflow: Option<Set<String>>,
 }
 
-/// A comment on a card.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Comment {
-    pub id: i64,
-    pub card: i64,
-    pub author: Who,
-    pub body: String,
-    pub trust: Trust,
-    /// Written by a run that had read untrusted content (spec §16.1): a
-    /// run that reads it is tainted too.
-    pub tainted: bool,
-    pub created_at: i64,
-}
-
 const COLUMNS: &str = "number, project, column_key, title, description, priority, labels, \
     assignee, blocked_by, version, created_by, created_at, updated_at, due, tainted, workflow";
 
@@ -127,18 +114,16 @@ fn json<T: serde::de::DeserializeOwned>(r: &Row<'_>, at: usize) -> rusqlite::Res
 }
 
 fn from_row(r: &Row<'_>) -> rusqlite::Result<Card> {
-    let column: String = r.get(2)?;
-    let priority: String = r.get(5)?;
     let assignee: Option<String> = r.get(7)?;
     let created_by: String = r.get(10)?;
     let due: Option<String> = r.get(13)?;
     Ok(Card {
         number: r.get(0)?,
         project: r.get(1)?,
-        column: Column::parse(&column).ok_or_else(|| unknown("column", &column))?,
+        column: named(r, 2, "column", Column::parse)?,
         title: r.get(3)?,
         description: r.get(4)?,
-        priority: Priority::parse(&priority).ok_or_else(|| unknown("priority", &priority))?,
+        priority: named(r, 5, "priority", Priority::parse)?,
         labels: json(r, 6)?,
         assignee: assignee.as_deref().map(who).transpose()?,
         due: due
@@ -422,67 +407,6 @@ pub fn move_to(
     found(tx.conn(), number)
 }
 
-/// `author`'s comment on card `number`, trusted as its author is
-/// ([`board::comment_trust`]); `run` is the run writing it, whose taint it
-/// takes, `None` when you or forged write it.
-pub fn comment(
-    tx: &mut Tx<'_>,
-    number: i64,
-    author: &Who,
-    body: &str,
-    run: Option<&str>,
-) -> Result<Comment> {
-    let trust = board::comment_trust(author);
-    let tainted = match run {
-        Some(run) => crate::runs::tainted(tx.conn(), run)?,
-        None => false,
-    };
-    found(tx.conn(), number)?;
-    let now = tx.now_ms();
-    tx.conn().execute(
-        "INSERT INTO card_comments (card, author, body, trust, tainted, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-        params![number, author.to_text(), body, trust.as_str(), tainted, now],
-    )?;
-    let id = tx.conn().last_insert_rowid();
-    tx.event(
-        "card.commented",
-        &subject(number),
-        json!({ "number": number, "comment": id, "by": author.to_text() }),
-    )?;
-    Ok(Comment {
-        id,
-        card: number,
-        author: author.clone(),
-        body: body.to_string(),
-        trust,
-        tainted,
-        created_at: now,
-    })
-}
-
-/// A card's comments, oldest first.
-pub fn comments(conn: &Connection, number: i64) -> Result<Vec<Comment>> {
-    let mut stmt = conn.prepare(
-        "SELECT id, card, author, body, trust, created_at, tainted FROM card_comments
-         WHERE card = ?1 ORDER BY id",
-    )?;
-    let rows = stmt.query_map([number], |r| {
-        let author: String = r.get(2)?;
-        let trust: String = r.get(4)?;
-        Ok(Comment {
-            id: r.get(0)?,
-            card: r.get(1)?,
-            author: who(&author)?,
-            body: r.get(3)?,
-            trust: Trust::parse(&trust).ok_or_else(|| unknown("trust", &trust))?,
-            tainted: r.get(6)?,
-            created_at: r.get(5)?,
-        })
-    })?;
-    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
-}
-
 /// The events subject of a card.
 pub fn subject(number: i64) -> String {
     format!("card:{number}")
@@ -505,18 +429,18 @@ fn current(conn: &Connection, number: i64, version: i64) -> Result<Card> {
     Ok(card)
 }
 
+/// The cards the tests of this module and its parts start from.
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::runs;
-    use crate::testing::store;
+pub(crate) mod testing {
+    use super::{Column, NewCard, Priority, Who, create};
+    use crate::{Result, Tx};
     use forge_core::Slug;
 
-    fn bot(id: &str) -> Who {
+    pub fn bot(id: &str) -> Who {
         Who::Bot(Slug::new(id).unwrap())
     }
 
-    fn new<'a>(title: &'a str, column: Column, assignee: Option<&'a Who>) -> NewCard<'a> {
+    pub fn new<'a>(title: &'a str, column: Column, assignee: Option<&'a Who>) -> NewCard<'a> {
         NewCard {
             project: Some("shop"),
             column,
@@ -531,9 +455,17 @@ mod tests {
         }
     }
 
-    fn make(tx: &mut Tx<'_>, title: &str, column: Column) -> Result<i64> {
+    pub fn make(tx: &mut Tx<'_>, title: &str, column: Column) -> Result<i64> {
         Ok(create(tx, &new(title, column, None), &Who::You)?.number)
     }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::testing::{bot, make, new};
+    use super::*;
+    use crate::testing::store;
+    use forge_core::Slug;
 
     #[tokio::test]
     async fn cards_are_numbered_and_kept_in_column_order() {
@@ -830,171 +762,5 @@ mod tests {
                 .await;
             assert!(refused.is_err(), "{shown}: {refused:?}");
         }
-    }
-
-    /// The numbers of the cards a change starts, and their bots.
-    fn started_by(
-        tx: &mut Tx<'_>,
-        before: Option<&Card>,
-        after: &Card,
-    ) -> Result<Vec<(i64, String)>> {
-        Ok(starting(tx.conn(), before, after)?
-            .into_iter()
-            .map(|(card, bot)| (card.number, bot.to_string()))
-            .collect())
-    }
-
-    #[tokio::test]
-    async fn a_card_starts_when_it_comes_into_ready_and_nothing_holds_it() {
-        let (_dir, store) = store().await;
-        let (outcomes, _) = store
-            .write(1, |tx| {
-                let dev = bot("developer");
-                let mut seen = Vec::new();
-                // Made in Ready for a bot: it starts.
-                let first = create(tx, &new("Endpoint", Column::Ready, Some(&dev)), &Who::You)?;
-                seen.push(started_by(tx, None, &first)?);
-                // Waiting for #1, which isn't done: it doesn't.
-                let waits = NewCard {
-                    blocked_by: &[first.number],
-                    ..new("Docs", Column::Ready, Some(&dev))
-                };
-                let second = create(tx, &waits, &Who::You)?;
-                seen.push(started_by(tx, None, &second)?);
-                // Yours, or nobody's: there's no bot to start.
-                let yours = create(tx, &new("Yours", Column::Ready, Some(&Who::You)), &Who::You)?;
-                seen.push(started_by(tx, None, &yours)?);
-                // #1 reaches Done: #2, which waited for it, starts.
-                let card = move_to(tx, first.number, 1, Column::InProgress, &Who::Forge)?;
-                let done = move_to(tx, first.number, card.version, Column::Done, &Who::You)?;
-                seen.push(started_by(tx, Some(&card), &done)?);
-                // A title changed in Ready starts nothing.
-                let renamed = Edit {
-                    title: Some("Document the CSV".into()),
-                    ..Edit::default()
-                };
-                let after = edit(tx, second.number, 1, &renamed, &Who::You)?;
-                seen.push(started_by(tx, Some(&second), &after)?);
-                Ok(seen)
-            })
-            .await
-            .unwrap();
-        let dev = |n: i64| vec![(n, "developer".to_string())];
-        assert_eq!(outcomes, [dev(1), vec![], vec![], dev(2), vec![]]);
-    }
-
-    #[tokio::test]
-    async fn a_card_never_starts_beside_a_run_it_started_that_still_goes() {
-        let (_dir, store) = store().await;
-        let ((while_live, once_ended), _) = store
-            .write(1, |tx| {
-                let dev = bot("developer");
-                let card = create(tx, &new("Endpoint", Column::Ready, Some(&dev)), &Who::You)?;
-                let run = crate::testing::insert_run(tx, "r1")?;
-                tx.conn()
-                    .execute("UPDATE runs SET card = ?1", [card.number])?;
-                let bot = Slug::new("developer").unwrap();
-                let what = Started::Run {
-                    number: run.number,
-                    bot: &bot,
-                };
-                let card = started(tx, &card, what)?;
-                assert_eq!(card.column, Column::InProgress);
-                // You move it back to Ready while its run goes on.
-                let back = move_to(tx, card.number, card.version, Column::Ready, &Who::You)?;
-                let while_live = started_by(tx, Some(&card), &back)?;
-                runs::set_status(tx, "r1", forge_core::run::RunStatus::Cancelled, None, None)?;
-                // Moving it out and back once the run ended starts it again.
-                let out = move_to(tx, back.number, back.version, Column::Backlog, &Who::You)?;
-                let again = move_to(tx, out.number, out.version, Column::Ready, &Who::You)?;
-                Ok((while_live, started_by(tx, Some(&out), &again)?))
-            })
-            .await
-            .unwrap();
-        assert_eq!(while_live, []);
-        assert_eq!(once_ended, [(1, "developer".to_string())]);
-    }
-
-    #[tokio::test]
-    async fn a_cards_text_stays_a_bots_once_a_bot_wrote_it() {
-        let (_dir, store) = store().await;
-        let (authors, _) = store
-            .write(1, |tx| {
-                let qa = bot("qa");
-                let card = create(tx, &new("Flaky test", Column::Backlog, None), &qa)?;
-                let mut seen = vec![authors(tx.conn(), card.number)?];
-                let retitled = Edit {
-                    title: Some("Fix the flaky test".into()),
-                    priority: Some(Priority::High),
-                    ..Edit::default()
-                };
-                let card = edit(tx, card.number, 1, &retitled, &Who::You)?;
-                seen.push(authors(tx.conn(), card.number)?);
-                let described = Edit {
-                    description: Some("It fails on Mondays.".into()),
-                    ..Edit::default()
-                };
-                edit(tx, card.number, card.version, &described, &bot("developer"))?;
-                seen.push(authors(tx.conn(), card.number)?);
-                Ok(seen)
-            })
-            .await
-            .unwrap();
-        let pair = |a: &Authors| (a.title.name().to_string(), a.description.name().to_string());
-        let shown: Vec<(String, String)> = authors.iter().map(pair).collect();
-        let pairs = |t: &str, d: &str| (t.to_string(), d.to_string());
-        assert_eq!(
-            shown,
-            [
-                pairs("qa", "qa"),
-                pairs("qa", "qa"),
-                pairs("qa", "developer")
-            ],
-            "your edit of qa's title keeps it qa's: one keystroke mustn't make it yours"
-        );
-    }
-
-    #[tokio::test]
-    async fn comments_keep_who_wrote_them_and_how_far_they_are_trusted() {
-        let (_dir, store) = store().await;
-        let (n, _) = store
-            .write(1, |tx| make(tx, "Export CSV", Column::Backlog))
-            .await
-            .unwrap();
-        let (listed, _) = store
-            .write(2, move |tx| {
-                crate::testing::insert_run(tx, "r")?;
-                crate::runs::taint(tx, "r", "a web page")?;
-                comment(tx, n, &Who::You, "@qa test it", None)?;
-                comment(tx, n, &bot("qa"), "On it.", None)?;
-                comment(tx, n, &bot("qa"), "Read it.", Some("r"))?;
-                comments(tx.conn(), n)
-            })
-            .await
-            .unwrap();
-        let shown: Vec<(&str, &str, Trust, bool)> = listed
-            .iter()
-            .map(|c| (c.author.name(), c.body.as_str(), c.trust, c.tainted))
-            .collect();
-        assert_eq!(
-            shown,
-            [
-                ("you", "@qa test it", Trust::You, false),
-                ("qa", "On it.", Trust::Bot, false),
-                ("qa", "Read it.", Trust::Bot, true)
-            ],
-            "a tainted run's comment is tainted"
-        );
-        let missing = store
-            .write(3, |tx| comment(tx, 99, &Who::You, "x", None))
-            .await;
-        assert!(matches!(missing, Err(StoreError::NotFound(_))));
-        // A bot's comment never passes for yours: no caller says how far
-        // a comment is trusted, its author does.
-        let (posing, _) = store
-            .write(4, move |tx| comment(tx, n, &bot("qa"), "Ship it.", None))
-            .await
-            .unwrap();
-        assert_eq!(posing.trust, Trust::Bot);
     }
 }

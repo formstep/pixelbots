@@ -9,7 +9,7 @@
 //! answer as the JSON of the resolution. Both are read back typed: a row
 //! that doesn't read is corrupt, never an ask with nothing in it.
 
-use crate::{Result, StoreError, Tx};
+use crate::{Result, StoreError, Tx, named};
 use forge_core::approval::{
     ApprovalKind, ApprovalStatus, Ask, BriefAsk, BudgetAsk, Closed, DecisionAsk, GateAsk,
     McpToolsAsk, MentionAsk, PermissionAsk, ProposalAsk, Resolution, RunStartAsk, SkillChangeAsk,
@@ -103,15 +103,13 @@ fn corrupt(why: String) -> rusqlite::Error {
 
 fn from_row(r: &Row<'_>) -> rusqlite::Result<Approval> {
     let kind: String = r.get(1)?;
-    let status: String = r.get(2)?;
     let kind = ApprovalKind::parse(&kind).ok_or_else(|| crate::unknown("approval kind", &kind))?;
     let payload: String = r.get(7)?;
     let resolution: Option<String> = r.get(8)?;
     Ok(Approval {
         id: r.get(0)?,
         ask: read_ask(kind, &payload).map_err(corrupt)?,
-        status: ApprovalStatus::parse(&status)
-            .ok_or_else(|| crate::unknown("approval status", &status))?,
+        status: named(r, 2, "approval status", ApprovalStatus::parse)?,
         run_id: r.get(3)?,
         call_key: r.get(4)?,
         requested_by: r.get(5)?,

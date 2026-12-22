@@ -295,7 +295,8 @@ pub fn happened(key: &str) -> String {
     match (kind, rest.as_slice()) {
         ("commit", [_, sha]) => format!("commit {}", sha.get(..7).unwrap_or(sha)),
         ("pull", [_, number, ..]) => format!("pull request #{number}"),
-        ("error", [_, issue]) => format!("issue {issue}"),
+        // An issue is named as its source names it, colons and all.
+        ("error", [_, issue @ ..]) if !issue.is_empty() => format!("issue {}", issue.join(":")),
         ("card", [number, ..]) => format!("card #{number}"),
         ("run", [number]) => format!("run #{number}"),
         ("schedule", _) => "on schedule".into(),
@@ -633,6 +634,28 @@ mod tests {
         pulls.guards.once_per = OncePer::Subject;
         assert_eq!(pulls.key(&first).as_deref(), Some("pull:app:12"));
         assert_eq!(pulls.key(&first), pulls.key(&again));
+    }
+
+    /// A key says what happened in words, whatever its last part holds:
+    /// an issue is named by its source, and a colon is part of the name.
+    #[test]
+    fn a_key_says_what_happened_in_words() {
+        for (key, said) in [
+            ("commit:shop:c41e7a2b9d", "commit c41e7a2"),
+            ("pull:shop:12", "pull request #12"),
+            ("pull:shop:12:pushed:def", "pull request #12"),
+            ("error:shop:4411", "issue 4411"),
+            ("error:shop:SHOP-12:web", "issue SHOP-12:web"),
+            ("card:7", "card #7"),
+            ("card:7:moved", "card #7"),
+            ("run:31", "run #31"),
+            ("schedule:2026-12-22T09:00", "on schedule"),
+            ("hand:01J", "by hand"),
+            ("error:shop", "error:shop"),
+            ("something else", "something else"),
+        ] {
+            assert_eq!(happened(key), said, "{key}");
+        }
     }
 
     #[test]

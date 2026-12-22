@@ -57,11 +57,10 @@ pub fn remove_channel(
 fn cut(text: &str, block: std::ops::Range<usize>) -> String {
     let lines: Vec<&str> = text.lines().collect();
     let blank = |at: usize| lines[at].trim().is_empty();
-    let start = block.start;
     let mut end = (block.start..block.end)
         .rfind(|at| !blank(*at) && !lines[*at].trim_start().starts_with('#'))
         .map_or(block.start + 1, |at| at + 1);
-    let mut start = start;
+    let mut start = block.start;
     if start == 0 || blank(start - 1) {
         while end < lines.len() && blank(end) {
             end += 1;

@@ -208,4 +208,80 @@ mod tests {
             crate::code::INVALID_REQUEST
         );
     }
+
+    /// The envelopes as they're written, field for field: a peer built
+    /// from another commit reads these, not this build's structs.
+    #[test]
+    fn envelopes_are_json_rpc_2_field_for_field() {
+        let invalid = RpcError::new(3, "invalid").with_data(json!(["a"]));
+        let lines = [
+            (
+                encode(&Request::new(7, "run.get", json!({ "run": 3 }))),
+                r#"{"jsonrpc":"2.0","id":7,"method":"run.get","params":{"run":3}}"#,
+            ),
+            // No params is no field, not a null one.
+            (
+                encode(&Request::new(8, "session.ping", ())),
+                r#"{"jsonrpc":"2.0","id":8,"method":"session.ping"}"#,
+            ),
+            (
+                encode(&Notification::new("event", json!({ "seq": 1 }))),
+                r#"{"jsonrpc":"2.0","method":"event","params":{"seq":1}}"#,
+            ),
+            (
+                encode(&Response::ok(7, json!({ "pong": true }))),
+                r#"{"jsonrpc":"2.0","id":7,"result":{"pong":true}}"#,
+            ),
+            // A method that answers nothing still answers: `result` is there.
+            (
+                encode(&Response::ok(7, ())),
+                r#"{"jsonrpc":"2.0","id":7,"result":null}"#,
+            ),
+            (
+                encode(&Response::err(Some(9), RpcError::new(2, "no such run"))),
+                r#"{"jsonrpc":"2.0","id":9,"error":{"code":2,"message":"no such run"}}"#,
+            ),
+            // A line that couldn't be read has no id to answer to.
+            (
+                encode(&Response::err(None, invalid)),
+                r#"{"jsonrpc":"2.0","id":null,"error":{"code":3,"message":"invalid","data":["a"]}}"#,
+            ),
+        ];
+        for (line, wire) in lines {
+            assert_eq!(line, format!("{wire}\n"));
+        }
+    }
+
+    #[test]
+    fn a_line_is_a_request_a_notification_or_a_response_by_its_fields() {
+        let read = |line: &str| decode(line).unwrap();
+        assert_eq!(
+            read(r#"{"jsonrpc":"2.0","id":0,"method":"session.ping"}"#),
+            Incoming::Request(Request::new(0, "session.ping", ())),
+            "id 0 is an id, and no params are null"
+        );
+        assert_eq!(
+            read(r#"{"jsonrpc":"2.0","id":null,"method":"event","params":[1]}"#),
+            Incoming::Notification(Notification::new("event", json!([1]))),
+            "a null id is none"
+        );
+        assert_eq!(
+            read(r#"{"jsonrpc":"2.0","id":4,"error":{"code":4,"message":"no"},"extra":1}"#),
+            Incoming::Response(Response::err(Some(4), RpcError::new(4, "no"))),
+            "a field it doesn't know is passed over"
+        );
+        for bad in [
+            r#"{"id":1,"method":"x"}"#,
+            r#"{"jsonrpc":"2.0","id":-1,"method":"x"}"#,
+            r#"{"jsonrpc":"2.0","id":1.5,"method":"x"}"#,
+            r#"{"jsonrpc":"2.0","id":1,"error":"no"}"#,
+            r#"[{"jsonrpc":"2.0","id":1,"method":"x"}]"#,
+        ] {
+            let refused = decode(bad).expect_err(bad);
+            assert!(
+                [crate::code::INVALID_REQUEST, crate::code::PARSE_ERROR].contains(&refused.code),
+                "{bad}: {refused:?}"
+            );
+        }
+    }
 }

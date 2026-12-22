@@ -50,14 +50,23 @@ pub(super) fn destructive(sub: &str, args: &Args<'_>) -> Option<Destructive> {
     let first = args.words.first().copied();
     let known = match sub {
         "reset" if has("hard") || has("merge") || has("keep") => Some(Destructive::ResetHard),
-        "clean" if has("force") => Some(Destructive::Clean),
+        // Without `--force` it deletes too, when it asks which files
+        // (`-i`) or your config lets it (`clean.requireForce`): only a dry
+        // run, as git takes it, deletes nothing.
+        "clean" if has("force") || !args.has("dry-run") => Some(Destructive::Clean),
+        // Given up, or a commit passed over, it's reset as `reset --merge`
+        // or `--hard` resets: what was edited to settle a conflict goes.
+        "merge" | "rebase" | "cherry-pick" | "revert" | "am" if has("abort") || has("skip") => {
+            Some(Destructive::ResetHard)
+        }
         // `git checkout x` discards your edits to `x` when it names a
         // file, which can't be told from a branch here: any checkout with
         // a target may discard, and the snapshot is skipped when nothing
         // is uncommitted.
         "checkout" if first.is_some() || has("force") => Some(Destructive::DiscardChanges),
         "switch" if has("force") || has("discard-changes") => Some(Destructive::DiscardChanges),
-        "rm" if has("force") => Some(Destructive::DiscardChanges),
+        // Moved onto a file that's there, `mv -f` replaces it.
+        "rm" | "mv" if has("force") => Some(Destructive::DiscardChanges),
         // `--reset -u` overwrites the worktree with the tree read.
         "read-tree" if has("reset") && args.has_short('u') => Some(Destructive::DiscardChanges),
         // The index only if git takes `--staged` as given.
@@ -98,9 +107,13 @@ pub(super) fn destructive(sub: &str, args: &Args<'_>) -> Option<Destructive> {
 /// The most a command can lose.
 fn at_worst(sub: &str) -> Option<Destructive> {
     match sub {
-        "reset" => Some(Destructive::ResetHard),
+        "reset" | "merge" | "rebase" | "cherry-pick" | "revert" | "am" => {
+            Some(Destructive::ResetHard)
+        }
         "clean" => Some(Destructive::Clean),
-        "checkout" | "switch" | "rm" | "restore" | "read-tree" => Some(Destructive::DiscardChanges),
+        "checkout" | "switch" | "rm" | "mv" | "restore" | "read-tree" => {
+            Some(Destructive::DiscardChanges)
+        }
         "push" => Some(Destructive::ForcePush),
         "branch" => Some(Destructive::DeleteBranch),
         "stash" => Some(Destructive::DropStash),
@@ -157,6 +170,76 @@ pub(super) fn at_risk(sub: &str, args: &Args<'_>) -> Vec<RefAtRisk> {
 mod tests {
     use crate::git::testing::*;
     use crate::git::*;
+
+    /// What settles a conflict is uncommitted work: giving a merge up, or
+    /// passing a commit over, resets it as `reset --merge` or `--hard` does.
+    #[test]
+    fn giving_up_or_passing_over_discards_what_was_edited() {
+        for cmd in [
+            "git merge --abort",
+            "git rebase --abort",
+            "git rebase --skip",
+            "git cherry-pick --abort",
+            "git cherry-pick --skip",
+            "git revert --abort",
+            "git revert --skip",
+            "git am --abort",
+            "git am --skip",
+            "git rebase --ab",
+        ] {
+            assert_eq!(destroys(cmd), Some(Destructive::ResetHard), "{cmd}");
+        }
+        for cmd in [
+            "git merge topic",
+            "git merge --continue",
+            "git merge --quit",
+            "git rebase main",
+            "git rebase --continue",
+            "git rebase --quit",
+            "git cherry-pick --continue",
+            "git revert HEAD",
+            "git am --quit",
+            "git am fix.patch",
+        ] {
+            assert_eq!(destroys(cmd), None, "{cmd}");
+        }
+    }
+
+    /// `mv -f` replaces the file it moves onto, edits and all; `clean`
+    /// deletes without `--force` too, when it asks which files (`-i`) or
+    /// your config lets it (`clean.requireForce`).
+    #[test]
+    fn a_move_onto_a_file_and_a_clean_that_isnt_a_dry_run_lose_files() {
+        for cmd in [
+            "git mv -f a.rs b.rs",
+            "git mv --force a.rs b.rs",
+            "git mv -kf a b",
+        ] {
+            assert_eq!(destroys(cmd), Some(Destructive::DiscardChanges), "{cmd}");
+        }
+        assert_eq!(destroys("git mv a.rs b.rs"), None);
+        assert_eq!(destroys("git mv -n a.rs b.rs"), None);
+        for cmd in [
+            "git clean",
+            "git clean -i",
+            "git clean -d",
+            "git clean -n -f",
+        ] {
+            assert_eq!(destroys(cmd), Some(Destructive::Clean), "{cmd}");
+        }
+        for cmd in ["git clean -n", "git clean --dry-run -d", "git clean -dn"] {
+            assert_eq!(destroys(cmd), None, "{cmd}");
+        }
+        // git takes the last of them.
+        for cmd in [
+            "git clean -n --no-dry-run",
+            "git clean -n --no-dry-run -i",
+            "git clean --dry-run --no-dry-run",
+        ] {
+            assert_eq!(destroys(cmd), Some(Destructive::Clean), "{cmd}");
+        }
+        assert_eq!(destroys("git clean --no-dry-run -n"), None);
+    }
 
     #[test]
     fn short_flags_count_in_clusters() {

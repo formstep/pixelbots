@@ -51,3 +51,52 @@ pub struct SecretUse {
     /// Command rules: exact words, or a prefix ending in `…`.
     pub commands: Vec<String>,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{on_the_wire, refused};
+    use serde_json::json;
+
+    #[test]
+    fn a_secret_is_set_by_name_and_listed_without_its_value() {
+        on_the_wire(
+            &SecretSetParams {
+                factory: Some("acme".into()),
+                name: "NPM_TOKEN".into(),
+                value: "s3cret".into(),
+            },
+            &json!({ "factory": "acme", "name": "NPM_TOKEN", "value": "s3cret" }),
+        );
+        on_the_wire(
+            &SecretNameParams {
+                factory: None,
+                name: "NPM_TOKEN".into(),
+            },
+            &json!({ "factory": null, "name": "NPM_TOKEN" }),
+        );
+        refused::<SecretSetParams>(json!({ "name": "NPM_TOKEN" }));
+        refused::<SecretSetParams>(json!({ "name": "A", "value": "b", "store": "file" }));
+        refused::<SecretNameParams>(json!({ "name": "A", "value": "b" }));
+        let listed = SecretInfo {
+            name: "NPM_TOKEN".into(),
+            set: true,
+            store: "the login keychain".into(),
+            used_by: vec![SecretUse {
+                bot: "developer".into(),
+                commands: vec!["npm publish".into()],
+            }],
+            last_used_ms: Some(9),
+        };
+        let wire = json!({
+            "name": "NPM_TOKEN", "set": true, "store": "the login keychain",
+            "used_by": [{ "bot": "developer", "commands": ["npm publish"] }],
+            "last_used_ms": 9,
+        });
+        on_the_wire(&listed, &wire);
+        // A reply that carried a value wouldn't read: there's no field for one.
+        let mut leaking = wire;
+        leaking["value"] = json!("s3cret");
+        refused::<SecretInfo>(leaking);
+    }
+}
