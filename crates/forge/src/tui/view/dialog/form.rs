@@ -11,7 +11,7 @@ use super::{Boxed, PAD};
 use crate::tui::app::App;
 use crate::tui::commands::{Says, Takes, Title};
 use crate::tui::completion::{Item, Kind};
-use crate::tui::dialog::form::{Field, Filled, Form, Line, Refused, Stage, offered};
+use crate::tui::dialog::form::{Field, Filled, Form, Last, Line, Refused, Stage, offered};
 use crate::tui::spots::{List, Target};
 use forge::columns::wide;
 use forge::text::{clean, place};
@@ -311,10 +311,13 @@ impl Page<'_> {
 
     /// The last line, and a blank row above it.
     fn foot(&self, says: &Says) -> Vec<Row> {
-        let ready = self.form.stage == Stage::Asking && self.form.needs().is_empty();
-        let style = if ready { self.t.strong } else { self.t.muted };
+        let last = self.form.last(self.app, says);
+        let style = match last {
+            Last::Does(_) => self.t.strong,
+            Last::Needs(_) | Last::Same(_) | Last::Sent(_) => self.t.muted,
+        };
         let enter = if self.on(&Line::Send) { "⏎" } else { "" };
-        let act = self.hung(enter, self.t.accent, &self.form.act(self.app, says), style);
+        let act = self.hung(enter, self.t.accent, last.words(), style);
         let act = act.into_iter().map(|spans| self.line(&Line::Send, spans));
         [Row::blank()].into_iter().chain(act).collect()
     }

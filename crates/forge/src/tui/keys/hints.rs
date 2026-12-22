@@ -108,14 +108,19 @@ fn form(app: &App) -> Vec<Hint> {
     if let form::Stage::Sent(_) = form.stage {
         return fixed(&[("esc", "close; it goes on")]);
     }
-    let sends = form.command.says().map_or("do it", |says| says.key);
+    let Some(says) = form.command.says() else {
+        return Vec::new();
+    };
     let (enter, tab) = match &form.at {
         form::Line::Field(_) => ("next", None),
         form::Line::Choice(at, _) if form.fields[*at].takes == Takes::One => ("pick", Some(NEXT)),
         form::Line::Choice(at, word) if form.fields[*at].has(word) => ("untick", Some(NEXT)),
         form::Line::Choice(..) => ("tick", Some(NEXT)),
-        form::Line::Send if form.needs().is_empty() => (sends, Some(TOP)),
-        form::Line::Send => ("what's missing", None),
+        form::Line::Send => match form.last(app, says) {
+            form::Last::Does(_) => (says.key, Some(TOP)),
+            form::Last::Same(_) => ("close", Some(TOP)),
+            form::Last::Needs(_) | form::Last::Sent(_) => ("what's missing", None),
+        },
     };
     let mut keys = fixed(&[("↑/↓", "move"), ("⏎", enter)]);
     if let Some(to) = tab {

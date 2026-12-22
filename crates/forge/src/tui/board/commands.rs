@@ -12,7 +12,7 @@ use crate::tui::commands::{Ran, Refusal};
 use crate::tui::completion::{Item, Kind};
 use forge::cards::at_work;
 use forge::text::{all_of, clean};
-use forge_proto::{CardColumn, CardInfo};
+use forge_proto::{Actor, CardColumn, CardInfo};
 
 /// A column as `/move` takes it, as `forge card move` does: `in-progress`.
 fn word(column: CardColumn) -> &'static str {
@@ -194,23 +194,29 @@ pub fn assign_words(app: &App, before: &[&str]) -> Vec<Item> {
     }
 }
 
+/// Who has the card, by the word that picks them.
+pub(super) fn held_by(card: &CardInfo) -> &str {
+    let assignee = card.assignee.as_ref();
+    assignee.map_or(Choice::Nobody.name(), Actor::name)
+}
+
+/// What the last line of a form says when `who` has the card `number`
+/// already, so that giving it to them changes nothing.
+pub fn has_it(app: &App, number: &str, who: &str) -> Option<String> {
+    let card = app.board.card(number.parse().ok()?)?;
+    let has = if who == Choice::You.name() {
+        "have"
+    } else {
+        "has"
+    };
+    (held_by(card) == who).then(|| format!("assign #{number} · {who} {has} it"))
+}
+
 /// What giving the card `number` to `who` does, for a form's last line:
 /// `assign #63 to lead`, and whether that starts work now or later (spec
 /// §10.1: in Ready another bot starts it, unless what it started goes on).
 pub fn assigning(app: &App, number: &str, who: &str) -> String {
     let card = number.parse().ok().and_then(|n| app.board.card(n));
-    let had = card.is_some_and(|c| match &c.assignee {
-        Some(actor) => actor.name() == who,
-        None => who == Choice::Nobody.name(),
-    });
-    if had {
-        let has = if who == Choice::You.name() {
-            "have"
-        } else {
-            "has"
-        };
-        return format!("assign #{number} · {who} {has} it");
-    }
     let to_bot = app.bots.iter().any(|bot| bot.id == who);
     let starts = card.filter(|c| to_bot && c.column == CardColumn::Ready && !at_work(c));
     let also = match starts.map(|c| c.waits_for.as_slice()) {
@@ -234,7 +240,7 @@ mod tests {
     use crate::tui::keys::KeyMode;
     use crate::tui::keys::tests::{press, type_text, with_bots};
     use crate::tui::view::tests::{flat, screen};
-    use forge_proto::{Actor, CardWorkflowRun, RunStatus, Set, WorkflowStatus};
+    use forge_proto::{CardWorkflowRun, RunStatus, Set, WorkflowStatus};
     use ratatui::crossterm::event::KeyCode;
 
     /// In the chat, with the canvas's board loaded.
@@ -451,12 +457,16 @@ mod tests {
             ("71", "you", "assign #71 to you"),
             ("71", "nobody", "assign #71 to nobody"),
             ("64", "lead", "assign #64 to lead"),
-            // It's theirs already.
+        ] {
+            assert_eq!(assigning(&app, number, who), says);
+            assert_eq!(has_it(&app, number, who), None, "{says}");
+        }
+        for (number, who, says) in [
             ("63", "developer", "assign #63 · developer has it"),
             ("64", "you", "assign #64 · you have it"),
             ("65", "nobody", "assign #65 · nobody has it"),
         ] {
-            assert_eq!(assigning(&app, number, who), says);
+            assert_eq!(has_it(&app, number, who).as_deref(), Some(says));
         }
     }
 

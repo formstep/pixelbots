@@ -91,6 +91,27 @@ pub enum Stage {
     Sent(Box<Request>),
 }
 
+/// The last line: its words, and what `⏎` on it does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Last {
+    /// Something it needs is missing: it goes to that.
+    Needs(String),
+    /// Nothing would change: it closes the form.
+    Same(String),
+    /// It's sent, to do what the words say.
+    Does(String),
+    /// It's sent already.
+    Sent(String),
+}
+
+impl Last {
+    pub fn words(&self) -> &str {
+        match self {
+            Self::Needs(words) | Self::Same(words) | Self::Does(words) | Self::Sent(words) => words,
+        }
+    }
+}
+
 /// What came of a request that a form sent.
 #[derive(Debug, Clone)]
 pub struct Answered {
@@ -285,15 +306,17 @@ impl Form {
         first
     }
 
-    /// The last line's words: what `⏎` on it does with what you filled in,
-    /// or what it would, and what that needs.
-    pub fn act(&self, app: &App, says: &Says) -> String {
+    /// The last line, as what you filled in and the app have it now.
+    pub fn last(&self, app: &App, says: &Says) -> Last {
         let words = self.words();
         let words: Vec<&str> = words.iter().map(String::as_str).collect();
         match (&self.stage, self.needs().as_slice()) {
-            (Stage::Sent(_), _) => says.sent(app, &words, &self.channel),
-            (_, []) => (says.ready)(app, &words, &self.channel),
-            (_, needs) => format!("{} · needs {}", says.act, all_of(needs)),
+            (Stage::Sent(_), _) => Last::Sent(says.sent(app, &words, &self.channel)),
+            (_, []) => match (says.same)(app, &words) {
+                Some(same) => Last::Same(same),
+                None => Last::Does((says.ready)(app, &words, &self.channel)),
+            },
+            (_, needs) => Last::Needs(format!("{} · needs {}", says.act, all_of(needs))),
         }
     }
 

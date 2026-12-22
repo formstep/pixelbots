@@ -1,7 +1,7 @@
 //! What opens a form, what its keys and the mouse do in it, and what comes
 //! of sending it.
 
-use super::{Answered, Field, Filled, Form, Line, Refused, Stage};
+use super::{Answered, Field, Filled, Form, Last, Line, Refused, Stage};
 use crate::tui::app::{App, Effect, Msg, Request};
 use crate::tui::commands::{Arg, Command, Refusal, Says, Takes, Title};
 use crate::tui::composer::Edit;
@@ -172,6 +172,10 @@ impl App {
             form.at = form.line_of(self, at);
             form.refused = Some(Refused::Field(at, why));
             self.dialog = Some(Dialog::Form(form));
+            return Vec::new();
+        }
+        let last = form.command.says().map(|says| form.last(self, says));
+        if let Some(Last::Same(_)) = last {
             return Vec::new();
         }
         match self.run_form(&form) {

@@ -458,7 +458,8 @@ fn what_is_missing_is_asked_for_and_nothing_is_sent() {
 fn the_last_line_says_what_enter_does() {
     let act = |app: &App| {
         let form = form(app);
-        form.act(app, form.command.says().expect("its words"))
+        let last = form.last(app, form.command.says().expect("its words"));
+        last.words().to_string()
     };
     let mut app = writing();
     assert_eq!(act(&app), "make the channel · needs name and bots");
@@ -488,6 +489,22 @@ fn the_last_line_says_what_enter_does() {
     let says = form(&app).command.says().expect("its words");
     let two = (says.ready)(&app, &["lead", "qa"], "ops");
     assert_eq!(two, "add 2 bots to #ops");
+}
+
+/// Where nothing would change, `⏎` closes the form and forged isn't asked:
+/// the line is muted and the footer says so.
+#[test]
+fn a_form_that_changes_nothing_closes_and_sends_nothing() {
+    let mut app = asked("/assign 64");
+    while form(&app).at != Line::Choice(1, "you".into()) {
+        press(&mut app, KeyCode::Down);
+    }
+    press(&mut app, KeyCode::Enter);
+    let shown = screen(&app, 108, 40);
+    assert!(shown.contains("⏎  assign #64 · you have it"), "{shown}");
+    assert!(shown.contains("⏎ close   tab top   esc close"), "{shown}");
+    assert!(send(&mut app).is_empty());
+    assert_eq!((&app.dialog, app.board.awaiting), (&None, None));
 }
 
 /// What forged says, or what's missing, moves nothing else of the form.
