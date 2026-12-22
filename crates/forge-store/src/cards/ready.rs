@@ -164,9 +164,7 @@ pub fn authors(conn: &Connection, number: i64) -> Result<Authors> {
         title: card.created_by.clone(),
         description: card.created_by,
     };
-    let mut stmt = conn.prepare(
-        "SELECT data FROM events WHERE subject = ?1 AND kind = 'card.changed' ORDER BY seq",
-    )?;
+    let mut stmt = conn.prepare(CHANGES)?;
     let rows = stmt.query_map([subject(number)], |r| r.get::<_, String>(0))?;
     for data in rows {
         let data: serde_json::Value = serde_json::from_str(&data?)
@@ -189,6 +187,14 @@ pub fn authors(conn: &Connection, number: i64) -> Result<Authors> {
     }
     Ok(authors)
 }
+
+/// A card's changes, oldest first.
+///
+/// The `+` keeps SQLite from looking the kind up in `events_by_kind`,
+/// which it would prefer and which holds every card's changes: the card's
+/// own events, by `events_by_subject`, are few.
+const CHANGES: &str =
+    "SELECT data FROM events WHERE subject = ?1 AND +kind = 'card.changed' ORDER BY seq";
 
 /// Who a field counts as written by once `by` changed it: a bot's text
 /// stays the bot's until another bot writes it.
@@ -288,6 +294,21 @@ mod tests {
             .unwrap();
         assert_eq!(while_live, []);
         assert_eq!(once_ended, [(1, "developer".to_string())]);
+    }
+
+    /// With every board's changes in the log, a card's are found by the
+    /// card, not by reading every `card.changed` there is.
+    #[tokio::test]
+    async fn a_cards_changes_are_read_by_its_subject() {
+        let (_dir, store) = store().await;
+        let plan: String = store
+            .read(|c| {
+                let sql = format!("EXPLAIN QUERY PLAN {CHANGES}");
+                Ok(c.query_row(&sql, [subject(1)], |r| r.get(3))?)
+            })
+            .await
+            .unwrap();
+        assert!(plan.contains("events_by_subject"), "{plan}");
     }
 
     #[tokio::test]
