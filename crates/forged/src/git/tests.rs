@@ -1,6 +1,6 @@
 use super::*;
 
-mod transports;
+mod transport_tests;
 
 fn value<'a>(env: &'a [(String, String)], key: &str) -> Option<&'a str> {
     let i = env
