@@ -779,7 +779,9 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   optional `program` to `daemon.status`: the path, size and time of the file forged was started
   from). `forge status`, `forge doctor` and the footer (`! another build of Forge runs`) say so until
   forged is restarted.
-- **Spec words for a mention's card** (card #68, developer's and designer's; say yes or reword).
+- **A mention's message stands once, built on card #68, for your review** (`3c492dd`, `3d49cb4`,
+  `32c6df5`; it changes the protocol, 18: a mention's ask may say where its words stand, and 17 is
+  still spoken both ways). Its words for the spec, developer's and designer's (say yes or reword):
   §6.2, after "nothing starts.": "Its card says who mentioned you, where, and how to answer; the
   message stands once, in its channel as the bot wrote it and in Waiting above the card, and `o`
   brings it into view, or opens the card it was written on." §17.2: "`o` opens the channel it arose
