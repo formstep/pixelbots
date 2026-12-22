@@ -1,6 +1,6 @@
 //! `forge status`, `doctor`, `factory …`, `secret …` and `daemon …`.
 
-use crate::launch::{self, Agent, LABEL, running};
+use crate::launch::{self, LABEL};
 use anyhow::Context as _;
 use clap::Subcommand;
 use forge::text::clean;
@@ -315,15 +315,11 @@ pub async fn daemon(command: DaemonCommand) -> anyhow::Result<()> {
             println!("forged {} is running", client.daemon.daemon_version);
         }
         DaemonCommand::Install => {
-            let agent = Agent::of_this_mac()?;
-            if !agent.loaded() {
-                running::end()?;
-            }
-            agent.install()?;
+            launch::install()?;
             println!("✓ forged installed as a login item ({LABEL})");
         }
         DaemonCommand::Uninstall => {
-            Agent::of_this_mac()?.uninstall()?;
+            launch::uninstall()?;
             println!("✓ login item removed");
         }
         DaemonCommand::Stop => {

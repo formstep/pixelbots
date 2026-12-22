@@ -40,7 +40,8 @@ merge into `main` is Onur's.
   `draft/m6` now and then (last at 3ff1316) and keeps M7's entries in its own copies of this file
   and PROGRESS.md: in a conflict on them, take `draft/m6`'s and add M7's entries back.
 - Apart, for Onur's review: `feat/bot-search-edit` (bots' `search_files` and `edit_file`, ADR
-  12) and `feat/unshared-descriptors` (ADR 34's lock, also on `draft/m6` as 28e129e).
+  12), `feat/unshared-descriptors` (ADR 34's lock, also on `draft/m6` as 28e129e), and two that need
+  his yes: `feat/budgets-skip-cached` and `fix/inherited-descriptors`, each one commit on `draft/m6`.
 - Set aside: `feat/update-form` (words for `/update` in the TUI, one work-in-progress commit).
 
 A change Onur asks for lands on the lowest branch it belongs to and is merged forward.
@@ -73,21 +74,21 @@ The loop, per card:
 **Is it ready?** Onur's goal of 2026-12-22: go on until Forge is ready for production, and let a
 Fable agent decide. The judge set the bar at "0.x, ready for Onur's daily use": built from source,
 forged as the login item, bots in the real Claude Code, and README's "Where it stands" saying what
-that is and isn't for. What it asked of the code is built. What's left is Onur's: the first entry
-under "Needs you" in PROGRESS.md.
+that is and isn't for. Its verdict on `candidate/0.1`: ready except for Onur's items, the first entry
+under "Needs you" in PROGRESS.md. Once he's done them, ask it, or another Fable agent, to say so.
 
 Now: no bot works, and the next cards wait for a word to Onur. The bots run on Opus 5.6. Cards that
 change the protocol wait for Onur's review though they're on `draft/m6`: #68 (a mention's message
 stands once), #69 (`/remove-channel`), #74 (the default project) and #81 (a Claude Code that never
-starts). So does ask 313 (#74's spec words). In Backlog: #19 and #20 are Onur's; #77 and #84 are
-flaky tests; #82 is a result above a long list in Settings; #83 has bots search with
-`search_files`, not `grep`; #85 keeps `esc` in Waiting's footer. Ask 256 (designer's #78, an
-easier-to-read chat) was only marked seen: which of its six screens become cards is Onur's to say.
+starts). So does ask 313 (#74's spec words). In Backlog: #19 and #20 are Onur's; #77 is a flaky
+test; #82 is a result above a long list in Settings; #83 has bots search with `search_files`, not
+`grep`; #85 keeps `esc` in Waiting's footer. Ask 256 (designer's #78, an easier-to-read chat) was
+only marked seen: which of its six screens become cards is Onur's to say.
 
 The TUI's look is the operator's, not the bots': Onur asked for it on 2026-12-21, after OpenCode, and
 it's on `draft/m6` from bb0d4ec on. `scripts/tui_pages.sh` draws every screen from the tests'
-fixtures; DESIGN.md has the rules (one margin, solid lines, one lit bar). Left: designer checks the
-board's three boxes (card #80), then #80 goes to Done.
+fixtures; DESIGN.md has the rules (one margin, solid lines, one lit bar). Designer has checked
+all of it; its last two changes to the board's boxes are in.
 
 A new build for the dogfood: merge `draft/m6` into `dogfood-run` and build there, never from
 `draft/m6`, which lacks the bots' search and edit tools. Then, with `env.sh` sourced (without it

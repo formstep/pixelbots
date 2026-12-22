@@ -149,13 +149,16 @@ fn a_new_card_says_what_it_starts() {
             "New card in ready",
             "It starts once you give it to a bot.",
         ),
-        (2, "New card in in progress", NOT_READY),
+        (2, "New card, in progress", NOT_READY),
     ] {
         let mut app = on_board();
         app.board.column = column;
         press(&mut app, KeyCode::Char('a'));
         let head = form(&app).head(&app);
         assert_eq!((head.title.as_str(), head.under.as_str()), (title, under));
+        type_text(&mut app, "quick go");
+        let makes = title.replace("New card", "make the card");
+        assert_eq!(last(&app), Last::Does(makes));
     }
 }
 

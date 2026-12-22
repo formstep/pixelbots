@@ -323,6 +323,8 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   - `forge status | head -1` ends with a "Broken pipe" panic: `println!` to a closed pipe.
   - `synchronous=NORMAL`: a power cut can cost the last few commits, never the database.
   - A factory added while forged runs gets its first daily copy within the hour.
+  - A command that ends by itself may leave a process running, if that holds none of its output
+    (`sh -c 'server > log &'`): nothing stops it later, and the spec doesn't say whether it should.
 - `forge project link` with a wrong folder prints the system's words, `No such file or directory (os
   error 2)`: they're forged's (`rpc/projects.rs`, and a folder that can't be read there too).
   `/link-project` says it in words since 707fafa, as it looks at the folder before it asks forged.
@@ -751,22 +753,32 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 ## Needs you
 
 - **Is Forge "ready"? What only you can do or decide** (your goal of 2026-12-22). The judge you
-  asked for, a Fable agent, measured it against "0.x, ready for your daily use": built from
-  source, forged as your login item, bots in the real Claude Code. Version 1.0 as the spec has it
-  (M7, M8, a signed release) is far off. What it asked of the code is built; these are yours:
-  - **Try the installed Forge once** (about 20 minutes). Tests and trials here never touched your
-    login item, Keychain or data, so nobody has seen these work: `scripts/install.sh` with the login
-    item (tried only without it, from `main`'s build to this one and back); `kill -9` forged and see
-    launchd bring it back; log out and in; `forge daemon stop`, then `forge`; a secret set and
-    deleted, looked up in Keychain Access; the script again after a change, to see whether macOS
-    asks about the Keychain; a notification of an ask; one real run.
-  - **Say which commit is Forge.** It holds changes to the code that limits bots, which only you
-    accept. *Recommended:* take it all as 0.x: `draft/m4-3`, `draft/m5`, `draft/m6`,
-    `feat/bot-search-edit` (ADR 12), with ADRs 10, 13 to 26 and 33 to 35 marked "accepted for 0.x,
-    may change".
-  - **Do budgets count cached input?** Asked further down. *Recommended:* no. As it is, the default
-    run budget is gone after some 15 tool calls and the day's after some four runs.
-  - **The descriptor forged inherits.** Asked further down. *Recommended:* build the fix.
+  asked for, a Fable agent, measures it against "0.x, ready for your daily use": built from source,
+  forged as your login item, bots in the real Claude Code. Version 1.0 as the spec has it (M7, M8, a
+  signed release) is far off. **Its verdict on `candidate/0.1`: ready except for your items.** The
+  first three stand in the way, the fourth can follow:
+  1. **Try the installed Forge once** (about 20 minutes). Tests and trials here never touched your
+     login item, Keychain or data, so nobody has seen these work: `scripts/install.sh` with the login
+     item (tried only without it, from `main`'s build to this one and back); `kill -9` forged and see
+     launchd bring it back; log out and in; `forge daemon stop`, then `forge`; a secret set and
+     deleted, looked up in Keychain Access; the script again after a change, to see whether macOS
+     asks about the Keychain; `scripts/install.sh --back`; a notification of an ask; one real run.
+  2. **Say which commit is Forge.** It holds changes to the code that limits bots, which only you
+     accept. *Recommended:* take `candidate/0.1`: `draft/m4-3`, `draft/m5`, `draft/m6` and
+     `feat/bot-search-edit` (ADR 12) in one, with ADRs 10, 13 to 26 and 33 to 35 marked "accepted for
+     0.x, may change". HANDOFF §2 names the commit that passed `scripts/check.sh`.
+  3. **Do budgets count cached input?** Asked further down, and built on a branch of its own.
+     *Recommended:* no, so merge `feat/budgets-skip-cached`. As it is, the default run budget is gone
+     after some 15 tool calls and the day's after some four runs. Or raise `run_tokens` and
+     `daily_tokens` in your `forge.toml`, and decide later.
+  4. **The descriptor forged inherits.** Told further down, and fixed on a branch of its own.
+     *Recommended:* merge `fix/inherited-descriptors`. A forged that launchd starts most likely
+     inherits none.
+- **A stopped command's leftovers are killed, for your review** (`7cf3a69`; the command runner). A
+  command that was cancelled or ran out of time could leave a process running, if the command
+  itself ended at SIGTERM and what it had started ignored it and held no output. Forge now waits
+  until nobody runs in the command's groups, and kills whoever does after five seconds. Card #84's
+  flaky test was this wait missing.
 - **A run whose Claude Code says nothing waits, built from card #81, for your review** (`a3881fa`
   and the commit after it; it changes how a session starts, `runs/claude.rs`, and the protocol,
   17). After a minute without a word the run is `waiting: start`, you're told in its channel and by
@@ -890,7 +902,8 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   the HTTP client's connections, over TLS.
 
 - **A descriptor forged is given when it starts reaches every program it starts** (found
-  2026-12-20 in the dogfood; say whether I build the fix). ADR 34's lock covers what forged
+  2026-12-20 in the dogfood; fixed on
+  `fix/inherited-descriptors`, 8e0644e, for your review). ADR 34's lock covers what forged
   opens, not what it inherits. `forge` starts forged (`spawn_detached` in
   `crates/forge/src/launch.rs`) with every descriptor the client holds that isn't close-on-exec,
   and nothing in forged closes or marks them, so each command a bot runs gets them too. In the
@@ -900,9 +913,9 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   `check.sh`. A forged that launchd starts as a login item most likely gets none, so this is a
   forged that `forge` starts: with `FORGE_NO_LAUNCHD`, or the next `forge` after
   `forge daemon stop`. The fix changes how forged starts and so what bots' commands get
-  (§22.2): forged marks every descriptor above 2 close-on-exec before anything else, and `forge`
-  starts it with 0–2 only; a test starts forged with an extra pipe and shows a bot's command
-  doesn't get it.
+  (§22.2): forged closes every descriptor above 2 before it opens anything, however it was
+  started. A test starts it with a pipe too many and sees that nobody holds it afterwards; tried
+  with the real `forge` as well, which left a file open to forged before and doesn't now.
 
 - **Settings, redesigned on card #73 and built on card #71** (spec §17; say yes or reword).
   You asked for `⏎` in place of `space`, a page you can understand, and one layout. Designer's
@@ -1516,8 +1529,10 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   which is most of a long run (card #1: 1.59M in, 18k out). The spec's data model keeps
   `tokens_cached` apart from `tokens_in` but doesn't say which a budget counts. Suggestion:
   keep cache reads in `tokens_cached` and count input, cache writes and output against
-  budgets, showing cached tokens beside them. It changes `runs/claude.rs` (§22.2), so it waits
-  for you.
+  budgets. It changes `runs/claude.rs` (§22.2), so it waits for you, built, on
+  `feat/budgets-skip-cached` (0f3c043). In forge-dev's own Forge 63 of 126 runs went past
+  400,000 tokens as they're counted now, and 6 would without cache reads. Showing cached tokens
+  beside the others isn't built.
 
 - **Should the starter bots read the project without asking?** `forge factory init` writes bots
   with no `[permissions]`, so every new run asks before its first read (the newcomer trials:

@@ -211,7 +211,7 @@ pub(super) fn footer(frame: &mut Frame<'_>, app: &App, t: &Theme, rule: Rect, li
         width.saturating_sub(state + 2 * MARGIN + BETWEEN)
     };
     // Some keys can go before the state shrinks to a word; the rest can't.
-    let stays = |hint: &&Hint| goes(hint) != Goes::First;
+    let stays = |hint: &&Hint| goes(app, hint) != Goes::First;
     let unsaid: Vec<&Hint> = hints.iter().filter(stays).collect();
     let unsaid = needs(&unsaid);
     let needed = [
@@ -229,7 +229,7 @@ pub(super) fn footer(frame: &mut Frame<'_>, app: &App, t: &Theme, rule: Rect, li
     let room = room_beside(&state);
     match note {
         Some(note) => spans.push(Span::styled(tail_cut(&note, room), t.text)),
-        None => spans.extend(fit_hints(&hints, room, t)),
+        None => spans.extend(fit_hints(app, &hints, room, t)),
     }
     let used: usize = spans.iter().map(Span::width).sum();
     let gap = width.saturating_sub(used + state_width + MARGIN).max(1);
@@ -323,6 +323,12 @@ fn service(app: &App, t: &Theme, words: Words) -> Vec<Span<'static>> {
             "× off",
             t.bad,
         ),
+        Connection::AnotherVersion => by(
+            "! another version of Forge runs · open it again",
+            "! another version of Forge runs",
+            "! open it again",
+            t.bad,
+        ),
         Connection::NoFactory => one("○ no factory yet", t.muted),
         Connection::Refused(_) => one("× no factory open", t.bad),
     }
@@ -337,11 +343,11 @@ fn hints_width(hints: &[&Hint]) -> usize {
 /// The hints that fit in `room` columns, from the left: each key in the
 /// text color, what it does muted. If they don't all fit, the ones said
 /// elsewhere go first, as [`goes`] has it, then the last ones.
-fn fit_hints(hints: &[Hint], room: usize, t: &Theme) -> Vec<Span<'static>> {
+fn fit_hints(app: &App, hints: &[Hint], room: usize, t: &Theme) -> Vec<Span<'static>> {
     let mut kept: Vec<&Hint> = hints.iter().collect();
     for when in [Goes::First, Goes::Next] {
         while hints_width(&kept) > room
-            && let Some(spare) = kept.iter().rposition(|hint| goes(hint) == when)
+            && let Some(spare) = kept.iter().rposition(|hint| goes(app, hint) == when)
         {
             kept.remove(spare);
         }
