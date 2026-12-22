@@ -331,6 +331,7 @@ mod tests {
     #[test]
     fn a_text_is_cut_into_stretches_with_nothing_lost() {
         assert_eq!(cut("", 4), [""]);
+        assert_eq!(cut("", 3), [""]);
         assert_eq!(cut("abcd", 4), ["abcd"]);
         assert_eq!(cut("abcde", 4), ["abcd", "e"]);
         assert_eq!(cut("ab  cdefg", 4), ["ab  ", "cdef", "g"]);
