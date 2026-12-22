@@ -85,9 +85,11 @@ do there, in order:
 1. Have designer look at what was built, then move #79 to Done (and #78, once ask 256 is answered).
    The warnings for a memory, a secret's value and a server (5c88bda) have the operator's words:
    its sketch only says they should be warnings.
-2. Merge `draft/m6` into `dogfood-run` and put a release build in `bin/`: what runs there has none
-   of the look, the mouse, copying or the forms. The mouse is also off in that `home/tui.toml`;
-   `/mouse` turns it on. #113 has uncommitted work in that checkout, so this waits for ask 258.
+2. Merge `draft/m6` into `dogfood-run` and put a release build of both in `bin/`. #113 has
+   uncommitted work in that checkout, so this waits for ask 258. `bin/forge` alone is from
+   `draft/m6` already (3fd668c, 2026-12-22; `forged` hadn't changed since), so Onur's TUI has the
+   look, the mouse, copying and the forms, and `home/tui.toml` has the mouse on: off, the terminal
+   turns the wheel into arrow keys, which switch bots.
 3. The board's `a`, `e` and `@` in the box, all three at once, once designer has sketched them.
    Its answer on card #79 says yes to each and leaves open: `a` makes the card in the column you're
    on, and one made in Ready may start work, while `/new-card`'s form says it goes to Backlog and
