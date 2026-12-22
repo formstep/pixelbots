@@ -449,3 +449,36 @@ fn ours<'a>(all: &'a BTreeMap<Slug, Automation>, read: &'a Read) -> impl Iterato
 fn in_full(commit: &str) -> bool {
     matches!(commit.len(), 40 | 64) && commit.bytes().all(|b| b.is_ascii_hexdigit())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An update goes by a template's entry in `forge.lock`, and refuses one
+    /// that has none: a folder without its entry isn't sent to one.
+    #[test]
+    fn a_template_there_without_its_entry_isnt_sent_to_an_update_that_refuses_it() {
+        let factory = tempfile::tempdir().expect("a factory");
+        let root = factory.path();
+        let why = || installed(root, "retro").expect("it's read");
+        assert_eq!(why(), None);
+
+        forge_testkit::write(root, "templates/retro/template.toml", "");
+        let left = why().expect("something has its folder");
+        assert!(left.contains("forge.lock has no entry for it"), "{left}");
+        assert!(left.contains("remove templates/retro"), "{left}");
+        assert!(!left.contains("forge template update"), "{left}");
+
+        let mut lock = ForgeLock::default();
+        lock.templates.push(Locked {
+            name: Slug::new("retro").expect("a name"),
+            url: "https://example.com/retro".into(),
+            folder: String::new(),
+            commit: "a".repeat(40),
+            files: BTreeMap::new(),
+        });
+        forge_testkit::write(root, template::LOCK, &lock.to_toml());
+        let pinned = why().expect("it's installed");
+        assert!(pinned.contains("`forge template update retro`"), "{pinned}");
+    }
+}
