@@ -25,7 +25,7 @@ use forge_core::config::{Factory, is_guarded};
 use forge_core::template::update::{Changed, sort, update_digest};
 use forge_core::template::{self, Locked, check_at};
 use forge_proto::{
-    ChangedBy, TemplateBotChange, TemplateChange, TemplateUpdate, TemplateUpdateParams, code,
+    ChangedBy, TemplateBotChange, TemplateChange, TemplateUpdate, TemplateUpdateParams,
 };
 use forge_store::automations;
 use std::collections::{BTreeMap, BTreeSet};
@@ -96,13 +96,10 @@ pub async fn update(daemon: &Daemon, p: TemplateUpdateParams) -> Result<Template
         .get(&name)
         .cloned()
         .ok_or_else(|| {
-            Failure::new(
-                code::NOT_FOUND,
-                format!(
-                    "template `{}` isn't installed: forge.lock has no entry for it",
-                    p.name
-                ),
-            )
+            Failure::not_found(format!(
+                "template `{}` isn't installed: forge.lock has no entry for it",
+                p.name
+            ))
         })?;
     let at = applying
         .as_ref()

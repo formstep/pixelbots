@@ -76,17 +76,7 @@ pub async fn change<T>(
     let (text, answer) = edit(was.as_deref().unwrap_or_default(), &loaded.factory)?;
 
     let (root, key, new) = (host.path.clone(), rel.to_string(), text.clone());
-    blocking(rel, move || {
-        // Yours, made outside Forge since it was read, isn't written over:
-        // it was never asked about.
-        if read(&root, &key)? != was {
-            return Err(Failure::conflict(format!(
-                "{key} was changed outside Forge just now; try again"
-            )));
-        }
-        rewrite(&root, &key, &new)
-    })
-    .await?;
+    blocking(rel, move || rewrite_from(&root, &key, was.as_deref(), &new)).await?;
     let changed = [(rel.to_string(), text)];
     // Written first: if forged stops before the trust, the next load asks
     // you about Forge's own text, never applies one unseen; a load in
@@ -426,6 +416,23 @@ pub(super) fn rewrite(root: &Path, rel: &str, text: &str) -> Result<(), Failure>
     opened(root, folder, rel)?
         .replace(name, text.as_bytes())
         .map_err(|e| unwritten(rel, &e))
+}
+
+/// [`rewrite`] the file `rel`, read as `was`, with `text`. Yours, made
+/// outside Forge since it was read, isn't written over: it was never asked
+/// about.
+pub(super) fn rewrite_from(
+    root: &Path,
+    rel: &str,
+    was: Option<&str>,
+    text: &str,
+) -> Result<(), Failure> {
+    if read(root, rel)?.as_deref() != was {
+        return Err(Failure::conflict(format!(
+            "{rel} was changed outside Forge just now; try again"
+        )));
+    }
+    rewrite(root, rel, text)
 }
 
 /// Make the file `rel` with `text`, its folders with it if they're missing;
