@@ -283,6 +283,7 @@ async fn your_handle_outlives_a_new_factory_and_a_restart() {
         )
         .await
         .expect("factory.init");
+    assert_eq!(handle(&client).await.as_deref(), Some("onur"));
     d.restart().await;
     let client = d.client().await;
     assert_eq!(handle(&client).await.as_deref(), Some("onur"));

@@ -2,7 +2,7 @@
 //! suggested from what your project's folder holds, read only with your OK,
 //! and the ones you pick are written into the factory as its own.
 
-use crate::harness::{Daemon, approvals, channels, git, post, rpc};
+use crate::harness::{Daemon, approvals, channels, git, history, post, rpc};
 use forge_proto::{
     Ask, BotInfo, FactoryParams, StarterAddParams, StarterAdded, StarterSuggestParams,
     StarterSuggestions, code, method,
@@ -344,4 +344,9 @@ async fn a_message_with_no_bots_to_read_it_starts_nothing() {
     let posted = post(&client, "all", "@developer hello?").await;
     assert!(posted.runs.is_empty(), "{posted:?}");
     assert_eq!(posted.unknown_mentions, ["developer"]);
+    let kept = history(&client, "all").await;
+    assert!(
+        kept.iter().any(|m| m.text == "@developer hello?"),
+        "{kept:?}"
+    );
 }
