@@ -9,17 +9,28 @@
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
 use crate::platform::login_env;
+use crate::platform::sandbox::walled;
 use forge_core::redact::Redactor;
 use serde_json::{Map, Value};
 use std::borrow::Cow;
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 /// The most of a `.env` file read for its values.
 const MAX_DOTENV: u64 = 256 * 1024;
 
 /// A redactor for a run working in `root`, or for text about no project.
+/// A run in a copy of a commit has no `.env` that Git ignores beside it,
+/// but its commands can read your checkout's: those values too.
 pub async fn redactor(daemon: &Daemon, root: Option<&Path>) -> Redactor {
-    with_dotenv(daemon, root.map(Path::to_path_buf).into_iter().collect()).await
+    let mut roots: Vec<PathBuf> = root.map(Path::to_path_buf).into_iter().collect();
+    if let Some(repo) = root.and_then(walled::shared) {
+        let linked = daemon.hosts().into_iter().flat_map(|h| h.local.projects());
+        let shares =
+            |at: &PathBuf| root != Some(at.as_path()) && walled::shared(at).as_ref() == Some(&repo);
+        roots.extend(linked.map(|p| p.path).filter(shares));
+    }
+    with_dotenv(daemon, roots).await
 }
 
 /// A redactor for text about any project of the factory, such as a bot's
@@ -137,36 +148,52 @@ fn dotenv_values(root: &Path) -> Vec<String> {
             .to_str()
             .is_some_and(|n| n == ".env" || n.starts_with(".env."));
         // Through a symlink too: `cat .env` reads what it points to.
-        let small_file =
-            std::fs::metadata(entry.path()).is_ok_and(|m| m.is_file() && m.len() <= MAX_DOTENV);
-        if !is_dotenv || !small_file {
+        if !is_dotenv || !std::fs::metadata(entry.path()).is_ok_and(|m| m.is_file()) {
             continue;
         }
-        if let Ok(text) = std::fs::read_to_string(entry.path()) {
-            values.extend(parse_dotenv(&text));
+        let mut bytes = Vec::new();
+        let read = std::fs::File::open(entry.path())
+            .and_then(|file| file.take(MAX_DOTENV).read_to_end(&mut bytes));
+        if read.is_ok() {
+            // A command's output has the same mark for a byte that isn't text.
+            values.extend(parse_dotenv(&String::from_utf8_lossy(&bytes)));
         }
     }
     values
 }
 
-/// `KEY=value` lines, with `export`, quotes and comments handled.
+/// `KEY=value` lines, with `export`, quotes and comments handled. Each line
+/// of a quoted value of several is a value: a command may print one alone.
 fn parse_dotenv(text: &str) -> Vec<String> {
-    text.lines()
-        .filter_map(|line| {
-            let line = line.trim();
-            let line = line.strip_prefix("export ").unwrap_or(line);
-            if line.starts_with('#') {
-                return None;
-            }
-            let (_, value) = line.split_once('=')?;
-            let value = value.trim();
-            let value = match value.chars().next() {
-                Some(q @ ('"' | '\'')) => value[1..].split(q).next().unwrap_or(""),
-                _ => value.split(" #").next().unwrap_or(value).trim(),
-            };
-            (!value.is_empty()).then(|| value.to_string())
-        })
-        .collect()
+    let mut values = Vec::new();
+    let mut lines = text.lines();
+    while let Some(line) = lines.next() {
+        let line = line.trim();
+        let line = line.strip_prefix("export ").unwrap_or(line);
+        let Some((_, value)) = line.split_once('=').filter(|_| !line.starts_with('#')) else {
+            continue;
+        };
+        let value = value.trim();
+        let Some(quote) = value.chars().next().filter(|c| matches!(c, '"' | '\'')) else {
+            values.push(value.split(" #").next().unwrap_or(value).trim());
+            continue;
+        };
+        let value = &value[1..];
+        if let Some((value, _)) = value.split_once(quote) {
+            values.push(value);
+            continue;
+        }
+        values.push(value);
+        // The lines up to the one that closes it, if one does. They're read
+        // on their own too: a quote left open hides no value after it.
+        let mut rest = lines.clone();
+        if let Some(last) = rest.clone().position(|l| l.contains(quote)) {
+            values.extend(rest.by_ref().take(last));
+            values.extend(rest.next().and_then(|l| l.split(quote).next()));
+        }
+    }
+    let values = values.into_iter().map(str::trim).filter(|v| !v.is_empty());
+    values.map(String::from).collect()
 }
 
 #[cfg(test)]
@@ -184,6 +211,22 @@ mod tests {
                 "quoted value 2",
                 "single-3",
                 "bare-value-4"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_quoted_value_of_several_lines_is_each_of_them() {
+        let text = "KEY='{\n  \"private\": \"line-two\",\n  end-of-it' # note\nB=\"left open\n\
+                    C=still-read\n";
+        assert_eq!(
+            parse_dotenv(text),
+            [
+                "{",
+                "\"private\": \"line-two\",",
+                "end-of-it",
+                "left open",
+                "still-read"
             ]
         );
     }
@@ -235,6 +278,22 @@ mod tests {
         let mut found = dotenv_values(dir.path());
         found.sort();
         assert_eq!(found, ["from-dot-env", "from-env-local"]);
+    }
+
+    /// One bad byte, or a file too big to read whole, hides no value it has.
+    #[test]
+    fn a_dotenv_that_isnt_plain_text_or_is_big_gives_its_values() {
+        let dir = tempfile::tempdir().unwrap();
+        let latin = b"# caf\xe9\nA=beside-a-bad-byte\nB=b\xe9ta-value\n";
+        std::fs::write(dir.path().join(".env"), latin).unwrap();
+        let big = format!("C=before-the-rest\n#{}\n", "x".repeat(300 * 1024));
+        forge_testkit::write(dir.path(), ".env.local", &big);
+        let mut found = dotenv_values(dir.path());
+        found.sort();
+        assert_eq!(
+            found,
+            ["before-the-rest", "beside-a-bad-byte", "b\u{fffd}ta-value"]
+        );
     }
 
     #[test]
