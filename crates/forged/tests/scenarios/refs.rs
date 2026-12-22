@@ -3,9 +3,8 @@
 //! config, and the reflog entries a config can't have `gc` expire.
 
 use crate::git::{GIT_OPEN, GitServer, repo};
-use crate::harness::{Daemon, bot_toml, command, git, last_results, run_to_end};
+use crate::harness::{Daemon, bot_toml, command, git, last_results, run_to_end, snapshots};
 use forge_llm::FakeTurn;
-use forge_proto::{GitSnapshotsParams, SnapshotInfo, method};
 use std::path::Path;
 
 /// A commit only the ref made for it will reach: no reflog holds it.
@@ -106,16 +105,7 @@ async fn a_fetch_that_moves_tags_by_force_keeps_their_commits() {
         assert_eq!(now, main, "{tag} was moved: {results:#?}");
         assert!(kept(&root, commit), "{tag}'s commit is gone: {results:#?}");
     }
-    let snaps: Vec<SnapshotInfo> = client
-        .call(
-            method::GIT_SNAPSHOTS,
-            GitSnapshotsParams {
-                factory: None,
-                limit: 10,
-            },
-        )
-        .await
-        .unwrap();
+    let snaps = snapshots(&client).await;
     let kinds: Vec<&str> = snaps.iter().map(|s| s.kind.as_str()).collect();
     assert_eq!(kinds, ["delete_ref"; 4]);
 }

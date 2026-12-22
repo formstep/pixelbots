@@ -592,14 +592,7 @@ async fn a_session_that_dies_while_you_decide_goes_on_in_a_new_one() {
         .status()
         .unwrap();
     assert!(killed.success());
-    // forged sees it's gone: the session's config is removed.
-    tokio::time::timeout(Duration::from_secs(10), async {
-        while dir.join("mcp.json").exists() {
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-    })
-    .await
-    .expect("forged sees the session end");
+    crate::held::session_gone(&dir).await;
     let waiting = run_detail(&client, 1).await;
     assert_eq!(
         waiting.run.status,

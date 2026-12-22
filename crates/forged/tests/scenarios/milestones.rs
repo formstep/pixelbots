@@ -2,14 +2,13 @@
 //! through the client.
 
 use crate::harness::{
-    Daemon, all_approvals, bot_toml, command, git, next_ask_of, run_answering, run_to_end,
-    tool_results, trust,
+    Daemon, all_approvals, bot_toml, command, git, next_ask_of, restore, run_answering, run_to_end,
+    snapshots, tool_results, trust,
 };
 use forge_llm::FakeTurn;
 use forge_proto::{
-    ApprovalKind, Ask, FactoryParams, FactorySummary, GitRestoreParams, GitSnapshotsParams,
-    GrantScope, HistoryParams, MessageInfo, RestoreResult, SecretSetParams, SnapshotInfo,
-    SnapshotKind, method,
+    ApprovalKind, Ask, FactoryParams, FactorySummary, GrantScope, HistoryParams, MessageInfo,
+    SecretSetParams, SnapshotKind, method,
 };
 use serde_json::json;
 use std::os::unix::fs::PermissionsExt;
@@ -170,27 +169,9 @@ async fn m1_bots_change_code_safely() {
     assert_eq!(read(&root.join("src/lib.rs")), FAILING, "the reset ran");
 
     // You restore it.
-    let snaps: Vec<SnapshotInfo> = client
-        .call(
-            method::GIT_SNAPSHOTS,
-            GitSnapshotsParams {
-                factory: None,
-                limit: 10,
-            },
-        )
-        .await
-        .expect("git.snapshots");
+    let snaps = snapshots(&client).await;
     assert_eq!(snaps[0].kind, SnapshotKind::ResetHard);
-    let _: RestoreResult = client
-        .call(
-            method::GIT_RESTORE,
-            GitRestoreParams {
-                factory: None,
-                id: snaps[0].id,
-            },
-        )
-        .await
-        .expect("git.restore");
+    restore(&client, snaps[0].id).await.expect("git.restore");
     assert_eq!(read(&root.join("src/lib.rs")), FIXED, "the fix is back");
 
     // Once you confirm the edit, it applies.

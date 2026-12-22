@@ -28,16 +28,6 @@ async fn control(
     })
 }
 
-/// Wait for run `number` to complete.
-async fn completed(client: &Client, number: u64) {
-    let waited = tokio::time::timeout(harness::WAIT, async {
-        while harness::run_detail(client, number).await.run.status != RunStatus::Completed {
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-        }
-    });
-    waited.await.expect("it completes");
-}
-
 /// The plan step's run asks before its command, so the run is under way
 /// while you act on its workflow run.
 fn asks_first() -> [FakeTurn; 4] {
@@ -83,7 +73,7 @@ async fn you_pause_and_resume_a_workflow_run() {
     harness::resolve(&client, asked, GrantScope::Once, None)
         .await
         .expect("allowed once");
-    completed(&client, 1).await;
+    harness::event(&mut notes, "run.completed", "run:1").await;
     tokio::time::sleep(MANY_LOOKS).await;
     let held = get(&client, n).await;
     assert_eq!(held.status, WorkflowStatus::Paused);
