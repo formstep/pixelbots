@@ -13,16 +13,21 @@ mod options;
 mod refname;
 mod refusals;
 mod saved;
+mod strategy;
+mod unforced;
 
 use args::{Args, Kind, Positionals, Refused, Sub, is_url};
 use destructive::{at_risk, destructive, lists_only};
 pub use fetch::Fetch;
 pub use refname::RefName;
+pub use refusals::publishes_snapshots;
 use refusals::{
     loses_unrecoverably, may_touch_forge_refs, names_outside, pushes_to_itself, ref_not_ascii,
-    refused_command, remote_helper, strategy_not_gits,
+    refused_command, remote_helper,
 };
 pub use saved::Saved;
+pub use strategy::{merge_options_fit, only_gits};
+pub use unforced::Unforced;
 
 str_enum!(
     /// What a git command needs permission for (`git = { read, write, push }`).
@@ -45,7 +50,8 @@ str_enum!(
         /// `checkout -- <paths>`, `checkout .`, `restore <paths>`, `mv -f`:
         /// discards edits.
         DiscardChanges => "discard_changes",
-        /// `push --force` or a `+refspec`: can drop commits on the remote.
+        /// `push --force`, a `+refspec`, or a push that deletes a branch
+        /// there: can drop commits on the remote.
         ForcePush => "force_push",
         /// `branch -D`, or `branch -M`/`-C` onto a branch that exists:
         /// deletes an unmerged branch, with its reflog.
@@ -158,6 +164,9 @@ pub struct GitCommand {
     /// For a command that fetches or prunes: what it does with the
     /// refspecs in your config, which the daemon checks before it runs.
     pub fetch: Option<Fetch>,
+    /// What it takes from your config whatever settings are forced: the
+    /// daemon refuses it where that's a program.
+    pub unforced: Option<Unforced>,
     /// It may talk to another repository (`push`, `fetch`, `pull`,
     /// `clone`, `submodule`, and `remote` but to list or read a URL): what
     /// it asks for or sends goes outside, so a tainted run asks first
@@ -227,6 +236,23 @@ pub enum GitRefusal {
          `http://` or `git://`, or as `user@host:path`"
     )]
     RemoteHelper(String, String),
+    #[error(
+        "`{0}` is refused: `pull.twohead` in your git config names a merge strategy \
+         that isn't git's own, a program git would start; name one of git's, as in \
+         `--strategy ort`"
+    )]
+    ConfigStrategy(String),
+    #[error(
+        "`{0}` is refused: `gc.recentObjectsHook` in your git config names a program \
+         git would start"
+    )]
+    ConfigHook(String),
+    #[error(
+        "`{0}` is refused: a remote's `push` in your git config makes it push \
+         `refs/forge/`, which holds Forge's snapshots; name what to push, as in \
+         `git push origin main`"
+    )]
+    ConfigPublishes(String),
 }
 
 /// Whether a command runs git: `git` or one of git's own `git-<command>`
@@ -324,7 +350,7 @@ pub fn classify(argv: &[String]) -> Result<GitCommand, GitRefusal> {
     if let Some(form) = loses_unrecoverably(sub, &given) {
         return Err(GitRefusal::Unrecoverable(form));
     }
-    if let Some(form) = strategy_not_gits(sub, &given) {
+    if let Some(form) = strategy::not_gits(sub, &given) {
         return Err(GitRefusal::RunsPrograms(form));
     }
     let Some(found) = found else {
@@ -361,6 +387,7 @@ pub fn classify(argv: &[String]) -> Result<GitCommand, GitRefusal> {
         repositories,
         unknown: given.unknown.map(String::from),
         fetch: fetch::fetch(sub, &given),
+        unforced: unforced::unforced(sub, &given),
         reaches_out: reaches_out(sub, &given),
     })
 }

@@ -5,8 +5,13 @@
 //! symlinks, Unicode the file system ignores). Asking after opening can't:
 //! the answer is the file the descriptor refers to.
 
+use nix::errno::Errno;
+use nix::fcntl::{OFlag, openat};
+use nix::sys::stat::Mode;
+use std::ffi::OsStr;
 use std::fs::{File, OpenOptions};
 use std::io;
+use std::os::fd::BorrowedFd;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
@@ -28,14 +33,14 @@ pub fn of(file: &File) -> io::Result<PathBuf> {
 /// Never through a final symlink, and never waiting: opening a pipe for
 /// reading would wait for a writer forever, out of reach of a run's stop.
 fn flags() -> i32 {
-    (nix::fcntl::OFlag::O_NOFOLLOW | nix::fcntl::OFlag::O_NONBLOCK).bits()
+    (OFlag::O_NOFOLLOW | OFlag::O_NONBLOCK).bits()
 }
 
 /// A file or folder opened without waiting is usable only if it is one:
 /// a pipe, socket or device is refused (`ErrorKind::InvalidInput`). The
 /// file then blocks as usual.
 fn plain(file: File) -> io::Result<File> {
-    use nix::fcntl::{FcntlArg, OFlag, fcntl};
+    use nix::fcntl::{FcntlArg, fcntl};
     let kind = file.metadata()?.file_type();
     if !(kind.is_file() || kind.is_dir()) {
         return Err(io::Error::new(
@@ -60,25 +65,22 @@ pub fn open_read(path: &Path) -> io::Result<File> {
     )
 }
 
-/// Open a file for reading and writing, creating it if needed (mode 0644
-/// before umask). Nothing is truncated: the caller checks where the file
-/// really is, and what it holds, before changing it. A symlink as the last
-/// component is refused.
-pub fn open_rw(path: &Path) -> io::Result<File> {
-    plain(
-        OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .mode(0o644)
-            .custom_flags(flags())
-            .open(path)?,
-    )
+/// Open the file `name` in the folder `parent` for reading and writing, and
+/// whether this made it (mode 0644 before umask). Nothing is truncated: the
+/// caller checks where the file really is, and what it holds, before
+/// changing it. A symlink is refused.
+pub fn open_rw_in(parent: BorrowedFd<'_>, name: &OsStr) -> io::Result<(File, bool)> {
+    let flags = OFlag::from_bits_retain(flags()) | OFlag::O_RDWR | OFlag::O_CLOEXEC;
+    let new = flags | OFlag::O_CREAT | OFlag::O_EXCL;
+    let (file, made) = match openat(parent, name, new, Mode::from_bits_truncate(0o644)) {
+        Err(Errno::EEXIST) => (openat(parent, name, flags, Mode::empty())?, false),
+        opened => (opened?, true),
+    };
+    Ok((plain(file.into())?, made))
 }
 
 /// Open a file that's there for reading and writing, never making one.
-/// Otherwise as [`open_rw`].
+/// Otherwise as [`open_rw_in`].
 pub fn open_existing_rw(path: &Path) -> io::Result<File> {
     plain(
         OpenOptions::new()
@@ -91,7 +93,7 @@ pub fn open_existing_rw(path: &Path) -> io::Result<File> {
 
 /// Make every write to `file` go to its end (`O_APPEND`), as `>>` does.
 pub fn set_append(file: &File) -> io::Result<()> {
-    use nix::fcntl::{FcntlArg, OFlag, fcntl};
+    use nix::fcntl::{FcntlArg, fcntl};
     let flags = OFlag::from_bits_truncate(fcntl(file, FcntlArg::F_GETFL)?);
     fcntl(file, FcntlArg::F_SETFL(flags | OFlag::O_APPEND))?;
     Ok(())
@@ -100,6 +102,13 @@ pub fn set_append(file: &File) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::fd::AsFd;
+
+    /// The file at `path` opened to write it.
+    fn open_rw(path: &Path) -> io::Result<(File, bool)> {
+        let folder = File::open(path.parent().unwrap())?;
+        open_rw_in(folder.as_fd(), path.file_name().unwrap())
+    }
 
     #[test]
     fn reports_where_a_file_really_is() {
@@ -134,7 +143,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let pipe = dir.path().join("out.pipe");
         nix::unistd::mkfifo(&pipe, nix::sys::stat::Mode::S_IRWXU).unwrap();
-        for opened in [open_read(&pipe), open_rw(&pipe)] {
+        for opened in [open_read(&pipe), open_rw(&pipe).map(|(file, _)| file)] {
             assert_eq!(
                 opened.unwrap_err().kind(),
                 io::ErrorKind::InvalidInput,
@@ -147,8 +156,9 @@ mod tests {
     fn opening_for_writing_keeps_the_contents() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("a.txt");
+        assert!(open_rw(&path).unwrap().1, "made");
         std::fs::write(&path, "keep").unwrap();
-        drop(open_rw(&path).unwrap());
+        assert!(!open_rw(&path).unwrap().1, "there already");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "keep");
     }
 }

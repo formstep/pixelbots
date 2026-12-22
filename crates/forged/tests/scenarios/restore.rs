@@ -3,10 +3,13 @@
 //! restore goes on.
 
 use crate::git::{GIT_OPEN, read, repo};
-use crate::harness::{Daemon, bot_toml, command, git, restore, run_to_end, snapshots};
+use crate::harness::{
+    Daemon, bot_toml, command, event, git, next_ask, post, resolve, restore, run_to_end, snapshots,
+};
 use crate::refs::kept;
 use forge_llm::FakeTurn;
-use forge_proto::code;
+use forge_proto::{GrantScope, ProjectInfo, code, method};
+use serde_json::json;
 use std::path::Path;
 
 fn two_stashes(dir: &Path) -> [String; 2] {
@@ -112,6 +115,62 @@ async fn a_restore_checks_first_and_records_what_was_there_first() {
     forge_testkit::write(&root, "a.txt", "changed since\n");
     restore(&client, listed[0].id).await.unwrap();
     assert_eq!(read(&root.join("a.txt")), "yours now\n");
+}
+
+/// Two projects may be folders of one repository, or two worktrees of it:
+/// while a run works in one, what a run lost in the other isn't put back,
+/// which would change its files, or the branch it's on, under it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restore_waits_for_a_run_in_the_same_repository() {
+    for worktree in [false, true] {
+        let d = Daemon::start_with(
+            [
+                command("git reset --hard"),
+                FakeTurn::text("Done."),
+                command("echo waiting"),
+                FakeTurn::text("Waited."),
+            ],
+            |f| bot_toml(f, "developer", GIT_OPEN),
+        )
+        .await;
+        let dir = tempfile::tempdir().unwrap();
+        let top = dir.path().join("top");
+        for folder in ["app", "web"] {
+            forge_testkit::write(&top.join(folder), "b.txt", "one\n");
+        }
+        repo(&top);
+        git(&top, &["add", "."]);
+        git(&top, &["commit", "-qm", "two"]);
+        let web = if worktree {
+            git(&top, &["worktree", "add", "-q", "../web"]);
+            dir.path().join("web")
+        } else {
+            top.join("web")
+        };
+        forge_testkit::write(&top.join("app"), "b.txt", "an edit\n");
+        let app = d.link(&top.join("app")).await;
+        let (client, mut notes) = d.watcher().await;
+        run_to_end(&client, &mut notes, "@developer reset", "completed").await;
+        let snaps = snapshots(&client).await;
+
+        let link = json!({ "project": "web", "path": web.display().to_string() });
+        let _: ProjectInfo = client.call(method::PROJECT_LINK, link).await.unwrap();
+        let web = json!({ "project": "web" });
+        let _: ProjectInfo = client.call(method::PROJECT_DEFAULT, web).await.unwrap();
+        post(&client, "all", "@developer wait").await;
+        let asked = next_ask(&mut notes).await;
+        let refused = restore(&client, snaps[0].id).await.unwrap_err();
+        let said = "run 2 is working in this repository, in the project `web`; wait for it";
+        assert!(refused.to_string().contains(said), "{refused}");
+        assert_eq!(read(&app.join("b.txt")), "one\n", "untouched");
+
+        resolve(&client, asked, GrantScope::Deny, None)
+            .await
+            .expect("denied");
+        event(&mut notes, "run.completed", "run:2").await;
+        restore(&client, snaps[0].id).await.unwrap();
+        assert_eq!(read(&app.join("b.txt")), "an edit\n");
+    }
 }
 
 /// A repo whose `main` and `topic` each changed `a.txt` their own way,

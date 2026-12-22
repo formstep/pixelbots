@@ -5,7 +5,7 @@
 use nix::dir::{Dir, Type};
 use nix::errno::Errno;
 use nix::fcntl::{OFlag, open, openat, renameat};
-use nix::sys::stat::{FchmodatFlags, Mode, fchmod, fchmodat, fstat};
+use nix::sys::stat::{FchmodatFlags, Mode, fchmod, fchmodat, fstat, mkdirat};
 use nix::unistd::{UnlinkatFlags, unlinkat};
 use std::ffi::{OsStr, OsString};
 use std::io::Read as _;
@@ -33,6 +33,29 @@ pub fn folder(path: &Path) -> Result<OwnedFd, Errno> {
             return Err(Errno::EINVAL);
         };
         at = openat(at.as_fd(), part, FOLDER, Mode::empty())?;
+    }
+    Ok(at)
+}
+
+/// The folder `inside` of the folder `top`, an absolute path, with those
+/// that aren't there made: opened from `top` a folder at a time, so nothing
+/// is made where a link on the way leads.
+pub fn made(top: &Path, inside: &Path) -> Result<OwnedFd, Errno> {
+    let mut at = open(top, FOLDER, Mode::empty())?;
+    for part in inside.components() {
+        let Component::Normal(part) = part else {
+            return Err(Errno::EINVAL);
+        };
+        at = match inner(at.as_fd(), part) {
+            Err(Errno::ENOENT) => {
+                match mkdirat(at.as_fd(), part, Mode::from_bits_truncate(0o777)) {
+                    // Made by another meanwhile.
+                    Ok(()) | Err(Errno::EEXIST) => inner(at.as_fd(), part)?,
+                    Err(e) => return Err(e),
+                }
+            }
+            opened => opened?,
+        };
     }
     Ok(at)
 }

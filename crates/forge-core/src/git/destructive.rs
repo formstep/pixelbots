@@ -71,13 +71,7 @@ pub(super) fn destructive(sub: &str, args: &Args<'_>) -> Option<Destructive> {
         "read-tree" if has("reset") && args.has_short('u') => Some(Destructive::DiscardChanges),
         // The index only if git takes `--staged` as given.
         "restore" if !args.has("staged") || has("worktree") => Some(Destructive::DiscardChanges),
-        "push"
-            if has("force")
-                || has("force-with-lease")
-                || args.words.iter().any(|w| w.starts_with('+')) =>
-        {
-            Some(Destructive::ForcePush)
-        }
+        "push" if drops_there(args) => Some(Destructive::ForcePush),
         // Moved or copied onto a branch that exists, `-M` and `-C` replace
         // it, reflog and all.
         "branch"
@@ -102,6 +96,24 @@ pub(super) fn destructive(sub: &str, args: &Args<'_>) -> Option<Destructive> {
     };
     // An option Forge doesn't know may be the one that loses work.
     known.or_else(|| args.unknown.and_then(|_| at_worst(sub)))
+}
+
+/// Whether a push can drop commits on the remote: by force, or with a
+/// branch it deletes there. `:` alone pushes the branches both have.
+fn drops_there(args: &Args<'_>) -> bool {
+    let options = ["force", "force-with-lease", "delete", "prune"];
+    options.iter().any(|option| args.may_have(option))
+        || args
+            .words
+            .iter()
+            .any(|w| w.starts_with('+') || (w.starts_with(':') && w.len() > 1))
+}
+
+/// Whether a push can change branches of the remote that its words don't
+/// name: `--prune`, `--all`, or a refspec with a pattern.
+fn pushes_many(args: &Args<'_>) -> bool {
+    let options = ["prune", "all", "branches"];
+    options.iter().any(|option| args.may_have(option)) || args.words.iter().any(|w| w.contains('*'))
 }
 
 /// The most a command can lose.
@@ -147,6 +159,12 @@ pub(super) fn at_risk(sub: &str, args: &Args<'_>) -> Vec<RefAtRisk> {
             .collect(),
         ("update-ref" | "symbolic-ref", [name, ..]) => vec![RefAtRisk::Ref((*name).into())],
         ("fetch" | "pull", _) => moves(sub, args),
+        ("push", words) if pushes_many(args) => {
+            let remote = words.first().copied().unwrap_or("origin");
+            vec![RefAtRisk::RefsUnder(
+                format!("refs/remotes/{remote}/").into(),
+            )]
+        }
         ("push", [remote, specs @ ..]) if !specs.is_empty() => specs
             .iter()
             .map(|spec| {
@@ -323,6 +341,56 @@ mod tests {
         assert_eq!(refs_at_risk("git stash clear"), [RefAtRisk::AllStashes]);
         assert_eq!(refs_at_risk("git reset --hard"), []);
         assert_eq!(refs_at_risk("git push origin main"), [], "not destructive");
+    }
+
+    /// A push that deletes a branch on the remote takes the ref here that
+    /// kept its commits along, and one of many branches can take each.
+    #[test]
+    fn a_push_that_deletes_or_overwrites_branches_there_can_lose_them() {
+        let remote = |branch: &str| RefAtRisk::RemoteBranch {
+            remote: "origin".into(),
+            branch: Some(branch.into()),
+        };
+        for (cmd, risked) in [
+            (
+                "git push origin --delete a b",
+                vec![remote("a"), remote("b")],
+            ),
+            ("git push -d origin topic", vec![remote("topic")]),
+            (
+                "git push origin main :topic",
+                vec![remote("main"), remote("topic")],
+            ),
+            ("git push origin :refs/heads/topic", vec![remote("topic")]),
+        ] {
+            assert_eq!(destroys(cmd), Some(Destructive::ForcePush), "{cmd}");
+            assert_eq!(refs_at_risk(cmd), risked, "{cmd}");
+        }
+        for (cmd, under) in [
+            ("git push --prune", "refs/remotes/origin/"),
+            (
+                "git push --prune up refs/heads/t/*:refs/heads/t/*",
+                "refs/remotes/up/",
+            ),
+            ("git push --all --force up", "refs/remotes/up/"),
+            ("git push --branches -f", "refs/remotes/origin/"),
+            ("git push up +refs/heads/*:refs/heads/*", "refs/remotes/up/"),
+        ] {
+            assert_eq!(destroys(cmd), Some(Destructive::ForcePush), "{cmd}");
+            assert_eq!(
+                refs_at_risk(cmd),
+                [RefAtRisk::RefsUnder(under.into())],
+                "{cmd}"
+            );
+        }
+        // `:` pushes the branches both have.
+        for cmd in [
+            "git push origin :",
+            "git push origin main:topic",
+            "git push --all",
+        ] {
+            assert_eq!(destroys(cmd), None, "{cmd}");
+        }
     }
 
     #[test]

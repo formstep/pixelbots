@@ -7,6 +7,7 @@
 use super::{Failure, admitting, host};
 use crate::daemon::Daemon;
 use crate::git::{self, Snapshot};
+use crate::host::FactoryHost;
 use crate::platform::login_env;
 use crate::platform::sandbox::walled;
 use crate::rpc::{stored, wire};
@@ -14,7 +15,7 @@ use forge_core::run::RunStatus;
 use forge_proto::{GitRestoreParams, GitSnapshotsParams, RestoreResult, SnapshotInfo, code};
 use forge_store::git_snapshots::{self, GitSnapshot};
 use forge_store::runs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// The runs that may still go on, and so work in their project's tree.
 const UNFINISHED: &[RunStatus] = &[
@@ -43,34 +44,21 @@ pub async fn snapshots(
     Ok(found.iter().map(|(n, s)| info(s, *n)).collect())
 }
 
-/// Put a snapshot back. Refused while a run is working in that project.
+/// Put a snapshot back. Refused while a run is working in that project, or
+/// in another folder of its repository.
 pub async fn restore(daemon: &Daemon, p: GitRestoreParams) -> Result<RestoreResult, Failure> {
     admitting(daemon)?;
     let host = host(daemon, p.factory.as_deref())?;
     let id = stored(p.id);
-    let (snap, working) = host
+    let snap = host
         .store
-        .read(move |c| {
-            let Some(snap) = git_snapshots::get(c, id)? else {
-                return Ok(None);
-            };
-            // A run that will go on works in the tree as it left it.
-            let working: Vec<i64> = runs::with_status(c, UNFINISHED)?
-                .into_iter()
-                .filter(|r| r.project.is_some() && r.project == snap.project)
-                .map(|r| r.number)
-                .collect();
-            Ok(Some((snap, working)))
-        })
+        .read(move |c| git_snapshots::get(c, id))
         .await?
         .ok_or_else(|| Failure::new(code::NOT_FOUND, format!("no snapshot {}", p.id)))?;
-    if let Some(n) = working.first() {
+    if let Some(working) = working_there(daemon, &host, &snap).await? {
         return Err(Failure::new(
             code::CONFLICT,
-            format!(
-                "run {n} is working in this project; wait for it to end or cancel it, \
-                 then restore"
-            ),
+            format!("{working}; wait for it to end or cancel it, then restore"),
         ));
     }
     if !Path::new(&snap.repo).is_dir() {
@@ -132,6 +120,51 @@ pub async fn restore(daemon: &Daemon, p: GitRestoreParams) -> Result<RestoreResu
         restored: info(&restored, run),
         before: info(&saved, None),
     })
+}
+
+/// The run that may go on where `snap` would be put back, if one may, and
+/// what it's doing. It works in the tree as it left it, and what it writes
+/// between the save of what's there and the restore would be gone.
+///
+/// That's one of the snapshot's project, and one whose project is the same
+/// repository by another name: another folder of it, another worktree of
+/// it, or another factory's.
+async fn working_there(
+    daemon: &Daemon,
+    host: &FactoryHost,
+    snap: &GitSnapshot,
+) -> Result<Option<String>, Failure> {
+    let there = walled::shared(Path::new(&snap.repo));
+    for other in daemon.hosts() {
+        let same = other.id == host.id;
+        let unfinished = other
+            .store
+            .read(|c| runs::with_status(c, UNFINISHED))
+            .await?;
+        for run in unfinished {
+            let Some(project) = run.project.as_deref() else {
+                continue;
+            };
+            let n = run.number;
+            if same && snap.project.as_deref() == Some(project) {
+                return Ok(Some(format!("run {n} is working in this project")));
+            }
+            // A copy it works in has the project's repository too.
+            let linked = crate::runs::linked(&other, project).map(|p| p.path);
+            let at = linked.or_else(|| run.workspace_path.as_deref().map(PathBuf::from));
+            if there.is_some() && at.is_some_and(|at| walled::shared(&at) == there) {
+                let of = if same {
+                    String::new()
+                } else {
+                    format!(" of `{}`", other.id)
+                };
+                return Ok(Some(format!(
+                    "run {n}{of} is working in this repository, in the project `{project}`"
+                )));
+            }
+        }
+    }
+    Ok(None)
 }
 
 fn number(c: &forge_store::Connection, s: &GitSnapshot) -> forge_store::Result<Option<u64>> {

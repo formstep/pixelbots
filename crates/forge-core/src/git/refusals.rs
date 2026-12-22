@@ -9,7 +9,8 @@ use super::{GitRefusal, RefName};
 /// merge and diff tools, `submodule foreach` and `bisect run`, `view` and
 /// `visualize` run other programs; `maintenance register` and `start`
 /// write your git config and schedule git with launchd, outside the
-/// project.
+/// project. What a bisect does is its first word that isn't an option (git
+/// refuses an option before it): `view` after it is a branch or a path.
 pub(super) fn refused_command(sub: &str, rest: &[&str]) -> Option<GitRefusal> {
     if matches!(
         sub,
@@ -18,7 +19,8 @@ pub(super) fn refused_command(sub: &str, rest: &[&str]) -> Option<GitRefusal> {
         || (sub == "bisect"
             && rest
                 .iter()
-                .any(|w| matches!(*w, "run" | "view" | "visualize")))
+                .find(|w| !w.starts_with('-'))
+                .is_some_and(|w| matches!(*w, "run" | "view" | "visualize")))
     {
         return Some(GitRefusal::RunsPrograms(sub.into()));
     }
@@ -30,25 +32,6 @@ pub(super) fn refused_command(sub: &str, rest: &[&str]) -> Option<GitRefusal> {
         return Some(GitRefusal::OtherFiles(format!("maintenance {what}")));
     }
     None
-}
-
-/// git's own merge strategies.
-const STRATEGIES: [&str; 6] = ["ort", "recursive", "resolve", "octopus", "ours", "subtree"];
-
-/// The first merge strategy given that isn't one of git's own, with its
-/// command: git takes any other name for a program, `git-merge-<name>`,
-/// and tries each strategy given. `git notes merge` has strategies of its
-/// own, which start nothing.
-pub(super) fn strategy_not_gits(sub: &str, args: &Args<'_>) -> Option<String> {
-    if sub == "notes" {
-        return None;
-    }
-    args.options
-        .iter()
-        .filter(|o| o.spec.long == "strategy")
-        .filter_map(|o| o.value)
-        .find(|name| !STRATEGIES.contains(name))
-        .map(|name| format!("{sub} --strategy {name}"))
 }
 
 /// Whether a word, or an option's value, names a path that may be outside
@@ -133,6 +116,16 @@ pub(super) fn may_touch_forge_refs(sub: &str, word: &str) -> bool {
         side.split_once('*')
             .is_some_and(|(prefix, _)| "refs/forge/".starts_with(prefix))
     })
+}
+
+/// Whether a push by `refspec` publishes Forge's snapshots or writes over a
+/// remote's, by name or by a pattern.
+///
+/// It's one a config gives a remote (`remote.<name>.push`), where one that
+/// starts with `^` only leaves refs out.
+pub fn publishes_snapshots(refspec: &str) -> bool {
+    let named = refspec.to_ascii_lowercase().contains("refs/forge/");
+    !refspec.starts_with('^') && (named || may_touch_forge_refs("push", refspec))
 }
 
 /// Whether a push goes to this repository itself (`git push . a:b`), which
@@ -311,7 +304,9 @@ mod tests {
     }
 
     /// `git bisect view` starts another program, as `bisect run` does,
-    /// under either of its names and whatever follows.
+    /// under either of its names and whatever follows. git takes what to do
+    /// from the first word alone: after it, the same word is a branch or a
+    /// path.
     #[test]
     fn refuses_bisect_where_it_starts_a_program() {
         for cmd in [
@@ -320,6 +315,14 @@ mod tests {
             "git bisect view --stat",
             "git bisect visualize status",
             "git-bisect view",
+            "git bisect run make",
+            "git bisect run",
+            "git-bisect run make",
+            // git refuses these itself: an option or `--` comes before.
+            "git bisect -- view",
+            "git bisect --quiet view",
+            "git bisect --no-checkout run make",
+            "git bisect -- run make",
         ] {
             assert_eq!(
                 git(cmd),
@@ -335,69 +338,11 @@ mod tests {
             "git bisect skip",
             "git bisect log",
             "git bisect reset",
-        ] {
-            assert_eq!(action(cmd), GitAction::Write, "{cmd}");
-        }
-    }
-
-    /// A merge strategy that isn't git's own is a program git starts.
-    #[test]
-    fn refuses_a_merge_strategy_that_isnt_gits_own() {
-        for (cmd, shown) in [
-            ("git merge -s theirs topic", "merge --strategy theirs"),
-            ("git merge -stheirs topic", "merge --strategy theirs"),
-            (
-                "git merge --strategy=theirs topic",
-                "merge --strategy theirs",
-            ),
-            (
-                "git merge --strategy theirs topic",
-                "merge --strategy theirs",
-            ),
-            // git tries each one given.
-            (
-                "git merge -s ours -s theirs topic",
-                "merge --strategy theirs",
-            ),
-            ("git merge -s Ours topic", "merge --strategy Ours"),
-            ("git merge -s ./ours topic", "merge --strategy ./ours"),
-            ("git pull -s theirs", "pull --strategy theirs"),
-            ("git pull --rebase -s theirs", "pull --strategy theirs"),
-            ("git rebase -s theirs main", "rebase --strategy theirs"),
-            ("git rebase -is theirs main", "rebase --strategy theirs"),
-            (
-                "git cherry-pick --strategy=theirs main",
-                "cherry-pick --strategy theirs",
-            ),
-            (
-                "git revert --strategy theirs HEAD",
-                "revert --strategy theirs",
-            ),
-        ] {
-            assert_eq!(
-                git(cmd),
-                Err(GitRefusal::RunsPrograms(shown.into())),
-                "{cmd}"
-            );
-        }
-        // What could be `--strategy-option` too, git refuses; it's asked about.
-        let short = git("git merge --strat=theirs topic").unwrap();
-        assert_eq!(short.unknown.as_deref(), Some("--strat=theirs"));
-        // git's own, and what only reads like one.
-        for cmd in [
-            "git merge -s ort topic",
-            "git merge -s recursive -X theirs topic",
-            "git merge --strategy=resolve topic",
-            "git merge -s octopus a b",
-            "git merge -s ours topic",
-            "git merge -s subtree topic",
-            "git merge -X theirs topic",
-            "git pull -s ours",
-            "git rebase -s ort -X ours main",
-            "git cherry-pick --strategy=recursive -X theirs main",
-            "git cherry-pick -s main",
-            "git revert -s HEAD",
-            "git notes merge -s union other",
+            "git bisect start HEAD v1 -- view",
+            "git bisect start HEAD v1 -- src run visualize",
+            "git bisect good view",
+            "git bisect bad run",
+            "git bisect reset visualize",
         ] {
             assert_eq!(action(cmd), GitAction::Write, "{cmd}");
         }

@@ -654,6 +654,47 @@ mod tests {
         );
     }
 
+    /// Deleting a branch on the remote deletes the ref here that kept its
+    /// commits: the snapshot keeps them.
+    #[tokio::test]
+    async fn a_push_that_deletes_a_remote_branch_keeps_its_commits() {
+        let (repo, remote) = (repo(), tempfile::tempdir().unwrap());
+        let dir = repo.path();
+        let at = remote.path().display().to_string();
+        run_git(dir, &["init", "-q", "--bare", &at]);
+        run_git(dir, &["remote", "add", "origin", &at]);
+        run_git(dir, &["commit", "-q", "--allow-empty", "-m", "theirs"]);
+        run_git(dir, &["push", "-q", "origin", "main:topic"]);
+        let theirs = rev(dir, "origin/topic");
+        run_git(dir, &["reset", "-q", "--hard", "HEAD~1"]);
+        let env = env(dir).await;
+        for line in ["push -q origin --delete topic", "push -q origin :topic"] {
+            let words: Vec<&str> = line.split(' ').collect();
+            let argv = ["git"].iter().chain(&words).map(|w| (*w).to_string());
+            let cmd = forge_core::git::classify(&argv.collect::<Vec<_>>()).unwrap();
+            let mut plan = Plan::default();
+            plan.add(line.into(), cmd.destructive.map(|d| (d, cmd.at_risk)));
+            let name = line.replace([' ', ':'], "_");
+            let pending = Pending::before(dir, &env, &plan, &name).await;
+            run_git(dir, &words);
+            let snap = pending.unwrap().unwrap().after(&env, false).await.0;
+            let saved = Saved::Ref {
+                name: "refs/remotes/origin/topic".into(),
+                commit: theirs.clone(),
+            };
+            assert_eq!(snap.expect("kept").saved, [saved], "{line}");
+            run_git(
+                dir,
+                &[
+                    "push",
+                    "-q",
+                    "origin",
+                    &format!("{theirs}:refs/heads/topic"),
+                ],
+            );
+        }
+    }
+
     /// If the refs can't be read after, what was lost can't be told: the
     /// snapshot keeps every ref, and says so.
     #[tokio::test]
