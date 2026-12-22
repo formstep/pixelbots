@@ -787,8 +787,7 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   say what to look at if you want one changed. What isn't built, and words for the spec, still wait
   for you.
 - **The whole codebase reviewed and cleaned up, for your review** (your request of 2026-12-22; three
-  Fable agents, on `cleanup/client`, `cleanup/daemon`, `cleanup/daemon-rest` and
-  `cleanup/libraries`, brought together on `cleanup/all`). Each commit that touches the code that
+  Fable agents and then Opus ones, brought together on `cleanup/all`). Each commit that touches the code that
   limits bots ends its subject in `[limits]`: `git log --grep='\[limits\]' 8d53e2b..cleanup/all`.
   Nothing that was refused is allowed now. More is refused in git: `bisect view`, a merge strategy
   that isn't git's own, and an address that isn't `https`, `ssh`, `http` or `git`. More gets a
@@ -808,6 +807,13 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   - **A secret may be named `PATH`, `HOME` or `TMPDIR`**, and then replaces it for the commands it's
     given to. You name them, so it's a slip, not a hole. (Proposed: refuse these names.)
   - **A database file that's read-only** opens, and then every write fails. (Proposed: say so at start.)
+  - **What another bot wrote isn't marked as such everywhere**: a workflow step's output, and bots'
+    messages in a channel's history, reach the next bot without the fence that notes and web pages
+    get, so a message that holds "you: …" could pass for yours. Fence them? (Proposed: yes.)
+  - **One factory that can't be opened** keeps `forged` from starting at all. Start with the others
+    and say which one failed? (Proposed: yes.)
+  - **Your own settings files** (`local.toml`, `me.toml`, `daemon.toml`) aren't synced to the disk
+    when they're written; a power cut at that moment could leave one empty. (Proposed: sync them.)
   - **A new migration** could index `runs(workflow_run)` and `runs(created_at)`, and make the log's
     text search fast (81 ms on a store of tens of thousands of events). (Proposed: wait until it's
     felt.)
