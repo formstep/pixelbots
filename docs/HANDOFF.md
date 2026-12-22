@@ -35,7 +35,9 @@ merge into `main` is Onur's.
 - `draft/m6`: M6, plus everything forge-dev's bots built since 2026-12-19. **Work goes on
   here**, in the worktree `.claude/worktrees/m4` (named before the branch moved).
 - `candidate/0.1`: `draft/m6` plus `feat/bot-search-edit`, checked: the commit proposed as "Forge,
-  ready for daily use" (below). Work doesn't go on here; it's made again from the two.
+  ready for daily use" (below). Work doesn't go on here; it's made again from the two. Checked:
+  `scripts/check.sh` passed at `6c002a7` (2026-12-22, 2320 tests); what's on the branch after it is
+  only words in `docs/` and the README.
 - `draft/m7`: M7 so far (a Sentry error opens an incident), in `.claude/worktrees/m7`. It merges
   `draft/m6` now and then (last at 3ff1316) and keeps M7's entries in its own copies of this file
   and PROGRESS.md: in a conflict on them, take `draft/m6`'s and add M7's entries back.
@@ -80,9 +82,10 @@ under "Needs you" in PROGRESS.md. Once he's done them, ask it, or another Fable 
 Now: no bot works, and the next cards wait for a word to Onur. The bots run on Opus 5.6. Cards that
 change the protocol wait for Onur's review though they're on `draft/m6`: #68 (a mention's message
 stands once), #69 (`/remove-channel`), #74 (the default project) and #81 (a Claude Code that never
-starts). So does ask 313 (#74's spec words). In Backlog: #19 and #20 are Onur's; #82 is a result above a long list in Settings; #83 has bots search with `search_files`, not
-`grep`; #85 keeps `esc` in Waiting's footer. Ask 256 (designer's #78, an easier-to-read chat) was
-only marked seen: which of its six screens become cards is Onur's to say.
+starts). So does ask 313 (#74's spec words). In Backlog: #19 and #20 are Onur's; #82 is a result
+above a long list in Settings; #83 has bots search with `search_files`, not `grep`; #85 keeps `esc`
+in Waiting's footer. Ask 256 (designer's #78, an easier-to-read chat) was only marked seen: which
+of its six screens become cards is Onur's to say.
 
 The TUI's look is the operator's, not the bots': Onur asked for it on 2026-12-21, after OpenCode, and
 it's on `draft/m6` from bb0d4ec on. `scripts/tui_pages.sh` draws every screen from the tests'
