@@ -316,9 +316,10 @@ fn what_a_server_lists_holds_no_secret_wherever_it_put_it() {
     }
 }
 
-/// A server that says back what it was sent, your token among it: it's in
-/// nothing you're told of it, and not in the log, where the SDK writes what
-/// went wrong before forged sees it.
+/// A server that says back what it was sent, your token among it, and goes
+/// on: the token is in nothing you're told of it, which is cut short, and
+/// not in the log, where the SDK writes what went wrong before forged sees
+/// it.
 #[tokio::test]
 async fn a_token_a_server_says_back_is_neither_shown_nor_logged() {
     use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
@@ -334,7 +335,8 @@ async fn a_token_a_server_says_back_is_neither_shown_nor_logged() {
         while let Ok((mut stream, _)) = listener.accept().await {
             let mut sent = vec![0; 8192];
             let read = stream.read(&mut sent).await.unwrap_or(0);
-            let said = String::from_utf8_lossy(&sent[..read]).into_owned();
+            let mut said = String::from_utf8_lossy(&sent[..read]).into_owned();
+            said.push_str(&"x".repeat(MAX_SAID));
             let answer = format!(
                 "HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain\r\nContent-Length: {}\r\n\
                  Connection: close\r\n\r\n{said}",
@@ -366,6 +368,7 @@ async fn a_token_a_server_says_back_is_neither_shown_nor_logged() {
     let last = last.expect("it failed");
     assert!(last.contains("authorization: [redacted]"), "{last}");
     assert!(!last.contains(token), "{last}");
+    assert!(last.ends_with("… (cut)"), "{last}");
 }
 
 /// A server may say as much as it likes of what went wrong, and end in half
