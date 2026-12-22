@@ -328,6 +328,7 @@ mod tests {
     /// goes on stays open: that run is under way.
     #[tokio::test]
     async fn a_bot_added_again_waits_for_its_setup_unless_its_run_goes_on() {
+        use crate::testing::new_run;
         use forge_core::run::RunStatus;
         use forge_store::setups::State;
         let dir = tempfile::tempdir().expect("a folder");
@@ -337,25 +338,7 @@ mod tests {
             forge_store::channels::ensure(tx, "@qa", "factory")?;
             let mut states = Vec::new();
             for (id, ends) in [("ended", true), ("going", false)] {
-                let new = NewRun {
-                    id,
-                    bot: "qa",
-                    channel: "@qa",
-                    authorization: Authorization::System,
-                    mode: RunMode::Interactive,
-                    workspace: WorkspaceKind::None,
-                    parent: None,
-                    trigger_message: None,
-                    config_snapshot: "snap",
-                    budget_tokens: 1000,
-                    budget: None,
-                    project: None,
-                    workspace_path: None,
-                    card: None,
-                    automation: None,
-                    at_commit: None,
-                    workflow: None,
-                };
+                let new = new_run(id, "qa", "@qa");
                 forge_store::runs::insert(tx, new)?;
                 if ends {
                     forge_store::runs::set_status(tx, id, RunStatus::Cancelled, None, None)?;

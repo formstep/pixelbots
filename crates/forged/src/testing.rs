@@ -3,6 +3,9 @@
 
 use crate::daemon::{Daemon, DaemonConfig};
 use crate::host::FactoryHost;
+use forge_core::authz::Authorization;
+use forge_core::run::{RunMode, WorkspaceKind};
+use forge_store::runs::NewRun;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -39,4 +42,29 @@ pub async fn forged_with_factory() -> (tempfile::TempDir, Arc<Daemon>, Arc<Facto
         .await
         .expect("registered");
     (home, daemon, host)
+}
+
+/// A run of `bot` in `channel` with its config kept as `snap`, a small
+/// budget and nothing else: a test names what it's about with `..`. Only
+/// for tests: Forge's own code writes every field, so none is forgotten.
+pub fn new_run<'a>(id: &'a str, bot: &'a str, channel: &'a str) -> NewRun<'a> {
+    NewRun {
+        id,
+        bot,
+        channel,
+        authorization: Authorization::System,
+        mode: RunMode::Interactive,
+        workspace: WorkspaceKind::None,
+        parent: None,
+        trigger_message: None,
+        config_snapshot: "snap",
+        budget_tokens: 1000,
+        budget: None,
+        project: None,
+        workspace_path: None,
+        card: None,
+        automation: None,
+        at_commit: None,
+        workflow: None,
+    }
 }

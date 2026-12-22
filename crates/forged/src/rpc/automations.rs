@@ -263,9 +263,7 @@ fn fire(f: &Fire) -> AutomationFire {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::forged_with_factory;
-    use forge_core::authz::Authorization;
-    use forge_core::run::{RunMode, WorkspaceKind};
+    use crate::testing::{forged_with_factory, new_run};
     use forge_store::runs::{self, NewRun};
 
     /// A run an automation started, its status set to the SQL `status`.
@@ -274,23 +272,8 @@ mod tests {
             forge_store::snapshots::put(tx, "snap", "{}")?;
             forge_store::channels::ensure(tx, "all", "factory")?;
             let run = NewRun {
-                id: "r",
-                bot: "developer",
-                channel: "all",
-                authorization: Authorization::System,
-                mode: RunMode::Interactive,
-                workspace: WorkspaceKind::None,
-                parent: None,
-                trigger_message: None,
-                config_snapshot: "snap",
-                budget_tokens: 1000,
-                budget: None,
-                project: None,
-                workspace_path: None,
-                card: None,
                 automation: Some("nightly"),
-                at_commit: None,
-                workflow: None,
+                ..new_run("r", "developer", "all")
             };
             runs::insert(tx, run)?;
             tx.conn()
