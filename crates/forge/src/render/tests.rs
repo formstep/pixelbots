@@ -372,3 +372,25 @@ fn a_closed_pipe_is_an_error_for_the_command() {
     assert!(p.note("note").is_err_and(closed));
     assert!(p.finish().is_err_and(closed));
 }
+
+/// A name is forged's to give, and a note's words may hold what it sent:
+/// no escape in either reaches the terminal (spec §16.8).
+#[test]
+fn a_name_or_a_note_with_an_escape_in_it_is_printed_clean() {
+    let named = "dev\u{1b}[2Jeloper";
+    let mut p = Printer::to(Vec::new());
+    let mut streamed = piece("r1", 0, "Hi");
+    streamed.bot = named.into();
+    p.delta(streamed).unwrap();
+    let mut stored = reply("r2", Some(0), "Done.");
+    stored.author = named.into();
+    p.message(&stored).unwrap();
+    let mut yours = reply("r3", None, "Thanks.");
+    (yours.author, yours.author_kind) = ("er\u{1b}]0;pwned\u{7}ik".into(), "you".into());
+    p.message(&yours).unwrap();
+    p.note("[4] run.\u{1b}[31mqueued run:\u{1b}[2J4").unwrap();
+    assert_eq!(
+        on_screen(&p),
+        "developer › Hi\ndeveloper › Done.\nerik › Thanks.\n[4] run.queued run:4\n"
+    );
+}

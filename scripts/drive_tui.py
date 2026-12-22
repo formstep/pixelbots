@@ -27,6 +27,7 @@ for them (set the background to something loud to find cells the TUI left unpain
 
 import fcntl
 import html
+import inspect
 import os
 import pty
 import select
@@ -108,6 +109,30 @@ def write_html(screen: "pyte.Screen", path: str) -> None:
         page.write(PAGE.format(fg=term_fg, bg=term_bg, stretch=STRETCH, rows="".join(rows)))
 
 
+def knowing_private(screen: pyte.Screen) -> pyte.Screen:
+    """Make `screen` ignore the private sequences pyte doesn't take.
+
+    pyte hands a private sequence (`CSI ? … m`, which an editor sends to set how keys are
+    reported) to the handler of the public one with `private=True`, and most handlers,
+    colors among them, don't take that argument: the TypeError would end the drive. A
+    private sequence never means what the public one does, so it's left out.
+    """
+
+    def public_only(handler):
+        def handle(*args, private=False, **more):
+            if not private:
+                handler(*args, **more)
+
+        return handle
+
+    for name in set(pyte.Stream.csi.values()):
+        handler = getattr(screen, name)
+        takes = inspect.signature(handler).parameters.values()
+        if not any(p.name == "private" or p.kind is p.VAR_KEYWORD for p in takes):
+            setattr(screen, name, public_only(handler))
+    return screen
+
+
 def main() -> None:
     if len(sys.argv) < 2:
         sys.exit(__doc__)
@@ -121,7 +146,7 @@ def main() -> None:
     fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", height, width, 0, 0))
     os.kill(pid, signal.SIGWINCH)
 
-    screen = pyte.Screen(width, height)
+    screen = knowing_private(pyte.Screen(width, height))
     stream = pyte.ByteStream(screen)
 
     def pump(seconds: float) -> None:

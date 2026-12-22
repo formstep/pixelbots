@@ -8,7 +8,7 @@
 use super::chrome::{Grip, TAB_GAP, edge, hrule, note_tabs, tabs};
 use super::rows::{Row, paint, paint_targets};
 use super::text::{clock, day, day_label, short_count, tail_cut, tilde_home, wrap};
-use super::{MARGIN, PICKED, Theme};
+use super::{BESIDE, MARGIN, PICKED, Theme, inside, list_and_detail};
 use crate::tui::activity::words;
 use crate::tui::app::{App, RunsTab};
 use crate::tui::spots::{List, Listed, Pane};
@@ -99,7 +99,7 @@ impl Panes {
 
     /// Whether the detail stands beside the list, not under it.
     fn side_by_side(&self) -> bool {
-        self.area.width >= 110
+        self.area.width >= BESIDE
     }
 
     /// Where the list goes, the rule between, and the detail, without its
@@ -113,23 +113,7 @@ impl Panes {
             most,
         } = *self;
         let [list, rule, detail] = if self.side_by_side() {
-            let [list, rule, detail] = Layout::horizontal([
-                Constraint::Length(LIST),
-                Constraint::Length(1),
-                Constraint::Min(0),
-            ])
-            .areas(area);
-            let list = Rect {
-                y: body.y,
-                height: body.height,
-                ..list
-            };
-            let detail = Rect {
-                y: detail.y + pad,
-                height: detail.height.saturating_sub(pad),
-                ..detail
-            };
-            [list, rule, detail]
+            list_and_detail(area, body, pad, LIST)
         } else {
             let wanted = u16::try_from(wanted(body.width)).unwrap_or(u16::MAX);
             Layout::vertical([
@@ -169,15 +153,6 @@ impl Panes {
         paint_targets(frame, &app.spots, detail_area, &detail(detail_area));
         app.spots.pane(list_area, Pane::List);
         app.spots.pane(detail_area, Pane::Text);
-    }
-}
-
-/// `area` without its side margins.
-fn inside(area: Rect) -> Rect {
-    Rect {
-        x: area.x + MARGIN.min(area.width),
-        width: area.width.saturating_sub(MARGIN * 2),
-        ..area
     }
 }
 
@@ -274,7 +249,10 @@ fn run_line(r: &RunSummary, selected: bool, t: &Theme, width: usize) -> Row {
             format!("{:<NUMBER$}", format!("run #{}", r.number)),
             if selected { t.accent } else { t.muted },
         ),
-        Span::styled(format!("{:<bot$}", tail_cut(&r.bot, bot - 1)), t.strong),
+        Span::styled(
+            format!("{:<bot$}", tail_cut(&clean(&r.bot), bot - 1)),
+            t.strong,
+        ),
         Span::styled(format!("{} ", look.glyph), t.tone(look.tone)),
         Span::styled(r.status.to_string(), t.text),
     ];
@@ -289,7 +267,7 @@ fn run_line(r: &RunSummary, selected: bool, t: &Theme, width: usize) -> Row {
 /// A run's second line: where it came from and what holds it up.
 fn about(r: &RunSummary, width: usize) -> String {
     let mut parts = vec![format!("from {}", place(&r.channel))];
-    parts.extend(r.project.clone());
+    parts.extend(r.project.as_deref().map(clean));
     if let Some(why) = r.wait_reason {
         parts.push(format!("waits: {why}"));
     }
@@ -308,8 +286,8 @@ fn about(r: &RunSummary, width: usize) -> String {
 
 fn place(channel: &str) -> String {
     match channel.strip_prefix('@') {
-        Some(bot) => format!("{bot} chat"),
-        None => format!("#{channel}"),
+        Some(bot) => format!("{} chat", clean(bot)),
+        None => format!("#{}", clean(channel)),
     }
 }
 
@@ -588,7 +566,7 @@ fn who(r: &RunSummary) -> String {
 fn spent(r: &RunSummary, detail: Option<&RunDetail>) -> Option<String> {
     let mut parts = Vec::new();
     if let Some(folder) = detail.and_then(|d| d.workspace.as_deref()) {
-        parts.push(format!("in {}", tilde_home(folder)));
+        parts.push(format!("in {}", clean(&tilde_home(folder))));
     }
     if r.tokens_in + r.tokens_out > 0 {
         parts.push(format!(

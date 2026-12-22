@@ -6,8 +6,8 @@
 
 use clap::Subcommand;
 use forge::Client;
-use forge::templates::{GUTTER, Line, Shown, Tone, installed, short, shown, source, updated};
-use forge::text::{one_line, quoted};
+use forge::templates::{GUTTER, Line, Shown, Tone, installed, shown, source, updated};
+use forge::text::{one_line, quoted, short};
 use forge_proto::{
     TemplateInfo, TemplateInstallParams, TemplateInstalled, TemplateListParams, TemplatePreview,
     TemplatePreviewParams, TemplateUpdate, TemplateUpdateParams, method,
@@ -246,7 +246,7 @@ fn list_line(t: &TemplateInfo) -> String {
         "{}  {}{folder} at {} · {} files",
         said(&t.name),
         said(&t.url),
-        forge::templates::short(&t.commit),
+        short(&t.commit),
         t.files
     )
 }

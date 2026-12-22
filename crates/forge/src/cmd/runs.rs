@@ -2,7 +2,7 @@
 
 use clap::Subcommand;
 use forge::Client;
-use forge::runs::{line, shown};
+use forge::runs::{is_now, line, shown};
 use forge_proto::{RunDetail, RunListParams, RunParams, RunSummary, method};
 
 #[derive(Subcommand)]
@@ -56,7 +56,7 @@ pub async fn run(
         RunCommand::Discard { run } => (method::RUN_DISCARD, run),
     };
     let r: RunSummary = client.call(name, RunParams { factory, run }).await?;
-    println!("run #{} is {}", r.number, r.status);
+    println!("{}", is_now(&r));
     Ok(())
 }
 

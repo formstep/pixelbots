@@ -12,7 +12,7 @@ use super::chat::{note_links, panes};
 use super::rows::{Row, paint, paint_targets};
 use super::sidebar::sidebar;
 use super::text::{cell, clock, tail_cut, wrap};
-use super::{MARGIN, Theme};
+use super::{Theme, inside};
 use crate::tui::app::App;
 use crate::tui::mentions::mention;
 use crate::tui::spots::{List, Listed, Pane};
@@ -38,11 +38,7 @@ pub(super) fn waiting(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     if side.width > 0 {
         sidebar(frame, app, t, [side, rule]);
     }
-    let inner = Rect {
-        x: main.x + MARGIN.min(main.width),
-        width: main.width.saturating_sub(MARGIN * 2),
-        ..main
-    };
+    let inner = inside(main);
     let room = if main.height >= super::ROOMY {
         Room::Roomy
     } else {
@@ -127,24 +123,8 @@ fn line(app: &App, t: &Theme, group: Group, item: Item, picked: bool, width: u16
                 (what, source)
             },
         ),
-        Item::Starting(n) => app.runs.iter().find(|r| r.number == n).map_or_else(
-            || (String::new(), Vec::new()),
-            |r| {
-                (
-                    format!("run #{n} waits for Claude Code to start"),
-                    vec![clean(&r.bot), place(&r.channel), clock(r.updated_at_ms)],
-                )
-            },
-        ),
-        Item::Run(n) => app.runs.iter().find(|r| r.number == n).map_or_else(
-            || (String::new(), Vec::new()),
-            |r| {
-                (
-                    format!("run #{n} was interrupted"),
-                    vec![clean(&r.bot), place(&r.channel), clock(r.updated_at_ms)],
-                )
-            },
-        ),
+        Item::Starting(n) => of_run(app, n, "waits for Claude Code to start"),
+        Item::Run(n) => of_run(app, n, "was interrupted"),
     };
     let across = width;
     let width = usize::from(width);
@@ -183,6 +163,16 @@ fn line(app: &App, t: &Theme, group: Group, item: Item, picked: bool, width: u16
     } else {
         row
     }
+}
+
+/// What a line says of run `n`, which `does` this, and its bot, where and
+/// when; nothing of a run that isn't listed any more.
+fn of_run(app: &App, n: u64, does: &str) -> (String, Vec<String>) {
+    let Some(r) = app.runs.iter().find(|r| r.number == n) else {
+        return (String::new(), Vec::new());
+    };
+    let source = vec![clean(&r.bot), place(&r.channel), clock(r.updated_at_ms)];
+    (format!("run #{n} {does}"), source)
 }
 
 /// The selected item in full: an ask's card, under the message if it's a

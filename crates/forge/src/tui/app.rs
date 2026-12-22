@@ -2,34 +2,36 @@
 //! in, the state changes, and effects for the runtime to perform come out.
 //! That keeps every behavior testable without a screen or a daemon.
 
+mod effect;
+mod msg;
+
+pub use self::effect::{Editing, Effect, Request};
+pub use self::msg::Msg;
 use super::activity::Activity;
 use super::asks::Asks;
-use super::automations::{AutomationCall, AutomationsMsg, AutomationsTab};
+use super::automations::AutomationsTab;
 use super::board::{Awaiting, Board, BoardCall, BoardMsg};
-use super::completion::{Completing, Item};
+use super::completion::Completing;
 pub use super::composer::{Composer, ComposerMode};
 use super::details::Details;
-use super::files::{FilesCall, FilesMsg, FilesTab};
-use super::first_launch::{LaunchForm, StarterCall, StarterMsg};
-use super::install::{InstallForm, TemplateCall, TemplateMsg};
+use super::files::FilesTab;
+use super::first_launch::LaunchForm;
+use super::install::InstallForm;
 use super::log::EventLog;
-use super::memory::{MemoryCall, MemoryEdit, MemoryTab};
-use super::messages::{ChannelLog, Page, Place};
-use super::new_factory::{Made, NewFactory, Plan};
+use super::memory::MemoryTab;
+use super::messages::{ChannelLog, Place};
+use super::new_factory::NewFactory;
 use super::panes::Panes;
 pub use super::screens::{Focus, RunsTab, Screen};
-use super::secrets::{SecretCall, SecretsMsg, SecretsPage};
+use super::secrets::SecretsPage;
 use super::selection::Selection;
 use super::settings::Settings;
-use super::setups::{SetupCall, SetupMsg};
 use super::spots::Spots;
 use super::view::Laid;
 use crate::replies::{Replies, Stream};
-use forge::folders::Here;
 use forge_proto::{
-    ApprovalInfo, BotInfo, ChannelChange, ChannelInfo, Check, EventRecord, GrantScope, MemoryList,
-    MessageInfo, PostPreview, ProjectInfo, RunChanged, RunDelta, RunDetail, RunStatus, RunSummary,
-    ToolCalled,
+    ApprovalInfo, BotInfo, ChannelInfo, Check, EventRecord, MessageInfo, PostPreview, RunChanged,
+    RunDetail, RunStatus, RunSummary, ToolCalled,
 };
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -64,259 +66,6 @@ pub enum Build {
     This,
     /// Another, such as the one that ran before an upgrade.
     Another,
-}
-
-/// Something the runtime should do for the app.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Effect {
-    /// A call to forged; its answer comes back as a [`Msg`].
-    Request(Request),
-    /// Run a command on your terminal and record it in `channel` (spec §6.5).
-    Shell {
-        channel: String,
-        command: String,
-    },
-    /// Work out what the `!` line you're typing could become, off the key
-    /// path and on this Mac only; the answer is [`Msg::ShellCompleted`].
-    /// Never a call to forged.
-    Complete {
-        line: String,
-        /// Where `!` runs, if known yet: paths complete from there.
-        folder: Option<PathBuf>,
-    },
-    /// Open a text in your editor, setting the TUI aside until you close
-    /// it.
-    Edit(Editing),
-    /// Take the mouse from the terminal (`/mouse`).
-    CaptureMouse,
-    /// Give the mouse back to the terminal (`/mouse`).
-    ReleaseMouse,
-    /// Open a web page in your browser: a server's sign-in page
-    /// (`/connect`).
-    OpenPage(String),
-    Quit,
-}
-
-/// What your editor opens.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Editing {
-    /// A skill change's text, by approval; what you save replaces it
-    /// (`proposal.edit`).
-    Proposal(u64),
-    /// A memory, or an empty one; what you save is kept (`memory.update`,
-    /// `memory.create`).
-    Memory(MemoryEdit),
-    /// A template's bot's `bot.toml`, in `/install`'s form; what you save
-    /// narrows the bot, if forged finds it does (spec §13.2, `p`).
-    Template { bot: String, text: String },
-    /// A starter bot's `bot.toml`, in first launch's form; the same.
-    Starter { bot: String, text: String },
-}
-
-/// A call to forged.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Request {
-    Post {
-        channel: String,
-        text: String,
-    },
-    /// Ask which runs a message would start, before posting it.
-    Preview {
-        channel: String,
-        text: String,
-    },
-    LoadHistory(String),
-    /// Load the page of a channel's messages before the one numbered
-    /// `before`.
-    LoadOlder {
-        channel: String,
-        before: i64,
-    },
-    LoadChannels,
-    LoadBots,
-    LoadRuns,
-    /// Load one run with its steps, for the Runs screen's detail.
-    LoadRun(u64),
-    /// Load the project interactive runs work on, for the header.
-    LoadProject,
-    /// Load the factory's projects and their folders, for Settings.
-    LoadProjects,
-    /// Make a linked project the default on this Mac.
-    MakeDefault(String),
-    /// Load your handle, to complete `@` with.
-    LoadMe,
-    /// Load the folder your `!` commands run in, to complete paths from.
-    LoadShellFolder,
-    /// Load the tool calls of the log, to show under bots' messages.
-    LoadActivity,
-    /// Load the permission asks waiting on you.
-    LoadAsks,
-    /// Answer an ask, with the command as you edited it.
-    Resolve {
-        id: u64,
-        answer: GrantScope,
-        command: Option<String>,
-    },
-    /// Replace a skill change's text with yours.
-    EditProposal {
-        id: u64,
-        content: String,
-    },
-    /// List the git snapshots, as a note.
-    GitSnapshots,
-    /// Put a git snapshot back.
-    GitRestore(u64),
-    Resume(u64),
-    Cancel(u64),
-    Discard(u64),
-    Doctor,
-    /// Share a message hidden from bots with them.
-    Share(String),
-    /// Make a factory, where there's none yet.
-    NewFactory(Plan),
-    /// Have bots work on the code in a folder (`/link-project`).
-    LinkProject(PathBuf),
-    /// One a form sent, which waits to hear what came of it.
-    Filled(Box<Request>),
-    /// Make a channel (`/new-channel`).
-    NewChannel {
-        name: String,
-        bots: Vec<String>,
-        instructions: Option<String>,
-    },
-    /// Change a channel: what it's for, or its bots.
-    ChangeChannel {
-        name: String,
-        change: ChannelChange,
-    },
-    /// Load the newest page of the log for a search.
-    LoadLog(String),
-    /// A bot's memories, for its Memory tab.
-    Memory(MemoryCall),
-    /// The secrets and servers Settings lists, a value set or deleted, or
-    /// a server connected.
-    Secrets(SecretCall),
-    /// The Files screen's list, a file's text, or a pin.
-    Files(FilesCall),
-    Board(BoardCall),
-    /// The Runs screen's automations: listed, switched, started, paused.
-    Automations(AutomationCall),
-    /// `/install`'s form: a template previewed, or installed.
-    Template(TemplateCall),
-    /// First launch's form: starter bots suggested, checked or added.
-    Starter(StarterCall),
-    /// `/setup`: bots' setups listed, or one started.
-    Setup(SetupCall),
-}
-
-/// Something that happened, for the app to take in.
-#[derive(Debug, Clone)]
-pub enum Msg {
-    Connected {
-        daemon: String,
-        factory: String,
-    },
-    Disconnected,
-    /// The forged connected to isn't the build this forge would start;
-    /// what to do about it, in words.
-    AnotherBuild(String),
-    /// The forged that answers speaks no protocol this TUI does.
-    AnotherVersion,
-    /// forged answers, but no factory is registered; where you are is what
-    /// Forge suggests one from.
-    NoFactory(Here),
-    /// What came of making one.
-    FactoryMade(Made),
-    /// forged answers, but won't serve a factory here, and says why.
-    Refused(String),
-    Event(EventRecord),
-    Delta(RunDelta),
-    /// A channel's newest messages.
-    History {
-        channel: String,
-        page: Page,
-    },
-    /// The messages of a channel before the loaded ones, or why they
-    /// didn't load.
-    Older {
-        channel: String,
-        answer: Result<Page, String>,
-    },
-    Channels(Vec<ChannelInfo>),
-    /// forged made the channel you asked for.
-    ChannelMade(ChannelInfo),
-    /// forged changed a channel as you asked; this is the channel now.
-    ChannelChanged {
-        now: ChannelInfo,
-        change: ChannelChange,
-    },
-    Bots(Vec<BotInfo>),
-    Runs(Vec<RunSummary>),
-    Run(Box<RunDetail>),
-    /// The factory's default project, if it has one.
-    Project(Option<String>),
-    /// The factory's projects and their folders, or why forged couldn't
-    /// list them.
-    Projects(Result<Vec<ProjectInfo>, String>),
-    /// The project you made the default, or why it isn't.
-    DefaultProject(Result<ProjectInfo, String>),
-    /// The folder your `!` commands run in.
-    ShellFolder(PathBuf),
-    /// Your handle on this Mac, if you set one (spec §6.2).
-    Me(Option<String>),
-    /// What a `!` line could become, from the runtime.
-    ShellCompleted {
-        line: String,
-        items: Vec<Item>,
-    },
-    /// `tool.called` events from the log.
-    Activity(Vec<EventRecord>),
-    Asks(Vec<ApprovalInfo>),
-    Doctor(Vec<Check>),
-    /// A page of the log for a search.
-    Log {
-        search: String,
-        events: Vec<EventRecord>,
-    },
-    /// A bot's memories, for its Memory tab.
-    Memories {
-        bot: String,
-        list: MemoryList,
-    },
-    /// What forged said of the secrets and servers.
-    Secrets(SecretsMsg),
-    Preview {
-        text: String,
-        preview: PostPreview,
-    },
-    /// A line from the client itself, shown in the current channel.
-    Note(String),
-    /// Why the folder you named isn't linked.
-    NotLinked(String),
-    /// What came of a request a form sent.
-    Filled(Box<super::dialog::form::Answered>),
-    /// Time passed while something on screen moves: the next frame.
-    Tick,
-    /// The terminal's size, at the start and whenever it changes.
-    Resized {
-        width: u16,
-        height: u16,
-    },
-    /// forged's reply to your answer to an ask: that it took it, or why it
-    /// refused (then the ask is yours to answer again).
-    Answered {
-        id: u64,
-        reply: Result<(), String>,
-    },
-    Board(BoardMsg),
-    Files(FilesMsg),
-    Automations(AutomationsMsg),
-    /// What forged said for `/install`'s form.
-    Template(TemplateMsg),
-    /// What forged said for first launch's form.
-    Starter(StarterMsg),
-    /// What forged said for `/setup`.
-    Setup(SetupMsg),
 }
 
 /// How long a card is on screen before it takes keys, so a key pressed as

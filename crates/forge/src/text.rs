@@ -26,6 +26,17 @@ pub fn one_line(s: &str) -> String {
     clean(s).replace('\n', "␊").replace('\t', "␉")
 }
 
+/// The number of a card, a run or a snapshot as you'd write it: `7` or `#7`.
+pub fn number(typed: &str) -> Option<u64> {
+    typed.trim_start_matches('#').parse().ok()
+}
+
+/// A commit's or another hash's first twelve characters, which tell it
+/// apart; all of one that isn't cut there between two characters.
+pub fn short(hash: &str) -> &str {
+    hash.get(..12).unwrap_or(hash)
+}
+
 /// `words` as a sentence names them all: `a`, `a and b`, `a, b and c`.
 pub fn all_of<W: AsRef<str>>(words: &[W]) -> String {
     let words: Vec<&str> = words.iter().map(AsRef::as_ref).collect();
@@ -238,6 +249,23 @@ pub fn quoted(word: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_number_is_read_with_its_hash_or_without() {
+        assert_eq!(super::number("7"), Some(7));
+        assert_eq!(super::number("#61"), Some(61));
+        for not_one in ["", "#", "seven", "-7", "7a", "6 1"] {
+            assert_eq!(super::number(not_one), None, "{not_one:?}");
+        }
+    }
+
+    #[test]
+    fn a_hash_is_cut_at_twelve_characters_or_not_at_all() {
+        assert_eq!(super::short("0123456789abcdef"), "0123456789ab");
+        assert_eq!(super::short("a1c4e02"), "a1c4e02");
+        // Not a hash: its twelfth byte is inside an `é`.
+        assert_eq!(super::short("aééééééé"), "aééééééé");
+    }
+
     /// The client doesn't use forge-core, so its list is a copy.
     #[test]
     fn all_of_reads_as_a_sentence_does() {

@@ -10,11 +10,105 @@ use crate::tui::view::rows::Row;
 use crate::tui::view::text::wrap;
 use forge::text::clean;
 use ratatui::layout::Rect;
+use std::ops::Range;
+use std::rc::Rc;
 
 /// The rows held for what's said of older messages. Two are blank while it
 /// takes one: that's room for a reason to grow up into without moving the
 /// messages or losing its first row, not a gap to tidy away.
 const OLDER_ROOM: usize = 3;
+
+/// Rows one under another, in stretches: those made for this layout, and
+/// those of a message's words, which are shared with what keeps them. A
+/// chat has thousands of rows and a pane shows some dozens, so only the
+/// rows shown are ever copied.
+#[derive(Default)]
+pub(super) struct Stack {
+    stretches: Vec<Stretch>,
+    len: usize,
+}
+
+enum Stretch {
+    Made(Vec<Row>),
+    Kept(Rc<[Row]>),
+}
+
+impl Stretch {
+    fn rows(&self) -> &[Row] {
+        match self {
+            Self::Made(rows) => rows,
+            Self::Kept(rows) => rows,
+        }
+    }
+}
+
+impl From<Vec<Row>> for Stack {
+    fn from(rows: Vec<Row>) -> Self {
+        let mut stack = Self::default();
+        stack.extend(rows);
+        stack
+    }
+}
+
+impl Stack {
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    pub fn push(&mut self, row: Row) {
+        self.extend([row]);
+    }
+
+    pub fn extend(&mut self, rows: impl IntoIterator<Item = Row>) {
+        if !matches!(self.stretches.last(), Some(Stretch::Made(_))) {
+            self.stretches.push(Stretch::Made(Vec::new()));
+        }
+        if let Some(Stretch::Made(made)) = self.stretches.last_mut() {
+            let before = made.len();
+            made.extend(rows);
+            self.len += made.len() - before;
+        }
+    }
+
+    /// Rows that are kept elsewhere too, after these.
+    pub fn share(&mut self, rows: Rc<[Row]>) {
+        self.len += rows.len();
+        self.stretches.push(Stretch::Kept(rows));
+    }
+
+    fn append(&mut self, other: Self) {
+        for stretch in other.stretches {
+            match stretch {
+                Stretch::Made(rows) => self.extend(rows),
+                Stretch::Kept(rows) => self.share(rows),
+            }
+        }
+    }
+
+    /// The rows in `range`, which must be among them.
+    fn range(&self, range: Range<usize>) -> Vec<Row> {
+        let mut rows = Vec::with_capacity(range.len());
+        let mut start = 0;
+        for stretch in &self.stretches {
+            let stretch = stretch.rows();
+            let end = start + stretch.len();
+            if start >= range.end {
+                break;
+            }
+            if end > range.start {
+                let from = range.start.max(start) - start;
+                let until = range.end.min(end) - start;
+                rows.extend_from_slice(&stretch[from..until]);
+            }
+            start = end;
+        }
+        rows
+    }
+}
 
 /// A message's rows among the chat's.
 struct Placed {
@@ -29,7 +123,7 @@ struct Placed {
 
 #[derive(Default)]
 pub(super) struct Flow {
-    rows: Vec<Row>,
+    rows: Stack,
     blocks: Vec<Placed>,
     /// The first row with words about older messages.
     older_from: usize,
@@ -67,7 +161,7 @@ impl Flow {
         let mut rows = vec![Row::blank(); older_from];
         rows.extend(said.into_iter().map(|l| Row::text(HANG, l, t.muted)));
         Self {
-            rows,
+            rows: rows.into(),
             blocks: Vec::new(),
             older_from,
         }
@@ -76,7 +170,7 @@ impl Flow {
     /// Rows of their own, with no message to find them by.
     pub fn of(rows: Vec<Row>) -> Self {
         Self {
-            rows,
+            rows: rows.into(),
             ..Self::default()
         }
     }
@@ -99,7 +193,7 @@ impl Flow {
                 rows: block.rows.len(),
             });
         }
-        self.rows.extend(block.rows);
+        self.rows.append(block.rows);
     }
 
     /// The top row of a pane `height` rows tall at the newest message.
@@ -213,7 +307,7 @@ impl Flow {
     }
 
     /// The rows `area` shows at `place`, and the part of it they're in.
-    pub fn shown(&self, place: &Place, area: Rect) -> (Rect, &[Row]) {
+    pub fn shown(&self, place: &Place, area: Rect) -> (Rect, Vec<Row>) {
         let height = usize::from(area.height);
         let top = self.top(place, height);
         let blank = u16::try_from(top.saturating_neg().max(0)).unwrap_or(u16::MAX);
@@ -225,6 +319,34 @@ impl Flow {
         };
         let from = usize::try_from(top).unwrap_or(0);
         let until = (from + usize::from(part.height)).min(self.rows.len());
-        (part, &self.rows[from..until])
+        (part, self.rows.range(from.min(until)..until))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Row, Stack};
+    use ratatui::style::Style;
+
+    /// Whatever stretches the rows came in, a pane's rows are those that a
+    /// single list of them would give.
+    #[test]
+    fn rows_are_found_across_the_stretches_they_came_in() {
+        let row = |n: usize| Row::text(0, n.to_string(), Style::new());
+        let said = |row: &Row| row.line.to_string();
+        let mut stack = Stack::from(vec![row(0), row(1)]);
+        stack.share((2..5).map(row).collect());
+        stack.share(Vec::new().into());
+        stack.push(row(5));
+        stack.extend([row(6), row(7)]);
+        stack.share([row(8)].into());
+        assert_eq!(stack.len(), 9);
+        for from in 0..=9 {
+            for until in from..=9 {
+                let found: Vec<String> = stack.range(from..until).iter().map(said).collect();
+                let wanted: Vec<String> = (from..until).map(|n| n.to_string()).collect();
+                assert_eq!(found, wanted, "{from}..{until}");
+            }
+        }
     }
 }

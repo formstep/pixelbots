@@ -39,10 +39,9 @@ impl App {
             .as_ref()
             .is_some_and(Prompt::is_written_in);
         if written && self.board.open != Some(number) {
-            self.board.notice = Some(Notice {
-                text: format!("send or cancel this before you open #{number}"),
-                refused: false,
-            });
+            self.board.notice = Some(Notice::news(format!(
+                "send or cancel this before you open #{number}"
+            )));
             return self.show(Screen::Board, Focus::Within);
         }
         if let Some(card) = self.board.card(number) {

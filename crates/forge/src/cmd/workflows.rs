@@ -4,7 +4,7 @@
 use clap::Subcommand;
 use forge::Client;
 use forge::automations::near;
-use forge::text::clean;
+use forge::text::{clean, short};
 use forge_proto::{
     FactoryParams, WorkflowAttempt, WorkflowInfo, WorkflowRunInfo, WorkflowRunParams,
     WorkflowRunsParams, WorkflowStartParams, method,
@@ -106,33 +106,47 @@ pub async fn workflow(
                 card,
             };
             let r: WorkflowRunInfo = client.call(method::WORKFLOW_START, params).await?;
-            println!("{} started as workflow run #{}", r.workflow, r.number);
+            println!("{}", started_line(&r));
         }
         WorkflowCommand::Pause { number } => {
-            let r: WorkflowRunInfo = client.call(method::WORKFLOW_PAUSE, run(number)).await?;
-            println!("workflow run #{} is {}", r.number, r.status.as_str());
+            change(client, method::WORKFLOW_PAUSE, run(number)).await?;
         }
         WorkflowCommand::Resume { number } => {
-            let r: WorkflowRunInfo = client.call(method::WORKFLOW_RESUME, run(number)).await?;
-            println!("workflow run #{} is {}", r.number, r.status.as_str());
+            change(client, method::WORKFLOW_RESUME, run(number)).await?;
         }
         WorkflowCommand::Cancel { number } => {
-            let r: WorkflowRunInfo = client.call(method::WORKFLOW_CANCEL, run(number)).await?;
-            println!("workflow run #{} is {}", r.number, r.status.as_str());
+            change(client, method::WORKFLOW_CANCEL, run(number)).await?;
         }
     }
     Ok(())
+}
+
+/// Pause a workflow run, let it go on or cancel it, as `how` names, and
+/// say what it is now.
+async fn change(client: &Client, how: &str, run: WorkflowRunParams) -> anyhow::Result<()> {
+    let r: WorkflowRunInfo = client.call(how, run).await?;
+    println!("workflow run #{} is {}", r.number, r.status.as_str());
+    Ok(())
+}
+
+/// What starting a workflow came to.
+fn started_line(r: &WorkflowRunInfo) -> String {
+    format!(
+        "{} started as workflow run #{}",
+        clean(&r.workflow),
+        r.number
+    )
 }
 
 /// `build-feature  v1  card · branch  plan → build → test`
 fn line(w: &WorkflowInfo) -> String {
     format!(
         "{:<20} v{:<3} {} · {:<8} {}",
-        w.id,
+        clean(&w.id),
         w.version,
-        w.input,
-        w.workspace,
-        w.steps.join(" → ")
+        clean(&w.input),
+        clean(&w.workspace),
+        clean(&w.steps.join(" → "))
     )
 }
 
@@ -141,7 +155,7 @@ fn run_line(r: &WorkflowRunInfo, now_ms: i64) -> String {
     let mut text = format!(
         "#{:<4} {:<20} {:<9}",
         r.number,
-        r.workflow,
+        clean(&r.workflow),
         r.status.as_str()
     );
     if let Some(card) = r.card {
@@ -156,23 +170,24 @@ fn shown(r: &WorkflowRunInfo, now_ms: i64) -> String {
     let mut text = format!(
         "workflow run #{} · {} v{} · {}",
         r.number,
-        r.workflow,
+        clean(&r.workflow),
         r.version,
         r.status.as_str()
     );
     if let Some(why) = &r.error {
         let _ = write!(text, "\n  why     {}", clean(why));
     }
-    let _ = write!(text, "\n  in      #{}", r.channel);
+    let _ = write!(text, "\n  in      #{}", clean(&r.channel));
     if let Some(project) = &r.project {
-        let _ = write!(text, "\n  project {project}");
+        let _ = write!(text, "\n  project {}", clean(project));
     }
     if let Some(card) = r.card {
         let _ = write!(text, "\n  card    #{card}");
     }
     if let Some(branch) = &r.branch {
-        let from = r.base_sha.as_deref().map_or("…", |s| &s[..s.len().min(12)]);
-        let _ = write!(text, "\n  branch  {branch} from {from}");
+        let base = r.base_sha.as_deref().map(clean);
+        let from = base.as_deref().map_or("…", short);
+        let _ = write!(text, "\n  branch  {} from {from}", clean(branch));
     }
     let _ = write!(text, "\n  tokens  {} of {}", r.tokens_used, r.budget_tokens);
     let _ = write!(text, "\n  started {}", near(r.started_at_ms, now_ms));
@@ -186,7 +201,7 @@ fn shown(r: &WorkflowRunInfo, now_ms: i64) -> String {
 fn attempt(a: &WorkflowAttempt) -> String {
     let mut text = format!(
         "{:<12} attempt {}  {:<7}",
-        a.step,
+        clean(&a.step),
         a.attempt,
         a.status.as_str()
     );
@@ -311,6 +326,50 @@ mod tests {
         );
         assert!(!text.contains('\u{1b}'), "escapes never show: {text}");
         assert!(run_line(&run(), 0).contains("card #61"));
+    }
+
+    /// A workflow's and its steps' names are from its file, and a branch's
+    /// from the workflow's too: none is printed with an escape in it, and
+    /// a commit is cut by characters.
+    #[test]
+    fn what_forged_names_is_printed_without_escapes() {
+        let odd = |word: &str| format!("{word}\u{1b}[2J");
+        let w = WorkflowInfo {
+            id: odd("build"),
+            version: 2,
+            input: odd("card"),
+            workspace: odd("branch"),
+            steps: vec![odd("plan"), odd("build")],
+        };
+        assert_eq!(
+            line(&w),
+            "build                v2   card · branch   plan → build"
+        );
+        let mut r = WorkflowRunInfo {
+            workflow: odd("build"),
+            channel: odd("all"),
+            project: Some(odd("shop")),
+            branch: Some(odd("forge/build-4")),
+            base_sha: Some("aééééééé".into()),
+            ..run()
+        };
+        r.attempts[0].step = odd("test");
+        let text = shown(&r, 0);
+        assert!(
+            text.contains("\n  in      #all\n  project shop\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains("\n  branch  forge/build-4 from aééééééé\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains("\n  test         attempt 3  failed "),
+            "{text}"
+        );
+        assert!(run_line(&r, 0).starts_with("#4    build                paused"));
+        assert_eq!(started_line(&r), "build started as workflow run #4");
+        assert!(!text.contains('\u{1b}'), "{text}");
     }
 
     #[test]
