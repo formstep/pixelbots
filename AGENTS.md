@@ -64,6 +64,8 @@ cargo run --bin forge            # the TUI; `forge say "@developer hi"` for one 
 never touch the real Forge data, login item or Keychain entries, and don't run bots in the real
 Claude Code (it spends Onur's subscription) or call model APIs without Onur's OK. Tests with
 the real Claude Code are ignored unless asked for: `FORGE_LIVE_CLAUDE=1 cargo test -- --ignored live_`.
+First launch suggests `~/factories/<name>` for a new factory whatever `FORGE_HOME` is, so set
+`HOME` to a temporary folder too when a script drives the TUI.
 
 Development builds carry no debuginfo, so `target/` stays small (`Cargo.toml` says why);
 `CARGO_PROFILE_DEV_DEBUG=true` brings it back when you need a debugger.
