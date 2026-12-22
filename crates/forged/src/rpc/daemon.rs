@@ -224,7 +224,7 @@ mod tests {
         let then = ProgramFile::at(&forged).expect("its file");
         let daemon = Daemon::start(DaemonConfig {
             bridge: forged.clone(),
-            ..DaemonConfig::in_dir(home.path().join("data"))
+            ..crate::testing::config(&home.path().join("data"))
         })
         .await
         .expect("started");

@@ -33,6 +33,8 @@ mod server;
 mod sessions;
 mod setups;
 mod starter;
+#[cfg(test)]
+mod testing;
 mod tools;
 mod trust;
 mod upkeep;

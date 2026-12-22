@@ -459,7 +459,6 @@ async fn learn_secrets(daemon: &Daemon, factory: &Factory) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::daemon::DaemonConfig;
     use crate::runs::slots::{self, Slots};
 
     /// The places `host`'s runs could take now.
@@ -484,12 +483,7 @@ mod tests {
     /// number once it loads, not to the one a factory that says none has.
     #[tokio::test]
     async fn a_factory_runs_as_many_at_once_as_the_config_it_loaded_says() {
-        let home = tempfile::tempdir().expect("a home");
-        let cfg = DaemonConfig {
-            login_env: Some([("PATH".to_string(), "/usr/bin:/bin".to_string())].into()),
-            ..DaemonConfig::in_dir(home.path().join("data"))
-        };
-        let daemon = Daemon::start(cfg).await.expect("forged starts");
+        let (home, daemon) = crate::testing::forged().await;
         let factory = home.path().join("acme");
         forge_testkit::write_factory(&factory);
         let two = format!(

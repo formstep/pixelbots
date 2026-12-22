@@ -373,7 +373,7 @@ fn respond(id: u64, result: Result<serde_json::Value, RpcError>) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::daemon::DaemonConfig;
+    use crate::testing::forged_with_factory;
 
     /// A client that stops reading (a `forge` suspended with ctrl-z, or
     /// piped into a pager) is sent no more than a few events ahead: what it
@@ -381,18 +381,7 @@ mod tests {
     /// every one of them, in order, once it reads again.
     #[tokio::test]
     async fn a_subscriber_that_stops_reading_is_kept_only_a_few_events_ahead() {
-        let home = tempfile::tempdir().expect("a home");
-        let cfg = DaemonConfig {
-            login_env: Some([("PATH".to_string(), "/usr/bin:/bin".to_string())].into()),
-            ..DaemonConfig::in_dir(home.path().join("data"))
-        };
-        let daemon = Daemon::start(cfg).await.expect("forged starts");
-        let factory = home.path().join("acme");
-        forge_testkit::write_factory(&factory);
-        let host = daemon
-            .register("test-factory", &factory)
-            .await
-            .expect("registered");
+        let (_home, daemon, host) = forged_with_factory().await;
         let logged = 3 * AHEAD;
         host.write(daemon.now_ms(), move |tx| {
             for n in 0..logged {

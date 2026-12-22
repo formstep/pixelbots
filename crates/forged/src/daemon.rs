@@ -378,12 +378,7 @@ mod tests {
     /// again and resume its runs a second time.
     #[tokio::test]
     async fn a_factory_registered_twice_at_once_is_opened_once() {
-        let home = tempfile::tempdir().expect("a home");
-        let cfg = DaemonConfig {
-            login_env: Some([("PATH".to_string(), "/usr/bin:/bin".to_string())].into()),
-            ..DaemonConfig::in_dir(home.path().join("data"))
-        };
-        let daemon = Daemon::start(cfg).await.expect("forged starts");
+        let (home, daemon) = crate::testing::forged().await;
         let factory = home.path().join("acme");
         forge_testkit::write_factory(&factory);
         let (first, second) = tokio::join!(
