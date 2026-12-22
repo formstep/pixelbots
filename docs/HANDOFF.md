@@ -37,7 +37,8 @@ merge into `main` is Onur's.
 - `candidate/0.1`: `draft/m6` plus `feat/bot-search-edit`, checked: the commit proposed as "Forge,
   ready for daily use" (below). Work doesn't go on here; it's made again from the two. Checked:
   `scripts/check.sh` passed at `6c002a7` (2026-12-22, 2320 tests); what's on the branch after it is
-  only words in `docs/` and the README.
+  only words in `docs/` and the README. With `fix/inherited-descriptors` and
+  `feat/budgets-skip-cached` merged on top it passed too (2321 tests).
 - `draft/m7`: M7 so far (a Sentry error opens an incident), in `.claude/worktrees/m7`. It merges
   `draft/m6` now and then (last at 3ff1316) and keeps M7's entries in its own copies of this file
   and PROGRESS.md: in a conflict on them, take `draft/m6`'s and add M7's entries back.
@@ -96,7 +97,7 @@ A new build for the dogfood: merge `draft/m6` into `dogfood-run` and build there
 `draft/m6`, which lacks the bots' search and edit tools. Then, with `env.sh` sourced (without it
 `forge` would talk to Onur's own Forge) and no run active,
 `operator-scripts/swap.sh <dogfood> <clone>/target/release <name>` copies `home/`, puts both files in
-`bin/` and restarts `forged`.
+`bin/` and restarts `forged`. Next to do: `dogfood-run` at 28e9681 is built, and waits for that.
 
 Traps:
 
