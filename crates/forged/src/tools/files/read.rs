@@ -1,12 +1,13 @@
 //! `read_file`: a file's text without its secrets, its ends if it's long,
 //! or an image shown to the model.
 
-use super::{FileChange, key, read_all, refused};
-use crate::tools::{Outcome, ReadArgs};
+use super::{FileChange, ReadArgs, key, read_all, refused};
+use crate::tools::Outcome;
 use crate::workspace::Workspace;
 use forge_core::digest::sha256_hex;
 use forge_core::redact::Redactor;
 use forge_core::run::FileOp;
+use serde_json::{Value, json};
 
 /// The most of a file shown at once: its first and last 16 KB (spec §7.4).
 const SHOWN_HEAD: usize = 16 * 1024;
@@ -14,6 +15,24 @@ const SHOWN_TAIL: usize = 16 * 1024;
 /// The largest image shown to the model, in bytes: its base64 stays under
 /// the 5 MB an image may be.
 pub(crate) const MAX_IMAGE: usize = 3_750_000;
+
+/// What the model is told about `read_file`.
+pub fn spec() -> (&'static str, Value) {
+    (
+        "Read a text file in the project. Long files are shortened in the middle; \
+         read a part with `offset` (first line, from 1) and `limit` (number of lines).",
+        json!({
+            "type": "object",
+            "properties": {
+                "path": { "type": "string", "description": "Path relative to the project folder" },
+                "offset": { "type": "integer", "minimum": 1 },
+                "limit": { "type": "integer", "minimum": 1 }
+            },
+            "required": ["path"],
+            "additionalProperties": false
+        }),
+    )
+}
 
 /// Read a file. Secrets are removed from the whole text before the part
 /// asked for is cut from it, so a key split across lines can't slip out
