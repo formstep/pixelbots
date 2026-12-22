@@ -76,6 +76,42 @@ pub(super) fn names_outside(word: &str) -> bool {
     })
 }
 
+/// The commands that take the address of another repository, as a word
+/// or for a remote to keep.
+const TAKE_AN_ADDRESS: [&str; 6] = ["clone", "fetch", "pull", "push", "remote", "submodule"];
+
+/// The transports git speaks itself to a server, as the daemon lets them
+/// through, `ssh` by its two other spellings too, and `file`, which
+/// [`names_outside`] refuses.
+const GITS_OWN: [&str; 7] = ["https", "ssh", "http", "git", "git+ssh", "ssh+git", "file"];
+
+/// The program git would start for an address, by the `<name>` in
+/// `git-remote-<name>`: for `<name>::<rest>` whatever the name, and for a
+/// `<name>://` that isn't one of [`GITS_OWN`], compared as written, as
+/// git does. A name is what git reads as one: a letter or digit, then
+/// letters, digits, `+`, `-` and `.`, so `user@host:path`, `[::1]:path`
+/// and a refspec name none. A word is read whole and from its first `=`
+/// (`--repo=<address>`), whatever the table says the option takes.
+pub(super) fn remote_helper<'a>(sub: &str, word: &'a str) -> Option<&'a str> {
+    if !TAKE_AN_ADDRESS.contains(&sub) {
+        return None;
+    }
+    let value = word.split_once('=').map(|(_, value)| value);
+    [Some(word), value]
+        .into_iter()
+        .flatten()
+        .find_map(|address| {
+            let named = address
+                .find(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')))
+                .unwrap_or(address.len());
+            let (name, rest) = address.split_at(named);
+            let starts = name.starts_with(|c: char| c.is_ascii_alphanumeric());
+            let program =
+                rest.starts_with("::") || (rest.starts_with("://") && !GITS_OWN.contains(&name));
+            (starts && program).then_some(name)
+        })
+}
+
 /// Whether a refspec could change or publish `refs/forge/` without naming
 /// it: a pattern covering it where refs are written (a fetch's
 /// destination, deleted too with `--prune`), and for a push on either side
@@ -434,6 +470,126 @@ mod tests {
                 "{cmd}: {:?}",
                 git(cmd)
             );
+        }
+    }
+
+    /// For an address `<name>::<rest>`, and for a `<name>://` it doesn't
+    /// speak itself, git starts a program `git-remote-<name>`: refused
+    /// before git starts, typed or given to a remote, in any command that
+    /// takes an address.
+    #[test]
+    fn refuses_an_address_git_starts_a_program_for() {
+        for (cmd, name) in [
+            ("git fetch ext::sh", "ext"),
+            ("git fetch x::y main", "x"),
+            ("git pull x::y main", "x"),
+            ("git push x::y HEAD", "x"),
+            ("git push --repo=x::y", "x"),
+            ("git push --repo x::y", "x"),
+            ("git clone x::y copy", "x"),
+            ("git clone -q -- x::y copy", "x"),
+            ("git remote add up x::y", "x"),
+            ("git remote add -f up x::y", "x"),
+            ("git remote set-url up x::y", "x"),
+            ("git remote set-url --push up x::y", "x"),
+            ("git remote set-url --add up x::y", "x"),
+            ("git submodule add x::y sub", "x"),
+            ("git submodule add -b main -- x::y sub", "x"),
+            ("git submodule set-url sub x::y", "x"),
+            ("git-fetch x::y", "x"),
+            // A transport git speaks, named as a program: `git-remote-ssh`
+            // is none of git's own, so it's whatever the `PATH` has.
+            ("git fetch ssh::y", "ssh"),
+            ("git fetch git::y", "git"),
+            ("git fetch https::https://example.com/x", "https"),
+            ("git fetch http::y", "http"),
+            // A name as git reads one: letters, digits, `+`, `-`, `.`.
+            ("git fetch a+b-c.d::y", "a+b-c.d"),
+            ("git fetch 9p::y", "9p"),
+            ("git fetch host::path", "host"),
+            // A `<name>://` git has no transport of its own for.
+            ("git fetch x://y", "x"),
+            ("git fetch ftp://example.com/x", "ftp"),
+            ("git fetch ftps://example.com/x", "ftps"),
+            ("git clone rsync://example.com/x copy", "rsync"),
+            ("git remote add up ftp://example.com/x", "ftp"),
+            ("git submodule add ftp://example.com/x sub", "ftp"),
+            ("git push --repo=ftp://example.com/x", "ftp"),
+            // git compares the name as written, and a Mac's disk doesn't:
+            // `git-remote-HTTPS` is `git-remote-https` there.
+            ("git fetch HTTPS://example.com/x", "HTTPS"),
+            ("git fetch Ssh://example.com/x", "Ssh"),
+            // Wherever in the command it stands, as an option's value too.
+            ("git fetch --multiple origin x::y", "x"),
+            ("git push -o x::y origin", "x"),
+            ("git fetch --no-such-option=x::y", "x"),
+        ] {
+            let refused = git(cmd).expect_err(cmd);
+            let GitRefusal::RemoteHelper(shown, program) = &refused else {
+                panic!("{cmd}: {refused:?}");
+            };
+            assert_eq!(program, name, "{cmd}");
+            assert!(shown.contains(name), "{cmd}: {shown}");
+        }
+        let said = git("git fetch ext::sh").expect_err("refused").to_string();
+        assert!(said.contains("`git-remote-ext`"), "{said}");
+    }
+
+    /// What only looks like such an address, and the addresses git speaks
+    /// itself: none is refused for its transport.
+    #[test]
+    fn an_address_git_reaches_itself_isnt_refused_for_its_transport() {
+        for cmd in [
+            "git fetch https://example.com/x",
+            "git fetch http://example.com/x main",
+            "git fetch ssh://git@example.com:22/x",
+            "git fetch git://example.com/x",
+            // git's other spellings of `ssh://`, for which it starts none.
+            "git fetch git+ssh://example.com/x",
+            "git fetch ssh+git://example.com/x",
+            "git clone https://example.com/x copy",
+            "git push https://example.com/x HEAD:refs/heads/main",
+            "git push --repo=https://example.com/x",
+            "git remote add up git@example.com:me/x.git",
+            "git remote set-url up ssh://git@example.com/me/x.git",
+            "git submodule add https://example.com/x sub",
+            // `user@host:path`, with a port, a host by its number, and a
+            // path that starts at the root.
+            "git fetch git@example.com:me/x.git",
+            "git fetch example.com:me/x.git",
+            "git fetch [::1]:me/x.git",
+            "git fetch git@[::1]:me/x.git",
+            "git fetch ssh://[::1]:22/me/x.git",
+            "git fetch example.com:/srv/x.git",
+            // A remote by its name, and refspecs.
+            "git fetch origin main",
+            "git fetch origin +refs/heads/*:refs/remotes/origin/*",
+            "git push origin HEAD:refs/heads/topic",
+            "git push origin :topic",
+            "git push --force-with-lease=main:0123abc origin main",
+            "git pull origin main:main",
+            "git fetch -o key=value origin",
+            // A name starts with a letter or a digit.
+            "git fetch origin +x::y",
+            "git push origin .x::y",
+        ] {
+            let read = git(cmd);
+            assert!(!matches!(read, Err(GitRefusal::RemoteHelper(..))), "{cmd}");
+            assert!(read.is_ok(), "{cmd}: {read:?}");
+        }
+        // A command that takes no address reads `::` as it did: a path
+        // in a revision, a message.
+        for cmd in [
+            "git log --grep=x::y",
+            "git commit -m x::y",
+            "git show HEAD:src/a::b.rs",
+            "git grep std::fmt",
+        ] {
+            assert!(git(cmd).is_ok(), "{cmd}: {:?}", git(cmd));
+        }
+        // A repository on this Mac keeps its own refusal.
+        for cmd in ["git fetch file:///srv/x", "git clone FILE:///srv/x copy"] {
+            assert!(matches!(git(cmd), Err(GitRefusal::Outside(_))), "{cmd}");
         }
     }
 
