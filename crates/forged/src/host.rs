@@ -7,11 +7,12 @@
 use crate::daemon::Daemon;
 use crate::local::Local;
 use crate::platform::lock::create_private_dir;
+use crate::runs::slots::FactorySlots;
 use crate::runs::{self, RunControl, StopKind};
 use crate::trust;
 use forge_core::approval::Notice;
 use forge_core::chat::bot_chat;
-use forge_core::config::{Factory, Issue, load_factory_with};
+use forge_core::config::{Budgets, Factory, Issue, load_factory_with};
 use forge_core::digest::sha256_hex;
 use forge_core::run::RunStatus;
 use forge_core::text::in_a_line;
@@ -23,7 +24,7 @@ use std::collections::HashMap;
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
-use tokio::sync::{Semaphore, broadcast, watch};
+use tokio::sync::{broadcast, watch};
 
 /// A validated config and the id of its stored snapshot.
 #[derive(Debug)]
@@ -53,8 +54,9 @@ pub struct FactoryHost {
     /// Streaming model output. Not stored; late subscribers miss old deltas.
     pub deltas: broadcast::Sender<RunDelta>,
     active: Mutex<HashMap<String, Arc<RunControl>>>,
-    /// Runs at once for this factory (`budgets.max_concurrent_runs`).
-    pub slots: Arc<Semaphore>,
+    /// Runs at once for this factory (`budgets.max_concurrent_runs`), as
+    /// its config says since it last loaded.
+    pub slots: Arc<FactorySlots>,
     /// Held while Forge changes a factory file (`rpc/factory_edit.rs`):
     /// each change reads the file and writes it back, so two at once would
     /// lose one.
@@ -79,14 +81,10 @@ impl FactoryHost {
             seq: watch::channel(last).0,
             deltas: broadcast::channel(4096).0,
             active: Mutex::new(HashMap::new()),
-            slots: Arc::new(Semaphore::new(4)),
+            slots: Arc::new(FactorySlots::new(unloaded_run_limit())),
             factory_file: tokio::sync::Mutex::new(()),
         });
-        if let Ok(loaded) = host.reload(daemon).await {
-            let limit = loaded.factory.forge.budgets.max_concurrent_runs as usize;
-            host.slots.add_permits(limit.saturating_sub(4));
-            host.slots.forget_permits(4usize.saturating_sub(limit));
-        } else {
+        if host.reload(daemon).await.is_err() {
             tracing::warn!(factory = id, "factory is degraded");
         }
         Ok(host)
@@ -223,6 +221,7 @@ impl FactoryHost {
         }
 
         learn_secrets(daemon, &factory).await;
+        self.slots.set_limit(run_limit(&factory.forge.budgets));
         let loaded = Arc::new(Loaded { factory, snapshot });
         *self.config.write().expect("config lock poisoned") = Config::Ready(Arc::clone(&loaded));
         Ok(loaded)
@@ -417,6 +416,17 @@ fn issue(file: &str, message: impl Into<String>) -> Issue {
     }
 }
 
+/// The runs a factory with `budgets` may have at once.
+fn run_limit(budgets: &Budgets) -> usize {
+    usize::try_from(budgets.max_concurrent_runs).unwrap_or(usize::MAX)
+}
+
+/// The runs a factory whose config hasn't loaded yet may have at once:
+/// what one that doesn't say has.
+fn unloaded_run_limit() -> usize {
+    run_limit(&Budgets::default())
+}
+
 fn count(n: usize) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
 }
@@ -440,5 +450,61 @@ async fn learn_secrets(daemon: &Daemon, factory: &Factory) {
     });
     if let Err(e) = read.await {
         tracing::warn!(error = %e, "reading secrets to redact them crashed");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::daemon::DaemonConfig;
+    use crate::runs::slots::{self, Slots};
+
+    /// The places `host`'s runs could take now.
+    async fn free(daemon: &Daemon, host: &FactoryHost) -> Vec<Slots> {
+        let control = RunControl::default();
+        let mut taken = Vec::new();
+        loop {
+            let slot = tokio::select! {
+                biased;
+                slot = slots::acquire(daemon, host, &control) => slot,
+                () = std::future::ready(()) => None,
+            };
+            match slot {
+                Some(slot) => taken.push(slot),
+                None => return taken,
+            }
+        }
+    }
+
+    /// `budgets.max_concurrent_runs` is read with the rest of the config:
+    /// a factory forged couldn't read as it started is held to its own
+    /// number once it loads, not to the one a factory that says none has.
+    #[tokio::test]
+    async fn a_factory_runs_as_many_at_once_as_the_config_it_loaded_says() {
+        let home = tempfile::tempdir().expect("a home");
+        let cfg = DaemonConfig {
+            login_env: Some([("PATH".to_string(), "/usr/bin:/bin".to_string())].into()),
+            ..DaemonConfig::in_dir(home.path().join("data"))
+        };
+        let daemon = Daemon::start(cfg).await.expect("forged starts");
+        let factory = home.path().join("acme");
+        forge_testkit::write_factory(&factory);
+        let two = format!(
+            "{}\n[budgets]\nmax_concurrent_runs = 2\n",
+            forge_testkit::FORGE_TOML
+        );
+        forge_testkit::write(&factory, "forge.toml", &two);
+        // A bot without its instructions: the factory can't be used yet.
+        let qa = "[bot]\nid = \"qa\"\nname = \"QA\"\n";
+        forge_testkit::write(&factory, "bots/qa/bot.toml", qa);
+        let host = daemon
+            .register("test-factory", &factory)
+            .await
+            .expect("registered");
+        host.loaded().expect_err("degraded");
+
+        forge_testkit::write(&factory, "bots/qa/system.md", "Test it.");
+        host.reload(&daemon).await.expect("it loads now");
+        assert_eq!(free(&daemon, &host).await.len(), 2);
     }
 }

@@ -12,6 +12,7 @@ mod journal;
 pub mod opening;
 mod replies;
 mod session;
+pub mod slots;
 pub mod trust;
 
 use crate::context::{self, Place};
@@ -36,9 +37,9 @@ use forge_store::{
     StoreError, Tx, approvals, cards, file_changes, messages, run_messages, runs, steps,
 };
 use opening::Opening;
+use slots::Slots;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
-use tokio::sync::OwnedSemaphorePermit;
 use tokio_util::sync::CancellationToken;
 
 /// Why a live run was told to stop.
@@ -475,7 +476,7 @@ async fn drive(
     run: Run,
     control: Arc<RunControl>,
 ) -> Result<(), StoreError> {
-    let Some(slots) = acquire_slots(&daemon, &host, &control).await else {
+    let Some(slots) = slots::acquire(&daemon, &host, &control).await else {
         return stop_before_start(&daemon, &host, &run, control.stop_kind()).await;
     };
     // Read again: a run handed over by your answer may have been cancelled
@@ -834,23 +835,6 @@ fn asking(
         .filter(|m| m.channel == channel && m.visibility == Visibility::All)
         .into_iter()
         .collect())
-}
-
-/// A run's place among those running at once: in all of forged, and in
-/// its factory.
-pub type Slots = (OwnedSemaphorePermit, OwnedSemaphorePermit);
-
-/// Wait for a global and a factory slot, unless the run is stopped first.
-async fn acquire_slots(daemon: &Daemon, host: &FactoryHost, control: &RunControl) -> Option<Slots> {
-    let both = async {
-        let global = Arc::clone(&daemon.run_slots).acquire_owned().await.ok()?;
-        let local = Arc::clone(&host.slots).acquire_owned().await.ok()?;
-        Some((global, local))
-    };
-    tokio::select! {
-        () = control.token.cancelled() => None,
-        permits = both => permits,
-    }
 }
 
 /// Fail the run (and its step, if one started), and say so in its channel.

@@ -515,7 +515,7 @@ impl Agent {
 
     /// Go on after your answer: take a slot again, and run.
     async fn go_on(&mut self) -> Result<Option<End>, StoreError> {
-        let Some(slots) = super::acquire_slots(&self.daemon, &self.host, &self.control).await
+        let Some(slots) = super::slots::acquire(&self.daemon, &self.host, &self.control).await
         else {
             return Ok(Some(self.stopped(None)));
         };

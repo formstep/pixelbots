@@ -129,7 +129,7 @@ pub struct Agent {
     /// the session ends meanwhile, the run waits on without it.
     pub asking: bool,
     /// The run's slots, given back while it waits for you.
-    pub slots: Option<super::Slots>,
+    pub slots: Option<super::slots::Slots>,
     /// Time this drive spent waiting for you, which isn't running time.
     pub held: std::time::Duration,
     /// Time spent running before this drive.
