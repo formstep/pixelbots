@@ -13,6 +13,7 @@ use crate::tui::commands::{self, Command, Group};
 use crate::tui::completion::{Completion, Item, Kind, What};
 use crate::tui::spots::{Pane, Target};
 use forge::columns::wide;
+use forge::text::clean;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::text::Span;
@@ -93,7 +94,8 @@ fn plain(app: &App, list: &Completion, t: &Theme, width: u16, height: usize) -> 
     let marks = list.items.iter().any(|item| item.kind == Kind::Bot);
     // A mark and the space after it.
     let inner = inner.saturating_sub(if marks { 2 } else { 0 });
-    let widest = list.items.iter().map(|i| wide(&i.label)).max();
+    // A label may be a bot's, a workflow's or a file's name, from outside.
+    let widest = list.items.iter().map(|i| wide(&clean(&i.label))).max();
     // Labels share a column, at most three fifths of the line.
     let label = (widest.unwrap_or(0) + 3).min(inner * 3 / 5).max(4);
     let window = shown(list.items.len(), list.selected, height);
@@ -116,9 +118,9 @@ fn plain(app: &App, list: &Completion, t: &Theme, width: u16, height: usize) -> 
                 }
                 let room = inner.saturating_sub(label);
                 spans.extend([
-                    Span::styled(cell(&item.label, label), t.text),
+                    Span::styled(cell(&clean(&item.label), label), t.text),
                     Span::styled(
-                        tail_cut(&item.about, room),
+                        tail_cut(&clean(&item.about), room),
                         if picked { t.text } else { t.muted },
                     ),
                 ]);
@@ -380,6 +382,8 @@ fn command_line(c: &Command, picked: bool, t: &Theme, width: u16) -> Slot {
 #[cfg(test)]
 mod tests {
     use super::super::tests::{app, buffer, screen};
+    use crate::tui::app::Msg;
+    use crate::tui::board::BoardMsg;
     use crate::tui::commands::COMMANDS;
     use crate::tui::keys::tests::type_text;
     use crate::tui::theme::Theme;
@@ -524,6 +528,27 @@ mod tests {
                 "{typed} at {size:?}:\n{text}"
             );
         }
+    }
+
+    /// A workflow's name is its file's and its steps are its keys: the
+    /// list a command's word is picked from draws neither with the letters
+    /// of an escape.
+    #[test]
+    fn what_a_list_offers_is_drawn_clean() {
+        let odd = |word: &str| format!("{word}\u{1b}[2J");
+        let mut app = app();
+        let build = forge_proto::WorkflowInfo {
+            id: odd("build"),
+            version: 1,
+            input: "card".into(),
+            workspace: "branch".into(),
+            steps: vec![odd("plan")],
+        };
+        app.update(Msg::Board(BoardMsg::Workflows(vec![build])));
+        type_text(&mut app, "/workflow 61 ");
+        let text = screen(&app, 80, 24);
+        assert!(text.contains("build   its steps: plan"), "{text}");
+        assert!(!text.contains("[2J"), "{text}");
     }
 
     #[test]
