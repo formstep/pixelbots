@@ -4,7 +4,7 @@
 //! starts it again.
 
 use crate::automations::{MANY_LOOKS, commit, project, seen, with};
-use crate::harness::{self, Daemon, MAC, git, history};
+use crate::harness::{self, Daemon, MAC, asked, git, history, may_write, writes};
 use crate::workflows::{ONE, get, until, workflow};
 use forge::Client;
 use forge_llm::FakeTurn;
@@ -13,7 +13,6 @@ use forge_proto::{
     ShellRecordParams, WorkflowStatus, method,
 };
 use serde_json::json;
-use std::path::Path;
 
 /// On a commit to any branch, start `one`.
 const ON_COMMIT: &str = r#"[trigger]
@@ -32,23 +31,6 @@ events = ["created"]
 [action]
 workflow = "card"
 "#;
-
-fn may_write(factory: &Path) {
-    harness::file_permissions(
-        factory,
-        "developer",
-        "read = \"always\"\nwrite = \"always\"",
-    );
-}
-
-/// The developer writes `src/csv.rs`.
-fn writes_csv() -> FakeTurn {
-    FakeTurn::call(
-        "",
-        "write_file",
-        &json!({ "path": "src/csv.rs", "content": "pub fn csv() {}\n" }),
-    )
-}
 
 async fn fires(client: &Client, name: &str) -> Vec<AutomationFire> {
     let params = json!({ "name": name, "limit": 10 });
@@ -74,19 +56,15 @@ async fn workflow_started(client: &Client, name: &str) -> (FiredWorkflowRun, Vec
     .expect("it starts the workflow")
 }
 
-/// Everything the fake model was asked in request `request`, as one text.
-fn asked(d: &Daemon, request: usize) -> String {
-    let told = &d.fake.requests()[request].messages;
-    let all = told.iter().map(|m| m.content.as_str());
-    all.collect::<Vec<_>>().join("\n")
-}
-
 /// A commit starts a run of the workflow from that commit, whose step is
 /// told what happened; the commit forged makes of the step's work, on the
 /// run's branch, doesn't start it again.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_commit_starts_its_workflow_from_it_and_the_workflow_s_own_never_does() {
-    let turns = [writes_csv(), FakeTurn::text("Built.")];
+    let turns = [
+        writes("src/csv.rs", "pub fn csv() {}\n"),
+        FakeTurn::text("Built."),
+    ];
     let d = Daemon::start_with(turns, |f| {
         with(MAC, &[("build-on-commit", ON_COMMIT)])(f);
         workflow(f, "one", ONE);

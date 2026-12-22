@@ -6,22 +6,13 @@
 
 use crate::automations::MANY_LOOKS;
 use crate::gates::at_the_gate;
-use crate::harness::{Daemon, git};
+use crate::harness::{Daemon, git, worktree};
 use crate::workflows::until;
 use forge_proto::{WorkflowRunParams, WorkflowStatus, method};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 const WEEK_AND_A_DAY_MS: i64 = 8 * 24 * 3600 * 1000;
-
-/// The worktree of the project's workflow run.
-fn worktree(project: &Path) -> PathBuf {
-    let listed = git(project, &["worktree", "list", "--porcelain"]);
-    let mut at = listed.lines().filter_map(|l| l.strip_prefix("worktree "));
-    at.find(|p| p.contains("/worktrees/"))
-        .expect("its worktree")
-        .into()
-}
 
 /// Make `folder`'s last change a year ago.
 fn aged(folder: &Path) {

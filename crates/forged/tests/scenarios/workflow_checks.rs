@@ -4,7 +4,7 @@
 //! mends it, fenced and tainting, and the worktree is put back after.
 
 use crate::automations::project;
-use crate::harness::{self, Daemon, git};
+use crate::harness::{self, Daemon, git, worktree, worktree_made};
 use crate::workflows::{begin, start, tried, until, workflow};
 use forge_llm::FakeTurn;
 use forge_proto::{AttemptStatus, WorkflowRunInfo, WorkflowStatus};
@@ -161,18 +161,6 @@ fn ignoring() -> tempfile::TempDir {
     dir
 }
 
-/// The worktree of the project's only workflow run, once it's made.
-fn made(project: &Path) -> Option<std::path::PathBuf> {
-    let listed = git(project, &["worktree", "list", "--porcelain"]);
-    let mut at = listed.lines().filter_map(|l| l.strip_prefix("worktree "));
-    at.find(|p| p.contains("/worktrees/")).map(Into::into)
-}
-
-/// The worktree of the project's only workflow run.
-fn worktree(project: &Path) -> std::path::PathBuf {
-    made(project).expect("its worktree")
-}
-
 /// Start `w`, and wait until its check's child is there: its pid.
 async fn checking(d: &Daemon, dir: &Path) -> (u64, String) {
     d.link(dir).await;
@@ -182,7 +170,7 @@ async fn checking(d: &Daemon, dir: &Path) -> (u64, String) {
         .expect("it starts");
     let pid = tokio::time::timeout(harness::WAIT, async {
         loop {
-            if let Some(at) = made(dir)
+            if let Some(at) = worktree_made(dir)
                 && let Ok(pid) = std::fs::read_to_string(at.join("ignored/pid"))
                 && !pid.trim().is_empty()
             {

@@ -6,14 +6,14 @@
 
 use crate::git::{GIT_OPEN, repo};
 use crate::harness::{
-    Daemon, bot_toml, command, event, git, last_results, next_ask_id, next_ask_of, permission,
-    post, resolve,
+    Daemon, all_approvals, bot_toml, command, event, git, last_results, next_ask_id, next_ask_of,
+    permission, post, resolve, run_detail,
 };
 use forge::Client;
 use forge_llm::FakeTurn;
 use forge_proto::{
-    ApprovalKind, CardInfo, GrantScope, Keep, MessageShareParams, PostResult, RunDetail, RunParams,
-    ShellRecordParams, code, method,
+    ApprovalKind, CardInfo, GrantScope, Keep, MessageShareParams, PostResult, ShellRecordParams,
+    code, method,
 };
 use serde_json::json;
 
@@ -47,13 +47,6 @@ pub(crate) async fn shared_output(client: &Client, output: &str) {
         .expect("message.share");
 }
 
-async fn detail(client: &Client, run: u64) -> RunDetail {
-    client
-        .call(method::RUN_GET, RunParams { factory: None, run })
-        .await
-        .expect("run.get")
-}
-
 #[tokio::test(flavor = "multi_thread")]
 async fn shared_output_taints_its_reader_and_what_that_run_wrote_taints_the_next() {
     let d = Daemon::start([
@@ -69,7 +62,7 @@ async fn shared_output_taints_its_reader_and_what_that_run_wrote_taints_the_next
     // Its request, approved: the next run reads developer's message.
     let asked = next_ask_id(&mut notes, ApprovalKind::RunStart).await;
     event(&mut notes, "run.completed", "run:1").await;
-    let one = detail(&client, 1).await.run;
+    let one = run_detail(&client, 1).await.run;
     assert!(one.tainted);
     assert_eq!(one.taint_sources, ["shell output in #all"]);
 
@@ -82,7 +75,7 @@ async fn shared_output_taints_its_reader_and_what_that_run_wrote_taints_the_next
         .await
         .expect("approved");
     event(&mut notes, "run.completed", "run:2").await;
-    let two = detail(&client, 2).await.run;
+    let two = run_detail(&client, 2).await.run;
     assert!(two.tainted);
     assert_eq!(
         two.taint_sources,
@@ -96,7 +89,7 @@ async fn a_clean_run_is_not_tainted() {
     let (client, mut notes) = d.watcher().await;
     post(&client, "all", "@developer hi").await;
     event(&mut notes, "run.completed", "run:1").await;
-    let one = detail(&client, 1).await.run;
+    let one = run_detail(&client, 1).await.run;
     assert!(!one.tainted);
     assert!(one.taint_sources.is_empty());
 }
@@ -173,17 +166,7 @@ async fn a_tainted_runs_push_allowed_once_runs_once() {
     event(&mut notes, "run.completed", "run:1").await;
     let said = &last_results(&d)[0];
     assert!(said.contains("[exit code 128]"), "it ran: {said}");
-    let asks: Vec<forge_proto::ApprovalInfo> = client
-        .call(
-            method::APPROVAL_LIST,
-            forge_proto::ApprovalListParams {
-                factory: None,
-                all: true,
-                limit: 50,
-            },
-        )
-        .await
-        .expect("approval.list");
+    let asks = all_approvals(&client).await;
     assert_eq!(asks.len(), 1, "asked once: {asks:?}");
 }
 
@@ -271,7 +254,7 @@ async fn a_card_a_tainted_run_made_taints_the_run_it_starts() {
         .await
         .expect("card.move");
     event(&mut notes, "run.completed", "run:2").await;
-    let two = detail(&client, 2).await.run;
+    let two = run_detail(&client, 2).await.run;
     assert_eq!(
         two.taint_sources,
         ["card #1, made after reading untrusted content"]
@@ -304,7 +287,7 @@ async fn a_card_a_tainted_run_made_taints_the_run_your_message_names_it_to() {
 
     post(&client, "@lead", "What is #1 about?").await;
     event(&mut notes, "run.completed", "run:2").await;
-    let two = detail(&client, 2).await.run;
+    let two = run_detail(&client, 2).await.run;
     assert_eq!(
         two.taint_sources,
         ["card #1, made after reading untrusted content"]

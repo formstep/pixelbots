@@ -4,7 +4,7 @@
 //! may have lost.
 
 use crate::harness::{
-    Daemon, budget, event, next_ask, next_ask_of, next_event, post, resolve, resume_note,
+    Daemon, budget, command, event, next_ask, next_ask_of, next_event, post, resolve, resume_note,
     run_detail,
 };
 use forge_llm::FakeTurn;
@@ -13,14 +13,6 @@ use serde_json::json;
 use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
-
-fn echo(word: &str) -> FakeTurn {
-    FakeTurn::call(
-        "",
-        "run_command",
-        &json!({ "command": format!("echo {word}") }),
-    )
-}
 
 /// A daemon whose developer may always run `echo`, with these budgets, and
 /// a linked project.
@@ -36,8 +28,7 @@ async fn daemon(turns: Vec<FakeTurn>, budgets: &'static str) -> (Daemon, tempfil
         );
     })
     .await;
-    let project = tempfile::tempdir().expect("a project folder");
-    d.link(project.path()).await;
+    let project = d.new_project(&[]).await;
     (d, project)
 }
 
@@ -132,7 +123,7 @@ fn tool_steps(run: &forge_proto::RunDetail) -> usize {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_result_held_at_the_budget_reaches_the_next_session() {
     let (d, _project) = daemon(
-        vec![echo("ran-once"), FakeTurn::text("Done.")],
+        vec![command("echo ran-once"), FakeTurn::text("Done.")],
         "tokens = 10",
     )
     .await;
@@ -161,7 +152,7 @@ async fn a_result_held_at_the_budget_reaches_the_next_session() {
 /// The same after forged restarts while the result is held.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_result_held_at_the_budget_reaches_the_session_after_a_restart() {
-    let turns = vec![echo("before-restart"), FakeTurn::text("Done.")];
+    let turns = vec![command("echo before-restart"), FakeTurn::text("Done.")];
     let (mut d, _project) = daemon(turns, "tokens = 10").await;
     let (client, mut notes) = d.watcher().await;
     let number = post(&client, "all", "@developer echo").await.runs[0].number;
@@ -184,7 +175,7 @@ async fn a_result_held_at_the_budget_reaches_the_session_after_a_restart() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_result_reaches_the_next_session_though_the_model_spoke_after_it() {
     let turns = vec![
-        echo("spoken-over"),
+        command("echo spoken-over"),
         FakeTurn::text("The tool failed; never mind."),
         FakeTurn::text("Done."),
     ];
@@ -229,8 +220,7 @@ async fn every_result_of_a_message_whose_session_died_reaches_the_next() {
         },
     )
     .await;
-    let project = tempfile::tempdir().expect("a project folder");
-    d.link(project.path()).await;
+    let _project = d.new_project(&[]).await;
     let (client, mut notes) = d.watcher().await;
     post(&client, "all", "@developer look").await;
     let ask = next_ask(&mut notes).await;
@@ -262,8 +252,7 @@ async fn a_call_you_approve_after_the_model_spoke_still_runs() {
         FakeTurn::text("Finished."),
     ])
     .await;
-    let project = tempfile::tempdir().expect("a project folder");
-    d.link(project.path()).await;
+    let _project = d.new_project(&[]).await;
     let (client, mut notes) = d.watcher().await;
     post(&client, "all", "@developer say hi").await;
     let ask = next_ask(&mut notes).await;
@@ -293,8 +282,7 @@ async fn cancelling_a_held_call_ends_its_session_and_runs_nothing() {
         FakeTurn::text("Done."),
     ])
     .await;
-    let project = tempfile::tempdir().expect("a project folder");
-    d.link(project.path()).await;
+    let _project = d.new_project(&[]).await;
     let (client, mut notes) = d.watcher().await;
     post(&client, "all", "@developer say hi").await;
     let ask = next_ask(&mut notes).await;
@@ -326,7 +314,11 @@ async fn cancelling_a_held_call_ends_its_session_and_runs_nothing() {
 /// session and its `forged mcp` are gone.
 #[tokio::test(flavor = "multi_thread")]
 async fn no_at_a_budget_ends_the_held_session_and_its_bridge() {
-    let turns = vec![echo("a"), echo("b"), FakeTurn::text("Done.")];
+    let turns = vec![
+        command("echo a"),
+        command("echo b"),
+        FakeTurn::text("Done."),
+    ];
     let (d, _project) = daemon(turns, "tool_calls = 1").await;
     let (client, mut notes) = d.watcher().await;
     let number = post(&client, "all", "@developer echo").await.runs[0].number;

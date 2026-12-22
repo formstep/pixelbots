@@ -2,8 +2,8 @@
 //! read and shown in full, nothing written; then installed as you saw it,
 //! uncommitted, its guarded files trusted and its automations off.
 
-use crate::harness::{Daemon, git, rpc};
-use crate::templates::{RETRO, switched, waiting};
+use crate::harness::{Daemon, approvals, git, rpc};
+use crate::templates::{RETRO, switched};
 use forge_core::automation::Switch;
 use forge_core::template::ForgeLock;
 use forge_proto::{
@@ -131,7 +131,7 @@ async fn a_template_is_shown_in_full_then_installed_as_you_saw_it() {
         .expect("bot.list");
     assert!(bots.iter().any(|b| b.id == "retro-bot"), "{bots:?}");
     assert_eq!(switched(&client, "look-back").await, AutomationSwitch::Off);
-    let asks = waiting(&client).await;
+    let asks = approvals(&client).await;
     assert!(
         !asks.iter().any(|a| matches!(a.ask, Ask::Trust(_))),
         "{asks:?}"
@@ -491,7 +491,7 @@ async fn a_template_that_cant_be_pinned_isnt_installed() {
     assert!(failed.message.contains("forge.lock"), "{}", failed.message);
     let templates = std::fs::read_dir(d.factory_path().join("templates")).unwrap();
     assert_eq!(templates.count(), 0, "none of it is left");
-    assert_eq!(waiting(&client).await.len(), 0, "nothing to trust");
+    assert_eq!(approvals(&client).await.len(), 0, "nothing to trust");
 
     std::fs::remove_dir(&in_the_way).unwrap();
     install().await.map_err(rpc).expect("installed now");
@@ -684,7 +684,7 @@ async fn a_bot_narrowed_before_installing_is_installed_narrowed() {
     let pinned = &lock.get("retro").expect("pinned").files["bots/retro-bot/bot.toml"];
     assert_eq!(*pinned, forge_core::digest::sha256_hex(THEIRS.as_bytes()));
     // What was written is what was trusted: nothing waits for you.
-    let asks = waiting(&client).await;
+    let asks = approvals(&client).await;
     assert!(
         !asks.iter().any(|a| matches!(a.ask, Ask::Trust(_))),
         "{asks:?}"

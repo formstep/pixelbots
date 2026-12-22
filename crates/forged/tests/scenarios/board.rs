@@ -3,30 +3,15 @@
 //! card's activity read back; cards found by their words on any board, and
 //! every board listed with its counts.
 
-use crate::harness::Daemon;
-use forge::client::{Client, ClientError};
+use crate::harness::{Daemon, call, refusal};
+use forge::client::Client;
 use forge_core::board::{Column, Priority, Who};
 use forge_proto::{
     Actor, BoardInfo, BoardSummary, CardColumn, CardDetail, CardInfo, CommentResult, ProjectInfo,
     Trust, code, method,
 };
-use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use tempfile::TempDir;
-
-async fn call<R: DeserializeOwned>(client: &Client, method: &str, params: Value) -> R {
-    client
-        .call(method, params.clone())
-        .await
-        .unwrap_or_else(|e| panic!("{method} {params}: {e}"))
-}
-
-async fn refused(client: &Client, method: &str, params: Value) -> (i64, String) {
-    match client.call::<_, Value>(method, params.clone()).await {
-        Err(ClientError::Rpc(e)) => (e.code, e.message),
-        other => panic!("{method} {params} wasn't refused: {other:?}"),
-    }
-}
 
 #[tokio::test(flavor = "multi_thread")]
 async fn you_make_move_change_and_comment_on_cards() {
@@ -67,7 +52,7 @@ async fn you_make_move_change_and_comment_on_cards() {
     .await;
     assert_eq!((moved.column, moved.version), (CardColumn::Review, 2));
     // Made from version 1, which is gone.
-    let (code, why) = refused(
+    let (code, why) = refusal(
         &client,
         method::CARD_EDIT,
         json!({ "number": 1, "version": 1, "title": "Something else" }),
@@ -149,7 +134,7 @@ async fn a_card_is_yours_or_a_known_bots_and_nobody_writes_as_someone_else() {
         ),
     ];
     for (params, expected) in refusals {
-        let (code, why) = refused(&client, method::CARD_CREATE, params.clone()).await;
+        let (code, why) = refusal(&client, method::CARD_CREATE, params.clone()).await;
         assert_eq!(code, expected, "{params}: {why}");
     }
     let _: CardInfo = call(&client, method::CARD_CREATE, json!({ "title": "x" })).await;
@@ -158,7 +143,7 @@ async fn a_card_is_yours_or_a_known_bots_and_nobody_writes_as_someone_else() {
         json!({ "number": 1, "text": "hi", "trust": "you" }),
         json!({ "number": 1, "text": " " }),
     ] {
-        let (code, why) = refused(&client, method::CARD_COMMENT, params.clone()).await;
+        let (code, why) = refusal(&client, method::CARD_COMMENT, params.clone()).await;
         assert_eq!(code, code::INVALID_PARAMS, "{params}: {why}");
     }
     let board: BoardInfo = call(&client, method::BOARD_SHOW, json!({})).await;
@@ -237,7 +222,7 @@ async fn a_change_names_a_column_a_known_bot_and_no_loop() {
         ),
     ];
     for (name, params, expected) in refusals {
-        let (code, why) = refused(&client, name, params.clone()).await;
+        let (code, why) = refusal(&client, name, params.clone()).await;
         assert_eq!(code, expected, "{name} {params}: {why}");
     }
     let board: BoardInfo = call(&client, method::BOARD_SHOW, json!({})).await;
@@ -301,7 +286,7 @@ async fn a_card_belongs_to_its_factory() {
         ),
     ];
     for (name, params) in refusals {
-        let (code, why) = refused(&client, name, params.clone()).await;
+        let (code, why) = refusal(&client, name, params.clone()).await;
         assert_eq!(code, code::NOT_FOUND, "{name} {params}: {why}");
     }
     let board: BoardInfo = call(&client, method::BOARD_SHOW, json!({ "factory": there })).await;
@@ -388,7 +373,7 @@ async fn you_find_cards_by_their_words_on_every_board_or_one() {
         ),
     ];
     for (params, expected) in refusals {
-        let (code, why) = refused(&client, method::CARD_SEARCH, params.clone()).await;
+        let (code, why) = refusal(&client, method::CARD_SEARCH, params.clone()).await;
         assert_eq!(code, expected, "{params}: {why}");
     }
     let longest = json!({ "text": "x".repeat(200) });
@@ -426,7 +411,7 @@ async fn every_board_is_listed_with_its_counts_linked_or_not() {
             (Some("web"), true, vec![0, 0, 0, 0, 0]),
         ]
     );
-    let (code, why) = refused(&client, method::BOARD_LIST, json!({ "factory": "nowhere" })).await;
+    let (code, why) = refusal(&client, method::BOARD_LIST, json!({ "factory": "nowhere" })).await;
     assert_eq!(code, code::NOT_FOUND, "{why}");
 }
 

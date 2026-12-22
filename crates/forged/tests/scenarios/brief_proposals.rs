@@ -6,17 +6,17 @@
 //! may replace its text with yours first.
 
 use crate::harness::{
-    Daemon, approval_notices, approvals, bot_toml, event, git, next_ask, post, resolve, run_to_end,
-    tool_results,
+    Daemon, all_results, approval, approval_notices, approvals, assert_refused, board_rules,
+    edit_proposal, event, git, next_ask, post, resolve, run_to_end,
 };
 use forge::Client;
 use forge_llm::FakeTurn;
 use forge_proto::{
-    Actor, ApprovalInfo, ApprovalNotice, ApprovalParams, ApprovalStatus, Ask, BriefAsk, CardDetail,
-    DiffKind, GrantScope, ProposalEditParams, ProposalText, RpcError, code, method,
+    Actor, ApprovalNotice, ApprovalParams, ApprovalStatus, Ask, BriefAsk, CardDetail, DiffKind,
+    GrantScope, ProposalText, code, method,
 };
 use serde_json::json;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 const TEXT: &str = "# CSV export\n\nExport the orders as CSV.\n";
 const MINE: &str = "# CSV export\n\nExport the orders and the refunds as CSV.\n";
@@ -31,16 +31,11 @@ fn propose(name: &str, content: &str) -> FakeTurn {
     )
 }
 
-/// lead's `[permissions.board]`.
-fn po_rules(factory: &Path, rules: &str) {
-    bot_toml(factory, "lead", &format!("[permissions.board]\n{rules}"));
-}
-
 /// A daemon whose lead may propose briefs, in a factory that's a
 /// Git repository with everything committed.
 async fn daemon(turns: Vec<FakeTurn>) -> Daemon {
     Daemon::start_with(turns, |f| {
-        po_rules(f, "propose_brief = \"ask\"");
+        board_rules(f, "lead", "propose_brief = \"ask\"");
         git(f, &["init", "-q"]);
         git(f, &["add", "-A"]);
         git(f, &["commit", "-qm", "factory"]);
@@ -73,40 +68,11 @@ async fn the_brief(client: &Client) -> (u64, BriefAsk) {
     one.clone()
 }
 
-async fn shown(client: &Client, id: u64) -> ApprovalInfo {
-    client
-        .call(method::APPROVAL_GET, ApprovalParams { factory: None, id })
-        .await
-        .expect("approval.get")
-}
-
 async fn text_of(client: &Client, id: u64) -> ProposalText {
     client
         .call(method::PROPOSAL_GET, ApprovalParams { factory: None, id })
         .await
         .expect("proposal.get")
-}
-
-async fn edit(client: &Client, id: u64, content: &str) -> Result<ApprovalInfo, RpcError> {
-    client
-        .call(
-            method::PROPOSAL_EDIT,
-            ProposalEditParams {
-                factory: None,
-                id,
-                content: content.into(),
-            },
-        )
-        .await
-        .map_err(|e| match e {
-            forge::ClientError::Rpc(rpc) => rpc,
-            other => panic!("the call failed: {other}"),
-        })
-}
-
-fn refused(e: &RpcError, code: i64, says: &str) {
-    assert_eq!(e.code, code, "{}", e.message);
-    assert!(e.message.contains(says), "{says}: {}", e.message);
 }
 
 /// The diff's lines, as `+ text`: a brief is all new.
@@ -118,19 +84,6 @@ fn added(b: &BriefAsk) -> Vec<String> {
             format!("+ {}", l.text)
         })
         .collect()
-}
-
-/// What the model was told of each call, in every run, in order.
-fn told(d: &Daemon) -> Vec<String> {
-    let mut all: Vec<String> = Vec::new();
-    for request in d.fake.requests() {
-        for result in tool_results(&request.messages) {
-            if !all.contains(&result) {
-                all.push(result);
-            }
-        }
-    }
-    all
 }
 
 fn offered(d: &Daemon, request: usize) -> bool {
@@ -180,7 +133,7 @@ async fn a_bot_proposes_a_brief_only_by_its_own_rule() {
             vec![propose("csv-export", TEXT), FakeTurn::text("Done.")],
             |f| {
                 if let Some(rules) = rules {
-                    po_rules(f, rules);
+                    board_rules(f, "lead", rules);
                 }
             },
         )
@@ -188,7 +141,7 @@ async fn a_bot_proposes_a_brief_only_by_its_own_rule() {
         let (client, mut notes) = d.watcher().await;
         let run = run_to_end(&client, &mut notes, "@lead a brief", "completed").await;
         assert!(!offered(&d, 0), "{rules:?}");
-        assert_eq!(told(&d), [why], "called anyway, {rules:?}");
+        assert_eq!(all_results(&d), [why], "called anyway, {rules:?}");
         assert_eq!(
             journal(&d, run.run.number).await,
             [(
@@ -222,13 +175,13 @@ async fn a_brief_that_cant_be_proposed_is_refused_before_its_rule_decides() {
         );
         let turns = vec![bad, empty, FakeTurn::text("Done.")];
         let d = Daemon::start_with(turns, |f| {
-            po_rules(f, &format!("propose_brief = \"{rule}\""));
+            board_rules(f, "lead", &format!("propose_brief = \"{rule}\""));
         })
         .await;
         let (client, mut notes) = d.watcher().await;
         let run = run_to_end(&client, &mut notes, "@lead a brief", "completed").await;
         assert_eq!(
-            told(&d),
+            all_results(&d),
             [
                 "Nothing was proposed: `name` is the file's name without `.md`, in lowercase \
                  letters, digits and `-`, like `csv-export`.",
@@ -265,7 +218,7 @@ async fn an_accepted_brief_is_a_new_file_left_uncommitted() {
     );
     let (id, brief) = the_brief(&client).await;
     assert_eq!(
-        told(&d),
+        all_results(&d),
         [format!(
             "{PROPOSED} (approval {id}). Nothing is written until the person accepts it; go on \
              with your work."
@@ -318,7 +271,7 @@ async fn an_accepted_brief_is_a_new_file_left_uncommitted() {
     let again = resolve(&client, id, GrantScope::Once, None)
         .await
         .unwrap_err();
-    refused(&again, code::CONFLICT, "already approved");
+    assert_refused(&again, code::CONFLICT, "already approved");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -337,13 +290,13 @@ async fn a_brief_is_accepted_or_rejected_and_your_edit_is_what_is_written() {
     // Only yes or no: a brief keeps no rule and has no command.
     for keep in [GrantScope::Run, GrantScope::Mac, GrantScope::Team] {
         let e = resolve(&client, id, keep, None).await.unwrap_err();
-        refused(&e, code::CONFLICT, "answered `once` (accept it) or `deny`");
+        assert_refused(&e, code::CONFLICT, "answered `once` (accept it) or `deny`");
     }
     let e = resolve(&client, id, GrantScope::Once, Some("rm -rf /"))
         .await
         .unwrap_err();
-    refused(&e, code::INVALID_PARAMS, "a brief has no command");
-    assert_eq!(shown(&client, id).await.status, ApprovalStatus::Pending);
+    assert_refused(&e, code::INVALID_PARAMS, "a brief has no command");
+    assert_eq!(approval(&client, id).await.status, ApprovalStatus::Pending);
 
     // Your text, checked as the bot's was.
     for (bad, says) in [
@@ -351,13 +304,13 @@ async fn a_brief_is_accepted_or_rejected_and_your_edit_is_what_is_written() {
         (&MINE.replace("refunds", "re\u{202E}funds"), "U+202E"),
         (&MINE.replace("refunds", "re\rfunds"), "U+000D"),
     ] {
-        refused(
-            &edit(&client, id, bad).await.unwrap_err(),
+        assert_refused(
+            &edit_proposal(&client, id, bad).await.unwrap_err(),
             code::INVALID_PARAMS,
             says,
         );
     }
-    let edited = edit(&client, id, MINE).await.unwrap();
+    let edited = edit_proposal(&client, id, MINE).await.unwrap();
     let Ask::Brief(b) = &edited.ask else {
         panic!("{edited:?}");
     };
@@ -396,7 +349,7 @@ async fn a_brief_never_writes_over_a_file() {
     run_to_end(&client, &mut notes, "@lead one", "completed").await;
     run_to_end(&client, &mut notes, "@lead two", "completed").await;
     let (id, _) = the_brief(&client).await;
-    assert!(told(&d).contains(
+    assert!(all_results(&d).contains(
         &"Nothing was proposed: a brief `csv-export` already waits for the person; propose this \
           one under another name."
             .to_string()
@@ -406,20 +359,20 @@ async fn a_brief_never_writes_over_a_file() {
     let folder = d.factory_path().join("knowledge/briefs");
     std::fs::create_dir_all(&folder).unwrap();
     std::fs::write(brief_md(&d), "ours").unwrap();
-    let Ask::Brief(b) = shown(&client, id).await.ask else {
+    let Ask::Brief(b) = approval(&client, id).await.ask else {
         panic!("a brief");
     };
     assert!(b.stale);
     let e = resolve(&client, id, GrantScope::Once, None)
         .await
         .unwrap_err();
-    refused(
+    assert_refused(
         &e,
         code::CONFLICT,
         "is there now, and Forge won't write over it",
     );
     assert_eq!(std::fs::read_to_string(brief_md(&d)).unwrap(), "ours");
-    assert_eq!(shown(&client, id).await.status, ApprovalStatus::Pending);
+    assert_eq!(approval(&client, id).await.status, ApprovalStatus::Pending);
 
     // A link of its name is never followed.
     let away = tempfile::tempdir().unwrap();
@@ -428,22 +381,22 @@ async fn a_brief_never_writes_over_a_file() {
     let e = resolve(&client, id, GrantScope::Once, None)
         .await
         .unwrap_err();
-    refused(&e, code::CONFLICT, "is there now");
+    assert_refused(&e, code::CONFLICT, "is there now");
     assert!(!away.path().join("x.md").exists());
-    assert_eq!(shown(&client, id).await.status, ApprovalStatus::Pending);
+    assert_eq!(approval(&client, id).await.status, ApprovalStatus::Pending);
 
     // A file with its very text is the brief, written before its answer
     // was (forged stopped between them): not stale, and accepting answers.
     std::fs::remove_file(brief_md(&d)).unwrap();
     std::fs::write(brief_md(&d), TEXT).unwrap();
-    let Ask::Brief(b) = shown(&client, id).await.ask else {
+    let Ask::Brief(b) = approval(&client, id).await.ask else {
         panic!("a brief");
     };
     assert!(!b.stale);
     resolve(&client, id, GrantScope::Once, None)
         .await
         .expect("answered");
-    assert_eq!(shown(&client, id).await.status, ApprovalStatus::Approved);
+    assert_eq!(approval(&client, id).await.status, ApprovalStatus::Approved);
     assert_eq!(std::fs::read_to_string(brief_md(&d)).unwrap(), TEXT);
 }
 
@@ -474,9 +427,9 @@ async fn a_brief_is_written_only_in_folders_of_the_factory() {
         let e = resolve(&client, id, GrantScope::Once, None)
             .await
             .unwrap_err();
-        refused(&e, code::CONFLICT, "isn't in a folder of the factory");
+        assert_refused(&e, code::CONFLICT, "isn't in a folder of the factory");
         assert_eq!(std::fs::read_dir(&to).unwrap().count(), 0, "{link:?}");
-        assert_eq!(shown(&client, id).await.status, ApprovalStatus::Pending);
+        assert_eq!(approval(&client, id).await.status, ApprovalStatus::Pending);
         std::fs::remove_file(&link).unwrap();
     }
     resolve(&client, id, GrantScope::Once, None).await.unwrap();
@@ -538,11 +491,16 @@ async fn your_request_s_bot_proposes_a_brief_and_readies_its_card() {
             FakeTurn::text("Done."),
             FakeTurn::text("Done."),
         ],
-        |f| po_rules(f, "propose_brief = \"always\"\nready_card = \"always\""),
+        |f| {
+            board_rules(
+                f,
+                "lead",
+                "propose_brief = \"always\"\nready_card = \"always\"",
+            );
+        },
     )
     .await;
-    let dir = tempfile::tempdir().expect("a project");
-    d.link(dir.path()).await;
+    let _dir = d.new_project(&[]).await;
     let (client, mut notes) = d.watcher().await;
     let po = post(&client, "all", "@lead we need a CSV export")
         .await
@@ -565,9 +523,9 @@ async fn your_request_s_bot_proposes_a_brief_and_readies_its_card() {
     let (_, brief) = the_brief(&client).await;
     assert_eq!(brief.file, FILE);
     assert!(
-        told(&d).iter().any(|t| t.starts_with(PROPOSED)),
+        all_results(&d).iter().any(|t| t.starts_with(PROPOSED)),
         "{:?}",
-        told(&d)
+        all_results(&d)
     );
 }
 
@@ -582,8 +540,7 @@ async fn a_secret_known_by_then_is_never_written() {
         FakeTurn::text("Proposed."),
     ])
     .await;
-    let project = tempfile::tempdir().expect("a project");
-    d.link(project.path()).await;
+    let project = d.new_project(&[]).await;
     let (client, mut notes) = d.watcher().await;
     run_to_end(&client, &mut notes, "@lead a brief", "completed").await;
     let (id, _) = the_brief(&client).await;
@@ -591,9 +548,9 @@ async fn a_secret_known_by_then_is_never_written() {
     let e = resolve(&client, id, GrantScope::Once, None)
         .await
         .unwrap_err();
-    refused(&e, code::CONFLICT, "looks like a secret");
+    assert_refused(&e, code::CONFLICT, "looks like a secret");
     assert!(!d.factory_path().join("knowledge").exists());
-    assert_eq!(shown(&client, id).await.status, ApprovalStatus::Pending);
+    assert_eq!(approval(&client, id).await.status, ApprovalStatus::Pending);
 }
 
 /// An accept and a reject at once: one wins, and the file is as it says,
@@ -628,7 +585,7 @@ async fn accepting_and_rejecting_at_once_leave_the_file_as_the_winner_says() {
         let file = d.factory_path().join(format!("knowledge/briefs/{name}.md"));
         assert_eq!(file.exists(), accepted.is_ok(), "{name}");
         assert_eq!(
-            shown(&client, id).await.status,
+            approval(&client, id).await.status,
             if accepted.is_ok() {
                 ApprovalStatus::Approved
             } else {

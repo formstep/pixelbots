@@ -3,15 +3,32 @@
 //! (`forge-fake-claude`), served Forge's tools by the real `forged mcp`;
 //! their model is the test's scripted [`FakeProvider`], on a socket.
 
+#[path = "harness/awaited.rs"]
+mod awaited;
+#[path = "harness/calls.rs"]
+mod calls;
+#[path = "harness/model.rs"]
+mod model;
+
+pub use awaited::{
+    event, next_ask, next_ask_id, next_ask_of, next_event, run_answering, run_to_end,
+};
+pub use calls::{
+    all_approvals, approval, approval_notices, approvals, assert_refused, budget, call, channels,
+    edit_proposal, events, history, permission, post, refusal, reload, resolve, restore, rpc,
+    run_detail, runs, snapshots, stored_asks, tainted, trust,
+};
+pub use model::{
+    all_results, asked, asked_with, chat_seen, command, last_results, resume_note, saying,
+    tool_results, writes,
+};
+
 use forge::Client;
 use forge_core::{Clock, SystemClock};
-use forge_llm::{ChatMessage, FakeProvider, FakeTurn, Role};
+use forge_llm::{FakeProvider, FakeTurn};
 use forge_proto::{
-    ApprovalInfo, ApprovalKind, ApprovalListParams, ApprovalNotice, ApprovalParams,
-    ApprovalResolveParams, EventQueryParams, EventRecord, GitRestoreParams, GitSnapshotsParams,
-    GrantScope, HistoryParams, MessageInfo, Notification, PathParams, PostParams, PostResult,
-    ProjectInfo, ProjectLinkParams, RestoreResult, RpcError, RunDetail, RunListParams, RunParams,
-    RunSummary, SnapshotInfo, SubscribeParams, SubscribeResult, method, notify,
+    Notification, PathParams, ProjectInfo, ProjectLinkParams, SubscribeParams, SubscribeResult,
+    method,
 };
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -88,6 +105,16 @@ impl Daemon {
         let factory = root.path().to_path_buf();
         setup(&factory);
         Self::serve(turns, root, factory).await
+    }
+
+    /// Like [`Daemon::start_with`], with a new project linked as `app`.
+    pub async fn start_in_app(
+        turns: impl IntoIterator<Item = FakeTurn>,
+        setup: impl FnOnce(&Path),
+    ) -> (Self, tempfile::TempDir) {
+        let d = Self::start_with(turns, setup).await;
+        let dir = d.new_project(&[]).await;
+        (d, dir)
     }
 
     /// A daemon serving the testkit factory in the `forge-dev/` folder of a
@@ -316,6 +343,17 @@ impl Daemon {
         PathBuf::from(linked.path)
     }
 
+    /// A new project with these files, linked as `app`; it's there as long
+    /// as what's returned.
+    pub async fn new_project(&self, files: &[(&str, &str)]) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().expect("a project");
+        for (path, text) in files {
+            forge_testkit::write(dir.path(), path, text);
+        }
+        self.link(dir.path()).await;
+        dir
+    }
+
     /// Link `dir` as project `app` the way a hand-edited or older
     /// `local.toml` does, past the checks `project.link` makes: forged
     /// restarts to read it.
@@ -381,106 +419,6 @@ impl Drop for Daemon {
     }
 }
 
-pub async fn post(client: &Client, channel: &str, text: &str) -> PostResult {
-    client
-        .call(
-            method::CHANNEL_POST,
-            PostParams {
-                factory: None,
-                channel: channel.into(),
-                text: text.into(),
-            },
-        )
-        .await
-        .expect("post")
-}
-
-/// The messages in `channel`, oldest first.
-pub async fn history(client: &Client, channel: &str) -> Vec<MessageInfo> {
-    client
-        .call(
-            method::CHANNEL_HISTORY,
-            HistoryParams {
-                factory: None,
-                channel: channel.into(),
-                before: None,
-                limit: 200,
-            },
-        )
-        .await
-        .expect("channel.history")
-}
-
-/// The asks that wait for your answer, newest first.
-pub async fn approvals(client: &Client) -> Vec<ApprovalInfo> {
-    let params = ApprovalListParams {
-        factory: None,
-        all: false,
-        limit: 100,
-    };
-    let listed = client.call(method::APPROVAL_LIST, params).await;
-    listed.expect("approval.list")
-}
-
-/// Every ask, answered or waiting, newest first.
-pub async fn all_approvals(client: &Client) -> Vec<ApprovalInfo> {
-    let params = ApprovalListParams {
-        factory: None,
-        all: true,
-        limit: 100,
-    };
-    let listed = client.call(method::APPROVAL_LIST, params).await;
-    listed.expect("approval.list")
-}
-
-/// The runs, newest first.
-pub async fn runs(client: &Client) -> Vec<RunSummary> {
-    let params = RunListParams {
-        factory: None,
-        limit: 100,
-    };
-    client
-        .call(method::RUN_LIST, params)
-        .await
-        .expect("run.list")
-}
-
-/// Why forged refused a call: any other failure isn't one a scenario
-/// expects.
-pub fn rpc(e: forge::ClientError) -> RpcError {
-    match e {
-        forge::ClientError::Rpc(refused) => refused,
-        other => panic!("forged didn't answer the call: {other}"),
-    }
-}
-
-/// What Forge's notices in `channel` say about approvals, oldest first, as
-/// its history has them. The `message.posted` events that brought them
-/// live say the same: that's checked here.
-pub async fn approval_notices(client: &Client, channel: &str) -> Vec<ApprovalNotice> {
-    let history = history(client, channel).await;
-    let posted: Vec<MessageInfo> = events(client)
-        .await
-        .into_iter()
-        .filter(|e| e.kind == "message.posted")
-        .map(|e| serde_json::from_value(e.data).expect("a message"))
-        .filter(|m: &MessageInfo| m.channel == channel)
-        .collect();
-    let about = |messages: Vec<MessageInfo>| -> Vec<ApprovalNotice> {
-        messages.into_iter().filter_map(|m| m.approval).collect()
-    };
-    let (history, posted) = (about(history), about(posted));
-    assert_eq!(history, posted, "history and the events say the same");
-    history
-}
-
-pub async fn run_detail(client: &Client, run: u64) -> RunDetail {
-    client
-        .call(method::RUN_GET, RunParams { factory: None, run })
-        .await
-        .expect("run.get")
-}
-
 /// The login environment commands see in tests: a known `PATH` (led by
 /// `home/bin` when a test made one), a home, a variable a bot may list,
 /// and a key no command may see.
@@ -497,28 +435,6 @@ pub fn login_env(home: &Path) -> BTreeMap<String, String> {
         ("EXTRA".into(), "listed".into()),
         ("XAI_API_KEY".into(), "xai-not-for-commands".into()),
     ])
-}
-
-/// What the model was sent from the chat, in the last request.
-pub fn chat_seen(d: &Daemon) -> String {
-    let last = d.fake.requests().pop().expect("a request");
-    last.messages
-        .into_iter()
-        .filter(|m| m.role == Role::User)
-        .map(|m| m.content)
-        .collect::<Vec<_>>()
-        .join("\n---\n")
-}
-
-/// Load the factory again, as after an edit outside Forge.
-pub async fn reload(client: &Client) -> forge_proto::FactorySummary {
-    client
-        .call(
-            method::FACTORY_RELOAD,
-            forge_proto::FactoryParams { factory: None },
-        )
-        .await
-        .expect("factory.reload")
 }
 
 /// A third bot in the factory, `qa`, on another model than the testkit's
@@ -547,233 +463,34 @@ pub fn file_permissions(factory: &Path, bot: &str, modes: &str) {
     bot_toml(factory, bot, &format!("[permissions.files]\n{modes}"));
 }
 
-/// The model asks to run `line`.
-pub fn command(line: &str) -> FakeTurn {
-    FakeTurn::call("", "run_command", &serde_json::json!({ "command": line }))
-}
-
-/// The tool results in a model request, in order.
-pub fn tool_results(messages: &[ChatMessage]) -> Vec<String> {
-    messages
-        .iter()
-        .filter(|m| m.role == Role::Tool)
-        .map(|m| m.content.clone())
-        .collect()
-}
-
-/// Forge's note to the model when its session went on after a stop: what
-/// became of the calls it was stopped at. Claude Code's own result for such
-/// a call only says it was cut off.
-pub fn resume_note(d: &Daemon) -> String {
-    d.fake
-        .requests()
-        .pop()
-        .expect("a request")
-        .messages
-        .into_iter()
-        .rev()
-        .find(|m| m.role == Role::User && m.content.starts_with("Forge paused this session"))
-        .expect("a resume note")
-        .content
-}
-
-/// The tool results the model was sent last, in order.
-pub fn last_results(d: &Daemon) -> Vec<String> {
-    tool_results(&d.fake.requests().pop().expect("a request").messages)
-}
-
 /// Run git as the test, not as a bot: with none of your git
 /// configuration (signing, hooks, templates), as a fixed author.
 pub use forge_testkit::git::run as git;
 
-/// The snapshots Forge saved, newest first.
-pub async fn snapshots(client: &Client) -> Vec<SnapshotInfo> {
-    let params = GitSnapshotsParams {
-        factory: None,
-        limit: 50,
-    };
-    client
-        .call(method::GIT_SNAPSHOTS, params)
-        .await
-        .expect("the snapshots")
+/// The developer may read and write files without asking.
+pub fn may_write(factory: &Path) {
+    let modes = "read = \"always\"\nwrite = \"always\"";
+    file_permissions(factory, "developer", modes);
 }
 
-/// Put snapshot `id` back, as `/git restore` does.
-pub async fn restore(client: &Client, id: u64) -> Result<RestoreResult, forge::ClientError> {
-    let params = GitRestoreParams { factory: None, id };
-    client.call(method::GIT_RESTORE, params).await
+/// Give a testkit bot these `[permissions.board]` modes.
+pub fn board_rules(factory: &Path, bot: &str, rules: &str) {
+    bot_toml(factory, bot, &format!("[permissions.board]\n{rules}"));
 }
 
-/// Post `text` in `#all` and wait for the run it starts to end as `status`.
-pub async fn run_to_end(
-    client: &Client,
-    notes: &mut UnboundedReceiver<Notification>,
-    text: &str,
-    status: &str,
-) -> RunDetail {
-    let posted = post(client, "all", text).await;
-    let number = posted.runs[0].number;
-    event(notes, &format!("run.{status}"), &format!("run:{number}")).await;
-    run_detail(client, number).await
+/// The factory's `channels.toml`.
+pub fn channels_toml(factory: &Path) -> String {
+    std::fs::read_to_string(factory.join("channels.toml")).expect("channels.toml")
 }
 
-/// Post `text` in `#all`, answer each permission ask it raises in turn,
-/// and wait for its run to end as `status`.
-pub async fn run_answering(
-    client: &Client,
-    notes: &mut UnboundedReceiver<Notification>,
-    text: &str,
-    answers: &[(GrantScope, Option<&str>)],
-    status: &str,
-) -> RunDetail {
-    let posted = post(client, "all", text).await;
-    let number = posted.runs[0].number;
-    for (answer, command) in answers {
-        let asked = next_ask(notes).await;
-        resolve(client, asked, *answer, *command)
-            .await
-            .expect("the answer is taken");
-    }
-    event(notes, &format!("run.{status}"), &format!("run:{number}")).await;
-    run_detail(client, number).await
+/// The worktree of `project`'s only workflow run, once it's made.
+pub fn worktree_made(project: &Path) -> Option<PathBuf> {
+    let listed = git(project, &["worktree", "list", "--porcelain"]);
+    let mut at = listed.lines().filter_map(|l| l.strip_prefix("worktree "));
+    at.find(|p| p.contains("/worktrees/")).map(Into::into)
 }
 
-/// Wait for the next event `wanted` picks; `what` names it if none comes,
-/// with the events that came instead.
-pub async fn next_event(
-    notes: &mut UnboundedReceiver<Notification>,
-    what: &str,
-    wanted: impl Fn(&EventRecord) -> bool,
-) -> EventRecord {
-    let mut others = Vec::new();
-    timeout(WAIT, async {
-        loop {
-            let n = notes.recv().await.expect("notification");
-            if n.method == notify::EVENT {
-                let e: EventRecord = serde_json::from_value(n.params).expect("an event");
-                if wanted(&e) {
-                    return e;
-                }
-                others.push(format!("{} {} {}", e.kind, e.subject, e.data));
-            }
-        }
-    })
-    .await
-    .unwrap_or_else(|_| panic!("no {what}; what came instead:\n{}", others.join("\n")))
-}
-
-/// Wait for the next ask of `kind`; returns its approval id.
-pub async fn next_ask_id(notes: &mut UnboundedReceiver<Notification>, kind: ApprovalKind) -> u64 {
-    let what = format!("{} ask", kind.as_str());
-    let e = next_event(notes, &what, |e| {
-        e.kind == "approval.requested" && e.data["kind"] == kind.as_str()
-    })
-    .await;
-    e.data["id"].as_u64().expect("an approval id")
-}
-
-/// Wait for the next permission ask; returns its approval id.
-pub async fn next_ask(notes: &mut UnboundedReceiver<Notification>) -> u64 {
-    next_ask_id(notes, ApprovalKind::Permission).await
-}
-
-/// Wait for the next ask of `kind` and read it.
-pub async fn next_ask_of(
-    client: &Client,
-    notes: &mut UnboundedReceiver<Notification>,
-    kind: ApprovalKind,
-) -> ApprovalInfo {
-    let id = next_ask_id(notes, kind).await;
-    client
-        .call(method::APPROVAL_GET, ApprovalParams { factory: None, id })
-        .await
-        .expect("approval.get")
-}
-
-/// What a permission ask is about; it must be one.
-pub fn permission(a: &ApprovalInfo) -> &forge_proto::PermissionAsk {
-    match &a.ask {
-        forge_proto::Ask::Permission(p) => p,
-        other => panic!("not a permission ask: {other:?}"),
-    }
-}
-
-/// What a budget ask is about; it must be one.
-pub fn budget(a: &ApprovalInfo) -> &forge_proto::BudgetAsk {
-    match &a.ask {
-        forge_proto::Ask::Budget(b) => b,
-        other => panic!("not a budget ask: {other:?}"),
-    }
-}
-
-/// What a trust ask is about; it must be one.
-pub fn trust(a: &ApprovalInfo) -> &forge_proto::TrustAsk {
-    match &a.ask {
-        forge_proto::Ask::Trust(t) => t,
-        other => panic!("not a trust ask: {other:?}"),
-    }
-}
-
-/// Answer an approval.
-pub async fn resolve(
-    client: &Client,
-    id: u64,
-    answer: GrantScope,
-    command: Option<&str>,
-) -> Result<ApprovalInfo, forge_proto::RpcError> {
-    client
-        .call(
-            method::APPROVAL_RESOLVE,
-            ApprovalResolveParams {
-                factory: None,
-                id,
-                answer,
-                command: command.map(String::from),
-            },
-        )
-        .await
-        .map_err(|e| match e {
-            forge::ClientError::Rpc(rpc) => rpc,
-            other => panic!("the call failed: {other}"),
-        })
-}
-
-/// Every ask stored, as the store reads it back; stops the daemon.
-pub async fn stored_asks(d: &mut Daemon) -> Vec<String> {
-    d.stop().await;
-    d.store()
-        .read(|c| forge_store::approvals::recent(c, 50))
-        .await
-        .expect("the asks")
-        .into_iter()
-        .map(|a| format!("{:?}", a.ask))
-        .collect()
-}
-
-/// Every event in the log so far, oldest first.
-pub async fn events(client: &Client) -> Vec<EventRecord> {
-    client
-        .call(
-            method::EVENT_QUERY,
-            EventQueryParams {
-                factory: None,
-                after_seq: Some(0),
-                before_seq: None,
-                kind: None,
-                text: None,
-                limit: 1000,
-            },
-        )
-        .await
-        .expect("event.query")
-}
-
-/// Wait for the next event of `kind` whose subject is `subject`.
-pub async fn event(
-    notes: &mut UnboundedReceiver<Notification>,
-    kind: &str,
-    subject: &str,
-) -> EventRecord {
-    let what = format!("{kind} event for {subject}");
-    next_event(notes, &what, |e| e.kind == kind && e.subject == subject).await
+/// The worktree of `project`'s only workflow run.
+pub fn worktree(project: &Path) -> PathBuf {
+    worktree_made(project).expect("its worktree")
 }

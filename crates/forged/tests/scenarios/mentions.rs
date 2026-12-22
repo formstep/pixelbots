@@ -2,19 +2,15 @@
 //! puts what it said in Waiting, once per run, and starts nothing; your
 //! handle is yours to set on this Mac, and a bot's session can't.
 
-use crate::harness::{Daemon, bot_toml, event, history, post, reload, resolve, run_detail, runs};
+use crate::harness::{
+    Daemon, approval, approvals, bot_toml, event, history, post, reload, resolve, run_detail, runs,
+    saying,
+};
 use forge::Client;
 use forge_llm::FakeTurn;
 use forge_proto::{
-    ApprovalInfo, ApprovalListParams, ApprovalStatus, Ask, GrantScope, MeInfo, MeSetParams,
-    MentionAsk, RpcError, code, method,
+    ApprovalStatus, Ask, GrantScope, MeInfo, MeSetParams, MentionAsk, RpcError, code, method,
 };
-use serde_json::json;
-
-/// A turn that says `text` and runs `echo`, so the run goes on after it.
-fn saying(text: &str) -> FakeTurn {
-    FakeTurn::call(text, "run_command", &json!({ "command": "echo hi" }))
-}
 
 /// A daemon whose developer may run `echo`, in a linked project.
 async fn daemon(turns: Vec<FakeTurn>) -> (Daemon, tempfile::TempDir) {
@@ -26,24 +22,13 @@ async fn daemon(turns: Vec<FakeTurn>) -> (Daemon, tempfile::TempDir) {
         );
     })
     .await;
-    let dir = tempfile::tempdir().expect("a project folder");
-    d.link(dir.path()).await;
+    let dir = d.new_project(&[]).await;
     (d, dir)
 }
 
 /// The mentions waiting on you, newest first.
 async fn mentions(client: &Client) -> Vec<(u64, MentionAsk)> {
-    let asks: Vec<ApprovalInfo> = client
-        .call(
-            method::APPROVAL_LIST,
-            ApprovalListParams {
-                factory: None,
-                all: false,
-                limit: 100,
-            },
-        )
-        .await
-        .expect("approval.list");
+    let asks = approvals(client).await;
     asks.into_iter()
         .filter_map(|a| match a.ask {
             Ask::Mention(m) => Some((a.id, m)),
@@ -133,16 +118,7 @@ async fn a_bot_that_mentions_you_puts_it_in_waiting_once_and_goes_on() {
 
     // It says which message that is, and is of the same time.
     let said = history(&client, "all").await;
-    let asked: ApprovalInfo = client
-        .call(
-            method::APPROVAL_GET,
-            forge_proto::ApprovalParams {
-                factory: None,
-                id: *id,
-            },
-        )
-        .await
-        .expect("approval.get");
+    let asked = approval(&client, *id).await;
     let message = said.iter().find(|m| m.text == ask.text).expect("said");
     let written = forge_proto::Written::Message {
         id: message.id.clone(),

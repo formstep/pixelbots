@@ -4,7 +4,9 @@
 //! nothing and waits for you, as its message would. `@all` in a comment asks
 //! nobody (a card has no channel); a bot never asks itself.
 
-use crate::harness::{Daemon, approvals, bot_toml, event, next_ask_of, post, resolve, run_to_end};
+use crate::harness::{
+    Daemon, approvals, bot_toml, call, event, next_ask_of, post, resolve, run_to_end, saying,
+};
 use forge::Client;
 use forge_llm::FakeTurn;
 use forge_proto::{
@@ -12,7 +14,7 @@ use forge_proto::{
     MessageInfo, Notification, PostPreview, RunListParams, RunStartAsk, RunSummary, SkillChangeAsk,
     Trust, code, method,
 };
-use serde_json::{Value, json};
+use serde_json::json;
 use tokio::sync::mpsc::UnboundedReceiver;
 
 const SKILL: &str = "---\nname: test-design\ndescription: How to design tests.\n---\n# Test design\n\nOne behaviour per test.\n";
@@ -48,18 +50,6 @@ fn comment(card: u64, text: &str) -> FakeTurn {
         "comment_on_card",
         &json!({ "card": card, "text": text, "reason": "to ask" }),
     )
-}
-
-/// A turn that says `text` and runs `echo`, so the run goes on after it.
-fn saying(text: &str) -> FakeTurn {
-    FakeTurn::call(text, "run_command", &json!({ "command": "echo hi" }))
-}
-
-async fn call<R: serde::de::DeserializeOwned>(client: &Client, method: &str, params: Value) -> R {
-    client
-        .call(method, params.clone())
-        .await
-        .unwrap_or_else(|e| panic!("{method} {params}: {e}"))
 }
 
 async fn card(client: &Client, title: &str, assignee: Option<&str>) -> CardInfo {

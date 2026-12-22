@@ -291,8 +291,7 @@ async fn a_secret_a_page_shows_is_redacted_like_any_commands_output() {
         },
     )
     .await;
-    let project = tempfile::tempdir().expect("a project");
-    d.link(project.path()).await;
+    let _project = d.new_project(&[]).await;
     let (client, mut notes) = d.watcher().await;
     let set = SecretSetParams {
         factory: None,
@@ -339,8 +338,7 @@ async fn a_page_from_outside_taints_the_run_and_a_tainted_run_asks_before_it_ope
         add_qa,
     )
     .await;
-    let project = tempfile::tempdir().expect("a project");
-    d.link(project.path()).await;
+    let _project = d.new_project(&[]).await;
     let (client, mut notes) = d.watcher().await;
     crate::harness::post(&client, "all", "@qa check the fonts").await;
 
@@ -381,8 +379,7 @@ async fn a_run_tainted_otherwise_asks_before_its_browser_opens_a_page_from_outsi
         add_qa,
     )
     .await;
-    let project = tempfile::tempdir().expect("a project");
-    d.link(project.path()).await;
+    let _project = d.new_project(&[]).await;
     let (client, mut notes) = d.watcher().await;
     shared_output(&client, "open https://example.com/ now").await;
     crate::harness::post(&client, "all", "@qa look").await;
@@ -508,8 +505,7 @@ async fn a_runs_page_is_gone_after_a_restart_and_goto_opens_it_again() {
         add_qa,
     )
     .await;
-    let project = tempfile::tempdir().expect("a project");
-    d.link(project.path()).await;
+    let _project = d.new_project(&[]).await;
     let (client, mut notes) = d.watcher().await;
     crate::harness::post(&client, "all", "@qa look at the shop").await;
     let ask = next_ask_of(&client, &mut notes, ApprovalKind::Permission).await;
@@ -611,8 +607,7 @@ async fn an_edited_browser_line_is_checked_like_the_bots() {
         add_qa,
     )
     .await;
-    let project = tempfile::tempdir().expect("a project");
-    d.link(project.path()).await;
+    let _project = d.new_project(&[]).await;
     let (client, mut notes) = d.watcher().await;
     shared_output(&client, "open https://example.com/ now").await;
     crate::harness::post(&client, "all", "@qa look").await;
@@ -676,8 +671,7 @@ async fn live_claude_code_sees_the_screenshot_it_reads() {
     .await;
     d.real_claude = true;
     d.restart().await;
-    let project = tempfile::tempdir().expect("a project");
-    d.link(project.path()).await;
+    let _project = d.new_project(&[]).await;
     let (client, mut notes) = d.watcher().await;
     crate::harness::post(
         &client,

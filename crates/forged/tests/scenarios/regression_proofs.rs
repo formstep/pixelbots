@@ -5,7 +5,7 @@
 //! base runs move no ref.
 
 use crate::automations::{commit, project};
-use crate::harness::{self, Daemon, git};
+use crate::harness::{self, Daemon, git, worktree};
 use crate::workflow_checks::run_it;
 use crate::workflows::{begin, start, tried, until, workflow};
 use forge_llm::FakeTurn;
@@ -70,15 +70,6 @@ const ALL_FILES: &str = "read = \"always\"\nwrite = \"always\"\ndelete = \"alway
 
 fn proving(runs: &str) -> String {
     format!("commands = {runs}\non_fail = \"pause\"\n")
-}
-
-/// The worktree of the project's only workflow run.
-fn worktree(project: &Path) -> PathBuf {
-    let listed = git(project, &["worktree", "list", "--porcelain"]);
-    let mut at = listed.lines().filter_map(|l| l.strip_prefix("worktree "));
-    at.find(|p| p.contains("/worktrees/"))
-        .map(Into::into)
-        .expect("its worktree")
 }
 
 /// Why the check's attempt `n` failed.

@@ -4,14 +4,13 @@
 //! with the card's text, fenced where a bot wrote it, as every step's task.
 
 use crate::automations::project;
-use crate::harness::{Daemon, history};
+use crate::harness::{Daemon, call, history, refusal};
 use crate::workflows::{get, tried, until, workflow};
-use forge::client::{Client, ClientError};
+use forge::client::Client;
 use forge_core::board::{Column, Priority, Who};
 use forge_llm::FakeTurn;
 use forge_proto::{AttemptStatus, CardColumn, CardInfo, WorkflowStatus, code, method};
-use serde::de::DeserializeOwned;
-use serde_json::{Value, json};
+use serde_json::json;
 
 /// A workflow for cards: developer builds it on a branch.
 const FEATURE: &str = r#"input = "card"
@@ -34,20 +33,6 @@ key = "pr"
 kind = "system"
 action = "open_pr"
 "#;
-
-async fn call<R: DeserializeOwned>(client: &Client, method: &str, params: Value) -> R {
-    client
-        .call(method, params.clone())
-        .await
-        .unwrap_or_else(|e| panic!("{method} {params}: {e}"))
-}
-
-async fn refused(client: &Client, method: &str, params: Value) -> (i64, String) {
-    match client.call::<_, Value>(method, params).await {
-        Err(ClientError::Rpc(e)) => (e.code, e.message),
-        other => panic!("not refused: {other:?}"),
-    }
-}
 
 /// A card on `app`'s board for developer, in Backlog.
 async fn card(client: &Client, title: &str) -> CardInfo {
@@ -149,7 +134,7 @@ async fn a_card_starts_the_workflow_you_name_on_it() {
     let client = d.client().await;
     let card = card(&client, "Export orders as CSV").await;
     let to = json!({ "number": card.number, "version": card.version, "column": "ready" });
-    let (code, why) = refused(&client, method::CARD_MOVE, to).await;
+    let (code, why) = refusal(&client, method::CARD_MOVE, to).await;
     assert_eq!(code, code::CONFLICT);
     assert!(
         why.contains("more than one workflow for cards; name one with /workflow"),
@@ -192,13 +177,13 @@ async fn what_a_card_s_workflow_refuses() {
     let card = card(&client, "Export orders as CSV").await;
     let edit = |card: &CardInfo, workflow: &str| json!({ "number": card.number, "version": card.version, "workflow": { "to": workflow } });
 
-    let (code, why) = refused(&client, method::CARD_EDIT, edit(&card, "nope")).await;
+    let (code, why) = refusal(&client, method::CARD_EDIT, edit(&card, "nope")).await;
     assert_eq!(code, code::NOT_FOUND);
     assert!(
         why.contains("there's no workflow `nope` in workflows/"),
         "{why}"
     );
-    let (code, why) = refused(&client, method::CARD_EDIT, edit(&card, "heal")).await;
+    let (code, why) = refusal(&client, method::CARD_EDIT, edit(&card, "heal")).await;
     assert_eq!(code, code::INVALID_PARAMS);
     assert!(
         why.contains("workflow `heal` starts from incident, not a card"),
@@ -212,7 +197,7 @@ async fn what_a_card_s_workflow_refuses() {
 
     let named: CardInfo = call(&client, method::CARD_EDIT, edit(&named, "feature")).await;
     let to = json!({ "number": named.number, "version": named.version, "column": "ready" });
-    let (code, why) = refused(&client, method::CARD_MOVE, to).await;
+    let (code, why) = refusal(&client, method::CARD_MOVE, to).await;
     assert_eq!(code, code::CONFLICT);
     assert!(
         why.contains("`feature` works in a branch of a project: name the project"),
@@ -269,7 +254,7 @@ async fn what_a_workflow_run_s_card_refuses() {
         ),
     ];
     for (params, said) in cases {
-        let (code, why) = refused(&client, method::WORKFLOW_START, params).await;
+        let (code, why) = refusal(&client, method::WORKFLOW_START, params).await;
         assert_eq!(code, code::CONFLICT, "{why}");
         assert!(why.contains(&said), "{said}: {why}");
     }

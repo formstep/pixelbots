@@ -5,7 +5,8 @@
 //! given one is tainted. None holds a secret; a bot keeps at most 500.
 
 use crate::harness::{
-    Daemon, command, event, last_results, next_ask, post, resolve, rpc, run_to_end, tool_results,
+    Daemon, assert_refused, command, event, last_results, next_ask, post, resolve, rpc, run_to_end,
+    tainted, tool_results,
 };
 use forge::Client;
 use forge_core::memory::MAX_PER_BOT;
@@ -31,9 +32,9 @@ async fn daemon(turns: Vec<FakeTurn>) -> (Daemon, tempfile::TempDir) {
         crate::harness::qa_bot(f);
     })
     .await;
-    let dir = tempfile::tempdir().expect("a project folder");
-    std::fs::write(dir.path().join(".env"), format!("API_TOKEN={VALUE}\n")).expect("a .env");
-    d.link(dir.path()).await;
+    let dir = d
+        .new_project(&[(".env", &format!("API_TOKEN={VALUE}\n"))])
+        .await;
     (d, dir)
 }
 
@@ -89,11 +90,6 @@ async fn delete(client: &Client, id: i64) -> Result<MemoryInfo, RpcError> {
         .map_err(rpc)
 }
 
-fn refused(e: &RpcError, code: i64, says: &str) {
-    assert_eq!(e.code, code, "{}", e.message);
-    assert!(e.message.contains(says), "{says}: {}", e.message);
-}
-
 /// The memories the last request started with, if any: first after the
 /// system prompt, in the session's first message.
 fn recalled(d: &Daemon) -> Option<String> {
@@ -111,16 +107,6 @@ fn recalled(d: &Daemon) -> Option<String> {
     }
     let end = first.rfind("</memory>").expect("a fence") + "</memory>".len();
     Some(first[..end].to_string())
-}
-
-async fn tainted(d: &Daemon, number: u64) -> bool {
-    let n = i64::try_from(number).expect("a run number");
-    d.store()
-        .read(move |c| forge_store::runs::by_number(c, n))
-        .await
-        .expect("the store reads")
-        .expect("the run")
-        .tainted
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -202,12 +188,12 @@ async fn a_saved_memory_is_given_to_the_bots_later_runs_that_it_fits() {
     .await;
     assert_eq!(recalled(&d), None);
     assert_eq!(list(&client, "developer").await.count, 0);
-    refused(
+    assert_refused(
         &delete(&client, 1).await.unwrap_err(),
         code::NOT_FOUND,
         "no memory 1",
     );
-    refused(
+    assert_refused(
         &update(&client, 1, "x").await.unwrap_err(),
         code::NOT_FOUND,
         "no memory 1",
@@ -274,19 +260,19 @@ async fn a_memory_with_a_secret_or_hidden_text_is_never_kept_and_a_bot_keeps_500
         ("a\u{1b}[2Jb".to_string(), "U+001B"),
         (" ".into(), "the memory is empty"),
     ] {
-        refused(
+        assert_refused(
             &create(&client, "developer", &text).await.unwrap_err(),
             code::INVALID_PARAMS,
             why,
         );
     }
-    refused(
+    assert_refused(
         &create(&client, "nobody", SEED).await.unwrap_err(),
         code::NOT_FOUND,
         "no bot `nobody`",
     );
     let mine = create(&client, "developer", SEED).await.unwrap();
-    refused(
+    assert_refused(
         &update(&client, mine.id, &format!("{SEED} {VALUE}"))
             .await
             .unwrap_err(),
@@ -324,7 +310,7 @@ async fn a_memory_with_a_secret_or_hidden_text_is_never_kept_and_a_bot_keeps_500
           them on your Memory tab; go on without this one."
         ]
     );
-    refused(
+    assert_refused(
         &create(&client, "developer", "one more").await.unwrap_err(),
         code::CONFLICT,
         "keeps 500 memories",

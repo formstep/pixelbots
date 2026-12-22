@@ -2,7 +2,7 @@
 //! bot's chat the bot sees it and reacts; anywhere else it's hidden from
 //! bots until you share it. Secrets are removed from it first (spec §16.2).
 
-use crate::harness::{Daemon, chat_seen, event, events, post, rpc};
+use crate::harness::{Daemon, chat_seen, event, events, post, rpc, run_detail};
 use forge::Client;
 use forge_llm::FakeTurn;
 use forge_proto::{
@@ -115,16 +115,7 @@ async fn in_a_bot_chat_the_bot_sees_what_you_ran_and_reacts() {
     let log = serde_json::to_string(&events(&client).await).unwrap();
     assert!(!log.contains(TOKEN), "the log has the token");
     // What a program printed is a log, whoever ran it (spec §16.1).
-    let run: forge_proto::RunDetail = client
-        .call(
-            method::RUN_GET,
-            forge_proto::RunParams {
-                factory: None,
-                run: shot.runs[0].number,
-            },
-        )
-        .await
-        .expect("run.get");
+    let run = run_detail(&client, shot.runs[0].number).await;
     assert_eq!(run.run.taint_sources, ["shell output in developer chat"]);
 }
 

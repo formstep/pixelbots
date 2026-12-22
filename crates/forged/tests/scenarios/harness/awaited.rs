@@ -1,0 +1,104 @@
+//! Waiting for what happens, by the events a client is sent: never by the
+//! clock.
+
+use super::WAIT;
+use super::calls::{approval, post, resolve, run_detail};
+use forge::Client;
+use forge_proto::{
+    ApprovalInfo, ApprovalKind, EventRecord, GrantScope, Notification, RunDetail, notify,
+};
+use tokio::sync::mpsc::UnboundedReceiver;
+use tokio::time::timeout;
+
+/// Wait for the next event `wanted` picks; `what` names it if none comes,
+/// with the events that came instead.
+pub async fn next_event(
+    notes: &mut UnboundedReceiver<Notification>,
+    what: &str,
+    wanted: impl Fn(&EventRecord) -> bool,
+) -> EventRecord {
+    let mut others = Vec::new();
+    timeout(WAIT, async {
+        loop {
+            let n = notes.recv().await.expect("notification");
+            if n.method == notify::EVENT {
+                let e: EventRecord = serde_json::from_value(n.params).expect("an event");
+                if wanted(&e) {
+                    return e;
+                }
+                others.push(format!("{} {} {}", e.kind, e.subject, e.data));
+            }
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("no {what}; what came instead:\n{}", others.join("\n")))
+}
+
+/// Wait for the next ask of `kind`; returns its approval id.
+pub async fn next_ask_id(notes: &mut UnboundedReceiver<Notification>, kind: ApprovalKind) -> u64 {
+    let what = format!("{} ask", kind.as_str());
+    let e = next_event(notes, &what, |e| {
+        e.kind == "approval.requested" && e.data["kind"] == kind.as_str()
+    })
+    .await;
+    e.data["id"].as_u64().expect("an approval id")
+}
+
+/// Wait for the next permission ask; returns its approval id.
+pub async fn next_ask(notes: &mut UnboundedReceiver<Notification>) -> u64 {
+    next_ask_id(notes, ApprovalKind::Permission).await
+}
+
+/// Wait for the next ask of `kind` and read it.
+pub async fn next_ask_of(
+    client: &Client,
+    notes: &mut UnboundedReceiver<Notification>,
+    kind: ApprovalKind,
+) -> ApprovalInfo {
+    let id = next_ask_id(notes, kind).await;
+    approval(client, id).await
+}
+
+/// Wait for the next event of `kind` whose subject is `subject`.
+pub async fn event(
+    notes: &mut UnboundedReceiver<Notification>,
+    kind: &str,
+    subject: &str,
+) -> EventRecord {
+    let what = format!("{kind} event for {subject}");
+    next_event(notes, &what, |e| e.kind == kind && e.subject == subject).await
+}
+
+/// Post `text` in `#all` and wait for the run it starts to end as `status`.
+pub async fn run_to_end(
+    client: &Client,
+    notes: &mut UnboundedReceiver<Notification>,
+    text: &str,
+    status: &str,
+) -> RunDetail {
+    let posted = post(client, "all", text).await;
+    let number = posted.runs[0].number;
+    event(notes, &format!("run.{status}"), &format!("run:{number}")).await;
+    run_detail(client, number).await
+}
+
+/// Post `text` in `#all`, answer each permission ask it raises in turn,
+/// and wait for its run to end as `status`.
+pub async fn run_answering(
+    client: &Client,
+    notes: &mut UnboundedReceiver<Notification>,
+    text: &str,
+    answers: &[(GrantScope, Option<&str>)],
+    status: &str,
+) -> RunDetail {
+    let posted = post(client, "all", text).await;
+    let number = posted.runs[0].number;
+    for (answer, command) in answers {
+        let asked = next_ask(notes).await;
+        resolve(client, asked, *answer, *command)
+            .await
+            .expect("the answer is taken");
+    }
+    event(notes, &format!("run.{status}"), &format!("run:{number}")).await;
+    run_detail(client, number).await
+}

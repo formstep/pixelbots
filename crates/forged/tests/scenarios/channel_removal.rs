@@ -4,14 +4,14 @@
 //! saying why. Its messages stay in Forge's data, and a channel made later
 //! under its name shows them again.
 
-use crate::harness::{Daemon, chat_seen, event, events, history, post, reload};
+use crate::harness::{
+    Daemon, approvals, channels, channels_toml, chat_seen, event, events, history, post, reload,
+};
 use forge::Client;
 use forge_llm::FakeTurn;
 use forge_proto::{
-    ChannelChange, ChannelCreateParams, ChannelInfo, ChannelUpdateParams, FactoryParams, RpcError,
-    code, method,
+    ChannelChange, ChannelCreateParams, ChannelInfo, ChannelUpdateParams, RpcError, code, method,
 };
-use std::path::Path;
 
 /// Take `name` out, as `/remove-channel` does.
 async fn remove(client: &Client, name: &str) -> Result<ChannelInfo, RpcError> {
@@ -30,15 +30,8 @@ async fn remove(client: &Client, name: &str) -> Result<ChannelInfo, RpcError> {
 }
 
 async fn names(client: &Client) -> Vec<String> {
-    let all: Vec<ChannelInfo> = client
-        .call(method::CHANNEL_LIST, FactoryParams { factory: None })
-        .await
-        .expect("channel.list");
+    let all = channels(client).await;
     all.into_iter().map(|c| c.name).collect()
-}
-
-fn channels_toml(factory: &Path) -> String {
-    std::fs::read_to_string(factory.join("channels.toml")).expect("channels.toml")
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -73,17 +66,7 @@ async fn a_channel_removed_leaves_channels_toml_and_keeps_its_messages() {
         .filter(|e| e.seq > before)
         .any(|e| e.kind == "factory.loaded");
     assert!(loaded, "clients hear the lists changed");
-    let asks: Vec<forge_proto::ApprovalInfo> = client
-        .call(
-            method::APPROVAL_LIST,
-            forge_proto::ApprovalListParams {
-                factory: None,
-                all: false,
-                limit: 100,
-            },
-        )
-        .await
-        .expect("approval.list");
+    let asks = approvals(&client).await;
     assert!(asks.is_empty(), "what Forge writes asks no trust: {asks:?}");
     reload(&client).await;
     assert!(!names(&client).await.contains(&"incidents".to_string()));

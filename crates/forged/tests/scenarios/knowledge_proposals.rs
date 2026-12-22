@@ -6,16 +6,15 @@
 //! numbered then. Rejecting writes nothing; you may edit what's written
 //! first.
 
-use crate::harness::{Daemon, approvals, bot_toml, git, resolve, run_to_end, tool_results};
+use crate::harness::{
+    Daemon, all_results, approval, approvals, assert_refused, board_rules, edit_proposal, git,
+    resolve, run_to_end, tool_results,
+};
 use forge::Client;
 use forge_core::glossary::avoid_list;
 use forge_llm::FakeTurn;
-use forge_proto::{
-    ApprovalInfo, ApprovalParams, ApprovalStatus, Ask, DecisionAsk, DiffKind, GrantScope,
-    ProposalEditParams, RpcError, TermAsk, code, method,
-};
+use forge_proto::{ApprovalStatus, Ask, DecisionAsk, DiffKind, GrantScope, TermAsk, code};
 use serde_json::json;
-use std::path::Path;
 
 const GLOSSARY: &str = "knowledge/GLOSSARY.md";
 const ADR: &str = "# Store events in SQLite\n\nOne file, one writer.\n";
@@ -36,10 +35,6 @@ fn adr(name: &str, content: &str) -> FakeTurn {
     )
 }
 
-fn po_rules(factory: &Path, rules: &str) {
-    bot_toml(factory, "lead", &format!("[permissions.board]\n{rules}"));
-}
-
 /// A daemon whose lead may propose terms and decisions, in a
 /// factory that's a Git repository with everything committed.
 async fn daemon(turns: Vec<FakeTurn>, files: &[(&str, &str)]) -> Daemon {
@@ -48,8 +43,9 @@ async fn daemon(turns: Vec<FakeTurn>, files: &[(&str, &str)]) -> Daemon {
         .map(|(p, t)| ((*p).to_string(), (*t).to_string()))
         .collect();
     Daemon::start_with(turns, move |f| {
-        po_rules(
+        board_rules(
             f,
+            "lead",
             "propose_glossary_term = \"ask\"\npropose_adr = \"always\"",
         );
         for (path, text) in &files {
@@ -100,48 +96,6 @@ async fn decisions(client: &Client) -> Vec<(u64, DecisionAsk)> {
         .collect()
 }
 
-async fn shown(client: &Client, id: u64) -> ApprovalInfo {
-    client
-        .call(method::APPROVAL_GET, ApprovalParams { factory: None, id })
-        .await
-        .expect("approval.get")
-}
-
-async fn edit(client: &Client, id: u64, content: &str) -> Result<ApprovalInfo, RpcError> {
-    client
-        .call(
-            method::PROPOSAL_EDIT,
-            ProposalEditParams {
-                factory: None,
-                id,
-                content: content.into(),
-            },
-        )
-        .await
-        .map_err(|e| match e {
-            forge::ClientError::Rpc(rpc) => rpc,
-            other => panic!("the call failed: {other}"),
-        })
-}
-
-fn refused(e: &RpcError, code: i64, says: &str) {
-    assert_eq!(e.code, code, "{}", e.message);
-    assert!(e.message.contains(says), "{says}: {}", e.message);
-}
-
-/// What the model was told of each call, in every run, in order.
-fn told(d: &Daemon) -> Vec<String> {
-    let mut all: Vec<String> = Vec::new();
-    for request in d.fake.requests() {
-        for result in tool_results(&request.messages) {
-            if !all.contains(&result) {
-                all.push(result);
-            }
-        }
-    }
-    all
-}
-
 fn offered(d: &Daemon, tool: &str) -> bool {
     d.fake.requests()[0].tools.iter().any(|t| t.name == tool)
 }
@@ -189,7 +143,7 @@ async fn a_bot_proposes_terms_and_decisions_only_by_its_own_rules() {
         ];
         let d = Daemon::start_with(turns, |f| {
             if let Some(rules) = rules {
-                po_rules(f, rules);
+                board_rules(f, "lead", rules);
             }
         })
         .await;
@@ -197,7 +151,7 @@ async fn a_bot_proposes_terms_and_decisions_only_by_its_own_rules() {
         run_to_end(&client, &mut notes, "@lead write it down", "completed").await;
         assert!(!offered(&d, "propose_glossary_term"), "{rules:?}");
         assert!(!offered(&d, "propose_adr"), "{rules:?}");
-        assert_eq!(told(&d), said, "{rules:?}");
+        assert_eq!(all_results(&d), said, "{rules:?}");
         assert!(approvals(&client).await.is_empty(), "{rules:?}");
         assert!(!d.factory_path().join("knowledge").exists(), "{rules:?}");
     }
@@ -226,7 +180,7 @@ async fn terms_proposed_together_are_each_written_into_the_glossary_as_it_is() {
     let [(order, o), (refund, r)] = waiting.as_slice() else {
         panic!("two terms: {waiting:?}");
     };
-    assert!(told(&d).iter().any(|t| t
+    assert!(all_results(&d).iter().any(|t| t
         == "Nothing was proposed: the term `order` already waits for the person; it can be \
             proposed again once they answer it."));
     assert_eq!(
@@ -240,7 +194,7 @@ async fn terms_proposed_together_are_each_written_into_the_glossary_as_it_is() {
             .map(|l| l.text.clone())
             .collect()
     };
-    let shown_o = shown(&client, *order).await;
+    let shown_o = approval(&client, *order).await;
     let Ask::Term(o) = &shown_o.ask else {
         panic!("{shown_o:?}");
     };
@@ -252,7 +206,7 @@ async fn terms_proposed_together_are_each_written_into_the_glossary_as_it_is() {
     resolve(&client, *refund, GrantScope::Once, None)
         .await
         .unwrap();
-    let Ask::Term(o) = shown(&client, *order).await.ask else {
+    let Ask::Term(o) = approval(&client, *order).await.ask else {
         panic!("a term");
     };
     assert!(!o.stale, "the other term doesn't stale it");
@@ -301,13 +255,15 @@ async fn a_term_is_edited_and_checked_again_as_it_is_written() {
         ("C:\\orders", "holds a `\\`"),
         ("x\u{202E}y", "wouldn't see"),
     ] {
-        refused(
-            &edit(&client, id, bad).await.unwrap_err(),
+        assert_refused(
+            &edit_proposal(&client, id, bad).await.unwrap_err(),
             code::INVALID_PARAMS,
             says,
         );
     }
-    let edited = edit(&client, id, "What a customer orders.").await.unwrap();
+    let edited = edit_proposal(&client, id, "What a customer orders.")
+        .await
+        .unwrap();
     let Ask::Term(t) = &edited.ask else {
         panic!("{edited:?}");
     };
@@ -320,23 +276,23 @@ async fn a_term_is_edited_and_checked_again_as_it_is_written() {
     // Someone made the term a word to avoid meanwhile: stale, refused.
     let theirs = "| Term | Meaning | Avoid |\n|---|---|---|\n| Sale | A sale. | order |\n";
     forge_testkit::write(d.factory_path(), GLOSSARY, theirs);
-    let Ask::Term(t) = shown(&client, id).await.ask else {
+    let Ask::Term(t) = approval(&client, id).await.ask else {
         panic!("a term");
     };
     assert!(t.stale);
     let e = resolve(&client, id, GrantScope::Once, None)
         .await
         .unwrap_err();
-    refused(&e, code::CONFLICT, "the glossary can't take the row now");
+    assert_refused(&e, code::CONFLICT, "the glossary can't take the row now");
     assert_eq!(glossary(&d), theirs);
-    assert_eq!(shown(&client, id).await.status, ApprovalStatus::Pending);
+    assert_eq!(approval(&client, id).await.status, ApprovalStatus::Pending);
 
     // A glossary with its row is it, written before the answer was.
     let written = "| Term | Meaning | Avoid |\n|---|---|---|\n| Order | What a customer orders. | purchase |\n";
     forge_testkit::write(d.factory_path(), GLOSSARY, written);
     resolve(&client, id, GrantScope::Once, None).await.unwrap();
     assert_eq!(glossary(&d), written);
-    assert_eq!(shown(&client, id).await.status, ApprovalStatus::Approved);
+    assert_eq!(approval(&client, id).await.status, ApprovalStatus::Approved);
 }
 
 /// A glossary that's a link is never read or written through, and a
@@ -353,8 +309,7 @@ async fn a_term_is_written_only_into_the_factory_s_own_glossary() {
         &[],
     )
     .await;
-    let project = tempfile::tempdir().expect("a project");
-    d.link(project.path()).await;
+    let project = d.new_project(&[]).await;
     let (client, mut notes) = d.watcher().await;
     run_to_end(&client, &mut notes, "@lead the words", "completed").await;
     let [(token, _), (order, _)] = terms(&client).await.try_into().expect("two terms");
@@ -362,7 +317,7 @@ async fn a_term_is_written_only_into_the_factory_s_own_glossary() {
     let e = resolve(&client, token, GrantScope::Once, None)
         .await
         .unwrap_err();
-    refused(&e, code::CONFLICT, "looks like a secret");
+    assert_refused(&e, code::CONFLICT, "looks like a secret");
     assert!(!d.factory_path().join(GLOSSARY).exists());
 
     let away = tempfile::tempdir().unwrap();
@@ -372,7 +327,7 @@ async fn a_term_is_written_only_into_the_factory_s_own_glossary() {
     let e = resolve(&client, order, GrantScope::Once, None)
         .await
         .unwrap_err();
-    refused(&e, code::CONFLICT, "a link");
+    assert_refused(&e, code::CONFLICT, "a link");
     assert_eq!(
         std::fs::read_to_string(away.path().join("g.md")).unwrap(),
         "# Theirs\n"
@@ -402,10 +357,10 @@ async fn decisions_are_numbered_as_they_are_accepted() {
     .await;
     let (client, mut notes) = d.watcher().await;
     run_to_end(&client, &mut notes, "@lead decide", "completed").await;
-    assert!(told(&d).iter().any(|t| t
+    assert!(all_results(&d).iter().any(|t| t
         == "Nothing was proposed: a decision `first` is there already \
             (knowledge/adr/0001-first.md); propose it under another name."));
-    assert!(told(&d).iter().any(|t| t
+    assert!(all_results(&d).iter().any(|t| t
         == "Nothing was proposed: a decision `store-events` already waits for the person; \
             propose this one under another name."));
     let found = decisions(&client).await;
@@ -416,7 +371,7 @@ async fn decisions_are_numbered_as_they_are_accepted() {
         e.file, "knowledge/adr/0002-store-events.md",
         "as it would be now"
     );
-    let Ask::Decision(e) = shown(&client, *events).await.ask else {
+    let Ask::Decision(e) = approval(&client, *events).await.ask else {
         panic!("a decision");
     };
     assert_eq!(e.file, "knowledge/adr/0002-store-events.md");
@@ -425,7 +380,7 @@ async fn decisions_are_numbered_as_they_are_accepted() {
     resolve(&client, *writer, GrantScope::Once, None)
         .await
         .unwrap();
-    let Ask::Decision(e) = shown(&client, *events).await.ask else {
+    let Ask::Decision(e) = approval(&client, *events).await.ask else {
         panic!("a decision");
     };
     assert_eq!(
@@ -444,7 +399,7 @@ async fn decisions_are_numbered_as_they_are_accepted() {
             "0003-store-events.md"
         ]
     );
-    let Ask::Decision(e) = shown(&client, *events).await.ask else {
+    let Ask::Decision(e) = approval(&client, *events).await.ask else {
         panic!("a decision");
     };
     assert_eq!(
@@ -477,18 +432,18 @@ async fn a_decision_is_never_made_twice() {
         "knowledge/adr/0007-store-events.md",
         "ours",
     );
-    let Ask::Decision(e) = shown(&client, id).await.ask else {
+    let Ask::Decision(e) = approval(&client, id).await.ask else {
         panic!("a decision");
     };
     assert!(e.stale);
     let e = resolve(&client, id, GrantScope::Once, None)
         .await
         .unwrap_err();
-    refused(&e, code::CONFLICT, "Forge won't make another");
+    assert_refused(&e, code::CONFLICT, "Forge won't make another");
     std::fs::write(&theirs, ADR).unwrap();
     resolve(&client, id, GrantScope::Once, None).await.unwrap();
     assert_eq!(adr_files(&d), ["0007-store-events.md"]);
-    assert_eq!(shown(&client, id).await.status, ApprovalStatus::Approved);
+    assert_eq!(approval(&client, id).await.status, ApprovalStatus::Approved);
 }
 
 /// `knowledge/` and `knowledge/adr/` are folders of the factory: a link in
@@ -517,7 +472,7 @@ async fn a_decision_is_made_only_in_folders_of_the_factory() {
             0,
             "{link:?}"
         );
-        assert_eq!(shown(&client, id).await.status, ApprovalStatus::Pending);
+        assert_eq!(approval(&client, id).await.status, ApprovalStatus::Pending);
         std::fs::remove_file(&link).unwrap();
     }
     resolve(&client, id, GrantScope::Once, None).await.unwrap();
@@ -590,7 +545,7 @@ async fn a_bot_answering_a_question_proposes_nothing() {
         .into_iter()
         .filter(|t| t.starts_with("Not run: you're answering another bot's question"))
         .collect();
-    assert_eq!(refused.len(), 2, "{:?}", told(&d));
+    assert_eq!(refused.len(), 2, "{:?}", all_results(&d));
     assert!(approvals(&client).await.is_empty());
     assert!(!d.factory_path().join("knowledge").exists());
 }
@@ -606,27 +561,28 @@ async fn a_decision_s_text_is_checked_when_edited_and_written() {
         &[],
     )
     .await;
-    let project = tempfile::tempdir().expect("a project");
-    d.link(project.path()).await;
+    let project = d.new_project(&[]).await;
     let (client, mut notes) = d.watcher().await;
     run_to_end(&client, &mut notes, "@lead decide", "completed").await;
     let [(id, _)] = decisions(&client).await.try_into().expect("one decision");
     for (bad, says) in [("", "the text is empty"), ("a\u{202E}b", "U+202E")] {
-        refused(
-            &edit(&client, id, bad).await.unwrap_err(),
+        assert_refused(
+            &edit_proposal(&client, id, bad).await.unwrap_err(),
             code::INVALID_PARAMS,
             says,
         );
     }
     let mine = format!("{ADR}Call it with {VALUE}.\n");
-    edit(&client, id, &mine).await.expect("no secret known yet");
+    edit_proposal(&client, id, &mine)
+        .await
+        .expect("no secret known yet");
     std::fs::write(project.path().join(".env"), format!("API_TOKEN={VALUE}\n")).unwrap();
     let e = resolve(&client, id, GrantScope::Once, None)
         .await
         .unwrap_err();
-    refused(&e, code::CONFLICT, "looks like a secret");
+    assert_refused(&e, code::CONFLICT, "looks like a secret");
     assert!(adr_files(&d).is_empty());
-    edit(&client, id, ADR).await.expect("yours");
+    edit_proposal(&client, id, ADR).await.expect("yours");
     resolve(&client, id, GrantScope::Once, None).await.unwrap();
     assert_eq!(adr_files(&d), ["0001-store-events.md"]);
 }

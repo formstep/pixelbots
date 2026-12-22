@@ -155,8 +155,7 @@ async fn a_session_that_spoke_or_called_a_tool_is_resumed_never_started_afresh()
             |f| file_permissions(f, "developer", "read = \"always\"\nwrite = \"always\""),
         )
         .await;
-        let project = tempfile::tempdir().expect("a project folder");
-        d.link(project.path()).await;
+        let _project = d.new_project(&[]).await;
         d.session_env = vec![(HOLD.into(), point.into())];
         d.restart().await;
         let (client, mut notes) = d.streams().await;
