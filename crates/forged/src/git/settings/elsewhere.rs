@@ -25,7 +25,7 @@ pub(super) async fn configs(
     own: &Config,
 ) -> Vec<(String, String)> {
     let mut next = own.included.clone();
-    if let Some(top) = top(cwd) {
+    if let Some(top) = walled::top(cwd) {
         let named = own.git_dirs.iter().map(|dir| top.join(dir));
         next.extend(files(top, env, named.collect()).await);
     }
@@ -60,12 +60,6 @@ pub(super) async fn configs(
         next = found;
     }
     set
-}
-
-/// The folder of the repository git finds from `cwd`: the nearest that has one.
-pub(super) fn top(cwd: &Path) -> Option<&Path> {
-    cwd.ancestors()
-        .find(|at| !walled::repository(at).is_empty())
 }
 
 /// What tells one file named to git from another: a relative path in it

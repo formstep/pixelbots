@@ -99,6 +99,12 @@ pub fn repository(top: &Path) -> Vec<PathBuf> {
     std::iter::once(gitdir).chain(common).collect()
 }
 
+/// The top of the worktree git works in from `at`: the nearest folder that
+/// has a repository ([`repository`]).
+pub fn top(at: &Path) -> Option<&Path> {
+    at.ancestors().find(|top| !repository(top).is_empty())
+}
+
 /// The folders `marked` lets git write: a program there may be a bot's.
 pub fn written(marked: &str) -> Vec<PathBuf> {
     let lines = marked.lines().filter_map(|line| line.split_once(' '));

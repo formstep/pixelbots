@@ -8,6 +8,7 @@
 //! drivers the repo's config names made harmless.
 
 use super::git_raw;
+use crate::platform::sandbox::walled;
 use forge_core::git::{Unforced, merge_options_fit, only_gits};
 use forge_core::permissions::Hooks;
 use std::path::{Path, PathBuf};
@@ -257,7 +258,7 @@ fn included(cwd: &Path, origin: &str, path: &str) -> String {
         return path.to_string();
     }
     let file = Path::new(origin.strip_prefix("file:").unwrap_or(origin));
-    let top = elsewhere::top(cwd).unwrap_or(cwd);
+    let top = walled::top(cwd).unwrap_or(cwd);
     let folder = file.parent().unwrap_or(file);
     top.join(folder).join(path).to_string_lossy().into_owned()
 }
