@@ -6,9 +6,9 @@ use crate::host::FactoryHost;
 use std::path::Path;
 use std::sync::Arc;
 
-/// The id the testkit's factory is registered under, and its folder in the
-/// home.
-pub const FACTORY: &str = "acme";
+/// The id the testkit's factory has, which it's registered under (under
+/// another, forged can't use it), and its folder in the home.
+pub const FACTORY: &str = "test-factory";
 
 /// The config of a forged that keeps its files in `data`, with a login
 /// environment that's given, not read from your shell.
@@ -29,7 +29,7 @@ pub async fn forged() -> (tempfile::TempDir, Arc<Daemon>) {
     (home, daemon)
 }
 
-/// [`forged`], serving the testkit's factory from `acme` in its home.
+/// [`forged`], serving the testkit's factory from a folder in its home.
 pub async fn forged_with_factory() -> (tempfile::TempDir, Arc<Daemon>, Arc<FactoryHost>) {
     let (home, daemon) = forged().await;
     let factory = home.path().join(FACTORY);
