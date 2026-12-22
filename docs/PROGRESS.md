@@ -776,7 +776,8 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   whether macOS asked about the Keychain at the upgrade: if it did, `FORGE_SIGN_AS` stops that.
 
   You then said yes to merging that into your local `main`: it's at 51c551c, the code you installed,
-  with every check passed on that commit. Nothing is pushed.
+  with every check passed on that commit. The short README came after it, and you had `main` pushed
+  to GitHub.
 
   On 2026-12-22 you said yes to accepting `candidate/0.1` as Forge, its changes to the code that
   limits bots included, and to merging it into your local `main`; before that, to merging

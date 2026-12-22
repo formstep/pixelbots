@@ -26,8 +26,9 @@ automations and workflows are files in a Git repository called a *factory*.
 ## 2. Pick up here (2026-12-22)
 
 **Branches.** `main` is Forge as Onur accepted it on 2026-12-22 (his yes to `candidate/0.1`): M0 to
-M4, M5 up to the pull request, M6, and what forge-dev's bots built since 2026-12-19. It's his local
-`main`: GitHub has M0 to M3 only, and pushing is his to ask for. Every merge into `main` stays his.
+M4, M5 up to the pull request, M6, and what forge-dev's bots built since 2026-12-19. He had it
+pushed to GitHub that day; the other branches are only on his Mac. Pushing is his to ask for each
+time, and every merge into `main` stays his.
 
 - `draft/m6`: **work goes on here**, in the worktree `.claude/worktrees/m4` (named before the branch
   moved). It started again from `main` on 2026-12-22, bots' search and edit tools included.
