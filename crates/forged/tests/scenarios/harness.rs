@@ -477,6 +477,17 @@ pub async fn reload(client: &Client) -> forge_proto::FactorySummary {
         .expect("factory.reload")
 }
 
+/// A third bot in the factory, `qa`, on another model than the testkit's
+/// two, with no permissions of its own.
+pub fn qa_bot(factory: &Path) {
+    forge_testkit::write(
+        factory,
+        "bots/qa/bot.toml",
+        "[bot]\nid = \"qa\"\nname = \"QA\"\n\n[model]\nmodel = \"opus\"\n",
+    );
+    forge_testkit::write(factory, "bots/qa/system.md", "Test it.");
+}
+
 /// Append TOML to a testkit bot's `bot.toml`.
 pub fn bot_toml(factory: &Path, bot: &str, toml: &str) {
     let path = factory.join(format!("bots/{bot}/bot.toml"));

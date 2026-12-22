@@ -28,12 +28,7 @@ fn save(text: &str, tags: &[&str]) -> FakeTurn {
 /// a secret.
 async fn daemon(turns: Vec<FakeTurn>) -> (Daemon, tempfile::TempDir) {
     let d = Daemon::start_with(turns, |f| {
-        forge_testkit::write(
-            f,
-            "bots/qa/bot.toml",
-            "[bot]\nid = \"qa\"\nname = \"QA\"\n\n[model]\nmodel = \"opus\"\n",
-        );
-        forge_testkit::write(f, "bots/qa/system.md", "Test it.");
+        crate::harness::qa_bot(f);
     })
     .await;
     let dir = tempfile::tempdir().expect("a project folder");
