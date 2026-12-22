@@ -9,8 +9,9 @@ use forge_store::{StoreError, runs};
 use std::sync::Arc;
 
 /// How long the run waits when Claude Code didn't say when the limit
-/// resets, and how long past the reset when it did.
+/// resets.
 const UNSAID_MS: i64 = 3600 * 1000;
+/// How long past the reset the run waits when Claude Code said when.
 const PAST_RESET_MS: i64 = 60 * 1000;
 
 /// The subscription's limit, reached.
