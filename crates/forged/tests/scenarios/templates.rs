@@ -2,15 +2,15 @@
 //! channels and automations work as the factory's own do, from its folder
 //! under `templates/`, but its automations wait for you to switch them on.
 
-use crate::automations::{MANY_LOOKS, commit, project, seen, started, with};
+use crate::automations::{MANY_LOOKS, commit, looked, project, seen, started, with};
 use crate::harness::{
-    Daemon, MAC, chat_seen, command, resolve, run_answering, run_to_end, runs, tool_results,
+    Daemon, MAC, approvals, chat_seen, command, resolve, run_answering, run_to_end, runs,
+    tool_results,
 };
 use forge_llm::{FakeTurn, LlmError};
 use forge_proto::{
-    ApprovalInfo, ApprovalListParams, ApprovalStatus, Ask, AutomationInfo, AutomationList,
-    AutomationSwitch, ChannelChange, ChannelCreateParams, ChannelInfo, ChannelUpdateParams,
-    FactoryParams, GrantScope, method,
+    ApprovalStatus, Ask, AutomationInfo, AutomationList, AutomationSwitch, ChannelChange,
+    ChannelCreateParams, ChannelInfo, ChannelUpdateParams, FactoryParams, GrantScope, method,
 };
 use serde_json::json;
 use std::path::Path;
@@ -116,18 +116,6 @@ async fn a_templates_automation_starts_nothing_until_you_switch_it_on() {
     assert!(chat_seen(&d).contains(&sha));
 }
 
-pub async fn waiting(client: &forge::Client) -> Vec<ApprovalInfo> {
-    let params = ApprovalListParams {
-        factory: None,
-        all: false,
-        limit: 100,
-    };
-    client
-        .call(method::APPROVAL_LIST, params)
-        .await
-        .expect("approval.list")
-}
-
 #[tokio::test(flavor = "multi_thread")]
 async fn what_you_accept_for_a_templates_bot_goes_in_the_templates_files() {
     let new = "---\nname: retro\ndescription: How a retro goes.\n---\n# Retro\n\nWhat to try.\n";
@@ -143,14 +131,13 @@ async fn what_you_accept_for_a_templates_bot_goes_in_the_templates_files() {
         FakeTurn::text("Done."),
     ];
     let d = Daemon::start_with(turns, install).await;
-    let dir = tempfile::tempdir().expect("a project folder");
-    d.link(dir.path()).await;
+    let _dir = d.new_project(&[]).await;
     let (client, mut notes) = d.watcher().await;
     let factory = d.factory_path();
     let template = factory.join("templates/retro");
 
     run_to_end(&client, &mut notes, "@retro-bot improve", "completed").await;
-    let [change] = waiting(&client).await.try_into().expect("one ask");
+    let [change] = approvals(&client).await.try_into().expect("one ask");
     let Ask::SkillChange(ask) = &change.ask else {
         panic!("{change:?}");
     };
@@ -163,7 +150,7 @@ async fn what_you_accept_for_a_templates_bot_goes_in_the_templates_files() {
 
     let team = [(GrantScope::Team, None)];
     run_answering(&client, &mut notes, "@retro-bot ls", &team, "completed").await;
-    let [proposal] = waiting(&client).await.try_into().expect("one ask");
+    let [proposal] = approvals(&client).await.try_into().expect("one ask");
     let Ask::Proposal(ask) = &proposal.ask else {
         panic!("{proposal:?}");
     };
@@ -175,7 +162,7 @@ async fn what_you_accept_for_a_templates_bot_goes_in_the_templates_files() {
     assert!(bot_toml.contains("rule = \"ls\""), "{bot_toml}");
     assert!(!factory.join("bots/retro-bot").exists());
     assert!(
-        waiting(&client).await.is_empty(),
+        approvals(&client).await.is_empty(),
         "Forge's write asks nothing"
     );
 }
@@ -191,7 +178,7 @@ async fn a_templates_schedule_starts_nothing_until_you_switch_it_on() {
     })
     .await;
     let client = d.client().await;
-    tokio::time::sleep(MANY_LOOKS).await;
+    looked(&d).await;
     d.clock.sleep(Duration::from_secs(5 * 3600));
     tokio::time::sleep(MANY_LOOKS).await;
     assert!(runs(&client).await.is_empty(), "off, it's never due");
@@ -292,7 +279,7 @@ async fn a_templates_channel_is_changed_in_its_file_and_keeps_its_name() {
     );
     crate::harness::reload(&client).await;
     assert!(
-        waiting(&client).await.is_empty(),
+        approvals(&client).await.is_empty(),
         "Forge's write is trusted as yours"
     );
 }

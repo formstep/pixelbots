@@ -4,7 +4,7 @@
 //! with no avoid list avoids nothing; one forged can't read asks you.
 
 use crate::automations::{commit, project};
-use crate::harness::{self, Daemon};
+use crate::harness::{self, Daemon, writes};
 use crate::workflow_checks::run_it;
 use crate::workflows::{tried, workflow};
 use forge_llm::FakeTurn;
@@ -18,15 +18,6 @@ const GLOSSARY: &str = "# Glossary
 | Card | A unit of work on the board. | task, `work item` |
 | Run | One bot working. | |
 ";
-
-/// The developer writes `content` to `path`.
-fn writes(path: &str, content: &str) -> FakeTurn {
-    FakeTurn::call(
-        "",
-        "write_file",
-        &serde_json::json!({ "path": path, "content": content }),
-    )
-}
 
 /// A workflow `w` on a branch: the developer's `build`, then the wording
 /// check, with `rest` after it; the factory's glossary is `glossary`.

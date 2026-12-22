@@ -362,17 +362,8 @@ impl Agent {
             }
             (Ready::File(call), Some(ws)) => {
                 let (memory, secrets) = (self.memory.clone(), go.secrets);
-                match tokio::task::spawn_blocking(move || {
-                    tools::run_file_tool(&call, &ws, &memory, &secrets)
-                })
-                .await
-                {
-                    Ok(outcome) => outcome,
-                    Err(e) => {
-                        tracing::error!(run = self.run.number, error = %e, "a tool panicked");
-                        Outcome::refused("The tool failed unexpectedly; Forge logged it.")
-                    }
-                }
+                self.blocking(move || tools::run_file_tool(&call, &ws, &memory, &secrets))
+                    .await
             }
         };
         if go.edited {

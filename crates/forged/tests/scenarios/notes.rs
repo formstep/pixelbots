@@ -4,7 +4,9 @@
 //! again if it doesn't. A note left after reading untrusted content is
 //! marked, and a run given it is tainted. None holds a secret.
 
-use crate::harness::{Daemon, command, event, last_results, next_ask, post, resolve, tool_results};
+use crate::harness::{
+    Daemon, command, event, last_results, next_ask, post, resolve, tainted, tool_results,
+};
 use forge::Client;
 use forge_llm::FakeTurn;
 use forge_proto::{BotInfo, FactoryParams, GrantScope, RunParams, RunSummary, method};
@@ -25,9 +27,9 @@ async fn daemon(turns: Vec<FakeTurn>) -> (Daemon, tempfile::TempDir) {
         crate::harness::qa_bot(f);
     })
     .await;
-    let dir = tempfile::tempdir().expect("a project folder");
-    std::fs::write(dir.path().join(".env"), format!("API_TOKEN={VALUE}\n")).expect("a .env");
-    d.link(dir.path()).await;
+    let dir = d
+        .new_project(&[(".env", &format!("API_TOKEN={VALUE}\n"))])
+        .await;
     (d, dir)
 }
 
@@ -56,16 +58,6 @@ fn given(d: &Daemon) -> Option<String> {
         .collect();
     assert!(found.len() <= 1, "{found:?}");
     found.first().map(ToString::to_string)
-}
-
-async fn tainted(d: &Daemon, number: u64) -> bool {
-    let n = i64::try_from(number).expect("a run number");
-    d.store()
-        .read(move |c| forge_store::runs::by_number(c, n))
-        .await
-        .expect("the store reads")
-        .expect("the run")
-        .tainted
 }
 
 /// Whether the run was tainted by a `!` note it was given.

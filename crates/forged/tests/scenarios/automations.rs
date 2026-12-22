@@ -2,7 +2,7 @@
 //! names, whatever forged was doing meanwhile.
 
 use crate::harness::{
-    self, Daemon, MAC, command, event, git, history, next_event, run_detail, runs,
+    self, Daemon, MAC, command, event, eventually, git, history, next_event, run_detail, runs,
 };
 use forge::Client;
 use forge_llm::{FakeTurn, LlmError};
@@ -61,40 +61,30 @@ pub fn commit(dir: &Path, file: &str, text: &str) -> String {
 /// Wait until forged has seen the project's branches for the first time:
 /// what it knows of after that is new.
 pub async fn seen(d: &Daemon) {
-    let db = d.home.path().join("factories/test-factory/forge.db");
-    let store = forge_store::Store::open(&db).expect("the store");
-    tokio::time::timeout(harness::WAIT, async {
-        while store
-            .read(|c| forge_store::automations::watched_refs(c, "app"))
-            .await
-            .expect("read")
-            .is_none()
-        {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
+    seen_in(d, "app").await;
+}
+
+/// [`seen`] for the project `project`.
+pub async fn seen_in(d: &Daemon, project: &'static str) {
+    let store = d.store();
+    let refs =
+        move |c: &forge_store::Connection| forge_store::automations::watched_refs(c, project);
+    eventually("it looks at the branches", async || {
+        store.read(refs).await.expect("read")
     })
-    .await
-    .expect("it looks");
+    .await;
 }
 
 /// Wait until forged's automations have looked at the event log once: the
 /// first look takes none of what is already there (a card made before it
 /// starts nothing), and each look after it takes what is new.
 pub async fn looked(d: &Daemon) {
-    let db = d.home.path().join("factories/test-factory/forge.db");
-    let store = forge_store::Store::open(&db).expect("the store");
-    tokio::time::timeout(harness::WAIT, async {
-        while store
-            .read(|c| forge_store::events::offset(c, "automations"))
-            .await
-            .expect("read")
-            == 0
-        {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
+    let store = d.store();
+    let offset = |c: &forge_store::Connection| forge_store::events::offset(c, "automations");
+    eventually("it looks at the log", async || {
+        (store.read(offset).await.expect("read") > 0).then_some(())
     })
-    .await
-    .expect("it looks");
+    .await;
 }
 
 /// The run the next automation to fire starts, once it has ended.
@@ -187,13 +177,10 @@ async fn a_review_reads_a_copy_of_the_commit_that_goes_with_it() {
     let listed = || git(dir.path(), &["worktree", "list"]).lines().count();
     let quarantine = d.home.path().join("quarantine");
     let kept = || std::fs::read_dir(&quarantine).map_or(0, Iterator::count);
-    tokio::time::timeout(harness::WAIT, async {
-        while left() > 0 || listed() > 1 || kept() > 0 {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
+    eventually("it's removed with its run", async || {
+        (left() == 0 && listed() <= 1 && kept() == 0).then_some(())
     })
-    .await
-    .expect("it's removed with its run");
+    .await;
     // What git would obey in it was listed as it was made, and the list
     // goes with it.
     let quarantine = d.home.path().join("quarantine");
@@ -221,7 +208,7 @@ instruction = "Look around."
     )
     .await;
     let (client, mut notes) = d.watcher().await;
-    tokio::time::sleep(MANY_LOOKS).await;
+    looked(&d).await;
     let before = runs(&client).await.len();
     d.clock.sleep(Duration::from_secs(5 * 3600));
     let run = started(&client, &mut notes, "hourly").await;
@@ -319,7 +306,7 @@ async fn automations_that_start_each_other_come_to_an_end() {
     )
     .await;
     let (client, mut notes) = d.watcher().await;
-    tokio::time::sleep(MANY_LOOKS).await;
+    looked(&d).await;
     harness::post(&client, "all", "@developer hi").await;
     for automation in ["to-po", "to-dev", "to-po"] {
         started(&client, &mut notes, automation).await;
@@ -365,7 +352,7 @@ async fn automations_that_make_cards_for_each_other_come_to_an_end() {
     })
     .await;
     let (client, mut notes) = d.watcher().await;
-    tokio::time::sleep(MANY_LOOKS).await;
+    looked(&d).await;
     harness::post(&client, "all", "@developer split it").await;
     next_event(&mut notes, "held back", |e| {
         e.kind == "automation.fired" && e.data["outcome"] == "too_deep"
@@ -406,7 +393,7 @@ daily_tokens = 1
     )
     .await;
     let (client, mut notes) = d.watcher().await;
-    tokio::time::sleep(MANY_LOOKS).await;
+    looked(&d).await;
     let create = async |title: &str| {
         let params = json!({ "title": title, "description": "" });
         let made: Result<CardInfo, _> = client.call(method::CARD_CREATE, params).await;
@@ -789,13 +776,7 @@ async fn a_worktree_that_is_nobodys_is_swept_after_a_week() {
     tokio::time::sleep(MANY_LOOKS).await;
     assert_eq!(left().len(), 2, "{:?}", left());
     d.clock.sleep(day * 2);
-    tokio::time::timeout(harness::WAIT, async {
-        while left().len() > 1 {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("it's swept");
+    eventually("it's swept", async || (left().len() <= 1).then_some(())).await;
 
     // The run still waits for you, in the one that's its own.
     harness::resolve(&client, asked, GrantScope::Deny, None)

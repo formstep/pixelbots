@@ -3,7 +3,7 @@
 //! it. A tool call that runs too long is stopped.
 
 use crate::harness::{
-    Daemon, approval_notices, bot_toml, budget, event, next_ask_of, post, reload, resolve,
+    Daemon, approval_notices, bot_toml, budget, command, event, next_ask_of, post, reload, resolve,
     run_detail,
 };
 use forge_llm::FakeTurn;
@@ -14,14 +14,6 @@ use forge_proto::{
 use serde_json::json;
 use std::time::Duration;
 use tokio::sync::mpsc::UnboundedReceiver;
-
-fn echo(word: &str) -> FakeTurn {
-    FakeTurn::call(
-        "",
-        "run_command",
-        &json!({ "command": format!("echo {word}") }),
-    )
-}
 
 /// The developer may run `echo` and `sleep`, within these budgets, in a
 /// project folder that lives as long as the second value.
@@ -37,8 +29,7 @@ async fn daemon(turns: Vec<FakeTurn>, budgets: &'static str) -> (Daemon, tempfil
         );
     })
     .await;
-    let dir = tempfile::tempdir().expect("a project folder");
-    d.link(dir.path()).await;
+    let dir = d.new_project(&[]).await;
     (d, dir)
 }
 
@@ -52,7 +43,12 @@ async fn budget_ask(
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_run_at_its_tool_call_budget_asks_and_goes_on() {
-    let turns = vec![echo("a"), echo("b"), echo("c"), FakeTurn::text("Done.")];
+    let turns = vec![
+        command("echo a"),
+        command("echo b"),
+        command("echo c"),
+        FakeTurn::text("Done."),
+    ];
     let (d, _project) = daemon(turns, "tool_calls = 2").await;
     let (client, mut notes) = d.watcher().await;
     let number = post(&client, "all", "@developer echo three words")
@@ -107,7 +103,11 @@ async fn a_run_at_its_tool_call_budget_asks_and_goes_on() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn going_on_for_a_run_that_stopped_waiting_is_refused() {
-    let turns = vec![echo("a"), echo("b"), FakeTurn::text("Done.")];
+    let turns = vec![
+        command("echo a"),
+        command("echo b"),
+        FakeTurn::text("Done."),
+    ];
     let (d, _project) = daemon(turns, "tool_calls = 1").await;
     let (client, mut notes) = d.watcher().await;
     let number = post(&client, "all", "@developer echo").await.runs[0].number;
@@ -131,7 +131,11 @@ async fn going_on_for_a_run_that_stopped_waiting_is_refused() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn stopping_at_a_budget_cancels_the_run() {
-    let turns = vec![echo("a"), echo("b"), FakeTurn::text("Done.")];
+    let turns = vec![
+        command("echo a"),
+        command("echo b"),
+        FakeTurn::text("Done."),
+    ];
     let (d, _project) = daemon(turns, "tool_calls = 1").await;
     let (client, mut notes) = d.watcher().await;
     let number = post(&client, "all", "@developer echo").await.runs[0].number;
@@ -156,7 +160,7 @@ async fn stopping_at_a_budget_cancels_the_run() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn tokens_stop_the_next_model_turn_not_the_calls_already_made() {
-    let turns = vec![echo("a"), FakeTurn::text("Done.")];
+    let turns = vec![command("echo a"), FakeTurn::text("Done.")];
     let (d, _project) = daemon(turns, "tokens = 10").await;
     let (client, mut notes) = d.watcher().await;
     let number = post(&client, "all", "@developer echo").await.runs[0].number;
@@ -216,7 +220,11 @@ async fn time_spent_running_is_a_budget_and_a_long_call_is_stopped() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn going_on_without_a_kept_budget_needs_the_bot() {
-    let turns = vec![echo("a"), echo("b"), FakeTurn::text("Done.")];
+    let turns = vec![
+        command("echo a"),
+        command("echo b"),
+        FakeTurn::text("Done."),
+    ];
     let (d, _project) = daemon(turns, "tool_calls = 1").await;
     let (client, mut notes) = d.watcher().await;
     let number = post(&client, "all", "@developer echo").await.runs[0].number;

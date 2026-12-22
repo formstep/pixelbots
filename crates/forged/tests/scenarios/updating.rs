@@ -3,9 +3,9 @@
 //! a file you both changed kept unless you take it; shown first, applied
 //! only as shown.
 
-use crate::harness::{Daemon, git, rpc};
+use crate::harness::{Daemon, approvals, git, rpc};
 use crate::installing::{install, preview, repository};
-use crate::templates::{RETRO, switched, waiting};
+use crate::templates::{RETRO, switched};
 use forge::Client;
 use forge_core::template::ForgeLock;
 use forge_proto::{
@@ -185,7 +185,7 @@ async fn an_update_takes_the_templates_changes_and_keeps_yours() {
     // A changed automation runs again only when you switch it on, and
     // nothing Forge wrote waits for your trust.
     assert_eq!(switched(&client, "look-back").await, AutomationSwitch::Off);
-    let asks = waiting(&client).await;
+    let asks = approvals(&client).await;
     assert!(
         !asks.iter().any(|a| matches!(a.ask, Ask::Trust(_))),
         "{asks:?}"
@@ -458,7 +458,7 @@ async fn a_guarded_file_the_template_removes_asks_nothing_after() {
     let done = apply(&client, &u, &[]).await.expect("applied");
     assert_eq!(done.removed, [format!("templates/retro/{LOOK_BACK}")]);
     assert_eq!(in_factory(&d, LOOK_BACK), None);
-    let asks = waiting(&client).await;
+    let asks = approvals(&client).await;
     assert!(
         !asks.iter().any(|a| matches!(a.ask, Ask::Trust(_))),
         "{asks:?}"

@@ -8,7 +8,7 @@
 use super::{Agent, Decided, Ready};
 use crate::board::Starter;
 use crate::redaction;
-use crate::tools::board::{self as tool, BoardCall, BoardWrite};
+use crate::tools::board::{self as tool, BoardCall, BoardWrite, CardArgs};
 use crate::tools::command::Check;
 use crate::tools::knowledge;
 use crate::tools::{Outcome, Write};
@@ -180,26 +180,23 @@ pub(super) fn ask_target(
     secrets: &Redactor,
 ) -> AskTarget {
     let shown = |text: &str| secrets.redact(text.trim()).into_owned();
+    let card = |a: &CardArgs, ready| AskTarget::Card {
+        project: project.map(String::from),
+        title: shown(&a.title),
+        description: shown(&a.description),
+        labels: a.labels.iter().map(|l| shown(l)).collect(),
+        priority: a.priority,
+        ready,
+    };
     match call {
-        BoardCall::CreateCard(a) => AskTarget::Card {
-            project: project.map(String::from),
-            title: shown(&a.title),
-            description: shown(&a.description),
-            labels: a.labels.iter().map(|l| shown(l)).collect(),
-            priority: a.priority,
-            ready: None,
-        },
-        BoardCall::ReadyCard(a) => AskTarget::Card {
-            project: project.map(String::from),
-            title: shown(&a.title),
-            description: shown(&a.description),
-            labels: a.labels.iter().map(|l| shown(l)).collect(),
-            priority: a.priority,
-            ready: Some(ReadyAsk {
+        BoardCall::CreateCard(a) => card(a, None),
+        BoardCall::ReadyCard(a) => {
+            let ready = ReadyAsk {
                 assignee: shown(&a.assignee),
                 starts: starts.map_or_else(|| "its work".into(), shown),
-            }),
-        },
+            };
+            card(&a.as_card(), Some(ready))
+        }
         BoardCall::Comment(a) => AskTarget::Comment {
             card: i64::try_from(a.card).unwrap_or(i64::MAX),
             text: shown(&a.text),

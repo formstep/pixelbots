@@ -2,7 +2,10 @@
 //! (spec §8.6: paths are checked on disk). Only a plain file is read, never
 //! through a link at its end and never where a link on the way leads out of
 //! the folder, and never more than a limit: a pipe would wait forever, and
-//! a link could show a bot, or a write, a file elsewhere.
+//! a link could show a bot, or a write, a file elsewhere. What's in such a
+//! folder is changed by [`folder`].
+
+pub mod folder;
 
 use crate::platform::realpath;
 use std::fs::File;
@@ -40,7 +43,17 @@ pub fn read(root: &Path, rel: &str, max: u64) -> Result<String, ReadError> {
 /// inside `root`: checked on the open file, so nothing swapped in after the
 /// check is read.
 pub fn open(root: &Path, rel: &str) -> Result<File, ReadError> {
-    let file = match realpath::open_read(&root.join(rel)) {
+    let file = held(root, &root.join(rel))?;
+    if !file.metadata()?.is_file() {
+        return Err(ReadError::NotPlain);
+    }
+    Ok(file)
+}
+
+/// The file or folder at `path`, open to read, if where it really is, asked
+/// of the open one, is inside `root`.
+fn held(root: &Path, path: &Path) -> Result<File, ReadError> {
+    let file = match realpath::open_read(path) {
         Ok(file) => file,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Err(ReadError::NotFound),
         // A link (`O_NOFOLLOW` fails with ELOOP), a pipe or a device.
@@ -52,7 +65,7 @@ pub fn open(root: &Path, rel: &str) -> Result<File, ReadError> {
         }
         Err(e) => return Err(e.into()),
     };
-    if !file.metadata()?.is_file() || !realpath::of(&file)?.starts_with(real(root)?) {
+    if !realpath::of(&file)?.starts_with(real(root)?) {
         return Err(ReadError::NotPlain);
     }
     Ok(file)

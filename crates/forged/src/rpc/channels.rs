@@ -106,16 +106,13 @@ fn file_of(host: &FactoryHost, name: &str) -> String {
 fn unused_by_automations(factory: &Factory, name: &str) -> Result<(), Failure> {
     let posting = |a: &&Automation| a.channel.as_ref().is_some_and(|c| c.as_str() == name);
     match factory.automations.values().find(posting) {
-        Some(a) => Err(Failure::new(
-            code::CONFLICT,
-            format!(
-                "the automation `{}` posts in #{name}; change its channel in {}automations/{}.toml \
+        Some(a) => Err(Failure::conflict(format!(
+            "the automation `{}` posts in #{name}; change its channel in {}automations/{}.toml \
                  first",
-                a.name,
-                forge_core::template::top(a.template.as_ref()),
-                a.name
-            ),
-        )),
+            a.name,
+            forge_core::template::top(a.template.as_ref()),
+            a.name
+        ))),
         None => Ok(()),
     }
 }
@@ -128,15 +125,12 @@ fn kept_for_automations(factory: &Factory, channel: &ChannelToml) -> Result<(), 
         Action::Workflow(_) => false,
     };
     match factory.automations.values().find(|a| left(a)) {
-        Some(a) => Err(Failure::new(
-            code::CONFLICT,
-            format!(
-                "the automation `{}` has {} answer in #{}; change its file first",
-                a.name,
-                a.action.words(),
-                channel.name
-            ),
-        )),
+        Some(a) => Err(Failure::conflict(format!(
+            "the automation `{}` has {} answer in #{}; change its file first",
+            a.name,
+            a.action.words(),
+            channel.name
+        ))),
         None => Ok(()),
     }
 }

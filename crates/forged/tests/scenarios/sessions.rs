@@ -236,8 +236,7 @@ fn starting_and_installing() -> Vec<(&'static str, Value)> {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_session_token_reaches_its_own_tools_and_nothing_else() {
     let d = Daemon::start(asks_then_done()).await;
-    let project = tempfile::tempdir().unwrap();
-    d.link(project.path()).await;
+    let _project = d.new_project(&[]).await;
     let (client, mut notes) = d.watcher().await;
     post(&client, "all", "@developer say hi").await;
     let ask = next_ask(&mut notes).await;
@@ -358,8 +357,7 @@ async fn a_session_token_reaches_its_own_tools_and_nothing_else() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_bridge_serves_tools_and_refuses_the_rest() {
     let d = Daemon::start(asks_then_done()).await;
-    let project = tempfile::tempdir().expect("a project folder");
-    d.link(project.path()).await;
+    let _project = d.new_project(&[]).await;
     let (client, mut notes) = d.watcher().await;
     post(&client, "all", "@developer say hi").await;
     let ask = next_ask(&mut notes).await;
@@ -425,8 +423,7 @@ async fn every_token_a_session_spends_is_counted() {
         FakeTurn::text(&long),
     ])
     .await;
-    let project = tempfile::tempdir().unwrap();
-    d.link(project.path()).await;
+    let _project = d.new_project(&[]).await;
     let (client, mut notes) = d.watcher().await;
     post(&client, "all", "@developer say hi").await;
     let ask = next_ask(&mut notes).await;
@@ -476,8 +473,7 @@ async fn a_session_that_would_reach_past_forge_is_stopped() {
         let mut d = Daemon::start(asks_then_done()).await;
         d.session_env.push((setting.into(), value.into()));
         d.restart().await;
-        let project = tempfile::tempdir().unwrap();
-        d.link(project.path()).await;
+        let _project = d.new_project(&[]).await;
         let (client, mut notes) = d.watcher().await;
         post(&client, "all", "@developer say hi").await;
         event(&mut notes, "run.failed", "run:1").await;
@@ -579,8 +575,7 @@ async fn a_run_at_your_usage_limit_goes_on_once_the_clock_says_it_reset() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_session_that_dies_while_you_decide_goes_on_in_a_new_one() {
     let d = Daemon::start(asks_then_done()).await;
-    let project = tempfile::tempdir().unwrap();
-    d.link(project.path()).await;
+    let _project = d.new_project(&[]).await;
     let (client, mut notes) = d.watcher().await;
     post(&client, "all", "@developer say hi").await;
     let ask = next_ask(&mut notes).await;
@@ -636,8 +631,7 @@ async fn live_claude_code_holds_a_call_while_you_decide() {
     .await;
     d.real_claude = true;
     d.restart().await;
-    let project = tempfile::tempdir().unwrap();
-    d.link(project.path()).await;
+    let _project = d.new_project(&[]).await;
     let (client, mut notes) = d.watcher().await;
     post(
         &client,

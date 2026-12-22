@@ -2,14 +2,11 @@
 //! through the client.
 
 use crate::harness::{
-    Daemon, all_approvals, bot_toml, command, git, next_ask_of, restore, run_answering, run_to_end,
-    snapshots, tool_results, trust,
+    Daemon, all_approvals, bot_toml, command, git, history, next_ask_of, reload, restore,
+    run_answering, run_to_end, snapshots, tool_results, trust,
 };
 use forge_llm::FakeTurn;
-use forge_proto::{
-    ApprovalKind, Ask, FactoryParams, FactorySummary, GrantScope, HistoryParams, MessageInfo,
-    SecretSetParams, SnapshotKind, method,
-};
+use forge_proto::{ApprovalKind, Ask, GrantScope, SecretSetParams, SnapshotKind, method};
 use serde_json::json;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
@@ -195,10 +192,7 @@ async fn edit_outside_forge(d: &Daemon, client: &forge::Client) {
         .status()
         .expect("sh runs");
     assert!(edited.success());
-    let _: FactorySummary = client
-        .call(method::FACTORY_RELOAD, FactoryParams { factory: None })
-        .await
-        .expect("factory.reload");
+    reload(client).await;
 }
 
 /// Wait for the next trust ask; its id.
@@ -259,8 +253,7 @@ async fn m3_qas_npm_test_gets_its_secret_while_only_its_name_shows() {
     std::fs::set_permissions(bin.join("npm"), std::fs::Permissions::from_mode(0o755))
         .expect("executable");
     d.restart().await;
-    let dir = tempfile::tempdir().expect("a checkout");
-    d.link(dir.path()).await;
+    let _dir = d.new_project(&[]).await;
     let (client, mut notes) = d.watcher().await;
     let set = SecretSetParams {
         factory: None,
@@ -286,18 +279,7 @@ async fn m3_qas_npm_test_gets_its_secret_while_only_its_name_shows() {
     assert_eq!(step.secrets, ["STRIPE_TEST_KEY"], "the journal names it");
 
     let model = serde_json::to_string(&d.fake.requests()).expect("requests");
-    let chat: Vec<MessageInfo> = client
-        .call(
-            method::CHANNEL_HISTORY,
-            HistoryParams {
-                factory: None,
-                channel: "all".into(),
-                before: None,
-                limit: 200,
-            },
-        )
-        .await
-        .expect("channel.history");
+    let chat = history(&client, "all").await;
     let chat = serde_json::to_string(&chat).expect("chat");
     let journal = serde_json::to_string(&run).expect("journal");
     let database = d.stored();

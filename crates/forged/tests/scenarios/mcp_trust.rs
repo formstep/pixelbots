@@ -2,11 +2,11 @@
 //! versions you OK'd, of the server as `mcp/servers.toml` has it. Listing
 //! asks about the rest, once for each set.
 
-use crate::harness::{Daemon, next_ask_of, reload, resolve};
+use crate::harness::{Daemon, approvals, next_ask_of, reload, resolve};
 use forge::Client;
 use forge_proto::{
-    ApprovalInfo, ApprovalKind, ApprovalListParams, Ask, GrantScope, McpServerParams, McpToolInfo,
-    McpToolsAsk, Notification, code, method,
+    ApprovalInfo, ApprovalKind, Ask, GrantScope, McpServerParams, McpToolInfo, McpToolsAsk,
+    Notification, code, method,
 };
 use serde_json::json;
 use std::path::Path;
@@ -68,17 +68,7 @@ fn names(listed: &[(String, bool)], offered: bool) -> Vec<&str> {
 
 /// The open asks of `kind`.
 pub async fn open_asks(client: &Client, kind: ApprovalKind) -> Vec<ApprovalInfo> {
-    let open: Vec<ApprovalInfo> = client
-        .call(
-            method::APPROVAL_LIST,
-            ApprovalListParams {
-                factory: None,
-                all: false,
-                limit: 50,
-            },
-        )
-        .await
-        .expect("approval.list");
+    let open = approvals(client).await;
     open.into_iter().filter(|a| a.ask.kind() == kind).collect()
 }
 

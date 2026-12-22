@@ -4,35 +4,20 @@
 //! asks about Forge's own write; rejecting it changes nothing. Only you
 //! answer it, only once, and only while the file is the version in force.
 
-use crate::harness::{Daemon, bot_toml, command, last_results, reload, resolve, run_answering};
+use crate::harness::{
+    Daemon, approvals, bot_toml, command, last_results, reload, resolve, run_answering,
+};
 use crate::secrets::set;
 use forge::Client;
 use forge_llm::FakeTurn;
-use forge_proto::{
-    ApprovalInfo, ApprovalListParams, ApprovalStatus, Ask, GrantScope, Notification, code, method,
-};
+use forge_proto::{ApprovalStatus, Ask, GrantScope, Notification, code};
 use serde_json::json;
 use std::path::Path;
 use tokio::sync::mpsc::UnboundedReceiver;
 
-/// The approvals waiting on you.
-async fn open(client: &Client) -> Vec<ApprovalInfo> {
-    client
-        .call(
-            method::APPROVAL_LIST,
-            ApprovalListParams {
-                factory: None,
-                all: false,
-                limit: 100,
-            },
-        )
-        .await
-        .expect("approval.list")
-}
-
 /// The one proposal waiting on you.
 async fn proposal(client: &Client) -> u64 {
-    let open = open(client).await;
+    let open = approvals(client).await;
     let found: Vec<u64> = open
         .iter()
         .filter(|a| matches!(a.ask, Ask::Proposal(_)))
@@ -46,7 +31,7 @@ async fn proposal(client: &Client) -> u64 {
 
 /// The trust asks waiting on you, by path.
 async fn trust_asks(client: &Client) -> Vec<(u64, String)> {
-    open(client)
+    approvals(client)
         .await
         .into_iter()
         .filter_map(|a| match a.ask {
@@ -75,7 +60,7 @@ fn bot_toml_of(factory: &Path, bot: &str) -> String {
 }
 
 async fn status(client: &Client, id: u64) -> ApprovalStatus {
-    open(client)
+    approvals(client)
         .await
         .iter()
         .find(|a| a.id == id)
@@ -93,8 +78,7 @@ async fn daemon(turns: Vec<FakeTurn>) -> (Daemon, tempfile::TempDir) {
         );
     })
     .await;
-    let dir = tempfile::tempdir().expect("a project folder");
-    d.link(dir.path()).await;
+    let dir = d.new_project(&[]).await;
     (d, dir)
 }
 
@@ -136,7 +120,11 @@ async fn accepting_writes_the_rule_into_bot_toml_as_yours_and_the_next_run_uses_
         "{:?}",
         last_results(&d)
     );
-    assert!(open(&client).await.is_empty(), "{:?}", open(&client).await);
+    assert!(
+        approvals(&client).await.is_empty(),
+        "{:?}",
+        approvals(&client).await
+    );
 
     let again = resolve(&client, id, GrantScope::Once, None)
         .await
@@ -324,8 +312,7 @@ async fn a_secret_the_ask_named_is_no_reason_to_refuse_its_proposal() {
         );
     })
     .await;
-    let dir = tempfile::tempdir().expect("a project folder");
-    d.link(dir.path()).await;
+    let _dir = d.new_project(&[]).await;
     let (client, mut notes) = d.watcher().await;
     set(&client, "STRIPE_TEST_KEY", "a_key_for_a_test")
         .await
@@ -544,8 +531,7 @@ async fn a_proposal_for_a_bot_that_left_is_refused() {
         forge_testkit::write(f, "bots/qa/system.md", "Test it.");
     })
     .await;
-    let dir = tempfile::tempdir().unwrap();
-    d.link(dir.path()).await;
+    let _dir = d.new_project(&[]).await;
     let (client, mut notes) = d.watcher().await;
     run_answering(
         &client,

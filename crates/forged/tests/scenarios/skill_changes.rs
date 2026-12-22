@@ -7,14 +7,15 @@
 //! version it was made to.
 
 use crate::harness::{
-    Daemon, all_approvals, approval_notices, approvals, bot_toml, command, event, last_results,
-    next_ask, post, resolve, rpc, run_to_end, tool_results,
+    Daemon, all_approvals, approval, approval_notices, approvals, assert_refused, bot_toml,
+    command, edit_proposal, event, last_results, next_ask, post, resolve, rpc, run_to_end,
+    tool_results,
 };
 use forge::Client;
 use forge_llm::FakeTurn;
 use forge_proto::{
-    ApprovalInfo, ApprovalNotice, ApprovalParams, ApprovalStatus, Ask, DiffKind, GrantScope,
-    ProposalEditParams, ProposalText, RpcError, SkillChangeAsk, code, method,
+    ApprovalNotice, ApprovalParams, ApprovalStatus, Ask, DiffKind, GrantScope, ProposalText,
+    RpcError, SkillChangeAsk, code, method,
 };
 use serde_json::json;
 use std::path::PathBuf;
@@ -50,9 +51,9 @@ async fn daemon(turns: Vec<FakeTurn>) -> (Daemon, tempfile::TempDir) {
         bot_toml(f, "developer", "[context]\nskills = [\"test-design\"]");
     })
     .await;
-    let dir = tempfile::tempdir().expect("a project folder");
-    std::fs::write(dir.path().join(".env"), format!("API_TOKEN={VALUE}\n")).expect("a .env");
-    d.link(dir.path()).await;
+    let dir = d
+        .new_project(&[(".env", &format!("API_TOKEN={VALUE}\n"))])
+        .await;
     (d, dir)
 }
 
@@ -85,38 +86,11 @@ async fn the_change(client: &Client) -> (u64, SkillChangeAsk) {
     one.clone()
 }
 
-async fn status(client: &Client, id: u64) -> ApprovalStatus {
-    let a: ApprovalInfo = client
-        .call(method::APPROVAL_GET, ApprovalParams { factory: None, id })
-        .await
-        .expect("approval.get");
-    a.status
-}
-
 async fn text_of(client: &Client, id: u64) -> Result<ProposalText, RpcError> {
     client
         .call(method::PROPOSAL_GET, ApprovalParams { factory: None, id })
         .await
         .map_err(rpc)
-}
-
-async fn edit(client: &Client, id: u64, content: &str) -> Result<ApprovalInfo, RpcError> {
-    client
-        .call(
-            method::PROPOSAL_EDIT,
-            ProposalEditParams {
-                factory: None,
-                id,
-                content: content.into(),
-            },
-        )
-        .await
-        .map_err(rpc)
-}
-
-fn refused(e: &RpcError, code: i64, says: &str) {
-    assert_eq!(e.code, code, "{}", e.message);
-    assert!(e.message.contains(says), "{says}: {}", e.message);
 }
 
 /// The diff's changed lines, as `+ text` and `- text`.
@@ -204,7 +178,7 @@ async fn a_skill_change_waits_as_a_diff_and_applies_only_when_accepted() {
     let again = resolve(&client, id, GrantScope::Once, None)
         .await
         .unwrap_err();
-    refused(&again, code::CONFLICT, "already approved");
+    assert_refused(&again, code::CONFLICT, "already approved");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -222,7 +196,7 @@ async fn your_edit_replaces_the_text_and_rejecting_changes_nothing() {
     assert_eq!(text_of(&client, id).await.unwrap().content, NEW);
 
     // Your text, checked as the bot's was; the file is left alone.
-    let edited = edit(&client, id, MINE).await.unwrap();
+    let edited = edit_proposal(&client, id, MINE).await.unwrap();
     let Ask::SkillChange(shown) = &edited.ask else {
         panic!("{edited:?}");
     };
@@ -239,8 +213,8 @@ async fn your_edit_replaces_the_text_and_rejecting_changes_nothing() {
         (&MINE.replace("Reset", "Re\rset"), "U+000D"),
         (&"x".repeat(65 * 1024), "larger than 64 KB"),
     ] {
-        let e = edit(&client, id, bad).await.unwrap_err();
-        refused(&e, code::INVALID_PARAMS, says);
+        let e = edit_proposal(&client, id, bad).await.unwrap_err();
+        assert_refused(&e, code::INVALID_PARAMS, says);
         assert!(!e.message.contains(VALUE), "{}", e.message);
     }
     assert_eq!(text_of(&client, id).await.unwrap().content, MINE);
@@ -250,7 +224,7 @@ async fn your_edit_replaces_the_text_and_rejecting_changes_nothing() {
     // command.
     for answer in [GrantScope::Run, GrantScope::Mac, GrantScope::Team] {
         let e = resolve(&client, id, answer, None).await.unwrap_err();
-        refused(
+        assert_refused(
             &e,
             code::CONFLICT,
             "`once` (accept it) or `deny` (reject it)",
@@ -259,7 +233,7 @@ async fn your_edit_replaces_the_text_and_rejecting_changes_nothing() {
     let e = resolve(&client, id, GrantScope::Once, Some("rm -rf /"))
         .await
         .unwrap_err();
-    refused(&e, code::INVALID_PARAMS, "proposal.edit");
+    assert_refused(&e, code::INVALID_PARAMS, "proposal.edit");
     resolve(&client, id, GrantScope::Once, None).await.unwrap();
     assert_eq!(on_disk(&d), MINE, "your text is the one written");
 
@@ -269,12 +243,12 @@ async fn your_edit_replaces_the_text_and_rejecting_changes_nothing() {
     let answered = resolve(&client, id, GrantScope::Deny, None).await.unwrap();
     assert_eq!(answered.status, ApprovalStatus::Rejected);
     assert_eq!(on_disk(&d), MINE);
-    refused(
-        &edit(&client, id, SKILL).await.unwrap_err(),
+    assert_refused(
+        &edit_proposal(&client, id, SKILL).await.unwrap_err(),
         code::CONFLICT,
         "already rejected",
     );
-    refused(
+    assert_refused(
         &resolve(&client, id, GrantScope::Once, None)
             .await
             .unwrap_err(),
@@ -383,18 +357,18 @@ async fn a_skill_changed_since_the_proposal_is_never_written_over() {
     let e = resolve(&client, id, GrantScope::Once, None)
         .await
         .unwrap_err();
-    refused(&e, code::CONFLICT, "changed since the proposal was made");
+    assert_refused(&e, code::CONFLICT, "changed since the proposal was made");
     assert_eq!(on_disk(&d), theirs);
-    assert_eq!(status(&client, id).await, ApprovalStatus::Pending);
+    assert_eq!(approval(&client, id).await.status, ApprovalStatus::Pending);
 
     // The file is gone: nothing to change it over.
     std::fs::remove_file(skill_md(&d)).unwrap();
     let e = resolve(&client, id, GrantScope::Once, None)
         .await
         .unwrap_err();
-    refused(&e, code::CONFLICT, "isn't there anymore");
+    assert_refused(&e, code::CONFLICT, "isn't there anymore");
     assert!(!skill_md(&d).exists(), "nothing written");
-    assert_eq!(status(&client, id).await, ApprovalStatus::Pending);
+    assert_eq!(approval(&client, id).await.status, ApprovalStatus::Pending);
 
     // The file already says what it proposes: accepting writes nothing.
     std::fs::write(skill_md(&d), NEW).unwrap();
@@ -423,7 +397,7 @@ async fn a_link_in_the_skills_place_is_never_followed() {
     let e = resolve(&client, id, GrantScope::Once, None)
         .await
         .unwrap_err();
-    refused(
+    assert_refused(
         &e,
         code::CONFLICT,
         "isn't a plain file in the factory folder",
@@ -439,7 +413,7 @@ async fn a_link_in_the_skills_place_is_never_followed() {
     let e = resolve(&client, id, GrantScope::Once, None)
         .await
         .unwrap_err();
-    refused(
+    assert_refused(
         &e,
         code::CONFLICT,
         "isn't a plain file in the factory folder",
@@ -462,7 +436,7 @@ async fn a_link_in_the_skills_place_is_never_followed() {
         std::fs::read_to_string(away.join("SKILL.md")).unwrap(),
         SKILL
     );
-    assert_eq!(status(&client, id).await, ApprovalStatus::Pending);
+    assert_eq!(approval(&client, id).await.status, ApprovalStatus::Pending);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -504,12 +478,12 @@ async fn a_change_from_a_tainted_run_is_marked_and_only_skill_changes_are_edited
     assert!(stored.tainted);
 
     // A permission ask's text can't be edited, nor fetched as one.
-    refused(
-        &edit(&client, asked, MINE).await.unwrap_err(),
+    assert_refused(
+        &edit_proposal(&client, asked, MINE).await.unwrap_err(),
         code::CONFLICT,
         "isn't a skill change",
     );
-    refused(
+    assert_refused(
         &text_of(&client, asked).await.unwrap_err(),
         code::CONFLICT,
         "asks to write no text",
@@ -535,10 +509,10 @@ async fn a_value_the_project_now_calls_a_secret_is_never_written() {
     let e = resolve(&client, id, GrantScope::Once, None)
         .await
         .unwrap_err();
-    refused(&e, code::CONFLICT, "secret");
+    assert_refused(&e, code::CONFLICT, "secret");
     assert!(!e.message.contains(LATER), "{}", e.message);
     assert_eq!(on_disk(&d), SKILL);
-    assert_eq!(status(&client, id).await, ApprovalStatus::Pending);
+    assert_eq!(approval(&client, id).await.status, ApprovalStatus::Pending);
     let shown = text_of(&client, id).await.unwrap().content;
     assert!(!shown.contains(LATER), "shown without it: {shown}");
 }
@@ -567,7 +541,7 @@ async fn editing_and_accepting_at_once_write_the_text_the_winner_saw() {
         let text = mine(i);
         let editing = tokio::spawn(async move {
             tokio::time::sleep(std::time::Duration::from_micros(u64::from(i) * 400)).await;
-            edit(&other, id, &text).await
+            edit_proposal(&other, id, &text).await
         });
         let accepted = resolve(&client, id, GrantScope::Once, None).await;
         let edited = editing.await.unwrap();
@@ -575,7 +549,7 @@ async fn editing_and_accepting_at_once_write_the_text_the_winner_saw() {
         let want = match &edited {
             Ok(_) => mine(i),
             Err(e) => {
-                refused(e, code::CONFLICT, "");
+                assert_refused(e, code::CONFLICT, "");
                 proposed(i)
             }
         };

@@ -121,9 +121,9 @@ fn stop_attempt(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::forged_with_factory;
+    use crate::testing::{forged_with_factory, new_run};
     use forge_core::authz::Authorization;
-    use forge_core::run::{RunMode, RunStatus, WorkspaceKind};
+    use forge_core::run::{RunMode, RunStatus};
     use forge_store::runs::NewRun;
     use forge_store::workflow_runs::NewWorkflowRun;
 
@@ -156,23 +156,10 @@ mod tests {
             };
             let workflow = workflow_runs::insert(tx, new)?;
             let step = NewRun {
-                id: "step",
-                bot: "developer",
-                channel: "all",
                 authorization: Authorization::Workflow,
                 mode: RunMode::WorkflowStep,
-                workspace: WorkspaceKind::None,
-                parent: None,
-                trigger_message: None,
-                config_snapshot: "snap",
-                budget_tokens: 1000,
-                budget: None,
-                project: None,
-                workspace_path: None,
-                card: None,
-                automation: None,
-                at_commit: None,
                 workflow: Some(&workflow),
+                ..new_run("step", "developer", "all")
             };
             runs::insert(tx, step)?;
             workflow_runs::start_attempt(tx, &workflow, "plan", 1, Some("step"))?;

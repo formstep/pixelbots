@@ -8,7 +8,7 @@ use forge_core::config::{Instances, McpServer};
 use forge_core::text::{Lines, marked};
 use forge_proto::{
     FactoryParams, McpConnectParams, McpConnectReply, McpServerInfo, McpServerParams,
-    McpTestReport, McpToolInfo, code,
+    McpTestReport, McpToolInfo,
 };
 use std::sync::Arc;
 use std::time::Instant;
@@ -16,7 +16,7 @@ use std::time::Instant;
 impl From<ServerError> for Failure {
     fn from(e: ServerError) -> Self {
         // It may quote the server, so what you wouldn't see is marked.
-        Failure::new(code::CONFLICT, marked(&e.to_string(), Lines::Many))
+        Failure::conflict(marked(&e.to_string(), Lines::Many))
     }
 }
 
@@ -56,12 +56,7 @@ fn server(loaded: &crate::host::Loaded, id: &str) -> Result<McpServer, Failure> 
         .values()
         .find(|s| s.id.as_str() == id)
         .cloned()
-        .ok_or_else(|| {
-            Failure::new(
-                code::NOT_FOUND,
-                format!("there's no server `{id}` in mcp/servers.toml"),
-            )
-        })
+        .ok_or_else(|| Failure::not_found(format!("there's no server `{id}` in mcp/servers.toml")))
 }
 
 /// A server's tools, as it lists them now, with a mark for each character
@@ -135,17 +130,14 @@ pub async fn connect_wait(daemon: &Daemon, p: McpServerParams) -> Result<(), Fai
     let server = server(&loaded, &p.server)?;
     match mcp::signed_in(daemon, &host, &server).await {
         Some(Ok(())) => Ok(()),
-        Some(Err(why)) => Err(Failure::new(
-            code::CONFLICT,
-            marked(&format!("`{}`: {why}", server.id), Lines::Many),
-        )),
-        None => Err(Failure::new(
-            code::NOT_FOUND,
-            format!(
-                "no sign-in to `{}` is under way: `/connect {}`",
-                server.id, server.id
-            ),
-        )),
+        Some(Err(why)) => Err(Failure::conflict(marked(
+            &format!("`{}`: {why}", server.id),
+            Lines::Many,
+        ))),
+        None => Err(Failure::not_found(format!(
+            "no sign-in to `{}` is under way: `/connect {}`",
+            server.id, server.id
+        ))),
     }
 }
 

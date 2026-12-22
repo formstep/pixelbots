@@ -13,9 +13,8 @@
 //! the mark itself says only that the line has a secret, never what.
 
 use super::{
-    FileMemory, Held, MAX_READ, Outcome, PathError, Put, Workspace, asked_change, current,
+    EditArgs, FileMemory, Held, MAX_READ, Outcome, PathError, Put, Workspace, asked_change, current,
 };
-use crate::tools::EditArgs;
 use forge_core::approval::AskedWrite;
 use forge_core::redact::{MARK, Redactor};
 use serde_json::json;

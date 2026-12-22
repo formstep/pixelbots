@@ -295,7 +295,7 @@ fn card(a: &CardArgs, ready: Option<Slug>, secrets: &Redactor) -> Result<Write, 
 
 impl ReadyArgs {
     /// The card it makes, as `create_card` would.
-    fn as_card(&self) -> CardArgs {
+    pub fn as_card(&self) -> CardArgs {
         CardArgs {
             title: self.title.clone(),
             description: self.description.clone(),
@@ -532,6 +532,7 @@ pub fn board_name(board: Option<&str>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::new_run;
     use forge_core::authz::Authorization;
     use forge_core::run::{RunMode, RunStatus, WorkspaceKind};
 
@@ -620,23 +621,9 @@ mod tests {
                 runs::insert(
                     tx,
                     runs::NewRun {
-                        id: "r",
-                        bot: "lead",
-                        channel: "all",
                         authorization: Authorization::YouConfirmed,
-                        mode: RunMode::Interactive,
-                        workspace: WorkspaceKind::None,
-                        parent: None,
                         trigger_message: Some("m"),
-                        config_snapshot: "snap",
-                        budget_tokens: 1000,
-                        project: None,
-                        workspace_path: None,
-                        budget: None,
-                        card: None,
-                        automation: None,
-                        at_commit: None,
-                        workflow: None,
+                        ..new_run("r", "lead", "all")
                     },
                 )?;
                 Ok(())

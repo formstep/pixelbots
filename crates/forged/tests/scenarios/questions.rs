@@ -7,15 +7,15 @@
 //! it.
 
 use crate::harness::{
-    Daemon, command, event, file_permissions, next_ask, post, resolve, tool_results,
+    Daemon, approvals, command, event, file_permissions, history, next_ask, post, resolve,
+    tool_results,
 };
 use forge::Client;
 use forge_core::authz::Authorization;
 use forge_core::run::{RunMode, RunStatus};
 use forge_llm::FakeTurn;
 use forge_proto::{
-    ApprovalInfo, ApprovalKind, ApprovalListParams, BotInfo, BotStatus, FactoryParams, GrantScope,
-    HistoryParams, MessageInfo, RunParams, RunSummary, method,
+    ApprovalKind, BotInfo, BotStatus, FactoryParams, GrantScope, RunParams, RunSummary, method,
 };
 use serde_json::json;
 
@@ -62,20 +62,6 @@ async fn run(d: &Daemon, number: i64) -> forge_store::runs::Run {
         .await
         .expect("the store reads")
         .expect("the run")
-}
-
-async fn asks(client: &Client) -> Vec<ApprovalInfo> {
-    client
-        .call(
-            method::APPROVAL_LIST,
-            ApprovalListParams {
-                factory: None,
-                all: false,
-                limit: 50,
-            },
-        )
-        .await
-        .expect("approval.list")
 }
 
 async fn cancel(client: &Client, run: u64) {
@@ -157,19 +143,8 @@ async fn a_bot_asks_another_and_goes_on_with_its_answer_even_with_one_slot() {
     );
 
     // Its mentions started nothing, and it said nothing in the channel.
-    assert!(asks(&client).await.is_empty());
-    let history: Vec<MessageInfo> = client
-        .call(
-            method::CHANNEL_HISTORY,
-            HistoryParams {
-                factory: None,
-                channel: "all".into(),
-                before: None,
-                limit: 200,
-            },
-        )
-        .await
-        .expect("channel.history");
+    assert!(approvals(&client).await.is_empty());
+    let history = history(&client, "all").await;
     assert!(history.iter().all(|m| m.author != "qa"), "{history:?}");
     assert_eq!(d.fake.requests().len(), 3);
 
@@ -239,7 +214,7 @@ async fn an_answering_run_only_reads() {
             "{said}"
         );
     }
-    assert!(asks(&client).await.is_empty());
+    assert!(approvals(&client).await.is_empty());
 }
 
 #[tokio::test(flavor = "multi_thread")]

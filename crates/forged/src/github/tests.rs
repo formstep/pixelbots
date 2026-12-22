@@ -168,6 +168,62 @@ async fn the_checks_waited_for_are_those_required() {
     assert_eq!(required.waiting, ["build"], "one not started is waited for");
 }
 
+fn answer(status: u16, body: &serde_json::Value) -> Canned {
+    Canned {
+        status,
+        headers: Vec::new(),
+        body: body.to_string(),
+    }
+}
+
+/// A commit's checks as GitHub lists them, each finished.
+fn check_runs<'a>(each: impl IntoIterator<Item = (&'a str, &'a str)>) -> Canned {
+    let run = |(name, conclusion): (&str, &str)| json!({ "name": name, "status": "completed", "conclusion": conclusion });
+    let each: Vec<_> = each.into_iter().map(run).collect();
+    answer(200, &json!({ "check_runs": each }))
+}
+
+/// Two workflows with a job of one name give two checks of it, and a check
+/// and a status may share one: it passed only if each did.
+#[tokio::test]
+async fn checks_of_one_name_pass_only_together() {
+    let (fake, github) = fake().await;
+    let at = sha('e');
+    fake.status(&at, "test", "pending");
+    for order in [["success", "failure"], ["failure", "success"]] {
+        fake.answer_next(answer(404, &json!({})));
+        let builds = order.map(|conclusion| ("build", conclusion));
+        fake.answer_next(check_runs(builds.into_iter().chain([("test", "success")])));
+        let checks = github.checks(&repo(), "main", &at).await.expect("checks");
+        assert_eq!(checks.failed, ["build"], "{order:?}");
+        assert_eq!(checks.waiting, ["test"]);
+        assert_eq!(checks.passed, Vec::<String>::new());
+    }
+}
+
+/// GitHub gives a commit's checks a hundred at a time: one that failed may
+/// be on any page. More than Forge reads are never taken as passed.
+#[tokio::test]
+async fn checks_are_read_to_the_last_page() {
+    let (fake, github) = fake().await;
+    let names: Vec<String> = (0..PER_PAGE).map(|n| format!("t{n}")).collect();
+    let page = || check_runs(names.iter().map(|name| (name.as_str(), "success")));
+    fake.answer_next(answer(404, &json!({})));
+    fake.answer_next(page());
+    fake.answer_next(check_runs([("last", "failure")]));
+    let checks = github.checks(&repo(), "main", &sha('e')).await;
+    let checks = checks.expect("checks");
+    assert_eq!(checks.failed, ["last"]);
+    assert_eq!(checks.passed, names);
+
+    fake.answer_next(answer(404, &json!({})));
+    for _ in 1..=MAX_PAGES {
+        fake.answer_next(page());
+    }
+    let more = github.checks(&repo(), "main", &sha('e')).await;
+    assert_eq!(more, Err(GithubError::TooLong));
+}
+
 #[tokio::test]
 async fn a_merge_is_of_the_commit_checked_only() {
     let (fake, github) = fake().await;

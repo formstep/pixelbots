@@ -9,15 +9,15 @@
 
 use crate::automations::{looked, with};
 use crate::harness::{
-    self, Daemon, MAC, bot_toml, git, last_results, run_answering, run_to_end, stored_asks,
+    self, Daemon, MAC, bot_toml, channels, eventually, git, last_results, run_answering,
+    run_to_end, stored_asks,
 };
 use crate::workflows::{until, workflow};
 use forge::Client;
 use forge_llm::FakeTurn;
 use forge_proto::{
-    ArtifactInfo, ArtifactListParams, ArtifactPinParams, BotInfo, CardInfo, ChannelInfo,
-    FactoryParams, GrantScope, MemoryList, MemoryListParams, WorkflowRunInfo, WorkflowStatus,
-    method,
+    ArtifactInfo, ArtifactListParams, ArtifactPinParams, BotInfo, CardInfo, FactoryParams,
+    GrantScope, MemoryList, MemoryListParams, WorkflowRunInfo, WorkflowStatus, method,
 };
 use serde_json::json;
 use std::path::Path;
@@ -113,13 +113,6 @@ async fn bots(client: &Client) -> Vec<(String, String, String)> {
         .collect()
 }
 
-async fn channels(client: &Client) -> Vec<ChannelInfo> {
-    client
-        .call(method::CHANNEL_LIST, FactoryParams { factory: None })
-        .await
-        .expect("channel.list")
-}
-
 async fn memories(client: &Client) -> u32 {
     let kept: MemoryList = client
         .call(
@@ -194,8 +187,7 @@ async fn nothing_kept_at_runtime_is_written_in_the_factorys_folder() {
     })
     .await;
     let head = git(d.factory_path(), &["rev-parse", "HEAD"]);
-    let project = tempfile::tempdir().expect("a project");
-    d.link(project.path()).await;
+    let _project = d.new_project(&[]).await;
     let (client, mut notes) = d.watcher().await;
 
     // A run saves a memory, leaves a note, makes a card (asked about and
@@ -309,20 +301,14 @@ const CSV: &str = "pub fn csv() {}\n";
 
 /// The first workflow run, once there is one.
 async fn first_workflow_run(client: &Client) -> WorkflowRunInfo {
-    tokio::time::timeout(harness::WAIT, async {
-        loop {
-            let runs: Vec<WorkflowRunInfo> = client
-                .call(method::WORKFLOW_RUNS, json!({ "limit": 10 }))
-                .await
-                .expect("workflow runs");
-            if let Some(run) = runs.into_iter().next() {
-                return run;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-        }
+    eventually("the automation starts the workflow", async || {
+        let runs: Vec<WorkflowRunInfo> = client
+            .call(method::WORKFLOW_RUNS, json!({ "limit": 10 }))
+            .await
+            .expect("workflow runs");
+        runs.into_iter().next()
     })
     .await
-    .expect("the automation starts the workflow")
 }
 
 /// As Forge's own repository holds its factory, in its `forge-dev/`

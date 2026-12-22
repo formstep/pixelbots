@@ -9,20 +9,18 @@
 //! factory loads with the bots, or nothing is written. What's written is
 //! trusted as yours and left uncommitted, for you to commit.
 
-use super::factory_edit::{blocking, first, in_force, inside, read, replace};
+use super::factory_edit::{blocking, in_force, load, made, rewrite, text_of, trust_yours};
 use super::{Failure, host, trial};
 use crate::daemon::Daemon;
+use crate::inside::folder::Folder;
 use crate::setups;
-use forge_core::config::{BotToml, Factory, is_guarded, narrowing_taken};
+use forge_core::config::{BotToml, Factory, narrowing_taken};
 use forge_core::launch;
 use forge_core::starter;
-use forge_core::trust::{TrustSource, Version};
 use forge_proto::{
-    StarterAddParams, StarterAdded, StarterBot, StarterSuggestParams, StarterSuggestions, code,
+    StarterAddParams, StarterAdded, StarterBot, StarterSuggestParams, StarterSuggestions,
 };
-use forge_store::factory_files;
 use std::collections::BTreeSet;
-use std::io;
 use std::path::{Path, PathBuf};
 
 const CHANNELS: &str = "channels.toml";
@@ -98,8 +96,6 @@ pub async fn suggest(
     })
 }
 
-/// What `folder` holds, or why Forge won't read it: a project's folder, in
-/// a repository, that's neither the factory's nor your home folder.
 /// What Forge says of `folder`: why it won't read it, even before you're
 /// asked (so it doesn't ask); with your `yes`, what it read there, if your
 /// yes was to this folder.
@@ -174,14 +170,11 @@ fn project_folder(folder: &str, factory: &Path, home: Option<&Path>) -> Result<P
 pub async fn add(daemon: &Daemon, p: StarterAddParams) -> Result<StarterAdded, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
     let _one_at_a_time = host.factory_file.lock().await;
-    let (root, path) = (host.path.clone(), host.path.join(CHANNELS));
-    let channels = blocking(CHANNELS, move || read(&root, &path, CHANNELS)).await?;
-    let loaded = host.reload(daemon).await.map_err(|issues| {
-        conflict(format!(
-            "the factory can't be used: {}; fix it first",
-            first(&issues)
-        ))
-    })?;
+    let channels = text_of(&host, CHANNELS).await?;
+    let loaded = load(daemon, &host, |why| {
+        format!("the factory can't be used: {why}; fix it first")
+    })
+    .await?;
 
     let adding = chosen(&p, &loaded.factory)?;
     let mut files: Vec<(String, String)> = adding.iter().flat_map(Adding::files).collect();
@@ -204,7 +197,7 @@ pub async fn add(daemon: &Daemon, p: StarterAddParams) -> Result<StarterAdded, F
 
     let (refused, tried) = trial::tried(daemon, &host, files.clone()).await?;
     if !refused.is_empty() {
-        return Err(conflict(format!(
+        return Err(Failure::conflict(format!(
             "the factory wouldn't load with them; nothing was written:\n{}",
             refused.join("\n")
         )));
@@ -214,33 +207,24 @@ pub async fn add(daemon: &Daemon, p: StarterAddParams) -> Result<StarterAdded, F
         write(&root, &adding, channels_now.as_deref())
     })
     .await?;
-    let guarded: Vec<(String, Vec<u8>)> = files
-        .iter()
-        .filter(|(rel, _)| is_guarded(rel))
-        .map(|(rel, text)| (rel.clone(), text.clone().into_bytes()))
-        .collect();
     // Written first: a crash before this leaves files nobody trusted, which
     // the next load asks you about, never trust in files that aren't there.
     let waiting = tried
         .map(|after| setups::added(&loaded.factory, &after))
         .unwrap_or_default();
-    let wait = waiting.clone();
+    let (wrote, wait) = (files.clone(), waiting.clone());
     host.write(daemon.now_ms(), move |tx| {
-        for (rel, bytes) in guarded {
-            factory_files::trust(tx, &rel, &Version::new(bytes), TrustSource::You)?;
-        }
+        trust_yours(tx, &wrote, &[])?;
         for bot in &wait {
             crate::setups::added_waits(tx, bot)?;
         }
         Ok(())
     })
     .await?;
-    if let Err(issues) = host.reload(daemon).await {
-        return Err(conflict(format!(
-            "the bots are written, but the factory doesn't load now: {}",
-            first(&issues)
-        )));
-    }
+    load(daemon, &host, |why| {
+        format!("the bots are written, but the factory doesn't load now: {why}")
+    })
+    .await?;
     Ok(StarterAdded {
         bots: p.bots,
         files: files.into_iter().map(|(rel, _)| rel).collect(),
@@ -296,7 +280,7 @@ fn chosen(p: &StarterAddParams, factory: &Factory) -> Result<Vec<Adding>, Failur
     if problems.is_empty() {
         Ok(adding)
     } else {
-        Err(invalid(problems.join("\n")))
+        Err(Failure::invalid(problems.join("\n")))
     }
 }
 
@@ -319,56 +303,48 @@ impl Adding {
 }
 
 /// Write each of `adding` into the factory at `root` as `bots/<id>/`, then
-/// `channels` as its `channels.toml` if given. Nothing is written if a
-/// folder of one of their names is there now.
+/// `channels` as its `channels.toml` if given: all of it, or nothing. Half
+/// of it would wait for your trust, and be in the way of the next try.
+/// Nothing is written if a folder of one of their names is there now.
 fn write(root: &Path, adding: &[Adding], channels: Option<&str>) -> Result<(), Failure> {
-    let bots = root.join("bots");
-    std::fs::create_dir_all(&bots).map_err(|e| internal(&e))?;
-    inside(root, &bots, "bots")?;
-    if let Some(there) = adding
-        .iter()
-        .find(|a| bots.join(&a.id).symlink_metadata().is_ok())
-    {
-        return Err(conflict(format!(
+    let bots = made(root, "bots", "bots")?;
+    if let Some(there) = adding.iter().find(|a| bots.has(&a.id)) {
+        return Err(Failure::conflict(format!(
             "bots/{} is in the factory folder already; nothing was written",
             there.id
         )));
     }
+    let mut put = Vec::new();
+    let written = put_in(root, &bots, adding, channels, &mut put);
+    if written.is_err() {
+        for id in put {
+            if let Err(e) = bots.remove_whole(id) {
+                tracing::warn!(bot = id, error = %e, "a bot that wasn't added stays");
+            }
+        }
+    }
+    written
+}
+
+/// [`write`], saying in `put` which bots are in `bots` so far.
+fn put_in<'a>(
+    root: &Path,
+    bots: &Folder,
+    adding: &'a [Adding],
+    channels: Option<&str>,
+    put: &mut Vec<&'a str>,
+) -> Result<(), Failure> {
     for a in adding {
-        // Made beside its place, then moved there whole: a load sees all of
-        // the bot or none (a folder starting with `.` isn't loaded). A
-        // crash's leftover goes first.
-        let staged = bots.join(format!(".{}.forge-new", a.id));
-        match std::fs::remove_dir_all(&staged) {
-            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(internal(&e)),
-            _ => {}
-        }
-        std::fs::create_dir(&staged).map_err(|e| internal(&e))?;
-        let moved = trial::write_in(&staged, "bot.toml", &a.toml)
-            .and_then(|()| trial::write_in(&staged, "system.md", &a.system))
-            .and_then(|()| std::fs::rename(&staged, bots.join(&a.id)));
-        if let Err(e) = moved {
-            let _ = std::fs::remove_dir_all(&staged);
-            return Err(conflict(format!("bots/{} can't be written: {e}", a.id)));
-        }
+        let files = [("bot.toml", &*a.toml), ("system.md", &*a.system)];
+        bots.put_whole(&a.id, files)
+            .map_err(|e| Failure::conflict(format!("bots/{} can't be written: {e}", a.id)))?;
+        put.push(&a.id);
     }
     // After the bots: #retro never names one that isn't there.
-    if let Some(text) = channels {
-        replace(root, CHANNELS, text.as_bytes()).map_err(|e| internal(&e))?;
+    match channels {
+        Some(text) => rewrite(root, CHANNELS, text),
+        None => Ok(()),
     }
-    Ok(())
-}
-
-fn invalid(why: String) -> Failure {
-    Failure::new(code::INVALID_PARAMS, why)
-}
-
-fn conflict(why: String) -> Failure {
-    Failure::new(code::CONFLICT, why)
-}
-
-fn internal(e: &io::Error) -> Failure {
-    Failure::new(code::INTERNAL, e.to_string())
 }
 
 #[cfg(test)]
@@ -388,5 +364,40 @@ mod tests {
         let elsewhere = tempfile::tempdir().unwrap();
         let (read, why) = looked_at(&folder, factory.path(), Some(elsewhere.path()), Some(true));
         assert_eq!((read.expect("read").projects.len(), why), (1, None));
+    }
+
+    /// Bots are added all or not at all: half of them would wait for your
+    /// trust, and be refused as there already when you try again.
+    #[test]
+    fn bots_that_cant_all_be_written_leave_none() {
+        let adding: Vec<Adding> = ["qa", "ops"]
+            .map(|id| Adding {
+                id: id.into(),
+                toml: "[bot]\n".into(),
+                system: "Work.".into(),
+            })
+            .into();
+        let factory = tempfile::tempdir().unwrap();
+        let root = factory.path();
+        forge_testkit::write(root, "bots/lead/bot.toml", "yours");
+        // Forge writes `channels.toml` beside it first: a folder is in the way.
+        let in_the_way = root.join(".channels.toml.forge-new");
+        std::fs::create_dir(&in_the_way).unwrap();
+        write(root, &adding, Some("[[channel]]\n")).expect_err("no channels.toml");
+        let bots = || {
+            let there = std::fs::read_dir(root.join("bots")).unwrap();
+            let mut names: Vec<_> = there.map(|e| e.unwrap().file_name()).collect();
+            names.sort();
+            names
+        };
+        assert_eq!(bots(), ["lead"]);
+        assert!(!root.join("channels.toml").exists());
+
+        std::fs::remove_dir(&in_the_way).unwrap();
+        write(root, &adding, Some("[[channel]]\n")).expect("they're added now");
+        assert_eq!(bots(), ["lead", "ops", "qa"]);
+        let again = write(root, &adding, None).expect_err("there already");
+        assert!(again.into_rpc().message.contains("nothing was written"));
+        assert_eq!(bots(), ["lead", "ops", "qa"], "those there stay");
     }
 }

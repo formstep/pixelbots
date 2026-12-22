@@ -8,7 +8,7 @@
 //! that is still going. The runs are driven after the commit.
 //!
 //! When a run ends, its card stays where it is and shows how the run
-//! ended; the spec moves cards on only through workflows (M5).
+//! ended; only a workflow moves cards on.
 //!
 //! Which workflow: the one you named on the card (`/workflow`), else the
 //! factory's one workflow whose `input` is `card` and that can work where
@@ -118,7 +118,7 @@ impl Starter {
                     started.push(self.work(tx, &card, bot, project)?);
                     Ok(())
                 }
-                Ok((_, Some(workflow))) => self.flow(tx, &card, workflow)?,
+                Ok(((_, project), Some(workflow))) => self.flow(tx, &card, project, workflow)?,
                 Err(why) => Err(why),
             };
             match worked {
@@ -146,11 +146,15 @@ impl Starter {
     /// The workflow a card in Ready starts, if it starts one: the one
     /// `named` on it, else the one for cards that fits its board
     /// (`project`); or why it can't start.
-    fn workflow(&self, named: Option<&str>, project: Option<&str>) -> Result<Option<&str>, String> {
+    fn workflow(
+        &self,
+        named: Option<&str>,
+        project: Option<&str>,
+    ) -> Result<Option<&Slug>, String> {
         let all = &self.loaded.factory.workflows;
         if let Some(named) = named {
             let found = all.keys().find(|id| id.as_str() == named);
-            return found.map(|id| Some(id.as_str())).ok_or_else(|| {
+            return found.map(Some).ok_or_else(|| {
                 format!("its workflow `{named}` isn't in workflows/; name another with /workflow")
             });
         }
@@ -162,7 +166,7 @@ impl Starter {
         let mut for_cards = all.values().filter(|w| w.input == Input::Card).filter(fits);
         match (for_cards.next(), for_cards.next()) {
             (None, _) => Ok(None),
-            (Some(only), None) => Ok(Some(only.id.as_str())),
+            (Some(only), None) => Ok(Some(&only.id)),
             (Some(_), Some(_)) => Err(
                 "the factory has more than one workflow for cards; name one with /workflow".into(),
             ),
@@ -175,17 +179,12 @@ impl Starter {
         &self,
         tx: &mut Tx<'_>,
         card: &Card,
-        workflow: &str,
+        project: Option<&Project>,
+        workflow: &Slug,
     ) -> Result<Result<(), String>, StoreError> {
         let begin = Begin {
-            workflow: Slug::new(workflow).map_err(|e| StoreError::Corrupt(e.to_string()))?,
-            project: card
-                .project
-                .as_deref()
-                .map(Slug::new)
-                .transpose()
-                .ok()
-                .flatten(),
+            workflow: workflow.clone(),
+            project: project.map(|p| p.id.clone()),
             commit: None,
             channel: ALL.into(),
             card: Some(card.number),
@@ -203,7 +202,7 @@ impl Starter {
         };
         let what = cards::Started::Workflow {
             number: run.number,
-            workflow,
+            workflow: workflow.as_str(),
         };
         cards::started(tx, card, what)?;
         let text = format!(
@@ -236,12 +235,10 @@ impl Starter {
         }
     }
 
-    /// What a card in Ready starts: the one place M5 changes. Spec §9.3
-    /// says a card in Ready starts the workflow for its assigned bot, in a
-    /// worktree; workflows arrive with M5 and go here. Until then it's one
-    /// run of the assigned bot with the card as its task, in your checkout
-    /// of the card's project, under your authorization: only you put a
-    /// card in Ready (spec §7.5, [`forge_core::board::check_change`]).
+    /// Start a card in Ready that has no workflow: one run of its bot with
+    /// the card as its task, in your checkout of the card's project, under
+    /// your authorization: only you put a card in Ready (spec §7.5,
+    /// [`forge_core::board::check_change`]).
     fn work(
         &self,
         tx: &mut Tx<'_>,

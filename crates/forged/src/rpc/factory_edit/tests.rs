@@ -5,8 +5,8 @@
 use super::*;
 use crate::testing::forged_with_factory;
 use forge_core::approval::{Ask, BriefAsk, DecisionAsk, TermAsk, YesNo};
+use forge_proto::code;
 use forge_store::approvals::NewApproval;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 const TEXT: &str = "# Export\n\nA CSV of the board.\n";
@@ -198,4 +198,33 @@ async fn a_copy_a_crash_left_is_replaced() {
     assert_eq!(std::fs::read_to_string(&target).unwrap(), "kept");
     assert!(!briefs.join(".export.md.forge-new").exists());
     assert_eq!(status(&host, id).await, ApprovalStatus::Approved);
+}
+
+/// What you save in the file while Forge changes it, after Forge read it,
+/// isn't lost: the change is refused and asks you to try again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_saved_while_forge_changes_it_isnt_written_over() {
+    let (_home, daemon, host) = forged_with_factory().await;
+    let file = host.path.join("channels.toml");
+    let yours = "[[channel]]\nname = \"all\"\n\n[[channel]]\nname = \"mine\"\n";
+    let refused = change(&daemon, &host, "channels.toml", None, |was, _factory| {
+        std::fs::write(&file, yours).expect("saved");
+        Ok((format!("{was}# Forge's\n"), ()))
+    })
+    .await
+    .expect_err("saved meanwhile")
+    .into_rpc();
+    assert_eq!(refused.code, code::CONFLICT);
+    assert!(refused.message.contains("just now"), "{refused:?}");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), yours);
+
+    // As it was, it's changed.
+    std::fs::write(&file, forge_testkit::CHANNELS_TOML).unwrap();
+    change(&daemon, &host, "channels.toml", None, |was, _factory| {
+        Ok((format!("{was}# Forge's\n"), ()))
+    })
+    .await
+    .expect("changed");
+    let now = std::fs::read_to_string(&file).unwrap();
+    assert!(now.ends_with("# Forge's\n"), "{now}");
 }

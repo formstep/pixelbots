@@ -1,7 +1,7 @@
 //! Projects: linked per Mac, and interactive runs work in your checkout
 //! (spec §7.1, §14.4) of the default one, which you can change.
 
-use crate::harness::{Daemon, event, next_ask, post, resolve, run_detail};
+use crate::harness::{Daemon, assert_refused, event, next_ask, post, resolve, rpc, run_detail};
 use forge_llm::FakeTurn;
 use forge_proto::{
     BoardInfo, BoardParams, FactoryParams, GrantScope, ProjectDefaultParams, ProjectInfo,
@@ -48,10 +48,7 @@ async fn a_linked_project_is_where_interactive_runs_work() {
     let detail = run_detail(&client, after.runs[0].number).await;
     assert_eq!(detail.workspace, Some(real.display().to_string()));
 
-    let listed: Vec<ProjectInfo> = client
-        .call(method::PROJECT_LIST, FactoryParams { factory: None })
-        .await
-        .unwrap();
+    let listed = projects(&client).await;
     assert_eq!(listed, [linked]);
 
     // The link is this Mac's: it lives in local.toml, never in the factory.
@@ -71,18 +68,20 @@ async fn linking_refuses_missing_folders_and_bad_ids() {
         project: project.into(),
         path: path.into(),
     };
-    client
-        .call::<_, ProjectInfo>(method::PROJECT_LINK, link("app", "/no/such/folder"))
-        .await
-        .unwrap_err();
+    let link = async |project: &str, path: &str| {
+        let linked = client.call::<_, ProjectInfo>(method::PROJECT_LINK, link(project, path));
+        rpc(linked.await.expect_err("refused"))
+    };
+    let missing = link("app", "/no/such/folder").await;
+    assert_refused(&missing, code::NOT_FOUND, "/no/such/folder");
     let dir = tempfile::tempdir().unwrap();
-    client
-        .call::<_, ProjectInfo>(
-            method::PROJECT_LINK,
-            link("Not A Slug", &dir.path().display().to_string()),
-        )
-        .await
-        .unwrap_err();
+    let file = dir.path().join("a.txt");
+    std::fs::write(&file, "x").unwrap();
+    let no_folder = link("app", &file.display().to_string()).await;
+    assert_refused(&no_folder, code::INVALID_PARAMS, "isn't a folder");
+    let bad_id = link("Not A Slug", &dir.path().display().to_string()).await;
+    assert_refused(&bad_id, code::INVALID_PARAMS, "Not A Slug");
+    assert!(projects(&client).await.is_empty(), "nothing was linked");
 }
 
 fn to_default(project: &str) -> ProjectDefaultParams {
@@ -108,12 +107,17 @@ async fn link_app_and_web(client: &forge::Client, app: &std::path::Path, web: &s
     }
 }
 
-/// The default project's id, as `project.list` has it.
-async fn default_of(client: &forge::Client) -> Vec<String> {
-    let listed: Vec<ProjectInfo> = client
+/// The projects linked on this Mac.
+async fn projects(client: &forge::Client) -> Vec<ProjectInfo> {
+    client
         .call(method::PROJECT_LIST, FactoryParams { factory: None })
         .await
-        .expect("listed");
+        .expect("project.list")
+}
+
+/// The default project's id, as `project.list` has it.
+async fn default_of(client: &forge::Client) -> Vec<String> {
+    let listed = projects(client).await;
     let default = listed.into_iter().filter(|p| p.default);
     default.map(|p| p.id).collect()
 }
@@ -261,10 +265,7 @@ async fn linking_refuses_folders_bots_may_never_touch() {
             path.display()
         );
     }
-    let listed: Vec<ProjectInfo> = client
-        .call(method::PROJECT_LIST, FactoryParams { factory: None })
-        .await
-        .unwrap();
+    let listed = projects(&client).await;
     assert!(listed.is_empty(), "nothing was linked: {listed:?}");
 
     let holds_the_factory = factory.parent().unwrap();

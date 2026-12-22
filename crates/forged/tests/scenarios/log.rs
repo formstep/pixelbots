@@ -46,8 +46,7 @@ async fn tool_calls_are_in_the_log_and_it_can_be_searched() {
         },
     )
     .await;
-    let dir = tempfile::tempdir().unwrap();
-    d.link(dir.path()).await;
+    let _dir = d.new_project(&[]).await;
     let (client, mut notes) = d.watcher().await;
     run_to_end(&client, &mut notes, "@developer echo it", "completed").await;
 
@@ -88,8 +87,7 @@ async fn a_kind_finds_its_events_and_not_words_that_mention_it() {
         },
     )
     .await;
-    let dir = tempfile::tempdir().unwrap();
-    d.link(dir.path()).await;
+    let dir = d.new_project(&[]).await;
     let (client, mut notes) = d.watcher().await;
     run_to_end(&client, &mut notes, "@developer echo it", "completed").await;
     // Your shell output, which mentions the kind, after the call.
@@ -177,8 +175,7 @@ async fn a_tools_name_is_logged_without_secrets() {
         |_| {},
     )
     .await;
-    let dir = tempfile::tempdir().unwrap();
-    d.link(dir.path()).await;
+    let _dir = d.new_project(&[]).await;
     let (client, mut notes) = d.watcher().await;
     run_to_end(&client, &mut notes, "@developer go", "completed").await;
     let tools = find(&client, Some("TOOL.called"), None).await;

@@ -239,10 +239,13 @@ impl Daemon {
         }
     }
 
-    fn write_registry(&self) -> anyhow::Result<()> {
+    /// Keep the factories served, and `new` with them.
+    fn write_registry(&self, new: &Arc<FactoryHost>) -> anyhow::Result<()> {
+        let mut hosts = self.hosts();
+        hosts.push(Arc::clone(new));
+        hosts.sort_by(|a, b| a.id.cmp(&b.id));
         let reg = DaemonToml {
-            factories: self
-                .hosts()
+            factories: hosts
                 .iter()
                 .map(|h| Registered {
                     id: h.id.clone(),
@@ -289,11 +292,12 @@ impl Daemon {
             return Ok(existing);
         }
         let host = FactoryHost::open(self, id, path).await?;
+        // Kept first: one served only until forged stops is no factory.
+        self.write_registry(&host)?;
         self.factories
             .write()
             .expect("factories lock")
             .insert(id.to_string(), Arc::clone(&host));
-        self.write_registry()?;
         host.resume_after_start(self).await;
         Ok(host)
     }
@@ -388,5 +392,25 @@ mod tests {
         let (first, second) = (first.expect("registered"), second.expect("registered"));
         assert!(Arc::ptr_eq(&first, &second), "one host serves the factory");
         assert_eq!(daemon.hosts().len(), 1);
+    }
+
+    /// Kept in memory alone, it would be served until forged stops, without
+    /// its runs going on, and then be forgotten.
+    #[tokio::test]
+    async fn a_factory_that_cant_be_kept_isnt_registered_and_the_next_try_keeps_it() {
+        let (home, daemon) = crate::testing::forged().await;
+        let factory = home.path().join("acme");
+        forge_testkit::write_factory(&factory);
+        let in_the_way = home.path().join("daemon.toml.tmp");
+        std::fs::create_dir(&in_the_way).unwrap();
+        let refused = daemon.register("test-factory", &factory).await;
+        refused.expect_err("daemon.toml can't be written");
+        assert!(daemon.hosts().is_empty());
+
+        std::fs::remove_dir(&in_the_way).unwrap();
+        daemon.register("test-factory", &factory).await.unwrap();
+        let kept = daemon.read_registry().unwrap().factories;
+        let kept: Vec<_> = kept.into_iter().map(|f| f.id).collect();
+        assert_eq!(kept, ["test-factory"]);
     }
 }

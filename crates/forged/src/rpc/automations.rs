@@ -11,7 +11,7 @@ use forge_core::automation::{self, Action, Automation, Switch, Trigger};
 use forge_proto::{
     AutomationAction, AutomationFire, AutomationHistoryParams, AutomationInfo, AutomationList,
     AutomationParams, AutomationStarted, AutomationSwitch, AutomationsPaused, FactoryParams,
-    FireOutcome, FiredRun, FiredWorkflowRun, TriggerKind, code,
+    FireOutcome, FiredRun, FiredWorkflowRun, TriggerKind,
 };
 use forge_store::automations::{Fire, State};
 use forge_store::{StoreError, automations as store};
@@ -122,7 +122,7 @@ pub async fn run_now(
                 here.name.as_deref().unwrap_or("its name")
             ),
         };
-        return Err(Failure::new(code::CONFLICT, why));
+        return Err(Failure::conflict(why));
     }
     match automations::by_hand(daemon, &host, loaded, automation).await {
         Ok(Started::Run(run)) => Ok(AutomationStarted::Run {
@@ -132,7 +132,7 @@ pub async fn run_now(
             number: wire(run.number),
             workflow: run.workflow,
         }),
-        Err(ByHandError::HeldBack(why)) => Err(Failure::new(code::CONFLICT, why)),
+        Err(ByHandError::HeldBack(why)) => Err(Failure::conflict(why)),
         Err(ByHandError::Store(e)) => Err(e.into()),
     }
 }
@@ -155,7 +155,7 @@ pub async fn pause_all(daemon: &Daemon, p: FactoryParams) -> Result<AutomationsP
             "every automation is paused, but what they started that still goes on can't be \
              listed: {e}"
         );
-        Failure::new(code::INTERNAL, why)
+        Failure::internal(why)
     })?;
     Ok(AutomationsPaused {
         under_way: under_way.into_iter().map(wire).collect(),
@@ -179,12 +179,9 @@ fn named(host: &FactoryHost, name: &str) -> Result<Automation, Failure> {
 }
 
 fn unknown(name: &str) -> Failure {
-    Failure::new(
-        code::NOT_FOUND,
-        format!(
-            "there's no automation `{name}` in force. `forge automation list` shows those there are"
-        ),
-    )
+    Failure::not_found(format!(
+        "there's no automation `{name}` in force. `forge automation list` shows those there are"
+    ))
 }
 
 fn next(automation: &Automation, here: &Here, now_ms: i64) -> Option<i64> {
@@ -266,9 +263,7 @@ fn fire(f: &Fire) -> AutomationFire {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::forged_with_factory;
-    use forge_core::authz::Authorization;
-    use forge_core::run::{RunMode, WorkspaceKind};
+    use crate::testing::{forged_with_factory, new_run};
     use forge_store::runs::{self, NewRun};
 
     /// A run an automation started, its status set to the SQL `status`.
@@ -277,23 +272,8 @@ mod tests {
             forge_store::snapshots::put(tx, "snap", "{}")?;
             forge_store::channels::ensure(tx, "all", "factory")?;
             let run = NewRun {
-                id: "r",
-                bot: "developer",
-                channel: "all",
-                authorization: Authorization::System,
-                mode: RunMode::Interactive,
-                workspace: WorkspaceKind::None,
-                parent: None,
-                trigger_message: None,
-                config_snapshot: "snap",
-                budget_tokens: 1000,
-                budget: None,
-                project: None,
-                workspace_path: None,
-                card: None,
                 automation: Some("nightly"),
-                at_commit: None,
-                workflow: None,
+                ..new_run("r", "developer", "all")
             };
             runs::insert(tx, run)?;
             tx.conn()

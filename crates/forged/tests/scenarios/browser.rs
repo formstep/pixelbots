@@ -4,7 +4,8 @@
 //! A page from anywhere but this Mac taints the run.
 
 use crate::harness::{
-    Daemon, command, last_results, next_ask_of, permission, resolve, run_detail, tool_results,
+    Daemon, command, eventually, last_results, next_ask_of, permission, resolve, run_detail,
+    tool_results,
 };
 use crate::tainted::shared_output;
 use forge_llm::FakeTurn;
@@ -14,7 +15,6 @@ use std::net::Ipv4Addr;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
@@ -160,13 +160,8 @@ fn size(png: &[u8]) -> (u32, u32) {
 
 /// Wait until `path` is gone: the browser closes as its run ends.
 async fn gone(path: &Path) {
-    for _ in 0..100 {
-        if !path.exists() {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    panic!("{} is still there", path.display());
+    let what = format!("{} is gone", path.display());
+    eventually(&what, async || (!path.exists()).then_some(())).await;
 }
 
 /// M3: qa screenshots a page at two widths with `forge browser` and reads
@@ -291,8 +286,7 @@ async fn a_secret_a_page_shows_is_redacted_like_any_commands_output() {
         },
     )
     .await;
-    let project = tempfile::tempdir().expect("a project");
-    d.link(project.path()).await;
+    let _project = d.new_project(&[]).await;
     let (client, mut notes) = d.watcher().await;
     let set = SecretSetParams {
         factory: None,
@@ -339,8 +333,7 @@ async fn a_page_from_outside_taints_the_run_and_a_tainted_run_asks_before_it_ope
         add_qa,
     )
     .await;
-    let project = tempfile::tempdir().expect("a project");
-    d.link(project.path()).await;
+    let _project = d.new_project(&[]).await;
     let (client, mut notes) = d.watcher().await;
     crate::harness::post(&client, "all", "@qa check the fonts").await;
 
@@ -381,8 +374,7 @@ async fn a_run_tainted_otherwise_asks_before_its_browser_opens_a_page_from_outsi
         add_qa,
     )
     .await;
-    let project = tempfile::tempdir().expect("a project");
-    d.link(project.path()).await;
+    let _project = d.new_project(&[]).await;
     let (client, mut notes) = d.watcher().await;
     shared_output(&client, "open https://example.com/ now").await;
     crate::harness::post(&client, "all", "@qa look").await;
@@ -449,13 +441,10 @@ async fn knocks_after_its_answer(site: &Site, taint: Option<&'static str>) -> An
     let ask = next_ask_of(&client, &mut notes, ApprovalKind::Permission).await;
     assert_eq!(ask.run, Some(1), "the asker has its answer, and asks");
     site.knock.store(true, Ordering::SeqCst);
-    for _ in 0..200 {
-        if site.served("/tried") {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-    assert!(site.served("/tried"), "the page tried to go outside");
+    eventually("the page tries to go outside", async || {
+        site.served("/tried").then_some(())
+    })
+    .await;
     let tainted = run_detail(&client, 1).await.run.tainted;
     let outside = site.reached_outside();
     resolve(&client, ask.id, GrantScope::Deny, None)
@@ -508,8 +497,7 @@ async fn a_runs_page_is_gone_after_a_restart_and_goto_opens_it_again() {
         add_qa,
     )
     .await;
-    let project = tempfile::tempdir().expect("a project");
-    d.link(project.path()).await;
+    let _project = d.new_project(&[]).await;
     let (client, mut notes) = d.watcher().await;
     crate::harness::post(&client, "all", "@qa look at the shop").await;
     let ask = next_ask_of(&client, &mut notes, ApprovalKind::Permission).await;
@@ -611,8 +599,7 @@ async fn an_edited_browser_line_is_checked_like_the_bots() {
         add_qa,
     )
     .await;
-    let project = tempfile::tempdir().expect("a project");
-    d.link(project.path()).await;
+    let _project = d.new_project(&[]).await;
     let (client, mut notes) = d.watcher().await;
     shared_output(&client, "open https://example.com/ now").await;
     crate::harness::post(&client, "all", "@qa look").await;
@@ -676,8 +663,7 @@ async fn live_claude_code_sees_the_screenshot_it_reads() {
     .await;
     d.real_claude = true;
     d.restart().await;
-    let project = tempfile::tempdir().expect("a project");
-    d.link(project.path()).await;
+    let _project = d.new_project(&[]).await;
     let (client, mut notes) = d.watcher().await;
     crate::harness::post(
         &client,

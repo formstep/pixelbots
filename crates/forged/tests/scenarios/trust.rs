@@ -3,13 +3,13 @@
 //! or once you confirm a change made any other way.
 
 use crate::harness::{
-    Daemon, approval_notices, bot_toml, command, events, git, next_ask_of, reload, resolve,
-    run_answering, run_to_end, tool_results, trust,
+    Daemon, approval_notices, approvals, bot_toml, command, events, git, next_ask_of, reload,
+    resolve, run_answering, run_to_end, tool_results, trust,
 };
 use forge_llm::FakeTurn;
 use forge_proto::{
-    ApprovalInfo, ApprovalKind, ApprovalListParams, ApprovalNotice, ApprovalStatus, Ask, BotInfo,
-    DiffKind, FactoryParams, GrantScope, Notification, TrustAsk, TrustChange, code, method,
+    ApprovalKind, ApprovalNotice, ApprovalStatus, Ask, BotInfo, DiffKind, FactoryParams,
+    GrantScope, Notification, TrustAsk, TrustChange, code, method,
 };
 use std::path::Path;
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -34,17 +34,7 @@ fn changed_lines(ask: &TrustAsk) -> Vec<(DiffKind, &str)> {
 
 /// The pending trust asks, oldest first.
 async fn pending(client: &forge::Client) -> Vec<TrustAsk> {
-    let asks: Vec<ApprovalInfo> = client
-        .call(
-            method::APPROVAL_LIST,
-            ApprovalListParams {
-                factory: None,
-                all: false,
-                limit: 100,
-            },
-        )
-        .await
-        .expect("approval.list");
+    let asks = approvals(client).await;
     let mut asks: Vec<TrustAsk> = asks
         .into_iter()
         .filter_map(|a| match a.ask {
@@ -96,8 +86,7 @@ async fn a_bot_toml_changed_by_a_command_applies_only_once_you_trust_it() {
         .into_iter(),
     )
     .await;
-    let project = tempfile::tempdir().expect("a project");
-    d.link(project.path()).await;
+    let _project = d.new_project(&[]).await;
     let (client, mut notes) = d.watcher().await;
 
     // Something other than Forge gives the developer `echo` for good.
@@ -198,8 +187,7 @@ async fn a_new_bot_or_a_deleted_policy_waits_for_you() {
         forge_testkit::write(f, "policies/caps.toml", "files = { delete = \"never\" }\n");
     })
     .await;
-    let project = tempfile::tempdir().expect("a project");
-    d.link(project.path()).await;
+    let _project = d.new_project(&[]).await;
     let f = d.factory_path();
     let (client, mut notes) = d.watcher().await;
 
@@ -250,17 +238,7 @@ async fn a_new_bot_or_a_deleted_policy_waits_for_you() {
         "the deleted policy still caps"
     );
 
-    let asks: Vec<ApprovalInfo> = client
-        .call(
-            method::APPROVAL_LIST,
-            ApprovalListParams {
-                factory: None,
-                all: false,
-                limit: 100,
-            },
-        )
-        .await
-        .expect("approval.list");
+    let asks = approvals(&client).await;
     for a in asks {
         resolve(&client, a.id, GrantScope::Once, None)
             .await

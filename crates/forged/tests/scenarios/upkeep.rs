@@ -1,9 +1,8 @@
 //! What forged looks after on its own (spec §14.4).
 
-use crate::harness::{Daemon, WAIT, history, post};
+use crate::harness::{Daemon, eventually, history, post};
 use std::path::Path;
 use std::time::Duration;
-use tokio::time::timeout;
 
 /// The daily copies in `backups`, waiting until there are `count`.
 async fn copies(backups: &Path, count: usize) -> Vec<String> {
@@ -17,14 +16,10 @@ async fn copies(backups: &Path, count: usize) -> Vec<String> {
         names.sort();
         names
     };
-    timeout(WAIT, async {
-        while there().len() < count {
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
+    eventually(&format!("{count} copies"), async || {
+        Some(there()).filter(|names| names.len() >= count)
     })
     .await
-    .unwrap_or_else(|_| panic!("{count} copies, not {:?}", there()));
-    there()
 }
 
 /// Put in place of `forge.db`, one is the factory as it was that day.

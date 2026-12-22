@@ -194,9 +194,9 @@ async fn a_files_text_goes_out_without_secrets() {
     let client = d.client().await;
     // Listed before Forge knows the secret, the title is kept as it is.
     let a = list(&client).await[0].id;
-    let dir = tempfile::tempdir().expect("a project folder");
-    std::fs::write(dir.path().join(".env"), format!("API_TOKEN={VALUE}\n")).expect("a .env");
-    d.link(dir.path()).await;
+    let _dir = d
+        .new_project(&[(".env", &format!("API_TOKEN={VALUE}\n"))])
+        .await;
     let shown = get(&client, a).await.expect("shown");
     assert!(!shown.text.contains(VALUE), "{}", shown.text);
     assert!(

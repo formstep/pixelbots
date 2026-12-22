@@ -2,14 +2,15 @@
 //! project's `.env`; only what Forge keeps itself is cleared of a name.
 
 use crate::harness::{
-    Daemon, approval_notices, bot_toml, command, event, next_ask_of, permission, post, resolve,
+    Daemon, approval, approval_notices, bot_toml, command, event, next_ask_of, permission, post,
+    resolve, writes,
 };
 use crate::mcp_trust::{next_tools_ask, offered, servers_toml, tools};
 use crate::secrets::set;
 use forge_llm::FakeTurn;
 use forge_proto::{
-    ApprovalInfo, ApprovalKind, ApprovalParams, Ask, AskTarget, DiffKind, DiffLine, GrantScope,
-    Keep, ProposalText, method,
+    ApprovalKind, ApprovalParams, Ask, AskTarget, DiffKind, DiffLine, GrantScope, Keep,
+    ProposalText, method,
 };
 use serde_json::json;
 
@@ -19,14 +20,6 @@ const WRITES: &str = "[permissions]\nsecrets = [{ name = \"KEPT\", commands = [\
 /// A value you set for the factory.
 const KEPT: &str = "kept-in-the-keychain-1";
 
-fn write(path: &str, content: &str) -> FakeTurn {
-    FakeTurn::call(
-        "",
-        "write_file",
-        &json!({ "path": path, "content": content }),
-    )
-}
-
 #[tokio::test(flavor = "multi_thread")]
 async fn a_dotenv_hides_neither_the_tool_nor_an_argument() {
     let d = Daemon::start_with([], |f| {
@@ -35,8 +28,7 @@ async fn a_dotenv_hides_neither_the_tool_nor_an_argument() {
         bot_toml(f, "developer", WRITES);
     })
     .await;
-    let project = tempfile::tempdir().expect("a project");
-    d.link(project.path()).await;
+    let project = d.new_project(&[]).await;
     let (client, mut notes) = d.watcher().await;
     offered(&client).await;
     let (id, _) = next_tools_ask(&client, &mut notes, 0).await;
@@ -49,7 +41,7 @@ async fn a_dotenv_hides_neither_the_tool_nor_an_argument() {
         "repo": "acme/private-1", "x": "",
     });
     d.fake.push([
-        write(
+        writes(
             ".env",
             "N=1234567890\nB='\",\"force\":true,\"x\":\"'\nC=delete_repo\nD=delete_all_branches\n",
         ),
@@ -76,14 +68,7 @@ async fn a_dotenv_hides_neither_the_tool_nor_an_argument() {
 
     // A value kept while it waits is hidden when it's shown again.
     std::fs::write(project.path().join(".env"), "E=acme/private-1\n").expect("a .env");
-    let params = ApprovalParams {
-        factory: None,
-        id: asked.id,
-    };
-    let asked: ApprovalInfo = client
-        .call(method::APPROVAL_GET, params)
-        .await
-        .expect("approval.get");
+    let asked = approval(&client, asked.id).await;
     let AskTarget::Tool { arguments, .. } = &permission(&asked).target else {
         panic!("a tool ask: {asked:?}");
     };
@@ -94,7 +79,7 @@ async fn a_dotenv_hides_neither_the_tool_nor_an_argument() {
 async fn a_dotenv_hides_neither_the_file_nor_the_folder() {
     let d = Daemon::start_with(
         [
-            write(
+            writes(
                 ".env",
                 "A=deploy/production\nB=production/key.txt\nC=production.log\n",
             ),
@@ -283,14 +268,7 @@ async fn a_dotenv_hides_nothing_of_what_a_skill_change_changes() {
     // A value of yours that's in the file's name is hidden there, and the
     // change is still shown against that file.
     set(&client, "KEPT", "test-design").await.expect("set");
-    let params = ApprovalParams {
-        factory: None,
-        id: asked.id,
-    };
-    let asked: ApprovalInfo = client
-        .call(method::APPROVAL_GET, params)
-        .await
-        .expect("approval.get");
+    let asked = approval(&client, asked.id).await;
     let Ask::SkillChange(change) = &asked.ask else {
         panic!("{asked:?}");
     };
@@ -335,8 +313,7 @@ async fn a_files_name_says_nothing_in_forges_words() {
         |f| crate::harness::file_permissions(f, "developer", "write = \"ask\""),
     )
     .await;
-    let project = tempfile::tempdir().expect("a project");
-    d.link(project.path()).await;
+    let _project = d.new_project(&[]).await;
     let (client, mut notes) = d.watcher().await;
     post(&client, "all", "@developer go").await;
 

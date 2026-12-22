@@ -5,13 +5,12 @@
 //! base runs move no ref.
 
 use crate::automations::{commit, project};
-use crate::harness::{self, Daemon, git};
+use crate::harness::{self, Daemon, eventually, git, worktree, worktree_made};
 use crate::workflow_checks::run_it;
 use crate::workflows::{begin, start, tried, until, workflow};
 use forge_llm::FakeTurn;
 use forge_proto::{AttemptStatus, WorkflowRunInfo, WorkflowStatus};
-use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::path::Path;
 
 /// The project's code before the fix: `src/lib.rs` as `project()` has it.
 const FIXED: &str = "fn one() {} // fixed\n";
@@ -70,15 +69,6 @@ const ALL_FILES: &str = "read = \"always\"\nwrite = \"always\"\ndelete = \"alway
 
 fn proving(runs: &str) -> String {
     format!("commands = {runs}\non_fail = \"pause\"\n")
-}
-
-/// The worktree of the project's only workflow run.
-fn worktree(project: &Path) -> PathBuf {
-    let listed = git(project, &["worktree", "list", "--porcelain"]);
-    let mut at = listed.lines().filter_map(|l| l.strip_prefix("worktree "));
-    at.find(|p| p.contains("/worktrees/"))
-        .map(Into::into)
-        .expect("its worktree")
 }
 
 /// Why the check's attempt `n` failed.
@@ -287,19 +277,12 @@ async fn a_proof_cut_off_on_the_base_runs_again_from_the_head() {
         .await
         .expect("it starts")
         .number;
-    let at = tokio::time::timeout(harness::WAIT, async {
-        loop {
-            if let Some(at) = made(dir.path())
-                && std::fs::read_to_string(at.join("ignored/pid"))
-                    .is_ok_and(|pid| !pid.trim().is_empty())
-            {
-                return at;
-            }
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
+    let at = eventually("the test waits on the base", async || {
+        let at = worktree_made(dir.path())?;
+        let pid = std::fs::read_to_string(at.join("ignored/pid")).ok()?;
+        (!pid.trim().is_empty()).then_some(at)
     })
-    .await
-    .expect("the test waits on the base");
+    .await;
     let branch = git(&at, &["symbolic-ref", "HEAD"]);
     assert_eq!(
         git(&at, &["log", "-1", "--format=%s", &branch]),
@@ -360,10 +343,4 @@ async fn a_file_a_later_step_deleted_is_not_the_new_test() {
     let log = git(&at, &["log", "--format=%s", "--name-status", "-4"]);
     assert!(!at.join("scratch.txt").exists(), "tidied: {log}");
     assert!(log.contains("A\tscratch.txt"), "{log}");
-}
-
-fn made(project: &Path) -> Option<PathBuf> {
-    let listed = git(project, &["worktree", "list", "--porcelain"]);
-    let mut at = listed.lines().filter_map(|l| l.strip_prefix("worktree "));
-    at.find(|p| p.contains("/worktrees/")).map(Into::into)
 }

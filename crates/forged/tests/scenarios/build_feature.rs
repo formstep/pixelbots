@@ -7,17 +7,13 @@
 //! checkout never changes.
 
 use crate::automations::project;
-use crate::harness::{self, Daemon, git};
+use crate::harness::{self, Daemon, approvals, eventually, git, writes};
 use crate::workflows::{get, tried, until, workflow};
 use forge::Client;
 use forge_llm::FakeTurn;
-use forge_proto::{
-    ApprovalInfo, ApprovalListParams, Ask, AttemptStatus, CardColumn, CardInfo, GrantScope,
-    WorkflowStatus, method,
-};
+use forge_proto::{Ask, AttemptStatus, CardColumn, CardInfo, GrantScope, WorkflowStatus, method};
 use serde_json::json;
 use std::path::Path;
-use std::time::{Duration, Instant};
 
 const BUILD_FEATURE: &str = r#"input = "card"
 workspace = "branch"
@@ -87,37 +83,13 @@ fn factory(f: &Path) {
     harness::file_permissions(f, "qa", "read = \"always\"\nwrite = \"ask\"");
 }
 
-fn writes(path: &str, content: &str) -> FakeTurn {
-    FakeTurn::call(
-        "",
-        "write_file",
-        &json!({ "path": path, "content": content }),
-    )
-}
-
-async fn pending(client: &Client) -> Vec<ApprovalInfo> {
-    let params = ApprovalListParams {
-        factory: None,
-        all: false,
-        limit: 50,
-    };
-    client
-        .call(method::APPROVAL_LIST, params)
-        .await
-        .expect("approval.list")
-}
-
 /// Wait for the one open ask that `is` picks; its id.
 async fn asked(client: &Client, is: fn(&Ask) -> bool) -> u64 {
-    let deadline = Instant::now() + Duration::from_secs(30);
-    loop {
-        let open = pending(client).await;
-        if let Some(found) = open.iter().find(|a| is(&a.ask)) {
-            return found.id;
-        }
-        assert!(Instant::now() < deadline, "never asked: {open:?}");
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
+    eventually("it asks", async || {
+        let open = approvals(client).await;
+        open.iter().find(|a| is(&a.ask)).map(|a| a.id)
+    })
+    .await
 }
 
 /// Into Ready, the card's workflow runs each step in turn on its own

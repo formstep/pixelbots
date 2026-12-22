@@ -134,8 +134,7 @@ async fn a_run_driven_again_after_a_restart_numbers_on_from_its_last_reply() {
         FakeTurn::text("Done."),
     ])
     .await;
-    let dir = tempfile::tempdir().unwrap();
-    d.link(dir.path()).await;
+    let _dir = d.new_project(&[]).await;
     let (client, mut notes) = d.streams().await;
     post(&client, "all", "@developer check").await;
     let mut seen = Seen::default();
@@ -169,8 +168,7 @@ async fn a_run_you_answered_runs_again_before_it_streams() {
         FakeTurn::text("Done."),
     ])
     .await;
-    let dir = tempfile::tempdir().unwrap();
-    d.link(dir.path()).await;
+    let _dir = d.new_project(&[]).await;
     let (client, mut notes) = d.streams().await;
     post(&client, "all", "@developer check").await;
     let mut seen = Seen::default();

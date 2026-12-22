@@ -47,9 +47,9 @@ pub async fn init(daemon: &Arc<Daemon>, p: InitParams) -> Result<FactorySummary,
             starter::write(&path, &p.id, &p.name, p.model.as_deref())
         })
         .await
-        .map_err(|e| Failure::new(code::INTERNAL, e.to_string()))?
+        .map_err(|e| Failure::internal(e.to_string()))?
     };
-    written.map_err(|e| Failure::new(code::CONFLICT, format!("{e:#}")))?;
+    written.map_err(|e| Failure::conflict(format!("{e:#}")))?;
     register(
         daemon,
         PathParams {
@@ -68,14 +68,14 @@ pub async fn reload(daemon: &Arc<Daemon>, p: FactoryParams) -> Result<FactorySum
 fn canonical(path: &str) -> Result<PathBuf, Failure> {
     Path::new(path)
         .canonicalize()
-        .map_err(|e| Failure::new(code::NOT_FOUND, format!("{path}: {e}")))
+        .map_err(|e| Failure::not_found(format!("{path}: {e}")))
 }
 
 async fn factory_id(path: &Path) -> Result<String, Failure> {
     let path = path.to_path_buf();
     let loaded = tokio::task::spawn_blocking(move || load_factory(&path))
         .await
-        .map_err(|e| Failure::new(code::INTERNAL, e.to_string()))?;
+        .map_err(|e| Failure::internal(e.to_string()))?;
     Ok(loaded.map_err(invalid)?.id().to_string())
 }
 

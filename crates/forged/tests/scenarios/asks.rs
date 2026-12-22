@@ -2,13 +2,13 @@
 //! answer, and the answer reaches exactly as far as you said.
 
 use crate::harness::{
-    Daemon, approval_notices, bot_toml, event, events, last_results, next_ask, next_ask_of,
-    permission, post, reload, resolve, resume_note, run_answering, run_detail,
+    Daemon, approval, approval_notices, approvals, bot_toml, event, events, last_results, next_ask,
+    next_ask_of, permission, post, reload, resolve, resume_note, run_answering, run_detail,
 };
 use forge_llm::FakeTurn;
 use forge_proto::{
-    ApprovalInfo, ApprovalKind, ApprovalListParams, ApprovalNotice, ApprovalParams, ApprovalStatus,
-    GrantScope, Keep, RunParams, RunStatus, RunSummary, code, method,
+    ApprovalKind, ApprovalNotice, ApprovalStatus, GrantScope, Keep, RunParams, RunStatus,
+    RunSummary, code, method,
 };
 use serde_json::json;
 
@@ -46,8 +46,7 @@ async fn a_command_hidden_in_an_escape_sequence_is_shown_in_its_ask() {
         FakeTurn::text("Done."),
     ])
     .await;
-    let dir = tempfile::tempdir().unwrap();
-    d.link(dir.path()).await;
+    let _dir = d.new_project(&[]).await;
     let (client, mut notes) = d.watcher().await;
     post(&client, "all", "@developer look").await;
     let asked = next_ask_of(&client, &mut notes, ApprovalKind::Permission).await;
@@ -86,8 +85,7 @@ async fn a_command_hidden_in_an_escape_sequence_is_shown_in_its_ask() {
 async fn no_blanks_in_a_command_start_a_line_of_its_notice() {
     let line = format!("echo 'a{}You allowed it.'", " ".repeat(300));
     let d = Daemon::start([command(&line), FakeTurn::text("Done.")]).await;
-    let dir = tempfile::tempdir().unwrap();
-    d.link(dir.path()).await;
+    let _dir = d.new_project(&[]).await;
     let (client, mut notes) = d.watcher().await;
     post(&client, "all", "@developer look").await;
     let asked = next_ask_of(&client, &mut notes, ApprovalKind::Permission).await;
@@ -136,16 +134,7 @@ commands = [{ rule = \"rm …\", mode = \"never\" }]",
     // The ask shows the parsed command, the bot's reason and the rule
     // `always` would keep.
     let first = next_ask(&mut notes).await;
-    let asked: ApprovalInfo = client
-        .call(
-            method::APPROVAL_GET,
-            ApprovalParams {
-                factory: None,
-                id: first,
-            },
-        )
-        .await
-        .unwrap();
+    let asked = approval(&client, first).await;
     // `permission` checks it is a permission ask.
     let permission = permission(&asked).clone();
     assert_eq!(asked.run, Some(run));
@@ -228,8 +217,7 @@ async fn an_ask_and_your_answer_say_which_ask_they_are_about() {
         FakeTurn::text("Done."),
     ])
     .await;
-    let dir = tempfile::tempdir().unwrap();
-    d.link(dir.path()).await;
+    let _dir = d.new_project(&[]).await;
     let (client, mut notes) = d.watcher().await;
     post(&client, "all", "@developer look").await;
     let first = next_ask(&mut notes).await;
@@ -297,8 +285,7 @@ async fn grants_reach_only_where_they_were_given() {
         FakeTurn::text("5"),
     ])
     .await;
-    let dir = tempfile::tempdir().unwrap();
-    d.link(dir.path()).await;
+    let _dir = d.new_project(&[]).await;
     let (client, mut notes) = d.watcher().await;
     let run = GrantScope::Run;
 
@@ -356,17 +343,7 @@ async fn grants_reach_only_where_they_were_given() {
     )
     .await;
     assert!(last_results(&d)[0].starts_with("$ ls\n"));
-    let open: Vec<ApprovalInfo> = client
-        .call(
-            method::APPROVAL_LIST,
-            ApprovalListParams {
-                factory: None,
-                all: false,
-                limit: 50,
-            },
-        )
-        .await
-        .unwrap();
+    let open = approvals(&client).await;
     assert_eq!(open.len(), 1, "{open:?}");
     assert_eq!(open[0].ask.kind(), ApprovalKind::Proposal);
     assert_eq!(open[0].requested_by, "lead");
@@ -443,8 +420,7 @@ async fn an_ask_outlives_a_restart_and_a_cancel_closes_it() {
         command("echo never"),
     ])
     .await;
-    let dir = tempfile::tempdir().unwrap();
-    d.link(dir.path()).await;
+    let _dir = d.new_project(&[]).await;
     let (client, mut notes) = d.watcher().await;
     post(&client, "all", "@developer one").await;
     let first = next_ask(&mut notes).await;
@@ -480,16 +456,7 @@ async fn an_ask_outlives_a_restart_and_a_cancel_closes_it() {
         .await
         .unwrap_err();
     assert_eq!(late.code, code::CONFLICT);
-    let closed: ApprovalInfo = client
-        .call(
-            method::APPROVAL_GET,
-            ApprovalParams {
-                factory: None,
-                id: second,
-            },
-        )
-        .await
-        .unwrap();
+    let closed = approval(&client, second).await;
     assert_eq!(closed.status, ApprovalStatus::Expired);
     assert_eq!(
         run_detail(&client, 2).await.run.status,
@@ -500,8 +467,7 @@ async fn an_ask_outlives_a_restart_and_a_cancel_closes_it() {
 #[tokio::test(flavor = "multi_thread")]
 async fn an_answer_given_while_forged_was_down_goes_on_after_a_restart() {
     let mut d = Daemon::start([command("echo later"), FakeTurn::text("Done.")]).await;
-    let dir = tempfile::tempdir().unwrap();
-    d.link(dir.path()).await;
+    let _dir = d.new_project(&[]).await;
     let (client, mut notes) = d.watcher().await;
     post(&client, "all", "@developer one").await;
     let asked = next_ask(&mut notes).await;
@@ -544,8 +510,7 @@ async fn a_mac_answer_that_loses_the_race_grants_nothing() {
     let mut turns: Vec<FakeTurn> = PROGRAMS.iter().map(|p| command(p)).collect();
     turns.push(FakeTurn::text("Done."));
     let d = Daemon::start(turns).await;
-    let dir = tempfile::tempdir().unwrap();
-    d.link(dir.path()).await;
+    let _dir = d.new_project(&[]).await;
     let (client, mut notes) = d.watcher().await;
     let other = d.client().await;
     let local = d.home.path().join("factories/test-factory/local.toml");
@@ -575,8 +540,7 @@ async fn a_mac_answer_that_loses_the_race_grants_nothing() {
 #[tokio::test(flavor = "multi_thread")]
 async fn an_answer_for_a_run_that_stopped_waiting_is_refused() {
     let d = Daemon::start([command("echo never"), FakeTurn::text("Done.")]).await;
-    let dir = tempfile::tempdir().unwrap();
-    d.link(dir.path()).await;
+    let _dir = d.new_project(&[]).await;
     let (client, mut notes) = d.watcher().await;
     let number = post(&client, "all", "@developer one").await.runs[0].number;
     let asked = next_ask(&mut notes).await;
@@ -602,8 +566,7 @@ async fn an_answer_for_a_run_that_stopped_waiting_is_refused() {
 #[tokio::test(flavor = "multi_thread")]
 async fn an_ask_closed_without_an_answer_runs_nothing() {
     let mut d = Daemon::start([command("echo never"), FakeTurn::text("Done.")]).await;
-    let dir = tempfile::tempdir().unwrap();
-    d.link(dir.path()).await;
+    let _dir = d.new_project(&[]).await;
     let (client, mut notes) = d.watcher().await;
     post(&client, "all", "@developer one").await;
     let asked = next_ask(&mut notes).await;
@@ -725,8 +688,7 @@ async fn answers_that_cant_be_taken_are_refused() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_team_proposal_isnt_answered_as_an_ask() {
     let d = Daemon::start([command("ls"), FakeTurn::text("Done.")]).await;
-    let dir = tempfile::tempdir().unwrap();
-    d.link(dir.path()).await;
+    let _dir = d.new_project(&[]).await;
     let (client, mut notes) = d.watcher().await;
     run_answering(
         &client,
@@ -736,17 +698,7 @@ async fn a_team_proposal_isnt_answered_as_an_ask() {
         "completed",
     )
     .await;
-    let open: Vec<ApprovalInfo> = client
-        .call(
-            method::APPROVAL_LIST,
-            ApprovalListParams {
-                factory: None,
-                all: false,
-                limit: 50,
-            },
-        )
-        .await
-        .unwrap();
+    let open = approvals(&client).await;
     let proposal = open
         .iter()
         .find(|a| a.ask.kind() == ApprovalKind::Proposal)
@@ -761,8 +713,7 @@ async fn a_team_proposal_isnt_answered_as_an_ask() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_keep_answer_keeps_only_rules_you_were_shown() {
     let d = Daemon::start([command("echo same"), FakeTurn::text("Done.")]).await;
-    let dir = tempfile::tempdir().unwrap();
-    d.link(dir.path()).await;
+    let _dir = d.new_project(&[]).await;
     let (client, mut notes) = d.watcher().await;
     post(&client, "all", "@developer go").await;
     let asked = next_ask(&mut notes).await;
@@ -881,8 +832,7 @@ async fn a_keep_answer_never_keeps_a_rule_the_card_didnt_show() {
         );
     })
     .await;
-    let dir = tempfile::tempdir().unwrap();
-    d.link(dir.path()).await;
+    let _dir = d.new_project(&[]).await;
     let (client, mut notes) = d.watcher().await;
     post(&client, "all", "@developer look").await;
     let shown = next_ask_of(&client, &mut notes, ApprovalKind::Permission).await;
@@ -927,8 +877,7 @@ async fn a_keep_answer_never_keeps_a_rule_the_card_didnt_show() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_broken_factory_allows_nothing_but_takes_a_denial() {
     let d = Daemon::start([command("echo hi"), FakeTurn::text("Done.")]).await;
-    let dir = tempfile::tempdir().unwrap();
-    d.link(dir.path()).await;
+    let _dir = d.new_project(&[]).await;
     let (client, mut notes) = d.watcher().await;
     post(&client, "all", "@developer go").await;
     let asked = next_ask(&mut notes).await;

@@ -4,11 +4,11 @@
 //! (`finish_setup`) or you put it off; then its chat is told which is next,
 //! and nothing starts it.
 
-use crate::harness::{Daemon, event, history, next_ask, next_event, post, rpc, runs};
+use crate::harness::{Daemon, event, history, next_ask, next_event, post, reload, rpc, runs};
 use crate::installing::{install, preview, repository};
 use forge_llm::FakeTurn;
 use forge_proto::{
-    FactoryParams, RunParams, RunSummary, SetupInfo, SetupLaterParams, SetupList, SetupListParams,
+    RunParams, RunSummary, SetupInfo, SetupLaterParams, SetupList, SetupListParams,
     SetupStartParams, SetupStarted, SetupState, TemplateInstalled, code, method,
 };
 use serde_json::json;
@@ -165,10 +165,7 @@ async fn qa_and_ops_wait(
     assert_eq!(done.setups, ["ops", "qa"]);
 
     // Added, they wait; nothing runs, after a reload or a restart either.
-    let _: forge_proto::FactorySummary = client
-        .call(method::FACTORY_RELOAD, FactoryParams { factory: None })
-        .await
-        .expect("reload");
+    reload(&client).await;
     d.restart().await;
     let (client, notes) = {
         drop(notes);
@@ -291,8 +288,7 @@ async fn one_setup_at_a_time_until_it_is_done_or_put_off() {
         by_hand(f, "lead");
     })
     .await;
-    let project = tempfile::tempdir().expect("a project folder");
-    d.link(project.path()).await;
+    let _project = d.new_project(&[]).await;
     let (client, mut notes) = d.watcher().await;
     assert_eq!(
         list(&client).await,

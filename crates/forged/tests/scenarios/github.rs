@@ -2,11 +2,10 @@
 //! your token, and the pull requests that start automations.
 
 use crate::automations::{MANY_LOOKS, commit, project, started, with};
-use crate::harness::{self, Daemon, MAC, git, runs};
+use crate::harness::{self, Daemon, MAC, eventually, git, runs};
 use forge_llm::FakeTurn;
 use forge_proto::{GithubConnectParams, GithubConnected, GithubDisconnectParams, method};
 use forge_testkit::github::FakeGithub;
-use std::time::Duration;
 
 const TOKEN: &str = "ghp_scenario_token_0123456789";
 
@@ -40,20 +39,12 @@ fn connect(repo: Option<&str>, token: &str) -> GithubConnectParams {
 /// Wait until forged has looked at the repository for the first time:
 /// what changes after that is new.
 async fn seen(d: &Daemon) {
-    let db = d.home.path().join("factories/test-factory/forge.db");
-    let store = forge_store::Store::open(&db).expect("the store");
-    tokio::time::timeout(harness::WAIT, async {
-        while store
-            .read(|c| forge_store::pulls::cursor(c, "acme/shop"))
-            .await
-            .expect("read")
-            .is_none()
-        {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
+    let store = d.store();
+    let cursor = |c: &forge_store::Connection| forge_store::pulls::cursor(c, "acme/shop");
+    eventually("it looks at GitHub", async || {
+        store.read(cursor).await.expect("read")
     })
-    .await
-    .expect("it looks");
+    .await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
