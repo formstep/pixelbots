@@ -80,8 +80,7 @@ under "Needs you" in PROGRESS.md. Once he's done them, ask it, or another Fable 
 Now: no bot works, and the next cards wait for a word to Onur. The bots run on Opus 5.6. Cards that
 change the protocol wait for Onur's review though they're on `draft/m6`: #68 (a mention's message
 stands once), #69 (`/remove-channel`), #74 (the default project) and #81 (a Claude Code that never
-starts). So does ask 313 (#74's spec words). In Backlog: #19 and #20 are Onur's; #77 is a flaky
-test; #82 is a result above a long list in Settings; #83 has bots search with `search_files`, not
+starts). So does ask 313 (#74's spec words). In Backlog: #19 and #20 are Onur's; #82 is a result above a long list in Settings; #83 has bots search with `search_files`, not
 `grep`; #85 keeps `esc` in Waiting's footer. Ask 256 (designer's #78, an easier-to-read chat) was
 only marked seen: which of its six screens become cards is Onur's to say.
 
