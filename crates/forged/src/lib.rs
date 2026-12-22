@@ -43,6 +43,7 @@ mod worktrees;
 pub use automations::Here;
 pub use browser::BrowserConfig;
 pub use daemon::{Daemon, DaemonConfig};
+pub use platform::inherited::close as close_inherited;
 pub use platform::notify::{Notice, Notices};
 pub use platform::secrets::Store as SecretStore;
 
