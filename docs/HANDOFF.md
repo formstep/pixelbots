@@ -67,37 +67,34 @@ The loop, per card:
 5. Cherry-pick onto `draft/m6` with your own tests or fixes, merge `draft/m6` into
    `dogfood-run`, put a new release build in `bin/`, move the card to Done, log it.
 
-Now: the bots run on Opus 5.6. Card #69 (`/remove-channel`; 90e390c) changes the protocol, so it
-waits for Onur's review. #74 is run #113, waiting on ask 258 (`git apply` of its patch to
-`forge-proto`, Onur's to answer); #68 follows by itself (the protocol too). #19 and #20 in
-Backlog are Onur's; #77 is a flaky test. Designer's #78 (an easier-to-read chat) is sketched;
-ask 256 waits for Onur. After #113: make a card so bots search with `search_files`, not `grep`
-(#113 asked 20 times to grep).
+Now: the bots run on Opus 5.6 and no run is active. Card #74 (the default project) is built and on
+`draft/m6` as 68f8419; like #69 (`/remove-channel`; 90e390c) it changes the protocol, so both wait
+for Onur's review, and so does ask 313 (its spec words). #19 and #20 in Backlog are Onur's; #77 is a
+flaky test; #81 is a Claude Code that never starts (macOS held a new one behind a dialog on
+2026-12-22, and its run stood still for hours unseen); #82 is a result above a long list in
+Settings. Ask 256 (designer's #78, an easier-to-read chat) was only marked seen: which of its six
+screens become cards is still Onur's to say. Still to make: a card so bots search with
+`search_files`, not `grep` (#113 asked 20 times to grep).
 
 The TUI's look is the operator's meanwhile, not the bots': Onur asked for it on 2026-12-21, after
 OpenCode, and it's on `draft/m6` from bb0d4ec on. `scripts/tui_pages.sh` draws every screen from
-the tests' fixtures; DESIGN.md has the rules (one margin, solid lines, one lit bar). Last built:
-designer's sketch for the warnings and forms over the page (card #79, run #117; 6aa6495), with the
-fixes from a review of 8143187..3a800f1 (6aa6495, e3a4b8f); then the same box before a memory, a
-secret's value or a server goes (5c88bda), and `/link-project`'s refusals in words (707fafa). Left to
-do there, in order:
+the tests' fixtures; DESIGN.md has the rules (one margin, solid lines, one lit bar). Built: the box
+over the page for warnings and forms (6aa6495, e3a4b8f, 5c88bda), and the six changes designer asked
+for when it checked them (card #80; d02884c). Left to do, in order:
 
-1. Have designer look at what was built, then move #79 to Done (and #78, once ask 256 is answered).
-   The warnings for a memory, a secret's value and a server (5c88bda) have the operator's words:
-   its sketch only says they should be warnings.
-2. Merge `draft/m6` into `dogfood-run` and put a release build of both in `bin/`. #113 has
-   uncommitted work in that checkout, so this waits for ask 258. `bin/forge` alone is from
-   `draft/m6` already (3fd668c, 2026-12-22; `forged` hadn't changed since), so Onur's TUI has the
-   look, the mouse, copying and the forms, and `home/tui.toml` has the mouse on: off, the terminal
-   turns the wheel into arrow keys, which switch bots.
-3. The board's `a`, `e` and `@` in the box, all three at once, once designer has sketched them.
-   Its answer on card #79 says yes to each and leaves open: `a` makes the card in the column you're
-   on, and one made in Ready may start work, while `/new-card`'s form says it goes to Backlog and
-   starts nothing; the edit form has six fields and no sketch; `@` would lose `1`–`9`; and a form
-   sends the card's version as the board has it at the end, where the prompts send the one you opened.
+1. Restart the dogfood on the new build, with Onur's OK. `dogfood-run` has `draft/m6` merged
+   (0ec98ce) and its release build is in the clone's `target/release`. Build it there, never from
+   `draft/m6`, which lacks the bots' search and edit tools. `operator-scripts/swap.sh <dogfood>
+   <clone>/target/release <name>` copies `home/`, puts both files in `bin/` and restarts `forged`;
+   it refuses while a run is active.
+2. Then move #74 to Done, which starts #68 (a mention leaves the chat once seen; the protocol too),
+   and #79 with it. #80 stays open for the next step.
+3. The board's `a`, `e` and `@` in the box, from designer's sketch (run #119 on card #80), all three
+   at once. A card made with `a` never starts work, a digit in `@` picks and doesn't send, and a
+   form with nothing changed says so, muted, and `⏎` closes it. `/assign` needs that last state
+   too: today its `⏎` sends an edit that changes nothing.
 
-`scripts/check.sh` last passed on 5c88bda. After it: comments, a test's import and docs (f7b9c69 and
-this file).
+`scripts/check.sh` last passed on e5f03d3 (2183 tests). After it: docs.
 
 Traps:
 

@@ -876,7 +876,29 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   changed, the rest of the page stays out of view until `⏎` or `esc`, as when you type a
   secret's value. Left out, each a card of its own if you want it: showing `forge.toml` or a bot's `bot.toml`
   in Forge (card #72, needs a new forged request). Changing the default project
-  (you said yes) is card #74.
+  (you said yes) is card #74, below.
+
+- **The default project, built on card #74, for your review** (`68f8419`, with `30862d4` and
+  `e5f03d3`, on `draft/m6`; it changes `forge-proto`, so it isn't merged on its own). You said yes
+  to it on card #73. `⏎` on another project in Settings, or `forge project default <id>`, makes it
+  the default on this Mac: a new request, `project.default`, writes it to `local.toml` as linking
+  does. Refused, each saying why: a project that isn't linked here, a name that isn't valid, and a
+  bot's session. A forged from before refuses it, and the CLI and Settings say to restart it. Runs
+  already started and cards already made keep their project. Checks: `check.sh` on `e5f03d3`, 2183
+  tests, 0 failed; designer: "looks right; nothing to change". The spec's words are for you to
+  accept or reword (developer's, in ask 313; designer would accept them):
+  - §17.2, settings: "projects, automations on this Mac (`space` switches one)" → "projects and
+    which is the default on this Mac (`⏎` on another makes it the default; runs already started and
+    cards already made keep their project), automations on this Mac (`⏎` switches one)", and "read
+    only" goes. This is the sentence card #73's words above change too, so take one of the two.
+  - §4 and §14.4, `local.toml`'s lists: add "which project is the default".
+
+- **The board's `a`, `e` and `@` in a box, sketched by designer on card #80** (say yes or reword;
+  the operator builds the boxes next, and nothing in them starts work the prompts don't start now):
+  - §17.2, board: "`@` assigns it" → "`a` adds a card, `e` edits one and `@` assigns it, each in a
+    form over the page whose last line says what `⏎` does, and whether that starts work."
+  - §17.3, the fifth focus state proposed above: "a warning or a command's form" → "a warning, or
+    the form of a command or of the board's `a`, `e` and `@`".
 
 - **`/remove-channel`, built on card #69, for your review** (`90e390c` on `draft/m6`; it changes
   `forge-proto`, so it isn't merged on its own). You asked for it on 2026-12-20. `channel.update`
