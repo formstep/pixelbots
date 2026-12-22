@@ -30,7 +30,7 @@ use crate::daemon::Daemon;
 use crate::host::FactoryHost;
 use crate::redaction;
 use crate::rpc::{stored, wire};
-use forge_core::approval::{ApprovalStatus, Ask, AskTarget, Keep, PermissionAsk, YesNo};
+use forge_core::approval::{ApprovalStatus, Ask, AskTarget, Keep, PermissionAsk, Written, YesNo};
 use forge_core::command::Shown;
 use forge_core::diff::{Change, DiffKind};
 use forge_core::redact::{MARK, Redactor};
@@ -257,12 +257,26 @@ fn info(a: &Approval, run: Option<&runs::Run>, secrets: &Redactor) -> ApprovalIn
         requested_by: a.requested_by.clone(),
         channel: a.channel.clone(),
         ask: ask_info(&a.ask, secrets),
+        written: written_info(&a.ask),
         answer: a
             .resolution
             .as_ref()
             .map(|r| super::grant_scope_info(r.answer)),
         created_at_ms: a.created_at_ms,
     }
+}
+
+/// Where the words a mention is about stand: Forge's own id or number.
+fn written_info(ask: &Ask) -> Option<forge_proto::Written> {
+    let Ask::Mention(m) = ask else {
+        return None;
+    };
+    m.written.as_ref().map(|written| match written {
+        Written::Message(id) => forge_proto::Written::Message { id: id.clone() },
+        Written::Card(number) => forge_proto::Written::Card {
+            number: wire(*number),
+        },
+    })
 }
 
 /// The name of something an ask would act on, or of who is in it: no value
@@ -586,7 +600,7 @@ mod tests {
                     changed: false,
                 }],
             }),
-            Ask::Mention(MentionAsk::new(HIDING, HIDING, 1, HIDING)),
+            Ask::Mention(MentionAsk::new(HIDING, HIDING, 1, HIDING, Written::Card(4))),
             Ask::RunStart(RunStartAsk::new(HIDING, HIDING, HIDING, 1, HIDING, HIDING)),
             Ask::Brief(forge_core::approval::BriefAsk {
                 bot: text(),

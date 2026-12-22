@@ -60,6 +60,7 @@ fn answer(method: &str) -> Value {
                 reached: "its tool-call budget".into(),
                 more: "150 more tool calls".into(),
             }),
+            written: None,
             answer: Some(GrantScope::Once),
             created_at_ms: 0,
         })
@@ -199,6 +200,7 @@ fn board_ask(target: AskTarget) -> ApprovalInfo {
             reason: Some("found \u{1b}[31mit".into()),
             keep: Keep::Rules(vec!["board.create_card".into()]),
         }),
+        written: None,
         answer: None,
         created_at_ms: 0,
     }
@@ -409,6 +411,7 @@ fn an_mcp_tools_ask_is_shown_with_all_the_model_would_be_given() {
                 changed: false,
             }],
         }),
+        written: None,
         answer: None,
         created_at_ms: 0,
     };
@@ -453,6 +456,7 @@ fn a_skill_change_is_shown_with_its_diff_and_how_to_edit_it() {
             more: 3,
             stale: true,
         }),
+        written: None,
         answer: None,
         created_at_ms: 0,
     };
@@ -497,6 +501,7 @@ fn a_brief_is_shown_as_the_lines_it_adds() {
             more: 0,
             stale: true,
         }),
+        written: None,
         answer: None,
         created_at_ms: 0,
     };
@@ -547,6 +552,7 @@ fn a_term_is_shown_as_its_row_in_the_glossary() {
             more: 0,
             stale: false,
         }),
+        written: None,
         answer: None,
         created_at_ms: 0,
     };
@@ -589,6 +595,7 @@ fn a_decision_is_shown_with_the_number_it_would_get() {
             more: 0,
             stale: true,
         }),
+        written: None,
         answer: None,
         created_at_ms: 0,
     };

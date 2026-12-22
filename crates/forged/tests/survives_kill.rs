@@ -241,6 +241,25 @@ async fn clients_must_say_hello_and_speak_a_known_protocol() {
     .await;
     assert_eq!(future["error"]["code"], forge_proto::code::VERSION_MISMATCH);
 
+    for (id, protocol) in [
+        (3, forge_proto::MIN_PROTOCOL_VERSION - 1),
+        (4, forge_proto::PROTOCOL_VERSION + 1),
+    ] {
+        let hello = serde_json::json!({ "jsonrpc": "2.0", "id": id, "method": "session.hello",
+            "params": { "client": "t", "protocol": protocol } });
+        let refused = ask(&format!("{hello}\n")).await;
+        assert_eq!(
+            refused["error"]["code"],
+            forge_proto::code::VERSION_MISMATCH,
+            "{protocol}"
+        );
+    }
+    // A client one version back is still served.
+    let hello = serde_json::json!({ "jsonrpc": "2.0", "id": 5, "method": "session.hello",
+        "params": { "client": "t", "protocol": forge_proto::MIN_PROTOCOL_VERSION } });
+    let back = ask(&format!("{hello}\n")).await;
+    assert_eq!(back["result"]["protocol"], forge_proto::PROTOCOL_VERSION);
+
     let garbage = ask("not json\n").await;
     assert_eq!(garbage["error"]["code"], forge_proto::code::PARSE_ERROR);
 }

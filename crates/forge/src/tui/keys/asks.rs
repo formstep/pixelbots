@@ -176,6 +176,7 @@ pub(crate) mod tests {
                     forge_proto::Keep::Rules(rules.iter().map(ToString::to_string).collect())
                 },
             }),
+            written: None,
             answer: None,
             created_at_ms: 0,
         }

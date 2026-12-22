@@ -467,6 +467,7 @@ mod tests {
                 reason: None,
                 keep: Keep::Rules(vec!["board.create_card".into()]),
             }),
+            written: None,
             answer: None,
             created_at_ms: 0,
         }

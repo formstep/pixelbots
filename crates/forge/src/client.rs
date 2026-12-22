@@ -4,8 +4,8 @@
 //! Notifications (events and model deltas) arrive on a separate channel.
 
 use forge_proto::{
-    HelloParams, HelloResult, Incoming, Notification, PROTOCOL_VERSION, Request, Response,
-    RpcError, decode, encode, method,
+    HelloParams, HelloResult, Incoming, MIN_PROTOCOL_VERSION, Notification, PROTOCOL_VERSION,
+    Request, Response, RpcError, code, decode, encode, method,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -68,17 +68,30 @@ impl Client {
                 min_protocol: 0,
             },
         };
-        client.daemon = client
-            .call(
-                method::HELLO,
-                HelloParams {
-                    client: concat!("forge ", env!("CARGO_PKG_VERSION")).into(),
-                    protocol: PROTOCOL_VERSION,
-                    session: None,
-                },
-            )
-            .await?;
+        client.daemon = client.hello().await?;
         Ok(client)
+    }
+
+    /// Say hello in this build's protocol, or the oldest it speaks to a
+    /// forged that refuses it as too new. One that refuses both is
+    /// answered with what it said of the first.
+    async fn hello(&self) -> Result<HelloResult, ClientError> {
+        match self.hello_in(PROTOCOL_VERSION).await {
+            Err(ClientError::Rpc(refused)) if refused.code == code::VERSION_MISMATCH => self
+                .hello_in(MIN_PROTOCOL_VERSION)
+                .await
+                .map_err(|_also_refused| ClientError::Rpc(refused)),
+            answered => answered,
+        }
+    }
+
+    async fn hello_in(&self, protocol: u32) -> Result<HelloResult, ClientError> {
+        let hello = HelloParams {
+            client: concat!("forge ", env!("CARGO_PKG_VERSION")).into(),
+            protocol,
+            session: None,
+        };
+        self.call(method::HELLO, hello).await
     }
 
     /// Take the notification stream; there is only one per connection.
@@ -149,6 +162,70 @@ async fn read_loop(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tokio::net::UnixListener;
+
+    /// Connect to a forged that speaks only protocol `speaks`; the
+    /// protocols it was asked for, with what came of it.
+    async fn connected_to(speaks: u32) -> (Vec<u64>, Result<Client, ClientError>) {
+        let dir = tempfile::tempdir().expect("a folder");
+        let socket = dir.path().join("forged.sock");
+        let listener = UnixListener::bind(&socket).expect("bound");
+        let served = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.expect("a client");
+            let (read, mut write) = stream.into_split();
+            let mut lines = BufReader::new(read).lines();
+            let mut asked = Vec::new();
+            while let Some(line) = lines.next_line().await.expect("a line") {
+                let call: Request = serde_json::from_str(&line).expect("a request");
+                let protocol = call.params["protocol"].as_u64().expect("a version");
+                asked.push(protocol);
+                let answer = if protocol == u64::from(speaks) {
+                    let hello = HelloResult {
+                        daemon_version: "test".into(),
+                        protocol: speaks,
+                        min_protocol: speaks,
+                    };
+                    Response::ok(call.id, hello)
+                } else {
+                    let why = format!("protocol {protocol} isn't supported");
+                    Response::err(Some(call.id), RpcError::new(code::VERSION_MISMATCH, why))
+                };
+                let sent = write.write_all(encode(&answer).as_bytes()).await;
+                sent.expect("written");
+            }
+            asked
+        });
+        let mut connected = Client::connect(&socket).await;
+        // Its answers end with the connection.
+        let daemon = connected.as_ref().map(|c| c.daemon.clone()).ok();
+        if let Ok(client) = &mut connected {
+            client.writer.get_mut().shutdown().await.expect("closed");
+        }
+        assert!(daemon.is_none_or(|d| d.protocol == speaks));
+        (served.await.expect("served"), connected)
+    }
+
+    /// The bots' own Forge may run a forged of before this build.
+    #[tokio::test]
+    async fn a_forged_one_protocol_back_is_spoken_to_in_its_own() {
+        let (asked, connected) = connected_to(MIN_PROTOCOL_VERSION).await;
+        assert_eq!(
+            asked,
+            [PROTOCOL_VERSION, MIN_PROTOCOL_VERSION].map(u64::from)
+        );
+        connected.expect("connected");
+        let (asked, connected) = connected_to(PROTOCOL_VERSION).await;
+        assert_eq!(asked, [u64::from(PROTOCOL_VERSION)], "asked once");
+        connected.expect("connected");
+    }
+
+    #[tokio::test]
+    async fn a_forged_too_old_or_new_refuses_with_its_own_words() {
+        let (_, connected) = connected_to(MIN_PROTOCOL_VERSION - 1).await;
+        let refused = connected.expect_err("refused");
+        let first = format!("protocol {PROTOCOL_VERSION} isn't supported");
+        assert_eq!(refused.to_string(), first);
+    }
 
     #[test]
     fn forgeds_refusal_is_said_once() {

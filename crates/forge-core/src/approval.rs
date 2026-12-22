@@ -214,19 +214,33 @@ pub struct MentionAsk {
     pub run: i64,
     /// What it said, whole.
     pub text: String,
+    /// Where it stands; `None` for an ask stored before this was kept.
+    #[serde(default)]
+    pub written: Option<Written>,
     /// The run had read untrusted content when it said it (spec §16.1).
     #[serde(default)]
     pub tainted: bool,
 }
 
+/// Where a bot's words stand.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Written {
+    /// As the message with this id, in the channel.
+    Message(String),
+    /// As a comment on the card with this number.
+    Card(i64),
+}
+
 impl MentionAsk {
-    /// What `bot` said in `channel`.
-    pub fn new(bot: &str, channel: &str, run: i64, said: &str) -> Self {
+    /// What `bot` said in `channel`, or on a card from there.
+    pub fn new(bot: &str, channel: &str, run: i64, said: &str, written: Written) -> Self {
         Self {
             bot: bot.into(),
             channel: channel.into(),
             run,
             text: said.into(),
+            written: Some(written),
             tainted: false,
         }
     }
@@ -641,6 +655,24 @@ mod tests {
             Resolution::yes_no(YesNo::No).status(),
             ApprovalStatus::Rejected
         );
+    }
+
+    /// One that waits from before Forge kept it still reads.
+    #[test]
+    fn a_mention_keeps_where_its_words_stand() {
+        use serde_json::json;
+        let old = json!({ "bot": "qa", "channel": "all", "run": 3, "text": "@you?" });
+        let old: MentionAsk = serde_json::from_value(old).unwrap();
+        assert_eq!(old.written, None);
+        for (written, stored) in [
+            (Written::Message("m1".into()), json!({ "message": "m1" })),
+            (Written::Card(62), json!({ "card": 62 })),
+        ] {
+            let ask = MentionAsk::new("qa", "all", 3, "@you?", written);
+            let kept = serde_json::to_value(&ask).unwrap();
+            assert_eq!(kept["written"], stored);
+            assert_eq!(serde_json::from_value::<MentionAsk>(kept).unwrap(), ask);
+        }
     }
 
     #[test]

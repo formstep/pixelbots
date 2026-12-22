@@ -134,8 +134,26 @@ async fn a_bot_that_mentions_you_puts_it_in_waiting_once_and_goes_on() {
     );
     assert_eq!(ask.text, "@you, which export format do you want?");
 
-    // Its notice is about no run, so a client following the run reads on.
+    // It says which message that is, and is of the same time.
     let said = history(&client, "all").await;
+    let asked: ApprovalInfo = client
+        .call(
+            method::APPROVAL_GET,
+            forge_proto::ApprovalParams {
+                factory: None,
+                id: *id,
+            },
+        )
+        .await
+        .expect("approval.get");
+    let message = said.iter().find(|m| m.text == ask.text).expect("said");
+    let written = forge_proto::Written::Message {
+        id: message.id.clone(),
+    };
+    assert_eq!(asked.written, Some(written));
+    assert_eq!(asked.created_at_ms, message.ts_ms);
+
+    // Its notice is about no run, so a client following the run reads on.
     let notice = said
         .iter()
         .find(|m| m.author == "forge" && m.text.contains("developer mentioned you"))
