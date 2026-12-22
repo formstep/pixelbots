@@ -279,12 +279,36 @@ async fn what_a_stopped_command_left_running_is_stopped_too() {
         .trim()
         .parse()
         .unwrap();
-    let gone = nix::sys::signal::kill(nix::unistd::Pid::from_raw(pid), None);
-    assert_eq!(
-        gone,
-        Err(nix::errno::Errno::ESRCH),
-        "the background sleep is gone"
-    );
+    assert!(gone(pid).await, "the background sleep is gone");
+}
+
+/// The command itself ends at SIGTERM and nothing holds its output, so
+/// nothing else tells that a process it started goes on.
+#[tokio::test]
+async fn what_a_stopped_command_left_running_is_killed_if_it_ignores_sigterm() {
+    let f = fixture();
+    let line = "sh -c '(trap \"\" TERM; while :; do sleep 1; done) > /dev/null 2>&1 & \
+                echo $! > bg.pid; wait'";
+    let done = run_in(&f, line, Duration::from_secs(1)).await;
+    assert_eq!(done.ending, Ending::TimedOut(Duration::from_secs(1)));
+    let pid = std::fs::read_to_string(f.root.join("bg.pid")).unwrap();
+    assert!(gone(pid.trim().parse().unwrap()).await, "it was killed");
+}
+
+/// Whether process `pid` is gone, or is once it's reaped, which isn't
+/// forged's to do for a process that isn't its child. Killed if it isn't.
+async fn gone(pid: i32) -> bool {
+    let pid = nix::unistd::Pid::from_raw(pid);
+    for _ in 0..40 {
+        if nix::sys::signal::kill(pid, None) == Err(nix::errno::Errno::ESRCH) {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    if pid.as_raw() > 1 {
+        let _ = nix::sys::signal::kill(pid, Signal::SIGKILL);
+    }
+    false
 }
 
 #[tokio::test]
@@ -303,19 +327,8 @@ async fn output_held_open_by_an_escaped_process_is_closed_under_it() {
         "{:?}",
         started.elapsed()
     );
-    let pid: i32 = std::fs::read_to_string(f.root.join("escaped.pid"))
-        .unwrap()
-        .trim()
-        .parse()
-        .unwrap();
-    let pid = nix::unistd::Pid::from_raw(pid);
-    let gone = (0..40).any(|_| {
-        std::thread::sleep(Duration::from_millis(50));
-        nix::sys::signal::kill(pid, None) == Err(nix::errno::Errno::ESRCH)
-    });
-    if !gone {
-        let _ = nix::sys::signal::kill(pid, Signal::SIGKILL);
-    }
+    let pid = std::fs::read_to_string(f.root.join("escaped.pid")).unwrap();
+    let gone = gone(pid.trim().parse().unwrap()).await;
     assert!(gone, "its writes fail once the output is closed");
 }
 

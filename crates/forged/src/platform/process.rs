@@ -62,6 +62,13 @@ pub fn signal_group(pgid: u32, signal: Signal) -> Result<(), GroupError> {
     Ok(())
 }
 
+/// Whether a process still runs in the group of a command forged started;
+/// one that has ended and waits to be reaped doesn't.
+pub fn group_runs(pgid: u32) -> bool {
+    let raw = i32::try_from(pgid).unwrap_or_default();
+    raw > 1 && killpg(Pid::from_raw(raw), None).is_ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -86,6 +93,9 @@ mod tests {
             signal_group(own, Signal::SIGTERM),
             Err(GroupError::Own(own))
         );
+        for none in [0, 1, u32::MAX] {
+            assert!(!group_runs(none), "{none}");
+        }
     }
 
     #[test]
@@ -95,9 +105,11 @@ mod tests {
             .process_group(0)
             .spawn()
             .unwrap();
+        assert!(group_runs(child.id()));
         signal_group(child.id(), Signal::SIGKILL).unwrap();
         let status = child.wait().unwrap();
         assert!(!status.success());
+        assert!(!group_runs(child.id()));
         // Gone now: signalling it again is fine.
         signal_group(child.id(), Signal::SIGKILL).unwrap();
     }
