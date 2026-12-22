@@ -20,7 +20,7 @@ pub use fetch::Fetch;
 pub use refname::RefName;
 use refusals::{
     loses_unrecoverably, may_touch_forge_refs, names_outside, pushes_to_itself, ref_not_ascii,
-    refused_command,
+    refused_command, strategy_not_gits,
 };
 pub use saved::Saved;
 
@@ -307,6 +307,9 @@ pub fn classify(argv: &[String]) -> Result<GitCommand, GitRefusal> {
     }
     if let Some(form) = loses_unrecoverably(sub, &given) {
         return Err(GitRefusal::Unrecoverable(form));
+    }
+    if let Some(form) = strategy_not_gits(sub, &given) {
+        return Err(GitRefusal::RunsPrograms(form));
     }
     let Some(found) = found else {
         return Err(GitRefusal::Unknown(sub.into()));
