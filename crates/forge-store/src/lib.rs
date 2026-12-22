@@ -351,14 +351,21 @@ mod tests {
         assert_eq!(next, 2, "the refused parts' numbers are taken back");
     }
 
+    /// A factory's `forge.db` as this build makes it, closed in the
+    /// journal mode given.
+    fn database(path: &Path, journal_mode: &str) -> Connection {
+        let mut conn = Connection::open(path).unwrap();
+        migrations::migrate(&mut conn, &backups::folder(path)).unwrap();
+        conn.pragma_update(None, "journal_mode", journal_mode)
+            .unwrap();
+        conn
+    }
+
     /// A factory's `forge.db` once a newer Forge has upgraded it: this
     /// build's, one schema on, in the journal mode it left it in.
     fn upgraded_by_a_newer_forge(path: &Path, journal_mode: &str) {
-        let mut conn = Connection::open(path).unwrap();
-        migrations::migrate(&mut conn, &backups::folder(path)).unwrap();
-        conn.pragma_update(None, "user_version", SCHEMA_VERSION + 1)
-            .unwrap();
-        conn.pragma_update(None, "journal_mode", journal_mode)
+        database(path, journal_mode)
+            .pragma_update(None, "user_version", SCHEMA_VERSION + 1)
             .unwrap();
     }
 
@@ -404,11 +411,11 @@ mod tests {
     fn a_database_cut_short_is_refused() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("forge.db");
-        upgraded_by_a_newer_forge(&path, "DELETE");
+        drop(database(&path, "DELETE"));
         let whole = std::fs::read(&path).unwrap();
         std::fs::write(&path, &whole[..whole.len() / 2]).unwrap();
-        let refused = Store::open(&path).unwrap_err();
-        assert!(matches!(refused, StoreError::Sqlite(_)), "{refused:?}");
+        let refused = Store::open(&path).unwrap_err().to_string();
+        assert!(refused.contains("malformed"), "{refused}");
     }
 
     #[tokio::test]
