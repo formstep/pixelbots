@@ -318,8 +318,6 @@ impl Workspace {
     }
 }
 
-/// Where an existing path really is, as the kernel names it (with the case
-/// stored on disk, which a path string may not have).
 /// The repository whose work tree holds the folder `at`, a project or a
 /// part of one: its top and its git folders, all yours, wherever they are
 /// (a temporary folder the sandbox could otherwise write). A hook or a ref
@@ -334,6 +332,8 @@ fn repository_of(at: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
+/// Where an existing path really is, as the kernel names it (with the case
+/// stored on disk, which a path string may not have).
 fn real_dir(path: &Path) -> io::Result<PathBuf> {
     realpath::of(&realpath::open_read(&path.canonicalize()?)?)
 }
