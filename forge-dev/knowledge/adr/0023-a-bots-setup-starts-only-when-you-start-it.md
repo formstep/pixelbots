@@ -1,8 +1,8 @@
 # 23. A bot's setup starts only when you start it
 
-Date: 2026-12-19 · Status: proposed (M6); fills in what spec §6.3 leaves open, and adds a way
-for forged to start a run and a tool, so Onur's to accept or change. Onur chose, on
-2026-12-19, that a setup spans its runs until the bot says it's done (`finish_setup`).
+Date: 2026-12-19 · Status: accepted for 0.x, may change (Onur, 2026-12-22, with `candidate/0.1`).
+Onur chose, on 2026-12-19, that a setup spans its runs until the bot says it's done
+(`finish_setup`).
 
 ## Context
 

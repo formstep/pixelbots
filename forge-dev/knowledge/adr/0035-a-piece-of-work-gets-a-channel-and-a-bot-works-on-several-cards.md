@@ -1,6 +1,6 @@
 # 35. A piece of work gets a channel, and one bot works on several cards at once
 
-Date: 2026-12-21 · Status: proposed; Onur's to accept
+Date: 2026-12-21 · Status: accepted for 0.x, may change (Onur, 2026-12-22, with `candidate/0.1`)
 
 ## Context
 

@@ -1,6 +1,6 @@
 # 34. No program gets a connection that isn't its own
 
-Date: 2026-12-20 · Status: proposed; Onur's to accept
+Date: 2026-12-20 · Status: accepted for 0.x, may change (Onur, 2026-12-22, with `candidate/0.1`)
 
 ## Context
 

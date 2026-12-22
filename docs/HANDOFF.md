@@ -25,34 +25,25 @@ automations and workflows are files in a Git repository called a *factory*.
 
 ## 2. Pick up here (2026-12-22)
 
-**Branches.** Each is stacked on the one before it. Nothing past `main` is merged, and every
-merge into `main` is Onur's.
+**Branches.** `main` is Forge as Onur accepted it on 2026-12-22 (his yes to `candidate/0.1`): M0 to
+M4, M5 up to the pull request, M6, and what forge-dev's bots built since 2026-12-19. It's his local
+`main`: GitHub has M0 to M3 only, and pushing is his to ask for. Every merge into `main` stays his.
 
-- `main` (495f76c, also on GitHub): M0 to M3.
-- `draft/m4-3`: M4. Reviewed; waits for Onur's `git merge --squash` (it changes the sandbox and
-  the git safety net).
-- `draft/m5`: M5's workflow engine and build-feature, up to the pull request.
-- `draft/m6`: M6, plus everything forge-dev's bots built since 2026-12-19. **Work goes on
-  here**, in the worktree `.claude/worktrees/m4` (named before the branch moved).
-- `candidate/0.1`: `draft/m6` plus `feat/bot-search-edit`, checked: the commit proposed as "Forge,
-  ready for daily use" (below). Work doesn't go on here; it's made again from the two. Checked:
-  `scripts/check.sh` passed at `a117394` (2026-12-22, 2321 tests); what's on the branch after it is
-  only words in `docs/`.
+- `draft/m6`: **work goes on here**, in the worktree `.claude/worktrees/m4` (named before the branch
+  moved). It started again from `main` on 2026-12-22, bots' search and edit tools included.
 - `draft/m7`: M7 so far (a Sentry error opens an incident), in `.claude/worktrees/m7`. It merges
   `draft/m6` now and then (last at 3ff1316) and keeps M7's entries in its own copies of this file
   and PROGRESS.md: in a conflict on them, take `draft/m6`'s and add M7's entries back.
-- Apart, for Onur's review: `feat/bot-search-edit` (bots' `search_files` and `edit_file`, ADR
-  12) and `feat/unshared-descriptors` (ADR 34's lock, also on `draft/m6` as 28e129e).
-  `feat/budgets-skip-cached` and `fix/inherited-descriptors` are merged, with his yes of 2026-12-22.
+- In `main` already, kept until Onur says to delete them: `draft/m4-3`, `draft/m5`, `candidate/0.1`,
+  `feat/bot-search-edit`, `feat/budgets-skip-cached`, `fix/inherited-descriptors`. And
+  `feat/unshared-descriptors`, whose change is in as 28e129e.
 - Set aside: `feat/update-form` (words for `/update` in the TUI, one work-in-progress commit).
-
-A change Onur asks for lands on the lowest branch it belongs to and is merged forward.
 
 **Forge building Forge.** With Onur's OK (no token cap since 2026-12-19), forge-dev's bots run
 in the real Claude Code on cards from forge-dev's board, in a Forge apart from his:
 `/Users/onur/git/forge-dogfood`. `source env.sh` there first. `bin/` is its release build,
 `forge/` the clone the bots work in (branch `dogfood-run`: `draft/m6` plus
-`feat/bot-search-edit`), `DOGFOOD-LOG.md` the operator's log, newest last. Tell Onur before
+its own model line in `forge.toml`), `DOGFOOD-LOG.md` the operator's log, newest last. Tell Onur before
 bots start, and keep their TUI open in a tab of the Claude app's Terminal panel.
 
 The loop, per card:
@@ -76,16 +67,15 @@ The loop, per card:
 **Is it ready?** Onur's goal of 2026-12-22: go on until Forge is ready for production, and let a
 Fable agent decide. The judge set the bar at "0.x, ready for Onur's daily use": built from source,
 forged as the login item, bots in the real Claude Code, and README's "Where it stands" saying what
-that is and isn't for. Its verdict on `candidate/0.1`: ready except for Onur's items, the first entry
-under "Needs you" in PROGRESS.md. Once he's done them, ask it, or another Fable agent, to say so.
+that is and isn't for. Its verdict: ready except for Onur's items. He has accepted the commit and
+decided on budgets; left is his trying the installed Forge once, the first entry under "Needs you" in
+PROGRESS.md. After it, ask the judge, or another Fable agent, for the last word.
 
-Now: no bot works, and the next cards wait for a word to Onur. The bots run on Opus 5.6. Cards that
-change the protocol wait for Onur's review though they're on `draft/m6`: #68 (a mention's message
-stands once), #69 (`/remove-channel`), #74 (the default project) and #81 (a Claude Code that never
-starts). So does ask 313 (#74's spec words). In Backlog: #19 and #20 are Onur's; #82 is a result
-above a long list in Settings; #83 has bots search with `search_files`, not `grep`; #85 keeps `esc`
-in Waiting's footer. Ask 256 (designer's #78, an easier-to-read chat) was only marked seen: which
-of its six screens become cards is Onur's to say.
+Now: no bot works, and the next cards wait for a word to Onur. The bots run on Opus 5.6. Ask 313
+(#74's spec words) waits for Onur. In Backlog: #19 and #20 are Onur's; #82 is a result above a long
+list in Settings; #83 has bots search with `search_files`, not `grep`; #85 keeps `esc` in Waiting's
+footer. Ask 256 (designer's #78, an easier-to-read chat) was only marked seen: which of its six
+screens become cards is Onur's to say.
 
 The TUI's look is the operator's, not the bots': Onur asked for it on 2026-12-21, after OpenCode, and
 it's on `draft/m6` from bb0d4ec on. `scripts/tui_pages.sh` draws every screen from the tests'
@@ -93,10 +83,10 @@ fixtures; DESIGN.md has the rules (one margin, solid lines, one lit bar). Design
 all of it; its last two changes to the board's boxes are in.
 
 A new build for the dogfood: merge `draft/m6` into `dogfood-run` and build there, never from
-`draft/m6`, which lacks the bots' search and edit tools. Then, with `env.sh` sourced (without it
-`forge` would talk to Onur's own Forge) and no run active,
-`operator-scripts/swap.sh <dogfood> <clone>/target/release <name>` copies `home/`, puts both files in
-`bin/` and restarts `forged`. Next to do: `dogfood-run` is built with `candidate/0.1`'s code, and waits for that.
+`draft/m6`, which lacks its model line. Then, with `env.sh` sourced (without it `forge` would talk
+to Onur's own Forge) and no run active, `operator-scripts/swap.sh <dogfood> <clone>/target/release
+<name>` copies `home/`, puts both files in `bin/` and restarts `forged`. Next to do: `dogfood-run`
+is built with the accepted code, and waits for that.
 
 Traps:
 

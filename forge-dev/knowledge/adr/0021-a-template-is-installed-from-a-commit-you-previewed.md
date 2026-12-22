@@ -1,7 +1,6 @@
 # 21. A template is installed from a commit you previewed
 
-Date: 2026-12-19 · Status: proposed (M6); fills in what spec §13.2 and the end of Appendix B
-leave open, and installs files that decide what bots may do, so Onur's to accept or change
+Date: 2026-12-19 · Status: accepted for 0.x, may change (Onur, 2026-12-22, with `candidate/0.1`)
 
 ## Context
 

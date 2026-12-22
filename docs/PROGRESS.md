@@ -107,8 +107,8 @@ Closed after the thermo-nuclear review and its re-reads; what they left is under
 
 ## M4: Automations and worktrees (spec §9.1, §7.1, §8.6)
 
-Built on `draft/m4-3`, not merged: the squash into `main` is Onur's (it changes the sandbox and
-the git safety net).
+Merged into `main` on 2026-12-22, with M5 and M6 as far as they are, once Onur accepted
+`candidate/0.1`.
 
 - [ ] Automation files, all v1 triggers, guards, circuit breaker, kill switch, automation host,
   catch-up after sleep, local switches. Built and tested (`automation.rs`, the breaker, the
@@ -131,7 +131,7 @@ the git safety net).
 
 ## M5: Workflows and build-feature (spec §9.2, §9.3, Appendix B)
 
-On `draft/m5`, stacked on `draft/m4-3`. Each part rests on a proposed ADR (under "Needs you").
+On `main`. Each part rests on an ADR accepted for 0.x, which may change.
 
 - [x] Which run moved a ref (ADR 13): forged lists the refs around every command line that can
   move them (`run_moves`, migration 30); a commit or pull request event is caused by the run
@@ -170,7 +170,7 @@ On `draft/m5`, stacked on `draft/m4-3`. Each part rests on a proposed ADR (under
 
 ## M6: First launch, setup, templates, retro (spec §13, §6.3, §5.4)
 
-On `draft/m6`, stacked on `draft/m5`.
+On `main`.
 
 - [x] First launch interview and bot suggestions from the `starter` template (ADR 22):
   `starter.suggest` reads your project only once you say yes, within bounds
@@ -755,23 +755,23 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 - **Is Forge "ready"? What only you can do or decide** (your goal of 2026-12-22). The judge you
   asked for, a Fable agent, measures it against "0.x, ready for your daily use": built from source,
   forged as your login item, bots in the real Claude Code. Version 1.0 as the spec has it (M7, M8, a
-  signed release) is far off. **Its verdict on `candidate/0.1`: ready except for your items.** Two are
-  left, and both stand in the way:
-  1. **Try the installed Forge once** (about 20 minutes). Tests and trials here never touched your
+  signed release) is far off. **Its verdict on `candidate/0.1`: ready except for your items.** One is
+  left, and it stands in the way:
+  - **Try the installed Forge once** (about 20 minutes). Tests and trials here never touched your
      login item, Keychain or data, so nobody has seen these work: `scripts/install.sh` with the login
      item (tried only without it, from `main`'s build to this one and back); `kill -9` forged and see
      launchd bring it back; log out and in; `forge daemon stop`, then `forge`; a secret set and
      deleted, looked up in Keychain Access; the script again after a change, to see whether macOS
      asks about the Keychain; `scripts/install.sh --back`; a notification of an ask; one real run.
-  2. **Say which commit is Forge.** It holds changes to the code that limits bots, which only you
-     accept. *Recommended:* take `candidate/0.1`: `draft/m4-3`, `draft/m5`, `draft/m6` and
-     `feat/bot-search-edit` (ADR 12) in one, with ADRs 10, 13 to 26 and 33 to 35 marked "accepted for
-     0.x, may change". HANDOFF §2 names the commit that passed `scripts/check.sh`.
 
-  On 2026-12-22 you said to merge the two branches that waited for a yes, and both are on
-  `draft/m6`: budgets don't count what a run reads again from the cache
-  (`feat/budgets-skip-cached`), and forged closes what it's handed when it starts
-  (`fix/inherited-descriptors`).
+  On 2026-12-22 you said yes to accepting `candidate/0.1` as Forge, its changes to the code that
+  limits bots included, and to merging it into your local `main`; before that, to merging
+  `feat/budgets-skip-cached` (budgets don't count what a run reads again from the cache) and
+  `fix/inherited-descriptors` (forged closes what it's handed when it starts). So **what's below "for
+  your review" or "accept, or say what to change" and is built no longer waits**: ADRs 10, 12 to 26
+  and 33 to 35 are "accepted for 0.x, may change". The entries stay for the questions in them, and
+  say what to look at if you want one changed. What isn't built, and words for the spec, still wait
+  for you.
 - **A stopped command's leftovers are killed, for your review** (`7cf3a69`; the command runner). A
   command that was cancelled or ran out of time could leave a process running, if the command
   itself ended at SIGTERM and what it had started ignored it and held no output. Forge now waits
@@ -999,12 +999,10 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   stop in that gap still fails as before. Only the fake `claude` has been tried. *Recommended:*
   try it with the next live test you allow.
 
-- **Merge M4** (`draft/m4-3`, `git merge --squash`; never auto-merged: it changes the sandbox
-  and the git safety net). The review's fixes are in and the gate is clean at 37cfbb4; what it
-  left is under "From the M4 review" in the follow-ups. Say whether what M4 leaves goes
-  where its boxes propose: which run made a commit and one worktree per workflow run to M5
-  (built on `draft/m5`), `error_source` events to M7 (whose Sentry source is started on
-  `draft/m7`).
+- **M4 is merged** (2026-12-22). What its review left is under "From the M4 review" in the
+  follow-ups. Say whether what M4 leaves goes where its boxes propose: which run made a commit and
+  one worktree per workflow run to M5 (built), `error_source` events to M7 (whose Sentry source is
+  started on `draft/m7`).
 
 - **ADR 13: which run moved a ref is observed, not read from trailers** (M5, `draft/m5`;
   accept, or say what to change). It changes the git safety net. Three things in it are yours
@@ -1515,8 +1513,8 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   with `forge project link`"). Say if the factory's own board should open by name, or not be
   listed once a project is linked.
 
-- **Bots search and edit files** (ADR 12, branch `feat/bot-search-edit`, off `main`; accept
-  or say otherwise, and merge it yourself: it changes what bots may do). `search_files` is a
+- **Bots search and edit files** (ADR 12, accepted with
+  `candidate/0.1`: it changes what bots may do). `search_files` is a
   `grep -rn` under the `read` permission: each file is opened as `read_file` opens it, the
   pattern sees the text with secrets removed, and what a `.gitignore` names without wildcards
   is skipped. `edit_file` replaces exact text under `write`, asks as a write does, and refuses
