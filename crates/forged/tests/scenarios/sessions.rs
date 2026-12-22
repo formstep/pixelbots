@@ -320,14 +320,24 @@ async fn a_session_token_reaches_its_own_tools_and_nothing_else() {
     // Once the session is over, its token is nothing.
     resolve(&client, ask, GrantScope::Once, None).await.unwrap();
     event(&mut notes, "run.completed", "run:1").await;
-    let after = session.call(method::TOOL_LIST, Value::Null).await;
-    assert_eq!(
-        refused(&after),
-        (
-            code::FORBIDDEN,
-            "this session has ended; its tools can't be called"
-        )
-    );
+    let closed = "this session has ended; its tools can't be called";
+    let refuses = async {
+        // It's closed a moment after the run has completed, and refuses
+        // with fewer words until then.
+        loop {
+            let after = session.call(method::TOOL_LIST, Value::Null).await;
+            let (code, why) = refused(&after);
+            assert_eq!(code, code::FORBIDDEN, "{after}");
+            if why == closed {
+                break;
+            }
+            assert_eq!(why, "this session has ended");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(10), refuses)
+        .await
+        .expect("the session is closed");
     let mut late = Raw::connect(d.socket()).await;
     assert_eq!(refused(&late.hello(Some(&token)).await), NOT_A_SESSION);
     assert!(!dir.join("mcp.json").exists(), "its config is gone");
