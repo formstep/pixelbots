@@ -9,7 +9,8 @@ use super::{GitRefusal, RefName};
 /// merge and diff tools, `submodule foreach` and `bisect run`, `view` and
 /// `visualize` run other programs; `maintenance register` and `start`
 /// write your git config and schedule git with launchd, outside the
-/// project.
+/// project. What a bisect does is its first word that isn't an option (git
+/// refuses an option before it): `view` after it is a branch or a path.
 pub(super) fn refused_command(sub: &str, rest: &[&str]) -> Option<GitRefusal> {
     if matches!(
         sub,
@@ -18,7 +19,8 @@ pub(super) fn refused_command(sub: &str, rest: &[&str]) -> Option<GitRefusal> {
         || (sub == "bisect"
             && rest
                 .iter()
-                .any(|w| matches!(*w, "run" | "view" | "visualize")))
+                .find(|w| !w.starts_with('-'))
+                .is_some_and(|w| matches!(*w, "run" | "view" | "visualize")))
     {
         return Some(GitRefusal::RunsPrograms(sub.into()));
     }
@@ -311,7 +313,9 @@ mod tests {
     }
 
     /// `git bisect view` starts another program, as `bisect run` does,
-    /// under either of its names and whatever follows.
+    /// under either of its names and whatever follows. git takes what to do
+    /// from the first word alone: after it, the same word is a branch or a
+    /// path.
     #[test]
     fn refuses_bisect_where_it_starts_a_program() {
         for cmd in [
@@ -320,6 +324,14 @@ mod tests {
             "git bisect view --stat",
             "git bisect visualize status",
             "git-bisect view",
+            "git bisect run make",
+            "git bisect run",
+            "git-bisect run make",
+            // git refuses these itself: an option or `--` comes before.
+            "git bisect -- view",
+            "git bisect --quiet view",
+            "git bisect --no-checkout run make",
+            "git bisect -- run make",
         ] {
             assert_eq!(
                 git(cmd),
@@ -335,6 +347,11 @@ mod tests {
             "git bisect skip",
             "git bisect log",
             "git bisect reset",
+            "git bisect start HEAD v1 -- view",
+            "git bisect start HEAD v1 -- src run visualize",
+            "git bisect good view",
+            "git bisect bad run",
+            "git bisect reset visualize",
         ] {
             assert_eq!(action(cmd), GitAction::Write, "{cmd}");
         }
