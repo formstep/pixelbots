@@ -352,7 +352,7 @@ impl Agent {
                     env,
                     sandbox,
                     timeout: std::time::Duration::from_millis(self.budget.limits.tool_timeout_ms),
-                    stop: self.control.token.clone(),
+                    stop: self.control.stopping().clone(),
                     hooks: go.hooks,
                     snapshot_prefix: format!("{}-{step}", self.run.id),
                     secrets: self.secrets().await,
@@ -402,7 +402,7 @@ impl Agent {
             tainted,
             secrets: &secrets,
             limit: std::time::Duration::from_millis(self.budget.limits.tool_timeout_ms),
-            stop: &self.control.token,
+            stop: self.control.stopping(),
         };
         let done = self
             .daemon

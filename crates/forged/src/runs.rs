@@ -8,6 +8,7 @@
 mod agent;
 pub mod budgets;
 pub mod claude;
+mod control;
 mod conversation;
 mod journal;
 pub mod opening;
@@ -23,6 +24,7 @@ use crate::tools::FileMemory;
 use crate::workspace::Workspace;
 use crate::worktrees;
 use agent::{Agent, End};
+pub use control::{RunControl, StopKind};
 use forge_core::approval::{Resolution, YesNo};
 use forge_core::authz::Authorization;
 use forge_core::board::Who;
@@ -34,109 +36,7 @@ use forge_store::runs::{NewRun, Run};
 use forge_store::{StoreError, Tx, approvals, cards, file_changes, messages, runs, steps};
 use slots::Slots;
 use std::path::Path;
-use std::sync::{Arc, Mutex};
-use tokio_util::sync::CancellationToken;
-
-/// Why a live run was told to stop.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum StopKind {
-    /// You cancelled it.
-    Cancel,
-    /// forged is shutting down cleanly; the run resumes on the next start.
-    Suspend,
-}
-
-/// Whether a live run takes your answers itself: while its session makes
-/// a call, an ask or a budget holds the call open, and your answer goes to
-/// the run instead of starting it again.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-enum Answers {
-    /// The run isn't taking a call: an answer starts it again.
-    #[default]
-    Off,
-    /// The run is taking a call and takes the answer to any ask it makes.
-    Taken,
-    /// An answer was handed over and not yet picked up.
-    Given,
-}
-
-/// The handle the host keeps for each live run.
-#[derive(Debug, Default)]
-pub struct RunControl {
-    token: CancellationToken,
-    kind: Mutex<Option<StopKind>>,
-    answers: Mutex<Answers>,
-    answered: tokio::sync::Notify,
-}
-
-impl RunControl {
-    /// From now on, until [`RunControl::close`], your answers go to the
-    /// run. Set before an ask can exist, so no answer misses the run.
-    fn take_answers(&self) {
-        *self.answers() = Answers::Taken;
-    }
-
-    /// Answers start the run again from now on; true if one was handed
-    /// over and not picked up, which the run must then act on itself.
-    fn close(&self) -> bool {
-        std::mem::take(&mut *self.answers()) == Answers::Given
-    }
-
-    /// Hand your answer to the run if it takes answers itself; false if it
-    /// doesn't, so a new task must take the run on.
-    pub fn deliver(&self) -> bool {
-        let mut answers = self.answers();
-        if *answers == Answers::Taken {
-            *answers = Answers::Given;
-            self.answered.notify_one();
-            return true;
-        }
-        false
-    }
-
-    /// Wait for an answer and pick it up; the run still takes the next.
-    async fn answer(&self) {
-        loop {
-            let given = self.answered.notified();
-            {
-                let mut answers = self.answers();
-                if *answers == Answers::Given {
-                    *answers = Answers::Taken;
-                    return;
-                }
-            }
-            given.await;
-        }
-    }
-
-    fn answers(&self) -> std::sync::MutexGuard<'_, Answers> {
-        self.answers.lock().expect("run control lock poisoned")
-    }
-
-    /// Ask the run to stop; the first reason given wins.
-    pub fn stop(&self, kind: StopKind) {
-        self.kind
-            .lock()
-            .expect("run control lock poisoned")
-            .get_or_insert(kind);
-        self.token.cancel();
-    }
-
-    fn stop_kind(&self) -> StopKind {
-        self.kind
-            .lock()
-            .expect("run control lock poisoned")
-            .unwrap_or(StopKind::Cancel)
-    }
-
-    fn is_stopped(&self) -> bool {
-        self.token.is_cancelled()
-    }
-
-    async fn cancelled(&self) {
-        self.token.cancelled().await;
-    }
-}
+use std::sync::Arc;
 
 /// A request to start a bot in a channel.
 #[derive(Debug, Clone, Copy)]
