@@ -83,14 +83,17 @@ over the page for warnings and forms (6aa6495, e3a4b8f, 5c88bda), the six change
 for when it checked them (card #80; d02884c), and the board's `a`, `@` and `e` in it, from its sketch
 (run #119; 1e6512e, f1dbabc). Left to do, in order:
 
-1. Restart the dogfood on the new build, with Onur's OK. Merge `draft/m6` into `dogfood-run` in the
-   clone and build the release there, never from `draft/m6`, which lacks the bots' search and edit
-   tools. `operator-scripts/swap.sh <dogfood> <clone>/target/release <name>` copies `home/`, puts
+1. Restart the dogfood on the new build, with Onur's OK. 9ec1a28 is built in the clone's
+   `target/release`. If `draft/m6` moves on first, merge it into `dogfood-run` and build there, never
+   from `draft/m6`, which lacks the bots' search and edit tools. `operator-scripts/swap.sh <dogfood> <clone>/target/release <name>` copies `home/`, puts
    both files in `bin/` and restarts `forged`. It refuses while a run is active, and without
    `env.sh` sourced, since `forge` would then talk to Onur's own Forge.
 2. Then move #74 to Done, which starts #68 (a mention leaves the chat once seen; the protocol too),
    and #79 with it.
 3. Have designer check the board's three boxes (card #80), then #80 to Done.
+
+`scripts/check.sh` last passed on 88e0e3f (2208 tests), and on the dogfood's merge of it, 9ec1a28
+(2248). After it: docs.
 
 Traps:
 
