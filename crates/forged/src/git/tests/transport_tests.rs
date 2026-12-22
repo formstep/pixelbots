@@ -2,7 +2,7 @@
 //! that no address starts a program the command didn't name.
 
 use super::super::*;
-use super::run_git;
+use super::{run_as_a_bot, run_git};
 
 /// A repository with a commit on `main`, and beside it a `bin` on the PATH
 /// given back, where `git-remote-x` is and one for each transport Forge
@@ -24,22 +24,9 @@ fn with_helper(dir: &Path) -> (PathBuf, Vec<(String, String)>, PathBuf) {
     (repo, vec![("PATH".to_string(), path)], ran)
 }
 
-/// Run git as a bot's command does: with the environment [`safe_env`]
-/// gives it, its `PATH` as it is. What git wrote, or what it says if it
-/// fails.
+/// Run the system's git as a bot's command does ([`run_as_a_bot`]).
 fn as_a_bot(repo: &Path, env: &[(String, String)], args: &[&str]) -> Result<String, String> {
-    let out = std::process::Command::new("/usr/bin/git")
-        .args(args)
-        .current_dir(repo)
-        .env_clear()
-        .envs(env.iter().map(|(k, v)| (k, v)))
-        .stdin(Stdio::null())
-        .output()
-        .unwrap();
-    if out.status.success() {
-        return Ok(String::from_utf8_lossy(&out.stdout).trim().to_string());
-    }
-    Err(String::from_utf8_lossy(&out.stderr).into_owned())
+    run_as_a_bot("/usr/bin/git", repo, env, args)
 }
 
 /// Every way a git command takes an address that names the transport `x`.

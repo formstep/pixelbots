@@ -1,6 +1,40 @@
 use super::*;
 
+mod program_tests;
 mod transport_tests;
+
+/// Every git this Mac has: a bot's command runs the first on its `PATH`,
+/// which needn't be the system's.
+fn gits() -> Vec<&'static str> {
+    let known = ["/usr/bin/git", "/opt/homebrew/bin/git"];
+    known
+        .into_iter()
+        .filter(|git| Path::new(git).exists())
+        .collect()
+}
+
+/// Run `git` as a bot's command does: with the environment [`safe_env`]
+/// gives it, its `PATH` as it is. What git wrote, or what it says if it
+/// fails.
+fn run_as_a_bot(
+    git: &str,
+    repo: &Path,
+    env: &[(String, String)],
+    args: &[&str],
+) -> Result<String, String> {
+    let out = std::process::Command::new(git)
+        .args(args)
+        .current_dir(repo)
+        .env_clear()
+        .envs(env.iter().map(|(k, v)| (k, v)))
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    if out.status.success() {
+        return Ok(String::from_utf8_lossy(&out.stdout).trim().to_string());
+    }
+    Err(String::from_utf8_lossy(&out.stderr).into_owned())
+}
 
 fn value<'a>(env: &'a [(String, String)], key: &str) -> Option<&'a str> {
     let i = env

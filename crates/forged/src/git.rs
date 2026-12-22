@@ -193,6 +193,10 @@ pub async fn safe_env(cwd: &Path, env: &[(String, String)], hooks: Hooks) -> Vec
         ("GIT_PAGER", "cat"),
         ("GIT_EDITOR", ":"),
         ("GIT_SEQUENCE_EDITOR", ":"),
+        // No program between git and a `git://` server: of several
+        // `core.gitProxy` git goes by the first, so a setting forced after
+        // the config's can't say so.
+        ("GIT_PROXY_COMMAND", ""),
         // Whatever a config says of a transport, and whoever wrote it.
         ("GIT_ALLOW_PROTOCOL", transports.as_str()),
     ] {
