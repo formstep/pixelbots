@@ -95,6 +95,18 @@ const FORCED: &[(&str, &str)] = &[
 /// lists a key with its last part in lowercase.
 const DISARMED: &str = r"^((diff|filter|merge)\..+\.(command|textconv|clean|smudge|process|driver)|remote\..+\.(uploadpack|receivepack|prune|prunetags)|gc\.(.+\.)?(reflogexpire|reflogexpireunreachable)|hook\..+\.command)$";
 
+/// The transports git may use to reach another repository: the ones it
+/// speaks itself to a server. For any other name, in an address
+/// `<name>::<rest>` or `<name>://<rest>`, git starts a program
+/// `git-remote-<name>` from the `PATH`, which the command didn't name;
+/// `file` and `ext` are a repository on this Mac and a command.
+const TRANSPORTS: [&str; 4] = ["https", "ssh", "http", "git"];
+
+/// The config keys that say which transports git may use, for all
+/// (`protocol.allow`) or for one (`protocol.<name>.allow`). [`FORCED`]
+/// sets two of them, so a git that reads the config finds some.
+const TRANSPORT_KEYS: &str = r"^protocol\.(.+\.)?allow$";
+
 /// The environment for a bot's command: `env` without any `GIT_` variable
 /// it had, plus the forced settings (spec §8.6).
 pub async fn safe_env(cwd: &Path, env: &[(String, String)], hooks: Hooks) -> Vec<(String, String)> {
@@ -117,13 +129,25 @@ pub async fn safe_env(cwd: &Path, env: &[(String, String)], hooks: Hooks) -> Vec
         reading.push((format!("GIT_CONFIG_KEY_{i}"), (*key).to_string()));
         reading.push((format!("GIT_CONFIG_VALUE_{i}"), (*value).to_string()));
     }
-    for key in armed(cwd, &reading).await {
+    let set = in_config(cwd, &reading).await;
+    let transports = match &set {
+        Ok(set) => transports(set),
+        Err(why) => {
+            let at = cwd.display();
+            tracing::warn!(%at, error = %why, "git's config can't be read: no transport is let through");
+            String::new()
+        }
+    };
+    for (key, _) in set.iter().flatten() {
+        if key.starts_with("protocol.") {
+            continue;
+        }
         // A hook a config names (`hook.<name>.command`) is a hook: it runs
         // only where hooks do.
         if key.starts_with("hook.") && hooks != Hooks::Off {
             continue;
         }
-        config.extend(disarm(&key));
+        config.extend(disarm(key));
     }
     out.push(("GIT_CONFIG_COUNT".into(), config.len().to_string()));
     for (i, (key, value)) in config.into_iter().enumerate() {
@@ -135,27 +159,45 @@ pub async fn safe_env(cwd: &Path, env: &[(String, String)], hooks: Hooks) -> Vec
         ("GIT_PAGER", "cat"),
         ("GIT_EDITOR", ":"),
         ("GIT_SEQUENCE_EDITOR", ":"),
+        // Whatever a config says of a transport, and whoever wrote it.
+        ("GIT_ALLOW_PROTOCOL", transports.as_str()),
     ] {
         out.push((name.into(), value.into()));
     }
     out
 }
 
-/// The keys [`DISARMED`] covers that are set in the config git would read
-/// in `cwd`.
-async fn armed(cwd: &Path, env: &[(String, String)]) -> Vec<String> {
-    let listed = git(
-        cwd,
-        env,
-        &["config", "--null", "--name-only", "--get-regexp", DISARMED],
-    )
-    .await
-    .unwrap_or_default();
-    listed
-        .split('\0')
-        .filter(|k| !k.is_empty())
-        .map(String::from)
-        .collect()
+/// What the config git would read in `cwd` sets of the keys [`DISARMED`]
+/// and [`TRANSPORT_KEYS`] cover, each with its value, in git's order: the
+/// last of a key is the one git goes by. Or why it can't be read.
+async fn in_config(cwd: &Path, env: &[(String, String)]) -> Result<Vec<(String, String)>, String> {
+    let keys = format!("{DISARMED}|{TRANSPORT_KEYS}");
+    let listed = git_raw(cwd, env, &["config", "--null", "--get-regexp", &keys]).await?;
+    Ok(listed
+        .split(|b| *b == 0)
+        .filter(|entry| !entry.is_empty())
+        .map(|entry| {
+            // `<key>\n<value>`, or the key alone for a bare `key`.
+            let entry = String::from_utf8_lossy(entry);
+            let (key, value) = entry.split_once('\n').unwrap_or((&entry, ""));
+            (key.to_string(), value.to_string())
+        })
+        .collect())
+}
+
+/// `GIT_ALLOW_PROTOCOL` for a config that sets `set`: those of
+/// [`TRANSPORTS`] the config lets every git use, which is all of them
+/// unless it says otherwise. One it lets only a git you start yourself use
+/// (`user`) is left out: the variable can't say so, and a bot's isn't.
+fn transports(set: &[(String, String)]) -> String {
+    let said = |key: &str| set.iter().rev().find(|(k, _)| k == key).map(|(_, v)| v);
+    let allowed = |name: &&str| {
+        said(&format!("protocol.{name}.allow"))
+            .or_else(|| said("protocol.allow"))
+            .is_none_or(|policy| policy.eq_ignore_ascii_case("always"))
+    };
+    let allowed: Vec<&str> = TRANSPORTS.into_iter().filter(allowed).collect();
+    allowed.join(":")
 }
 
 /// What makes one key harmless: filters and external diffs do nothing, a
