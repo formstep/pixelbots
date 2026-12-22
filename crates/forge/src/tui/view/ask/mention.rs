@@ -12,7 +12,14 @@ use forge_proto::MentionAsk;
 use ratatui::style::{Modifier, Style};
 
 /// The mention's card, its message written at `at_ms` where it `stands`.
-pub(super) fn mention(card: &mut Card<'_>, m: &MentionAsk, stands: Stands<'_>, at_ms: i64) {
+/// What `o` `does` with that message is `None` where it would do nothing.
+pub(super) fn mention(
+    card: &mut Card<'_>,
+    m: &MentionAsk,
+    stands: Stands<'_>,
+    at_ms: i64,
+    does: Option<&str>,
+) {
     let t = card.t;
     let bot = clean(&m.bot);
     let place = place(&m.channel);
@@ -27,11 +34,16 @@ pub(super) fn mention(card: &mut Card<'_>, m: &MentionAsk, stands: Stands<'_>, a
     }
     let (muted, key) = (t.muted, t.muted.add_modifier(Modifier::BOLD));
     let at = clock(at_ms);
-    let (says, on);
+    let (says, on, shows);
     let note: &[(&str, Style)] = match stands {
         Stands::Message(_) => {
-            says = format!("Its message of {at} is above · ");
-            &[(&says, muted), ("o", key), (" shows it", muted)]
+            says = format!("Its message of {at} is above");
+            if let Some(does) = does {
+                shows = format!(" {does}");
+                &[(&says, muted), (" · ", muted), ("o", key), (&shows, muted)]
+            } else {
+                &[(&says, muted)]
+            }
         }
         Stands::OnCard(number) => {
             on = format!("#{number}");

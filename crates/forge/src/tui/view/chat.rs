@@ -12,7 +12,7 @@ mod message;
 mod shell;
 mod steps;
 
-use super::ask::{Room, card};
+use super::ask::{Room, Start, card_in_chat};
 use super::chrome::{branch, hrule};
 use super::field::{At, Shown};
 use super::first_launch;
@@ -23,6 +23,7 @@ use super::text::{tail_cut, wrap};
 use super::words::{HANG, link};
 use super::{MARGIN, Theme};
 use crate::tui::app::App;
+use crate::tui::mentions::{Stands, mention};
 use crate::tui::messages::{Place, Spot};
 use crate::tui::panes::sidebar_width;
 use crate::tui::spots::{Pane, Target};
@@ -93,6 +94,31 @@ pub(in crate::tui) fn first_place(app: &App, area: Rect) -> Place {
 pub(in crate::tui) fn scrolls(app: &App, area: Rect) -> bool {
     let (flow, height) = flow_in(app, area);
     flow.scrolls(height)
+}
+
+/// Whether the first row of message `id` is in view in a chat screen whose
+/// body is `area`.
+pub(in crate::tui) fn message_starts_in_view(app: &App, area: Rect, id: &str) -> bool {
+    let [_, _, main] = panes(app, area);
+    start_of(app, &Theme::plain(), main, id) == Start::InView
+}
+
+/// Where the first row of message `id` is in the open channel in `main`.
+/// It's decided with the longer of its card's two notes. The shorter one
+/// only makes the messages' pane taller, so what's in view stays in view.
+fn start_of(app: &App, t: &Theme, main: Rect, id: &str) -> Start {
+    let log = app.logs.get(&app.current);
+    let Some(spot) = log.and_then(|log| log.spot_of(id)) else {
+        return Start::OutOfView;
+    };
+    let parts = Parts::with_note(app, t, main, Start::OutOfView);
+    let flow = message_rows(app, t, parts.body.width);
+    let height = usize::from(parts.messages.height);
+    if flow.starts_in_view(&spot, app.chat_place(), height) {
+        Start::InView
+    } else {
+        Start::OutOfView
+    }
 }
 
 /// The chat's place without blank rows above its first one, if it has any.
@@ -198,6 +224,16 @@ struct Parts {
 
 impl Parts {
     fn of(app: &App, t: &Theme, main: Rect) -> Self {
+        let start = match app.card().and_then(mention) {
+            Some((_, Stands::Message(id))) => start_of(app, t, main, id),
+            _ => Start::OutOfView,
+        };
+        Self::with_note(app, t, main, start)
+    }
+
+    /// The parts, with a mention's card saying what fits a message that
+    /// starts at `start`.
+    fn with_note(app: &App, t: &Theme, main: Rect, start: Start) -> Self {
         // Blank lines around the parts where the terminal is tall enough.
         let room = if main.height >= super::ROOMY {
             Room::Roomy
@@ -226,7 +262,7 @@ impl Parts {
             (None, Some(form)) => first_launch::window(form, body.width, most, t),
             (None, None) => app
                 .card()
-                .map(|a| card(app, a, t, inner.width, room, most))
+                .map(|a| card_in_chat(app, a, t, inner.width, room, most, start))
                 .unwrap_or_default()
                 .into(),
         };

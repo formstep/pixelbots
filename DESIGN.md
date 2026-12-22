@@ -157,9 +157,9 @@ panel, and its text is on the card's text edge. What Forge says about the box st
   and folder; the facts (`runs as you on this Mac`); the answers, each by its key, `e` too. `↑/↓`
   pick an answer, marked `›` and lit across the card, and `⏎` gives it. None is picked at first, so
   a `⏎` meant for something else answers nothing.
-- **Mention card:** the head, a muted line that says where its message is and that `o` shows it, then
-  `y` and `n`. The message itself stands once, as a message: in the chat where the bot wrote it, and
-  in Waiting drawn the same way above the card.
+- **Mention card:** the head, a muted line that says where its message is and what `o` does, while `o`
+  would do something, then `y` and `n`. The message itself stands once, as a message: in the chat
+  where the bot wrote it, and in Waiting drawn the same way above the card.
 - **Box over the page:** a panel for a warning or a command's form, at most 72 wide, 3 rows down. It
   stands in the chat's pane where that's at least 66 wide, else across the page, and its rows are
   blank to each side, so no cut words show beside it. Its text starts 3 cells in; `›` and `!` hang 2

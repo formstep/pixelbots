@@ -5,7 +5,7 @@
 use super::Theme;
 use super::text::{clock, tail_cut};
 use crate::tui::app::{App, Connection, Focus, Screen};
-use crate::tui::keys::{Hint, goes_first, hints};
+use crate::tui::keys::{Goes, Hint, goes, hints};
 use crate::tui::mentions::{Looking, Sought};
 use crate::tui::spots::Target;
 use forge::columns::wide;
@@ -211,7 +211,8 @@ pub(super) fn footer(frame: &mut Frame<'_>, app: &App, t: &Theme, rule: Rect, li
         width.saturating_sub(state + 2 * MARGIN + BETWEEN)
     };
     // Some keys can go before the state shrinks to a word; the rest can't.
-    let unsaid: Vec<&Hint> = hints.iter().filter(|hint| !goes_first(hint)).collect();
+    let stays = |hint: &&Hint| goes(hint) != Goes::First;
+    let unsaid: Vec<&Hint> = hints.iter().filter(stays).collect();
     let unsaid = needs(&unsaid);
     let needed = [
         (Words::Full, all),
@@ -328,15 +329,16 @@ fn hints_width(hints: &[&Hint]) -> usize {
 }
 
 /// The hints that fit in `room` columns, from the left: each key in the
-/// text color, what it does muted. If they don't all fit, the ones the
-/// composer names go first, then the last ones.
+/// text color, what it does muted. If they don't all fit, the ones said
+/// elsewhere go first, as [`goes`] has it, then the last ones.
 fn fit_hints(hints: &[Hint], room: usize, t: &Theme) -> Vec<Span<'static>> {
     let mut kept: Vec<&Hint> = hints.iter().collect();
-    while hints_width(&kept) > room {
-        let Some(spare) = kept.iter().rposition(|hint| goes_first(hint)) else {
-            break;
-        };
-        kept.remove(spare);
+    for when in [Goes::First, Goes::Next] {
+        while hints_width(&kept) > room
+            && let Some(spare) = kept.iter().rposition(|hint| goes(hint) == when)
+        {
+            kept.remove(spare);
+        }
     }
     let mut spans = Vec::new();
     let mut used = 0;

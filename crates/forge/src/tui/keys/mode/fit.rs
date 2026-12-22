@@ -136,7 +136,10 @@ fn panes(app: &App, height: u16) -> (Vec<Vec<String>>, String) {
         for (column, to) in dividers.iter().chain([&row.len()]).enumerate() {
             let cells = &row[from..*to];
             let panes = &mut columns[column];
-            if cells.iter().all(|c| c == "─") {
+            // A rule may have words on it; no other row reaches both edges
+            // of its pane with one.
+            let ends = [cells.first(), cells.last()];
+            if ends.iter().all(|c| c.is_some_and(|c| c == "─")) {
                 panes.push(Vec::new());
             } else {
                 let text = normal(&cells.concat());
@@ -290,6 +293,19 @@ fn at_80_by_24_no_screen_hides_something_without_saying_so() {
         }
     }
     assert!(wrong.is_empty(), "at 80×24:\n{}", wrong.join("\n"));
+}
+
+/// The rule above the composer says when there's more below: it still parts
+/// the messages from the composer, so a scrolled chat has the same panes.
+#[test]
+fn a_chat_scrolled_up_has_the_panes_it_had() {
+    let mut app = app(long_chat, false, SHORT);
+    let (before, _) = panes(&app, SHORT);
+    press(&mut app, KeyCode::PageUp);
+    let (after, _) = panes(&app, SHORT);
+    let text = crate::tui::view::tests::screen(&app, WIDTH, SHORT);
+    assert!(text.contains("↓ newer messages"), "{text}");
+    assert_eq!(after.len(), before.len(), "{text}");
 }
 
 /// Screens whose list has rows no key stops on, each with its keys on the

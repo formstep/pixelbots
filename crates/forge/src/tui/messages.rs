@@ -176,6 +176,12 @@ impl ChannelLog {
         self.loaded
     }
 
+    /// Where message `id` is found in the chat, if it's loaded.
+    pub fn spot_of(&self, id: &str) -> Option<Spot> {
+        let entry = self.entries.iter().find(|e| e.id.as_deref() == Some(id));
+        entry.and_then(Entry::spot)
+    }
+
     /// The channel's newest page. Read again after a reconnect, it says
     /// nothing new of what comes before the older pages already here.
     fn newest(&mut self, page: Page) {

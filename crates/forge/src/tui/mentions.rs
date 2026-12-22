@@ -4,7 +4,7 @@
 //! What the mention's card and Waiting say of it is the view's to draw.
 
 use super::app::{App, Effect, Focus, Screen};
-use super::messages::{Entry, Older, Place};
+use super::messages::{Older, Place};
 use super::view;
 use forge::mentions::mentions;
 use forge_proto::{ApprovalInfo, Ask, MentionAsk, Written};
@@ -103,13 +103,27 @@ impl App {
             .collect()
     }
 
+    /// Whether `o` does something for a mention whose words stand there. In
+    /// the chat it brings a message's first row into view, so there's no
+    /// such key while that row is.
+    pub(super) fn shows_more_of(&self, stands: Stands<'_>) -> bool {
+        match stands {
+            Stands::Message(id) => {
+                self.screen != Screen::Chat || !view::message_starts_in_view(self, id)
+            }
+            Stands::OnCard(_) => true,
+            Stands::InChannel | Stands::Unknown => false,
+        }
+    }
+
     /// `o` on ask `id`, a mention: its message at the top of its channel, or
     /// the card its comment is on. A second `o` ends looking for it.
     pub(super) fn show_mention(&mut self, id: u64) -> Vec<Effect> {
         let Some(ask) = self.asks.get(id) else {
             return Vec::new();
         };
-        let Some((mention, stands)) = mention(ask) else {
+        let mention = mention(ask).filter(|(_, stands)| self.shows_more_of(*stands));
+        let Some((mention, stands)) = mention else {
             return Vec::new();
         };
         let sought = match stands {
@@ -144,11 +158,7 @@ impl App {
         let Some(log) = self.logs.get(&self.current) else {
             return Vec::new();
         };
-        let found = log
-            .entries
-            .iter()
-            .find(|e| e.id.as_deref() == Some(&sought.message));
-        if let Some(spot) = found.and_then(Entry::spot) {
+        if let Some(spot) = log.spot_of(&sought.message) {
             self.sought = None;
             self.place = view::place_of(self, &spot);
             return Vec::new();
@@ -297,7 +307,48 @@ mod tests {
             assert!(footer(&app).starts_with(&looks));
             older(&mut app, Ok(page("all", 450, Some(51))));
             assert_on_top(&app, 22, size);
-            assert!(footer(&app).contains("o its message"), "the keys again");
+            assert!(footer(&app).starts_with("   ↑/↓ pick   "), "the keys again");
+        }
+    }
+
+    /// Wherever the chat is, the card and the footer name `o` while it does
+    /// something, and only then: it brings the message's head into view.
+    #[test]
+    fn o_is_offered_only_while_the_messages_head_is_out_of_view() {
+        // In 40 columns the longer of the card's notes takes two rows.
+        for size in [SMALL, SIZES[1], (60, 20), (40, 30)] {
+            let mut app = opened(40, size);
+            show(&mut app, vec![mention_in(22)]);
+            let mut offers = Vec::new();
+            loop {
+                let before = rows(&app, size);
+                let at = format!("{size:?}:\n{}", before.join("\n"));
+                let offered = hint_line(&app).contains("o its message");
+                let text = crate::tui::view::tests::flat(&before.join("\n"));
+                assert!(text.contains("is above"), "{at}");
+                assert_eq!(text.contains("above · o shows it"), offered, "{at}");
+                let said = before.iter().position(|row| row.ends_with("│ message 22"));
+                let whole = said.is_some_and(|row| before[row - 1].contains(" developer "));
+                assert!(!(offered && whole), "{at}");
+                assert!(offered || whole || said.is_none(), "{at}");
+                // The longer note decides: once the shorter one gives the
+                // chat its row back, a head in view has a row below it.
+                assert!(offered || whole || size.0 > 40, "{at}");
+
+                let place = app.place.clone();
+                assert_eq!(press(&mut app, KeyCode::Char('o')), [], "{at}");
+                assert_eq!(app.place != place, offered, "{at}");
+                assert!(!hint_line(&app).contains("o its message"), "{at}");
+                app.place = place.clone();
+                offers.push(offered);
+                app.scroll_chat(-1);
+                if app.place == place {
+                    break;
+                }
+            }
+            // Above the pane, in it, then below it.
+            offers.dedup();
+            assert_eq!(offers, [true, false, true], "{size:?}");
         }
     }
 
@@ -350,7 +401,8 @@ mod tests {
             let text = crate::tui::view::tests::flat(&screen(&app, size.0, size.1));
             let why = "⋯ older messages didn't load: forged closed the connection";
             assert!(text.contains(why), "{text}");
-            assert!(footer(&app).contains("o its message"), "it's over");
+            assert_eq!(app.looking(), None, "it's over");
+            assert!(hint_line(&app).contains("o its message"));
             assert_eq!(press(&mut app, KeyCode::Char('o')), asks(251));
         }
     }
@@ -368,7 +420,8 @@ mod tests {
         assert_eq!(chat(&app), before);
         // It's said until you do something else, which still does it.
         press(&mut app, KeyCode::Down);
-        assert!(footer(&app).contains("o its message"), "{}", footer(&app));
+        assert!(footer(&app).starts_with("   ↑/↓ pick   "), "the keys again");
+        assert!(hint_line(&app).contains("o its message"));
         press(&mut app, KeyCode::Char('o'));
         assert!(footer(&app).starts_with(&says), "asked again");
         app.scroll_chat(3);

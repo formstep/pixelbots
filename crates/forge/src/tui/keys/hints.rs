@@ -26,14 +26,32 @@ const FIRST_TO_GO: [&str; 5] = ["@", "/", "!", "alt+⏎", "↑"];
 /// leaves it out before the `esc` that closes the form.
 const NEXT: &str = "next";
 const TOP: &str = "top";
-/// What `pgup/pgdn` do under a mention's card, whose own keys stay.
+/// What `pgup/pgdn` do above a mention's card. Nothing else says that the
+/// chat scrolls, so Forge's state shrinks before this goes.
 const SCROLL: &str = "scroll";
+/// What `o` does on a mention: the card says it too.
+const ITS_MESSAGE: &str = "its message";
+const ITS_CARD: &str = "its card";
 
-/// Whether a narrow footer leaves the hint out first.
-pub fn goes_first((key, does): &Hint) -> bool {
-    FIRST_TO_GO.contains(&key.as_ref())
-        || key == "tab" && [NEXT, TOP].contains(&does.as_ref())
-        || key == "pgup/pgdn" && does == SCROLL
+/// When a footer too narrow for all its hints leaves one out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Goes {
+    /// Before Forge's state shrinks to a word.
+    First,
+    /// Once the state has.
+    Next,
+    /// After those, from the footer's end.
+    Last,
+}
+
+/// When a narrow footer leaves the hint out.
+pub fn goes((key, does): &Hint) -> Goes {
+    match (key.as_ref(), does.as_ref()) {
+        ("tab", NEXT | TOP) | ("o", ITS_MESSAGE | ITS_CARD) => Goes::First,
+        ("pgup/pgdn", SCROLL) => Goes::Next,
+        (key, _) if FIRST_TO_GO.contains(&key) => Goes::First,
+        _ => Goes::Last,
+    }
 }
 
 /// A key and what it does, as the footer shows them.
@@ -67,7 +85,7 @@ pub fn hints(app: &App) -> Vec<Hint> {
                     keys.extend(giving(app, card.id));
                 }
                 keys.extend(answers(&card.ask));
-                keys.extend(mention.and_then(|(_, stands)| showing(stands)));
+                keys.extend(mention.and_then(|(_, stands)| showing(app, stands)));
             }
             keys.extend(fixed(&[("esc", "later")]));
             keys
@@ -509,7 +527,7 @@ fn waiting(app: &App) -> Vec<Hint> {
         _ => None,
     };
     match mention {
-        Some((_, stands)) => keys.extend(showing(stands)),
+        Some((_, stands)) => keys.extend(showing(app, stands)),
         None if selected.is_some() => keys.extend(fixed(&[("o", "open where it arose")])),
         None => {}
     }
@@ -518,14 +536,15 @@ fn waiting(app: &App) -> Vec<Hint> {
 }
 
 /// `o` on a mention: its message, or the card its comment is on. There's no
-/// such key where Forge doesn't know which that is.
-fn showing(stands: Stands<'_>) -> Option<Hint> {
+/// such key where Forge doesn't know which that is, or the message's first
+/// row is in view above the card.
+fn showing(app: &App, stands: Stands<'_>) -> Option<Hint> {
     let shows = match stands {
-        Stands::Message(_) => "its message",
-        Stands::OnCard(_) => "its card",
-        Stands::InChannel | Stands::Unknown => return None,
+        Stands::OnCard(_) => ITS_CARD,
+        _ => ITS_MESSAGE,
     };
-    Some(("o".into(), shows.into()))
+    let hint = ("o".into(), shows.into());
+    app.shows_more_of(stands).then_some(hint)
 }
 
 /// `⏎`, once you've picked an answer in ask `id`'s card: the card shows
