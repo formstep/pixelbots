@@ -427,7 +427,8 @@ fn a_promisors(src: &Path, marker: &Path) {
 }
 
 /// Walled, git starts nothing but git: not the program a promisor's
-/// config names, even with git let fetch what it lacks.
+/// config names, even with git let fetch what it lacks, and from this Mac:
+/// what else refuses that is off, so the wall alone stops it here.
 #[tokio::test]
 async fn a_promisors_fetch_is_walled() {
     let src = tempfile::tempdir().unwrap();
@@ -437,17 +438,31 @@ async fn a_promisors_fetch_is_walled() {
     let wall = walled::reading(forge.data.path()).unwrap();
     let mut lazy = env(PATH, Some(wall));
     lazy.retain(|(k, _)| k != "GIT_NO_LAZY_FETCH");
+    for (key, value) in &mut lazy {
+        if key == "GIT_ALLOW_PROTOCOL" {
+            *value = "file".into();
+        }
+    }
     let reading = local(src.path(), lazy).await.unwrap();
     let commit = resolve(&reading, "HEAD").await.unwrap();
-    let refused = read(&reading, &commit, "retro")
-        .await
-        .unwrap_err()
-        .join("\n");
+    // The wall ends the fetch at once, and git now and then dies writing to
+    // it (SIGPIPE), which reads as no such folder: then it's read again.
+    let died = format!("commit {commit} has no folder `retro`");
+    let mut refused = died.clone();
+    for _ in 0..20 {
+        refused = read(&reading, &commit, "retro")
+            .await
+            .unwrap_err()
+            .join("\n");
+        assert!(!marker.exists(), "the promisor's program ran");
+        if refused != died {
+            break;
+        }
+    }
     assert!(
         refused.contains("`skills/retro/x.md` isn't a file"),
         "{refused}"
     );
-    assert!(!marker.exists(), "the promisor's program ran");
 }
 
 /// And git doesn't fetch what it lacks at all, walled or not.
