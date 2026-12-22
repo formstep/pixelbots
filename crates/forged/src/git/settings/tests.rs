@@ -3,6 +3,7 @@ use crate::git::git;
 use crate::git::tests::run_git;
 use std::process::Stdio;
 
+mod elsewhere_tests;
 mod program_tests;
 mod transport_tests;
 
@@ -37,6 +38,82 @@ fn run_as_a_bot(
         return Ok(String::from_utf8_lossy(&out.stdout).trim().to_string());
     }
     Err(String::from_utf8_lossy(&out.stderr).into_owned())
+}
+
+/// A repository with a commit on `main`, and beside it a program that
+/// makes the file `ran` when it's started.
+struct Repo {
+    _dir: tempfile::TempDir,
+    top: PathBuf,
+    program: String,
+    ran: PathBuf,
+}
+
+impl Repo {
+    fn new() -> Self {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let at = dir.path().canonicalize().unwrap();
+        let (top, program, ran) = (at.join("repo"), at.join("program"), at.join("ran"));
+        std::fs::create_dir_all(&top).unwrap();
+        std::fs::write(&program, format!("#!/bin/sh\ntouch '{}'\n", ran.display())).unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        run_git(&top, &["init", "-q", "-b", "main"]);
+        std::fs::write(top.join("a.txt"), "one\n").unwrap();
+        run_git(&top, &["add", "a.txt"]);
+        run_git(&top, &["commit", "-q", "-m", "one"]);
+        Self {
+            _dir: dir,
+            top,
+            program: program.to_str().unwrap().to_string(),
+            ran,
+        }
+    }
+
+    fn set(&self, key: &str, value: &str) {
+        run_git(&self.top, &["config", key, value]);
+    }
+
+    /// A branch `name` off `main`, with a commit of its own.
+    fn branch(&self, name: &str) {
+        run_git(&self.top, &["checkout", "-q", "-b", name, "main"]);
+        std::fs::write(self.top.join(name), name).unwrap();
+        run_git(&self.top, &["add", name]);
+        run_git(&self.top, &["commit", "-q", "-m", name]);
+        run_git(&self.top, &["checkout", "-q", "main"]);
+    }
+
+    /// What `git` says run as a bot's command does, or how it fails; and
+    /// that the program wasn't started.
+    async fn bot(&self, git: &str, args: &[&str]) -> Result<String, String> {
+        let bin = Path::new(&self.program).parent().unwrap();
+        let path = format!("{}:/usr/bin:/bin", bin.display());
+        let env = [("PATH", path.as_str()), ("EMAIL", "bot@example.com")];
+        let env = env.map(|(k, v)| (k.to_string(), v.to_string()));
+        let env = safe_env(&self.top, &env, Hooks::Off).await;
+        let said = run_as_a_bot(git, &self.top, &env, args);
+        let shown = args.join(" ");
+        assert!(!self.ran.exists(), "`{git} {shown}` started it: {said:?}");
+        said
+    }
+
+    /// Put a submodule `s` in it, and its repository where `git submodule
+    /// update` looks for one that was cloned before.
+    fn with_submodule(self) -> Self {
+        let modules = "[submodule \"s\"]\n\tpath = s\n\turl = https://127.0.0.1:1/s\n";
+        std::fs::write(self.top.join(".gitmodules"), modules).unwrap();
+        let kept = self.top.join(".git/modules/s");
+        let (top, git_dir) = (self.top.to_str().unwrap(), kept.to_str().unwrap());
+        run_git(&self.top, &["clone", "-q", "--bare", top, git_dir]);
+        run_git(&kept, &["config", "core.bare", "false"]);
+        let head = std::fs::read_to_string(self.top.join(".git/refs/heads/main")).unwrap();
+        let entry = format!("160000,{},s", head.trim());
+        run_git(&self.top, &["update-index", "--add", "--cacheinfo", &entry]);
+        run_git(&self.top, &["add", ".gitmodules"]);
+        run_git(&self.top, &["commit", "-q", "-m", "a submodule"]);
+        run_git(&self.top, &["submodule", "--quiet", "init"]);
+        self
+    }
 }
 
 fn value<'a>(env: &'a [(String, String)], key: &str) -> Option<&'a str> {

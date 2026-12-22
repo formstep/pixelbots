@@ -10,7 +10,9 @@
 use super::git_raw;
 use forge_core::git::{merge_options_fit, only_gits};
 use forge_core::permissions::Hooks;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+mod elsewhere;
 
 /// Settings forced on every command a bot runs. A bare repo is used only
 /// when named: files a bot writes can look like one (`HEAD`, `objects/`,
@@ -67,11 +69,11 @@ const REFUSED: &str = "refused-by-forge";
 /// makes harmless when a config sets them: the programs of a diff, filter
 /// or merge driver or of the other end of a fetch or push, the program a
 /// remote names in place of a transport (`vcs`), a remote's pruning, how
-/// soon `gc` and `maintenance` expire reflog entries, for
-/// all refs or those a pattern matches (`gc.<pattern>.reflogExpire`), and
-/// how a submodule is updated, which may be a command, and the merge
-/// strategies, for each of which that isn't its own git starts a program.
-/// git lists a key with its last part in lowercase.
+/// soon `gc` and `maintenance` expire reflog entries, for all refs or those
+/// a pattern matches (`gc.<pattern>.reflogExpire`), how a submodule is
+/// updated, which may be a command, and the merge strategies: for one that
+/// isn't its own git starts a program. git lists a key with its last part
+/// in lowercase.
 const DISARMED: &str = r"^((diff|filter|merge)\..+\.(command|textconv|clean|smudge|process|driver)|remote\..+\.(uploadpack|receivepack|prune|prunetags|vcs)|gc\.(.+\.)?(reflogexpire|reflogexpireunreachable)|hook\..+\.command|submodule\..+\.update|pull\.(twohead|octopus)|branch\..+\.mergeoptions)$";
 
 /// The transports git may use to reach another repository: the ones it
@@ -95,6 +97,11 @@ const TRANSPORT_KEYS: &str = r"^protocol\.(.+\.)?allow$";
 /// for a push `pushInsteadOf`). A base may be empty.
 const REWRITE_KEYS: &str = r"^url\..*\.(insteadof|pushinsteadof)$";
 
+/// The config keys that lead to configs [`elsewhere`]: a file git reads
+/// where a condition holds, and where a submodule's repository is (with
+/// `extensions.submodulePathConfig`).
+const ELSEWHERE_KEYS: &str = r"^(includeif\..+\.path|submodule\..+\.gitdir)$";
+
 /// The environment for a bot's command: `env` without any `GIT_` variable
 /// it had, plus the forced settings (spec §8.6).
 pub async fn safe_env(cwd: &Path, env: &[(String, String)], hooks: Hooks) -> Vec<(String, String)> {
@@ -117,11 +124,17 @@ pub async fn safe_env(cwd: &Path, env: &[(String, String)], hooks: Hooks) -> Vec
         reading.push((format!("GIT_CONFIG_KEY_{i}"), (*key).to_string()));
         reading.push((format!("GIT_CONFIG_VALUE_{i}"), (*value).to_string()));
     }
-    let set = in_config(cwd, &reading).await;
-    let transports = match &set {
-        Ok(set) => {
+    let own = in_config(cwd, &reading).await;
+    let known = own.as_ref().ok();
+    let others = elsewhere::configs(cwd, &reading, known.unwrap_or(&Config::default())).await;
+    let transports = match &own {
+        Ok(Config { set, .. }) => {
+            // What those configs say of a transport is for git there, but a
+            // rewrite in one starts a program there too.
+            let rewrites = others.iter().filter(|(key, _)| key.starts_with("url."));
+            let set: Vec<_> = set.iter().chain(rewrites).cloned().collect();
             for name in TRANSPORTS {
-                if let Some(key) = rewritten_into(set, name) {
+                if let Some(key) = rewritten_into(&set, name) {
                     tracing::warn!(
                         key,
                         transport = name,
@@ -129,7 +142,7 @@ pub async fn safe_env(cwd: &Path, env: &[(String, String)], hooks: Hooks) -> Vec
                     );
                 }
             }
-            transports(set)
+            transports(&set)
         }
         Err(why) => {
             let at = cwd.display();
@@ -137,8 +150,8 @@ pub async fn safe_env(cwd: &Path, env: &[(String, String)], hooks: Hooks) -> Vec
             String::new()
         }
     };
-    let set = set.unwrap_or_default();
-    for (key, value) in &set {
+    let own = own.unwrap_or_default().set;
+    for (key, value) in own.iter().chain(&others) {
         if key.starts_with("protocol.") || key.starts_with("url.") {
             continue;
         }
@@ -175,23 +188,54 @@ pub async fn safe_env(cwd: &Path, env: &[(String, String)], hooks: Hooks) -> Vec
     out
 }
 
-/// What the config git would read in `cwd` sets of the keys [`DISARMED`],
-/// [`TRANSPORT_KEYS`] and [`REWRITE_KEYS`] cover, each with its value, in
-/// git's order: the last of a key is the one git goes by. Or why it can't
-/// be read.
-async fn in_config(cwd: &Path, env: &[(String, String)]) -> Result<Vec<(String, String)>, String> {
-    let keys = format!("{DISARMED}|{TRANSPORT_KEYS}|{REWRITE_KEYS}");
-    let listed = git_raw(cwd, env, &["config", "--null", "--get-regexp", &keys]).await?;
-    Ok(listed
-        .split(|b| *b == 0)
-        .filter(|entry| !entry.is_empty())
-        .map(|entry| {
-            // `<key>\n<value>`, or the key alone for a bare `key`.
-            let entry = String::from_utf8_lossy(entry);
-            let (key, value) = entry.split_once('\n').unwrap_or((&entry, ""));
-            (key.to_string(), value.to_string())
-        })
-        .collect())
+/// What a config says of the keys Forge looks at.
+#[derive(Default)]
+struct Config {
+    /// What it sets of the keys [`DISARMED`], [`TRANSPORT_KEYS`] and
+    /// [`REWRITE_KEYS`] cover, each with its value, in git's order: the last
+    /// of a key is the one git goes by.
+    set: Vec<(String, String)>,
+    /// The files it has git read where a condition holds, as git is to be
+    /// given them.
+    included: Vec<String>,
+    /// Where it says a submodule's repository is.
+    git_dirs: Vec<PathBuf>,
+}
+
+/// What the config git would read in `cwd` says, or why it can't be read.
+async fn in_config(cwd: &Path, env: &[(String, String)]) -> Result<Config, String> {
+    let keys = format!("{DISARMED}|{TRANSPORT_KEYS}|{REWRITE_KEYS}|{ELSEWHERE_KEYS}");
+    let args = ["config", "--null", "--show-origin", "--get-regexp", &keys];
+    let listed = git_raw(cwd, env, &args).await?;
+    let listed = String::from_utf8_lossy(&listed);
+    let mut config = Config::default();
+    // `<origin>`, then `<key>\n<value>`, or the key alone for a bare `key`.
+    let mut parts = listed.split_terminator('\0');
+    while let (Some(origin), Some(entry)) = (parts.next(), parts.next()) {
+        let (key, value) = entry.split_once('\n').unwrap_or((entry, ""));
+        if key.starts_with("includeif.") {
+            config.included.push(included(cwd, origin, value));
+        } else if key.starts_with("submodule.") && key.ends_with(".gitdir") {
+            config.git_dirs.push(value.into());
+        } else {
+            config.set.push((key.to_string(), value.to_string()));
+        }
+    }
+    Ok(config)
+}
+
+/// The file `path` names in the config `origin` that git read in `cwd`:
+/// one that's relative starts from the folder of the file it's in, itself
+/// named from the top of the repository. git knows what `~` and `%(prefix)`
+/// stand for.
+fn included(cwd: &Path, origin: &str, path: &str) -> String {
+    if path.starts_with(['/', '~']) || path.starts_with("%(prefix)/") {
+        return path.to_string();
+    }
+    let file = Path::new(origin.strip_prefix("file:").unwrap_or(origin));
+    let top = elsewhere::top(cwd).unwrap_or(cwd);
+    let folder = file.parent().unwrap_or(file);
+    top.join(folder).join(path).to_string_lossy().into_owned()
 }
 
 /// `GIT_ALLOW_PROTOCOL` for a config that sets `set`: those of
@@ -231,17 +275,18 @@ fn rewritten_into<'a>(set: &'a [(String, String)], name: &str) -> Option<&'a str
     })
 }
 
-/// What makes one key, set to `value`, harmless: filters and external diffs do nothing, a
-/// textconv shows the file as it is, a merge driver always conflicts, a
-/// remote's other end is git's own and its program one git refuses, a
-/// remote prunes only when told to, a submodule a command would update is
-/// left as it is (one git updates itself stays so), a merge goes by git's
-/// own strategies (and by the config's, if they are), and reflog entries
-/// never expire. A key a config sets more than once is made harmless if one
-/// of its values isn't: git goes by the last of most, but a rebase by the
-/// first `pull.twohead`. Not git's defaults (90 days, 30 for
-/// commits the ref no longer reaches, never for `refs/stash`): a pattern
-/// may match the stash, and a config may keep entries longer.
+/// What makes one key, set to `value`, harmless: filters and external
+/// diffs do nothing, a textconv shows the file as it is, a merge driver
+/// always conflicts, a remote's other end is git's own and its program one
+/// git refuses, a remote prunes only when told to, a submodule a command
+/// would update is left as it is (one git updates itself stays so), a merge
+/// goes by git's own strategies (and by the config's, if they are), and
+/// reflog entries never expire. Not git's defaults for those (90 days, 30
+/// for commits the ref no longer reaches, never for `refs/stash`): a
+/// pattern may match the stash, and a config may keep entries longer.
+///
+/// A key set more than once is made harmless if one of its values isn't:
+/// git goes by the last of most, but a rebase by the first `pull.twohead`.
 fn disarm(key: &str, value: &str) -> Vec<(String, String)> {
     let Some((driver, setting)) = key.rsplit_once('.') else {
         return Vec::new();
