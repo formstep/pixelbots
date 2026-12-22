@@ -496,14 +496,8 @@ impl App {
                 self.project = project;
                 Vec::new()
             }
-            Msg::Projects(listed) => {
-                self.projects_listed(listed);
-                Vec::new()
-            }
-            Msg::DefaultProject(answer) => {
-                self.default_answered(answer);
-                Vec::new()
-            }
+            Msg::Projects(listed) => self.projects_listed(listed),
+            Msg::DefaultProject(answer) => self.default_answered(answer),
             Msg::ShellFolder(folder) => {
                 self.shell_folder = Some(folder);
                 Vec::new()

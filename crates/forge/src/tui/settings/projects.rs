@@ -40,17 +40,13 @@ impl App {
     }
 
     /// forged's answer: the default project now, or why it didn't change.
-    pub(in crate::tui) fn default_answered(&mut self, answer: Result<ProjectInfo, String>) {
+    pub(in crate::tui) fn default_answered(
+        &mut self,
+        answer: Result<ProjectInfo, String>,
+    ) -> Vec<Effect> {
+        let now = answer.as_ref().ok().map(|p| p.id.clone());
         let said = match answer {
-            Ok(now) => {
-                if let Some(Ok(mut listed)) = self.settings.projects.clone() {
-                    for p in &mut listed {
-                        p.default = p.id == now.id;
-                    }
-                    self.projects_listed(Ok(listed));
-                }
-                Said::Did(format!("{} is the default on this Mac now.", now.id))
-            }
+            Ok(now) => Said::Did(format!("{} is the default on this Mac now.", now.id)),
             Err(why) => Said::Failed(why),
         };
         let (Said::Did(note) | Said::Failed(note)) = &said;
@@ -59,12 +55,22 @@ impl App {
             asked: false,
             said: Some(said),
         };
+        let (Some(now), Some(Ok(mut listed))) = (now, self.settings.projects.clone()) else {
+            return Vec::new();
+        };
+        for p in &mut listed {
+            p.default = p.id == now;
+        }
+        self.projects_listed(Ok(listed))
     }
 
     /// The projects as they are now. If the one the keys are on became the
     /// default, they go to the one that was it: the list may say so before
     /// forged's answer does.
-    pub(in crate::tui) fn projects_listed(&mut self, listed: Result<Vec<ProjectInfo>, String>) {
+    pub(in crate::tui) fn projects_listed(
+        &mut self,
+        listed: Result<Vec<ProjectInfo>, String>,
+    ) -> Vec<Effect> {
         let on = self.settings_line();
         let default = |of: &Option<Result<Vec<ProjectInfo>, String>>| {
             let mut all = of.iter().flatten().flatten();
@@ -77,6 +83,7 @@ impl App {
         {
             self.settings.selected = was;
         }
+        Vec::new()
     }
 }
 

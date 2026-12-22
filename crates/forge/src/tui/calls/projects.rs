@@ -5,7 +5,7 @@ use crate::launch;
 use crate::tui::app::Msg;
 use crate::tui::new_factory::{Field, Made, Plan};
 use forge::folders::{Here, id_of};
-use forge::text::quoted;
+use forge::text::{clean, quoted};
 use forge::{Client, ClientError};
 use forge_proto::{
     FactoryParams, FactorySummary, InitParams, ProjectInfo, ProjectLinkParams, method,
@@ -45,6 +45,12 @@ pub async fn make_factory(plan: Plan) -> Made {
         Ok(_) => Made::All,
         Err(why) => Made::Unlinked(why),
     }
+}
+
+/// Make project `id` the default on this Mac, or say why it isn't.
+pub async fn made_default(client: &Client, factory: Option<String>, id: String) -> Msg {
+    let made = crate::cmd::projects::make_default(client, factory, id).await;
+    Msg::DefaultProject(made.map_err(|e| clean(&e.to_string())))
 }
 
 /// What `look` finds on disk, off the threads that draw and answer: a

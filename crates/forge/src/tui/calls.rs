@@ -145,10 +145,7 @@ async fn call(
         Request::LoadRun(n) => Msg::Run(Box::new(client.call(method::RUN_GET, run(n)).await?)),
         Request::LoadProject => project(client, factory).await?,
         Request::LoadProjects => projects(client, factory).await,
-        Request::MakeDefault(id) => {
-            let made = crate::cmd::projects::make_default(client, factory, id).await;
-            Msg::DefaultProject(made.map_err(|e| forge::text::clean(&e.to_string())))
-        }
+        Request::MakeDefault(id) => projects::made_default(client, factory, id).await,
         Request::LoadMe => Msg::Me(client.call::<_, MeInfo>(method::ME_GET, ()).await?.handle),
         Request::LoadShellFolder => Msg::ShellFolder(shell_folder_from(client, factory).await),
         Request::LoadActivity => Msg::Activity(
