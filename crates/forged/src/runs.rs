@@ -300,9 +300,8 @@ pub fn spawn(daemon: Arc<Daemon>, host: Arc<FactoryHost>, run: Run) {
             }
         }
         host.untrack(&id, &control);
-        if let Err(e) = run_ended(&daemon, &host, &id).await {
-            tracing::error!(run = number, error = %e, "not all a run's ending does was done");
-        }
+        // What fails in it is logged there.
+        let _ = run_ended(&daemon, &host, &id).await;
     });
 }
 
@@ -310,8 +309,18 @@ pub fn spawn(daemon: Arc<Daemon>, host: Arc<FactoryHost>, run: Run) {
 /// one that waits, or that nothing drives, is cancelled here, and so are
 /// the runs its questions started.
 pub async fn cancel(daemon: &Daemon, host: &FactoryHost, run: &Run) -> Result<Run, StoreError> {
-    if run.status != RunStatus::Waiting && host.stop(&run.id, StopKind::Cancel) {
+    let Some(cancelled) = stop(daemon, host, run).await? else {
         return Ok(run.clone());
+    };
+    run_ended(daemon, host, &run.id).await?;
+    Ok(cancelled)
+}
+
+/// Tell a live run to stop, or keep one that isn't as cancelled: it's
+/// returned as it is then, for [`run_ended`].
+async fn stop(daemon: &Daemon, host: &FactoryHost, run: &Run) -> Result<Option<Run>, StoreError> {
+    if run.status != RunStatus::Waiting && host.stop(&run.id, StopKind::Cancel) {
+        return Ok(None);
     }
     let id = run.id.clone();
     let cancelled = host
@@ -321,16 +330,16 @@ pub async fn cancel(daemon: &Daemon, host: &FactoryHost, run: &Run) -> Result<Ru
         .await?;
     // A task just handed the run by an answer sees it has ended.
     host.stop(&run.id, StopKind::Cancel);
-    run_ended(daemon, host, &run.id).await?;
-    Ok(cancelled)
+    Ok(Some(cancelled))
 }
 
 /// A run that has ended takes its browser, its own MCP servers (spec §11)
-/// and the worktree made for it with it, and the runs its questions started (spec §5.5): none goes on
-/// answering nobody. A run that only waits for you keeps them all.
+/// and the worktree made for it with it, and the runs its questions
+/// started (spec §5.5): none goes on answering nobody. A run that only
+/// waits for you keeps them all.
 ///
 /// Each of these is done though one before it failed: what failed is
-/// logged, and the first failure is the one returned.
+/// logged here, once, and the first failure is the one returned.
 pub async fn run_ended(
     daemon: &Daemon,
     host: &FactoryHost,
@@ -346,7 +355,10 @@ pub async fn run_ended(
             }
             Ok(Some((run, forge_store::questions::open(c, &id)?)))
         })
-        .await?;
+        .await
+        .inspect_err(|e| {
+            tracing::error!(run_id, error = %e, "what a run's ending stops can't be read");
+        })?;
     let Some((run, open)) = ended else {
         return Ok(());
     };
@@ -354,9 +366,14 @@ pub async fn run_ended(
     daemon.mcp.stop_run(run_id).await;
     let mut failed = None;
     for child in open {
-        match Box::pin(cancel(daemon, host, &child)).await {
-            // It ended meanwhile.
-            Ok(_) | Err(StoreError::Conflict(_)) => {}
+        match stop(daemon, host, &child).await {
+            Ok(Some(_)) => {
+                if let Err(e) = Box::pin(run_ended(daemon, host, &child.id)).await {
+                    failed.get_or_insert(e);
+                }
+            }
+            // It ends itself, or ended meanwhile.
+            Ok(None) | Err(StoreError::Conflict(_)) => {}
             Err(e) => {
                 tracing::error!(run = child.number, error = %e, "a run whose asker ended goes on");
                 failed.get_or_insert(e);
@@ -634,53 +651,45 @@ fn stopped_status(kind: StopKind) -> RunStatus {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::forged_with_factory;
+    use crate::testing::{forged_with_factory, new_run};
     use forge_core::chat::bot_chat;
     use forge_store::{questions, setups};
 
-    fn new_run<'a>(id: &'a str, channel: &'a str, parent: Option<&'a Run>) -> NewRun<'a> {
-        NewRun {
-            id,
-            bot: "developer",
-            channel,
-            authorization: Authorization::System,
-            mode: RunMode::Interactive,
-            workspace: WorkspaceKind::None,
-            parent,
-            trigger_message: None,
-            config_snapshot: "snap",
-            budget_tokens: 1000,
-            budget: None,
-            project: None,
-            workspace_path: None,
-            card: None,
-            automation: None,
-            at_commit: None,
-            workflow: None,
-        }
-    }
-
-    /// The run of a setup ended, with two runs its questions started. The
-    /// store won't change the first; the second is cancelled all the same
-    /// and the setup's chat is told, and the failure is said.
+    /// The run of a setup ended, with two runs its questions started, the
+    /// second of which asked too. The store won't change the first nor the
+    /// one the second asked; the second is cancelled all the same and the
+    /// setup's chat is told. The first failure is said, and each is logged
+    /// once.
     #[tokio::test]
     async fn what_fails_as_a_run_ends_doesnt_keep_the_rest_from_happening() {
         let (_home, daemon, host) = forged_with_factory().await;
+        let log = crate::log::InMemory::default();
+        let to = log.clone();
+        let subscriber = crate::log::subscriber(move || to.clone(), daemon.cfg.secrets.clone());
+        let _logging = tracing::subscriber::set_default(subscriber);
         let chat = bot_chat("developer");
         let made = host.write(1, move |tx| {
             forge_store::snapshots::put(tx, "snap", "{}")?;
             for channel in ["all", &chat] {
                 forge_store::channels::ensure(tx, channel, "factory")?;
             }
-            let asker = runs::insert(tx, new_run("asker", &chat, None))?;
-            for (id, call) in [("first", "asker/1/0"), ("second", "asker/1/1")] {
-                runs::insert(tx, new_run(id, "all", Some(&asker)))?;
+            let asker = runs::insert(tx, new_run("asker", "developer", &chat))?;
+            let mut answer = |id, by: &Run, call| {
+                let new = NewRun {
+                    parent: Some(by),
+                    ..new_run(id, "developer", "all")
+                };
+                let run = runs::insert(tx, new)?;
                 questions::link(tx, id, call)?;
-            }
+                Ok::<Run, StoreError>(run)
+            };
+            answer("first", &asker, "asker/1/0")?;
+            let second = answer("second", &asker, "asker/1/1")?;
+            answer("deep", &second, "second/1/0")?;
             setups::started(tx, "developer", "asker")?;
             runs::set_status(tx, "asker", RunStatus::Cancelled, None, None)?;
             tx.conn().execute_batch(
-                "CREATE TRIGGER stuck BEFORE UPDATE ON runs WHEN OLD.id = 'first'
+                "CREATE TRIGGER stuck BEFORE UPDATE ON runs WHEN OLD.id IN ('first', 'deep')
                  BEGIN SELECT RAISE(ABORT, 'stuck'); END",
             )?;
             Ok(())
@@ -691,6 +700,8 @@ mod tests {
 
         let stuck = ended.expect_err("the failure is said").to_string();
         assert!(stuck.contains("stuck"), "{stuck}");
+        let logged = log.text();
+        assert_eq!(logged.matches("stuck").count(), 2, "{logged}");
         let (first, second, told) = host
             .store
             .read(|c| {
