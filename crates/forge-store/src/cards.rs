@@ -22,7 +22,7 @@ pub use boards::{Count, Scope, counts, search};
 pub use comments::{Comment, comment, comments};
 pub use ready::{Authors, Started, authors, not_workable, started, starting, starts, waiting_for};
 
-use crate::{Result, StoreError, Tx, counters, named, unknown};
+use crate::{Result, StoreError, Tx, counters, named, named_if_any, unknown};
 use forge_core::board::{self, Change, Column, Due, Priority, Readiness, Who};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::json;
@@ -104,19 +104,12 @@ pub struct Edit {
 const COLUMNS: &str = "number, project, column_key, title, description, priority, labels, \
     assignee, blocked_by, version, created_by, created_at, updated_at, due, tainted, workflow";
 
-fn who(text: &str) -> rusqlite::Result<Who> {
-    Who::parse(text).ok_or_else(|| unknown("actor", text))
-}
-
 fn json<T: serde::de::DeserializeOwned>(r: &Row<'_>, at: usize) -> rusqlite::Result<T> {
     let text: String = r.get(at)?;
     serde_json::from_str(&text).map_err(|e| unknown("list", &format!("{text}: {e}")))
 }
 
 fn from_row(r: &Row<'_>) -> rusqlite::Result<Card> {
-    let assignee: Option<String> = r.get(7)?;
-    let created_by: String = r.get(10)?;
-    let due: Option<String> = r.get(13)?;
     Ok(Card {
         number: r.get(0)?,
         project: r.get(1)?,
@@ -125,13 +118,11 @@ fn from_row(r: &Row<'_>) -> rusqlite::Result<Card> {
         description: r.get(4)?,
         priority: named(r, 5, "priority", Priority::parse)?,
         labels: json(r, 6)?,
-        assignee: assignee.as_deref().map(who).transpose()?,
-        due: due
-            .map(|d| board::parse_due(&d).ok_or_else(|| unknown("due date", &d)))
-            .transpose()?,
+        assignee: named_if_any(r, 7, "actor", Who::parse)?,
+        due: named_if_any(r, 13, "due date", board::parse_due)?,
         blocked_by: json(r, 8)?,
         version: r.get(9)?,
-        created_by: who(&created_by)?,
+        created_by: named(r, 10, "actor", Who::parse)?,
         created_at: r.get(11)?,
         updated_at: r.get(12)?,
         tainted: r.get(14)?,

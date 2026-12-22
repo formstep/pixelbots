@@ -4,7 +4,7 @@
 //! How far is the author's to say ([`board::comment_trust`]), never the
 //! caller's. The card itself, and changing it, are the parent module's.
 
-use super::{found, subject, who};
+use super::{found, subject};
 use crate::{Result, Tx, named};
 use forge_core::board::{self, Who};
 use forge_core::chat::Trust;
@@ -71,11 +71,10 @@ pub fn comments(conn: &Connection, number: i64) -> Result<Vec<Comment>> {
          WHERE card = ?1 ORDER BY id",
     )?;
     let rows = stmt.query_map([number], |r| {
-        let author: String = r.get(2)?;
         Ok(Comment {
             id: r.get(0)?,
             card: r.get(1)?,
-            author: who(&author)?,
+            author: named(r, 2, "actor", Who::parse)?,
             body: r.get(3)?,
             trust: named(r, 4, "trust", Trust::parse)?,
             tainted: r.get(6)?,

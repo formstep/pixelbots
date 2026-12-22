@@ -2,7 +2,7 @@
 //! against [`RunStatus::can_transition_to`] and appends `run.<status>`.
 
 use crate::workflow_runs::WorkflowRun;
-use crate::{Result, StoreError, Tx, counters, json_if_any, named, unknown};
+use crate::{Result, StoreError, Tx, counters, json_if_any, named, named_if_any};
 use forge_core::authz::Authorization;
 use forge_core::budget::RunBudget;
 use forge_core::run::{RunMode, RunStatus, WaitReason, WorkspaceKind};
@@ -111,16 +111,13 @@ const COLUMNS: &str = "id, number, bot, channel, status, wait_reason, authorizat
     automation, at_commit, workflow_run";
 
 fn from_row(r: &Row<'_>) -> rusqlite::Result<Run> {
-    let wait: Option<String> = r.get(5)?;
     Ok(Run {
         id: r.get(0)?,
         number: r.get(1)?,
         bot: r.get(2)?,
         channel: r.get(3)?,
         status: named(r, 4, "run status", RunStatus::parse)?,
-        wait_reason: wait
-            .map(|w| WaitReason::parse(&w).ok_or_else(|| unknown("wait reason", &w)))
-            .transpose()?,
+        wait_reason: named_if_any(r, 5, "wait reason", WaitReason::parse)?,
         authorization: named(r, 6, "authorization", Authorization::parse)?,
         mode: named(r, 7, "run mode", RunMode::parse)?,
         workspace: named(r, 8, "workspace", WorkspaceKind::parse)?,

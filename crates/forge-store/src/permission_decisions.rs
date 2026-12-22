@@ -2,7 +2,7 @@
 //! asked for, how it was decided and by which rule or answer. Each one is
 //! announced as `permission.decided` for the log.
 
-use crate::{Result, Tx, named, unknown};
+use crate::{Result, Tx, named, named_if_any};
 use forge_core::permissions::{Capability, DecidedBy, Verdict};
 use rusqlite::{Connection, Row, params};
 use serde::Serialize;
@@ -88,7 +88,6 @@ impl Outcomes {
 }
 
 fn from_row(r: &Row<'_>) -> rusqlite::Result<Decision> {
-    let source: Option<String> = r.get(6)?;
     Ok(Decision {
         run_id: r.get(0)?,
         call_key: r.get(1)?,
@@ -96,9 +95,7 @@ fn from_row(r: &Row<'_>) -> rusqlite::Result<Decision> {
         target: r.get(3)?,
         outcome: named(r, 4, "verdict", Verdict::parse)?,
         matched_rule: r.get(5)?,
-        source: source
-            .map(|s| DecidedBy::parse(&s).ok_or_else(|| unknown("decider", &s)))
-            .transpose()?,
+        source: named_if_any(r, 6, "decider", DecidedBy::parse)?,
         approval_id: r.get(7)?,
     })
 }

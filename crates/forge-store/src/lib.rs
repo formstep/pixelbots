@@ -237,6 +237,18 @@ pub(crate) fn named<T>(
     parse(&name).ok_or_else(|| unknown(what, &name))
 }
 
+/// Column `at` read as the state or kind it names, if it names any.
+pub(crate) fn named_if_any<T>(
+    r: &Row<'_>,
+    at: usize,
+    what: &str,
+    parse: impl FnOnce(&str) -> Option<T>,
+) -> rusqlite::Result<Option<T>> {
+    let name: Option<String> = r.get(at)?;
+    name.map(|name| parse(&name).ok_or_else(|| unknown(what, &name)))
+        .transpose()
+}
+
 /// Column `at` read from the JSON it holds.
 pub(crate) fn json<T: DeserializeOwned>(r: &Row<'_>, at: usize) -> rusqlite::Result<T> {
     let text: String = r.get(at)?;

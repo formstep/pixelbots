@@ -4,7 +4,7 @@
 //! (`automation_fires`), the commits the watched refs had when they were
 //! last looked at (`watched_refs`), and whether all of them are paused.
 
-use crate::{Result, Tx, named, unknown};
+use crate::{Result, Tx, named, named_if_any};
 use forge_core::automation::{FireOutcome, Switch};
 use forge_core::run::RunStatus;
 use forge_core::workflow::WorkflowStatus;
@@ -161,19 +161,12 @@ pub fn fires(conn: &Connection, automation: &str, limit: u32) -> Result<Vec<Fire
 }
 
 fn fire(r: &Row<'_>) -> rusqlite::Result<Fire> {
-    let run = match r.get::<_, Option<String>>(4)? {
-        Some(status) => {
-            let status = RunStatus::parse(&status).ok_or_else(|| unknown("run status", &status))?;
-            Some((r.get(3)?, status))
-        }
+    let run = match named_if_any(r, 4, "run status", RunStatus::parse)? {
+        Some(status) => Some((r.get(3)?, status)),
         None => None,
     };
-    let workflow_run = match r.get::<_, Option<String>>(7)? {
-        Some(status) => {
-            let status = WorkflowStatus::parse(&status)
-                .ok_or_else(|| unknown("workflow status", &status))?;
-            Some((r.get(6)?, status))
-        }
+    let workflow_run = match named_if_any(r, 7, "workflow status", WorkflowStatus::parse)? {
+        Some(status) => Some((r.get(6)?, status)),
         None => None,
     };
     Ok(Fire {
