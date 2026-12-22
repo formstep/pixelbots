@@ -19,6 +19,29 @@ Each page shows whole files and whole commands. Every `toml` example loads as th
 line names, and every `forge` command parses, or Forge's tests fail
 (`crates/forge-core/tests/guide.rs`, `crates/forge/src/main.rs`).
 
+## Where it stands
+
+Forge is version 0.x: good for daily use by one person on their own Mac, and not finished. What the
+bots read goes to Anthropic, the same as when you use Claude Code yourself.
+
+Automated tests can't reach the real Keychain, or Forge coming back by itself after a crash, so
+those were tried by hand on one Mac. Nobody has watched it start at a login yet. Some details may
+still change before 1.0; [PROGRESS.md](../PROGRESS.md) says which.
+
+Don't use it yet to run bots for other people, to install templates from people you don't know, or
+to leave bots alone with something that matters. It stops while your Mac sleeps and catches up when
+it wakes.
+
+Still missing:
+
+- **Opening and merging pull requests.** Forge follows yours and their checks. A workflow stops
+  just before opening one.
+- **Fixing production errors by itself**: noticing one, repairing it and watching the fix after it's
+  deployed. That's where Forge is headed.
+- **A signed app to download** that upgrades itself.
+- **Removing a project or a factory** once you've added it.
+- **Anything other than macOS.**
+
 ## Words used here
 
 - **factory**: a Git folder with your bots, their skills and rules, channels, automations and

@@ -64,12 +64,13 @@ The loop, per card:
 5. Cherry-pick onto `draft/m6` with your own tests or fixes, merge `draft/m6` into
    `dogfood-run`, put a new release build in `bin/`, move the card to Done, log it.
 
-**Is it ready? Yes, for Onur's daily use** (2026-12-22, at 3abee87). His goal was to go on until Forge
-is ready for production and to let a Fable agent decide. The judge set the bar at "0.x, ready for
-Onur's daily use": built from source, forged as the login item, bots in the real Claude Code, and
-README's "Where it stands" saying what that is and isn't for. It said ready once Onur had tried the
-installed Forge on his Mac; the first entry under "Needs you" in PROGRESS.md says what he tried and
-what nobody has seen yet. His installed Forge runs 3abee87, from `draft/m6`; never touch it.
+**Is it ready? Yes, for Onur's daily use** (2026-12-22, at 3abee87). His goal was to go on until
+Forge is ready for production and to let a Fable agent decide. The judge set the bar at "0.x, ready
+for Onur's daily use": built from source, forged as the login item, bots in the real Claude Code,
+and the user guide's "Where it stands" saying what that is and isn't for. It said ready once Onur
+had tried the installed Forge on his Mac; the first entry under "Needs you" in PROGRESS.md says
+what he tried and what nobody has seen yet. His installed Forge runs 3abee87, from `draft/m6`;
+never touch it.
 
 Now: no bot works, and the next cards wait for a word to Onur. The bots run on Opus 5.6. Ask 313
 (#74's spec words) waits for Onur. In Backlog: #19 and #20 are Onur's; #82 is a result above a long
