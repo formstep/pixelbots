@@ -149,8 +149,8 @@ What's missing:
 You need a Mac, Rust, and [Claude Code](https://code.claude.com) signed in to your subscription.
 
 ```sh
-cargo build --release
-export PATH="$PWD/target/release:$PATH"
+scripts/install.sh                        # builds Forge and puts it in ~/.local/bin
+export PATH="$HOME/.local/bin:$PATH"
 claude                                    # once, to sign in to Claude Code
 cd ~/code/shop                            # your project's folder
 forge
@@ -162,13 +162,17 @@ it. (`forge factory init` and `forge project link` do the same from a script.) T
 read your project's folder and suggest bots that fit it.
 Pick some, then say hello in `#all`. `/` lists everything you can do from there.
 
-From then on, Forge starts when you log in. `forge daemon uninstall` ends that.
+From then on, Forge starts when you log in. `forge daemon uninstall` ends that. To upgrade, pull
+and run the script again; `scripts/install.sh --back` returns to the build you had
+([more](docs/guide/installing.md)).
 
-**Only looking?** Run this from the repository before `forge`. Forge then starts in
-the background only, and its bots give canned answers without calling Claude:
+**Only looking?** Run this from the repository instead of the script. Forge then starts in the
+background only, with a home of its own, and its bots give canned answers without calling Claude:
 
 ```sh
-export FORGE_NO_LAUNCHD=1 FORGE_CLAUDE=$PWD/target/release/forge-fake-claude
+cargo build --release
+export PATH="$PWD/target/release:$PATH" FORGE_HOME=/tmp/forge-look FORGE_NO_LAUNCHD=1
+export FORGE_CLAUDE=$PWD/target/release/forge-fake-claude
 ```
 
 The [user guide](docs/guide/README.md) goes on from here: writing a bot, what asks mean, the
