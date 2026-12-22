@@ -617,11 +617,10 @@ pub fn migrate(conn: &mut Connection, backup_dir: &Path) -> Result<()> {
         return Ok(());
     }
     if current > 0 {
-        std::fs::create_dir_all(backup_dir)?;
-        let backup = backup_dir.join(format!("before-schema-{}.db", current + 1));
-        if !backup.exists() {
-            conn.execute("VACUUM INTO ?1", [backup.to_string_lossy()])?;
-        }
+        back_up(
+            conn,
+            &backup_dir.join(format!("before-schema-{}.db", current + 1)),
+        )?;
     }
     for (version, sql) in (1..=SCHEMA_VERSION).zip(MIGRATIONS).skip(current as usize) {
         let tx = conn.transaction()?;
@@ -633,9 +632,55 @@ pub fn migrate(conn: &mut Connection, backup_dir: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Copy the database to `backup`, whole or not at all.
+///
+/// One that's there is replaced: it's from an earlier upgrade you went back
+/// from, and lacks what you did since.
+fn back_up(conn: &Connection, backup: &Path) -> Result<()> {
+    if let Some(dir) = backup.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let new = backup.with_extension("db.new");
+    // SQLite writes over no file, such as one a crash cut short.
+    if let Err(e) = std::fs::remove_file(&new)
+        && e.kind() != std::io::ErrorKind::NotFound
+    {
+        return Err(e.into());
+    }
+    conn.execute("VACUUM INTO ?1", [new.to_string_lossy()])?;
+    std::fs::rename(&new, backup)?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Upgraded, gone back from, worked with and upgraded again, the backup
+    /// is of the second time.
+    #[test]
+    fn a_backup_is_of_the_database_as_this_upgrade_found_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let backups = dir.path().join("backups");
+        let upgraded = |name: &str, worked: u32| {
+            let mut conn = Connection::open(dir.path().join(name)).unwrap();
+            conn.execute_batch(MIGRATIONS[0]).unwrap();
+            conn.pragma_update(None, "user_version", 1).unwrap();
+            conn.execute_batch(&format!("CREATE TABLE worked AS SELECT {worked} AS days"))
+                .unwrap();
+            migrate(&mut conn, &backups).unwrap();
+        };
+        upgraded("first.db", 1);
+        // A crash while it copied leaves half a file.
+        std::fs::write(backups.join("before-schema-2.db.new"), "half").unwrap();
+        upgraded("again.db", 7);
+        let backup = Connection::open(backups.join("before-schema-2.db")).unwrap();
+        let days: u32 = backup
+            .query_row("SELECT days FROM worked", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(days, 7);
+        assert_eq!(std::fs::read_dir(&backups).unwrap().count(), 1);
+    }
 
     #[test]
     fn migrates_from_empty_and_is_idempotent() {
