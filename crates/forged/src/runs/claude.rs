@@ -326,8 +326,11 @@ pub fn kill_group(group: i32) {
 /// Tokens a model turn used, as Claude Code reports them.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Usage {
-    /// Every input token, cached or not.
+    /// Input the model read afresh, what it then kept in its cache too: what
+    /// a budget counts, with the output.
     pub input: u64,
+    /// Input it read back from its cache: most of a long run, as each turn
+    /// reads all before it again, and not in `input`.
     pub cached: u64,
     pub output: u64,
 }
@@ -346,10 +349,9 @@ impl Usage {
 
 fn usage(v: &Value) -> Usage {
     let n = |key: &str| v[key].as_u64().unwrap_or(0);
-    let cached = n("cache_read_input_tokens");
     Usage {
-        input: n("input_tokens") + n("cache_creation_input_tokens") + cached,
-        cached,
+        input: n("input_tokens") + n("cache_creation_input_tokens"),
+        cached: n("cache_read_input_tokens"),
         output: n("output_tokens"),
     }
 }
@@ -733,7 +735,7 @@ mod tests {
                 id: "m1".into(),
                 text: "Hi".into(),
                 usage: Usage {
-                    input: 112,
+                    input: 12,
                     cached: 100,
                     output: 5
                 },
@@ -746,7 +748,7 @@ mod tests {
         let spent = |id: Option<&str>, output| Event::Spent {
             id: id.map(String::from),
             usage: Usage {
-                input: 3597,
+                input: 2948,
                 cached: 649,
                 output,
             },

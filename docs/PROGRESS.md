@@ -755,8 +755,8 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 - **Is Forge "ready"? What only you can do or decide** (your goal of 2026-12-22). The judge you
   asked for, a Fable agent, measures it against "0.x, ready for your daily use": built from source,
   forged as your login item, bots in the real Claude Code. Version 1.0 as the spec has it (M7, M8, a
-  signed release) is far off. **Its verdict on `candidate/0.1`: ready except for your items.** The
-  first three stand in the way, the fourth can follow:
+  signed release) is far off. **Its verdict on `candidate/0.1`: ready except for your items.** Two are
+  left, and both stand in the way:
   1. **Try the installed Forge once** (about 20 minutes). Tests and trials here never touched your
      login item, Keychain or data, so nobody has seen these work: `scripts/install.sh` with the login
      item (tried only without it, from `main`'s build to this one and back); `kill -9` forged and see
@@ -767,13 +767,11 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
      accept. *Recommended:* take `candidate/0.1`: `draft/m4-3`, `draft/m5`, `draft/m6` and
      `feat/bot-search-edit` (ADR 12) in one, with ADRs 10, 13 to 26 and 33 to 35 marked "accepted for
      0.x, may change". HANDOFF §2 names the commit that passed `scripts/check.sh`.
-  3. **Do budgets count cached input?** Asked further down, and built on a branch of its own.
-     *Recommended:* no, so merge `feat/budgets-skip-cached`. As it is, the default run budget is gone
-     after some 15 tool calls and the day's after some four runs. Or raise `run_tokens` and
-     `daily_tokens` in your `forge.toml`, and decide later.
-  4. **The descriptor forged inherits.** Told further down, and fixed on a branch of its own.
-     *Recommended:* merge `fix/inherited-descriptors`. A forged that launchd starts most likely
-     inherits none.
+
+  On 2026-12-22 you said to merge the two branches that waited for a yes, and both are on
+  `draft/m6`: budgets don't count what a run reads again from the cache
+  (`feat/budgets-skip-cached`), and forged closes what it's handed when it starts
+  (`fix/inherited-descriptors`).
 - **A stopped command's leftovers are killed, for your review** (`7cf3a69`; the command runner). A
   command that was cancelled or ran out of time could leave a process running, if the command
   itself ended at SIGTERM and what it had started ignored it and held no output. Forge now waits
@@ -906,8 +904,7 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   the HTTP client's connections, over TLS.
 
 - **A descriptor forged is given when it starts reaches every program it starts** (found
-  2026-12-20 in the dogfood; fixed on
-  `fix/inherited-descriptors`, 8e0644e, for your review). ADR 34's lock covers what forged
+  2026-12-20 in the dogfood; **fixed** in 8e0644e, merged with your yes on 2026-12-22). ADR 34's lock covers what forged
   opens, not what it inherits. `forge` starts forged (`spawn_detached` in
   `crates/forge/src/launch.rs`) with every descriptor the client holds that isn't close-on-exec,
   and nothing in forged closes or marks them, so each command a bot runs gets them too. In the
@@ -1517,6 +1514,7 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   project not linked here is listed with its counts and refused by `board.show` ("link it
   with `forge project link`"). Say if the factory's own board should open by name, or not be
   listed once a project is linked.
+
 - **Bots search and edit files** (ADR 12, branch `feat/bot-search-edit`, off `main`; accept
   or say otherwise, and merge it yourself: it changes what bots may do). `search_files` is a
   `grep -rn` under the `read` permission: each file is opened as `read_file` opens it, the
@@ -1528,15 +1526,15 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   than the lines the bot gets. Say if you want the pattern shown too (a field added to the ask).
   It also changes `write_file`: an OK'd write whose file went while the ask waited isn't made
   again in its place; the bot asks again.
-- **Do budgets count cached input?** Claude Code reports input, cache writes and cache reads;
-  a run's `tokens_in` adds all three, so budgets and `daily_tokens` count re-read context,
-  which is most of a long run (card #1: 1.59M in, 18k out). The spec's data model keeps
-  `tokens_cached` apart from `tokens_in` but doesn't say which a budget counts. Suggestion:
-  keep cache reads in `tokens_cached` and count input, cache writes and output against
-  budgets. It changes `runs/claude.rs` (§22.2), so it waits for you, built, on
-  `feat/budgets-skip-cached` (0f3c043). In forge-dev's own Forge 63 of 126 runs went past
-  400,000 tokens as they're counted now, and 6 would without cache reads. Showing cached tokens
-  beside the others isn't built.
+
+- **Do budgets count cached input? No**, as you decided on 2026-12-22 (0f3c043). Claude Code
+  reports input, cache writes and cache reads; a run's `tokens_in` added all three, so budgets
+  and `daily_tokens` counted re-read context, which is most of a long run (card #1: 1.59M in,
+  18k out). The spec's data model keeps `tokens_cached` apart from `tokens_in` but doesn't say
+  which a budget counts. Now cache reads are only in `tokens_cached`, and input, cache writes
+  and output count against budgets. In forge-dev's own Forge 63 of 126 runs went past 400,000
+  tokens as they were counted before, and 6 would without cache reads. Left: a word on it in the
+  spec, which is yours. Showing cached tokens beside the others isn't built.
 
 - **Should the starter bots read the project without asking?** `forge factory init` writes bots
   with no `[permissions]`, so every new run asks before its first read (the newcomer trials:
