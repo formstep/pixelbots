@@ -606,6 +606,31 @@ mod tests {
         }
     }
 
+    /// Secrets are given to a command's parts alone. The lists above write
+    /// `given` as names, which no ask reads at all; here it's written as
+    /// it's stored, a list of names for each part, so what refuses it is
+    /// the rule and not its shape.
+    #[test]
+    fn only_a_commands_ask_says_which_secrets_are_given() {
+        use serde_json::json;
+        let given = json!([["DATABASE_URL"]]);
+        let command = json!({ "tool": "t", "command": "ls", "given": given.clone(),
+            "rules": ["x"] });
+        serde_json::from_value::<PermissionAsk>(command).expect("a command's ask");
+        for bad in [
+            json!({ "tool": "t", "file_op": "delete", "path": "a", "given": given.clone(),
+                "rules": ["x"] }),
+            json!({ "tool": "t", "board": "create_card", "title": "a", "given": given.clone(),
+                "rules": ["x"] }),
+            json!({ "tool": "t", "board": "comment", "card": 1, "text": "x",
+                "given": given.clone(), "rules": ["x"] }),
+            json!({ "tool": "t", "server": "github", "mcp_tool": "x", "arguments": "{}",
+                "given": given, "rules": ["x"] }),
+        ] {
+            serde_json::from_value::<PermissionAsk>(bad.clone()).expect_err(&bad.to_string());
+        }
+    }
+
     #[test]
     fn keeping_no_rules_is_only_once() {
         assert_eq!(
