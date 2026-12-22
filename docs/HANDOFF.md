@@ -86,7 +86,8 @@ for when it checked them (card #80; d02884c). Left to do, in order:
    (0ec98ce) and its release build is in the clone's `target/release`. Build it there, never from
    `draft/m6`, which lacks the bots' search and edit tools. `operator-scripts/swap.sh <dogfood>
    <clone>/target/release <name>` copies `home/`, puts both files in `bin/` and restarts `forged`;
-   it refuses while a run is active.
+   it refuses while a run is active, and without `env.sh`
+   sourced, since `forge` would then talk to Onur's own Forge.
 2. Then move #74 to Done, which starts #68 (a mention leaves the chat once seen; the protocol too),
    and #79 with it. #80 stays open for the next step.
 3. The board's `a`, `e` and `@` in the box, from designer's sketch (run #119 on card #80), all three

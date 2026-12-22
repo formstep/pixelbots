@@ -885,8 +885,9 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   does. Refused, each saying why: a project that isn't linked here, a name that isn't valid, and a
   bot's session. A forged from before refuses it, and the CLI and Settings say to restart it. Runs
   already started and cards already made keep their project. Checks: `check.sh` on `e5f03d3`, 2183
-  tests, 0 failed; designer: "looks right; nothing to change". The spec's words are for you to
-  accept or reword (developer's, in ask 313; designer would accept them):
+  tests, 0 failed; each of its 8 refusals and guards, switched off, fails a test; designer: "looks
+  right; nothing to change". The spec's words are for you to accept or reword (developer's, in ask
+  313; designer would accept them):
   - §17.2, settings: "projects, automations on this Mac (`space` switches one)" → "projects and
     which is the default on this Mac (`⏎` on another makes it the default; runs already started and
     cards already made keep their project), automations on this Mac (`⏎` switches one)", and "read
