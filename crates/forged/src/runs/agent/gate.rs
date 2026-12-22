@@ -67,6 +67,8 @@ struct Asked<'a> {
     decided: &'a Decided,
     asking: &'a [String],
     rules: &'a RuleSet,
+    /// What's hidden from the bot, as the call was checked.
+    secrets: &'a Redactor,
 }
 
 /// A call allowed to run.
@@ -80,6 +82,9 @@ pub(super) struct Go {
     pub(super) decision: permission_decisions::Decision,
     /// Whether git hooks may run for it.
     pub(super) hooks: Hooks,
+    /// What was hidden from the bot as the call was checked. A file call
+    /// runs with the same, so an edit changes the place its check found.
+    pub(super) secrets: Redactor,
 }
 
 /// A call checked where it would act and decided by the rules.
@@ -173,12 +178,13 @@ impl Agent {
                 decision: None,
             })
         };
-        let decided = match self.decide(&call, &rules).await? {
+        // What's hidden from the bot: it's checked against it, and the
+        // decision, shown in the log, holds none of it.
+        let secrets = self.secrets().await;
+        let decided = match self.decide(&call, &rules, &secrets).await? {
             Ok(d) => d,
             Err(text) => return Ok(cant_run(text)),
         };
-        // The decision is shown in the log: no secrets in its target.
-        let secrets = self.secrets().await;
         let mut decision = permission_decisions::Decision {
             run_id: self.run.id.clone(),
             call_key: key.to_string(),
@@ -202,6 +208,7 @@ impl Agent {
                 edited,
                 decision,
                 hooks: rules.hooks(),
+                secrets: secrets.clone(),
             }))))
         };
         // A `never` refuses even after an answer, and your denial of this
@@ -234,6 +241,7 @@ impl Agent {
                     decided: &decided,
                     asking,
                     rules: &rules,
+                    secrets: &secrets,
                 };
                 self.ask(asked, decision).await?;
                 Ok(Gate::Wait)
@@ -300,6 +308,7 @@ impl Agent {
         &self,
         call: &Call,
         rules: &RuleSet,
+        hidden: &Redactor,
     ) -> Result<Result<Decided, String>, StoreError> {
         let (memory, rules) = (self.memory.clone(), rules.clone());
         let checked = match (call, self.workspace.clone()) {
@@ -316,7 +325,7 @@ impl Agent {
                 let factory = &self.loaded.factory;
                 let secrets = RunSecrets::now(&self.host, factory, &self.run.bot)?;
                 let (store, id) = (self.daemon.cfg.secrets.clone(), factory.id().clone());
-                let hidden = self.secrets().await;
+                let hidden = hidden.clone();
                 tokio::task::spawn_blocking(move || {
                     let cmd = CommandIn {
                         args: &args,
@@ -332,9 +341,11 @@ impl Agent {
                 .await
             }
             (Call::File(file), Some(ws)) => {
-                let file = file.clone();
-                tokio::task::spawn_blocking(move || Ok(decide_file(&file, &ws, &memory, &rules)))
-                    .await
+                let (file, hidden) = (file.clone(), hidden.clone());
+                tokio::task::spawn_blocking(move || {
+                    Ok(decide_file(&file, &ws, &memory, &rules, &hidden))
+                })
+                .await
             }
         };
         Ok(checked.unwrap_or_else(|e| {
@@ -357,10 +368,10 @@ impl Agent {
             decided,
             asking,
             rules,
+            secrets,
         } = asked;
-        let secrets = self.secrets().await;
-        let write = self.asked_write(decided, &secrets).await;
-        let (target, keep) = self.asked(decided, write, asking, rules, &secrets)?;
+        let write = self.asked_write(decided, secrets).await;
+        let (target, keep) = self.asked(decided, write, asking, rules, secrets)?;
         let reason = match call {
             Call::Command(a) => a.reason.as_deref(),
             Call::Board(b) => b.reason(),
@@ -382,6 +393,7 @@ impl Agent {
         );
         let subject = format!("run:{}", self.run.number);
         let notice_id = self.daemon.ids.new_uuid().to_string();
+        let secrets = secrets.clone();
         let approval = self
             .host
             .write(self.daemon.now_ms(), move |tx| {
@@ -432,12 +444,12 @@ impl Agent {
 
     /// What a write to ask about would change in its file as it is now.
     async fn asked_write(&self, decided: &Decided, secrets: &Redactor) -> Option<AskedWrite> {
-        let (Ready::File(FileCall::Write(w)), Some(ws)) = (&decided.ready, &self.workspace) else {
+        let (Ready::File(file), Some(ws)) = (&decided.ready, &self.workspace) else {
             return None;
         };
-        let (w, ws, secrets) = (w.clone(), ws.clone(), secrets.clone());
+        let (file, ws, secrets) = (file.clone(), ws.clone(), secrets.clone());
         // File work and a diff: off the async threads.
-        tokio::task::spawn_blocking(move || files::asked_write(&ws, &w.path, &w.content, &secrets))
+        tokio::task::spawn_blocking(move || file.asked(&ws, &secrets))
             .await
             .ok()
             .flatten()
@@ -461,18 +473,8 @@ impl Agent {
                 (path.clone(), decided.target.clone())
             }
             (AskTarget::File { path, write, .. }, Ready::File(_)) => {
-                let new = write.as_ref().is_some_and(|w| w.new);
-                let now = if new {
-                    self.asked_write(decided, secrets).await
-                } else {
-                    None
-                };
-                return now.is_some_and(|now| !now.new).then(|| {
-                    format!(
-                        "Nothing was done: there's a file at `{path}` now, and the person was \
-                         shown a new one. Read it, then make the call again to ask them about it."
-                    )
-                });
+                let now = self.asked_write(decided, secrets).await;
+                return files::drift(path, write.as_ref(), now.as_ref());
             }
             (
                 AskTarget::Command { cwd, .. },
@@ -661,7 +663,13 @@ fn runs_now(cmd: &CommandIn<'_>, prepared: &Prepared, check: &Check) -> Result<(
 }
 
 /// Check and decide a file call. Blocking: file system work.
-fn decide_file(file: &FileCall, ws: &Workspace, memory: &FileMemory, rules: &RuleSet) -> Decided {
+fn decide_file(
+    file: &FileCall,
+    ws: &Workspace,
+    memory: &FileMemory,
+    rules: &RuleSet,
+    secrets: &Redactor,
+) -> Decided {
     let op = file.op();
     let decision = rules.decide(Action::File(op));
     let (check, stops) = match decision.verdict {
@@ -678,19 +686,14 @@ fn decide_file(file: &FileCall, ws: &Workspace, memory: &FileMemory, rules: &Rul
             } else {
                 Check::Ask(vec![format!("{op} {}", file.path())])
             },
-            tools::check_file_call(file, ws, memory).err(),
+            tools::check_file_call(file, ws, memory, secrets).err(),
         ),
-    };
-    // The file itself, where the path leads through a link.
-    let target = match file {
-        FileCall::Write(_) | FileCall::Delete(_) => files::acts_on(ws, file.path()),
-        FileCall::Read(_) | FileCall::List(_) => None,
     };
     Decided {
         check,
         stops,
         capability: Capability::Files(op),
-        target: target.unwrap_or_else(|| file.path().to_string()),
+        target: file.target(ws),
         rule: None,
         source: decision.source,
         ready: Ready::File(file.clone()),

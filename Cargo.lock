@@ -788,6 +788,7 @@ dependencies = [
  "forge-testkit",
  "jiff 0.2.46",
  "nix 0.30.1",
+ "regex",
  "reqwest",
  "security-framework",
  "serde",

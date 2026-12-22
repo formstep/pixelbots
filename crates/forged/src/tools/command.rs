@@ -394,7 +394,7 @@ pub async fn ran(prepared: &Prepared, cx: Context<'_>) -> Result<Ran, Outcome> {
     let mut text = format!(
         "{moved}$ {}\n{}",
         prepared.line.shown(&cx_secrets),
-        super::files::shorten(&cx_secrets.redact(&finished.output))
+        super::files::read::shorten(&cx_secrets.redact(&finished.output))
     );
     if !text.ends_with('\n') {
         text.push('\n');

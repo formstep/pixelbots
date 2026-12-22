@@ -47,7 +47,7 @@ pub fn spec() -> (&'static str, Value) {
 pub fn answer_only(tool: Tool) -> bool {
     matches!(
         tool,
-        Tool::ReadFile | Tool::ListFiles | Tool::ReadSkill | Tool::AskBot
+        Tool::ReadFile | Tool::ListFiles | Tool::SearchFiles | Tool::ReadSkill | Tool::AskBot
     )
 }
 

@@ -36,6 +36,9 @@ rmcp = { version = "3.15", default-features = false, features = [
     "auth",
     "reqwest",
 ] }
+# Linear-time matching for `search_files`, whose patterns a bot writes:
+# no pattern can make a search run long.
+regex = { version = "1", default-features = false, features = ["std", "perf", "unicode"] }
 # The HTTP client rmcp sends with, and the types its requests are made of;
 # forge-mcp names them to sign requests in, and forged reaches GitHub with it.
 reqwest = { version = "0.13", default-features = false }
