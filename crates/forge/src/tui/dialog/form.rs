@@ -14,6 +14,7 @@ use crate::tui::app::{App, CARD_SETTLE, Msg, Request};
 use crate::tui::commands::{Arg, Command, Says, Takes};
 use crate::tui::completion::Item;
 use crate::tui::composer::Writing;
+use forge::text::all_of;
 use std::time::Instant;
 
 /// A command's words, being filled in.
@@ -286,16 +287,13 @@ impl Form {
 
     /// The last line's words: what `⏎` on it does with what you filled in,
     /// or what it would, and what that needs.
-    pub fn act(&self, says: &Says) -> String {
+    pub fn act(&self, app: &App, says: &Says) -> String {
         let words = self.words();
         let words: Vec<&str> = words.iter().map(String::as_str).collect();
         match (&self.stage, self.needs().as_slice()) {
-            (Stage::Sent(_), _) => says.sent(&words, &self.channel),
-            (_, []) => (says.ready)(&words, &self.channel),
-            (_, [needs @ .., last]) => {
-                let and = if needs.is_empty() { "" } else { " and " };
-                format!("{} · needs {}{and}{last}", says.act, needs.join(", "))
-            }
+            (Stage::Sent(_), _) => says.sent(app, &words, &self.channel),
+            (_, []) => (says.ready)(app, &words, &self.channel),
+            (_, needs) => format!("{} · needs {}", says.act, all_of(needs)),
         }
     }
 

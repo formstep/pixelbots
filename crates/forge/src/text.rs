@@ -26,6 +26,16 @@ pub fn one_line(s: &str) -> String {
     clean(s).replace('\n', "␊").replace('\t', "␉")
 }
 
+/// `words` as a sentence names them all: `a`, `a and b`, `a, b and c`.
+pub fn all_of<W: AsRef<str>>(words: &[W]) -> String {
+    let words: Vec<&str> = words.iter().map(AsRef::as_ref).collect();
+    match words.as_slice() {
+        [] => String::new(),
+        [one] => (*one).to_string(),
+        [first @ .., last] => format!("{} and {last}", first.join(", ")),
+    }
+}
+
 /// `text` with one space for each run of blanks, for a sentence of Forge's
 /// that quotes a name: no run of spaces in it can push what follows to a
 /// line of its own, as if Forge said it.
@@ -229,6 +239,14 @@ pub fn quoted(word: &str) -> String {
 #[cfg(test)]
 mod tests {
     /// The client doesn't use forge-core, so its list is a copy.
+    #[test]
+    fn all_of_reads_as_a_sentence_does() {
+        assert_eq!(all_of::<&str>(&[]), "");
+        assert_eq!(all_of(&["name"]), "name");
+        assert_eq!(all_of(&["name", "bots"]), "name and bots");
+        assert_eq!(all_of(&["#1", "#2", "#3"]), "#1, #2 and #3");
+    }
+
     #[test]
     fn what_hides_is_what_forged_says_hides() {
         let list = |source: &str| {

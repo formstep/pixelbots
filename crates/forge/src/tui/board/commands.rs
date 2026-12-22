@@ -10,7 +10,8 @@ use super::{Awaiting, Board, BoardCall, COLUMNS, Choice};
 use crate::tui::app::{App, Effect, Request};
 use crate::tui::commands::{Ran, Refusal};
 use crate::tui::completion::{Item, Kind};
-use forge::text::clean;
+use forge::cards::at_work;
+use forge::text::{all_of, clean};
 use forge_proto::{CardColumn, CardInfo};
 
 /// A column as `/move` takes it, as `forge card move` does: `in-progress`.
@@ -193,6 +194,37 @@ pub fn assign_words(app: &App, before: &[&str]) -> Vec<Item> {
     }
 }
 
+/// What giving the card `number` to `who` does, for a form's last line:
+/// `assign #63 to lead`, and whether that starts work now or later (spec
+/// §10.1: in Ready another bot starts it, unless what it started goes on).
+pub fn assigning(app: &App, number: &str, who: &str) -> String {
+    let card = number.parse().ok().and_then(|n| app.board.card(n));
+    let had = card.is_some_and(|c| match &c.assignee {
+        Some(actor) => actor.name() == who,
+        None => who == Choice::Nobody.name(),
+    });
+    if had {
+        let has = if who == Choice::You.name() {
+            "have"
+        } else {
+            "has"
+        };
+        return format!("assign #{number} · {who} {has} it");
+    }
+    let to_bot = app.bots.iter().any(|bot| bot.id == who);
+    let starts = card.filter(|c| to_bot && c.column == CardColumn::Ready && !at_work(c));
+    let also = match starts.map(|c| c.waits_for.as_slice()) {
+        None => String::new(),
+        Some([]) => format!(" · {STARTS}"),
+        Some(waits) => {
+            let cards: Vec<String> = waits.iter().map(|n| format!("#{n}")).collect();
+            let are = if waits.len() == 1 { "is" } else { "are" };
+            format!(" · starts when {} {are} done", all_of(&cards))
+        }
+    };
+    format!("assign #{number} to {who}{also}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -202,7 +234,7 @@ mod tests {
     use crate::tui::keys::KeyMode;
     use crate::tui::keys::tests::{press, type_text, with_bots};
     use crate::tui::view::tests::{flat, screen};
-    use forge_proto::{Actor, RunStatus, Set};
+    use forge_proto::{Actor, CardWorkflowRun, RunStatus, Set, WorkflowStatus};
     use ratatui::crossterm::event::KeyCode;
 
     /// In the chat, with the canvas's board loaded.
@@ -370,6 +402,62 @@ mod tests {
         assert_eq!(last_note(&app), "there's no card #99 on the board");
         assert!(enter(&mut app, "/assign 61").is_empty());
         assert_eq!(app.key_mode(), KeyMode::Form, "it asks who");
+    }
+
+    /// The `⏎` that starts work says so, and one that doesn't, doesn't.
+    #[test]
+    fn assigning_says_when_it_starts_work() {
+        let mut app = in_chat();
+        let mut board = board();
+        let ready = |number| card(number, CardColumn::Ready, "Ready");
+        let mut two = ready(72);
+        two.waits_for = vec![61, 63];
+        let mut flow = ready(74);
+        flow.workflow_run = Some(CardWorkflowRun {
+            number: 3,
+            workflow: "feature".into(),
+            status: WorkflowStatus::WaitingGate,
+            you_paused: false,
+        });
+        board.cards.extend([
+            ready(71),
+            two,
+            running(ready(73), 160, RunStatus::Waiting),
+            flow,
+            running(ready(75), 161, RunStatus::Failed),
+        ]);
+        app.update(Msg::Board(BoardMsg::Loaded(board)));
+        for (number, who, says) in [
+            (
+                "71",
+                "lead",
+                "assign #71 to lead · starts its bot or workflow",
+            ),
+            (
+                "75",
+                "lead",
+                "assign #75 to lead · starts its bot or workflow",
+            ),
+            ("63", "lead", "assign #63 to lead · starts when #61 is done"),
+            (
+                "72",
+                "lead",
+                "assign #72 to lead · starts when #61 and #63 are done",
+            ),
+            // Its run or its workflow still goes.
+            ("73", "lead", "assign #73 to lead"),
+            ("74", "lead", "assign #74 to lead"),
+            // Neither of these is a bot, and backlog starts nothing.
+            ("71", "you", "assign #71 to you"),
+            ("71", "nobody", "assign #71 to nobody"),
+            ("64", "lead", "assign #64 to lead"),
+            // It's theirs already.
+            ("63", "developer", "assign #63 · developer has it"),
+            ("64", "you", "assign #64 · you have it"),
+            ("65", "nobody", "assign #65 · nobody has it"),
+        ] {
+            assert_eq!(assigning(&app, number, who), says);
+        }
     }
 
     #[test]

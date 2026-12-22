@@ -98,14 +98,9 @@ pub fn state(card: &CardInfo) -> Option<State> {
         status: shown(r.status, r.wait_reason),
     });
     let workflow = card.workflow_run.as_ref().map(workflow_state);
-    let run_live = card.run.as_ref().is_some_and(|r| !ended(r.status));
-    let flow_live = card
-        .workflow_run
-        .as_ref()
-        .is_some_and(|w| !ended(as_run(w)));
+    let [run_live, flow_live] = live(card);
     // Its workflow run, whose steps are its runs too, unless a run of its
     // own goes while the workflow run doesn't.
-    let live = run_live || flow_live;
     let run = if flow_live || !run_live {
         workflow.or(run)
     } else {
@@ -113,7 +108,7 @@ pub fn state(card: &CardInfo) -> Option<State> {
     };
     let waits = (!card.waits_for.is_empty()).then(|| State::WaitsFor(card.waits_for.clone()));
     match card.column {
-        CardColumn::Ready if live => run,
+        CardColumn::Ready if run_live || flow_live => run,
         CardColumn::Ready => waits.or_else(|| {
             let bot = matches!(card.assignee, Some(Actor::Bot(_)));
             if bot { run } else { Some(State::NoBot) }
@@ -121,6 +116,21 @@ pub fn state(card: &CardInfo) -> Option<State> {
         CardColumn::Backlog => waits.or(run),
         CardColumn::InProgress | CardColumn::Review | CardColumn::Done => run,
     }
+}
+
+/// Whether a run of the card's own goes, and whether a workflow run does.
+fn live(card: &CardInfo) -> [bool; 2] {
+    let (run, flow) = (card.run.as_ref(), card.workflow_run.as_ref());
+    [
+        run.is_some_and(|r| !ended(r.status)),
+        flow.is_some_and(|w| !ended(as_run(w))),
+    ]
+}
+
+/// Whether work the card started still goes: until it ends, the card
+/// starts no other.
+pub fn at_work(card: &CardInfo) -> bool {
+    live(card).contains(&true)
 }
 
 /// A card's workflow run as the board says it.

@@ -3,7 +3,7 @@
 //! do with what you filled in.
 
 use crate::tui::app::App;
-use crate::tui::board::STARTS;
+use crate::tui::board::{STARTS, assigning};
 
 /// The words of a command's form.
 #[derive(Debug)]
@@ -20,7 +20,7 @@ pub struct Says {
     pub act: &'static str,
     /// Its last line then: what it does with these words, in the channel
     /// it was opened in. ` · ` starts what else comes of it.
-    pub ready: fn(&[&str], &str) -> String,
+    pub ready: fn(&App, &[&str], &str) -> String,
     /// What it's `making` while forged hasn't answered. `None` where the
     /// form closes at once, since what it's about opens or asks you first.
     pub doing: Option<&'static str>,
@@ -43,16 +43,16 @@ const PLAIN: Says = Says {
     now: |_| String::new(),
     nothing: |_| String::new(),
     act: "",
-    ready: |_, _| String::new(),
+    ready: |_, _, _| String::new(),
     doing: None,
     key: "",
 };
 
 pub const NEW_CARD: Says = Says {
     title: Title::Plain("New card"),
-    under: |_| "It goes to Backlog and starts nothing.",
+    under: |_| "It goes to backlog and starts nothing.",
     act: "make the card",
-    ready: |_, _| "make the card".into(),
+    ready: |_, _, _| "make the card".into(),
     doing: Some("making"),
     key: "make it",
     ..PLAIN
@@ -62,7 +62,7 @@ pub const MOVE: Says = Says {
     title: Title::Plain("Move a card"),
     nothing: no_card,
     act: "move the card",
-    ready: |words, _| {
+    ready: |_, words, _| {
         let [card, column] = words else {
             return MOVE.act.into();
         };
@@ -78,11 +78,10 @@ pub const MOVE: Says = Says {
 
 pub const ASSIGN: Says = Says {
     title: Title::Plain("Assign a card"),
-    under: |_| "A card in ready starts the bot you give it to.",
     nothing: no_card,
     act: "assign the card",
-    ready: |words, _| match words {
-        [card, who] => format!("assign #{card} to {who}"),
+    ready: |app, words, _| match words {
+        [card, who] => assigning(app, card, who),
         _ => ASSIGN.act.into(),
     },
     doing: Some("assigning"),
@@ -95,7 +94,7 @@ pub const WORKFLOW: Says = Says {
     under: |_| "The card starts it in ready. Nothing starts now.",
     nothing: no_card,
     act: "set the workflow",
-    ready: |words, _| match words {
+    ready: |_, words, _| match words {
         [card, "none"] => format!("set #{card}'s workflow to the factory's"),
         [card, workflow] => format!("set #{card}'s workflow to {workflow}"),
         _ => WORKFLOW.act.into(),
@@ -109,7 +108,7 @@ pub const CANCEL: Says = Says {
     under: |_| "It can't be resumed after.",
     nothing: |_| "no run is going".into(),
     act: "stop the run",
-    ready: |words, _| format!("stop run #{}", words.concat()),
+    ready: |_, words, _| format!("stop run #{}", words.concat()),
     doing: Some("stopping"),
     key: "stop it",
     ..PLAIN
@@ -120,7 +119,7 @@ pub const DISCARD: Says = Says {
     under: |_| "You're asked once more before it goes.",
     nothing: |_| "no run is interrupted".into(),
     act: "discard the run",
-    ready: |words, _| format!("discard run #{} · asks first", words.concat()),
+    ready: |_, words, _| format!("discard run #{} · asks first", words.concat()),
     key: "go on",
     ..PLAIN
 };
@@ -129,7 +128,7 @@ pub const LINK_PROJECT: Says = Says {
     title: Title::Plain("Link your code"),
     under: |_| "Your project's folder. Forge changes nothing there until you ask.",
     act: "link the folder",
-    ready: |_, _| "link the folder".into(),
+    ready: |_, _, _| "link the folder".into(),
     doing: Some("linking"),
     key: "link it",
     ..PLAIN
@@ -139,7 +138,7 @@ pub const NEW_CHANNEL: Says = Says {
     title: Title::Plain("New channel"),
     nothing: |_| "the factory has no bots yet; /starter suggests some".into(),
     act: "make the channel",
-    ready: |words, _| match words.first() {
+    ready: |_, words, _| match words.first() {
         Some(name) => format!("make #{}", name.trim_start_matches('#')),
         None => NEW_CHANNEL.act.into(),
     },
@@ -155,7 +154,7 @@ pub const REMOVE_CHANNEL: Says = Says {
         "there's no channel to remove: #all stays, and so does one an automation posts in".into()
     },
     act: "remove the channel",
-    ready: |words, _| format!("remove #{} · asks first", words.concat()),
+    ready: |_, words, _| format!("remove #{} · asks first", words.concat()),
     key: "go on",
     ..PLAIN
 };
@@ -171,7 +170,7 @@ pub const INSTRUCTIONS: Says = Says {
     },
     now: purpose,
     act: "save the instructions",
-    ready: |_, _| "save the instructions".into(),
+    ready: |_, _, _| "save the instructions".into(),
     doing: Some("saving"),
     key: "save it",
     ..PLAIN
@@ -185,7 +184,7 @@ pub const ADD_BOT: Says = Says {
         here => format!("every bot is in #{here} already"),
     },
     act: "add the bots",
-    ready: |bots, here| format!("add {} to #{here}", named(bots)),
+    ready: |_, bots, here| format!("add {} to #{here}", named(bots)),
     doing: Some("adding"),
     key: "add",
     ..PLAIN
@@ -199,7 +198,7 @@ pub const REMOVE_BOT: Says = Says {
         here => format!("no bot is in #{here}"),
     },
     act: "take the bots out",
-    ready: |bots, here| format!("take {} out of #{here}", named(bots)),
+    ready: |_, bots, here| format!("take {} out of #{here}", named(bots)),
     doing: Some("taking"),
     key: "take out",
     ..PLAIN
@@ -209,7 +208,7 @@ pub const INSTALL: Says = Says {
     title: Title::Plain("Install a template"),
     under: |_| "You look it over before anything is written.",
     act: "look at the template",
-    ready: |_, _| "look at the template".into(),
+    ready: |_, _, _| "look at the template".into(),
     key: "look",
     ..PLAIN
 };
@@ -218,7 +217,7 @@ pub const CONNECT: Says = Says {
     title: Title::Plain("Connect an MCP server"),
     under: |_| "Settings opens, where you sign in or type its key.",
     act: "connect the server",
-    ready: |words, _| format!("connect {}", words.concat()),
+    ready: |_, words, _| format!("connect {}", words.concat()),
     key: "connect",
     ..PLAIN
 };
@@ -250,8 +249,8 @@ fn named(bots: &[&str]) -> String {
 
 impl Says {
     /// Its last line once it's sent: `making #releases…`.
-    pub fn sent(&self, words: &[&str], here: &str) -> String {
-        let ready = (self.ready)(words, here);
+    pub fn sent(&self, app: &App, words: &[&str], here: &str) -> String {
+        let ready = (self.ready)(app, words, here);
         let act = ready.split(" · ").next().unwrap_or_default();
         let rest = act.split_once(' ').map_or("", |(_, rest)| rest);
         format!("{} {rest}…", self.doing.unwrap_or("doing"))

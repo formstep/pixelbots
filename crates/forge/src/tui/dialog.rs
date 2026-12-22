@@ -12,7 +12,7 @@ use super::memory::MemoryCall;
 use super::secrets::{Item, SecretCall, connectable};
 use super::settings::lines::Line;
 use forge::columns::fitted;
-use forge::text::{closed_up, one_line};
+use forge::text::{all_of, closed_up, one_line};
 use forge_proto::{ChannelChange, McpConnect, McpServerInfo, MemoryInfo, RunStatus};
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
@@ -122,15 +122,21 @@ impl App {
     /// Ask before `memory`, of the open Memory tab, is deleted. The box may
     /// cover it, so the warning quotes its first line, under whose it is.
     pub(super) fn warn_of_memory(&mut self, memory: &MemoryInfo) {
-        let first = one_line(memory.text.lines().next().unwrap_or_default());
+        let mut lines = memory.text.lines();
+        let first = one_line(lines.next().unwrap_or_default());
         // It's a bot's: nothing in it ends the quote or stands apart from it.
         let first = closed_up(&first).replace(['“', '”'], "\"");
+        let first = first.trim_end_matches([' ', '.', '…']);
+        // A quote that isn't the whole memory says so.
+        let more = lines.any(|line| !line.trim().is_empty());
+        let quoted = format!("{first}{}", if more { "…" } else { "" });
+        let quoted = fitted(&quoted, QUOTED);
         self.dialog = Some(Dialog::Warning(Warning {
             asks: "Delete this memory?".into(),
             goes: format!(
                 "From {}'s memories: “{}”. Forge can't bring it back.",
                 memory.bot,
-                fitted(&first, QUOTED).trim_end_matches([' ', '.'])
+                quoted.trim_end()
             ),
             stays: format!("What {} did and wrote with it so far.", memory.bot),
             act: "delete the memory".into(),
@@ -146,10 +152,10 @@ impl App {
     pub(super) fn warn_of_secret(&mut self, name: &str) {
         self.dialog = Some(Dialog::Warning(Warning {
             asks: format!("Delete this Mac's value for {name}?"),
-            goes: "The value, which Forge can't show you first. Commands that are given it don't \
-                   run until you set it again."
+            goes: "The value: Forge can't show it first or bring it back. Commands given it \
+                   don't run until you set it again."
                 .into(),
-            stays: "Which bots' commands are given it.".into(),
+            stays: "Which commands are given it, for when you set it again.".into(),
             act: "delete the value".into(),
             does: "delete it",
             about: About::Secret(name.to_string()),
@@ -159,11 +165,22 @@ impl App {
     /// Ask before `server` is disconnected on this Mac.
     pub(super) fn warn_of_server(&mut self, server: &McpServerInfo) {
         let id = &server.id;
-        let kept = match &server.connect {
+        // Forge forgets only what it kept: what the server itself takes
+        // still works there.
+        let (kept, there) = match &server.connect {
             McpConnect::Nothing => return,
-            McpConnect::SignIn => "Your sign-in".to_string(),
-            McpConnect::Token => "Its token".to_string(),
-            McpConnect::Values(names) => format!("Its {}", names.join(", ")),
+            McpConnect::SignIn => (
+                "Your sign-in".to_string(),
+                format!("What you allowed at {id} itself stays allowed until you end it there."),
+            ),
+            McpConnect::Token => (
+                "Its token".to_string(),
+                format!("The token itself still works until you revoke it at {id}."),
+            ),
+            McpConnect::Values(names) => (
+                format!("Its {}", all_of(names)),
+                format!("The values themselves still work until you change them at {id}."),
+            ),
         };
         self.dialog = Some(Dialog::Warning(Warning {
             asks: format!("Disconnect {id} on this Mac?"),
@@ -171,10 +188,7 @@ impl App {
                 "{kept}, from this Mac. The server stops, and bots can't call it until you \
                  connect it again."
             ),
-            stays: format!(
-                "Its entry in mcp/servers.toml, and your access at {id} itself until you end it \
-                 there."
-            ),
+            stays: format!("Its entry in mcp/servers.toml. {there}"),
             act: format!("disconnect {id}"),
             does: "disconnect it",
             about: About::Server(id.clone()),
@@ -499,7 +513,7 @@ pub(crate) mod tests {
                 forgetting as fn() -> App,
                 [
                     "Delete this memory?",
-                    "From developer's memories: “Port 8080 is the staging proxy”. Forge can't bring it back.",
+                    "From developer's memories: “Port 8080 is the staging proxy…”. Forge can't bring it back.",
                     "What developer did and wrote with it so far.",
                     "delete the memory",
                 ],
@@ -508,8 +522,8 @@ pub(crate) mod tests {
                 unsetting,
                 [
                     "Delete this Mac's value for STRIPE_TEST_KEY?",
-                    "Commands that are given it don't run until you set it again.",
-                    "Which bots' commands are given it.",
+                    "The value: Forge can't show it first or bring it back. Commands given it don't run until you set it again.",
+                    "Which commands are given it, for when you set it again.",
                     "delete the value",
                 ],
             ),
@@ -518,7 +532,7 @@ pub(crate) mod tests {
                 [
                     "Disconnect docs on this Mac?",
                     "Your sign-in, from this Mac. The server stops",
-                    "and your access at docs itself until you end it there.",
+                    "Its entry in mcp/servers.toml. What you allowed at docs itself stays allowed until you end it there.",
                     "disconnect docs",
                 ],
             ),
@@ -552,14 +566,48 @@ pub(crate) mod tests {
         );
     }
 
+    /// `…` ends the quote whenever some of the memory isn't in it.
+    #[test]
+    fn a_quoted_memory_says_when_it_isnt_whole() {
+        for (text, quoted) in [
+            ("Port 8080 is the proxy.", "“Port 8080 is the proxy”"),
+            ("Port 8080 is the proxy.\n \n", "“Port 8080 is the proxy”"),
+            (
+                "Port 8080 is the proxy.\n\nAsk first.",
+                "“Port 8080 is the proxy…”",
+            ),
+            ("It goes on…\nhere", "“It goes on…”"),
+            (
+                "Port 8080 is the staging proxy, and nobody else's to use",
+                "“Port 8080 is the staging proxy, and nobody else…”",
+            ),
+        ] {
+            let mut app = with_bots();
+            app.warn_of_memory(&memory(4, text));
+            let Some(Dialog::Warning(warning)) = &app.dialog else {
+                panic!("it asks");
+            };
+            assert!(warning.goes.contains(quoted), "{text:?}: {}", warning.goes);
+        }
+    }
+
     #[test]
     fn what_a_server_loses_is_what_it_was_given() {
-        for (connect, kept) in [
-            (McpConnect::SignIn, "Your sign-in, from this Mac."),
-            (McpConnect::Token, "Its token, from this Mac."),
+        for (connect, kept, there) in [
+            (
+                McpConnect::SignIn,
+                "Your sign-in, from this Mac.",
+                "What you allowed at db itself stays allowed until you end it there.",
+            ),
+            (
+                McpConnect::Token,
+                "Its token, from this Mac.",
+                "The token itself still works until you revoke it at db.",
+            ),
             (
                 McpConnect::Values(vec!["DB_USER".into(), "DB_KEY".into()]),
-                "Its DB_USER, DB_KEY, from this Mac.",
+                "Its DB_USER and DB_KEY, from this Mac.",
+                "The values themselves still work until you change them at db.",
             ),
         ] {
             let mut app = with_bots();
@@ -568,6 +616,10 @@ pub(crate) mod tests {
                 panic!("it asks");
             };
             assert!(warning.goes.starts_with(kept), "{}", warning.goes);
+            assert_eq!(
+                warning.stays,
+                format!("Its entry in mcp/servers.toml. {there}")
+            );
         }
     }
 

@@ -354,7 +354,7 @@ impl App {
     }
 }
 
-pub use hints::{FIRST_TO_GO, Hint, hints};
+pub use hints::{Hint, goes_first, hints};
 
 #[cfg(test)]
 pub(crate) mod tests {

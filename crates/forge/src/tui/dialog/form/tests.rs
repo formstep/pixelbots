@@ -458,7 +458,7 @@ fn what_is_missing_is_asked_for_and_nothing_is_sent() {
 fn the_last_line_says_what_enter_does() {
     let act = |app: &App| {
         let form = form(app);
-        form.act(form.command.says().expect("its words"))
+        form.act(app, form.command.says().expect("its words"))
     };
     let mut app = writing();
     assert_eq!(act(&app), "make the channel · needs name and bots");
@@ -486,7 +486,7 @@ fn the_last_line_says_what_enter_does() {
     }
     let app = asked("/add-bot");
     let says = form(&app).command.says().expect("its words");
-    let two = (says.ready)(&["lead", "qa"], "ops");
+    let two = (says.ready)(&app, &["lead", "qa"], "ops");
     assert_eq!(two, "add 2 bots to #ops");
 }
 
@@ -506,6 +506,21 @@ fn a_refusal_moves_no_row() {
     for words in ["New channel", "architect", "needs"] {
         assert_eq!(row_of(&open, words), row_of(&missing, words), "{words}");
     }
+}
+
+/// Of the two keys a narrow footer has no room for, how to get out stays.
+#[test]
+fn a_narrow_footer_keeps_esc_and_drops_tab() {
+    let app = filled_in();
+    assert_eq!(form(&app).at, Line::Send);
+    let footer = |width, height| {
+        let shown = screen(&app, width, height);
+        shown.lines().last().unwrap_or_default().to_string()
+    };
+    let (narrow, wide) = (footer(60, 20), footer(108, 40));
+    assert!(narrow.contains("esc close"), "{narrow}");
+    assert!(!narrow.contains("tab top"), "{narrow}");
+    assert!(wide.contains("tab top   esc close"), "{wide}");
 }
 
 /// `tab` on the last line goes back to the first part: after a name that's

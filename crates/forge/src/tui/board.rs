@@ -10,7 +10,7 @@ mod commands;
 mod form;
 mod workflows;
 
-pub use commands::{STARTS, assign_words, move_words};
+pub use commands::{STARTS, assign_words, assigning, move_words};
 pub use form::{Field, Form};
 pub use workflows::{Hold, words as workflow_words};
 

@@ -4,7 +4,7 @@
 
 use super::Theme;
 use crate::tui::app::{App, Connection, Focus, Screen};
-use crate::tui::keys::{FIRST_TO_GO, Hint, hints};
+use crate::tui::keys::{Hint, goes_first, hints};
 use crate::tui::spots::Target;
 use forge::columns::wide;
 use ratatui::Frame;
@@ -206,10 +206,7 @@ pub(super) fn footer(frame: &mut Frame<'_>, app: &App, t: &Theme, rule: Rect, li
         width.saturating_sub(state + 2 * MARGIN + BETWEEN)
     };
     // Some keys can go before the state shrinks to a word; the rest can't.
-    let unsaid: Vec<&Hint> = hints
-        .iter()
-        .filter(|(key, _)| !FIRST_TO_GO.contains(&key.as_ref()))
-        .collect();
+    let unsaid: Vec<&Hint> = hints.iter().filter(|hint| !goes_first(hint)).collect();
     let unsaid = hints_width(&unsaid);
     let needed = [
         (Words::Full, all),
@@ -309,10 +306,7 @@ fn hints_width(hints: &[&Hint]) -> usize {
 fn fit_hints(hints: &[Hint], room: usize, t: &Theme) -> Vec<Span<'static>> {
     let mut kept: Vec<&Hint> = hints.iter().collect();
     while hints_width(&kept) > room {
-        let Some(spare) = kept
-            .iter()
-            .rposition(|(key, _)| FIRST_TO_GO.contains(&key.as_ref()))
-        else {
+        let Some(spare) = kept.iter().rposition(|hint| goes_first(hint)) else {
             break;
         };
         kept.remove(spare);

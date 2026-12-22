@@ -314,7 +314,7 @@ impl Page<'_> {
         let ready = self.form.stage == Stage::Asking && self.form.needs().is_empty();
         let style = if ready { self.t.strong } else { self.t.muted };
         let enter = if self.on(&Line::Send) { "⏎" } else { "" };
-        let act = self.hung(enter, self.t.accent, &self.form.act(says), style);
+        let act = self.hung(enter, self.t.accent, &self.form.act(self.app, says), style);
         let act = act.into_iter().map(|spans| self.line(&Line::Send, spans));
         [Row::blank()].into_iter().chain(act).collect()
     }

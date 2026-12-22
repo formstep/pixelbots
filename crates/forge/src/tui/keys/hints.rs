@@ -19,7 +19,17 @@ use std::borrow::Cow;
 /// The first hints a narrow footer leaves out, so how to move and what the
 /// service does stay: the keys the composer's placeholder names too, and
 /// those that only save you some typing.
-pub const FIRST_TO_GO: [&str; 5] = ["@", "/", "!", "alt+⏎", "↑"];
+const FIRST_TO_GO: [&str; 5] = ["@", "/", "!", "alt+⏎", "↑"];
+
+/// What `tab` does in a form. `↑/↓` get there too, so a narrow footer
+/// leaves it out before the `esc` that closes the form.
+const NEXT: &str = "next";
+const TOP: &str = "top";
+
+/// Whether a narrow footer leaves the hint out first.
+pub fn goes_first((key, does): &Hint) -> bool {
+    FIRST_TO_GO.contains(&key.as_ref()) || key == "tab" && [NEXT, TOP].contains(&does.as_ref())
+}
 
 /// A key and what it does, as the footer shows them.
 pub type Hint = (Cow<'static, str>, Cow<'static, str>);
@@ -101,10 +111,10 @@ fn form(app: &App) -> Vec<Hint> {
     let sends = form.command.says().map_or("do it", |says| says.key);
     let (enter, tab) = match &form.at {
         form::Line::Field(_) => ("next", None),
-        form::Line::Choice(at, _) if form.fields[*at].takes == Takes::One => ("pick", Some("next")),
-        form::Line::Choice(at, word) if form.fields[*at].has(word) => ("untick", Some("next")),
-        form::Line::Choice(..) => ("tick", Some("next")),
-        form::Line::Send if form.needs().is_empty() => (sends, Some("top")),
+        form::Line::Choice(at, _) if form.fields[*at].takes == Takes::One => ("pick", Some(NEXT)),
+        form::Line::Choice(at, word) if form.fields[*at].has(word) => ("untick", Some(NEXT)),
+        form::Line::Choice(..) => ("tick", Some(NEXT)),
+        form::Line::Send if form.needs().is_empty() => (sends, Some(TOP)),
         form::Line::Send => ("what's missing", None),
     };
     let mut keys = fixed(&[("↑/↓", "move"), ("⏎", enter)]);
