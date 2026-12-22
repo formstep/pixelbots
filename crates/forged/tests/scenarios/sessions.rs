@@ -553,6 +553,29 @@ async fn your_usage_limit_makes_the_run_wait_and_it_goes_on_later() {
     );
 }
 
+/// The limit resets by the clock, which goes on while the Mac sleeps; a
+/// timer set for the reset doesn't, and would hold the run that much
+/// longer after you open the lid.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_at_your_usage_limit_goes_on_once_the_clock_says_it_reset() {
+    let d = Daemon::start([
+        FakeTurn::Fail(LlmError::RateLimited { retry_after: None }),
+        FakeTurn::text("Done."),
+    ])
+    .await;
+    let (client, mut notes) = d.watcher().await;
+    post(&client, "all", "@developer hi").await;
+    event(&mut notes, "run.waiting", "run:1").await;
+
+    // The limit resets in an hour, and the Mac sleeps for two.
+    d.clock.sleep(Duration::from_secs(2 * 3600));
+    event(&mut notes, "run.completed", "run:1").await;
+    assert_eq!(
+        run_detail(&client, 1).await.run.status,
+        RunStatus::Completed
+    );
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_session_that_dies_while_you_decide_goes_on_in_a_new_one() {
     let d = Daemon::start(asks_then_done()).await;
