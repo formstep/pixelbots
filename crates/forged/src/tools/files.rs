@@ -802,13 +802,15 @@ pub(crate) mod tests {
         // is a whole process's.
         if std::env::var_os(NO_ROOM).is_none() {
             let limited = "trap '' XFSZ; ulimit -f 1; exec \"$0\" --exact \"$1\"";
-            let out = std::process::Command::new("/bin/sh")
+            let mut alone = std::process::Command::new("/bin/sh");
+            alone
                 .args(["-c", limited])
                 .arg(std::env::current_exe().unwrap())
                 .arg(NAME)
                 .env(NO_ROOM, "1")
-                .output()
-                .unwrap();
+                .stdout(std::process::Stdio::piped());
+            let started = forge_core::descriptors::unshared(|| alone.spawn());
+            let out = started.unwrap().wait_with_output().unwrap();
             let said = String::from_utf8_lossy(&out.stdout);
             assert!(out.status.success() && said.contains("1 passed"), "{said}");
             return;
