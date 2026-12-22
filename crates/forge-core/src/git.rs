@@ -382,8 +382,8 @@ fn refusal(why: Refused, shown: &str) -> GitRefusal {
 /// options that name a file, and the command's words when they're files
 /// (`apply`, `bisect replay`) or folders (`init`, `clone`, `worktree add`,
 /// `submodule add`, which clones into one). The words of `fetch`, `pull`,
-/// `push` and `remote` name repositories and refs. `-` is stdin; a
-/// repository can be a URL instead.
+/// `push` and `remote` name repositories and refs, and so does the value of
+/// `push --repo`. `-` is stdin; a repository can be a URL instead.
 fn opened(sub: &Sub, args: &Args<'_>) -> (Vec<String>, Vec<String>) {
     let values = args
         .options
@@ -407,7 +407,14 @@ fn opened(sub: &Sub, args: &Args<'_>) -> (Vec<String>, Vec<String>) {
         (sub.positionals == Positionals::Repositories || sub.name == "clone") && is_url(w)
     };
     let kept = |w: &&str| *w != "-" && !url(w);
-    let words = words.iter().copied().filter(kept).map(String::from);
+    // `git push --repo=<repository>` names one where no word does.
+    let repo = args
+        .options
+        .iter()
+        .filter(|o| sub.name == "push" && o.spec.long == "repo")
+        .filter_map(|o| o.value);
+    let words = repo.chain(words.iter().copied());
+    let words = words.filter(kept).map(String::from);
     let files = values.filter(kept).map(String::from);
     if sub.positionals == Positionals::Repositories && sub.name != "submodule" {
         (files.collect(), words.collect())
@@ -655,6 +662,10 @@ mod tests {
             ("git push origin main", &["origin", "main"]),
             ("git remote add up https://example.com/x.git", &["up"]),
             ("git remote add mine sub.git", &["mine", "sub.git"]),
+            // `--repo` names the repository where no word does.
+            ("git push --repo=link", &["link"]),
+            ("git push --repo link main", &["link", "main"]),
+            ("git push --repo=https://example.com/x.git", &[]),
         ] {
             assert_eq!(read(cmd), (vec![], named(repositories)), "{cmd}");
         }
