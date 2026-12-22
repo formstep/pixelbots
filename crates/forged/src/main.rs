@@ -41,6 +41,8 @@ fn main() -> anyhow::Result<()> {
             .build()?
             .block_on(forged::bridge::serve());
     }
+    // Before anything is opened, or a program started.
+    forged::close_inherited()?;
     // Only your installed Forge, in its default home, uses the Keychain and
     // notifies you.
     let (data_dir, secrets, notices) = if let Some(dir) = args.data_dir {

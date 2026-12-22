@@ -43,6 +43,11 @@ impl Forged {
             .stdout(Stdio::null())
             .spawn()
             .expect("start forged");
+        Self::up(child, home).await
+    }
+
+    /// `child`, a forged that was started for `home`, once it answers.
+    async fn up(child: Child, home: &Path) -> Self {
         let socket = home.join("forged.sock");
         timeout(WAIT, async {
             while Client::connect(&socket).await.is_err() {
@@ -70,6 +75,31 @@ impl Drop for Forged {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
+}
+
+/// forged started with a pipe beside its stdin, stdout and stderr, as a
+/// terminal's shell may leave one open for what it starts. It ends for its
+/// reader once nobody holds it: neither forged nor a program it started.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_descriptor_forged_is_given_is_closed_as_it_starts() {
+    let home = tempfile::tempdir().expect("a folder");
+    let (mut given, end) = std::io::pipe().expect("a pipe");
+    let child = Command::new("/bin/sh")
+        .args(["-c", r#"exec 9>&1 17>&1 >/dev/null; exec "$0""#])
+        .arg(env!("CARGO_BIN_EXE_forged"))
+        .env("FORGE_HOME", home.path())
+        .env("FORGE_LOG", "warn")
+        .stdout(end)
+        .spawn()
+        .expect("start forged");
+    let forged = Forged::up(child, home.path()).await;
+
+    let read = tokio::task::spawn_blocking(move || {
+        std::io::Read::read_to_end(&mut given, &mut Vec::new())
+    });
+    let ended = timeout(WAIT, read).await.expect("forged closed it");
+    assert_eq!(ended.expect("read").expect("a pipe's end"), 0);
+    forged.client().await;
 }
 
 async fn subscribe(client: &mut Client) -> UnboundedReceiver<Notification> {
