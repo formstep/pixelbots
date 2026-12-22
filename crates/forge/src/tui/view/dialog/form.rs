@@ -61,7 +61,8 @@ pub(super) fn form(app: &App, form: &Form, t: &Theme, [width, room]: [usize; 2])
     if form.has_names_beside() {
         let all: usize = wants.iter().sum();
         let lines = lines(|lines| holds(lines) + all <= room);
-        if holds(lines) + all < room {
+        // It goes before any row of a field does.
+        if holds(LINES) + all < room {
             boxed.rows.push(Row::blank());
         }
         for (at, part) in parts.into_iter().enumerate() {
@@ -71,9 +72,14 @@ pub(super) fn form(app: &App, form: &Form, t: &Theme, [width, room]: [usize; 2])
     } else {
         // Each has its name above it.
         let names = parts.len();
-        let least: usize = wants.iter().map(|want| (*want).min(LEAST)).sum();
-        let lines = lines(|lines| names + holds(lines) + least <= room);
-        let fit = Fit::of(&wants, room.saturating_sub(names + holds(lines)));
+        let lists = least(&wants, LEAST);
+        let lines = lines(|lines| names + holds(lines) + lists <= room);
+        let left = room.saturating_sub(names + holds(lines));
+        let fit = if lines == LINES {
+            Fit::of(&wants, left)
+        } else {
+            Fit::close(&wants, left)
+        };
         for ((at, part), rows) in parts.into_iter().enumerate().zip(fit.lists) {
             if fit.apart {
                 boxed.rows.push(Row::blank());
@@ -140,15 +146,28 @@ impl Fit {
     /// Lists that want `wants` rows in `room` of them: they shrink first,
     /// then the blank rows go, then the lists shrink on.
     fn of(wants: &[usize], room: usize) -> Self {
-        let least = |rows: usize| wants.iter().map(|want| (*want).min(rows)).sum::<usize>();
         let blank = wants.len();
-        let apart = least(SOME) + blank <= room;
-        let room = if apart { room - blank } else { room };
+        if least(wants, SOME) + blank > room {
+            return Self::close(wants, room);
+        }
         Self {
-            lists: share(wants, room.max(least(LEAST))),
-            apart,
+            apart: true,
+            ..Self::close(wants, room - blank)
         }
     }
+
+    /// The same without blank rows.
+    fn close(wants: &[usize], room: usize) -> Self {
+        Self {
+            lists: share(wants, room.max(least(wants, LEAST))),
+            apart: false,
+        }
+    }
+}
+
+/// The rows of lists that want `wants`, each with at most `rows`.
+fn least(wants: &[usize], rows: usize) -> usize {
+    wants.iter().map(|want| (*want).min(rows)).sum()
 }
 
 /// `room` rows shared evenly among lists that want `wants`: one that needs

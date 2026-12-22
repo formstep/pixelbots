@@ -152,7 +152,10 @@ fn a_long_description_says_what_is_out_of_view() {
      ›             ▌ it.
        priority    ( ) low";
     drawn("its end", &app, (80, 24), end);
-    let end = "      description ▌ Then a word on every column of
+    // No blank row comes back under the title for the ones it lost.
+    let end = "      Edit #61
+      title       ▌ Export endpoint GET /orders.csv
+      description ▌ Then a word on every column of
     › ↑ 17        ▌ it.
       priority    ( ) low";
     drawn("its end", &app, (60, 20), end);
@@ -194,4 +197,28 @@ fn why_a_card_isnt_saved_stands_under_the_last_line() {
        ×  card #61 changed since you opened it (version 4, now 5); open
           it again";
     drawn("changed meanwhile", &app, (80, 24), sketch);
+}
+
+/// A form with the names above its parts loses its blank rows before it
+/// cuts a field shorter, too.
+#[test]
+fn a_blank_row_goes_before_the_rows_of_a_field() {
+    let mut app = adding();
+    type_text(&mut app, &"orders ".repeat(40));
+    let whole = "      It starts once you give it to a bot.
+
+      title · ↑ 3
+      ▌ orders orders orders orders orders orders";
+    drawn("whole", &app, (60, 16), whole);
+    let close = "      It starts once you give it to a bot.
+      title · ↑ 3
+      ▌ orders orders orders orders orders orders";
+    drawn("without the blank row", &app, (60, 15), close);
+    let cut = "      It starts once you give it to a bot.
+      title · ↑ 5
+      ▌ orders orders orders orders orders orders
+    › ▌ orders orders orders orders
+
+         make the card in ready";
+    drawn("cut", &app, (60, 14), cut);
 }
