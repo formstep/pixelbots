@@ -295,7 +295,7 @@ fn card(a: &CardArgs, ready: Option<Slug>, secrets: &Redactor) -> Result<Write, 
 
 impl ReadyArgs {
     /// The card it makes, as `create_card` would.
-    fn as_card(&self) -> CardArgs {
+    pub fn as_card(&self) -> CardArgs {
         CardArgs {
             title: self.title.clone(),
             description: self.description.clone(),
