@@ -265,6 +265,47 @@ mod tests {
         assert_eq!(std::fs::read_dir(&inner).unwrap().count(), 0);
     }
 
+    /// A removal takes the file and the folders it leaves empty, and
+    /// nothing else: not what a link among its folders leads to, wherever
+    /// that is, not a file up and out by `..`, and no folder that still
+    /// holds something.
+    #[test]
+    fn a_removal_goes_through_no_link_and_up_no_folder() {
+        let (top, outside) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let inner = top.path().join("in");
+        forge_testkit::write(&inner, "a/b/gone.md", "x");
+        forge_testkit::write(&inner, "a/kept.md", "x");
+        forge_testkit::write(top.path(), "x.md", "above");
+        forge_testkit::write(outside.path(), "b/theirs.md", "theirs");
+        std::os::unix::fs::symlink(outside.path(), inner.join("link")).unwrap();
+        std::os::unix::fs::symlink(outside.path().join("b"), inner.join("a/far")).unwrap();
+
+        for rel in [
+            "link/b/theirs.md",
+            "a/far/theirs.md",
+            "../x.md",
+            "a/../../x.md",
+            "./../x.md",
+        ] {
+            let refused = remove_in(&inner, rel).unwrap_err();
+            assert!(
+                refused.to_string().contains("leads out"),
+                "{rel}: {refused}"
+            );
+        }
+        assert!(outside.path().join("b/theirs.md").exists());
+        assert!(top.path().join("x.md").exists());
+
+        // One that isn't there is no failure, a folder of its path neither.
+        remove_in(&inner, "a/b/never.md").unwrap();
+        remove_in(&inner, "none/never.md").unwrap();
+        assert!(inner.join("a/b/gone.md").exists());
+
+        remove_in(&inner, "a/b/gone.md").unwrap();
+        assert!(!inner.join("a/b").exists(), "the folder it left empty");
+        assert!(inner.join("a/kept.md").exists(), "a folder that holds more");
+    }
+
     /// A file the change replaces is replaced in the copy: a link the
     /// factory has there is dropped, not written through.
     #[test]
