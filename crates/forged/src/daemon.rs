@@ -104,6 +104,9 @@ pub struct Daemon {
     pub program: Option<forge_proto::ProgramFile>,
     pub run_slots: Arc<Semaphore>,
     factories: RwLock<BTreeMap<String, Arc<FactoryHost>>>,
+    /// Held while a factory is registered: opening one takes a while, and
+    /// two at once for the same folder would each open its store.
+    registering: tokio::sync::Mutex<()>,
     draining: AtomicBool,
     stop: CancellationToken,
     login_env: tokio::sync::Mutex<Option<Arc<Env>>>,
@@ -159,6 +162,7 @@ impl Daemon {
             ids: Arc::new(UuidV7),
             run_slots: Arc::new(Semaphore::new(GLOBAL_RUN_LIMIT)),
             factories: RwLock::new(BTreeMap::new()),
+            registering: tokio::sync::Mutex::default(),
             draining: AtomicBool::new(false),
             stop: CancellationToken::new(),
             login_env: tokio::sync::Mutex::new(None),
@@ -275,6 +279,7 @@ impl Daemon {
         id: &str,
         path: &Path,
     ) -> anyhow::Result<Arc<FactoryHost>> {
+        let _one_at_a_time = self.registering.lock().await;
         if let Some(existing) = self.host(id) {
             anyhow::ensure!(
                 existing.path == path,
@@ -361,5 +366,30 @@ impl Daemon {
 
     pub fn active_runs(&self) -> usize {
         self.hosts().iter().map(|h| h.active_count()).sum()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Two clients registering one folder at once (`forge` started twice
+    /// in a new factory) get the one host: a second would open the store
+    /// again and resume its runs a second time.
+    #[tokio::test]
+    async fn a_factory_registered_twice_at_once_is_opened_once() {
+        let home = tempfile::tempdir().expect("a home");
+        let daemon = Daemon::start(DaemonConfig::in_dir(home.path().join("data")))
+            .await
+            .expect("forged starts");
+        let factory = home.path().join("acme");
+        forge_testkit::write_factory(&factory);
+        let (first, second) = tokio::join!(
+            daemon.register("test-factory", &factory),
+            daemon.register("test-factory", &factory)
+        );
+        let (first, second) = (first.expect("registered"), second.expect("registered"));
+        assert!(Arc::ptr_eq(&first, &second), "one host serves the factory");
+        assert_eq!(daemon.hosts().len(), 1);
     }
 }
