@@ -65,16 +65,37 @@ pub(super) const FORCED: &[(&str, &str)] = &[
 /// `transport 'refused-by-forge' not allowed` and starts nothing.
 const REFUSED: &str = "refused-by-forge";
 
-/// The config keys, named for a driver, a remote or refs, that Forge
-/// makes harmless when a config sets them: the programs of a diff, filter
-/// or merge driver or of the other end of a fetch or push, the program a
-/// remote names in place of a transport (`vcs`), a remote's pruning, how
-/// soon `gc` and `maintenance` expire reflog entries, for all refs or those
-/// a pattern matches (`gc.<pattern>.reflogExpire`), how a submodule is
-/// updated, which may be a command, and the merge strategies: for one that
-/// isn't its own git starts a program. git lists a key with its last part
-/// in lowercase.
-const DISARMED: &str = r"^((diff|filter|merge)\..+\.(command|textconv|clean|smudge|process|driver)|remote\..+\.(uploadpack|receivepack|prune|prunetags|vcs)|gc\.(.+\.)?(reflogexpire|reflogexpireunreachable)|hook\..+\.command|submodule\..+\.update|pull\.(twohead|octopus)|branch\..+\.mergeoptions)$";
+/// The config keys Forge makes harmless when a config sets them
+/// ([`disarm`]). git lists a key with its first and last parts in lowercase.
+const DISARMED: &[&str] = &[
+    // The programs of a diff, filter or merge driver.
+    r"(diff|filter|merge)\..+\.(command|textconv|clean|smudge|process|driver)",
+    // The programs of the other end of a fetch or push, the one a remote
+    // names in place of a transport, and a remote's pruning.
+    r"remote\..+\.(uploadpack|receivepack|prune|prunetags|vcs)",
+    // How soon reflog entries expire, for all refs or those a pattern matches.
+    r"gc\.(.+\.)?(reflogexpire|reflogexpireunreachable)",
+    r"hook\..+\.command",
+    // How a submodule is updated, which may be a command.
+    r"submodule\..+\.update",
+    // The merge strategies: for one that isn't its own git starts a program.
+    r"pull\.(twohead|octopus)",
+    r"branch\..+\.mergeoptions",
+    // The programs a hunk is shown through, an archive is compressed with, a
+    // trailer's value or a key to sign with comes from, and one that lists
+    // the refs of a repository objects are borrowed from.
+    r"interactive\.difffilter",
+    r"tar\..+\.command",
+    r"trailer\..+\.(command|cmd)",
+    r"gpg\.ssh\.defaultkeycommand",
+    r"core\.alternaterefscommand",
+    // What shows a page of git's manual.
+    r"help\.format",
+    r"man\..+\.(cmd|path)",
+    // An alias stands before a command git is to lose, and this is the one
+    // of those a bot may run. It may be named in a section of its own.
+    r"alias\.(\.?whatchanged|whatchanged\.command)",
+];
 
 /// The transports git may use to reach another repository: the ones it
 /// speaks itself to a server. For any other name, in an address
@@ -204,7 +225,8 @@ struct Config {
 
 /// What the config git would read in `cwd` says, or why it can't be read.
 async fn in_config(cwd: &Path, env: &[(String, String)]) -> Result<Config, String> {
-    let keys = format!("{DISARMED}|{TRANSPORT_KEYS}|{REWRITE_KEYS}|{ELSEWHERE_KEYS}");
+    let disarmed = DISARMED.join("|");
+    let keys = format!("^({disarmed})$|{TRANSPORT_KEYS}|{REWRITE_KEYS}|{ELSEWHERE_KEYS}");
     let args = ["config", "--null", "--show-origin", "--get-regexp", &keys];
     let listed = git_raw(cwd, env, &args).await?;
     let listed = String::from_utf8_lossy(&listed);
@@ -280,40 +302,51 @@ fn rewritten_into<'a>(set: &'a [(String, String)], name: &str) -> Option<&'a str
 /// always conflicts, a remote's other end is git's own and its program one
 /// git refuses, a remote prunes only when told to, a submodule a command
 /// would update is left as it is (one git updates itself stays so), a merge
-/// goes by git's own strategies (and by the config's, if they are), and
-/// reflog entries never expire. Not git's defaults for those (90 days, 30
-/// for commits the ref no longer reaches, never for `refs/stash`): a
-/// pattern may match the stash, and a config may keep entries longer.
+/// goes by git's own strategies (and by the config's, if they are), a
+/// trailer says what was typed, an archive is compressed by git or not
+/// made, the manual is shown in `man`, and reflog entries never expire. Not
+/// git's defaults for those (90 days, 30 for commits the ref no longer
+/// reaches, never for `refs/stash`): a pattern may match the stash, and a
+/// config may keep entries longer.
 ///
 /// A key set more than once is made harmless if one of its values isn't:
 /// git goes by the last of most, but a rebase by the first `pull.twohead`.
 fn disarm(key: &str, value: &str) -> Vec<(String, String)> {
-    let Some((driver, setting)) = key.rsplit_once('.') else {
+    let Some((named, setting)) = key.rsplit_once('.') else {
         return Vec::new();
     };
-    if driver.starts_with("hook.") {
-        return vec![(format!("{driver}.enabled"), "false".into())];
-    }
-    match setting {
-        "clean" | "smudge" | "process" => vec![
-            (key.to_string(), String::new()),
-            (format!("{driver}.required"), "false".into()),
-        ],
-        "textconv" => vec![(key.to_string(), "cat".into())],
-        // The program `false` for a merge driver; no for pruning.
-        "driver" | "prune" | "prunetags" => vec![(key.to_string(), "false".into())],
-        "reflogexpire" | "reflogexpireunreachable" => vec![(key.to_string(), "never".into())],
-        "uploadpack" => vec![(key.to_string(), "git-upload-pack".into())],
-        "receivepack" => vec![(key.to_string(), "git-receive-pack".into())],
-        "vcs" => vec![(key.to_string(), REFUSED.into())],
-        "update" if value.starts_with('!') => vec![(key.to_string(), "none".into())],
-        "update" => Vec::new(),
-        "twohead" | "octopus" if only_gits(value) => Vec::new(),
-        "twohead" => vec![(key.to_string(), "ort".into())],
-        "octopus" => vec![(key.to_string(), "octopus".into())],
-        "mergeoptions" if merge_options_fit(value) => Vec::new(),
-        _ => vec![(key.to_string(), String::new())],
-    }
+    let section = key.split('.').next().unwrap_or_default();
+    let set = |key: &str, value: &str| (key.to_string(), value.to_string());
+    let instead = match (section, setting) {
+        ("hook", _) => return vec![set(&format!("{named}.enabled"), "false")],
+        // git goes by this one before the `command` of the same trailer.
+        ("trailer", _) => return vec![set(&format!("{named}.cmd"), "printf %s")],
+        ("alias", _) => return vec![set("alias.whatchanged", "log --raw --no-merges")],
+        (_, "clean" | "smudge" | "process") => {
+            return vec![set(key, ""), set(&format!("{named}.required"), "false")];
+        }
+        ("submodule", _) if !value.starts_with('!') => return Vec::new(),
+        ("pull", _) if only_gits(value) => return Vec::new(),
+        ("branch", _) if merge_options_fit(value) => return Vec::new(),
+        ("submodule", _) => "none",
+        ("pull", "twohead") => "ort",
+        ("pull", _) => "octopus",
+        ("interactive", _) | (_, "textconv") => "cat",
+        // git's own way for its two formats.
+        ("tar", _) if matches!(named, "tar.tgz" | "tar.tar.gz") => "git archive gzip",
+        ("core", _) => "true",
+        ("man", "path") if named == "man.woman" => "emacsclient",
+        ("man", "path") if named == "man.konqueror" => "kfmclient",
+        ("man" | "help", _) => "man",
+        // The program `false`; for pruning, no.
+        ("gpg" | "tar", _) | (_, "driver" | "prune" | "prunetags") => "false",
+        (_, "reflogexpire" | "reflogexpireunreachable") => "never",
+        (_, "uploadpack") => "git-upload-pack",
+        (_, "receivepack") => "git-receive-pack",
+        (_, "vcs") => REFUSED,
+        _ => "",
+    };
+    vec![set(key, instead)]
 }
 
 /// Whether the config `env`, from [`safe_env`], was made for names a merge

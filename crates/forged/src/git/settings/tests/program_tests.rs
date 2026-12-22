@@ -1,8 +1,8 @@
 //! That no key of a config has git start a program the command didn't
 //! name, and that what people set those keys for works as before.
 
-use super::{Repo, gits, run_git};
-use std::path::Path;
+use super::super::*;
+use super::{Repo, gits, run_git, value};
 
 /// git starts `core.gitProxy` for a `git://` address, for every host or
 /// for the one it names; for a bot it goes to the server itself.
@@ -86,6 +86,121 @@ async fn a_merge_strategy_the_config_names_is_gits_own() {
             assert!(!repo.top.join("a").exists(), "{key} = {value}");
             let merging = repo.top.join(".git/MERGE_HEAD").exists();
             assert_eq!(merging, value.contains("--no-commit"));
+        }
+    }
+}
+
+/// The other keys whose value git runs, each with a command that would:
+/// it runs without the program, as it does where no config names one.
+#[tokio::test]
+async fn no_other_key_of_a_config_starts_a_program() {
+    let commit: &[&str] = &["commit", "--allow-empty", "-m", "x"];
+    let trailer = |named: &'static str| [commit, &["--trailer", named]].concat();
+    let raw = ["log", "--raw", "--no-merges"].as_slice();
+    for git in gits() {
+        for (set, command, works) in [
+            // A filter of what `add -p` and the like show in color.
+            (
+                &[
+                    ("interactive.diffFilter", "PROGRAM"),
+                    ("color.ui", "always"),
+                ][..],
+                vec!["add", "-p"],
+                true,
+            ),
+            // How an archive is compressed, for git's formats and others.
+            (
+                &[("tar.tar.gz.command", "PROGRAM")],
+                vec!["archive", "--format=tar.gz", "HEAD"],
+                true,
+            ),
+            (
+                &[("tar.other.command", "PROGRAM")],
+                vec!["archive", "--format=other", "HEAD"],
+                false,
+            ),
+            // What a trailer says: one without a value, one with it.
+            (
+                &[("trailer.a.command", "PROGRAM '$ARG'")],
+                trailer("b: typed"),
+                true,
+            ),
+            (&[("trailer.a.cmd", "PROGRAM")], trailer("a: typed"), true),
+            // Which key signs.
+            (
+                &[
+                    ("gpg.format", "ssh"),
+                    ("gpg.ssh.defaultKeyCommand", "PROGRAM"),
+                ],
+                [commit, &["-S"]].concat(),
+                false,
+            ),
+            // The refs of the repository this one takes objects from.
+            (
+                &[("core.alternateRefsCommand", "PROGRAM")],
+                vec!["log", "--alternate-refs"],
+                true,
+            ),
+            // git lets an alias stand for a command it's to lose.
+            (
+                &[("alias.whatchanged", "!PROGRAM")],
+                vec!["whatchanged"],
+                true,
+            ),
+            (
+                &[("alias.whatchanged.command", "!PROGRAM")],
+                vec!["whatchanged", "--i-still-use-this"],
+                true,
+            ),
+        ] {
+            let repo = Repo::new();
+            std::fs::write(repo.top.join("a.txt"), "two\n").unwrap();
+            let objects = repo.top.join(".git/objects");
+            let other = repo.top.join("other");
+            run_git(&repo.top, &["init", "-q", "--bare", "other"]);
+            std::fs::write(
+                objects.join("info/alternates"),
+                other.join("objects").to_str().unwrap(),
+            )
+            .unwrap();
+            for (key, value) in set {
+                repo.set(key, &value.replace("PROGRAM", &repo.program));
+            }
+            let said = repo.bot(git, &command).await;
+            assert_eq!(said.is_ok(), works, "{git} {command:?}: {said:?}");
+            if let Some(typed) = command.iter().find(|word| word.ends_with("typed")) {
+                let message = repo.bot(git, &["log", "-1", "--format=%B"]).await;
+                assert!(message.unwrap().contains(typed), "{typed} is kept");
+            }
+            if command[0] == "whatchanged" && command.len() == 1 {
+                assert_eq!(said, repo.bot(git, raw).await);
+            }
+        }
+    }
+}
+
+/// `git help` shows a page in `man`: not in a program a config names, nor
+/// in the browser it chooses, which `git help -w` is refused for.
+#[tokio::test]
+async fn help_is_shown_in_man_alone() {
+    for git in gits() {
+        for set in [
+            &[("man.viewer", "own"), ("man.own.cmd", "PROGRAM")][..],
+            &[("man.man.path", "PROGRAM")],
+            &[
+                ("help.format", "web"),
+                ("help.browser", "own"),
+                ("browser.own.cmd", "PROGRAM"),
+            ],
+        ] {
+            let repo = Repo::new();
+            for (key, value) in set {
+                repo.set(key, &value.replace("PROGRAM", &repo.program));
+            }
+            let _ = repo.bot(git, &["help", "commit"]).await;
+            let env = safe_env(&repo.top, &[], Hooks::Off).await;
+            let forced = ["man.own.cmd", "man.man.path", "help.format"];
+            assert!(forced.iter().any(|key| value(&env, key) == Some("man")));
         }
     }
 }
