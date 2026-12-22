@@ -140,7 +140,7 @@ impl Connection {
                     failed => {
                         process.drain_stderr().await;
                         let why = start_failure(failed, limit);
-                        let e = McpError::Start(with_stderr(why, Some(&process.stderr)));
+                        let e = McpError::Start(with_stderr(why, &process.stderr));
                         process.stop().await;
                         return Err(e);
                     }
@@ -300,7 +300,7 @@ impl Connection {
         if self.signed.as_ref().is_some_and(Signed::signed_out) {
             return McpError::SignedOut;
         }
-        McpError::Failed(with_stderr(e.to_string(), Some(&self.stderr)))
+        McpError::Failed(with_stderr(e.to_string(), &self.stderr))
     }
 }
 
@@ -400,8 +400,8 @@ fn start_failure<S, E: std::fmt::Display>(
 
 /// `why`, with what the server last wrote to stderr, which usually says
 /// more.
-fn with_stderr(why: String, stderr: Option<&Stderr>) -> String {
-    let lines = stderr.map(Stderr::lines).unwrap_or_default();
+fn with_stderr(why: String, stderr: &Stderr) -> String {
+    let lines = stderr.lines();
     if lines.is_empty() {
         why
     } else {
