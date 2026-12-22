@@ -10,6 +10,8 @@ mod args;
 mod says;
 
 pub use args::{Arg, Args, Takes};
+#[cfg(test)]
+pub use says::ADD_BOT;
 pub use says::{Says, Title};
 
 use super::app::{App, Effect, Focus, Request, Screen};
@@ -65,6 +67,22 @@ pub enum Refusal {
     Why(String),
 }
 
+impl From<String> for Refusal {
+    fn from(why: String) -> Self {
+        Self::Why(why)
+    }
+}
+
+impl Refusal {
+    /// The same in words: how to write `command`, if that's what's wrong.
+    pub fn why(self, command: &Command) -> String {
+        match self {
+            Self::Words => format!("usage: {}", command.usage()),
+            Self::Why(why) => why,
+        }
+    }
+}
+
 impl std::fmt::Debug for Command {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(self.name)
@@ -105,8 +123,7 @@ impl Command {
                     Err(why) => why,
                 }
             }
-            (Err(Refusal::Words), Args::None | Args::May(_)) => format!("usage: {}", self.usage()),
-            (Err(Refusal::Why(why)), _) => why,
+            (Err(refusal), _) => refusal.why(self),
         };
         app.note(&why);
         Vec::new()

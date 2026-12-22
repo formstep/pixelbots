@@ -7,14 +7,13 @@
 
 mod columns;
 
-use super::avatar;
 use super::chrome::hrule;
 use super::rows::{Row, paint, paint_targets};
 use super::text::{tail, tail_cut};
 use super::{MARGIN, Theme};
 use crate::tui::app::{App, Connection, Screen};
-use crate::tui::board::{Board, Choice, Confirm, Field, Prompt};
-use forge::cards::{State, column as column_name, state, workflow_state};
+use crate::tui::board::{Board, Confirm, Prompt};
+use forge::cards::{State, state, workflow_state};
 use forge::columns::wide;
 use forge::glyphs::StatusTone;
 use forge::text::clean;
@@ -270,106 +269,31 @@ pub(super) fn labeled(label: &str, spans: Vec<Span<'static>>, t: &Theme) -> Row 
 }
 
 fn prompt_height(prompt: &Prompt) -> u16 {
-    match prompt {
-        Prompt::Comment {
-            confirm: Some(_), ..
-        } => 3,
-        Prompt::New { .. } | Prompt::Comment { .. } => 2,
-        Prompt::Edit(_) => 2 + u16::try_from(Field::ALL.len()).unwrap_or(6),
-        Prompt::Assign { choices, .. } => 2 + u16::try_from(choices.len()).unwrap_or(12).min(12),
-    }
+    if prompt.confirm.is_some() { 3 } else { 2 }
 }
 
-/// The prompt you're writing, with the cursor where you type.
+/// The comment you're writing, with the cursor where you type.
 fn draw_prompt(frame: &mut Frame<'_>, app: &App, t: &Theme, prompt: &Prompt, area: Rect) {
     let width = usize::from(area.width);
-    let line = |label: String, text: &str| {
-        let room = width.saturating_sub(wide(&label) + 3);
-        (label, tail(text, room))
-    };
-    let (label, typed, y) = match prompt {
-        Prompt::New { column, title } => {
-            let (label, typed) = line(format!("new card in {}", column_name(*column)), title);
-            (label, typed, area.y)
-        }
-        Prompt::Comment {
-            number,
-            text,
-            confirm,
-        } => {
-            let (label, typed) = line(format!("comment on #{number}"), text);
-            if let Some(confirm) = confirm {
-                let row = Rect {
-                    y: area.y + 1,
-                    height: 1,
-                    ..area
-                };
-                frame.render_widget(confirm_line(app, t, *number, confirm, width), row);
-            }
-            (label, typed, area.y)
-        }
-        Prompt::Edit(form) => {
-            let mut rows = vec![Row::new(
-                0,
-                vec![
-                    Span::styled(format!("edit #{}", form.number), t.strong),
-                    Span::styled(" · what you change is sent; tab to the next field", t.muted),
-                ],
-            )];
-            let room = width.saturating_sub(LABEL + 2);
-            for (i, field) in Field::ALL.iter().enumerate() {
-                let at = i == form.at;
-                let marker = if at { "› " } else { "  " };
-                let value = if at {
-                    tail(&form.values[i], room)
-                } else {
-                    tail_cut(&form.values[i], room)
-                };
-                let row = Row::new(
-                    0,
-                    vec![
-                        Span::styled(marker, t.accent),
-                        Span::styled(format!("{:<LABEL$}", field.label()), t.muted),
-                        Span::styled(value, t.text),
-                    ],
-                );
-                rows.push(if at {
-                    row.fill(0, area.width, t.picked)
-                } else {
-                    row
-                });
-            }
-            paint(frame, area, &rows);
-            let typed = tail(&form.values[form.at], room);
-            let x = area.x + u16::try_from(2 + LABEL + wide(&typed)).unwrap_or(u16::MAX);
-            let y = area.y + 1 + u16::try_from(form.at).unwrap_or(0);
-            frame.set_cursor_position((x.min(area.right().saturating_sub(1)), y));
-            return;
-        }
-        Prompt::Assign {
-            number,
-            choices,
-            at,
-            ..
-        } => {
-            paint(frame, area, &assign_rows(app, t, *number, choices, *at));
-            return;
-        }
-    };
-    frame.render_widget(
-        Line::from(vec![
-            Span::styled(label.clone(), t.muted),
-            Span::styled(" › ", t.accent),
-            Span::styled(typed.clone(), t.text),
-        ]),
-        Rect {
-            y,
-            height: 1,
-            ..area
-        },
-    );
+    let label = format!("comment on #{}", prompt.number);
+    let typed = tail(&prompt.text, width.saturating_sub(wide(&label) + 3));
     let x = area.x + u16::try_from(wide(&label) + 3 + wide(&typed)).unwrap_or(u16::MAX);
-    frame.set_cursor_position((x.min(area.right().saturating_sub(1)), y));
+    let row = |by: u16| Rect {
+        y: area.y + by,
+        height: 1,
+        ..area
+    };
+    if let Some(confirm) = &prompt.confirm {
+        let starts = confirm_line(app, t, prompt.number, confirm, width);
+        frame.render_widget(starts, row(1));
+    }
+    let line = vec![
+        Span::styled(label, t.muted),
+        Span::styled(" › ", t.accent),
+        Span::styled(typed, t.text),
+    ];
+    frame.render_widget(Line::from(line), row(0));
+    frame.set_cursor_position((x.min(area.right().saturating_sub(1)), area.y));
 }
 
 /// What a comment's `@bot`s would start (spec §6.2): each bot, its model
@@ -426,36 +350,6 @@ fn confirm_line(
         spans.push(Span::styled(keys, t.muted));
     }
     Line::from(spans)
-}
-
-fn assign_rows(app: &App, t: &Theme, number: u64, choices: &[Choice], at: usize) -> Vec<Row> {
-    let mut rows = vec![Row::text(0, format!("assign #{number} to"), t.strong)];
-    for (i, choice) in choices.iter().enumerate() {
-        let key = if i < 9 {
-            format!("{} ", i + 1)
-        } else {
-            "  ".into()
-        };
-        let mut spans = vec![
-            Span::styled(if i == at { "› " } else { "  " }, t.accent),
-            Span::styled(key, t.strong),
-        ];
-        match choice {
-            Choice::Bot(id) => {
-                spans.extend(super::avatar::line(app, t, id));
-                spans.push(Span::raw(" "));
-            }
-            Choice::You | Choice::Nobody => spans.push(Span::raw(" ".repeat(avatar::WIDTH))),
-        }
-        spans.push(Span::styled(clean(choice.name()), t.text));
-        let row = Row::new(0, spans);
-        rows.push(if i == at {
-            row.fill(0, 40, t.picked)
-        } else {
-            row
-        });
-    }
-    rows
 }
 
 #[cfg(test)]

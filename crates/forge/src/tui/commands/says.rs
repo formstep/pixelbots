@@ -3,7 +3,9 @@
 //! do with what you filled in.
 
 use crate::tui::app::App;
-use crate::tui::board::{STARTS, assigning};
+use crate::tui::board::{STARTS, assigning, has_it};
+use crate::tui::dialog::form::{Head, Last};
+use forge::text::place;
 
 /// The words of a command's form.
 #[derive(Debug)]
@@ -18,6 +20,9 @@ pub struct Says {
     pub nothing: fn(&App) -> String,
     /// Its last line until it can be sent: `make the channel`.
     pub act: &'static str,
+    /// Its last line when these words would change nothing: `⏎` there
+    /// closes the form and sends nothing.
+    pub same: fn(&App, &[&str]) -> Option<String>,
     /// Its last line then: what it does with these words, in the channel
     /// it was opened in. ` · ` starts what else comes of it.
     pub ready: fn(&App, &[&str], &str) -> String,
@@ -43,6 +48,7 @@ const PLAIN: Says = Says {
     now: |_| String::new(),
     nothing: |_| String::new(),
     act: "",
+    same: |_, _| None,
     ready: |_, _, _| String::new(),
     doing: None,
     key: "",
@@ -80,6 +86,10 @@ pub const ASSIGN: Says = Says {
     title: Title::Plain("Assign a card"),
     nothing: no_card,
     act: "assign the card",
+    same: |app, words| match words {
+        [card, who] => has_it(app, card, who),
+        _ => None,
+    },
     ready: |app, words, _| match words {
         [card, who] => assigning(app, card, who),
         _ => ASSIGN.act.into(),
@@ -248,11 +258,23 @@ fn named(bots: &[&str]) -> String {
 }
 
 impl Says {
-    /// Its last line once it's sent: `making #releases…`.
-    pub fn sent(&self, app: &App, words: &[&str], here: &str) -> String {
-        let ready = (self.ready)(app, words, here);
-        let act = ready.split(" · ").next().unwrap_or_default();
-        let rest = act.split_once(' ').map_or("", |(_, rest)| rest);
-        format!("{} {rest}…", self.doing.unwrap_or("doing"))
+    /// What its form says above its parts, opened in the channel `here`.
+    pub fn head(&self, app: &App, here: &str) -> Head {
+        Head {
+            title: match self.title {
+                Title::Plain(title) => title.to_string(),
+                Title::Here(title) => format!("{title} {}", place(here)),
+            },
+            under: (self.under)(app).into(),
+            about: None,
+        }
+    }
+
+    /// Its form's last line once it has all of its `words`.
+    pub fn last(&self, app: &App, words: &[&str], here: &str) -> Last {
+        match (self.same)(app, words) {
+            Some(same) => Last::Same(same),
+            None => Last::Does((self.ready)(app, words, here)),
+        }
     }
 }

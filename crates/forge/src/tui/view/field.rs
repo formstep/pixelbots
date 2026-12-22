@@ -46,6 +46,12 @@ impl From<Vec<Row>> for Shown {
     }
 }
 
+/// The columns of a field `width` columns wide for its text: after its bar,
+/// and with one left at the end for the cursor.
+pub(super) fn room(width: usize) -> usize {
+    width.saturating_sub(usize::from(HANG) + 1).max(1)
+}
+
 /// `writing` in rows `width` columns wide, with `empty` said while there's
 /// nothing in it, and where in them its cursor is.
 pub(super) fn field(
@@ -55,9 +61,7 @@ pub(super) fn field(
     width: usize,
     t: &Theme,
 ) -> (Vec<Row>, At) {
-    let hang = usize::from(HANG);
-    // One column is left at the end for the cursor.
-    let laid = writing.rows(width.saturating_sub(hang + 1).max(1), Breaks::Marked);
+    let laid = writing.rows(room(width), Breaks::Marked);
     let (row, column) = writing.place(&laid);
     let yours = match keys {
         Keys::Here => t.accent,
@@ -72,7 +76,7 @@ pub(super) fn field(
         Row::new(0, spans)
     });
     let cursor = At {
-        column: hang + column,
+        column: usize::from(HANG) + column,
         row,
     };
     (rows.collect(), cursor)

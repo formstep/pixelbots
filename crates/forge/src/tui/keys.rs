@@ -24,6 +24,11 @@ pub(super) fn held(key: KeyEvent) -> bool {
         .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
 }
 
+/// Whether `alt` was held with it: `alt+⏎` starts a line.
+pub(super) fn alt(key: KeyEvent) -> bool {
+    key.modifiers.contains(KeyModifiers::ALT)
+}
+
 impl App {
     /// Text pasted in one go: it's text where you're writing, and never
     /// keys, which could answer an ask, delete something or run a command.
@@ -40,7 +45,10 @@ impl App {
         let text = forge::text::clean(&text.replace("\r\n", "\n").replace('\r', "\n"));
         let blanked = |c: char| if c.is_whitespace() { ' ' } else { c };
         let line: String = text.chars().map(blanked).collect();
-        if self.form_pasted(&line) || self.new_factory_pasted(&line) || self.launch_pasted(&line) {
+        if self.form_pasted(&line, &text)
+            || self.new_factory_pasted(&line)
+            || self.launch_pasted(&line)
+        {
             return Vec::new();
         }
         // A card or a form that hasn't settled doesn't take keys yet.
@@ -62,8 +70,11 @@ impl App {
                     effects.extend(self.typing(key));
                 }
             }
-            KeyMode::Entering(Screen::Board)
-                if self.board.prompt.as_mut().is_some_and(|p| p.paste(&line)) => {}
+            KeyMode::Entering(Screen::Board) if self.board.prompt.is_some() => {
+                if let Some(prompt) = &mut self.board.prompt {
+                    prompt.paste(&line);
+                }
+            }
             KeyMode::Entering(Screen::Runs) if self.log.typing.is_some() => {
                 if let Some(typed) = &mut self.log.typing {
                     typed.push_str(&line);

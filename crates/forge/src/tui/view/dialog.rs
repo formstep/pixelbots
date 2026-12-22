@@ -9,6 +9,7 @@ use super::rows::{Row, paint_targets};
 use super::text::{tail_cut, wrap};
 use super::{MARGIN, Theme, chat};
 use crate::tui::app::{App, Screen};
+use crate::tui::dialog::form::Form;
 use crate::tui::dialog::{Dialog, Warning};
 use crate::tui::spots::{List, Pane, Target};
 use forge::columns::wide;
@@ -52,10 +53,22 @@ struct Boxed {
     keep: Range<usize>,
 }
 
+/// How wide the box is across `across`, and what's in it.
+fn widths(across: Rect) -> (u16, usize) {
+    let width = across.width.saturating_sub(MARGIN * 2).min(WIDE);
+    (width, usize::from(width.saturating_sub(PAD * 2)).max(1))
+}
+
+/// The columns the text of a field of `form` has, with the page `body`
+/// under it.
+pub(super) fn form_width(app: &App, form: &Form, body: Rect) -> usize {
+    let (_, inner) = widths(stands_in(app, body));
+    self::form::field_width(form, inner)
+}
+
 pub(super) fn dialog(frame: &mut Frame<'_>, app: &App, dialog: &Dialog, t: &Theme, body: Rect) {
     let across = stands_in(app, body);
-    let width = across.width.saturating_sub(MARGIN * 2).min(WIDE);
-    let inner = usize::from(width.saturating_sub(PAD * 2)).max(1);
+    let (width, inner) = widths(across);
     // Its first and last rows are blank.
     let room = usize::from(body.height.saturating_sub(2));
     let boxed = match dialog {

@@ -12,7 +12,7 @@ use crate::tui::commands::{Ran, Refusal};
 use crate::tui::completion::{Item, Kind};
 use forge::cards::at_work;
 use forge::text::{all_of, clean};
-use forge_proto::{CardColumn, CardInfo};
+use forge_proto::{Actor, CardColumn, CardInfo};
 
 /// A column as `/move` takes it, as `forge card move` does: `in-progress`.
 fn word(column: CardColumn) -> &'static str {
@@ -56,7 +56,7 @@ impl App {
             column: CardColumn::Backlog,
             title: args.join(" "),
         };
-        Ok(vec![self.ask_board(Ok(call), Awaiting::Chat)?])
+        Ok(vec![self.ask_board(call, Awaiting::Chat)?])
     }
 
     /// `/move <card> <column>`: into Ready, the card starts its bot, as a
@@ -78,7 +78,7 @@ impl App {
                 column,
             })
         });
-        Ok(vec![self.ask_board(call, Awaiting::Chat)?])
+        Ok(vec![self.ask_board(call?, Awaiting::Chat)?])
     }
 
     /// `/assign <card> <who>`: a bot, `you` or `nobody`. forged says if
@@ -88,30 +88,25 @@ impl App {
             return Err(Refusal::Words);
         };
         let number = number(card).ok_or(Refusal::Words)?;
-        let choice = match who.trim_start_matches('@') {
-            "you" => Choice::You,
-            "nobody" => Choice::Nobody,
-            bot => Choice::Bot(bot.to_string()),
-        };
+        let choice = Choice::from(who.trim_start_matches('@'));
         let call = self
             .board
             .seen(number)
             .map(|card| BoardCall::Edit(Board::assign(number, card.version, &choice)));
-        Ok(vec![self.ask_board(call, Awaiting::Chat)?])
+        Ok(vec![self.ask_board(call?, Awaiting::Chat)?])
     }
 
     /// A change a slash command asks for: sent, waiting as `awaiting`
     /// says; or why not. One change at a time, as on the board, so no
     /// answer is taken for another's.
-    pub(super) fn ask_board(
+    pub(in crate::tui) fn ask_board(
         &mut self,
-        call: Result<BoardCall, String>,
+        call: BoardCall,
         awaiting: Awaiting,
-    ) -> Result<Effect, Refusal> {
-        let call = call.map_err(Refusal::Why)?;
+    ) -> Result<Effect, String> {
         if self.board.awaiting.is_some() {
             let waits = "the board waits for forged's answer to a change; try again once it's in";
-            return Err(Refusal::Why(waits.into()));
+            return Err(waits.into());
         }
         self.board.awaiting = Some(awaiting);
         Ok(Effect::Request(Request::Board(call)))
@@ -194,35 +189,49 @@ pub fn assign_words(app: &App, before: &[&str]) -> Vec<Item> {
     }
 }
 
+/// Who has the card, by the word that picks them.
+pub(super) fn held_by(card: &CardInfo) -> &str {
+    let assignee = card.assignee.as_ref();
+    assignee.map_or(Choice::Nobody.name(), Actor::name)
+}
+
+/// What the last line of a form says when `who` has the card `number`
+/// already, so that giving it to them changes nothing.
+pub fn has_it(app: &App, number: &str, who: &str) -> Option<String> {
+    let card = app.board.card(number.parse().ok()?)?;
+    keeps(number, held_by(card), who)
+}
+
+/// The same for a card that `had` had.
+pub(super) fn keeps(number: &str, had: &str, who: &str) -> Option<String> {
+    let has = if who == Choice::You.name() {
+        "have"
+    } else {
+        "has"
+    };
+    (had == who).then(|| format!("assign #{number} · {who} {has} it"))
+}
+
 /// What giving the card `number` to `who` does, for a form's last line:
 /// `assign #63 to lead`, and whether that starts work now or later (spec
 /// §10.1: in Ready another bot starts it, unless what it started goes on).
 pub fn assigning(app: &App, number: &str, who: &str) -> String {
     let card = number.parse().ok().and_then(|n| app.board.card(n));
-    let had = card.is_some_and(|c| match &c.assignee {
-        Some(actor) => actor.name() == who,
-        None => who == Choice::Nobody.name(),
-    });
-    if had {
-        let has = if who == Choice::You.name() {
-            "have"
-        } else {
-            "has"
-        };
-        return format!("assign #{number} · {who} {has} it");
-    }
     let to_bot = app.bots.iter().any(|bot| bot.id == who);
     let starts = card.filter(|c| to_bot && c.column == CardColumn::Ready && !at_work(c));
     let also = match starts.map(|c| c.waits_for.as_slice()) {
         None => String::new(),
         Some([]) => format!(" · {STARTS}"),
-        Some(waits) => {
-            let cards: Vec<String> = waits.iter().map(|n| format!("#{n}")).collect();
-            let are = if waits.len() == 1 { "is" } else { "are" };
-            format!(" · starts when {} {are} done", all_of(&cards))
-        }
+        Some(waits) => format!(" · starts {}", starts_when(waits)),
     };
     format!("assign #{number} to {who}{also}")
+}
+
+/// When a card that `waits` for these starts: `when #61 is done`.
+pub(super) fn starts_when(waits: &[u64]) -> String {
+    let cards: Vec<String> = waits.iter().map(|n| format!("#{n}")).collect();
+    let are = if waits.len() == 1 { "is" } else { "are" };
+    format!("when {} {are} done", all_of(&cards))
 }
 
 #[cfg(test)]
@@ -234,7 +243,7 @@ mod tests {
     use crate::tui::keys::KeyMode;
     use crate::tui::keys::tests::{press, type_text, with_bots};
     use crate::tui::view::tests::{flat, screen};
-    use forge_proto::{Actor, CardWorkflowRun, RunStatus, Set, WorkflowStatus};
+    use forge_proto::{CardWorkflowRun, RunStatus, Set, WorkflowStatus};
     use ratatui::crossterm::event::KeyCode;
 
     /// In the chat, with the canvas's board loaded.
@@ -451,12 +460,16 @@ mod tests {
             ("71", "you", "assign #71 to you"),
             ("71", "nobody", "assign #71 to nobody"),
             ("64", "lead", "assign #64 to lead"),
-            // It's theirs already.
+        ] {
+            assert_eq!(assigning(&app, number, who), says);
+            assert_eq!(has_it(&app, number, who), None, "{says}");
+        }
+        for (number, who, says) in [
             ("63", "developer", "assign #63 · developer has it"),
             ("64", "you", "assign #64 · you have it"),
             ("65", "nobody", "assign #65 · nobody has it"),
         ] {
-            assert_eq!(assigning(&app, number, who), says);
+            assert_eq!(has_it(&app, number, who).as_deref(), Some(says));
         }
     }
 

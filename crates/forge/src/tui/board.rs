@@ -6,12 +6,14 @@
 //! The selection is a card, not a place: when a card moves (you moved it,
 //! or Ready started it and forged moved it on) the keys go with it.
 
+mod boxes;
 mod commands;
-mod form;
 mod workflows;
 
-pub use commands::{STARTS, assign_words, assigning, move_words};
-pub use form::{Field, Form};
+pub use boxes::CardForm;
+#[cfg(test)]
+pub(crate) use boxes::tests as form_tests;
+pub use commands::{STARTS, assign_words, assigning, has_it, move_words};
 pub use workflows::{Hold, words as workflow_words};
 
 use forge::text::clean;
@@ -98,40 +100,14 @@ pub enum BoardMsg {
     Failed(String),
 }
 
-/// What you are writing on the board.
+/// The comment you're writing on a card, under the board.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Prompt {
-    /// A new card's title; it's made in `column`.
-    New {
-        column: CardColumn,
-        title: String,
-    },
-    Comment {
-        number: u64,
-        text: String,
-        /// What its `@bot`s would start, once forged said: `⏎` then
-        /// comments and starts them, `esc` goes back to writing.
-        confirm: Option<Confirm>,
-    },
-    Edit(Box<Form>),
-    /// Who a card is for: one of `choices`, the one at `at` highlighted.
-    Assign {
-        number: u64,
-        version: u64,
-        choices: Vec<Choice>,
-        at: usize,
-    },
-}
-
-impl Prompt {
-    /// Whether you've written something in it, or may have.
-    pub fn is_written_in(&self) -> bool {
-        match self {
-            Self::New { title: text, .. } | Self::Comment { text, .. } => !text.trim().is_empty(),
-            Self::Edit(_) => true,
-            Self::Assign { .. } => false,
-        }
-    }
+pub struct Prompt {
+    pub number: u64,
+    pub text: String,
+    /// What its `@bot`s would start, once forged said: `⏎` then comments
+    /// and starts them, `esc` goes back to writing.
+    pub confirm: Option<Confirm>,
 }
 
 /// Who a card can be assigned to.
@@ -140,6 +116,17 @@ pub enum Choice {
     Bot(String),
     You,
     Nobody,
+}
+
+impl From<&str> for Choice {
+    /// The word that picks it.
+    fn from(who: &str) -> Self {
+        match who {
+            "you" => Self::You,
+            "nobody" => Self::Nobody,
+            bot => Self::Bot(bot.to_string()),
+        }
+    }
 }
 
 impl Choice {
@@ -152,8 +139,8 @@ impl Choice {
     }
 }
 
-/// What was sent to forged and waits for its answer. A prompt stays open
-/// until then, so a refusal loses nothing you wrote; after a move, the
+/// What was sent to forged and waits for its answer. A prompt or a form
+/// stays open until then, so a refusal loses nothing you wrote; after a move, the
 /// keys that change a card wait, so none acts on a card about to move.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Awaiting {
@@ -198,20 +185,25 @@ pub struct Board {
 }
 
 impl Prompt {
-    /// Text pasted into the prompt, on one line; false where the prompt
-    /// takes no text (picking who a card is for).
-    pub fn paste(&mut self, line: &str) -> bool {
-        match self {
-            Self::New { title, .. } => title.push_str(line),
-            // An edit asks again what the comment would start.
-            Self::Comment { text, confirm, .. } => {
-                text.push_str(line);
-                *confirm = None;
-            }
-            Self::Edit(form) => line.chars().for_each(|c| form.push(c)),
-            Self::Assign { .. } => return false,
+    /// An empty one, on card `number`.
+    pub fn on(number: u64) -> Self {
+        Self {
+            number,
+            text: String::new(),
+            confirm: None,
         }
-        true
+    }
+
+    /// Whether you've written something in it.
+    pub fn is_written_in(&self) -> bool {
+        !self.text.trim().is_empty()
+    }
+
+    /// Text pasted into it, on one line. An edit asks again what the
+    /// comment would start.
+    pub fn paste(&mut self, line: &str) {
+        self.text.push_str(line);
+        self.confirm = None;
     }
 }
 
@@ -383,15 +375,6 @@ impl Board {
             .unwrap_or(0)
     }
 
-    /// Who a card can be given to: the bots, you, nobody.
-    pub fn choices(bots: &[String]) -> Vec<Choice> {
-        bots.iter()
-            .cloned()
-            .map(Choice::Bot)
-            .chain([Choice::You, Choice::Nobody])
-            .collect()
-    }
-
     /// The change that gives a card to `choice`.
     pub fn assign(number: u64, version: u64, choice: &Choice) -> CardEditParams {
         let assignee = match choice {
@@ -401,7 +384,7 @@ impl Board {
         };
         CardEditParams {
             assignee: Some(assignee),
-            ..form::unchanged(number, version)
+            ..boxes::unchanged(number, version)
         }
     }
 
@@ -444,25 +427,17 @@ impl Board {
     /// forged said what the comment you're writing would start: with an
     /// `@` in it, it waits for you to confirm; else it's sent.
     pub fn previewed(&mut self, number: u64, text: String, preview: PostPreview) -> Vec<BoardCall> {
-        let Some(Prompt::Comment {
-            number: writing,
-            text: written,
-            confirm,
-        }) = &mut self.prompt
-        else {
+        // One you changed meanwhile is yours to send again.
+        let asked = |prompt: &&mut Prompt| prompt.number == number && prompt.text.trim() == text;
+        let Some(prompt) = self.prompt.as_mut().filter(asked) else {
             self.awaiting = None;
             return Vec::new();
         };
-        if *writing != number || written.trim() != text {
-            // You changed it meanwhile: it's yours to send again.
-            self.awaiting = None;
-            return Vec::new();
-        }
         if !preview.mentioned {
             return vec![BoardCall::Comment { number, text }];
         }
         self.awaiting = None;
-        *confirm = Some(Confirm {
+        prompt.confirm = Some(Confirm {
             runs: preview.runs,
             unknown: preview.unknown_mentions,
         });
@@ -645,10 +620,9 @@ pub(crate) mod tests {
     fn a_refused_change_keeps_what_you_wrote_and_says_why() {
         let mut b = Board::default();
         b.loaded(board());
-        b.prompt = Some(Prompt::Comment {
-            number: 61,
+        b.prompt = Some(Prompt {
             text: "Needs a header row.".into(),
-            confirm: None,
+            ..Prompt::on(61)
         });
         b.awaiting = Some(Awaiting::Prompt);
         b.commented(Err("there's no card #61\u{1b}[2J".into()));
@@ -722,10 +696,10 @@ pub(crate) mod tests {
 
     #[test]
     fn assigning_names_a_bot_you_or_nobody() {
-        let choices = Board::choices(&["developer".into()]);
-        let names: Vec<&str> = choices.iter().map(Choice::name).collect();
-        assert_eq!(names, ["developer", "you", "nobody"]);
-        let edit = Board::assign(61, 3, &choices[0]);
+        for name in ["developer", "you", "nobody"] {
+            assert_eq!(Choice::from(name).name(), name);
+        }
+        let edit = Board::assign(61, 3, &Choice::from("developer"));
         assert_eq!(
             (edit.number, edit.version, edit.assignee),
             (61, 3, Some(Set::To(Actor::Bot("developer".into()))))
@@ -735,22 +709,5 @@ pub(crate) mod tests {
             Some(Set::Clear)
         );
         assert_eq!(edit.title, None, "nothing else changes");
-    }
-
-    #[test]
-    fn a_paste_is_a_prompts_text_and_never_picks_who_a_card_is_for() {
-        let mut new = Prompt::New {
-            column: CardColumn::Ready,
-            title: "Export ".into(),
-        };
-        assert!(new.paste("CSV"));
-        assert!(matches!(new, Prompt::New { title, .. } if title == "Export CSV"));
-        let mut assign = Prompt::Assign {
-            number: 1,
-            version: 1,
-            choices: Vec::new(),
-            at: 0,
-        };
-        assert!(!assign.paste("1"));
     }
 }

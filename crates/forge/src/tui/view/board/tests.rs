@@ -1,8 +1,8 @@
 use super::super::tests::{app, buffer, screen};
 use super::*;
 use crate::tui::app::Msg;
+use crate::tui::board::BoardMsg;
 use crate::tui::board::tests::{board as cards, card};
-use crate::tui::board::{BoardMsg, Form};
 use crate::tui::keys::tests::press;
 use forge_proto::{BoardInfo, BotStatus, CardDetail, CommentInfo, EventRecord, RunStatus, Trust};
 use ratatui::crossterm::event::KeyCode;
@@ -307,30 +307,11 @@ fn an_open_card_shows_its_comments_and_activity_in_words() {
 #[test]
 fn a_prompt_shows_under_the_columns_where_you_type() {
     let mut app = on_board();
-    app.board.prompt = Some(Prompt::New {
-        column: forge_proto::CardColumn::Backlog,
-        title: "Fix the CSV quoting".into(),
+    app.board.prompt = Some(Prompt {
+        text: "Rotate them monthly".into(),
+        ..Prompt::on(64)
     });
-    assert!(screen(&app, 90, 26).contains("new card in backlog › Fix the CSV quoting"));
-    let first = app.board.current().cloned().unwrap();
-    app.board.prompt = Some(Prompt::Edit(Box::new(Form::of(&first))));
-    let shown = screen(&app, 164, 40);
-    assert!(
-        shown.contains("› title       Rotate JWT signing keys"),
-        "{shown}"
-    );
-    assert!(shown.contains("  blocked by"), "{shown}");
-    app.board.prompt = Some(Prompt::Assign {
-        number: 64,
-        version: 1,
-        choices: Board::choices(&["developer".into(), "qa".into()]),
-        at: 1,
-    });
-    let shown = screen(&app, 90, 26);
-    assert!(shown.contains("assign #64 to"), "{shown}");
-    assert!(shown.contains("  1 ·✢· developer"), "{shown}");
-    assert!(shown.contains("› 2  ❋  qa"), "{shown}");
-    assert!(shown.contains("    4     nobody"), "{shown}");
+    assert!(screen(&app, 90, 26).contains("comment on #64 › Rotate them monthly"));
 }
 
 #[test]

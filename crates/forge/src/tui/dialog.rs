@@ -123,9 +123,7 @@ impl App {
     /// cover it, so the warning quotes its first line, under whose it is.
     pub(super) fn warn_of_memory(&mut self, memory: &MemoryInfo) {
         let mut lines = memory.text.lines();
-        let first = one_line(lines.next().unwrap_or_default());
-        // It's a bot's: nothing in it ends the quote or stands apart from it.
-        let first = closed_up(&first).replace(['“', '”'], "\"");
+        let first = quotable(lines.next().unwrap_or_default());
         let first = first.trim_end_matches([' ', '.', '…']);
         // A quote that isn't the whole memory says so.
         let more = lines.any(|line| !line.trim().is_empty());
@@ -252,6 +250,12 @@ impl App {
         let run = self.runs.iter().find(|r| r.number == run)?;
         Some(run.status)
     }
+}
+
+/// A line a bot may have written, to stand between `“` and `”`: nothing in
+/// it ends the quote or stands apart from it.
+pub fn quotable(line: &str) -> String {
+    closed_up(&one_line(line)).replace(['“', '”'], "\"")
 }
 
 /// Take the channel `name` out, for forged to do or refuse.

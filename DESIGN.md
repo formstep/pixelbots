@@ -162,19 +162,28 @@ panel, and its text is on the card's text edge. What Forge says about the box st
   cells before that.
 - **Warning:** `!` in coral and the question in bold, then `goes` and `stays`, muted, each with its
   words beside it, then `y` in coral and `any other key`. Nothing in it is lit and it has no `⏎`.
-- **Form:** a title that says the whole action and names the channel it changes, at most a line or two
-  on what comes of it, then its parts: a name in bold, with a muted hint after `·` if it may stay
-  empty or takes more than one, and a field or a list under it. The line the keys are on is marked
-  `›`; a choice is lit too, a field isn't.
+- **Form:** a title that says the whole action and names the channel or the card it changes, at most a
+  line or two on what comes of it, then its parts: a name in bold, with a muted hint after `·` if it
+  may stay empty or takes more than one, and a field or a list under it. The line the keys are on is
+  marked `›`; a choice is lit too, a field isn't. A card's own title is quoted, not bold: a bot may
+  have written it. With more than three parts, the names stand in a column of 12 cells with each part
+  beside its name, no hints and no blank rows between, as on an open card. What's wrong with a part is
+  then said under the last line.
+- **A field in a form** shows up to 4 rows, 2 where the box wouldn't fit. One that's cut counts the
+  rows out of view, muted: `↑ 8 ↓ 3`, under its name where that's beside it, else after the name.
+  `↑/↓` move by its rows before they leave it.
 - **A form's last line** says what it does with what you've filled in (`make #releases`) and is always
-  in view. Until it can be sent it's muted and names what it needs. Its words stand after a column of
-  3 cells, which has `⏎` while the keys are on it. Under it, `×` and Forge's reason in coral if it was
-  refused; a part that's missing says so beside its name instead. Neither moves another row.
+  in view. If that can start work it says so, after `·`. While nothing would change it's muted and
+  says that, and `⏎` closes the form. Until it can be sent it's muted and names what it needs. Its
+  words stand after a column of 3 cells, which has `⏎` while the keys are on it. Under it, `×` and
+  Forge's reason in coral if it was refused; a part that's missing says so beside its name instead,
+  where that's above it. Neither moves another row.
 - **A list in a form** has at most 12 rows, and fewer before the last line would go out of view. Its
   last row then counts the rest: `↑ 2 more · ↓ 3 more`. Blank rows stay while each list has 5 rows;
   after that they go, but for the one above the last line.
 - **Choice:** `[ ]` and `[x]` where you may pick several, `( )` and `(x)` where you pick one. A bot has
-  its spark before its name.
+  its spark before its name. Where `1`–`9` pick, the digit is bold after the mark. A digit picks and
+  never sends.
 - **Status:** a glyph and a word, the same pair everywhere.
 - **Spark:** made from the bot's id; spins while it works, still otherwise.
 
