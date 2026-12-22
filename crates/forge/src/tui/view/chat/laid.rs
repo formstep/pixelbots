@@ -138,8 +138,7 @@ mod tests {
     #[test]
     fn a_frame_or_a_notch_of_the_wheel_lays_out_no_message_again() {
         let mut app = drawn(40);
-        // What's scrolled is counted without colors, once.
-        app.scroll_chat(-3);
+        // Where a scroll ends is read from the rows the frame was drawn of.
         let (made, _) = app.laid.counts();
         for _ in 0..3 {
             app.scroll_chat(-3);

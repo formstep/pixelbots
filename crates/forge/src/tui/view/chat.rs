@@ -53,10 +53,18 @@ pub(super) fn panes(app: &App, area: Rect) -> [Rect; 3] {
     .areas(area)
 }
 
+/// The theme the chat is drawn in. Where a key or the wheel takes the chat
+/// is read from its layout in the same one, though no color decides it:
+/// the rows kept of each message for the frames serve that too, and no
+/// message is laid out a second time to be counted.
+fn theme(app: &App) -> Theme {
+    Theme::shown(app.settings.colored())
+}
+
 /// The open channel's rows in a chat screen whose body is `area`, and how
 /// many of them show.
 fn flow_in(app: &App, area: Rect) -> (Flow, usize) {
-    let t = Theme::plain();
+    let t = theme(app);
     let [_, _, main] = panes(app, area);
     let parts = Parts::of(app, &t, main);
     let flow = message_rows(app, &t, parts.body.width);
@@ -100,7 +108,7 @@ pub(in crate::tui) fn scrolls(app: &App, area: Rect) -> bool {
 /// body is `area`.
 pub(in crate::tui) fn message_starts_in_view(app: &App, area: Rect, id: &str) -> bool {
     let [_, _, main] = panes(app, area);
-    start_of(app, &Theme::plain(), main, id) == Start::InView
+    start_of(app, &theme(app), main, id) == Start::InView
 }
 
 /// Where the first row of message `id` is in the open channel in `main`.
@@ -133,9 +141,8 @@ pub(in crate::tui) fn install_window(app: &App, area: Rect) -> (usize, usize) {
     let Some(form) = app.install_form() else {
         return (0, 0);
     };
-    let t = Theme::plain();
     let [_, _, main] = panes(app, area);
-    let parts = Parts::of(app, &t, main);
+    let parts = Parts::of(app, &theme(app), main);
     (install::count(form, parts.body.width), parts.room)
 }
 
