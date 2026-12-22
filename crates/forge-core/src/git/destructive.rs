@@ -230,6 +230,15 @@ mod tests {
         for cmd in ["git clean -n", "git clean --dry-run -d", "git clean -dn"] {
             assert_eq!(destroys(cmd), None, "{cmd}");
         }
+        // git takes the last of them.
+        for cmd in [
+            "git clean -n --no-dry-run",
+            "git clean -n --no-dry-run -i",
+            "git clean --dry-run --no-dry-run",
+        ] {
+            assert_eq!(destroys(cmd), Some(Destructive::Clean), "{cmd}");
+        }
+        assert_eq!(destroys("git clean --no-dry-run -n"), None);
     }
 
     #[test]
