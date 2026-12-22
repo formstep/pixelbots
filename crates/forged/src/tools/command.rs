@@ -355,12 +355,9 @@ pub async fn ran(prepared: &Prepared, cx: Context<'_>) -> Result<Ran, Outcome> {
     // Forge's git there runs walled, the settings it reads too (ADR 11).
     let wall = cx.sandbox.as_ref().map(Sandbox::git_wall);
     let base: Vec<(String, String)> = cx.env.iter().cloned().chain(wall).collect();
-    let git_env = crate::git::safe_env(at, &base, Hooks::Off).await;
-    let env = if cx.hooks == Hooks::Off {
-        git_env.clone()
-    } else {
-        crate::git::safe_env(at, &base, cx.hooks).await
-    };
+    let configs = crate::git::Configs::read(at, &base).await;
+    let git_env = configs.env(Hooks::Off);
+    let env = configs.env(cx.hooks);
     let env = env.into_iter().filter(|(k, _)| k != walled::MARK).collect();
     let finished = runner::run(Job {
         line: &prepared.line,

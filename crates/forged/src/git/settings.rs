@@ -129,87 +129,117 @@ const ELSEWHERE_KEYS: &str = r"^(includeif\..+\.path|submodule\..+\.gitdir)$";
 /// The environment for a bot's command: `env` without any `GIT_` variable
 /// it had, plus the forced settings (spec §8.6).
 pub async fn safe_env(cwd: &Path, env: &[(String, String)], hooks: Hooks) -> Vec<(String, String)> {
-    let mut out: Vec<(String, String)> = env
-        .iter()
-        .filter(|(name, _)| !name.starts_with("GIT_"))
-        .cloned()
-        .collect();
-    let mut config: Vec<(String, String)> = FORCED
-        .iter()
-        .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
-        .collect();
-    if hooks == Hooks::Off {
-        config.push(("core.hooksPath".into(), "/dev/null".into()));
+    Configs::read(cwd, env).await.env(hooks)
+}
+
+/// What the configs git may read for a command say, read once for each
+/// environment made of it: one for the bot's git, where hooks may run, and
+/// one for Forge's own beside it, where none does.
+pub struct Configs {
+    /// The environment they were read in, without any `GIT_` variable.
+    env: Vec<(String, String)>,
+    /// What the config in the folder sets, then those elsewhere.
+    set: Vec<(String, String)>,
+    /// `GIT_ALLOW_PROTOCOL`.
+    transports: String,
+}
+
+impl Configs {
+    /// Read those for a command in `cwd` with the environment `env`.
+    pub async fn read(cwd: &Path, env: &[(String, String)]) -> Self {
+        let env: Vec<(String, String)> = env
+            .iter()
+            .filter(|(name, _)| !name.starts_with("GIT_"))
+            .cloned()
+            .collect();
+        // Read with the settings forced, as every git of Forge's runs.
+        let mut reading = env.clone();
+        reading.push(("GIT_CONFIG_COUNT".into(), FORCED.len().to_string()));
+        for (i, (key, value)) in FORCED.iter().enumerate() {
+            reading.push((format!("GIT_CONFIG_KEY_{i}"), (*key).to_string()));
+            reading.push((format!("GIT_CONFIG_VALUE_{i}"), (*value).to_string()));
+        }
+        let own = in_config(cwd, &reading).await;
+        let known = own.as_ref().ok();
+        let others = elsewhere::configs(cwd, &reading, known.unwrap_or(&Config::default())).await;
+        let transports = match &own {
+            Ok(Config { set, .. }) => {
+                // What those configs say of a transport is for git there, but
+                // a rewrite in one starts a program there too.
+                let rewrites = others.iter().filter(|(key, _)| key.starts_with("url."));
+                let set: Vec<_> = set.iter().chain(rewrites).cloned().collect();
+                for name in TRANSPORTS {
+                    if let Some(key) = rewritten_into(&set, name) {
+                        tracing::warn!(
+                            key,
+                            transport = name,
+                            "git's config rewrites an address into one git starts a program for: its transport isn't let through"
+                        );
+                    }
+                }
+                transports(&set)
+            }
+            Err(why) => {
+                let at = cwd.display();
+                tracing::warn!(%at, error = %why, "git's config can't be read: no transport is let through");
+                String::new()
+            }
+        };
+        let mut set = own.unwrap_or_default().set;
+        set.extend(others);
+        Self {
+            env,
+            set,
+            transports,
+        }
     }
-    // Read with the settings forced, as every git of Forge's runs.
-    let mut reading = out.clone();
-    reading.push(("GIT_CONFIG_COUNT".into(), FORCED.len().to_string()));
-    for (i, (key, value)) in FORCED.iter().enumerate() {
-        reading.push((format!("GIT_CONFIG_KEY_{i}"), (*key).to_string()));
-        reading.push((format!("GIT_CONFIG_VALUE_{i}"), (*value).to_string()));
-    }
-    let own = in_config(cwd, &reading).await;
-    let known = own.as_ref().ok();
-    let others = elsewhere::configs(cwd, &reading, known.unwrap_or(&Config::default())).await;
-    let transports = match &own {
-        Ok(Config { set, .. }) => {
-            // What those configs say of a transport is for git there, but a
-            // rewrite in one starts a program there too.
-            let rewrites = others.iter().filter(|(key, _)| key.starts_with("url."));
-            let set: Vec<_> = set.iter().chain(rewrites).cloned().collect();
-            for name in TRANSPORTS {
-                if let Some(key) = rewritten_into(&set, name) {
-                    tracing::warn!(
-                        key,
-                        transport = name,
-                        "git's config rewrites an address into one git starts a program for: its transport isn't let through"
-                    );
+
+    /// The environment for a command, in which hooks run if `hooks` says so.
+    pub fn env(&self, hooks: Hooks) -> Vec<(String, String)> {
+        let mut config: Vec<(String, String)> = FORCED
+            .iter()
+            .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+            .collect();
+        if hooks == Hooks::Off {
+            config.push(("core.hooksPath".into(), "/dev/null".into()));
+        }
+        for (key, value) in &self.set {
+            if key.starts_with("protocol.") || key.starts_with("url.") {
+                continue;
+            }
+            // A hook a config names (`hook.<name>.command`) is a hook: it
+            // runs only where hooks do.
+            if key.starts_with("hook.") && hooks != Hooks::Off {
+                continue;
+            }
+            for forced in disarm(key, value) {
+                if !config.contains(&forced) {
+                    config.push(forced);
                 }
             }
-            transports(&set)
         }
-        Err(why) => {
-            let at = cwd.display();
-            tracing::warn!(%at, error = %why, "git's config can't be read: no transport is let through");
-            String::new()
+        let mut out = self.env.clone();
+        out.push(("GIT_CONFIG_COUNT".into(), config.len().to_string()));
+        for (i, (key, value)) in config.into_iter().enumerate() {
+            out.push((format!("GIT_CONFIG_KEY_{i}"), key));
+            out.push((format!("GIT_CONFIG_VALUE_{i}"), value));
         }
-    };
-    let own = own.unwrap_or_default().set;
-    for (key, value) in own.iter().chain(&others) {
-        if key.starts_with("protocol.") || key.starts_with("url.") {
-            continue;
+        for (name, value) in [
+            ("GIT_TERMINAL_PROMPT", "0"),
+            ("GIT_PAGER", "cat"),
+            ("GIT_EDITOR", ":"),
+            ("GIT_SEQUENCE_EDITOR", ":"),
+            // No program between git and a `git://` server: of several
+            // `core.gitProxy` git goes by the first, so a setting forced
+            // after the config's can't say so.
+            ("GIT_PROXY_COMMAND", ""),
+            // Whatever a config says of a transport, and whoever wrote it.
+            ("GIT_ALLOW_PROTOCOL", self.transports.as_str()),
+        ] {
+            out.push((name.into(), value.into()));
         }
-        // A hook a config names (`hook.<name>.command`) is a hook: it runs
-        // only where hooks do.
-        if key.starts_with("hook.") && hooks != Hooks::Off {
-            continue;
-        }
-        for forced in disarm(key, value) {
-            if !config.contains(&forced) {
-                config.push(forced);
-            }
-        }
+        out
     }
-    out.push(("GIT_CONFIG_COUNT".into(), config.len().to_string()));
-    for (i, (key, value)) in config.into_iter().enumerate() {
-        out.push((format!("GIT_CONFIG_KEY_{i}"), key));
-        out.push((format!("GIT_CONFIG_VALUE_{i}"), value));
-    }
-    for (name, value) in [
-        ("GIT_TERMINAL_PROMPT", "0"),
-        ("GIT_PAGER", "cat"),
-        ("GIT_EDITOR", ":"),
-        ("GIT_SEQUENCE_EDITOR", ":"),
-        // No program between git and a `git://` server: of several
-        // `core.gitProxy` git goes by the first, so a setting forced after
-        // the config's can't say so.
-        ("GIT_PROXY_COMMAND", ""),
-        // Whatever a config says of a transport, and whoever wrote it.
-        ("GIT_ALLOW_PROTOCOL", transports.as_str()),
-    ] {
-        out.push((name.into(), value.into()));
-    }
-    out
 }
 
 /// What a config says of the keys Forge looks at.

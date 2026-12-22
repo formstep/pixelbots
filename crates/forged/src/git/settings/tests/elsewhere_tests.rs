@@ -242,7 +242,8 @@ async fn a_submodules_config_lets_no_transport_through() {
     assert_eq!(after.as_deref(), Some("https:http:git"));
 }
 
-/// Where there's no other config, reading them starts no other git.
+/// Where there's no other config, reading them starts no other git, for the
+/// environment with hooks and the one without together.
 #[tokio::test]
 async fn one_git_reads_the_config_where_theres_no_other() {
     use std::os::unix::fs::PermissionsExt;
@@ -259,10 +260,16 @@ async fn one_git_reads_the_config_where_theres_no_other() {
     std::fs::set_permissions(&git, std::fs::Permissions::from_mode(0o755)).unwrap();
     let path = format!("{}:/usr/bin:/bin", bin.path().display());
     let env = [("PATH".to_string(), path)];
+    repo.set("hook.lint.command", "lint");
     let started = async || {
         let _ = std::fs::remove_file(&log);
-        safe_env(&repo.top, &env, Hooks::Off).await;
-        std::fs::read_to_string(&log).unwrap()
+        let configs = Configs::read(&repo.top, &env).await;
+        let read = std::fs::read_to_string(&log).unwrap();
+        for hooks in [Hooks::Off, Hooks::Run] {
+            let made = safe_env(&repo.top, &env, hooks).await;
+            assert_eq!(configs.env(hooks), made);
+        }
+        read
     };
     assert_eq!(started().await, "config\n");
     run_git(&repo.top, &["init", "-q", "--bare", ".git/modules/s"]);
