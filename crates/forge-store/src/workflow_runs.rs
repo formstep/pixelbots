@@ -207,7 +207,6 @@ pub fn by_number(conn: &Connection, number: i64) -> Result<Option<WorkflowRun>> 
     Ok(conn.query_row(&sql, [number], from_row).optional()?)
 }
 
-/// The workflow runs in `status`, oldest first.
 /// The workflow runs `card` started, oldest first.
 pub fn of_card(conn: &Connection, card: i64) -> Result<Vec<WorkflowRun>> {
     let sql = format!("SELECT {COLUMNS} FROM workflow_runs WHERE card = ?1 ORDER BY number");
@@ -228,6 +227,7 @@ pub fn newest_by_card(conn: &Connection) -> Result<std::collections::HashMap<i64
     Ok(all.into_iter().filter_map(|w| Some((w.card?, w))).collect())
 }
 
+/// The workflow runs in `status`, oldest first.
 pub fn with_status(conn: &Connection, status: WorkflowStatus) -> Result<Vec<WorkflowRun>> {
     let sql = format!("SELECT {COLUMNS} FROM workflow_runs WHERE status = ?1 ORDER BY number");
     let mut stmt = conn.prepare(&sql)?;
