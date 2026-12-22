@@ -31,7 +31,10 @@ pushed to GitHub that day; the other branches are only on his Mac. Pushing is hi
 time, and every merge into `main` stays his.
 
 - `draft/m6`: **work goes on here**, in the worktree `.claude/worktrees/m4` (named before the branch
-  moved). It started again from `main` on 2026-12-22, bots' search and edit tools included.
+  moved). It started again from `main` on 2026-12-22, bots' search and edit tools included, and
+  holds the review and cleanup of the whole codebase, which waits for his yes to go into `main`
+  ("Needs you" in PROGRESS.md). `draft/m7` will conflict with it.
+- `cleanup/*`: the branches that work was done on, all in `draft/m6`.
 - `draft/m7`: M7 so far (a Sentry error opens an incident), in `.claude/worktrees/m7`. It merges
   `draft/m6` now and then (last at 3ff1316) and keeps M7's entries in its own copies of this file
   and PROGRESS.md: in a conflict on them, take `draft/m6`'s and add M7's entries back.

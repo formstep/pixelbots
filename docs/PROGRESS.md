@@ -786,20 +786,39 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   and 33 to 35 are "accepted for 0.x, may change". The entries stay for the questions in them, and
   say what to look at if you want one changed. What isn't built, and words for the spec, still wait
   for you.
-- **The whole codebase reviewed and cleaned up, for your review** (your request of 2026-12-22; three
-  Fable agents and then Opus ones, brought together on `cleanup/all`). Each commit that touches the code that
-  limits bots ends its subject in `[limits]`: `git log --grep='\[limits\]' 8d53e2b..cleanup/all`.
-  Nothing that was refused is allowed now. More is refused in git: `bisect view`, a merge strategy
-  that isn't git's own, and an address that isn't `https`, `ssh`, `http` or `git`. More gets a
-  snapshot first: `--abort` and `--skip`, `mv -f`, and any `clean` but a dry run.
+- **The whole codebase reviewed and cleaned up, for your review** (your request of 2026-12-22; on
+  `draft/m6`, not in `main`). Fable agents and then Opus ones read it area by area, others that
+  wrote none of it reviewed the result, and `git log 8d53e2b..draft/m6` says what was fixed and why.
+  Each commit that touches the code that limits bots ends its subject in `[limits]`
+  (`git log --grep='\[limits\]' 8d53e2b..draft/m6`). Nothing that was refused is allowed now.
+  What's new there, and the spec doesn't say yet:
+  - No config of a repository, a submodule or a worktree has git start a program for a bot. Where
+    git goes by such a key whatever Forge sets, the command is refused: a rebase, cherry-pick,
+    revert, pull or submodule where `pull.twohead` isn't git's own, and `gc`, `prune` and
+    `maintenance` where `gc.recentObjectsHook` is set.
+  - A bot's git reaches a server by `https`, `ssh`, `http` and `git` only, and merges by git's own
+    strategies only.
+  - A snapshot is saved before `--abort` and `--skip`, `mv -f`, any `clean` but a dry run, and a
+    push that deletes a branch on the remote. A push that would publish Forge's snapshots by a
+    remote's own settings is refused.
+  - A restore is refused while any run works in the same repository, whatever its project.
+  - A factory file that was committed asks again where another factory links the repository.
 
-  What the agents left for you to decide:
+  Say yes to these as words for spec §8.6, or reword them. What the agents left for you
+  to decide:
   - **`git submodule deinit -f` and `submodule update --force`** can lose work inside a submodule, and
     Forge's snapshots can't keep it. Refuse them? (Proposed: yes.)
   - **`protocol.allow = user` in your git config** now keeps bots' git and Forge's own from that way of
     reaching a repository, as git's setting can't say "only if you typed it". `ftp://` and helpers
     such as `codecommit::` no longer work for bots, and nothing turns them on. Spec §8.6 says
     nothing of either. (Proposed: leave it so, and add a sentence to the spec.)
+  - **`core.worktree` in a repository's config** can point git at a folder outside the project, and
+    a bot's `git clean` there emptied it in plain git (not tried through Forge, whose sandbox should
+    stop it). Refuse git where it's set so? (Proposed: yes.)
+  - **A `+` in a remote's own `push` setting** forces a push without the snapshot a forced push gets.
+    Count it as one? (Proposed: yes.)
+  - **A snapshot's commit can still be pushed by its hash**, by a bot you let push. (Proposed: accept
+    it; it takes a bot that means to.)
   - **A template's `.gitattributes`** can hide its files' changes in `git diff` and on GitHub; Forge's
     own preview shows them. Refuse names that start with `.git` in a template? (Proposed: yes.)
   - **An empty `FORGE_HOME`** means your everyday Forge. A script whose `mktemp` failed would reach it.
