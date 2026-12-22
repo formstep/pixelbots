@@ -73,8 +73,8 @@ for Onur's review, and so does ask 313 (its spec words). #19 and #20 in Backlog 
 flaky test; #81 is a Claude Code that never starts (macOS held a new one behind a dialog on
 2026-12-22, and its run stood still for hours unseen); #82 is a result above a long list in
 Settings. Ask 256 (designer's #78, an easier-to-read chat) was only marked seen: which of its six
-screens become cards is still Onur's to say. Still to make: a card so bots search with
-`search_files`, not `grep` (#113 asked 20 times to grep).
+screens become cards is still Onur's to say. #83 is a card so bots search with `search_files`, not
+`grep` (#113 asked 20 times to grep).
 
 The TUI's look is the operator's meanwhile, not the bots': Onur asked for it on 2026-12-21, after
 OpenCode, and it's on `draft/m6` from bb0d4ec on. `scripts/tui_pages.sh` draws every screen from

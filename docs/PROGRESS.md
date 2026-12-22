@@ -901,6 +901,12 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   - §17.3, the fifth focus state proposed above: "a warning or a command's form" → "a warning, or
     the form of a command or of the board's `a`, `e` and `@`".
 
+- **A test of the wall around git, changed by the operator, for your review** (`a_promisors_fetch_is_walled`;
+  only the test, no code that limits bots). It passed with the wall taken away, since Forge's rule of
+  https only stopped the same fetch. That rule is off in it now, and it fails without the wall. It also
+  failed about 1 time in 200 under load, when git died of the refused fetch: it reads again then, and
+  checks each time that the program never ran.
+
 - **`/remove-channel`, built on card #69, for your review** (`90e390c` on `draft/m6`; it changes
   `forge-proto`, so it isn't merged on its own). You asked for it on 2026-12-20. `channel.update`
   takes a new change, `remove`, which forged answers by cutting the channel's own table from the
