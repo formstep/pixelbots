@@ -3,7 +3,7 @@
 use crate::automations::{MANY_LOOKS, commit, seen, seen_in, started, with};
 use crate::harness::{self, Daemon, MAC, command, event, eventually, git, next_event, runs};
 use forge_llm::FakeTurn;
-use forge_proto::{EventRecord, ProjectInfo, ProjectLinkParams, method};
+use forge_proto::{EventRecord, ProjectInfo, ProjectLinkParams, RunStatus, method};
 
 /// A command that says it's under way, and stays so for a while.
 const LONG: &str = "touch begun && sleep 3";
@@ -213,7 +213,12 @@ async fn a_commit_while_your_bots_command_runs_is_taken_for_its() {
     let (depth, parent) = lineage(&d, review.number).await;
     assert_eq!(depth, 1);
     assert!(parent.is_some());
-    event(&mut notes, "run.completed", "run:1").await;
+    // Its end may have come before the review's: no waiting for the event.
+    eventually("its run completed", async || {
+        let run = harness::run_detail(&client, 1).await.run;
+        (run.status == RunStatus::Completed).then_some(())
+    })
+    .await;
     tokio::time::sleep(MANY_LOOKS).await;
     assert_eq!(
         runs(&client).await.len(),
