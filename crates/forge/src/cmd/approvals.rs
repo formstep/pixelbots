@@ -149,12 +149,7 @@ async fn waiting(
     factory: Option<String>,
     all: bool,
 ) -> anyhow::Result<Vec<String>> {
-    let params = ApprovalListParams {
-        factory: factory.clone(),
-        all,
-        limit: 100,
-    };
-    let asks: Vec<ApprovalInfo> = client.call(method::APPROVAL_LIST, params).await?;
+    let asks = asks(client, factory.clone(), all).await?;
     let runs = super::runs::fetch(client, factory, RUNS).await?;
     let mut lines: Vec<String> = asks.iter().map(line).collect();
     let runs = not_starting(&runs).into_iter().chain(interrupted(&runs));
@@ -163,6 +158,37 @@ async fn waiting(
         lines.push("nothing waits on you".into());
     }
     Ok(lines)
+}
+
+/// The asks (`all`: answered ones too).
+async fn asks(
+    client: &Client,
+    factory: Option<String>,
+    all: bool,
+) -> anyhow::Result<Vec<ApprovalInfo>> {
+    let params = ApprovalListParams {
+        factory,
+        all,
+        limit: 100,
+    };
+    Ok(client.call(method::APPROVAL_LIST, params).await?)
+}
+
+/// The changes to the factory's files that wait for your yes, a line each
+/// with how to give it: loading the factory again applies none of them.
+pub async fn held_files(client: &Client, factory: Option<String>) -> anyhow::Result<Vec<String>> {
+    let asks = asks(client, factory, false).await?;
+    let held = asks.iter().filter(|a| matches!(a.ask, Ask::Trust(_)));
+    Ok(held
+        .map(|a| {
+            format!(
+                "! {what}; that waits for your yes: `forge approval show {id}` shows it, \
+                 `forge approval resolve {id} once` applies it",
+                what = what(a),
+                id = a.id
+            )
+        })
+        .collect())
 }
 
 /// Answer an ask, then print what the run that waited does, as `say`

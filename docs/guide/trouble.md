@@ -23,6 +23,10 @@ forge factory validate ~/factories/acme
 forge factory reload
 ```
 
+A fix you made by hand may wait for your yes, as every change to those files does
+([asks](asks.md)): `validate` reads the folder, and forged only what you trust. `reload` then
+says which change waits and how to apply it.
+
 ## The daemon
 
 forged starts by itself: `forge` starts it when it isn't running, and on macOS it's a login

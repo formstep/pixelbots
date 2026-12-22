@@ -217,12 +217,19 @@ pub async fn factory(
             }
         }
         FactoryCommand::Reload => {
-            let f: FactorySummary = registered(
-                client
-                    .call(method::FACTORY_RELOAD, super::factory_params(factory))
-                    .await,
-            )?;
-            println!("{}", factory_line(&f));
+            let params = super::factory_params(factory.clone());
+            let loaded = registered(client.call(method::FACTORY_RELOAD, params).await);
+            if let Ok(f) = &loaded {
+                println!("{}", factory_line(f));
+            }
+            // After a problem too: it's in the version in force, and the
+            // change that waits may be its repair.
+            let held = super::approvals::held_files(client, factory).await;
+            for line in held.iter().flatten() {
+                println!("{line}");
+            }
+            loaded?;
+            held?;
         }
         FactoryCommand::List => {
             let list: Vec<FactorySummary> = client.call(method::FACTORY_LIST, ()).await?;
@@ -380,7 +387,8 @@ fn absolute(folder: &str) -> anyhow::Result<std::path::PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use forge_proto::SecretUse;
+    use crate::cmd::fake_forged;
+    use forge_proto::{ApprovalInfo, Response, RpcError, SecretUse, encode};
 
     #[test]
     fn a_secrets_uses_are_printed_without_escapes() {
@@ -395,5 +403,34 @@ mod tests {
             last_used_ms: None,
         };
         assert_eq!(secret_line(&s), "✓ STRIPE_TEST_KEY  qa: npm test");
+    }
+
+    /// Onur's install: the edit that repaired the factory waited, and
+    /// reload said only that the problem was still there.
+    #[tokio::test]
+    async fn a_reload_that_fails_still_looks_for_changes_that_wait() {
+        let problem = || {
+            let data = [forge_proto::Issue {
+                file: "forge.toml".into(),
+                message: "unknown field".into(),
+            }];
+            RpcError::new(code::INVALID_FACTORY, "the factory has 1 problem(s)").with_data(data)
+        };
+        let (client, forged) = fake_forged::start(move |call| match call.method.as_str() {
+            method::FACTORY_RELOAD => encode(&Response::err(Some(call.id), problem())),
+            method::APPROVAL_LIST => fake_forged::ok(call, Vec::<ApprovalInfo>::new()),
+            other => panic!("not expected: {other}"),
+        })
+        .await;
+        let failed = factory(&client, None, FactoryCommand::Reload).await;
+        let why = failed.expect_err("the reload's problem").to_string();
+        assert!(why.contains("the factory has 1 problem(s)"), "{why}");
+        drop(client);
+        let calls = forged.calls().await;
+        let methods: Vec<&str> = calls.iter().map(|c| c.method.as_str()).collect();
+        assert_eq!(
+            methods[1..],
+            [method::FACTORY_RELOAD, method::APPROVAL_LIST]
+        );
     }
 }
