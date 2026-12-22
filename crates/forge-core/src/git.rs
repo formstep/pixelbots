@@ -14,6 +14,7 @@ mod refname;
 mod refusals;
 mod saved;
 mod strategy;
+mod unforced;
 
 use args::{Args, Kind, Positionals, Refused, Sub, is_url};
 use destructive::{at_risk, destructive, lists_only};
@@ -25,6 +26,7 @@ use refusals::{
 };
 pub use saved::Saved;
 pub use strategy::{merge_options_fit, only_gits};
+pub use unforced::Unforced;
 
 str_enum!(
     /// What a git command needs permission for (`git = { read, write, push }`).
@@ -160,10 +162,9 @@ pub struct GitCommand {
     /// For a command that fetches or prunes: what it does with the
     /// refspecs in your config, which the daemon checks before it runs.
     pub fetch: Option<Fetch>,
-    /// It may replay commits by the merge strategy your config names
-    /// (`pull.twohead`), and goes by that one whatever is forced: the
-    /// daemon refuses it where that isn't git's own.
-    pub replays: bool,
+    /// What it takes from your config whatever settings are forced: the
+    /// daemon refuses it where that's a program.
+    pub unforced: Option<Unforced>,
     /// It may talk to another repository (`push`, `fetch`, `pull`,
     /// `clone`, `submodule`, and `remote` but to list or read a URL): what
     /// it asks for or sends goes outside, so a tainted run asks first
@@ -239,6 +240,11 @@ pub enum GitRefusal {
          `--strategy ort`"
     )]
     ConfigStrategy(String),
+    #[error(
+        "`{0}` is refused: `gc.recentObjectsHook` in your git config names a program \
+         git would start"
+    )]
+    ConfigHook(String),
 }
 
 /// Whether a command runs git: `git` or one of git's own `git-<command>`
@@ -373,7 +379,7 @@ pub fn classify(argv: &[String]) -> Result<GitCommand, GitRefusal> {
         repositories,
         unknown: given.unknown.map(String::from),
         fetch: fetch::fetch(sub, &given),
-        replays: strategy::from_config(sub, &given),
+        unforced: unforced::unforced(sub, &given),
         reaches_out: reaches_out(sub, &given),
     })
 }

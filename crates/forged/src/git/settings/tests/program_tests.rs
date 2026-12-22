@@ -204,3 +204,43 @@ async fn help_is_shown_in_man_alone() {
         }
     }
 }
+
+/// git starts every `gc.recentObjectsHook` before it prunes, on the way of
+/// a commit or a fetch too: none is started, and nothing it may keep goes.
+#[tokio::test]
+async fn a_hook_for_recent_objects_is_never_started() {
+    for git in gits() {
+        let repo = Repo::new();
+        // Enough objects for `gc --auto`, which looks in `17` alone.
+        let old = [
+            ("32", "1758dddccea2b3b02d21228a0d06a45a35c0d861"),
+            ("119", "176fdebf1bd8be248521f57896a16a3540e3f661"),
+            ("334", "1713e61879b31926baea088e51f1ce68fa8d015f"),
+        ];
+        for (text, id) in old {
+            std::fs::write(repo.top.join("old"), text).unwrap();
+            run_git(&repo.top, &["hash-object", "-w", "old"]);
+            let at = repo.top.join(".git/objects/17").join(&id[2..]);
+            let object = std::fs::File::open(at).unwrap();
+            object
+                .set_modified(std::time::SystemTime::UNIX_EPOCH)
+                .unwrap();
+        }
+        for (key, value) in [
+            ("gc.recentObjectsHook", repo.program.as_str()),
+            ("gc.auto", "1"),
+            ("gc.autoDetach", "false"),
+            ("maintenance.auto", "true"),
+        ] {
+            repo.set(key, value);
+        }
+        let commit = ["commit", "--allow-empty", "-m", "x"];
+        repo.bot(git, &commit).await.expect("a commit");
+        for (_, id) in old {
+            run_git(&repo.top, &["cat-file", "-e", id]);
+        }
+        let env = safe_env(&repo.top, &[], Hooks::Off).await;
+        assert!(names_a_program(&env, Unforced::RecentObjects));
+        assert!(!names_a_program(&env, Unforced::Strategy));
+    }
+}

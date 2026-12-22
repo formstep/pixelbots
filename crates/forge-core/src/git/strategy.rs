@@ -45,18 +45,6 @@ pub fn merge_options_fit(value: &str) -> bool {
         && super::classify(&argv).is_ok_and(|git| git.files.is_empty() && git.unknown.is_none())
 }
 
-/// Whether `git sub` may replay commits by the strategy a config's
-/// `pull.twohead` names: a rebase, a cherry-pick or a revert, a pull that
-/// rebases and a submodule updated by a rebase. Naming one with
-/// `--strategy` stands before the config's; ending one that was started
-/// replays nothing.
-pub(super) fn from_config(sub: &str, args: &Args<'_>) -> bool {
-    matches!(
-        sub,
-        "rebase" | "cherry-pick" | "revert" | "pull" | "submodule"
-    ) && !["strategy", "abort", "quit"].iter().any(|o| args.has(o))
-}
-
 #[cfg(test)]
 mod tests {
     use crate::git::testing::*;
@@ -172,36 +160,6 @@ mod tests {
             "-s ort\u{a0}",
         ] {
             assert!(!merge_options_fit(not), "{not:?}");
-        }
-    }
-
-    /// What replays commits goes by the config's strategy, but where the
-    /// command names one, or only ends what was started.
-    #[test]
-    fn what_may_replay_by_the_configs_strategy() {
-        let replays = |cmd: &str| git(cmd).unwrap().replays;
-        for cmd in [
-            "git rebase main",
-            "git rebase --continue",
-            "git rebase --strategy ort --no-strategy main",
-            "git cherry-pick topic",
-            "git revert HEAD",
-            "git pull",
-            "git pull --rebase",
-            "git submodule update --rebase",
-        ] {
-            assert!(replays(cmd), "{cmd}");
-        }
-        for cmd in [
-            "git merge topic",
-            "git commit -m x",
-            "git rebase --strategy ort main",
-            "git rebase --abort",
-            "git cherry-pick --quit",
-            "git cherry-pick --strategy=ort topic",
-            "git pull -s ort",
-        ] {
-            assert!(!replays(cmd), "{cmd}");
         }
     }
 }

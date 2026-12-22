@@ -294,6 +294,30 @@ async fn a_merge_strategy_in_the_config_starts_no_program() {
     }
 }
 
+/// git starts every program a config's `gc.recentObjectsHook` names before
+/// it prunes objects, whatever Forge sets: what prunes is refused.
+#[tokio::test(flavor = "multi_thread")]
+async fn pruning_is_refused_where_the_config_names_a_hook_for_it() {
+    let prunes = ["git gc -q", "git prune", "git maintenance run"];
+    let [gc, prune, maintenance] = prunes.map(command);
+    let turns = [gc, prune, maintenance, FakeTurn::text("Done.")];
+    let d = Daemon::start_with(turns, |f| bot_toml(f, "developer", GIT_OPEN)).await;
+    let dir = tempfile::tempdir().unwrap();
+    repo(dir.path());
+    let hook = "touch ran";
+    git(dir.path(), &["config", "gc.recentObjectsHook", hook]);
+    let root = d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    run_to_end(&client, &mut notes, "@developer tidy", "completed").await;
+    let results = last_results(&d);
+    assert_eq!(results.len(), prunes.len(), "{results:#?}");
+    for (result, command) in results.iter().zip(prunes) {
+        let refused = format!("`{command}` is refused: `gc.recentObjectsHook` in your git config");
+        assert!(result.contains(&refused), "{result}");
+    }
+    assert!(!root.join("ran").exists());
+}
+
 /// A snapshot keeps `HEAD` and the worktree, not the reflog entries
 /// `reflog drop`, `expire` or `delete` remove, and `gc` then takes the
 /// commits only they reached: they're refused.

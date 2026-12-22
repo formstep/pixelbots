@@ -8,7 +8,7 @@
 //! drivers the repo's config names made harmless.
 
 use super::git_raw;
-use forge_core::git::{merge_options_fit, only_gits};
+use forge_core::git::{Unforced, merge_options_fit, only_gits};
 use forge_core::permissions::Hooks;
 use std::path::{Path, PathBuf};
 
@@ -75,6 +75,8 @@ const DISARMED: &[&str] = &[
     r"remote\..+\.(uploadpack|receivepack|prune|prunetags|vcs)",
     // How soon reflog entries expire, for all refs or those a pattern matches.
     r"gc\.(.+\.)?(reflogexpire|reflogexpireunreachable)",
+    // Programs that tell which objects `gc` keeps: git starts every one.
+    r"gc\.recentobjectshook",
     r"hook\..+\.command",
     // How a submodule is updated, which may be a command.
     r"submodule\..+\.update",
@@ -319,6 +321,11 @@ fn disarm(key: &str, value: &str) -> Vec<(String, String)> {
     let set = |key: &str, value: &str| (key.to_string(), value.to_string());
     let instead = match (section, setting) {
         ("hook", _) => return vec![set(&format!("{named}.enabled"), "false")],
+        // Nothing is pruned on the way of another command; one that's for
+        // that is refused ([`names_a_program`]).
+        ("gc", "recentobjectshook") => {
+            return vec![set("gc.auto", "0"), set("maintenance.auto", "false")];
+        }
         // git goes by this one before the `command` of the same trailer.
         ("trailer", _) => return vec![set(&format!("{named}.cmd"), "printf %s")],
         ("alias", _) => return vec![set("alias.whatchanged", "log --raw --no-merges")],
@@ -349,13 +356,16 @@ fn disarm(key: &str, value: &str) -> Vec<(String, String)> {
     vec![set(key, instead)]
 }
 
-/// Whether the config `env`, from [`safe_env`], was made for names a merge
-/// strategy that isn't git's own in `pull.twohead`. A merge goes by the one
-/// forced in its place, but git replays commits by the first value it
-/// reads, the config's: see [`forge_core::git::GitCommand::replays`].
-pub fn strategy_replaced(env: &[(String, String)]) -> bool {
+/// Whether a config `env`, from [`safe_env`], was made for names a program
+/// in `key`, which none of the settings in `env` keeps from starting. What
+/// [`disarm`] forces for it says so.
+pub fn names_a_program(env: &[(String, String)], key: Unforced) -> bool {
+    let forced = match key {
+        Unforced::Strategy => "pull.twohead",
+        Unforced::RecentObjects => "gc.auto",
+    };
     env.iter()
-        .any(|(name, key)| name.starts_with("GIT_CONFIG_KEY_") && key == "pull.twohead")
+        .any(|(name, key)| name.starts_with("GIT_CONFIG_KEY_") && key == forced)
 }
 
 /// `env`, from [`safe_env`], with `settings` forced too, after its own.
