@@ -372,8 +372,8 @@ fn channel(frame: &mut Frame<'_>, app: &App, t: &Theme, main: Rect) -> Channel {
     paint_targets(frame, &app.spots, purpose_area, &purpose);
     let flow = message_rows(app, t, body.width);
     let (part, shown) = flow.shown(app.chat_place(), messages);
-    paint_targets(frame, &app.spots, part, shown);
-    note_links(app, t, part, shown);
+    paint_targets(frame, &app.spots, part, &shown);
+    note_links(app, t, part, &shown);
     paint_targets(frame, &app.spots, card_area, &asked);
     note_links(app, t, card_area, &asked);
     if let Some(at) = cursor {

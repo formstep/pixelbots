@@ -5,7 +5,7 @@
 //! message's own words look like is [`words`](super::words)'s to say, and
 //! which rows a pane shows [`flow`](super::flow)'s.
 
-use super::flow::Flow;
+use super::flow::{Flow, Stack};
 use super::laid::Said;
 use super::{HANG, Theme, shell, steps};
 use crate::replies::Stream;
@@ -108,7 +108,7 @@ fn working(app: &App) -> impl Iterator<Item = &RunSummary> {
 
 /// A message's rows.
 pub(super) struct Block {
-    pub rows: Vec<Row>,
+    pub rows: Stack,
     /// The rows at its top that say who wrote it. They can go when an older
     /// message of the same run comes above it.
     pub head: usize,
@@ -116,6 +116,7 @@ pub(super) struct Block {
 
 impl From<Vec<Row>> for Block {
     fn from(rows: Vec<Row>) -> Self {
+        let rows = rows.into();
         Self { rows, head: 0 }
     }
 }
@@ -226,9 +227,9 @@ impl Page<'_> {
                 self.t.muted,
             ));
         }
-        let mut rows = vec![mine(self.t, head)];
-        rows.extend_from_slice(&self.said(&e.text, Said::ByYou));
-        rows.into()
+        let mut rows = Stack::from(vec![mine(self.t, head)]);
+        rows.share(self.said(&e.text, Said::ByYou));
+        Block { rows, head: 0 }
     }
 
     /// Who a bot's message is by, and when it wrote it.
@@ -247,7 +248,7 @@ impl Page<'_> {
     fn reply(&self, index: usize, e: &Entry, goes_on: bool) -> Block {
         let t = self.t;
         let run = e.run_id.as_deref();
-        let mut rows = Vec::new();
+        let mut rows = Stack::default();
         if !goes_on {
             let mut head = self.head(&e.author, e.ts_ms).to_vec();
             let number = run.and_then(|id| self.app.run_number(id));
@@ -259,7 +260,7 @@ impl Page<'_> {
         let head = rows.len();
         let says = !e.text.trim().is_empty();
         if says {
-            rows.extend_from_slice(&self.said(&e.text, Said::ByBot(Reply::Whole)));
+            rows.share(self.said(&e.text, Said::ByBot(Reply::Whole)));
         }
         if let Some(run) = run {
             let (from, until) = span_of(self.app, index, run);
@@ -278,12 +279,12 @@ impl Page<'_> {
 
     /// A reply being written: its bot's spark spins, as in the sidebar.
     fn stream(&self, s: &Stream, goes_on: bool) -> Block {
-        let mut rows = Vec::new();
+        let mut rows = Stack::default();
         if !goes_on {
             rows.push(self.busy(&s.bot, s.run, "writing"));
         }
         let head = rows.len();
-        rows.extend_from_slice(&self.said(s.text(), Said::ByBot(Reply::Writing)));
+        rows.share(self.said(s.text(), Said::ByBot(Reply::Writing)));
         Block { rows, head }
     }
 
