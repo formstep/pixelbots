@@ -40,7 +40,8 @@ merge into `main` is Onur's.
   `draft/m6` now and then (last at 3ff1316) and keeps M7's entries in its own copies of this file
   and PROGRESS.md: in a conflict on them, take `draft/m6`'s and add M7's entries back.
 - Apart, for Onur's review: `feat/bot-search-edit` (bots' `search_files` and `edit_file`, ADR
-  12) and `feat/unshared-descriptors` (ADR 34's lock, also on `draft/m6` as 28e129e).
+  12), `feat/unshared-descriptors` (ADR 34's lock, also on `draft/m6` as 28e129e), and two that need
+  his yes: `feat/budgets-skip-cached` and `fix/inherited-descriptors`, each one commit on `draft/m6`.
 - Set aside: `feat/update-form` (words for `/update` in the TUI, one work-in-progress commit).
 
 A change Onur asks for lands on the lowest branch it belongs to and is merged forward.
