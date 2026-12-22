@@ -786,6 +786,32 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   and 33 to 35 are "accepted for 0.x, may change". The entries stay for the questions in them, and
   say what to look at if you want one changed. What isn't built, and words for the spec, still wait
   for you.
+- **The whole codebase reviewed and cleaned up, for your review** (your request of 2026-12-22; three
+  Fable agents, on `cleanup/client`, `cleanup/daemon`, `cleanup/daemon-rest` and
+  `cleanup/libraries`, brought together on `cleanup/all`). Each commit that touches the code that
+  limits bots ends its subject in `[limits]`: `git log --grep='\[limits\]' 8d53e2b..cleanup/all`.
+  Nothing that was refused is allowed now. More is refused in git: `bisect view`, a merge strategy
+  that isn't git's own, and an address that isn't `https`, `ssh`, `http` or `git`. More gets a
+  snapshot first: `--abort` and `--skip`, `mv -f`, and any `clean` but a dry run.
+
+  What the agents left for you to decide:
+  - **`git submodule deinit -f` and `submodule update --force`** can lose work inside a submodule, and
+    Forge's snapshots can't keep it. Refuse them? (Proposed: yes.)
+  - **`protocol.allow = user` in your git config** now keeps bots' git and Forge's own from that way of
+    reaching a repository, as git's setting can't say "only if you typed it". `ftp://` and helpers
+    such as `codecommit::` no longer work for bots, and nothing turns them on. Spec §8.6 says
+    nothing of either. (Proposed: leave it so, and add a sentence to the spec.)
+  - **A template's `.gitattributes`** can hide its files' changes in `git diff` and on GitHub; Forge's
+    own preview shows them. Refuse names that start with `.git` in a template? (Proposed: yes.)
+  - **An empty `FORGE_HOME`** means your everyday Forge. A script whose `mktemp` failed would reach it.
+    Refuse to start instead? (Proposed: yes.)
+  - **A secret may be named `PATH`, `HOME` or `TMPDIR`**, and then replaces it for the commands it's
+    given to. You name them, so it's a slip, not a hole. (Proposed: refuse these names.)
+  - **A database file that's read-only** opens, and then every write fails. (Proposed: say so at start.)
+  - **A new migration** could index `runs(workflow_run)` and `runs(created_at)`, and make the log's
+    text search fast (81 ms on a store of tens of thousands of events). (Proposed: wait until it's
+    felt.)
+
 - **A stopped command's leftovers are killed, for your review** (`7cf3a69`; the command runner). A
   command that was cancelled or ran out of time could leave a process running, if the command
   itself ended at SIGTERM and what it had started ignored it and held no output. Forge now waits
