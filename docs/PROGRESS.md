@@ -771,11 +771,12 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 
   Not seen yet, and the judge says it blocks nothing: forged starting at a login, as you'd rather not
   log out. launchd was made to unload and load the same file, which says to start at load. After your
-  next restart, before you open `forge`, `pgrep -x forged` should print a number. Nor did you say
+  next restart, before you open `forge`,
+  `pgrep -fl "$HOME/.local/bin/forged"` should print a line. Nor did you say
   whether macOS asked about the Keychain at the upgrade: if it did, `FORGE_SIGN_AS` stops that.
 
-  **Yours to decide:** merging `draft/m6` into `main`, whose commit is behind the build you
-  installed.
+  You then said yes to merging that into your local `main`: it's at 51c551c, the code you installed,
+  with every check passed on that commit. Nothing is pushed.
 
   On 2026-12-22 you said yes to accepting `candidate/0.1` as Forge, its changes to the code that
   limits bots included, and to merging it into your local `main`; before that, to merging
