@@ -31,18 +31,23 @@ fn new_workflow<'a>(
 
 fn step_run<'a>(id: &'a str, workflow: &'a WorkflowRun) -> NewRun<'a> {
     NewRun {
+        id,
+        bot: "developer",
+        channel: "all",
+        authorization: Authorization::Workflow,
+        mode: RunMode::WorkflowStep,
+        workspace: WorkspaceKind::Branch,
+        parent: None,
+        trigger_message: None,
+        config_snapshot: "snap",
         budget_tokens: 1000,
         project: Some("shop"),
+        workspace_path: None,
+        budget: None,
+        card: None,
+        automation: None,
+        at_commit: None,
         workflow: Some(workflow),
-        ..NewRun::new(
-            id,
-            "developer",
-            "all",
-            Authorization::Workflow,
-            RunMode::WorkflowStep,
-            WorkspaceKind::Branch,
-            "snap",
-        )
     }
 }
 

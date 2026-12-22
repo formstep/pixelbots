@@ -104,42 +104,6 @@ pub struct NewRun<'a> {
     pub workflow: Option<&'a WorkflowRun>,
 }
 
-impl<'a> NewRun<'a> {
-    /// A run with what every run says. What only some have is left out,
-    /// for the caller to set (`NewRun { card, ..NewRun::new(…) }`): no
-    /// parent, message, project, folder, budgets, card, automation, commit
-    /// or workflow.
-    pub fn new(
-        id: &'a str,
-        bot: &'a str,
-        channel: &'a str,
-        authorization: Authorization,
-        mode: RunMode,
-        workspace: WorkspaceKind,
-        config_snapshot: &'a str,
-    ) -> Self {
-        Self {
-            id,
-            bot,
-            channel,
-            authorization,
-            mode,
-            workspace,
-            parent: None,
-            trigger_message: None,
-            config_snapshot,
-            budget_tokens: 0,
-            project: None,
-            workspace_path: None,
-            budget: None,
-            card: None,
-            automation: None,
-            at_commit: None,
-            workflow: None,
-        }
-    }
-}
-
 const COLUMNS: &str = "id, number, bot, channel, status, wait_reason, authorization, mode, \
     workspace, root_id, parent_id, depth, tainted, trigger_message, config_snapshot, \
     budget_tokens, tokens_in, tokens_out, error, created_at, updated_at, finished_at, \
@@ -477,16 +441,23 @@ mod tests {
 
     pub(super) fn new_run(id: &str) -> NewRun<'_> {
         NewRun {
+            id,
+            bot: "developer",
+            channel: "all",
+            authorization: Authorization::YouConfirmed,
+            mode: RunMode::Interactive,
+            workspace: WorkspaceKind::None,
+            parent: None,
+            trigger_message: None,
+            config_snapshot: "snap",
             budget_tokens: 1000,
-            ..NewRun::new(
-                id,
-                "developer",
-                "all",
-                Authorization::YouConfirmed,
-                RunMode::Interactive,
-                WorkspaceKind::None,
-                "snap",
-            )
+            project: None,
+            workspace_path: None,
+            budget: None,
+            card: None,
+            automation: None,
+            at_commit: None,
+            workflow: None,
         }
     }
 
@@ -685,40 +656,6 @@ mod tests {
             (events[0].kind.as_str(), events[0].subject.as_str()),
             ("run.queued", "run:2")
         );
-    }
-
-    /// What `NewRun::new` leaves out, a run doesn't have.
-    #[tokio::test]
-    async fn a_run_has_only_what_it_was_given() {
-        let (_dir, store) = store().await;
-        let new = NewRun::new(
-            "a",
-            "qa",
-            "dev",
-            Authorization::System,
-            RunMode::Setup,
-            WorkspaceKind::Checkout,
-            "snap",
-        );
-        let (run, _) = store.write(5, move |tx| insert(tx, new)).await.unwrap();
-        assert_eq!((run.bot.as_str(), run.channel.as_str()), ("qa", "dev"));
-        assert_eq!(
-            (run.authorization, run.mode, run.workspace),
-            (
-                Authorization::System,
-                RunMode::Setup,
-                WorkspaceKind::Checkout
-            )
-        );
-        assert_eq!(run.config_snapshot, "snap");
-        assert_eq!((run.root_id.as_str(), run.depth), ("a", 0), "no parent");
-        assert_eq!(run.parent_id, None);
-        assert_eq!(run.trigger_message, None);
-        assert_eq!((run.project, run.workspace_path), (None, None));
-        assert_eq!((run.budget_tokens, run.budget), (0, None));
-        assert_eq!(run.card, None);
-        assert_eq!((run.automation, run.at_commit), (None, None));
-        assert_eq!(run.workflow_run, None);
     }
 
     #[tokio::test]
