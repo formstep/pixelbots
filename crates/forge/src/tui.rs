@@ -644,7 +644,7 @@ async fn stay_connected(
     loop {
         let connected = match client.take() {
             Some(c) => Ok(c),
-            None => launch::connect().await,
+            None => launch::reconnect().await,
         };
         // What to say once this connection is over: forged gone, unless it
         // answered and refused to serve a factory here.

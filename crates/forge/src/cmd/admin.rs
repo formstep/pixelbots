@@ -1,6 +1,6 @@
 //! `forge status`, `doctor`, `factory …`, `secret …` and `daemon …`.
 
-use crate::launch;
+use crate::launch::{self, Agent, LABEL};
 use anyhow::Context as _;
 use clap::Subcommand;
 use forge::text::clean;
@@ -302,6 +302,10 @@ fn secret_line(s: &SecretInfo) -> String {
     )
 }
 
+/// How long a forged that runs without launchd gets to suspend its runs and
+/// end.
+const ENDS_WITHIN: std::time::Duration = std::time::Duration::from_secs(120);
+
 pub async fn daemon(command: DaemonCommand) -> anyhow::Result<()> {
     match command {
         DaemonCommand::Start => {
@@ -309,15 +313,20 @@ pub async fn daemon(command: DaemonCommand) -> anyhow::Result<()> {
             println!("forged {} is running", client.daemon.daemon_version);
         }
         DaemonCommand::Install => {
-            launch::install()?;
-            println!("✓ forged installed as a login item ({})", launch::LABEL);
+            let agent = Agent::of_this_mac()?;
+            if !agent.loaded() {
+                end_the_one_running().await?;
+            }
+            agent.install()?;
+            println!("✓ forged installed as a login item ({LABEL})");
         }
         DaemonCommand::Uninstall => {
-            launch::uninstall()?;
+            Agent::of_this_mac()?.uninstall()?;
             println!("✓ login item removed");
         }
-        DaemonCommand::Stop if launch::use_launchd() => {
-            launch::stop()?;
+        DaemonCommand::Stop if launch::use_launchd() && Agent::of_this_mac()?.loaded() => {
+            println!("stopping forged; running runs are suspended and continue when it starts");
+            Agent::of_this_mac()?.stop()?;
             println!("✓ forged stopped");
         }
         DaemonCommand::Stop | DaemonCommand::Restart => {
@@ -332,6 +341,27 @@ pub async fn daemon(command: DaemonCommand) -> anyhow::Result<()> {
                 "✓ forged is stopping; running runs are suspended and continue when it starts"
             );
         }
+    }
+    Ok(())
+}
+
+/// End a forged that runs without launchd: the login item's can't start
+/// beside it.
+async fn end_the_one_running() -> anyhow::Result<()> {
+    let socket = paths::socket_path();
+    let Ok(client) = Client::connect(&socket).await else {
+        return Ok(());
+    };
+    println!("stopping the forged that runs; its runs are suspended and continue");
+    let _: serde_json::Value = client
+        .call(method::DAEMON_RESTART, RestartParams { drain: true })
+        .await?;
+    let deadline = tokio::time::Instant::now() + ENDS_WITHIN;
+    while Client::connect(&socket).await.is_ok() {
+        if tokio::time::Instant::now() > deadline {
+            anyhow::bail!("the forged that runs is still stopping; try again in a minute");
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     }
     Ok(())
 }
