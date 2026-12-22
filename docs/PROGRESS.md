@@ -757,24 +757,25 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 
 ## Needs you
 
-- **Is Forge "ready"? What only you can do or decide** (your goal of 2026-12-22). The judge you
-  asked for, a Fable agent, measures it against "0.x, ready for your daily use": built from source,
-  forged as your login item, bots in the real Claude Code. Version 1.0 as the spec has it (M7, M8, a
-  signed release) is far off. **Its verdict on `candidate/0.1`: ready except for your items.** One is
-  left, and it stands in the way:
-  - **Try the installed Forge once** (about 20 minutes). Tests and trials here never touched your
-     login item, Keychain or data, so nobody has seen these work: `scripts/install.sh` with the login
-     item (tried only without it, from `main`'s build to this one and back); `kill -9` forged and see
-     launchd bring it back; log out and in; `forge daemon stop`, then `forge`; a secret set and
-     deleted, looked up in Keychain Access; the script again after a change, to see whether macOS
-     asks about the Keychain; `scripts/install.sh --back`; a notification of an ask; one real run.
-     Passed on 2026-12-22, first with 456053e and then 3abee87: the install with the login item;
-     launchd bringing forged back after `kill -9`; stop and start; a secret set in the Keychain, read
-     by the next build, and deleted; the upgrade; `--back` and forward again; one real run, whose
-     command was given the secret and whose bot saw `[redacted]`; the notification of its ask, which
-     macOS showed for a few seconds. A factory from 2026-12-14 was degraded, as its `forge.toml`
-     predates Claude Code: repaired by hand, and d798fd8 and d18cfcd say how.
-     **Left: log out and in**, and see forged running before `forge` is opened.
+- **Forge is ready, for your daily use** (your goal of 2026-12-22). The judge you asked for, a Fable
+  agent, measured it against "0.x, ready for Onur's daily use": built from source, forged as your
+  login item, bots in the real Claude Code. **Its last word, the same day: ready**, at 3abee87.
+  Version 1.0 as the spec has it (M7, M8, a signed release) is far off.
+
+  What it went by, besides the checks, is your install on your Mac, first of 456053e and then of
+  3abee87: the login item; launchd bringing forged back after `kill -9`; stop and start; a secret
+  set in the Keychain, read by the next build, and deleted; the upgrade; `--back` and forward again;
+  one real run, whose command was given the secret and whose bot saw `[redacted]`; the notification
+  of its ask, which macOS showed for a few seconds. A factory from 2026-12-14 was degraded, as its
+  `forge.toml` predates Claude Code: you repaired it by hand, and d798fd8 and d18cfcd say how.
+
+  Not seen yet, and the judge says it blocks nothing: forged starting at a login, as you'd rather not
+  log out. launchd was made to unload and load the same file, which says to start at load. After your
+  next restart, before you open `forge`, `pgrep -x forged` should print a number. Nor did you say
+  whether macOS asked about the Keychain at the upgrade: if it did, `FORGE_SIGN_AS` stops that.
+
+  **Yours to decide:** merging `draft/m6` into `main`, whose commit is behind the build you
+  installed.
 
   On 2026-12-22 you said yes to accepting `candidate/0.1` as Forge, its changes to the code that
   limits bots included, and to merging it into your local `main`; before that, to merging
