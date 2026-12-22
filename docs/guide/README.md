@@ -1,6 +1,6 @@
 # Using Forge
 
-This guide is for you once you've followed the [README](../../README.md)'s "Try it" steps: you
+This guide is for you once you've followed the [README](../../README.md)'s "Getting started": you
 have a factory, a project linked to it, and `forge` open. Read the pages in this order:
 
 1. [Bots](bots.md): what your factory's folder holds, how to write a bot, how to ask it for
