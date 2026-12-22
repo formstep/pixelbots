@@ -2,7 +2,7 @@
 //! see runs with each attempt at their steps, and pause, resume or cancel
 //! one.
 
-use super::{Failure, admitting, host};
+use super::{Failure, admitting, host, stored, wire};
 use crate::daemon::Daemon;
 use crate::workflows::{self, Begin, Control, StartError};
 use forge_core::Slug;
@@ -27,7 +27,7 @@ pub async fn start(daemon: &Daemon, p: WorkflowStartParams) -> Result<WorkflowRu
         project: p.project.map(|p| slug("project", p)).transpose()?,
         commit: p.commit,
         channel: p.channel.unwrap_or_else(|| ALL_CHANNEL.into()),
-        card: p.card.map(|n| i64::try_from(n).unwrap_or(i64::MAX)),
+        card: p.card.map(stored),
         authorization: Authorization::YouConfirmed,
         chain: None,
         told: None,
@@ -87,7 +87,7 @@ pub async fn control(
         admitting(daemon)?;
     }
     let host = host(daemon, p.factory.as_deref())?;
-    let number = i64::try_from(p.number).unwrap_or(i64::MAX);
+    let number = stored(p.number);
     let run = workflows::control(daemon, &host, number, what).await?;
     let info = host.store.read(move |c| info(c, &run.id)).await?;
     Ok(info)
@@ -95,7 +95,7 @@ pub async fn control(
 
 pub async fn get_run(daemon: &Daemon, p: WorkflowRunParams) -> Result<WorkflowRunInfo, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
-    let number = i64::try_from(p.number).unwrap_or(i64::MAX);
+    let number = stored(p.number);
     let info = host
         .store
         .read(move |c| {
@@ -124,25 +124,25 @@ fn info(c: &forge_store::Connection, id: &str) -> Result<WorkflowRunInfo, StoreE
             attempt: a.attempt,
             round: a.round,
             status: attempt_status(a.status),
-            run: number.map(|r| u64::try_from(r.number).unwrap_or_default()),
+            run: number.map(|r| wire(r.number)),
             error: a.error,
         });
     }
     let used = workflow_runs::tokens_used(c, id)?;
     Ok(WorkflowRunInfo {
-        number: u64::try_from(run.number).unwrap_or_default(),
+        number: wire(run.number),
         workflow: run.workflow,
         version: run.version,
         status: status(run.status),
         error: run.error,
         channel: run.channel,
         project: run.project,
-        card: run.card.map(|n| u64::try_from(n).unwrap_or_default()),
+        card: run.card.map(wire),
         branch: run.branch,
         base_sha: run.base_sha,
         round: run.round,
-        budget_tokens: u64::try_from(run.budget_tokens).unwrap_or_default(),
-        tokens_used: u64::try_from(used).unwrap_or_default(),
+        budget_tokens: wire(run.budget_tokens),
+        tokens_used: wire(used),
         started_at_ms: run.started_at_ms,
         ended_at_ms: run.ended_at_ms,
         attempts,
