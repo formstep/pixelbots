@@ -134,8 +134,7 @@ async fn working_there(
     host: &FactoryHost,
     snap: &GitSnapshot,
 ) -> Result<Option<String>, Failure> {
-    let repository = |at: &Path| walled::top(at).and_then(|top| walled::repository(top).pop());
-    let there = repository(Path::new(&snap.repo));
+    let there = walled::shared(Path::new(&snap.repo));
     for other in daemon.hosts() {
         let same = other.id == host.id;
         let unfinished = other
@@ -153,7 +152,7 @@ async fn working_there(
             // A copy it works in has the project's repository too.
             let linked = crate::runs::linked(&other, project).map(|p| p.path);
             let at = linked.or_else(|| run.workspace_path.as_deref().map(PathBuf::from));
-            if there.is_some() && at.is_some_and(|at| repository(&at) == there) {
+            if there.is_some() && at.is_some_and(|at| walled::shared(&at) == there) {
                 let of = if same {
                     String::new()
                 } else {

@@ -9,6 +9,7 @@ use crate::daemon::Daemon;
 use crate::git;
 use crate::host::{FactoryHost, post_approval_notice, post_notice};
 use crate::platform::login_env;
+use crate::platform::sandbox::walled;
 use forge_core::approval::{ApprovalStatus, Ask, Closed, Notice, TrustAsk, TrustChange};
 use forge_core::config::{Found, MAX_GUARDED, Verified, guarded_files};
 use forge_core::trust::{
@@ -110,16 +111,18 @@ impl Commits {
     /// shares it (one checkout, or worktrees of one repository), or when
     /// one folder holds the other (a factory repo nested in a project, or
     /// a project in the factory folder): a bot working there can reach it.
+    /// It's any factory's project, not only this one's.
     async fn of(daemon: &Daemon, host: &FactoryHost) -> Self {
         let base = login_env::for_command(&*daemon.login_env().await, &[]);
         let env = git::safe_env(&host.path, &base, forge_core::permissions::Hooks::Off).await;
         let factory = real(&host.path);
-        let projects: Vec<PathBuf> = host
-            .local
-            .projects()
-            .iter()
-            .map(|p| real(&p.path))
-            .collect();
+        let projects: Vec<PathBuf> = match daemon.projects_beside(host) {
+            Ok(projects) => projects.iter().map(|p| real(&p.path)).collect(),
+            Err(e) => {
+                tracing::warn!(factory = %host.id, error = %e, "can't tell which projects are linked; no commit is trusted by itself");
+                return Self::BotsToo;
+            }
+        };
         if projects
             .iter()
             .any(|p| p.starts_with(&factory) || factory.starts_with(p))
@@ -130,7 +133,9 @@ impl Commits {
             return Self::Yours(env);
         };
         for project in &projects {
-            if git::common_dir(project, &env).await.as_ref() == Some(&repo) {
+            if walled::shared(project).as_ref() == Some(&repo)
+                || git::common_dir(project, &env).await.as_ref() == Some(&repo)
+            {
                 return Self::BotsToo;
             }
         }

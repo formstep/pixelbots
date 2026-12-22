@@ -9,7 +9,8 @@ use crate::harness::{
 use forge_llm::FakeTurn;
 use forge_proto::{
     ApprovalInfo, ApprovalKind, ApprovalListParams, ApprovalNotice, ApprovalStatus, Ask, BotInfo,
-    DiffKind, FactoryParams, GrantScope, Notification, TrustAsk, TrustChange, code, method,
+    DiffKind, FactoryParams, GrantScope, Notification, PathParams, ProjectInfo, ProjectLinkParams,
+    TrustAsk, TrustChange, code, method,
 };
 use std::path::Path;
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -524,6 +525,125 @@ async fn a_commit_in_a_factory_holding_a_project_waits_for_you() {
     assert_eq!(
         changes(&client).await,
         [("bots/developer/bot.toml".into(), TrustChange::Changed)]
+    );
+    assert_eq!(name_of(&client, "developer").await, "Developer");
+}
+
+/// Another factory on this Mac, `zeta`, with `project` linked in it: forged
+/// opens it after the test's own as it starts. Its folder must outlive the
+/// daemon.
+async fn another_factory_with(d: &Daemon, project: &Path) -> tempfile::TempDir {
+    let other = tempfile::tempdir().expect("a folder");
+    forge_testkit::write_factory(other.path());
+    let toml = forge_testkit::FORGE_TOML.replace("test-factory", "zeta");
+    forge_testkit::write(other.path(), "forge.toml", &toml);
+    let client = d.client().await;
+    let path = |at: &Path| at.display().to_string();
+    let _: serde_json::Value = client
+        .call(
+            method::FACTORY_REGISTER,
+            PathParams {
+                path: path(other.path()),
+            },
+        )
+        .await
+        .expect("register");
+    let _: ProjectInfo = client
+        .call(
+            method::PROJECT_LINK,
+            ProjectLinkParams {
+                factory: Some("zeta".into()),
+                project: "app".into(),
+                path: path(project),
+            },
+        )
+        .await
+        .expect("link the project");
+    other
+}
+
+/// The name of the test factory's developer in force, and the files it asks
+/// about, where `zeta` is served beside it.
+async fn beside_another(client: &forge::Client) -> (String, Vec<String>) {
+    let factory = || Some("test-factory".to_string());
+    let bots: Vec<BotInfo> = client
+        .call(method::BOT_LIST, FactoryParams { factory: factory() })
+        .await
+        .expect("bot.list");
+    let name = bots.into_iter().find(|b| b.id == "developer");
+    let asks: Vec<ApprovalInfo> = client
+        .call(
+            method::APPROVAL_LIST,
+            ApprovalListParams {
+                factory: factory(),
+                all: false,
+                limit: 100,
+            },
+        )
+        .await
+        .expect("approval.list");
+    let asked = asks.iter().map(|a| trust(a).path.clone()).collect();
+    (name.expect("the developer").name, asked)
+}
+
+const HELD: &str = "bots/developer/bot.toml";
+
+/// The bots of every factory on this Mac may commit in a project of their
+/// own, and it can be this factory's repository.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_commit_where_another_factorys_bots_work_waits_for_you() {
+    let mut d = Daemon::start_with([], commit_all).await;
+    let f = d.factory_path().to_path_buf();
+    let _other = another_factory_with(&d, &f).await;
+    let client = d.client().await;
+
+    rename(&f, "Dev two");
+    git(&f, &["commit", "-qam", "a bot's commit"]);
+    let _: serde_json::Value = client
+        .call(
+            method::FACTORY_RELOAD,
+            FactoryParams {
+                factory: Some("test-factory".into()),
+            },
+        )
+        .await
+        .expect("factory.reload");
+    let held = ("Developer".to_string(), vec![HELD.to_string()]);
+    assert_eq!(beside_another(&client).await, held);
+
+    // As forged starts, the factory is read before the other one is open.
+    rename(&f, "Developer");
+    d.stop().await;
+    rename(&f, "Dev three");
+    git(&f, &["commit", "-qam", "another"]);
+    d.boot().await;
+    assert_eq!(beside_another(&d.client().await).await, held);
+}
+
+/// A command in a project may write its `.git/HEAD`, and git finds no
+/// repository there once it's broken; one in the factory's worktree still
+/// works.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_commit_waits_for_you_where_the_projects_head_is_broken() {
+    let elsewhere = tempfile::tempdir().expect("a folder");
+    let project = elsewhere.path().join("app");
+    forge_testkit::write_factory(&project);
+    commit_all(&project);
+    let root = tempfile::tempdir().expect("a factory's folder");
+    let at = root.path().display().to_string();
+    git(&project, &["worktree", "add", "-q", "-b", "factory", &at]);
+    let d = Daemon::start_in([], root).await;
+    d.link(&project).await;
+    let client = d.client().await;
+
+    let f = d.factory_path();
+    rename(f, "Dev two");
+    git(f, &["commit", "-qam", "a bot's commit"]);
+    std::fs::write(project.join(".git/HEAD"), "broken\n").expect("write HEAD");
+    reload(&client).await;
+    assert_eq!(
+        changes(&client).await,
+        [(HELD.into(), TrustChange::Changed)]
     );
     assert_eq!(name_of(&client, "developer").await, "Developer");
 }

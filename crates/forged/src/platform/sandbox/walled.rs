@@ -105,6 +105,12 @@ pub fn top(at: &Path) -> Option<&Path> {
     at.ancestors().find(|top| !repository(top).is_empty())
 }
 
+/// The repository git works in from `at`, the one all its worktrees share,
+/// as its files say: git itself finds none where a bot broke the `HEAD`.
+pub fn shared(at: &Path) -> Option<PathBuf> {
+    top(at).and_then(|top| repository(top).pop())
+}
+
 /// The folders `marked` lets git write: a program there may be a bot's.
 pub fn written(marked: &str) -> Vec<PathBuf> {
     let lines = marked.lines().filter_map(|line| line.split_once(' '));

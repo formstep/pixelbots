@@ -1,6 +1,7 @@
 //! The daemon: registered factories, global limits, shutdown.
 
 use crate::host::FactoryHost;
+use crate::local::{Local, Project};
 use crate::platform::login_env::{self, Env};
 use crate::platform::secrets::Store;
 use anyhow::Context;
@@ -271,6 +272,22 @@ impl Daemon {
             .expect("factories lock")
             .get(id)
             .cloned()
+    }
+
+    /// The projects linked in `host` and in every other factory registered
+    /// here: one not open yet, as forged starts, has them in its file.
+    pub fn projects_beside(&self, host: &FactoryHost) -> anyhow::Result<Vec<Project>> {
+        let open = self.hosts();
+        let mut projects = host.local.projects();
+        for other in open.iter().filter(|other| other.id != host.id) {
+            projects.extend(other.local.projects());
+        }
+        for reg in self.read_registry()?.factories {
+            if reg.id != host.id && !open.iter().any(|other| other.id == reg.id) {
+                projects.extend(Local::open(&self.factory_dir(&reg.id))?.projects());
+            }
+        }
+        Ok(projects)
     }
 
     /// Register a factory folder, or return the host already serving it.
