@@ -323,6 +323,9 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   - `forge status | head -1` ends with a "Broken pipe" panic: `println!` to a closed pipe.
   - `synchronous=NORMAL`: a power cut can cost the last few commits, never the database.
   - A factory added while forged runs gets its first daily copy within the hour.
+  - A registered factory can't be taken away again: `forge factory` has no command for it, nor has
+    the protocol (the spec's list of methods has none either), so one you no longer use stays in
+    `forge status`. Found by Onur's install, with a factory from 2026-12-14.
   - A command that ends by itself may leave a process running, if that holds none of its output
     (`sh -c 'server > log &'`): nothing stops it later, and the spec doesn't say whether it should.
 - `forge project link` with a wrong folder prints the system's words, `No such file or directory (os
@@ -763,6 +766,8 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
      launchd bring it back; log out and in; `forge daemon stop`, then `forge`; a secret set and
      deleted, looked up in Keychain Access; the script again after a change, to see whether macOS
      asks about the Keychain; `scripts/install.sh --back`; a notification of an ask; one real run.
+     Done so far, on 2026-12-22 with 456053e: the script installed it and forged runs as the login
+     item. A factory from 2026-12-14 was degraded, as its `forge.toml` predates Claude Code.
 
   On 2026-12-22 you said yes to accepting `candidate/0.1` as Forge, its changes to the code that
   limits bots included, and to merging it into your local `main`; before that, to merging

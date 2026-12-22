@@ -211,7 +211,7 @@ fn check_forge_toml(f: &ForgeToml, issues: &mut Issues) {
         issues.push(
             "forge.toml",
             format!(
-                "schema_version {version} is older than {SCHEMA_VERSION}; run `forge factory migrate`"
+                "schema_version {version} is older than this Forge reads; set it to {SCHEMA_VERSION}, and `forge factory validate` lists what else has to change"
             ),
         );
     }
@@ -335,15 +335,31 @@ pub(super) fn read_toml<T: DeserializeOwned>(
 
 pub(super) fn parse<T: DeserializeOwned>(rel: &str, text: &str, issues: &mut Issues) -> Option<T> {
     toml::from_str(text)
-        .map_err(|e| issues.push(rel, format!("{}{}", e.message(), line_of(text, e.span()))))
+        .map_err(|e| {
+            let (said, line) = (e.message(), line_of(text, e.span()));
+            issues.push(rel, format!("{said}{line}{}", if_gone(rel, said)));
+        })
         .ok()
+}
+
+/// What to do about a setting from before bots ran in Claude Code (ADR
+/// 0006); nothing for any other problem. It names them all, since only the
+/// first unknown field of a file is found.
+fn if_gone(rel: &str, said: &str) -> &'static str {
+    let had_them = rel == "forge.toml" || rel.ends_with("/bot.toml");
+    let gone = ["unknown field `provider`", "unknown field `temperature`"];
+    if had_them && gone.iter().any(|g| said.starts_with(g)) {
+        "; bots run in Claude Code now: remove `provider` and `temperature`, and `model` unless it's one of Claude's"
+    } else {
+        ""
+    }
 }
 
 fn line_of(text: &str, span: Option<std::ops::Range<usize>>) -> String {
     let Some(span) = span else {
         return String::new();
     };
-    let line = text[..span.start.min(text.len())].lines().count().max(1);
+    let line = text[..span.start.min(text.len())].matches('\n').count() + 1;
     format!(" (line {line})")
 }
 
@@ -591,11 +607,32 @@ commands = [{ rule = "cargo test …", mode = "always" }]
     }
 
     #[test]
-    fn a_provider_is_no_setting_any_more() {
-        let forge = format!("{FORGE}\n[defaults]\nprovider = \"openrouter\"\n");
-        let dir = factory(&[("forge.toml", &forge)]);
+    fn a_setting_from_before_claude_code_says_what_to_remove() {
+        let what = "bots run in Claude Code now: remove `provider` and `temperature`";
+        for gone in ["provider = \"openrouter\"", "temperature = 0.2"] {
+            let key = gone.split(' ').next().unwrap();
+            let forge = format!("[defaults]\n{gone}\n{FORGE}");
+            let bot = format!("[bot]\n{gone}\nid = \"qa\"\nname = \"QA\"\n");
+            let dir = factory(&[("forge.toml", &forge), ("bots/qa/bot.toml", &bot)]);
+            let msgs = messages(&dir);
+            for file in ["forge.toml", "bots/qa/bot.toml"] {
+                let head = format!("{file}: unknown field `{key}`");
+                let said = msgs.iter().find(|m| m.starts_with(&head));
+                let said = said.unwrap_or_else(|| panic!("{head}: {msgs:?}"));
+                assert!(said.contains("(line 2)") && said.contains(what), "{said}");
+            }
+        }
+    }
+
+    #[test]
+    fn another_unknown_setting_isnt_put_down_to_claude_code() {
+        let forge = format!("[defaults]\ncolour = 1\n{FORGE}");
+        let channels = "provider = \"x\"\n";
+        let dir = factory(&[("forge.toml", &forge), ("channels.toml", channels)]);
         let msgs = messages(&dir).join("\n");
-        assert!(msgs.contains("provider"), "{msgs}");
+        assert!(msgs.contains("unknown field `colour`"), "{msgs}");
+        assert!(msgs.contains("unknown field `provider`"), "{msgs}");
+        assert!(!msgs.contains("Claude Code"), "{msgs}");
     }
 
     #[test]
@@ -776,6 +813,14 @@ commands = [{ rule = "npm test && rm -rf x", mode = "always" }]
             &FORGE.replace("schema_version = 2", "schema_version = 3"),
         )]);
         assert!(messages(&dir)[0].contains("newer than this Forge understands"));
+    }
+
+    #[test]
+    fn older_schema_says_which_to_set() {
+        let forge = FORGE.replace("schema_version = 2", "schema_version = 1");
+        let dir = factory(&[("forge.toml", &forge)]);
+        let said = &messages(&dir)[0];
+        assert!(said.contains("set it to 2"), "{said}");
     }
 
     #[cfg(unix)]
