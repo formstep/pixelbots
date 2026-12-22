@@ -21,7 +21,7 @@ use super::rows::{Row, paint_targets};
 use super::sidebar::sidebar;
 use super::text::{tail_cut, wrap};
 use super::words::{HANG, link};
-use super::{MARGIN, Theme};
+use super::{MARGIN, Theme, inside};
 use crate::tui::app::App;
 use crate::tui::mentions::{Stands, mention};
 use crate::tui::messages::{Place, Spot};
@@ -151,15 +151,6 @@ pub(in crate::tui) fn install_window(app: &App, area: Rect) -> (usize, usize) {
 pub(in crate::tui) fn composer_width(app: &App, area: Rect) -> usize {
     let [_, _, main] = panes(app, area);
     compose::columns(inside(main).width)
-}
-
-/// The channel between its margins.
-fn inside(main: Rect) -> Rect {
-    Rect {
-        x: main.x + MARGIN.min(main.width),
-        width: main.width.saturating_sub(MARGIN * 2),
-        ..main
-    }
 }
 
 pub(super) fn chat(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {

@@ -56,6 +56,15 @@ const MARGIN: u16 = 3;
 /// The mark of the row a list is on, in the [`MARGIN`].
 const PICKED: &str = " ›";
 
+/// `area` between its side [`MARGIN`]s: where a screen's text goes.
+fn inside(area: Rect) -> Rect {
+    Rect {
+        x: area.x + MARGIN.min(area.width),
+        width: area.width.saturating_sub(MARGIN * 2),
+        ..area
+    }
+}
+
 /// Where scrolling the chat `by` rows ends up, as it's laid out now.
 pub fn scroll_chat(app: &App, by: isize) -> chat::Scrolled {
     let all = Rect::new(0, 0, app.panes.width, app.panes.height);

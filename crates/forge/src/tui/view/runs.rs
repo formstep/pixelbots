@@ -8,7 +8,7 @@
 use super::chrome::{Grip, TAB_GAP, edge, hrule, note_tabs, tabs};
 use super::rows::{Row, paint, paint_targets};
 use super::text::{clock, day, day_label, short_count, tail_cut, tilde_home, wrap};
-use super::{MARGIN, PICKED, Theme};
+use super::{MARGIN, PICKED, Theme, inside};
 use crate::tui::activity::words;
 use crate::tui::app::{App, RunsTab};
 use crate::tui::spots::{List, Listed, Pane};
@@ -169,15 +169,6 @@ impl Panes {
         paint_targets(frame, &app.spots, detail_area, &detail(detail_area));
         app.spots.pane(list_area, Pane::List);
         app.spots.pane(detail_area, Pane::Text);
-    }
-}
-
-/// `area` without its side margins.
-fn inside(area: Rect) -> Rect {
-    Rect {
-        x: area.x + MARGIN.min(area.width),
-        width: area.width.saturating_sub(MARGIN * 2),
-        ..area
     }
 }
 

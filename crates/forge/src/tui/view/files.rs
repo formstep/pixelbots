@@ -8,7 +8,7 @@ use super::chrome::{Grip, edge, hrule};
 use super::rows::{Row, paint, paint_targets};
 use super::text::{day, day_label, tail_cut, wrap, wrap_whole};
 use super::words::Words;
-use super::{MARGIN, PICKED, Theme};
+use super::{MARGIN, PICKED, Theme, inside};
 use crate::tui::app::{App, Screen};
 use crate::tui::details::Level;
 use crate::tui::files::{Collection, FilesTab, kind_name};
@@ -128,15 +128,6 @@ fn parts(area: Rect) -> [Rect; 3] {
         Constraint::Min(0),
     ])
     .areas(area)
-}
-
-/// `area` without its side margins.
-fn inside(area: Rect) -> Rect {
-    Rect {
-        x: area.x + MARGIN.min(area.width),
-        width: area.width.saturating_sub(MARGIN * 2),
-        ..area
-    }
 }
 
 /// The screen's name, how many files there are and how they're grouped.

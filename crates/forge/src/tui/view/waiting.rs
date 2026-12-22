@@ -12,7 +12,7 @@ use super::chat::{note_links, panes};
 use super::rows::{Row, paint, paint_targets};
 use super::sidebar::sidebar;
 use super::text::{cell, clock, tail_cut, wrap};
-use super::{MARGIN, Theme};
+use super::{Theme, inside};
 use crate::tui::app::App;
 use crate::tui::mentions::mention;
 use crate::tui::spots::{List, Listed, Pane};
@@ -38,11 +38,7 @@ pub(super) fn waiting(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     if side.width > 0 {
         sidebar(frame, app, t, [side, rule]);
     }
-    let inner = Rect {
-        x: main.x + MARGIN.min(main.width),
-        width: main.width.saturating_sub(MARGIN * 2),
-        ..main
-    };
+    let inner = inside(main);
     let room = if main.height >= super::ROOMY {
         Room::Roomy
     } else {

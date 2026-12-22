@@ -10,7 +10,7 @@ mod columns;
 use super::chrome::hrule;
 use super::rows::{Row, paint, paint_targets};
 use super::text::{tail, tail_cut};
-use super::{MARGIN, Theme};
+use super::{Theme, inside};
 use crate::tui::app::{App, Connection, Screen};
 use crate::tui::board::{Board, Confirm, Prompt};
 use forge::cards::{State, state, workflow_state};
@@ -100,14 +100,6 @@ pub(super) fn board(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
                 paint_targets(frame, &app.spots, under, &rows);
             }
         }
-    }
-}
-
-fn inside(area: Rect) -> Rect {
-    Rect {
-        x: area.x + MARGIN.min(area.width),
-        width: area.width.saturating_sub(MARGIN * 2),
-        ..area
     }
 }
 
