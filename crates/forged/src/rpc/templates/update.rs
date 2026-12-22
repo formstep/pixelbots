@@ -130,9 +130,7 @@ pub async fn update(daemon: &Daemon, p: TemplateUpdateParams) -> Result<Template
         return Ok(shown(&plan, &base, base_unread, Vec::new(), Vec::new()));
     };
     if plan.read.commit != commit || plan.digest != digest {
-        return Err(Failure::conflict(
-            "what the update would do isn't what was shown: preview it again",
-        ));
+        return Err(not_as_shown());
     }
     if !plan.refused.is_empty() {
         return Err(Failure::conflict(plan.refused.join("\n")));
@@ -157,16 +155,7 @@ async fn planned(
     read: Read,
     take: Vec<String>,
 ) -> Result<Plan, Failure> {
-    let root = host.path.clone();
-    let top = template::top(Some(&locked.name));
-    let folder = top.clone();
-    let theirs: BTreeSet<String> = locked
-        .files
-        .keys()
-        .chain(read.hashes.keys())
-        .cloned()
-        .collect();
-    let yours = blocking(&top, move || yours(&root, &folder, &theirs)).await?;
+    let yours = copy(host, &locked, &read).await?;
     let your_hashes = template::hashes(&yours);
     let sorted = sort(&locked.files, &your_hashes, &read.hashes);
     let take: BTreeSet<String> = take.into_iter().collect();
@@ -378,6 +367,11 @@ async fn applied(
     host: &FactoryHost,
     plan: &Plan,
 ) -> Result<(Vec<String>, Vec<String>), Failure> {
+    // Loading the factory with the update took a moment: what you saved in
+    // your copy meanwhile isn't written over.
+    if copy(host, &plan.locked, &plan.read).await? != plan.yours {
+        return Err(not_as_shown());
+    }
     let (off, wait) = (plan.switched_off.clone(), plan.setups.clone());
     host.write(daemon.now_ms(), move |tx| {
         for name in &off {
@@ -430,6 +424,24 @@ async fn applied(
     let mut written: Vec<String> = writes.into_iter().map(|(rel, _)| rel).collect();
     written.push(template::LOCK.to_string());
     Ok((written, removes))
+}
+
+fn not_as_shown() -> Failure {
+    Failure::conflict("what the update would do isn't what was shown: preview it again")
+}
+
+/// Your copy of the installed template `locked`, as [`yours`] reads it,
+/// which `read` is a newer commit of.
+async fn copy(
+    host: &FactoryHost,
+    locked: &Locked,
+    read: &Read,
+) -> Result<BTreeMap<String, String>, Failure> {
+    let (root, top) = (host.path.clone(), template::top(Some(&locked.name)));
+    let theirs = locked.files.keys().chain(read.hashes.keys());
+    let theirs: BTreeSet<String> = theirs.cloned().collect();
+    let shown = top.clone();
+    blocking(&shown, move || yours(&root, &top, &theirs)).await
 }
 
 /// Your copy of the template, `top` in the factory at `root`: each file by
@@ -536,5 +548,73 @@ fn shown(
         applied,
         written,
         removed,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::forged_with_factory;
+    use forge_core::template::{Source, TEMPLATE_TOML, TemplateToml};
+
+    const ABOUT: &str = "[template]\nname = \"retro\"\nauthor = \"a\"\nversion = \"0.1.0\"\n\
+                         description = \"d\"\n";
+    const NOTES: &str = "skills/retro/notes.md";
+
+    fn files(notes: &str) -> BTreeMap<String, String> {
+        let skill = "---\nname: retro\ndescription: d\n---\n";
+        [
+            (TEMPLATE_TOML, ABOUT),
+            ("skills/retro/SKILL.md", skill),
+            (NOTES, notes),
+        ]
+        .map(|(path, text)| (path.to_string(), text.to_string()))
+        .into()
+    }
+
+    /// What you save in your copy after the update is worked out, and
+    /// before it's written, isn't lost: nothing is written, and the update
+    /// is to be shown again.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_file_saved_while_an_update_is_applied_isnt_written_over() {
+        let (_home, daemon, host) = forged_with_factory().await;
+        let (old, new) = (files("Old."), files("New."));
+        for (path, text) in &old {
+            forge_testkit::write(&host.path, &format!("templates/retro/{path}"), text);
+        }
+        let about = TemplateToml::parse(ABOUT, env!("CARGO_PKG_VERSION")).expect("a template");
+        let locked = Locked {
+            name: about.template.name.clone(),
+            url: "https://example.com/retro".into(),
+            folder: String::new(),
+            commit: "a".repeat(40),
+            files: template::hashes(&old),
+        };
+        let mut lock = template::ForgeLock::default();
+        lock.templates.push(locked.clone());
+        forge_testkit::write(&host.path, template::LOCK, &lock.to_toml());
+        let read = || Read {
+            source: Source::parse(&locked.url).expect("an address"),
+            folder: String::new(),
+            commit: "b".repeat(40),
+            about: about.clone(),
+            hashes: template::hashes(&new),
+            files: new.clone(),
+            theirs: BTreeMap::new(),
+        };
+        let plan = || planned(&daemon, &host, locked.clone(), read(), Vec::new());
+        let notes = || std::fs::read_to_string(host.path.join("templates/retro").join(NOTES));
+
+        let made = plan().await.expect("a plan");
+        assert_eq!(made.refused, Vec::<String>::new());
+        forge_testkit::write(&host.path, &format!("templates/retro/{NOTES}"), "Yours.");
+        let refused = applied(&daemon, &host, &made).await.expect_err("saved");
+        assert!(refused.into_rpc().message.contains("preview it again"));
+        assert_eq!(notes().unwrap(), "Yours.");
+
+        forge_testkit::write(&host.path, &format!("templates/retro/{NOTES}"), "Old.");
+        let made = plan().await.expect("a plan");
+        applied(&daemon, &host, &made).await.expect("applied");
+        assert_eq!(notes().unwrap(), "New.");
     }
 }
