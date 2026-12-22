@@ -895,7 +895,7 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   - §4 and §14.4, `local.toml`'s lists: add "which project is the default".
 
 - **The board's `a`, `e` and `@` in a box, sketched by designer on card #80** (say yes or reword;
-  the operator builds the boxes next, and nothing in them starts work the prompts don't start now):
+  built in 1e6512e and f1dbabc, and nothing in them starts work the prompts didn't start before):
   - §17.2, board: "`@` assigns it" → "`a` adds a card, `e` edits one and `@` assigns it, each in a
     form over the page whose last line says what `⏎` does, and whether that starts work."
   - §17.3, the fifth focus state proposed above: "a warning or a command's form" → "a warning, or

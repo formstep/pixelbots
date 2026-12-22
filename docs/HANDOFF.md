@@ -79,23 +79,18 @@ screens become cards is still Onur's to say. Still to make: a card so bots searc
 The TUI's look is the operator's meanwhile, not the bots': Onur asked for it on 2026-12-21, after
 OpenCode, and it's on `draft/m6` from bb0d4ec on. `scripts/tui_pages.sh` draws every screen from
 the tests' fixtures; DESIGN.md has the rules (one margin, solid lines, one lit bar). Built: the box
-over the page for warnings and forms (6aa6495, e3a4b8f, 5c88bda), and the six changes designer asked
-for when it checked them (card #80; d02884c). Left to do, in order:
+over the page for warnings and forms (6aa6495, e3a4b8f, 5c88bda), the six changes designer asked
+for when it checked them (card #80; d02884c), and the board's `a`, `@` and `e` in it, from its sketch
+(run #119; 1e6512e, f1dbabc). Left to do, in order:
 
-1. Restart the dogfood on the new build, with Onur's OK. `dogfood-run` has `draft/m6` merged
-   (0ec98ce) and its release build is in the clone's `target/release`. Build it there, never from
-   `draft/m6`, which lacks the bots' search and edit tools. `operator-scripts/swap.sh <dogfood>
-   <clone>/target/release <name>` copies `home/`, puts both files in `bin/` and restarts `forged`;
-   it refuses while a run is active, and without `env.sh`
-   sourced, since `forge` would then talk to Onur's own Forge.
+1. Restart the dogfood on the new build, with Onur's OK. Merge `draft/m6` into `dogfood-run` in the
+   clone and build the release there, never from `draft/m6`, which lacks the bots' search and edit
+   tools. `operator-scripts/swap.sh <dogfood> <clone>/target/release <name>` copies `home/`, puts
+   both files in `bin/` and restarts `forged`. It refuses while a run is active, and without
+   `env.sh` sourced, since `forge` would then talk to Onur's own Forge.
 2. Then move #74 to Done, which starts #68 (a mention leaves the chat once seen; the protocol too),
-   and #79 with it. #80 stays open for the next step.
-3. The board's `a`, `e` and `@` in the box, from designer's sketch (run #119 on card #80), all three
-   at once. A card made with `a` never starts work, a digit in `@` picks and doesn't send, and a
-   form with nothing changed says so, muted, and `⏎` closes it. `/assign` needs that last state
-   too: today its `⏎` sends an edit that changes nothing.
-
-`scripts/check.sh` last passed on e5f03d3 (2183 tests). After it: docs.
+   and #79 with it.
+3. Have designer check the board's three boxes (card #80), then #80 to Done.
 
 Traps:
 
