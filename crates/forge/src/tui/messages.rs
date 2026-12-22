@@ -171,6 +171,11 @@ impl ChannelLog {
         self.entries.insert(at, message.into());
     }
 
+    /// Whether the channel's newest page is here.
+    pub fn is_loaded(&self) -> bool {
+        self.loaded
+    }
+
     /// The channel's newest page. Read again after a reconnect, it says
     /// nothing new of what comes before the older pages already here.
     fn newest(&mut self, page: Page) {
@@ -229,7 +234,7 @@ impl App {
     /// A channel's newest messages, loaded.
     pub(super) fn history(&mut self, channel: String, page: Page) -> Vec<Effect> {
         self.logs.entry(channel).or_default().newest(page);
-        Vec::new()
+        self.look_on()
     }
 
     /// The messages before those of `channel`, or why they didn't load.
@@ -238,32 +243,42 @@ impl App {
         channel: String,
         answer: Result<Page, String>,
     ) -> Vec<Effect> {
+        let failed = answer.is_err() && channel == self.current;
         self.logs.entry(channel).or_default().older_came(answer);
-        Vec::new()
+        if failed {
+            self.looking_failed();
+        }
+        self.look_on()
+    }
+
+    /// Ask for the open channel's messages before the loaded ones, unless
+    /// they're on their way or there are none.
+    pub(super) fn load_older(&mut self) -> Vec<Effect> {
+        let log = self.logs.get_mut(&self.current);
+        let Some(before) = log.and_then(ChannelLog::load_older) else {
+            return Vec::new();
+        };
+        let channel = self.current.clone();
+        vec![Effect::Request(Request::LoadOlder { channel, before })]
     }
 
     /// Scroll the chat `by` rows down, or up when negative. Up to the
     /// oldest message that's loaded, the ones before it are asked for;
     /// after they failed to load, only from where the row that says why
-    /// shows from its start, so it can be read first.
+    /// shows from its start, so it can be read first. It ends looking for a
+    /// mention's message: the chat goes where you take it.
     pub(super) fn scroll_chat(&mut self, by: isize) -> Vec<Effect> {
+        self.sought = None;
         let scrolled = view::scroll_chat(self, by);
         self.place = scrolled.place;
-        let Some(log) = self.logs.get_mut(&self.current) else {
-            return Vec::new();
-        };
-        let wanted = match log.older {
+        let wanted = match self.older() {
             Older::Failed(_) => scrolled.read_older,
             _ => scrolled.at_oldest,
         };
         if by >= 0 || !wanted {
             return Vec::new();
         }
-        let channel = self.current.clone();
-        log.load_older()
-            .map(|before| Effect::Request(Request::LoadOlder { channel, before }))
-            .into_iter()
-            .collect()
+        self.load_older()
     }
 
     /// Whether `end` goes to the newest message: it's the end of the text
@@ -296,7 +311,7 @@ impl App {
     /// history the first time.
     pub fn open(&mut self, channel: &str) -> Vec<Effect> {
         self.current = channel.to_string();
-        self.place = Place::Newest;
+        self.show_newest();
         self.composer.unconfirm();
         if self.logs.get(channel).is_some_and(|l| l.loaded) {
             Vec::new()

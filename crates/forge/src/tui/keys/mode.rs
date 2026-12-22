@@ -124,7 +124,9 @@ mod tests {
     use crate::tui::files::tests::knowledge;
     use crate::tui::first_launch::tests::{answering, asking, picking};
     use crate::tui::install::tests::{preview, shown};
-    use crate::tui::keys::asks::tests::{ask, budget_ask, settle, show, skill_change_ask};
+    use crate::tui::keys::asks::tests::{
+        ask, budget_ask, mention_ask, settle, show, skill_change_ask, written_as,
+    };
     use crate::tui::keys::board::tests::on_board;
     use crate::tui::keys::hints;
     use crate::tui::keys::tests::{press, run, type_text, with_bots};
@@ -345,6 +347,15 @@ mod tests {
         card(vec![ask(7, "all", "cargo test", &["cargo test"])])
     }
 
+    /// A chat of three messages, all of them on screen at 80×24, and
+    /// the card of a mention in message `id`.
+    fn mentioned(id: &str) -> App {
+        let mut app = crate::tui::messages::tests::opened(3, (80, 24));
+        let written = forge_proto::Written::Message { id: id.into() };
+        show(&mut app, vec![written_as(mention_ask(8), written)]);
+        app
+    }
+
     pub(super) type Fixture = (&'static str, fn() -> App);
 
     /// An app in every mode the keys can be in, and on every screen.
@@ -540,6 +551,27 @@ mod tests {
                 &["cargo test"],
             )]));
             app.drawn(Instant::now());
+            app
+        }),
+        ("a mention whose message isn't there", || mentioned("m0")),
+        ("a mention from before", || card(vec![mention_ask(8)])),
+        ("waiting, a mention selected", || {
+            let mut app = mentioned("m2");
+            app.open_waiting();
+            settle(&mut app);
+            app
+        }),
+        ("waiting, a mention in a comment selected", || {
+            let written = forge_proto::Written::Card { number: 61 };
+            let mut app = card(vec![written_as(mention_ask(8), written)]);
+            app.open_waiting();
+            settle(&mut app);
+            app
+        }),
+        ("waiting, a mention from before selected", || {
+            let mut app = card(vec![mention_ask(8)]);
+            app.open_waiting();
+            settle(&mut app);
             app
         }),
         ("a budget ask", || card(vec![budget_ask(5, "all")])),

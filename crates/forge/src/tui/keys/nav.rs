@@ -16,6 +16,8 @@ impl App {
         // Settings shows its selected line again when you come back.
         self.settings.resizing = None;
         self.settings.read = None;
+        // A chat you left isn't moved behind your back.
+        self.sought = None;
         self.screen = screen;
         self.focus = screen.focus(focus);
         match screen {

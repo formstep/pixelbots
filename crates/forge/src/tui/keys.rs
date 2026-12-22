@@ -12,7 +12,6 @@ mod writing;
 
 use super::app::{App, ComposerMode, Effect, Focus, Request, Screen};
 use super::commands;
-use super::messages::Place;
 use forge_proto::RunStatus;
 pub(super) use mode::KeyMode;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -90,6 +89,7 @@ impl App {
 
     pub fn key(&mut self, key: KeyEvent) -> Vec<Effect> {
         self.selection = None;
+        self.heard_missing();
         let effects = self.handle(key);
         self.after_keys(effects)
     }
@@ -130,7 +130,7 @@ impl App {
             KeyCode::PageUp => return self.page(-10),
             KeyCode::PageDown => return self.page(10),
             KeyCode::End if self.end_is_newest() => {
-                self.place = Place::Newest;
+                self.show_newest();
                 return Vec::new();
             }
             _ => {}

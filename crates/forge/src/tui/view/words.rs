@@ -44,11 +44,18 @@ pub(super) fn link(t: &Theme) -> Style {
     t.accent.add_modifier(Modifier::UNDERLINED)
 }
 
+/// How your name is drawn where a bot mentions you, as in your own head.
+fn your_name(t: &Theme) -> Style {
+    t.accent.add_modifier(Modifier::BOLD)
+}
+
 /// Words and what they're laid out on.
 pub(super) struct Words<'a> {
     pub text: &'a str,
     /// Where a card that opens is named, in order.
     pub links: Vec<Range<usize>>,
+    /// Where a bot mentions you, in order.
+    pub you: Vec<Range<usize>>,
     pub t: &'a Theme,
     /// Columns for text, right of the marks.
     pub width: usize,
@@ -345,8 +352,14 @@ impl Words<'_> {
     /// The characters of `pieces`, as they're drawn in a line.
     fn cells(&self, pieces: &[Piece]) -> Vec<Cell<'_>> {
         let cells = pieces.iter().flat_map(|Piece { at, look }| {
-            cells(self.text, at, self.style(*look)).map(|cell| Cell {
+            let said = matches!(look.voice, Voice::Words | Voice::Heading | Voice::Link);
+            cells(self.text, at, self.style(*look)).map(move |cell| Cell {
                 voice: look.voice,
+                style: if said && self.names_you(cell.at) {
+                    your_name(self.t)
+                } else {
+                    cell.style
+                },
                 ..match (look.voice, cell.shown) {
                     (_, "\t") | (Voice::Blank, _) => cell.blank(),
                     (Voice::Marker, "-" | "*" | "+") => Cell {
@@ -358,6 +371,13 @@ impl Words<'_> {
             })
         });
         cells.collect()
+    }
+
+    /// Whether the character at `byte` is of your name, where a bot
+    /// mentions you.
+    fn names_you(&self, byte: usize) -> bool {
+        let next = self.you.partition_point(|at| at.end <= byte);
+        self.you.get(next).is_some_and(|at| at.contains(&byte))
     }
 
     fn style(&self, look: Look) -> Style {
@@ -485,6 +505,7 @@ mod tests {
         Words {
             text,
             links: links.into_iter().map(|(at, _)| at).collect(),
+            you: Vec::new(),
             t,
             width,
         }

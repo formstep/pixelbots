@@ -25,6 +25,7 @@ mod keys;
 mod log;
 mod markup;
 mod memory;
+mod mentions;
 mod messages;
 mod mouse;
 mod new_factory;

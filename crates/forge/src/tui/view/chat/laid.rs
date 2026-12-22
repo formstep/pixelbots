@@ -29,6 +29,7 @@ struct Kept {
     said: Said,
     width: usize,
     links: Vec<Range<usize>>,
+    you: Vec<Range<usize>>,
     theme: Theme,
     rows: Rc<[Row]>,
     /// The chat's layout that last needed them.
@@ -63,6 +64,7 @@ impl Laid {
             kept.said == said
                 && kept.width == words.width
                 && kept.links == words.links
+                && kept.you == words.you
                 && kept.theme == *words.t
         };
         let mut kept = texts.by_text.get_mut(words.text).into_iter().flatten();
@@ -79,6 +81,7 @@ impl Laid {
             said,
             width: words.width,
             links: words.links,
+            you: words.you,
             theme: *words.t,
             rows: Rc::clone(&rows),
             needed: now,

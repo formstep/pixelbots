@@ -35,7 +35,7 @@ pub(in crate::tui) use self::chat::Laid;
 use self::rows::Row;
 use super::app::{App, Screen};
 use super::dialog::form::Form;
-use super::messages::Place;
+use super::messages::{Place, Spot};
 use super::selection::Taken;
 use super::settings::lines::Line;
 use super::theme::Theme;
@@ -67,6 +67,22 @@ pub fn scroll_chat(app: &App, by: isize) -> chat::Scrolled {
 /// it stays there while more comes.
 pub fn held_place(app: &App) -> Place {
     chat::held(app, body(app))
+}
+
+/// The place with `spot`'s message at the top of the chat, as it's laid out
+/// now.
+pub fn place_of(app: &App, spot: &Spot) -> Place {
+    chat::place_of(app, body(app), spot)
+}
+
+/// The place with the first row of what's loaded at the top of the chat.
+pub fn first_place(app: &App) -> Place {
+    chat::first_place(app, body(app))
+}
+
+/// Whether the chat has more rows than it shows, so pgup/pgdn scroll them.
+pub fn chat_scrolls(app: &App) -> bool {
+    chat::scrolls(app, body(app))
 }
 
 /// The chat's place without blank rows above its first one, if it has any.

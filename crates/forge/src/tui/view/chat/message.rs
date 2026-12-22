@@ -84,6 +84,21 @@ pub(super) fn message_rows(app: &App, t: &Theme, width: u16) -> Flow {
     flow
 }
 
+/// What `bot` wrote at `ts_ms`, as the chat draws a message, in rows `width`
+/// wide after the columns marks hang in.
+pub(in crate::tui::view) fn written(
+    app: &App,
+    t: &Theme,
+    (bot, ts_ms): (&str, i64),
+    text: &str,
+    width: usize,
+) -> Vec<Row> {
+    let page = Page { app, t, width };
+    let mut rows = vec![Row::new(0, page.head(bot, ts_ms).to_vec())];
+    rows.extend_from_slice(&page.said(text, Said::ByBot(Reply::Whole)));
+    rows
+}
+
 /// The runs that work in the open channel and aren't writing now.
 fn working(app: &App) -> impl Iterator<Item = &RunSummary> {
     let writes = |run: &RunSummary| app.streams_here().any(|s| s.reply.run_id == run.id);
@@ -158,7 +173,7 @@ struct Page<'a> {
 
 impl Page<'_> {
     /// What a message says, each card it names that the board has drawn
-    /// as a link (spec §6.2).
+    /// as a link (spec §6.2), and your name marked in a bot's.
     fn said(&self, text: &str, by: Said) -> Rc<[Row]> {
         // Cards are named by the message as written: where the wrap cuts
         // a long word or parts `run` from its number, no card appears.
@@ -167,9 +182,14 @@ impl Page<'_> {
             .filter(|(_, number)| self.app.board.card(*number).is_some())
             .map(|(at, _)| at)
             .collect();
+        let you = match by {
+            Said::ByBot(_) => self.app.you_in(text),
+            Said::ByYou => Vec::new(),
+        };
         let words = Words {
             text,
             links,
+            you,
             t: self.t,
             width: self.width,
         };
@@ -211,6 +231,16 @@ impl Page<'_> {
         rows.into()
     }
 
+    /// Who a bot's message is by, and when it wrote it.
+    fn head(&self, bot: &str, ts_ms: i64) -> [Span<'static>; 4] {
+        [
+            avatar::mark(self.app, self.t, bot),
+            Span::raw(" "),
+            Span::styled(bot.to_string(), self.name(bot)),
+            Span::styled(format!(" {}", clock(ts_ms)), self.t.muted),
+        ]
+    }
+
     /// A bot's message: its spark and its name, when and in which run,
     /// unless it `goes_on` from the one above, then what it wrote and what
     /// it did with its tools.
@@ -219,12 +249,7 @@ impl Page<'_> {
         let run = e.run_id.as_deref();
         let mut rows = Vec::new();
         if !goes_on {
-            let mut head = vec![
-                avatar::mark(self.app, t, &e.author),
-                Span::raw(" "),
-                Span::styled(e.author.clone(), self.name(&e.author)),
-                Span::styled(format!(" {}", clock(e.ts_ms)), t.muted),
-            ];
+            let mut head = self.head(&e.author, e.ts_ms).to_vec();
             let number = run.and_then(|id| self.app.run_number(id));
             if let Some(n) = number.filter(|_| self.details()) {
                 head.push(Span::styled(format!(" · run #{n}"), t.muted));

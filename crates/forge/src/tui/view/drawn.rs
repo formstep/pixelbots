@@ -28,6 +28,7 @@ use ratatui::crossterm::event::KeyCode;
 use ratatui::style::Modifier;
 
 mod boxes;
+mod mentions;
 mod pages;
 mod pointer;
 mod settings;

@@ -94,7 +94,8 @@ hang under its first word, and a fenced block is set in by 2 cells with its spac
 its color between muted backticks, so every word is in the same cell with `NO_COLOR` too. Struck words keep their `~~` and a task its box, muted, and each row of a
 quote starts with a muted `▎`. A link is its words, in their color, then its address in parentheses,
 muted and whole, never underlined: only a card's number opens. Each line the bot wrote stays a line.
-Anything else, and any mark that doesn't close, stays as written. An ask is never read for markup.
+Anything else, and any mark that doesn't close, stays as written. An ask is never read for markup;
+a mention's message is a message, not an ask, and is drawn as one.
 
 A line of a message is at most 100 cells wide. Sentences start with a capital; labels, tabs and
 keys are lower case. `·` joins short facts on a line, `…` marks a cut, `⋯` marks rows left out.
@@ -156,6 +157,9 @@ panel, and its text is on the card's text edge. What Forge says about the box st
   and folder; the facts (`runs as you on this Mac`); the answers, each by its key, `e` too. `↑/↓`
   pick an answer, marked `›` and lit across the card, and `⏎` gives it. None is picked at first, so
   a `⏎` meant for something else answers nothing.
+- **Mention card:** the head, a muted line that says where its message is and that `o` shows it, then
+  `y` and `n`. The message itself stands once, as a message: in the chat where the bot wrote it, and
+  in Waiting drawn the same way above the card.
 - **Box over the page:** a panel for a warning or a command's form, at most 72 wide, 3 rows down. It
   stands in the chat's pane where that's at least 66 wide, else across the page, and its rows are
   blank to each side, so no cut words show beside it. Its text starts 3 cells in; `›` and `!` hang 2

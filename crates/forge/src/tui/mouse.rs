@@ -8,7 +8,6 @@
 
 use super::app::{App, Effect, Focus, Screen};
 use super::keys::KeyMode;
-use super::messages::Place;
 use super::panes::{SIDEBAR_MAX, SIDEBAR_MIN};
 use super::selection::Click;
 use super::spots::{Listed, Target};
@@ -58,7 +57,7 @@ impl App {
             Target::Form(line) => self.click_form(line),
             _ if mode == KeyMode::Form => {}
             Target::Link(card) => return self.open_card(card),
-            Target::Newest => self.place = Place::Newest,
+            Target::Newest => self.show_newest(),
             Target::Edge | Target::Covered => {}
             Target::Screen(Screen::Chat) => return self.show(Screen::Chat, Focus::Typing),
             Target::Screen(screen) => return self.show(screen, Focus::Navigating),
