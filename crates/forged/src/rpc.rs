@@ -50,6 +50,21 @@ impl Failure {
         Self(RpcError::new(code, message))
     }
 
+    /// The request can't be right, whatever the factory holds.
+    fn invalid(message: impl Into<String>) -> Self {
+        Self::new(code::INVALID_PARAMS, message)
+    }
+
+    /// The request doesn't go with how things are now.
+    fn conflict(message: impl Into<String>) -> Self {
+        Self::new(code::CONFLICT, message)
+    }
+
+    /// Forge failed at it.
+    fn internal(message: impl Into<String>) -> Self {
+        Self::new(code::INTERNAL, message)
+    }
+
     pub fn into_rpc(self) -> RpcError {
         self.0
     }

@@ -430,15 +430,26 @@ async fn a_factory_with_a_template_half_there_or_a_way_out_is_refused() {
         refused.message
     );
     assert!(!factory.join("templates/retro").exists());
+    std::fs::remove_file(factory.join("forge.lock")).unwrap();
+    std::fs::create_dir(factory.join("forge.lock")).unwrap();
+    let refused = install().await.map_err(rpc).expect_err("a folder");
+    let says = "can't read forge.lock: it isn't a plain file in the folder";
+    assert_eq!(refused.message, says);
 
     // Its folder there, but not in `forge.lock`; then in it, with no folder.
-    std::fs::remove_file(factory.join("forge.lock")).unwrap();
+    std::fs::remove_dir(factory.join("forge.lock")).unwrap();
     let by_hand = "[template]\nname = \"retro\"\nauthor = \"you\"\nversion = \"0.1.0\"\n\
                    description = \"Yours.\"\n";
     forge_testkit::write(factory, "templates/retro/template.toml", by_hand);
     let refused = install().await.map_err(rpc).expect_err("its folder there");
     assert!(
         refused.message.contains("installed already"),
+        "{}",
+        refused.message
+    );
+    // An update of it is refused, so it's not what's suggested.
+    assert!(
+        refused.message.contains("remove templates/retro"),
         "{}",
         refused.message
     );
@@ -459,6 +470,31 @@ async fn a_factory_with_a_template_half_there_or_a_way_out_is_refused() {
         std::fs::read_to_string(factory.join("forge.lock")).unwrap(),
         pinned
     );
+}
+
+/// A template whose `forge.lock` can't be written isn't left half
+/// installed, where it could be neither updated nor installed again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_template_that_cant_be_pinned_isnt_installed() {
+    let repo = tempfile::tempdir().unwrap();
+    repository(repo.path(), RETRO);
+    let d = Daemon::start([]).await;
+    let client = d.client().await;
+    let shown = preview(&client, repo.path()).await;
+    let install = || {
+        client.call::<_, TemplateInstalled>(method::TEMPLATE_INSTALL, install(repo.path(), &shown))
+    };
+    // Forge writes the lock beside it first: a folder is in the way.
+    let in_the_way = d.factory_path().join(".forge.lock.forge-new");
+    std::fs::create_dir(&in_the_way).unwrap();
+    let failed = install().await.map_err(rpc).expect_err("not pinned");
+    assert!(failed.message.contains("forge.lock"), "{}", failed.message);
+    let templates = std::fs::read_dir(d.factory_path().join("templates")).unwrap();
+    assert_eq!(templates.count(), 0, "none of it is left");
+    assert_eq!(waiting(&client).await.len(), 0, "nothing to trust");
+
+    std::fs::remove_dir(&in_the_way).unwrap();
+    install().await.map_err(rpc).expect("installed now");
 }
 
 /// Templates never hold secrets: one that looks like it does is refused.
