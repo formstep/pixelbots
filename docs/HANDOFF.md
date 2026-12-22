@@ -78,17 +78,24 @@ The TUI's look is the operator's meanwhile, not the bots': Onur asked for it on 
 OpenCode, and it's on `draft/m6` from bb0d4ec on. `scripts/tui_pages.sh` draws every screen from
 the tests' fixtures; DESIGN.md has the rules (one margin, solid lines, one lit bar). Last built:
 designer's sketch for the warnings and forms over the page (card #79, run #117; 6aa6495), with the
-fixes from a review of 8143187..3a800f1 (6aa6495, e3a4b8f). Left to do there, in order:
+fixes from a review of 8143187..3a800f1 (6aa6495, e3a4b8f); then the same box before a memory, a
+secret's value or a server goes (5c88bda), and `/link-project`'s refusals in words (707fafa). Left to
+do there, in order:
 
-1. `scripts/check.sh` on `draft/m6`: it last passed on 8143187. The later commits passed the
-   client's own tests and clippy, not the oldest Rust or the other crates' tests.
-2. Have designer look at what was built, then move #79 to Done (and #78, once ask 256 is answered).
-3. Merge `draft/m6` into `dogfood-run` and put a release build in `bin/`: what runs there has none
+1. Have designer look at what was built, then move #79 to Done (and #78, once ask 256 is answered).
+   The warnings for a memory, a secret's value and a server (5c88bda) have the operator's words:
+   its sketch only says they should be warnings.
+2. Merge `draft/m6` into `dogfood-run` and put a release build in `bin/`: what runs there has none
    of the look, the mouse, copying or the forms. The mouse is also off in that `home/tui.toml`;
-   `/mouse` turns it on.
-4. Not started: the box for the other questions designer named (deleting a memory or a secret,
-   disconnecting an MCP server, the board's new card, edit and assign). `/link-project` shows the
-   system's raw error for a wrong folder.
+   `/mouse` turns it on. #113 has uncommitted work in that checkout, so this waits for ask 258.
+3. The board's `a`, `e` and `@` in the box, all three at once, once designer has sketched them.
+   Its answer on card #79 says yes to each and leaves open: `a` makes the card in the column you're
+   on, and one made in Ready may start work, while `/new-card`'s form says it goes to Backlog and
+   starts nothing; the edit form has six fields and no sketch; `@` would lose `1`–`9`; and a form
+   sends the card's version as the board has it at the end, where the prompts send the one you opened.
+
+`scripts/check.sh` last passed on 5c88bda. After it: comments, a test's import and docs (f7b9c69 and
+this file).
 
 Traps:
 

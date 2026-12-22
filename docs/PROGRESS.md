@@ -178,7 +178,8 @@ On `draft/m6`, stacked on `draft/m5`.
   and `/starter` (`starting.rs`, `first_launch/tests.rs`). `forge factory init` writes no bots;
   `--bots` adds them.
 - [x] The first factory made in the TUI, with your code linked to it, and `/link-project`
-  (`new_factory/tests.rs`, `calls/projects.rs`; the spec's words are under "Needs you")
+  (`new_factory/tests.rs`, `calls/projects.rs`; a wrong folder is refused in words, 707fafa; the
+  spec's words are under "Needs you")
 - [x] domain-expert's glossary terms and ADRs as proposals, applied only when you accept them
   (ADR 24; `propose_glossary_term`, `propose_adr`, `knowledge_proposals.rs`)
 - [x] Setup routines, one bot at a time, postponable (ADR 23; `/setup`, `forge setup`,
@@ -310,6 +311,9 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 
 ## Follow-ups found along the way
 
+- `forge project link` with a wrong folder prints the system's words, `No such file or directory (os
+  error 2)`: they're forged's (`rpc/projects.rs`, and a folder that can't be read there too).
+  `/link-project` says it in words since 707fafa, as it looks at the folder before it asks forged.
 - Flaky once, cause unknown: `browser::a_clean_answer_leaves_the_askers_browser_open`
   (2026-12-20, card #57; then 1,078 passes) and forge-mcp's
   `remote::talking::a_server_that_asks_without_end_is_hung_up_on` (gate 84). Since b43b061 a wait
@@ -780,7 +784,7 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     stays, `y` for yes and any other key for no. `⏎`, a paste and the mouse never say yes." You asked
     for it on 2026-12-21. `/remove-channel` and discarding a run (`d`, `/discard`: it deletes the
     worktree the run had, with changes it hadn't committed) ask now, and deleting a memory or a secret's
-    value and disconnecting a server ask in the same box; they asked on their own line before.
+    value and disconnecting a server ask in the same box (5c88bda); they asked on their own line before.
   - §6.4, after "it never guesses a run": "A command sent without words it needs opens its form over the
     page, with what you typed filled in: a field for each word that's yours, a list to pick from for
     each the command offers. `⏎` acts on the line you're on: it leaves a field, picks or ticks a
