@@ -20,6 +20,7 @@ use crate::tui::view::words::{Words, mine};
 use forge_proto::{RunStatus, RunSummary};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::Span;
+use std::collections::HashMap;
 use std::rc::Rc;
 
 /// How long after a bot last said who it is its next message says it again,
@@ -43,6 +44,7 @@ pub(super) fn message_rows(app: &App, t: &Theme, width: u16) -> Flow {
     }
     let page = Page { app, t, width };
     let mut flow = Flow::new(app.older(), t, width);
+    let spans = spans(entries, app.older());
     let mut last = Last::Nothing;
     for (i, e) in entries.iter().enumerate() {
         // With details on each message says when it came and in which run.
@@ -51,7 +53,7 @@ pub(super) fn message_rows(app: &App, t: &Theme, width: u16) -> Flow {
             Author::Forge | Author::Local => page.notice(i, e),
             Author::You => page.yours(e),
             Author::Shell => shell::block(e, t, page.width, app.details.level(Screen::Chat)),
-            Author::Bot => page.reply(i, e, goes_on),
+            Author::Bot => page.reply(e, spans[i], goes_on),
         };
         if !block.rows.is_empty() {
             let now = if goes_on { last } else { Last::of(e) };
@@ -244,8 +246,8 @@ impl Page<'_> {
 
     /// A bot's message: its spark and its name, when and in which run,
     /// unless it `goes_on` from the one above, then what it wrote and what
-    /// it did with its tools.
-    fn reply(&self, index: usize, e: &Entry, goes_on: bool) -> Block {
+    /// it did with its tools from `from` on and before `until`.
+    fn reply(&self, e: &Entry, (from, until): (i64, Option<i64>), goes_on: bool) -> Block {
         let t = self.t;
         let run = e.run_id.as_deref();
         let mut rows = Stack::default();
@@ -263,7 +265,6 @@ impl Page<'_> {
             rows.share(self.said(&e.text, Said::ByBot(Reply::Whole)));
         }
         if let Some(run) = run {
-            let (from, until) = span_of(self.app, index, run);
             let calls: Vec<_> = self.app.activity.between(run, from, until).collect();
             if self.details() {
                 if says && !calls.is_empty() {
@@ -326,23 +327,28 @@ impl Page<'_> {
     }
 }
 
-/// The time from a bot's message at `index` to its run's next message
-/// here: what the run did in between belongs under this one. The run's
-/// first message also takes what it did before writing anything; with older
-/// messages not loaded, only its number tells that it's the first, so the
-/// message keeps its rows when they come.
-fn span_of(app: &App, index: usize, run: &str) -> (i64, Option<i64>) {
-    let entries = app.entries();
-    let same = |e: &&Entry| e.kind == Author::Bot && e.run_id.as_deref() == Some(run);
-    let all_here = *app.older() == Older::None || entries[index].reply == Some(0);
-    let first = all_here && !entries[..index].iter().any(|e| same(&e));
-    let from = if first {
-        i64::MIN
-    } else {
-        entries[index].ts_ms
-    };
-    let until = entries[index + 1..].iter().find(same).map(|e| e.ts_ms);
-    (from, until)
+/// For each of `entries`, the time from a bot's message to its run's next
+/// message here: what the run did in between belongs under this one. The
+/// run's first message also takes what it did before writing anything; with
+/// `older` messages not loaded, only its number tells that it's the first,
+/// so the message keeps its rows when they come. In one pass: a chat of
+/// thousands of messages is laid out at every frame.
+fn spans(entries: &[Entry], older: &Older) -> Vec<(i64, Option<i64>)> {
+    let mut spans = vec![(0, None); entries.len()];
+    let mut last_of: HashMap<&str, usize> = HashMap::new();
+    for (index, e) in entries.iter().enumerate() {
+        let (Author::Bot, Some(run)) = (e.kind, e.run_id.as_deref()) else {
+            continue;
+        };
+        let before = last_of.insert(run, index);
+        if let Some(before) = before {
+            spans[before].1 = Some(e.ts_ms);
+        }
+        let all_here = *older == Older::None || e.reply == Some(0);
+        let first = all_here && before.is_none();
+        spans[index].0 = if first { i64::MIN } else { e.ts_ms };
+    }
+    spans
 }
 
 #[cfg(test)]
@@ -407,6 +413,34 @@ mod tests {
             let rows = drawn(&app);
             assert!(rows[rows.len() - 2].contains("✢ developer"), "{rows:#?}");
         }
+    }
+
+    /// What a run did before it wrote anything stands under its first
+    /// message, once, and what it did after each message under that one.
+    #[test]
+    fn what_a_run_did_before_its_first_message_stands_under_that_one_only() {
+        use crate::tui::activity::tests::called;
+        let mut app = app();
+        says(&mut app, 10, "r1", 10, "One.");
+        says(&mut app, 30, "r1", 30, "Two.");
+        says(&mut app, 50, "r2", 50, "Another run's.");
+        app.update(Msg::Activity(vec![
+            called(1, 5, "r1", "read_file", "before.rs"),
+            called(2, 20, "r1", "read_file", "between.rs"),
+            called(3, 40, "r1", "read_file", "after.rs"),
+            called(4, 45, "r2", "read_file", "theirs.rs"),
+        ]));
+        app.switch_details();
+        let rows = drawn(&app);
+        let said: Vec<&str> = rows.iter().map(|row| row.trim()).collect();
+        let told = |what: &str| said.iter().filter(|row| row.ends_with(what)).count();
+        let at = |what: &str| said.iter().position(|row| row.ends_with(what)).unwrap();
+        for file in ["before.rs", "between.rs", "after.rs", "theirs.rs"] {
+            assert_eq!(told(file), 1, "{file} once: {rows:#?}");
+        }
+        assert!(at("One.") < at("before.rs") && at("between.rs") < at("Two."));
+        assert!(at("Two.") < at("after.rs") && at("after.rs") < at("Another run's."));
+        assert!(at("Another run's.") < at("theirs.rs"), "{rows:#?}");
     }
 
     #[test]
