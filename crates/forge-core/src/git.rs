@@ -20,7 +20,7 @@ pub use fetch::Fetch;
 pub use refname::RefName;
 use refusals::{
     loses_unrecoverably, may_touch_forge_refs, names_outside, pushes_to_itself, ref_not_ascii,
-    refused_command, strategy_not_gits,
+    refused_command, remote_helper, strategy_not_gits,
 };
 pub use saved::Saved;
 
@@ -221,6 +221,12 @@ pub enum GitRefusal {
          which a Mac's disk may take for another (`ſ` for `s`)"
     )]
     ConfigRefNotAscii(String, String),
+    #[error(
+        "`git {0}` is refused: for that address git starts a program, `git-remote-{1}`, \
+         which the command doesn't name; give the address as `https://`, `ssh://`, \
+         `http://` or `git://`, or as `user@host:path`"
+    )]
+    RemoteHelper(String, String),
 }
 
 /// Whether a command runs git: `git` or one of git's own `git-<command>`
@@ -301,6 +307,13 @@ pub fn classify(argv: &[String]) -> Result<GitCommand, GitRefusal> {
     }
     if let Some((option, value)) = given.values().find(|(_, v)| names_outside(v)) {
         return Err(GitRefusal::Outside(format!("{sub} {option} {value}")));
+    }
+    // Every word here too, an option's value among them.
+    if let Some((word, name)) = rest.iter().find_map(|w| Some((w, remote_helper(sub, w)?))) {
+        return Err(GitRefusal::RemoteHelper(
+            format!("{sub} {word}"),
+            name.into(),
+        ));
     }
     if let Some(word) = rest.iter().find(|w| may_touch_forge_refs(sub, w)) {
         return Err(GitRefusal::ForgeRefs(format!("git {sub} {word}")));

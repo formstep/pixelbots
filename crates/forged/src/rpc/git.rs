@@ -9,7 +9,7 @@ use crate::daemon::Daemon;
 use crate::git::{self, Snapshot};
 use crate::platform::login_env;
 use crate::platform::sandbox::walled;
-use crate::rpc::stored;
+use crate::rpc::{stored, wire};
 use forge_core::run::RunStatus;
 use forge_proto::{GitRestoreParams, GitSnapshotsParams, RestoreResult, SnapshotInfo, code};
 use forge_store::git_snapshots::{self, GitSnapshot};
@@ -141,7 +141,7 @@ fn number(c: &forge_store::Connection, s: &GitSnapshot) -> forge_store::Result<O
 
 fn info(s: &GitSnapshot, run: Option<u64>) -> SnapshotInfo {
     SnapshotInfo {
-        id: u64::try_from(s.id).unwrap_or(0),
+        id: wire(s.id),
         kind: crate::rpc::snapshot_kind(s.kind),
         command: s.command.clone(),
         repo: s.repo.clone(),

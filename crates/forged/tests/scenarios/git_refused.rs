@@ -177,10 +177,13 @@ git = { read = "always", write = "always", push = "always", hooks = "never" }"#,
 
 /// git starts `git-remote-<name>` from the `PATH` for an address
 /// `<name>::<rest>` or a `<name>://` it doesn't know. A bot's command
-/// starts none, though the repository's config allows the transport.
+/// starts none, though the repository's config allows the transport: one
+/// that names such an address is refused before git starts, and for a
+/// remote that has one, which the command doesn't show, git refuses it.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_address_starts_no_program_from_the_path() {
     use std::os::unix::fs::PermissionsExt;
+    const TYPED: usize = 5;
     let mut d = Daemon::start_with(
         [
             command("git fetch x::y"),
@@ -189,6 +192,8 @@ async fn an_address_starts_no_program_from_the_path() {
             command("git push x::y HEAD"),
             command("git clone x://y copy"),
             command("git fetch helped"),
+            command("git pull helped main"),
+            command("git push helped HEAD"),
             FakeTurn::text("Done."),
         ],
         |f| bot_toml(f, "developer", GIT_OPEN),
@@ -211,8 +216,15 @@ async fn an_address_starts_no_program_from_the_path() {
     let (client, mut notes) = d.watcher().await;
     run_to_end(&client, &mut notes, "@developer try", "completed").await;
     let results = last_results(&d);
-    assert_eq!(results.len(), 6, "{results:#?}");
-    for result in &results {
+    assert_eq!(results.len(), TYPED + 3, "{results:#?}");
+    for result in &results[..TYPED] {
+        assert!(
+            result.contains("git starts a program, `git-remote-x`")
+                && result.contains("nothing was run"),
+            "{result}"
+        );
+    }
+    for result in &results[TYPED..] {
         assert!(result.contains("transport 'x' not allowed"), "{result}");
     }
     assert!(!ran.exists(), "git started the helper: {results:#?}");

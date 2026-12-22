@@ -150,6 +150,16 @@ pub fn remove_at(path: &Path) -> Result<(), Errno> {
     remove(folder(above)?.as_fd(), name)
 }
 
+/// Remove the file at `path`, an absolute one with no `.` or `..`, its
+/// folder reached as [`folder`] reaches it; a link there is removed, not
+/// followed, and a folder stays (`EPERM`, as macOS says it).
+pub fn remove_file_at(path: &Path) -> Result<(), Errno> {
+    let (Some(above), Some(name)) = (path.parent(), path.file_name()) else {
+        return Err(Errno::EINVAL);
+    };
+    unlinkat(folder(above)?.as_fd(), name, UnlinkatFlags::NoRemoveDir)
+}
+
 /// Remove `name` in `parent`, and what's in it if it's a folder, each
 /// folder opened from the one above it; a link is removed, not followed.
 /// It stops with `ETIMEDOUT` after [`LONGEST`].
@@ -279,6 +289,43 @@ mod tests {
         assert!(base.join("outside/kept.txt").exists());
         assert_eq!(
             read(top.as_fd(), OsStr::new("through")).unwrap_err(),
+            Errno::ENOENT
+        );
+    }
+
+    /// One file goes: a link in its place goes itself, a folder stays, and
+    /// a link on the way there leads to no file.
+    #[test]
+    fn a_file_is_removed_where_it_is_and_nothing_a_link_leads_to() {
+        let dir = tempfile::tempdir().expect("a folder");
+        let base = dir.path().canonicalize().expect("its real path");
+        forge_testkit::write(&base, "outside/kept.txt", "x");
+        forge_testkit::write(&base, "in/a.txt", "x");
+        forge_testkit::write(&base, "in/folder/b.txt", "x");
+        std::os::unix::fs::symlink(base.join("outside"), base.join("through")).unwrap();
+        std::os::unix::fs::symlink(base.join("outside/kept.txt"), base.join("in/link")).unwrap();
+
+        remove_file_at(&base.join("in/a.txt")).expect("removed");
+        assert!(!base.join("in/a.txt").exists());
+        remove_file_at(&base.join("in/link")).expect("the link itself");
+        base.join("in/link").symlink_metadata().expect_err("gone");
+        assert_eq!(
+            remove_file_at(&base.join("through/kept.txt")).unwrap_err(),
+            Errno::ENOTDIR
+        );
+        assert!(base.join("outside/kept.txt").exists());
+        assert_eq!(
+            remove_file_at(&base.join("in/folder")).unwrap_err(),
+            Errno::EPERM
+        );
+        assert!(base.join("in/folder/b.txt").exists());
+        assert_eq!(
+            remove_file_at(&base.join("in/../outside/kept.txt")).unwrap_err(),
+            Errno::EINVAL
+        );
+        assert_eq!(remove_file_at(Path::new("/")).unwrap_err(), Errno::EINVAL);
+        assert_eq!(
+            remove_file_at(&base.join("in/a.txt")).unwrap_err(),
             Errno::ENOENT
         );
     }

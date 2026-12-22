@@ -288,7 +288,7 @@ pub fn delete(ws: &Workspace, memory: &FileMemory, path: &str) -> Outcome {
     if let Err(why) = unchanged(memory.get(&real), Some(&hash), &shown) {
         return Outcome::refused(why);
     }
-    if let Err(e) = std::fs::remove_file(&real) {
+    if let Err(e) = remove(&real) {
         return Outcome::refused(format!("`{shown}` can't be deleted: {e}"));
     }
     Outcome::done(
@@ -300,6 +300,14 @@ pub fn delete(ws: &Workspace, memory: &FileMemory, path: &str) -> Outcome {
             after: None,
         }),
     )
+}
+
+/// Remove the file at `real`, where it was when it was opened and checked:
+/// its folders are opened one from the other, none of them a link, so one
+/// that a process the run left behind swapped for a link since leads to no
+/// file elsewhere.
+fn remove(real: &Path) -> std::io::Result<()> {
+    crate::platform::beneath::remove_file_at(real).map_err(std::io::Error::from)
 }
 
 /// Whether a read could go ahead, changing nothing.
@@ -701,6 +709,32 @@ pub(crate) mod tests {
         assert_eq!(
             std::fs::read_to_string(outside.join("secret.txt")).unwrap(),
             "s"
+        );
+    }
+
+    /// What a process the run left behind can do between the checks of a
+    /// delete and the delete: the file's folder becomes a link to another
+    /// that holds a file of its name.
+    #[test]
+    fn a_delete_whose_folder_became_a_link_removes_nothing_elsewhere() {
+        let f = fixture();
+        let outside = tempfile::tempdir().unwrap();
+        std::fs::write(outside.path().join("a.txt"), "yours\n").unwrap();
+        forge_testkit::write(&f.root, "dir/a.txt", "the bot's\n");
+        let (_opened, real) = f.ws.open_deletable("dir/a.txt").unwrap();
+
+        std::fs::rename(f.root.join("dir"), f.root.join("was")).unwrap();
+        std::os::unix::fs::symlink(outside.path(), f.root.join("dir")).unwrap();
+
+        remove(&real).expect_err("its folder is a link now");
+        assert_eq!(
+            std::fs::read_to_string(outside.path().join("a.txt")).unwrap(),
+            "yours\n"
+        );
+        assert_eq!(
+            f.on_disk("was/a.txt"),
+            "the bot's\n",
+            "nor the one it checked"
         );
     }
 

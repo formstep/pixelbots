@@ -8,10 +8,10 @@ use forge_core::{Clock, SystemClock};
 use forge_llm::{ChatMessage, FakeProvider, FakeTurn, Role};
 use forge_proto::{
     ApprovalInfo, ApprovalKind, ApprovalListParams, ApprovalNotice, ApprovalParams,
-    ApprovalResolveParams, EventQueryParams, EventRecord, GrantScope, HistoryParams, MessageInfo,
-    Notification, PathParams, PostParams, PostResult, ProjectInfo, ProjectLinkParams, RpcError,
-    RunDetail, RunListParams, RunParams, RunSummary, SubscribeParams, SubscribeResult, method,
-    notify,
+    ApprovalResolveParams, EventQueryParams, EventRecord, GitRestoreParams, GitSnapshotsParams,
+    GrantScope, HistoryParams, MessageInfo, Notification, PathParams, PostParams, PostResult,
+    ProjectInfo, ProjectLinkParams, RestoreResult, RpcError, RunDetail, RunListParams, RunParams,
+    RunSummary, SnapshotInfo, SubscribeParams, SubscribeResult, method, notify,
 };
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -584,22 +584,24 @@ pub fn last_results(d: &Daemon) -> Vec<String> {
 
 /// Run git as the test, not as a bot: with none of your git
 /// configuration (signing, hooks, templates), as a fixed author.
-pub fn git(dir: &Path, args: &[&str]) -> String {
-    let out = forge_testkit::git::command()
-        .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
-        .args(args)
-        .current_dir(dir)
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("HOME", dir)
-        .output()
-        .expect("git runs");
-    assert!(
-        out.status.success(),
-        "git {args:?}: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    String::from_utf8_lossy(&out.stdout).trim().to_string()
+pub use forge_testkit::git::run as git;
+
+/// The snapshots Forge saved, newest first.
+pub async fn snapshots(client: &Client) -> Vec<SnapshotInfo> {
+    let params = GitSnapshotsParams {
+        factory: None,
+        limit: 50,
+    };
+    client
+        .call(method::GIT_SNAPSHOTS, params)
+        .await
+        .expect("the snapshots")
+}
+
+/// Put snapshot `id` back, as `/git restore` does.
+pub async fn restore(client: &Client, id: u64) -> Result<RestoreResult, forge::ClientError> {
+    let params = GitRestoreParams { factory: None, id };
+    client.call(method::GIT_RESTORE, params).await
 }
 
 /// Post `text` in `#all` and wait for the run it starts to end as `status`.

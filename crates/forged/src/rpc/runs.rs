@@ -76,12 +76,11 @@ pub async fn resume(daemon: &Arc<Daemon>, p: RunParams) -> Result<RunSummary, Fa
     Ok(run_summary(&queued))
 }
 
-/// Give up on an interrupted or suspended run.
+/// Give up on an interrupted or suspended run: it's cancelled as a live
+/// one is, so `run.discard` is `run.cancel` under the name the client
+/// gives it for a run that isn't going on.
 pub async fn discard(daemon: &Daemon, p: RunParams) -> Result<RunSummary, Failure> {
-    let host = host(daemon, p.factory.as_deref())?;
-    let run = find(&host, p.run).await?;
-    let discarded = crate::runs::cancel(daemon, &host, &run).await?;
-    Ok(run_summary(&discarded))
+    cancel(daemon, p).await
 }
 
 pub async fn events(daemon: &Daemon, p: EventQueryParams) -> Result<Vec<EventRecord>, Failure> {

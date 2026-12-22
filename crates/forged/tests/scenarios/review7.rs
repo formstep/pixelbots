@@ -2,28 +2,10 @@
 //! asserts the invariant the spec promises, so a failing test is a finding.
 
 use crate::git::{GIT_OPEN, GitServer, repo};
-use crate::harness::{Daemon, bot_toml, git, last_results, run_to_end};
+use crate::harness::{Daemon, bot_toml, git, last_results, restore, run_to_end, snapshots};
 use crate::refs::{in_dir, kept, only};
-use forge::Client;
 use forge_llm::FakeTurn;
-use forge_proto::{GitRestoreParams, GitSnapshotsParams, RestoreResult, SnapshotInfo, method};
 use std::path::Path;
-
-async fn snapshots(client: &Client) -> Vec<SnapshotInfo> {
-    let params = GitSnapshotsParams {
-        factory: None,
-        limit: 50,
-    };
-    client
-        .call(method::GIT_SNAPSHOTS, params)
-        .await
-        .expect("the snapshots")
-}
-
-async fn restore(client: &Client, id: u64) -> Result<RestoreResult, forge::ClientError> {
-    let params = GitRestoreParams { factory: None, id };
-    client.call(method::GIT_RESTORE, params).await
-}
 
 /// Run git as the user, at a given date (the reflog entry's time).
 fn git_at(dir: &Path, date: &str, args: &[&str]) -> String {

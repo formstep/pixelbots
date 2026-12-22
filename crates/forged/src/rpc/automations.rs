@@ -271,13 +271,9 @@ mod tests {
     use forge_core::run::{RunMode, WorkspaceKind};
     use forge_store::runs::{self, NewRun};
 
-    /// The kill switch holds though what's under way can't be listed: here
-    /// a run an automation started has a status that isn't text. The
-    /// answer is the failure, which says that everything is paused.
-    #[tokio::test]
-    async fn everything_is_paused_though_whats_under_way_cant_be_listed() {
-        let (_home, daemon, host) = forged_with_factory().await;
-        let made = host.write(1, |tx| {
+    /// A run an automation started, its status set to the SQL `status`.
+    async fn a_run_in_status(host: &FactoryHost, status: &'static str) {
+        let made = host.write(1, move |tx| {
             forge_store::snapshots::put(tx, "snap", "{}")?;
             forge_store::channels::ensure(tx, "all", "factory")?;
             let run = NewRun {
@@ -301,20 +297,35 @@ mod tests {
             };
             runs::insert(tx, run)?;
             tx.conn()
-                .execute_batch("UPDATE runs SET status = X'00' WHERE id = 'r'")?;
+                .execute_batch(&format!("UPDATE runs SET status = {status} WHERE id = 'r'"))?;
             Ok(())
         });
         made.await.expect("the run is made");
+    }
 
-        let answer = pause_all(&daemon, FactoryParams { factory: None }).await;
+    /// The kill switch holds though what's under way can't be listed: a
+    /// run an automation started has a status that isn't text, or one a
+    /// later Forge wrote, which this one can't tell from a run that ended.
+    /// The answer is the failure, which says that everything is paused.
+    #[tokio::test]
+    async fn everything_is_paused_though_whats_under_way_cant_be_listed() {
+        for status in ["X'00'", "'a-status-of-later'"] {
+            let (_home, daemon, host) = forged_with_factory().await;
+            a_run_in_status(&host, status).await;
 
-        let failed = answer.expect_err("the list can't be read").into_rpc();
-        assert!(
-            failed.message.starts_with("every automation is paused"),
-            "{}",
-            failed.message
-        );
-        let paused = host.store.read(store::paused_at).await;
-        assert!(paused.expect("read").is_some(), "the pause was kept");
+            let answer = pause_all(&daemon, FactoryParams { factory: None }).await;
+
+            let failed = answer.expect_err("the list can't be read").into_rpc();
+            assert!(
+                failed.message.starts_with("every automation is paused"),
+                "{status}: {}",
+                failed.message
+            );
+            let paused = host.store.read(store::paused_at).await;
+            assert!(
+                paused.expect("read").is_some(),
+                "{status}: the pause was kept"
+            );
+        }
     }
 }
