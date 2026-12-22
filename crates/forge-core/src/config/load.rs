@@ -426,6 +426,30 @@ commands = [{ rule = "cargo test …", mode = "always" }]
         );
     }
 
+    /// As with its rules: a bot the factory doesn't have isn't read as one
+    /// that's granted nothing.
+    #[test]
+    fn a_bot_the_factory_doesnt_have_has_no_secret_grants_to_read() {
+        let dir = factory(&[
+            ("forge.toml", FORGE),
+            ("bots/lead/bot.toml", PO),
+            ("bots/lead/system.md", "You turn requests into cards."),
+            (
+                "skills/grill-me/SKILL.md",
+                "---\nname: grill-me\ndescription: Ask hard questions about a plan.\n---\n",
+            ),
+        ]);
+        let f = load_factory(dir.path()).unwrap();
+        f.secret_grants(&Slug::new("lead").unwrap())
+            .expect("a bot of the factory");
+        let gone = f.secret_grants(&Slug::new("gone").unwrap());
+        assert!(
+            matches!(&gone, Err(crate::permissions::RuleError::UnknownBot(bot)) if bot == "gone"),
+            "{:?}",
+            gone.err()
+        );
+    }
+
     #[test]
     fn credentials_are_told_by_their_names() {
         for name in [
