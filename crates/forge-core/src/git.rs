@@ -36,11 +36,14 @@ str_enum!(
 str_enum!(
     /// A command that can lose work; the daemon saves a snapshot ref before it.
     Destructive {
-        /// `reset --hard` or `reset --merge`/`--keep`: discards changes.
+        /// `reset --hard` or `reset --merge`/`--keep`, and `--abort` or
+        /// `--skip` of a merge, rebase, cherry-pick, revert or `am`, which
+        /// reset so: discards changes.
         ResetHard => "reset_hard",
-        /// `clean -f`: deletes untracked files.
+        /// `clean` but as a dry run: deletes untracked files.
         Clean => "clean",
-        /// `checkout -- <paths>`, `checkout .`, `restore <paths>`: discards edits.
+        /// `checkout -- <paths>`, `checkout .`, `restore <paths>`, `mv -f`:
+        /// discards edits.
         DiscardChanges => "discard_changes",
         /// `push --force` or a `+refspec`: can drop commits on the remote.
         ForcePush => "force_push",
