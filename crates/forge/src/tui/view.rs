@@ -259,7 +259,7 @@ pub(crate) mod tests {
     use super::*;
     use crate::tui::activity::tests::{call, called, event};
     use crate::tui::app::tests::{delta, message, posted};
-    use crate::tui::app::{Effect, Focus, Msg, RunsTab};
+    use crate::tui::app::{Focus, Msg, RunsTab};
     use crate::tui::keys::asks::tests::{ask, budget_ask, show, trust_ask};
     use crate::tui::keys::tests::run;
     use forge_proto::{
@@ -313,7 +313,7 @@ pub(crate) mod tests {
         words.join(" ")
     }
 
-    fn bot(id: &str, status: BotStatus, run: Option<u64>) -> BotInfo {
+    pub(super) fn bot(id: &str, status: BotStatus, run: Option<u64>) -> BotInfo {
         BotInfo {
             id: id.into(),
             name: id.into(),
@@ -509,85 +509,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_narrow_terminal_drops_the_sidebar_and_keeps_the_chat() {
-        let mut app = app();
-        app.update(posted(1, &message(1, "all", "developer", "bot", "Done.")));
-        let text = screen(&app, 60, 20);
-        assert!(
-            sidebars_edge(&text).is_none() && !text.contains("\n   channels"),
-            "{text}"
-        );
-        assert!(text.contains("# all"), "{text}");
-        assert!(
-            text.lines()
-                .last()
-                .unwrap()
-                .starts_with("   ⏎ send   esc screens, channels"),
-            "how to send and to move stay: {text}"
-        );
-        assert!(
-            text.trim_end().ends_with("● Forge is on"),
-            "the state, without the bots: {text}"
-        );
-        assert!(text.contains("developer"), "{text}");
-        assert!(text.contains("Done."), "{text}");
-        assert!(text.contains("✢ developer"), "its spark stays: {text}");
-    }
-
-    #[test]
-    fn a_short_sidebar_gives_each_bot_one_line() {
-        let mut app = app();
-        let many = (0..9)
-            .map(|n| bot(&format!("bot-{n}"), BotStatus::Waiting, None))
-            .collect();
-        app.update(Msg::Bots(many));
-        let text = screen(&app, 120, 24);
-        assert!(text.contains("   ✹  bot-8 asking you"), "{text}");
-        let tall = screen(&app, 120, 40);
-        assert!(tall.contains("   ✹  bot-8  "), "{tall}");
-        assert!(tall.contains("      asking you"), "{tall}");
-    }
-
-    #[test]
-    fn the_sidebar_says_working_or_queued_and_the_run_only_with_details_on() {
-        let mut app = app();
-        app.update(Msg::Bots(vec![
-            bot("developer", BotStatus::Running, Some(3)),
-            bot("qa", BotStatus::Queued, Some(4)),
-        ]));
-        let text = screen(&app, 120, 40);
-        assert!(text.contains("      working "), "{text}");
-        assert!(text.contains("      queued "), "{text}");
-        assert!(!text.contains("run #"), "{text}");
-        app.switch_details();
-        let text = screen(&app, 120, 40);
-        assert!(text.contains("      run #3 "), "{text}");
-        assert!(text.contains("      run #4 queued "), "{text}");
-    }
-
-    #[test]
-    fn the_sidebar_counts_a_bots_waiting_notes() {
-        let mut app = app();
-        let notes = |mut b: BotInfo, n| {
-            b.notes = n;
-            b
-        };
-        app.update(Msg::Bots(vec![
-            notes(bot("developer", BotStatus::Running, Some(3)), 2),
-            notes(bot("qa", BotStatus::Idle, None), 1),
-        ]));
-        let text = screen(&app, 120, 40);
-        assert!(text.contains("working · 2 notes"), "{text}");
-        app.switch_details();
-        let text = screen(&app, 120, 40);
-        assert!(text.contains("run #3 · 2 notes"), "{text}");
-        assert!(
-            text.contains("1 note"),
-            "an idle bot shows its note: {text}"
-        );
-    }
-
-    #[test]
     fn a_bots_message_has_its_avatar_its_run_and_what_it_did() {
         let mut app = app();
         app.update(Msg::Runs(vec![run(1, "all", RunStatus::Running)]));
@@ -687,76 +608,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_header_marks_the_screen_the_arrows_move_while_you_navigate() {
-        let mut app = app();
-        let typing = screen(&app, 100, 24);
-        assert!(
-            typing.starts_with("   forge   chat  board  files  runs"),
-            "{typing}"
-        );
-        app.focus = Focus::Navigating;
-        let text = screen(&app, 100, 24);
-        assert!(
-            text.starts_with("   forge  ‹chat› board  files  runs"),
-            "{text}"
-        );
-        assert!(text.contains("› # all"), "the open chat is marked: {text}");
-        assert!(
-            text.lines()
-                .last()
-                .unwrap()
-                .starts_with("   ←/→ screens   ↑/↓ channels, bots, waiting   ⏎ or type to write  "),
-            "{text}"
-        );
-        app.screen = Screen::Runs;
-        let text = screen(&app, 100, 24);
-        assert!(
-            text.starts_with("   forge   chat  board  files ‹runs›"),
-            "nothing else moves: {text}"
-        );
-        assert!(text.lines().nth(1).unwrap().contains("─━━━━─"), "{text}");
-        let plain = buffer(&app, &Theme::plain(), 100, 24);
-        assert!(
-            plain[(31, 0)]
-                .modifier
-                .contains(ratatui::style::Modifier::REVERSED),
-            "without color the tab is reversed"
-        );
-    }
-
-    /// Spec §17.2: the git tab shows once Git is built; until then `/git`
-    /// still lists the snapshots and puts one back.
-    #[test]
-    fn the_header_hides_git_until_it_is_built() {
-        use crate::tui::app::{Effect, Request};
-        use crate::tui::keys::tests::{press, type_text};
-        use ratatui::crossterm::event::KeyCode;
-        let mut app = app();
-        for focus in [Focus::Typing, Focus::Navigating] {
-            app.focus = focus;
-            let header = screen(&app, 120, 24).lines().next().unwrap().to_string();
-            assert!(!header.contains("git"), "{header}");
-            assert!(header.contains("files  runs"), "{header}");
-        }
-        assert!(!Screen::ALL.iter().any(|s| s.name() == "git"));
-        app.focus = Focus::Typing;
-        type_text(&mut app, "/git");
-        assert_eq!(
-            press(&mut app, KeyCode::Enter),
-            [Effect::Request(Request::GitSnapshots)]
-        );
-    }
-
-    #[test]
-    fn no_factory_yet_isnt_shown_as_a_lost_daemon() {
-        let mut app = App::default();
-        app.update(Msg::NoFactory(crate::tui::new_factory::tests::in_shop()));
-        let text = screen(&app, 80, 24);
-        let footer = text.lines().last().unwrap();
-        assert!(footer.ends_with("○ no factory yet"), "{footer}");
-    }
-
-    #[test]
     fn a_bar_is_a_background_with_no_character_on_it() {
         let mut app = app();
         app.update(posted(1, &message(1, "all", "developer", "bot", "Done.")));
@@ -779,87 +630,6 @@ pub(crate) mod tests {
         let mut kept = plain.clone();
         solid(&mut kept);
         assert_eq!(plain, kept, "without color the characters are all there is");
-    }
-
-    /// The footer says so for as long as it runs, the chat once what to do.
-    #[test]
-    fn another_build_of_forged_is_said_until_it_is_gone() {
-        let mut app = app();
-        let how = "`forge daemon install` starts this one's";
-        app.update(Msg::AnotherBuild(how.into()));
-        app.update(Msg::AnotherBuild(how.into()));
-        let text = screen(&app, 80, 24);
-        let said = text.matches("this one's").count();
-        assert_eq!(said, 1, "{text}");
-        let footer = text.lines().last().unwrap();
-        assert!(
-            footer.ends_with("! another build of Forge runs"),
-            "{footer}"
-        );
-        let small = screen(&app, 60, 20);
-        let footer = small.lines().last().unwrap();
-        assert!(footer.contains("! another build"), "{footer}");
-        app.update(Msg::Disconnected);
-        app.update(Msg::Connected {
-            daemon: "0.1.0".into(),
-            factory: "acme".into(),
-        });
-        let text = screen(&app, 80, 24);
-        assert!(text.contains("● Forge is on"), "{text}");
-    }
-
-    /// It isn't off, and waiting for it won't help: you open forge again.
-    #[test]
-    fn a_forged_of_another_version_says_to_open_forge_again() {
-        let mut app = app();
-        app.update(Msg::Disconnected);
-        app.update(Msg::AnotherVersion);
-        app.update(Msg::AnotherVersion);
-        let text = flat(&screen(&app, 80, 24));
-        let said = text.matches("/quit, then open `forge` again").count();
-        assert_eq!(said, 1, "{text}");
-        for (width, says) in [
-            (164, "! another version of Forge runs · open it again"),
-            (80, "! another version of Forge runs"),
-            (60, "! open it again"),
-        ] {
-            let text = screen(&app, width, 24);
-            let footer = text.lines().last().unwrap();
-            assert!(footer.ends_with(says), "{footer}");
-        }
-        app.show(Screen::Board, Focus::Navigating);
-        let text = flat(&screen(&app, 80, 24));
-        assert!(
-            text.contains("Another version of Forge runs now."),
-            "{text}"
-        );
-        app.show(Screen::Chat, Focus::Typing);
-        crate::tui::keys::tests::type_text(&mut app, "/quit");
-        let enter = ratatui::crossterm::event::KeyCode::Enter;
-        let effects = crate::tui::keys::tests::press(&mut app, enter);
-        assert_eq!(effects, [Effect::Quit], "it closes without a forged to ask");
-    }
-
-    #[test]
-    fn a_lost_daemon_is_shown_in_the_footer() {
-        let mut app = app();
-        app.update(Msg::Disconnected);
-        let text = screen(&app, 80, 24);
-        let footer = text.lines().last().unwrap();
-        assert!(
-            footer.ends_with("× Forge is off · waiting for it…"),
-            "{footer}"
-        );
-        assert!(
-            footer.starts_with("   ⏎ send   esc screens, channels"),
-            "{footer}"
-        );
-        let wide = screen(&app, 164, 40);
-        let footer = wide.lines().last().unwrap();
-        assert!(
-            footer.ends_with("× Forge stopped · waiting for it…"),
-            "{footer}"
-        );
     }
 
     pub(crate) fn step(
