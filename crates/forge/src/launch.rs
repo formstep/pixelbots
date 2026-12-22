@@ -124,12 +124,11 @@ pub fn use_launchd() -> bool {
 
 fn spawn_detached() -> anyhow::Result<()> {
     use std::os::unix::process::CommandExt;
-    let logs = paths::log_dir();
-    std::fs::create_dir_all(&logs)?;
+    std::fs::create_dir_all(paths::log_dir())?;
     let log = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
-        .open(logs.join("forged.log"))?;
+        .open(paths::log_file())?;
     std::process::Command::new(forged_binary().context(NO_FORGED)?)
         .stdin(Stdio::null())
         .stdout(Stdio::null())

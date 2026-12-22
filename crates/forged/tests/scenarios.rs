@@ -144,6 +144,8 @@ mod templates;
 mod trust;
 #[path = "scenarios/updating.rs"]
 mod updating;
+#[path = "scenarios/upkeep.rs"]
+mod upkeep;
 #[path = "scenarios/wording_check.rs"]
 mod wording_check;
 #[path = "scenarios/workflow_checks.rs"]

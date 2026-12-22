@@ -18,7 +18,7 @@ pub struct Since {
 impl Since {
     /// From now on.
     pub fn now() -> Self {
-        Self::end_of(paths::log_dir().join("forged.log"))
+        Self::end_of(paths::log_file())
     }
 
     fn end_of(log: PathBuf) -> Self {

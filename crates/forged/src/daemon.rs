@@ -47,6 +47,8 @@ pub struct DaemonConfig {
     /// Where GitHub is: none unless this is your installed Forge, or a
     /// test gives one.
     pub github: crate::github::GithubConfig,
+    /// The file its log goes to, which forged keeps small; none in tests.
+    pub log: Option<PathBuf>,
 }
 
 impl DaemonConfig {
@@ -64,6 +66,7 @@ impl DaemonConfig {
             here: crate::automations::Here::default(),
             notices: crate::platform::notify::Notices::default(),
             github: crate::github::GithubConfig::default(),
+            log: None,
         }
     }
 }

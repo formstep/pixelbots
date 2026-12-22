@@ -35,6 +35,7 @@ mod setups;
 mod starter;
 mod tools;
 mod trust;
+mod upkeep;
 mod workflows;
 mod workspace;
 mod worktrees;
@@ -76,6 +77,9 @@ pub async fn serve_until(
         .with_context(|| format!("can't create {}", cfg.data_dir.display()))?;
     let lock = cfg.data_dir.join(forge_proto::paths::LOCK_FILE);
     let _lock = platform::lock::DaemonLock::acquire(&lock)?;
+    // Before the factories: one that can't be opened ends forged, and
+    // launchd starts it over and over.
+    upkeep::small_log(cfg.log.as_deref());
 
     let daemon = Daemon::start(cfg).await?;
     let listener = server::bind(&daemon.cfg.socket)?;
@@ -84,6 +88,7 @@ pub async fn serve_until(
     daemon.in_background(automations::keep_looking(Arc::clone(&daemon)));
     daemon.in_background(notifier::keep_telling(Arc::clone(&daemon)));
     daemon.in_background(workflows::keep_going(Arc::clone(&daemon)));
+    daemon.in_background(upkeep::keep_up(Arc::clone(&daemon)));
 
     tokio::select! {
         () = stop => {}

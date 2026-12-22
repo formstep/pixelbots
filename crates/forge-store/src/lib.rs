@@ -14,6 +14,7 @@
 pub mod approvals;
 pub mod artifacts;
 pub mod automations;
+mod backups;
 pub mod cards;
 pub mod channels;
 pub mod counters;
@@ -146,7 +147,7 @@ impl Store {
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
-        migrations::migrate(&mut conn, &dir.join("backups"))?;
+        migrations::migrate(&mut conn, &backups::folder(path))?;
 
         let (jobs, rx) = mpsc::channel::<Job>();
         std::thread::Builder::new()

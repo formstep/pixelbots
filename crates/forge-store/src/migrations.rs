@@ -3,7 +3,7 @@
 //! Migrations only ever append. Before an existing database is upgraded it is
 //! copied with `VACUUM INTO`, so a failed upgrade can be rolled back by hand.
 
-use crate::Result;
+use crate::{Result, backups};
 use rusqlite::Connection;
 use std::path::Path;
 
@@ -618,7 +618,7 @@ pub fn migrate(conn: &mut Connection, backup_dir: &Path) -> Result<()> {
         return Ok(());
     }
     if current > 0 {
-        back_up(
+        backups::write(
             conn,
             &backup_dir.join(format!("before-schema-{}.db", current + 1)),
         )?;
@@ -630,26 +630,6 @@ pub fn migrate(conn: &mut Connection, backup_dir: &Path) -> Result<()> {
         tx.commit()?;
         tracing::info!(version, "migrated database");
     }
-    Ok(())
-}
-
-/// Copy the database to `backup`, whole or not at all.
-///
-/// One that's there is replaced: it's from an earlier upgrade you went back
-/// from, and lacks what you did since.
-fn back_up(conn: &Connection, backup: &Path) -> Result<()> {
-    if let Some(dir) = backup.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    let new = backup.with_extension("db.new");
-    // SQLite writes over no file, such as one a crash cut short.
-    if let Err(e) = std::fs::remove_file(&new)
-        && e.kind() != std::io::ErrorKind::NotFound
-    {
-        return Err(e.into());
-    }
-    conn.execute("VACUUM INTO ?1", [new.to_string_lossy()])?;
-    std::fs::rename(&new, backup)?;
     Ok(())
 }
 

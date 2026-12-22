@@ -46,7 +46,7 @@ impl Agent {
         Ok(Self {
             launchctl: Box::new(launchctl),
             plist: Path::new(&home).join(format!("Library/LaunchAgents/{LABEL}.plist")),
-            log: paths::log_dir().join("forged.log"),
+            log: paths::log_file(),
             forged: forged_binary(),
         })
     }

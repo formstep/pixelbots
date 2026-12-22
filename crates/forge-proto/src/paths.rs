@@ -41,3 +41,8 @@ pub fn log_dir() -> PathBuf {
         data_dir().join("logs")
     }
 }
+
+/// What forged writes to stderr, which whoever starts it sends there.
+pub fn log_file() -> PathBuf {
+    log_dir().join("forged.log")
+}

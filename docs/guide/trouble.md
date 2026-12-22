@@ -87,12 +87,18 @@ crash, look for a stray `cargo` or `npm` before you start again.
 |---|---|
 | forged's data | `~/Library/Application Support/forge/` |
 | one factory's runs, messages, cards and memories | `factories/<id>/forge.db` there |
+| copies of it, one a day, the last seven | `factories/<id>/backups/daily-<date>.db` there |
 | this Mac's project paths and personal grants | `factories/<id>/local.toml` there |
 | workflow runs' worktrees | `factories/<id>/worktrees/` there |
 | the TUI's display settings | `tui.toml` there |
-| forged's log | `~/Library/Logs/forge/forged.log` |
+| forged's log | `~/Library/Logs/forge/forged.log`, older parts in `.1` to `.3` |
 | secrets and MCP connections | the Keychain |
 
 Your factory's own files stay in its folder, in Git. With `FORGE_HOME` set, everything above
 is under that folder instead, the log in its `logs/` and secrets in files there, which is how
 to try Forge apart from the one you use every day.
+
+**To go back to a day's copy**, put it in place of `forge.db`, as
+[going back to an older build](installing.md#go-back) does with the copy from before an upgrade.
+What happened since that copy was made is only in the database you put aside. The copies are on
+the same disk as the rest, so they're no replacement for backing up your Mac.

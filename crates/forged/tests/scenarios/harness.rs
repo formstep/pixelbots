@@ -213,6 +213,11 @@ impl Daemon {
         &self.socket
     }
 
+    /// Where forged keeps the factory's own data.
+    pub fn factory_data(&self) -> PathBuf {
+        self.home.path().join("factories/test-factory")
+    }
+
     /// The folder a run's session runs in.
     pub fn session_dir(&self, run_id: &str) -> PathBuf {
         self.home.path().join("sessions").join(run_id)
