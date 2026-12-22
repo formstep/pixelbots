@@ -247,7 +247,7 @@ mod the_settings_screens_as_drawn {
             for drawn in print("the default not changed", &mut app, size) {
                 let words = drawn.join(" ");
                 let words: Vec<&str> = words.split_whitespace().collect();
-                let said = format!("folder. × {older} shop default › docs");
+                let said = format!("moves it. × {older} shop default › docs");
                 assert!(words.join(" ").contains(&said), "{}", drawn.join("\n"));
             }
 
