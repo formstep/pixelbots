@@ -609,9 +609,10 @@ const _: () = assert!(MIGRATIONS.len() == SCHEMA_VERSION as usize);
 pub fn migrate(conn: &mut Connection, backup_dir: &Path) -> Result<()> {
     let current: u32 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
     if current > SCHEMA_VERSION {
-        return Err(crate::StoreError::Corrupt(format!(
-            "the database is at schema {current}, newer than this build ({SCHEMA_VERSION}); upgrade Forge"
-        )));
+        return Err(crate::StoreError::Newer {
+            found: current,
+            ours: SCHEMA_VERSION,
+        });
     }
     if current == SCHEMA_VERSION {
         return Ok(());
@@ -962,6 +963,8 @@ mod tests {
         let mut conn = Connection::open(dir.path().join("x.db")).unwrap();
         conn.pragma_update(None, "user_version", SCHEMA_VERSION + 1)
             .unwrap();
-        assert!(migrate(&mut conn, dir.path()).is_err());
+        let refused = migrate(&mut conn, dir.path()).unwrap_err().to_string();
+        assert!(refused.contains("newer than this build"), "{refused}");
+        assert!(!refused.contains("corrupt"), "{refused}");
     }
 }
