@@ -25,6 +25,9 @@ use tokio::task::JoinSet;
 const MAX_LINE: u64 = 4 * 1024 * 1024;
 /// Events sent per read of the log while a subscriber catches up.
 const REPLAY_BATCH: u32 = 500;
+/// How many events and deltas a subscriber may be sent ahead of what it
+/// has read.
+const AHEAD: usize = 1024;
 
 /// Bind the socket. The daemon lock is held, so an existing socket file is
 /// left over from a daemon that died and can go.
@@ -86,8 +89,19 @@ impl Connection {
     async fn run(mut self, stream: UnixStream) {
         let (read, mut write) = stream.into_split();
         let (out, mut outbox) = mpsc::unbounded_channel::<String>();
+        // What subscriptions send waits here for the client to read, and
+        // they wait with it: a client that stops reading is sent no more.
+        let (notes, mut noted) = mpsc::channel::<String>(AHEAD);
         let writer = tokio::spawn(async move {
-            while let Some(line) = outbox.recv().await {
+            loop {
+                // An answer first: one asked for after a subscription
+                // began comes before the events that waited meanwhile.
+                let line = tokio::select! {
+                    biased;
+                    line = outbox.recv() => line,
+                    Some(line) = noted.recv() => Some(line),
+                };
+                let Some(line) = line else { break };
                 if write.write_all(line.as_bytes()).await.is_err() {
                     break;
                 }
@@ -108,7 +122,7 @@ impl Connection {
                 Ok(_) => {}
             }
             match decode(&line) {
-                Ok(Incoming::Request(req)) => self.request(req, &out).await,
+                Ok(Incoming::Request(req)) => self.request(req, &out, &notes).await,
                 // Clients don't send notifications or responses in this protocol.
                 Ok(_) => {}
                 Err(e) => {
@@ -121,7 +135,13 @@ impl Connection {
         let _ = writer.await;
     }
 
-    async fn request(&mut self, req: Request, out: &mpsc::UnboundedSender<String>) {
+    /// Answer `req` on `out`; a subscription it begins sends on `notes`.
+    async fn request(
+        &mut self,
+        req: Request,
+        out: &mpsc::UnboundedSender<String>,
+        notes: &mpsc::Sender<String>,
+    ) {
         let reply = match req.method.as_str() {
             method::HELLO => self.hello(&req),
             _ if !self.hello => Err(RpcError::new(
@@ -149,7 +169,7 @@ impl Connection {
                 code::FORBIDDEN,
                 "a bot's session calls its tools and nothing else",
             )),
-            method::SUBSCRIBE => match self.subscribe(&req, out).await {
+            method::SUBSCRIBE => match self.subscribe(&req, out, notes).await {
                 // The subscription sent its own reply before its first event.
                 Ok(()) => return,
                 Err(e) => Err(e),
@@ -219,6 +239,7 @@ impl Connection {
         &mut self,
         req: &Request,
         out: &mpsc::UnboundedSender<String>,
+        notes: &mpsc::Sender<String>,
     ) -> Result<(), RpcError> {
         let params: SubscribeParams = rpc::params(req.params.clone()).map_err(Failure::into_rpc)?;
         let host = rpc::host(&self.daemon, params.factory.as_deref()).map_err(Failure::into_rpc)?;
@@ -242,20 +263,22 @@ impl Connection {
             params.since_seq.unwrap_or(last_seq),
             wake,
             deltas,
-            out.clone(),
+            notes.clone(),
         ));
         Ok(())
     }
 }
 
 /// Send stored events after `cursor` in order, then live events and deltas,
-/// until the client goes away.
+/// until the client goes away. While the client doesn't read, at most
+/// `out` holds wait for it: the events after those stay in the log until
+/// it does, and the deltas meanwhile are skipped.
 async fn forward(
     host: Arc<FactoryHost>,
     mut cursor: i64,
     mut wake: watch::Receiver<i64>,
     mut deltas: Option<broadcast::Receiver<RunDelta>>,
-    out: mpsc::UnboundedSender<String>,
+    out: mpsc::Sender<String>,
 ) {
     loop {
         loop {
@@ -278,7 +301,7 @@ async fn forward(
                     subject: e.subject,
                     data: e.data,
                 };
-                if !send(&out, &Notification::new(notify::EVENT, record)) {
+                if !note(&out, &Notification::new(notify::EVENT, record)).await {
                     return;
                 }
             }
@@ -289,7 +312,7 @@ async fn forward(
         tokio::select! {
             changed = wake.changed() => if changed.is_err() { return },
             Some(delta) = next_delta(&mut deltas) => {
-                if !send(&out, &Notification::new(notify::RUN_DELTA, delta)) {
+                if !note(&out, &Notification::new(notify::RUN_DELTA, delta)).await {
                     return;
                 }
             },
@@ -312,7 +335,6 @@ async fn next_delta(deltas: &mut Option<broadcast::Receiver<RunDelta>>) -> Optio
     }
 }
 
-/// Queue a line for the client; false once the client has gone.
 /// A session's `tool.*` request.
 async fn tools(
     daemon: &Daemon,
@@ -330,13 +352,78 @@ async fn tools(
     value(serde_json::to_value(call))
 }
 
+/// Queue a line for the client; false once the client has gone.
 fn send(out: &mpsc::UnboundedSender<String>, msg: &impl serde::Serialize) -> bool {
     out.send(encode(msg)).is_ok()
+}
+
+/// Queue a subscription's line for the client, once it has read enough of
+/// those before it; false once the client has gone.
+async fn note(out: &mpsc::Sender<String>, msg: &Notification) -> bool {
+    out.send(encode(msg)).await.is_ok()
 }
 
 fn respond(id: u64, result: Result<serde_json::Value, RpcError>) -> Response {
     match result {
         Ok(value) => Response::ok(id, value),
         Err(e) => Response::err(Some(id), e),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::daemon::DaemonConfig;
+
+    /// A client that stops reading (a `forge` suspended with ctrl-z, or
+    /// piped into a pager) is sent no more than a few events ahead: what it
+    /// hasn't taken stays in the log, not in forged's memory, and it gets
+    /// every one of them, in order, once it reads again.
+    #[tokio::test]
+    async fn a_subscriber_that_stops_reading_is_kept_only_a_few_events_ahead() {
+        let home = tempfile::tempdir().expect("a home");
+        let cfg = DaemonConfig {
+            login_env: Some([("PATH".to_string(), "/usr/bin:/bin".to_string())].into()),
+            ..DaemonConfig::in_dir(home.path().join("data"))
+        };
+        let daemon = Daemon::start(cfg).await.expect("forged starts");
+        let factory = home.path().join("acme");
+        forge_testkit::write_factory(&factory);
+        let host = daemon
+            .register("test-factory", &factory)
+            .await
+            .expect("registered");
+        let logged = 3 * AHEAD;
+        host.write(daemon.now_ms(), move |tx| {
+            for n in 0..logged {
+                tx.event("test.happened", "test", serde_json::json!({ "n": n }))?;
+            }
+            Ok(())
+        })
+        .await
+        .expect("logged");
+        let last = *host.seq.borrow();
+
+        let (out, mut outbox) = mpsc::channel(AHEAD);
+        let wake = host.seq.subscribe();
+        let forwarding = tokio::spawn(forward(Arc::clone(&host), 0, wake, None, out));
+        // Nobody reads: let the forwarder get as far as it will, and each
+        // time give it a turn of the store, which it reads the log from.
+        for _ in 0..logged {
+            host.store.read(|_| Ok(())).await.expect("a turn");
+            tokio::task::yield_now().await;
+            assert!(outbox.len() <= AHEAD, "{} lines wait", outbox.len());
+        }
+        assert_eq!(outbox.len(), AHEAD, "as far ahead as it goes");
+
+        let mut seen = 0;
+        while seen < last {
+            let line = outbox.recv().await.expect("the next event");
+            let note: Notification = serde_json::from_str(&line).expect("a notification");
+            let event: EventRecord = serde_json::from_value(note.params).expect("an event");
+            assert_eq!(event.seq, seen + 1, "in order, none left out");
+            seen = event.seq;
+        }
+        forwarding.abort();
     }
 }
