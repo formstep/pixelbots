@@ -46,6 +46,9 @@ pub enum Connection {
     },
     /// forged went away; the runtime keeps trying.
     Lost,
+    /// forged runs, but in a version this TUI doesn't speak: one of them was
+    /// upgraded, or went back, while this was open.
+    AnotherVersion,
     /// forged answers, but no factory is registered yet; the runtime keeps
     /// trying, so one made meanwhile opens here.
     NoFactory,
@@ -217,6 +220,8 @@ pub enum Msg {
     /// The forged connected to isn't the build this forge would start;
     /// what to do about it, in words.
     AnotherBuild(String),
+    /// The forged that answers speaks no protocol this TUI does.
+    AnotherVersion,
     /// forged answers, but no factory is registered; where you are is what
     /// Forge suggests one from.
     NoFactory(Here),
@@ -478,6 +483,7 @@ impl App {
                 self.connection = Connection::Lost;
                 Vec::new()
             }
+            Msg::AnotherVersion => self.another_version(),
             Msg::AnotherBuild(why) => self.another_build(&why),
             Msg::NoFactory(here) => self.no_factory(here),
             Msg::FactoryMade(made) => self.factory_made(made),
@@ -620,6 +626,13 @@ impl App {
         }
         self.connection = connection;
         Vec::new()
+    }
+
+    /// Only a new TUI speaks to that forged, so this one says to open one.
+    fn another_version(&mut self) -> Vec<Effect> {
+        let how = "the Forge that runs now is of another version than this window: \
+                   /quit, then open `forge` again. Your bots go on meanwhile.";
+        self.unserved(Connection::AnotherVersion, how)
     }
 
     /// The footer says another build runs for as long as it does, and the

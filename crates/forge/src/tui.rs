@@ -650,7 +650,7 @@ async fn stay_connected(
         // What to say once this connection is over: forged gone, unless it
         // answered and refused to serve a factory here.
         let over = match connected {
-            Err(_) => vec![Msg::Disconnected],
+            Err(e) => vec![out_of_reach(&e)],
             Ok(mut c) => {
                 let mut notes = c.notifications();
                 let since = session.last_seq.load(Ordering::Relaxed);
@@ -722,6 +722,18 @@ async fn stay_connected(
     }
 }
 
+/// What the TUI is told when connecting again failed with `e`: forged is
+/// gone, unless one of a version this TUI doesn't speak answered, as after
+/// an upgrade with the TUI open. That one stays, so waiting won't help.
+fn out_of_reach(e: &anyhow::Error) -> Msg {
+    let refused = e.downcast_ref::<forge::ClientError>();
+    if refused.is_some_and(forge::ClientError::is_another_version) {
+        Msg::AnotherVersion
+    } else {
+        Msg::Disconnected
+    }
+}
+
 /// What the TUI is told when subscribing failed with `e`: forged refusing
 /// is forged up but serving no factory here ([`unserved`]), not an outage;
 /// anything else is forged gone.
@@ -751,6 +763,21 @@ async fn unserved(why: String, status: Option<&DaemonStatus>) -> Msg {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An upgrade with the TUI open: forged runs, and won't be heard from.
+    #[test]
+    fn a_forged_of_another_version_isnt_one_thats_off() {
+        let refused = |code| {
+            let e = forge_proto::RpcError::new(code, "protocol 17 isn't supported");
+            out_of_reach(&forge::ClientError::Rpc(e).into())
+        };
+        let another = refused(forge_proto::code::VERSION_MISMATCH);
+        assert!(matches!(another, Msg::AnotherVersion));
+        let other = refused(forge_proto::code::FORBIDDEN);
+        assert!(matches!(other, Msg::Disconnected));
+        let gone = forge::ClientError::Closed.into();
+        assert!(matches!(out_of_reach(&gone), Msg::Disconnected));
+    }
 
     /// forged refusing to subscribe is no factory yet only when its status
     /// lists none; else its reason is shown.
