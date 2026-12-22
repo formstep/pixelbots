@@ -133,7 +133,7 @@ Channels are in both: that `#reviews` exists is shared, and what's said in it is
 
 Version 1.0 isn't out, and there's no download yet, so you build it yourself. Everything above is
 built and tested. Tests can't reach two parts, tried by hand on one Mac instead: the real Keychain,
-and Forge coming back by itself after a crash. That it's back after a login nobody has watched yet.
+and Forge coming back by itself after a crash. Nobody has watched it start at a login yet.
 Some of it rests on decisions made for 0.x only, so details may still change;
 [PROGRESS.md](docs/PROGRESS.md) says which.
 
@@ -199,7 +199,7 @@ board, automations, connections, and what to do when something goes wrong.
 | `forge card list` | the board |
 | `forge git restore 3` | go back to snapshot 3 (`forge git snapshots` lists them) |
 | `forge automation list` | what starts by itself on this Mac |
-| `forge secret set` | give a bot's commands a key |
+| `forge secret set STRIPE_TEST_KEY` | give a key to the bot's commands that may use it |
 | `forge doctor` | what to fix in your setup |
 
 `forge --help` lists the rest.
