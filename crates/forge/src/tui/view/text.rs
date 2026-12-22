@@ -71,12 +71,19 @@ pub(super) fn wrap(text: &str, width: usize) -> Vec<String> {
         let (mut line, mut used) = (String::new(), 0);
         for word in paragraph.split(' ') {
             let space = usize::from(!line.is_empty());
-            if space > 0 && used + space + wide(word) > width {
+            let whole = wide(word);
+            if space > 0 && used + space + whole > width {
                 out.push(std::mem::take(&mut line));
                 used = 0;
             } else if space > 0 {
                 line.push(' ');
                 used += space;
+            }
+            // Nearly every word fits what's left of its row.
+            if used + whole <= width {
+                line.push_str(word);
+                used += whole;
+                continue;
             }
             for (piece, w) in drawn(word) {
                 if used + w > width && !line.is_empty() {
