@@ -144,6 +144,8 @@ impl Store {
                 | OpenFlags::SQLITE_OPEN_CREATE
                 | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )?;
+        // Before anything is set: a newer Forge's database stays as it is.
+        migrations::version(&conn)?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
@@ -347,6 +349,66 @@ mod tests {
             .unwrap()
             .0;
         assert_eq!(next, 2, "the refused parts' numbers are taken back");
+    }
+
+    /// A factory's `forge.db` once a newer Forge has upgraded it: this
+    /// build's, one schema on, in the journal mode it left it in.
+    fn upgraded_by_a_newer_forge(path: &Path, journal_mode: &str) {
+        let mut conn = Connection::open(path).unwrap();
+        migrations::migrate(&mut conn, &backups::folder(path)).unwrap();
+        conn.pragma_update(None, "user_version", SCHEMA_VERSION + 1)
+            .unwrap();
+        conn.pragma_update(None, "journal_mode", journal_mode)
+            .unwrap();
+    }
+
+    /// Going back to an older Forge loses nothing: it says the database is
+    /// a newer one's and changes no byte of it.
+    #[test]
+    fn a_newer_forges_database_is_refused_and_left_as_it_is() {
+        // As Forge leaves it today, and as a Forge to come might.
+        for journal_mode in ["WAL", "DELETE"] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("forge.db");
+            upgraded_by_a_newer_forge(&path, journal_mode);
+            let before = std::fs::read(&path).unwrap();
+            let refused = Store::open(&path).unwrap_err();
+            assert!(
+                matches!(refused, StoreError::Newer { found, ours }
+                    if (found, ours) == (SCHEMA_VERSION + 1, SCHEMA_VERSION)),
+                "{refused:?}"
+            );
+            let after = std::fs::read(&path).unwrap();
+            assert!(after == before, "{journal_mode}: it was written to");
+            assert!(!dir.path().join("backups").exists(), "nothing to back up");
+        }
+    }
+
+    /// A file that isn't a database (a download cut short, the wrong file
+    /// put back from a backup) is an error to show, and stays as it is for
+    /// whoever looks into it.
+    #[test]
+    fn a_file_that_isnt_a_database_is_refused_and_left_as_it_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("forge.db");
+        let not_one = "not a database, whatever its name says\n".repeat(200);
+        std::fs::write(&path, &not_one).unwrap();
+        let refused = Store::open(&path).unwrap_err().to_string();
+        assert!(refused.contains("file is not a database"), "{refused}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), not_one);
+        assert!(!dir.path().join("backups").exists(), "nothing to back up");
+    }
+
+    /// Half a database, as a full disk or a copy cut short leaves it.
+    #[test]
+    fn a_database_cut_short_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("forge.db");
+        upgraded_by_a_newer_forge(&path, "DELETE");
+        let whole = std::fs::read(&path).unwrap();
+        std::fs::write(&path, &whole[..whole.len() / 2]).unwrap();
+        let refused = Store::open(&path).unwrap_err();
+        assert!(matches!(refused, StoreError::Sqlite(_)), "{refused:?}");
     }
 
     #[tokio::test]
