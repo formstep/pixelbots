@@ -392,28 +392,36 @@ async fn the_refspecs_and_tag_options_in_your_config() {
 #[test]
 fn drivers_are_made_harmless() {
     assert_eq!(
-        disarm("filter.lfs.process"),
+        disarm("filter.lfs.process", "a program"),
         [
             ("filter.lfs.process".to_string(), String::new()),
             ("filter.lfs.required".to_string(), "false".to_string())
         ]
     );
     assert_eq!(
-        disarm("diff.word.textconv"),
+        disarm("diff.word.textconv", "a program"),
         [("diff.word.textconv".to_string(), "cat".to_string())]
     );
     assert_eq!(
-        disarm("merge.ours.driver"),
+        disarm("merge.ours.driver", "a program"),
         [("merge.ours.driver".to_string(), "false".to_string())]
     );
     assert_eq!(
-        disarm("diff.x.command"),
+        disarm("diff.x.command", "a program"),
         [("diff.x.command".to_string(), String::new())]
     );
     assert_eq!(
-        disarm("hook.lint.command"),
+        disarm("hook.lint.command", "a program"),
         [("hook.lint.enabled".to_string(), "false".to_string())]
     );
+    let update = "submodule.s.update";
+    assert_eq!(
+        disarm(update, "!a program"),
+        [(update.to_string(), "none".to_string())]
+    );
+    for own in ["checkout", "rebase", "merge", "none", ""] {
+        assert_eq!(disarm(update, own), [], "{own}");
+    }
 }
 
 /// A diff is read whole up to the most asked, and not past it; a program

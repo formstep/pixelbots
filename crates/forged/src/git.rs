@@ -103,11 +103,12 @@ const REFUSED: &str = "refused-by-forge";
 /// The config keys, named for a driver, a remote or refs, that Forge
 /// makes harmless when a config sets them: the programs of a diff, filter
 /// or merge driver or of the other end of a fetch or push, the program a
-/// remote names in place of a transport (`vcs`), a remote's pruning, and
-/// how soon `gc` and `maintenance` expire reflog entries, for
-/// all refs or those a pattern matches (`gc.<pattern>.reflogExpire`). git
+/// remote names in place of a transport (`vcs`), a remote's pruning, how
+/// soon `gc` and `maintenance` expire reflog entries, for
+/// all refs or those a pattern matches (`gc.<pattern>.reflogExpire`), and
+/// how a submodule is updated, which may be a command. git
 /// lists a key with its last part in lowercase.
-const DISARMED: &str = r"^((diff|filter|merge)\..+\.(command|textconv|clean|smudge|process|driver)|remote\..+\.(uploadpack|receivepack|prune|prunetags|vcs)|gc\.(.+\.)?(reflogexpire|reflogexpireunreachable)|hook\..+\.command)$";
+const DISARMED: &str = r"^((diff|filter|merge)\..+\.(command|textconv|clean|smudge|process|driver)|remote\..+\.(uploadpack|receivepack|prune|prunetags|vcs)|gc\.(.+\.)?(reflogexpire|reflogexpireunreachable)|hook\..+\.command|submodule\..+\.update)$";
 
 /// The transports git may use to reach another repository: the ones it
 /// speaks itself to a server. For any other name, in an address
@@ -172,8 +173,13 @@ pub async fn safe_env(cwd: &Path, env: &[(String, String)], hooks: Hooks) -> Vec
             String::new()
         }
     };
-    for (key, _) in set.iter().flatten() {
+    let set = set.unwrap_or_default();
+    for (i, (key, value)) in set.iter().enumerate() {
         if key.starts_with("protocol.") || key.starts_with("url.") {
+            continue;
+        }
+        // git goes by the last value of a key.
+        if set[i + 1..].iter().any(|(later, _)| later == key) {
             continue;
         }
         // A hook a config names (`hook.<name>.command`) is a hook: it runs
@@ -181,7 +187,7 @@ pub async fn safe_env(cwd: &Path, env: &[(String, String)], hooks: Hooks) -> Vec
         if key.starts_with("hook.") && hooks != Hooks::Off {
             continue;
         }
-        config.extend(disarm(key));
+        config.extend(disarm(key, value));
     }
     out.push(("GIT_CONFIG_COUNT".into(), config.len().to_string()));
     for (i, (key, value)) in config.into_iter().enumerate() {
@@ -261,13 +267,15 @@ fn rewritten_into<'a>(set: &'a [(String, String)], name: &str) -> Option<&'a str
     })
 }
 
-/// What makes one key harmless: filters and external diffs do nothing, a
+/// What makes one key, set to `value`, harmless: filters and external diffs do nothing, a
 /// textconv shows the file as it is, a merge driver always conflicts, a
 /// remote's other end is git's own and its program one git refuses, a
-/// remote prunes only when told to, and reflog entries never expire. Not git's defaults (90 days, 30 for
+/// remote prunes only when told to, a submodule a command would update is
+/// left as it is (one git updates itself stays so), and reflog entries
+/// never expire. Not git's defaults (90 days, 30 for
 /// commits the ref no longer reaches, never for `refs/stash`): a pattern
 /// may match the stash, and a config may keep entries longer.
-fn disarm(key: &str) -> Vec<(String, String)> {
+fn disarm(key: &str, value: &str) -> Vec<(String, String)> {
     let Some((driver, setting)) = key.rsplit_once('.') else {
         return Vec::new();
     };
@@ -286,6 +294,8 @@ fn disarm(key: &str) -> Vec<(String, String)> {
         "uploadpack" => vec![(key.to_string(), "git-upload-pack".into())],
         "receivepack" => vec![(key.to_string(), "git-receive-pack".into())],
         "vcs" => vec![(key.to_string(), REFUSED.into())],
+        "update" if value.starts_with('!') => vec![(key.to_string(), "none".into())],
+        "update" => Vec::new(),
         _ => vec![(key.to_string(), String::new())],
     }
 }
