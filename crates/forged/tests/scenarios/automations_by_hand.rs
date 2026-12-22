@@ -1,9 +1,7 @@
 //! Automations you switch off, pause or start yourself (spec §9.1).
 
-use crate::automations::{
-    MANY_LOOKS, REVIEW, commit, name_host, project, runs, seen, started, with,
-};
-use crate::harness::{self, Daemon, MAC, history, next_event};
+use crate::automations::{MANY_LOOKS, REVIEW, commit, name_host, project, seen, started, with};
+use crate::harness::{self, Daemon, MAC, history, next_event, runs};
 use forge::Client;
 use forge_llm::FakeTurn;
 use forge_proto::{

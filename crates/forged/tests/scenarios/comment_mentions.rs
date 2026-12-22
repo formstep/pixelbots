@@ -4,13 +4,13 @@
 //! nothing and waits for you, as its message would. `@all` in a comment asks
 //! nobody (a card has no channel); a bot never asks itself.
 
-use crate::harness::{Daemon, bot_toml, event, next_ask_of, post, resolve, run_to_end};
+use crate::harness::{Daemon, approvals, bot_toml, event, next_ask_of, post, resolve, run_to_end};
 use forge::Client;
 use forge_llm::FakeTurn;
 use forge_proto::{
-    ApprovalInfo, ApprovalKind, ApprovalListParams, ApprovalStatus, Ask, CardInfo, CommentResult,
-    DiffKind, GrantScope, MentionAsk, MessageInfo, Notification, PostPreview, RunListParams,
-    RunStartAsk, RunSummary, SkillChangeAsk, Trust, code, method,
+    ApprovalKind, ApprovalStatus, Ask, CardInfo, CommentResult, DiffKind, GrantScope, MentionAsk,
+    MessageInfo, Notification, PostPreview, RunListParams, RunStartAsk, RunSummary, SkillChangeAsk,
+    Trust, code, method,
 };
 use serde_json::{Value, json};
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -78,18 +78,6 @@ async fn preview(client: &Client, number: u64, text: &str) -> PostPreview {
 async fn your_comment(client: &Client, number: u64, text: &str) -> CommentResult {
     let params = json!({ "number": number, "text": text });
     call(client, method::CARD_COMMENT, params).await
-}
-
-async fn approvals(client: &Client) -> Vec<ApprovalInfo> {
-    let params = ApprovalListParams {
-        factory: None,
-        all: false,
-        limit: 100,
-    };
-    client
-        .call(method::APPROVAL_LIST, params)
-        .await
-        .expect("approval.list")
 }
 
 /// The requests for work waiting on you, oldest first.

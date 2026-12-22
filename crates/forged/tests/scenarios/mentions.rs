@@ -2,12 +2,12 @@
 //! puts what it said in Waiting, once per run, and starts nothing; your
 //! handle is yours to set on this Mac, and a bot's session can't.
 
-use crate::harness::{Daemon, bot_toml, event, history, post, reload, resolve, run_detail};
+use crate::harness::{Daemon, bot_toml, event, history, post, reload, resolve, run_detail, runs};
 use forge::Client;
 use forge_llm::FakeTurn;
 use forge_proto::{
     ApprovalInfo, ApprovalListParams, ApprovalStatus, Ask, GrantScope, MeInfo, MeSetParams,
-    MentionAsk, RpcError, RunSummary, code, method,
+    MentionAsk, RpcError, code, method,
 };
 use serde_json::json;
 
@@ -70,19 +70,6 @@ async fn set(client: &Client, handle: Option<&str>) -> Result<MeInfo, RpcError> 
 async fn handle(client: &Client) -> Option<String> {
     let me: MeInfo = client.call(method::ME_GET, ()).await.expect("me.get");
     me.handle
-}
-
-async fn runs(client: &Client) -> Vec<RunSummary> {
-    client
-        .call(
-            method::RUN_LIST,
-            forge_proto::RunListParams {
-                factory: None,
-                limit: 100,
-            },
-        )
-        .await
-        .expect("run.list")
 }
 
 /// Post `text` in `#all` and wait for its run to end as completed.

@@ -3,15 +3,15 @@
 //! like a file action; what can't be written is refused before any ask.
 
 use crate::harness::{
-    Daemon, bot_toml, event, events, last_results, next_ask, permission, post, resolve, run_to_end,
-    stored_asks,
+    Daemon, all_approvals, approvals, bot_toml, event, events, last_results, next_ask, permission,
+    post, resolve, run_to_end, stored_asks,
 };
 use forge::client::Client;
 use forge_llm::FakeTurn;
 use forge_proto::{
-    Actor, ApprovalInfo, ApprovalKind, ApprovalListParams, ApprovalNotice, ApprovalParams,
-    AskTarget, BoardInfo, CardColumn, CardDetail, CardInfo, CardPriority, GrantScope, Keep,
-    MessageInfo, Trust, code, method,
+    Actor, ApprovalInfo, ApprovalKind, ApprovalNotice, ApprovalParams, AskTarget, BoardInfo,
+    CardColumn, CardDetail, CardInfo, CardPriority, GrantScope, Keep, MessageInfo, Trust, code,
+    method,
 };
 use serde_json::{Value, json};
 use std::path::Path;
@@ -141,20 +141,6 @@ async fn decisions(client: &Client) -> Vec<(String, String, Value)> {
         .collect()
 }
 
-async fn approvals(client: &Client, all: bool) -> Vec<ApprovalInfo> {
-    client
-        .call(
-            method::APPROVAL_LIST,
-            ApprovalListParams {
-                factory: None,
-                all,
-                limit: 50,
-            },
-        )
-        .await
-        .expect("approval.list")
-}
-
 async fn approval(client: &Client, id: u64) -> ApprovalInfo {
     client
         .call(method::APPROVAL_GET, ApprovalParams { factory: None, id })
@@ -278,10 +264,7 @@ async fn a_bot_makes_a_card_and_comments_as_itself_on_its_runs_board() {
             ("board.comment".into(), "allow".into(), json!("bot")),
         ]
     );
-    assert!(
-        approvals(&client, true).await.is_empty(),
-        "nothing was asked"
-    );
+    assert!(all_approvals(&client).await.is_empty(), "nothing was asked");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -414,10 +397,7 @@ async fn a_board_call_that_cant_be_written_is_refused_before_any_ask() {
     for (result, told) in results.iter().zip(told) {
         assert!(result.starts_with(told), "{result}");
     }
-    assert!(
-        approvals(&client, true).await.is_empty(),
-        "nothing was asked"
-    );
+    assert!(all_approvals(&client).await.is_empty(), "nothing was asked");
     assert_eq!(board(&client).await, [(1, Actor::You)], "no card was made");
     assert!(
         comments(&client, 1).await.is_empty(),
@@ -463,7 +443,7 @@ async fn a_never_from_the_bot_or_a_policy_refuses_and_hides_the_tool() {
         ]
     );
     assert!(
-        approvals(&client, true).await.is_empty(),
+        all_approvals(&client).await.is_empty(),
         "a `never` isn't asked"
     );
     assert_eq!(board(&client).await, [(1, Actor::You)]);
@@ -622,7 +602,7 @@ async fn a_policy_ask_caps_a_board_rule_and_a_team_answer_proposes_it() {
         ],
         "the team answer allows the rest of the run"
     );
-    let open = approvals(&client, false).await;
+    let open = approvals(&client).await;
     let [proposal] = open.as_slice() else {
         panic!("one proposal: {open:?}");
     };

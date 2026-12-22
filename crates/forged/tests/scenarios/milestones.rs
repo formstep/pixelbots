@@ -2,13 +2,14 @@
 //! through the client.
 
 use crate::harness::{
-    Daemon, bot_toml, command, git, next_ask_of, run_answering, run_to_end, tool_results, trust,
+    Daemon, all_approvals, bot_toml, command, git, next_ask_of, run_answering, run_to_end,
+    tool_results, trust,
 };
 use forge_llm::FakeTurn;
 use forge_proto::{
-    ApprovalInfo, ApprovalKind, ApprovalListParams, Ask, FactoryParams, FactorySummary,
-    GitRestoreParams, GitSnapshotsParams, GrantScope, HistoryParams, MessageInfo, RestoreResult,
-    SecretSetParams, SnapshotInfo, SnapshotKind, method,
+    ApprovalKind, Ask, FactoryParams, FactorySummary, GitRestoreParams, GitSnapshotsParams,
+    GrantScope, HistoryParams, MessageInfo, RestoreResult, SecretSetParams, SnapshotInfo,
+    SnapshotKind, method,
 };
 use serde_json::json;
 use std::os::unix::fs::PermissionsExt;
@@ -36,20 +37,6 @@ fn read(path: &Path) -> String {
 /// The tool results of the model request `n`, in order.
 fn results(d: &Daemon, n: usize) -> Vec<String> {
     tool_results(&d.fake.requests()[n].messages)
-}
-
-async fn approvals(client: &forge::Client) -> Vec<ApprovalInfo> {
-    client
-        .call(
-            method::APPROVAL_LIST,
-            ApprovalListParams {
-                factory: None,
-                all: true,
-                limit: 100,
-            },
-        )
-        .await
-        .expect("approval.list")
 }
 
 /// The daemon for M1: developer may read and write files and use git;
@@ -128,7 +115,7 @@ async fn m1_bots_change_code_safely() {
     )
     .await;
     assert_eq!(read(&root.join("src/lib.rs")), FIXED);
-    let asks: Vec<Vec<String>> = approvals(&client)
+    let asks: Vec<Vec<String>> = all_approvals(&client)
         .await
         .into_iter()
         .rev()

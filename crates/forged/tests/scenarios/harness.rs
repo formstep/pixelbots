@@ -7,10 +7,11 @@ use forge::Client;
 use forge_core::{Clock, SystemClock};
 use forge_llm::{ChatMessage, FakeProvider, FakeTurn, Role};
 use forge_proto::{
-    ApprovalInfo, ApprovalKind, ApprovalNotice, ApprovalParams, ApprovalResolveParams,
-    EventQueryParams, EventRecord, GrantScope, HistoryParams, MessageInfo, Notification,
-    PathParams, PostParams, PostResult, ProjectInfo, ProjectLinkParams, RunDetail, RunParams,
-    SubscribeParams, SubscribeResult, method, notify,
+    ApprovalInfo, ApprovalKind, ApprovalListParams, ApprovalNotice, ApprovalParams,
+    ApprovalResolveParams, EventQueryParams, EventRecord, GrantScope, HistoryParams, MessageInfo,
+    Notification, PathParams, PostParams, PostResult, ProjectInfo, ProjectLinkParams, RpcError,
+    RunDetail, RunListParams, RunParams, RunSummary, SubscribeParams, SubscribeResult, method,
+    notify,
 };
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -408,6 +409,49 @@ pub async fn history(client: &Client, channel: &str) -> Vec<MessageInfo> {
         )
         .await
         .expect("channel.history")
+}
+
+/// The asks that wait for your answer, newest first.
+pub async fn approvals(client: &Client) -> Vec<ApprovalInfo> {
+    let params = ApprovalListParams {
+        factory: None,
+        all: false,
+        limit: 100,
+    };
+    let listed = client.call(method::APPROVAL_LIST, params).await;
+    listed.expect("approval.list")
+}
+
+/// Every ask, answered or waiting, newest first.
+pub async fn all_approvals(client: &Client) -> Vec<ApprovalInfo> {
+    let params = ApprovalListParams {
+        factory: None,
+        all: true,
+        limit: 100,
+    };
+    let listed = client.call(method::APPROVAL_LIST, params).await;
+    listed.expect("approval.list")
+}
+
+/// The runs, newest first.
+pub async fn runs(client: &Client) -> Vec<RunSummary> {
+    let params = RunListParams {
+        factory: None,
+        limit: 100,
+    };
+    client
+        .call(method::RUN_LIST, params)
+        .await
+        .expect("run.list")
+}
+
+/// Why forged refused a call: any other failure isn't one a scenario
+/// expects.
+pub fn rpc(e: forge::ClientError) -> RpcError {
+    match e {
+        forge::ClientError::Rpc(refused) => refused,
+        other => panic!("forged didn't answer the call: {other}"),
+    }
 }
 
 /// What Forge's notices in `channel` say about approvals, oldest first, as

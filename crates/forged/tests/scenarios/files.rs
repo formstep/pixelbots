@@ -3,7 +3,7 @@
 //! shown without secrets. A file is shown only if it's a small text file
 //! inside the factory.
 
-use crate::harness::{Daemon, git, reload, run_to_end};
+use crate::harness::{Daemon, git, reload, rpc, run_to_end};
 use forge::Client;
 use forge_core::files::{ArtifactKind as Kind, Origin};
 use forge_llm::FakeTurn;
@@ -40,13 +40,6 @@ async fn pin(client: &Client, id: u64, pinned: bool) -> Result<ArtifactInfo, Rpc
         )
         .await
         .map_err(rpc)
-}
-
-fn rpc(e: forge::ClientError) -> RpcError {
-    match e {
-        forge::ClientError::Rpc(rpc) => rpc,
-        other => panic!("the call failed: {other}"),
-    }
 }
 
 fn by_path<'a>(listed: &'a [ArtifactInfo], path: &str) -> &'a ArtifactInfo {

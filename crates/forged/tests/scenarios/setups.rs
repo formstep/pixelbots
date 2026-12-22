@@ -4,8 +4,8 @@
 //! (`finish_setup`) or you put it off; then its chat is told which is next,
 //! and nothing starts it.
 
-use crate::harness::{Daemon, event, history, next_ask, next_event, post};
-use crate::installing::{install, preview, repository, rpc};
+use crate::harness::{Daemon, event, history, next_ask, next_event, post, rpc, runs};
+use crate::installing::{install, preview, repository};
 use forge_llm::FakeTurn;
 use forge_proto::{
     FactoryParams, RunParams, RunSummary, SetupInfo, SetupLaterParams, SetupList, SetupListParams,
@@ -111,13 +111,6 @@ async fn notice(
         e.kind == "message.posted" && e.subject == channel && e.data["author_kind"] == "forge"
     })
     .await;
-}
-
-async fn runs(client: &forge::Client) -> Vec<RunSummary> {
-    client
-        .call(method::RUN_LIST, json!({ "limit": 50 }))
-        .await
-        .expect("run.list")
 }
 
 /// What Forge said in `bot`'s chat.

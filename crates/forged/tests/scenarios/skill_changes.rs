@@ -7,14 +7,14 @@
 //! version it was made to.
 
 use crate::harness::{
-    Daemon, approval_notices, bot_toml, command, event, last_results, next_ask, post, resolve,
-    run_to_end, tool_results,
+    Daemon, all_approvals, approval_notices, approvals, bot_toml, command, event, last_results,
+    next_ask, post, resolve, rpc, run_to_end, tool_results,
 };
 use forge::Client;
 use forge_llm::FakeTurn;
 use forge_proto::{
-    ApprovalInfo, ApprovalListParams, ApprovalNotice, ApprovalParams, ApprovalStatus, Ask,
-    DiffKind, GrantScope, ProposalEditParams, ProposalText, RpcError, SkillChangeAsk, code, method,
+    ApprovalInfo, ApprovalNotice, ApprovalParams, ApprovalStatus, Ask, DiffKind, GrantScope,
+    ProposalEditParams, ProposalText, RpcError, SkillChangeAsk, code, method,
 };
 use serde_json::json;
 use std::path::PathBuf;
@@ -64,23 +64,9 @@ fn on_disk(d: &Daemon) -> String {
     std::fs::read_to_string(skill_md(d)).expect("SKILL.md")
 }
 
-async fn approvals(client: &Client, all: bool) -> Vec<ApprovalInfo> {
-    client
-        .call(
-            method::APPROVAL_LIST,
-            ApprovalListParams {
-                factory: None,
-                all,
-                limit: 100,
-            },
-        )
-        .await
-        .expect("approval.list")
-}
-
 /// The skill changes waiting on you.
 async fn waiting(client: &Client) -> Vec<(u64, SkillChangeAsk)> {
-    approvals(client, false)
+    approvals(client)
         .await
         .into_iter()
         .filter_map(|a| match a.ask {
@@ -126,13 +112,6 @@ async fn edit(client: &Client, id: u64, content: &str) -> Result<ApprovalInfo, R
         )
         .await
         .map_err(rpc)
-}
-
-fn rpc(e: forge::ClientError) -> RpcError {
-    match e {
-        forge::ClientError::Rpc(rpc) => rpc,
-        other => panic!("the call failed: {other}"),
-    }
 }
 
 fn refused(e: &RpcError, code: i64, says: &str) {
@@ -303,7 +282,7 @@ async fn your_edit_replaces_the_text_and_rejecting_changes_nothing() {
         "already rejected",
     );
     assert_eq!(on_disk(&d), MINE);
-    let all = approvals(&client, true).await;
+    let all = all_approvals(&client).await;
     assert_eq!(
         all.iter()
             .filter(|a| matches!(a.ask, Ask::SkillChange(_)))

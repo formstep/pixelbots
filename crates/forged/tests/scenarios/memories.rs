@@ -5,7 +5,7 @@
 //! given one is tainted. None holds a secret; a bot keeps at most 500.
 
 use crate::harness::{
-    Daemon, command, event, last_results, next_ask, post, resolve, run_to_end, tool_results,
+    Daemon, command, event, last_results, next_ask, post, resolve, rpc, run_to_end, tool_results,
 };
 use forge::Client;
 use forge_core::memory::MAX_PER_BOT;
@@ -87,13 +87,6 @@ async fn delete(client: &Client, id: i64) -> Result<MemoryInfo, RpcError> {
         .call(method::MEMORY_DELETE, MemoryParams { factory: None, id })
         .await
         .map_err(rpc)
-}
-
-fn rpc(e: forge::ClientError) -> RpcError {
-    match e {
-        forge::ClientError::Rpc(rpc) => rpc,
-        other => panic!("the call failed: {other}"),
-    }
 }
 
 fn refused(e: &RpcError, code: i64, says: &str) {

@@ -110,7 +110,7 @@ async fn a_step_s_commit_leads_on_from_its_run() {
         .await
         .expect("it starts");
     let review = automations::started(&client, &mut notes, "po-review").await;
-    let all = automations::runs(&client).await;
+    let all = crate::harness::runs(&client).await;
     let step = all
         .iter()
         .find(|r| r.bot == "developer")
