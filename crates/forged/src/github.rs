@@ -17,6 +17,7 @@ use answer::{Answer, MAX_PAGES};
 use forge_core::github::Repo;
 use jiff::Timestamp;
 use serde::Deserialize;
+use serde::de::DeserializeOwned;
 use serde_json::json;
 use std::time::Duration;
 
@@ -24,6 +25,8 @@ use std::time::Duration;
 const REQUEST_LIMIT: Duration = Duration::from_secs(30);
 /// What a listing asks for at once, GitHub's most.
 const PER_PAGE: u32 = 100;
+/// The most one listing holds: there may be more that Forge didn't read.
+const MOST_LISTED: usize = (MAX_PAGES * PER_PAGE) as usize;
 
 /// How often a repository's pull requests are looked at: what GitHub
 /// answers with "nothing changed" doesn't count against its limit.
@@ -245,11 +248,21 @@ impl Github {
 
     /// The reviews of pull request `number`, in the order they were given.
     pub async fn reviews(&self, repo: &Repo, number: u64) -> Result<Vec<Review>, GithubError> {
+        let path = format!("/repos/{repo}/pulls/{number}/reviews");
+        self.pages(&path, |page: Vec<Review>| page).await
+    }
+
+    /// What GitHub lists at `path`, page after page up to [`MAX_PAGES`],
+    /// the items of each answer taken out of it by `items`.
+    async fn pages<P: DeserializeOwned, T>(
+        &self,
+        path: &str,
+        items: impl Fn(P) -> Vec<T>,
+    ) -> Result<Vec<T>, GithubError> {
         let mut all = Vec::new();
         for page in 1..=MAX_PAGES {
-            let path =
-                format!("/repos/{repo}/pulls/{number}/reviews?per_page={PER_PAGE}&page={page}");
-            let listed: Vec<Review> = self.get(&path, None).await?.read()?;
+            let path = format!("{path}?per_page={PER_PAGE}&page={page}");
+            let listed = items(self.get(&path, None).await?.read()?);
             let full = listed.len() == PER_PAGE as usize;
             all.extend(listed);
             if !full {
@@ -306,7 +319,8 @@ impl Github {
     }
 
     /// The checks of commit `sha` that `base`'s protection requires, or all
-    /// of them.
+    /// of them. Two of one name, a job two workflows have or a check and a
+    /// status, count as one that passed only if both did.
     pub async fn checks(&self, repo: &Repo, base: &str, sha: &str) -> Result<Checks, GithubError> {
         #[derive(Deserialize)]
         struct Runs {
@@ -327,45 +341,67 @@ impl Github {
             context: String,
             state: String,
         }
+        /// How a check stands, the one that decides last.
+        #[derive(PartialEq, Eq, PartialOrd, Ord)]
+        enum Stands {
+            Passed,
+            Waiting,
+            Failed,
+        }
         answer::check_sha(sha)?;
         let required = self.required(repo, base).await?;
-        let path = format!("/repos/{repo}/commits/{sha}/check-runs?per_page={PER_PAGE}");
-        let runs: Runs = self.get(&path, None).await?.read()?;
-        let path = format!("/repos/{repo}/commits/{sha}/status?per_page={PER_PAGE}");
-        let combined: Combined = self.get(&path, None).await?.read()?;
-        let each = runs.check_runs.into_iter().map(|run| {
-            let state = match (run.status.as_str(), run.conclusion.as_deref()) {
-                ("completed", Some("success" | "neutral" | "skipped")) => Some(true),
-                ("completed", _) => Some(false),
-                _ => None,
+        let commit = format!("/repos/{repo}/commits/{sha}");
+        let runs = self
+            .pages(&format!("{commit}/check-runs"), |page: Runs| {
+                page.check_runs
+            })
+            .await?;
+        let statuses = self
+            .pages(&format!("{commit}/status"), |page: Combined| page.statuses)
+            .await?;
+        // One not read may have failed.
+        if [runs.len(), statuses.len()].contains(&MOST_LISTED) {
+            return Err(GithubError::TooLong);
+        }
+        let runs = runs.into_iter().map(|run| {
+            let stands = match (run.status.as_str(), run.conclusion.as_deref()) {
+                ("completed", Some("success" | "neutral" | "skipped")) => Stands::Passed,
+                ("completed", _) => Stands::Failed,
+                _ => Stands::Waiting,
             };
-            (run.name, state)
+            (run.name, stands)
         });
-        let each = each.chain(combined.statuses.into_iter().map(|status| {
-            let state = match status.state.as_str() {
-                "success" => Some(true),
-                "pending" => None,
-                _ => Some(false),
+        let statuses = statuses.into_iter().map(|status| {
+            let stands = match status.state.as_str() {
+                "success" => Stands::Passed,
+                "pending" => Stands::Waiting,
+                _ => Stands::Failed,
             };
-            (status.context, state)
-        }));
-        let mut checks = Checks::default();
-        let mut found: Vec<String> = Vec::new();
-        for (name, state) in each {
-            if required.as_ref().is_some_and(|r| !r.contains(&name)) || found.contains(&name) {
+            (status.context, stands)
+        });
+        let mut found: Vec<(String, Stands)> = Vec::new();
+        for (name, stands) in runs.chain(statuses) {
+            if required.as_ref().is_some_and(|r| !r.contains(&name)) {
                 continue;
             }
-            found.push(name.clone());
-            match state {
-                None => checks.waiting.push(name),
-                Some(false) => checks.failed.push(name),
-                Some(true) => checks.passed.push(name),
+            match found.iter_mut().find(|(seen, _)| *seen == name) {
+                Some((_, other)) if *other < stands => *other = stands,
+                Some(_) => {}
+                None => found.push((name, stands)),
             }
         }
         // A required check that hasn't started is waited for too.
         for name in required.into_iter().flatten() {
-            if !found.contains(&name) {
-                checks.waiting.push(name);
+            if !found.iter().any(|(seen, _)| *seen == name) {
+                found.push((name, Stands::Waiting));
+            }
+        }
+        let mut checks = Checks::default();
+        for (name, stands) in found {
+            match stands {
+                Stands::Passed => checks.passed.push(name),
+                Stands::Waiting => checks.waiting.push(name),
+                Stands::Failed => checks.failed.push(name),
             }
         }
         Ok(checks)
