@@ -790,7 +790,9 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   `draft/m6`, not in `main`). Fable agents and then Opus ones read it area by area, others that
   wrote none of it reviewed the result, and `git log 8d53e2b..draft/m6` says what was fixed and why.
   Each commit that touches the code that limits bots ends its subject in `[limits]`
-  (`git log --grep='\[limits\]' 8d53e2b..draft/m6`). Nothing that was refused is allowed now.
+  (`git log --grep='\[limits\]' 8d53e2b..draft/m6`), and four more say how a factory's files are
+  written and trusted: `50596de7`, `49437add`, `17f02233` and `5e56fcdd`. Nothing that was refused
+  is allowed now.
   What's new there, and the spec doesn't say yet:
   - No config of a repository, a submodule or a worktree has git start a program for a bot. Where
     git goes by such a key whatever Forge sets, the command is refused: a rebase, cherry-pick,
@@ -833,6 +835,11 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     and say which one failed? (Proposed: yes.)
   - **Your own settings files** (`local.toml`, `me.toml`, `daemon.toml`) aren't synced to the disk
     when they're written; a power cut at that moment could leave one empty. (Proposed: sync them.)
+  - **A `claude` that stops saying anything halfway** keeps its run going until you stop it; only one
+    that never says a first word is told to you. Tell you after ten quiet minutes? (Proposed: yes.)
+  - **`forge` is built with some optimization in development**: its tests take 5 s instead of 34 s,
+    and after an edit one test starts up to 2.5 s later. (Proposed: keep it; it's one block in
+    `Cargo.toml`.)
   - **A new migration** could index `runs(workflow_run)` and `runs(created_at)`, and make the log's
     text search fast (81 ms on a store of tens of thousands of events). (Proposed: wait until it's
     felt.)
