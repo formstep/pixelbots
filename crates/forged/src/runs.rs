@@ -508,7 +508,12 @@ async fn drive(
                 if let Some(n) = step {
                     steps::finish(tx, &run_id, n, StepStatus::Failed, Some("stopped"))?;
                 }
-                runs::set_status(tx, &run_id, stopped_status(kind), None, None)
+                // One that waited when you cancelled it is cancelled already.
+                let ended = |run: Run| run.status.is_terminal();
+                if runs::get(tx.conn(), &run_id)?.is_some_and(ended) {
+                    return Ok(());
+                }
+                runs::set_status(tx, &run_id, stopped_status(kind), None, None).map(drop)
             })
             .await?;
             tracing::info!(run = run.number, ?kind, "run stopped");

@@ -33,6 +33,8 @@ pub struct Daemon {
     socket: PathBuf,
     /// Settings for the fake `claude`, taken at the next (re)start.
     pub session_env: Vec<(String, String)>,
+    /// How long a session may say nothing, from the next (re)start.
+    pub starts_within: Duration,
     /// Run bots in the real Claude Code with your login environment, from
     /// the next (re)start: only for tests you opt in to.
     pub real_claude: bool,
@@ -130,6 +132,7 @@ impl Daemon {
             factory,
             fake,
             session_env: Vec::new(),
+            starts_within: WAIT,
             real_claude: false,
             mac: MAC.into(),
             clock: Arc::default(),
@@ -168,6 +171,7 @@ impl Daemon {
                     .into_iter()
                     .chain(self.session_env.iter().cloned())
                     .collect(),
+                starts_within: self.starts_within,
                 login_env: Some(login_env(self.home.path())),
                 // Pages "from outside" are served here.
                 browser: forged::BrowserConfig {

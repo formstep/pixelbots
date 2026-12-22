@@ -28,6 +28,9 @@ pub struct DaemonConfig {
     /// forged's own binary, which serves Forge's tools to a session as
     /// `forged mcp`.
     pub bridge: PathBuf,
+    /// How long a session may say nothing after it's started before you're
+    /// told, and its run waits for it.
+    pub starts_within: Duration,
     /// Variables every session gets on top of your login environment (the
     /// fake `claude`'s settings in tests).
     pub session_env: Vec<(String, String)>,
@@ -51,6 +54,9 @@ pub struct DaemonConfig {
     pub log: Option<PathBuf>,
 }
 
+/// Claude Code takes about three seconds to its first tool call.
+const STARTS_WITHIN: Duration = Duration::from_secs(60);
+
 impl DaemonConfig {
     /// A daemon keeping its files in `data_dir`, with its socket there.
     pub fn in_dir(data_dir: PathBuf) -> Self {
@@ -60,6 +66,7 @@ impl DaemonConfig {
             data_dir,
             claude: None,
             bridge: std::env::current_exe().unwrap_or_else(|_| "forged".into()),
+            starts_within: STARTS_WITHIN,
             session_env: Vec::new(),
             login_env: None,
             browser: crate::browser::BrowserConfig::default(),

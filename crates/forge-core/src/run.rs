@@ -29,6 +29,8 @@ str_enum!(
         Provider => "provider",
         /// For another bot's answer to its question (spec §5.5).
         Question => "question",
+        /// For Claude Code to start: it was started, and says nothing.
+        Start => "start",
     }
 );
 
@@ -97,7 +99,7 @@ str_enum!(
 impl WaitReason {
     /// Whether the wait outlives forged: your answer, or the run a
     /// question started (both kept in the store), rather than something
-    /// only a live run waits on (a provider).
+    /// only a live run waits on (a provider, its session's start).
     pub fn outlives_forged(self) -> bool {
         matches!(
             self,

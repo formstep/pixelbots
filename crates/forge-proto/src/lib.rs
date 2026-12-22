@@ -89,9 +89,11 @@ pub use workflows::{
 };
 
 /// Bumped on any incompatible change to methods, params or notifications.
-pub const PROTOCOL_VERSION: u32 = 16;
+pub const PROTOCOL_VERSION: u32 = 17;
 /// The oldest protocol this build still speaks.
 ///
+/// 17: a run may wait for Claude Code to start (wait reason `start`), which
+/// an older client can't read.
 /// 16: `workflow.*` and `template.*` are new, which an older forged doesn't
 /// serve;
 /// `card.edit` may name a card's workflow, which an older forged refuses;
@@ -135,7 +137,7 @@ pub const PROTOCOL_VERSION: u32 = 16;
 /// write on the board, which an older client can't read.
 /// 4: bots run in Claude Code: `tool.*` for their sessions, and a factory
 /// or a planned run names a model, no provider.
-pub const MIN_PROTOCOL_VERSION: u32 = 16;
+pub const MIN_PROTOCOL_VERSION: u32 = 17;
 
 /// Error codes. Negative codes are JSON-RPC's own; positive ones are Forge's.
 pub mod code {

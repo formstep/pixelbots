@@ -202,7 +202,7 @@ pub struct Session {
 impl Session {
     /// Start a session: write its MCP config where only you can read it,
     /// start `claude` in a process group of its own, and send its message.
-    pub async fn start(launch: &Launch<'_>) -> std::io::Result<Self> {
+    pub fn start(launch: &Launch<'_>) -> std::io::Result<Self> {
         std::fs::DirBuilder::new()
             .recursive(true)
             .mode(0o700)
@@ -244,13 +244,18 @@ impl Session {
         })
         .to_string()
             + "\n";
-        stdin.write_all(line.as_bytes()).await?;
         // One message per session: closing stdin lets it end after it. It
         // also keeps a held call in the foreground: Claude Code moves a long
         // MCP call to the background only while its input is open (or with
         // `CLAUDE_AUTO_BACKGROUND_TASKS`, which `env` removes), and a call
         // in the background would let the model go on without its result.
-        drop(stdin);
+        //
+        // On its own, since a long message waits for `claude` to read it,
+        // and one that's held at its start doesn't. It ends with `claude`;
+        // what goes wrong shows in how the session ends.
+        tokio::spawn(async move {
+            let _ = stdin.write_all(line.as_bytes()).await;
+        });
         let stdout = child
             .stdout
             .take()

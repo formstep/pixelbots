@@ -903,6 +903,7 @@ mod tests {
                 for (id, reason) in [
                     ("asks", WaitReason::Permission),
                     ("rate", WaitReason::Provider),
+                    ("starts", WaitReason::Start),
                 ] {
                     insert(tx, new_run(id))?;
                     set_status(tx, id, RunStatus::Running, None, None)?;
@@ -914,7 +915,7 @@ mod tests {
             .unwrap();
         let (runs, _) = store.write(10, recover_after_crash).await.unwrap();
         let ids: Vec<&str> = runs.iter().map(|r| r.id.as_str()).collect();
-        assert_eq!(ids, ["rate"], "only a live wait is cut off");
+        assert_eq!(ids, ["rate", "starts"], "only a live wait is cut off");
         let asks = store.read(|c| get(c, "asks")).await.unwrap().unwrap();
         assert_eq!(
             (asks.status, asks.wait_reason),

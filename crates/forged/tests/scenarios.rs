@@ -84,6 +84,8 @@ mod memories;
 mod mentions;
 #[path = "scenarios/milestones.rs"]
 mod milestones;
+#[path = "scenarios/not_starting.rs"]
+mod not_starting;
 #[path = "scenarios/notes.rs"]
 mod notes;
 #[path = "scenarios/planted.rs"]
