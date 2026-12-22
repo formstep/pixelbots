@@ -31,8 +31,11 @@ pub struct Run {
     pub trigger_message: Option<String>,
     pub config_snapshot: String,
     pub budget_tokens: i64,
+    /// Input the model read afresh. Runs from before the two were told
+    /// apart have what it read back from its cache in it too.
     pub tokens_in: i64,
     pub tokens_out: i64,
+    /// Input it read back from its cache.
     pub tokens_cached: i64,
     pub error: Option<String>,
     pub created_at_ms: i64,
