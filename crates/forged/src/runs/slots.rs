@@ -73,13 +73,19 @@ struct FactorySlot {
 }
 
 impl Drop for FactorySlot {
+    /// Give the place back, or let it go if the limit no longer has it:
+    /// decided and done under the limit's lock, so a limit lowered at the
+    /// same moment counts this place as free or as held, never as neither.
     fn drop(&mut self) {
         let mut limit = self.of.limit();
-        if limit.owed > 0
-            && let Some(permit) = self.permit.take()
-        {
+        let Some(permit) = self.permit.take() else {
+            return;
+        };
+        if limit.owed > 0 {
             limit.owed -= 1;
             permit.forget();
+        } else {
+            drop(permit);
         }
     }
 }
