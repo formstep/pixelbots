@@ -6,15 +6,19 @@ use super::fetch::{destination, given, writes_local_refs};
 use super::{GitRefusal, RefName};
 
 /// The commands refused by what they are, not by an option: the filter,
-/// merge and diff tools and `submodule foreach` and `bisect run` run other
-/// programs; `maintenance register` and `start` write your git config and
-/// schedule git with launchd, outside the project.
+/// merge and diff tools, `submodule foreach` and `bisect run`, `view` and
+/// `visualize` run other programs; `maintenance register` and `start`
+/// write your git config and schedule git with launchd, outside the
+/// project.
 pub(super) fn refused_command(sub: &str, rest: &[&str]) -> Option<GitRefusal> {
     if matches!(
         sub,
         "filter-branch" | "filter-repo" | "mergetool" | "difftool"
     ) || (sub == "submodule" && rest.contains(&"foreach"))
-        || (sub == "bisect" && rest.contains(&"run"))
+        || (sub == "bisect"
+            && rest
+                .iter()
+                .any(|w| matches!(*w, "run" | "view" | "visualize")))
     {
         return Some(GitRefusal::RunsPrograms(sub.into()));
     }
@@ -244,6 +248,36 @@ mod tests {
         }
         // `push -u` sets the upstream; it runs nothing.
         assert_eq!(action("git push -u origin topic"), GitAction::Push);
+    }
+
+    /// `git bisect view` starts another program, as `bisect run` does,
+    /// under either of its names and whatever follows.
+    #[test]
+    fn refuses_bisect_where_it_starts_a_program() {
+        for cmd in [
+            "git bisect view",
+            "git bisect visualize",
+            "git bisect view --stat",
+            "git bisect visualize status",
+            "git-bisect view",
+        ] {
+            assert_eq!(
+                git(cmd),
+                Err(GitRefusal::RunsPrograms("bisect".into())),
+                "{cmd}"
+            );
+        }
+        // The rest of a bisect goes on.
+        for cmd in [
+            "git bisect start HEAD v1.0",
+            "git bisect good",
+            "git bisect bad HEAD~2",
+            "git bisect skip",
+            "git bisect log",
+            "git bisect reset",
+        ] {
+            assert_eq!(action(cmd), GitAction::Write, "{cmd}");
+        }
     }
 
     #[test]
