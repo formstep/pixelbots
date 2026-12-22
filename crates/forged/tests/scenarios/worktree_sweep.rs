@@ -6,11 +6,10 @@
 
 use crate::automations::MANY_LOOKS;
 use crate::gates::at_the_gate;
-use crate::harness::{Daemon, git, worktree};
+use crate::harness::{Daemon, eventually, git, worktree};
 use crate::workflows::until;
 use forge_proto::{WorkflowRunParams, WorkflowStatus, method};
 use std::path::Path;
-use std::time::{Duration, Instant};
 
 const WEEK_AND_A_DAY_MS: i64 = 8 * 24 * 3600 * 1000;
 
@@ -24,16 +23,10 @@ fn aged(folder: &Path) {
     assert!(touched.success());
 }
 
-/// Wait until `folder` is gone; whether it went.
-async fn goes(folder: &Path) -> bool {
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while folder.exists() {
-        if Instant::now() > deadline {
-            return false;
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-    true
+/// Wait until `folder` is gone.
+async fn goes(folder: &Path) {
+    let what = format!("{} goes", folder.display());
+    eventually(&what, async || (!folder.exists()).then_some(())).await;
 }
 
 /// The run's end, moved `ms` back.
@@ -85,8 +78,9 @@ async fn a_workflow_runs_worktree_goes_a_week_after_the_run_ends() {
     d.stop().await;
     ended_before(&d, WEEK_AND_A_DAY_MS).await;
     d.restart().await;
-    assert!(goes(&at).await, "a week after, it goes");
-    assert!(goes(&stray).await, "no run's, unchanged for a week");
+    // A week after the run's end, and unchanged for a week with no run.
+    goes(&at).await;
+    goes(&stray).await;
     assert!(fresh.is_dir(), "no run's, but changed today");
     let listed = git(dir.path(), &["worktree", "list", "--porcelain"]);
     assert!(!listed.contains("/worktrees/"), "{listed}");

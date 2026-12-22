@@ -1,7 +1,7 @@
 //! Retros (spec §5.4, ADR 25): an automation on a card coming into Done
 //! starts retro-bot in `#retro`, given the card's story, once per card.
 
-use crate::automations::{MANY_LOOKS, started, with};
+use crate::automations::{MANY_LOOKS, looked, started, with};
 use crate::harness::{self, Daemon, MAC, asked, call, history, run_to_end};
 use forge::Client;
 use forge_llm::FakeTurn;
@@ -61,7 +61,7 @@ async fn a_card_done_gets_one_retro_in_retro_with_its_story() {
     ];
     let d = Daemon::start_with(turns, team).await;
     let (client, mut notes) = d.watcher().await;
-    tokio::time::sleep(MANY_LOOKS).await;
+    looked(&d).await;
     let card: CardInfo = call(
         &client,
         method::CARD_CREATE,
@@ -174,7 +174,7 @@ async fn a_comment_from_a_tainted_run_taints_the_retro() {
     })
     .await;
     let (client, mut notes) = d.watcher().await;
-    tokio::time::sleep(MANY_LOOKS).await;
+    looked(&d).await;
     let card: CardInfo = call(
         &client,
         method::CARD_CREATE,

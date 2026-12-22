@@ -9,8 +9,8 @@
 
 use crate::automations::{looked, with};
 use crate::harness::{
-    self, Daemon, MAC, bot_toml, channels, git, last_results, run_answering, run_to_end,
-    stored_asks,
+    self, Daemon, MAC, bot_toml, channels, eventually, git, last_results, run_answering,
+    run_to_end, stored_asks,
 };
 use crate::workflows::{until, workflow};
 use forge::Client;
@@ -301,20 +301,14 @@ const CSV: &str = "pub fn csv() {}\n";
 
 /// The first workflow run, once there is one.
 async fn first_workflow_run(client: &Client) -> WorkflowRunInfo {
-    tokio::time::timeout(harness::WAIT, async {
-        loop {
-            let runs: Vec<WorkflowRunInfo> = client
-                .call(method::WORKFLOW_RUNS, json!({ "limit": 10 }))
-                .await
-                .expect("workflow runs");
-            if let Some(run) = runs.into_iter().next() {
-                return run;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-        }
+    eventually("the automation starts the workflow", async || {
+        let runs: Vec<WorkflowRunInfo> = client
+            .call(method::WORKFLOW_RUNS, json!({ "limit": 10 }))
+            .await
+            .expect("workflow runs");
+        runs.into_iter().next()
     })
     .await
-    .expect("the automation starts the workflow")
 }
 
 /// As Forge's own repository holds its factory, in its `forge-dev/`

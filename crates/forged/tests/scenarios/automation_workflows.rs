@@ -3,8 +3,8 @@
 //! it; each step is told what happened, and the workflow's own work never
 //! starts it again.
 
-use crate::automations::{MANY_LOOKS, commit, project, seen, with};
-use crate::harness::{self, Daemon, MAC, asked, git, history, may_write, writes};
+use crate::automations::{MANY_LOOKS, commit, looked, project, seen, with};
+use crate::harness::{self, Daemon, MAC, asked, eventually, git, history, may_write, writes};
 use crate::workflows::{ONE, get, until, workflow};
 use forge::Client;
 use forge_llm::FakeTurn;
@@ -43,17 +43,12 @@ async fn fires(client: &Client, name: &str) -> Vec<AutomationFire> {
 /// Wait until the automation `name` has started a workflow run: the run,
 /// and everything that happened to the automation by then, newest first.
 async fn workflow_started(client: &Client, name: &str) -> (FiredWorkflowRun, Vec<AutomationFire>) {
-    tokio::time::timeout(harness::WAIT, async {
-        loop {
-            let fired = fires(client, name).await;
-            if let Some(run) = fired.iter().find_map(|f| f.workflow_run) {
-                return (run, fired);
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-        }
+    eventually("it starts the workflow", async || {
+        let fired = fires(client, name).await;
+        let run = fired.iter().find_map(|f| f.workflow_run)?;
+        Some((run, fired))
     })
     .await
-    .expect("it starts the workflow")
 }
 
 /// A commit starts a run of the workflow from that commit, whose step is
@@ -164,7 +159,7 @@ async fn a_card_starts_its_workflow_on_it_or_is_written_down_why_not() {
     })
     .await;
     // What's in the log when it first looks is before its time.
-    tokio::time::sleep(MANY_LOOKS).await;
+    looked(&d).await;
     let client = d.client().await;
 
     // With no project linked, a card is on the factory's own board, where
@@ -224,7 +219,7 @@ async fn a_tainted_card_taints_each_step_of_the_workflow_it_starts() {
         harness::bot_toml(f, "lead", "[permissions.board]\ncreate_card = \"always\"");
     })
     .await;
-    tokio::time::sleep(MANY_LOOKS).await;
+    looked(&d).await;
     let client = d.client().await;
     // Output in its chat starts lead, which reads it.
     let shot: PostResult = client
@@ -331,7 +326,7 @@ async fn a_card_its_own_workflow_run_makes_never_starts_it_again() {
         );
     })
     .await;
-    tokio::time::sleep(MANY_LOOKS).await;
+    looked(&d).await;
     let client = d.client().await;
     let _: CardInfo = client
         .call(method::CARD_CREATE, json!({ "title": "Export CSV" }))

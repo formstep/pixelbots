@@ -1,10 +1,16 @@
 //! Whose run a commit is, when bots commit and automations watch (ADR 13).
 
-use crate::automations::{MANY_LOOKS, commit, seen, started, with};
-use crate::harness::{self, Daemon, MAC, command, git, next_event, runs};
+use crate::automations::{MANY_LOOKS, commit, seen, seen_in, started, with};
+use crate::harness::{self, Daemon, MAC, command, event, eventually, git, next_event, runs};
 use forge_llm::FakeTurn;
 use forge_proto::{EventRecord, ProjectInfo, ProjectLinkParams, method};
-use std::time::Duration;
+
+/// A command that says it's under way, and stays so for a while.
+const LONG: &str = "touch begun && sleep 3";
+
+/// The rules that let a bot run it.
+const LONG_OK: &str = "[{ rule = \"touch …\", mode = \"always\" }, \
+                       { rule = \"sleep …\", mode = \"always\" }]";
 
 /// Two automations on commit, one for each of two bots, and a developer
 /// that may commit, and run `sleep`, whose first turn runs `line`.
@@ -18,10 +24,7 @@ async fn two_reviewers(line: &str) -> Daemon {
         ("dev-review", on_commit("developer")),
         ("po-review", on_commit("lead")),
     ];
-    let commits = format!(
-        "{}\ncommands = [{{ rule = \"sleep …\", mode = \"always\" }}]",
-        crate::git::GIT_OPEN
-    );
+    let commits = format!("{}\ncommands = {LONG_OK}", crate::git::GIT_OPEN);
     let turns = std::iter::once(command(line))
         .chain(std::iter::repeat_with(|| FakeTurn::text("Done.")).take(8));
     Daemon::start_with(turns, move |factory| {
@@ -101,18 +104,11 @@ async fn a_mark_ends_at_the_next_look_though_nothing_moved() {
     let unsettle = move |tx: &mut forge_store::Tx<'_>| forge_store::run_moves::unsettle(tx, &id);
     d.store().write(0, unsettle).await.expect("marked");
     let store = d.store();
-    tokio::time::timeout(harness::WAIT, async {
-        while !store
-            .read(forge_store::run_moves::marks)
-            .await
-            .expect("read")
-            .is_empty()
-        {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
+    eventually("the looks end it", async || {
+        let marks = store.read(forge_store::run_moves::marks).await;
+        marks.expect("read").is_empty().then_some(())
     })
-    .await
-    .expect("the looks end it");
+    .await;
 
     commit(&root, "b.txt", "yours\n");
     for _ in 0..2 {
@@ -145,7 +141,8 @@ async fn a_commit_seen_while_its_command_runs_is_its_runs() {
     let (depth, parent) = lineage(&d, number).await;
     assert_eq!(depth, 1);
     assert!(parent.is_some());
-    tokio::time::sleep(Duration::from_secs(2) + MANY_LOOKS).await;
+    event(&mut notes, "run.completed", "run:1").await;
+    tokio::time::sleep(MANY_LOOKS).await;
     let reviews = runs(&client).await;
     assert_eq!(
         reviews.len(),
@@ -160,12 +157,12 @@ async fn a_commit_seen_while_its_command_runs_is_its_runs() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_commit_while_a_sandboxed_command_runs_is_yours() {
     let on_commit = "[trigger]\non = \"commit\"\n\n[action]\nbot = \"developer\"\ninstruction = \"Review it.\"\n";
-    let sleeps = "[permissions]\ncommands = [{ rule = \"sleep …\", mode = \"always\" }]";
-    let turns = std::iter::once(command("sleep 3"))
+    let sleeps = format!("[permissions]\ncommands = {LONG_OK}");
+    let turns = std::iter::once(command(LONG))
         .chain(std::iter::repeat_with(|| FakeTurn::text("Done.")).take(4));
     let d = Daemon::start_with(turns, move |factory| {
         with(MAC, &[("dev-review", on_commit)])(factory);
-        harness::bot_toml(factory, "developer", sleeps);
+        harness::bot_toml(factory, "developer", &sleeps);
     })
     .await;
     let dir = tempfile::tempdir().expect("a project");
@@ -179,8 +176,12 @@ async fn a_commit_while_a_sandboxed_command_runs_is_yours() {
     })
     .await;
     let first = first.data["run"].as_u64();
-    // Its `sleep` is under way.
-    tokio::time::sleep(Duration::from_millis(800)).await;
+    let worktrees = d.factory_data().join("worktrees");
+    eventually("its command is under way", async || {
+        let mut there = std::fs::read_dir(&worktrees).ok()?.flatten();
+        there.find(|at| at.path().join("begun").exists())
+    })
+    .await;
     commit(&root, "b.txt", "second\n");
     let queued = next_event(&mut notes, "a second review", |e: &EventRecord| {
         e.kind == "run.queued" && e.data["run"].as_u64() != first
@@ -195,20 +196,25 @@ async fn a_commit_while_a_sandboxed_command_runs_is_yours() {
 /// own review skips it; another's leads on from the run.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_commit_while_your_bots_command_runs_is_taken_for_its() {
-    let d = two_reviewers("sleep 3").await;
+    let d = two_reviewers(LONG).await;
     let dir = tempfile::tempdir().expect("a project");
     crate::git::repo(dir.path());
     let root = d.link(dir.path()).await;
     seen(&d).await;
     let (client, mut notes) = d.watcher().await;
     harness::post(&client, "all", "@developer wait").await;
-    tokio::time::sleep(Duration::from_millis(800)).await;
+    let begun = root.join("begun");
+    eventually("its command is under way", async || {
+        begun.exists().then_some(())
+    })
+    .await;
     commit(&root, "b.txt", "yours\n");
     let review = started(&client, &mut notes, "po-review").await;
     let (depth, parent) = lineage(&d, review.number).await;
     assert_eq!(depth, 1);
     assert!(parent.is_some());
-    tokio::time::sleep(Duration::from_secs(3) + MANY_LOOKS).await;
+    event(&mut notes, "run.completed", "run:1").await;
+    tokio::time::sleep(MANY_LOOKS).await;
     assert_eq!(
         runs(&client).await.len(),
         2,
@@ -259,15 +265,7 @@ async fn a_commit_is_its_runs_seen_from_another_project_of_its_repository() {
         .call(method::PROJECT_LINK, web)
         .await
         .expect("linked");
-    let store = d.store();
-    tokio::time::timeout(harness::WAIT, async {
-        let web = |c: &forge_store::Connection| forge_store::automations::watched_refs(c, "web");
-        while store.read(web).await.expect("read").is_none() {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("it looks");
+    seen_in(&d, "web").await;
     let (client, mut notes) = d.watcher().await;
     harness::post(&client, "all", "@developer commit").await;
     let review = started(&client, &mut notes, "po-review").await;

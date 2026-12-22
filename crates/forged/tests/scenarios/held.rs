@@ -4,15 +4,14 @@
 //! may have lost.
 
 use crate::harness::{
-    Daemon, budget, command, event, next_ask, next_ask_of, next_event, post, resolve, resume_note,
-    run_detail,
+    Daemon, alive, budget, command, event, eventually, next_ask, next_ask_of, next_event, post,
+    resolve, resume_note, run_detail,
 };
 use forge_llm::FakeTurn;
 use forge_proto::{ApprovalKind, GrantScope, RunStatus, StepKind};
 use serde_json::json;
 use std::path::Path;
 use std::process::Command;
-use std::time::Duration;
 
 /// A daemon whose developer may always run `echo`, with these budgets, and
 /// a linked project.
@@ -62,25 +61,14 @@ pub(crate) fn kill(pid: &str) {
     assert!(killed.success(), "{pid} was killed");
 }
 
-fn alive(pid: &str) -> bool {
-    Command::new("kill")
-        .args(["-0", pid])
-        .stderr(std::process::Stdio::null())
-        .status()
-        .expect("kill -0")
-        .success()
-}
-
 /// Wait until forged has seen the run's session end: it removes the
 /// session's config then.
 pub(crate) async fn session_gone(dir: &Path) {
-    tokio::time::timeout(Duration::from_secs(10), async {
-        while dir.join("mcp.json").exists() {
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
+    let config = dir.join("mcp.json");
+    eventually("forged sees the session end", async || {
+        (!config.exists()).then_some(())
     })
-    .await
-    .expect("forged sees the session end");
+    .await;
 }
 
 /// Say yes at each budget ask until the run completes.
@@ -331,13 +319,10 @@ async fn no_at_a_budget_ends_the_held_session_and_its_bridge() {
         .expect("no");
     event(&mut notes, "run.cancelled", &format!("run:{number}")).await;
     session_gone(&d.session_dir(&run_id)).await;
-    tokio::time::timeout(Duration::from_secs(10), async {
-        while alive(&session) || alive(&bridge) {
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
+    eventually("the session and its bridge are gone", async || {
+        (!alive(&session) && !alive(&bridge)).then_some(())
     })
-    .await
-    .expect("the session and its bridge are gone");
+    .await;
     let run = run_detail(&client, number).await;
     assert_eq!(run.run.status, RunStatus::Cancelled);
     assert_eq!(tool_steps(&run), 1, "only the first call ran");

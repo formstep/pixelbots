@@ -11,7 +11,7 @@ mod calls;
 mod model;
 
 pub use awaited::{
-    event, next_ask, next_ask_id, next_ask_of, next_event, run_answering, run_to_end,
+    event, eventually, next_ask, next_ask_id, next_ask_of, next_event, run_answering, run_to_end,
 };
 pub use calls::{
     all_approvals, approval, approval_notices, approvals, assert_refused, budget, call, channels,
@@ -227,13 +227,15 @@ impl Daemon {
             cfg,
             stop.cancelled_owned(),
         )));
-        timeout(WAIT, async {
-            while Client::connect(&self.socket).await.is_err() {
-                tokio::time::sleep(Duration::from_millis(20)).await;
-            }
+        self.answers().await;
+    }
+
+    /// Wait until forged takes a client.
+    pub async fn answers(&self) {
+        eventually("forged comes up", async || {
+            Client::connect(&self.socket).await.ok()
         })
-        .await
-        .expect("forged comes up");
+        .await;
     }
 
     pub fn factory_path(&self) -> &Path {
@@ -481,6 +483,16 @@ pub fn board_rules(factory: &Path, bot: &str, rules: &str) {
 /// The factory's `channels.toml`.
 pub fn channels_toml(factory: &Path) -> String {
     std::fs::read_to_string(factory.join("channels.toml")).expect("channels.toml")
+}
+
+/// Whether the process `pid` is there.
+pub fn alive(pid: &str) -> bool {
+    std::process::Command::new("kill")
+        .args(["-0", pid.trim()])
+        .stderr(std::process::Stdio::null())
+        .status()
+        .expect("kill -0")
+        .success()
 }
 
 /// The worktree of `project`'s only workflow run, once it's made.

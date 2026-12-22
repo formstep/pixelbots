@@ -6,8 +6,8 @@
 
 use crate::automations::project;
 use crate::harness::{
-    Daemon, all_approvals, all_results, approval, board_rules, call, event, history, next_ask,
-    next_ask_id, permission, post, reload, resolve,
+    Daemon, all_approvals, all_results, approval, board_rules, call, event, eventually, history,
+    next_ask, next_ask_id, permission, post, reload, resolve,
 };
 use crate::workflows::{until, workflow};
 use forge::client::Client;
@@ -229,17 +229,11 @@ async fn a_card_in_ready_asks_what_it_starts_and_an_ok_keeps_ready_card_only() {
         .await
         .expect("the answer is taken");
     // Made and started once you answer.
-    let made = loop {
-        let shown = client
-            .call::<_, CardDetail>(method::CARD_SHOW, json!({ "number": 1 }))
-            .await;
-        if let Ok(shown) = shown
-            && shown.card.run.is_some()
-        {
-            break shown.card;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-    };
+    let made = eventually("the card starts its run", async || {
+        let shown = client.call::<_, CardDetail>(method::CARD_SHOW, json!({ "number": 1 }));
+        shown.await.ok().map(|s| s.card).filter(|c| c.run.is_some())
+    })
+    .await;
     assert_eq!(made.column, CardColumn::InProgress);
     let local = d.home.path().join("factories/test-factory/local.toml");
     let kept = std::fs::read_to_string(local).expect("local.toml");

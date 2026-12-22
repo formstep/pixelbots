@@ -1,5 +1,5 @@
-//! Waiting for what happens, by the events a client is sent: never by the
-//! clock.
+//! Waiting for what happens: by the events a client is sent, or, for what
+//! no event tells of, by looking until it's so.
 
 use super::WAIT;
 use super::calls::{approval, post, resolve, run_detail};
@@ -7,8 +7,23 @@ use forge::Client;
 use forge_proto::{
     ApprovalInfo, ApprovalKind, EventRecord, GrantScope, Notification, RunDetail, notify,
 };
+use std::time::Duration;
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::time::timeout;
+
+/// Look until there's what `look` looks for, which no event tells of:
+/// `what`, if it never comes.
+pub async fn eventually<T>(what: &str, look: impl AsyncFn() -> Option<T>) -> T {
+    let found = timeout(WAIT, async {
+        loop {
+            if let Some(found) = look().await {
+                return found;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    });
+    found.await.unwrap_or_else(|_| panic!("never: {what}"))
+}
 
 /// Wait for the next event `wanted` picks; `what` names it if none comes,
 /// with the events that came instead.

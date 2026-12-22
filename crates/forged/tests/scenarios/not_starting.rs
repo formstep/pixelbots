@@ -2,7 +2,7 @@
 //! when macOS holds it to ask you about it: its run waits and you're told,
 //! and the run goes on once Claude Code does.
 
-use crate::harness::{Daemon, WAIT, history, next_event, post, run_detail};
+use crate::harness::{Daemon, WAIT, alive, eventually, history, next_event, post, run_detail};
 use forge::Client;
 use forge_llm::FakeTurn;
 use forge_proto::{
@@ -97,18 +97,10 @@ async fn a_run_that_waits_for_claude_code_can_be_cancelled() {
     };
     let _: serde_json::Value = client.call(method::RUN_CANCEL, cancel).await.unwrap();
     becomes(&mut notes, "cancelled").await;
-    let there = || {
-        let mut kill = std::process::Command::new("kill");
-        let kill = kill.args(["-0", pid.trim()]).output();
-        kill.expect("kill runs").status.success()
-    };
-    timeout(WAIT, async {
-        while there() {
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
+    eventually("its Claude Code is gone", async || {
+        (!alive(&pid)).then_some(())
     })
-    .await
-    .expect("its Claude Code is gone");
+    .await;
     d.restart().await;
     let ended = run_detail(&d.client().await, 1).await;
     let is = (ended.run.status, ended.run.error);

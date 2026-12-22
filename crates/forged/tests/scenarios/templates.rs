@@ -2,7 +2,7 @@
 //! channels and automations work as the factory's own do, from its folder
 //! under `templates/`, but its automations wait for you to switch them on.
 
-use crate::automations::{MANY_LOOKS, commit, project, seen, started, with};
+use crate::automations::{MANY_LOOKS, commit, looked, project, seen, started, with};
 use crate::harness::{
     Daemon, MAC, approvals, chat_seen, command, resolve, run_answering, run_to_end, runs,
     tool_results,
@@ -178,7 +178,7 @@ async fn a_templates_schedule_starts_nothing_until_you_switch_it_on() {
     })
     .await;
     let client = d.client().await;
-    tokio::time::sleep(MANY_LOOKS).await;
+    looked(&d).await;
     d.clock.sleep(Duration::from_secs(5 * 3600));
     tokio::time::sleep(MANY_LOOKS).await;
     assert!(runs(&client).await.is_empty(), "off, it's never due");
