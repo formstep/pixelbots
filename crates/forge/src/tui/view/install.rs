@@ -28,12 +28,6 @@ fn laid(form: &InstallForm, width: u16) -> Rc<[FormRow]> {
 }
 
 fn lay_out(form: &InstallForm, width: usize) -> Vec<FormRow> {
-    let row = |indent: usize, tone, gutter, text| FormRow {
-        indent: u16::try_from(indent).unwrap_or(0),
-        tone,
-        gutter,
-        text,
-    };
     let preview = match &form.stage {
         Stage::Fetching => {
             let what = format!(
@@ -54,30 +48,10 @@ fn lay_out(form: &InstallForm, width: usize) -> Vec<FormRow> {
     };
     let mut rows = Vec::new();
     // What became of your change to a bot, first, where you look.
-    let said = match (&form.stage, &form.narrowing) {
-        (Stage::Narrowing(_), Some(n)) => vec![format!(
-            "Checking what you changed in {}'s permissions…",
-            one_line(&n.bot)
-        )],
-        (Stage::Shown(_), Some(n)) => n.refused.as_deref().map_or_else(Vec::new, |why| {
-            let first = format!(
-                "Your change to {}'s permissions wasn't taken (p to edit it again):",
-                one_line(&n.bot)
-            );
-            let why = why
-                .lines()
-                .map(|l| format!("  {}", closed_up(&one_line(l)).trim()));
-            std::iter::once(first).chain(why).collect()
-        }),
-        _ => Vec::new(),
-    };
+    let said = narrowing_said(form);
     for text in &said {
         let indent = text.len() - text.trim_start().len();
-        let room = width.saturating_sub(indent + 1).max(1);
-        for (i, piece) in wrap(text.trim_start(), room).into_iter().enumerate() {
-            let at = if i == 0 { indent } else { indent + 1 };
-            rows.push(row(at, Tone::Warn, false, piece));
-        }
+        rows.extend(hung(indent, Tone::Warn, text.trim_start(), width));
     }
     if !said.is_empty() {
         rows.push(row(0, Tone::Plain, false, String::new()));
@@ -93,19 +67,53 @@ fn lay_out(form: &InstallForm, width: usize) -> Vec<FormRow> {
             }
             continue;
         }
-        // A row it wraps onto hangs a column in: no line of Forge's starts
-        // there, so none it holds passes for one.
-        let room = width.saturating_sub(indent + 1).max(1);
-        for (i, piece) in wrap(&line.text, room).into_iter().enumerate() {
-            let at = if i == 0 { indent } else { indent + 1 };
-            rows.push(row(at, line.tone, false, piece));
-        }
+        rows.extend(hung(indent, line.tone, &line.text, width));
     }
     if matches!(form.stage, Stage::Installing(_)) {
         rows.push(row(0, Tone::Plain, false, String::new()));
         rows.push(row(0, Tone::Muted, false, "Installing…".into()));
     }
     rows
+}
+
+fn row(indent: usize, tone: Tone, gutter: bool, text: String) -> FormRow {
+    FormRow {
+        indent: u16::try_from(indent).unwrap_or(0),
+        tone,
+        gutter,
+        text,
+    }
+}
+
+/// `text` in rows of `width` columns, from the column `indent`. A row it
+/// wraps onto hangs a column in: no line of Forge's starts there, so none
+/// it holds passes for one.
+fn hung(indent: usize, tone: Tone, text: &str, width: usize) -> impl Iterator<Item = FormRow> {
+    let room = width.saturating_sub(indent + 1).max(1);
+    let rows = wrap(text, room).into_iter().enumerate();
+    rows.map(move |(i, piece)| row(indent + usize::from(i > 0), tone, false, piece))
+}
+
+/// What became of your change to a bot's permissions, in lines: that it's
+/// being checked, or why it wasn't taken, each reason set in.
+fn narrowing_said(form: &InstallForm) -> Vec<String> {
+    match (&form.stage, &form.narrowing) {
+        (Stage::Narrowing(_), Some(n)) => vec![format!(
+            "Checking what you changed in {}'s permissions…",
+            one_line(&n.bot)
+        )],
+        (Stage::Shown(_), Some(n)) => n.refused.as_deref().map_or_else(Vec::new, |why| {
+            let first = format!(
+                "Your change to {}'s permissions wasn't taken (p to edit it again):",
+                one_line(&n.bot)
+            );
+            let why = why
+                .lines()
+                .map(|l| format!("  {}", closed_up(&one_line(l)).trim()));
+            std::iter::once(first).chain(why).collect()
+        }),
+        _ => Vec::new(),
+    }
 }
 
 fn styled(r: &FormRow, t: &Theme) -> Row {
