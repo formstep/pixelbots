@@ -34,25 +34,6 @@ pub(super) fn refused_command(sub: &str, rest: &[&str]) -> Option<GitRefusal> {
     None
 }
 
-/// git's own merge strategies.
-const STRATEGIES: [&str; 6] = ["ort", "recursive", "resolve", "octopus", "ours", "subtree"];
-
-/// The first merge strategy given that isn't one of git's own, with its
-/// command: git takes any other name for a program, `git-merge-<name>`,
-/// and tries each strategy given. `git notes merge` has strategies of its
-/// own, which start nothing.
-pub(super) fn strategy_not_gits(sub: &str, args: &Args<'_>) -> Option<String> {
-    if sub == "notes" {
-        return None;
-    }
-    args.options
-        .iter()
-        .filter(|o| o.spec.long == "strategy")
-        .filter_map(|o| o.value)
-        .find(|name| !STRATEGIES.contains(name))
-        .map(|name| format!("{sub} --strategy {name}"))
-}
-
 /// Whether a word, or an option's value, names a path that may be outside
 /// the project: absolute, from home, a `file:` URL, or through `..`. Git
 /// diffs two such paths without `--no-index` and reads or writes them for
@@ -352,69 +333,6 @@ mod tests {
             "git bisect good view",
             "git bisect bad run",
             "git bisect reset visualize",
-        ] {
-            assert_eq!(action(cmd), GitAction::Write, "{cmd}");
-        }
-    }
-
-    /// A merge strategy that isn't git's own is a program git starts.
-    #[test]
-    fn refuses_a_merge_strategy_that_isnt_gits_own() {
-        for (cmd, shown) in [
-            ("git merge -s theirs topic", "merge --strategy theirs"),
-            ("git merge -stheirs topic", "merge --strategy theirs"),
-            (
-                "git merge --strategy=theirs topic",
-                "merge --strategy theirs",
-            ),
-            (
-                "git merge --strategy theirs topic",
-                "merge --strategy theirs",
-            ),
-            // git tries each one given.
-            (
-                "git merge -s ours -s theirs topic",
-                "merge --strategy theirs",
-            ),
-            ("git merge -s Ours topic", "merge --strategy Ours"),
-            ("git merge -s ./ours topic", "merge --strategy ./ours"),
-            ("git pull -s theirs", "pull --strategy theirs"),
-            ("git pull --rebase -s theirs", "pull --strategy theirs"),
-            ("git rebase -s theirs main", "rebase --strategy theirs"),
-            ("git rebase -is theirs main", "rebase --strategy theirs"),
-            (
-                "git cherry-pick --strategy=theirs main",
-                "cherry-pick --strategy theirs",
-            ),
-            (
-                "git revert --strategy theirs HEAD",
-                "revert --strategy theirs",
-            ),
-        ] {
-            assert_eq!(
-                git(cmd),
-                Err(GitRefusal::RunsPrograms(shown.into())),
-                "{cmd}"
-            );
-        }
-        // What could be `--strategy-option` too, git refuses; it's asked about.
-        let short = git("git merge --strat=theirs topic").unwrap();
-        assert_eq!(short.unknown.as_deref(), Some("--strat=theirs"));
-        // git's own, and what only reads like one.
-        for cmd in [
-            "git merge -s ort topic",
-            "git merge -s recursive -X theirs topic",
-            "git merge --strategy=resolve topic",
-            "git merge -s octopus a b",
-            "git merge -s ours topic",
-            "git merge -s subtree topic",
-            "git merge -X theirs topic",
-            "git pull -s ours",
-            "git rebase -s ort -X ours main",
-            "git cherry-pick --strategy=recursive -X theirs main",
-            "git cherry-pick -s main",
-            "git revert -s HEAD",
-            "git notes merge -s union other",
         ] {
             assert_eq!(action(cmd), GitAction::Write, "{cmd}");
         }

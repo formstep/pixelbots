@@ -8,6 +8,7 @@
 //! drivers the repo's config names made harmless.
 
 use super::git_raw;
+use forge_core::git::{merge_options_fit, only_gits};
 use forge_core::permissions::Hooks;
 use std::path::Path;
 
@@ -68,9 +69,10 @@ const REFUSED: &str = "refused-by-forge";
 /// remote names in place of a transport (`vcs`), a remote's pruning, how
 /// soon `gc` and `maintenance` expire reflog entries, for
 /// all refs or those a pattern matches (`gc.<pattern>.reflogExpire`), and
-/// how a submodule is updated, which may be a command. git
-/// lists a key with its last part in lowercase.
-const DISARMED: &str = r"^((diff|filter|merge)\..+\.(command|textconv|clean|smudge|process|driver)|remote\..+\.(uploadpack|receivepack|prune|prunetags|vcs)|gc\.(.+\.)?(reflogexpire|reflogexpireunreachable)|hook\..+\.command|submodule\..+\.update)$";
+/// how a submodule is updated, which may be a command, and the merge
+/// strategies, for each of which that isn't its own git starts a program.
+/// git lists a key with its last part in lowercase.
+const DISARMED: &str = r"^((diff|filter|merge)\..+\.(command|textconv|clean|smudge|process|driver)|remote\..+\.(uploadpack|receivepack|prune|prunetags|vcs)|gc\.(.+\.)?(reflogexpire|reflogexpireunreachable)|hook\..+\.command|submodule\..+\.update|pull\.(twohead|octopus)|branch\..+\.mergeoptions)$";
 
 /// The transports git may use to reach another repository: the ones it
 /// speaks itself to a server. For any other name, in an address
@@ -136,12 +138,8 @@ pub async fn safe_env(cwd: &Path, env: &[(String, String)], hooks: Hooks) -> Vec
         }
     };
     let set = set.unwrap_or_default();
-    for (i, (key, value)) in set.iter().enumerate() {
+    for (key, value) in &set {
         if key.starts_with("protocol.") || key.starts_with("url.") {
-            continue;
-        }
-        // git goes by the last value of a key.
-        if set[i + 1..].iter().any(|(later, _)| later == key) {
             continue;
         }
         // A hook a config names (`hook.<name>.command`) is a hook: it runs
@@ -149,7 +147,11 @@ pub async fn safe_env(cwd: &Path, env: &[(String, String)], hooks: Hooks) -> Vec
         if key.starts_with("hook.") && hooks != Hooks::Off {
             continue;
         }
-        config.extend(disarm(key, value));
+        for forced in disarm(key, value) {
+            if !config.contains(&forced) {
+                config.push(forced);
+            }
+        }
     }
     out.push(("GIT_CONFIG_COUNT".into(), config.len().to_string()));
     for (i, (key, value)) in config.into_iter().enumerate() {
@@ -233,8 +235,11 @@ fn rewritten_into<'a>(set: &'a [(String, String)], name: &str) -> Option<&'a str
 /// textconv shows the file as it is, a merge driver always conflicts, a
 /// remote's other end is git's own and its program one git refuses, a
 /// remote prunes only when told to, a submodule a command would update is
-/// left as it is (one git updates itself stays so), and reflog entries
-/// never expire. Not git's defaults (90 days, 30 for
+/// left as it is (one git updates itself stays so), a merge goes by git's
+/// own strategies (and by the config's, if they are), and reflog entries
+/// never expire. A key a config sets more than once is made harmless if one
+/// of its values isn't: git goes by the last of most, but a rebase by the
+/// first `pull.twohead`. Not git's defaults (90 days, 30 for
 /// commits the ref no longer reaches, never for `refs/stash`): a pattern
 /// may match the stash, and a config may keep entries longer.
 fn disarm(key: &str, value: &str) -> Vec<(String, String)> {
@@ -258,8 +263,21 @@ fn disarm(key: &str, value: &str) -> Vec<(String, String)> {
         "vcs" => vec![(key.to_string(), REFUSED.into())],
         "update" if value.starts_with('!') => vec![(key.to_string(), "none".into())],
         "update" => Vec::new(),
+        "twohead" | "octopus" if only_gits(value) => Vec::new(),
+        "twohead" => vec![(key.to_string(), "ort".into())],
+        "octopus" => vec![(key.to_string(), "octopus".into())],
+        "mergeoptions" if merge_options_fit(value) => Vec::new(),
         _ => vec![(key.to_string(), String::new())],
     }
+}
+
+/// Whether the config `env`, from [`safe_env`], was made for names a merge
+/// strategy that isn't git's own in `pull.twohead`. A merge goes by the one
+/// forced in its place, but git replays commits by the first value it
+/// reads, the config's: see [`forge_core::git::GitCommand::replays`].
+pub fn strategy_replaced(env: &[(String, String)]) -> bool {
+    env.iter()
+        .any(|(name, key)| name.starts_with("GIT_CONFIG_KEY_") && key == "pull.twohead")
 }
 
 /// `env`, from [`safe_env`], with `settings` forced too, after its own.

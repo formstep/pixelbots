@@ -18,7 +18,7 @@ use crate::platform::sandbox::{Plants, Sandbox};
 use crate::workspace::{PathError, Workspace};
 use forge_core::command::{CommandLine, Op, RedirectKind, Segment};
 use forge_core::descriptors::unshared;
-use forge_core::git::{Destructive, GitCommand, RefAtRisk, classify, is_git};
+use forge_core::git::{Destructive, GitCommand, GitRefusal, RefAtRisk, classify, is_git};
 use forge_core::redact::Redactor;
 use nix::sys::signal::Signal;
 use std::collections::VecDeque;
@@ -345,6 +345,9 @@ async fn ready(
         };
         if command.only_reads && command.destructive.is_none() {
             continue;
+        }
+        if command.replays && git::strategy_replaced(&job.git_env) {
+            return Err(GitRefusal::ConfigStrategy(shown.clone()).to_string());
         }
         plan.add(shown.clone(), loses(job, at, command).await?);
     }

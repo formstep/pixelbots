@@ -31,7 +31,7 @@ pub mod template;
 mod tips;
 pub mod worktree;
 pub use restore::check_restore;
-pub use settings::{safe_env, with_settings};
+pub use settings::{safe_env, strategy_replaced, with_settings};
 pub use snapshot::Snapshot;
 pub use state::{Pending, Plan};
 pub use tips::{Moves, Tips};
