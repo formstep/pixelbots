@@ -20,6 +20,7 @@ use args::{Args, Kind, Positionals, Refused, Sub, is_url};
 use destructive::{at_risk, destructive, lists_only};
 pub use fetch::Fetch;
 pub use refname::RefName;
+pub use refusals::publishes_snapshots;
 use refusals::{
     loses_unrecoverably, may_touch_forge_refs, names_outside, pushes_to_itself, ref_not_ascii,
     refused_command, remote_helper,
@@ -246,6 +247,12 @@ pub enum GitRefusal {
          git would start"
     )]
     ConfigHook(String),
+    #[error(
+        "`{0}` is refused: a remote's `push` in your git config makes it push \
+         `refs/forge/`, which holds Forge's snapshots; name what to push, as in \
+         `git push origin main`"
+    )]
+    ConfigPublishes(String),
 }
 
 /// Whether a command runs git: `git` or one of git's own `git-<command>`

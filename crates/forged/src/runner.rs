@@ -347,7 +347,7 @@ async fn ready(
             continue;
         }
         if let Some(unforced) = command.unforced
-            && git::names_a_program(&job.git_env, unforced)
+            && git::refuses_by(&job.git_env, unforced)
         {
             return Err(unforced.refusal(shown.clone()).to_string());
         }

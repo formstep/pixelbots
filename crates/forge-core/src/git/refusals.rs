@@ -118,6 +118,16 @@ pub(super) fn may_touch_forge_refs(sub: &str, word: &str) -> bool {
     })
 }
 
+/// Whether a push by `refspec` publishes Forge's snapshots or writes over a
+/// remote's, by name or by a pattern.
+///
+/// It's one a config gives a remote (`remote.<name>.push`), where one that
+/// starts with `^` only leaves refs out.
+pub fn publishes_snapshots(refspec: &str) -> bool {
+    let named = refspec.to_ascii_lowercase().contains("refs/forge/");
+    !refspec.starts_with('^') && (named || may_touch_forge_refs("push", refspec))
+}
+
 /// Whether a push goes to this repository itself (`git push . a:b`), which
 /// changes its refs by refspec: the `refs/forge` checks are made for the
 /// commands that name refs, not for this. Every `--repo` counts, and the

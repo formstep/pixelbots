@@ -318,6 +318,33 @@ async fn pruning_is_refused_where_the_config_names_a_hook_for_it() {
     assert!(!root.join("ran").exists());
 }
 
+/// A push that names no ref sends what your config says, which may be every
+/// ref, Forge's snapshots of files no one committed among them.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_push_is_refused_where_the_config_makes_it_send_snapshots() {
+    let pushes = ["git push", "git push origin"];
+    let [bare, named] = pushes.map(command);
+    let turns = [bare, named, FakeTurn::text("Done.")];
+    let d = Daemon::start_with(turns, |f| bot_toml(f, "developer", GIT_OPEN)).await;
+    let dir = tempfile::tempdir().unwrap();
+    repo(dir.path());
+    for (key, value) in [
+        ("remote.origin.url", "https://127.0.0.1:1/x"),
+        ("remote.origin.push", "refs/*:refs/*"),
+    ] {
+        git(dir.path(), &["config", key, value]);
+    }
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    run_to_end(&client, &mut notes, "@developer push", "completed").await;
+    let results = last_results(&d);
+    assert_eq!(results.len(), pushes.len(), "{results:#?}");
+    for (result, command) in results.iter().zip(pushes) {
+        let refused = format!("`{command}` is refused: a remote's `push` in your git config");
+        assert!(result.contains(&refused), "{result}");
+    }
+}
+
 /// A snapshot keeps `HEAD` and the worktree, not the reflog entries
 /// `reflog drop`, `expire` or `delete` remove, and `gc` then takes the
 /// commits only they reached: they're refused.

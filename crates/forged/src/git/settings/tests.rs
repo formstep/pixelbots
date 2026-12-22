@@ -294,6 +294,45 @@ async fn an_old_reflog_entry_outlives_gc() {
     assert!(ok.success(), "{old} is gone");
 }
 
+/// A push that names no ref goes by the config, and a snapshot can hold
+/// files no one committed. A mirror sends every ref and deletes the
+/// remote's others: for a bot none is one. Refspecs can't be taken back,
+/// so a push by those that send snapshots is refused.
+#[tokio::test]
+async fn a_push_the_config_widens_publishes_no_snapshot() {
+    for git in gits() {
+        let repo = Repo::new();
+        let there = repo.top.with_file_name("there");
+        let url = there.to_str().unwrap();
+        run_git(&repo.top, &["init", "-q", "--bare", url]);
+        run_git(&repo.top, &["update-ref", "refs/forge/snapshots/s", "main"]);
+        run_git(&repo.top, &["push", "-q", url, "main:theirs"]);
+        repo.set("remote.r.url", url);
+        repo.set("remote.r.mirror", "true");
+        repo.set("push.default", "current");
+        let path = [("PATH".to_string(), "/usr/bin:/bin".to_string())];
+        let mut env = safe_env(&repo.top, &path, Hooks::Off).await;
+        assert!(!refuses_by(&env, Unforced::Push));
+        // The other end is a folder here, which no bot's may be.
+        env.push(("GIT_ALLOW_PROTOCOL".into(), "file".into()));
+        run_as_a_bot(git, &repo.top, &env, &["push", "r"]).unwrap();
+        let refs = run_as_a_bot(git, &there, &path, &["for-each-ref", "--format=%(refname)"]);
+        assert_eq!(refs.unwrap(), "refs/heads/main\nrefs/heads/theirs");
+    }
+    for (refspecs, refused) in [
+        (["HEAD", "refs/tags/*"], false),
+        (["refs/heads/*:refs/heads/*", "refs/*:refs/*"], true),
+        (["+refs/f*:refs/heads/f*", "HEAD"], true),
+    ] {
+        let repo = Repo::new();
+        for refspec in refspecs {
+            run_git(&repo.top, &["config", "--add", "remote.r.push", refspec]);
+        }
+        let env = safe_env(&repo.top, &[], Hooks::Off).await;
+        assert_eq!(refuses_by(&env, Unforced::Push), refused, "{refspecs:?}");
+    }
+}
+
 #[test]
 fn drivers_are_made_harmless() {
     assert_eq!(

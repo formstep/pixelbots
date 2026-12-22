@@ -9,7 +9,7 @@
 
 use super::git_raw;
 use crate::platform::sandbox::walled;
-use forge_core::git::{Unforced, merge_options_fit, only_gits};
+use forge_core::git::{Unforced, merge_options_fit, only_gits, publishes_snapshots};
 use forge_core::permissions::Hooks;
 use std::path::{Path, PathBuf};
 
@@ -74,6 +74,8 @@ const DISARMED: &[&str] = &[
     // The programs of the other end of a fetch or push, the one a remote
     // names in place of a transport, and a remote's pruning.
     r"remote\..+\.(uploadpack|receivepack|prune|prunetags|vcs)",
+    // What a push that names no ref sends, which can be every one.
+    r"remote\..+\.(mirror|push)",
     // How soon reflog entries expire, for all refs or those a pattern matches.
     r"gc\.(.+\.)?(reflogexpire|reflogexpireunreachable)",
     // Programs that tell which objects `gc` keeps: git starts every one.
@@ -333,14 +335,15 @@ fn rewritten_into<'a>(set: &'a [(String, String)], name: &str) -> Option<&'a str
 /// What makes one key, set to `value`, harmless: filters and external
 /// diffs do nothing, a textconv shows the file as it is, a merge driver
 /// always conflicts, a remote's other end is git's own and its program one
-/// git refuses, a remote prunes only when told to, a submodule a command
-/// would update is left as it is (one git updates itself stays so), a merge
-/// goes by git's own strategies (and by the config's, if they are), a
-/// trailer says what was typed, an archive is compressed by git or not
-/// made, the manual is shown in `man`, and reflog entries never expire. Not
-/// git's defaults for those (90 days, 30 for commits the ref no longer
-/// reaches, never for `refs/stash`): a pattern may match the stash, and a
-/// config may keep entries longer.
+/// git refuses, a remote prunes only when told to and is no mirror (`push
+/// --mirror` is refused too), a submodule a command would update is left as
+/// it is (one git updates itself stays so), a merge goes by git's own
+/// strategies (and by the config's, if they are), a trailer says what was
+/// typed, an archive is compressed by git or not made, the manual is shown
+/// in `man`, and reflog entries never expire. Not git's defaults for those
+/// (90 days, 30 for commits the ref no longer reaches, never for
+/// `refs/stash`): a pattern may match the stash, and a config may keep
+/// entries longer.
 ///
 /// A key set more than once is made harmless if one of its values isn't:
 /// git goes by the last of most, but a rebase by the first `pull.twohead`.
@@ -353,7 +356,7 @@ fn disarm(key: &str, value: &str) -> Vec<(String, String)> {
     let instead = match (section, setting) {
         ("hook", _) => return vec![set(&format!("{named}.enabled"), "false")],
         // Nothing is pruned on the way of another command; one that's for
-        // that is refused ([`names_a_program`]).
+        // that is refused ([`refuses_by`]).
         ("gc", "recentobjectshook") => {
             return vec![set("gc.auto", "0"), set("maintenance.auto", "false")];
         }
@@ -366,6 +369,10 @@ fn disarm(key: &str, value: &str) -> Vec<(String, String)> {
         ("submodule", _) if !value.starts_with('!') => return Vec::new(),
         ("pull", _) if only_gits(value) => return Vec::new(),
         ("branch", _) if merge_options_fit(value) => return Vec::new(),
+        ("remote", "push") if !publishes_snapshots(value) => return Vec::new(),
+        // git leaves these out of most of what the others match; a push by
+        // them is refused ([`refuses_by`]).
+        ("remote", "push") => "^refs/forge/*",
         ("submodule", _) => "none",
         ("pull", "twohead") => "ort",
         ("pull", _) => "octopus",
@@ -376,8 +383,8 @@ fn disarm(key: &str, value: &str) -> Vec<(String, String)> {
         ("man", "path") if named == "man.woman" => "emacsclient",
         ("man", "path") if named == "man.konqueror" => "kfmclient",
         ("man" | "help", _) => "man",
-        // The program `false`; for pruning, no.
-        ("gpg" | "tar", _) | (_, "driver" | "prune" | "prunetags") => "false",
+        // The program `false`; for pruning and a mirror, no.
+        ("gpg" | "tar", _) | (_, "driver" | "prune" | "prunetags" | "mirror") => "false",
         (_, "reflogexpire" | "reflogexpireunreachable") => "never",
         (_, "uploadpack") => "git-upload-pack",
         (_, "receivepack") => "git-receive-pack",
@@ -387,16 +394,18 @@ fn disarm(key: &str, value: &str) -> Vec<(String, String)> {
     vec![set(key, instead)]
 }
 
-/// Whether a config `env`, from [`safe_env`], was made for names a program
-/// in `key`, which none of the settings in `env` keeps from starting. What
-/// [`disarm`] forces for it says so.
-pub fn names_a_program(env: &[(String, String)], key: Unforced) -> bool {
-    let forced = match key {
-        Unforced::Strategy => "pull.twohead",
-        Unforced::RecentObjects => "gc.auto",
+/// Whether a command that goes by `key` is refused for what a config `env`,
+/// from [`safe_env`], was made for sets it to: a program, or for a push
+/// Forge's snapshots, which none of the settings in `env` keeps git from.
+/// What [`disarm`] forces for it says so.
+pub fn refuses_by(env: &[(String, String)], key: Unforced) -> bool {
+    let forced = |set: &str| match key {
+        Unforced::Strategy => set == "pull.twohead",
+        Unforced::RecentObjects => set == "gc.auto",
+        Unforced::Push => matches!(set.rsplit_once('.'), Some((_, "push"))),
     };
     env.iter()
-        .any(|(name, key)| name.starts_with("GIT_CONFIG_KEY_") && key == forced)
+        .any(|(name, set)| name.starts_with("GIT_CONFIG_KEY_") && forced(set))
 }
 
 /// `env`, from [`safe_env`], with `settings` forced too, after its own.

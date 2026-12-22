@@ -240,7 +240,7 @@ async fn a_hook_for_recent_objects_is_never_started() {
             run_git(&repo.top, &["cat-file", "-e", id]);
         }
         let env = safe_env(&repo.top, &[], Hooks::Off).await;
-        assert!(names_a_program(&env, Unforced::RecentObjects));
-        assert!(!names_a_program(&env, Unforced::Strategy));
+        assert!(refuses_by(&env, Unforced::RecentObjects));
+        assert!(!refuses_by(&env, Unforced::Strategy));
     }
 }
