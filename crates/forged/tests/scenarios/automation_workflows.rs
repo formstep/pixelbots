@@ -9,8 +9,8 @@ use crate::workflows::{ONE, get, until, workflow};
 use forge::Client;
 use forge_llm::FakeTurn;
 use forge_proto::{
-    AutomationFire, AutomationStarted, CardInfo, FireOutcome, PostResult, ShellRecordParams,
-    WorkflowStatus, method,
+    AutomationFire, AutomationStarted, CardInfo, FireOutcome, FiredWorkflowRun, PostResult,
+    ShellRecordParams, WorkflowStatus, method,
 };
 use serde_json::json;
 use std::path::Path;
@@ -58,6 +58,22 @@ async fn fires(client: &Client, name: &str) -> Vec<AutomationFire> {
         .expect("what happened to it")
 }
 
+/// Wait until the automation `name` has started a workflow run: the run,
+/// and everything that happened to the automation by then, newest first.
+async fn workflow_started(client: &Client, name: &str) -> (FiredWorkflowRun, Vec<AutomationFire>) {
+    tokio::time::timeout(harness::WAIT, async {
+        loop {
+            let fired = fires(client, name).await;
+            if let Some(run) = fired.iter().find_map(|f| f.workflow_run) {
+                return (run, fired);
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("it starts the workflow")
+}
+
 /// Everything the fake model was asked in request `request`, as one text.
 fn asked(d: &Daemon, request: usize) -> String {
     let told = &d.fake.requests()[request].messages;
@@ -86,17 +102,7 @@ async fn a_commit_starts_its_workflow_from_it_and_the_workflow_s_own_never_does(
     git(dir.path(), &["checkout", "-q", "-b", "side"]);
     let sha = commit(dir.path(), "src/lib.rs", "fn two() {}\n");
     git(dir.path(), &["checkout", "-q", "main"]);
-    let first = tokio::time::timeout(harness::WAIT, async {
-        loop {
-            let fired = fires(&client, "build-on-commit").await;
-            if let Some(run) = fired.first().and_then(|f| f.workflow_run) {
-                return run;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-        }
-    })
-    .await
-    .expect("it starts the workflow");
+    let (first, _) = workflow_started(&client, "build-on-commit").await;
     let done = until(&client, first.number, WorkflowStatus::Completed).await;
     assert_eq!(done.base_sha.as_deref(), Some(sha.as_str()));
     let told = asked(&d, 0);
@@ -200,18 +206,7 @@ async fn a_card_starts_its_workflow_on_it_or_is_written_down_why_not() {
         )
         .await
         .expect("a card");
-    let run = tokio::time::timeout(harness::WAIT, async {
-        loop {
-            let fired = fires(&client, "on-card").await;
-            if let Some(run) = fired.iter().find_map(|f| f.workflow_run) {
-                return (run, fired);
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-        }
-    })
-    .await
-    .expect("it starts the workflow");
-    let (started, fired) = run;
+    let (started, fired) = workflow_started(&client, "on-card").await;
     let done = until(&client, started.number, WorkflowStatus::Completed).await;
     assert_eq!(done.card, Some(3));
     let told = asked(&d, 0);
@@ -270,17 +265,7 @@ async fn a_tainted_card_taints_each_step_of_the_workflow_it_starts() {
         .expect("shell.record");
     assert_eq!(shot.runs.len(), 1);
 
-    let run = tokio::time::timeout(harness::WAIT, async {
-        loop {
-            let fired = fires(&client, "on-any-card").await;
-            if let Some(run) = fired.iter().find_map(|f| f.workflow_run) {
-                return run;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-        }
-    })
-    .await
-    .expect("it starts the workflow");
+    let (run, _) = workflow_started(&client, "on-any-card").await;
     let done = until(&client, run.number, WorkflowStatus::Completed).await;
     assert_eq!(done.card, None, "`look` doesn't start from a card");
     let told = asked(&d, 2);
@@ -375,17 +360,7 @@ async fn a_card_its_own_workflow_run_makes_never_starts_it_again() {
         .await
         .expect("a card");
 
-    let run = tokio::time::timeout(harness::WAIT, async {
-        loop {
-            let fired = fires(&client, "split-cards").await;
-            if let Some(run) = fired.iter().find_map(|f| f.workflow_run) {
-                return run;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-        }
-    })
-    .await
-    .expect("it starts the workflow");
+    let (run, _) = workflow_started(&client, "split-cards").await;
     until(&client, run.number, WorkflowStatus::Completed).await;
     let second: forge_proto::CardDetail = client
         .call(method::CARD_SHOW, json!({ "number": 2 }))
