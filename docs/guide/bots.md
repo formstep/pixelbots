@@ -162,4 +162,5 @@ daily_tokens = 3000000
 
 A bot's `[budgets]` (`tokens`, `tool_calls`, `wall_time`, `tool_timeout`) replace these for its
 runs. A run that reaches one waits with a budget ask: yes gives it one more of what ran out,
-no stops it.
+no stops it. Tokens are what the model reads for the first time and what it writes; what it reads
+again from Claude Code's cache, most of a long run, doesn't count.
