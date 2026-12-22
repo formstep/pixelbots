@@ -218,6 +218,7 @@ mod tests {
                 model: Some("sonnet".into()),
                 project: Some("shop".into()),
             }),
+            written: None,
             answer: None,
             created_at_ms: at,
         }

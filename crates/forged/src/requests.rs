@@ -9,7 +9,7 @@
 //! from there.
 
 use crate::host::post_approval_notice;
-use forge_core::approval::{Ask, MentionAsk, Notice, RunStartAsk};
+use forge_core::approval::{Ask, MentionAsk, Notice, RunStartAsk, Written};
 use forge_core::chat::{Asked, Visibility, bot_chat};
 use forge_core::ids::IdGen;
 use forge_store::approvals::{self, NewApproval};
@@ -75,7 +75,11 @@ pub fn ask(
         requested(tx, ask, &run.id, &new_id())?;
     }
     if asks.you {
-        let ask = MentionAsk::new(&run.bot, &run.channel, run.number, &text);
+        let written = match said {
+            Said::InChannel { message } => Written::Message(message.to_string()),
+            Said::OnCard(card) => Written::Card(card),
+        };
+        let ask = MentionAsk::new(&run.bot, &run.channel, run.number, &text, written);
         crate::me::mentioned(tx, ask, &run.id, &new_id())?;
     }
     Ok(())

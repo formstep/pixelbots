@@ -27,7 +27,7 @@ pub use approvals::{
     ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, Ask, AskTarget,
     AskedWrite, BriefAsk, BudgetAsk, DecisionAsk, DiffKind, DiffLine, GateAsk, GivenTo, Keep,
     MentionAsk, PermissionAsk, ProposalAsk, ProposalEditParams, ProposalText, ReadyAsk,
-    RunStartAsk, SkillChangeAsk, TermAsk, TrustAsk,
+    RunStartAsk, SkillChangeAsk, TermAsk, TrustAsk, Written,
 };
 pub use automations::{
     AutomationAction, AutomationFire, AutomationHistoryParams, AutomationInfo, AutomationList,
@@ -86,8 +86,13 @@ pub use workflows::{
     WorkflowStartParams,
 };
 
-/// Bumped on any incompatible change to methods, params or notifications.
-pub const PROTOCOL_VERSION: u32 = 16;
+/// Bumped on any incompatible change to methods, params or notifications,
+/// and on an addition a client does without from an older forged.
+///
+/// 17: a mention's ask says where its words stand (`written`). It's only
+/// added, so 16 is still spoken both ways: a client that forged refuses
+/// for its version says hello again as [`MIN_PROTOCOL_VERSION`].
+pub const PROTOCOL_VERSION: u32 = 17;
 /// The oldest protocol this build still speaks.
 ///
 /// 16: `workflow.*` and `template.*` are new, which an older forged doesn't

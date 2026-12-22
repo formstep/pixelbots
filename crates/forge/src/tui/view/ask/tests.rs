@@ -89,6 +89,7 @@ fn an_mcp_tools_ask_shows_each_tool_in_the_servers_words_without_escapes() {
                 tool("create_issue", "Opens one.", false),
             ],
         }),
+        written: None,
         answer: None,
         created_at_ms: 0,
     };
