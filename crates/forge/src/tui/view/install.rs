@@ -11,7 +11,7 @@ use super::Theme;
 use super::rows::Row;
 use super::text::wrap;
 use crate::tui::install::{FormRow, InstallForm, Stage};
-use forge::columns::drawn;
+use forge::columns::cut;
 use forge::templates::{GUTTER, Shown, Tone, shown};
 use forge::text::{closed_up, one_line};
 use ratatui::text::Span;
@@ -86,8 +86,10 @@ fn lay_out(form: &InstallForm, width: usize) -> Vec<FormRow> {
         let indent = usize::from(line.indent).min(width / 2);
         if line.tone == Tone::File {
             let room = width.saturating_sub(indent + GUTTER.chars().count()).max(1);
+            // Cut where the width ends and nowhere else: its spaces are
+            // what the file holds.
             for piece in cut(&line.text.replace('\t', "    "), room) {
-                rows.push(row(indent, Tone::File, true, piece));
+                rows.push(row(indent, Tone::File, true, piece.into()));
             }
             continue;
         }
@@ -123,22 +125,6 @@ fn styled(r: &FormRow, t: &Theme) -> Row {
     Row::text(r.indent, r.text.clone(), style)
 }
 
-/// `text` in rows of at most `width` columns, cut where the width ends and
-/// nowhere else: its spaces are what the file holds.
-fn cut(text: &str, width: usize) -> Vec<String> {
-    let mut out = vec![String::new()];
-    let mut used = 0;
-    for (piece, w) in drawn(text) {
-        if used + w > width && used > 0 {
-            out.push(String::new());
-            used = 0;
-        }
-        out.last_mut().expect("a row").push_str(piece);
-        used += w;
-    }
-    out
-}
-
 /// How many rows the form takes at `width` columns.
 pub(super) fn count(form: &InstallForm, width: u16) -> usize {
     laid(form, width).len()
@@ -164,16 +150,4 @@ pub(super) fn window(form: &InstallForm, width: u16, room: usize, t: &Theme) -> 
     let more = format!("↓ {left} more rows: read on to install");
     rows.push(Row::text(0, more, t.muted));
     rows
-}
-
-#[cfg(test)]
-mod tests {
-    use super::cut;
-
-    #[test]
-    fn a_files_line_is_cut_where_the_width_ends() {
-        assert_eq!(cut("  a  b", 3), ["  a", "  b"]);
-        assert_eq!(cut("", 3), [""]);
-        assert_eq!(cut("日本語", 4), ["日本", "語"]);
-    }
 }

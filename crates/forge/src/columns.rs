@@ -334,7 +334,9 @@ mod tests {
         assert_eq!(cut("abcd", 4), ["abcd"]);
         assert_eq!(cut("abcde", 4), ["abcd", "e"]);
         assert_eq!(cut("ab  cdefg", 4), ["ab  ", "cdef", "g"]);
+        assert_eq!(cut("  a  b", 3), ["  a", "  b"]);
         assert_eq!(cut("日本語", 3), ["日", "本", "語"]);
+        assert_eq!(cut("日本語", 4), ["日本", "語"]);
     }
 
     #[test]
