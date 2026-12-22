@@ -393,3 +393,27 @@ fn the_number_column_fits_the_largest_step_number() {
     assert_eq!(text(&many[0], 5), "999  read     a");
     assert_eq!(text(&many[1], 5), "1000 read     a");
 }
+
+/// A run's bot, channel, project and folder are names from a factory's
+/// files and from forged: none is drawn with the letters of an escape in
+/// it, in the list or beside it.
+#[test]
+fn what_a_run_names_is_drawn_clean() {
+    let odd = |word: &str| format!("{word}\u{1b}[2J");
+    let mut app = app();
+    app.screen = Screen::Runs;
+    let mut named = run(7, &odd("all"), RunStatus::Completed);
+    named.bot = odd("dev");
+    named.project = Some(odd("shop"));
+    app.update(Msg::Runs(vec![named.clone()]));
+    let mut d = detail(&named);
+    d.workspace = Some(odd("/work/shop"));
+    app.update(Msg::Run(Box::new(d)));
+    for (width, height) in [(164, 40), (90, 26)] {
+        let text = screen(&app, width, height);
+        assert!(text.contains("run #7    dev "), "{text}");
+        assert!(text.contains("from #all · shop"), "{text}");
+        assert!(text.contains("in /work/shop"), "{text}");
+        assert!(!text.contains("[2J"), "{text}");
+    }
+}

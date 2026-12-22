@@ -249,7 +249,10 @@ fn run_line(r: &RunSummary, selected: bool, t: &Theme, width: usize) -> Row {
             format!("{:<NUMBER$}", format!("run #{}", r.number)),
             if selected { t.accent } else { t.muted },
         ),
-        Span::styled(format!("{:<bot$}", tail_cut(&r.bot, bot - 1)), t.strong),
+        Span::styled(
+            format!("{:<bot$}", tail_cut(&clean(&r.bot), bot - 1)),
+            t.strong,
+        ),
         Span::styled(format!("{} ", look.glyph), t.tone(look.tone)),
         Span::styled(r.status.to_string(), t.text),
     ];
@@ -264,7 +267,7 @@ fn run_line(r: &RunSummary, selected: bool, t: &Theme, width: usize) -> Row {
 /// A run's second line: where it came from and what holds it up.
 fn about(r: &RunSummary, width: usize) -> String {
     let mut parts = vec![format!("from {}", place(&r.channel))];
-    parts.extend(r.project.clone());
+    parts.extend(r.project.as_deref().map(clean));
     if let Some(why) = r.wait_reason {
         parts.push(format!("waits: {why}"));
     }
@@ -283,8 +286,8 @@ fn about(r: &RunSummary, width: usize) -> String {
 
 fn place(channel: &str) -> String {
     match channel.strip_prefix('@') {
-        Some(bot) => format!("{bot} chat"),
-        None => format!("#{channel}"),
+        Some(bot) => format!("{} chat", clean(bot)),
+        None => format!("#{}", clean(channel)),
     }
 }
 
@@ -563,7 +566,7 @@ fn who(r: &RunSummary) -> String {
 fn spent(r: &RunSummary, detail: Option<&RunDetail>) -> Option<String> {
     let mut parts = Vec::new();
     if let Some(folder) = detail.and_then(|d| d.workspace.as_deref()) {
-        parts.push(format!("in {}", tilde_home(folder)));
+        parts.push(format!("in {}", clean(&tilde_home(folder))));
     }
     if r.tokens_in + r.tokens_out > 0 {
         parts.push(format!(
