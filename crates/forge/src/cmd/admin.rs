@@ -1,14 +1,13 @@
 //! `forge status`, `doctor`, `factory …`, `secret …` and `daemon …`.
 
-use crate::launch::{self, Agent, LABEL};
+use crate::launch::{self, Agent, LABEL, running};
 use anyhow::Context as _;
 use clap::Subcommand;
 use forge::text::clean;
 use forge::{Client, ClientError};
 use forge_proto::{
     Check, CheckStatus, DaemonStatus, FactoryParams, FactorySummary, InitParams, PathParams,
-    RestartParams, SecretInfo, SecretNameParams, SecretSetParams, ValidateResult, code, method,
-    paths,
+    SecretInfo, SecretNameParams, SecretSetParams, ValidateResult, code, method,
 };
 use std::io::IsTerminal;
 use std::path::Path;
@@ -309,10 +308,6 @@ fn secret_line(s: &SecretInfo) -> String {
     )
 }
 
-/// How long a forged that runs without launchd gets to suspend its runs and
-/// end.
-const ENDS_WITHIN: std::time::Duration = std::time::Duration::from_secs(120);
-
 pub async fn daemon(command: DaemonCommand) -> anyhow::Result<()> {
     match command {
         DaemonCommand::Start => {
@@ -322,7 +317,7 @@ pub async fn daemon(command: DaemonCommand) -> anyhow::Result<()> {
         DaemonCommand::Install => {
             let agent = Agent::of_this_mac()?;
             if !agent.loaded() {
-                end_the_one_running().await?;
+                running::end()?;
             }
             agent.install()?;
             println!("✓ forged installed as a login item ({LABEL})");
@@ -331,44 +326,20 @@ pub async fn daemon(command: DaemonCommand) -> anyhow::Result<()> {
             Agent::of_this_mac()?.uninstall()?;
             println!("✓ login item removed");
         }
-        DaemonCommand::Stop if launch::use_launchd() && Agent::of_this_mac()?.loaded() => {
-            println!("stopping forged; running runs are suspended and continue when it starts");
-            Agent::of_this_mac()?.stop()?;
-            println!("✓ forged stopped");
-        }
-        DaemonCommand::Stop | DaemonCommand::Restart => {
-            let Ok(client) = Client::connect(&paths::socket_path()).await else {
-                println!("forged isn't running");
-                return Ok(());
+        DaemonCommand::Stop => {
+            let stopped = launch::stop()?;
+            let said = if stopped {
+                "✓ forged stopped"
+            } else {
+                "forged isn't running"
             };
-            let _: serde_json::Value = client
-                .call(method::DAEMON_RESTART, RestartParams { drain: true })
-                .await?;
-            println!(
-                "✓ forged is stopping; running runs are suspended and continue when it starts"
-            );
+            println!("{said}");
         }
-    }
-    Ok(())
-}
-
-/// End a forged that runs without launchd: the login item's can't start
-/// beside it.
-async fn end_the_one_running() -> anyhow::Result<()> {
-    let socket = paths::socket_path();
-    let Ok(client) = Client::connect(&socket).await else {
-        return Ok(());
-    };
-    println!("stopping the forged that runs; its runs are suspended and continue");
-    let _: serde_json::Value = client
-        .call(method::DAEMON_RESTART, RestartParams { drain: true })
-        .await?;
-    let deadline = tokio::time::Instant::now() + ENDS_WITHIN;
-    while Client::connect(&socket).await.is_ok() {
-        if tokio::time::Instant::now() > deadline {
-            anyhow::bail!("the forged that runs is still stopping; try again in a minute");
+        DaemonCommand::Restart => {
+            launch::stop()?;
+            let client = launch::connect().await?;
+            println!("✓ forged {} restarted", client.daemon.daemon_version);
         }
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     }
     Ok(())
 }

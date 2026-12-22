@@ -11,7 +11,7 @@ anyhow.workspace = true
 clap.workspace = true
 forge-proto.workspace = true
 jiff.workspace = true
-nix = { workspace = true, features = ["user"] }
+nix = { workspace = true, features = ["signal", "user"] }
 ratatui.workspace = true
 rpassword.workspace = true
 thiserror.workspace = true

@@ -4,6 +4,8 @@
 //! `FORGE_NO_LAUNCHD=1`, forge starts forged in the background itself.
 
 mod agent;
+mod log;
+pub mod running;
 
 pub use agent::{Agent, LABEL};
 
@@ -29,6 +31,7 @@ pub async fn connect() -> anyhow::Result<Client> {
         Err(ClientError::Io(_)) => {}
         Err(e) => return Err(e.into()),
     }
+    let log = log::Since::now();
     start()?;
     let mut asked = tokio::time::Instant::now();
     let deadline = asked + COMES_UP_WITHIN;
@@ -43,11 +46,11 @@ pub async fn connect() -> anyhow::Result<Client> {
                 }
             }
             Err(e) => {
-                return Err(e).with_context(|| {
-                    format!(
-                        "forged didn't come up; its log is in {}",
-                        paths::log_dir().display()
-                    )
+                let said = log.path().display();
+                return Err(match log.error() {
+                    Some(why) => anyhow::anyhow!("forged didn't come up ({said}):\n  {why}"),
+                    None => anyhow::Error::new(e)
+                        .context(format!("forged didn't come up; its log is {said}")),
                 });
             }
         }
@@ -84,13 +87,27 @@ pub async fn check_build(client: &Client) -> Option<Check> {
     let how = if use_launchd() {
         "`forge daemon install` starts this one's"
     } else {
-        "`forge daemon restart` ends it, and the next `forge` starts this one's"
+        "`forge daemon restart` starts this one's"
     };
     Some(Check {
         name: "build".into(),
         status: CheckStatus::Warn,
         detail: format!("the forged that runs is another build than this forge: {how}"),
     })
+}
+
+/// Stop forged, however it was started, and wait until it has ended:
+/// whether one ran. Its runs are suspended and go on when it starts.
+pub fn stop() -> anyhow::Result<bool> {
+    if use_launchd() {
+        let agent = Agent::of_this_mac()?;
+        if agent.loaded() {
+            println!("{}", running::STOPPING);
+            agent.stop()?;
+            return Ok(true);
+        }
+    }
+    running::end()
 }
 
 /// Start forged the platform's way.
