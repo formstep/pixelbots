@@ -393,11 +393,16 @@ pub fn spawn(daemon: Arc<Daemon>, host: Arc<FactoryHost>, run: Run) {
         if let Some(why) = failure {
             tracing::error!(run = number, error = %why, "run failed outside a step");
             let id2 = id.clone();
-            let _ = host
+            let failed = host
                 .write(daemon.now_ms(), move |tx| {
                     runs::set_status(tx, &id2, RunStatus::Failed, None, Some(&why))
                 })
                 .await;
+            match failed {
+                // It had ended already: cancelled as it started, say.
+                Ok(_) | Err(StoreError::Conflict(_)) => {}
+                Err(e) => tracing::error!(run = number, error = %e, "the run isn't kept as failed"),
+            }
         }
         host.untrack(&id, &control);
         if let Err(e) = run_ended(&daemon, &host, &id).await {

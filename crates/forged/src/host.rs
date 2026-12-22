@@ -138,7 +138,10 @@ impl FactoryHost {
                 Ok(runs)
             })
             .await
-            .unwrap_or_default();
+            .unwrap_or_else(|e| {
+                tracing::error!(factory = %self.id, error = %e, "runs to go on with can't be read");
+                Vec::new()
+            });
         for run in pending {
             let run = if run.status == RunStatus::Suspended {
                 let id = run.id.clone();
