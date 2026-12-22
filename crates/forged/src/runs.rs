@@ -301,7 +301,7 @@ pub fn spawn(daemon: Arc<Daemon>, host: Arc<FactoryHost>, run: Run) {
         }
         host.untrack(&id, &control);
         if let Err(e) = run_ended(&daemon, &host, &id).await {
-            tracing::error!(run = number, error = %e, "the runs its questions started go on");
+            tracing::error!(run = number, error = %e, "not all a run's ending does was done");
         }
     });
 }
@@ -328,6 +328,9 @@ pub async fn cancel(daemon: &Daemon, host: &FactoryHost, run: &Run) -> Result<Ru
 /// A run that has ended takes its browser, its own MCP servers (spec §11)
 /// and the worktree made for it with it, and the runs its questions started (spec §5.5): none goes on
 /// answering nobody. A run that only waits for you keeps them all.
+///
+/// Each of these is done though one before it failed: what failed is
+/// logged, and the first failure is the one returned.
 pub async fn run_ended(
     daemon: &Daemon,
     host: &FactoryHost,
@@ -349,25 +352,32 @@ pub async fn run_ended(
     };
     daemon.browsers.close(run_id).await;
     daemon.mcp.stop_run(run_id).await;
+    let mut failed = None;
     for child in open {
         match Box::pin(cancel(daemon, host, &child)).await {
             // It ended meanwhile.
             Ok(_) | Err(StoreError::Conflict(_)) => {}
-            Err(e) => return Err(e),
+            Err(e) => {
+                tracing::error!(run = child.number, error = %e, "a run whose asker ended goes on");
+                failed.get_or_insert(e);
+            }
         }
     }
     if run.as_ref().is_some_and(|run| run.workflow_run.is_some()) {
         daemon.workflows.notify_one();
     }
-    if let Some(run) = &run {
-        crate::setups::run_ended(daemon, host, run).await?;
+    if let Some(run) = &run
+        && let Err(e) = crate::setups::run_ended(daemon, host, run).await
+    {
+        tracing::error!(run = run.number, error = %e, "its setup's chat isn't told it ended");
+        failed.get_or_insert(e);
     }
     // Last: a run that answered its question worked there too.
     if let Some(project) = run.and_then(|run| project_of(host, &run)) {
         let at = worktrees::of_run(daemon, host, run_id);
         worktrees::remove(daemon, &project.path, &at).await;
     }
-    Ok(())
+    failed.map_or(Ok(()), Err)
 }
 
 async fn drive(
@@ -618,5 +628,86 @@ fn stopped_status(kind: StopKind) -> RunStatus {
     match kind {
         StopKind::Cancel => RunStatus::Cancelled,
         StopKind::Suspend => RunStatus::Suspended,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::forged_with_factory;
+    use forge_core::chat::bot_chat;
+    use forge_store::{questions, setups};
+
+    fn new_run<'a>(id: &'a str, channel: &'a str, parent: Option<&'a Run>) -> NewRun<'a> {
+        NewRun {
+            id,
+            bot: "developer",
+            channel,
+            authorization: Authorization::System,
+            mode: RunMode::Interactive,
+            workspace: WorkspaceKind::None,
+            parent,
+            trigger_message: None,
+            config_snapshot: "snap",
+            budget_tokens: 1000,
+            budget: None,
+            project: None,
+            workspace_path: None,
+            card: None,
+            automation: None,
+            at_commit: None,
+            workflow: None,
+        }
+    }
+
+    /// The run of a setup ended, with two runs its questions started. The
+    /// store won't change the first; the second is cancelled all the same
+    /// and the setup's chat is told, and the failure is said.
+    #[tokio::test]
+    async fn what_fails_as_a_run_ends_doesnt_keep_the_rest_from_happening() {
+        let (_home, daemon, host) = forged_with_factory().await;
+        let chat = bot_chat("developer");
+        let made = host.write(1, move |tx| {
+            forge_store::snapshots::put(tx, "snap", "{}")?;
+            for channel in ["all", &chat] {
+                forge_store::channels::ensure(tx, channel, "factory")?;
+            }
+            let asker = runs::insert(tx, new_run("asker", &chat, None))?;
+            for (id, call) in [("first", "asker/1/0"), ("second", "asker/1/1")] {
+                runs::insert(tx, new_run(id, "all", Some(&asker)))?;
+                questions::link(tx, id, call)?;
+            }
+            setups::started(tx, "developer", "asker")?;
+            runs::set_status(tx, "asker", RunStatus::Cancelled, None, None)?;
+            tx.conn().execute_batch(
+                "CREATE TRIGGER stuck BEFORE UPDATE ON runs WHEN OLD.id = 'first'
+                 BEGIN SELECT RAISE(ABORT, 'stuck'); END",
+            )?;
+            Ok(())
+        });
+        made.await.expect("the runs are made");
+
+        let ended = run_ended(&daemon, &host, "asker").await;
+
+        let stuck = ended.expect_err("the failure is said").to_string();
+        assert!(stuck.contains("stuck"), "{stuck}");
+        let (first, second, told) = host
+            .store
+            .read(|c| {
+                let first = runs::get(c, "first")?.map(|run| run.status);
+                let second = runs::get(c, "second")?.map(|run| run.status);
+                let chat = messages::for_bots(c, &bot_chat("developer"), 10)?;
+                Ok((first, second, chat))
+            })
+            .await
+            .expect("read");
+        assert_eq!(first, Some(RunStatus::Queued), "the store kept it");
+        assert_eq!(second, Some(RunStatus::Cancelled));
+        let told: Vec<&str> = told.iter().map(|m| m.text.as_str()).collect();
+        assert!(
+            told.iter()
+                .any(|text| text.contains("Its setup is still open")),
+            "{told:?}"
+        );
     }
 }
