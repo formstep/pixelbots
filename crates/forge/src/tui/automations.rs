@@ -5,6 +5,7 @@
 //! screen lists the same automations and switches them the same way.
 
 use crate::tui::app::{App, Effect, Request, Screen};
+use crate::tui::commands::{Ran, Refusal};
 use crate::tui::screens::{Focus, RunsTab};
 use forge_proto::{AutomationFire, AutomationInfo, AutomationList, AutomationSwitch, TriggerKind};
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
@@ -117,6 +118,18 @@ impl AutomationsTab {
             .count()
     }
 
+    /// Move `by` automations in the list, stopping at its ends.
+    pub(super) fn step(&mut self, by: isize) -> Vec<Effect> {
+        let last = self.shown().len().saturating_sub(1);
+        self.select(self.at().saturating_add_signed(by).min(last))
+    }
+
+    /// Select the one named `name`, if it's listed.
+    pub(super) fn pick(&mut self, name: &str) -> Vec<Effect> {
+        let at = self.shown().iter().position(|a| a.name == name);
+        at.map_or_else(Vec::new, |at| self.select(at))
+    }
+
     fn select(&mut self, at: usize) -> Vec<Effect> {
         self.selected = self.shown().get(at).map(|a| a.name.clone());
         self.load_happened()
@@ -194,30 +207,27 @@ impl App {
     }
 
     /// `/automate`: the kill switch, or the tab.
-    pub fn automate(&mut self, args: &[&str]) -> Option<Vec<Effect>> {
+    pub fn automate(&mut self, args: &[&str]) -> Ran {
         match args {
-            [] => Some(self.open_automations()),
-            ["pause-all"] => Some(vec![call(AutomationCall::PauseAll)]),
-            ["resume-all"] => Some(vec![call(AutomationCall::ResumeAll)]),
-            _ => None,
+            [] => Ok(self.open_automations()),
+            ["pause-all"] => Ok(vec![call(AutomationCall::PauseAll)]),
+            ["resume-all"] => Ok(vec![call(AutomationCall::ResumeAll)]),
+            _ => Err(Refusal::Words),
         }
     }
 
     pub(super) fn automations_key(&mut self, key: KeyEvent) -> Vec<Effect> {
         // What forged said stays until you do something next.
         self.automations.said = None;
-        let (at, last) = (
-            self.automations.at(),
-            self.automations.shown().len().saturating_sub(1),
-        );
+        let at = self.automations.at();
         let current = self.automations.current().map(|a| a.name.clone());
         match (key.code, current) {
             (KeyCode::Esc, _) => self.step_out(),
             // Up from the first one is the header again.
             (KeyCode::Char('k') | KeyCode::Up, _) if at == 0 => self.step_out(),
-            (KeyCode::Char('k') | KeyCode::Up, _) => return self.automations.select(at - 1),
+            (KeyCode::Char('k') | KeyCode::Up, _) => return self.automations.step(-1),
             (KeyCode::Char('j') | KeyCode::Down, _) => {
-                return self.automations.select((at + 1).min(last));
+                return self.automations.step(1);
             }
             (KeyCode::Char(' '), Some(name)) => return self.automations.switch(&name),
             (KeyCode::Char('r'), Some(name)) => {

@@ -96,11 +96,16 @@ impl App {
         if self.screen != Screen::Chat || self.focus != Focus::Typing {
             return None;
         }
-        let Composer::Draft(text) = &self.composer else {
+        let Composer::Draft(writing) = &self.composer else {
             return None;
         };
+        // It completes the last word: elsewhere you're changing one.
+        if !writing.at_end() {
+            return None;
+        }
+        let text = writing.text();
         let (what, word, items) = self.offered(text)?;
-        let closed = self.completing.closed.as_deref() == Some(text.as_str());
+        let closed = self.completing.closed.as_deref() == Some(text);
         if what != What::Commands && (items.is_empty() || closed) {
             return None;
         }
@@ -265,8 +270,9 @@ impl App {
     /// asked for yet; asking is the runtime's, off the key path.
     pub(super) fn shell_line_to_complete(&mut self) -> Option<String> {
         let line = match &self.composer {
-            Composer::Draft(text) if self.focus == Focus::Typing => {
-                text.trim_start().strip_prefix('!').map(str::to_string)
+            Composer::Draft(writing) if self.focus == Focus::Typing => {
+                let line = writing.text().trim_start();
+                line.strip_prefix('!').map(str::to_string)
             }
             _ => None,
         };
@@ -383,12 +389,13 @@ pub fn bots_outside(app: &App, before: &[&str]) -> Vec<Item> {
     bots(app, before, |id| !here.iter().any(|m| m == id))
 }
 
-/// The bots `/remove-bot` can take out: those in the open channel.
+/// The bots `/remove-bot` can take out: those in the open channel, but
+/// for one that every bot is in.
 pub fn bots_inside(app: &App, before: &[&str]) -> Vec<Item> {
-    let here = app.members_here();
-    bots(app, before, |id| {
-        here.as_ref().is_none_or(|h| h.iter().any(|m| m == id))
-    })
+    let Some(here) = app.members_here() else {
+        return Vec::new();
+    };
+    bots(app, before, |id| here.iter().any(|m| m == id))
 }
 
 /// The bot whose memory `/memory` opens: one of them.
@@ -595,11 +602,14 @@ mod tests {
             press(&mut app, KeyCode::Enter).is_empty(),
             "a run it needs and you didn't choose isn't guessed"
         );
-        assert_eq!(app.composer.text(), "/discard ");
+        assert_eq!(app.key_mode(), crate::tui::keys::KeyMode::Form, "asked for");
+        press(&mut app, KeyCode::Esc);
+        type_text(&mut app, "/discard ");
         press(&mut app, KeyCode::Tab);
         assert_eq!(app.composer.text(), "/discard 3 ");
+        assert!(press(&mut app, KeyCode::Enter).is_empty(), "it asks first");
         assert_eq!(
-            press(&mut app, KeyCode::Enter),
+            press(&mut app, KeyCode::Char('y')),
             [Effect::Request(Request::Discard(3))]
         );
 

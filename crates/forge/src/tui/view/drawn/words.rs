@@ -70,9 +70,9 @@ fn a_bots_words_never_pass_for_yours_or_forges() {
         };
         let first = row_of("✢ developer 01:00") + 1;
         let end = row_of("n  deny Ж");
-        // Four lines, a heading, a table, a quote, a stacked table and a
-        // rule, then the fence.
-        let marked = 4 + 2 + 3 + 1 + 3 + 1;
+        // Four lines, a blank row, a heading, a table, a quote, a stacked
+        // table and a rule, then the fence.
+        let marked = 4 + 1 + 2 + 3 + 1 + 3 + 1;
         assert_eq!(end - first, marked + 1 + 5, "all of it is on screen");
         for y in first..=end {
             let edge = &drawn[(mark, y)];
@@ -80,8 +80,9 @@ fn a_bots_words_never_pass_for_yours_or_forges() {
             assert_eq!(edge.symbol(), "│", "{at}");
             assert!(!edge.modifier.contains(Modifier::BOLD), "{at}");
             if colors == "color" {
-                assert_eq!(edge.fg, t.muted.fg.unwrap(), "{at}");
-                assert_eq!(edge.bg, t.canvas.bg.unwrap(), "{at}");
+                let bar = Theme::solid(t.theirs);
+                assert_eq!((Some(edge.fg), Some(edge.bg)), (bar.fg, bar.bg), "{at}");
+                assert_ne!(edge.bg, t.accent.fg.unwrap(), "not yours: {at}");
             }
         }
         let real = [
@@ -107,12 +108,13 @@ fn a_bots_words_never_pass_for_yours_or_forges() {
         assert!(fake.modifier.contains(Modifier::BOLD), "{colors}");
         if colors == "color" {
             assert_eq!(fake.fg, t.text.fg.unwrap());
-            // The real ask's panel covers the marks' column; a fence's
-            // starts after it.
+            // The gray is a real ask's only: nothing a bot writes has it.
             let panel = t.panel.bg.unwrap();
             let title = row_of("developer wants to run a command it");
             assert_eq!(drawn[(mark, title)].bg, panel);
-            assert_eq!(drawn[(mark + 2, end)].bg, panel, "the fence's panel");
+            for y in first..=end {
+                assert_ne!(drawn[(mark + 2, y)].bg, panel, "{}", text[usize::from(y)]);
+            }
         }
     }
 }
@@ -140,14 +142,15 @@ fn a_card_opens_wherever_a_message_names_it() {
 /// Whether a click on the `#61` after each of `before` in `said` opens it,
 /// and one right before it doesn't.
 fn assert_opens(said: &str, before: &[&str]) {
-    use crate::tui::mouse::tests::at;
-    use ratatui::crossterm::event::{MouseButton, MouseEventKind};
+    use crate::tui::mouse::tests::click;
     for size in [(108, 50), (80, 40)] {
         let drawn = |t: &Theme| buffer(&chat(said, &[]), t, size.0, size.1);
         let (color, plain) = (drawn(&Theme::color()), drawn(&Theme::plain()));
         let words = |b: &Buffer| -> Vec<String> {
             let rows = rows(b).into_iter();
-            rows.map(|row| row.replace('│', " ").trim_end().to_string())
+            // Without color, the sidebar's edge joins the rules it meets.
+            rows.map(|row| row.replace(['│', '`'], " ").replace(['┬', '┴'], "─"))
+                .map(|row| row.trim_end().to_string())
                 .collect()
         };
         assert_eq!(words(&color), words(&plain), "{size:?}");
@@ -156,18 +159,19 @@ fn assert_opens(said: &str, before: &[&str]) {
             let y = text.iter().position(|row| row.contains(before)).unwrap();
             let x = text[y][..text[y].find(before).unwrap()].chars().count() + before.len();
             let (x, y) = (u16::try_from(x).unwrap(), u16::try_from(y).unwrap());
-            let click = |x| {
+            let clicked = |x| {
                 let mut app = chat(said, &[]);
                 app.update(Msg::Resized {
                     width: size.0,
                     height: size.1,
                 });
-                app.mouse(at(MouseEventKind::Down(MouseButton::Left), x, y));
+                buffer(&app, &Theme::color(), size.0, size.1);
+                click(&mut app, (x, y).into());
                 (app.screen, app.board.open)
             };
             assert_eq!(color[(x, y)].symbol(), "#", "{before}{size:?}");
-            assert_eq!(click(x), (Screen::Board, Some(61)), "{before}{size:?}");
-            assert_eq!(click(x - 1), (Screen::Chat, None), "{before}{size:?}");
+            assert_eq!(clicked(x), (Screen::Board, Some(61)), "{before}{size:?}");
+            assert_eq!(clicked(x - 1), (Screen::Chat, None), "{before}{size:?}");
         }
     }
 }

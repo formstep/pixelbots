@@ -6,6 +6,7 @@
 
 use super::{Awaiting, Board, BoardCall, form};
 use crate::tui::app::{App, Effect, Request};
+use crate::tui::commands::{Ran, Refusal};
 use crate::tui::completion::{Item, Kind};
 use forge::text::clean;
 use forge_proto::{CardColumn, CardEditParams, Set, WorkflowStatus};
@@ -124,11 +125,11 @@ impl App {
     /// `/workflow <card> <workflow>`: name the workflow the card starts in
     /// Ready, or `none` for the factory's. It starts nothing now. The card
     /// opens on the board, where forged's answer shows.
-    pub(crate) fn name_workflow(&mut self, args: &[&str]) -> Option<Vec<Effect>> {
+    pub(crate) fn name_workflow(&mut self, args: &[&str]) -> Ran {
         let [card, workflow] = args else {
-            return None;
+            return Err(Refusal::Words);
         };
-        let number = super::commands::number(card)?;
+        let number = super::commands::number(card).ok_or(Refusal::Words)?;
         let to = match *workflow {
             "none" => Set::Clear,
             name => Set::To(name.to_string()),
@@ -140,12 +141,10 @@ impl App {
             })
         });
         // Said on the board it opens, as its keys' answers are.
-        let Some(send) = self.ask_board(call, Awaiting::Move) else {
-            return Some(Vec::new());
-        };
+        let send = self.ask_board(call, Awaiting::Move)?;
         let mut effects = self.open_card(number);
         effects.push(send);
-        Some(effects)
+        Ok(effects)
     }
 }
 

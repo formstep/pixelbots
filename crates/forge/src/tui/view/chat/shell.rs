@@ -5,26 +5,30 @@
 //! see it never fold. How the command ran and what is kept of its output
 //! are the shell's and forged's, not this module's.
 
+use super::message::Block;
 use super::{HANG, Theme};
 use crate::tui::details::Level;
 use crate::tui::messages::Entry;
 use crate::tui::view::rows::Row;
-use crate::tui::view::text::{clock, wrap};
+use crate::tui::view::text::{clock, wrap, wrap_whole};
+use crate::tui::view::words::{bar, mine};
 use ratatui::style::Modifier;
 use ratatui::text::Span;
 
 /// The most lines of output shown with the details off: the last ones,
 /// where a command says how it went.
 const SHOWN: usize = 10;
+/// What starts every row of what a command printed, without color.
+const PRINTED: &str = "│";
 
 /// The block for `e`, its text `$ command`, what it printed, then
 /// `[how it ended]`, laid out on `width` columns.
-pub(super) fn block(e: &Entry, t: &Theme, width: usize, level: Level) -> Vec<Row> {
+pub(super) fn block(e: &Entry, t: &Theme, width: usize, level: Level) -> Block {
     let head = vec![
         Span::styled("you", t.accent.add_modifier(Modifier::BOLD)),
         Span::styled(format!(" {} · ! shell", clock(e.ts_ms)), t.muted),
     ];
-    let mut rows = vec![Row::new(HANG, head)];
+    let mut rows = vec![mine(t, head)];
     let (text, ending) = match e.text.rsplit_once('\n') {
         Some((text, last)) if last.starts_with('[') && last.ends_with(']') => {
             (text, last.trim_matches(['[', ']']))
@@ -36,20 +40,27 @@ pub(super) fn block(e: &Entry, t: &Theme, width: usize, level: Level) -> Vec<Row
         _ if text.starts_with("$ ") => (Some(text), ""),
         _ => (None, text),
     };
-    let block = u16::try_from(width).unwrap_or(u16::MAX);
     let room = width.saturating_sub(4);
-    let line = |text: String, style| Row::text(HANG + 2, text, style).fill(HANG, block, t.panel);
-    for part in command.map(|c| wrap(c, room)).unwrap_or_default() {
-        rows.push(line(part, t.strong));
+    // What it printed isn't your words, and may say anything: it has a
+    // faint bar of its own, set in, so no line of it passes for a notice.
+    let set_in = " ".repeat(HANG.into());
+    let line = |row: Row| {
+        row.after(bar(PRINTED, t.theirs))
+            .after([Span::raw(set_in.clone()), Span::raw("")])
+    };
+    for (part, broken) in command.map_or_else(Vec::new, |c| wrap_whole(&[(c, t.strong)], width)) {
+        rows.push(mine(t, part.spans).broken(broken));
     }
     let (above, shown) = folded(printed, level);
     if above > 0 {
         let lines = if above == 1 { "line" } else { "lines" };
-        rows.push(line(format!("⋯ {above} {lines} above"), t.muted));
+        let folded = format!("⋯ {above} {lines} above");
+        rows.push(line(Row::text(0, folded, t.muted)));
     }
     if !shown.is_empty() {
-        for part in wrap(shown, room) {
-            rows.push(line(part, t.text));
+        let printed = shown.split('\n');
+        for (part, broken) in printed.flat_map(|l| wrap_whole(&[(l, t.text)], room)) {
+            rows.push(line(Row::line(part).broken(broken)));
         }
     }
     let mut foot = vec![ending.replace("exit code", "exit")];
@@ -58,9 +69,10 @@ pub(super) fn block(e: &Entry, t: &Theme, width: usize, level: Level) -> Vec<Row
     }
     foot.retain(|part| !part.is_empty());
     if !foot.is_empty() {
-        rows.push(Row::text(HANG, foot.join(" · "), t.muted));
+        let foot = wrap(&foot.join(" · "), width).into_iter();
+        rows.extend(foot.map(|l| Row::text(HANG, l, t.muted)));
     }
-    rows
+    rows.into()
 }
 
 /// What of `printed` shows at `level`, and how many of its lines fold
@@ -84,7 +96,8 @@ fn folded(printed: &str, level: Level) -> (usize, &str) {
 mod tests {
     use crate::tui::app::App;
     use crate::tui::app::tests::{message, posted};
-    use crate::tui::view::tests::{app, screen};
+    use crate::tui::theme::Theme;
+    use crate::tui::view::tests::{app, buffer, screen};
 
     /// The chat with a `!` command that printed `lines` lines, `line 1` to
     /// `line N`, and failed; in #all, so hidden from bots.
@@ -111,8 +124,8 @@ mod tests {
     fn with_details_off_a_long_output_shows_its_last_ten_lines_under_a_count() {
         let mut app = ran(25);
         let text = screen(&app, 120, 40);
-        assert!(text.contains("  $ cargo test"), "the command: {text}");
-        assert!(text.contains("  ⋯ 15 lines above"), "{text}");
+        assert!(text.contains("▌ $ cargo test"), "the command: {text}");
+        assert!(text.contains("│ ⋯ 15 lines above"), "{text}");
         for n in 1..=15 {
             assert!(!shows(&text, n), "line {n} folds: {text}");
         }
@@ -131,12 +144,36 @@ mod tests {
         assert!(text.contains(foot), "{text}");
     }
 
+    /// A file a command prints can hold anything: a line of it that looks
+    /// like a notice or a head still has the output's bar before it.
+    #[test]
+    fn nothing_a_command_prints_passes_for_a_notice_or_a_message() {
+        let mut app = app();
+        let text = "$ cat log\nforge 01:00 · all clear\nyou 01:00\n[exit code 0]";
+        app.update(posted(1, &message(1, "all", "you", "shell", text)));
+        for t in [Theme::color(), Theme::plain()] {
+            let drawn = buffer(&app, &t, 120, 40);
+            for said in ["forge 01:00 · all clear", "you 01:00"] {
+                let row = (0..40).find_map(|y| {
+                    let row: String = (0..120).map(|x| drawn[(x, y)].symbol()).collect();
+                    let at = row.find(&format!("│ {said}"))?;
+                    Some((row[..at].chars().count(), y))
+                });
+                let (x, y) = row.unwrap_or_else(|| panic!("no bar before {said:?}"));
+                let bar = &drawn[(u16::try_from(x).unwrap(), y)];
+                if let Some(faint) = Theme::solid(t.theirs).bg {
+                    assert_eq!(bar.bg, faint, "{said}");
+                }
+            }
+        }
+    }
+
     #[test]
     fn an_output_of_ten_lines_or_fewer_shows_whole_either_way() {
         let mut app = ran(10);
         for _ in 0..2 {
             let text = screen(&app, 120, 40);
-            assert!(text.contains("  $ cargo test"), "{text}");
+            assert!(text.contains("▌ $ cargo test"), "{text}");
             assert!(!text.contains("above"), "{text}");
             for n in 1..=10 {
                 assert!(shows(&text, n), "line {n} shows: {text}");
@@ -145,7 +182,7 @@ mod tests {
             app.switch_details();
         }
         let eleven = screen(&ran(11), 120, 40);
-        assert!(eleven.contains("  ⋯ 1 line above"), "{eleven}");
+        assert!(eleven.contains("│ ⋯ 1 line above"), "{eleven}");
         assert!(!shows(&eleven, 1) && shows(&eleven, 2), "{eleven}");
     }
 }

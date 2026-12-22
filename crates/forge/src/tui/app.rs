@@ -15,13 +15,17 @@ use super::install::{InstallForm, TemplateCall, TemplateMsg};
 use super::log::EventLog;
 use super::memory::{MemoryCall, MemoryEdit, MemoryTab};
 use super::messages::{ChannelLog, Page, Place};
+use super::new_factory::{Made, NewFactory, Plan};
 use super::panes::Panes;
 pub use super::screens::{Focus, RunsTab, Screen};
 use super::secrets::{SecretCall, SecretsMsg, SecretsPage};
+use super::selection::Selection;
 use super::settings::Settings;
 use super::setups::{SetupCall, SetupMsg};
-use super::waiting::Selection;
+use super::spots::Spots;
+use super::view::Laid;
 use crate::replies::{Replies, Stream};
+use forge::folders::Here;
 use forge_proto::{
     ApprovalInfo, BotInfo, ChannelChange, ChannelInfo, Check, EventRecord, GrantScope, MemoryList,
     MessageInfo, PostPreview, ProjectInfo, RunChanged, RunDelta, RunDetail, RunStatus, RunSummary,
@@ -48,11 +52,6 @@ pub enum Connection {
     /// (several are registered and none was named, or the one named isn't).
     Refused(String),
 }
-
-/// What a first launch with no factory says, once.
-pub const WELCOME: &str = "Welcome to Forge. Its bots work in a factory: a folder that says \
-    who they are and what they may do, kept apart from your code. To make one, run `forge \
-    factory init ~/factories/<name>` in a terminal; it opens here.";
 
 /// Something the runtime should do for the app.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -160,6 +159,12 @@ pub enum Request {
     Doctor,
     /// Share a message hidden from bots with them.
     Share(String),
+    /// Make a factory, where there's none yet.
+    NewFactory(Plan),
+    /// Have bots work on the code in a folder (`/link-project`).
+    LinkProject(PathBuf),
+    /// One a form sent, which waits to hear what came of it.
+    Filled(Box<Request>),
     /// Make a channel (`/new-channel`).
     NewChannel {
         name: String,
@@ -199,8 +204,11 @@ pub enum Msg {
         factory: String,
     },
     Disconnected,
-    /// forged answers, but no factory is registered.
-    NoFactory,
+    /// forged answers, but no factory is registered; where you are is what
+    /// Forge suggests one from.
+    NoFactory(Here),
+    /// What came of making one.
+    FactoryMade(Made),
     /// forged answers, but won't serve a factory here, and says why.
     Refused(String),
     Event(EventRecord),
@@ -265,6 +273,10 @@ pub enum Msg {
     },
     /// A line from the client itself, shown in the current channel.
     Note(String),
+    /// Why the folder you named isn't linked.
+    NotLinked(String),
+    /// What came of a request a form sent.
+    Filled(Box<super::dialog::form::Answered>),
     /// Time passed while something on screen moves: the next frame.
     Tick,
     /// The terminal's size, at the start and whenever it changes.
@@ -330,14 +342,25 @@ pub struct App {
     /// The log tab: every event, searchable.
     pub log: EventLog,
     pub composer: Composer,
+    /// The message of yours `↑` brought back into the composer, by its
+    /// number; it counts while the composer holds it unchanged.
+    pub(super) recalled: Option<i64>,
     /// Where the open chat is scrolled to.
     pub place: Place,
+    /// What the chats say, as last laid out.
+    pub(super) laid: Laid,
+    /// The text you're selecting with the mouse, or just did.
+    pub(super) selection: Option<Selection>,
+    /// What's asked over the page, which has the keys while it is.
+    pub dialog: Option<super::dialog::Dialog>,
+    /// Where the parts of the screen stand, as last drawn.
+    pub(super) spots: Spots,
     /// Newest event seen; resubscribing starts after it.
     pub last_seq: i64,
     /// The asks waiting on you, and what you did with each so far.
     pub asks: Asks,
     /// The item Waiting has selected.
-    pub waiting_at: Selection,
+    pub waiting_at: super::waiting::Selection,
     /// The Board screen.
     pub board: Board,
     /// The Memory tab of a bot.
@@ -348,6 +371,8 @@ pub struct App {
     pub files: FilesTab,
     /// `/install`'s form, while it's open.
     pub install: Option<InstallForm>,
+    /// What Forge asks while there's no factory.
+    pub new_factory: Option<NewFactory>,
     /// First launch's form, while it's open.
     pub launch: Option<LaunchForm>,
     /// First launch's form opened by itself once: it doesn't again.
@@ -364,7 +389,7 @@ pub struct App {
     /// The terminal's size and how wide you dragged the sidebar.
     pub panes: Panes,
     /// Whether the TUI has the mouse (to drag the divider and scroll);
-    /// `/mouse` gives it back to the terminal, to select text as usual.
+    /// `/mouse` gives it back to the terminal.
     pub mouse_captured: bool,
     /// The Settings screen, and the colors it switches.
     pub settings: Settings,
@@ -393,17 +418,23 @@ impl Default for App {
             automations: AutomationsTab::default(),
             log: EventLog::default(),
             composer: Composer::default(),
+            recalled: None,
             place: Place::default(),
             last_seq: 0,
             asks: Asks::default(),
-            waiting_at: Selection::default(),
+            waiting_at: super::waiting::Selection::default(),
             board: Board::default(),
             memory: MemoryTab::default(),
             secrets: SecretsPage::default(),
             files: FilesTab::default(),
             install: None,
+            new_factory: None,
             launch: None,
             launch_offered: false,
+            laid: Laid::default(),
+            selection: None,
+            dialog: None,
+            spots: Spots::default(),
             completing: Completing::default(),
             handle: None,
             shell_folder: None,
@@ -417,14 +448,18 @@ impl Default for App {
 
 impl App {
     pub fn update(&mut self, msg: Msg) -> Vec<Effect> {
+        self.selection_met(&msg);
         match msg {
             Msg::Connected { daemon, factory } => self.connected(daemon, factory),
             Msg::Disconnected => {
                 self.connection = Connection::Lost;
                 Vec::new()
             }
-            Msg::NoFactory => self.unserved(Connection::NoFactory, WELCOME),
+            Msg::NoFactory(here) => self.no_factory(here),
+            Msg::FactoryMade(made) => self.factory_made(made),
             Msg::Refused(why) => {
+                // Why is said in the chat, which the form would cover.
+                self.close_new_factory();
                 let text = format!("forge: {why}");
                 self.unserved(Connection::Refused(why), &text)
             }
@@ -446,11 +481,7 @@ impl App {
             Msg::ChannelMade(made) => self.channel_made(made),
             Msg::ChannelChanged { now, change } => self.channel_changed(now, &change),
             Msg::Bots(bots) => self.bots_loaded(bots),
-            Msg::Runs(runs) => {
-                self.runs = runs;
-                self.run_cursor = self.run_cursor.min(self.runs.len().saturating_sub(1));
-                self.load_detail()
-            }
+            Msg::Runs(runs) => self.runs_listed(runs),
             Msg::Run(detail) => {
                 // You may have moved on while it loaded.
                 if self
@@ -465,14 +496,8 @@ impl App {
                 self.project = project;
                 Vec::new()
             }
-            Msg::Projects(listed) => {
-                self.projects_listed(listed);
-                Vec::new()
-            }
-            Msg::DefaultProject(answer) => {
-                self.default_answered(answer);
-                Vec::new()
-            }
+            Msg::Projects(listed) => self.projects_listed(listed),
+            Msg::DefaultProject(answer) => self.default_answered(answer),
             Msg::ShellFolder(folder) => {
                 self.shell_folder = Some(folder);
                 Vec::new()
@@ -512,6 +537,11 @@ impl App {
                 self.note(&text);
                 Vec::new()
             }
+            Msg::NotLinked(why) => {
+                self.note(&format!("That folder isn't linked: {why}."));
+                Vec::new()
+            }
+            Msg::Filled(answer) => self.form_answered(*answer),
             Msg::Tick => {
                 self.frame = self.frame.wrapping_add(1);
                 Vec::new()
@@ -571,6 +601,7 @@ impl App {
     /// forged answered: load everything that shows.
     fn connected(&mut self, daemon: String, factory: String) -> Vec<Effect> {
         self.connection = Connection::Connected { daemon, factory };
+        self.close_new_factory();
         // Replies cut off by a restart end with the run's events; the asks
         // are loaded again, unanswered ones with cards.
         self.replies.reconnected();
@@ -596,6 +627,8 @@ impl App {
     /// settling, if the terminal has room for one.
     pub fn drawn(&mut self, at: Instant) {
         let room = self.panes.height >= CARD_HEIGHT;
+        // A dialog over it hides it: it settles once that's gone.
+        let room = room && self.dialog.is_none();
         let card = self.card().filter(|_| room).map(|a| a.id);
         self.asks.drawn(card, at);
         // The form settles as a card does, from when it's first drawn
@@ -831,7 +864,9 @@ impl App {
             return self.waiting_ask();
         }
         // A form is where the card goes, and yours to finish.
-        if !self.card_room() || self.install.is_some() || self.launch.is_some() {
+        let form =
+            self.install.is_some() || self.launch.is_some() || self.new_factory_form().is_some();
+        if !self.card_room() || form {
             return None;
         }
         self.asks.card_in(&self.current)

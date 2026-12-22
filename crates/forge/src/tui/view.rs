@@ -9,13 +9,16 @@ mod board;
 mod card;
 mod chat;
 mod chrome;
+mod dialog;
 #[cfg(test)]
 mod drawn;
+mod field;
 mod files;
 mod first_launch;
 mod install;
 mod log;
 mod memory;
+mod new_factory;
 mod palette;
 mod rows;
 mod runs;
@@ -24,32 +27,45 @@ mod settings;
 mod sidebar;
 mod text;
 mod waiting;
+mod words;
 
 pub use settings::Walk as SettingsWalk;
 
+pub(in crate::tui) use self::chat::Laid;
+use self::rows::Row;
 use super::app::{App, Screen};
 use super::messages::Place;
+use super::selection::Taken;
+use super::settings::lines::Line;
 use super::theme::Theme;
 use ratatui::Frame;
+use ratatui::buffer::Buffer;
 use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::style::Color;
 
 /// The height from which a screen's parts get blank lines around them, as
 /// on the design canvas; a shorter terminal gets every line for content.
 const ROOMY: u16 = 30;
 
-/// The card named by the link drawn at `column`, `row` of the chat
-/// screen, if one is there.
-pub fn card_at(app: &App, column: u16, row: u16) -> Option<u64> {
-    let all = Rect::new(0, 0, app.panes.width, app.panes.height);
-    let [_, _, body, _, _] = parts(all);
-    chat::card_at(app, body, column, row)
-}
+/// Blank columns left and right of a screen's text, the header's and the
+/// footer's too, so every screen has one left edge. The row a list is on is
+/// lit from the first of them, and its mark stands in the second: never
+/// against the edge of what's lit.
+const MARGIN: u16 = 3;
+/// The mark of the row a list is on, in the [`MARGIN`].
+const PICKED: &str = " ›";
 
 /// Where scrolling the chat `by` rows ends up, as it's laid out now.
 pub fn scroll_chat(app: &App, by: isize) -> chat::Scrolled {
     let all = Rect::new(0, 0, app.panes.width, app.panes.height);
     let [_, _, body, _, _] = parts(all);
     chat::scrolled(app, body, by)
+}
+
+/// The chat's place now, by the message on top even at the newest, so that
+/// it stays there while more comes.
+pub fn held_place(app: &App) -> Place {
+    chat::held(app, body(app))
 }
 
 /// The chat's place without blank rows above its first one, if it has any.
@@ -74,6 +90,23 @@ pub fn steps_scroll(app: &App) -> bool {
     runs::window(app, body(app)).is_some_and(|w| !w.fits())
 }
 
+/// The most rows of the selected file you can have read past on the Files
+/// screen, as it's laid out now.
+pub fn file_read_most(app: &App) -> usize {
+    files::read_most(app, body(app))
+}
+
+/// The most rows an open card can be scrolled, as it's laid out now.
+pub fn card_scroll_most(app: &App) -> usize {
+    board::card_scroll_most(app, body(app))
+}
+
+/// The columns your text has in the composer, as the chat is laid out now:
+/// `↑` and `↓` move by the rows it makes there.
+pub fn composer_width(app: &App) -> usize {
+    chat::composer_width(app, body(app))
+}
+
 /// The first of the selected run's steps shown a page on (`down`) or
 /// back, as the Runs tab is laid out now; `None` for the newest at the
 /// bottom, which then follows new steps.
@@ -81,10 +114,23 @@ pub fn steps_paged(app: &App, down: bool) -> Option<usize> {
     runs::window(app, body(app)).and_then(|w| w.paged(down))
 }
 
+/// The first of the selected run's steps shown `by` steps on, or back when
+/// it's less than 0, as the Runs tab is laid out now; `None` as in
+/// [`steps_paged`].
+pub fn steps_moved(app: &App, by: isize) -> Option<usize> {
+    runs::window(app, body(app)).and_then(|w| w.moved(by))
+}
+
 /// What `↓` (`down`) or `↑` does on the Settings screen as it's laid out
 /// now: move to the next line, or read on past rows no line stands on.
 pub fn settings_walk(app: &App, down: bool) -> SettingsWalk {
     settings::walk(app, body(app), down)
+}
+
+/// The Settings page's row on top once `line`, clicked on row `y`, is
+/// selected, so that it stays under the pointer.
+pub fn settings_top_for(app: &App, line: &Line, y: u16) -> usize {
+    settings::top_for(app, body(app), line, y)
 }
 
 /// Whether the Settings screen's selected line is on screen now, so that
@@ -114,16 +160,61 @@ fn parts(area: Rect) -> [Rect; 5] {
 }
 
 pub fn draw(frame: &mut Frame<'_>, app: &App) {
-    draw_in(frame, app, &Theme::shown(app.settings.colored()));
+    let t = Theme::shown(app.settings.colored());
+    draw_in(frame, app, &t);
+    solid(frame.buffer_mut());
+    if let Some(selection) = app.selection.as_ref().filter(|s| !s.is_click()) {
+        // What's lit is what's copied.
+        for Taken { y, columns, .. } in selection.cells(frame.buffer_mut(), &app.spots) {
+            let row = Rect::new(columns.start, y, columns.len().try_into().unwrap_or(0), 1);
+            let row = row.intersection(frame.area());
+            frame.buffer_mut().set_style(row, t.picked);
+        }
+    }
+}
+
+/// Leave out the characters drawn in the color they stand on, as those of
+/// a [`Theme::solid`] bar are: all that could show of one is where the font
+/// draws it past its cell, a notch in the bar.
+fn solid(buffer: &mut Buffer) {
+    for cell in &mut buffer.content {
+        if cell.fg == cell.bg && cell.fg != Color::Reset {
+            cell.set_symbol(" ");
+        }
+    }
 }
 
 fn draw_in(frame: &mut Frame<'_>, app: &App, t: &Theme) {
+    draw_page(frame, app, t);
+    if let Some(open) = &app.dialog {
+        let [_, _, body, _, _] = parts(frame.area());
+        dialog::dialog(frame, app, open, t, body);
+    }
+}
+
+fn draw_page(frame: &mut Frame<'_>, app: &App, t: &Theme) {
+    app.spots.clear();
     // The TUI's own background, whatever the terminal's theme is.
     let area = frame.area();
     frame.buffer_mut().set_style(area, t.canvas);
     let [header, under, body, over, footer] = parts(area);
     chrome::header(frame, app, t, header, under);
     chrome::footer(frame, app, t, over, footer);
+    if app.nothing_to_show() {
+        let pad = u16::from(body.height >= ROOMY);
+        let mut rows = vec![Row::blank(); usize::from(pad)];
+        rows.push(Row::text(MARGIN, "No factory yet.", t.strong));
+        rows.push(Row::text(
+            MARGIN,
+            "The chat asks what it needs to make one.",
+            t.muted,
+        ));
+        rows::paint(frame, body, &rows);
+        return;
+    }
+    if let Some(form) = app.new_factory_form() {
+        return new_factory::new_factory(frame, app, form, t, body);
+    }
     match app.screen {
         Screen::Chat => chat::chat(frame, app, t, body),
         Screen::Board => board::board(frame, app, t, body),
@@ -149,8 +240,6 @@ pub(crate) mod tests {
     };
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
-    use ratatui::buffer::Buffer;
-    use ratatui::style::Color;
 
     pub(crate) fn buffer(app: &App, t: &Theme, width: u16, height: u16) -> Buffer {
         let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
@@ -173,12 +262,15 @@ pub(crate) mod tests {
             .join("\n")
     }
 
+    /// The column of the sidebar's edge in a drawn screen, if it has one:
+    /// on the first row under the header, before anything a bot said.
+    pub(crate) fn sidebars_edge(text: &str) -> Option<usize> {
+        text.lines().nth(2)?.chars().position(|c| c == '│')
+    }
+
     /// The words right of the sidebar on one line, however they wrapped.
     pub(crate) fn flat(text: &str) -> String {
-        let side = text
-            .lines()
-            .nth(1)
-            .and_then(|rule| rule.chars().position(|c| c == '┬'));
+        let side = sidebars_edge(text);
         let words: Vec<&str> = text
             .lines()
             .map(
@@ -253,7 +345,7 @@ pub(crate) mod tests {
                 "the whole command shows:\n{text}"
             );
             assert!(
-                flat.contains("in /code/shop reason: check the fix as you"),
+                flat.contains("in /code/shop reason: check the fix runs as you on this Mac"),
                 "{text}"
             );
             for answer in [
@@ -274,7 +366,7 @@ pub(crate) mod tests {
                 "{text}"
             );
             assert!(
-                flat.contains("› Answer developer's request above"),
+                flat.contains("▌ Answer developer's request above"),
                 "{text}"
             );
         }
@@ -307,7 +399,7 @@ pub(crate) mod tests {
         let text = screen(&app, 80, 24);
         let rows: Vec<&str> = text.lines().collect();
         assert!(
-            rows[0].starts_with("  forge   chat  board  files  runs  settings"),
+            rows[0].starts_with("   forge   chat  board  files  runs  settings"),
             "{}",
             rows[0]
         );
@@ -317,15 +409,12 @@ pub(crate) mod tests {
             rows[0]
         );
         assert!(
-            rows[1].starts_with("──────────━━━━──"),
+            rows[1].starts_with("───────────━━━━──"),
             "the current screen is underlined: {}",
             rows[1]
         );
         assert!(text.contains("  # all"), "{text}");
-        assert!(
-            text.contains("# all   @ a bot to ask it, @all for every bot"),
-            "{text}"
-        );
+        assert!(text.contains("# all   every bot is in it"), "{text}");
         assert!(
             text.contains("  ·✢· developer"),
             "at work, spinning: {text}"
@@ -338,26 +427,22 @@ pub(crate) mod tests {
         assert!(!text.contains("run #"), "run numbers are details: {text}");
         assert!(text.contains("On it, looking at▍"));
         assert!(
-            text.contains("› Ask for something · @ a bot · / commands"),
+            text.contains("▌ Ask for something · @ a bot · / commands"),
             "{text}"
         );
         assert!(
-            rows[23].starts_with("  ⏎ send   esc screens, channels   ^c stop run  "),
-            "a narrow footer keeps the keys the composer doesn't name: {}",
+            rows[23].starts_with("   ⏎ send   esc screens, channels   @ ask a bot   ^c stop run  "),
+            "a narrow footer has its keys, then the state: {}",
             rows[23]
         );
-        let wide = screen(&app, 164, 40);
-        let all = "  ⏎ send   esc screens, channels   @ ask a bot   / commands   ! shell   \
-                   ^c stop run";
+        let wide = screen(&app, 180, 40);
+        let all = "   ⏎ send   esc screens, channels   @ ask a bot   / commands   ! shell   \
+                   ^c stop run   ↑ your last message";
         let wide_footer = wide.lines().last().unwrap();
         assert!(wide_footer.starts_with(all), "{wide}");
+        assert!(rows[23].ends_with("● Forge is on"), "{}", rows[23]);
         assert!(
-            rows[23].ends_with("● Forge is on · 1 bot working"),
-            "{}",
-            rows[23]
-        );
-        assert!(
-            wide_footer.ends_with("● Forge's background service is running · 1 bot working"),
+            wide_footer.ends_with("● Forge is on · 1 bot working"),
             "said in full where there's room: {wide_footer}"
         );
         app.switch_details();
@@ -401,7 +486,7 @@ pub(crate) mod tests {
         app.update(posted(1, &message(1, "all", "developer", "bot", "Done.")));
         let text = screen(&app, 60, 20);
         assert!(
-            !text.contains('┬') && !text.contains("\n  channels"),
+            sidebars_edge(&text).is_none() && !text.contains("\n   channels"),
             "{text}"
         );
         assert!(text.contains("# all"), "{text}");
@@ -409,12 +494,12 @@ pub(crate) mod tests {
             text.lines()
                 .last()
                 .unwrap()
-                .starts_with("  ⏎ send   esc screens, channels"),
+                .starts_with("   ⏎ send   esc screens, channels"),
             "how to send and to move stay: {text}"
         );
         assert!(
-            text.trim_end().ends_with("● on"),
-            "the state in a word: {text}"
+            text.trim_end().ends_with("● Forge is on"),
+            "the state, without the bots: {text}"
         );
         assert!(text.contains("developer"), "{text}");
         assert!(text.contains("Done."), "{text}");
@@ -551,8 +636,8 @@ pub(crate) mod tests {
         app.update(posted(1, &ran));
         let text = screen(&app, 120, 32);
         assert!(text.contains("· ! shell"), "{text}");
-        assert!(text.contains("  $ cargo test"), "{text}");
-        assert!(text.contains("  running 1 test"), "{text}");
+        assert!(text.contains("▌ $ cargo test"), "{text}");
+        assert!(text.contains("  │ running 1 test"), "{text}");
         assert!(text.contains("exit 101"), "{text}");
         assert!(!text.contains("[exit code"), "{text}");
     }
@@ -578,13 +663,13 @@ pub(crate) mod tests {
         let mut app = app();
         let typing = screen(&app, 100, 24);
         assert!(
-            typing.starts_with("  forge   chat  board  files  runs"),
+            typing.starts_with("   forge   chat  board  files  runs"),
             "{typing}"
         );
         app.focus = Focus::Navigating;
         let text = screen(&app, 100, 24);
         assert!(
-            text.starts_with("  forge  ‹chat› board  files  runs"),
+            text.starts_with("   forge  ‹chat› board  files  runs"),
             "{text}"
         );
         assert!(text.contains("› # all"), "the open chat is marked: {text}");
@@ -592,19 +677,19 @@ pub(crate) mod tests {
             text.lines()
                 .last()
                 .unwrap()
-                .starts_with("  ←/→ screens   ↑/↓ channels, bots, waiting   ⏎ or type to write  "),
+                .starts_with("   ←/→ screens   ↑/↓ channels, bots, waiting   ⏎ or type to write  "),
             "{text}"
         );
         app.screen = Screen::Runs;
         let text = screen(&app, 100, 24);
         assert!(
-            text.starts_with("  forge   chat  board  files ‹runs›"),
+            text.starts_with("   forge   chat  board  files ‹runs›"),
             "nothing else moves: {text}"
         );
         assert!(text.lines().nth(1).unwrap().contains("─━━━━─"), "{text}");
         let plain = buffer(&app, &Theme::plain(), 100, 24);
         assert!(
-            plain[(30, 0)]
+            plain[(31, 0)]
                 .modifier
                 .contains(ratatui::style::Modifier::REVERSED),
             "without color the tab is reversed"
@@ -637,10 +722,35 @@ pub(crate) mod tests {
     #[test]
     fn no_factory_yet_isnt_shown_as_a_lost_daemon() {
         let mut app = App::default();
-        app.update(Msg::NoFactory);
+        app.update(Msg::NoFactory(crate::tui::new_factory::tests::in_shop()));
         let text = screen(&app, 80, 24);
         let footer = text.lines().last().unwrap();
         assert!(footer.ends_with("○ no factory yet"), "{footer}");
+    }
+
+    #[test]
+    fn a_bar_is_a_background_with_no_character_on_it() {
+        let mut app = app();
+        app.update(posted(1, &message(1, "all", "developer", "bot", "Done.")));
+        app.update(posted(2, &message(2, "all", "you", "you", "Thanks.")));
+        let marked = buffer(&app, &Theme::color(), 120, 32);
+        let mut shown = marked.clone();
+        solid(&mut shown);
+        let mut bars = 0;
+        for (before, after) in marked.content().iter().zip(shown.content()) {
+            assert_eq!((before.fg, before.bg), (after.fg, after.bg));
+            if "│├▌".contains(before.symbol()) {
+                bars += 1;
+                assert_eq!(after.symbol(), " ", "a line of its own background");
+            } else {
+                assert_eq!(after.symbol(), before.symbol(), "nothing else goes");
+            }
+        }
+        assert!(bars > 28, "the sidebar's edge, a bot's bar and yours");
+        let plain = buffer(&app, &Theme::plain(), 120, 32);
+        let mut kept = plain.clone();
+        solid(&mut kept);
+        assert_eq!(plain, kept, "without color the characters are all there is");
     }
 
     #[test]
@@ -654,13 +764,13 @@ pub(crate) mod tests {
             "{footer}"
         );
         assert!(
-            footer.starts_with("  ⏎ send   esc screens, channels"),
+            footer.starts_with("   ⏎ send   esc screens, channels"),
             "{footer}"
         );
         let wide = screen(&app, 164, 40);
         let footer = wide.lines().last().unwrap();
         assert!(
-            footer.ends_with("× Forge's background service isn't running · starting it again…"),
+            footer.ends_with("× Forge stopped · starting it again…"),
             "{footer}"
         );
     }

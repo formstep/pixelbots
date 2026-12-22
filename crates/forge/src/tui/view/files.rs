@@ -4,74 +4,130 @@
 //! A file's path, its run and that it isn't committed yet show with the
 //! Files screen's details (spec §17.1).
 
-use super::Theme;
-use super::chrome::{hrule, vrule};
-use super::rows::{Row, paint};
-use super::text::{day, day_label, tail_cut, wrap};
+use super::chrome::{Grip, edge, hrule};
+use super::rows::{Row, paint, paint_targets};
+use super::text::{day, day_label, tail_cut, wrap, wrap_whole};
+use super::words::Words;
+use super::{MARGIN, PICKED, Theme};
 use crate::tui::app::{App, Screen};
 use crate::tui::details::Level;
 use crate::tui::files::{Collection, FilesTab, kind_name};
+use crate::tui::spots::{List, Listed, Pane};
 use forge::columns::wide;
 use forge::text::clean;
 use forge_proto::{ArtifactInfo, ArtifactKind};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::style::Style;
 use ratatui::text::Span;
+use std::path::Path;
 
-/// Blank columns left and right of each pane.
-const MARGIN: u16 = 2;
 /// The list's width when the file stands beside it.
 const LIST: u16 = 64;
 /// Where the file stands beside the list, not under it.
 const WIDE: u16 = 110;
+/// The widest a file's text runs, so it reads in one sweep on a wide
+/// terminal.
+const READABLE: usize = 100;
 
 pub(super) fn files(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
-    let pad = u16::from(area.height >= super::ROOMY);
-    let [_, head, body] = Layout::vertical([
-        Constraint::Length(pad),
-        Constraint::Length(2),
-        Constraint::Min(0),
-    ])
-    .areas(area);
     let tab = &app.files;
     let level = app.details.level(Screen::Files);
-    paint(frame, inside(head), &[heading(tab, t, head.width)]);
-    let Some(_) = &tab.list else {
-        paint(
-            frame,
-            inside(body),
-            &[Row::text(0, "Loading the files…", t.muted)],
-        );
-        return;
+    let beside = area.width >= WIDE;
+    let [list, rule, detail] = panes(tab, t, area, level);
+    let [_, head, _] = parts(area);
+    let head = Rect {
+        width: list.width,
+        ..head
     };
-    if area.width >= WIDE {
+    paint(frame, inside(head), &[heading(tab, t, head.width)]);
+    if tab.list.is_none() {
+        let loading = Row::text(0, "Loading the files…", t.muted);
+        paint(frame, inside(list), &[loading]);
+    } else {
+        paint_targets(frame, &app.spots, list, &shown_rows(app, t, list, level));
+        paint_targets(
+            frame,
+            &app.spots,
+            detail,
+            &detail_rows(tab, t, detail, level),
+        );
+        app.spots.pane(list, Pane::List);
+        app.spots.pane(detail, Pane::Text);
+    }
+    if beside {
+        edge(frame, t, rule, Grip::Free);
+    } else if tab.list.is_some() {
+        hrule(frame, t, rule);
+    }
+}
+
+/// The list, what stands beside or under it, and the selected file, in
+/// the screen's `area`. Beside the list, the file starts at the top, where
+/// the screen's name is.
+fn panes(tab: &FilesTab, t: &Theme, area: Rect, level: Level) -> [Rect; 3] {
+    let [pad, _, body] = parts(area);
+    let [list, rule, detail] = if area.width >= WIDE {
         let [list, rule, detail] = Layout::horizontal([
             Constraint::Length(LIST),
             Constraint::Length(1),
             Constraint::Min(0),
         ])
-        .areas(body);
-        let list = inside(list);
-        paint(frame, list, &shown_rows(tab, t, list, level));
-        vrule(frame, t, rule);
-        let detail = inside(detail);
-        paint(frame, detail, &detail_rows(tab, t, detail, level));
+        .areas(area);
+        let list = Rect {
+            y: body.y,
+            height: body.height,
+            ..list
+        };
+        let detail = Rect {
+            y: detail.y + pad.height,
+            height: detail.height.saturating_sub(pad.height),
+            ..detail
+        };
+        [list, rule, detail]
+    } else if tab.list.is_none() {
+        [body, Rect::ZERO, Rect::ZERO]
     } else {
         // The list keeps what it needs, up to half; the file goes below.
         let listed = list_rows(tab, t, body.width, level).0.len();
         let wanted = u16::try_from(listed).unwrap_or(u16::MAX);
-        let [list, rule, detail] = Layout::vertical([
+        Layout::vertical([
             Constraint::Length(wanted.min(body.height / 2)),
             Constraint::Length(1),
             Constraint::Min(0),
         ])
-        .areas(body);
-        let list = inside(list);
-        paint(frame, list, &shown_rows(tab, t, list, level));
-        hrule(frame, t, rule);
-        let detail = inside(detail);
-        paint(frame, detail, &detail_rows(tab, t, detail, level));
-    }
+        .areas(body)
+    };
+    [list, rule, inside(detail)]
+}
+
+/// The most rows of the selected file you can have read past in a Files
+/// screen `area` large: its last row is then in sight.
+pub(super) fn read_most(app: &App, area: Rect) -> usize {
+    let tab = &app.files;
+    let (Some(a), Some(Ok(text))) = (tab.current(), tab.text()) else {
+        return 0;
+    };
+    // Where things are doesn't depend on their colours.
+    let t = Theme::plain();
+    let level = app.details.level(Screen::Files);
+    let [_, _, detail] = panes(tab, &t, area, level);
+    let head = head_rows(a, &t, usize::from(detail.width), level).len();
+    // One row says what's above.
+    let room = usize::from(detail.height).saturating_sub(head + 1);
+    let all = text_rows(a, text, &t, usize::from(detail.width)).len();
+    if all <= room + 1 { 0 } else { all - room }
+}
+
+/// The blank row on top, the screen's name and the rest.
+fn parts(area: Rect) -> [Rect; 3] {
+    let pad = u16::from(area.height >= super::ROOMY);
+    Layout::vertical([
+        Constraint::Length(pad),
+        Constraint::Length(2),
+        Constraint::Min(0),
+    ])
+    .areas(area)
 }
 
 /// `area` without its side margins.
@@ -95,7 +151,7 @@ fn heading(tab: &FilesTab, t: &Theme, width: u16) -> Row {
         Some(_) => format!(" · {count} · {grouped}"),
         None => String::new(),
     };
-    let room = usize::from(width.saturating_sub(MARGIN * 2 + 5));
+    let room = usize::from(width.saturating_sub(MARGIN * 2)).saturating_sub("Files".len());
     Row::new(
         0,
         vec![
@@ -107,29 +163,42 @@ fn heading(tab: &FilesTab, t: &Theme, width: u16) -> Row {
 
 /// The list's rows that fit `area`, keeping the selected file in sight,
 /// and after the last file the empty groups below it, which no key stops on.
-fn shown_rows(tab: &FilesTab, t: &Theme, area: Rect, level: Level) -> Vec<Row> {
+fn shown_rows(app: &App, t: &Theme, area: Rect, level: Level) -> Vec<Row> {
+    let tab = &app.files;
     let (rows, at) = list_rows(tab, t, area.width, level);
     let height = usize::from(area.height);
     let last = tab.ordered().last().map(|a| a.id) == tab.current().map(|a| a.id);
     let start = at.map_or(0, |at| {
-        let end = if last { rows.len() } else { at + 2 };
-        end.saturating_sub(height).min(at)
+        // With the row under it and, for the first in a group, the
+        // group's name.
+        let keep = if last {
+            at..rows.len()
+        } else {
+            at.saturating_sub(usize::from(height > 2))..at + 2
+        };
+        app.spots.top(List::Files, keep, rows.len(), height)
     });
     rows.into_iter().skip(start).take(height).collect()
 }
 
 /// The list's rows, and which one is the selected file's.
 fn list_rows(tab: &FilesTab, t: &Theme, width: u16, level: Level) -> (Vec<Row>, Option<usize>) {
+    let across = width;
     let width = usize::from(width.saturating_sub(MARGIN * 2));
     let selected = tab.current().map(|a| a.id);
     let mut rows = Vec::new();
     let mut at = None;
-    let mut item = |rows: &mut Vec<Row>, a: &ArtifactInfo, name: &str, indent: usize| {
+    let mut item = |rows: &mut Vec<Row>, a: &ArtifactInfo, name: &str| {
+        let made = made(a, Said::Short, level);
         if Some(a.id) == selected {
             at = Some(rows.len());
+            let row = line(name, &made, t.strong, t.muted, width);
+            let row = row.marked(PICKED, t.accent).on(Listed::File(a.id));
+            rows.push(row.fill(0, across, t.picked));
+        } else {
+            let row = line(name, &made, t.text, t.muted, width);
+            rows.push(row.on(Listed::File(a.id)));
         }
-        let made = made(a, Said::Short, level);
-        rows.push(line(t, name, &made, indent, Some(a.id) == selected, width));
     };
     let ordered = tab.ordered();
     if tab.folders {
@@ -143,12 +212,16 @@ fn list_rows(tab: &FilesTab, t: &Theme, width: u16, level: Level) -> (Vec<Row>, 
             };
             if folder != Some(dir) {
                 folder = Some(dir);
-                rows.push(Row::text(0, tail_cut(&format!("{dir}/"), width), t.strong));
+                if !rows.is_empty() {
+                    rows.push(Row::blank());
+                }
+                let dir = tail_cut(&format!("{dir}/"), width);
+                rows.push(Row::text(MARGIN, dir, t.strong));
             }
-            item(&mut rows, a, name, 2);
+            item(&mut rows, a, name);
         }
         if rows.is_empty() {
-            rows.push(Row::text(0, "No files yet.", t.muted));
+            rows.push(Row::text(MARGIN, "No files yet.", t.muted));
         }
         return (rows, at);
     }
@@ -167,7 +240,7 @@ fn list_rows(tab: &FilesTab, t: &Theme, width: u16, level: Level) -> (Vec<Row>, 
         }
         rows.push(collection_row(t, collection, &mine, width));
         for a in mine {
-            item(&mut rows, a, &a.title, 0);
+            item(&mut rows, a, &a.title);
         }
     }
     // No Code group until Git is built: its tab is hidden till then.
@@ -193,7 +266,7 @@ fn collection_row(t: &Theme, c: Collection, mine: &[&ArtifactInfo], width: usize
     };
     let name = c.name();
     Row::new(
-        0,
+        MARGIN,
         vec![
             Span::styled(name, t.strong),
             Span::styled(tail_cut(&about, width.saturating_sub(wide(name))), t.muted),
@@ -201,26 +274,18 @@ fn collection_row(t: &Theme, c: Collection, mine: &[&ArtifactInfo], width: usize
     )
 }
 
-/// One file in the list: a mark if it's selected, its name, and `made`,
-/// who made it and when, at the right edge.
-fn line(t: &Theme, name: &str, made: &str, indent: usize, picked: bool, width: usize) -> Row {
+/// One file in the list: its `name`, and `made`, who made it and when, at
+/// the right edge.
+fn line(name: &str, made: &str, style: Style, about: Style, width: usize) -> Row {
     let made = tail_cut(made, width / 2);
-    let room = width.saturating_sub(4 + indent + wide(&made) + 2);
-    let name = tail_cut(&clean(name), room);
-    let gap = width.saturating_sub(4 + indent + wide(&name) + wide(&made));
-    let (mark, style) = if picked {
-        ("  › ", t.strong)
-    } else {
-        ("    ", t.text)
-    };
+    let name = tail_cut(&clean(name), width.saturating_sub(wide(&made) + 2));
+    let gap = width.saturating_sub(wide(&name) + wide(&made));
     Row::new(
-        0,
+        MARGIN,
         vec![
-            Span::raw(" ".repeat(indent)),
-            Span::styled(mark, t.accent),
             Span::styled(name, style),
             Span::raw(" ".repeat(gap)),
-            Span::styled(made, t.muted),
+            Span::styled(made, about),
         ],
     )
 }
@@ -277,6 +342,60 @@ fn detail_rows(tab: &FilesTab, t: &Theme, area: Rect, level: Level) -> Vec<Row> 
             ),
         ];
     };
+    let mut rows = head_rows(a, t, width, level);
+    match tab.text() {
+        None => rows.push(Row::text(0, "Loading…", t.muted)),
+        Some(Err(why)) => rows.extend(
+            wrap(&clean(why), width)
+                .into_iter()
+                .map(|l| Row::text(0, l, t.muted)),
+        ),
+        Some(Ok(text)) => {
+            let lines = text_rows(a, text, t, width);
+            let room = height.saturating_sub(rows.len()).max(1);
+            let from = tab.scroll.min(lines.len().saturating_sub(1));
+            let more = lines.len().saturating_sub(from + room);
+            let take = if more > 0 { room - 1 } else { room };
+            if from > 0 {
+                let above = format!("… {from} lines above · pgup");
+                rows.push(Row::text(0, above, t.muted));
+            }
+            let take = take.saturating_sub(usize::from(from > 0));
+            let more = lines.len().saturating_sub(from + take);
+            rows.extend(lines.into_iter().skip(from).take(take));
+            if more > 0 {
+                rows.push(Row::text(0, format!("… {more} more lines · pgdn"), t.muted));
+            }
+        }
+    }
+    rows.truncate(height);
+    rows
+}
+
+/// A file's text in rows: what it marks up drawn as in the chat, or as it
+/// is when it isn't Markdown.
+fn text_rows(a: &ArtifactInfo, text: &str, t: &Theme, width: usize) -> Vec<Row> {
+    let text = clean(text);
+    let marked = |path: &str| Path::new(path).extension().is_some_and(|e| e == "md");
+    // What a run made and Forge keeps has no file: it's a bot's text.
+    if !a.path.as_deref().is_none_or(marked) {
+        let lines = text.lines().flat_map(|l| wrap_whole(&[(l, t.text)], width));
+        return lines
+            .map(|(line, broken)| Row::line(line).broken(broken))
+            .collect();
+    }
+    let words = Words {
+        text: &text,
+        links: Vec::new(),
+        t,
+        width: width.clamp(1, READABLE),
+    };
+    words.page()
+}
+
+/// What the selected file is, over its text: its title, its kind and who
+/// made it.
+fn head_rows(a: &ArtifactInfo, t: &Theme, width: usize, level: Level) -> Vec<Row> {
     let mut rows: Vec<Row> = wrap(&clean(&a.title), width)
         .into_iter()
         .map(|l| Row::text(0, l, t.strong))
@@ -299,41 +418,6 @@ fn detail_rows(tab: &FilesTab, t: &Theme, area: Rect, level: Level) -> Vec<Row> 
         rows.push(Row::text(0, tail_cut(&made, width), t.muted));
     }
     rows.push(Row::blank());
-    match tab.text() {
-        None => rows.push(Row::text(0, "Loading…", t.muted)),
-        Some(Err(why)) => rows.extend(
-            wrap(&clean(why), width)
-                .into_iter()
-                .map(|l| Row::text(0, l, t.muted)),
-        ),
-        Some(Ok(text)) => {
-            let lines: Vec<String> = text.lines().flat_map(|l| wrap(&clean(l), width)).collect();
-            let room = height.saturating_sub(rows.len()).max(1);
-            let from = tab.scroll.min(lines.len().saturating_sub(1));
-            let more = lines.len().saturating_sub(from + room);
-            let take = if more > 0 { room - 1 } else { room };
-            if from > 0 {
-                rows.push(Row::text(
-                    0,
-                    format!("… {from} lines above · pgup"),
-                    t.muted,
-                ));
-            }
-            let take = take.saturating_sub(usize::from(from > 0));
-            let more = lines.len().saturating_sub(from + take);
-            rows.extend(
-                lines
-                    .into_iter()
-                    .skip(from)
-                    .take(take)
-                    .map(|l| Row::text(0, l, t.text)),
-            );
-            if more > 0 {
-                rows.push(Row::text(0, format!("… {more} more lines · pgdn"), t.muted));
-            }
-        }
-    }
-    rows.truncate(height);
     rows
 }
 
@@ -538,5 +622,26 @@ mod tests {
         app.update(Msg::Files(FilesMsg::Listed(Vec::new())));
         let shot = screen(&app, 120, 30);
         assert!(shot.contains("There's nothing to read yet."), "{shot}");
+    }
+
+    /// What a Markdown file marks up is drawn; any other file is as it is.
+    #[test]
+    fn a_markdown_file_is_drawn_and_another_is_as_written() {
+        let mut app = on_files();
+        app.update(Msg::Files(FilesMsg::Listed(knowledge())));
+        let text = "# Orders\n\nAn **order** is `paid`.\n";
+        app.update(Msg::Files(FilesMsg::Shown {
+            id: 1,
+            text: Ok(text.into()),
+        }));
+        let shown = screen(&app, 164, 40);
+        assert!(shown.contains("An order is `paid`."), "{shown}");
+        assert!(!shown.contains("# Orders"), "{shown}");
+        for a in app.files.list.iter_mut().flatten() {
+            a.path = Some("knowledge/orders.toml".into());
+        }
+        let shown = screen(&app, 164, 40);
+        assert!(shown.contains("# Orders"), "{shown}");
+        assert!(shown.contains("An **order** is `paid`."), "{shown}");
     }
 }

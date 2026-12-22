@@ -11,6 +11,8 @@ forge project list
 forge project default shop
 ```
 
+In the app, `/link-project ~/code/shop` does the same, with the folder's name as the project's.
+
 The first project you link is the default on this Mac: the board shows its cards, and work that
 names no project goes to it. Change it with `forge project default`, or on the Settings screen.
 Runs already started and cards already made keep their project.

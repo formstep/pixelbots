@@ -28,6 +28,9 @@ fn spin(app: &App) -> char {
     SPIN[app.frame % SPIN.len()]
 }
 
+/// A one-line avatar and the space after it, in columns.
+pub(super) const WIDTH: usize = 4;
+
 /// What a bot's spark looks like.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Look {

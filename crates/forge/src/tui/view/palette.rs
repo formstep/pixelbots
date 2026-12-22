@@ -11,6 +11,7 @@ use super::text::{cell, tail_cut};
 use crate::tui::app::App;
 use crate::tui::commands::{self, Command, Group};
 use crate::tui::completion::{Completion, Item, Kind, What};
+use crate::tui::spots::{Pane, Target};
 use forge::columns::wide;
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -18,11 +19,8 @@ use ratatui::text::Span;
 use ratatui::widgets::Clear;
 
 /// Blank columns inside the panel, left and right: its text starts on
-/// the edge the messages' text is on, a mark hanging before it as a
-/// bot's spark hangs before its name.
-const PAD: u16 = 4;
-/// The columns a mark and the space after it take.
-const MARK: u16 = 2;
+/// the edge the messages' and the composer's text is on.
+const PAD: u16 = 2;
 /// The column a command's words start in, after its name and arguments.
 const NAME: usize = 25;
 /// Columns between the two columns of groups.
@@ -41,6 +39,9 @@ struct Palette {
 
 /// The most lines a plain list shows; the rest scroll.
 const LIST_LINES: usize = 8;
+/// The rows from which a list has a blank row at its top and bottom;
+/// with fewer, words come before space.
+const ROOMY: u16 = 14;
 
 /// Draw the list at the bottom of `area`.
 pub(super) fn palette(frame: &mut Frame<'_>, app: &App, list: &Completion, t: &Theme, area: Rect) {
@@ -60,7 +61,12 @@ pub(super) fn palette(frame: &mut Frame<'_>, app: &App, list: &Completion, t: &T
         }
         What::Arguments | What::Mentions | What::References | What::Shell => {
             let height = usize::from(area.height).min(LIST_LINES);
-            plain(app, list, t, area.width, height)
+            let mut rows = plain(app, list, t, area.width, height);
+            if area.height >= ROOMY {
+                rows.insert(0, Row::blank());
+                rows.push(Row::blank());
+            }
+            rows
         }
     };
     let height = u16::try_from(rows.len())
@@ -74,6 +80,8 @@ pub(super) fn palette(frame: &mut Frame<'_>, app: &App, list: &Completion, t: &T
     frame.render_widget(Clear, panel);
     frame.buffer_mut().set_style(panel, t.panel);
     paint(frame, panel, &rows);
+    app.spots.pane(panel, Pane::Completions);
+    app.spots.note(panel, Target::Covered);
 }
 
 /// A plain list in at most `height` lines, scrolled so the picked item
@@ -83,6 +91,8 @@ pub(super) fn palette(frame: &mut Frame<'_>, app: &App, list: &Completion, t: &T
 fn plain(app: &App, list: &Completion, t: &Theme, width: u16, height: usize) -> Vec<Row> {
     let inner = usize::from(width.saturating_sub(PAD * 2));
     let marks = list.items.iter().any(|item| item.kind == Kind::Bot);
+    // A mark and the space after it.
+    let inner = inner.saturating_sub(if marks { 2 } else { 0 });
     let widest = list.items.iter().map(|i| wide(&i.label)).max();
     // Labels share a column, at most three fifths of the line.
     let label = (widest.unwrap_or(0) + 3).min(inner * 3 / 5).max(4);
@@ -112,8 +122,7 @@ fn plain(app: &App, list: &Completion, t: &Theme, width: u16, height: usize) -> 
                         if picked { t.text } else { t.muted },
                     ),
                 ]);
-                let indent = if marks { PAD - MARK } else { PAD };
-                let row = Row::new(indent, spans);
+                let row = Row::new(PAD, spans);
                 if picked {
                     row.fill(0, width, t.picked)
                 } else {
@@ -147,10 +156,14 @@ fn fitted(mut rows: Vec<Row>, picked: Option<usize>, height: usize, t: &Theme) -
         return rows;
     }
     let head = if height >= HEAD + 3 { HEAD } else { 0 };
-    let body = rows.split_off(head);
-    rows.truncate(head);
+    let mut body = rows.split_off(head);
     let at = picked.map_or(0, |at| at.saturating_sub(head));
-    let room = height - head;
+    let foot = usize::from(height >= usize::from(ROOMY));
+    if foot > 0 {
+        // The blank row the panel ends in stays its last.
+        body.pop();
+    }
+    let room = height - head - foot;
     let window = shown(body.len(), at, room);
     let (above, below) = window.hidden(body.len(), room);
     if above > 0 {
@@ -164,6 +177,9 @@ fn fitted(mut rows: Vec<Row>, picked: Option<usize>, height: usize, t: &Theme) -
     if below > 0 {
         let more = format!("↓ {below} more lines · ↓ or type to see them");
         rows.push(Row::text(PAD, more, t.muted));
+    }
+    if foot > 0 {
+        rows.push(Row::blank());
     }
     rows
 }
@@ -271,7 +287,8 @@ fn rows(p: &Palette, t: &Theme, width: u16) -> (Vec<Row>, Option<usize>) {
             row.line.spans.push(Span::raw(" ".repeat(to)));
             row.line.spans.extend(line.spans.clone());
             if line.picked {
-                row = row.fill(at, column, t.picked);
+                // Across its column and the space beside it.
+                row = row.fill(at - PAD, column + PAD * 2, t.picked);
                 picked = Some(rows.len());
             }
         }
@@ -523,7 +540,7 @@ mod tests {
             assert!(rows[at("✢ @developer")].contains("writes and fixes the code"));
             assert_eq!(at("❋ @qa"), at("✢ @developer") + 1, "a line each");
             assert_eq!(at("@you"), at("every bot in this channel") + 1);
-            assert!(at("@you") < at("› ask @"), "over the composer: {text}");
+            assert!(at("@you") < at("▌ ask @"), "over the composer: {text}");
             assert!(text.contains("tab fill in"), "{text}");
         }
         let t = Theme::color();

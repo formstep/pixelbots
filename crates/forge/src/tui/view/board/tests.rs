@@ -3,7 +3,9 @@ use super::*;
 use crate::tui::app::Msg;
 use crate::tui::board::tests::{board as cards, card};
 use crate::tui::board::{BoardMsg, Form};
-use forge_proto::{BoardInfo, CardDetail, CommentInfo, EventRecord, Trust};
+use crate::tui::keys::tests::press;
+use forge_proto::{BoardInfo, BotStatus, CardDetail, CommentInfo, EventRecord, RunStatus, Trust};
+use ratatui::crossterm::event::KeyCode;
 use serde_json::json;
 
 /// The chat's app gone to the board, loaded with the canvas's cards;
@@ -28,7 +30,7 @@ fn line_with<'a>(text: &'a str, needle: &str) -> &'a str {
 }
 
 #[test]
-fn the_board_shows_five_columns_with_cards_on_two_lines() {
+fn the_board_shows_five_columns_with_each_cards_title_and_state() {
     let mut app = on_board();
     app.switch_details();
     let shown = screen(&app, 164, 40);
@@ -95,17 +97,22 @@ fn the_board_shows_five_columns_with_cards_on_two_lines() {
     let painted = buffer(&app, &Theme::color(), 164, 40);
     let y = shown.lines().position(|l| l.contains("› #64")).unwrap();
     let row = |x: u16| painted[(x, u16::try_from(y).unwrap())].bg;
-    let selected = Theme::color().selected.bg.unwrap();
+    let selected = Theme::color().picked.bg.unwrap();
     assert_eq!(
-        (row(1), row(31), row(33)),
+        (row(0), row(31), row(33)),
         (selected, selected, Theme::color().canvas.bg.unwrap())
     );
 
     app.board.column = 2;
     let shown = screen(&app, 164, 40);
-    assert!(shown.contains("› #61 Export endpoint GET /or…"), "{shown}");
+    let title = line_with(&shown, "› #61 Export endpoint GET");
+    let next = shown.lines().skip_while(|l| *l != title).nth(1).unwrap();
     assert!(
-        shown.contains("\n  #61 Export endpoint GET /orders.csv\n"),
+        next.contains("/orders.csv"),
+        "in full over two rows: {shown}"
+    );
+    assert!(
+        shown.contains("\n   #61 Export endpoint GET /orders.csv\n"),
         "in full under the columns: {shown}"
     );
     assert!(
@@ -169,7 +176,7 @@ fn a_workflow_run_on_the_board_says_its_state_in_words_with_details_off() {
     app.board.column = 2;
     let folded = screen(&app, 164, 40);
     let title = line_with(&folded, "› #61");
-    let under = folded.lines().skip_while(|l| *l != title).nth(1).unwrap();
+    let under = folded.lines().skip_while(|l| *l != title).nth(2).unwrap();
     assert!(under.contains("■ workflow paused"), "{folded}");
     assert!(
         folded.contains("workflow    ■ workflow paused · feature"),
@@ -332,7 +339,7 @@ fn the_board_says_when_its_loading_empty_or_forged_is_down() {
     app.screen = Screen::Board;
     assert!(screen(&app, 90, 26).contains("loading the board…"));
     app.update(Msg::Disconnected);
-    assert!(screen(&app, 90, 26).contains("`forge daemon start` starts it"));
+    assert!(screen(&app, 90, 26).contains("Forge stopped, and is starting again."));
     app.update(Msg::Board(BoardMsg::Loaded(BoardInfo {
         project: None,
         cards: Vec::new(),
@@ -346,4 +353,135 @@ fn the_board_says_when_its_loading_empty_or_forged_is_down() {
         "there's no project `x`".into(),
     )));
     assert!(screen(&app, 164, 40).contains("there's no project `x`"));
+}
+
+/// #61 open, with a description as long as `lines` and two comments.
+fn opened(lines: usize) -> App {
+    let mut app = on_board();
+    let why = format!("## Why\nShops *need* it.{}", "\n- a line".repeat(lines));
+    open_with(&mut app, &why);
+    app
+}
+
+/// Opens #61, which developer made and described so, with a comment of
+/// qa's and one of yours.
+pub(in crate::tui::view) fn open_with(app: &mut App, description: &str) {
+    app.board.column = 2;
+    app.board.open = Some(61);
+    let mut open = card(61, forge_proto::CardColumn::InProgress, "Export endpoint");
+    open.created_by = forge_proto::Actor::Bot("developer".into());
+    open.description = description.into();
+    app.update(Msg::Board(BoardMsg::Loaded(BoardInfo {
+        project: Some("shop".into()),
+        cards: vec![open.clone()],
+    })));
+    let said = |id, author, text: &str| CommentInfo {
+        id,
+        author,
+        text: text.into(),
+        trust: Trust::Bot,
+        created_at_ms: 0,
+    };
+    app.update(Msg::Board(BoardMsg::Opened(Box::new(CardDetail {
+        card: open,
+        comments: vec![
+            said(
+                1,
+                forge_proto::Actor::Bot("qa".into()),
+                "**Needs** a header row.",
+            ),
+            said(2, forge_proto::Actor::You, "**Add** one."),
+        ],
+        activity: Vec::new(),
+    }))));
+}
+
+/// What a bot wrote in a card has its edge on every row and its marks
+/// drawn; yours has your bar and stays as you wrote it. So a description
+/// can't pass for the card's own fields or for a comment of yours.
+#[test]
+fn a_cards_words_are_drawn_as_the_chats_are() {
+    let shown = screen(&opened(1), 164, 40);
+    for row in [
+        "   │ Why",
+        "   │ Shops need it.",
+        "   │ • a line",
+        "   │ Needs a header row.",
+        "   ▌ you ",
+        "   ▌ **Add** one.",
+    ] {
+        assert!(
+            shown.lines().any(|l| l.starts_with(row)),
+            "{row:?} in\n{shown}"
+        );
+    }
+    assert!(shown.contains(" qa "), "{shown}");
+}
+
+#[test]
+fn a_long_card_scrolls_to_its_end_and_no_further() {
+    let mut app = opened(60);
+    app.focus = crate::tui::app::Focus::Within;
+    let (width, height) = (100, 24);
+    app.update(Msg::Resized { width, height });
+    let top = screen(&app, width, height);
+    assert!(top.contains("more lines · ↓"), "{top}");
+    for _ in 0..200 {
+        press(&mut app, KeyCode::Down);
+    }
+    let end = screen(&app, width, height);
+    assert!(
+        end.contains("**Add** one.") && !end.contains("more lines"),
+        "{end}"
+    );
+    press(&mut app, KeyCode::Up);
+    assert_ne!(screen(&app, width, height), end, "back up at once");
+    press(&mut app, KeyCode::PageUp);
+    press(&mut app, KeyCode::PageDown);
+    assert!(app.board.scroll > 0, "pages move it too");
+}
+
+/// Choosing another card marks and lights it, and moves no word.
+#[test]
+fn choosing_a_card_moves_no_word() {
+    let mut app = on_board();
+    let unmarked = |shown: String| shown.replace('›', " ");
+    // The rows from the columns' names to the last card.
+    let columns = |app: &App| {
+        let shown = unmarked(screen(app, 164, 40));
+        let rows = shown.lines().skip_while(|l| !l.contains("backlog 2"));
+        rows.take(8).map(str::to_string).collect::<Vec<_>>()
+    };
+    let first = columns(&app);
+    app.board.step_card(1);
+    assert_eq!(columns(&app), first);
+    app.board.column = 2;
+    assert_eq!(columns(&app), first);
+}
+
+/// A card that waits for you to look at it has its number in its state's
+/// color, not only the words under it; one at work doesn't.
+#[test]
+fn a_stuck_cards_number_has_its_states_color() {
+    let mut app = on_board();
+    let t = Theme::color();
+    let number = |app: &App| {
+        let shown = screen(app, 164, 40);
+        let y = shown.lines().position(|l| l.contains("#61 ")).unwrap();
+        let line = shown.lines().nth(y).unwrap();
+        let x = line[..line.find("#61").unwrap()].chars().count();
+        let at = (u16::try_from(x).unwrap(), u16::try_from(y).unwrap());
+        buffer(app, &t, 164, 40)[at].fg
+    };
+    assert_eq!(Some(number(&app)), t.muted.fg, "at work");
+    for (status, style) in [(RunStatus::Waiting, t.accent), (RunStatus::Failed, t.bad)] {
+        let mut board = cards();
+        for card in &mut board.cards {
+            if let Some(run) = &mut card.run {
+                run.status = status;
+            }
+        }
+        app.update(Msg::Board(BoardMsg::Loaded(board)));
+        assert_eq!(Some(number(&app)), style.fg, "{status}");
+    }
 }

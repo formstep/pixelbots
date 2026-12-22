@@ -10,7 +10,7 @@ mod commands;
 mod form;
 mod workflows;
 
-pub use commands::{assign_words, move_words};
+pub use commands::{STARTS, assign_words, assigning, move_words};
 pub use form::{Field, Form};
 pub use workflows::{Hold, words as workflow_words};
 
@@ -121,6 +121,17 @@ pub enum Prompt {
         choices: Vec<Choice>,
         at: usize,
     },
+}
+
+impl Prompt {
+    /// Whether you've written something in it, or may have.
+    pub fn is_written_in(&self) -> bool {
+        match self {
+            Self::New { title: text, .. } | Self::Comment { text, .. } => !text.trim().is_empty(),
+            Self::Edit(_) => true,
+            Self::Assign { .. } => false,
+        }
+    }
 }
 
 /// Who a card can be assigned to.
@@ -333,6 +344,25 @@ impl Board {
         self.selected = here
             .get(row.min(here.len().saturating_sub(1)))
             .map(|c| c.number);
+    }
+
+    /// Take the keys to card `number`, if it's on the board.
+    pub fn pick(&mut self, number: u64) {
+        if let Some(column) = self.card(number).map(|c| c.column) {
+            self.column = index(column);
+            self.selected = Some(number);
+        }
+    }
+
+    /// Move `by` cards in `column`, where the pointer is: the first turn of
+    /// the wheel there only takes the keys to it.
+    pub fn step_in(&mut self, column: CardColumn, by: isize) {
+        let (at, to) = (index(self.current_column()), index(column));
+        if at == to {
+            self.step_card(by);
+        } else {
+            self.step_column(to.cast_signed() - at.cast_signed());
+        }
     }
 
     /// Move the keys up (`-1`) or down (`1`) the column.

@@ -23,10 +23,8 @@ impl App {
                     self.board.open = None;
                     self.board.detail = None;
                 }
-                KeyCode::Char('j') | KeyCode::Down => self.board.scroll += 1,
-                KeyCode::Char('k') | KeyCode::Up => {
-                    self.board.scroll = self.board.scroll.saturating_sub(1);
-                }
+                KeyCode::Char('j') | KeyCode::Down => self.scroll_card(1),
+                KeyCode::Char('k') | KeyCode::Up => self.scroll_card(-1),
                 _ => {}
             }
             return Vec::new();
@@ -39,14 +37,7 @@ impl App {
             KeyCode::Char('l') | KeyCode::Right => self.board.step_column(1),
             KeyCode::Char('j') | KeyCode::Down => self.board.step_card(1),
             KeyCode::Char('k') | KeyCode::Up => self.board.step_card(-1),
-            KeyCode::Enter => {
-                if let Some(n) = self.board.current().map(|c| c.number) {
-                    self.board.open = Some(n);
-                    self.board.detail = None;
-                    self.board.scroll = 0;
-                    return board(BoardCall::Open(n));
-                }
-            }
+            KeyCode::Enter => return self.open_current_card(),
             KeyCode::Char('a') => {
                 self.board.prompt = Some(Prompt::New {
                     column: self.board.current_column(),
@@ -56,6 +47,25 @@ impl App {
             _ => {}
         }
         Vec::new()
+    }
+
+    /// Open the card the keys are on, with its comments and activity.
+    pub(in crate::tui) fn open_current_card(&mut self) -> Vec<Effect> {
+        let Some(n) = self.board.current().map(|c| c.number) else {
+            return Vec::new();
+        };
+        self.board.open = Some(n);
+        self.board.detail = None;
+        self.board.scroll = 0;
+        board(BoardCall::Open(n))
+    }
+
+    /// Scroll the open card `by` rows, no further than its last.
+    pub(in crate::tui) fn scroll_card(&mut self, by: isize) {
+        let most = crate::tui::view::card_scroll_most(self);
+        // Scrolled past its end in a shorter terminal, it's at its end now.
+        let from = self.board.scroll.min(most);
+        self.board.scroll = from.saturating_add_signed(by).min(most);
     }
 
     /// The keys that act on a card, on the board and in an open card
@@ -299,7 +309,6 @@ pub fn hints(app: &App) -> Vec<Hint> {
             ("@", "assign"),
             ("</>", "move"),
             ("o", "open run"),
-            ("↑/↓", "scroll"),
             ("esc", "board"),
         ],
         None => &[
@@ -319,6 +328,13 @@ pub fn hints(app: &App) -> Vec<Hint> {
         .iter()
         .map(|(k, l)| ((*k).into(), (*l).into()))
         .collect();
+    // How to move comes first, where there's more than the screen shows.
+    if app.board.prompt.is_none()
+        && app.board.open.is_some()
+        && crate::tui::view::card_scroll_most(app) > 0
+    {
+        hints.insert(0, ("↑/↓".into(), "scroll".into()));
+    }
     if app.board.prompt.is_none()
         && let Some(hold) = app.board.hold_hint()
     {

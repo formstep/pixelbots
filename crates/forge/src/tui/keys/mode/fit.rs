@@ -63,20 +63,10 @@ const HIDDEN: &[(&str, Details, &str)] = &[
         "the settings above the secret scroll out unsaid while its value is typed",
     ),
     (
-        "deleting a secret",
-        Details::Both,
-        "the settings above the secret scroll out unsaid while the delete waits for y",
-    ),
-    (
         "in the settings, changing the sidebar's width",
         Details::Both,
         "the rest of the settings stay out of view while the width is changed; ⏎ or esc \
          gives ↑/↓ back",
-    ),
-    (
-        "first launch, the bots",
-        Details::Both,
-        "the empty chat's hint gives way to the form",
     ),
     (
         "waiting, 30 asks",
@@ -113,7 +103,8 @@ const MOVES: &[&str] = &["↑/↓", "←/→", "pgup/pgdn", "↓"];
 /// A drawing's body cut into its panes, and its footer: side by side at
 /// the dividers the header's rule marks, one above another at a rule
 /// across the pane. Each pane is its rows' text without the selection's
-/// marks.
+/// marks. What's asked over the page is one pane, and all there is: the
+/// page under it comes back with the key that ends it.
 fn panes(app: &App, height: u16) -> (Vec<Vec<String>>, String) {
     let drawn = buffer(app, &Theme::plain(), WIDTH, height);
     let rows: Vec<Vec<String>> = drawn
@@ -129,6 +120,16 @@ fn panes(app: &App, height: u16) -> (Vec<Vec<String>>, String) {
         .collect();
     // For each column, its panes from the top.
     let mut columns: Vec<Vec<Vec<String>>> = vec![vec![Vec::new()]; dividers.len() + 1];
+    let footer = rows.last().map(|r| r.concat()).unwrap_or_default();
+    if app.dialog.is_some() {
+        let over = app.spots.last_pane().expect("its box");
+        let across = usize::from(over.left())..usize::from(over.right());
+        let down = usize::from(over.top())..usize::from(over.bottom());
+        let text = rows[down]
+            .iter()
+            .map(|row| normal(&row[across.clone()].concat()));
+        return (vec![text.filter(|row| !row.is_empty()).collect()], footer);
+    }
     let body = &rows[2..rows.len() - 2];
     for row in body {
         let mut from = 0;
@@ -146,7 +147,6 @@ fn panes(app: &App, height: u16) -> (Vec<Vec<String>>, String) {
             from = to + 1;
         }
     }
-    let footer = rows.last().map(|r| r.concat()).unwrap_or_default();
     (columns.concat(), footer)
 }
 

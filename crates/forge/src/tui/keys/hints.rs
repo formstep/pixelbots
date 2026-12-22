@@ -3,8 +3,11 @@
 
 use super::board;
 use super::mode::KeyMode;
-use crate::tui::app::{App, ComposerMode, RunsTab, Screen};
+use crate::tui::app::{App, ComposerMode, Connection, Focus, RunsTab, Screen};
+use crate::tui::commands::Takes;
 use crate::tui::completion::What;
+use crate::tui::dialog::{Dialog, form};
+use crate::tui::new_factory::{Field, Stage};
 use crate::tui::secrets::Item as SecretItem;
 use crate::tui::settings::Setting;
 use crate::tui::settings::lines::Line;
@@ -13,9 +16,20 @@ use forge::asks::{Act, Answer};
 use forge_proto::{Ask, AutomationSwitch, GrantScope};
 use std::borrow::Cow;
 
-/// Keys the composer's placeholder names too: the first hints a narrow
-/// footer leaves out, so the keys said nowhere else stay.
-pub const SAID_BY_COMPOSER: [&str; 3] = ["@", "/", "!"];
+/// The first hints a narrow footer leaves out, so how to move and what the
+/// service does stay: the keys the composer's placeholder names too, and
+/// those that only save you some typing.
+const FIRST_TO_GO: [&str; 5] = ["@", "/", "!", "alt+⏎", "↑"];
+
+/// What `tab` does in a form. `↑/↓` get there too, so a narrow footer
+/// leaves it out before the `esc` that closes the form.
+const NEXT: &str = "next";
+const TOP: &str = "top";
+
+/// Whether a narrow footer leaves the hint out first.
+pub fn goes_first((key, does): &Hint) -> bool {
+    FIRST_TO_GO.contains(&key.as_ref()) || key == "tab" && [NEXT, TOP].contains(&does.as_ref())
+}
 
 /// A key and what it does, as the footer shows them.
 pub type Hint = (Cow<'static, str>, Cow<'static, str>);
@@ -33,17 +47,28 @@ pub fn hints(app: &App) -> Vec<Hint> {
     let mut keys = match mode {
         KeyMode::AskEdit(_) => fixed(&[("⏎", "keep edit"), ("esc", "drop edit")]),
         KeyMode::Card { .. } => {
-            let mut keys = app
-                .card()
-                .map(|card| answers(&card.ask))
-                .unwrap_or_default();
+            let mut keys = match app.focus_mode() {
+                // Arrows move around there: the card's own come after ⏎.
+                KeyMode::Navigating(_) => fixed(&[("⏎", "pick an answer")]),
+                _ => fixed(&[("↑/↓", "pick")]),
+            };
+            if let Some(card) = app.card() {
+                if app.focus != Focus::Navigating {
+                    keys.extend(giving(app, card.id));
+                }
+                keys.extend(answers(&card.ask));
+            }
             keys.extend(fixed(&[("esc", "later")]));
             keys
         }
+        KeyMode::Warning => warning(app),
+        KeyMode::Form => form(app),
+        KeyMode::NewFactory => new_factory(app),
         KeyMode::Install { settled } => install(app, settled),
         KeyMode::Launch { settled } => launch(app, settled),
         KeyMode::Completing(what) => completing(app, what),
         KeyMode::Typing(composer) => typing(app, composer),
+        KeyMode::Navigating(_) if app.connection == Connection::NoFactory => no_factory(app),
         KeyMode::Navigating(screen) => navigating(screen, app.chat_bot().is_some()),
         KeyMode::Within(screen) | KeyMode::Entering(screen) => match screen {
             Screen::Board => board::hints(app),
@@ -62,6 +87,41 @@ pub fn hints(app: &App) -> Vec<Hint> {
     if let KeyMode::Navigating(_) = mode {
         keys.extend(fixed(&[("^q", "quit")]));
     }
+    keys
+}
+
+/// A warning's two answers.
+fn warning(app: &App) -> Vec<Hint> {
+    let mut keys = Vec::new();
+    if let Some(Dialog::Warning(warning)) = &app.dialog {
+        keys.extend(fixed(&[("y", warning.does)]));
+    }
+    keys.extend(fixed(&[("any other key", "keep it")]));
+    keys
+}
+
+/// A form's keys, for the line they're on.
+fn form(app: &App) -> Vec<Hint> {
+    let Some(Dialog::Form(form)) = &app.dialog else {
+        return Vec::new();
+    };
+    if let form::Stage::Sent(_) = form.stage {
+        return fixed(&[("esc", "close; it goes on")]);
+    }
+    let sends = form.command.says().map_or("do it", |says| says.key);
+    let (enter, tab) = match &form.at {
+        form::Line::Field(_) => ("next", None),
+        form::Line::Choice(at, _) if form.fields[*at].takes == Takes::One => ("pick", Some(NEXT)),
+        form::Line::Choice(at, word) if form.fields[*at].has(word) => ("untick", Some(NEXT)),
+        form::Line::Choice(..) => ("tick", Some(NEXT)),
+        form::Line::Send if form.needs().is_empty() => (sends, Some(TOP)),
+        form::Line::Send => ("what's missing", None),
+    };
+    let mut keys = fixed(&[("↑/↓", "move"), ("⏎", enter)]);
+    if let Some(to) = tab {
+        keys.extend(fixed(&[("tab", to)]));
+    }
+    keys.extend(fixed(&[("esc", "close")]));
     keys
 }
 
@@ -108,6 +168,12 @@ fn typing(app: &App, mode: ComposerMode) -> Vec<Hint> {
             if app.run_to_stop().is_some() {
                 keys.extend(fixed(&[("^c", "stop run")]));
             }
+            if app.composer.takes_lines() {
+                keys.extend(fixed(&[("alt+⏎", "new line")]));
+            }
+            if app.recalls() {
+                keys.extend(fixed(&[("↑", "your last message")]));
+            }
             keys
         }
     }
@@ -134,11 +200,8 @@ fn navigating(screen: Screen, bot_chat: bool) -> Vec<Hint> {
     fixed(&keys)
 }
 
-/// On a bot's Memory tab: a delete waits for `y`.
+/// On a bot's Memory tab.
 fn memory(app: &App) -> Vec<Hint> {
-    if app.memory.deleting.is_some() {
-        return fixed(&[("y", "delete it"), ("any other key", "keep it")]);
-    }
     let order = if app.memory.least_used {
         "newest first"
     } else {
@@ -155,16 +218,13 @@ fn memory(app: &App) -> Vec<Hint> {
 /// On the Settings screen: `⏎` acts on the selected line, and the footer
 /// says how; `d` deletes a secret's value, disconnects a server or gives
 /// the sidebar the terminal's width again. `space` and `s` do as `⏎` where
-/// they switch or set, unsaid. A value is typed hidden, a delete waits for
-/// `y`, and a width being changed takes only `←`/`→`, `⏎` and `esc`. While
+/// they switch or set, unsaid. A value is typed hidden, and a width being
+/// changed takes only `←`/`→`, `⏎` and `esc`. While
 /// `↑`/`↓` read past the selected line, only they and `esc` are said.
 fn settings(app: &App) -> Vec<Hint> {
     let page = &app.secrets;
     if page.entering.is_some() {
         return fixed(&[("⏎", "keep it"), ("esc", "cancel")]);
-    }
-    if page.deleting.is_some() {
-        return fixed(&[("y", "delete it"), ("any other key", "keep it")]);
     }
     if app.settings.resizing.is_some() {
         return fixed(&[
@@ -264,6 +324,32 @@ fn install(app: &App, settled: bool) -> Vec<Hint> {
     fixed(&keys)
 }
 
+/// Around the screens with no factory: the chat asks for one, Settings has
+/// the app's own look, and the others have nothing to step into.
+fn no_factory(app: &App) -> Vec<Hint> {
+    let mut keys = vec![("←/→", "screens")];
+    match app.screen {
+        Screen::Chat => keys.push(("⏎", "make a factory")),
+        Screen::Settings => keys.push(("↓", "settings")),
+        _ => {}
+    }
+    fixed(&keys)
+}
+
+/// The folders of the first factory: `⏎` goes from one to the next, and
+/// from the last has it made.
+fn new_factory(app: &App) -> Vec<Hint> {
+    let Some(form) = app.new_factory_form() else {
+        return Vec::new();
+    };
+    let [enter, other] = match (form.stage, form.field) {
+        (Stage::Making | Stage::Made, _) => return fixed(&[("esc", "screens")]),
+        (Stage::Asking, Field::Project) => [("⏎", "next"), ("tab", "the factory")],
+        (Stage::Asking, Field::Factory) => [("⏎", "make the factory"), ("tab", "your code")],
+    };
+    fixed(&[enter, other, ("esc", "screens")])
+}
+
 /// First launch's form: `y`/`n` to its question, your answer, then the
 /// list's keys once it has settled; `esc` leaves it until it's sent.
 fn launch(app: &App, settled: bool) -> Vec<Hint> {
@@ -275,12 +361,17 @@ fn launch(app: &App, settled: bool) -> Vec<Hint> {
         Step::Adding => return Vec::new(),
         Step::Answering => vec![("⏎", "send".into()), ("esc", "later".into())],
         _ if !settled => vec![("esc", "later".into())],
-        Step::Asking => vec![
-            ("y", "read it".into()),
-            ("n", "don't".into()),
-            ("/install", "use a template".into()),
-            ("esc", "later".into()),
-        ],
+        Step::Asking => {
+            let mut keys = vec![("↑/↓", "pick".into())];
+            keys.extend(form.picked.map(|_| ("⏎", "give it".into())));
+            keys.extend([
+                ("y", "read it".into()),
+                ("n", "don't".into()),
+                ("/install", "use a template".into()),
+                ("esc", "later".into()),
+            ]);
+            keys
+        }
         Step::Picking => {
             let mut keys = vec![
                 ("↑/↓", "bots".into()),
@@ -380,11 +471,15 @@ fn waiting(app: &App) -> Vec<Hint> {
     match (app.waiting_selected(), app.card()) {
         (Some(Item::Run(_)), _) => keys.extend(fixed(&[("r", "resume"), ("d", "discard")])),
         // A command is edited where it was asked, not here.
-        (Some(Item::Ask(_)), Some(card)) => keys.extend(
-            answers(&card.ask)
-                .into_iter()
-                .filter(|(k, _)| k != "e" || !matches!(card.ask, Ask::Permission(_))),
-        ),
+        (Some(Item::Ask(_)), Some(card)) => {
+            keys.extend(fixed(&[("tab", "pick")]));
+            keys.extend(giving(app, card.id));
+            keys.extend(
+                answers(&card.ask)
+                    .into_iter()
+                    .filter(|(k, _)| k != "e" || !matches!(card.ask, Ask::Permission(_))),
+            );
+        }
         _ => {}
     }
     if app.waiting_selected().is_some() {
@@ -392,6 +487,15 @@ fn waiting(app: &App) -> Vec<Hint> {
     }
     keys.extend(fixed(&[("esc", "back to the chat")]));
     keys
+}
+
+/// `⏎`, once you've picked an answer in ask `id`'s card: the card shows
+/// which.
+fn giving(app: &App, id: u64) -> Vec<Hint> {
+    match app.asks.picked(id) {
+        Some(_) => fixed(&[("⏎", "give it")]),
+        None => Vec::new(),
+    }
 }
 
 /// The answers an ask takes (see [`forge::asks::answers`]), each by its

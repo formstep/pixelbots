@@ -11,10 +11,12 @@ mod board;
 mod calls;
 mod cards;
 mod channels;
+mod clipboard;
 mod commands;
 mod completion;
 mod composer;
 mod details;
+mod dialog;
 mod editor;
 mod files;
 mod first_launch;
@@ -25,20 +27,26 @@ mod markup;
 mod memory;
 mod messages;
 mod mouse;
+mod new_factory;
 mod notices;
 mod panes;
+mod projects;
 mod screens;
 mod secrets;
+mod selection;
 mod settings;
 mod setups;
 mod shell;
+mod spots;
 mod theme;
 mod view;
 mod waiting;
+mod wheel;
 
 use crate::launch;
 use app::{App, Editing, Effect, Msg, Request};
 use forge::Client;
+use forge::folders::Here;
 use forge_proto::{
     DaemonStatus, FactoryParams, PostResult, ProjectInfo, ShellRecordParams, SubscribeParams,
     SubscribeResult, method, notify,
@@ -56,9 +64,18 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 use tokio::task::JoinSet;
+use wheel::Turn;
 
 /// How long a frame of what moves on screen lasts.
 const FRAME: Duration = Duration::from_millis(220);
+
+/// Put `text` on the clipboard, and say why if it can't be.
+async fn copy(text: String, tx: mpsc::UnboundedSender<Input>) {
+    let copied = tokio::task::spawn_blocking(move || clipboard::copy(&text)).await;
+    if let Ok(Err(why)) = copied {
+        let _ = tx.send(Input::App(Msg::Note(format!("couldn't copy that: {why}"))));
+    }
+}
 
 /// How long to wait before trying to reach forged again.
 const RETRY: Duration = Duration::from_secs(1);
@@ -68,7 +85,28 @@ enum Input {
     /// Text pasted in one go, newlines and all.
     Paste(String),
     Mouse(MouseEvent),
+    Wheel(Turn),
     App(Msg),
+}
+
+/// `first` and everything already waiting after it, all of it taken before
+/// the screen is drawn again: a fast stream of deltas doesn't redraw once
+/// per word.
+fn with_waiting(first: Input, rx: &mut mpsc::UnboundedReceiver<Input>) -> Vec<Input> {
+    let mut inputs = vec![first];
+    while let Ok(more) = rx.try_recv() {
+        queue(&mut inputs, more);
+    }
+    inputs
+}
+
+/// `input` after those waiting. Turns of the wheel in a row are one: what
+/// they pass on the way isn't drawn, so nothing is asked for it.
+fn queue(waiting: &mut Vec<Input>, input: Input) {
+    match (waiting.last_mut(), input) {
+        (Some(Input::Wheel(turn)), Input::Wheel(next)) => *turn = turn.and(next),
+        (_, input) => waiting.push(input),
+    }
 }
 
 /// Lets your `!` shell take the keyboard from the TUI while it runs.
@@ -202,8 +240,11 @@ async fn event_loop(
     let mut frames = tokio::time::interval(FRAME);
     frames.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
-        terminal.draw(|frame| view::draw(frame, &app))?;
+        let shown = terminal.draw(|frame| view::draw(frame, &app))?;
         app.drawn(Instant::now());
+        if let Some(text) = app.selected_text(shown.buffer) {
+            calls.spawn(copy(text, tx.clone()));
+        }
         let next = tokio::select! {
             input = rx.recv() => input,
             _ = frames.tick(), if app.animating() => Some(Input::App(Msg::Tick)),
@@ -214,17 +255,12 @@ async fn event_loop(
         // Reap what finished, so the sets don't grow.
         while calls.try_join_next().is_some() {}
         while records.try_join_next().is_some() {}
-        // Take everything already waiting before drawing again, so a fast
-        // stream of deltas doesn't redraw once per word.
-        let mut inputs = vec![first_input];
-        while let Ok(more) = rx.try_recv() {
-            inputs.push(more);
-        }
-        for input in inputs {
+        for input in with_waiting(first_input, &mut rx) {
             let effects = match input {
                 Input::Key(key) => app.key(key),
                 Input::Paste(text) => app.paste(&text),
                 Input::Mouse(mouse) => app.mouse(mouse),
+                Input::Wheel(turn) => app.wheel(turn),
                 Input::App(msg) => app.update(msg),
             };
             session.last_seq.store(app.last_seq, Ordering::Relaxed);
@@ -349,9 +385,19 @@ fn read_keys(tx: &mpsc::UnboundedSender<Input>, gate: &KeyGate) {
         let input = match event {
             Ok(Event::Key(key)) if key.kind == KeyEventKind::Press => Input::Key(key),
             Ok(Event::Paste(text)) => Input::Paste(text),
-            // The pointer just moving does nothing here; passing it on
-            // would draw a still screen again at every move.
-            Ok(Event::Mouse(mouse)) if mouse.kind != MouseEventKind::Moved => Input::Mouse(mouse),
+            // The pointer just moving does nothing here, nor does a turn
+            // sideways; passing them on would draw a still screen again at
+            // every one.
+            Ok(Event::Mouse(mouse)) => match (mouse.kind, Turn::of(mouse)) {
+                (_, Some(turn)) => Input::Wheel(turn),
+                (
+                    MouseEventKind::Moved
+                    | MouseEventKind::ScrollLeft
+                    | MouseEventKind::ScrollRight,
+                    None,
+                ) => continue,
+                (_, None) => Input::Mouse(mouse),
+            },
             Ok(Event::Resize(width, height)) => Input::App(Msg::Resized { width, height }),
             Ok(_) => continue,
             Err(_) => return,
@@ -654,7 +700,7 @@ async fn stay_connected(
                             }
                             _ => None,
                         };
-                        subscribe_failed(e, status.as_ref())
+                        subscribe_failed(e, status.as_ref()).await
                     }
                 }
             }
@@ -672,9 +718,9 @@ async fn stay_connected(
 /// What the TUI is told when subscribing failed with `e`: forged refusing
 /// is forged up but serving no factory here ([`unserved`]), not an outage;
 /// anything else is forged gone.
-fn subscribe_failed(e: forge::ClientError, status: Option<&DaemonStatus>) -> Vec<Msg> {
+async fn subscribe_failed(e: forge::ClientError, status: Option<&DaemonStatus>) -> Vec<Msg> {
     match e {
-        forge::ClientError::Rpc(refused) => vec![unserved(refused.message, status)],
+        forge::ClientError::Rpc(refused) => vec![unserved(refused.message, status).await],
         e => vec![
             Msg::Note(format!("can't subscribe: {e}")),
             Msg::Disconnected,
@@ -684,10 +730,14 @@ fn subscribe_failed(e: forge::ClientError, status: Option<&DaemonStatus>) -> Vec
 
 /// forged refused to serve a factory here, saying `why`: none is
 /// registered yet (its status lists none), or it can't tell which.
-fn unserved(why: String, status: Option<&DaemonStatus>) -> Msg {
-    match status {
-        Some(s) if s.factories.is_empty() => Msg::NoFactory,
-        _ => Msg::Refused(why),
+async fn unserved(why: String, status: Option<&DaemonStatus>) -> Msg {
+    if status.is_none_or(|s| !s.factories.is_empty()) {
+        return Msg::Refused(why);
+    }
+    // It looks for the Git checkout you're in, on a disk that may be slow.
+    match tokio::task::spawn_blocking(Here::now).await {
+        Ok(here) => Msg::NoFactory(here),
+        Err(e) => Msg::Refused(format!("{why}; looking where you are failed: {e}")),
     }
 }
 
@@ -697,8 +747,8 @@ mod tests {
 
     /// forged refusing to subscribe is no factory yet only when its status
     /// lists none; else its reason is shown.
-    #[test]
-    fn a_refusal_with_no_factory_registered_is_a_first_launch() {
+    #[tokio::test]
+    async fn a_refusal_with_no_factory_registered_is_a_first_launch() {
         let status = |factories: serde_json::Value| -> DaemonStatus {
             serde_json::from_value(serde_json::json!({ "version": "1", "protocol": 1,
                 "pid": 1, "started_at_ms": 0, "data_dir": "/d", "socket": "/s",
@@ -707,35 +757,58 @@ mod tests {
         };
         let none = status(serde_json::json!([]));
         assert!(matches!(
-            unserved("why".into(), Some(&none)),
-            Msg::NoFactory
+            unserved("why".into(), Some(&none)).await,
+            Msg::NoFactory(_)
         ));
         let one = status(
             serde_json::json!([{ "id": "acme", "name": "acme", "path": "/f",
             "state": "ok", "bots": 4, "channels": 1 }]),
         );
         for given in [Some(&one), None] {
-            assert!(matches!(unserved("why".into(), given), Msg::Refused(w) if w == "why"));
+            assert!(matches!(unserved("why".into(), given).await, Msg::Refused(w) if w == "why"));
         }
     }
 
     /// A refusal is forged up: never "forged down"; a closed connection is.
-    #[test]
-    fn only_a_subscription_forged_couldnt_answer_is_forged_down() {
+    #[tokio::test]
+    async fn only_a_subscription_forged_couldnt_answer_is_forged_down() {
         let refused = forge::ClientError::Rpc(forge_proto::RpcError::new(
             forge_proto::code::CONFLICT,
             "no factory is registered",
         ));
-        let said = subscribe_failed(refused, None);
+        let said = subscribe_failed(refused, None).await;
         assert!(
             matches!(said.as_slice(), [Msg::Refused(w)] if w == "no factory is registered"),
             "{said:?}"
         );
-        let said = subscribe_failed(forge::ClientError::Closed, None);
+        let said = subscribe_failed(forge::ClientError::Closed, None).await;
         assert!(
             matches!(said.as_slice(), [Msg::Note(n), Msg::Disconnected]
                 if n == "can't subscribe: forged closed the connection"),
             "{said:?}"
+        );
+    }
+
+    /// Notches already waiting when the first is taken are one turn; a key
+    /// between two keeps its place.
+    #[test]
+    fn turns_of_the_wheel_in_a_row_are_one() {
+        let turn = |notches| {
+            let at = ratatui::layout::Position::new(60, 10);
+            Input::Wheel(Turn { at, notches })
+        };
+        let mut waiting = vec![turn(1)];
+        let key = Input::Key(KeyEvent::from(event::KeyCode::Esc));
+        for input in [turn(1), turn(1), key, turn(-1), turn(-1)] {
+            queue(&mut waiting, input);
+        }
+        assert!(
+            matches!(
+                waiting.as_slice(),
+                [Input::Wheel(down), Input::Key(_), Input::Wheel(up)]
+                    if (down.notches, up.notches) == (3, -2)
+            ),
+            "three down, a key, two up"
         );
     }
 }

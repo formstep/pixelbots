@@ -177,6 +177,9 @@ On `draft/m6`, stacked on `draft/m5`.
   (`forge_core::launch`); `starter.add`; the TUI's form in `#all` while a factory has no bots,
   and `/starter` (`starting.rs`, `first_launch/tests.rs`). `forge factory init` writes no bots;
   `--bots` adds them.
+- [x] The first factory made in the TUI, with your code linked to it, and `/link-project`
+  (`new_factory/tests.rs`, `calls/projects.rs`; a wrong folder is refused in words, 707fafa; the
+  spec's words are under "Needs you")
 - [x] domain-expert's glossary terms and ADRs as proposals, applied only when you accept them
   (ADR 24; `propose_glossary_term`, `propose_adr`, `knowledge_proposals.rs`)
 - [x] Setup routines, one bot at a time, postponable (ADR 23; `/setup`, `forge setup`,
@@ -308,6 +311,9 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 
 ## Follow-ups found along the way
 
+- `forge project link` with a wrong folder prints the system's words, `No such file or directory (os
+  error 2)`: they're forged's (`rpc/projects.rs`, and a folder that can't be read there too).
+  `/link-project` says it in words since 707fafa, as it looks at the folder before it asks forged.
 - Flaky once, cause unknown: `browser::a_clean_answer_leaves_the_askers_browser_open`
   (2026-12-20, card #57; then 1,078 passes) and forge-mcp's
   `remote::talking::a_server_that_asks_without_end_is_hung_up_on` (gate 84). Since b43b061 a wait
@@ -732,6 +738,78 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 
 ## Needs you
 
+- **ADR 35: a channel for a piece of work, and one bot on several cards** (your request of
+  2026-12-21; accept, change or refuse). Lead proposes the channel and you open it with a key; its
+  cards talk there; progress stands at its top; Forge and lead post short updates. A bot works on
+  several cards at once, each in its own worktree, and you still see one bot. Three points to settle
+  are at its end.
+
+- **The spec's words for the new look of the TUI** (you asked for the polish on 2026-12-21; built
+  on `draft/m6`, the spec not changed yet). Say yes, or what to change:
+  - §17.1, "one accent color, green and coral for status and diffs only" → add "a bot's Markdown and
+    code have cool colors of their own, none near those".
+  - §17.1, "(a bot's spark, `#`, `›`)" → "(a bot's spark, `#`, `›`, your `▌`)".
+  - §17.4, "your messages are headed "you" in the accent and nothing beside them" → "your messages
+    are headed "you" in the accent, with a bar in the accent down their side; a bot's have a faint
+    bar, and nothing else has either there (`▌` and `│` without color)".
+  - §17.1, "You can drag the line between the sidebar and the chat" → "the sidebar's edge": space
+    is between them, not a line; every line down a screen is solid, as you asked.
+  - §17.1, new: "A gray background is only behind what needs you: what's picked, an ask, and a list
+    or a box open over the page", as you asked.
+  - §17.2, "Each card is two lines" → "Each card is its title, over two lines when it's long, and a
+    line for its bot and state".
+  - §17.1, "and as `● on` before how to send" → "then as `● Forge is on`, and as `● on` before how to
+    send". While it isn't on, the footer says "○ starting Forge…" or "× Forge stopped · starting it
+    again…".
+  - Waiting's group of runs that stopped halfway is named "interrupted", and a new factory opens with
+    "Welcome to Forge".
+  - §17.4, after "the message's text starts under the name", add "Messages one bot writes in one run,
+    with nothing between them, stand under one name until 5 minutes have passed; with details on,
+    each has its own."
+  - §17.3, "a question, permission ask or approval takes the keys until answered or dismissed" → add
+    "`↑`/`↓` pick one of its answers (`tab` in Waiting, whose arrows move its list) and `⏎` gives the
+    one picked; none is picked at first; each answer's own key works as before".
+  - §17.3, "letters type text; only `⏎`, `esc`, `^` combinations act" → "letters type text where the
+    cursor is; the arrows, `home`/`end` and `alt` with an arrow move it; `alt+⏎`, or `\` then `⏎`,
+    starts a new line in a message; `↑` with nothing written brings back the message you sent here
+    before". A message may then have several lines, and a paste into one keeps its lines.
+  - §17.3's **The mouse**, now three things and "No click answers an ask, runs a command or starts a
+    bot", → "Everything but copying has a key too. The wheel scrolls the text it's over, and moves
+    through the list it's over as `↑`/`↓` do, never out of it. A click goes to a screen or tab, a
+    channel, a bot, a line of a list, a card (again to open it) or a place in what you're writing.
+    Dragging over text copies it, within the part of the screen it starts in; dragging the sidebar's
+    edge resizes it. No click answers an ask, runs a command, changes a setting or starts a bot.
+    `/mouse` gives the mouse back to the terminal until you run it again."
+  - §17.3, after the table: "What can't be undone asks first, in a box over the page: what goes, what
+    stays, `y` for yes and any other key for no. `⏎`, a paste and the mouse never say yes." You asked
+    for it on 2026-12-21. `/remove-channel` and discarding a run (`d`, `/discard`: it deletes the
+    worktree the run had, with changes it hadn't committed) ask now, and deleting a memory or a secret's
+    value and disconnecting a server ask in the same box (5c88bda); they asked on their own line before.
+  - §6.4, after "it never guesses a run": "A command sent without words it needs opens its form over the
+    page, with what you typed filled in: a field for each word that's yours, a list to pick from for
+    each the command offers. `⏎` acts on the line you're on: it leaves a field, picks or ticks a
+    choice, and on the last line, which says what it will do, sends; held down, it stops there. `tab`
+    goes to the next part, `esc` closes. A refusal is said in the form, which keeps what you wrote. No
+    form opens that nothing could come of: the chat says why. Typed in full, a command runs without
+    one." You asked for it for `/new-channel` on 2026-12-21; the others that need words have it too,
+    and all look as designer sketched them for card #79.
+  - §17.3, "The TUI has four focus states" → "five", the fifth: "**a box over the page** (a warning or
+    a command's form has every key but `^q`, and an ask that comes meanwhile waits behind it)". `^c`
+    doesn't stop a run while one is open; `esc` closes it first.
+  - §17.3, on lists, after "letters act on what is selected" → add "(a letter held with `^` or `alt`
+    isn't one)". `^d` in Waiting discarded a run before.
+  - §17.3, new: "Scrolled up, the chat says `↓ newer messages` on the rule above the composer; a click
+    on it goes to the newest, and so does `end` while nothing is written."
+  - §13.1, before "Forge opens straight into `#all`" → "With no factory yet, Forge asks which code
+    the bots work on and where the factory goes, and makes it: the Git checkout you started it in
+    and `~/factories/<its name>` are filled in. It opens no folder that holds a factory already; it
+    names the command that does."
+  - §6.4's **forge** commands → add `/link-project <folder>`: it links your code to the factory under
+    its folder's name, and refuses a name that's another folder's already.
+  - From designer's sketch (card #78), not built, yours to choose: lines of at most 80 columns
+    instead of 100 (code and tables keep 100), a fainter `│` before a bot's words, and a `tainted`
+    mark on the messages a bot wrote after reading outside content (this one changes `forge-proto`).
+
 - **What you asked for on the call, 2026-12-20** (the pages; accept, change or refuse each ADR on
   its own). The call was written down by speech recognition, so check that each says what you
   meant. Nothing below is built or in the spec until you say so.
@@ -808,7 +886,11 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   there, one an automation posts in (naming its file), and a bot's session. A forged from before
   refuses it, and the CLI and TUI say to restart it. Checks: gate on `90e390c` 2022 tests, 0
   failed; each of the 8 refusals and moves, switched off, fails a test; designer: "looks right".
-  Two things for you:
+  The TUI and CLI parts had my read only, not a second reviewer's. It found one gap, fixed in
+  `8571454`: a channel removed from another client (`forge channel remove`, or a hand edit) while
+  the TUI had it open left you in it, where a post is refused; now the chat goes to `#all` and
+  says why. A run still working in a removed channel
+  answers into it, shown again if the channel is made again. Two things for you:
   - The spec sentence, yours from the card, isn't in `docs/spec.md` yet (§4.1, after `/add-bot`
     and `/remove-bot`): "`/remove-channel <name>` takes a channel out of `channels.toml`,
     uncommitted until `/commit`, and only you can; `#all` and a bot's chat can't be removed, nor
@@ -1256,11 +1338,11 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 
 - **TUI polish, mouse and completion** (spec §6.2, §6.4, §6.5, §17.1–§17.4 reworded; accept
   or reword). Decide:
-  - *Mouse capture is on by default.* It's what lets you drag the sidebar's edge and scroll
-    with the wheel, but a plain drag no longer selects text in most terminals: hold `option`
-    (iTerm2, Terminal.app) or `shift`, or `/mouse` gives the mouse back until you run it
-    again. Say if you'd rather have it off by default, or remembered between sessions (the
-    dragged width and `/mouse` last only while the TUI is open).
+  - *Mouse capture is on by default.* It's what lets you click, scroll with the wheel and
+    drag the sidebar's edge. Dragging over text copies it, as the terminal would; `/mouse`
+    gives the mouse back, and is remembered on this Mac. With it off most terminals turn the
+    wheel into `↑`/`↓`, which bring back your old messages in the chat. Say if you'd rather
+    have it off by default.
   - *`!` completion reads your shell's history file* (`$HISTFILE`, else `~/.zsh_history` or
     `~/.bash_history`; the last 512 KiB, once, kept in memory). It can hold secrets: lines
     show only in the list above the composer when what you typed starts one, never go to

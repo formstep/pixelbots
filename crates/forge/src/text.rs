@@ -26,6 +26,16 @@ pub fn one_line(s: &str) -> String {
     clean(s).replace('\n', "␊").replace('\t', "␉")
 }
 
+/// `words` as a sentence names them all: `a`, `a and b`, `a, b and c`.
+pub fn all_of<W: AsRef<str>>(words: &[W]) -> String {
+    let words: Vec<&str> = words.iter().map(AsRef::as_ref).collect();
+    match words.as_slice() {
+        [] => String::new(),
+        [one] => (*one).to_string(),
+        [first @ .., last] => format!("{} and {last}", first.join(", ")),
+    }
+}
+
 /// `text` with one space for each run of blanks, for a sentence of Forge's
 /// that quotes a name: no run of spaces in it can push what follows to a
 /// line of its own, as if Forge said it.
@@ -70,6 +80,73 @@ pub fn printed(s: &str, out: Out) -> std::borrow::Cow<'_, str> {
         Out::Terminal => clean(s).into(),
         Out::File => s.into(),
     }
+}
+
+/// `text` with only what's drawn of it, to copy from a screen: without the
+/// characters that are drawn as nothing or reorder the text around them,
+/// which could carry what you never saw.
+///
+/// Those that make one picture of an emoji and what follows it stay.
+pub fn seen(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        let after = out.chars().next_back();
+        let kept = match c {
+            '\u{FE0F}' => after.is_some_and(pictured),
+            '\u{200D}' => {
+                after.is_some_and(|c| c == '\u{FE0F}' || pictured(c))
+                    && chars.peek().is_some_and(|c| pictured(*c))
+            }
+            _ => !hides(c),
+        };
+        if kept {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// Whether `c` is a picture, which `U+FE0F` asks for in color and `U+200D`
+/// joins with another.
+fn pictured(c: char) -> bool {
+    matches!(
+        c,
+        '\u{2190}'..='\u{23FF}'
+            | '\u{24C2}'
+            | '\u{25AA}'..='\u{27BF}'
+            | '\u{2900}'..='\u{2BFF}'
+            | '\u{1F000}'..='\u{1FAFF}'
+    )
+}
+
+/// Whether `c` is drawn as nothing or reorders the text around it: the
+/// characters forged refuses in what a model reads (`forge-core`'s `text`,
+/// which the client has no use for otherwise).
+fn hides(c: char) -> bool {
+    matches!(
+        c,
+        '\u{00AD}'
+            | '\u{034F}'
+            | '\u{061C}'
+            | '\u{115F}'..='\u{1160}'
+            | '\u{17B4}'..='\u{17B5}'
+            | '\u{180B}'..='\u{180F}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{2028}'..='\u{202E}'
+            | '\u{2060}'..='\u{206F}'
+            | '\u{3164}'
+            | '\u{FE00}'..='\u{FE0F}'
+            | '\u{FEFF}'
+            | '\u{FFA0}'
+            | '\u{FFF0}'..='\u{FFFB}'
+            | '\u{13430}'..='\u{13442}'
+            | '\u{16FE4}'
+            | '\u{1BCA0}'..='\u{1BCA3}'
+            | '\u{1D159}'
+            | '\u{1D173}'..='\u{1D17A}'
+            | '\u{E0000}'..='\u{E0FFF}'
+    )
 }
 
 /// Terminal tab stops are this many columns apart.
@@ -149,8 +226,40 @@ fn skip_csi(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) {
     }
 }
 
+/// `word` as a shell reads it back: as it is if it's plain, else in single
+/// quotes.
+pub fn quoted(word: &str) -> String {
+    let plain = |c: char| c.is_ascii_alphanumeric() || "/._-:@%+=,".contains(c);
+    if !word.is_empty() && word.chars().all(plain) {
+        return word.to_string();
+    }
+    format!("'{}'", word.replace('\'', r"'\''"))
+}
+
 #[cfg(test)]
 mod tests {
+    /// The client doesn't use forge-core, so its list is a copy.
+    #[test]
+    fn all_of_reads_as_a_sentence_does() {
+        assert_eq!(all_of::<&str>(&[]), "");
+        assert_eq!(all_of(&["name"]), "name");
+        assert_eq!(all_of(&["name", "bots"]), "name and bots");
+        assert_eq!(all_of(&["#1", "#2", "#3"]), "#1, #2 and #3");
+    }
+
+    #[test]
+    fn what_hides_is_what_forged_says_hides() {
+        let list = |source: &str| {
+            let (_, from) = source.split_once("fn hides(c: char)").expect("the list");
+            let (list, _) = from.split_once("\n}\n").expect("its end");
+            let quoted = list.split('\'').skip(1).step_by(2).map(String::from);
+            quoted.collect::<Vec<_>>()
+        };
+        let theirs = list(include_str!("../../forge-core/src/text.rs"));
+        assert!(theirs.len() > 20, "{theirs:?}");
+        assert_eq!(list(include_str!("text.rs")), theirs);
+    }
+
     use super::*;
 
     #[test]
@@ -163,6 +272,15 @@ mod tests {
             "link"
         );
         assert_eq!(clean("x\u{9b}1;2Hy"), "xy");
+    }
+
+    #[test]
+    fn what_is_copied_is_what_is_seen() {
+        let hidden = "rm\u{200B} -r\u{202E}f \u{E0041}\u{E0042}build\u{2060}";
+        assert_eq!(seen(hidden), "rm -rf build");
+        assert_eq!(seen("a\u{200D}b \u{FE0F}c"), "ab c", "joining no emoji");
+        let pictures = "\u{26A0}\u{FE0F} \u{1F469}\u{200D}\u{1F4BB} \u{1F1F9}\u{1F1F7} e\u{301}";
+        assert_eq!(seen(pictures), pictures);
     }
 
     #[test]

@@ -2,17 +2,24 @@
 //! message whose runs you are confirming, or the command of an ask you are
 //! editing. One value, so what keys and Enter do is read from one place.
 
+mod writing;
+
 use forge_proto::PlannedRun;
+use std::ops::Range;
+pub use writing::{Breaks, Edit, Step, Writing};
 
 /// The composer's text and what it is for.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Composer {
     /// Text you type: a message, a `/` command or a `!` shell command.
-    Draft(String),
+    Draft(Writing),
     /// A message whose runs are shown, waiting for a second Enter.
-    Confirm { text: String, runs: Vec<PlannedRun> },
+    Confirm {
+        text: Writing,
+        runs: Vec<PlannedRun>,
+    },
     /// The command of the ask you are editing (spec §8.4).
-    AskEdit { id: u64, text: String },
+    AskEdit { id: u64, text: Writing },
 }
 
 /// What the composer holds, and so what keys and Enter do with it.
@@ -31,18 +38,23 @@ pub enum ComposerMode {
 
 impl Default for Composer {
     fn default() -> Self {
-        Self::Draft(String::new())
+        Self::Draft(Writing::default())
     }
 }
 
 impl From<&str> for Composer {
     fn from(text: &str) -> Self {
-        Self::Draft(text.to_string())
+        Self::Draft(text.into())
     }
 }
 
 impl Composer {
     pub fn text(&self) -> &str {
+        self.writing().text()
+    }
+
+    /// The text and where you are in it.
+    pub fn writing(&self) -> &Writing {
         match self {
             Self::Draft(text) | Self::Confirm { text, .. } | Self::AskEdit { text, .. } => text,
         }
@@ -58,8 +70,8 @@ impl Composer {
         match self {
             Self::AskEdit { id, .. } => ComposerMode::AskEdit(*id),
             Self::Confirm { .. } => ComposerMode::Confirm,
-            Self::Draft(text) if text.is_empty() => ComposerMode::Empty,
-            Self::Draft(text) if text.trim_start().starts_with('!') => ComposerMode::Shell,
+            Self::Draft(text) if text.text().is_empty() => ComposerMode::Empty,
+            Self::Draft(text) if text.text().trim_start().starts_with('!') => ComposerMode::Shell,
             Self::Draft(_) => ComposerMode::Message,
         }
     }
@@ -92,28 +104,76 @@ impl Composer {
     /// Type a letter; a message being confirmed is a draft again.
     pub fn push(&mut self, c: char) {
         self.unconfirm();
-        self.text_mut().push(c);
+        self.writing_mut().insert(c);
     }
 
-    pub fn pop(&mut self) {
+    /// Whether what you write can have several lines: a message can, a
+    /// command is one.
+    pub fn takes_lines(&self) -> bool {
+        let message = matches!(self.mode(), ComposerMode::Message | ComposerMode::Confirm);
+        message && !self.text().trim_start().starts_with('/')
+    }
+
+    /// Start a new line, where what you write can have one; `false` where
+    /// it can't.
+    pub fn new_line(&mut self) -> bool {
+        let takes = self.takes_lines();
+        if takes {
+            self.push('\n');
+        }
+        takes
+    }
+
+    /// Take away what's between the cursor and where `step` leads.
+    pub fn delete(&mut self, step: Step) {
         self.unconfirm();
-        self.text_mut().pop();
+        self.writing_mut().delete(step);
+    }
+
+    pub fn go(&mut self, step: Step) {
+        self.writing_mut().go(step);
     }
 
     /// Clear the text, keeping what it is for.
     pub fn clear(&mut self) {
         self.unconfirm();
-        self.text_mut().clear();
+        *self.writing_mut() = Writing::default();
     }
 
     /// The text, leaving an empty draft.
     pub fn take(&mut self) -> String {
-        let text = std::mem::take(self.text_mut());
+        let text = std::mem::take(self.writing_mut());
         *self = Self::default();
-        text
+        text.into_text()
     }
 
-    fn text_mut(&mut self) -> &mut String {
+    /// Its rows, `width` columns wide, as they're drawn.
+    pub fn rows(&self, width: usize) -> Vec<Range<usize>> {
+        self.writing().rows(width, self.breaks())
+    }
+
+    /// Put the cursor at `column` of `row` of those rows.
+    pub fn go_to(&mut self, width: usize, row: usize, column: usize) {
+        let rows = self.rows(width);
+        self.writing_mut().go_to(&rows, row, column);
+    }
+
+    /// Move `by` of those rows; `false` when there's none there.
+    pub fn step_row(&mut self, by: isize, width: usize) -> bool {
+        let breaks = self.breaks();
+        self.writing_mut().step_row(by, width, breaks)
+    }
+
+    /// You write a message's lines yourself. A command a bot asked for says
+    /// where it has line breaks (spec §8.4).
+    fn breaks(&self) -> Breaks {
+        match self {
+            Self::Draft(_) | Self::Confirm { .. } => Breaks::EndRows,
+            Self::AskEdit { .. } => Breaks::Marked,
+        }
+    }
+
+    fn writing_mut(&mut self) -> &mut Writing {
         match self {
             Self::Draft(text) | Self::Confirm { text, .. } | Self::AskEdit { text, .. } => text,
         }

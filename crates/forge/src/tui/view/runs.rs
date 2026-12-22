@@ -5,12 +5,13 @@
 //! scroll under a line that names each one that went wrong. The log tab is
 //! drawn by `log`, the automations tab by `automations`.
 
-use super::Theme;
-use super::chrome::{hrule, tabs, vrule};
-use super::rows::{Row, paint};
+use super::chrome::{Grip, TAB_GAP, edge, hrule, note_tabs, tabs};
+use super::rows::{Row, paint, paint_targets};
 use super::text::{clock, day, day_label, short_count, tail_cut, tilde_home, wrap};
+use super::{MARGIN, PICKED, Theme};
 use crate::tui::activity::words;
 use crate::tui::app::{App, RunsTab};
+use crate::tui::spots::{List, Listed, Pane};
 use forge::columns::wide;
 use forge::text::clean;
 use forge_proto::{RunDetail, RunStatus, RunSummary, StepInfo, StepKind, StepStatus};
@@ -19,8 +20,6 @@ use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::text::{Line, Span};
 use std::fmt::Write as _;
 
-/// Blank columns left and right of each pane.
-pub(super) const MARGIN: u16 = 2;
 /// The list's width when the detail stands beside it.
 const LIST: u16 = 60;
 /// The columns of a run's line: `run #153`, the bot, its status.
@@ -35,14 +34,18 @@ pub(super) fn runs(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
         RunsTab::Log => super::log::log(frame, app, t, inside(panes.body)),
         RunsTab::Runs => panes.for_steps().draw(
             frame,
+            app,
             t,
-            |width| list_rows(app, t, width),
+            List::Runs,
+            |t, width| list_rows(app, t, width),
             |area| detail_rows(app, t, area, panes.pad),
         ),
         RunsTab::Automations => panes.draw(
             frame,
+            app,
             t,
-            |width| super::automations::list_rows(app, t, width),
+            List::Automations,
+            |t, width| super::automations::list_rows(app, t, width),
             |area| super::automations::detail_rows(app, t, area),
         ),
     }
@@ -66,7 +69,7 @@ impl Panes {
         let pad = u16::from(area.height >= super::ROOMY);
         let [_, head, body] = Layout::vertical([
             Constraint::Length(pad),
-            Constraint::Length(2),
+            Constraint::Length(2 + pad),
             Constraint::Min(0),
         ])
         .areas(area);
@@ -144,25 +147,28 @@ impl Panes {
     fn draw(
         &self,
         frame: &mut Frame<'_>,
+        app: &App,
         t: &Theme,
-        list: impl Fn(u16) -> (Vec<Row>, usize),
+        kind: List,
+        list: impl Fn(&Theme, u16) -> (Vec<Row>, usize),
         detail: impl Fn(Rect) -> Vec<Row>,
     ) {
-        let [list_area, rule, detail_area] = self.areas(|width| list(width).0.len());
+        let [list_area, rule, detail_area] = self.areas(|width| list(t, width).0.len());
+        let (rows, selected) = list(t, list_area.width);
+        // The line selected stays in view, with the one under it and, for
+        // the first under a heading, the heading.
+        let height = usize::from(list_area.height);
+        let keep = selected.saturating_sub(usize::from(height > 2))..selected + 2;
+        let start = app.spots.top(kind, keep, rows.len(), height);
+        paint_targets(frame, &app.spots, list_area, &rows[start..]);
         if self.side_by_side() {
-            vrule(frame, t, rule);
+            edge(frame, t, rule, Grip::Free);
         } else {
             hrule(frame, t, rule);
         }
-        let (rows, selected) = list(list_area.width);
-        // The line selected and the one under it stay in view; no row
-        // goes above while there's room below.
-        let height = usize::from(list_area.height);
-        let start = (selected + 2)
-            .saturating_sub(height)
-            .min(rows.len().saturating_sub(height));
-        paint(frame, list_area, &rows[start..]);
-        paint(frame, detail_area, &detail(detail_area));
+        paint_targets(frame, &app.spots, detail_area, &detail(detail_area));
+        app.spots.pane(list_area, Pane::List);
+        app.spots.pane(detail_area, Pane::Text);
     }
 }
 
@@ -180,6 +186,8 @@ fn tab_row(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     let names = RunsTab::ALL.map(RunsTab::name);
     let at = RunsTab::ALL.iter().position(|tab| *tab == app.runs_tab);
     let (mut spans, (from, width)) = tabs(&names, at.unwrap_or_default(), t);
+    let spots = RunsTab::ALL.map(|tab| (tab.name(), Listed::RunsTab(tab).into()));
+    note_tabs(app, area, 0, TAB_GAP, spots);
     if app.runs_tab == RunsTab::Automations && app.automations.list.is_some() {
         spans.push(Span::styled(
             format!("   {} on", app.automations.on()),
@@ -211,7 +219,7 @@ fn tab_row(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
 /// starts on.
 fn list_rows(app: &App, t: &Theme, width: u16) -> (Vec<Row>, usize) {
     if app.runs.is_empty() {
-        let empty = "No runs yet. Ask a bot something in chat (g c).";
+        let empty = "No runs yet. Ask a bot something in the chat.";
         return (vec![Row::text(MARGIN, empty, t.muted)], 0);
     }
     let today = day(jiff::Timestamp::now().as_millisecond());
@@ -236,12 +244,14 @@ fn list_rows(app: &App, t: &Theme, width: u16) -> (Vec<Row>, usize) {
         if picked {
             selected = rows.len();
         }
-        for row in [
-            run_line(r, picked, t, inner),
-            Row::text(MARGIN, about(r, inner), t.muted),
-        ] {
+        let mut line = run_line(r, picked, t, inner);
+        if picked {
+            line = line.marked(PICKED, t.accent);
+        }
+        for row in [line, Row::text(MARGIN, about(r, inner), t.muted)] {
+            let row = row.on(Listed::Run(r.number));
             rows.push(if picked {
-                row.fill(1, width.saturating_sub(2), t.selected)
+                row.fill(0, width, t.picked)
             } else {
                 row
             });
@@ -357,7 +367,9 @@ impl<'a> Detail<'a> {
             );
         };
         said(&mut top, &who(r), t.muted);
-        said(&mut top, &spent(r, detail), t.muted);
+        if let Some(spent) = spent(r, detail) {
+            said(&mut top, &spent, t.muted);
+        }
         if let Some(error) = &r.error {
             said(&mut top, &clean(error), t.bad);
         }
@@ -496,6 +508,13 @@ impl Window {
         }
     }
 
+    /// The first step shown `by` steps on, or back when it's less than 0;
+    /// `None` as in [`Self::paged`].
+    pub(super) fn moved(&self, by: isize) -> Option<usize> {
+        let from = self.from.saturating_add_signed(by);
+        Some(from).filter(|from| *from < self.last)
+    }
+
     /// The first step of the window whose steps end at `to`, with both
     /// sides cut; or the first step of all, when the window from it
     /// reaches `to`.
@@ -565,18 +584,20 @@ fn who(r: &RunSummary) -> String {
     line
 }
 
-/// Where the run works and what it has used.
-fn spent(r: &RunSummary, detail: Option<&RunDetail>) -> String {
+/// Where the run works and what it has used, once it has used any.
+fn spent(r: &RunSummary, detail: Option<&RunDetail>) -> Option<String> {
     let mut parts = Vec::new();
     if let Some(folder) = detail.and_then(|d| d.workspace.as_deref()) {
         parts.push(format!("in {}", tilde_home(folder)));
     }
-    parts.push(format!(
-        "tokens: {} in, {} out",
-        short_count(r.tokens_in),
-        short_count(r.tokens_out)
-    ));
-    parts.join(" · ")
+    if r.tokens_in + r.tokens_out > 0 {
+        parts.push(format!(
+            "tokens: {} in, {} out",
+            short_count(r.tokens_in),
+            short_count(r.tokens_out)
+        ));
+    }
+    (!parts.is_empty()).then(|| parts.join(" · "))
 }
 
 /// What went wrong in a step, in the words the detail names it with.

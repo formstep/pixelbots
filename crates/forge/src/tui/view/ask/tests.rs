@@ -1,7 +1,7 @@
 //! The cards as drawn: what each says, and what it says when it's cut.
 
 use super::{Room, Theme};
-use crate::tui::app::{CARD_HEIGHT, Msg, Screen};
+use crate::tui::app::{App, CARD_HEIGHT, Msg, Screen};
 use crate::tui::keys::asks::tests::{ask, show, trust_ask};
 use crate::tui::keys::tests::{press, run};
 use crate::tui::view::rows::Row;
@@ -415,3 +415,45 @@ fn an_ask_about_a_file_shows_what_would_be_in_it() {
 }
 
 mod fit;
+
+/// The answer you've picked is marked in the columns before its key, and
+/// so without color too; no other row is.
+#[test]
+fn the_picked_answer_is_marked_and_alone() {
+    let mut app = app();
+    show(&mut app, vec![ask(7, "all", "cargo test", &["cargo test"])]);
+    let marked = |app: &App| -> Vec<String> {
+        let text = screen(app, 100, 40);
+        let rows = text.lines().filter(|row| row.contains("› "));
+        rows.map(|row| {
+            row.split("› ")
+                .nth(1)
+                .unwrap_or_default()
+                .trim()
+                .to_string()
+        })
+        .collect()
+    };
+    assert!(marked(&app).is_empty(), "nothing is picked for you");
+    press(&mut app, KeyCode::Down);
+    assert_eq!(marked(&app), ["1  allow once"]);
+    press(&mut app, KeyCode::Up);
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Down);
+    assert_eq!(
+        marked(&app),
+        ["3  always allow `cargo test` for developer, on this Mac"]
+    );
+}
+
+/// What waits on you has the same sign as in the sidebar and the header.
+#[test]
+fn an_asks_title_has_the_sign_of_what_waits() {
+    let mut app = app();
+    show(&mut app, vec![ask(7, "all", "cargo test", &["cargo test"])]);
+    let text = screen(&app, 100, 40);
+    assert!(
+        text.contains("◆ developer wants to run a command it isn't allowed yet"),
+        "{text}"
+    );
+}

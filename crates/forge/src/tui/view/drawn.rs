@@ -27,6 +27,8 @@ use ratatui::buffer::Buffer;
 use ratatui::crossterm::event::KeyCode;
 use ratatui::style::Modifier;
 
+mod pages;
+mod pointer;
 mod settings;
 mod words;
 
@@ -149,7 +151,7 @@ fn rows(drawn: &Buffer) -> Vec<String> {
 
 /// The column the divider right of the sidebar is drawn in.
 fn divider(drawn: &Buffer) -> u16 {
-    let found = (0..drawn.area.width).find(|x| drawn[(*x, 1)].symbol() == "┬");
+    let found = (0..drawn.area.width).find(|x| drawn[(*x, 2)].symbol() == "│");
     found.expect("a sidebar")
 }
 
@@ -175,9 +177,9 @@ fn assert_holds(rows: &[String], sketch: &str, what: &str) {
 /// 108×50, details on, `NO_COLOR`: from the bot's message to the composer.
 const PLAIN: &str = r#"│   ✢ developer 01:00 · run #1
 │   │ I found the cause. Checks:
-│   │ - `cargo test` fails in `checkout::retry` one run in five, because the
+│   │ • `cargo test` fails in `checkout::retry` one run in five, because the
 │   │   retry races the timer and the test reads the clock twice
-│   │ - see #61 and #61
+│   │ • see #61 and #61
 │   │
 │   │ │ fn retry() {
 │   │ │     sleep(1);
@@ -194,29 +196,29 @@ const PLAIN: &str = r#"│   ✢ developer 01:00 · run #1
 │     forge 01:00 · run #1 ended
 │
 │
-│     developer wants to run a command it isn't allowed yet
+│     ◆ developer wants to run a command it isn't allowed yet
 │
 │   │ $ cargo test --workspace --locked
 │   │ in /code/shop
 │   │ reason: check the fix
 │
-│     as you
+│     runs as you on this Mac
 │
-│     1  allow once
-│     2  allow for this run · recommended
-│     3  always allow `cargo test …` for developer, on this Mac
-│     4  always allow, and share with the team · proposes developer's
-│        bot.toml
-│     n  deny
-│     e  edit the command first
+│       1  allow once
+│       2  allow for this run · recommended
+│       3  always allow `cargo test …` for developer, on this Mac
+│       4  always allow, and share with the team · proposes developer's
+│          bot.toml
+│       n  deny
+│       e  edit the command first
 │
 │
 ├─────────────────────────────────────────────────────────────────────────────────
-│
-│   › Answer developer's request above · esc to answer later"#;
+│   ▌
+│   ▌ Answer developer's request above · esc to answer later"#;
 
 /// The same in color, where a background marks the code and the box.
-const COLOR: &str = r"│   │ - see #61 and #61
+const COLOR: &str = r"│   │ • see #61 and #61
 │   │
 │   │   fn retry() {
 │   │       sleep(1);
@@ -226,26 +228,25 @@ const COLOR: &str = r"│   │ - see #61 and #61
 const COLOR_ASK: &str = r"│     forge 01:00 · run #1 ended
 │
 │
-│     developer wants to run a command it isn't allowed yet
+│     ◆ developer wants to run a command it isn't allowed yet
 │
 │     $ cargo test --workspace --locked
 │     in /code/shop
 │     reason: check the fix
 │
-│     as you
+│     runs as you on this Mac
 │
-│     1  allow once";
+│       1  allow once";
 
-/// Details off, the same size: a short chat's four spare rows stand above
+/// Details off, the same size: a short chat's five spare rows stand above
 /// the ask's blank row and the top of its panel.
-const FOLDED: &str = r"│     you 01:00
-│     Fix the flaky checkout test, see #61
+const FOLDED: &str = r"│   ▌ you 01:00
+│   ▌ Fix the flaky checkout test, see #61
 │
 │   ✢ developer 01:00
 │   │ I found the cause. Checks:";
 const FOLD: &str = r"│   │ │ }
-│
-│     · 7 steps
+│     · 1 command · 4 reads · 2 other steps
 │
 │     forge 01:00 · run #1 ended
 │
@@ -254,44 +255,44 @@ const FOLD: &str = r"│   │ │ }
 │
 │
 │
-│     developer wants to run a command it isn't allowed yet";
+│
+│     ◆ developer wants to run a command it isn't allowed yet";
 
 const SMALL: &str = r"│     forge 01:00 · run #1 ended
 │
-│     developer wants to run a command it isn't
-│     allowed yet
+│     ◆ developer wants to run a command it isn't
+│       allowed yet
 │     $ cargo test --workspace --locked
 │     in /code/shop
 │     reason: check the fix
-│     as you
-│     1  allow once
-│     2  allow for this run · recommended
-│     3  always allow `cargo test …` for
-│        developer, on this Mac
-│     4  always allow, and share with the team ·
-│        proposes developer's bot.toml
-│     n  deny
-│     e  edit the command first
+│     runs as you on this Mac
+│       1  allow once
+│       2  allow for this run · recommended
+│       3  always allow `cargo test …` for
+│          developer, on this Mac
+│       4  always allow, and share with the team
+│          · proposes developer's bot.toml
+│       n  deny
+│       e  edit the command first
 ├─────────────────────────────────────────────────────";
 
-const SMALL_FOLDED: &str = r"│     Fix the flaky checkout test, see #61
+const SMALL_FOLDED: &str = r"│   ▌ Fix the flaky checkout test, see #61
 │
 │   ✢ developer 01:00
 │   │ I found the cause. Checks:
-│   │ - `cargo test` fails in `checkout::retry` one
+│   │ • `cargo test` fails in `checkout::retry` one
 │   │   run in five, because the retry races the
 │   │   timer and the test reads the clock twice
-│   │ - see #61 and #61
+│   │ • see #61 and #61
 │   │
 │   │ │ fn retry() {
 │   │ │     sleep(1);
 │   │ │ }
-│
-│     · 7 steps
+│     · 1 command · 4 reads · 2 other steps
 │
 │     forge 01:00 · run #1 ended";
 
-const FILE: &str = r"│     developer wants to write a file it isn't allowed to yet
+const FILE: &str = r"│     ◆ developer wants to write a file it isn't allowed to yet
 │
 │   │ write src/checkout/retry.rs
 │   │
@@ -306,17 +307,17 @@ const FILE: &str = r"│     developer wants to write a file it isn't allowed to
 │
 │     in the project · changes the file: takes away 1 line, adds 2 · as you
 │
-│     1  allow once
-│     2  allow for this run · recommended
-│     3  always allow `files.write` for developer, on this Mac
-│     4  always allow, and share with the team · proposes developer's
-│        bot.toml
-│     n  deny
+│       1  allow once
+│       2  allow for this run · recommended
+│       3  always allow `files.write` for developer, on this Mac
+│       4  always allow, and share with the team · proposes developer's
+│          bot.toml
+│       n  deny
 │";
 
 const SMALL_FILE: &str = r"│
-│     developer wants to write a file it isn't
-│     allowed to yet
+│     ◆ developer wants to write a file it isn't
+│       allowed to yet
 │     write src/checkout/retry.rs
 │       12   fn retry() {
 │       13 -     sleep(1);
@@ -326,13 +327,13 @@ const SMALL_FILE: &str = r"│
 │     approval show 8` shows them
 │     in the project · changes the file: takes
 │     away 1 line, adds 2 · as you
-│     1  allow once
-│     2  allow for this run · recommended
-│     3  always allow `files.write` for
-│        developer, on this Mac
-│     4  always allow, and share with the team ·
-│        proposes developer's bot.toml
-│     n  deny";
+│       1  allow once
+│       2  allow for this run · recommended
+│       3  always allow `files.write` for
+│          developer, on this Mac
+│       4  always allow, and share with the team
+│          · proposes developer's bot.toml
+│       n  deny";
 
 /// `app` with its chat's details on.
 fn detailed(mut app: App) -> App {
@@ -374,9 +375,9 @@ mod the_chat_screens_as_drawn {
         for size in [SMALL_SIZE, (164, 40)] {
             for drawn in print_whole("a cut sidebar", &app, size) {
                 let said = |words: &str| drawn.iter().any(|row| row.starts_with(words));
-                assert!(said("  ◆ waiting"), "{size:?}");
-                assert!(said("›  ✶  bot-14 "), "{size:?}");
-                assert!(said("  ↓ "), "{size:?}");
+                assert!(said("   ◆ waiting"), "{size:?}");
+                assert!(said(" ›  ✶  bot-14 "), "{size:?}");
+                assert!(said("   ↓ "), "{size:?}");
             }
         }
         for drawn in print_whole("no sidebar", &app, (60, 20)) {
@@ -449,7 +450,8 @@ mod the_chat_screens_as_drawn {
         crate::tui::commands::run(&mut app, "new-channel ops");
         for size in [SMALL_SIZE, (130, 50)] {
             for drawn in print_whole("/new-channel ops, sent", &app, size) {
-                assert_in_order(&drawn, &["/new-channel needs a name and", "deploys and"]);
+                let last = "make the channel · needs bots";
+                assert_in_order(&drawn, &["New channel", "ops", "[ ] ", last]);
             }
         }
     }
@@ -482,7 +484,7 @@ mod the_chat_screens_as_drawn {
                 for drawn in print_whole(&format!("the palette, {typed}"), &app, size) {
                     let row: &[&str] = match typed {
                         "/remove-channel " => &["#ops", "Deploys and"],
-                        _ => &["/remove-channel name", "e.g. ops"],
+                        _ => &["/remove-channel channel", "e.g. ops"],
                     };
                     let shown = |r: &&String| row.iter().all(|w| r.contains(w));
                     assert!(drawn.iter().any(|r| shown(&r)), "{typed} at {size:?}");
@@ -723,7 +725,7 @@ mod the_chat_screens_as_drawn {
         let half = " ".repeat(22);
         let capped = format!(
             "│   │ Look:\n│   │ {half}a line set in deeper\n│   │ {half}than the pane\n\
-             │   │ - and a list\n│   │   - in a list"
+             │   │ • and a list\n│   │   • in a list"
         );
         assert_holds(&color, &capped, "a line set in deep");
     }
@@ -770,12 +772,12 @@ const MARKED_BIG: &str = "\
 │   │
 │   │ Left to do
 │   │ 1. Release note
-│   │    - [x] drafted
-│   │    - [ ] read by @qa
+│   │    • [x] drafted
+│   │    • [ ] read by @qa
 │   │ 2. Merge after #62
 │   │
-│   │ > A retry must not outlive its checkout, whoever started it and however
-│   │ > late.
+│   │ ▎ A retry must not outlive its checkout, whoever started it and however
+│   │ ▎ late.
 │   │
 │   │   sh
 │   │   cargo test checkout
@@ -803,12 +805,12 @@ const MARKED_SMALL: &str = "\
 │   │
 │   │ Left to do
 │   │ 1. Release note
-│   │    - [x] drafted
-│   │    - [ ] read by @qa
+│   │    • [x] drafted
+│   │    • [ ] read by @qa
 │   │ 2. Merge after #62
 │   │
-│   │ > A retry must not outlive its checkout,
-│   │ > whoever started it and however late.
+│   │ ▎ A retry must not outlive its checkout,
+│   │ ▎ whoever started it and however late.
 │   │
 │   │   sh
 │   │   cargo test checkout

@@ -8,7 +8,8 @@
 //! folds what waits on you. What a screen folds is its view's to decide,
 //! not this module's; keeping the switches on this Mac is `settings`'.
 
-use super::app::{App, Effect, Screen};
+use super::app::{App, Screen};
+use super::commands::{Ran, Refusal};
 use std::collections::HashSet;
 
 /// Which screens show their details now.
@@ -91,9 +92,9 @@ impl App {
 }
 
 /// `/details`: show or hide the chat's details, and say which it is now.
-pub fn command(app: &mut App, args: &[&str]) -> Option<Vec<Effect>> {
+pub fn command(app: &mut App, args: &[&str]) -> Ran {
     if !args.is_empty() {
-        return None;
+        return Err(Refusal::Words);
     }
     app.details.switch(Screen::Chat);
     app.note(if app.details.shows(Screen::Chat) {
@@ -101,7 +102,7 @@ pub fn command(app: &mut App, args: &[&str]) -> Option<Vec<Effect>> {
     } else {
         "the chat shows the work without its details · /details shows them"
     });
-    Some(Vec::new())
+    Ok(Vec::new())
 }
 
 #[cfg(test)]

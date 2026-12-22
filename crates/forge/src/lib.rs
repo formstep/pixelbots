@@ -8,6 +8,7 @@ pub mod automations;
 pub mod cards;
 pub mod client;
 pub mod columns;
+pub mod folders;
 pub mod glyphs;
 pub mod runs;
 pub mod setups;

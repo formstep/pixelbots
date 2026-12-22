@@ -47,7 +47,7 @@ impl Group {
             Self::Mention => "mention",
             Self::Trust => "trust",
             Self::Proposal => "proposal",
-            Self::Interrupted => "interrupted run",
+            Self::Interrupted => "interrupted",
         }
     }
 
@@ -129,9 +129,7 @@ impl App {
             (KeyCode::Esc, _) => self.show(Screen::Chat, Focus::Navigating),
             (KeyCode::Char('o'), Some(item)) => self.open_source(item),
             (KeyCode::Char('r'), Some(Item::Run(n))) => vec![Effect::Request(Request::Resume(n))],
-            (KeyCode::Char('d'), Some(Item::Run(n))) => {
-                vec![Effect::Request(Request::Discard(n))]
-            }
+            (KeyCode::Char('d'), Some(Item::Run(n))) => self.warn_of_discard(n),
             // A command is edited where it was asked; any other edit is
             // the card's.
             (KeyCode::Char('e'), Some(Item::Ask(_)))
@@ -146,7 +144,7 @@ impl App {
     }
 
     /// Move the selection `by` items, stopping at the ends.
-    fn pick(&mut self, by: isize) -> Vec<Effect> {
+    pub(super) fn pick(&mut self, by: isize) -> Vec<Effect> {
         let items = self.waiting_items();
         let Some(last) = items.len().checked_sub(1) else {
             return Vec::new();
@@ -161,6 +159,17 @@ impl App {
             place: next,
         };
         Vec::new()
+    }
+
+    /// Select `item`, if it still waits.
+    pub(super) fn pick_item(&mut self, item: Item) {
+        let place = self.waiting_items().iter().position(|(_, i)| *i == item);
+        if let Some(place) = place {
+            self.waiting_at = Selection {
+                picked: Some(item),
+                place,
+            };
+        }
     }
 
     /// `o`: the channel the item arose in, in the chat.
@@ -343,7 +352,8 @@ mod tests {
         press(&mut app, KeyCode::Up);
         settle(&mut app);
         assert!(
-            hint_line(&app).starts_with("↑/↓ item · 1–4 allow · y allow for this run · n deny"),
+            hint_line(&app)
+                .starts_with("↑/↓ item · tab pick · 1–4 allow · y allow for this run · n deny"),
             "{}",
             hint_line(&app)
         );
@@ -368,7 +378,7 @@ mod tests {
         press(&mut app, KeyCode::Down);
         settle(&mut app);
         assert!(
-            hint_line(&app).starts_with("↑/↓ item · y start it · n start nothing"),
+            hint_line(&app).starts_with("↑/↓ item · tab pick · y start it · n start nothing"),
             "{}",
             hint_line(&app)
         );
@@ -379,10 +389,9 @@ mod tests {
             press(&mut app, KeyCode::Char('r')),
             [Effect::Request(Request::Resume(7))]
         );
-        assert_eq!(
-            press(&mut app, KeyCode::Char('d')),
-            [Effect::Request(Request::Discard(7))]
-        );
+        assert_eq!(press(&mut app, KeyCode::Char('d')), [], "it asks first");
+        assert_eq!(app.key_mode(), crate::tui::keys::KeyMode::Warning);
+        press(&mut app, KeyCode::Esc);
         assert!(
             press(&mut app, KeyCode::Char('y')).is_empty(),
             "y doesn't answer a run"
@@ -405,7 +414,8 @@ mod tests {
         press(&mut app, KeyCode::Up);
         settle(&mut app);
         assert!(
-            hint_line(&app).starts_with("↑/↓ item · y accept it · e edit it first · n reject it"),
+            hint_line(&app)
+                .starts_with("↑/↓ item · tab pick · y accept it · e edit it first · n reject it"),
             "{}",
             hint_line(&app)
         );
@@ -421,7 +431,7 @@ mod tests {
         press(&mut app, KeyCode::Up);
         settle(&mut app);
         assert!(
-            hint_line(&app).starts_with("↑/↓ item · y accept it · n reject it"),
+            hint_line(&app).starts_with("↑/↓ item · tab pick · y accept it · n reject it"),
             "{}",
             hint_line(&app)
         );

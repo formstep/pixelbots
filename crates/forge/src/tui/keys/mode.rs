@@ -7,6 +7,10 @@ use crate::tui::completion::What;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KeyMode {
+    /// Asked over the page before something goes: `y` or not.
+    Warning,
+    /// A command's form over the page.
+    Form,
     /// Editing an ask's command in the composer.
     AskEdit(u64),
     /// An ask's card in the chat (spec §17.3, focused card). It takes the
@@ -16,6 +20,8 @@ pub enum KeyMode {
     /// `/install`'s form in the chat: like a card, it takes the keys once
     /// its preview has been on screen long enough to be seen.
     Install { settled: bool },
+    /// Writing the folders of the first factory, in the chat's place.
+    NewFactory,
     /// First launch's form in the chat, the same way.
     Launch { settled: bool },
     /// Writing in the composer with the completion list open.
@@ -26,9 +32,9 @@ pub enum KeyMode {
     Navigating(Screen),
     /// In a screen's own list: letters act on what's selected.
     Within(Screen),
-    /// In a screen's own list, writing or confirming: a board prompt, the
-    /// log's search, a memory's delete waiting for `y`, the sidebar's
-    /// width being changed. Letters are text or the answer, or nothing.
+    /// In a screen's own list, writing or changing: a board prompt, the
+    /// log's search, a secret's value, the sidebar's width. Letters are
+    /// text, or nothing.
     Entering(Screen),
 }
 
@@ -43,8 +49,14 @@ impl KeyMode {
 impl App {
     /// The mode the keys are in now.
     pub fn key_mode(&self) -> KeyMode {
+        if let Some(dialog) = &self.dialog {
+            return dialog.mode();
+        }
         if let ComposerMode::AskEdit(id) = self.composer_mode() {
             return KeyMode::AskEdit(id);
+        }
+        if self.new_factory_form().is_some() && self.focus == Focus::Typing {
+            return KeyMode::NewFactory;
         }
         if self.install_form().is_some() {
             return KeyMode::Install {
@@ -76,25 +88,27 @@ impl App {
                 None => KeyMode::Typing(self.composer_mode()),
             },
             Focus::Navigating => KeyMode::Navigating(self.screen),
+            Focus::Within if self.nothing_to_show() => KeyMode::Navigating(self.screen),
             Focus::Within if self.entering() => KeyMode::Entering(self.screen),
             Focus::Within => KeyMode::Within(self.screen),
         }
     }
 
-    /// Whether the screen's list is writing or confirming something.
+    /// Whether the screen's list is writing or changing something.
     fn entering(&self) -> bool {
         match self.screen {
             Screen::Board => self.board.prompt.is_some(),
             Screen::Runs => self.runs_tab == RunsTab::Log && self.log.typing.is_some(),
-            Screen::Memory => self.memory.deleting.is_some(),
-            Screen::Settings => self.secrets.entering() || self.settings.resizing.is_some(),
-            Screen::Chat | Screen::Waiting | Screen::Files => false,
+            Screen::Settings => self.secrets.entering.is_some() || self.settings.resizing.is_some(),
+            Screen::Chat | Screen::Waiting | Screen::Files | Screen::Memory => false,
         }
     }
 }
 
 #[cfg(test)]
 mod fit;
+#[cfg(test)]
+mod held;
 
 #[cfg(test)]
 mod tests {
@@ -115,6 +129,7 @@ mod tests {
     use crate::tui::keys::hints;
     use crate::tui::keys::tests::{press, run, type_text, with_bots};
     use crate::tui::memory::tests::{listed, memory};
+    use crate::tui::new_factory::tests::{asked, naming};
     use crate::tui::secrets::tests::on_secrets;
     use crate::tui::settings::Setting;
     use crate::tui::settings::lines::Line;
@@ -138,6 +153,8 @@ mod tests {
             "⏎" => (vec![plain(KeyCode::Enter)], true),
             "esc" => (vec![plain(KeyCode::Esc)], true),
             "tab" => (vec![plain(KeyCode::Tab)], true),
+            "alt+⏎" => (vec![KeyEvent::new(KeyCode::Enter, KeyModifiers::ALT)], true),
+            "↑" => (vec![plain(KeyCode::Up)], true),
             "⇧tab" => (vec![plain(KeyCode::BackTab)], true),
             "space" => (vec![plain(KeyCode::Char(' '))], true),
             "any other key" => (vec![plain(KeyCode::Char('x'))], true),
@@ -166,7 +183,7 @@ mod tests {
     }
 
     /// Whether `key` does something to the app `fixture` makes.
-    fn acts(fixture: fn() -> App, key: KeyEvent) -> bool {
+    pub(super) fn acts(fixture: fn() -> App, key: KeyEvent) -> bool {
         let mut app = fixture();
         let before = format!("{app:?}");
         let effects = app.key(key);
@@ -332,6 +349,35 @@ mod tests {
 
     /// An app in every mode the keys can be in, and on every screen.
     pub(super) const FIXTURES: &[Fixture] = &[
+        ("a warning", crate::tui::dialog::tests::removing),
+        ("a warning on runs", crate::tui::dialog::tests::discarding),
+        ("deleting a memory", crate::tui::dialog::tests::forgetting),
+        ("deleting a secret", crate::tui::dialog::tests::unsetting),
+        (
+            "disconnecting a server",
+            crate::tui::dialog::tests::disconnecting,
+        ),
+        ("a form, writing", crate::tui::dialog::form::tests::writing),
+        ("a form, ticking", crate::tui::dialog::form::tests::ticking),
+        ("a form, picking", crate::tui::dialog::form::tests::picking),
+        (
+            "a form, filled in",
+            crate::tui::dialog::form::tests::filled_in,
+        ),
+        ("a form, refused", crate::tui::dialog::form::tests::refused),
+        ("a form, sent", crate::tui::dialog::form::tests::sent),
+        (
+            "a form, long",
+            crate::tui::dialog::form::tests::with_nine_bots,
+        ),
+        (
+            "a form, missing a part",
+            crate::tui::dialog::form::tests::missing,
+        ),
+        (
+            "a form, two lists",
+            crate::tui::dialog::form::tests::with_forty_cards,
+        ),
         ("typing, empty", with_bots),
         ("typing, a message", || {
             let mut app = with_bots();
@@ -438,11 +484,6 @@ mod tests {
             app
         }),
         ("in a bot's memory", memories),
-        ("deleting a memory", || {
-            let mut app = memories();
-            press(&mut app, KeyCode::Char('d'));
-            app
-        }),
         ("on the settings' secrets", on_secrets),
         ("on a secret set here", || {
             let mut app = on_secrets();
@@ -453,12 +494,6 @@ mod tests {
             let mut app = on_secrets();
             press(&mut app, KeyCode::Char('s'));
             type_text(&mut app, "x");
-            app
-        }),
-        ("deleting a secret", || {
-            let mut app = on_secrets();
-            press(&mut app, KeyCode::Down);
-            press(&mut app, KeyCode::Char('d'));
             app
         }),
         ("in the settings", on_settings),
@@ -550,6 +585,23 @@ mod tests {
             press(&mut app, KeyCode::Char('p'));
             app
         }),
+        ("no factory yet", asked),
+        ("no factory yet, naming its folder", naming),
+        ("no factory yet, being made", || {
+            let mut app = naming();
+            press(&mut app, KeyCode::Enter);
+            app
+        }),
+        ("no factory yet, on the board", || {
+            let mut app = asked();
+            app.show(Screen::Board, Focus::Within);
+            app
+        }),
+        ("no factory yet, around the screens", || {
+            let mut app = asked();
+            press(&mut app, KeyCode::Esc);
+            app
+        }),
         ("first launch, asking to read", asking),
         ("first launch, not yet seen", || {
             let mut app = asking();
@@ -577,8 +629,12 @@ mod tests {
     }
 
     /// Hints that name a key which, in that state, does nothing yet: `⏎`
-    /// says what it will do once you've written something.
-    const SAID_AHEAD: &[(&str, &str)] = &[("typing, empty", "⏎")];
+    /// says what it will do once you've written something, and a card just
+    /// drawn what its arrows do a moment later, so the footer doesn't jump.
+    const SAID_AHEAD: &[(&str, &str)] = &[
+        ("typing, empty", "⏎"),
+        ("a permission ask not yet seen", "↑/↓"),
+    ];
 
     #[test]
     fn every_key_the_footer_names_does_something() {
@@ -614,7 +670,7 @@ mod tests {
         let Some(first) = hints.first() else {
             return Ok(());
         };
-        let mut rest = row.strip_prefix("  ").ok_or("no margin before the keys")?;
+        let mut rest = row.strip_prefix("   ").ok_or("no margin before the keys")?;
         rest = rest
             .strip_prefix(first.as_str())
             .ok_or_else(|| format!("doesn't start with {first}"))?;
@@ -706,8 +762,10 @@ mod tests {
             "deleting a memory",
             "typing a secret's value",
             "deleting a secret",
+            "disconnecting a server",
             "editing an ask's command",
             "a permission ask",
+            "no factory yet",
             "first launch, your answer",
         ];
         for (name, fixture) in FIXTURES.iter().filter(|(n, _)| fixtures.contains(n)) {
@@ -736,6 +794,9 @@ mod tests {
         assert!(has(|m| matches!(m, KeyMode::AskEdit(_))));
         assert!(has(|m| matches!(m, KeyMode::Card { settled: true, .. })));
         assert!(has(|m| matches!(m, KeyMode::Card { settled: false, .. })));
+        assert!(has(|m| *m == KeyMode::Warning));
+        assert!(has(|m| *m == KeyMode::Form));
+        assert!(has(|m| *m == KeyMode::NewFactory));
         assert!(has(|m| matches!(m, KeyMode::Launch { settled: true })));
         assert!(has(|m| matches!(m, KeyMode::Launch { settled: false })));
         assert!(has(|m| matches!(m, KeyMode::Completing(What::Commands))));
@@ -755,12 +816,7 @@ mod tests {
         ] {
             assert!(modes.contains(&KeyMode::Within(screen)), "{screen:?}");
         }
-        for screen in [
-            Screen::Board,
-            Screen::Runs,
-            Screen::Memory,
-            Screen::Settings,
-        ] {
+        for screen in [Screen::Board, Screen::Runs, Screen::Settings] {
             assert!(modes.contains(&KeyMode::Entering(screen)), "{screen:?}");
         }
     }

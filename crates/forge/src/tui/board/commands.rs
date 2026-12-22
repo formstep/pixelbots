@@ -8,8 +8,10 @@
 
 use super::{Awaiting, Board, BoardCall, COLUMNS, Choice};
 use crate::tui::app::{App, Effect, Request};
+use crate::tui::commands::{Ran, Refusal};
 use crate::tui::completion::{Item, Kind};
-use forge::text::clean;
+use forge::cards::at_work;
+use forge::text::{all_of, clean};
 use forge_proto::{CardColumn, CardInfo};
 
 /// A column as `/move` takes it, as `forge card move` does: `in-progress`.
@@ -46,28 +48,24 @@ pub(super) fn number(typed: &str) -> Option<u64> {
 
 impl App {
     /// `/new-card <title>`: a card in Backlog.
-    pub(crate) fn new_card(&mut self, args: &[&str]) -> Option<Vec<Effect>> {
+    pub(crate) fn new_card(&mut self, args: &[&str]) -> Ran {
         if args.is_empty() {
-            return None;
+            return Err(Refusal::Words);
         }
         let call = BoardCall::Create {
             column: CardColumn::Backlog,
             title: args.join(" "),
         };
-        Some(
-            self.ask_board(Ok(call), Awaiting::Chat)
-                .into_iter()
-                .collect(),
-        )
+        Ok(vec![self.ask_board(Ok(call), Awaiting::Chat)?])
     }
 
     /// `/move <card> <column>`: into Ready, the card starts its bot, as a
     /// move on the board does.
-    pub(crate) fn move_card_to(&mut self, args: &[&str]) -> Option<Vec<Effect>> {
+    pub(crate) fn move_card_to(&mut self, args: &[&str]) -> Ran {
         let [card, to] = args else {
-            return None;
+            return Err(Refusal::Words);
         };
-        let number = number(card)?;
+        let number = number(card).ok_or(Refusal::Words)?;
         let call = column(to).ok_or_else(|| no_column(to)).and_then(|column| {
             let card = self.board.seen(number)?;
             if card.column == column {
@@ -80,16 +78,16 @@ impl App {
                 column,
             })
         });
-        Some(self.ask_board(call, Awaiting::Chat).into_iter().collect())
+        Ok(vec![self.ask_board(call, Awaiting::Chat)?])
     }
 
     /// `/assign <card> <who>`: a bot, `you` or `nobody`. forged says if
     /// there's no such bot.
-    pub(crate) fn assign_card(&mut self, args: &[&str]) -> Option<Vec<Effect>> {
+    pub(crate) fn assign_card(&mut self, args: &[&str]) -> Ran {
         let [card, who] = args else {
-            return None;
+            return Err(Refusal::Words);
         };
-        let number = number(card)?;
+        let number = number(card).ok_or(Refusal::Words)?;
         let choice = match who.trim_start_matches('@') {
             "you" => Choice::You,
             "nobody" => Choice::Nobody,
@@ -99,34 +97,30 @@ impl App {
             .board
             .seen(number)
             .map(|card| BoardCall::Edit(Board::assign(number, card.version, &choice)));
-        Some(self.ask_board(call, Awaiting::Chat).into_iter().collect())
+        Ok(vec![self.ask_board(call, Awaiting::Chat)?])
     }
 
     /// A change a slash command asks for: sent, waiting as `awaiting`
-    /// says; or, saying why in the chat, nothing. One change at a time, as
-    /// on the board, so no answer is taken for another's.
+    /// says; or why not. One change at a time, as on the board, so no
+    /// answer is taken for another's.
     pub(super) fn ask_board(
         &mut self,
         call: Result<BoardCall, String>,
         awaiting: Awaiting,
-    ) -> Option<Effect> {
-        let waits = "the board waits for forged's answer to a change; try again once it's in";
-        let call = call.and_then(|call| match self.board.awaiting {
-            Some(_) => Err(waits.to_string()),
-            None => Ok(call),
-        });
-        match call {
-            Ok(call) => {
-                self.board.awaiting = Some(awaiting);
-                Some(Effect::Request(Request::Board(call)))
-            }
-            Err(why) => {
-                self.note(&why);
-                None
-            }
+    ) -> Result<Effect, Refusal> {
+        let call = call.map_err(Refusal::Why)?;
+        if self.board.awaiting.is_some() {
+            let waits = "the board waits for forged's answer to a change; try again once it's in";
+            return Err(Refusal::Why(waits.into()));
         }
+        self.board.awaiting = Some(awaiting);
+        Ok(Effect::Request(Request::Board(call)))
     }
 }
+
+/// What a move into Ready does, for a list of columns and a form's last
+/// line.
+pub const STARTS: &str = "starts its bot or workflow";
 
 /// The board's cards that `keep` keeps, in its order: `12`, shown `#12`.
 pub(super) fn cards(app: &App, keep: impl Fn(&CardInfo) -> bool) -> Vec<Item> {
@@ -161,7 +155,7 @@ pub fn move_words(app: &App, before: &[&str]) -> Vec<Item> {
                     insert: word(*c).to_string(),
                     label: word(*c).to_string(),
                     about: match c {
-                        CardColumn::Ready => "starts its bot or workflow".into(),
+                        CardColumn::Ready => STARTS.into(),
                         _ => String::new(),
                     },
                     kind: Kind::Word,
@@ -200,15 +194,47 @@ pub fn assign_words(app: &App, before: &[&str]) -> Vec<Item> {
     }
 }
 
+/// What giving the card `number` to `who` does, for a form's last line:
+/// `assign #63 to lead`, and whether that starts work now or later (spec
+/// §10.1: in Ready another bot starts it, unless what it started goes on).
+pub fn assigning(app: &App, number: &str, who: &str) -> String {
+    let card = number.parse().ok().and_then(|n| app.board.card(n));
+    let had = card.is_some_and(|c| match &c.assignee {
+        Some(actor) => actor.name() == who,
+        None => who == Choice::Nobody.name(),
+    });
+    if had {
+        let has = if who == Choice::You.name() {
+            "have"
+        } else {
+            "has"
+        };
+        return format!("assign #{number} · {who} {has} it");
+    }
+    let to_bot = app.bots.iter().any(|bot| bot.id == who);
+    let starts = card.filter(|c| to_bot && c.column == CardColumn::Ready && !at_work(c));
+    let also = match starts.map(|c| c.waits_for.as_slice()) {
+        None => String::new(),
+        Some([]) => format!(" · {STARTS}"),
+        Some(waits) => {
+            let cards: Vec<String> = waits.iter().map(|n| format!("#{n}")).collect();
+            let are = if waits.len() == 1 { "is" } else { "are" };
+            format!(" · starts when {} {are} done", all_of(&cards))
+        }
+    };
+    format!("assign #{number} to {who}{also}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::tui::app::{Msg, Screen};
     use crate::tui::board::BoardMsg;
     use crate::tui::board::tests::{board, card, running};
+    use crate::tui::keys::KeyMode;
     use crate::tui::keys::tests::{press, type_text, with_bots};
     use crate::tui::view::tests::{flat, screen};
-    use forge_proto::{Actor, RunStatus, Set};
+    use forge_proto::{Actor, CardWorkflowRun, RunStatus, Set, WorkflowStatus};
     use ratatui::crossterm::event::KeyCode;
 
     /// In the chat, with the canvas's board loaded.
@@ -267,7 +293,7 @@ mod tests {
         assert_eq!(app.board.awaiting, None);
 
         assert!(crate::tui::commands::run(&mut app, "new-card").is_empty());
-        assert_eq!(last_note(&app), "usage: /new-card <title>");
+        assert_eq!(app.key_mode(), KeyMode::Form, "it asks for the title");
     }
 
     #[test]
@@ -339,7 +365,8 @@ mod tests {
         assert_eq!(app.board.awaiting, None, "nothing waits");
         for typed in ["/move 64", "/move x ready", "/move 64 ready now"] {
             assert!(enter(&mut app, typed).is_empty(), "{typed}");
-            assert_eq!(last_note(&app), "usage: /move <card> <column>", "{typed}");
+            assert_eq!(app.key_mode(), KeyMode::Form, "{typed}");
+            press(&mut app, KeyCode::Esc);
         }
     }
 
@@ -374,7 +401,63 @@ mod tests {
         assert!(enter(&mut app, "/assign 99 you").is_empty());
         assert_eq!(last_note(&app), "there's no card #99 on the board");
         assert!(enter(&mut app, "/assign 61").is_empty());
-        assert_eq!(last_note(&app), "usage: /assign <card> <who>");
+        assert_eq!(app.key_mode(), KeyMode::Form, "it asks who");
+    }
+
+    /// The `⏎` that starts work says so, and one that doesn't, doesn't.
+    #[test]
+    fn assigning_says_when_it_starts_work() {
+        let mut app = in_chat();
+        let mut board = board();
+        let ready = |number| card(number, CardColumn::Ready, "Ready");
+        let mut two = ready(72);
+        two.waits_for = vec![61, 63];
+        let mut flow = ready(74);
+        flow.workflow_run = Some(CardWorkflowRun {
+            number: 3,
+            workflow: "feature".into(),
+            status: WorkflowStatus::WaitingGate,
+            you_paused: false,
+        });
+        board.cards.extend([
+            ready(71),
+            two,
+            running(ready(73), 160, RunStatus::Waiting),
+            flow,
+            running(ready(75), 161, RunStatus::Failed),
+        ]);
+        app.update(Msg::Board(BoardMsg::Loaded(board)));
+        for (number, who, says) in [
+            (
+                "71",
+                "lead",
+                "assign #71 to lead · starts its bot or workflow",
+            ),
+            (
+                "75",
+                "lead",
+                "assign #75 to lead · starts its bot or workflow",
+            ),
+            ("63", "lead", "assign #63 to lead · starts when #61 is done"),
+            (
+                "72",
+                "lead",
+                "assign #72 to lead · starts when #61 and #63 are done",
+            ),
+            // Its run or its workflow still goes.
+            ("73", "lead", "assign #73 to lead"),
+            ("74", "lead", "assign #74 to lead"),
+            // Neither of these is a bot, and backlog starts nothing.
+            ("71", "you", "assign #71 to you"),
+            ("71", "nobody", "assign #71 to nobody"),
+            ("64", "lead", "assign #64 to lead"),
+            // It's theirs already.
+            ("63", "developer", "assign #63 · developer has it"),
+            ("64", "you", "assign #64 · you have it"),
+            ("65", "nobody", "assign #65 · nobody has it"),
+        ] {
+            assert_eq!(assigning(&app, number, who), says);
+        }
     }
 
     #[test]

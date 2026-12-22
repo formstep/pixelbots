@@ -34,7 +34,8 @@ pub(super) fn projects(page: &mut Page, app: &App, t: &Theme, line: &Line) {
         "Projects",
         &[
             about,
-            "`forge project link <id> <folder>` in a terminal links one, or moves its folder.",
+            "/link-project <folder> links one, named after its folder; `forge project link <id> \
+             <folder>` in a terminal moves it.",
         ],
     );
     answered(page, t, app.settings.default_project.said.as_ref());
@@ -53,9 +54,8 @@ pub(super) fn projects(page: &mut Page, app: &App, t: &Theme, line: &Line) {
             let state = folder.map_or("default".into(), |f| format!("default · {f}"));
             page.fixed(t, &p.id, &[(state, t.muted)]);
         } else {
-            let picked = *line == Line::Project(p.id.clone());
             let value = [(folder.unwrap_or_default(), t.muted)];
-            page.line(t, &p.id, &value, picked);
+            page.line(t, &Line::Project(p.id.clone()), &p.id, &value);
         }
     }
     if let Line::Project(_) = line {
@@ -119,13 +119,13 @@ pub(super) fn automations(page: &mut Page, app: &App, t: &Theme, line: &Line) {
         page.say("No automations yet.", t.muted);
     }
     for a in tab.shown() {
-        let picked = *line == Line::Automation(a.name.clone());
         let style = match a.switch {
             AutomationSwitch::On => t.good,
             AutomationSwitch::Off => t.muted,
             AutomationSwitch::Tripped => t.bad,
         };
-        page.line(t, &a.name, &[(switch(a).to_string(), style)], picked);
+        let line = Line::Automation(a.name.clone());
+        page.line(t, &line, &a.name, &[(switch(a).to_string(), style)]);
     }
     let Some(a) = tab
         .shown()

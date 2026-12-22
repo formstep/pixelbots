@@ -124,11 +124,10 @@ impl App {
     }
 
     /// What the Settings screen shows, asked for again. A value half
-    /// typed or a delete not yet confirmed is dropped: you left it. What
-    /// was said of the default project goes too.
+    /// typed is dropped: you left it. What was said of the default project
+    /// goes too.
     pub(in crate::tui) fn load_settings(&mut self) -> Vec<Effect> {
         self.secrets.entering = None;
-        self.secrets.deleting = None;
         self.settings.default_project.said = None;
         vec![
             Effect::Request(Request::LoadProjects),
@@ -302,7 +301,7 @@ pub(crate) mod tests {
         select(&mut app, &Line::Secret("STRIPE_TEST_KEY".into()));
         press(&mut app, KeyCode::Char('s'));
         type_text(&mut app, "sk");
-        assert!(app.secrets.entering());
+        assert!(app.secrets.entering.is_some());
         // ^j leaves for the next chat whatever the keys are on.
         crate::tui::keys::tests::ctrl(&mut app, 'j');
         assert_eq!(app.screen, Screen::Chat);
@@ -315,7 +314,7 @@ pub(crate) mod tests {
                 Effect::Request(Request::Secrets(SecretCall::Load)),
             ]
         );
-        assert!(!app.secrets.entering());
+        assert!(app.secrets.entering.is_none());
     }
 
     #[test]

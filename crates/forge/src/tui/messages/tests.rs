@@ -7,8 +7,9 @@ use crate::tui::activity::tests::called;
 use crate::tui::app::Msg;
 use crate::tui::app::tests::{delta, message, posted};
 use crate::tui::keys::tests::{press, with_bots};
-use crate::tui::mouse::tests::at;
+use crate::tui::mouse::tests::{at, click_on};
 use crate::tui::view::tests::screen;
+use crate::tui::wheel::Turn;
 use ratatui::crossterm::event::{KeyCode, MouseEventKind};
 
 type Size = (u16, u16);
@@ -62,11 +63,13 @@ fn asks(before: i64) -> Vec<Effect> {
     })]
 }
 
-/// Scrolls up until older messages are asked for.
+/// Scrolls up until older messages are asked for, and to the very first
+/// row, wherever that page ended.
 pub fn to_the_top(app: &mut App) -> Vec<Effect> {
     for _ in 0..500 {
         let asked = press(app, KeyCode::PageUp);
         if !asked.is_empty() {
+            assert_eq!(press(app, KeyCode::PageUp), [], "one is on its way");
             return asked;
         }
     }
@@ -103,7 +106,10 @@ fn seqs(app: &App) -> Vec<i64> {
 #[test]
 fn scrolling_up_by_key_or_by_wheel_loads_every_page_to_the_first_message() {
     let key = |app: &mut App| press(app, KeyCode::PageUp);
-    let wheel = |app: &mut App| app.mouse(at(MouseEventKind::ScrollUp, 60, 10));
+    let wheel = |app: &mut App| {
+        let notch = at(MouseEventKind::ScrollUp, 60, 10);
+        app.wheel(Turn::of(notch).expect("a notch"))
+    };
     let ways: [fn(&mut App) -> Vec<Effect>; 2] = [key, wheel];
     for size in SIZES {
         for up in ways {
@@ -400,5 +406,31 @@ fn reading_again_after_a_reconnect_keeps_your_place_and_the_order() {
         assert_eq!(rows(&app, size)[body.clone()], before[body], "{size:?}");
         assert_eq!(seqs(&app), (51..=700).collect::<Vec<_>>());
         assert_eq!(to_the_top(&mut app), asks(51), "and it goes on from there");
+    }
+}
+
+/// Scrolled up, the chat says there's more below; `end` or a click on that
+/// goes there, and `end` is the text's own once you've written some.
+#[test]
+fn from_above_the_newest_message_end_or_a_click_goes_to_it() {
+    let cue = "↓ newer messages";
+    for size in [(120, 40), (80, 24), (60, 20)] {
+        let mut app = opened(60, size);
+        assert!(!screen(&app, size.0, size.1).contains(cue));
+        app.scroll_chat(-10);
+        let up = app.place.clone();
+        assert!(screen(&app, size.0, size.1).contains(&format!("{cue} end")));
+        press(&mut app, KeyCode::End);
+        assert_eq!(app.place, Place::Newest);
+
+        app.place = up.clone();
+        click_on(&mut app, cue);
+        assert_eq!(app.place, Place::Newest);
+
+        app.place = up.clone();
+        app.composer = "hi".into();
+        assert!(screen(&app, size.0, size.1).contains(&format!("{cue} pgdn")));
+        press(&mut app, KeyCode::End);
+        assert_eq!(app.place, up, "it's the end of what you wrote");
     }
 }

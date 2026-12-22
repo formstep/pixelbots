@@ -1,59 +1,72 @@
 //! The Board screen (spec §10.1, mockup `Board`): the board's name and the
-//! last thing a change said, the five columns side by side with each card
-//! on two lines, and under them the selected card in short, or the prompt
-//! you are writing. With the board's details off (spec §17.1) a card's
-//! state is said in words without run numbers and a comment's confirm line
-//! leaves out the models. An open card is drawn by `card`.
+//! last thing a change said, the columns of cards, and under them the
+//! selected card in short, or the prompt you are writing. With the board's
+//! details off (spec §17.1) a card's state is said in words without run
+//! numbers and a comment's confirm line leaves out the models. The columns
+//! are drawn by `columns`, an open card by `card`.
 
-use super::Theme;
+mod columns;
+
+use super::avatar;
 use super::chrome::hrule;
-use super::rows::{Row, paint};
+use super::rows::{Row, paint, paint_targets};
 use super::text::{tail, tail_cut};
+use super::{MARGIN, Theme};
 use crate::tui::app::{App, Connection, Screen};
-use crate::tui::board::{Board, COLUMNS, Choice, Confirm, Field, Prompt};
+use crate::tui::board::{Board, Choice, Confirm, Field, Prompt};
 use forge::cards::{State, column as column_name, state, workflow_state};
 use forge::columns::wide;
 use forge::glyphs::StatusTone;
 use forge::text::clean;
-use forge_proto::{Actor, BotStatus, CardColumn, CardInfo, RunStatus};
+use forge_proto::CardInfo;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 
-/// Blank columns left and right of the screen's text.
-const MARGIN: u16 = 2;
 /// The labels' column in the selected card's rows and the edit form.
 const LABEL: usize = 12;
 /// The height from which the selected card shows under the columns.
 const STRIP: u16 = 18;
-/// The width from which all five columns show side by side.
-const ALL_FIVE: u16 = 120;
 
-pub(super) fn board(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
-    let b = &app.board;
-    let pad = u16::from(area.height >= super::ROOMY);
+/// The blank rows around each part: one where the terminal is tall.
+fn blank(area: Rect) -> u16 {
+    u16::from(area.height >= super::ROOMY)
+}
+
+/// The board's parts from the top, blank rows between: its name, then the
+/// columns or the open card, then the selected card or what you're writing.
+fn parts(app: &App, area: Rect) -> [Rect; 5] {
+    let (b, pad) = (&app.board, blank(area));
     let bottom = match &b.prompt {
-        Some(prompt) => prompt_height(prompt) + pad,
-        None if area.height >= STRIP && b.open.is_none() => 5 + pad,
+        Some(prompt) => prompt_height(prompt) + pad * 2,
+        None if area.height >= STRIP && b.open.is_none() => 5 + pad * 2,
         None => 0,
     };
-    let [_, title, _, body, under] = Layout::vertical([
+    Layout::vertical([
         Constraint::Length(pad),
         Constraint::Length(1),
         Constraint::Length(pad),
         Constraint::Min(0),
         Constraint::Length(bottom),
     ])
-    .areas(area);
+    .areas(area)
+}
+
+/// The most rows the open card can be scrolled in a board `area` large.
+pub(super) fn card_scroll_most(app: &App, area: Rect) -> usize {
+    let [_, _, _, body, _] = parts(app, area);
+    super::card::scroll_most(app, inside(body))
+}
+
+pub(super) fn board(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
+    let b = &app.board;
+    let pad = blank(area);
+    let [_, title, _, body, under] = parts(app, area);
     title_line(frame, app, t, inside(title));
     match (&b.info, &app.connection) {
         (None, Connection::Lost) => {
-            let text = "Forge's background service isn't running; `forge daemon start` starts it";
-            paint(frame, inside(body), &[Row::text(0, text, t.muted)]);
-        }
-        (None, Connection::NoFactory) => {
-            let text = "no factory yet; `forge factory init ~/factories/<name>` makes one";
+            let text = "Forge stopped, and is starting again. The board comes back with it.";
             paint(frame, inside(body), &[Row::text(0, text, t.muted)]);
         }
         (None, Connection::Refused(why)) => {
@@ -65,9 +78,9 @@ pub(super) fn board(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
             &[Row::text(0, "loading the board…", t.muted)],
         ),
         (Some(_), _) if b.open.is_some() => super::card::card(frame, app, t, inside(body)),
-        (Some(_), _) => columns(frame, app, t, body, pad),
+        (Some(_), _) => columns::columns(frame, app, t, body, pad),
     }
-    if bottom == 0 {
+    if under.height == 0 {
         return;
     }
     hrule(frame, t, under);
@@ -80,7 +93,8 @@ pub(super) fn board(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
         Some(prompt) => draw_prompt(frame, app, t, prompt, under),
         None => {
             if let Some(card) = b.current() {
-                paint(frame, under, &summary(app, card, t, under.width));
+                let rows = summary(app, card, t, under.width);
+                paint_targets(frame, &app.spots, under, &rows);
             }
         }
     }
@@ -108,7 +122,10 @@ fn title_line(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     let count = b.info.as_ref().map_or(0, |i| i.cards.len());
     let mut spans = vec![
         Span::styled(name, t.strong),
-        Span::styled(format!(" · {count} cards"), t.muted),
+        Span::styled(
+            format!(" · {count} {}", if count == 1 { "card" } else { "cards" }),
+            t.muted,
+        ),
     ];
     if let Some(notice) = &b.notice {
         let used: usize = spans.iter().map(Span::width).sum();
@@ -118,234 +135,6 @@ fn title_line(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
         spans.push(Span::styled(tail_cut(&notice.text, room), style));
     }
     frame.render_widget(Line::from(spans), area);
-}
-
-/// The columns side by side, the current card highlighted: all five where
-/// there's room, else the current one with its neighbors.
-fn columns(frame: &mut Frame<'_>, app: &App, t: &Theme, body: Rect, pad: u16) {
-    let area = Rect {
-        x: body.x + 1,
-        width: body.width.saturating_sub(2),
-        ..body
-    };
-    let (first, count) = shown_columns(app.board.column, area.width);
-    let width = area.width / count;
-    for (i, col) in (0..count).zip(&COLUMNS[usize::from(first)..]) {
-        let rect = Rect {
-            x: area.x + i * width,
-            width,
-            ..area
-        };
-        let at = usize::from(first + i);
-        let place = Place {
-            here: at == app.board.column,
-            hidden: (
-                first > 0 && i == 0,
-                at + 1 < COLUMNS.len() && i + 1 == count,
-            ),
-            width,
-            height: rect.height,
-            pad,
-        };
-        paint(frame, rect, &column(app, t, *col, &place));
-    }
-}
-
-/// The first column shown and how many: five from [`ALL_FIVE`] columns of
-/// width, else three, else one, keeping the current one in the middle.
-fn shown_columns(current: usize, width: u16) -> (u16, u16) {
-    let all = u16::try_from(COLUMNS.len()).unwrap_or(5);
-    let count = if width >= ALL_FIVE {
-        all
-    } else if width >= 60 {
-        3
-    } else {
-        1
-    };
-    let current = u16::try_from(current).unwrap_or(0);
-    let first = current.saturating_sub(count / 2).min(all - count);
-    (first, count)
-}
-
-/// One column's rows: its name and count, then its cards from the one
-/// that keeps the current card in view, then how many more there are.
-/// Where a column is drawn: whether the keys are on it, whether columns
-/// are hidden left and right of it, and its size.
-#[derive(Clone, Copy)]
-struct Place {
-    here: bool,
-    hidden: (bool, bool),
-    width: u16,
-    height: u16,
-    pad: u16,
-}
-
-fn column(app: &App, t: &Theme, col: CardColumn, place: &Place) -> Vec<Row> {
-    let Place {
-        here,
-        hidden: (left, right),
-        width,
-        height,
-        pad,
-    } = *place;
-    let b = &app.board;
-    let cards = b.cards_in(col);
-    let text = usize::from(width.saturating_sub(2));
-    let mut head = Vec::new();
-    if left {
-        head.push(Span::styled("‹ ", t.muted));
-    }
-    head.push(Span::styled(column_name(col), t.strong));
-    head.push(Span::styled(format!(" {}", cards.len()), t.muted));
-    if right {
-        head.push(Span::styled(" ›", t.muted));
-    }
-    let mut rows = vec![Row::new(1, head)];
-    let under = if col == CardColumn::Ready {
-        tail_cut("starts the assigned bot", text)
-    } else {
-        String::new()
-    };
-    rows.push(Row::text(1, under, t.muted));
-    rows.extend((0..pad).map(|_| Row::blank()));
-    let fill = |row: Row| row.fill(0, width.saturating_sub(1), t.selected);
-    if cards.is_empty() {
-        let empty = Row::text(
-            1,
-            tail_cut(&format!("nothing in {}", column_name(col)), text),
-            t.muted,
-        );
-        rows.push(if here { fill(empty) } else { empty });
-        if here {
-            rows.push(Row::new(
-                1,
-                vec![
-                    Span::styled("a", t.strong),
-                    Span::styled(
-                        tail_cut(" adds a card here", text.saturating_sub(1)),
-                        t.muted,
-                    ),
-                ],
-            ));
-        }
-        return rows;
-    }
-    let per = 2 + usize::from(pad);
-    let room = usize::from(height).saturating_sub(rows.len());
-    let fits = (room + usize::from(pad)) / per;
-    let selected = if here {
-        b.current().map(|c| c.number)
-    } else {
-        None
-    };
-    let (first, shown) = if cards.len() <= fits {
-        (0, cards.len())
-    } else {
-        // A line for how many more; the selected card stays in view.
-        let shown = (room.saturating_sub(1) + usize::from(pad)) / per;
-        let at = cards
-            .iter()
-            .position(|c| Some(c.number) == selected)
-            .unwrap_or(0);
-        (at.saturating_sub(shown.saturating_sub(1)), shown)
-    };
-    for (i, card) in cards.iter().skip(first).take(shown).enumerate() {
-        if i > 0 {
-            rows.extend((0..pad).map(|_| Row::blank()));
-        }
-        let chosen = selected == Some(card.number);
-        let [one, two] = card_lines(app, card, t, text, chosen);
-        if chosen {
-            rows.extend([fill(one), fill(two)]);
-        } else {
-            rows.extend([one, two]);
-        }
-    }
-    let more = cards.len() - shown;
-    if more > 0 {
-        rows.push(Row::text(1, format!("{more} more"), t.muted));
-    }
-    rows
-}
-
-/// A card on two lines: its number and title, then who it's for and what
-/// it's doing.
-fn card_lines(app: &App, card: &CardInfo, t: &Theme, text: usize, chosen: bool) -> [Row; 2] {
-    let mut first = Vec::new();
-    let mut room = text;
-    if chosen {
-        first.push(Span::styled("› ", t.accent));
-        room = room.saturating_sub(2);
-    }
-    let number = format!("#{} ", card.number);
-    room = room.saturating_sub(wide(&number));
-    first.push(Span::styled(number, t.muted));
-    first.push(Span::styled(tail_cut(&clean(&card.title), room), t.strong));
-    [
-        Row::new(1, first),
-        Row::new(1, who_and_state(app, card, t, text)),
-    ]
-}
-
-/// `─✻─ developer · ● run #152`: the name goes first when there's no
-/// room for both.
-fn who_and_state(app: &App, card: &CardInfo, t: &Theme, room: usize) -> Vec<Span<'static>> {
-    let mut spans = Vec::new();
-    let mut room = room;
-    let name = match &card.assignee {
-        Some(Actor::Bot(id)) => {
-            spans.extend(avatar(app, t, id, card));
-            room = room.saturating_sub(AVATAR);
-            clean(id)
-        }
-        Some(Actor::You) => "you".into(),
-        Some(Actor::Forge) => "forge".into(),
-        None => "unassigned".into(),
-    };
-    let Some(state) = state(card) else {
-        spans.push(Span::styled(tail_cut(&name, room), t.muted));
-        return spans;
-    };
-    let words = said(app, &state);
-    let both = wide(&name) + 3 + wide(&words);
-    if both <= room {
-        spans.push(Span::styled(format!("{name} · "), t.muted));
-    }
-    spans.push(Span::styled(tail_cut(&words, room), state_style(&state, t)));
-    spans
-}
-
-/// A bot's avatar and the space after it, in columns.
-const AVATAR: usize = 4;
-
-/// A bot's one-line avatar and a space. It shows what the bot is doing
-/// only while the bot is on this card's run, so a done card doesn't
-/// twinkle for its bot's work on another one; and it has no badge when
-/// the card's own words beside it say the same with the same glyph.
-fn avatar(app: &App, t: &Theme, id: &str, card: &CardInfo) -> Vec<Span<'static>> {
-    let bot = app.bots.iter().find(|b| b.id == id);
-    let doing = bot
-        .filter(|_| on_this_card(app, card, id))
-        .map_or(BotStatus::Idle, |b| b.status);
-    let said_beside = matches!(
-        (doing, card.run.as_ref().map(|r| r.status)),
-        (BotStatus::Interrupted, Some(RunStatus::Interrupted))
-            | (BotStatus::Queued, Some(RunStatus::Queued))
-    );
-    let status = if said_beside { BotStatus::Idle } else { doing };
-    let mut spans = super::avatar::line_as(app, t, id, status);
-    spans.push(Span::raw(" "));
-    spans
-}
-
-/// Is `bot` at work on `card` now: is the card's run the one it's on?
-fn on_this_card(app: &App, card: &CardInfo, bot: &str) -> bool {
-    let Some(run) = &card.run else {
-        return false;
-    };
-    app.bots
-        .iter()
-        .any(|b| b.id == bot && b.run == Some(run.number))
 }
 
 /// A card's state as the board says it: in words alone with the board's
@@ -545,7 +334,7 @@ fn draw_prompt(frame: &mut Frame<'_>, app: &App, t: &Theme, prompt: &Prompt, are
                     ],
                 );
                 rows.push(if at {
-                    row.fill(0, area.width, t.selected)
+                    row.fill(0, area.width, t.picked)
                 } else {
                     row
                 });
@@ -656,12 +445,12 @@ fn assign_rows(app: &App, t: &Theme, number: u64, choices: &[Choice], at: usize)
                 spans.extend(super::avatar::line(app, t, id));
                 spans.push(Span::raw(" "));
             }
-            Choice::You | Choice::Nobody => spans.push(Span::raw(" ".repeat(AVATAR))),
+            Choice::You | Choice::Nobody => spans.push(Span::raw(" ".repeat(avatar::WIDTH))),
         }
         spans.push(Span::styled(clean(choice.name()), t.text));
         let row = Row::new(0, spans);
         rows.push(if i == at {
-            row.fill(0, 40, t.selected)
+            row.fill(0, 40, t.picked)
         } else {
             row
         });

@@ -56,6 +56,12 @@ impl Screen {
         )
     }
 
+    /// Whether all it shows is a factory's: the chat asks for the first
+    /// one, and Settings has the app's own look too.
+    pub fn of_a_factory(self) -> bool {
+        !matches!(self, Self::Chat | Self::Settings)
+    }
+
     /// The focus this screen can have that is nearest to `wanted`: only the
     /// chat has a composer to type in, only the board, files, runs and
     /// settings a list of their own, and Waiting and Memory are only lists.

@@ -1,6 +1,7 @@
 //! `forge status`, `doctor`, `factory …`, `secret …` and `daemon …`.
 
 use crate::launch;
+use anyhow::Context as _;
 use clap::Subcommand;
 use forge::text::clean;
 use forge::{Client, ClientError};
@@ -21,7 +22,7 @@ pub enum FactoryCommand {
         /// A new folder for the factory, not your project's folder, e.g.
         /// `~/factories/shop`.
         folder: String,
-        /// Defaults to the folder's name.
+        /// Defaults to the folder's name, from its first letter on.
         #[arg(long)]
         id: Option<String>,
         #[arg(long)]
@@ -138,13 +139,12 @@ pub async fn factory(
             bots,
         } => {
             let path = absolute(&folder)?;
-            let base = path
-                .file_name()
-                .map(|n| n.to_string_lossy().to_lowercase().replace([' ', '_'], "-"))
-                .unwrap_or_default();
+            let id = id
+                .or_else(|| forge::folders::id_of(&path))
+                .context("the folder's name has no letter to name the factory by: add `--id`")?;
             let params = InitParams {
-                id: id.unwrap_or_else(|| base.clone()),
-                name: name.unwrap_or(base),
+                name: name.unwrap_or_else(|| id.clone()),
+                id,
                 model,
                 path: path.display().to_string(),
             };

@@ -5,7 +5,8 @@
 //! comes in moves it. How rows are laid out, and so where a scroll ends
 //! up, is the chat view's.
 
-use super::app::{App, Effect, Request};
+use super::app::{App, Effect, Request, Screen};
+use super::keys::KeyMode;
 use super::{notices, view};
 use crate::replies::Reply;
 use forge::text::clean;
@@ -263,6 +264,15 @@ impl App {
             .map(|before| Effect::Request(Request::LoadOlder { channel, before }))
             .into_iter()
             .collect()
+    }
+
+    /// Whether `end` goes to the newest message: it's the end of the text
+    /// when you've written some.
+    pub fn end_is_newest(&self) -> bool {
+        self.screen == Screen::Chat
+            && self.place != Place::Newest
+            && self.composer.is_empty()
+            && matches!(self.key_mode(), KeyMode::Typing(_) | KeyMode::Navigating(_))
     }
 
     /// A line from the TUI itself in the open channel.

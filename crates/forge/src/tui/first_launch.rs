@@ -11,9 +11,11 @@
 //! keys until it has been on screen long enough to be seen.
 
 use crate::tui::app::{App, CARD_SETTLE, Editing, Effect, Request};
+use crate::tui::composer::{Edit, Writing};
+use crate::tui::keys::held;
 use forge::text::one_line;
 use forge_proto::{BotInfo, StarterAdded, StarterBot, StarterSuggestions};
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use std::collections::BTreeMap;
 use std::time::Instant;
 
@@ -30,8 +32,12 @@ pub struct LaunchForm {
     /// What forged read there, in its words; or why it read nothing.
     pub found: Option<String>,
     pub unread: Option<String>,
+    /// The answer to being asked to read it that the arrows are on, which
+    /// `⏎` gives: none until you pick one, so no `⏎` typed for something
+    /// else answers.
+    pub picked: Option<Reply>,
     /// What you're writing, then what you said, the bots should help with.
-    pub answer: String,
+    pub answer: Writing,
     pub picks: Vec<Pick>,
     /// The pick selected.
     pub at: usize,
@@ -56,6 +62,33 @@ pub enum Step {
     Picking,
     /// `⏎` was pressed: forged is writing them.
     Adding,
+}
+
+/// What you may answer when Forge asks to read your repo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reply {
+    Read,
+    GoOn,
+}
+
+impl Reply {
+    /// Both, as the form lists them.
+    pub const ALL: [Self; 2] = [Self::Read, Self::GoOn];
+
+    pub fn key(self) -> char {
+        match self {
+            Self::Read => 'y',
+            Self::GoOn => 'n',
+        }
+    }
+
+    fn of(key: KeyEvent, picked: Option<Self>) -> Option<Self> {
+        match key.code {
+            KeyCode::Enter => picked,
+            KeyCode::Char(c) => Self::ALL.into_iter().find(|reply| reply.key() == c),
+            _ => None,
+        }
+    }
 }
 
 /// A starter bot in the list.
@@ -111,7 +144,8 @@ impl LaunchForm {
             read: false,
             found: None,
             unread: None,
-            answer: String::new(),
+            picked: None,
+            answer: Writing::default(),
             picks: Vec::new(),
             at: 0,
             refused: None,
@@ -180,7 +214,7 @@ impl App {
             return false;
         }
         if let Some(form) = self.launch.as_mut() {
-            form.answer.push_str(line);
+            line.chars().for_each(|c| form.answer.insert(c));
         }
         true
     }
@@ -190,7 +224,7 @@ impl App {
     /// elsewhere), a form opened for none has nothing left to ask.
     pub(crate) fn bots_loaded(&mut self, bots: Vec<BotInfo>) -> Vec<Effect> {
         self.bots = bots;
-        if self.bots.is_empty() && !self.launch_offered {
+        if self.bots.is_empty() && !self.launch_offered && !self.making_factory() {
             self.launch_offered = true;
             return self.open_launch();
         }
@@ -355,40 +389,49 @@ impl App {
         let Some(form) = self.launch.as_mut() else {
             return Vec::new();
         };
+        // `^y` and `alt+⏎` are for writing: they agree to nothing.
+        if held(key) && (form.step != Step::Answering || key.code == KeyCode::Enter) {
+            return Vec::new();
+        }
         match (form.step, key.code) {
-            (Step::Asking, KeyCode::Char('y')) => {
-                form.read = true;
-                form.to(Step::Reading);
-                let call = StarterCall::Suggest {
-                    yes: form.folder.clone(),
-                    answer: String::new(),
-                };
-                vec![Effect::Request(Request::Starter(call))]
-            }
-            (Step::Asking, KeyCode::Char('n')) => {
-                form.to(Step::Answering);
+            (Step::Asking, KeyCode::Up | KeyCode::Down | KeyCode::Tab | KeyCode::BackTab) => {
+                let forth = matches!(key.code, KeyCode::Down | KeyCode::Tab);
+                form.picked = Some(match (form.picked, forth) {
+                    (None, true) | (Some(_), false) => Reply::Read,
+                    (None, false) | (Some(_), true) => Reply::GoOn,
+                });
                 Vec::new()
             }
-            (Step::Answering, KeyCode::Char(c))
-                if !key
-                    .modifiers
-                    .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
-            {
-                form.answer.push(c);
-                Vec::new()
-            }
-            (Step::Answering, KeyCode::Backspace) => {
-                form.answer.pop();
-                Vec::new()
-            }
+            (Step::Asking, _) => match Reply::of(key, form.picked) {
+                Some(Reply::Read) => {
+                    form.read = true;
+                    form.to(Step::Reading);
+                    let call = StarterCall::Suggest {
+                        yes: form.folder.clone(),
+                        answer: String::new(),
+                    };
+                    vec![Effect::Request(Request::Starter(call))]
+                }
+                Some(Reply::GoOn) => {
+                    form.to(Step::Answering);
+                    Vec::new()
+                }
+                None => Vec::new(),
+            },
             (Step::Answering, KeyCode::Enter) => {
                 form.refused = None;
                 form.to(Step::Suggesting);
                 let call = StarterCall::Suggest {
                     yes: form.folder.clone().filter(|_| form.read),
-                    answer: form.answer.trim().to_string(),
+                    answer: form.answer.text().trim().to_string(),
                 };
                 vec![Effect::Request(Request::Starter(call))]
+            }
+            (Step::Answering, _) => {
+                if let Some(edit) = Edit::of(key) {
+                    form.answer.edit(edit);
+                }
+                Vec::new()
             }
             (Step::Picking, KeyCode::Up) => {
                 form.at = form.at.saturating_sub(1);

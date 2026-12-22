@@ -5,7 +5,7 @@
 //! nothing here calls forged for a card it wasn't asked to open.
 
 use super::app::{App, Effect, Focus, Screen};
-use super::board::index;
+use super::board::{Notice, Prompt, index};
 use super::completion::{Item, Kind, What};
 use forge::cards::{before_a_run_number, card_spans};
 use forge::text::clean;
@@ -30,8 +30,21 @@ impl App {
         self.board.card(number).map(|c| c.number)
     }
 
-    /// Open card `number` on the board, the keys on it.
+    /// Open card `number` on the board, the keys on it; or go back to what
+    /// you've written there, if it's on another card.
     pub fn open_card(&mut self, number: u64) -> Vec<Effect> {
+        let written = self
+            .board
+            .prompt
+            .as_ref()
+            .is_some_and(Prompt::is_written_in);
+        if written && self.board.open != Some(number) {
+            self.board.notice = Some(Notice {
+                text: format!("send or cancel this before you open #{number}"),
+                refused: false,
+            });
+            return self.show(Screen::Board, Focus::Within);
+        }
         if let Some(card) = self.board.card(number) {
             self.board.column = index(card.column);
         }
@@ -39,7 +52,9 @@ impl App {
         self.board.open = Some(number);
         self.board.detail = None;
         self.board.scroll = 0;
-        self.board.prompt = None;
+        if !written {
+            self.board.prompt = None;
+        }
         // Arriving at the board loads it and the open card with it.
         self.show(Screen::Board, Focus::Within)
     }
@@ -197,6 +212,34 @@ mod tests {
             ),
             "and it is sent as written"
         );
+    }
+
+    /// Going to a card never drops what you've written on another.
+    #[test]
+    fn a_comment_you_are_writing_stays_when_you_go_to_a_card() {
+        let mut app = with_cards();
+        app.open_card(61);
+        press(&mut app, KeyCode::Char('c'));
+        type_text(&mut app, "half a comment");
+        let written = app.board.prompt.clone();
+        assert!(written.is_some());
+
+        app.show(Screen::Chat, Focus::Typing);
+        app.open_card(61);
+        assert_eq!((app.screen, &app.board.prompt), (Screen::Board, &written));
+
+        app.show(Screen::Chat, Focus::Typing);
+        app.open_card(6);
+        assert_eq!((app.screen, &app.board.prompt), (Screen::Board, &written));
+        assert_eq!(app.board.open, Some(61), "the card it's on");
+        let said = app.board.notice.as_ref().map(|n| n.text.as_str());
+        assert_eq!(said, Some("send or cancel this before you open #6"));
+
+        // Nothing written, it's only a question that goes.
+        press(&mut app, KeyCode::Esc);
+        press(&mut app, KeyCode::Char('c'));
+        app.open_card(6);
+        assert_eq!((app.board.open, &app.board.prompt), (Some(6), &None));
     }
 
     #[test]

@@ -8,9 +8,11 @@
 mod fence;
 mod inline;
 mod link;
+mod syntax;
 mod table;
 
 pub use fence::Fence;
+pub use syntax::{Part, Reader as Syntax};
 pub use table::{Align, Table};
 
 use inline::{End, Words};
@@ -38,8 +40,18 @@ pub enum Reply {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Voice {
     Words,
-    /// A list item's marker, a task's box, the backticks around code or the
-    /// `~~` around struck words.
+    /// The words of a heading.
+    Heading,
+    /// Words that point somewhere: their address follows them, unless they
+    /// say it.
+    Link,
+    /// Words between backticks.
+    Code,
+    /// The backticks on one side of them.
+    Ticks,
+    /// A list item's marker.
+    Marker,
+    /// A task's box, or the `~~` around struck words.
     Mark,
     /// Where a link points, its parentheses too.
     Address,
@@ -62,6 +74,10 @@ impl Look {
     const BOLD: Self = Self {
         bold: true,
         ..Self::TEXT
+    };
+    const HEADING: Self = Self {
+        bold: true,
+        ..Self::of(Voice::Heading)
     };
 
     const fn of(voice: Voice) -> Self {
@@ -97,6 +113,11 @@ impl Line {
     /// Whether the bot left this line empty.
     pub fn is_blank(&self) -> bool {
         self.quote.is_none() && self.pieces.is_empty() && self.rule.is_none()
+    }
+
+    pub fn is_heading(&self) -> bool {
+        let heads = |piece: &Piece| piece.look.voice == Voice::Heading;
+        self.rule == Some(Rule::Under) || self.pieces.iter().any(heads)
     }
 }
 
@@ -433,7 +454,7 @@ impl Reader<'_> {
             let start = at.end - words[level..].trim_start().len();
             let look = Look {
                 italic: level > 2,
-                ..Look::BOLD
+                ..Look::HEADING
             };
             line.rule = (level == 1 && end == End::Ended).then_some(Rule::Under);
             self.inline(start..start + title.len(), look, end, &mut line.pieces);
@@ -463,7 +484,7 @@ impl Reader<'_> {
             pieces.push(Piece { at, look });
         };
         let mut from = marker;
-        add(0..marker, Look::MARK);
+        add(0..marker, Look::of(Voice::Marker));
         if let Some((before, after)) = task(&words[marker..]) {
             add(marker..marker + before, Look::TEXT);
             add(marker + before..marker + after, Look::MARK);
@@ -572,10 +593,10 @@ mod tests {
         let piece = |p: &Piece| {
             let mut words = text[p.at.clone()].to_string();
             match p.look.voice {
-                Voice::Mark => return format!("{{{words}}}"),
+                Voice::Mark | Voice::Marker | Voice::Ticks => return format!("{{{words}}}"),
                 Voice::Blank => return "_".into(),
                 Voice::Address => return words,
-                Voice::Words => {}
+                Voice::Words | Voice::Heading | Voice::Link | Voice::Code => {}
             }
             if p.look.struck {
                 words = format!("-{words}-");
@@ -650,7 +671,7 @@ mod tests {
         assert_eq!(
             from,
             [
-                ("-", Look::MARK),
+                ("-", Look::of(Voice::Marker)),
                 (" ", Look::TEXT),
                 ("fix", Look::BOLD),
                 (" #61", Look::TEXT)

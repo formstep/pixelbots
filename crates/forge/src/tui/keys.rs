@@ -2,35 +2,45 @@
 //! [`mode::KeyMode`], which the footer's [`hints`] match on too.
 
 pub(crate) mod asks;
-mod board;
+pub(super) mod board;
 mod hints;
 mod mode;
 mod nav;
 pub(crate) mod palette;
 mod runs;
+mod writing;
 
 use super::app::{App, ComposerMode, Effect, Focus, Request, Screen};
 use super::commands;
+use super::messages::Place;
 use forge_proto::RunStatus;
-use mode::KeyMode;
+pub(super) use mode::KeyMode;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+/// Whether `key` is held with ctrl or alt, so it's not the letter or the
+/// `⏎` that answers something.
+pub(super) fn held(key: KeyEvent) -> bool {
+    key.modifiers
+        .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
+}
 
 impl App {
     /// Text pasted in one go: it's text where you're writing, and never
     /// keys, which could answer an ask, delete something or run a command.
-    /// A secret's value being typed takes it whole, newlines too; the
-    /// composer and a screen's prompt take it on one line, and nothing is
-    /// sent until you press ⏎. Anywhere else it's dropped.
+    /// A secret's value being typed takes it whole, newlines too, and so
+    /// does a message; a command, an ask's edit and a screen's prompt take
+    /// it on one line. Nothing is sent until you press ⏎. Anywhere else
+    /// it's dropped.
     pub fn paste(&mut self, text: &str) -> Vec<Effect> {
+        self.selection = None;
         if self.screen == Screen::Settings && self.secrets.entering.is_some() {
             self.secrets.pasted(&text.replace("\r\n", "\n"));
             return Vec::new();
         }
-        let line: String = forge::text::clean(text)
-            .chars()
-            .map(|c| if c.is_whitespace() { ' ' } else { c })
-            .collect();
-        if self.launch_pasted(&line) {
+        let text = forge::text::clean(&text.replace("\r\n", "\n").replace('\r', "\n"));
+        let blanked = |c: char| if c.is_whitespace() { ' ' } else { c };
+        let line: String = text.chars().map(blanked).collect();
+        if self.form_pasted(&line) || self.new_factory_pasted(&line) || self.launch_pasted(&line) {
             return Vec::new();
         }
         // A card or a form that hasn't settled doesn't take keys yet.
@@ -44,8 +54,11 @@ impl App {
         match mode {
             KeyMode::AskEdit(_) => line.chars().for_each(|c| self.composer.push(c)),
             KeyMode::Typing(_) | KeyMode::Completing(_) => {
-                for c in line.chars() {
-                    let key = KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE);
+                for c in text.trim_end_matches('\n').chars() {
+                    if c == '\n' && self.composer.new_line() {
+                        continue;
+                    }
+                    let key = KeyEvent::new(KeyCode::Char(blanked(c)), KeyModifiers::NONE);
                     effects.extend(self.typing(key));
                 }
             }
@@ -65,6 +78,7 @@ impl App {
     }
 
     pub fn key(&mut self, key: KeyEvent) -> Vec<Effect> {
+        self.selection = None;
         let effects = self.handle(key);
         self.after_keys(effects)
     }
@@ -92,6 +106,10 @@ impl App {
 
     fn handle(&mut self, key: KeyEvent) -> Vec<Effect> {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        // What's asked over the page has every key but the one that quits.
+        if self.dialog.is_some() && !(ctrl && key.code == KeyCode::Char('q')) {
+            return self.key_in(self.key_mode(), key);
+        }
         // Keys that work everywhere.
         match key.code {
             KeyCode::Char('c') if ctrl => return self.stop_run(),
@@ -100,6 +118,10 @@ impl App {
             KeyCode::Char('k') if ctrl => return self.step_channel(-1),
             KeyCode::PageUp => return self.page(-10),
             KeyCode::PageDown => return self.page(10),
+            KeyCode::End if self.end_is_newest() => {
+                self.place = Place::Newest;
+                return Vec::new();
+            }
             _ => {}
         }
         self.key_in(self.key_mode(), key)
@@ -115,6 +137,10 @@ impl App {
                 _ => {}
             }
         }
+        // A list's keys are plain ones: `^d`, meant to scroll, isn't `d`.
+        if matches!(mode, KeyMode::Within(_)) && held(key) {
+            return Vec::new();
+        }
         // `v` is the same key in every list that takes letters (spec
         // §17.3), never while writing or answering.
         if let KeyMode::Within(screen) = mode
@@ -126,17 +152,25 @@ impl App {
             return Vec::new();
         }
         match mode {
+            KeyMode::Warning => self.warning_key(key),
+            KeyMode::Form => self.form_key(key),
+            KeyMode::NewFactory => self.new_factory_key(key),
             KeyMode::AskEdit(id) => self.editing_key(key, id),
             KeyMode::Card { id, settled: true } => {
-                let arrow = matches!(
+                let moves = matches!(
                     key.code,
-                    KeyCode::Left | KeyCode::Right | KeyCode::Up | KeyCode::Down
+                    KeyCode::Left
+                        | KeyCode::Right
+                        | KeyCode::Up
+                        | KeyCode::Down
+                        | KeyCode::Tab
+                        | KeyCode::BackTab
                 );
                 let under = self.focus_mode();
                 match key.code {
                     // Neither answers an ask, so the card doesn't hold them.
-                    KeyCode::Char('/') => self.start_command(),
-                    _ if arrow && matches!(under, KeyMode::Navigating(_)) => {
+                    KeyCode::Char('/') if key.modifiers.is_empty() => self.start_command(),
+                    _ if moves && matches!(under, KeyMode::Navigating(_)) => {
                         self.key_in(under, key)
                     }
                     _ => self.card_key(key, id),
@@ -191,16 +225,12 @@ impl App {
                 self.composer.unconfirm();
             }
             KeyCode::Esc => self.focus = Focus::Navigating,
+            KeyCode::Enter if self.starts_a_line(key) => self.new_line(),
             KeyCode::Enter => return self.submit(),
-            KeyCode::Backspace => self.composer.pop(),
-            KeyCode::Char('u') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                self.composer.clear();
-            }
+            KeyCode::Up => self.up(),
+            KeyCode::Down => self.down(),
             KeyCode::Char('!') if self.composer.is_empty() => return self.shell_here(),
-            KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
-                self.composer.push(c);
-            }
-            _ => {}
+            _ => self.write(key),
         }
         Vec::new()
     }
@@ -251,6 +281,12 @@ impl App {
         if self.composer_mode() == ComposerMode::Shell {
             let command = text.trim_start_matches('!').trim().to_string();
             if command.is_empty() {
+                return Vec::new();
+            }
+            // A message of several lines that `!` was put before: a line
+            // you didn't mean to run may be among them.
+            if command.contains('\n') {
+                self.note("a `!` command is one line; this has several, and none of it ran");
                 return Vec::new();
             }
             self.composer.clear();
@@ -318,7 +354,7 @@ impl App {
     }
 }
 
-pub use hints::{Hint, SAID_BY_COMPOSER, hints};
+pub use hints::{Hint, goes_first, hints};
 
 #[cfg(test)]
 pub(crate) mod tests {
@@ -761,6 +797,24 @@ pub(crate) mod tests {
         );
         type_text(&mut app, "!  ");
         assert!(press(&mut app, KeyCode::Enter).is_empty(), "nothing to run");
+    }
+
+    /// A message can have several lines; `!` put before it makes it no
+    /// command, as you may not see all that would run.
+    #[test]
+    fn a_shell_command_of_several_lines_runs_none_of_them() {
+        let mut app = App::default();
+        app.paste("ls\nrm -rf x");
+        press(&mut app, KeyCode::Home);
+        ctrl(&mut app, 'a');
+        press(&mut app, KeyCode::Up);
+        ctrl(&mut app, 'a');
+        press(&mut app, KeyCode::Char('!'));
+        assert_eq!(app.composer.text(), "!ls\nrm -rf x");
+        assert!(press(&mut app, KeyCode::Enter).is_empty());
+        assert_eq!(app.composer.text(), "!ls\nrm -rf x", "yours to put right");
+        let said = &app.entries().last().expect("a note").text;
+        assert!(said.contains("none of it ran"), "{said}");
     }
 
     #[test]

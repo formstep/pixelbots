@@ -23,7 +23,7 @@ automations and workflows are files in a Git repository called a *factory*.
 4. [docs/design/](design/): HTML mockups of the TUI's screens. The spec decides where they
    differ.
 
-## 2. Pick up here (2026-12-21)
+## 2. Pick up here (2026-12-22)
 
 **Branches.** Each is stacked on the one before it. Nothing past `main` is merged, and every
 merge into `main` is Onur's.
@@ -67,9 +67,37 @@ The loop, per card:
 5. Cherry-pick onto `draft/m6` with your own tests or fixes, merge `draft/m6` into
    `dogfood-run`, put a new release build in `bin/`, move the card to Done, log it.
 
-Now: cards #71 (Settings; a69456d, 1b723da) and #69 (`/remove-channel`; 90e390c, which changes
-the protocol, so it waits for Onur's review) are in. Next by themselves: #74, then #68 (the
-protocol too). #19 and #20 in Backlog are Onur's; #77 is a flaky test.
+Now: the bots run on Opus 5.6. Card #69 (`/remove-channel`; 90e390c) changes the protocol, so it
+waits for Onur's review. #74 is run #113, waiting on ask 258 (`git apply` of its patch to
+`forge-proto`, Onur's to answer); #68 follows by itself (the protocol too). #19 and #20 in
+Backlog are Onur's; #77 is a flaky test. Designer's #78 (an easier-to-read chat) is sketched;
+ask 256 waits for Onur. After #113: make a card so bots search with `search_files`, not `grep`
+(#113 asked 20 times to grep).
+
+The TUI's look is the operator's meanwhile, not the bots': Onur asked for it on 2026-12-21, after
+OpenCode, and it's on `draft/m6` from bb0d4ec on. `scripts/tui_pages.sh` draws every screen from
+the tests' fixtures; DESIGN.md has the rules (one margin, solid lines, one lit bar). Last built:
+designer's sketch for the warnings and forms over the page (card #79, run #117; 6aa6495), with the
+fixes from a review of 8143187..3a800f1 (6aa6495, e3a4b8f); then the same box before a memory, a
+secret's value or a server goes (5c88bda), and `/link-project`'s refusals in words (707fafa). Left to
+do there, in order:
+
+1. Have designer look at what was built, then move #79 to Done (and #78, once ask 256 is answered).
+   The warnings for a memory, a secret's value and a server (5c88bda) have the operator's words:
+   its sketch only says they should be warnings.
+2. Merge `draft/m6` into `dogfood-run` and put a release build of both in `bin/`. #113 has
+   uncommitted work in that checkout, so this waits for ask 258. `bin/forge` alone is from
+   `draft/m6` already (3fd668c, 2026-12-22; `forged` hadn't changed since), so Onur's TUI has the
+   look, the mouse, copying and the forms, and `home/tui.toml` has the mouse on: off, the terminal
+   turns the wheel into arrow keys, which switch bots.
+3. The board's `a`, `e` and `@` in the box, all three at once, once designer has sketched them.
+   Its answer on card #79 says yes to each and leaves open: `a` makes the card in the column you're
+   on, and one made in Ready may start work, while `/new-card`'s form says it goes to Backlog and
+   starts nothing; the edit form has six fields and no sketch; `@` would lose `1`–`9`; and a form
+   sends the card's version as the board has it at the end, where the prompts send the one you opened.
+
+`scripts/check.sh` last passed on 5c88bda. After it: comments, a test's import and docs (f7b9c69 and
+this file).
 
 Traps:
 
@@ -85,8 +113,8 @@ Traps:
   the TUI.
 
 **Waiting for Onur:** everything is under "Needs you" in PROGRESS.md. First: merging M4, the
-proposed ADRs (10, 13 to 26, 28 to 31, 33, 34), each built behind its ADR, and the descriptor
-`forged` inherits.
+proposed ADRs (10, 13 to 26, 28 to 31, 33 to 35), each built behind its ADR but 28 to 31 and 35,
+and the descriptor `forged` inherits.
 
 ## 3. How to work here
 
@@ -198,6 +226,9 @@ To compare the TUI with the design canvas (`docs/design/`), `scripts/tui_shots.s
 runs a scripted bot through a throwaway daemon. It saves each screen as HTML, and as PNG when
 Google Chrome is installed (set `PYTHON` to an interpreter with pyte).
 
+A step of `drive_tui.py` can be a mouse report (`"\x1b[<64;60;10M"` turns the wheel up at column 60).
+Letting go of a drag runs `pbcopy`: put a stand-in first in `PATH`, or it's your clipboard.
+
 ## 4. Architecture
 
 ```text
@@ -226,6 +257,14 @@ Patterns to keep:
 - **Store rows become protocol types only in `forged/src/rpc.rs`** (and its submodules).
 - **The TUI is state + effects:** `tui/app.rs` and `tui/keys.rs` are pure (messages in,
   effects out) and unit-tested; `tui.rs` performs effects and owns the terminal and socket.
+- **The mouse acts on what was drawn:** the views note where things stand as they draw
+  (`tui/spots.rs`), and a click finds its target there. No click, wheel turn or drag answers an
+  ask, runs a command, changes a setting or starts a bot; `view/drawn/pointer.rs` tries every spot
+  on every screen.
+- **What's asked over the page is `App::dialog`** (`tui/dialog.rs`): a warning, or the form of a
+  command that lacks words (`tui/dialog/form.rs`). A new command gets its form by naming in
+  `commands.rs` what it takes and what can be picked (`Args::Needs`, `offers`), and in
+  `commands/says.rs` what the form says around that; a test runs every such command from its form.
 - **Time and ids are injected** (`Clock`, `IdGen` in forge-core) in core logic.
 - **What you OK is what the model reads:** an ask shows every field an OK covers
   (`McpServer::settings` names each field, so a new one doesn't compile until it's shown).

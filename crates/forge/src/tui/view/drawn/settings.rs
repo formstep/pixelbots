@@ -43,103 +43,102 @@ fn has(drawn: &[String], row: &str) -> bool {
     drawn.iter().any(|r| r == row)
 }
 
-const TOP: &str = "     This Mac
-     How Forge looks and works on this Mac, kept for next time and never
-     shared with your team.
+const TOP: &str = "   This Mac
+   How Forge looks and works on this Mac, kept for next time and never shared
+   with your team.
 
-   › details on the chat         off
-     details on the board        off
-     details on files            off
-     details on settings         off
-     details on a bot's memory   off
-     colors                      on
-     the mouse                   Forge takes it
-     the sidebar's width         26 columns, by the terminal's width
+ › details on the chat         off
+   details on the board        off
+   details on files            off
+   details on settings         off
+   details on a bot's memory   off
+   colors                      on
+   the mouse                   Forge takes it
+   the sidebar's width         26 columns, by the terminal's width
 
-     Details are each step, run and step numbers, ids, paths and tokens.
-     v shows or hides them on their own screen too.
+   Details are each step, run and step numbers, ids, paths and tokens.
+   v shows or hides them on their own screen too.
 
-     Projects
-     The code the bots work on, each in its folder on this Mac. When a
-     message or a card names no project, bots work in the default, which you";
+   Projects
+   The code the bots work on, each in its folder on this Mac. When a message
+   or a card names no project, bots work in the default, which you can change";
 
-const WIDTH: &str = "     the mouse                   Forge takes it
-   › the sidebar's width         ‹ 28 columns ›
+const WIDTH: &str = "   the mouse                   Forge takes it
+ › the sidebar's width         ‹ 28 columns ›
 
-     The chat keeps 51 columns in this terminal; 16 to 35 fit here.
+   The chat keeps 51 columns in this terminal; 16 to 35 fit here.
 
-     Projects";
+   Projects";
 
-const AUTOMATION: &str = "     Projects
-     The code the bots work on, each in its folder on this Mac. When a
-     message or a card names no project, bots work in the default, which you
-     can change here.
-     `forge project link <id> <folder>` in a terminal links one, or moves its
-     folder.
+const AUTOMATION: &str = "   Projects
+   The code the bots work on, each in its folder on this Mac. When a message
+   or a card names no project, bots work in the default, which you can change
+   here.
+   /link-project <folder> links one, named after its folder; `forge project
+   link <id> <folder>` in a terminal moves it.
 
-     shop                        default
-     docs
+   shop                        default
+   docs
 
-     Automations on this Mac
-     Work that starts on its own when something happens, such as a commit to
-     main. Each is a file in the factory's automations/; switching one here
-     changes this Mac only.
+   Automations on this Mac
+   Work that starts on its own when something happens, such as a commit to
+   main. Each is a file in the factory's automations/; switching one here
+   changes this Mac only.
 
-     review-on-commit            on
-   › heal-incident               off after failing
+   review-on-commit            on
+ › heal-incident               off after failing
 
-     On a commit to main, it starts reviewer.
-     The Runs screen's automations tab shows what it did.";
+   On a commit to main, it starts reviewer.
+   The Runs screen's automations tab shows what it did.";
 
-const PROJECT: &str = "     Projects
-     The code the bots work on, each in its folder on this Mac. When a
-     message or a card names no project, bots work in the default, which you
-     can change here.
-     `forge project link <id> <folder>` in a terminal links one, or moves its
-     folder.
+const PROJECT: &str = "   Projects
+   The code the bots work on, each in its folder on this Mac. When a message
+   or a card names no project, bots work in the default, which you can change
+   here.
+   /link-project <folder> links one, named after its folder; `forge project
+   link <id> <folder>` in a terminal moves it.
 
-     shop                        default
-   › docs
+   shop                        default
+ › docs
 
-     ⏎ makes it the default on this Mac: the board shows its cards, and new
-     work that names no project goes to it.
-     Runs already started and cards already made keep their project.";
+   ⏎ makes it the default on this Mac: the board shows its cards, and new
+   work that names no project goes to it.
+   Runs already started and cards already made keep their project.";
 
-const LAST: &str = "     MCP servers
-     Tools from outside Forge that bots can call, listed in the factory's
-     mcp/servers.toml. Some need connecting on this Mac first.
+const LAST: &str = "   MCP servers
+   Tools from outside Forge that bots can call, listed in the factory's
+   mcp/servers.toml. Some need connecting on this Mac first.
 
-   › github                      token · not connected · × failed
-     files                       needs nothing
+ › github                      token · not connected · × failed
+   files                       needs nothing
 
-     ⏎ asks for its token.
-     × it failed: 401 Unauthorized
-     https://github.example/mcp
+   ⏎ asks for its token.
+   × it failed: 401 Unauthorized
+   https://github.example/mcp
 
-     In the factory's files
-     The rest of the factory's settings, and the file that holds each. Edit
-     them in the factory's folder; a change to permissions waits for your
-     yes.
+   In the factory's files
+   The rest of the factory's settings, and the file that holds each. Edit
+   them in the factory's folder; a change to permissions waits for your yes.
 
-     the factory                 forge.toml · default model, budgets
-     lead                        bots/lead/bot.toml · model, permissions
-     developer                   bots/developer/bot.toml · model, permissions";
+   the factory                 forge.toml · default model, budgets
+   lead                        bots/lead/bot.toml · model, permissions
+   developer                   bots/developer/bot.toml · model, permissions";
 
-const WIDE: &str = "     Automations on this Mac
-     Work that starts on its own when something happens, such as a commit to main. Each is a file in the
-     factory's automations/; switching one here changes this Mac only.
+const WIDE: &str = "   Automations on this Mac
+   Work that starts on its own when something happens, such as a commit to main. Each is a file in the
+   factory's automations/; switching one here changes this Mac only.
 
-     review-on-commit            on
-   › heal-incident               off after failing";
+   review-on-commit            on
+ › heal-incident               off after failing";
 
-const SMALL: &str = "     colors                      on
-   › the mouse                   Forge takes it
-     the sidebar's width         hidden under 64 columns
+const SMALL: &str = "   colors                      on
+ › the mouse                   Forge takes it
+   the sidebar's width         hidden under 64 columns
 
-     Taken, the wheel scrolls and you drag the sidebar's
-     edge in the chat.
-     Given back, a drag selects text. /mouse switches it
-     too.";
+   Taken, the wheel scrolls and you drag the sidebar's
+   edge in the chat.
+   Given back, a drag selects text. /mouse switches it
+   too.";
 
 mod the_settings_screens_as_drawn {
     use super::*;
@@ -151,7 +150,7 @@ mod the_settings_screens_as_drawn {
             assert_holds(&drawn, TOP, "the top");
             let footer = drawn.last().expect("a footer");
             assert!(
-                footer.starts_with("  ↑/↓ setting   ⏎ switch on   esc screens"),
+                footer.starts_with("   ↑/↓ setting   ⏎ switch on   esc screens"),
                 "{footer}"
             );
         }
@@ -163,7 +162,7 @@ mod the_settings_screens_as_drawn {
         select(&mut app, &Line::Mac(Setting::Sidebar));
         let before = print("the sidebar's width picked", &mut app, (80, 24));
         for drawn in before {
-            let words = "     The chat's list of channels and bots; under 64 columns it hides.";
+            let words = "   The chat's list of channels and bots; under 64 columns it hides.";
             assert!(has(&drawn, words), "{}", drawn.join("\n"));
         }
         press(&mut app, KeyCode::Enter);
@@ -173,7 +172,7 @@ mod the_settings_screens_as_drawn {
             assert_holds(&drawn, WIDTH, "changing the width");
             let footer = drawn.last().expect("a footer");
             assert!(
-                footer.starts_with("  ←/→ narrower, wider   ⏎ keep   esc put back"),
+                footer.starts_with("   ←/→ narrower, wider   ⏎ keep   esc put back"),
                 "{footer}"
             );
         }
@@ -181,18 +180,18 @@ mod the_settings_screens_as_drawn {
             press(&mut app, KeyCode::Left);
         }
         for drawn in print("changing the width, at 16 columns", &mut app, (80, 24)) {
-            let row = "   › the sidebar's width           16 columns ›";
+            let row = " › the sidebar's width           16 columns ›";
             assert!(has(&drawn, row), "{}", drawn.join("\n"));
         }
         press(&mut app, KeyCode::Right);
         press(&mut app, KeyCode::Right);
         press(&mut app, KeyCode::Enter);
         for drawn in print("a width you set", &mut app, (80, 24)) {
-            let row = "   › the sidebar's width         18 columns, as you set it";
+            let row = " › the sidebar's width         18 columns, as you set it";
             assert!(has(&drawn, row), "{}", drawn.join("\n"));
             let footer = drawn.last().expect("a footer");
             assert!(
-                footer.starts_with("  ↑/↓ setting   ⏎ change   d terminal's width"),
+                footer.starts_with("   ↑/↓ setting   ⏎ change   d terminal's width"),
                 "{footer}"
             );
         }
@@ -218,17 +217,17 @@ mod the_settings_screens_as_drawn {
                 if size == (80, 24) {
                     assert_holds(&drawn, PROJECT, "a project picked");
                 }
-                assert!(has(&drawn, "   › docs"), "{}", drawn.join("\n"));
+                assert!(has(&drawn, " › docs"), "{}", drawn.join("\n"));
                 let footer = drawn.last().expect("a footer");
                 assert!(
-                    footer.starts_with("  ↑/↓ setting   ⏎ make it the default   esc screens"),
+                    footer.starts_with("   ↑/↓ setting   ⏎ make it the default   esc screens"),
                     "{footer}"
                 );
             }
             app.switch_details_of(Screen::Settings);
             for drawn in print("a project picked, details on", &mut app, size) {
-                let rows = "     shop                        default · /code/shop
-   › docs                        /code/docs";
+                let rows = "   shop                        default · /code/shop
+ › docs                        /code/docs";
                 assert_holds(&drawn, rows, "the folders");
             }
 
@@ -236,9 +235,9 @@ mod the_settings_screens_as_drawn {
             press(&mut app, KeyCode::Enter);
             app.update(Msg::DefaultProject(Ok(docs.clone())));
             for drawn in print("the default just changed", &mut app, size) {
-                let rows = "     docs is the default on this Mac now.
-   › shop
-     docs                        default";
+                let rows = "   docs is the default on this Mac now.
+ › shop
+   docs                        default";
                 assert_holds(&drawn, rows, "changed");
             }
 
@@ -248,7 +247,7 @@ mod the_settings_screens_as_drawn {
             for drawn in print("the default not changed", &mut app, size) {
                 let words = drawn.join(" ");
                 let words: Vec<&str> = words.split_whitespace().collect();
-                let said = format!("folder. × {older} shop default › docs");
+                let said = format!("moves it. × {older} shop default › docs");
                 assert!(words.join(" ").contains(&said), "{}", drawn.join("\n"));
             }
 
@@ -257,7 +256,7 @@ mod the_settings_screens_as_drawn {
             app.update(Msg::Projects(Ok(only)));
             select(&mut app, &Line::Automation("review-on-commit".into()));
             for drawn in print("one project only", &mut app, size) {
-                let row = "     shop                        default";
+                let row = "   shop                        default";
                 assert!(has(&drawn, row), "{}", drawn.join("\n"));
                 let offered = drawn.join(" ").contains("which you");
                 assert!(!offered, "nothing to change: {}", drawn.join("\n"));
@@ -274,7 +273,7 @@ mod the_settings_screens_as_drawn {
         }
         for drawn in print("an automation picked", &mut app, (130, 50)) {
             assert_holds(&drawn, WIDE, "an automation, wide");
-            assert!(has(&drawn, "     This Mac"), "from the top");
+            assert!(has(&drawn, "   This Mac"), "from the top");
         }
     }
 
@@ -286,19 +285,20 @@ mod the_settings_screens_as_drawn {
             assert_holds(&drawn, LAST, "the page's end");
             let footer = drawn.last().expect("a footer");
             assert!(
-                footer.starts_with("  ↑/↓ setting   ⏎ connect   esc screens"),
+                footer.starts_with("   ↑/↓ setting   ⏎ connect   esc screens"),
                 "{footer}"
             );
         }
         app.switch_details_of(Screen::Settings);
         for drawn in print("the last row picked, details on", &mut app, (80, 24)) {
-            let rows = "     the factory                 forge.toml · [defaults] model, [budgets]
-     lead                        bots/lead/bot.toml · [model] model,
-                                 [permissions]";
+            let rows = "   the factory                 forge.toml · [defaults] model, [budgets]
+   lead                        bots/lead/bot.toml · [model] model,
+                               [permissions]";
             assert_holds(&drawn, rows, "the files' keys");
         }
         for drawn in print("the last row picked, details on", &mut app, (130, 50)) {
-            let row = "     lead                        bots/lead/bot.toml · [model] model, [permissions]";
+            let row =
+                "   lead                        bots/lead/bot.toml · [model] model, [permissions]";
             assert!(has(&drawn, row), "{}", drawn.join("\n"));
         }
     }
@@ -327,16 +327,15 @@ mod the_settings_screens_as_drawn {
         )));
         select(&mut app, &Line::Server("github".into()));
         for drawn in print("a failed server", &mut app, (80, 24)) {
-            let failed =
-                "     files                       needs nothing · × failed: spawn failed: no
-                                 such file or directory";
+            let failed = "   files                       needs nothing · × failed: spawn failed: no
+                               such file or directory";
             assert_holds(&drawn, failed, "a failed server");
         }
         for drawn in print("a long name, a failed server", &mut app, (130, 50)) {
-            let long = "     GITHUB_PERSONAL_ACCESS_TOKEN_FOR_CI
-                                 set · last given 01:00";
+            let long = "   GITHUB_PERSONAL_ACCESS_TOKEN_FOR_CI
+                               set · last given 01:00";
             assert_holds(&drawn, long, "a long name");
-            let failed = "     files                       \
+            let failed = "   files                       \
                           needs nothing · × failed: spawn failed: no such file or directory";
             assert!(has(&drawn, failed), "{}", drawn.join("\n"));
         }
@@ -381,15 +380,15 @@ mod the_settings_screens_as_drawn {
         let mut app = on_settings();
         select(&mut app, &Line::Mac(Setting::Sidebar));
         for drawn in print("loading", &mut app, (80, 24)) {
-            assert!(has(&drawn, "     Loading the projects…"), "{drawn:?}");
+            assert!(has(&drawn, "   Loading the projects…"), "{drawn:?}");
         }
         app.update(Msg::Projects(Ok(Vec::new())));
         for drawn in print("no project linked", &mut app, (80, 24)) {
-            assert!(has(&drawn, "     No project linked yet."), "{drawn:?}");
+            assert!(has(&drawn, "   No project linked yet."), "{drawn:?}");
         }
         app.update(Msg::Projects(Err("no factory `acme`".into())));
         for drawn in print("can't list", &mut app, (80, 24)) {
-            let row = "     × can't list them: no factory `acme`";
+            let row = "   × can't list them: no factory `acme`";
             assert!(has(&drawn, row), "{drawn:?}");
         }
     }

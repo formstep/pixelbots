@@ -28,7 +28,7 @@ pub(super) fn sized(app: &mut App, width: u16, height: u16) -> String {
 
 /// Whether `drawn` has a row that is `wanted` after the page's margin.
 fn has_row(drawn: &str, wanted: &str) -> bool {
-    drawn.lines().any(|r| r.strip_prefix("   ") == Some(wanted))
+    drawn.lines().any(|r| r.strip_prefix(" ") == Some(wanted))
 }
 
 /// A factory with a project and nothing Settings can change: This Mac's
@@ -76,7 +76,7 @@ pub(in crate::tui::view) fn idle_servers() -> App {
 /// The page `app` shows, row by row as text without the selection's mark,
 /// and the rows of it on screen.
 fn page_text(app: &App) -> (Vec<String>, std::ops::Range<usize>) {
-    let room = super::inner(crate::tui::view::body(app));
+    let room = crate::tui::view::body(app);
     let (page, top) = super::shown(app, &Theme::plain(), super::size(room));
     let rows = page.rows.iter().map(|row| {
         let text = row.line.to_string().replace('›', " ");
@@ -218,8 +218,8 @@ fn nothing_acts_on_a_line_read_past_and_the_footer_says_only_how_to_move() {
 }
 
 /// Spec §17.2's one layout: headings, sentences, names and what's said of
-/// a line start at column 5, the selected line's mark at 3, and values at
-/// 33, beside a name or under it.
+/// a line start at column 3, the selected line's mark at 1, and values at
+/// 31, beside a name or under it.
 #[test]
 fn every_part_starts_at_the_text_edge_and_every_value_in_one_column() {
     let mut app = on_factory();
@@ -260,19 +260,19 @@ fn laid_out(row: &str) -> Result<(), String> {
         return Ok(());
     };
     match first {
-        5 | 33 => {}
-        3 if chars[3] == '›' && chars.get(5).is_some_and(|c| *c != ' ') => {}
+        3 | 31 => {}
+        1 if chars[1] == '›' && chars.get(3).is_some_and(|c| *c != ' ') => {}
         at => return Err(format!("starts at {at}")),
     }
     let after = chars[first..]
         .windows(2)
         .position(|w| w == [' ', ' '])
         .map(|at| at + first);
-    if first == 5 || first == 3 {
-        let text = first + 2 * usize::from(first == 3);
+    if first == 3 || first == 1 {
+        let text = first + 2 * usize::from(first == 1);
         if let Some(gap) = after.filter(|at| *at > text) {
             let value = (gap..chars.len()).find(|at| chars[*at] != ' ');
-            if value != Some(33) {
+            if value != Some(31) {
                 return Err(format!("a value at {value:?}"));
             }
         }
@@ -285,7 +285,7 @@ fn the_settings_screen_lists_this_macs_display() {
     let mut app = on_settings();
     let text = screen(&app, 80, 24);
     assert!(
-        text.starts_with("  forge   chat  board  files  runs  settings"),
+        text.starts_with("   forge   chat  board  files  runs  settings"),
         "a tab after runs: {text}"
     );
     assert!(has_row(&text, "  This Mac"), "{text}");
@@ -308,28 +308,28 @@ fn the_settings_screen_lists_this_macs_display() {
         "the runs always show them"
     );
     assert!(!text.contains("tui.toml"), "where it's kept is a detail");
-    // At 60 columns the five tabs fit 2 apart beside what waits on
+    // At 62 columns the five tabs fit 2 apart beside what waits on
     // you; narrower, they close up so that it still fits.
     for (focus, width, tabs) in [
         (
             Focus::Within,
-            60,
-            "  forge   chat  board  files  runs  settings   ◆ 0 waiting",
+            62,
+            "   forge   chat  board  files  runs  settings   ◆ 0 waiting",
         ),
         (
             Focus::Navigating,
-            60,
-            "  forge   chat  board  files  runs ‹settings›  ◆ 0 waiting",
+            62,
+            "   forge   chat  board  files  runs ‹settings›  ◆ 0 waiting",
         ),
         (
             Focus::Within,
-            58,
-            "  forge   chat board files runs settings     ◆ 0 waiting",
+            60,
+            "   forge   chat board files runs settings     ◆ 0 waiting",
         ),
         (
             Focus::Navigating,
-            58,
-            "  forge   chat board files runs‹settings›    ◆ 0 waiting",
+            60,
+            "   forge   chat board files runs‹settings›    ◆ 0 waiting",
         ),
     ] {
         app.focus = focus;
@@ -487,7 +487,8 @@ fn settings_shows_the_factorys_settings_in_words_and_where_they_are_changed() {
     );
     assert!(
         words.contains(
-            "`forge project link <id> <folder>` in a terminal links one, or moves its folder."
+            "/link-project <folder> links one, named after its folder; `forge project link <id> \
+             <folder>` in a terminal moves it."
         ),
         "{text}"
     );
@@ -638,11 +639,11 @@ fn a_long_name_takes_its_own_row_and_its_value_the_next() {
     let rows: Vec<&str> = text.lines().collect();
     let at = rows
         .iter()
-        .position(|r| *r == format!("   › {name}"))
+        .position(|r| *r == format!(" › {name}"))
         .unwrap_or_else(|| panic!("{text}"));
     assert_eq!(
         rows[at + 1],
-        format!("{}not set here", " ".repeat(33)),
+        format!("{}not set here", " ".repeat(31)),
         "{text}"
     );
 }

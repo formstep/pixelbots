@@ -3,6 +3,7 @@
 //! place is kept by the message it's at, so rows that come above or below
 //! it move nothing on screen. What a message's own rows say is the chat's.
 
+use super::message::Block;
 use super::{HANG, Theme};
 use crate::tui::messages::{Older, Place, Spot};
 use crate::tui::view::rows::Row;
@@ -16,9 +17,12 @@ use ratatui::layout::Rect;
 const OLDER_ROOM: usize = 3;
 
 /// A message's rows among the chat's.
-struct Block {
+struct Placed {
     spot: Spot,
     start: usize,
+    /// Its first row after its head, which places are kept by: its head goes
+    /// once an older message of the same run is loaded above it.
+    words: usize,
     /// How many; none for a notice that another says already.
     rows: usize,
 }
@@ -26,7 +30,7 @@ struct Block {
 #[derive(Default)]
 pub(super) struct Flow {
     rows: Vec<Row>,
-    blocks: Vec<Block>,
+    blocks: Vec<Placed>,
     /// The first row with words about older messages.
     older_from: usize,
 }
@@ -85,15 +89,17 @@ impl Flow {
         self.rows.push(Row::blank());
     }
 
-    pub fn push(&mut self, spot: Option<Spot>, rows: Vec<Row>) {
+    pub fn push(&mut self, spot: Option<Spot>, block: Block) {
         if let Some(spot) = spot {
-            self.blocks.push(Block {
+            let start = self.rows.len();
+            self.blocks.push(Placed {
                 spot,
-                start: self.rows.len(),
-                rows: rows.len(),
+                start,
+                words: start + block.head,
+                rows: block.rows.len(),
             });
         }
-        self.rows.extend(rows);
+        self.rows.extend(block.rows);
     }
 
     /// The top row of a pane `height` rows tall at the newest message.
@@ -112,13 +118,13 @@ impl Flow {
             None => Some(0),
             Some(spot) => {
                 let block = self.blocks.iter().find(|b| b.spot == *spot);
-                block.map(|b| signed(b.start))
+                block.map(|b| signed(b.words))
             }
         };
         start.map_or(last, |start| start.saturating_add(*lines).min(last))
     }
 
-    fn drawn(&self) -> impl DoubleEndedIterator<Item = &Block> {
+    fn drawn(&self) -> impl DoubleEndedIterator<Item = &Placed> {
         self.blocks.iter().filter(|b| b.rows > 0)
     }
 
@@ -128,11 +134,25 @@ impl Flow {
         if top >= self.last(height) {
             return Place::Newest;
         }
-        let here = self.drawn().rfind(|b| signed(b.start) <= top);
+        self.at(top)
+    }
+
+    /// Whether there are rows below what a pane shows at `place`.
+    pub fn more_below(&self, place: &Place, height: usize) -> bool {
+        self.top(place, height) < self.last(height)
+    }
+
+    /// `place` by the message on top, even at the newest.
+    pub fn held(&self, place: &Place, height: usize) -> Place {
+        self.at(self.top(place, height))
+    }
+
+    fn at(&self, top: isize) -> Place {
+        let here = self.drawn().rfind(|b| signed(b.words) <= top);
         let block = here.or_else(|| self.drawn().next());
         Place::At {
             spot: block.map(|b| b.spot.clone()),
-            lines: top - block.map_or(0, |b| signed(b.start)),
+            lines: top - block.map_or(0, |b| signed(b.words)),
         }
     }
 
