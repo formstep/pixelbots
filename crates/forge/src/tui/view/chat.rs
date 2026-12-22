@@ -23,7 +23,7 @@ use super::text::{tail_cut, wrap};
 use super::words::{HANG, link};
 use super::{MARGIN, Theme};
 use crate::tui::app::App;
-use crate::tui::messages::Place;
+use crate::tui::messages::{Place, Spot};
 use crate::tui::panes::sidebar_width;
 use crate::tui::spots::{Pane, Target};
 use flow::Flow;
@@ -32,13 +32,14 @@ use forge::columns::wide;
 use forge::text::clean;
 pub(in crate::tui) use laid::Laid;
 use message::message_rows;
+pub(super) use message::written;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::text::{Line, Span};
 
 /// The widest a line of a message gets, so it reads in one sweep on a wide
 /// terminal.
-const MEASURE: u16 = 100;
+pub(super) const MEASURE: u16 = 100;
 
 /// The sidebar, the divider and the open channel, side by side in `area`.
 pub(super) fn panes(app: &App, area: Rect) -> [Rect; 3] {
@@ -72,6 +73,26 @@ pub(in crate::tui) fn scrolled(app: &App, area: Rect, by: isize) -> Scrolled {
 pub(in crate::tui) fn held(app: &App, area: Rect) -> Place {
     let (flow, height) = flow_in(app, area);
     flow.held(app.chat_place(), height)
+}
+
+/// The place with `spot`'s message at the top of the chat, or the place now
+/// if it isn't in it.
+pub(in crate::tui) fn place_of(app: &App, area: Rect, spot: &Spot) -> Place {
+    let (flow, height) = flow_in(app, area);
+    let place = flow.place_at(spot, height);
+    place.unwrap_or_else(|| app.place.clone())
+}
+
+/// The place with the first row of what's loaded at the top of the chat.
+pub(in crate::tui) fn first_place(app: &App, area: Rect) -> Place {
+    let (flow, height) = flow_in(app, area);
+    flow.first(height)
+}
+
+/// Whether the chat has more rows than it shows.
+pub(in crate::tui) fn scrolls(app: &App, area: Rect) -> bool {
+    let (flow, height) = flow_in(app, area);
+    flow.scrolls(height)
 }
 
 /// The chat's place without blank rows above its first one, if it has any.
@@ -318,6 +339,7 @@ fn channel(frame: &mut Frame<'_>, app: &App, t: &Theme, main: Rect) -> Channel {
     paint_targets(frame, &app.spots, part, shown);
     note_links(app, t, part, shown);
     paint_targets(frame, &app.spots, card_area, &asked);
+    note_links(app, t, card_area, &asked);
     if let Some(at) = cursor {
         at.put(frame, card_area);
     }
@@ -344,9 +366,9 @@ fn channel(frame: &mut Frame<'_>, app: &App, t: &Theme, main: Rect) -> Channel {
     }
 }
 
-/// Note where the links to cards are in the messages' rows `shown` in
-/// `area`: a click on one opens its card.
-fn note_links(app: &App, t: &Theme, area: Rect, shown: &[Row]) {
+/// Note where the links to cards are in the rows `shown` in `area`: a click
+/// on one opens its card.
+pub(super) fn note_links(app: &App, t: &Theme, area: Rect, shown: &[Row]) {
     for (y, row) in (area.y..area.bottom()).zip(shown) {
         let mut x = area.x;
         for span in &row.line.spans {

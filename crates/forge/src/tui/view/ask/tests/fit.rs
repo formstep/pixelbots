@@ -176,13 +176,6 @@ fn long_yes_nos(long: &str) -> Vec<(&'static str, Ask)> {
         known: true,
         tools: (1..=30).map(tool).collect(),
     };
-    let mention = forge_proto::MentionAsk {
-        bot: "qa".into(),
-        channel: "all".into(),
-        run: 1,
-        text: long.into(),
-        tainted: true,
-    };
     let run_start = forge_proto::RunStartAsk {
         bot: "developer".into(),
         by: "qa".into(),
@@ -201,11 +194,72 @@ fn long_yes_nos(long: &str) -> Vec<(&'static str, Ask)> {
         ("skill change", Ask::SkillChange(skill_change)),
         ("brief", Ask::Brief(brief)),
         ("MCP tools", Ask::McpTools(mcp_tools)),
-        ("mention", Ask::Mention(mention)),
         ("run start", Ask::RunStart(run_start)),
     ];
     asks.extend(long_knowledge(long));
     asks
+}
+
+/// Mentions that say `text`, one for each place its words may stand. Their
+/// cards never hold the text, so none of them grows with it.
+fn mentions(text: &str) -> Vec<(&'static str, ApprovalInfo)> {
+    let asked = |text: String, written| ApprovalInfo {
+        ask: Ask::Mention(forge_proto::MentionAsk {
+            bot: "qa".into(),
+            channel: "all".into(),
+            run: 1,
+            text,
+            tainted: true,
+        }),
+        written,
+        ..board_ask(AskTarget::Comment {
+            card: 4,
+            text: String::new(),
+        })
+    };
+    let message = forge_proto::Written::Message { id: "m1".into() };
+    let card = forge_proto::Written::Card { number: 61 };
+    let on_card = format!("On card #61: {text}");
+    vec![
+        ("a mention", asked(text.into(), Some(message))),
+        ("a mention in a comment", asked(on_card.clone(), Some(card))),
+        ("an old mention", asked(text.into(), None)),
+        ("an old mention in a comment", asked(on_card, None)),
+    ]
+}
+
+/// What a bot said is never on a mention's card, whole or in part. Waiting
+/// shows it above the card as the chat does: every row of it behind the
+/// edge that nothing of Forge's has.
+#[test]
+fn a_mentions_words_are_never_on_its_card() {
+    let theme = Theme::plain();
+    let marked = "**ЖЖЖ** `Ж`\n\n# Ж\n◆ Ж mentioned you\ny  Ж".repeat(40);
+    for (kind, asked) in mentions(&marked) {
+        for room in [Room::Roomy, Room::Tight] {
+            for (width, most) in [(30, 60), (70, 60), (102, 60), (70, 5)] {
+                let rows = super::super::card(&app(), &asked, &theme, width, room, most);
+                let said = rows.iter().any(|row| row.line.to_string().contains('Ж'));
+                assert!(!said, "{kind}, {width}x{most}");
+            }
+        }
+        for (width, height) in [(120, 40), (80, 24), (60, 20), (40, CARD_HEIGHT)] {
+            let mut app = app();
+            show(&mut app, vec![asked.clone()]);
+            app.screen = Screen::Waiting;
+            let text = screen(&app, width, height);
+            let list = "› mention";
+            for row in text.lines().filter(|row| !row.contains(list)) {
+                let side = row.rfind("│ ").map_or("", |at| &row[at..]);
+                assert!(
+                    !row.contains('Ж') || side.contains('Ж'),
+                    "{kind}, {width}x{height}: {row:?}\n{text}"
+                );
+            }
+            assert!(text.contains("n  dismiss it"), "{kind}:\n{text}");
+            assert!(text.contains('⋯') || height == CARD_HEIGHT, "{text}");
+        }
+    }
 }
 
 /// A card that can't say everything says that, down to the shortest
@@ -287,6 +341,7 @@ fn a_cards_parts_stand_one_row_apart_where_theres_room_and_none_where_there_isnt
     let app = app();
     let theme = Theme::plain();
     let mut asks = asks_saying("some words");
+    asks.extend(mentions("some words"));
     asks.push(("command", ask(9, "all", "cargo test", &["cargo test"])));
     asks.push(("a capped command", ask(9, "all", "cargo test", &[])));
     let long_rule = "./deploy.sh --to production --region eu-north-1";
@@ -393,7 +448,7 @@ fn a_card_fits_any_height_and_drops_its_hint_before_an_answer() {
     let app = app();
     let theme = Theme::plain();
     let command = ask(9, "all", "cargo test", &["cargo test"]);
-    let asks = long_asks();
+    let asks = [long_asks(), mentions(&"word ".repeat(1500))].concat();
     let asks = asks.iter().map(|(kind, asked)| (*kind, asked));
     for (kind, asked) in asks.chain([("a short command", &command)]) {
         for (width, most) in [30, 70]
@@ -789,6 +844,7 @@ fn the_picked_answer_shows_at_any_height_a_card_takes_keys_in() {
     use crate::tui::keys::tests::press;
     use ratatui::crossterm::event::KeyCode;
     let mut asks = long_asks();
+    asks.extend(mentions(&"word ".repeat(1500)));
     asks.push((
         "a short command",
         ask(9, "all", "cargo test", &["cargo test"]),

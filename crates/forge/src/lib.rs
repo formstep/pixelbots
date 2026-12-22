@@ -11,6 +11,7 @@ pub mod client;
 pub mod columns;
 pub mod folders;
 pub mod glyphs;
+pub mod mentions;
 pub mod runs;
 pub mod setups;
 pub mod templates;

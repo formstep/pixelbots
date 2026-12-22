@@ -387,6 +387,7 @@ fn text_rows(a: &ArtifactInfo, text: &str, t: &Theme, width: usize) -> Vec<Row> 
     let words = Words {
         text: &text,
         links: Vec::new(),
+        you: Vec::new(),
         t,
         width: width.clamp(1, READABLE),
     };

@@ -10,6 +10,7 @@ use crate::tui::view::rows::{Row, paint};
 use crate::tui::view::text::whole_parts;
 use crate::tui::view::words::{MINE, bar};
 use forge::text::{clean, one_line};
+use forge_proto::Ask;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::text::Span;
@@ -89,7 +90,11 @@ fn placeholder(app: &App) -> String {
     }
     if let Some(ask) = app.card() {
         let whose = clean(&ask.requested_by);
-        return format!("Answer {whose}'s request above · esc to answer later");
+        let what = match &ask.ask {
+            Ask::Mention(_) => "mention",
+            _ => "request",
+        };
+        return format!("Answer {whose}'s {what} above · esc to answer later");
     }
     "Ask for something · @ a bot · / commands · ! shell".to_string()
 }

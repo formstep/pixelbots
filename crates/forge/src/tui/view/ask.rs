@@ -3,12 +3,15 @@
 //! yes-or-no asks. Every part wraps, and a card taller than its room says
 //! what it leaves out, so nothing of an ask is hidden without a word. What
 //! a bot, a server or a file says is in a box of its own, so none of it can
-//! pass for what Forge says.
+//! pass for what Forge says; a mention's message isn't on its card at all.
+
+mod mention;
 
 use super::Theme;
 use super::rows::Row;
 use super::text::{tail_cut, tilde_home, wrap_styled, wrap_whole};
 use crate::tui::app::App;
+use crate::tui::mentions::Stands;
 use crate::tui::spots::Broken;
 use forge::asks::{
     Act, Answer, Proposed, ProposedKind, given_words, trust_words, whole_text, write_words,
@@ -418,14 +421,7 @@ fn built<'t>(
         Ask::Permission(p) => permission(&mut card, app, a, p),
         Ask::Budget(b) => budget(&mut card, a, b),
         Ask::Trust(ask) => trust(&mut card, ask),
-        Ask::Mention(m) => {
-            let title = format!("{} mentioned you in {}", clean(&m.bot), place(&m.channel));
-            let why = format!("! {} had read content from outside", clean(&m.bot));
-            let why = m.tainted.then_some(why.as_str());
-            about(&mut card, &title, why);
-            card.quote(&m.text);
-            yes_no(&mut card, &[]);
-        }
+        Ask::Mention(m) => mention::mention(&mut card, m, Stands::of(a, m), a.created_at_ms),
         Ask::RunStart(r) => {
             let (bot, by) = (clean(&r.bot), clean(&r.by));
             let title = format!("{by} asks {bot} for work in {}", place(&r.channel));

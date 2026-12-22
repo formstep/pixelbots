@@ -3,10 +3,13 @@
 //! daemon's state, and the thin rules between the parts of a screen.
 
 use super::Theme;
+use super::text::{clock, tail_cut};
 use crate::tui::app::{App, Build, Connection, Focus, Screen};
 use crate::tui::keys::{Hint, goes_first, hints};
+use crate::tui::mentions::{Looking, Sought};
 use crate::tui::spots::Target;
 use forge::columns::wide;
+use forge::text::{clean, place as channel_name};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Position, Rect};
 use ratatui::style::{Color, Style};
@@ -199,15 +202,17 @@ pub(super) fn footer(frame: &mut Frame<'_>, app: &App, t: &Theme, rule: Rect, li
         Some(rows) => vec![("copied".into(), format!("{rows} lines").into())],
         None => hints(app),
     };
+    let note = app.looking().filter(|_| app.copied().is_none()).map(looks);
     let width = usize::from(line.width);
-    let all = hints_width(&hints.iter().collect::<Vec<_>>());
+    let needs = |hints: &[&Hint]| note.as_deref().map_or_else(|| hints_width(hints), wide);
+    let all = needs(&hints.iter().collect::<Vec<_>>());
     let room_beside = |state: &[Span<'_>]| {
         let state: usize = state.iter().map(Span::width).sum();
         width.saturating_sub(state + 2 * MARGIN + BETWEEN)
     };
     // Some keys can go before the state shrinks to a word; the rest can't.
     let unsaid: Vec<&Hint> = hints.iter().filter(|hint| !goes_first(hint)).collect();
-    let unsaid = hints_width(&unsaid);
+    let unsaid = needs(&unsaid);
     let needed = [
         (Words::Full, all),
         (Words::Short, unsaid),
@@ -220,12 +225,34 @@ pub(super) fn footer(frame: &mut Frame<'_>, app: &App, t: &Theme, rule: Rect, li
         .map_or_else(|| service(app, t, Words::Least), |(state, _)| state);
     let state_width: usize = state.iter().map(Span::width).sum();
     let mut spans = vec![Span::raw(" ".repeat(MARGIN))];
-    spans.extend(fit_hints(&hints, room_beside(&state), t));
+    let room = room_beside(&state);
+    match note {
+        Some(note) => spans.push(Span::styled(tail_cut(&note, room), t.text)),
+        None => spans.extend(fit_hints(&hints, room, t)),
+    }
     let used: usize = spans.iter().map(Span::width).sum();
     let gap = width.saturating_sub(used + state_width + MARGIN).max(1);
     spans.push(Span::raw(" ".repeat(gap)));
     spans.extend(state);
     frame.render_widget(Line::from(spans), line);
+}
+
+/// What's said, in the keys' place, of looking for a mention's message.
+fn looks(looking: Looking<'_>) -> String {
+    let message = |sought: &Sought| {
+        let bot = clean(&sought.bot);
+        format!("{bot}'s message of {}", clock(sought.at_ms))
+    };
+    match looking {
+        Looking::On(sought) => format!("looking for {}…", message(sought)),
+        Looking::Missing(sought) => {
+            format!(
+                "{} isn't in {}",
+                message(sought),
+                channel_name(&sought.channel)
+            )
+        }
+    }
 }
 
 /// How much the footer's state says.

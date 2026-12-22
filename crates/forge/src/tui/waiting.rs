@@ -3,8 +3,8 @@
 //! chat, `↑` above the sidebar's first channel, and holds the keys like a
 //! list: arrows pick an item, an ask is answered with the keys its card
 //! shows, an interrupted run is resumed (`r`) or discarded (`d`), one whose
-//! Claude Code doesn't start is stopped (`^c`), `o` opens where it arose and
-//! `esc` goes back to the chat.
+//! Claude Code doesn't start is stopped (`^c`), `o` opens where it arose, at a
+//! mention's message, and `esc` goes back to the chat.
 //!
 //! The selection is held by what it is, not by its place, so an item
 //! answered elsewhere never moves a key onto another one; the item that
@@ -179,8 +179,14 @@ impl App {
         }
     }
 
-    /// `o`: the channel the item arose in, in the chat.
+    /// `o`: a mention's message, or the channel anything else arose in, in
+    /// the chat.
     fn open_source(&mut self, item: Item) -> Vec<Effect> {
+        if let Item::Ask(id) = item
+            && matches!(self.asks.get(id).map(|a| &a.ask), Some(Ask::Mention(_)))
+        {
+            return self.show_mention(id);
+        }
         let channel = match item {
             Item::Ask(id) => self.asks.get(id).and_then(|a| a.channel.clone()),
             Item::Run(n) | Item::Starting(n) => self

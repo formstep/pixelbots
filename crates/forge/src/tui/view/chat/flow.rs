@@ -172,6 +172,32 @@ impl Flow {
         }
     }
 
+    /// The place with the first row of `spot`'s message on top, its head
+    /// too, or the newest where what's below it doesn't fill a pane; `None`
+    /// if it isn't here.
+    pub fn place_at(&self, spot: &Spot, height: usize) -> Option<Place> {
+        let block = self.blocks.iter().find(|b| b.spot == *spot)?;
+        let start = signed(block.start);
+        Some(if start >= self.last(height) {
+            Place::Newest
+        } else {
+            Place::At {
+                spot: Some(spot.clone()),
+                lines: start - signed(block.words),
+            }
+        })
+    }
+
+    /// The place with the very first row on top.
+    pub fn first(&self, height: usize) -> Place {
+        self.place(0, height)
+    }
+
+    /// Whether there are more rows than a pane shows.
+    pub fn scrolls(&self, height: usize) -> bool {
+        self.rows.len() > height
+    }
+
     /// The place without blank rows above the first one, if `place` has
     /// any.
     pub fn without_blanks(&self, place: &Place, height: usize) -> Option<Place> {

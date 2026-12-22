@@ -45,20 +45,27 @@ fn a_mention_shows_what_the_bot_said_without_escapes() {
         &mut app,
         vec![crate::tui::keys::asks::tests::mention_ask(8)],
     );
-    let text = screen(&app, 100, 30);
-    let flat = flat(&text);
-    for said in [
+    let card = [
         "developer mentioned you in #all",
-        "@you which format?",
-        "CSV or Excel",
+        "Its message of",
         "y seen",
         "n dismiss it",
-    ] {
-        assert!(flat.contains(said), "{said}:\n{text}");
+    ];
+    let text = screen(&app, 100, 30);
+    for said in card {
+        assert!(flat(&text).contains(said), "{said}:\n{text}");
+    }
+    // The chat has the message itself: its card doesn't say it again.
+    assert!(!text.contains("which format"), "{text}");
+
+    app.screen = Screen::Waiting;
+    let text = screen(&app, 100, 30);
+    for said in card {
+        assert!(flat(&text).contains(said), "{said}:\n{text}");
     }
     assert!(!text.contains('\u{1b}'), "no escapes reach the terminal");
     assert!(
-        flat.contains("@you which format? CSV or Excel"),
+        flat(&text).contains("@you which format? CSV or Excel"),
         "its lines are in order:\n{text}"
     );
 }

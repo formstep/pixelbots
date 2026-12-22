@@ -67,6 +67,7 @@ fn written(who: &Actor, text: &str, t: &Theme, wide: usize) -> Vec<Row> {
     let words = Words {
         text: &text,
         links: Vec::new(),
+        you: Vec::new(),
         t,
         width: wide.saturating_sub(usize::from(HANG)).max(1),
     };

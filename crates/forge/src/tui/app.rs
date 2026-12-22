@@ -360,6 +360,8 @@ pub struct App {
     pub(super) recalled: Option<i64>,
     /// Where the open chat is scrolled to.
     pub place: Place,
+    /// The mention's message that `o` looks for in it.
+    pub(super) sought: Option<super::mentions::Sought>,
     /// What the chats say, as last laid out.
     pub(super) laid: Laid,
     /// The text you're selecting with the mouse, or just did.
@@ -433,6 +435,7 @@ impl Default for App {
             composer: Composer::default(),
             recalled: None,
             place: Place::default(),
+            sought: None,
             last_seq: 0,
             asks: Asks::default(),
             waiting_at: super::waiting::Selection::default(),
@@ -712,7 +715,7 @@ impl App {
     /// Post the composer's text to the open channel.
     pub fn send(&mut self) -> Vec<Effect> {
         let text = self.composer.take().trim().to_string();
-        self.place = Place::Newest;
+        self.show_newest();
         vec![Effect::Request(Request::Post {
             channel: self.current.clone(),
             text,

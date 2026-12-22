@@ -1,20 +1,25 @@
 //! Waiting (spec §10.4, §17.2; mockup `Waiting`): the sidebar, then
 //! everything waiting on you, grouped by kind and oldest first in each
 //! group, with the selected item in full under the list: an ask's card with
-//! its answers, an interrupted run and what resuming does, or a run whose
-//! Claude Code doesn't start and where to look.
+//! its answers, a mention's under the message it's about, an interrupted run
+//! and what resuming does, or a run whose Claude Code doesn't start and where
+//! to look.
+
+mod mentioned;
 
 use super::ask::{Room, card};
-use super::chat::panes;
+use super::chat::{note_links, panes};
 use super::rows::{Row, paint, paint_targets};
 use super::sidebar::sidebar;
 use super::text::{cell, clock, tail_cut, wrap};
 use super::{MARGIN, Theme};
 use crate::tui::app::App;
+use crate::tui::mentions::mention;
 use crate::tui::spots::{List, Listed, Pane};
 use crate::tui::waiting::{Group, Item};
 use forge::columns::wide;
 use forge::text::{clean, place};
+use mentioned::mentioned;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
@@ -93,6 +98,7 @@ pub(super) fn waiting(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     rows.extend(full);
     rows.truncate(height);
     paint_targets(frame, &app.spots, inner, &rows);
+    note_links(app, t, inner, &rows);
 }
 
 /// A sentence of Forge's on the edge of text, wrapped in `width` columns.
@@ -179,7 +185,8 @@ fn line(app: &App, t: &Theme, group: Group, item: Item, picked: bool, width: u16
     }
 }
 
-/// The selected item in full: an ask's card, or an interrupted run.
+/// The selected item in full: an ask's card, under the message if it's a
+/// mention, or an interrupted run.
 fn detail(
     app: &App,
     t: &Theme,
@@ -189,10 +196,15 @@ fn detail(
     most: usize,
 ) -> Vec<Row> {
     match selected {
-        Some(Item::Ask(_)) => app
-            .card()
-            .map(|a| card(app, a, t, width, room, most))
-            .unwrap_or_default(),
+        Some(Item::Ask(_)) => {
+            let Some(a) = app.card() else {
+                return Vec::new();
+            };
+            match mention(a) {
+                Some((m, stands)) => mentioned(app, t, (a, m, stands), width, room, most),
+                None => card(app, a, t, width, room, most),
+            }
+        }
         Some(Item::Starting(n)) => {
             let Some(run) = app.runs.iter().find(|r| r.number == n) else {
                 return Vec::new();

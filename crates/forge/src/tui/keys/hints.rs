@@ -7,6 +7,7 @@ use crate::tui::app::{App, ComposerMode, Connection, Focus, RunsTab, Screen};
 use crate::tui::commands::Takes;
 use crate::tui::completion::What;
 use crate::tui::dialog::{Dialog, form};
+use crate::tui::mentions::{Stands, mention};
 use crate::tui::new_factory::{Field, Stage};
 use crate::tui::secrets::Item as SecretItem;
 use crate::tui::settings::Setting;
@@ -25,10 +26,14 @@ const FIRST_TO_GO: [&str; 5] = ["@", "/", "!", "alt+⏎", "↑"];
 /// leaves it out before the `esc` that closes the form.
 const NEXT: &str = "next";
 const TOP: &str = "top";
+/// What `pgup/pgdn` do under a mention's card, whose own keys stay.
+const SCROLL: &str = "scroll";
 
 /// Whether a narrow footer leaves the hint out first.
 pub fn goes_first((key, does): &Hint) -> bool {
-    FIRST_TO_GO.contains(&key.as_ref()) || key == "tab" && [NEXT, TOP].contains(&does.as_ref())
+    FIRST_TO_GO.contains(&key.as_ref())
+        || key == "tab" && [NEXT, TOP].contains(&does.as_ref())
+        || key == "pgup/pgdn" && does == SCROLL
 }
 
 /// A key and what it does, as the footer shows them.
@@ -53,10 +58,16 @@ pub fn hints(app: &App) -> Vec<Hint> {
                 _ => fixed(&[("↑/↓", "pick")]),
             };
             if let Some(card) = app.card() {
+                let mention = mention(card);
+                // What it's about is in the messages above it.
+                if mention.is_some() && crate::tui::view::chat_scrolls(app) {
+                    keys.extend(fixed(&[("pgup/pgdn", SCROLL)]));
+                }
                 if app.focus != Focus::Navigating {
                     keys.extend(giving(app, card.id));
                 }
                 keys.extend(answers(&card.ask));
+                keys.extend(mention.and_then(|(_, stands)| showing(stands)));
             }
             keys.extend(fixed(&[("esc", "later")]));
             keys
@@ -493,11 +504,29 @@ fn waiting(app: &App) -> Vec<Hint> {
         }
         _ => {}
     }
-    if app.waiting_selected().is_some() {
-        keys.extend(fixed(&[("o", "open where it arose")]));
+    let selected = app.waiting_selected();
+    let mention = match selected {
+        Some(Item::Ask(id)) => app.asks.get(id).and_then(mention),
+        _ => None,
+    };
+    match mention {
+        Some((_, stands)) => keys.extend(showing(stands)),
+        None if selected.is_some() => keys.extend(fixed(&[("o", "open where it arose")])),
+        None => {}
     }
     keys.extend(fixed(&[("esc", "back to the chat")]));
     keys
+}
+
+/// `o` on a mention: its message, or the card its comment is on. There's no
+/// such key where Forge doesn't know which that is.
+fn showing(stands: Stands<'_>) -> Option<Hint> {
+    let shows = match stands {
+        Stands::Message(_) => "its message",
+        Stands::OnCard(_) => "its card",
+        Stands::InChannel | Stands::Unknown => return None,
+    };
+    Some(("o".into(), shows.into()))
 }
 
 /// `⏎`, once you've picked an answer in ask `id`'s card: the card shows

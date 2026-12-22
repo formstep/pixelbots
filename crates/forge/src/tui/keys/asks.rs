@@ -10,7 +10,8 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent};
 impl App {
     /// An ask's card has the keys of its answers (see
     /// [`forge::asks::answers`]); arrows, or tab, pick one of them and
-    /// `⏎` gives it; esc puts it off (spec §8.4, mockup `QaChat`). A key
+    /// `⏎` gives it; `o` shows a mention's message; esc puts it off (spec
+    /// §8.4, mockup `QaChat`). A key
     /// held with ctrl or alt is none of them: `^y` and `alt+⏎` are for
     /// writing, and must answer nothing when an ask has the keys.
     pub(super) fn card_key(&mut self, key: KeyEvent, id: u64) -> Vec<Effect> {
@@ -35,7 +36,11 @@ impl App {
             return self.give(id, &ask, answer);
         }
         match key.code {
-            KeyCode::Esc => self.asks.put_off(id),
+            KeyCode::Esc => {
+                self.sought = None;
+                self.asks.put_off(id);
+            }
+            KeyCode::Char('o') => return self.show_mention(id),
             KeyCode::Down | KeyCode::Tab => self.pick_answer(id, &ask, 1),
             KeyCode::Up | KeyCode::BackTab => self.pick_answer(id, &ask, -1),
             _ => {}
@@ -74,6 +79,7 @@ impl App {
             self.note("an edited command can be allowed once (1) or denied (n)");
             return Vec::new();
         }
+        self.sought = None;
         self.asks.answer(id);
         vec![Effect::Request(Request::Resolve {
             id,
@@ -430,6 +436,14 @@ pub(crate) mod tests {
                 text: "@you which format?\nCSV or \u{1b}[2JExcel".into(),
             }),
             ..ask(id, "all", "", &[])
+        }
+    }
+
+    /// `ask` by a forged that says where its words stand.
+    pub(crate) fn written_as(ask: ApprovalInfo, written: forge_proto::Written) -> ApprovalInfo {
+        ApprovalInfo {
+            written: Some(written),
+            ..ask
         }
     }
 
