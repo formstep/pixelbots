@@ -3,6 +3,7 @@
 
 use super::super::*;
 use super::{run_as_a_bot, run_git};
+use std::path::PathBuf;
 
 /// A repository with a commit on `main`, and beside it a `bin` on the PATH
 /// given back, where `git-remote-x` is and one for each transport Forge

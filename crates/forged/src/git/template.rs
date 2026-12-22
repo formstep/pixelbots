@@ -16,7 +16,8 @@
 //! sizes checked before any file is ([`check_listing`]), then each file
 //! read whole.
 
-use super::{FORCED, Fed, GIT_TIMEOUT, MOST_SAID, command, git, git_most};
+use super::settings::FORCED;
+use super::{Fed, GIT_TIMEOUT, MOST_SAID, command, git, git_most};
 use crate::platform::process::{self, signal_group};
 use crate::platform::sandbox::walled;
 use forge_core::template::{Listed, MAX_FILE, Source, check_listing, check_text, check_toml};

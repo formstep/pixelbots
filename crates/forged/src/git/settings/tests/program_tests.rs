@@ -3,6 +3,7 @@
 
 use super::super::*;
 use super::{gits, run_as_a_bot, run_git};
+use std::path::PathBuf;
 
 /// A repository with a commit on `main`, and beside it a program that
 /// makes the file `ran` when it's started.
