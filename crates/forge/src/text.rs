@@ -26,6 +26,12 @@ pub fn one_line(s: &str) -> String {
     clean(s).replace('\n', "␊").replace('\t', "␉")
 }
 
+/// A commit's or another hash's first twelve characters, which tell it
+/// apart; all of one that isn't cut there between two characters.
+pub fn short(hash: &str) -> &str {
+    hash.get(..12).unwrap_or(hash)
+}
+
 /// `words` as a sentence names them all: `a`, `a and b`, `a, b and c`.
 pub fn all_of<W: AsRef<str>>(words: &[W]) -> String {
     let words: Vec<&str> = words.iter().map(AsRef::as_ref).collect();
@@ -238,6 +244,14 @@ pub fn quoted(word: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_hash_is_cut_at_twelve_characters_or_not_at_all() {
+        assert_eq!(super::short("0123456789abcdef"), "0123456789ab");
+        assert_eq!(super::short("a1c4e02"), "a1c4e02");
+        // Not a hash: its twelfth byte is inside an `é`.
+        assert_eq!(super::short("aééééééé"), "aééééééé");
+    }
+
     /// The client doesn't use forge-core, so its list is a copy.
     #[test]
     fn all_of_reads_as_a_sentence_does() {

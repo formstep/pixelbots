@@ -3,7 +3,7 @@
 //! One line a run, and a run with its steps and what to know before going
 //! on with it. Fetching runs and acting on them stays with the commands.
 
-use crate::text::{clean, place};
+use crate::text::{clean, place, short};
 use forge_proto::{RunDetail, RunStatus, RunSummary, StepStatus, WaitReason};
 
 /// One run on one line: number, status, bot, channel, tokens.
@@ -78,14 +78,14 @@ fn status(r: &RunSummary) -> String {
 /// A run, its steps, and what to know before going on with it: every step
 /// whose outcome is unknown is named (spec §20, 9).
 pub fn shown(d: &RunDetail) -> Vec<String> {
-    // A snapshot's id is a hash, and twelve characters of it tell it apart.
-    let snapshot: String = clean(&d.config_snapshot).chars().take(12).collect();
+    let snapshot = clean(&d.config_snapshot);
     let mut lines = vec![
         line(&d.run),
         format!(
-            "  authorization {} · mode {} · config {snapshot}",
+            "  authorization {} · mode {} · config {}",
             clean(&d.run.authorization),
             clean(&d.run.mode),
+            short(&snapshot)
         ),
     ];
     for s in &d.steps {

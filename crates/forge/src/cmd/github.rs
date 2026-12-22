@@ -3,6 +3,7 @@
 
 use clap::Subcommand;
 use forge::Client;
+use forge::text::clean;
 use forge_proto::{GithubConnectParams, GithubConnected, GithubDisconnectParams, method};
 use std::io::IsTerminal;
 
@@ -28,6 +29,16 @@ pub enum GithubCommand {
     },
 }
 
+/// What connecting a project came to.
+fn connected_line(done: &GithubConnected) -> String {
+    format!(
+        "✓ {} is connected to {} on GitHub (its default branch is {})",
+        clean(&done.project),
+        clean(&done.repo),
+        clean(&done.default_branch)
+    )
+}
+
 pub async fn github(
     client: &Client,
     factory: Option<String>,
@@ -47,12 +58,7 @@ pub async fn github(
                 token,
             };
             let done: GithubConnected = client.call(method::GITHUB_CONNECT, params).await?;
-            println!(
-                "✓ {} is connected to {} on GitHub (its default branch is {})",
-                done.project,
-                done.repo,
-                forge::text::clean(&done.default_branch)
-            );
+            println!("{}", connected_line(&done));
         }
         GithubCommand::Disconnect { yes } => {
             let question = "Forget the GitHub token and repositories on this Mac?";
@@ -70,4 +76,23 @@ pub async fn github(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A repository's and its branch's names are GitHub's to give.
+    #[test]
+    fn what_was_connected_is_printed_without_escapes() {
+        let done = GithubConnected {
+            project: "shop\u{1b}[2J".into(),
+            repo: "acme/sh\u{1b}]0;pwned\u{7}op".into(),
+            default_branch: "ma\u{1b}[31min".into(),
+        };
+        assert_eq!(
+            connected_line(&done),
+            "✓ shop is connected to acme/shop on GitHub (its default branch is main)"
+        );
+    }
 }

@@ -82,12 +82,15 @@ pub async fn status(client: &Client) -> anyhow::Result<()> {
     let s: DaemonStatus = client.call(method::DAEMON_STATUS, ()).await?;
     println!(
         "forged {} (pid {}) · protocol {} · {} active run(s)",
-        s.version, s.pid, s.protocol, s.active_runs
+        clean(&s.version),
+        s.pid,
+        s.protocol,
+        s.active_runs
     );
     if let Some(build) = launch::check_build(client).await {
         println!("{}", check_line(&build));
     }
-    println!("data {}", s.data_dir);
+    println!("data {}", clean(&s.data_dir));
     if s.factories.is_empty() {
         println!("no factory yet; create one with `forge factory init <folder>`");
     }
@@ -106,11 +109,16 @@ pub async fn me(client: &Client, handle: Option<String>, clear: bool) -> anyhow:
     } else {
         client.call(method::ME_GET, ()).await?
     };
-    match me.handle {
-        Some(h) => println!("you're @{h} on this Mac; bots mention you by @{h} or @you"),
-        None => println!("no handle yet; bots mention you by @you (set one: `forge me <handle>`)"),
-    }
+    println!("{}", me_line(me.handle.as_deref()));
     Ok(())
+}
+
+/// Your handle on this Mac, or how to set one.
+fn me_line(handle: Option<&str>) -> String {
+    match handle.map(clean) {
+        Some(h) => format!("you're @{h} on this Mac; bots mention you by @{h} or @you"),
+        None => "no handle yet; bots mention you by @you (set one: `forge me <handle>`)".into(),
+    }
 }
 
 pub async fn doctor(client: &Client) -> anyhow::Result<()> {
@@ -128,7 +136,7 @@ pub async fn doctor(client: &Client) -> anyhow::Result<()> {
 
 fn check_line(c: &Check) -> String {
     let glyph = forge::glyphs::check(c.status).glyph;
-    format!("{glyph} {:<22} {}", c.name, c.detail)
+    format!("{glyph} {:<22} {}", clean(&c.name), clean(&c.detail))
 }
 
 pub async fn factory(
@@ -178,7 +186,7 @@ pub async fn factory(
                     client.call(method::STARTER_ADD, params).await?;
                 println!(
                     "added {}.{}",
-                    added.bots.join(", "),
+                    clean(&added.bots.join(", ")),
                     forge::setups::waiting(&added.setups, "forge setup")
                 );
             }
@@ -208,10 +216,10 @@ pub async fn factory(
                 .call(method::FACTORY_VALIDATE, PathParams { path })
                 .await?;
             if r.ok {
-                println!("✓ {} is valid", r.factory.unwrap_or_default());
+                println!("✓ {} is valid", clean(&r.factory.unwrap_or_default()));
             } else {
                 for i in &r.issues {
-                    println!("× {}: {}", i.file, i.message);
+                    println!("{}", issue_line(i));
                 }
                 anyhow::bail!("{} problem(s)", r.issues.len());
             }
@@ -315,7 +323,7 @@ fn secret_line(s: &SecretInfo) -> String {
     let unset = if s.set { "" } else { " · not set here" };
     format!(
         "{mark} {}  {}{unset}{}",
-        s.name,
+        clean(&s.name),
         used.join("; "),
         when.unwrap_or_default()
     )
@@ -325,7 +333,8 @@ pub async fn daemon(command: DaemonCommand) -> anyhow::Result<()> {
     match command {
         DaemonCommand::Start => {
             let client = launch::connect().await?;
-            println!("forged {} is running", client.daemon.daemon_version);
+            let version = clean(&client.daemon.daemon_version);
+            println!("forged {version} is running");
         }
         DaemonCommand::Install => {
             launch::install()?;
@@ -347,20 +356,29 @@ pub async fn daemon(command: DaemonCommand) -> anyhow::Result<()> {
         DaemonCommand::Restart => {
             launch::stop()?;
             let client = launch::connect().await?;
-            println!("✓ forged {} restarted", client.daemon.daemon_version);
+            let version = clean(&client.daemon.daemon_version);
+            println!("✓ forged {version} restarted");
         }
     }
     Ok(())
 }
 
 fn factory_line(f: &FactorySummary) -> String {
+    let (id, path) = (clean(&f.id), clean(&f.path));
     match &f.problem {
         None => format!(
-            "✓ {} · {} · {} bots · {} channels · {}",
-            f.id, f.name, f.bots, f.channels, f.path
+            "✓ {id} · {} · {} bots · {} channels · {path}",
+            clean(&f.name),
+            f.bots,
+            f.channels
         ),
-        Some(why) => format!("× {} · degraded: {why} · {}", f.id, f.path),
+        Some(why) => format!("× {id} · degraded: {} · {path}", clean(why)),
     }
+}
+
+/// A problem in one of a factory's files.
+fn issue_line(i: &forge_proto::Issue) -> String {
+    format!("× {}: {}", clean(&i.file), clean(&i.message))
 }
 
 /// Print every issue of an invalid factory before failing.
@@ -373,7 +391,7 @@ fn registered(result: Result<FactorySummary, ClientError>) -> anyhow::Result<Fac
                 .and_then(|d| serde_json::from_value(d).ok())
                 .unwrap_or_default();
             for i in &issues {
-                eprintln!("× {}: {}", i.file, i.message);
+                eprintln!("{}", issue_line(i));
             }
             Err(e.into())
         }
@@ -409,6 +427,57 @@ mod tests {
             last_used_ms: None,
         };
         assert_eq!(secret_line(&s), "✓ STRIPE_TEST_KEY  qa: npm test");
+    }
+
+    /// What forged says of itself, of a factory and of its files' problems
+    /// may quote a file or a program's words.
+    #[test]
+    fn what_forged_says_is_printed_without_escapes() {
+        let odd = |word: &str| format!("{word}\u{1b}[2J");
+        let check = Check {
+            name: odd("claude"),
+            status: CheckStatus::Warn,
+            detail: odd("not on the PATH"),
+        };
+        assert_eq!(
+            check_line(&check),
+            "! claude                 not on the PATH"
+        );
+        let mut f = FactorySummary {
+            id: odd("acme"),
+            name: odd("Acme"),
+            path: odd("/factories/acme"),
+            state: forge_proto::FactoryState::Ok,
+            problem: None,
+            bots: 2,
+            channels: 1,
+        };
+        assert_eq!(
+            factory_line(&f),
+            "✓ acme · Acme · 2 bots · 1 channels · /factories/acme"
+        );
+        f.problem = Some(odd("forge.toml: unknown field"));
+        assert_eq!(
+            factory_line(&f),
+            "× acme · degraded: forge.toml: unknown field · /factories/acme"
+        );
+        let issue = forge_proto::Issue {
+            file: odd("bots/qa/bot.toml"),
+            message: odd("unknown field `x`"),
+        };
+        assert_eq!(issue_line(&issue), "× bots/qa/bot.toml: unknown field `x`");
+        assert_eq!(
+            me_line(Some(&odd("erik"))),
+            "you're @erik on this Mac; bots mention you by @erik or @you"
+        );
+        let secret = SecretInfo {
+            name: odd("STRIPE_TEST_KEY"),
+            set: false,
+            store: "file".into(),
+            used_by: Vec::new(),
+            last_used_ms: None,
+        };
+        assert_eq!(secret_line(&secret), "· STRIPE_TEST_KEY   · not set here");
     }
 
     /// Onur's install: the edit that repaired the factory waited, and
