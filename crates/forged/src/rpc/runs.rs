@@ -6,7 +6,7 @@ use crate::daemon::Daemon;
 use crate::rpc::stored;
 use forge_core::run::RunStatus;
 use forge_proto::{
-    EventQueryParams, EventRecord, RunDetail, RunListParams, RunParams, RunSummary, StepInfo, code,
+    EventQueryParams, EventRecord, RunDetail, RunListParams, RunParams, RunSummary, StepInfo,
 };
 use forge_store::runs::Run;
 use forge_store::{events, runs, steps};
@@ -58,13 +58,10 @@ pub async fn resume(daemon: &Arc<Daemon>, p: RunParams) -> Result<RunSummary, Fa
     let host = host(daemon, p.factory.as_deref())?;
     let run = find(&host, p.run).await?;
     if !matches!(run.status, RunStatus::Interrupted | RunStatus::Suspended) {
-        return Err(Failure::new(
-            code::CONFLICT,
-            format!(
-                "run #{} is {}; only interrupted or suspended runs can be resumed",
-                p.run, run.status
-            ),
-        ));
+        return Err(Failure::conflict(format!(
+            "run #{} is {}; only interrupted or suspended runs can be resumed",
+            p.run, run.status
+        )));
     }
     let id = run.id.clone();
     let queued = host
@@ -109,5 +106,5 @@ async fn find(host: &crate::host::FactoryHost, number: u64) -> Result<Run, Failu
     host.store
         .read(move |c| runs::by_number(c, n))
         .await?
-        .ok_or_else(|| Failure::new(code::NOT_FOUND, format!("there's no run #{number}")))
+        .ok_or_else(|| Failure::not_found(format!("there's no run #{number}")))
 }

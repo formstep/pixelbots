@@ -60,6 +60,11 @@ impl Failure {
         Self::new(code::CONFLICT, message)
     }
 
+    /// What the request names isn't there.
+    fn not_found(message: impl Into<String>) -> Self {
+        Self::new(code::NOT_FOUND, message)
+    }
+
     /// Forge failed at it.
     fn internal(message: impl Into<String>) -> Self {
         Self::new(code::INTERNAL, message)
@@ -237,7 +242,7 @@ fn wire(n: i64) -> u64 {
 /// The factory's config, or why it can't be used now.
 fn loaded(host: &FactoryHost) -> Result<Arc<Loaded>, Failure> {
     host.loaded()
-        .map_err(|why| Failure::new(code::CONFLICT, format!("the factory can't be used: {why}")))
+        .map_err(|why| Failure::conflict(format!("the factory can't be used: {why}")))
 }
 
 /// An event of `host`'s log as the wire carries it.
@@ -253,7 +258,7 @@ fn event_record(host: &FactoryHost, e: forge_store::events::Event) -> forge_prot
 }
 
 fn ok(value: impl Serialize) -> Reply {
-    serde_json::to_value(value).map_err(|e| Failure::new(code::INTERNAL, e.to_string()))
+    serde_json::to_value(value).map_err(|e| Failure::internal(e.to_string()))
 }
 
 /// Parse a method's params; absent params mean `{}`.
@@ -263,25 +268,23 @@ pub fn params<T: DeserializeOwned>(value: Value) -> Result<T, Failure> {
     } else {
         value
     };
-    serde_json::from_value(value).map_err(|e| Failure::new(code::INVALID_PARAMS, e.to_string()))
+    serde_json::from_value(value).map_err(|e| Failure::invalid(e.to_string()))
 }
 
 /// The factory a request is about: the one named, or the only one registered.
 pub fn host(daemon: &Daemon, factory: Option<&str>) -> Result<Arc<FactoryHost>, Failure> {
     if let Some(id) = factory {
-        return daemon.host(id).ok_or_else(|| {
-            Failure::new(code::NOT_FOUND, format!("no factory `{id}` is registered"))
-        });
+        return daemon
+            .host(id)
+            .ok_or_else(|| Failure::not_found(format!("no factory `{id}` is registered")));
     }
     let mut hosts = daemon.hosts();
     match hosts.len() {
         1 => Ok(hosts.remove(0)),
-        0 => Err(Failure::new(
-            code::NOT_FOUND,
+        0 => Err(Failure::not_found(
             "no factory is registered; run `forge factory init <folder>` or `forge factory register <folder>`",
         )),
-        _ => Err(Failure::new(
-            code::INVALID_PARAMS,
+        _ => Err(Failure::invalid(
             "several factories are registered; say which with --factory",
         )),
     }

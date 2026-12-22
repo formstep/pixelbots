@@ -10,7 +10,7 @@ use forge_core::authz::Authorization;
 use forge_core::config::ALL_CHANNEL;
 use forge_proto::{
     FactoryParams, WorkflowAttempt, WorkflowInfo, WorkflowRunInfo, WorkflowRunParams,
-    WorkflowRunsParams, WorkflowStartParams, code,
+    WorkflowRunsParams, WorkflowStartParams,
 };
 use forge_store::workflow_runs::{self, WorkflowRun};
 use forge_store::{StoreError, runs};
@@ -20,7 +20,7 @@ pub async fn start(daemon: &Daemon, p: WorkflowStartParams) -> Result<WorkflowRu
     admitting(daemon)?;
     let host = host(daemon, p.factory.as_deref())?;
     let slug = |what: &str, text: String| {
-        Slug::new(&text).map_err(|e| Failure::new(code::INVALID_PARAMS, format!("{what}: {e}")))
+        Slug::new(&text).map_err(|e| Failure::invalid(format!("{what}: {e}")))
     };
     let begin = Begin {
         workflow: slug("workflow", p.workflow)?,
@@ -36,7 +36,7 @@ pub async fn start(daemon: &Daemon, p: WorkflowStartParams) -> Result<WorkflowRu
     let run = workflows::start(daemon, &host, begin)
         .await
         .map_err(|e| match e {
-            StartError::Refused(why) => Failure::new(code::CONFLICT, why),
+            StartError::Refused(why) => Failure::conflict(why),
             StartError::Store(e) => e.into(),
         })?;
     let id = run.id.clone();
@@ -49,7 +49,7 @@ pub fn list(daemon: &Daemon, p: &FactoryParams) -> Result<Vec<WorkflowInfo>, Fai
     let host = host(daemon, p.factory.as_deref())?;
     let loaded = host
         .loaded()
-        .map_err(|e| Failure::new(code::CONFLICT, format!("the factory can't be read: {e}")))?;
+        .map_err(|e| Failure::conflict(format!("the factory can't be read: {e}")))?;
     let all = loaded.factory.workflows.values();
     Ok(all
         .map(|w| WorkflowInfo {

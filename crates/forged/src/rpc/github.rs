@@ -11,10 +11,10 @@ use crate::host::FactoryHost;
 use crate::local::Project;
 use forge_core::github::Repo;
 use forge_core::redact::MIN_LITERAL;
-use forge_proto::{GithubConnectParams, GithubConnected, GithubDisconnectParams, code};
+use forge_proto::{GithubConnectParams, GithubConnected, GithubDisconnectParams};
 
 fn refused(e: impl std::fmt::Display) -> Failure {
-    Failure::new(code::INVALID_PARAMS, e.to_string())
+    Failure::invalid(e.to_string())
 }
 
 /// Where GitHub is for this daemon.
@@ -39,10 +39,9 @@ fn project(host: &FactoryHost, named: Option<&str>) -> Result<Project, Failure> 
     };
     found.ok_or_else(|| {
         let which = named.map_or("a project".into(), |n| format!("the project `{n}`"));
-        Failure::new(
-            code::NOT_FOUND,
-            format!("{which} isn't linked on this Mac; link it with `forge project link`"),
-        )
+        Failure::not_found(format!(
+            "{which} isn't linked on this Mac; link it with `forge project link`"
+        ))
     })
 }
 

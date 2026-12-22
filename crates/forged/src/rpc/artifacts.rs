@@ -29,7 +29,7 @@ pub async fn list(daemon: &Daemon, p: ArtifactListParams) -> Result<Vec<Artifact
     let root = host.path.clone();
     let mut found = tokio::task::spawn_blocking(move || files::scan(&root))
         .await
-        .map_err(|e| Failure::new(code::INTERNAL, format!("the factory can't be read: {e}")))?;
+        .map_err(|e| Failure::internal(format!("the factory can't be read: {e}")))?;
     for f in &mut found {
         f.title = secrets.redact(&f.title).into_owned();
     }
@@ -54,23 +54,20 @@ pub async fn get(daemon: &Daemon, p: ArtifactParams) -> Result<ArtifactDetail, F
         .read(move |c| made_by(c, artifacts::get(c, id)?.into_iter().collect()))
         .await?;
     let Some((a, run)) = found.into_iter().next() else {
-        return Err(Failure::new(
-            code::NOT_FOUND,
-            format!("there's no file {}", p.id),
-        ));
+        return Err(Failure::not_found(format!("there's no file {}", p.id)));
     };
     let Some(path) = a.repo_path.clone() else {
-        return Err(Failure::new(
-            code::NOT_FOUND,
-            format!("file {}'s text isn't kept on this Mac", p.id),
-        ));
+        return Err(Failure::not_found(format!(
+            "file {}'s text isn't kept on this Mac",
+            p.id
+        )));
     };
     let root = host.path.clone();
     let read = {
         let path = path.clone();
         tokio::task::spawn_blocking(move || files::read(&root, &path))
             .await
-            .map_err(|e| Failure::new(code::INTERNAL, format!("the file can't be read: {e}")))?
+            .map_err(|e| Failure::internal(format!("the file can't be read: {e}")))?
     };
     let text = read.map_err(|why| {
         let code = match why {
