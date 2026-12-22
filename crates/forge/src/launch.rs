@@ -9,7 +9,7 @@ pub use agent::{Agent, LABEL};
 
 use anyhow::Context;
 use forge::{Client, ClientError};
-use forge_proto::paths;
+use forge_proto::{Check, CheckStatus, DaemonStatus, method, paths};
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
@@ -62,6 +62,35 @@ pub async fn reconnect() -> anyhow::Result<Client> {
         return Ok(Client::connect(&paths::socket_path()).await?);
     }
     connect().await
+}
+
+/// What `forge doctor` and `/doctor` show: forged's own checks, then
+/// whether it's the build this forge would start.
+pub async fn doctor(client: &Client) -> Result<Vec<Check>, ClientError> {
+    let mut checks: Vec<Check> = client.call(method::DAEMON_DOCTOR, ()).await?;
+    checks.extend(check_build(client).await);
+    Ok(checks)
+}
+
+/// Whether the forged that answers `client` is another build than the one
+/// this forge would start, as a check that says what to do about it.
+pub async fn check_build(client: &Client) -> Option<Check> {
+    let status: DaemonStatus = client.call(method::DAEMON_STATUS, ()).await.ok()?;
+    let beside = forged_binary()?;
+    let another = move || forge::builds::another_runs(&status, &beside);
+    if !tokio::task::spawn_blocking(another).await.ok()? {
+        return None;
+    }
+    let how = if use_launchd() {
+        "`forge daemon install` starts this one's"
+    } else {
+        "`forge daemon restart` ends it, and the next `forge` starts this one's"
+    };
+    Some(Check {
+        name: "build".into(),
+        status: CheckStatus::Warn,
+        detail: format!("the forged that runs is another build than this forge: {how}"),
+    })
 }
 
 /// Start forged the platform's way.

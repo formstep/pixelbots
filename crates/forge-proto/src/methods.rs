@@ -244,6 +244,10 @@ pub struct DaemonStatus {
     pub socket: String,
     pub factories: Vec<FactorySummary>,
     pub active_runs: u32,
+    /// The file forged was started from, as it was then; `None` from one
+    /// that doesn't say yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub program: Option<crate::ProgramFile>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]

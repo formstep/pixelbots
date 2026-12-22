@@ -5,6 +5,7 @@
 
 pub mod asks;
 pub mod automations;
+pub mod builds;
 pub mod cards;
 pub mod client;
 pub mod columns;

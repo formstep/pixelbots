@@ -675,6 +675,12 @@ async fn stay_connected(
                         }) {
                             return;
                         }
+                        if let Some(c) = session.client()
+                            && let Some(build) = launch::check_build(&c).await
+                            && !send(Msg::AnotherBuild(build.detail))
+                        {
+                            return;
+                        }
                         while let Some(n) = notes.recv().await {
                             let msg = match n.method.as_str() {
                                 notify::EVENT => {

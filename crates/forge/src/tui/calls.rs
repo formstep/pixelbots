@@ -18,6 +18,7 @@ use super::messages::Page;
 use super::secrets::{SecretCall, SecretsMsg};
 use super::setups::{SetupCall, SetupMsg};
 use super::{Input, Session, shell_folder_from};
+use crate::launch;
 use forge::Client;
 use forge_proto::{
     ApprovalInfo, ApprovalListParams, ApprovalResolveParams, ArtifactDetail, ArtifactInfo,
@@ -177,7 +178,7 @@ async fn call(
         Request::Resume(n) => changed(&client.call(method::RUN_RESUME, run(n)).await?),
         Request::Cancel(n) => changed(&client.call(method::RUN_CANCEL, run(n)).await?),
         Request::Discard(n) => changed(&client.call(method::RUN_DISCARD, run(n)).await?),
-        Request::Doctor => Msg::Doctor(client.call(method::DAEMON_DOCTOR, ()).await?),
+        Request::Doctor => Msg::Doctor(launch::doctor(client).await?),
         Request::LoadLog(search) => {
             let events = log_page(client, factory, &search).await?;
             Msg::Log { search, events }

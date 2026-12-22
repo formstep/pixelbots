@@ -85,6 +85,9 @@ pub async fn status(client: &Client) -> anyhow::Result<()> {
         "forged {} (pid {}) · protocol {} · {} active run(s)",
         s.version, s.pid, s.protocol, s.active_runs
     );
+    if let Some(build) = launch::check_build(client).await {
+        println!("{}", check_line(&build));
+    }
     println!("data {}", s.data_dir);
     if s.factories.is_empty() {
         println!("no factory yet; create one with `forge factory init <folder>`");
@@ -112,17 +115,21 @@ pub async fn me(client: &Client, handle: Option<String>, clear: bool) -> anyhow:
 }
 
 pub async fn doctor(client: &Client) -> anyhow::Result<()> {
-    let checks: Vec<Check> = client.call(method::DAEMON_DOCTOR, ()).await?;
+    let checks = launch::doctor(client).await?;
     let mut failed = false;
     for c in &checks {
         failed |= c.status == CheckStatus::Fail;
-        let glyph = forge::glyphs::check(c.status).glyph;
-        println!("{glyph} {:<22} {}", c.name, c.detail);
+        println!("{}", check_line(c));
     }
     if failed {
         anyhow::bail!("some checks failed");
     }
     Ok(())
+}
+
+fn check_line(c: &Check) -> String {
+    let glyph = forge::glyphs::check(c.status).glyph;
+    format!("{glyph} {:<22} {}", c.name, c.detail)
 }
 
 pub async fn factory(

@@ -10,7 +10,9 @@ forge status
 `doctor` checks what Forge needs and says what to fix: that its data folder and socket are
 yours alone, that forged runs as a login item, what your login environment gives commands, that
 each factory loads, that Claude Code is installed and logged in, and that Google Chrome is
-there for the browser. It exits non-zero when a check fails. `/doctor` in the TUI shows the same.
+there for the browser. It also says when the forged that runs is another build than your
+`forge`, as after an upgrade until forged is restarted; the TUI's footer says so too. It exits
+non-zero when a check fails. `/doctor` in the TUI shows the same.
 `status` shows forged's version, its factories and how many runs are going.
 
 A factory that doesn't load says why in both. Check its folder for every problem at once, fix

@@ -89,6 +89,9 @@ pub struct Daemon {
     pub clock: Arc<dyn Clock>,
     pub ids: Arc<dyn IdGen>,
     pub started_at_ms: i64,
+    /// The file it was started from, as it was then: a build put in its
+    /// place since runs only once forged is restarted.
+    pub program: Option<forge_proto::ProgramFile>,
     pub run_slots: Arc<Semaphore>,
     factories: RwLock<BTreeMap<String, Arc<FactoryHost>>>,
     draining: AtomicBool,
@@ -141,6 +144,7 @@ impl Daemon {
         let clear = forge_mcp::Clear::new(move |text| secrets.redacted(text));
         let daemon = Arc::new(Self {
             started_at_ms: clock.now_ms(),
+            program: forge_proto::ProgramFile::at(&cfg.bridge).ok(),
             clock,
             ids: Arc::new(UuidV7),
             run_slots: Arc::new(Semaphore::new(GLOBAL_RUN_LIMIT)),

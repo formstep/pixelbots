@@ -42,6 +42,7 @@ pub enum Connection {
     Connected {
         daemon: String,
         factory: String,
+        build: Build,
     },
     /// forged went away; the runtime keeps trying.
     Lost,
@@ -51,6 +52,15 @@ pub enum Connection {
     /// forged answers, but won't serve a factory here, for this reason
     /// (several are registered and none was named, or the one named isn't).
     Refused(String),
+}
+
+/// Which build of forged answers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Build {
+    /// The one this forge would start, as far as is known.
+    This,
+    /// Another, such as the one that ran before an upgrade.
+    Another,
 }
 
 /// Something the runtime should do for the app.
@@ -204,6 +214,9 @@ pub enum Msg {
         factory: String,
     },
     Disconnected,
+    /// The forged connected to isn't the build this forge would start;
+    /// what to do about it, in words.
+    AnotherBuild(String),
     /// forged answers, but no factory is registered; where you are is what
     /// Forge suggests one from.
     NoFactory(Here),
@@ -462,6 +475,7 @@ impl App {
                 self.connection = Connection::Lost;
                 Vec::new()
             }
+            Msg::AnotherBuild(why) => self.another_build(&why),
             Msg::NoFactory(here) => self.no_factory(here),
             Msg::FactoryMade(made) => self.factory_made(made),
             Msg::Refused(why) => {
@@ -605,9 +619,24 @@ impl App {
         Vec::new()
     }
 
+    /// The footer says another build runs for as long as it does, and the
+    /// chat what to do about it, once.
+    fn another_build(&mut self, why: &str) -> Vec<Effect> {
+        if let Connection::Connected { build, .. } = &mut self.connection
+            && std::mem::replace(build, Build::Another) == Build::This
+        {
+            self.note(why);
+        }
+        Vec::new()
+    }
+
     /// forged answered: load everything that shows.
     fn connected(&mut self, daemon: String, factory: String) -> Vec<Effect> {
-        self.connection = Connection::Connected { daemon, factory };
+        self.connection = Connection::Connected {
+            daemon,
+            factory,
+            build: Build::This,
+        };
         self.close_new_factory();
         // Replies cut off by a restart end with the run's events; the asks
         // are loaded again, unanswered ones with cards.
