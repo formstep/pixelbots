@@ -4,7 +4,7 @@
 //! with the card's text, fenced where a bot wrote it, as every step's task.
 
 use crate::automations::project;
-use crate::harness::{Daemon, call, history, refusal};
+use crate::harness::{Daemon, asked, call, history, refusal, run_to_end};
 use crate::workflows::{get, tried, until, workflow};
 use forge::client::Client;
 use forge_core::board::{Column, Priority, Who};
@@ -104,10 +104,11 @@ async fn a_card_in_ready_starts_its_workflow() {
 /// comes into Ready again, and you can't make its bot's run its own.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_card_never_starts_beside_its_workflow_run() {
-    let d = Daemon::start_with([], |f| workflow(f, "waits", WAITS)).await;
+    let read = [FakeTurn::text("Read.")];
+    let d = Daemon::start_with(read, |f| workflow(f, "waits", WAITS)).await;
     let dir = project();
     d.link(dir.path()).await;
-    let client = d.client().await;
+    let (client, mut notes) = d.watcher().await;
     let card = card(&client, "Export orders as CSV").await;
     let started = move_to(&client, &card, "ready").await;
     until(&client, 1, WorkflowStatus::Paused).await;
@@ -118,6 +119,14 @@ async fn a_card_never_starts_beside_its_workflow_run() {
     let runs: Vec<forge_proto::WorkflowRunInfo> =
         call(&client, method::WORKFLOW_RUNS, json!({ "limit": 10 })).await;
     assert_eq!(runs.len(), 1);
+
+    // Named to its bot, it's only there to read.
+    run_to_end(&client, &mut notes, "@developer work on #1", "completed").await;
+    let given = asked(&d, 0);
+    assert!(given.contains("Card #1 is on project `app`"), "{given}");
+    assert!(given.contains("It's here to read"), "{given}");
+    let still = show(&client, card.number).await;
+    assert_eq!((still.column, still.run), (CardColumn::Ready, None));
 }
 
 /// The workflow a card names is the one it starts; with two for cards and
