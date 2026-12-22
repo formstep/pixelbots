@@ -1515,14 +1515,14 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   with `forge project link`"). Say if the factory's own board should open by name, or not be
   listed once a project is linked.
 
-- **Do budgets count cached input? No**, as you decided on 2026-12-22 (0f3c043). Claude Code reports input, cache writes and cache reads;
-  a run's `tokens_in` added all three, so budgets and `daily_tokens` counted re-read context,
-  which is most of a long run (card #1: 1.59M in, 18k out). The spec's data model keeps
-  `tokens_cached` apart from `tokens_in` but doesn't say which a budget counts. Now
-  cache reads are only in `tokens_cached`, and input, cache writes and output count against
-  budgets. In forge-dev's own Forge 63 of 126 runs went past 400,000 tokens as they were
-  counted before, and 6 would without cache reads. Left: a word on it in the spec, which is yours. Showing cached tokens
-  beside the others isn't built.
+- **Do budgets count cached input? No**, as you decided on 2026-12-22 (0f3c043). Claude Code
+  reports input, cache writes and cache reads; a run's `tokens_in` added all three, so budgets
+  and `daily_tokens` counted re-read context, which is most of a long run (card #1: 1.59M in,
+  18k out). The spec's data model keeps `tokens_cached` apart from `tokens_in` but doesn't say
+  which a budget counts. Now cache reads are only in `tokens_cached`, and input, cache writes
+  and output count against budgets. In forge-dev's own Forge 63 of 126 runs went past 400,000
+  tokens as they were counted before, and 6 would without cache reads. Left: a word on it in the
+  spec, which is yours. Showing cached tokens beside the others isn't built.
 
 - **Should the starter bots read the project without asking?** `forge factory init` writes bots
   with no `[permissions]`, so every new run asks before its first read (the newcomer trials:
