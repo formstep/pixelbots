@@ -3,6 +3,7 @@
 use super::Reply;
 use crate::daemon::Daemon;
 use forge_proto::{Check, CheckStatus, DaemonStatus, PROTOCOL_VERSION, RestartParams};
+use std::ffi::OsString;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::sync::Arc;
@@ -39,7 +40,7 @@ pub async fn doctor(daemon: &Daemon) -> Vec<Check> {
     let mut checks = vec![
         private("data folder", &daemon.cfg.data_dir, 0o700),
         private("socket", &daemon.cfg.socket, 0o600),
-        launchd(),
+        launchd(|name| std::env::var_os(name)),
         login_env(&*daemon.refresh_login_env().await),
     ];
     for host in daemon.hosts() {
@@ -133,12 +134,19 @@ fn private(name: &str, path: &Path, want: u32) -> Check {
     }
 }
 
-fn launchd() -> Check {
+/// Whether launchd keeps forged running, by its environment `var`.
+fn launchd(var: impl Fn(&str) -> Option<OsString>) -> Check {
     // launchd sets XPC_SERVICE_NAME to the job's label.
-    match std::env::var("XPC_SERVICE_NAME") {
-        Ok(label) if label.starts_with("local.forge") => {
+    let label = var("XPC_SERVICE_NAME").and_then(|label| label.into_string().ok());
+    match label {
+        Some(label) if label.starts_with("local.forge") => {
             ok("launchd", format!("running as {label}"))
         }
+        // The login item is another Forge's, which this one leaves alone.
+        _ if var("FORGE_NO_LAUNCHD").is_some() => ok(
+            "launchd",
+            "not used, as FORGE_NO_LAUNCHD says: `forge` starts forged when it isn't running",
+        ),
         _ if cfg!(target_os = "macos") => warn(
             "launchd",
             "forged wasn't started by launchd, so it won't restart by itself; `forge daemon install` sets that up",
@@ -179,6 +187,33 @@ mod tests {
     use super::*;
     use crate::DaemonConfig;
     use forge_proto::ProgramFile;
+
+    /// Your login item is another Forge's then: nothing here says to
+    /// install it.
+    #[test]
+    fn a_forged_kept_apart_from_launchd_isnt_told_to_be_a_login_item() {
+        let said = |set: &[(&str, &str)]| {
+            let var = |name: &str| set.iter().find(|(n, _)| *n == name).map(|(_, v)| v.into());
+            let check = launchd(var);
+            (check.status, check.detail)
+        };
+        let label = ("XPC_SERVICE_NAME", "local.forge.forged");
+        let terminal = ("XPC_SERVICE_NAME", "application.com.apple.Terminal.1");
+        let apart = ("FORGE_NO_LAUNCHD", "1");
+        for set in [&[apart][..], &[terminal, apart]] {
+            let (status, detail) = said(set);
+            assert_eq!(status, CheckStatus::Ok, "{detail}");
+            assert!(!detail.contains("daemon install"), "{detail}");
+        }
+        assert!(said(&[label]).1.contains("running as local.forge.forged"));
+        if cfg!(target_os = "macos") {
+            for set in [&[][..], &[terminal]] {
+                let (status, detail) = said(set);
+                assert_eq!(status, CheckStatus::Warn, "{detail}");
+                assert!(detail.contains("`forge daemon install`"), "{detail}");
+            }
+        }
+    }
 
     /// Built again while it runs, it's still the old one that answers.
     #[tokio::test]

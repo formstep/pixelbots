@@ -3,9 +3,10 @@
 use super::super::Theme;
 use super::super::tests::buffer;
 use super::{assert_holds, rows};
-use crate::tui::app::App;
+use crate::tui::app::{App, Msg};
 use crate::tui::board::form_tests::{adding, answer, assigning, editing, send};
-use crate::tui::keys::tests::{ctrl, press, type_text};
+use crate::tui::keys::tests::{ctrl, press, run, type_text};
+use forge_proto::RunStatus;
 use ratatui::crossterm::event::KeyCode;
 
 /// `app` drawn at `size` in color and without, printed too. Each has to
@@ -136,6 +137,23 @@ fn what_a_card_holds() {
 
          save #61 · nothing changed yet";
     drawn("a card's parts", &app, (60, 20), narrow);
+}
+
+/// Nothing else on the page names `alt+⏎`, so Forge's state shrinks before
+/// it goes.
+#[test]
+fn how_to_start_a_line_stays_while_a_bot_works() {
+    let mut app = editing();
+    app.update(Msg::Connected {
+        daemon: "0.1.0".into(),
+        factory: "acme".into(),
+    });
+    app.runs = vec![run(8, "all", RunStatus::Running)];
+    press(&mut app, KeyCode::Down);
+    let wide = "   ↑/↓ move   ⏎ next   alt+⏎ new line   esc close               ● Forge is on";
+    drawn("the description's keys", &app, (80, 24), wide);
+    let narrow = "   ↑/↓ move   ⏎ next   alt+⏎ new line   esc close    ● on";
+    drawn("the description's keys", &app, (60, 20), narrow);
 }
 
 /// A field shows up to four rows, or two where there's no room for those,

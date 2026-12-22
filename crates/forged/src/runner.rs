@@ -6,13 +6,14 @@
 //! given plus `CI=1`, a time limit and a cap on the output kept. Pipes and
 //! redirects are set up by Forge; `&&`, `||` and `;` follow the shell's
 //! rules. Stopping a command (time out, cancel) is SIGTERM to its groups,
-//! then SIGKILL five seconds later.
+//! then SIGKILL five seconds later to whoever is left in them, though the
+//! command itself has ended.
 //!
 //! Permission checks happen before this; redirect targets are checked here
 //! against the workspace like any other path.
 
 use crate::git::{self, Snapshot};
-use crate::platform::process::{self, signal_group};
+use crate::platform::process::{self, group_runs, signal_group};
 use crate::platform::sandbox::{Plants, Sandbox};
 use crate::workspace::{PathError, Workspace};
 use forge_core::command::{CommandLine, Op, RedirectKind, Segment};
@@ -586,7 +587,8 @@ fn exit(status: ExitStatus) -> Exit {
     }
 }
 
-/// SIGTERM the groups, wait up to the grace period, then SIGKILL them.
+/// SIGTERM the groups, wait up to the grace period until nobody runs in
+/// them, what the commands started and left too, then SIGKILL them.
 async fn stop(pgids: &[u32], children: &mut [Child]) {
     for pgid in pgids {
         let _ = signal_group(*pgid, Signal::SIGTERM);
@@ -594,6 +596,10 @@ async fn stop(pgids: &[u32], children: &mut [Child]) {
     let all = async {
         for c in children.iter_mut() {
             let _ = c.wait().await;
+        }
+        // Nobody tells when a process that isn't a child ends.
+        while pgids.iter().any(|pgid| group_runs(*pgid)) {
+            tokio::time::sleep(Duration::from_millis(20)).await;
         }
     };
     if timeout(KILL_GRACE, all).await.is_err() {

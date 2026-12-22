@@ -7,14 +7,21 @@ mod agent;
 mod log;
 pub mod running;
 
-pub use agent::{Agent, LABEL};
+pub use agent::LABEL;
 
-use anyhow::Context;
+use agent::Agent;
+
+use anyhow::{Context, bail};
 use forge::{Client, ClientError};
 use forge_proto::{Check, CheckStatus, DaemonStatus, method, paths};
+use std::ffi::OsStr;
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
+
+/// Set, it keeps a Forge apart from your login item: forge starts its forged
+/// in the background itself.
+const NO_LAUNCHD: &str = "FORGE_NO_LAUNCHD";
 
 /// How long forged gets to come up.
 const COMES_UP_WITHIN: Duration = Duration::from_secs(10);
@@ -110,6 +117,35 @@ pub fn stop() -> anyhow::Result<bool> {
     running::end()
 }
 
+/// Install forged as a login item, or again for the forged beside this
+/// forge. One that runs is stopped first.
+pub fn install() -> anyhow::Result<()> {
+    let agent = login_item(std::env::var_os(NO_LAUNCHD).as_deref())?;
+    if !agent.loaded() {
+        running::end()?;
+    }
+    agent.install()
+}
+
+/// Take the login item out, and stop its forged.
+pub fn uninstall() -> anyhow::Result<()> {
+    login_item(std::env::var_os(NO_LAUNCHD).as_deref())?.uninstall()
+}
+
+/// Your login item, to change it. There's one on a Mac, whatever this
+/// forge's home is, so a Forge kept apart with `FORGE_NO_LAUNCHD`, which
+/// `apart` is, isn't given it: it would have your Mac start the Forge kept
+/// apart in place of yours.
+fn login_item(apart: Option<&OsStr>) -> anyhow::Result<Agent> {
+    if apart.is_some() {
+        bail!(
+            "{NO_LAUNCHD} is set, so this Forge is kept apart from your login item, which is \
+             left as it is; `forge daemon start` and `forge daemon stop` are this one's"
+        );
+    }
+    Agent::of_this_mac()
+}
+
 /// Start forged the platform's way.
 pub fn start() -> anyhow::Result<()> {
     if use_launchd() {
@@ -119,7 +155,7 @@ pub fn start() -> anyhow::Result<()> {
 }
 
 pub fn use_launchd() -> bool {
-    cfg!(target_os = "macos") && std::env::var_os("FORGE_NO_LAUNCHD").is_none()
+    cfg!(target_os = "macos") && std::env::var_os(NO_LAUNCHD).is_none()
 }
 
 fn spawn_detached() -> anyhow::Result<()> {
@@ -153,4 +189,22 @@ fn forged_binary() -> Option<PathBuf> {
         .flat_map(|p| std::env::split_paths(&p).collect::<Vec<_>>())
         .map(|dir| dir.join("forged"))
         .find(|p| p.exists())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Installing or removing it would stop the forged you use and start
+    /// another in its place. This asks for the login item only: nothing
+    /// here may change it.
+    #[test]
+    fn a_forge_kept_apart_isnt_given_the_login_item() {
+        for set in ["1", ""] {
+            let refused = login_item(Some(OsStr::new(set))).err();
+            let why = refused.expect("refused").to_string();
+            assert!(why.starts_with("FORGE_NO_LAUNCHD is set"), "{why}");
+        }
+        assert_eq!(login_item(None).is_ok(), cfg!(target_os = "macos"));
+    }
 }
