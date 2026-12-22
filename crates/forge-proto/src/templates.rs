@@ -343,3 +343,265 @@ pub struct TemplateInfo {
     pub commit: String,
     pub files: u32,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{on_the_wire, read, refused};
+    use serde_json::json;
+
+    /// An install names the commit and digest you were shown: what is
+    /// written is what you saw, and none of it comes from the caller.
+    #[test]
+    fn a_template_is_installed_as_previewed_and_nothing_else_is_said() {
+        let preview: TemplatePreviewParams = read(json!({ "url": "https://x.test/t.git" }));
+        assert_eq!(
+            preview,
+            TemplatePreviewParams {
+                factory: None,
+                url: "https://x.test/t.git".into(),
+                folder: String::new(),
+                at: None,
+                narrowed: BTreeMap::new(),
+            }
+        );
+        let narrowed: BTreeMap<String, String> =
+            [("qa".to_string(), "read-only".to_string())].into();
+        on_the_wire(
+            &TemplateInstallParams {
+                factory: None,
+                url: "https://x.test/t.git".into(),
+                folder: "web".into(),
+                commit: "4f2a91c".into(),
+                digest: "sha256:ab".into(),
+                narrowed: narrowed.clone(),
+            },
+            &json!({
+                "factory": null, "url": "https://x.test/t.git", "folder": "web",
+                "commit": "4f2a91c", "digest": "sha256:ab", "narrowed": { "qa": "read-only" },
+            }),
+        );
+        refused::<TemplateInstallParams>(json!({ "url": "u", "commit": "c" }));
+        refused::<TemplateInstallParams>(json!({ "url": "u", "digest": "d" }));
+        for extra in ["files", "bots", "permissions", "grants", "force"] {
+            let mut install = json!({ "url": "u", "commit": "c", "digest": "d" });
+            install[extra] = json!(["x"]);
+            refused::<TemplateInstallParams>(install);
+            let mut preview = json!({ "url": "u" });
+            preview[extra] = json!(["x"]);
+            refused::<TemplatePreviewParams>(preview);
+        }
+        let update: TemplateUpdateParams = read(json!({ "name": "web" }));
+        assert_eq!(
+            (update.at, update.take, update.commit, update.digest),
+            (None, Vec::new(), None, None)
+        );
+        refused::<TemplateUpdateParams>(json!({ "name": "web", "files": ["x"] }));
+        on_the_wire(
+            &StarterAddParams {
+                factory: None,
+                bots: vec!["qa".into()],
+                narrowed,
+            },
+            &json!({ "factory": null, "bots": ["qa"], "narrowed": { "qa": "read-only" } }),
+        );
+        refused::<StarterAddParams>(json!({ "bots": ["qa"], "bot_toml": "x" }));
+        assert_eq!(
+            read::<StarterSuggestParams>(json!({})),
+            StarterSuggestParams::default()
+        );
+    }
+
+    #[test]
+    fn a_preview_lists_what_it_would_add_and_what_it_refuses() {
+        let preview = TemplatePreview {
+            name: "web".into(),
+            author: "acme".into(),
+            version: "1.2.0".into(),
+            description: "A web team.".into(),
+            url: "https://x.test/t.git".into(),
+            folder: "web".into(),
+            commit: "4f2a91c".into(),
+            digest: "sha256:ab".into(),
+            bots: vec![TemplateBot {
+                id: "qa".into(),
+                name: "QA".into(),
+                description: "Tests.".into(),
+                permissions: "standard".into(),
+                narrowed_from: None,
+                grants: vec!["network".into()],
+            }],
+            channels: vec!["web".into()],
+            skills: vec!["testing".into()],
+            automations: vec!["nightly".into()],
+            mcp: vec![TemplateMcp {
+                server: "github".into(),
+                in_factory: false,
+            }],
+            files: vec![TemplateFile {
+                path: "bots/qa/bot.toml".into(),
+                text: "id = \"qa\"".into(),
+            }],
+            refused: vec!["hooks/pre-commit".into()],
+        };
+        on_the_wire(
+            &preview,
+            &json!({
+                "name": "web", "author": "acme", "version": "1.2.0",
+                "description": "A web team.", "url": "https://x.test/t.git", "folder": "web",
+                "commit": "4f2a91c", "digest": "sha256:ab",
+                "bots": [{
+                    "id": "qa", "name": "QA", "description": "Tests.",
+                    "permissions": "standard", "grants": ["network"],
+                }],
+                "channels": ["web"], "skills": ["testing"], "automations": ["nightly"],
+                "mcp": [{ "server": "github", "in_factory": false }],
+                "files": [{ "path": "bots/qa/bot.toml", "text": "id = \"qa\"" }],
+                "refused": ["hooks/pre-commit"],
+            }),
+        );
+        let narrowed = TemplateBot {
+            narrowed_from: Some("full".into()),
+            ..preview.bots[0].clone()
+        };
+        let sent = serde_json::to_value(&narrowed).unwrap();
+        assert_eq!(sent["narrowed_from"], "full");
+        on_the_wire(
+            &TemplateInfo {
+                name: "web".into(),
+                url: "https://x.test/t.git".into(),
+                folder: "web".into(),
+                commit: "4f2a91c".into(),
+                files: 9,
+            },
+            &json!({
+                "name": "web", "url": "https://x.test/t.git", "folder": "web",
+                "commit": "4f2a91c", "files": 9,
+            }),
+        );
+        on_the_wire(
+            &TemplateInstalled {
+                name: "web".into(),
+                commit: "4f2a91c".into(),
+                files: vec!["bots/qa/bot.toml".into()],
+                switched_off: vec!["nightly".into()],
+                setups: Vec::new(),
+            },
+            &json!({
+                "name": "web", "commit": "4f2a91c", "files": ["bots/qa/bot.toml"],
+                "switched_off": ["nightly"],
+            }),
+        );
+    }
+
+    #[test]
+    fn an_update_says_who_changed_each_file_and_shows_only_what_differs() {
+        for (by, name) in [
+            (ChangedBy::Theirs, "theirs"),
+            (ChangedBy::Yours, "yours"),
+            (ChangedBy::Both, "both"),
+        ] {
+            on_the_wire(&by, &json!(name));
+        }
+        let update = TemplateUpdate {
+            name: "web".into(),
+            url: "https://x.test/t.git".into(),
+            folder: "web".into(),
+            from: "4f2a91c".into(),
+            to: "9d0e113".into(),
+            digest: "sha256:cd".into(),
+            files: vec![TemplateChange {
+                path: "skills/testing/SKILL.md".into(),
+                by: ChangedBy::Both,
+                taken: false,
+                base: Some("a".into()),
+                yours: Some("b".into()),
+                theirs: None,
+            }],
+            bots: vec![TemplateBotChange {
+                id: "qa".into(),
+                before: "standard".into(),
+                after: "full".into(),
+            }],
+            switched_off: Vec::new(),
+            setups: Vec::new(),
+            base_unread: None,
+            refused: Vec::new(),
+            applied: false,
+            written: Vec::new(),
+            removed: Vec::new(),
+        };
+        on_the_wire(
+            &update,
+            &json!({
+                "name": "web", "url": "https://x.test/t.git", "folder": "web", "from": "4f2a91c",
+                "to": "9d0e113", "digest": "sha256:cd",
+                "files": [{
+                    "path": "skills/testing/SKILL.md", "by": "both", "taken": false, "base": "a",
+                    "yours": "b",
+                }],
+                "bots": [{ "id": "qa", "before": "standard", "after": "full" }],
+                "switched_off": [], "refused": [], "applied": false,
+            }),
+        );
+        let applied = TemplateUpdate {
+            applied: true,
+            written: vec!["a".into()],
+            removed: vec!["b".into()],
+            setups: vec!["qa".into()],
+            base_unread: Some("it's gone".into()),
+            ..update
+        };
+        let sent = serde_json::to_value(&applied).unwrap();
+        assert_eq!(
+            (
+                &sent["written"],
+                &sent["removed"],
+                &sent["setups"],
+                &sent["base_unread"]
+            ),
+            (
+                &json!(["a"]),
+                &json!(["b"]),
+                &json!(["qa"]),
+                &json!("it's gone")
+            )
+        );
+    }
+
+    #[test]
+    fn a_starter_bot_comes_with_its_file_and_why_its_ticked() {
+        let bot = StarterBot {
+            id: "qa".into(),
+            name: "QA".into(),
+            job: "Tests what's built.".into(),
+            permissions: "standard".into(),
+            bot_toml: "id = \"qa\"".into(),
+            ticked: true,
+            why: Some("there's a tests folder".into()),
+            refused: Vec::new(),
+        };
+        let wire = json!({
+            "id": "qa", "name": "QA", "job": "Tests what's built.", "permissions": "standard",
+            "bot_toml": "id = \"qa\"", "ticked": true, "why": "there's a tests folder",
+        });
+        on_the_wire(&bot, &wire);
+        on_the_wire(
+            &StarterSuggestions {
+                folder: None,
+                found: None,
+                unread: None,
+                bots: vec![bot],
+            },
+            &json!({ "bots": [wire] }),
+        );
+        on_the_wire(
+            &StarterAdded {
+                bots: vec!["qa".into()],
+                files: vec!["bots/qa/bot.toml".into()],
+                setups: vec!["qa".into()],
+            },
+            &json!({ "bots": ["qa"], "files": ["bots/qa/bot.toml"], "setups": ["qa"] }),
+        );
+    }
+}

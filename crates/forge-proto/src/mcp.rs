@@ -137,3 +137,130 @@ pub struct McpToolAsked {
     /// Whether you OK'd another version of it.
     pub changed: bool,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{on_the_wire, read, refused};
+    use serde_json::json;
+
+    #[test]
+    fn a_server_says_how_its_reached_and_what_it_needs_from_you() {
+        on_the_wire(
+            &McpServerInfo {
+                id: "github".into(),
+                reach: "https://api.githubcopilot.com/mcp/".into(),
+                instances: "one".into(),
+                running: true,
+                tools: Some(12),
+                last_error: None,
+                connect: McpConnect::Values(vec!["GITHUB_TOKEN".into()]),
+                connected: false,
+            },
+            &json!({
+                "id": "github", "reach": "https://api.githubcopilot.com/mcp/",
+                "instances": "one", "running": true, "tools": 12, "last_error": null,
+                "connect": { "kind": "values", "names": ["GITHUB_TOKEN"] }, "connected": false,
+            }),
+        );
+        on_the_wire(
+            &McpToolInfo {
+                name: "create_issue".into(),
+                description: "Open an issue.".into(),
+                hash: "9f2c".into(),
+                offered: true,
+            },
+            &json!({
+                "name": "create_issue", "description": "Open an issue.", "hash": "9f2c",
+                "offered": true,
+            }),
+        );
+        on_the_wire(
+            &McpTestReport {
+                ok: false,
+                tools: 0,
+                took_ms: 1500,
+                error: Some("it didn't answer".into()),
+            },
+            &json!({ "ok": false, "tools": 0, "took_ms": 1500, "error": "it didn't answer" }),
+        );
+    }
+
+    /// A server is named by its id in the factory's files: where it is, and
+    /// what it runs, are never the caller's to say.
+    #[test]
+    fn a_server_is_named_and_given_values_never_an_address_or_a_command() {
+        on_the_wire(
+            &McpServerParams {
+                factory: None,
+                server: "github".into(),
+            },
+            &json!({ "factory": null, "server": "github" }),
+        );
+        let bare: McpConnectParams = read(json!({ "server": "github" }));
+        assert!(bare.values.is_empty());
+        on_the_wire(
+            &McpConnectParams {
+                factory: None,
+                server: "db".into(),
+                values: [("DB_KEY".to_string(), "k".to_string())].into(),
+            },
+            &json!({ "factory": null, "server": "db", "values": { "DB_KEY": "k" } }),
+        );
+        for extra in ["url", "command", "args", "env", "token"] {
+            let mut named = json!({ "server": "github" });
+            named[extra] = json!("x");
+            refused::<McpServerParams>(named.clone());
+            refused::<McpConnectParams>(named);
+        }
+        on_the_wire(
+            &McpConnectReply {
+                sign_in: Some("https://github.com/login/oauth".into()),
+            },
+            &json!({ "sign_in": "https://github.com/login/oauth" }),
+        );
+    }
+
+    #[test]
+    fn an_ask_for_tools_lists_each_with_its_schema() {
+        let ask = McpToolsAsk {
+            server: "github".into(),
+            reach: "npx -y github-mcp".into(),
+            settings: vec!["GITHUB_TOKEN".into()],
+            known: false,
+            tools: vec![McpToolAsked {
+                name: "create_issue".into(),
+                description: "Open an issue.".into(),
+                arguments: vec!["title".into(), "body".into()],
+                schema: "{}".into(),
+                changed: true,
+            }],
+        };
+        on_the_wire(
+            &ask,
+            &json!({
+                "server": "github", "reach": "npx -y github-mcp", "settings": ["GITHUB_TOKEN"],
+                "known": false,
+                "tools": [{
+                    "name": "create_issue", "description": "Open an issue.",
+                    "arguments": ["title", "body"], "schema": "{}", "changed": true,
+                }],
+            }),
+        );
+        assert!(!ask.server_only(), "it asks about a tool");
+        let new_server = McpToolsAsk {
+            tools: Vec::new(),
+            ..ask.clone()
+        };
+        assert!(new_server.server_only());
+        let known = McpToolsAsk {
+            known: true,
+            tools: Vec::new(),
+            ..ask
+        };
+        assert!(
+            !known.server_only(),
+            "a server you allowed asks about its tools"
+        );
+    }
+}

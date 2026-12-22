@@ -44,3 +44,40 @@ pub struct RestoreResult {
     /// What was there before the restore, saved so it can be undone.
     pub before: SnapshotInfo,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{on_the_wire, read};
+    use serde_json::json;
+
+    #[test]
+    fn a_snapshot_says_what_it_was_saved_before_and_whether_it_was_put_back() {
+        let snapshot = SnapshotInfo {
+            id: 3,
+            kind: SnapshotKind::ResetHard,
+            command: "git reset --hard HEAD~1".into(),
+            repo: "/Users/you/shop".into(),
+            branch: Some("main".into()),
+            git_ref: "refs/forge/snapshots/3".into(),
+            run: Some(152),
+            created_at_ms: 40,
+            restored: false,
+        };
+        let wire = json!({
+            "id": 3, "kind": "reset_hard", "command": "git reset --hard HEAD~1",
+            "repo": "/Users/you/shop", "branch": "main", "git_ref": "refs/forge/snapshots/3",
+            "run": 152, "created_at_ms": 40, "restored": false,
+        });
+        on_the_wire(&snapshot, &wire);
+        on_the_wire(
+            &RestoreResult {
+                restored: snapshot.clone(),
+                before: snapshot,
+            },
+            &json!({ "restored": wire, "before": wire }),
+        );
+        let listed: GitSnapshotsParams = read(json!({}));
+        assert_eq!((listed.factory, listed.limit), (None, 50));
+    }
+}
