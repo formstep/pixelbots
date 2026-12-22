@@ -778,7 +778,9 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   command that was cancelled or ran out of time could leave a process running, if the command
   itself ended at SIGTERM and what it had started ignored it and held no output. Forge now waits
   until nobody runs in the command's groups, and kills whoever does after five seconds. Card #84's
-  flaky test was this wait missing.
+  flaky test was this wait missing. The other flaky test (card #77, `f9e5c5b`) checks that a session's
+  token is refused once its run has ended. It waits now until the session is closed, and takes
+  either of the two refusals until then; anything but a refusal still fails it.
 - **A run whose Claude Code says nothing waits, built from card #81, for your review** (`a3881fa`
   and the commit after it; it changes how a session starts, `runs/claude.rs`, and the protocol,
   17). After a minute without a word the run is `waiting: start`, you're told in its channel and by
