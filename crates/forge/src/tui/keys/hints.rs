@@ -45,8 +45,10 @@ pub enum Goes {
 }
 
 /// When a narrow footer leaves the hint out.
-pub fn goes((key, does): &Hint) -> Goes {
+pub fn goes(app: &App, (key, does): &Hint) -> Goes {
     match (key.as_ref(), does.as_ref()) {
+        // Nothing else in a form names it, as the composer's does.
+        ("alt+⏎", _) if matches!(app.dialog, Some(Dialog::Form(_))) => Goes::Next,
         ("tab", NEXT | TOP) | ("o", ITS_MESSAGE | ITS_CARD) => Goes::First,
         ("pgup/pgdn", SCROLL) => Goes::Next,
         (key, _) if FIRST_TO_GO.contains(&key) => Goes::First,

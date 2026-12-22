@@ -78,11 +78,21 @@ impl App {
     }
 }
 
+/// Where a new card goes, after what's said of it: `in in progress` would
+/// stutter.
+fn going_to(to: CardColumn) -> String {
+    let name = column(to);
+    match to {
+        CardColumn::InProgress => format!(", {name}"),
+        _ => format!(" in {name}"),
+    }
+}
+
 impl CardForm {
     pub fn head(&self, app: &App) -> Head {
         match self {
             Self::New(to) => Head {
-                title: format!("New card in {}", column(*to)),
+                title: format!("New card{}", going_to(*to)),
                 under: match to {
                     CardColumn::Ready => "It starts once you give it to a bot.",
                     _ => NOT_READY,
@@ -146,7 +156,7 @@ impl CardForm {
     /// Its last line, with nothing missing in `fields`.
     pub fn last(&self, app: &App, fields: &[Field]) -> Last {
         match self {
-            Self::New(to) => Last::Does(format!("make the card in {}", column(*to))),
+            Self::New(to) => Last::Does(format!("make the card{}", going_to(*to))),
             Self::Assign(card) => {
                 let (number, who) = (card.number.to_string(), text(fields, 0));
                 match keeps(&number, &card.had, &who) {
