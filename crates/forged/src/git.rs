@@ -61,8 +61,11 @@ const MOST_SAID: u64 = 64 * 1024;
 /// snapshot saves. Every branch keeps a reflog, as git's default is: a
 /// branch moved by `branch -f`, a rebase or a fetch keeps its old commits
 /// in it; and no reflog entry expires (git's own default is 90 days, 30
-/// for a commit nothing else reaches), so `gc` never takes them. New
-/// settings go last: a bot's tests may name one by its number.
+/// for a commit nothing else reaches), so `gc` never takes them. An
+/// address `<name>::<rest>` of a transport Forge lets through is rewritten
+/// to one of a name it doesn't ([`REFUSED`]), wherever git takes it from:
+/// a remote, a submodule, `.gitmodules`. New settings go last: a bot's
+/// tests may name one by its number.
 const FORCED: &[(&str, &str)] = &[
     ("safe.bareRepository", "explicit"),
     ("core.fsmonitor", "false"),
@@ -85,27 +88,47 @@ const FORCED: &[(&str, &str)] = &[
     ("gc.reflogExpireUnreachable", "never"),
     // A checkout or reset goes into no repository a bot may have planted.
     ("submodule.recurse", "false"),
+    // One for each of `TRANSPORTS`.
+    ("url.refused-by-forge::.insteadOf", "https::"),
+    ("url.refused-by-forge::.insteadOf", "ssh::"),
+    ("url.refused-by-forge::.insteadOf", "http::"),
+    ("url.refused-by-forge::.insteadOf", "git::"),
 ];
+
+/// The transport an address is given where the one it names would start a
+/// program: none Forge lets through, so git says
+/// `transport 'refused-by-forge' not allowed` and starts nothing.
+const REFUSED: &str = "refused-by-forge";
 
 /// The config keys, named for a driver, a remote or refs, that Forge
 /// makes harmless when a config sets them: the programs of a diff, filter
-/// or merge driver or of the other end of a fetch or push, a remote's
-/// pruning, and how soon `gc` and `maintenance` expire reflog entries, for
+/// or merge driver or of the other end of a fetch or push, the program a
+/// remote names in place of a transport (`vcs`), a remote's pruning, and
+/// how soon `gc` and `maintenance` expire reflog entries, for
 /// all refs or those a pattern matches (`gc.<pattern>.reflogExpire`). git
 /// lists a key with its last part in lowercase.
-const DISARMED: &str = r"^((diff|filter|merge)\..+\.(command|textconv|clean|smudge|process|driver)|remote\..+\.(uploadpack|receivepack|prune|prunetags)|gc\.(.+\.)?(reflogexpire|reflogexpireunreachable)|hook\..+\.command)$";
+const DISARMED: &str = r"^((diff|filter|merge)\..+\.(command|textconv|clean|smudge|process|driver)|remote\..+\.(uploadpack|receivepack|prune|prunetags|vcs)|gc\.(.+\.)?(reflogexpire|reflogexpireunreachable)|hook\..+\.command)$";
 
 /// The transports git may use to reach another repository: the ones it
 /// speaks itself to a server. For any other name, in an address
 /// `<name>::<rest>` or `<name>://<rest>`, git starts a program
 /// `git-remote-<name>` from the `PATH`, which the command didn't name;
-/// `file` and `ext` are a repository on this Mac and a command.
+/// `file` and `ext` are a repository on this Mac and a command. It starts
+/// one for `<name>::<rest>` with one of these names too, or with none on
+/// the `PATH` the alias `remote-<name>` of a config: [`FORCED`] rewrites
+/// such an address, and [`rewritten_into`] says where a config's own
+/// rewrite would undo that.
 const TRANSPORTS: [&str; 4] = ["https", "ssh", "http", "git"];
 
 /// The config keys that say which transports git may use, for all
 /// (`protocol.allow`) or for one (`protocol.<name>.allow`). [`FORCED`]
 /// sets two of them, so a git that reads the config finds some.
 const TRANSPORT_KEYS: &str = r"^protocol\.(.+\.)?allow$";
+
+/// The config keys that rewrite an address: one that starts with the
+/// key's value starts with `<base>` instead (`url.<base>.insteadOf`, and
+/// for a push `pushInsteadOf`). A base may be empty.
+const REWRITE_KEYS: &str = r"^url\..*\.(insteadof|pushinsteadof)$";
 
 /// The environment for a bot's command: `env` without any `GIT_` variable
 /// it had, plus the forced settings (spec §8.6).
@@ -131,7 +154,18 @@ pub async fn safe_env(cwd: &Path, env: &[(String, String)], hooks: Hooks) -> Vec
     }
     let set = in_config(cwd, &reading).await;
     let transports = match &set {
-        Ok(set) => transports(set),
+        Ok(set) => {
+            for name in TRANSPORTS {
+                if let Some(key) = rewritten_into(set, name) {
+                    tracing::warn!(
+                        key,
+                        transport = name,
+                        "git's config rewrites an address into one git starts a program for: its transport isn't let through"
+                    );
+                }
+            }
+            transports(set)
+        }
         Err(why) => {
             let at = cwd.display();
             tracing::warn!(%at, error = %why, "git's config can't be read: no transport is let through");
@@ -139,7 +173,7 @@ pub async fn safe_env(cwd: &Path, env: &[(String, String)], hooks: Hooks) -> Vec
         }
     };
     for (key, _) in set.iter().flatten() {
-        if key.starts_with("protocol.") {
+        if key.starts_with("protocol.") || key.starts_with("url.") {
             continue;
         }
         // A hook a config names (`hook.<name>.command`) is a hook: it runs
@@ -167,11 +201,12 @@ pub async fn safe_env(cwd: &Path, env: &[(String, String)], hooks: Hooks) -> Vec
     out
 }
 
-/// What the config git would read in `cwd` sets of the keys [`DISARMED`]
-/// and [`TRANSPORT_KEYS`] cover, each with its value, in git's order: the
-/// last of a key is the one git goes by. Or why it can't be read.
+/// What the config git would read in `cwd` sets of the keys [`DISARMED`],
+/// [`TRANSPORT_KEYS`] and [`REWRITE_KEYS`] cover, each with its value, in
+/// git's order: the last of a key is the one git goes by. Or why it can't
+/// be read.
 async fn in_config(cwd: &Path, env: &[(String, String)]) -> Result<Vec<(String, String)>, String> {
-    let keys = format!("{DISARMED}|{TRANSPORT_KEYS}");
+    let keys = format!("{DISARMED}|{TRANSPORT_KEYS}|{REWRITE_KEYS}");
     let listed = git_raw(cwd, env, &["config", "--null", "--get-regexp", &keys]).await?;
     Ok(listed
         .split(|b| *b == 0)
@@ -189,21 +224,43 @@ async fn in_config(cwd: &Path, env: &[(String, String)]) -> Result<Vec<(String, 
 /// [`TRANSPORTS`] the config lets every git use, which is all of them
 /// unless it says otherwise. One it lets only a git you start yourself use
 /// (`user`) is left out: the variable can't say so, and a bot's isn't.
+/// So is one a rewrite of the config's could start a program for
+/// ([`rewritten_into`]).
 fn transports(set: &[(String, String)]) -> String {
     let said = |key: &str| set.iter().rev().find(|(k, _)| k == key).map(|(_, v)| v);
     let allowed = |name: &&str| {
         said(&format!("protocol.{name}.allow"))
             .or_else(|| said("protocol.allow"))
             .is_none_or(|policy| policy.eq_ignore_ascii_case("always"))
+            && rewritten_into(set, name).is_none()
     };
     let allowed: Vec<&str> = TRANSPORTS.into_iter().filter(allowed).collect();
     allowed.join(":")
 }
 
+/// The first key of `set` whose rewrite could turn an address into
+/// `<name>::<rest>`, for which git starts a program: its base starts with
+/// `<name>::`, or is the start of it, the rest following in the address
+/// (`url.ss.insteadOf = a/b` makes `a/bh::y` into `ssh::y`). git goes by
+/// the longest rewrite that fits an address and, of two as long, by the
+/// config's before Forge's own, so the transport is given up instead: an
+/// address people rewrite to (`git@github.com:`, `ssh://git@github.com/`)
+/// is neither.
+fn rewritten_into<'a>(set: &'a [(String, String)], name: &str) -> Option<&'a str> {
+    let program = format!("{name}::");
+    set.iter().map(|(key, _)| key.as_str()).find(|key| {
+        let base = key.strip_prefix("url.").and_then(|rest| {
+            rest.strip_suffix(".insteadof")
+                .or_else(|| rest.strip_suffix(".pushinsteadof"))
+        });
+        base.is_some_and(|base| program.starts_with(base) || base.starts_with(&program))
+    })
+}
+
 /// What makes one key harmless: filters and external diffs do nothing, a
 /// textconv shows the file as it is, a merge driver always conflicts, a
-/// remote's other end is git's own, a remote prunes only when told to, and
-/// reflog entries never expire. Not git's defaults (90 days, 30 for
+/// remote's other end is git's own and its program one git refuses, a
+/// remote prunes only when told to, and reflog entries never expire. Not git's defaults (90 days, 30 for
 /// commits the ref no longer reaches, never for `refs/stash`): a pattern
 /// may match the stash, and a config may keep entries longer.
 fn disarm(key: &str) -> Vec<(String, String)> {
@@ -224,6 +281,7 @@ fn disarm(key: &str) -> Vec<(String, String)> {
         "reflogexpire" | "reflogexpireunreachable" => vec![(key.to_string(), "never".into())],
         "uploadpack" => vec![(key.to_string(), "git-upload-pack".into())],
         "receivepack" => vec![(key.to_string(), "git-receive-pack".into())],
+        "vcs" => vec![(key.to_string(), REFUSED.into())],
         _ => vec![(key.to_string(), String::new())],
     }
 }
