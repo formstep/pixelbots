@@ -612,9 +612,11 @@ async fn a_run_tainted_elsewhere_closes_its_browser_at_once() {
     let runs = Runs::new();
     runs.ok("r1", &format!("goto {}", site.at("/two")), false)
         .await;
+    // The page says on this Mac when it has tried the outside.
     let later = format!(
-        "eval 'setTimeout(() => fetch(\"{}\").catch(() => {{}}), 1000); \"set\"'",
-        site.outside("/keep/later")
+        "eval 'setTimeout(() => fetch(\"{}\").catch(() => {{}}).then(() => fetch(\"{}\")), 1000); \"set\"'",
+        site.outside("/keep/later"),
+        site.at("/tried")
     );
     let set = runs.ok("r1", &later, false).await;
     assert!(
@@ -623,7 +625,7 @@ async fn a_run_tainted_elsewhere_closes_its_browser_at_once() {
         set.text
     );
     runs.browsers.taint("r1");
-    tokio::time::sleep(Duration::from_secs(2)).await;
+    until("the page's try", || site.served("/tried")).await;
     assert!(
         site.reached_outside().is_empty(),
         "{:?}",
