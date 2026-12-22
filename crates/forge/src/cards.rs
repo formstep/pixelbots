@@ -308,91 +308,10 @@ mod tests {
     use forge_proto::{CardPriority, CardRun};
     use serde_json::json;
 
-    /// [`card_spans`] read character by character, as forge-core reads a
-    /// message: what it must give.
-    fn card_spans_by_character(text: &str) -> Vec<(Range<usize>, u64)> {
-        let mut out = Vec::new();
-        let mut before: Option<char> = None;
-        let mut chars = text.char_indices().peekable();
-        while let Some((at, c)) = chars.next() {
-            let starts = c == '#' && before.is_none_or(|b| b.is_whitespace() || b == '(');
-            before = Some(c);
-            if !starts {
-                continue;
-            }
-            let mut end = at + 1;
-            while let Some((i, d)) = chars.peek().copied().filter(|(_, d)| d.is_ascii_digit()) {
-                end = i + d.len_utf8();
-                before = Some(d);
-                chars.next();
-            }
-            let digits = &text[at + 1..end];
-            let word_goes_on = chars
-                .peek()
-                .is_some_and(|(_, a)| a.is_alphanumeric() || "-_#".contains(*a));
-            if digits.is_empty()
-                || digits.len() > 12
-                || word_goes_on
-                || before_a_run_number(&text[..at])
-            {
-                continue;
-            }
-            if let Ok(n) = digits.parse::<u64>()
-                && n > 0
-            {
-                out.push((at..end, n));
-            }
-        }
-        out
-    }
-
-    /// Texts of the pieces that start, end or break a card's number, in a
-    /// fixed order that looks random.
+    /// What it finds in many texts is held against forge-core's answer in
+    /// forged's scenarios (`the_tui_links_the_cards_forged_reads`).
     #[test]
-    fn cards_are_found_as_if_read_character_by_character() {
-        const PIECES: [&str; 20] = [
-            "#",
-            "##",
-            "#0",
-            "#7",
-            "#62",
-            "#1234567890123",
-            "#000000000012",
-            " ",
-            "\n",
-            "(",
-            ")",
-            "run ",
-            "Runs ",
-            "runs",
-            "é",
-            "\u{3000}",
-            "-",
-            "_",
-            "a",
-            "9",
-        ];
-        let mut state: u32 = 7;
-        let mut next = |below: usize| {
-            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-            usize::try_from(state >> 16).expect("16 bits") % below
-        };
-        let mut found = 0;
-        for _ in 0..20_000 {
-            let text: String = (0..=next(12)).map(|_| PIECES[next(PIECES.len())]).collect();
-            let spans = card_spans(&text);
-            assert_eq!(spans, card_spans_by_character(&text), "{text:?}");
-            found += spans.len();
-        }
-        assert!(found > 2_000, "{found}");
-        for text in [
-            "page#62 #62abc #62-x #62_x #62# ##62 &#62; # 62 #all # #",
-            "run #5 Runs  #6 (run\n#7) overrun #8 run: #9 rerun #10 run#11",
-            "é #62, ünï #63\t#64\n#65!",
-            "x.#62 \"#63\" [#64] (#65)",
-        ] {
-            assert_eq!(card_spans(text), card_spans_by_character(text), "{text:?}");
-        }
+    fn a_card_is_found_where_it_stands() {
         assert_eq!(
             card_spans("é #62, (#7) #62"),
             [(3..6, 62), (9..11, 7), (13..16, 62)]

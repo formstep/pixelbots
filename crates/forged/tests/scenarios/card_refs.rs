@@ -91,9 +91,32 @@ async fn all_ended(notes: &mut UnboundedReceiver<Notification>, runs: &[RunSumma
 
 /// The TUI draws as a link exactly the cards forged gives a bot: its copy
 /// of the rule (it depends on forge-proto only) says what forge-core's
-/// does, on every case either refuses.
+/// does, on every case either refuses and on many texts of the pieces that
+/// start, end or break a card's number.
 #[test]
 fn the_tui_links_the_cards_forged_reads() {
+    const PIECES: [&str; 20] = [
+        "#",
+        "##",
+        "#0",
+        "#7",
+        "#62",
+        "#1234567890123",
+        "#000000000012",
+        " ",
+        "\n",
+        "(",
+        ")",
+        "run ",
+        "Runs ",
+        "runs",
+        "é",
+        "\u{3000}",
+        "-",
+        "_",
+        "a",
+        "9",
+    ];
     let texts = [
         "#62 then (#7), #61. and #62 again",
         "page#62 #62abc #62-x #62_x #62# ##62 &#62; # 62 #all # #",
@@ -103,13 +126,21 @@ fn the_tui_links_the_cards_forged_reads() {
         "#1 #2 #3 #4 #5 #6 #7",
         "x.#62 \"#63\" [#64] (#65)",
     ];
-    for text in texts {
-        let core: Vec<(std::ops::Range<usize>, u64)> = forge_core::chat::card_spans(text)
+    let mut next = forge_testkit::random::numbers(7);
+    let made = std::iter::repeat_with(|| {
+        let pieces = 1 + next(12);
+        (0..pieces).map(|_| PIECES[next(PIECES.len())]).collect()
+    });
+    let mut found = 0;
+    for text in texts.map(String::from).into_iter().chain(made.take(20_000)) {
+        let core: Vec<(std::ops::Range<usize>, u64)> = forge_core::chat::card_spans(&text)
             .into_iter()
             .map(|(at, n)| (at, u64::try_from(n).expect("positive")))
             .collect();
-        assert_eq!(forge::cards::card_spans(text), core, "{text:?}");
+        assert_eq!(forge::cards::card_spans(&text), core, "{text:?}");
+        found += core.len();
     }
+    assert!(found > 2_000, "{found}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

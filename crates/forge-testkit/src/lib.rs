@@ -1,13 +1,14 @@
 //! Test helpers shared by Forge's crates (spec §18).
 //!
 //! Today: factory fixtures, a fake GitHub ([`github`]), git as a test
-//! runs it ([`git`]) and the user guide's examples ([`guide`]). Next: git
-//! fixtures and a Sentry fake. (The fake `claude` runs are forged's:
-//! `forge-fake-claude`.)
+//! runs it ([`git`]), the user guide's examples ([`guide`]) and numbers
+//! for tests that try many texts ([`random`]). Next: git fixtures and a
+//! Sentry fake. (The fake `claude` runs are forged's: `forge-fake-claude`.)
 
 pub mod git;
 pub mod github;
 pub mod guide;
+pub mod random;
 
 use std::fs;
 use std::path::Path;

@@ -65,11 +65,7 @@ mod tests {
             "@", "@@", "@you", "@onur-", "@a1", "@1a", "@You", " ", "\n", "(", ")", "é",
             "\u{3000}", "-", "a", "9",
         ];
-        let mut state: u32 = 7;
-        let mut next = |below: usize| {
-            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-            usize::try_from(state >> 16).expect("16 bits") % below
-        };
+        let mut next = forge_testkit::random::numbers(7);
         let mut found = 0;
         for _ in 0..20_000 {
             let text: String = (0..=next(12)).map(|_| PIECES[next(PIECES.len())]).collect();

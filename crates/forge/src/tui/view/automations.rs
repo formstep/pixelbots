@@ -341,7 +341,6 @@ mod tests {
         }
     }
 
-    /// An automation whose runs answer in a channel says which.
     /// An automation's name is its file's: it's drawn without the letters
     /// of an escape, in the list and beside it.
     #[test]
@@ -357,6 +356,7 @@ mod tests {
         assert!(!text.contains("[2J"), "{text}");
     }
 
+    /// An automation whose runs answer in a channel says which.
     #[test]
     fn the_channel_an_automation_answers_in_is_shown() {
         let mut list = listed(None);
