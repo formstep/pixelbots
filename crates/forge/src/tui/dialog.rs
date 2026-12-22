@@ -431,7 +431,7 @@ pub(crate) mod tests {
         app.update(Msg::Runs(vec![run(7, "all", RunStatus::Running)]));
         assert!(press(&mut app, KeyCode::Char('y')).is_empty());
 
-        // The memory went, or a run wrote it again.
+        // The memory went, or you wrote it again from a shell.
         let mut rewritten = memory(2, "Port 8080 is production.");
         rewritten.updated_at_ms = 1;
         for now in [vec![memory(1, "one")], vec![rewritten]] {

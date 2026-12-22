@@ -296,10 +296,10 @@ impl App {
         }
     }
 
-    /// A key in the Settings screen's list: a value being typed, a delete
-    /// waiting for `y` or a width being changed takes it first; then the
-    /// arrows move, `⏎` acts on the selected line as its footer says, and
-    /// `space` and `s` are the same as `⏎` where they switch or set.
+    /// A key in the Settings screen's list: a value being typed or a width
+    /// being changed takes it first; then the arrows move, `⏎` acts on the
+    /// selected line as its footer says, and `space` and `s` are the same as
+    /// `⏎` where they switch or set.
     pub(in crate::tui) fn settings_key(&mut self, key: KeyEvent) -> Vec<Effect> {
         if let Some(effects) = self.secrets_entering_key(key) {
             return effects;

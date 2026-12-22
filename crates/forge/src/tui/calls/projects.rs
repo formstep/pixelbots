@@ -156,6 +156,7 @@ fn taken(projects: &[ProjectInfo], project: &str, path: &Path) -> Option<String>
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::fs::{PermissionsExt, symlink};
 
     #[test]
     fn a_folder_that_wont_do_is_told_before_a_factory_is_made() {
@@ -188,7 +189,6 @@ mod tests {
 
     #[test]
     fn a_folder_to_link_is_found_or_refused_in_words() {
-        use std::os::unix::fs::{PermissionsExt, symlink};
         let dir = tempfile::tempdir().expect("a folder");
         let home = dir.path().canonicalize().expect("its real path");
         let here = Here {
