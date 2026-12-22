@@ -78,6 +78,10 @@ struct Connection {
     session: Option<String>,
     /// Subscriptions; aborted when the connection ends.
     subscriptions: JoinSet<()>,
+    /// The requests being answered. A client that goes away is still done
+    /// what it asked for: the connection ends when they have. They stop
+    /// with the connection when forged stops.
+    requests: JoinSet<()>,
     /// A place for each answer the client may still be owed ([`OWED`]).
     owed: Arc<Semaphore>,
 }
@@ -100,6 +104,7 @@ impl Connection {
             hello: false,
             session: None,
             subscriptions: JoinSet::new(),
+            requests: JoinSet::new(),
             owed: Arc::new(Semaphore::new(OWED)),
         }
     }
@@ -138,6 +143,7 @@ impl Connection {
             let Ok(place) = Arc::clone(&self.owed).acquire_owned().await else {
                 break;
             };
+            while self.requests.try_join_next().is_some() {}
             line.clear();
             match (&mut reader).take(MAX_LINE + 1).read_line(&mut line).await {
                 Ok(0) | Err(_) => break,
@@ -156,6 +162,7 @@ impl Connection {
             }
         }
         self.subscriptions.abort_all();
+        while self.requests.join_next().await.is_some() {}
         drop(out);
         let _ = writer.await;
     }
@@ -183,7 +190,7 @@ impl Connection {
                 };
                 let daemon = Arc::clone(&self.daemon);
                 let out = out.clone();
-                tokio::spawn(async move {
+                self.requests.spawn(async move {
                     let result = tools(&daemon, &token, &req.method, req.params).await;
                     send(
                         &out,
@@ -217,7 +224,7 @@ impl Connection {
                 // the connection; its response is sent when it's ready.
                 let daemon = Arc::clone(&self.daemon);
                 let out = out.clone();
-                tokio::spawn(async move {
+                self.requests.spawn(async move {
                     let result = rpc::handle(&daemon, &req.method, req.params).await;
                     send(
                         &out,
@@ -493,6 +500,76 @@ mod tests {
         assert_eq!(answered, (0..=ASKED as u64).collect::<BTreeSet<_>>());
         drop(asking.await.expect("all asked"));
         serving.await.expect("the connection ends");
+    }
+
+    /// A client that asks a bot and goes away without waiting for the
+    /// answer has asked it: the connection ends once what it asked for is
+    /// done, so the run it started is driven, not left queued until forged
+    /// starts again.
+    #[tokio::test]
+    async fn what_a_client_asked_for_is_done_though_it_left() {
+        let (_home, daemon, host) = forged_with_factory().await;
+        let (mut client, served) = UnixStream::pair().expect("a socket");
+        let serving = tokio::spawn(Connection::new(Arc::clone(&daemon)).run(served));
+        let post = forge_proto::PostParams {
+            factory: None,
+            channel: "all".into(),
+            text: "@developer ship it".into(),
+        };
+        let asked = hello() + &encode(&Request::new(1, method::CHANNEL_POST, post));
+        client.write_all(asked.as_bytes()).await.expect("asked");
+        drop(client);
+        serving.await.expect("the connection ends");
+
+        // There's no `claude` here: a run that's driven fails for it.
+        let mut wake = host.seq.subscribe();
+        let driven = async {
+            loop {
+                let run = host.store.read(|c| forge_store::runs::by_number(c, 1));
+                if let Some(run) = run.await.expect("read")
+                    && run.status != forge_core::run::RunStatus::Queued
+                {
+                    return run.status;
+                }
+                wake.changed().await.expect("the store is open");
+            }
+        };
+        let status = tokio::time::timeout(Duration::from_secs(10), driven).await;
+        assert_eq!(status, Ok(forge_core::run::RunStatus::Failed));
+    }
+
+    /// A request still being answered when its connection is given up, as
+    /// every connection is when forged stops, stops with it: nothing is
+    /// left answering nobody.
+    #[tokio::test]
+    async fn a_request_being_answered_stops_with_its_connection() {
+        use crate::sessions::{Link, SessionCall};
+        let (_home, daemon) = forged().await;
+        let (calls, mut called) = mpsc::unbounded_channel();
+        let run_id = "r1".to_string();
+        let session = daemon
+            .sessions
+            .open(Link { run_id, calls })
+            .expect("a session");
+        let (mut client, served) = UnixStream::pair().expect("a socket");
+        let serving = tokio::spawn(Connection::new(Arc::clone(&daemon)).run(served));
+        let hello = HelloParams {
+            client: "test".into(),
+            protocol: PROTOCOL_VERSION,
+            session: Some(session.token.clone()),
+        };
+        let asked = encode(&Request::new(0, method::HELLO, hello))
+            + &encode(&Request::new(1, method::TOOL_LIST, ()));
+        client.write_all(asked.as_bytes()).await.expect("asked");
+        // Its run has the request, and doesn't answer.
+        let Some(SessionCall::List { mut reply }) = called.recv().await else {
+            panic!("the session's request reaches its run");
+        };
+
+        serving.abort();
+        tokio::time::timeout(Duration::from_secs(10), reply.closed())
+            .await
+            .expect("nobody waits for the answer");
     }
 
     /// A client that stops reading (a `forge` suspended with ctrl-z, or
