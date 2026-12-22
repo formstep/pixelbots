@@ -90,13 +90,18 @@ const GITS_OWN: [&str; 7] = ["https", "ssh", "http", "git", "git+ssh", "ssh+git"
 /// `<name>://` that isn't one of [`GITS_OWN`], compared as written, as
 /// git does. A name is what git reads as one: a letter or digit, then
 /// letters, digits, `+`, `-` and `.`, so `user@host:path`, `[::1]:path`
-/// and a refspec name none. A word is read whole and from its first `=`
-/// (`--repo=<address>`), whatever the table says the option takes.
+/// and a refspec name none. A word is read whole, and a long option from
+/// its `=` too (`--repo=<address>`), whatever the table says the option
+/// takes; not what follows a `=` in any other word, which is a push
+/// option's value (`-o merge_request.title=std::fmt`).
 pub(super) fn remote_helper<'a>(sub: &str, word: &'a str) -> Option<&'a str> {
     if !TAKE_AN_ADDRESS.contains(&sub) {
         return None;
     }
-    let value = word.split_once('=').map(|(_, value)| value);
+    let value = word
+        .strip_prefix("--")
+        .and_then(|option| option.split_once('='))
+        .map(|(_, value)| value);
     [Some(word), value]
         .into_iter()
         .flatten()
@@ -569,6 +574,10 @@ mod tests {
             "git push --force-with-lease=main:0123abc origin main",
             "git pull origin main:main",
             "git fetch -o key=value origin",
+            // What a push option says, which is no address.
+            "git push -o merge_request.title=std::fmt origin main",
+            "git push --push-option=merge_request.title=std::fmt origin main",
+            "git push -o ci.variable=URL=ftp://example.com origin main",
             // A name starts with a letter or a digit.
             "git fetch origin +x::y",
             "git push origin .x::y",
