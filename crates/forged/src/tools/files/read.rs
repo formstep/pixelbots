@@ -104,9 +104,9 @@ fn excerpt(text: &str, args: &ReadArgs) -> String {
     if first > lines.len() {
         return format!("[the file has {} lines]", lines.len());
     }
-    let last = args
-        .limit
-        .map_or(lines.len(), |n| (first + n.max(1) - 1).min(lines.len()));
+    let last = args.limit.map_or(lines.len(), |n| {
+        first.saturating_add(n.max(1) - 1).min(lines.len())
+    });
     let part: String = lines[first - 1..last].concat();
     format!(
         "[lines {first}–{last} of {}]\n{}",
@@ -273,6 +273,20 @@ mod tests {
             &Redactor::default(),
         );
         assert_eq!(beyond.text, "[the file has 5000 lines]");
+        // A limit past the last line is the last line, however large.
+        let rest = run(
+            &f.ws,
+            &ReadArgs {
+                path: "big.txt".into(),
+                offset: Some(4999),
+                limit: Some(usize::MAX),
+            },
+            &Redactor::default(),
+        );
+        assert_eq!(
+            rest.text,
+            "[lines 4999–5000 of 5000]\nline 4999\nline 5000\n"
+        );
     }
 
     #[test]

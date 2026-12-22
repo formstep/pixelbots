@@ -249,7 +249,7 @@ impl Held {
         })
     }
 
-    /// Replace what it holds with `bytes`.
+    /// Replace what it holds with `bytes`, or leave it as it was.
     fn replace(self, bytes: &[u8]) -> Result<Put, String> {
         let Self {
             mut file,
@@ -258,10 +258,22 @@ impl Held {
             old,
             made,
         } = self;
-        file.set_len(0)
-            .and_then(|()| file.seek(SeekFrom::Start(0)))
-            .and_then(|_| file.write_all(bytes))
-            .map_err(|e| format!("`{shown}` can't be written: {e}"))?;
+        let mut fill = |bytes: &[u8]| {
+            file.set_len(0)?;
+            file.seek(SeekFrom::Start(0))?;
+            file.write_all(bytes)
+        };
+        // A write that fails halfway, as on a full disk, gives back what the
+        // file held: it may be what you haven't committed.
+        if let Err(e) = fill(bytes) {
+            let lost = fill(&old).is_err();
+            let lost = if lost {
+                ", nor what it held put back"
+            } else {
+                ""
+            };
+            return Err(format!("`{shown}` can't be written{lost}: {e}"));
+        }
         Ok(Put {
             created: made,
             change: FileChange {
@@ -799,5 +811,42 @@ pub(crate) mod tests {
         assert!(!f.list("README.md", false).ok);
         std::fs::create_dir(f.root.join("empty")).unwrap();
         assert_eq!(f.list("empty", false).text, "(empty folder)");
+    }
+
+    /// A write that fails halfway, as on a full disk, leaves the file as it
+    /// was: it may hold what you haven't committed.
+    #[test]
+    fn a_write_that_fails_halfway_leaves_the_file_as_it_was() {
+        const NO_ROOM: &str = "FORGE_TEST_NO_ROOM";
+        const NAME: &str =
+            "tools::files::tests::a_write_that_fails_halfway_leaves_the_file_as_it_was";
+        // No file larger than 512 bytes, in a process of its own: the limit
+        // is a whole process's.
+        if std::env::var_os(NO_ROOM).is_none() {
+            let limited = "trap '' XFSZ; ulimit -f 1; exec \"$0\" --exact \"$1\"";
+            let out = std::process::Command::new("/bin/sh")
+                .args(["-c", limited])
+                .arg(std::env::current_exe().unwrap())
+                .arg(NAME)
+                .env(NO_ROOM, "1")
+                .output()
+                .unwrap();
+            let said = String::from_utf8_lossy(&out.stdout);
+            assert!(out.status.success() && said.contains("1 passed"), "{said}");
+            return;
+        }
+        let mut f = fixture();
+        let yours = "yours\n".repeat(50);
+        std::fs::write(f.root.join("src/lib.rs"), &yours).unwrap();
+        f.read("src/lib.rs");
+        let out = f.write("src/lib.rs", &"the bot's\n".repeat(200));
+        assert!(
+            !out.ok && out.text.contains("can't be written"),
+            "{}",
+            out.text
+        );
+        assert_eq!(f.on_disk("src/lib.rs"), yours);
+        // It's as the bot last saw it, so a smaller change goes through.
+        assert!(f.write("src/lib.rs", "small\n").ok);
     }
 }
