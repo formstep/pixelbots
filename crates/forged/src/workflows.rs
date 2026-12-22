@@ -388,7 +388,8 @@ impl Engine {
                     let why = format!("the workflow has no step `{key}` now");
                     return self.pause(tx, run, &why).map(|()| None);
                 };
-                return self.check(tx, run, step, attempt, false);
+                let job = self.check_job(tx, run, step, attempt)?;
+                return Ok(job.map(Begun::Check));
             }
         }
         let tried: Vec<_> = attempts.iter().map(Attempt::tried).collect();
@@ -422,7 +423,13 @@ impl Engine {
                 let run = self.begin_bot(tx, run, workflow, step, attempt, attempts)?;
                 Ok(run.map(Begun::Run))
             }
-            Does::Check { .. } => self.check(tx, run, step, attempt, true),
+            Does::Check { .. } => {
+                let job = self.check_job(tx, run, step, attempt)?;
+                if job.is_some() {
+                    workflow_runs::start_attempt(tx, run, step.key.as_str(), attempt, None)?;
+                }
+                Ok(job.map(Begun::Check))
+            }
             Does::System(System::Approve) => {
                 gate::ask(tx, &*self.ids, run, step.key.as_str(), attempt, attempts)?;
                 Ok(None)
@@ -435,16 +442,15 @@ impl Engine {
         }
     }
 
-    /// Check attempt `attempt` at the check step `step`; `new` when the
-    /// attempt isn't kept yet.
-    fn check(
+    /// The job that checks attempt `attempt` at the check step `step`. If
+    /// forged can't run the check, the run is paused and there's none.
+    fn check_job(
         &self,
         tx: &mut Tx<'_>,
         run: &WorkflowRun,
         step: &Step,
         attempt: u32,
-        new: bool,
-    ) -> Result<Option<Begun>, StoreError> {
+    ) -> Result<Option<check::Job>, StoreError> {
         let key = step.key.as_str();
         let Does::Check {
             check:
@@ -462,16 +468,13 @@ impl Engine {
             let why = format!("step `{key}` checks the run's branch, and the run has none");
             return self.pause(tx, run, &why).map(|()| None);
         }
-        if new {
-            workflow_runs::start_attempt(tx, run, key, attempt, None)?;
-        }
-        Ok(Some(Begun::Check(check::Job {
+        Ok(Some(check::Job {
             run: run.clone(),
             key: key.to_string(),
             attempt,
             check: check.clone(),
             needs: step.needs.iter().map(ToString::to_string).collect(),
-        })))
+        }))
     }
 
     /// Begin attempt `attempt` at the bot step `step`.
