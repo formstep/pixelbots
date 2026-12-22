@@ -493,8 +493,8 @@ fn permission_info(p: &PermissionAsk, secrets: &Redactor) -> forge_proto::Permis
 mod tests {
     use super::*;
     use forge_core::approval::{
-        BudgetAsk, McpToolAsked, McpToolsAsk, MentionAsk, ProposalAsk, RunStartAsk, SkillChangeAsk,
-        TrustAsk, TrustChange,
+        ApprovalKind, BriefAsk, BudgetAsk, DecisionAsk, GateAsk, McpToolAsked, McpToolsAsk,
+        MentionAsk, ProposalAsk, RunStartAsk, SkillChangeAsk, TermAsk, TrustAsk, TrustChange,
     };
     use forge_core::budget::Exhausted;
     use forge_core::secret::SecretName;
@@ -509,13 +509,12 @@ mod tests {
     const ON_ONE_LINE: &str = "a␛]0;rm -rf␇b⟨U+202E⟩c␊d";
     const WITH_ITS_LINES: &str = "a␛]0;rm -rf␇b⟨U+202E⟩c\nd";
 
-    /// An ask of every kind and about every target, hiding something in
-    /// every text it has.
-    fn hiding_asks() -> Vec<Ask> {
+    /// Each thing a permission ask can be about, with [`HIDING`] in every
+    /// text it has.
+    fn hiding_targets() -> [AskTarget; 5] {
         let text = || HIDING.to_string();
         let texts = || vec![text()];
-        let keeps = [Keep::Rules(texts()), Keep::OnlyOnce(text())];
-        let targets = [
+        [
             AskTarget::Command {
                 line: text(),
                 asking: texts(),
@@ -548,8 +547,16 @@ mod tests {
                 tool: text(),
                 arguments: text(),
             },
-        ];
-        let mut asks: Vec<Ask> = targets
+        ]
+    }
+
+    /// An ask of every kind and about every target, hiding something in
+    /// every text it has.
+    fn hiding_asks() -> Vec<Ask> {
+        let text = || HIDING.to_string();
+        let texts = || vec![text()];
+        let keeps = [Keep::Rules(texts()), Keep::OnlyOnce(text())];
+        let mut asks: Vec<Ask> = hiding_targets()
             .into_iter()
             .zip(keeps.into_iter().cycle())
             .map(|(target, keep)| {
@@ -602,7 +609,29 @@ mod tests {
             }),
             Ask::Mention(MentionAsk::new(HIDING, HIDING, 1, HIDING, Written::Card(4))),
             Ask::RunStart(RunStartAsk::new(HIDING, HIDING, HIDING, 1, HIDING, HIDING)),
-            Ask::Brief(forge_core::approval::BriefAsk {
+            Ask::Gate(GateAsk {
+                workflow: text(),
+                run: 5,
+                step: text(),
+                attempt: 1,
+                card: Some(4),
+                // Git's, as forged reads it.
+                commit: None,
+            }),
+            Ask::Brief(BriefAsk {
+                bot: text(),
+                name: text(),
+                reason: text(),
+                tainted: false,
+            }),
+            Ask::Term(TermAsk {
+                bot: text(),
+                term: text(),
+                avoid: texts(),
+                reason: text(),
+                tainted: false,
+            }),
+            Ask::Decision(DecisionAsk {
                 bot: text(),
                 name: text(),
                 reason: text(),
@@ -622,8 +651,6 @@ mod tests {
         }
     }
 
-    /// Whatever an ask is about, no text in it hides anything: only a
-    /// command and prose keep their lines, which clients set in or mark.
     /// A card for a line a secret runs across says why it can't run,
     /// whatever else its ask could keep or why it couldn't.
     #[test]
@@ -649,10 +676,19 @@ mod tests {
         }
     }
 
+    /// Whatever an ask is about, no text in it hides anything: only a
+    /// command and prose keep their lines, which clients set in or mark.
     #[test]
     fn every_text_of_every_ask_shows_what_it_hides() {
         const PROSE: [&str; 5] = ["line", "text", "content", "description", "schema"];
-        for ask in hiding_asks() {
+        let asks = hiding_asks();
+        let missing = ApprovalKind::ALL
+            .iter()
+            .filter(|kind| !asks.iter().any(|ask| ask.kind() == **kind));
+        // Kinds the spec has that forged asks nothing of yet.
+        let none_yet = ["interrupted", "reconnect", "escalation"];
+        assert!(missing.map(|kind| kind.as_str()).eq(none_yet));
+        for ask in asks {
             let shown = serde_json::to_value(ask_info(&ask, &Redactor::default())).expect("JSON");
             let mut found = Vec::new();
             texts("", &shown, &mut found);
@@ -671,6 +707,7 @@ mod tests {
                         .replace("skills/", "")
                         .replace("/SKILL.md", "")
                         .replace("knowledge/briefs/", "")
+                        .replace("knowledge/adr/NNNN-", "")
                         .replace(".md", "");
                     for part in text.split('/') {
                         assert_eq!(part, expected, "{name} of {shown}");
