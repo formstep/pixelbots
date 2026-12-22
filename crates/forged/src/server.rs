@@ -270,9 +270,9 @@ impl Connection {
 }
 
 /// Send stored events after `cursor` in order, then live events and deltas,
-/// until the client goes away. While the client doesn't read, at most
-/// `out` holds wait for it: the events after those stay in the log until
-/// it does, and the deltas meanwhile are skipped.
+/// until the client goes away. While the client doesn't read, no more
+/// lines wait for it than `out` holds: the events after those stay in the
+/// log until it reads, and the deltas meanwhile are skipped.
 async fn forward(
     host: Arc<FactoryHost>,
     mut cursor: i64,
