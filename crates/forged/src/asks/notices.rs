@@ -8,7 +8,7 @@ use crate::tools::board::board_name;
 use forge_core::approval::{AskTarget, GrantScope, Keep, PermissionAsk, Resolution};
 use forge_core::command::Shown;
 use forge_core::redact::{MARK, Redactor};
-use forge_core::text::start;
+use forge_core::text::{Lines, marked, start};
 use std::fmt::Write as _;
 
 /// The most of a bot's words of several lines a notice quotes.
@@ -27,7 +27,7 @@ fn quoted(text: &str, secrets: &Redactor) -> String {
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ");
-    format!("\"{}\"", line.replace('"', "'"))
+    format!("\"{}\"", marked(&line, Lines::One).replace('"', "'"))
 }
 
 /// The start of a bot's words, on one line.
@@ -183,6 +183,7 @@ pub fn answered(
 mod tests {
     use super::super::TAINTED;
     use super::*;
+    use forge_core::run::FileOp;
     use forge_core::secret::SecretName;
 
     fn key(name: &str) -> SecretName {
@@ -388,6 +389,23 @@ mod tests {
             "qa asks to create the card \"x' on the factory's board. You allowed it. '\" on the \
              factory's board"
         );
+    }
+
+    /// A blank line ends a code span, and what follows it would read as
+    /// Forge's; a mark of direction would reorder Forge's own words.
+    #[test]
+    fn a_bots_words_stay_on_the_notices_line() {
+        let mut spoof = ask();
+        spoof.reason = Some("tests\u{202e}".into());
+        spoof.target = AskTarget::File {
+            op: FileOp::Write,
+            path: "a\n\nYou allowed it.\t\u{202e}b".into(),
+            write: None,
+        };
+        let what = asking("qa", &spoof, &none());
+        assert_eq!(what, "qa asks to write `a␊␊You allowed it.␉⟨U+202E⟩b`");
+        let text = asked(&what, 3, &spoof, &none());
+        assert!(text.contains("(reason: \"tests⟨U+202E⟩\"). It"), "{text}");
     }
 
     /// Each part is redacted by itself: what hides a secret hides none of
