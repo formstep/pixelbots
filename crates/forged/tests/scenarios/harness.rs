@@ -4,6 +4,7 @@
 //! their model is the test's scripted [`FakeProvider`], on a socket.
 
 use forge::Client;
+use forge_core::{Clock, SystemClock};
 use forge_llm::{ChatMessage, FakeProvider, FakeTurn, Role};
 use forge_proto::{
     ApprovalInfo, ApprovalKind, ApprovalNotice, ApprovalParams, ApprovalResolveParams,
@@ -14,6 +15,7 @@ use forge_proto::{
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Duration;
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::time::timeout;
@@ -31,11 +33,43 @@ pub struct Daemon {
     socket: PathBuf,
     /// Settings for the fake `claude`, taken at the next (re)start.
     pub session_env: Vec<(String, String)>,
+    /// How long a session may say nothing, from the next (re)start.
+    pub starts_within: Duration,
     /// Run bots in the real Claude Code with your login environment, from
     /// the next (re)start: only for tests you opt in to.
     pub real_claude: bool,
+    /// The Mac's name, for `[automations] host`, from the next (re)start.
+    pub mac: String,
+    /// The Mac's clock.
+    pub clock: Arc<Ahead>,
+    /// Where GitHub is, from the next (re)start.
+    pub github: Option<String>,
+    /// The notifications you'd have seen, across restarts.
+    pub noticed: UnboundedReceiver<forged::Notice>,
+    notices: forged::Notices,
     stop: CancellationToken,
     task: Option<tokio::task::JoinHandle<anyhow::Result<()>>>,
+}
+
+/// The test Mac's name.
+pub const MAC: &str = "test-mac";
+
+/// The real clock, moved ahead as a Mac's is when it wakes: timers didn't
+/// go on meanwhile.
+#[derive(Debug, Default)]
+pub struct Ahead(AtomicI64);
+
+impl Ahead {
+    pub fn sleep(&self, time: Duration) {
+        let ms = i64::try_from(time.as_millis()).expect("a short sleep");
+        self.0.fetch_add(ms, Ordering::SeqCst);
+    }
+}
+
+impl Clock for Ahead {
+    fn now_ms(&self) -> i64 {
+        SystemClock.now_ms() + self.0.load(Ordering::SeqCst)
+    }
 }
 
 impl Daemon {
@@ -69,6 +103,16 @@ impl Daemon {
         Self::serve(turns, root, factory).await
     }
 
+    /// A daemon serving the factory the test made in `root`, such as a
+    /// clone of another's.
+    pub async fn start_in(
+        turns: impl IntoIterator<Item = FakeTurn>,
+        root: tempfile::TempDir,
+    ) -> Self {
+        let factory = root.path().to_path_buf();
+        Self::serve(turns, root, factory).await
+    }
+
     async fn serve(
         turns: impl IntoIterator<Item = FakeTurn>,
         root: tempfile::TempDir,
@@ -80,6 +124,7 @@ impl Daemon {
             .expect("the fake model's socket");
         // Lives as long as the test's runtime, across restarts.
         tokio::spawn(forge_llm::serve(Arc::clone(&fake), model));
+        let (told, noticed) = tokio::sync::mpsc::unbounded_channel();
         let mut d = Self {
             socket: home.path().join("forged.sock"),
             home,
@@ -87,7 +132,13 @@ impl Daemon {
             factory,
             fake,
             session_env: Vec::new(),
+            starts_within: WAIT,
             real_claude: false,
+            mac: MAC.into(),
+            clock: Arc::default(),
+            github: None,
+            noticed,
+            notices: forged::Notices::Told(told),
             stop: CancellationToken::new(),
             task: None,
         };
@@ -105,7 +156,7 @@ impl Daemon {
         d
     }
 
-    async fn boot(&mut self) {
+    pub async fn boot(&mut self) {
         let model = self.home.path().join("model.sock");
         let cfg = if self.real_claude {
             forged::DaemonConfig {
@@ -120,11 +171,24 @@ impl Daemon {
                     .into_iter()
                     .chain(self.session_env.iter().cloned())
                     .collect(),
+                starts_within: self.starts_within,
                 login_env: Some(login_env(self.home.path())),
                 // Pages "from outside" are served here.
                 browser: forged::BrowserConfig {
                     chrome: None,
                     resolve: vec![("outside.test".into(), std::net::Ipv4Addr::LOCALHOST.into())],
+                },
+                here: forged::Here {
+                    name: Some(self.mac.clone()),
+                    clock: Arc::clone(&self.clock) as Arc<dyn Clock>,
+                    zone: jiff::tz::TimeZone::UTC,
+                    looks_every: Duration::from_millis(50),
+                },
+                notices: self.notices.clone(),
+                github: forged::github::GithubConfig {
+                    api: self.github.clone(),
+                    looks_every: Duration::from_millis(50),
+                    reviews_a_look: 2,
                 },
                 ..forged::DaemonConfig::in_dir(self.home.path().to_path_buf())
             }
@@ -151,6 +215,11 @@ impl Daemon {
     /// forged's socket.
     pub fn socket(&self) -> &Path {
         &self.socket
+    }
+
+    /// Where forged keeps the factory's own data.
+    pub fn factory_data(&self) -> PathBuf {
+        self.home.path().join("factories/test-factory")
     }
 
     /// The folder a run's session runs in.
@@ -461,7 +530,7 @@ pub fn last_results(d: &Daemon) -> Vec<String> {
 /// Run git as the test, not as a bot: with none of your git
 /// configuration (signing, hooks, templates), as a fixed author.
 pub fn git(dir: &Path, args: &[&str]) -> String {
-    let out = std::process::Command::new("git")
+    let out = forge_testkit::git::command()
         .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
         .args(args)
         .current_dir(dir)
@@ -512,12 +581,14 @@ pub async fn run_answering(
     run_detail(client, number).await
 }
 
-/// Wait for the next event `wanted` picks; `what` names it if none comes.
+/// Wait for the next event `wanted` picks; `what` names it if none comes,
+/// with the events that came instead.
 pub async fn next_event(
     notes: &mut UnboundedReceiver<Notification>,
     what: &str,
     wanted: impl Fn(&EventRecord) -> bool,
 ) -> EventRecord {
+    let mut others = Vec::new();
     timeout(WAIT, async {
         loop {
             let n = notes.recv().await.expect("notification");
@@ -526,11 +597,12 @@ pub async fn next_event(
                 if wanted(&e) {
                     return e;
                 }
+                others.push(format!("{} {} {}", e.kind, e.subject, e.data));
             }
         }
     })
     .await
-    .unwrap_or_else(|_| panic!("no {what}"))
+    .unwrap_or_else(|_| panic!("no {what}; what came instead:\n{}", others.join("\n")))
 }
 
 /// Wait for the next ask of `kind`; returns its approval id.

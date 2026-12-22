@@ -1,0 +1,97 @@
+# Asks
+
+## What a bot may do without asking
+
+A bot does what its rules say `always`, never what one says `never`, and asks you about the
+rest. Its rules are the `[permissions]` of its `bot.toml` (see [bots.md](bots.md)):
+
+| Rule | What it covers | Left out |
+|---|---|---|
+| `commands` | a command: exact words, or the words it starts with and then `…` | ask |
+| `files` | `read`, `write`, `delete` in the project's checkout | ask |
+| `git` | `read`, `write`, `push`, and `hooks` (git hooks running) | ask; `hooks` never |
+| `board` | `create_card`, `comment`, `ready_card` and proposals | ask; `ready_card` and proposals never |
+| `mcp` | an MCP server's tools (see [connections.md](connections.md)) | ask |
+
+Forge reads every command itself and checks each part: in `cargo test && rm -rf build`, the
+rule `cargo test …` allows the first part and `rm …` decides the second, so one `never` refuses
+the whole line. Bots work in your checkout and nowhere else: never in `.git`, never outside
+the project and never in Forge's own data. Their commands get `PATH`, `CI=1` and the variables
+their `permissions.env` names from your login environment, never one that looks like a token.
+
+## Answer an ask
+
+A run that needs your answer waits (`waiting: permission`). Its ask appears in the chat where
+it works and in Waiting (`↑` above the first channel in the TUI). It shows the exact command or
+file, the bot's reason, and the rule that `always` would keep:
+
+| Key | Answer | What it does |
+|---|---|---|
+| `1` | once | allows this one call |
+| `2` or `y` | this run | allows it until this run ends |
+| `3` | this Mac | keeps the rule for this bot on your Mac only, in `local.toml` |
+| `4` | the team | allows it for this run, and proposes the rule for the bot's `bot.toml` |
+| `n` | deny | refuses it; the bot is told and goes on |
+| `e` | | edit the command first; the edit is checked again |
+
+An edited command can be allowed once or denied, not kept as a rule. A team answer leaves a
+proposal in Waiting: accept it and Forge writes the rule into `bot.toml`, uncommitted, for you
+to commit; reject it and nothing changes. A run that read something from outside (a page on
+the web, shell output you shared) can only be answered once or denied.
+
+The same from a shell:
+
+```sh
+forge approval list
+forge approval show 31
+forge approval resolve 31 run
+forge approval resolve 32 once --command "cargo test -p shop"
+```
+
+Asks survive a restart: a run waits for your answer however long it takes.
+
+## `never` wins
+
+A `never` refuses, whatever else says `always` and whatever you answer. Put limits for every
+bot in `policies/`: a policy can only say `ask` or `never`, and with no `bots` it covers all of
+them.
+
+```toml
+# policies/no-force-push.toml
+description = "Nobody force-pushes, and deleting files always asks"
+commands = [
+  { rule = "git push --force …", mode = "never" },
+  { rule = "git push -f …", mode = "never" },
+]
+files = { delete = "ask" }
+board = { ready_card = "never" }
+```
+
+## Changes to the factory's files
+
+Forge uses a `bot.toml`, `forge.toml`, `channels.toml`, policy, automation, workflow or MCP
+file only in a version it trusts: the one in your last commit, one Forge wrote for you, or one
+you confirmed. Edit one by hand and it waits in Waiting as a trust ask; until you say yes, the
+version before stays in force. Commit the change and run `forge factory reload` instead, and
+nothing asks, unless bots can commit there too: a factory folder inside a project, or in the
+same repository as one. Then no commit is trusted by itself, and each change asks. A bot never
+changes them without you.
+
+## Undo a bot's git command
+
+Before a bot runs a git command that can lose work (`reset --hard`, `checkout -- .`,
+`branch -D`, `stash drop`, `rebase` and the like), Forge saves a snapshot: every file in the
+checkout, untracked ones too, and every branch and tag. Put one back:
+
+```sh
+forge git snapshots
+forge git restore 7
+```
+
+`restore` first saves what's there now as another snapshot, so a restore can be undone the
+same way. In the TUI, `/git restore 7` does the same.
+
+Some git commands lose what no snapshot can bring back, so bots can't run them at all:
+`git clean -x` (it deletes ignored files such as `.env`), pruning fetches, `reflog expire`,
+shallow fetches. Bots' git runs without hooks unless their `git` rule says `hooks = "always"`,
+and with settings no repository can change.

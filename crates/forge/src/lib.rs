@@ -4,10 +4,17 @@
 //! daemon through it too, so they use the same path people do.
 
 pub mod asks;
+pub mod automations;
+pub mod builds;
 pub mod cards;
 pub mod client;
 pub mod columns;
+pub mod folders;
 pub mod glyphs;
+pub mod mentions;
+pub mod runs;
+pub mod setups;
+pub mod templates;
 pub mod text;
 pub mod web;
 

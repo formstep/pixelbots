@@ -6,17 +6,22 @@
 //! contain anything the bot may never run; an `always` answer needs rules
 //! that say what it allows); a budget, trust, mention or run-start ask is
 //! answered yes or no, and so is a proposal, whose text you may edit first
-//! if it's a skill change (`proposal.edit`).
+//! if it's a skill change or a brief (`proposal.edit`, [`proposed`]).
 //! The run then goes on by itself, checking the call again before running
 //! it.
 
+mod brief;
 mod budget;
+mod decision;
+mod gate;
 mod mcp_tools;
 mod mention;
 mod permission;
 mod proposal;
+pub(super) mod proposed;
 mod request;
-pub(super) mod skill;
+mod skill;
+mod term;
 mod trust;
 
 use super::{Failure, admitting, board, host};
@@ -25,7 +30,7 @@ use crate::daemon::Daemon;
 use crate::host::FactoryHost;
 use crate::redaction;
 use crate::rpc::{stored, wire};
-use forge_core::approval::{ApprovalStatus, Ask, AskTarget, Keep, PermissionAsk, YesNo};
+use forge_core::approval::{ApprovalStatus, Ask, AskTarget, Keep, PermissionAsk, Written, YesNo};
 use forge_core::command::Shown;
 use forge_core::diff::{Change, DiffKind};
 use forge_core::redact::{MARK, Redactor};
@@ -93,12 +98,16 @@ async fn describe(host: &FactoryHost, shown: &mut ApprovalInfo, ask: &Ask, secre
     match ask {
         Ask::RunStart(_) => request::describe(host, shown),
         Ask::SkillChange(s) => skill::describe(host, shown, s, secrets).await,
+        Ask::Brief(b) => brief::describe(host, shown, b, secrets).await,
+        Ask::Term(t) => term::describe(host, shown, t, secrets).await,
+        Ask::Decision(d) => decision::describe(host, shown, d, secrets).await,
         Ask::Trust(t) => trust::describe(host, shown, t, secrets).await,
         Ask::Permission(_)
         | Ask::Budget(_)
         | Ask::Proposal(_)
         | Ask::McpTools(_)
-        | Ask::Mention(_) => {}
+        | Ask::Mention(_)
+        | Ask::Gate(_) => {}
     }
 }
 
@@ -139,10 +148,29 @@ pub async fn resolve(
             request::answer(daemon, &host, &approval, ask, yes).await
         }
         Ask::Proposal(ask) => proposal::answer(daemon, &host, &approval, ask, &p).await,
-        Ask::SkillChange(ask) => skill::answer(daemon, &host, &approval, ask, &p).await,
+        Ask::SkillChange(ask) => {
+            let file = proposed::File::skill(ask)?;
+            proposed::answer(daemon, &host, &approval, file, &p).await
+        }
+        Ask::Brief(ask) => {
+            let file = proposed::File::brief(ask)?;
+            proposed::answer(daemon, &host, &approval, file, &p).await
+        }
+        Ask::Term(ask) => {
+            let file = proposed::File::term(ask);
+            proposed::answer(daemon, &host, &approval, file, &p).await
+        }
+        Ask::Decision(ask) => {
+            let file = proposed::File::decision(ask)?;
+            proposed::answer(daemon, &host, &approval, file, &p).await
+        }
         Ask::McpTools(ask) => {
             let yes = yes_no(&p, "MCP tools", "offer them to bots", "leave them out")?;
             mcp_tools::answer(daemon, &host, &approval, ask, yes).await
+        }
+        Ask::Gate(ask) => {
+            let yes = yes_no(&p, "gate", "pass it", "stop it there")?;
+            gate::answer(daemon, &host, &approval, ask, yes).await
         }
     }
 }
@@ -200,7 +228,7 @@ async fn find(host: &FactoryHost, id: u64) -> Result<(Approval, Option<runs::Run
 /// Words of a bot's, a server's or a file's, as an ask shows them: without
 /// secrets (spec §16.2), and with a mark for each character you wouldn't
 /// see, so your OK covers nothing you weren't shown.
-fn as_shown(text: &str, lines: Lines, secrets: &Redactor) -> String {
+pub(super) fn as_shown(text: &str, lines: Lines, secrets: &Redactor) -> String {
     marked(&secrets.redact(text), lines).into_owned()
 }
 
@@ -229,6 +257,7 @@ fn info(a: &Approval, run: Option<&runs::Run>, secrets: &Redactor) -> ApprovalIn
         requested_by: a.requested_by.clone(),
         channel: a.channel.clone(),
         ask: ask_info(&a.ask, secrets),
+        written: written_info(&a.ask),
         answer: a
             .resolution
             .as_ref()
@@ -237,9 +266,22 @@ fn info(a: &Approval, run: Option<&runs::Run>, secrets: &Redactor) -> ApprovalIn
     }
 }
 
+/// Where the words a mention is about stand: Forge's own id or number.
+fn written_info(ask: &Ask) -> Option<forge_proto::Written> {
+    let Ask::Mention(m) = ask else {
+        return None;
+    };
+    m.written.as_ref().map(|written| match written {
+        Written::Message(id) => forge_proto::Written::Message { id: id.clone() },
+        Written::Card(number) => forge_proto::Written::Card {
+            number: wire(*number),
+        },
+    })
+}
+
 /// The name of something an ask would act on, or of who is in it: no value
 /// of a `.env` hides it (see [`Redactor::name`]).
-fn name_shown(name: &str, secrets: &Redactor) -> String {
+pub(super) fn name_shown(name: &str, secrets: &Redactor) -> String {
     marked(&secrets.name(name), Lines::One).into_owned()
 }
 
@@ -284,6 +326,19 @@ fn ask_info(ask: &Ask, secrets: &Redactor) -> forge_proto::Ask {
             more: 0,
             stale: false,
         }),
+        // Its diff is [`brief::describe`]'s: the text is the proposal's.
+        Ask::Brief(b) => W::Brief(forge_proto::BriefAsk {
+            bot: named(&b.bot),
+            name: named(&b.name),
+            file: named(&b.file()),
+            reason: line(&b.reason),
+            tainted: b.tainted,
+            diff: Vec::new(),
+            more: 0,
+            stale: false,
+        }),
+        Ask::Term(t) => W::Term(term::info(t, secrets)),
+        Ask::Decision(d) => W::Decision(decision::info(d, secrets)),
         // The server's own words: what it says its tools do.
         Ask::McpTools(m) => W::McpTools(forge_proto::McpToolsAsk {
             server: named(&m.server),
@@ -301,6 +356,15 @@ fn ask_info(ask: &Ask, secrets: &Redactor) -> forge_proto::Ask {
                     changed: t.changed,
                 })
                 .collect(),
+        }),
+        // Forge's words and facts: nothing in it was written by a bot.
+        Ask::Gate(g) => W::Gate(forge_proto::GateAsk {
+            workflow: named(&g.workflow),
+            run: wire(g.run),
+            step: named(&g.step),
+            attempt: g.attempt,
+            card: g.card.map(wire),
+            commit: g.commit.clone(),
         }),
         Ask::Mention(m) => W::Mention(forge_proto::MentionAsk {
             bot: named(&m.bot),
@@ -384,12 +448,17 @@ fn permission_info(p: &PermissionAsk, secrets: &Redactor) -> forge_proto::Permis
             description,
             labels,
             priority,
+            ready,
         } => forge_proto::AskTarget::Card {
             project: project.as_deref().map(named),
             title: one(title),
             description: prose(description),
             labels: many(labels),
             priority: priority.map(board::card_priority),
+            ready: ready.as_ref().map(|r| forge_proto::ReadyAsk {
+                assignee: named(&r.assignee),
+                starts: one(&r.starts),
+            }),
         },
         AskTarget::Comment { card, text } => forge_proto::AskTarget::Comment {
             card: wire(*card),
@@ -465,6 +534,10 @@ mod tests {
                 description: text(),
                 labels: texts(),
                 priority: None,
+                ready: Some(forge_core::approval::ReadyAsk {
+                    assignee: text(),
+                    starts: text(),
+                }),
             },
             AskTarget::Comment {
                 card: 4,
@@ -510,6 +583,7 @@ mod tests {
                 skill: text(),
                 reason: text(),
                 tainted: false,
+                template: Some(text()),
             }),
             Ask::McpTools(McpToolsAsk {
                 server: text(),
@@ -526,8 +600,14 @@ mod tests {
                     changed: false,
                 }],
             }),
-            Ask::Mention(MentionAsk::new(HIDING, HIDING, 1, HIDING)),
+            Ask::Mention(MentionAsk::new(HIDING, HIDING, 1, HIDING, Written::Card(4))),
             Ask::RunStart(RunStartAsk::new(HIDING, HIDING, HIDING, 1, HIDING, HIDING)),
+            Ask::Brief(forge_core::approval::BriefAsk {
+                bot: text(),
+                name: text(),
+                reason: text(),
+                tainted: false,
+            }),
         ]);
         asks
     }
@@ -585,8 +665,16 @@ mod tests {
                     ON_ONE_LINE
                 };
                 if text.contains("rm -rf") {
-                    let text = text.replace("skills/", "").replace("/SKILL.md", "");
-                    assert_eq!(text, expected, "{name} of {shown}");
+                    // A file's path: each name in it shown as a text.
+                    let text = text
+                        .replace("templates/", "")
+                        .replace("skills/", "")
+                        .replace("/SKILL.md", "")
+                        .replace("knowledge/briefs/", "")
+                        .replace(".md", "");
+                    for part in text.split('/') {
+                        assert_eq!(part, expected, "{name} of {shown}");
+                    }
                 }
             }
         }

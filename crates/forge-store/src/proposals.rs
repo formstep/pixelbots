@@ -96,6 +96,17 @@ pub fn waiting_from(conn: &Connection, run_id: &str, target_path: &str) -> Resul
     )?)
 }
 
+/// Whether a proposal for `target_path`, from any run, waits for an
+/// answer.
+pub fn waiting_for(conn: &Connection, target_path: &str) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM proposals p JOIN approvals a ON a.id = p.approval_id
+             WHERE p.target_path = ?1 AND a.status = 'pending')",
+        params![target_path],
+        |r| r.get(0),
+    )?)
+}
+
 /// Replace the text a proposal would write (your edit); its base stays.
 /// Announced as `approval.edited`, so every client shows the new text.
 pub fn set_content(tx: &mut Tx<'_>, approval_id: i64, content: &str) -> Result<()> {

@@ -34,6 +34,8 @@ async fn run_in(f: &Fixture, line: &str, limit: Duration) -> Finished {
         workspace: &f.ws,
         cwd: f.root.clone(),
         env: env(),
+        git_env: env(),
+        sandbox: None,
         timeout: limit,
         stop: CancellationToken::new(),
         snapshot_prefix: "t".into(),
@@ -63,6 +65,8 @@ async fn a_secret_reaches_only_the_command_its_given_to() {
                 workspace: ws,
                 cwd,
                 env: env(),
+                git_env: env(),
+                sandbox: None,
                 timeout: Duration::from_secs(20),
                 stop: CancellationToken::new(),
                 snapshot_prefix: "t".into(),
@@ -172,6 +176,8 @@ async fn a_line_a_secret_runs_across_is_never_run() {
         workspace: &f.ws,
         cwd: f.root.clone(),
         env: env(),
+        git_env: env(),
+        sandbox: None,
         timeout: Duration::from_secs(5),
         stop: CancellationToken::new(),
         snapshot_prefix: "t".into(),
@@ -195,6 +201,8 @@ async fn a_line_whose_program_a_secret_hides_is_never_run() {
         workspace: &f.ws,
         cwd: f.root.clone(),
         env: env(),
+        git_env: env(),
+        sandbox: None,
         timeout: Duration::from_secs(5),
         stop: CancellationToken::new(),
         snapshot_prefix: "t".into(),
@@ -224,6 +232,8 @@ async fn redirects_outside_the_workspace_are_refused_before_anything_runs() {
             workspace: &f.ws,
             cwd: f.root.clone(),
             env: env(),
+            git_env: env(),
+            sandbox: None,
             timeout: Duration::from_secs(5),
             stop: CancellationToken::new(),
             snapshot_prefix: "t".into(),
@@ -269,12 +279,36 @@ async fn what_a_stopped_command_left_running_is_stopped_too() {
         .trim()
         .parse()
         .unwrap();
-    let gone = nix::sys::signal::kill(nix::unistd::Pid::from_raw(pid), None);
-    assert_eq!(
-        gone,
-        Err(nix::errno::Errno::ESRCH),
-        "the background sleep is gone"
-    );
+    assert!(gone(pid).await, "the background sleep is gone");
+}
+
+/// The command itself ends at SIGTERM and nothing holds its output, so
+/// nothing else tells that a process it started goes on.
+#[tokio::test]
+async fn what_a_stopped_command_left_running_is_killed_if_it_ignores_sigterm() {
+    let f = fixture();
+    let line = "sh -c '(trap \"\" TERM; while :; do sleep 1; done) > /dev/null 2>&1 & \
+                echo $! > bg.pid; wait'";
+    let done = run_in(&f, line, Duration::from_secs(1)).await;
+    assert_eq!(done.ending, Ending::TimedOut(Duration::from_secs(1)));
+    let pid = std::fs::read_to_string(f.root.join("bg.pid")).unwrap();
+    assert!(gone(pid.trim().parse().unwrap()).await, "it was killed");
+}
+
+/// Whether process `pid` is gone, or is once it's reaped, which isn't
+/// forged's to do for a process that isn't its child. Killed if it isn't.
+async fn gone(pid: i32) -> bool {
+    let pid = nix::unistd::Pid::from_raw(pid);
+    for _ in 0..40 {
+        if nix::sys::signal::kill(pid, None) == Err(nix::errno::Errno::ESRCH) {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    if pid.as_raw() > 1 {
+        let _ = nix::sys::signal::kill(pid, Signal::SIGKILL);
+    }
+    false
 }
 
 #[tokio::test]
@@ -293,19 +327,8 @@ async fn output_held_open_by_an_escaped_process_is_closed_under_it() {
         "{:?}",
         started.elapsed()
     );
-    let pid: i32 = std::fs::read_to_string(f.root.join("escaped.pid"))
-        .unwrap()
-        .trim()
-        .parse()
-        .unwrap();
-    let pid = nix::unistd::Pid::from_raw(pid);
-    let gone = (0..40).any(|_| {
-        std::thread::sleep(Duration::from_millis(50));
-        nix::sys::signal::kill(pid, None) == Err(nix::errno::Errno::ESRCH)
-    });
-    if !gone {
-        let _ = nix::sys::signal::kill(pid, Signal::SIGKILL);
-    }
+    let pid = std::fs::read_to_string(f.root.join("escaped.pid")).unwrap();
+    let gone = gone(pid.trim().parse().unwrap()).await;
     assert!(gone, "its writes fail once the output is closed");
 }
 
@@ -362,6 +385,8 @@ async fn a_stopped_run_stops_its_command() {
         workspace: &f.ws,
         cwd: f.root.clone(),
         env: env(),
+        git_env: env(),
+        sandbox: None,
         timeout: Duration::from_secs(60),
         stop,
         snapshot_prefix: "t".into(),
@@ -383,4 +408,455 @@ fn output_keeps_its_start_and_end() {
     assert!(text.starts_with('a') && text.ends_with("bend"));
     assert!(text.contains("[… 13 bytes of output not kept …]"));
     assert!(text.len() < KEEP_HEAD + KEEP_TAIL + 100);
+}
+
+/// What a sandboxed command moved into its folder whole, past the
+/// sandbox's names, is taken out before Forge's git or the next command
+/// runs, and the line stops there.
+#[tokio::test]
+async fn a_repository_moved_in_whole_is_taken_out() {
+    let f = fixture();
+    let sandbox = f.ws.sandbox(&[]).expect("a sandbox");
+    let line = parse(
+        "sh -c 'mkdir -p \"$TMPDIR/r/.git\" && echo x > \"$TMPDIR/r/.git/config\" && \
+         mv \"$TMPDIR/r\" nest' ; echo after",
+    )
+    .unwrap();
+    let done = run(Job {
+        line: &line,
+        workspace: &f.ws,
+        cwd: f.root.clone(),
+        env: env(),
+        git_env: env(),
+        sandbox: Some(&sandbox),
+        timeout: Duration::from_secs(10),
+        stop: CancellationToken::new(),
+        snapshot_prefix: "t".into(),
+        secrets: &Redactor::default(),
+        granted: Vec::new(),
+    })
+    .await
+    .unwrap();
+    assert!(done.output.contains("moved `nest/.git`"), "{}", done.output);
+    assert!(!done.output.contains("after"), "{}", done.output);
+    assert_eq!(done.ending, Ending::Exited(1));
+    assert!(f.root.join("nest").exists() && !f.root.join("nest/.git").exists());
+}
+
+/// What's planted between a run's commands, by a process that outlived
+/// its own, is taken out by the next: what was there is what was there
+/// before the run's first command.
+#[tokio::test]
+async fn whats_planted_between_commands_is_taken_out_by_the_next() {
+    let f = fixture();
+    let sandbox = f.ws.sandbox(&[]).expect("a sandbox");
+    let plants = sandbox.plants();
+    let sandbox = sandbox.keeping(plants);
+    std::fs::create_dir_all(f.root.join("later/.git")).unwrap();
+    // Gone before the line runs, and so before Forge's own git looks.
+    let line = parse("test ! -e later/.git && echo clean").unwrap();
+    let done = run(Job {
+        line: &line,
+        workspace: &f.ws,
+        cwd: f.root.clone(),
+        env: env(),
+        git_env: env(),
+        sandbox: Some(&sandbox),
+        timeout: Duration::from_secs(10),
+        stop: CancellationToken::new(),
+        snapshot_prefix: "t".into(),
+        secrets: &Redactor::default(),
+        granted: Vec::new(),
+    })
+    .await
+    .unwrap();
+    assert!(
+        done.output.contains("moved `later/.git`"),
+        "{}",
+        done.output
+    );
+    assert!(done.output.contains("clean"), "{}", done.output);
+    assert!(!f.root.join("later/.git").exists());
+}
+
+/// What forged can't take out stops the line, and git runs there no more,
+/// but the snapshot saved before a git write that ran is kept and told.
+#[tokio::test]
+async fn a_stuck_plant_keeps_the_snapshot_saved_before() {
+    let f = fixture();
+    let git = |args: &[&str]| {
+        let ran = std::process::Command::new("git")
+            .args(args)
+            .current_dir(&f.root)
+            .output()
+            .expect("git");
+        assert!(ran.status.success(), "{args:?}");
+    };
+    std::fs::remove_dir(f.root.join(".git")).unwrap();
+    git(&["init", "-q"]);
+    git(&[
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@t",
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        "x",
+    ]);
+    git(&["branch", "side"]);
+    let sandbox = f.ws.sandbox(&[]).expect("a sandbox");
+    let line = parse(
+        "git branch -D side | sh -c 'mkdir -p \"$TMPDIR/n/.git\" && mv \"$TMPDIR/n\" n && \
+         chmod 0 n' ; echo after",
+    )
+    .unwrap();
+    let done = run(Job {
+        line: &line,
+        workspace: &f.ws,
+        cwd: f.root.clone(),
+        env: env(),
+        git_env: env(),
+        sandbox: Some(&sandbox),
+        timeout: Duration::from_secs(10),
+        stop: CancellationToken::new(),
+        snapshot_prefix: "t".into(),
+        secrets: &Redactor::default(),
+        granted: Vec::new(),
+    })
+    .await
+    .unwrap();
+    let _ = std::fs::set_permissions(
+        f.root.join("n"),
+        std::os::unix::fs::PermissionsExt::from_mode(0o755),
+    );
+    assert!(done.output.contains("couldn't read `n`"), "{}", done.output);
+    assert!(!done.output.contains("after"), "{}", done.output);
+    assert_eq!(done.ending, Ending::Exited(1));
+    // What it left may still move refs: it can't be known (ADR 13).
+    assert_eq!(done.moves, git::Moves::Unknown);
+    assert_eq!(done.snapshots.len(), 1, "{}", done.output);
+    assert!(
+        done.output.contains("saved your work as"),
+        "{}",
+        done.output
+    );
+}
+
+/// A sandboxed bot runs git only in the run's own repository: in one inside
+/// its folder, already there or planted (a test's bare repository), git
+/// isn't run, by it or by Forge, whose snapshot would run there.
+#[tokio::test]
+async fn a_sandboxed_bot_runs_git_only_in_the_runs_own_repository() {
+    let f = fixture();
+    let sh = |line: &str| {
+        let ran = std::process::Command::new("/bin/sh")
+            .args(["-c", line])
+            .current_dir(&f.root)
+            .status()
+            .expect("sh");
+        assert!(ran.success(), "{line}");
+    };
+    std::fs::remove_dir(f.root.join(".git")).unwrap();
+    sh(
+        "git init -q && git -c user.name=t -c user.email=t@t commit -q --allow-empty -m x \
+        && git branch side && mkdir -p src fx/objects fx/refs \
+        && printf 'ref: refs/heads/main\\n' > fx/HEAD && printf '[core]\\n\\tbare = true\\n' > fx/config",
+    );
+    let sandbox = f.ws.sandbox(&[]).expect("a sandbox");
+    let go = |cwd: &str, line: &str| {
+        let line = parse(line).unwrap();
+        let cwd = f.root.join(cwd);
+        let sandbox = &sandbox;
+        let ws = &f.ws;
+        async move {
+            run(Job {
+                line: &line,
+                workspace: ws,
+                cwd,
+                env: env(),
+                git_env: env(),
+                sandbox: Some(sandbox),
+                timeout: Duration::from_secs(10),
+                stop: CancellationToken::new(),
+                snapshot_prefix: "t".into(),
+                secrets: &Redactor::default(),
+                granted: Vec::new(),
+            })
+            .await
+            .unwrap()
+        }
+    };
+    let done = go("fx", "git branch -D side").await;
+    assert!(
+        done.output
+            .contains("`fx` is a repository inside the run's folder"),
+        "{}",
+        done.output
+    );
+    let done = go("fx/refs", "git log").await;
+    assert!(
+        done.output.contains("`fx` is a repository"),
+        "{}",
+        done.output
+    );
+    let done = go("src", "git branch -D side").await;
+    assert_eq!(done.ending, Ending::Exited(0), "{}", done.output);
+    assert_eq!(done.snapshots.len(), 1, "{}", done.output);
+}
+
+/// The refs a line moved are known whatever its words (ADR 13): a commit a
+/// script makes, a branch put on a commit there already, the worktree's
+/// `HEAD`. A line that moves none moved none; outside a repository, none.
+#[tokio::test]
+async fn a_line_moves_what_it_moves_whatever_its_words() {
+    let f = fixture();
+    assert_eq!(sh(&f, "echo outside").await.moves, git::Moves::default());
+    std::fs::remove_dir(f.root.join(".git")).unwrap();
+    let who = "GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t";
+    let first = sh(
+        &f,
+        &format!("sh -c 'git init -q -b main && {who} git commit -q --allow-empty -m one'"),
+    )
+    .await;
+    assert_eq!(
+        first.moves,
+        git::Moves::default(),
+        "no repository before it"
+    );
+    let rev = |name: &str| {
+        let out = std::process::Command::new("git")
+            .args(["rev-parse", name])
+            .current_dir(&f.root)
+            .output()
+            .expect("git");
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    };
+    let one = rev("main");
+    let made = sh(
+        &f,
+        &format!("sh -c '{who} git commit -q --allow-empty -m two'"),
+    )
+    .await;
+    let two = rev("main");
+    let moved = |all: &[(&str, &str)]| {
+        let all = all.iter().map(|(name, sha)| forge_store::run_moves::Move {
+            name: (*name).into(),
+            sha: (*sha).into(),
+        });
+        git::Moves::Known(all.collect())
+    };
+    assert_eq!(
+        made.moves,
+        moved(&[("HEAD", &two), ("refs/heads/main", &two)])
+    );
+    let put = sh(&f, &format!("git branch old {one}")).await;
+    assert_eq!(put.moves, moved(&[("refs/heads/old", &one)]));
+    assert_eq!(sh(&f, "git status --short").await.moves, moved(&[]));
+}
+
+/// A sandboxed line in a worktree Forge made can't move your repository's
+/// refs, which are in your checkout's `.git`: what moves while it runs is
+/// someone else's, so it lists none (ADR 13).
+#[tokio::test]
+async fn a_sandboxed_line_in_a_made_worktree_moves_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path().canonicalize().unwrap();
+    let (project, data) = (base.join("app"), base.join("forge-data"));
+    let worktrees = data.join("worktrees");
+    std::fs::create_dir_all(&worktrees).unwrap();
+    std::fs::create_dir_all(base.join("factory")).unwrap();
+    std::fs::create_dir_all(&project).unwrap();
+    let git = |at: &Path, args: &[&str]| {
+        let ran = std::process::Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+            .args(args)
+            .current_dir(at)
+            .output()
+            .expect("git");
+        assert!(ran.status.success(), "{args:?}");
+    };
+    git(&project, &["init", "-q"]);
+    git(&project, &["commit", "-q", "--allow-empty", "-m", "x"]);
+    let root = worktrees.join("r1");
+    git(
+        &project,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "--detach",
+            &root.display().to_string(),
+        ],
+    );
+    let ws = Workspace::worktree(&root, &worktrees, &base.join("factory"), &data).unwrap();
+    let sandbox = ws
+        .sandbox(std::slice::from_ref(&project))
+        .expect("a sandbox");
+    let line = parse("sleep 1").unwrap();
+    let yours = {
+        let project = project.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            let ran = std::process::Command::new("git")
+                .args(["branch", "yours"])
+                .current_dir(&project)
+                .status()
+                .expect("git");
+            assert!(ran.success());
+        })
+    };
+    let done = run(Job {
+        line: &line,
+        workspace: &ws,
+        cwd: root.clone(),
+        env: env(),
+        git_env: env(),
+        sandbox: Some(&sandbox),
+        timeout: Duration::from_secs(10),
+        stop: CancellationToken::new(),
+        snapshot_prefix: "t".into(),
+        secrets: &Redactor::default(),
+        granted: Vec::new(),
+    })
+    .await
+    .unwrap();
+    yours.join().unwrap();
+    assert_eq!(done.ending, Ending::Exited(0), "{}", done.output);
+    assert_eq!(done.moves, git::Moves::default());
+}
+
+/// A linked project that is part of a repository, or whose git folder is
+/// elsewhere, keeps the whole repository from a sandboxed line, even in a
+/// temporary folder it may otherwise write: no ref, hook or file of it is
+/// written, from a worktree Forge made of it or anywhere else.
+#[tokio::test]
+async fn a_sandboxed_line_cant_write_the_repository_of_a_project() {
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path().canonicalize().unwrap();
+    let (repo, data) = (base.join("R"), base.join("forge-data"));
+    let worktrees = data.join("worktrees");
+    for folder in [
+        repo.join("api"),
+        repo.join("web"),
+        worktrees.clone(),
+        base.join("factory"),
+    ] {
+        std::fs::create_dir_all(folder).unwrap();
+    }
+    std::fs::write(repo.join("api/a"), "a\n").unwrap();
+    let git = |at: &Path, args: &[&str]| {
+        let ran = std::process::Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+            .args(args)
+            .current_dir(at)
+            .output()
+            .expect("git");
+        assert!(ran.status.success(), "{args:?}");
+    };
+    git(&repo, &["init", "-q"]);
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-q", "-m", "x"]);
+    // A project whose `.git` names its git folder, elsewhere.
+    let (apart, apart_git) = (base.join("S"), base.join("S-git"));
+    std::fs::create_dir_all(&apart).unwrap();
+    let separate = format!("--separate-git-dir={}", apart_git.display());
+    git(&apart, &["init", "-q", &separate]);
+    let root = worktrees.join("r1");
+    git(
+        &repo,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "--detach",
+            &root.display().to_string(),
+        ],
+    );
+    let ws = Workspace::worktree(&root, &worktrees, &base.join("factory"), &data).unwrap();
+    let sandbox = ws
+        .sandbox(&[repo.join("api"), apart.clone()])
+        .expect("a sandbox");
+    let refs = || {
+        let out = std::process::Command::new("git")
+            .args(["for-each-ref"])
+            .current_dir(&repo)
+            .output()
+            .expect("git");
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    let before = refs();
+    let hook = repo.join(".git/hooks/post-checkout");
+    let elsewhere = apart_git.join("hooks/post-checkout");
+    let lines = [
+        "git branch x".to_string(),
+        format!("touch {}", hook.display()),
+        format!("touch {}", repo.join("web/b").display()),
+        format!("touch {}", elsewhere.display()),
+    ];
+    for line in &lines {
+        let done = sandboxed(&ws, &sandbox, &root, line).await;
+        assert_ne!(done.ending, Ending::Exited(0), "{line}: {}", done.output);
+    }
+    // With no project linked, the repository the worktree names is kept.
+    let alone = ws.sandbox(&[]).expect("a sandbox");
+    let done = sandboxed(&ws, &alone, &root, "git branch y").await;
+    assert_ne!(done.ending, Ending::Exited(0), "{}", done.output);
+    assert_eq!(refs(), before);
+    for written in [hook, repo.join("web/b"), elsewhere] {
+        assert!(!written.exists(), "{}", written.display());
+    }
+    let done = sandboxed(&ws, &sandbox, &root, "touch mine").await;
+    assert_eq!(
+        done.ending,
+        Ending::Exited(0),
+        "its own folder: {}",
+        done.output
+    );
+}
+
+/// A sandboxed line that works in your checkout (a bot sandboxed always)
+/// still commits there: its own repository is what git writes as it works.
+#[tokio::test]
+async fn a_sandboxed_line_commits_in_the_checkout_it_works_in() {
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path().canonicalize().unwrap();
+    let (project, data) = (base.join("app"), base.join("forge-data"));
+    for folder in [&project, &data, &base.join("factory")] {
+        std::fs::create_dir_all(folder).unwrap();
+    }
+    let ran = std::process::Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(&project)
+        .status()
+        .expect("git");
+    assert!(ran.success());
+    let ws = Workspace::new(&project, &base.join("factory"), &data).unwrap();
+    let sandbox = ws
+        .sandbox(std::slice::from_ref(&project))
+        .expect("a sandbox");
+    let line = "git -c user.name=t -c user.email=t@t commit -q --allow-empty -m mine";
+    let done = sandboxed(&ws, &sandbox, &project, line).await;
+    assert_eq!(done.ending, Ending::Exited(0), "{}", done.output);
+}
+
+/// Run `line` in `sandbox`, from `cwd` in `ws`.
+async fn sandboxed(ws: &Workspace, sandbox: &Sandbox, cwd: &Path, line: &str) -> Finished {
+    let line = parse(line).unwrap();
+    run(Job {
+        line: &line,
+        workspace: ws,
+        cwd: cwd.to_path_buf(),
+        env: env(),
+        git_env: env(),
+        sandbox: Some(sandbox),
+        timeout: Duration::from_secs(10),
+        stop: CancellationToken::new(),
+        snapshot_prefix: "t".into(),
+        secrets: &Redactor::default(),
+        granted: Vec::new(),
+    })
+    .await
+    .unwrap()
 }

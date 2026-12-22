@@ -1,151 +1,153 @@
-//! The Secrets page (spec §16.2): the sidebar, then every secret the
-//! factory's bots are granted, one line each, with whether it's set on this
-//! Mac, then the MCP servers `/connect` gives something, with whether each
-//! is connected here; under them, the selected line's bots and commands, or
-//! what connecting its server takes. A value being typed shows a dot for
-//! each character, never the character.
+//! The Settings screen's secrets and MCP servers (spec §16.2, §17.2):
+//! every secret the factory's bots are granted, one row each, with
+//! whether it's set on this Mac, then the factory's MCP servers, with
+//! whether each that needs connecting is connected here; under them, the
+//! selected line's bots and commands, or what `⏎` does to connect its
+//! server. A value being typed shows a dot for each character, never the
+//! character. The bots and commands a secret is given to, why a server
+//! last failed, and the address of a server that needs connecting (where
+//! its token or sign-in goes) never fold. A server that needs nothing
+//! can't be selected: why it failed stays in its row, and with details on
+//! its address and how it runs follow there.
 
 use super::Theme;
-use super::chat::panes;
-use super::chrome::vrule;
-use super::rows::{Row, paint};
-use super::sidebar::sidebar;
-use super::text::{clock, tail_cut, wrap};
-use crate::tui::app::App;
-use crate::tui::secrets::{Item, SecretCall};
-use forge::columns::wide;
+use super::rows::Row;
+use super::settings::{EDGE, Page, Value};
+use super::text::clock;
+use crate::tui::app::{App, Screen};
+use crate::tui::secrets::{Item, connectable};
+use crate::tui::settings::lines::Line;
 use forge::text::clean;
 use forge_proto::{McpConnect, McpServerInfo, SecretInfo};
-use ratatui::Frame;
-use ratatui::layout::Rect;
 use ratatui::text::Span;
 
-/// Blank columns left and right of the list.
-const MARGIN: u16 = 3;
 /// The most dots a value being typed shows.
 const MAX_DOTS: usize = 40;
 
-pub(super) fn secrets(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
-    let [side, rule, main] = panes(app, area);
-    if side.width > 0 {
-        sidebar(frame, app, t, side);
-        vrule(frame, t, rule);
-    }
-    let inner = Rect {
-        x: main.x + MARGIN.min(main.width),
-        width: main.width.saturating_sub(MARGIN * 2),
-        ..main
-    };
-    let width = usize::from(inner.width);
-    let page = &app.secrets;
-    let mut rows = vec![Row::blank(), Row::text(0, "Secrets", t.strong)];
-    let about = "Given to the commands a bot.toml grants them, never to the bots. Values \
-                 stay on this Mac and are never shown.";
-    rows.extend(
-        wrap(about, width)
-            .into_iter()
-            .map(|l| Row::text(0, l, t.muted)),
+/// The secrets, and under them the selected one's bots and commands.
+pub(super) fn secrets(page: &mut Page, app: &App, t: &Theme, line: &Line) {
+    page.heading(
+        t,
+        "Secrets",
+        &[
+            "Values that commands need, such as an API key. Forge gives one only to the \
+           commands a bot.toml grants it, never to the bot; values stay on this Mac and are \
+           never shown.",
+        ],
     );
-    rows.push(Row::blank());
-    let Some(list) = &page.list else {
-        rows.push(Row::text(0, "Loading the secrets…", t.muted));
-        paint(frame, inner, &rows);
+    let Some(list) = &app.secrets.list else {
+        page.say("Loading the secrets…", t.muted);
         return;
     };
-    let picked = page.picked();
     if list.is_empty() {
-        rows.push(Row::text(0, "No bot is granted a secret.", t.strong));
-        let how = "Grant one in a bot's bot.toml, under [permissions]: secrets = [{ name = \
-                   \"STRIPE_TEST_KEY\", commands = [\"npm test\"] }]";
-        rows.extend(
-            wrap(how, width)
-                .into_iter()
-                .map(|l| Row::text(0, l, t.muted)),
+        page.say("No bot is granted a secret.", t.strong);
+        page.say(
+            "Grant one in a bot's bot.toml, under [permissions]: secrets = [{ name = \
+             \"STRIPE_TEST_KEY\", commands = [\"npm test\"] }]",
+            t.muted,
         );
     }
     for s in list {
-        rows.push(line(t, s, picked == Some(Item::Secret(s)), width));
+        let line = Line::Secret(s.name.clone());
+        page.line(t, &line, &s.name, &[secret_value(t, s)]);
     }
-    if !page.servers.is_empty() {
-        rows.push(Row::blank());
-        rows.push(Row::text(0, "MCP servers", t.strong));
-        for s in &page.servers {
-            rows.push(server_line(t, s, picked == Some(Item::Server(s)), width));
-        }
+    if let Some(Item::Secret(s)) = app.secrets.find(line) {
+        let rows = detail(page, app, t, s);
+        page.under(rows);
     }
-    match picked {
-        Some(Item::Secret(s)) => {
-            rows.push(Row::blank());
-            rows.extend(detail(app, t, s, width));
-        }
-        Some(Item::Server(s)) => {
-            rows.push(Row::blank());
-            rows.extend(server_detail(app, t, s, width));
-        }
-        None => {}
-    }
-    rows.truncate(usize::from(inner.height));
-    paint(frame, inner, &rows);
 }
 
-/// One secret: a mark if it's selected, its name, and whether it's set
-/// here at the right edge.
-fn line(t: &Theme, s: &SecretInfo, picked: bool, width: usize) -> Row {
-    let state = match (s.set, s.last_used_ms) {
-        (false, _) => "not set here".to_string(),
-        (true, Some(ms)) => format!("set · last given {}", clock(ms)),
-        (true, None) => "set · not given yet".to_string(),
-    };
-    marked(t, &s.name, state, s.set, picked, width)
+/// The servers, once listed with the secrets, and under them what the
+/// selected one takes to connect.
+pub(super) fn servers(page: &mut Page, app: &App, t: &Theme, line: &Line) {
+    if app.secrets.list.is_none() {
+        return;
+    }
+    page.heading(
+        t,
+        "MCP servers",
+        &[
+            "Tools from outside Forge that bots can call, listed in the factory's \
+           mcp/servers.toml. Some need connecting on this Mac first.",
+        ],
+    );
+    if app.secrets.servers.is_empty() {
+        page.say("No MCP servers yet.", t.muted);
+    }
+    let details = app.details.shows(Screen::Settings);
+    for s in &app.secrets.servers {
+        if connectable(s) {
+            let line = Line::Server(s.id.clone());
+            page.line(t, &line, &s.id, &[server_value(t, s)]);
+            continue;
+        }
+        let mut value = vec![match &s.last_error {
+            Some(why) => (format!("needs nothing · × failed: {}", clean(why)), t.bad),
+            None => ("needs nothing".to_string(), t.muted),
+        }];
+        if details {
+            value.extend([(clean(&s.reach), t.muted), (running(s), t.muted)]);
+        }
+        page.fixed(t, &s.id, &value);
+    }
+    if let Some(Item::Server(s)) = app.secrets.find(line) {
+        let rows = server_detail(page, app, t, s);
+        page.under(rows);
+    }
+}
+
+/// Whether a secret is set here, in the accent while it isn't.
+fn secret_value(t: &Theme, s: &SecretInfo) -> Value {
+    match (s.set, s.last_used_ms) {
+        (false, _) => ("not set here".to_string(), t.accent),
+        (true, Some(ms)) => (format!("set · last given {}", clock(ms)), t.muted),
+        (true, None) => ("set · not given yet".to_string(), t.muted),
+    }
 }
 
 /// What connecting a server takes, in a word or two.
 fn takes(s: &McpServerInfo) -> String {
     match &s.connect {
-        McpConnect::Nothing => "nothing".into(),
+        McpConnect::Nothing => "needs nothing".into(),
         McpConnect::SignIn => "signs in".into(),
         McpConnect::Token => "token".into(),
         McpConnect::Values(names) => names.join(", "),
     }
 }
 
-/// One server: a mark if it's selected, its id, and what connecting it
-/// takes and whether it's connected here at the right edge.
-fn server_line(t: &Theme, s: &McpServerInfo, picked: bool, width: usize) -> Row {
-    let connected = if s.connected {
-        "connected"
+/// What connecting a server takes, whether it's connected here, and that
+/// it failed.
+fn server_value(t: &Theme, s: &McpServerInfo) -> Value {
+    let mut state = takes(s);
+    state.push_str(if s.connected {
+        " · connected"
     } else {
-        "not connected"
+        " · not connected"
+    });
+    if s.last_error.is_some() {
+        state.push_str(" · × failed");
+    }
+    let style = match (&s.last_error, s.connected) {
+        (Some(_), _) => t.bad,
+        (None, true) => t.muted,
+        (None, false) => t.accent,
     };
-    let state = format!("{} · {connected}", takes(s));
-    marked(t, &s.id, state, s.connected, picked, width)
+    (state, style)
 }
 
-/// A line of the list: `name`, and `state` at the right edge, in the
-/// accent while something is missing.
-fn marked(t: &Theme, name: &str, state: String, done: bool, picked: bool, width: usize) -> Row {
-    let name = tail_cut(&clean(name), width.saturating_sub(4 + wide(&state)));
-    let gap = width.saturating_sub(2 + wide(&name) + wide(&state));
-    let (mark, style) = if picked {
-        ("› ", t.strong)
-    } else {
-        ("  ", t.text)
-    };
-    let state_style = if done { t.muted } else { t.accent };
-    Row::new(
-        0,
-        vec![
-            Span::styled(mark, t.accent),
-            Span::styled(name, style),
-            Span::raw(" ".repeat(gap)),
-            Span::styled(state, state_style),
-        ],
-    )
+/// How a server runs and how many tools it has.
+fn running(s: &McpServerInfo) -> String {
+    let tools = s.tools.map_or_else(
+        || "tools not listed yet".to_string(),
+        |n| format!("{n} tools"),
+    );
+    let running = if s.running { "running" } else { "not running" };
+    format!("{} · {running} · {tools}", clean(&s.instances))
 }
 
 /// The selected secret: each bot and the commands it's given to, and the
 /// value being typed for it, as dots.
-fn detail(app: &App, t: &Theme, s: &SecretInfo, width: usize) -> Vec<Row> {
+fn detail(page: &Page, app: &App, t: &Theme, s: &SecretInfo) -> Vec<Row> {
     let mut rows = Vec::new();
     for used in &s.used_by {
         let text = format!(
@@ -153,15 +155,10 @@ fn detail(app: &App, t: &Theme, s: &SecretInfo, width: usize) -> Vec<Row> {
             clean(&used.bot),
             clean(&used.commands.join(", "))
         );
-        rows.push(Row::text(
-            2,
-            tail_cut(&text, width.saturating_sub(2)),
-            t.text,
-        ));
+        rows.extend(page.said(&text, t.text));
     }
-    rows.push(Row::text(
-        2,
-        format!("kept in this Mac's {}", store_name(&s.store)),
+    rows.extend(page.said(
+        &format!("kept in this Mac's {}", store_name(&s.store)),
         t.muted,
     ));
     let typing = app.secrets.entering.as_ref();
@@ -169,7 +166,7 @@ fn detail(app: &App, t: &Theme, s: &SecretInfo, width: usize) -> Vec<Row> {
         let dots = "•".repeat(entry.value.len().min(MAX_DOTS));
         rows.push(Row::blank());
         rows.push(Row::new(
-            2,
+            EDGE,
             vec![
                 Span::styled(format!("{}: ", clean(&s.name)), t.strong),
                 Span::styled(dots, t.text),
@@ -177,37 +174,35 @@ fn detail(app: &App, t: &Theme, s: &SecretInfo, width: usize) -> Vec<Row> {
             ],
         ));
     }
-    if matches!(&app.secrets.deleting, Some(SecretCall::Delete(name)) if *name == s.name) {
-        rows.push(Row::blank());
-        rows.push(Row::text(
-            2,
-            format!("Delete this Mac's value for {}?", clean(&s.name)),
-            t.strong,
-        ));
-    }
     rows
 }
 
-/// The selected server: where it is, what connecting it takes, and the
-/// value being typed for it, as dots.
-fn server_detail(app: &App, t: &Theme, s: &McpServerInfo, width: usize) -> Vec<Row> {
-    let fit = |text: String| tail_cut(&text, width.saturating_sub(2));
+/// The selected server, which needs connecting: what `⏎` does, why it
+/// last failed, where it is, and with details on how it runs and its
+/// tools; then the value being typed for it, as dots.
+fn server_detail(page: &Page, app: &App, t: &Theme, s: &McpServerInfo) -> Vec<Row> {
     let how = match &s.connect {
-        McpConnect::Nothing => "it needs nothing to connect".to_string(),
-        McpConnect::SignIn => "s signs you in, in your browser".to_string(),
-        McpConnect::Token => "s takes its token".to_string(),
-        McpConnect::Values(names) => format!("s takes {}", names.join(", ")),
+        McpConnect::Nothing => return Vec::new(),
+        McpConnect::SignIn => "⏎ signs you in, in your browser.".to_string(),
+        McpConnect::Token => "⏎ asks for its token.".to_string(),
+        McpConnect::Values(names) => format!("⏎ asks for {}.", clean(&names.join(", "))),
     };
-    let mut rows = vec![
-        Row::text(2, fit(clean(&s.reach)), t.text),
-        Row::text(2, fit(how), t.muted),
-    ];
+    let mut rows = page.said(&how, t.muted);
+    if let Some(why) = &s.last_error {
+        rows.extend(page.said(&format!("× it failed: {}", clean(why)), t.bad));
+    }
+    // ⏎ gives it a credential: where it goes is what you approve, so it
+    // never folds (ADR 27).
+    rows.extend(page.said(&clean(&s.reach), t.text));
+    if app.details.shows(Screen::Settings) {
+        rows.extend(page.said(&running(s), t.muted));
+    }
     let typing = app.secrets.entering.as_ref();
     if let Some(entry) = typing.filter(|e| e.server.as_ref().is_some_and(|c| c.id == s.id)) {
         let dots = "•".repeat(entry.value.len().min(MAX_DOTS));
         rows.push(Row::blank());
         rows.push(Row::new(
-            2,
+            EDGE,
             vec![
                 Span::styled(
                     format!("{} {}: ", clean(&s.id), clean(&entry.name)),
@@ -216,14 +211,6 @@ fn server_detail(app: &App, t: &Theme, s: &McpServerInfo, width: usize) -> Vec<R
                 Span::styled(dots, t.text),
                 Span::styled("▏", t.accent),
             ],
-        ));
-    }
-    if matches!(&app.secrets.deleting, Some(SecretCall::Disconnect(id)) if *id == s.id) {
-        rows.push(Row::blank());
-        rows.push(Row::text(
-            2,
-            format!("Disconnect {} on this Mac?", clean(&s.id)),
-            t.strong,
         ));
     }
     rows

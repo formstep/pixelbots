@@ -2,38 +2,43 @@
 //! what the keys act on. How keys move between them is in `keys::nav`.
 
 /// Which screen is showing, in the order the header lists them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Screen {
     Chat,
     Board,
     /// What there is to read (spec §10.2).
     Files,
-    /// Arrives with its milestone; until then it says so.
-    Git,
     Runs,
+    /// This Mac's display, which the TUI keeps, and the factory's settings
+    /// that forged reports, the secrets among them (spec §17.2).
+    Settings,
     /// Everything waiting on you: not in the header's order, but opened
     /// from the chat's sidebar (spec §17.2).
     Waiting,
     /// A bot's memories: its page's Memory tab, opened from its chat.
     Memory,
-    /// The secrets bots' commands are given (`/secrets`, spec §16.2).
-    Secrets,
 }
 
 impl Screen {
-    /// Every screen, as the header lists them and ←/→ walk them.
-    pub const ALL: [Self; 5] = [Self::Chat, Self::Board, Self::Files, Self::Git, Self::Runs];
+    /// Every screen, as the header lists them and ←/→ walk them. Git's
+    /// tab shows once Git is built (spec §17.2).
+    pub const ALL: [Self; 5] = [
+        Self::Chat,
+        Self::Board,
+        Self::Files,
+        Self::Runs,
+        Self::Settings,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::Chat => "chat",
             Self::Board => "board",
             Self::Files => "files",
-            Self::Git => "git",
             Self::Runs => "runs",
+            Self::Settings => "settings",
             Self::Waiting => "waiting",
             Self::Memory => "memory",
-            Self::Secrets => "secrets",
         }
     }
 
@@ -47,18 +52,26 @@ impl Screen {
     pub fn has_list(self) -> bool {
         matches!(
             self,
-            Self::Board | Self::Files | Self::Runs | Self::Waiting | Self::Memory | Self::Secrets
+            Self::Board | Self::Files | Self::Runs | Self::Settings | Self::Waiting | Self::Memory
         )
     }
 
+    /// Whether all it shows is a factory's: the chat asks for the first
+    /// one, and Settings has the app's own look too.
+    pub fn of_a_factory(self) -> bool {
+        !matches!(self, Self::Chat | Self::Settings)
+    }
+
     /// The focus this screen can have that is nearest to `wanted`: only the
-    /// chat has a composer to type in, only the board, files and runs a
-    /// list of their own, and Waiting and Memory are only lists.
+    /// chat has a composer to type in, only the board, files, runs and
+    /// settings a list of their own, and Waiting and Memory are only lists.
     pub fn focus(self, wanted: Focus) -> Focus {
         match (self, wanted) {
-            (Self::Chat, Focus::Within) | (Self::Git, _) => Focus::Navigating,
-            (Self::Waiting | Self::Memory | Self::Secrets, _)
-            | (Self::Board | Self::Files | Self::Runs, Focus::Typing) => Focus::Within,
+            (Self::Chat, Focus::Within) => Focus::Navigating,
+            (Self::Waiting | Self::Memory, _)
+            | (Self::Board | Self::Files | Self::Runs | Self::Settings, Focus::Typing) => {
+                Focus::Within
+            }
             (_, wanted) => wanted,
         }
     }
@@ -69,7 +82,28 @@ impl Screen {
 pub enum RunsTab {
     #[default]
     Runs,
+    Automations,
     Log,
+}
+
+impl RunsTab {
+    /// The tabs in the order they stand on screen.
+    pub const ALL: [Self; 3] = [Self::Runs, Self::Automations, Self::Log];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Runs => "runs",
+            Self::Automations => "automations",
+            Self::Log => "log",
+        }
+    }
+
+    /// The tab `by` places after this one, around the end.
+    #[must_use]
+    pub fn step(self, by: usize) -> Self {
+        let at = Self::ALL.iter().position(|tab| *tab == self).unwrap_or(0);
+        Self::ALL[(at + by) % Self::ALL.len()]
+    }
 }
 
 /// What the keys act on (spec §17.3).

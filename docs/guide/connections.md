@@ -1,0 +1,124 @@
+# Connections
+
+## Projects
+
+A project is the code bots work on. Its name is shared through the factory; where its checkout
+is belongs to your Mac alone, so each teammate links their own:
+
+```sh
+forge project link shop ~/code/shop
+forge project list
+forge project default shop
+```
+
+In the app, `/link-project ~/code/shop` does the same, with the folder's name as the project's.
+
+The first project you link is the default on this Mac: the board shows its cards, and work that
+names no project goes to it. Change it with `forge project default`, or on the Settings screen.
+Runs already started and cards already made keep their project.
+
+A bot asked in chat works in your checkout, in the files you have open: commit or stash your
+own work first if you want it kept apart. Each project has its own board. Don't link the
+factory's folder: bots never change files there.
+
+## GitHub
+
+Connect a project to its repository on GitHub with a token that can read it. The token is typed
+hidden and kept on this Mac, one for the factory:
+
+```sh
+forge github connect acme/shop --project shop
+forge github disconnect
+```
+
+Without `acme/shop`, Forge takes the repository the checkout's `origin` names. `disconnect`
+forgets the token and every project's repository. Forge then looks
+at the repository about once a minute, so automations on `pull_request` start (see
+[board-and-automations.md](board-and-automations.md)). Opening and merging pull requests isn't
+built yet: workflows stop before it.
+
+## MCP servers
+
+An MCP server gives bots more tools. List the servers once for the factory, with no secrets in
+the file: a local one by the command that starts it, a remote one by its address.
+
+```toml
+# mcp/servers.toml
+[[server]]
+id = "github"
+command = ["github-mcp-server", "stdio"]
+secrets = ["GITHUB_PERSONAL_ACCESS_TOKEN"]
+
+[[server]]
+id = "linear"
+url = "https://mcp.linear.app/mcp"
+auth = "oauth"
+```
+
+`secrets` are the variables a local server is given, with values you type on each Mac. A remote
+server's `auth` is `"none"`, `"token"` or `"oauth"` (you sign in, in your browser). A server
+that keeps state between calls can have one instance per run: `instances = "per-run"`.
+
+```sh
+forge mcp connect github
+forge mcp test github
+forge mcp tools linear
+```
+
+Before a bot sees a server's tools, they wait in Waiting for you, each in the server's own
+words; a tool that changes what it says asks again. A bot uses them as its `mcp` rules say, as
+in the `bot.toml` below.
+
+## Secrets
+
+A bot never sees a secret. You grant it by name to some of a bot's commands, and Forge puts the
+value in those commands' environment only, after their rules allow them:
+
+```toml
+# bots/qa/bot.toml
+[bot]
+id = "qa"
+name = "QA"
+description = "Tests the product and reports what breaks"
+
+[permissions]
+files = { read = "always", write = "ask", delete = "never" }
+commands = [
+  { rule = "npm test …", mode = "always" },
+  { rule = "npx playwright test …", mode = "ask" },
+]
+secrets = [{ name = "STRIPE_TEST_KEY", commands = ["npm test …", "npx playwright test …"] }]
+mcp = [
+  { server = "github", tools = ["get_issue", "list_issues"], mode = "always" },
+  { server = "github", tools = ["create_issue"], mode = "ask" },
+]
+```
+
+Each person sets the values on their own Mac, in the Keychain:
+
+```sh
+forge secret set STRIPE_TEST_KEY
+op read op://dev/stripe/test-key | forge secret set STRIPE_TEST_KEY
+forge secret list
+forge secret delete STRIPE_TEST_KEY
+```
+
+A value is typed hidden and never shown again; `/secrets` in the TUI does the same. If a secret
+isn't set, the command doesn't run and the bot is told the secret's name. Anything that looks
+like a secret value in what bots and you see becomes `[redacted]`.
+
+## The browser
+
+Bots check web pages with `forge browser`, which they run like any command:
+
+```text
+forge browser goto http://localhost:3000
+forge browser snapshot
+forge browser click @e3
+forge browser screenshot shots/home.png
+```
+
+Each run gets its own headless Chrome with an empty profile, closed when the run ends. Install
+Google Chrome first; `forge doctor` says whether Forge finds it. A page from outside your Mac
+marks the run: from then on it reaches only your Mac, and every ask it raises is answered once
+or denied.

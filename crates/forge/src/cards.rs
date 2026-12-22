@@ -7,7 +7,9 @@
 
 use crate::glyphs;
 use crate::text::clean;
-use forge_proto::{Actor, CardColumn, CardInfo, EventRecord, RunStatus, WaitReason};
+use forge_proto::{
+    Actor, CardColumn, CardInfo, EventRecord, RunStatus, WaitReason, WorkflowStatus,
+};
 use std::ops::Range;
 
 /// What shows under a card.
@@ -15,6 +17,8 @@ use std::ops::Range;
 pub enum State {
     /// Its newest run, and how it goes.
     Run { number: u64, status: RunStatus },
+    /// Its newest workflow run, and how it goes, as a run's status says it.
+    Workflow { number: u64, status: RunStatus },
     /// It waits for these cards to be done before it starts.
     WaitsFor(Vec<u64>),
     /// In Ready with nobody or you responsible: there's no bot to start.
@@ -26,11 +30,20 @@ impl State {
     pub fn words(&self) -> String {
         match self {
             Self::Run { number, status } => {
-                let glyph = glyphs::run(*status);
+                let glyph = glyphs::run(*status).glyph;
                 match status {
                     RunStatus::Running => format!("{glyph} run #{number}"),
                     RunStatus::Waiting => format!("{glyph} run #{number} asks you"),
                     _ => format!("{glyph} run #{number} {status}"),
+                }
+            }
+            Self::Workflow { number, status } => {
+                let glyph = glyphs::run(*status).glyph;
+                match status {
+                    RunStatus::Running => format!("{glyph} workflow run #{number}"),
+                    RunStatus::Waiting => format!("{glyph} workflow run #{number} asks you"),
+                    RunStatus::Suspended => format!("{glyph} workflow run #{number} paused"),
+                    _ => format!("{glyph} workflow run #{number} {status}"),
                 }
             }
             Self::WaitsFor(cards) => {
@@ -38,6 +51,31 @@ impl State {
                 format!("waits for {}", numbers.join(", "))
             }
             Self::NoBot => "assign a bot to start it".into(),
+        }
+    }
+
+    /// The same in words alone, without a run's or a workflow run's
+    /// number (spec §17.1 "Overview first"): `● working`, `◆ asks you`,
+    /// `■ workflow paused`. The cards it waits for are the work, so they
+    /// stay.
+    pub fn overview(&self) -> String {
+        let said = |status: RunStatus| match status {
+            RunStatus::Running => "working".to_string(),
+            RunStatus::Waiting => "asks you".to_string(),
+            other => other.to_string(),
+        };
+        match self {
+            Self::Run { status, .. } => {
+                format!("{} {}", glyphs::run(*status).glyph, said(*status))
+            }
+            Self::Workflow { status, .. } => {
+                let words = match status {
+                    RunStatus::Suspended => "paused".to_string(),
+                    other => said(*other),
+                };
+                format!("{} workflow {words}", glyphs::run(*status).glyph)
+            }
+            Self::WaitsFor(_) | Self::NoBot => self.words(),
         }
     }
 }
@@ -59,16 +97,60 @@ pub fn state(card: &CardInfo) -> Option<State> {
         number: r.number,
         status: shown(r.status, r.wait_reason),
     });
-    let live = card.run.as_ref().is_some_and(|r| !ended(r.status));
+    let workflow = card.workflow_run.as_ref().map(workflow_state);
+    let [run_live, flow_live] = live(card);
+    // Its workflow run, whose steps are its runs too, unless a run of its
+    // own goes while the workflow run doesn't.
+    let run = if flow_live || !run_live {
+        workflow.or(run)
+    } else {
+        run
+    };
     let waits = (!card.waits_for.is_empty()).then(|| State::WaitsFor(card.waits_for.clone()));
     match card.column {
-        CardColumn::Ready if live => run,
+        CardColumn::Ready if run_live || flow_live => run,
         CardColumn::Ready => waits.or_else(|| {
             let bot = matches!(card.assignee, Some(Actor::Bot(_)));
             if bot { run } else { Some(State::NoBot) }
         }),
         CardColumn::Backlog => waits.or(run),
         CardColumn::InProgress | CardColumn::Review | CardColumn::Done => run,
+    }
+}
+
+/// Whether a run of the card's own goes, and whether a workflow run does.
+fn live(card: &CardInfo) -> [bool; 2] {
+    let (run, flow) = (card.run.as_ref(), card.workflow_run.as_ref());
+    [
+        run.is_some_and(|r| !ended(r.status)),
+        flow.is_some_and(|w| !ended(as_run(w))),
+    ]
+}
+
+/// Whether work the card started still goes: until it ends, the card
+/// starts no other.
+pub fn at_work(card: &CardInfo) -> bool {
+    live(card).contains(&true)
+}
+
+/// A card's workflow run as the board says it.
+pub fn workflow_state(run: &forge_proto::CardWorkflowRun) -> State {
+    State::Workflow {
+        number: run.number,
+        status: as_run(run),
+    }
+}
+
+/// A workflow run's status as a run's: one you paused is held, as a
+/// suspended run is; one a step paused, or one at a gate, asks you.
+fn as_run(run: &forge_proto::CardWorkflowRun) -> RunStatus {
+    match run.status {
+        WorkflowStatus::Running => RunStatus::Running,
+        WorkflowStatus::Paused if run.you_paused => RunStatus::Suspended,
+        WorkflowStatus::Paused | WorkflowStatus::WaitingGate => RunStatus::Waiting,
+        WorkflowStatus::Completed => RunStatus::Completed,
+        WorkflowStatus::Failed => RunStatus::Failed,
+        WorkflowStatus::Cancelled => RunStatus::Cancelled,
     }
 }
 
@@ -207,8 +289,13 @@ pub fn activity(e: &EventRecord) -> String {
             format!("{by} mentioned it in {}", crate::text::place(channel))
         }
         "card.started" => {
-            let bot = e.data["bot"].as_str().unwrap_or("its bot");
-            format!("{bot} started on it as run #{run}")
+            if let Some(n) = e.data["workflow_run"].as_u64() {
+                let workflow = e.data["workflow"].as_str().unwrap_or("its workflow");
+                format!("workflow {workflow} started on it as workflow run #{n}")
+            } else {
+                let bot = e.data["bot"].as_str().unwrap_or("its bot");
+                format!("{bot} started on it as run #{run}")
+            }
         }
         kind => match kind.strip_prefix("run.") {
             Some(status) => format!("run #{run} {status}"),
@@ -242,6 +329,8 @@ mod tests {
             updated_at_ms: 0,
             run: None,
             waits_for: Vec::new(),
+            workflow: None,
+            workflow_run: None,
         }
     }
 
@@ -291,6 +380,45 @@ mod tests {
     }
 
     #[test]
+    fn a_cards_state_in_overview_has_no_run_numbers() {
+        let run = |status| State::Run {
+            number: 152,
+            status,
+        };
+        let flow = |status| State::Workflow { number: 3, status };
+        let said: Vec<String> = [
+            run(RunStatus::Running),
+            run(RunStatus::Waiting),
+            run(RunStatus::Queued),
+            run(RunStatus::Failed),
+            flow(RunStatus::Running),
+            flow(RunStatus::Waiting),
+            flow(RunStatus::Suspended),
+            flow(RunStatus::Completed),
+            State::WaitsFor(vec![61]),
+            State::NoBot,
+        ]
+        .iter()
+        .map(State::overview)
+        .collect();
+        assert_eq!(
+            said,
+            [
+                "● working",
+                "◆ asks you",
+                format!("{} queued", glyphs::run(RunStatus::Queued).glyph).as_str(),
+                "× failed",
+                "● workflow working",
+                "◆ workflow asks you",
+                "■ workflow paused",
+                "✓ workflow completed",
+                "waits for #61",
+                "assign a bot to start it",
+            ]
+        );
+    }
+
+    #[test]
     fn lists_and_card_numbers_read_as_typed() {
         assert_eq!(list(" a, b,, "), ["a", "b"]);
         assert_eq!(list("none"), Vec::<String>::new());
@@ -300,6 +428,33 @@ mod tests {
             numbers("61, next"),
             Err("`next` isn't a card number; write them as #61, #62".into())
         );
+    }
+
+    #[test]
+    fn a_card_shows_its_workflow_run_over_its_steps_runs() {
+        let mut card = with_run(card(CardColumn::InProgress, None), RunStatus::Completed);
+        card.workflow_run = Some(forge_proto::CardWorkflowRun {
+            number: 3,
+            workflow: "feature".into(),
+            status: WorkflowStatus::Paused,
+            you_paused: false,
+        });
+        let said = |c: &CardInfo| state(c).map(|s| s.words());
+        assert_eq!(said(&card).as_deref(), Some("◆ workflow run #3 asks you"));
+        card.workflow_run.as_mut().expect("it").you_paused = true;
+        assert_eq!(said(&card).as_deref(), Some("■ workflow run #3 paused"));
+        let flow = card.workflow_run.as_mut().expect("it");
+        (flow.status, flow.you_paused) = (WorkflowStatus::WaitingGate, false);
+        assert_eq!(
+            said(&card).as_deref(),
+            Some("◆ workflow run #3 asks you"),
+            "at a gate"
+        );
+        card.workflow_run.as_mut().expect("it").status = WorkflowStatus::Completed;
+        assert_eq!(said(&card).as_deref(), Some("✓ workflow run #3 completed"));
+        // A run of its own that goes, once the workflow run is over.
+        let card = with_run(card, RunStatus::Running);
+        assert_eq!(said(&card).as_deref(), Some("● run #152"));
     }
 
     #[test]
@@ -327,6 +482,10 @@ mod tests {
                 json!({ "run": 152, "bot": "developer", "by": "forge" }),
             ),
             event("run.completed", json!({ "run": 152 })),
+            event(
+                "card.started",
+                json!({ "workflow_run": 3, "workflow": "build-feature", "by": "forge" }),
+            ),
             event("card.commented", json!({ "by": "you\u{1b}[2J" })),
             event(
                 "card.mentioned",
@@ -348,6 +507,7 @@ mod tests {
                 "qa changed its title, blocked by",
                 "developer started on it as run #152",
                 "run #152 completed",
+                "workflow build-feature started on it as workflow run #3",
                 "you commented",
                 "you mentioned it in #all",
                 "developer mentioned it in @developer",

@@ -96,11 +96,16 @@ impl App {
         if self.screen != Screen::Chat || self.focus != Focus::Typing {
             return None;
         }
-        let Composer::Draft(text) = &self.composer else {
+        let Composer::Draft(writing) = &self.composer else {
             return None;
         };
+        // It completes the last word: elsewhere you're changing one.
+        if !writing.at_end() {
+            return None;
+        }
+        let text = writing.text();
         let (what, word, items) = self.offered(text)?;
-        let closed = self.completing.closed.as_deref() == Some(text.as_str());
+        let closed = self.completing.closed.as_deref() == Some(text);
         if what != What::Commands && (items.is_empty() || closed) {
             return None;
         }
@@ -236,7 +241,7 @@ impl App {
     }
 
     /// The bots in the open channel; `None` when every bot is.
-    fn members_here(&self) -> Option<Vec<String>> {
+    pub(super) fn members_here(&self) -> Option<Vec<String>> {
         if let Some(bot) = self.current.strip_prefix('@') {
             return Some(vec![bot.to_string()]);
         }
@@ -265,8 +270,9 @@ impl App {
     /// asked for yet; asking is the runtime's, off the key path.
     pub(super) fn shell_line_to_complete(&mut self) -> Option<String> {
         let line = match &self.composer {
-            Composer::Draft(text) if self.focus == Focus::Typing => {
-                text.trim_start().strip_prefix('!').map(str::to_string)
+            Composer::Draft(writing) if self.focus == Focus::Typing => {
+                let line = writing.text().trim_start();
+                line.strip_prefix('!').map(str::to_string)
             }
             _ => None,
         };
@@ -344,6 +350,16 @@ pub fn git_words(_: &App, before: &[&str]) -> Vec<Item> {
     first_word(before, "restore", "put a snapshot back, by its number")
 }
 
+/// `/automate pause-all` and `resume-all`.
+pub fn automation_words(app: &App, before: &[&str]) -> Vec<Item> {
+    let list = app.automations.list.as_ref();
+    if list.is_some_and(|l| l.paused_at_ms.is_some()) {
+        first_word(before, "resume-all", "let them start their bots again")
+    } else {
+        first_word(before, "pause-all", "none starts anything until you say so")
+    }
+}
+
 /// `/instructions clear`.
 pub fn instruction_words(_: &App, before: &[&str]) -> Vec<Item> {
     first_word(before, "clear", "take this channel's instructions away")
@@ -373,12 +389,13 @@ pub fn bots_outside(app: &App, before: &[&str]) -> Vec<Item> {
     bots(app, before, |id| !here.iter().any(|m| m == id))
 }
 
-/// The bots `/remove-bot` can take out: those in the open channel.
+/// The bots `/remove-bot` can take out: those in the open channel, but
+/// for one that every bot is in.
 pub fn bots_inside(app: &App, before: &[&str]) -> Vec<Item> {
-    let here = app.members_here();
-    bots(app, before, |id| {
-        here.as_ref().is_none_or(|h| h.iter().any(|m| m == id))
-    })
+    let Some(here) = app.members_here() else {
+        return Vec::new();
+    };
+    bots(app, before, |id| here.iter().any(|m| m == id))
 }
 
 /// The bot whose memory `/memory` opens: one of them.
@@ -387,6 +404,37 @@ pub fn a_bot(app: &App, before: &[&str]) -> Vec<Item> {
         return Vec::new();
     }
     bots(app, before, |_| true)
+}
+
+/// The channels `/remove-channel` can take out: every channel but `#all`,
+/// and, as far as the Runs screen has listed them, those no automation
+/// posts in. forged refuses the rest anyway.
+pub fn channels_to_remove(app: &App, before: &[&str]) -> Vec<Item> {
+    if !before.is_empty() {
+        return Vec::new();
+    }
+    let automations = app.automations.list.iter().flat_map(|l| &l.automations);
+    let posted_in = |name: &str| {
+        automations
+            .clone()
+            .any(|a| a.channel.as_deref() == Some(name))
+    };
+    app.channels
+        .iter()
+        .filter(|name| *name != "all" && !posted_in(name))
+        .map(|name| Item {
+            from: 0,
+            insert: format!("{name} "),
+            label: format!("#{}", clean(name)),
+            about: app
+                .about
+                .get(name)
+                .and_then(|c| c.instructions.as_deref())
+                .map(clean)
+                .unwrap_or_default(),
+            kind: Kind::Word,
+        })
+        .collect()
 }
 
 /// The bots `/new-channel` can start with: after the channel's name, and
@@ -433,10 +481,7 @@ mod tests {
     fn an_at_lists_the_bots_to_ask_the_channels_first() {
         let mut app = with_channels();
         type_text(&mut app, "@");
-        assert_eq!(
-            labels(&app),
-            ["@product-owner", "@developer", "@all", "@you"]
-        );
+        assert_eq!(labels(&app), ["@lead", "@developer", "@all", "@you"]);
         type_text(&mut app, "d");
         assert_eq!(labels(&app), ["@developer"]);
         press(&mut app, KeyCode::Backspace);
@@ -448,7 +493,7 @@ mod tests {
         type_text(&mut app, "please look @");
         assert_eq!(
             labels(&app),
-            ["@developer", "@product-owner", "@all", "@you", "@onur"],
+            ["@developer", "@lead", "@all", "@you", "@onur"],
             "mid-text too, the channel's bots first, then you by both names"
         );
         let list = app.completion().unwrap();
@@ -459,7 +504,7 @@ mod tests {
         app.composer = "@".into();
         assert_eq!(
             labels(&app),
-            ["@developer", "@product-owner", "@you", "@onur"],
+            ["@developer", "@lead", "@you", "@onur"],
             "a bot's chat has no @all"
         );
         for text in ["mail me@", "a@b", "@dev!", "@developer ", "/add-bot @d"] {
@@ -484,16 +529,16 @@ mod tests {
         press(&mut app, KeyCode::Tab);
         assert_eq!(app.composer.text(), "hi @developer and @developer ");
 
-        app.composer = "@pro".into();
+        app.composer = "@le".into();
         press(&mut app, KeyCode::Esc);
         assert!(app.completion().is_none(), "closed");
         assert_eq!(
             (app.focus, app.composer.text()),
-            (Focus::Typing, "@pro"),
+            (Focus::Typing, "@le"),
             "and you keep writing"
         );
-        type_text(&mut app, "d");
-        assert_eq!(labels(&app), ["@product-owner"], "typing opens it again");
+        type_text(&mut app, "a");
+        assert_eq!(labels(&app), ["@lead"], "typing opens it again");
 
         app.composer = "@developer".into();
         assert_eq!(
@@ -557,11 +602,14 @@ mod tests {
             press(&mut app, KeyCode::Enter).is_empty(),
             "a run it needs and you didn't choose isn't guessed"
         );
-        assert_eq!(app.composer.text(), "/discard ");
+        assert_eq!(app.key_mode(), crate::tui::keys::KeyMode::Form, "asked for");
+        press(&mut app, KeyCode::Esc);
+        type_text(&mut app, "/discard ");
         press(&mut app, KeyCode::Tab);
         assert_eq!(app.composer.text(), "/discard 3 ");
+        assert!(press(&mut app, KeyCode::Enter).is_empty(), "it asks first");
         assert_eq!(
-            press(&mut app, KeyCode::Enter),
+            press(&mut app, KeyCode::Char('y')),
             [Effect::Request(Request::Discard(3))]
         );
 
@@ -614,7 +662,7 @@ mod tests {
         );
         app.open("ops");
         app.composer = "/add-bot ".into();
-        assert_eq!(labels(&app), ["product-owner"]);
+        assert_eq!(labels(&app), ["lead"]);
         app.composer = "/remove-bot @d".into();
         assert_eq!(labels(&app), ["developer"]);
         app.composer = "/new-channel ".into();
@@ -624,8 +672,40 @@ mod tests {
             "its name is yours to choose"
         );
         app.composer = "/new-channel launch developer ".into();
-        assert_eq!(labels(&app), ["product-owner"], "not a bot twice");
+        assert_eq!(labels(&app), ["lead"], "not a bot twice");
         app.composer = "/new-channel launch developer : for p".into();
+        assert_eq!(app.completion().map(|l| l.what), Some(What::Commands));
+    }
+
+    #[test]
+    fn remove_channel_offers_the_channels_it_can_take_out() {
+        let mut app = with_channels();
+        app.composer = "/remove-channel ".into();
+        assert_eq!(labels(&app), ["#ops"], "not #all, nor a bot's chat");
+        app.composer = "/remove-channel #o".into();
+        assert_eq!(labels(&app), ["#ops"]);
+        assert_eq!(press(&mut app, KeyCode::Tab), [], "tab fills it in");
+        assert_eq!(app.composer.text(), "/remove-channel ops ");
+        app.composer = "/remove-channel ops ".into();
+        assert_eq!(
+            app.completion().map(|l| l.what),
+            Some(What::Commands),
+            "one channel at a time"
+        );
+        // One an automation posts in, as the Runs screen listed it, stays.
+        let mut watch = crate::tui::settings::lines::tests::automation(
+            "watch",
+            forge_proto::AutomationSwitch::On,
+        );
+        watch.channel = Some("ops".into());
+        app.automations.list = Some(forge_proto::AutomationList {
+            host: None,
+            here: true,
+            this_mac: None,
+            paused_at_ms: None,
+            automations: vec![watch],
+        });
+        app.composer = "/remove-channel ".into();
         assert_eq!(app.completion().map(|l| l.what), Some(What::Commands));
     }
 

@@ -5,22 +5,30 @@
 //! Enter steps into the list of a screen that has one. Arrows alone do it
 //! all: no letter is needed to move.
 
-use crate::tui::app::{App, Effect, Focus, Request, Screen, board};
+use crate::tui::app::{App, Effect, Focus, Request, RunsTab, Screen, board};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 impl App {
     /// Show `screen` with the keys on `focus`, or on the nearest focus that
     /// screen has; what it shows is loaded.
     pub(crate) fn show(&mut self, screen: Screen, focus: Focus) -> Vec<Effect> {
+        // A sidebar width not kept with ⏎ is put back when you leave, and
+        // Settings shows its selected line again when you come back.
+        self.settings.resizing = None;
+        self.settings.read = None;
+        // A chat you left isn't moved behind your back.
+        self.sought = None;
         self.screen = screen;
         self.focus = screen.focus(focus);
         match screen {
             Screen::Board => board(self.board.visit()),
+            Screen::Runs if self.runs_tab == RunsTab::Automations => {
+                vec![Effect::Request(Request::LoadRuns), Self::load_automations()]
+            }
             Screen::Runs => vec![Effect::Request(Request::LoadRuns)],
             Screen::Files => vec![Self::load_files()],
-            Screen::Chat | Screen::Git | Screen::Waiting | Screen::Memory | Screen::Secrets => {
-                Vec::new()
-            }
+            Screen::Settings => self.load_settings(),
+            Screen::Chat | Screen::Waiting | Screen::Memory => Vec::new(),
         }
     }
 
@@ -66,13 +74,21 @@ impl App {
     }
 
     /// `pgup`/`pgdn` from anywhere: the text the screen shows, `by` lines
-    /// on (down) or back (up): the file on the Files screen, else the
-    /// chat.
+    /// on (down) or back (up): the file on the Files screen, the selected
+    /// run's steps a page at a time on the Runs tab, the card open on the
+    /// board, else the chat.
     pub(super) fn page(&mut self, by: isize) -> Vec<Effect> {
+        if self.install_settled() {
+            self.page_install(by.signum());
+            return Vec::new();
+        }
         match self.screen {
             Screen::Files => self.read_on(by),
-            // The chat's scroll counts lines up from the newest message.
-            _ => self.scroll = self.scroll.saturating_add_signed(-by),
+            Screen::Board if self.board.open.is_some() => self.scroll_card(by),
+            Screen::Runs if crate::tui::view::steps_scroll(self) => {
+                self.steps_from = crate::tui::view::steps_paged(self, by > 0);
+            }
+            _ => return self.scroll_chat(by),
         }
         Vec::new()
     }
@@ -126,33 +142,50 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use crate::tui::app::Screen;
-    use crate::tui::keys::tests::{press, with_bots};
+    use crate::tui::app::{Msg, Screen};
+    use crate::tui::files::FilesMsg;
+    use crate::tui::files::tests::knowledge;
+    use crate::tui::keys::tests::press;
+    use crate::tui::messages::{Place, tests::opened};
     use ratatui::crossterm::event::KeyCode;
 
     #[test]
     fn page_keys_move_the_files_file_on_its_screen_and_the_chat_anywhere_else() {
-        let mut app = with_bots();
+        let mut app = opened(100, (80, 24));
         press(&mut app, KeyCode::PageUp);
+        let up = app.place.clone();
+        assert_ne!(up, Place::Newest, "up, back in the chat");
         press(&mut app, KeyCode::PageUp);
-        assert_eq!(app.scroll, 20, "up, back in the chat");
+        assert_ne!(app.place, up);
         press(&mut app, KeyCode::PageDown);
-        assert_eq!(app.scroll, 10);
+        assert_eq!(app.place, up);
         press(&mut app, KeyCode::PageDown);
         press(&mut app, KeyCode::PageDown);
-        assert_eq!(app.scroll, 0, "never past the newest message");
+        assert_eq!(app.place, Place::Newest, "never past the newest message");
 
         app.screen = Screen::Board;
         press(&mut app, KeyCode::PageUp);
         assert_eq!(
-            app.scroll, 10,
+            app.place, up,
             "a screen with no text of its own pages the chat"
         );
 
         app.screen = Screen::Files;
+        app.update(Msg::Files(FilesMsg::Listed(knowledge())));
+        app.update(Msg::Files(FilesMsg::Shown {
+            id: 1,
+            text: Ok("a line\n".repeat(60)),
+        }));
         press(&mut app, KeyCode::PageDown);
         press(&mut app, KeyCode::PageDown);
         press(&mut app, KeyCode::PageUp);
-        assert_eq!((app.files.scroll, app.scroll), (10, 10));
+        assert_eq!((app.files.scroll, &app.place), (10, &up));
+        for _ in 0..20 {
+            press(&mut app, KeyCode::PageDown);
+        }
+        let end = app.files.scroll;
+        assert!(end < 60, "never past its end, so pgup moves at once: {end}");
+        press(&mut app, KeyCode::PageUp);
+        assert_eq!(app.files.scroll, end - 10);
     }
 }

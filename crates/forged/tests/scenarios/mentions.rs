@@ -111,6 +111,31 @@ async fn run(
     number
 }
 
+/// The TUI marks your name exactly where forged reads a mention: its copy
+/// of the rule (it depends on forge-proto only) says what forge-core's
+/// does, on every case either refuses.
+#[test]
+fn the_tui_marks_the_mentions_forged_reads() {
+    let texts = [
+        "@you, (@onur) and @you. again",
+        "me@you @1st @You @ you @-x @",
+        "@domain-expert- @a--b- @qa2 @qa_x @qaé @@you",
+        "é @you ünï\t@you\n@you! (@you",
+        "\"@you\" [@you] x.@you `@you` \u{3000}@you",
+        "",
+    ];
+    for text in texts {
+        let mut names: Vec<String> = Vec::new();
+        for (at, name) in forge::mentions::mentions(text) {
+            assert_eq!(text[at], format!("@{name}"), "{text:?}");
+            if !names.iter().any(|n| n == name) {
+                names.push(name.into());
+            }
+        }
+        assert_eq!(names, forge_core::chat::mentions(text), "{text:?}");
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_bot_that_mentions_you_puts_it_in_waiting_once_and_goes_on() {
     let (d, _project) = daemon(vec![
@@ -134,8 +159,26 @@ async fn a_bot_that_mentions_you_puts_it_in_waiting_once_and_goes_on() {
     );
     assert_eq!(ask.text, "@you, which export format do you want?");
 
-    // Its notice is about no run, so a client following the run reads on.
+    // It says which message that is, and is of the same time.
     let said = history(&client, "all").await;
+    let asked: ApprovalInfo = client
+        .call(
+            method::APPROVAL_GET,
+            forge_proto::ApprovalParams {
+                factory: None,
+                id: *id,
+            },
+        )
+        .await
+        .expect("approval.get");
+    let message = said.iter().find(|m| m.text == ask.text).expect("said");
+    let written = forge_proto::Written::Message {
+        id: message.id.clone(),
+    };
+    assert_eq!(asked.written, Some(written));
+    assert_eq!(asked.created_at_ms, message.ts_ms);
+
+    // Its notice is about no run, so a client following the run reads on.
     let notice = said
         .iter()
         .find(|m| m.author == "forge" && m.text.contains("developer mentioned you"))

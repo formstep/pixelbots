@@ -2,6 +2,7 @@
 //! profile of its own that nothing else uses, driven over a pipe, and with
 //! every connection it makes going through the run's proxies.
 
+use crate::platform::process;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
@@ -63,7 +64,7 @@ pub fn start(chrome: &Path, profile: &Path, own_proxy: u16) -> std::io::Result<S
         .stderr(Stdio::null())
         .process_group(0)
         .kill_on_drop(true);
-    let mut child = command.spawn()?;
+    let mut child = process::spawn(&mut command)?;
     let (Some(to), Some(from)) = (child.stdin.take(), child.stdout.take()) else {
         return Err(std::io::Error::other("Chrome's pipe wasn't made"));
     };

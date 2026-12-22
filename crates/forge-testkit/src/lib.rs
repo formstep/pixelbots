@@ -1,8 +1,13 @@
 //! Test helpers shared by Forge's crates (spec §18).
 //!
-//! Today: factory fixtures. Next: a fake MCP server, git fixtures, and
-//! GitHub and Sentry fakes. (The fake `claude` runs are forged's:
+//! Today: factory fixtures, a fake GitHub ([`github`]), git as a test
+//! runs it ([`git`]) and the user guide's examples ([`guide`]). Next: git
+//! fixtures and a Sentry fake. (The fake `claude` runs are forged's:
 //! `forge-fake-claude`.)
+
+pub mod git;
+pub mod github;
+pub mod guide;
 
 use std::fs;
 use std::path::Path;
@@ -16,12 +21,12 @@ schema_version = 2
 model = "fake"
 
 [chat]
-default_bot = "product-owner"
+default_bot = "lead"
 "#;
 
 pub const CHANNELS_TOML: &str = r#"[[channel]]
 name = "all"
-default_bot = "product-owner"
+default_bot = "lead"
 
 [[channel]]
 name = "incidents"
@@ -31,11 +36,7 @@ default_bot = "developer"
 
 /// The bots in [`write_factory`]: id, name, instructions.
 pub const BOTS: &[(&str, &str, &str)] = &[
-    (
-        "product-owner",
-        "Product owner",
-        "Turn requests into clear cards.",
-    ),
+    ("lead", "Lead", "Turn requests into clear cards."),
     ("developer", "Developer", "Write and fix code."),
 ];
 

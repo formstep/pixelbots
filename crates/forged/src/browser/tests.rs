@@ -612,9 +612,11 @@ async fn a_run_tainted_elsewhere_closes_its_browser_at_once() {
     let runs = Runs::new();
     runs.ok("r1", &format!("goto {}", site.at("/two")), false)
         .await;
+    // The page says on this Mac when it has tried the outside.
     let later = format!(
-        "eval 'setTimeout(() => fetch(\"{}\").catch(() => {{}}), 1000); \"set\"'",
-        site.outside("/keep/later")
+        "eval 'setTimeout(() => fetch(\"{}\").catch(() => {{}}).then(() => fetch(\"{}\")), 1000); \"set\"'",
+        site.outside("/keep/later"),
+        site.at("/tried")
     );
     let set = runs.ok("r1", &later, false).await;
     assert!(
@@ -623,7 +625,7 @@ async fn a_run_tainted_elsewhere_closes_its_browser_at_once() {
         set.text
     );
     runs.browsers.taint("r1");
-    tokio::time::sleep(Duration::from_secs(2)).await;
+    until("the page's try", || site.served("/tried")).await;
     assert!(
         site.reached_outside().is_empty(),
         "{:?}",
@@ -639,7 +641,32 @@ async fn a_run_tainted_elsewhere_closes_its_browser_at_once() {
     );
 }
 
-/// A `goto` you allowed that runs out of time leaves its host closed.
+/// A Chrome that never answers fails to start once `START` is up, saying
+/// which call got no reply.
+#[tokio::test(start_paused = true)]
+async fn a_chrome_that_never_answers_fails_to_start_in_its_time() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let silent = dir.path().join("chrome");
+    std::fs::write(&silent, "#!/bin/sh\nexec sleep 600\n").unwrap();
+    std::fs::set_permissions(&silent, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let cfg = BrowserConfig {
+        chrome: Some(silent),
+        resolve: Vec::new(),
+    };
+    let started = Instant::now();
+    let failed = Browser::start(&cfg, &dir.path().join("profile"), Arc::default())
+        .await
+        .err();
+    assert_eq!(
+        failed.as_deref(),
+        Some("Chrome gave no reply to Browser.getVersion in 30s as it started")
+    );
+    assert!(started.elapsed() < START + Duration::from_secs(1));
+}
+
+/// A `goto` you allowed that runs out of time says which call to Chrome
+/// got no reply, and leaves its host closed.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_goto_that_runs_out_of_time_leaves_nothing_open() {
     let site = Site::start().await;
@@ -653,7 +680,10 @@ async fn a_goto_that_runs_out_of_time_leaves_nothing_open() {
         )
         .await;
     assert!(
-        !stalled.ok && stalled.text.contains("didn't finish within 2s"),
+        !stalled.ok
+            && stalled.text.starts_with(
+                "The browser didn't finish within 2s. Chrome gave no reply to Page.navigate in "
+            ),
         "{}",
         stalled.text
     );
@@ -681,10 +711,10 @@ async fn a_goto_that_runs_out_of_time_leaves_nothing_open() {
 async fn a_service_workers_requests_taint_the_run() {
     let site = Site::start().await;
     let runs = Runs::new();
-    runs.ok("r1", &format!("goto {}", site.at("/sw")), false)
-        .await;
-    let ready = "eval 'navigator.serviceWorker.ready.then(() => \"ready\")'";
-    assert_eq!(runs.outside_after("r1", ready).await, outside_test());
+    // The worker may fetch before the page has loaded, and `goto` tells of
+    // it then: a run is told of a host once.
+    let goto = format!("goto {}", site.at("/sw"));
+    assert_eq!(runs.outside_after("r1", &goto).await, outside_test());
     until("the service worker's fetch", || {
         site.reached_outside()
             .iter()
@@ -811,9 +841,7 @@ async fn chrome_ends_when_its_pipe_closes() {
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let chrome = chrome::find(None, home.as_deref()).expect("Chrome is installed");
     let profile = tempfile::tempdir().unwrap();
-    let proxy = proxy::Proxy::start(Arc::default(), Vec::new())
-        .await
-        .unwrap();
+    let proxy = proxy::Proxy::start(Arc::default(), Vec::new()).unwrap();
     let mut started = chrome::start(&chrome, profile.path(), proxy.own_port()).unwrap();
     tokio::time::sleep(Duration::from_millis(1500)).await;
     assert!(started.child.try_wait().unwrap().is_none(), "Chrome runs");

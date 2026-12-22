@@ -1,9 +1,13 @@
 //! Projects: linked per Mac, and interactive runs work in your checkout
-//! (spec §7.1, §14.4).
+//! (spec §7.1, §14.4) of the default one, which you can change.
 
-use crate::harness::{Daemon, event, post, run_detail};
+use crate::harness::{Daemon, event, next_ask, post, resolve, run_detail};
 use forge_llm::FakeTurn;
-use forge_proto::{FactoryParams, ProjectInfo, ProjectLinkParams, method};
+use forge_proto::{
+    BoardInfo, BoardParams, FactoryParams, GrantScope, ProjectDefaultParams, ProjectInfo,
+    ProjectLinkParams, code, method,
+};
+use serde_json::json;
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_linked_project_is_where_interactive_runs_work() {
@@ -79,6 +83,137 @@ async fn linking_refuses_missing_folders_and_bad_ids() {
         )
         .await
         .unwrap_err();
+}
+
+fn to_default(project: &str) -> ProjectDefaultParams {
+    ProjectDefaultParams {
+        factory: None,
+        project: project.into(),
+    }
+}
+
+/// Links `app`, the default as the first one, and `web`.
+async fn link_app_and_web(client: &forge::Client, app: &std::path::Path, web: &std::path::Path) {
+    for (project, path) in [("app", app), ("web", web)] {
+        let params = ProjectLinkParams {
+            factory: None,
+            project: project.into(),
+            path: path.display().to_string(),
+        };
+        let linked: ProjectInfo = client
+            .call(method::PROJECT_LINK, params)
+            .await
+            .expect("linked");
+        assert_eq!(linked.default, project == "app");
+    }
+}
+
+/// The default project's id, as `project.list` has it.
+async fn default_of(client: &forge::Client) -> Vec<String> {
+    let listed: Vec<ProjectInfo> = client
+        .call(method::PROJECT_LIST, FactoryParams { factory: None })
+        .await
+        .expect("listed");
+    let default = listed.into_iter().filter(|p| p.default);
+    default.map(|p| p.id).collect()
+}
+
+/// A run at work when the default changes finishes in the project it
+/// started in; the next one that names none, and the board, are the new
+/// default's, after a restart too.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_default_is_where_the_next_run_works_and_a_started_one_stays() {
+    let mut d = Daemon::start([
+        FakeTurn::call("", "run_command", &json!({ "command": "pwd" })),
+        FakeTurn::text("done"),
+        FakeTurn::text("second"),
+        FakeTurn::text("third"),
+    ])
+    .await;
+    let (client, mut notes) = d.watcher().await;
+    let (app, web) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    link_app_and_web(&client, app.path(), web.path()).await;
+    let in_app = app.path().canonicalize().unwrap().display().to_string();
+    let in_web = web.path().canonicalize().unwrap().display().to_string();
+
+    let first = post(&client, "all", "@developer where are you?").await.runs[0].number;
+    let ask = next_ask(&mut notes).await;
+    let made: ProjectInfo = client
+        .call(method::PROJECT_DEFAULT, to_default("web"))
+        .await
+        .unwrap();
+    let web_now = ProjectInfo {
+        id: "web".into(),
+        path: in_web.clone(),
+        default: true,
+    };
+    assert_eq!(made, web_now);
+    assert_eq!(default_of(&client).await, ["web"]);
+    event(&mut notes, "project.default_set", "factory").await;
+
+    resolve(&client, ask, GrantScope::Once, None).await.unwrap();
+    event(&mut notes, "run.completed", &format!("run:{first}")).await;
+    let ran = run_detail(&client, first).await;
+    assert_eq!(ran.run.project.as_deref(), Some("app"));
+    assert_eq!(ran.workspace, Some(in_app.clone()));
+    let last = d.fake.requests().pop().expect("a request");
+    let worked = last.messages.iter().any(|m| m.content.contains(&in_app));
+    assert!(worked, "its command ran in app: {:?}", last.messages);
+
+    let next = post(&client, "all", "@developer again").await;
+    assert_eq!(next.runs[0].project.as_deref(), Some("web"));
+    let detail = run_detail(&client, next.runs[0].number).await;
+    assert_eq!(detail.workspace, Some(in_web));
+    let number = next.runs[0].number;
+    event(&mut notes, "run.completed", &format!("run:{number}")).await;
+    drop((client, notes));
+
+    d.restart().await;
+    let client = d.client().await;
+    assert_eq!(default_of(&client).await, ["web"], "kept in local.toml");
+    let board = BoardParams {
+        factory: None,
+        project: None,
+    };
+    let board: BoardInfo = client.call(method::BOARD_SHOW, board).await.unwrap();
+    assert_eq!(board.project.as_deref(), Some("web"));
+    let third = post(&client, "all", "@developer once more").await;
+    assert_eq!(third.runs[0].project.as_deref(), Some("web"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_default_is_only_ever_a_project_linked_here() {
+    let d = Daemon::start([]).await;
+    let client = d.client().await;
+    let local = d.home.path().join("factories/test-factory/local.toml");
+    let (app, web) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    link_app_and_web(&client, app.path(), web.path()).await;
+    let before = std::fs::read_to_string(&local).unwrap();
+    for (project, refused_as, why) in [
+        (
+            "docs",
+            code::NOT_FOUND,
+            "no project `docs` is linked on this Mac; link it with `forge project link`",
+        ),
+        ("Not A Slug", code::INVALID_PARAMS, "Not A Slug"),
+        ("", code::INVALID_PARAMS, ""),
+    ] {
+        let refused = client
+            .call::<_, ProjectInfo>(method::PROJECT_DEFAULT, to_default(project))
+            .await
+            .expect_err(project);
+        let forge::ClientError::Rpc(refused) = refused else {
+            panic!("{project:?}: {refused}");
+        };
+        assert_eq!(refused.code, refused_as, "{project:?}: {refused:?}");
+        assert!(refused.message.contains(why), "{project:?}: {refused:?}");
+    }
+    assert_eq!(
+        std::fs::read_to_string(&local).unwrap(),
+        before,
+        "nothing changed"
+    );
+    assert_eq!(default_of(&client).await, ["app"]);
 }
 
 /// A project in the factory's folder, or in Forge's data folder, would give

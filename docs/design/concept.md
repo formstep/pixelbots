@@ -57,7 +57,7 @@ lesson that should outlive the card becomes a skill proposal, which you review.
 
 | Bot | Owns | Needs you for |
 |---|---|---|
-| product-owner | the brief and the cards; answers in `#all` | your answers; cards reach Ready only from a request you typed |
+| lead | the brief and the cards; answers in `#all` | your answers; cards reach Ready only from a request you typed |
 | designer | mocks (Files › designs) | the mock gate |
 | developer | the branch and the code | permission asks; a stop that failed 3 times |
 | qa | evidence that it works; forged checks the results | failures after 3 attempts |
@@ -71,9 +71,9 @@ checks the results), and only you put work in motion.
 
 ## One feature, end to end
 
-1. **`#all`.** You type "Customers want to export orders as CSV". product-owner interviews you
+1. **`#all`.** You type "Customers want to export orders as CSV". lead interviews you
    and asks domain-expert "Orders or Purchases?"; that exchange shows as two inline lines.
-2. **`#all`.** product-owner writes the brief and makes cards #61–#63 in *Ready*, under your
+2. **`#all`.** lead writes the brief and makes cards #61–#63 in *Ready*, under your
    request. Each card's line in `#all` keeps showing where it is.
 3. **Board.** #62 starts its route; designer makes a mock.
 4. **Waiting.** "Mock for #62": `y` approves it. A comment from you sends it back to designer.
@@ -100,7 +100,7 @@ You acted four times: your request, the mock, the merge and the retro proposals.
   anything; designer and qa read web pages through Chrome in normal work, so this matters.
 - **Three named ways into Ready:**
   - you;
-  - product-owner, from a request you typed, in a run that read no outside text (otherwise its
+  - lead, from a request you typed, in a run that read no outside text (otherwise its
     cards land in Backlog, saying why);
   - an automation you set up (an incident card, from ops' structured record, never a raw log).
 - **Gates are yours.** A bot never passes a mock gate.

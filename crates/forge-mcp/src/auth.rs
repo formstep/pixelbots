@@ -6,6 +6,7 @@ use crate::McpError;
 use crate::here;
 use crate::signed::Signed;
 use async_trait::async_trait;
+use forge_core::descriptors::{polled, unshared};
 use rmcp::transport::auth::{
     AuthError, AuthorizationManager, AuthorizationMetadata, AuthorizationRequest,
     AuthorizationSession, CredentialRefreshGuard, CredentialStore, OAuthClientConfig,
@@ -257,8 +258,11 @@ impl SignIn {
 
     async fn begin(url: &str, credentials: Arc<dyn Credentials>) -> Result<Self, McpError> {
         let failed = |e: AuthError| McpError::SignIn(e.to_string());
-        let listener = TcpListener::bind(("127.0.0.1", 0))
-            .await
+        let listener = unshared(|| std::net::TcpListener::bind(("127.0.0.1", 0)))
+            .and_then(|listener| {
+                listener.set_nonblocking(true)?;
+                TcpListener::from_std(listener)
+            })
             .map_err(|e| McpError::SignIn(format!("no port for the sign-in to return to: {e}")))?;
         let port = listener
             .local_addr()
@@ -330,7 +334,7 @@ impl SignIn {
         let mut visits = JoinSet::new();
         loop {
             let (mut stream, line) = tokio::select! {
-                accepted = self.listener.accept() => {
+                accepted = polled(|cx| self.listener.poll_accept(cx)) => {
                     let (stream, _) = accepted.map_err(|e| McpError::SignIn(e.to_string()))?;
                     visits.spawn(asked(stream));
                     continue;

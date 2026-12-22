@@ -119,8 +119,12 @@ fn not_tools(ask: u64) -> Vec<(&'static str, Value)> {
             method::CHANNEL_UPDATE,
             json!({
                 "name": "incidents",
-                "change": { "kind": "add_bots", "bots": ["product-owner"] }
+                "change": { "kind": "add_bots", "bots": ["lead"] }
             }),
+        ),
+        (
+            method::CHANNEL_UPDATE,
+            json!({ "name": "incidents", "change": { "kind": "remove" } }),
         ),
         (method::ME_SET, json!({ "handle": "developer-is-you" })),
         (method::ME_GET, Value::Null),
@@ -180,6 +184,52 @@ fn not_tools(ask: u64) -> Vec<(&'static str, Value)> {
         ),
         (method::MCP_CONNECT_WAIT, json!({ "server": "docs" })),
         (method::MCP_DISCONNECT, json!({ "server": "docs" })),
+        // Your GitHub token, and the repositories it reads.
+        (
+            method::GITHUB_CONNECT,
+            json!({ "repo": "acme/shop", "token": "ghp_theirs_0123456789" }),
+        ),
+        (method::GITHUB_DISCONNECT, Value::Null),
+        // Where work that names no project goes: one linked, so yours works.
+        (method::PROJECT_DEFAULT, json!({ "project": "app" })),
+    ]
+    .into_iter()
+    .chain(starting_and_installing())
+    .collect()
+}
+
+/// More a bot's session is refused: what starts bots without you,
+/// templates, whose preview fetches from a URL it names, and the starter,
+/// which reads a folder it names and adds bots.
+fn starting_and_installing() -> Vec<(&'static str, Value)> {
+    vec![
+        // What starts bots without you.
+        (method::AUTOMATION_LIST, Value::Null),
+        (method::AUTOMATION_GET, json!({ "name": "review" })),
+        (
+            method::AUTOMATION_HISTORY,
+            json!({ "name": "review", "limit": 5 }),
+        ),
+        (method::AUTOMATION_ENABLE, json!({ "name": "review" })),
+        (method::AUTOMATION_DISABLE, json!({ "name": "review" })),
+        (method::AUTOMATION_RUN_NOW, json!({ "name": "review" })),
+        (method::AUTOMATION_PAUSE_ALL, Value::Null),
+        (method::AUTOMATION_RESUME_ALL, Value::Null),
+        (
+            method::TEMPLATE_PREVIEW,
+            json!({ "url": "https://example.com/t.git" }),
+        ),
+        (
+            method::TEMPLATE_INSTALL,
+            json!({ "url": "https://example.com/t.git", "commit": "0".repeat(40), "digest": "0".repeat(64) }),
+        ),
+        (method::TEMPLATE_LIST, Value::Null),
+        (method::TEMPLATE_UPDATE, json!({ "name": "retro" })),
+        (method::STARTER_SUGGEST, json!({ "folder": "/" })),
+        (method::STARTER_ADD, json!({ "bots": ["developer"] })),
+        (method::SETUP_LIST, Value::Null),
+        (method::SETUP_START, json!({ "bot": "developer" })),
+        (method::SETUP_LATER, json!({ "bot": "developer" })),
     ]
 }
 
@@ -270,14 +320,24 @@ async fn a_session_token_reaches_its_own_tools_and_nothing_else() {
     // Once the session is over, its token is nothing.
     resolve(&client, ask, GrantScope::Once, None).await.unwrap();
     event(&mut notes, "run.completed", "run:1").await;
-    let after = session.call(method::TOOL_LIST, Value::Null).await;
-    assert_eq!(
-        refused(&after),
-        (
-            code::FORBIDDEN,
-            "this session has ended; its tools can't be called"
-        )
-    );
+    let closed = "this session has ended; its tools can't be called";
+    let refuses = async {
+        // It's closed a moment after the run has completed, and refuses
+        // with fewer words until then.
+        loop {
+            let after = session.call(method::TOOL_LIST, Value::Null).await;
+            let (code, why) = refused(&after);
+            assert_eq!(code, code::FORBIDDEN, "{after}");
+            if why == closed {
+                break;
+            }
+            assert_eq!(why, "this session has ended");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(10), refuses)
+        .await
+        .expect("the session is closed");
     let mut late = Raw::connect(d.socket()).await;
     assert_eq!(refused(&late.hello(Some(&token)).await), NOT_A_SESSION);
     assert!(!dir.join("mcp.json").exists(), "its config is gone");

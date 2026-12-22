@@ -19,10 +19,11 @@ use forge_core::{Slug, config::Factory};
 use forge_proto::{
     Actor, BoardInfo, BoardParams, BoardSummary, CardColumn, CardCreateParams, CardDetail,
     CardEditParams, CardInfo, CardMoveParams, CardParams, CardPriority, CardRun, CardSearchParams,
-    ColumnCounts, CommentInfo, FactoryParams, Set, code,
+    CardWorkflowRun, ColumnCounts, CommentInfo, FactoryParams, Set, code,
 };
 use forge_store::cards::{self, Card, Comment, Edit, NewCard, Scope};
 use forge_store::runs::Run;
+use forge_store::workflow_runs::{self, WorkflowRun};
 use forge_store::{Connection, StoreError, Tx, events, runs};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -220,6 +221,10 @@ pub async fn edit(daemon: &Arc<Daemon>, p: CardEditParams) -> Result<CardInfo, F
             .transpose()?,
         due: p.due.map(|set| set_to(set, |d| due(&d))).transpose()?,
         blocked_by: p.blocked_by.as_deref().map(blockers).transpose()?,
+        workflow: p
+            .workflow
+            .map(|set| set_to(set, |w| for_cards(&factory.factory, &w)))
+            .transpose()?,
     };
     let (n, version) = (stored(p.number), stored(p.version));
     started_by(daemon, &host, move |tx| {
@@ -251,16 +256,25 @@ fn info(c: &Connection, n: i64) -> Result<Option<CardInfo>, StoreError> {
         return Ok(None);
     };
     let newest = runs::of_card(c, n)?.pop();
-    Ok(Some(card_info(&card, newest.as_ref(), &waits(c, &card)?)))
+    let workflow = workflow_runs::of_card(c, n)?.pop();
+    let waits = waits(c, &card)?;
+    Ok(Some(card_info(
+        &card,
+        newest.as_ref(),
+        workflow.as_ref(),
+        &waits,
+    )))
 }
 
 /// Cards as shown, each with its newest run and what it waits for.
 fn infos(c: &Connection, found: &[Card]) -> Result<Vec<CardInfo>, StoreError> {
     let newest = runs::newest_by_card(c)?;
-    found
-        .iter()
-        .map(|card| Ok(card_info(card, newest.get(&card.number), &waits(c, card)?)))
-        .collect()
+    let workflows = workflow_runs::newest_by_card(c)?;
+    let info = |card: &Card| {
+        let (run, workflow) = (newest.get(&card.number), workflows.get(&card.number));
+        Ok(card_info(card, run, workflow, &waits(c, card)?))
+    };
+    found.iter().map(info).collect()
 }
 
 fn waits(c: &Connection, card: &Card) -> Result<Vec<u64>, StoreError> {
@@ -352,6 +366,21 @@ fn bot(factory: &Factory, id: &str) -> Result<Slug, Failure> {
         .ok_or_else(|| Failure::new(code::NOT_FOUND, format!("there's no bot `{id}`")))
 }
 
+/// The workflow `id`, if a card can start it: one whose `input` is `card`.
+fn for_cards(factory: &Factory, id: &str) -> Result<String, Failure> {
+    let Some(workflow) = Slug::new(id).ok().and_then(|s| factory.workflows.get(&s)) else {
+        let why = format!("there's no workflow `{id}` in workflows/");
+        return Err(Failure::new(code::NOT_FOUND, why));
+    };
+    if workflow.input != forge_core::workflow::Input::Card {
+        let input = workflow.input.as_str();
+        return Err(invalid(format!(
+            "workflow `{id}` starts from {input}, not a card: its file says `input = \"{input}\"`"
+        )));
+    }
+    Ok(id.to_owned())
+}
+
 fn due(text: &str) -> Result<Due, Failure> {
     board::parse_due(text.trim())
         .ok_or_else(|| invalid(format!("`{text}` isn't a day; write it as YYYY-MM-DD")))
@@ -429,7 +458,12 @@ fn actor(who: &Who) -> Actor {
     }
 }
 
-fn card_info(c: &Card, run: Option<&Run>, waits_for: &[u64]) -> CardInfo {
+fn card_info(
+    c: &Card,
+    run: Option<&Run>,
+    workflow_run: Option<&WorkflowRun>,
+    waits_for: &[u64],
+) -> CardInfo {
     CardInfo {
         number: wire(c.number),
         project: c.project.clone(),
@@ -452,6 +486,14 @@ fn card_info(c: &Card, run: Option<&Run>, waits_for: &[u64]) -> CardInfo {
             wait_reason: r.wait_reason.map(super::wait_reason),
         }),
         waits_for: waits_for.to_vec(),
+        workflow: c.workflow.clone(),
+        workflow_run: workflow_run.map(|w| CardWorkflowRun {
+            number: wire(w.number),
+            workflow: w.workflow.clone(),
+            status: super::workflows::status(w.status),
+            you_paused: w.status == forge_core::workflow::WorkflowStatus::Paused
+                && w.error.as_deref() == Some(crate::workflows::YOU_PAUSED),
+        }),
     }
 }
 

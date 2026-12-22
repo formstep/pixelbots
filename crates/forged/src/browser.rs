@@ -31,10 +31,14 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::process::Child;
 use tokio::task::JoinHandle;
+use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 /// How long Chrome may take to start.
 const START: Duration = Duration::from_secs(30);
+/// How long past its limit a command may go, waiting on something other
+/// than a call: by then its calls have ended and said so.
+const LEEWAY: Duration = Duration::from_secs(1);
 /// The most console lines kept between two `console` commands.
 const MAX_CONSOLE: usize = 200;
 /// What a command that acts on the page is told when there's none.
@@ -125,13 +129,15 @@ impl Browsers {
         let Some(browser) = held.as_mut() else {
             return Done::said(false, "The browser can't start.");
         };
+        let until = Instant::now() + order.limit;
         let done = tokio::select! {
-            done = browser.run(&order) => done,
+            done = browser.run(&order, until) => done,
             () = order.stop.cancelled() => Done::said(false, "Stopped."),
-            () = tokio::time::sleep(order.limit) => Done::said(
-                false,
-                format!("The browser didn't finish within {}s.", order.limit.as_secs()),
-            ),
+            // The command's calls end at `until`, and say which got no
+            // reply; this ends what else could hold it.
+            () = tokio::time::sleep_until(until + LEEWAY) => {
+                Done::said(false, out_of_time(order.limit))
+            }
         };
         if let Some(why) = browser.gone() {
             browser.close().await;
@@ -172,6 +178,11 @@ impl Browsers {
             close(&slot).await;
         }
     }
+}
+
+/// What a command that ran out of `limit` is told.
+fn out_of_time(limit: Duration) -> String {
+    format!("The browser didn't finish within {}.", cdp::seconds(limit))
 }
 
 async fn close(slot: &Slot) {
@@ -219,6 +230,12 @@ pub struct Browser {
     profile: PathBuf,
     /// A `goto` has opened a page since it started.
     has_page: bool,
+    /// When the command it runs must be done: its calls to the page wait
+    /// until then. A page's call can wait on the page's own scripts and
+    /// its network (an `eval` of a promise, a navigation, an input its
+    /// handlers hold up), so nothing shorter than the command's limit
+    /// fits all of them.
+    until: Instant,
 }
 
 impl Browser {
@@ -244,7 +261,6 @@ impl Browser {
         .map_err(|e| e.to_string())?
         .map_err(|e| format!("its profile folder can't be made: {e}"))?;
         let proxy = proxy::Proxy::start(Arc::clone(&gate), cfg.resolve.clone())
-            .await
             .map_err(|e| format!("its proxy can't listen: {e}"))?;
         let started = chrome::start(&chrome, &profile, proxy.own_port())
             .map_err(|e| format!("`{}` didn't start: {e}", chrome.display()))?;
@@ -260,27 +276,28 @@ impl Browser {
             seen,
             profile,
             has_page: false,
+            until: Instant::now(),
         };
-        match tokio::time::timeout(START, browser.open_page()).await {
-            Ok(Ok(())) => Ok(browser),
-            Ok(Err(why)) => {
+        match browser.open_page(Instant::now() + START).await {
+            Ok(()) => Ok(browser),
+            Err(why) => {
                 browser.close().await;
                 Err(why)
-            }
-            Err(_) => {
-                browser.close().await;
-                Err(format!("Chrome didn't answer within {}s", START.as_secs()))
             }
         }
     }
 
     /// Open the page the bot drives, in a browser context of its own whose
     /// every connection, its frames', popups' and workers' too, goes
-    /// through the page's proxy; and refuse its downloads.
-    async fn open_page(&mut self) -> Result<(), String> {
+    /// through the page's proxy; and refuse its downloads. Every call waits
+    /// only on Chrome, the page being blank, so all of them end by `until`.
+    async fn open_page(&mut self, until: Instant) -> Result<(), String> {
         let cdp = &self.cdp;
-        let fail = |e: cdp::CdpError| format!("Chrome refused to set up: {e}");
-        cdp.call(None, "Browser.getVersion", json!({}))
+        let fail = |e: cdp::CdpError| match e {
+            cdp::CdpError::NoReply { .. } => format!("{e} as it started"),
+            e => format!("Chrome refused to set up: {e}"),
+        };
+        cdp.call(None, "Browser.getVersion", json!({}), until)
             .await
             .map_err(fail)?;
         let made = cdp
@@ -292,6 +309,7 @@ impl Browser {
                     // This Mac's too: Chrome resolves nothing itself.
                     "proxyBypassList": "<-loopback>",
                 }),
+                until,
             )
             .await
             .map_err(fail)?;
@@ -302,6 +320,7 @@ impl Browser {
             None,
             "Browser.setDownloadBehavior",
             json!({ "behavior": "deny", "eventsEnabled": true, "browserContextId": context }),
+            until,
         )
         .await
         .map_err(fail)?;
@@ -310,6 +329,7 @@ impl Browser {
                 None,
                 "Target.createTarget",
                 json!({ "url": "about:blank", "browserContextId": context }),
+                until,
             )
             .await
             .map_err(fail)?;
@@ -318,6 +338,7 @@ impl Browser {
                 None,
                 "Target.attachToTarget",
                 json!({ "targetId": target["targetId"], "flatten": true }),
+                until,
             )
             .await
             .map_err(fail)?;
@@ -331,7 +352,7 @@ impl Browser {
             "Log.enable",
             "Inspector.enable",
         ] {
-            cdp.call(Some(&page), method, json!({}))
+            cdp.call(Some(&page), method, json!({}), until)
                 .await
                 .map_err(fail)?;
         }
@@ -347,7 +368,8 @@ impl Browser {
         page.or_else(|| self.cdp.closed().then(|| "The browser closed.".into()))
     }
 
-    async fn run(&mut self, order: &Order<'_>) -> Done {
+    async fn run(&mut self, order: &Order<'_>, until: Instant) -> Done {
+        self.until = until;
         // Nothing the bot does from here reaches what's been cut.
         self.gate.settled().await;
         let reads_page = !matches!(

@@ -1,6 +1,7 @@
 //! The permission rules in force for a run (spec §8.3, §8.5): the factory's
 //! (team rules and policies), your personal grants on this Mac, and the
-//! run's own grants. They are gathered again for every call, so a grant
+//! run's own grants; for a run an automation or a workflow started, what those may do
+//! instead of what you granted on this Mac (§9.1). They are gathered again for every call, so a grant
 //! given while the run waits applies to its next call.
 
 use crate::host::FactoryHost;
@@ -8,7 +9,8 @@ use crate::tools::command::Given;
 use forge_core::Slug;
 use forge_core::command::CommandLine;
 use forge_core::config::Factory;
-use forge_core::permissions::{Grant, RuleSet, RuleSource};
+use forge_core::permissions::{Grant, Mode, RuleSet, RuleSource};
+use forge_core::run::WorkspaceKind;
 use forge_core::secret::SecretGrants;
 use forge_store::runs::Run;
 use forge_store::{StoreError, run_grants};
@@ -28,7 +30,31 @@ pub async fn for_run(
     let rules = factory
         .rules_for(&bot)
         .map_err(|e| StoreError::Conflict(format!("the bot's rules can't be used: {e}")))?;
-    in_force(rules, &host.local.grants(&bot), &stored)
+    let personal = host.local.grants(&bot);
+    if run.unattended() {
+        automated(rules, &personal, &stored, run.workspace)
+    } else {
+        in_force(rules, &personal, &stored)
+    }
+}
+
+/// The rules in force for a run an automation started: the team said what
+/// its automations may do, and you didn't when you let your own runs do
+/// more on this Mac. What you never allow stays so.
+fn automated(
+    rules: RuleSet,
+    personal: &[Grant],
+    granted: &[Grant],
+    workspace: WorkspaceKind,
+) -> Result<RuleSet, StoreError> {
+    let personal: Vec<Grant> = personal
+        .iter()
+        .filter(|grant| grant.mode() != Mode::Always)
+        .cloned()
+        .collect();
+    let mut rules = in_force(rules, &personal, granted)?;
+    rules.extend(RuleSet::automated(workspace));
+    Ok(rules)
 }
 
 /// The secrets a live run's commands are given (spec §16.2).
@@ -125,7 +151,7 @@ mod tests {
     use super::*;
     use crate::daemon::{Daemon, DaemonConfig};
     use forge_core::command::parse;
-    use forge_core::permissions::{Mode, Verdict};
+    use forge_core::permissions::Verdict;
 
     fn command(rule: &str, mode: Mode) -> Grant {
         Grant::Command {
@@ -257,5 +283,34 @@ mod tests {
         let verdict = |cmd: &str| rules.decide_command(&parse(cmd).unwrap()).verdict;
         assert_eq!(verdict("rm -rf x"), Verdict::Deny);
         assert_eq!(verdict("ls"), Verdict::Allow);
+    }
+
+    /// An automated run is given none of what you let your own runs do on
+    /// this Mac, and is refused all you never allow there, wherever it
+    /// works.
+    #[test]
+    fn an_automated_run_keeps_your_never_and_not_your_always() {
+        let personal = [command("rm …", Mode::Never), command("ls", Mode::Always)];
+        for workspace in [
+            WorkspaceKind::Checkout,
+            WorkspaceKind::Snapshot,
+            WorkspaceKind::Branch,
+        ] {
+            let rules = automated(RuleSet::default(), &personal, &[], workspace).unwrap();
+            let verdict = |cmd: &str| rules.decide_command(&parse(cmd).unwrap()).verdict;
+            assert_eq!(verdict("rm -rf x"), Verdict::Deny, "{workspace:?}");
+            assert_eq!(verdict("ls"), Verdict::Ask, "{workspace:?}");
+        }
+        let ran = [command("rm …", Mode::Always)];
+        let rules = automated(RuleSet::default(), &personal, &ran, WorkspaceKind::Checkout);
+        let verdict = rules
+            .unwrap()
+            .decide_command(&parse("rm x").unwrap())
+            .verdict;
+        assert_eq!(
+            verdict,
+            Verdict::Deny,
+            "a grant for the run doesn't beat it"
+        );
     }
 }

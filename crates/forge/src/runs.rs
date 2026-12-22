@@ -1,0 +1,244 @@
+//! Runs in words, as `forge runs` and `forge run show` print them.
+//!
+//! One line a run, and a run with its steps and what to know before going
+//! on with it. Fetching runs and acting on them stays with the commands.
+
+use crate::text::{clean, place};
+use forge_proto::{RunDetail, RunStatus, RunSummary, StepStatus, WaitReason};
+
+/// One run on one line: number, status, bot, channel, tokens.
+pub fn line(r: &RunSummary) -> String {
+    let error = r
+        .error
+        .as_deref()
+        .map(|e| format!(" · {}", clean(e)))
+        .unwrap_or_default();
+    let channel = place(&r.channel);
+    format!(
+        "#{:<5} {:<12} {:<16} {channel:<13} {} in / {} out{error}",
+        r.number,
+        status(r),
+        r.bot,
+        r.tokens_in,
+        r.tokens_out
+    )
+}
+
+/// The interrupted runs, which wait on you to resume or discard them, in
+/// the order Waiting lists them: by number.
+pub fn interrupted(runs: &[RunSummary]) -> Vec<&RunSummary> {
+    by_number(runs, |r| r.status == RunStatus::Interrupted)
+}
+
+/// The runs whose Claude Code was started and says nothing, in the order
+/// Waiting lists them: by number. They wait on you to look why.
+pub fn not_starting(runs: &[RunSummary]) -> Vec<&RunSummary> {
+    by_number(runs, doesnt_start)
+}
+
+/// Whether the run waits for its Claude Code to start.
+pub fn doesnt_start(run: &RunSummary) -> bool {
+    run.status == RunStatus::Waiting && run.wait_reason == Some(WaitReason::Start)
+}
+
+fn by_number(runs: &[RunSummary], which: impl Fn(&RunSummary) -> bool) -> Vec<&RunSummary> {
+    let mut found: Vec<_> = runs.iter().filter(|r| which(r)).collect();
+    found.sort_unstable_by_key(|r| r.number);
+    found
+}
+
+/// Why a run's Claude Code may not start, and what becomes of the run.
+pub const DOESNT_START: &str = "macOS may be asking you about it, in a window of its own, as it \
+                                can after an update of Claude Code. The run goes on by itself \
+                                once Claude Code starts.";
+
+/// A run that waits on you among the asks `forge approval list` prints,
+/// with the commands that answer it. The asks' id column stays blank: a
+/// run's number there would read as an approval's.
+pub fn waiting_line(r: &RunSummary) -> String {
+    let n = r.number;
+    let who = format!("{} (run #{n}) in {}", clean(&r.bot), place(&r.channel));
+    if doesnt_start(r) {
+        return format!(
+            "      not started  {who}: Claude Code says nothing; is macOS asking you about it? \
+             · forge run cancel {n}"
+        );
+    }
+    format!(
+        "      {}  {who}: forge run resume {n} · forge run discard {n}",
+        r.status
+    )
+}
+
+fn status(r: &RunSummary) -> String {
+    // A glyph and a word, never color alone (spec §17.1).
+    format!("{} {}", crate::glyphs::run(r.status).glyph, r.status)
+}
+
+/// A run, its steps, and what to know before going on with it: every step
+/// whose outcome is unknown is named (spec §20, 9).
+pub fn shown(d: &RunDetail) -> Vec<String> {
+    let mut lines = vec![
+        line(&d.run),
+        format!(
+            "  authorization {} · mode {} · config {}",
+            d.run.authorization,
+            d.run.mode,
+            &d.config_snapshot[..12.min(d.config_snapshot.len())]
+        ),
+    ];
+    for s in &d.steps {
+        let summary = clean(s.summary.as_deref().unwrap_or_default());
+        lines.push(format!(
+            "  step {} {:<11} {:<8} {summary}",
+            s.n, s.kind, s.status
+        ));
+    }
+    let unknown: Vec<String> = d
+        .steps
+        .iter()
+        .filter(|s| s.status == StepStatus::Unknown)
+        .map(|s| s.n.to_string())
+        .collect();
+    if !unknown.is_empty() {
+        // The words the model is told on resume (spec §7.4).
+        let (steps, these_were) = match unknown.len() {
+            1 => ("step", "this was"),
+            _ => ("steps", "these were"),
+        };
+        lines.push(format!(
+            "  ! outcome unknown for {steps} {}: Forge stopped while {these_were} running; \
+             check the state before retrying",
+            unknown.join(", ")
+        ));
+    }
+    if d.run.status == RunStatus::Interrupted {
+        lines.push(format!("  resume with `forge run resume {}`", d.run.number));
+    }
+    lines
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use forge_proto::{StepInfo, StepKind};
+
+    fn summary() -> RunSummary {
+        RunSummary {
+            number: 4,
+            id: "r4".into(),
+            bot: "developer".into(),
+            channel: "all".into(),
+            status: RunStatus::Failed,
+            wait_reason: None,
+            authorization: "you_confirmed".into(),
+            mode: "interactive".into(),
+            created_at_ms: 0,
+            updated_at_ms: 0,
+            error: Some("model said \u{1b}]0;pwned\u{7}\u{1b}[2Jno".into()),
+            tokens_in: 0,
+            tokens_out: 0,
+            project: None,
+            card: None,
+            tainted: false,
+            taint_sources: Vec::new(),
+        }
+    }
+
+    fn detail(statuses: &[StepStatus]) -> RunDetail {
+        RunDetail {
+            run: RunSummary {
+                status: RunStatus::Interrupted,
+                error: None,
+                ..summary()
+            },
+            steps: (1..)
+                .zip(statuses)
+                .map(|(n, &status)| StepInfo {
+                    n,
+                    kind: StepKind::ToolCall,
+                    tool: Some("run_command".into()),
+                    status,
+                    started_at_ms: 0,
+                    finished_at_ms: None,
+                    summary: Some(format!("run_command step-{n}")),
+                    secrets: Vec::new(),
+                })
+                .collect(),
+            config_snapshot: "a1c4e02".into(),
+            workspace: None,
+        }
+    }
+
+    /// A step a crash cut off is named, with what to do, before the way on.
+    #[test]
+    fn show_names_each_step_whose_outcome_is_unknown() {
+        use StepStatus::{Finished, Unknown};
+        let one = shown(&detail(&[Finished, Unknown]));
+        assert_eq!(
+            one[one.len() - 2..],
+            [
+                "  ! outcome unknown for step 2: Forge stopped while this was running; \
+                 check the state before retrying"
+                    .to_string(),
+                "  resume with `forge run resume 4`".to_string(),
+            ],
+            "{one:#?}"
+        );
+        let many = shown(&detail(&[Unknown, Finished, Unknown]));
+        assert!(
+            many.iter().any(|l| l
+                == "  ! outcome unknown for steps 1, 3: Forge stopped while these were running; \
+                    check the state before retrying"),
+            "{many:#?}"
+        );
+        let none = shown(&detail(&[Finished, Finished]));
+        assert!(!none.iter().any(|l| l.contains("unknown")), "{none:#?}");
+    }
+
+    #[test]
+    fn a_waiting_runs_names_are_cleaned() {
+        let r = RunSummary {
+            status: RunStatus::Interrupted,
+            bot: "dev\u{1b}[2J".into(),
+            channel: "al\u{7}l".into(),
+            ..summary()
+        };
+        assert_eq!(
+            waiting_line(&r),
+            "      interrupted  dev (run #4) in #all: forge run resume 4 · forge run discard 4"
+        );
+    }
+
+    #[test]
+    fn a_run_whose_claude_code_says_nothing_says_where_to_look() {
+        let r = RunSummary {
+            status: RunStatus::Waiting,
+            wait_reason: Some(WaitReason::Start),
+            ..summary()
+        };
+        let line = waiting_line(&r);
+        assert!(line.contains("is macOS asking you about it?"), "{line}");
+        assert!(line.ends_with("forge run cancel 4"), "{line}");
+        let limited = RunSummary {
+            wait_reason: Some(WaitReason::Provider),
+            ..r.clone()
+        };
+        let second = RunSummary {
+            number: 2,
+            ..r.clone()
+        };
+        let runs = [r, limited, second];
+        let numbers: Vec<u64> = not_starting(&runs).iter().map(|r| r.number).collect();
+        assert_eq!(numbers, [2, 4], "a usage limit resets by itself");
+    }
+
+    /// A run's error can quote a model or a command: it prints cleaned.
+    #[test]
+    fn a_runs_line_prints_its_error_cleaned() {
+        let r = summary();
+        let shown = line(&r);
+        assert!(shown.ends_with(" · model said no"), "{shown}");
+        assert!(!shown.contains('\u{1b}'), "{shown}");
+    }
+}

@@ -1,0 +1,1 @@
+Before a screen is built, sketch it: what it shows, in what order, and what each control does. Follow the styles and components the project already has, and show the mock to the person before anyone builds it. Use the browser to look at what's there now.

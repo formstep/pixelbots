@@ -1,43 +1,85 @@
 //! The keys of an ask shown in place: a permission ask (spec §8.4), a
 //! budget ask (§7.3) or a trust ask (§8.6), and editing an ask's command.
 
-use crate::tui::app::{App, Composer, Editing, Effect, Focus, Request};
-use forge::asks::{Act, answers};
+use super::held;
+use crate::tui::app::{App, Composer, Editing, Effect, Focus, Request, Screen};
+use forge::asks::{Act, Answer, answers};
 use forge_proto::{Ask, AskTarget, PermissionAsk};
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
 impl App {
     /// An ask's card has the keys of its answers (see
-    /// [`forge::asks::answers`]), and esc puts it off (spec §8.4, mockup
-    /// `QaChat`). An answer that keeps a rule takes no edited command.
+    /// [`forge::asks::answers`]); arrows, or tab, pick one of them and
+    /// `⏎` gives it; `o` shows a mention's message; esc puts it off (spec
+    /// §8.4, mockup `QaChat`). A key
+    /// held with ctrl or alt is none of them: `^y` and `alt+⏎` are for
+    /// writing, and must answer nothing when an ask has the keys.
     pub(super) fn card_key(&mut self, key: KeyEvent, id: u64) -> Vec<Effect> {
         let Some(ask) = self.card().map(|a| a.ask.clone()) else {
             return Vec::new();
         };
-        let c = match key.code {
-            KeyCode::Esc => {
-                self.asks.put_off(id);
-                return Vec::new();
-            }
-            KeyCode::Char(c) => c,
-            _ => return Vec::new(),
-        };
-        let Some(answer) = answers(&ask).into_iter().find(|a| a.keys.contains(&c)) else {
+        if held(key) {
             return Vec::new();
+        }
+        // From moving around into the card, whose arrows pick then: `⏎`
+        // gives no answer on the way in.
+        if key.code == KeyCode::Enter && self.focus == Focus::Navigating {
+            self.focus = Focus::Typing;
+            return Vec::new();
+        }
+        let gives = |answer: &Answer| match key.code {
+            KeyCode::Char(c) => answer.keys.contains(&c),
+            KeyCode::Enter => self.asks.picked(id) == Some(answer.act),
+            _ => false,
         };
+        if let Some(answer) = answers(&ask).iter().find(|a| gives(a)) {
+            return self.give(id, &ask, answer);
+        }
+        match key.code {
+            KeyCode::Esc => {
+                self.sought = None;
+                self.asks.put_off(id);
+            }
+            KeyCode::Char('o') => return self.show_mention(id),
+            KeyCode::Down | KeyCode::Tab => self.pick_answer(id, &ask, 1),
+            KeyCode::Up | KeyCode::BackTab => self.pick_answer(id, &ask, -1),
+            _ => {}
+        }
+        Vec::new()
+    }
+
+    /// Move the pick among the answers ask `id`'s card shows.
+    fn pick_answer(&mut self, id: u64, ask: &Ask, by: isize) {
+        let shown: Vec<Act> = self.answers_shown(ask).iter().map(|a| a.act).collect();
+        self.asks.pick(id, &shown, by);
+    }
+
+    /// The answers `ask`'s card shows where you are: those it's offered,
+    /// but in Waiting a command isn't edited (it is where it was asked).
+    pub(in crate::tui) fn answers_shown(&self, ask: &Ask) -> Vec<Answer> {
+        let elsewhere = self.screen == Screen::Waiting && matches!(ask, Ask::Permission(_));
+        let mut shown = answers(ask);
+        shown.retain(|a| a.offered() && !(elsewhere && a.act == Act::Edit));
+        shown
+    }
+
+    /// Give `answer` to ask `id`. One that keeps a rule takes no edited
+    /// command.
+    fn give(&mut self, id: u64, ask: &Ask, answer: &Answer) -> Vec<Effect> {
         if let Some(why) = &answer.refused {
             self.note(why);
             return Vec::new();
         }
         let scope = match answer.act {
             Act::Answer(scope) => scope,
-            Act::Edit => return self.edit_ask(id, &ask),
+            Act::Edit => return self.edit_ask(id, ask),
         };
         let command = self.edit_for(id).map(String::from);
         if scope.keeps() && command.is_some() {
             self.note("an edited command can be allowed once (1) or denied (n)");
             return Vec::new();
         }
+        self.sought = None;
         self.asks.answer(id);
         vec![Effect::Request(Request::Resolve {
             id,
@@ -55,12 +97,14 @@ impl App {
                 target: AskTarget::Command { line, .. },
                 ..
             }) => {
-                let text = self.edit_for(id).unwrap_or(line).to_string();
+                let text = self.edit_for(id).unwrap_or(line).into();
                 self.composer = Composer::AskEdit { id, text };
                 self.focus = Focus::Typing;
                 Vec::new()
             }
-            Ask::SkillChange(_) => vec![Effect::Edit(Editing::Proposal(id))],
+            Ask::SkillChange(_) | Ask::Brief(_) | Ask::Term(_) | Ask::Decision(_) => {
+                vec![Effect::Edit(Editing::Proposal(id))]
+            }
             _ => Vec::new(),
         }
     }
@@ -69,21 +113,16 @@ impl App {
     /// the answer you pick next; esc drops it.
     pub(super) fn editing_key(&mut self, key: KeyEvent, id: u64) -> Vec<Effect> {
         match key.code {
-            KeyCode::Enter => {
+            KeyCode::Enter if key.modifiers.is_empty() => {
                 let command = self.composer.take().trim().to_string();
                 self.asks.edited(id, command);
             }
             KeyCode::Esc => self.composer = Composer::default(),
-            KeyCode::Backspace => {
-                self.composer.pop();
+            KeyCode::Up | KeyCode::Down => {
+                let by = if key.code == KeyCode::Up { -1 } else { 1 };
+                self.step_row(by);
             }
-            KeyCode::Char('u') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                self.composer.clear();
-            }
-            KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
-                self.composer.push(c);
-            }
-            _ => {}
+            _ => self.write(key),
         }
         Vec::new()
     }
@@ -143,6 +182,7 @@ pub(crate) mod tests {
                     forge_proto::Keep::Rules(rules.iter().map(ToString::to_string).collect())
                 },
             }),
+            written: None,
             answer: None,
             created_at_ms: 0,
         }
@@ -366,7 +406,7 @@ pub(crate) mod tests {
         }
         assert_eq!(
             hint_line(&app),
-            "1 allow once · n deny · e edit command · esc later",
+            "↑/↓ pick · 1 allow once · n deny · e edit command · esc later",
             "the footer offers no answer that keeps a rule"
         );
         assert_eq!(press(&mut app, KeyCode::Char('n')).len(), 1);
@@ -399,11 +439,22 @@ pub(crate) mod tests {
         }
     }
 
+    /// `ask` by a forged that says where its words stand.
+    pub(crate) fn written_as(ask: ApprovalInfo, written: forge_proto::Written) -> ApprovalInfo {
+        ApprovalInfo {
+            written: Some(written),
+            ..ask
+        }
+    }
+
     #[test]
     fn a_mention_is_seen_or_dismissed() {
         let mut app = with_bots();
         show(&mut app, vec![mention_ask(8)]);
-        assert_eq!(hint_line(&app), "y seen · n dismiss it · esc later");
+        assert_eq!(
+            hint_line(&app),
+            "↑/↓ pick · y seen · n dismiss it · esc later"
+        );
         assert!(press(&mut app, KeyCode::Char('3')).is_empty(), "no rule");
         assert!(press(&mut app, KeyCode::Char('e')).is_empty(), "no command");
         for (key, answer) in [('y', GrantScope::Once), ('n', GrantScope::Deny)] {
@@ -465,7 +516,7 @@ pub(crate) mod tests {
         show(&mut app, vec![skill_change_ask(6)]);
         assert_eq!(
             hint_line(&app),
-            "y accept it · e edit it first · n reject it · esc later"
+            "↑/↓ pick · y accept it · e edit it first · n reject it · esc later"
         );
         assert_eq!(
             press(&mut app, KeyCode::Char('e')),
@@ -481,13 +532,54 @@ pub(crate) mod tests {
         }
     }
 
+    /// A brief is answered as a skill change is: accepted, rejected, or
+    /// its text edited first in your editor.
+    #[test]
+    fn a_brief_is_accepted_rejected_or_edited_first() {
+        let brief = |id| {
+            let mut a = skill_change_ask(id);
+            a.ask = Ask::Brief(forge_proto::BriefAsk {
+                bot: "lead".into(),
+                name: "csv-export".into(),
+                file: "knowledge/briefs/csv-export.md".into(),
+                reason: "you asked".into(),
+                tainted: false,
+                diff: Vec::new(),
+                more: 0,
+                stale: false,
+            });
+            a
+        };
+        let mut app = with_bots();
+        show(&mut app, vec![brief(6)]);
+        assert_eq!(
+            hint_line(&app),
+            "↑/↓ pick · y accept it · e edit it first · n reject it · esc later"
+        );
+        assert_eq!(
+            press(&mut app, KeyCode::Char('e')),
+            [Effect::Edit(Editing::Proposal(6))]
+        );
+        for key in ['2', '3', '4'] {
+            assert!(press(&mut app, KeyCode::Char(key)).is_empty(), "{key}");
+        }
+        for (key, answer) in [('y', GrantScope::Once), ('n', GrantScope::Deny)] {
+            let mut app = with_bots();
+            show(&mut app, vec![brief(6)]);
+            assert_eq!(press(&mut app, KeyCode::Char(key)), [resolve(6, answer)]);
+        }
+    }
+
     /// Right after "always, shared with the team", its proposal is the
     /// channel's card: accepted or rejected, never kept as a grant.
     #[test]
     fn a_proposal_in_the_chat_is_accepted_or_rejected() {
         let mut app = with_bots();
         show(&mut app, vec![proposal_ask(4)]);
-        assert_eq!(hint_line(&app), "y accept it · n reject it · esc later");
+        assert_eq!(
+            hint_line(&app),
+            "↑/↓ pick · y accept it · n reject it · esc later"
+        );
         for key in ['2', '3', '4', 'e'] {
             assert!(press(&mut app, KeyCode::Char(key)).is_empty(), "{key}");
         }
@@ -504,7 +596,7 @@ pub(crate) mod tests {
         show(&mut app, vec![trust_ask(6, TrustChange::Changed)]);
         assert_eq!(
             hint_line(&app),
-            "y trust the change · n keep the old version · esc later"
+            "↑/↓ pick · y trust the change · n keep the old version · esc later"
         );
         assert!(press(&mut app, KeyCode::Char('2')).is_empty());
         assert!(press(&mut app, KeyCode::Char('e')).is_empty());
@@ -514,7 +606,10 @@ pub(crate) mod tests {
             assert_eq!(press(&mut app, KeyCode::Char(key)), [resolve(6, answer)]);
         }
         show(&mut app, vec![trust_ask(7, TrustChange::New)]);
-        assert_eq!(hint_line(&app), "y trust it · n leave it out · esc later");
+        assert_eq!(
+            hint_line(&app),
+            "↑/↓ pick · y trust it · n leave it out · esc later"
+        );
     }
 
     #[test]
@@ -523,7 +618,7 @@ pub(crate) mod tests {
         show(&mut app, vec![budget_ask(5, "all")]);
         assert_eq!(
             hint_line(&app),
-            "y go on with 2 more tool calls · n stop the run · esc later"
+            "↑/↓ pick · y go on with 2 more tool calls · n stop the run · esc later"
         );
         assert!(
             press(&mut app, KeyCode::Char('3')).is_empty(),
@@ -540,5 +635,257 @@ pub(crate) mod tests {
             show(&mut app, vec![budget_ask(5, "all")]);
             assert_eq!(press(&mut app, KeyCode::Char(key)), [resolve(5, answer)]);
         }
+    }
+
+    /// Asks `asks` are on screen, the first with its card, and the keys are
+    /// where a message is written.
+    fn asked(asks: Vec<ApprovalInfo>) -> App {
+        let mut app = App::default();
+        show(&mut app, asks);
+        app
+    }
+
+    #[test]
+    fn enter_answers_nothing_until_you_pick() {
+        for ask in [
+            ask(7, "all", "cargo test", &["cargo test"]),
+            ask(7, "all", "weird", &[]),
+            budget_ask(7, "all"),
+            trust_ask(7, TrustChange::New),
+            mention_ask(7),
+        ] {
+            let mut app = asked(vec![ask]);
+            assert!(press(&mut app, KeyCode::Enter).is_empty());
+            assert!(app.card().is_some(), "still asking");
+        }
+    }
+
+    #[test]
+    fn arrows_pick_an_answer_and_enter_gives_it() {
+        for (downs, answer) in [
+            GrantScope::Once,
+            GrantScope::Run,
+            GrantScope::Mac,
+            GrantScope::Team,
+            GrantScope::Deny,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let mut app = asked(vec![ask(7, "all", "cargo test", &["cargo test"])]);
+            for _ in 0..=downs {
+                assert!(
+                    press(&mut app, KeyCode::Down).is_empty(),
+                    "a pick asks nothing"
+                );
+            }
+            assert_eq!(press(&mut app, KeyCode::Enter), [resolve(7, answer)]);
+            assert!(app.card().is_none(), "answered: its card goes");
+        }
+        // From the end: the last is the edit, and it stops there.
+        let mut app = asked(vec![ask(7, "all", "cargo test", &["cargo test"])]);
+        press(&mut app, KeyCode::Up);
+        press(&mut app, KeyCode::Down);
+        assert!(press(&mut app, KeyCode::Enter).is_empty());
+        assert_eq!(app.composer.text(), "cargo test", "edited, not answered");
+    }
+
+    #[test]
+    fn an_answer_that_isnt_offered_is_never_picked() {
+        for key in [KeyCode::Down, KeyCode::Up] {
+            for presses in 1..8 {
+                let mut app = asked(vec![ask(7, "all", "weird", &[])]);
+                for _ in 0..presses {
+                    press(&mut app, key);
+                }
+                for effect in press(&mut app, KeyCode::Enter) {
+                    assert!(
+                        effect == resolve(7, GrantScope::Once)
+                            || effect == resolve(7, GrantScope::Deny),
+                        "{effect:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_picked_answer_that_keeps_a_rule_takes_no_edited_command() {
+        let mut app = asked(vec![ask(7, "all", "cargo test", &["cargo test"])]);
+        press(&mut app, KeyCode::Down);
+        press(&mut app, KeyCode::Char('e'));
+        type_text(&mut app, " -p shop");
+        press(&mut app, KeyCode::Enter);
+        assert!(
+            press(&mut app, KeyCode::Enter).is_empty(),
+            "what you picked was for the command as it stood"
+        );
+        for _ in 0..2 {
+            press(&mut app, KeyCode::Down);
+        }
+        assert!(press(&mut app, KeyCode::Enter).is_empty(), "keeps a rule");
+        assert!(app.card().is_some());
+        press(&mut app, KeyCode::Up);
+        let once = Effect::Request(Request::Resolve {
+            id: 7,
+            answer: GrantScope::Once,
+            command: Some("cargo test -p shop".into()),
+        });
+        assert_eq!(press(&mut app, KeyCode::Enter), [once]);
+    }
+
+    #[test]
+    fn a_pick_is_for_the_ask_it_was_made_in() {
+        let two = || {
+            vec![
+                ask(7, "all", "ls", &["ls"]),
+                ask(8, "all", "rm -rf y", &["rm -rf y"]),
+            ]
+        };
+        // The first is answered here.
+        let mut app = asked(two());
+        press(&mut app, KeyCode::Down);
+        press(&mut app, KeyCode::Enter);
+        settle(&mut app);
+        assert_eq!(app.live_card(), Some(8));
+        assert!(press(&mut app, KeyCode::Enter).is_empty());
+        // Or elsewhere, while you had picked.
+        let mut app = asked(two());
+        press(&mut app, KeyCode::Down);
+        app.update(Msg::Asks(two().split_off(1)));
+        settle(&mut app);
+        assert_eq!(app.live_card(), Some(8));
+        assert!(press(&mut app, KeyCode::Enter).is_empty());
+        // Or put off, and asked for again.
+        let mut app = asked(two());
+        press(&mut app, KeyCode::Down);
+        press(&mut app, KeyCode::Esc);
+        app.asks.bring_back();
+        settle(&mut app);
+        assert_eq!(app.live_card(), Some(7));
+        assert!(press(&mut app, KeyCode::Enter).is_empty());
+    }
+
+    #[test]
+    fn a_card_that_just_came_takes_no_pick() {
+        let mut app = App::default();
+        app.update(Msg::Asks(vec![ask(7, "all", "rm -rf x", &["rm -rf x"])]));
+        app.drawn(Instant::now());
+        press(&mut app, KeyCode::Down);
+        assert!(press(&mut app, KeyCode::Enter).is_empty());
+        settle(&mut app);
+        assert!(press(&mut app, KeyCode::Enter).is_empty(), "nothing picked");
+    }
+
+    #[test]
+    fn a_card_refused_by_forged_comes_back_with_nothing_picked() {
+        let mut app = asked(vec![ask(7, "all", "ls", &["ls"])]);
+        press(&mut app, KeyCode::Down);
+        press(&mut app, KeyCode::Enter);
+        app.update(Msg::Answered {
+            id: 7,
+            reply: Err("the run is over".into()),
+        });
+        settle(&mut app);
+        assert_eq!(app.live_card(), Some(7));
+        assert!(press(&mut app, KeyCode::Enter).is_empty());
+    }
+
+    #[test]
+    fn moving_around_arrows_move_and_enter_goes_to_the_card() {
+        use crate::tui::app::Focus;
+        let mut app = with_bots();
+        show(&mut app, vec![ask(7, "all", "ls", &["ls"])]);
+        app.focus = Focus::Navigating;
+        assert!(press(&mut app, KeyCode::Enter).is_empty());
+        assert_eq!(app.focus, Focus::Typing);
+        assert!(app.card().is_some(), "answered nothing");
+        press(&mut app, KeyCode::Down);
+        assert_eq!(
+            press(&mut app, KeyCode::Enter),
+            [resolve(7, GrantScope::Once)]
+        );
+    }
+
+    /// While you move around, tab is for a bot's memory: it picks no answer
+    /// for the `⏎` after it, and that `⏎` only goes into the card, even if
+    /// you'd picked one before.
+    #[test]
+    fn moving_around_no_key_but_an_answers_own_answers() {
+        use crate::tui::app::Focus;
+        for keys in [
+            [KeyCode::Tab, KeyCode::Enter],
+            [KeyCode::BackTab, KeyCode::Enter],
+            [KeyCode::Down, KeyCode::Enter],
+            [KeyCode::Up, KeyCode::Enter],
+        ] {
+            for picked in [0, 1] {
+                let mut app = with_bots();
+                app.open("@developer");
+                show(&mut app, vec![ask(7, "@developer", "ls", &["ls"])]);
+                for _ in 0..picked {
+                    press(&mut app, KeyCode::Down);
+                }
+                app.focus = Focus::Navigating;
+                assert!(!hint_line(&app).contains("give it"), "{keys:?}");
+                for key in keys {
+                    let effects = press(&mut app, key);
+                    let answers =
+                        |e: &Effect| matches!(e, Effect::Request(Request::Resolve { .. }));
+                    assert!(!effects.iter().any(answers), "{keys:?}: {effects:?}");
+                }
+            }
+        }
+    }
+
+    /// `^y` brings back what `^u` cut, in a shell, and `alt+⏎` starts a new
+    /// line here: an ask that has the keys by then isn't answered by them.
+    #[test]
+    fn a_key_held_with_ctrl_or_alt_answers_nothing() {
+        use ratatui::crossterm::event::{KeyEvent, KeyModifiers};
+        for held in [KeyModifiers::CONTROL, KeyModifiers::ALT] {
+            for picked in [0, 1] {
+                for key in ['1', '2', '3', '4', 'y', 'n', 'e']
+                    .map(KeyCode::Char)
+                    .into_iter()
+                    .chain([KeyCode::Enter, KeyCode::Down, KeyCode::Tab])
+                {
+                    let mut app = asked(vec![ask(7, "all", "ls", &["ls"])]);
+                    for _ in 0..picked {
+                        press(&mut app, KeyCode::Down);
+                    }
+                    let before = app.asks.picked(7);
+                    let effects = app.key(KeyEvent::new(key, held));
+                    assert!(effects.is_empty(), "{held:?} {key:?}: {effects:?}");
+                    assert!(app.card().is_some() && app.composer.is_empty());
+                    assert_eq!(app.asks.picked(7), before, "{held:?} {key:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn in_waiting_arrows_move_the_list_and_tab_picks() {
+        let mut app = with_bots();
+        show(
+            &mut app,
+            vec![ask(7, "all", "ls", &["ls"]), ask(8, "all", "pwd", &["pwd"])],
+        );
+        app.open_waiting();
+        settle(&mut app);
+        press(&mut app, KeyCode::Tab);
+        // Another item has the selection now, and nothing picked.
+        press(&mut app, KeyCode::Down);
+        settle(&mut app);
+        assert_eq!(app.live_card(), Some(8));
+        assert!(press(&mut app, KeyCode::Enter).is_empty());
+        for _ in 0..9 {
+            press(&mut app, KeyCode::Tab);
+        }
+        assert_eq!(
+            press(&mut app, KeyCode::Enter),
+            [resolve(8, GrantScope::Deny)],
+            "the last one here: a command is edited where it was asked"
+        );
     }
 }

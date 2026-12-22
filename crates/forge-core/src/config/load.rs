@@ -3,17 +3,20 @@
 //! Every path must stay inside the factory root after symlinks are resolved;
 //! a file that points elsewhere is an issue, never followed.
 
+pub(super) mod automations;
 mod bots;
 pub(super) mod mcp;
+mod templates;
+pub(super) mod workflows;
 
 use super::guarded::{MAX_GUARDED, is_guarded};
 use super::read::read_text;
-use super::schema::{ChannelToml, ChannelsToml, ForgeToml, PolicyToml};
-use super::{ALL_CHANNEL, Bot, Factory, Issue, McpServer, SCHEMA_VERSION, parse_duration};
+use super::schema::{ChannelsToml, ForgeToml, PolicyToml};
+use super::{Bot, Factory, Issue, McpServer, SCHEMA_VERSION, parse_duration};
 use crate::ids::Slug;
 use crate::permissions::{CommandRule, Mode, RuleSource};
 use serde::de::DeserializeOwned;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::{Component, Path};
 
 /// The guarded files (see [`super::is_guarded`]) in the versions in force,
@@ -52,17 +55,18 @@ impl Files<'_> {
         }
     }
 
-    /// The names of the policy files to load (`caps.toml`), unsorted.
-    fn policies(self, root: &Path) -> Vec<String> {
-        match self {
-            // Every policy is guarded: the ones in force are the verified
+    /// The names of the `.toml` files to load in the guarded folder `top`
+    /// (`policies`: `caps.toml`), sorted.
+    fn tomls_in(self, root: &Path, top: &str) -> Vec<String> {
+        let mut names: Vec<String> = match self {
+            // Every one is guarded: the ones in force are the verified
             // ones, even if deleted from disk since.
             Self::Trusted(verified) => verified
                 .keys()
-                .filter_map(|path| path.strip_prefix("policies/"))
+                .filter_map(|path| path.strip_prefix(top)?.strip_prefix('/'))
                 .map(String::from)
                 .collect(),
-            Self::Disk => std::fs::read_dir(root.join("policies"))
+            Self::Disk => std::fs::read_dir(root.join(top))
                 .map(|entries| {
                     entries
                         .filter_map(Result::ok)
@@ -70,7 +74,10 @@ impl Files<'_> {
                         .collect()
                 })
                 .unwrap_or_default(),
-        }
+        };
+        names.retain(|n| !n.starts_with('.') && !n.contains('/') && is_toml(n));
+        names.sort();
+        names
     }
 
     /// The text of `rel`; `None` if it isn't there or can't be read (an
@@ -117,13 +124,33 @@ fn load(root: &Path, files: Files<'_>) -> Result<Factory, Vec<Issue>> {
         check_forge_toml(f, &mut issues);
     }
 
-    let bots = bots::load(root, files, &mut issues);
-    let channels_file: ChannelsToml =
-        read_toml(root, files, "channels.toml", &mut issues).unwrap_or_default();
-    let channels = check_channels(channels_file, &bots, &mut issues);
+    let templates = templates::load(root, files, &mut issues);
+    templates::check_skills(root, &templates, &mut issues);
+    let bots = bots::load(root, files, &templates, &mut issues);
+    let mut channel_files = vec![(
+        None,
+        read_toml(root, files, "channels.toml", &mut issues).unwrap_or_default(),
+    )];
+    for template in &templates {
+        let rel = format!("{}channels.toml", crate::template::top(Some(template)));
+        if let Some(file) = read_toml::<ChannelsToml>(root, files, &rel, &mut issues) {
+            channel_files.push((Some(template.clone()), file));
+        }
+    }
+    let channels = super::channels::check_channels(channel_files, &bots, &mut issues);
     let mcp = mcp::load(root, files, &mut issues);
     mcp::check_bots_rules(&bots, &mcp, &mut issues);
     let policies = load_policies(root, files, &bots, &mcp, &mut issues);
+    let workflows = workflows::load(root, files, &bots, &mut issues);
+    let automations = automations::load(
+        root,
+        files,
+        &templates,
+        &bots,
+        &channels,
+        &workflows,
+        &mut issues,
+    );
 
     if let Some(f) = &forge
         && let Some(bot) = &f.chat.default_bot
@@ -143,6 +170,8 @@ fn load(root: &Path, files: Files<'_>) -> Result<Factory, Vec<Issue>> {
             channels,
             policies,
             mcp,
+            automations,
+            workflows,
         }),
         _ => Err(issues.0),
     }
@@ -157,6 +186,15 @@ impl Issues {
             file: file.into(),
             message: message.into(),
         });
+    }
+
+    /// `value` if nothing was pushed, every problem otherwise.
+    pub(super) fn into_result<T>(self, value: T) -> Result<T, Vec<Issue>> {
+        if self.0.is_empty() {
+            Ok(value)
+        } else {
+            Err(self.0)
+        }
     }
 }
 
@@ -225,11 +263,8 @@ fn load_policies(
     servers: &BTreeMap<Slug, McpServer>,
     issues: &mut Issues,
 ) -> BTreeMap<String, PolicyToml> {
-    let mut names = files.policies(root);
-    names.retain(|n| !n.starts_with('.') && !n.contains('/') && is_toml(n));
-    names.sort();
     let mut policies = BTreeMap::new();
-    for name in names {
+    for name in files.tomls_in(root, "policies") {
         let rel = format!("policies/{name}");
         let Some(policy) = read_toml::<PolicyToml>(root, files, &rel, issues) else {
             continue;
@@ -288,91 +323,6 @@ fn check_policy(rel: &str, policy: &PolicyToml, bots: &BTreeMap<Slug, Bot>, issu
     }
 }
 
-/// The channels a `channels.toml` text holds, checked as loading checks
-/// them against `bots` (`#all` included); every problem otherwise.
-pub(super) fn read_channels(
-    text: &str,
-    bots: &BTreeMap<Slug, Bot>,
-) -> Result<Vec<ChannelToml>, Vec<Issue>> {
-    let mut issues = Issues::default();
-    let file: ChannelsToml = parse("channels.toml", text, &mut issues).unwrap_or_default();
-    let channels = check_channels(file, bots, &mut issues);
-    if issues.0.is_empty() {
-        Ok(channels)
-    } else {
-        Err(issues.0)
-    }
-}
-
-fn check_channels(
-    file: ChannelsToml,
-    bots: &BTreeMap<Slug, Bot>,
-    issues: &mut Issues,
-) -> Vec<ChannelToml> {
-    let mut seen = BTreeSet::new();
-    let mut channels = Vec::new();
-    for ch in file.channels {
-        if !seen.insert(ch.name.clone()) {
-            issues.push(
-                "channels.toml",
-                format!("channel `{}` is defined twice", ch.name),
-            );
-            continue;
-        }
-        if ch.name.as_str() == ALL_CHANNEL && !ch.members.is_empty() {
-            issues.push(
-                "channels.toml",
-                "#all is every bot's: it lists no members; make a channel of its own for fewer",
-            );
-        }
-        for m in &ch.members {
-            if !bots.contains_key(m) {
-                issues.push(
-                    "channels.toml",
-                    format!("#{}: member `{m}` isn't a bot in bots/", ch.name),
-                );
-            }
-        }
-        if let Some(d) = &ch.default_bot {
-            if !bots.contains_key(d) {
-                issues.push(
-                    "channels.toml",
-                    format!("#{}: default_bot `{d}` isn't a bot in bots/", ch.name),
-                );
-            } else if !ch.members.is_empty() && !ch.members.contains(d) {
-                issues.push(
-                    "channels.toml",
-                    format!("#{}: default_bot `{d}` must be a member", ch.name),
-                );
-            }
-        }
-        if let Some(Err(why)) = ch
-            .instructions
-            .as_deref()
-            .map(super::channels::instructions)
-        {
-            issues.push(
-                "channels.toml",
-                format!("#{}: its instructions {why}", ch.name),
-            );
-        }
-        channels.push(ch);
-    }
-    if !seen.iter().any(|n| n.as_str() == ALL_CHANNEL) {
-        let all = Slug::new(ALL_CHANNEL).expect("`all` is a valid slug");
-        channels.insert(
-            0,
-            ChannelToml {
-                name: all,
-                members: Vec::new(),
-                default_bot: None,
-                instructions: None,
-            },
-        );
-    }
-    channels
-}
-
 pub(super) fn read_toml<T: DeserializeOwned>(
     root: &Path,
     files: Files<'_>,
@@ -383,7 +333,7 @@ pub(super) fn read_toml<T: DeserializeOwned>(
     parse(rel, &text, issues)
 }
 
-fn parse<T: DeserializeOwned>(rel: &str, text: &str, issues: &mut Issues) -> Option<T> {
+pub(super) fn parse<T: DeserializeOwned>(rel: &str, text: &str, issues: &mut Issues) -> Option<T> {
     toml::from_str(text)
         .map_err(|e| issues.push(rel, format!("{}{}", e.message(), line_of(text, e.span()))))
         .ok()
@@ -405,6 +355,21 @@ pub(super) fn is_contained_relative(p: &str) -> bool {
             .all(|c| matches!(c, Component::Normal(_) | Component::CurDir))
 }
 
+/// The folders in `dir` that aren't hidden, sorted.
+fn folders(dir: &Path) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut names: Vec<String> = entries
+        .filter_map(Result::ok)
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir() || t.is_symlink()))
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| !n.starts_with('.'))
+        .collect();
+    names.sort();
+    names
+}
+
 /// After resolving symlinks, does `path` still live under `root`?
 pub(super) fn resolves_inside(root: &Path, path: &Path) -> bool {
     match (root.canonicalize(), path.canonicalize()) {
@@ -416,6 +381,7 @@ pub(super) fn resolves_inside(root: &Path, path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::permissions::Verdict;
     use std::fs;
 
     pub(super) const FORGE: &str = r#"
@@ -425,13 +391,13 @@ name = "ACME"
 schema_version = 2
 
 [chat]
-default_bot = "product-owner"
+default_bot = "lead"
 "#;
 
     pub(super) const PO: &str = r#"
 [bot]
-id = "product-owner"
-name = "Product owner"
+id = "lead"
+name = "Lead"
 # Ignored now (bots get a spark), but a bot.toml that still says one loads.
 avatar = "(•_•)"
 
@@ -465,11 +431,8 @@ commands = [{ rule = "cargo test …", mode = "always" }]
     fn loads_a_valid_factory() {
         let dir = factory(&[
             ("forge.toml", FORGE),
-            ("bots/product-owner/bot.toml", PO),
-            (
-                "bots/product-owner/system.md",
-                "You turn requests into cards.",
-            ),
+            ("bots/lead/bot.toml", PO),
+            ("bots/lead/system.md", "You turn requests into cards."),
             (
                 "skills/grill-me/SKILL.md",
                 "---\nname: grill-me\ndescription: Ask hard questions about a plan.\n---\n",
@@ -477,7 +440,7 @@ commands = [{ rule = "cargo test …", mode = "always" }]
             ("channels.toml", "[[channel]]\nname = \"incidents\"\n"),
         ]);
         let f = load_factory(dir.path()).unwrap();
-        let po = Slug::new("product-owner").unwrap();
+        let po = Slug::new("lead").unwrap();
         assert_eq!(f.id().as_str(), "acme");
         assert_eq!(f.channels[0].name.as_str(), "all", "#all is always there");
         assert_eq!(
@@ -485,7 +448,7 @@ commands = [{ rule = "cargo test …", mode = "always" }]
             None,
             "chat.default_bot is still checked but answers nothing"
         );
-        assert_eq!(f.default_bot_for("@product-owner"), Some(&po));
+        assert_eq!(f.default_bot_for("@lead"), Some(&po));
         assert_eq!(f.default_bot_for("@ghost"), None);
         assert_eq!(f.default_bot_for("incidents"), None);
         assert_eq!(f.rules_for(&po).unwrap().commands.len(), 1);
@@ -540,10 +503,10 @@ commands = [{ rule = "cargo test …", mode = "always" }]
             let dir = factory(&[
                 ("forge.toml", FORGE),
                 (
-                    "bots/product-owner/bot.toml",
-                    "[bot]\nid = \"product-owner\"\nname = \"PO\"\n",
+                    "bots/lead/bot.toml",
+                    "[bot]\nid = \"lead\"\nname = \"PO\"\n",
                 ),
-                ("bots/product-owner/system.md", "PO."),
+                ("bots/lead/system.md", "PO."),
                 ("bots/qa/bot.toml", &toml),
                 ("bots/qa/system.md", "QA."),
             ]);
@@ -669,6 +632,33 @@ commands = [{ rule = "cargo test …", mode = "always" }]
         );
     }
 
+    /// Impeccable's launcher downloads a program and runs it, so no bot
+    /// that has the skill in its checkout may start it without your answer.
+    #[test]
+    fn no_forge_dev_bot_runs_impeccables_scripts_without_asking() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../forge-dev");
+        let scripts = "forge-dev/skills/impeccable/scripts";
+        assert!(root.join("skills/impeccable/scripts/impeccable").is_file());
+        let f = load_factory(&root).unwrap_or_else(|issues| panic!("{issues:?}"));
+        for bot in f.bots.keys() {
+            let rules = f.rules_for(bot).unwrap();
+            for command in [
+                format!("{scripts}/impeccable context"),
+                format!("./{scripts}/impeccable context"),
+                format!("/Users/you/forge/{scripts}/impeccable detect docs/design"),
+                format!("sh {scripts}/impeccable context"),
+                format!("bash {scripts}/impeccable context"),
+                format!("env IMPECCABLE_HOME=/tmp/x {scripts}/impeccable context"),
+                format!("git status && {scripts}/impeccable context"),
+                format!("node {scripts}/live-browser.js"),
+            ] {
+                let line = crate::command::parse(&command).unwrap();
+                let verdict = rules.decide_command(&line).verdict;
+                assert_eq!(verdict, Verdict::Ask, "{bot}: {command}");
+            }
+        }
+    }
+
     #[test]
     fn reports_every_problem_at_once() {
         let dir = factory(&[
@@ -722,8 +712,8 @@ commands = [{ rule = "npm test && rm -rf x", mode = "always" }]
     fn guarded_files_are_read_only_from_the_verified_versions() {
         let dir = factory(&[
             ("forge.toml", FORGE),
-            ("bots/product-owner/bot.toml", PO),
-            ("bots/product-owner/system.md", "x"),
+            ("bots/lead/bot.toml", PO),
+            ("bots/lead/system.md", "x"),
             (
                 "skills/grill-me/SKILL.md",
                 "---\nname: grill-me\ndescription: Ask hard questions about a plan.\n---\n",
@@ -738,7 +728,7 @@ commands = [{ rule = "npm test && rm -rf x", mode = "always" }]
         let older_po = PO.replace("mode = \"always\"", "mode = \"ask\"");
         let verified: Verified = [
             ("forge.toml", FORGE.to_string()),
-            ("bots/product-owner/bot.toml", older_po),
+            ("bots/lead/bot.toml", older_po),
             (
                 "policies/deleted.toml",
                 "commands = [{ rule = \"rm …\", mode = \"never\" }]\n".to_string(),
@@ -750,10 +740,10 @@ commands = [{ rule = "npm test && rm -rf x", mode = "always" }]
         let f = load_factory_with(dir.path(), &verified).unwrap();
         assert_eq!(
             f.bots.keys().map(Slug::as_str).collect::<Vec<_>>(),
-            ["product-owner"],
+            ["lead"],
             "a bot.toml not verified isn't a bot"
         );
-        let po = &f.bots["product-owner"];
+        let po = &f.bots["lead"];
         assert_eq!(
             po.config.permissions.commands[0].mode,
             Mode::Ask,
@@ -775,7 +765,7 @@ commands = [{ rule = "npm test && rm -rf x", mode = "always" }]
         let dir = factory(&[("forge.toml", FORGE)]);
         assert_eq!(
             messages(&dir),
-            vec!["forge.toml: chat.default_bot `product-owner` isn't a bot in bots/"]
+            vec!["forge.toml: chat.default_bot `lead` isn't a bot in bots/"]
         );
     }
 
@@ -796,7 +786,7 @@ commands = [{ rule = "npm test && rm -rf x", mode = "always" }]
         let dir = factory(&[
             (
                 "forge.toml",
-                &FORGE.replace("[chat]\ndefault_bot = \"product-owner\"", ""),
+                &FORGE.replace("[chat]\ndefault_bot = \"lead\"", ""),
             ),
             ("bots/qa/bot.toml", "[bot]\nid = \"qa\"\nname = \"QA\"\n"),
         ]);
@@ -815,8 +805,8 @@ commands = [{ rule = "npm test && rm -rf x", mode = "always" }]
     fn policies_cap_the_bots_they_name() {
         let dir = factory(&[
             ("forge.toml", FORGE),
-            ("bots/product-owner/bot.toml", PO),
-            ("bots/product-owner/system.md", "Cards."),
+            ("bots/lead/bot.toml", PO),
+            ("bots/lead/system.md", "Cards."),
             (
                 "skills/grill-me/SKILL.md",
                 "---\nname: grill-me\ndescription: Ask hard questions about a plan.\n---\n",
@@ -849,7 +839,7 @@ mcp = [{ server = "github", tools = ["merge_pull_request"], mode = "never" }]
         let f = load_factory(dir.path()).unwrap();
         assert_eq!(f.policies.len(), 2);
         let qa = f.rules_for(&Slug::new("qa").unwrap()).unwrap();
-        let po = f.rules_for(&Slug::new("product-owner").unwrap()).unwrap();
+        let po = f.rules_for(&Slug::new("lead").unwrap()).unwrap();
         assert!(f.policies.contains_key("qa-only"));
         let from_policy = |set: &crate::permissions::RuleSet| {
             set.commands
@@ -875,10 +865,16 @@ mcp = [{ server = "github", tools = ["merge_pull_request"], mode = "never" }]
                 })
                 .collect::<Vec<_>>()
         };
-        // create_card, comment: the policy's `never` wins over everything;
-        // what nothing covers is asked about.
-        assert_eq!(board(&qa), ["allow", "deny"]);
-        assert_eq!(board(&po), ["ask", "deny"]);
+        // create_card, comment, ready_card, propose_brief,
+        // propose_glossary_term, propose_adr: the policy's `never` wins over
+        // everything; what nothing covers is asked about, but a card in
+        // Ready, a brief, a term or a decision with no rule is never made
+        // (ADR 15, ADR 19, ADR 24).
+        assert_eq!(
+            board(&qa),
+            ["allow", "deny", "deny", "deny", "deny", "deny"]
+        );
+        assert_eq!(board(&po), ["ask", "deny", "deny", "deny", "deny", "deny"]);
         let tool = |set: &crate::permissions::RuleSet, tool| {
             set.decide_tool("github", tool).verdict.as_str()
         };
@@ -895,8 +891,8 @@ mcp = [{ server = "github", tools = ["merge_pull_request"], mode = "never" }]
     fn policies_can_only_cap() {
         let dir = factory(&[
             ("forge.toml", FORGE),
-            ("bots/product-owner/bot.toml", PO),
-            ("bots/product-owner/system.md", "Cards."),
+            ("bots/lead/bot.toml", PO),
+            ("bots/lead/system.md", "Cards."),
             (
                 "skills/grill-me/SKILL.md",
                 "---\nname: grill-me\ndescription: Ask hard questions about a plan.\n---\n",

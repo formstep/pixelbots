@@ -7,12 +7,14 @@
 //!
 //! The modules are the tables they own: [`events`], [`channels`],
 //! [`messages`], [`runs`], [`run_messages`], [`run_grants`], [`steps`],
-//! [`file_changes`], [`approvals`], [`permission_decisions`], [`counters`]
-//! and [`snapshots`]. Their
-//! write functions take a [`Tx`]; read functions take a `&Connection`.
+//! [`file_changes`], [`approvals`], [`permission_decisions`], [`counters`],
+//! [`automations`] and [`snapshots`]. Their write functions take a [`Tx`];
+//! read functions take a `&Connection`.
 
 pub mod approvals;
 pub mod artifacts;
+pub mod automations;
+mod backups;
 pub mod cards;
 pub mod channels;
 pub mod counters;
@@ -27,12 +29,16 @@ mod migrations;
 pub mod notes;
 pub mod permission_decisions;
 pub mod proposals;
+pub mod pulls;
 pub mod questions;
 pub mod run_grants;
 pub mod run_messages;
+pub mod run_moves;
 pub mod runs;
+pub mod setups;
 pub mod snapshots;
 pub mod steps;
+pub mod workflow_runs;
 
 pub use migrations::SCHEMA_VERSION;
 pub use rusqlite::Connection;
@@ -56,6 +62,12 @@ pub enum StoreError {
     Io(#[from] std::io::Error),
     #[error("stored data is corrupt: {0}")]
     Corrupt(String),
+    /// A newer Forge changed the database, and nothing here wrote to it.
+    #[error(
+        "its database is at schema {found}, newer than this build ({ours}): go on with the newer \
+         Forge, or see \"Go back\" in docs/guide/installing.md"
+    )]
+    Newer { found: u32, ours: u32 },
 }
 
 pub type Result<T, E = StoreError> = std::result::Result<T, E>;
@@ -85,6 +97,28 @@ impl Tx<'_> {
         self.events.push(event);
         Ok(seq)
     }
+
+    /// Write with `f`, keeping what it wrote only if it went ahead: a
+    /// refusal (`Ok(Err(_))`) or an error takes back everything it wrote,
+    /// its events and the numbers it took too, and the rest of the
+    /// transaction goes on. For a change that can be refused once it has
+    /// begun to write.
+    pub fn unless_refused<T, E>(
+        &mut self,
+        f: impl FnOnce(&mut Self) -> Result<std::result::Result<T, E>>,
+    ) -> Result<std::result::Result<T, E>> {
+        self.inner.execute_batch("SAVEPOINT refusable")?;
+        let events = self.events.len();
+        let done = f(self);
+        if matches!(done, Ok(Ok(_))) {
+            self.inner.execute_batch("RELEASE refusable")?;
+        } else {
+            self.events.truncate(events);
+            self.inner
+                .execute_batch("ROLLBACK TO refusable; RELEASE refusable")?;
+        }
+        done
+    }
 }
 
 type Job = Box<dyn FnOnce(&mut Connection) + Send>;
@@ -113,7 +147,7 @@ impl Store {
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
-        migrations::migrate(&mut conn, &dir.join("backups"))?;
+        migrations::migrate(&mut conn, &backups::folder(path))?;
 
         let (jobs, rx) = mpsc::channel::<Job>();
         std::thread::Builder::new()
@@ -228,6 +262,9 @@ pub(crate) mod testing {
                 workspace_path: Some("/p"),
                 budget: None,
                 card: None,
+                automation: None,
+                at_commit: None,
+                workflow: None,
             },
         )
     }
@@ -237,6 +274,46 @@ pub(crate) mod testing {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// What a refused or failed part wrote is taken back, its events and
+    /// its numbers too; the rest of the transaction is kept.
+    #[tokio::test]
+    async fn a_refused_part_of_a_write_leaves_nothing_behind() {
+        let (_dir, store) = testing::store().await;
+        let ((kept, refused, failed), appended) = store
+            .write(1000, |tx| {
+                tx.event("test.before", "x:1", json!({}))?;
+                let kept = tx.unless_refused(|tx| {
+                    tx.event("test.kept", "x:1", json!({}))?;
+                    Ok(Ok::<_, String>(counters::next(tx, "card")?))
+                })?;
+                let refused = tx.unless_refused(|tx| {
+                    tx.event("test.refused", "x:1", json!({}))?;
+                    counters::next(tx, "card")?;
+                    Ok(Err::<i64, _>("no".to_string()))
+                })?;
+                let failed = tx.unless_refused(|tx| {
+                    tx.event("test.failed", "x:1", json!({}))?;
+                    counters::next(tx, "card")?;
+                    Err::<Result<i64, String>, _>(StoreError::Corrupt("broken".into()))
+                });
+                Ok((kept, refused, failed.is_err()))
+            })
+            .await
+            .unwrap();
+        assert_eq!((kept, refused, failed), (Ok(1), Err("no".into()), true));
+        let kinds: Vec<_> = appended.iter().map(|e| e.kind.as_str()).collect();
+        assert_eq!(kinds, ["test.before", "test.kept"]);
+        let stored = store.read(|c| events::after(c, 0, 100)).await.unwrap();
+        let kinds: Vec<_> = stored.iter().map(|e| e.kind.as_str()).collect();
+        assert!(kinds.ends_with(&["test.before", "test.kept"]), "{kinds:?}");
+        let next = store
+            .write(1000, |tx| counters::next(tx, "card"))
+            .await
+            .unwrap()
+            .0;
+        assert_eq!(next, 2, "the refused parts' numbers are taken back");
+    }
 
     #[tokio::test]
     async fn a_failed_write_leaves_nothing_behind() {

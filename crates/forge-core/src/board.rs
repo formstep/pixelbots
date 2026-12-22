@@ -44,6 +44,21 @@ str_enum!(
         CreateCard => "create_card",
         /// Write a comment on a card of its run's board.
         Comment => "comment",
+        /// Make a card in Ready of its run's board, assigned, so it starts
+        /// work, as only you otherwise can (ADR 15): only in a run you
+        /// started with your own message, untainted ([`YourRequest`]), and
+        /// never with no rule for it.
+        ReadyCard => "ready_card",
+        /// Propose a new brief for `knowledge/briefs/`, which you accept
+        /// or reject (ADR 19): never with no rule for it.
+        ProposeBrief => "propose_brief",
+        /// Propose a glossary term, a row of `knowledge/GLOSSARY.md`,
+        /// which you accept or reject (spec §5.4, ADR 24): never with no
+        /// rule for it.
+        ProposeGlossaryTerm => "propose_glossary_term",
+        /// Propose a decision record for `knowledge/adr/`, which you
+        /// accept or reject (ADR 24): never with no rule for it.
+        ProposeAdr => "propose_adr",
     }
 );
 
@@ -208,8 +223,8 @@ pub enum Change {
     /// The card moves from one column to another.
     Move { from: Column, to: Column },
     /// The card's fields change while it's in `column`. `defines_work`:
-    /// its title, description, assignee or blockers change, which is what a
-    /// card in Ready starts.
+    /// its title, description, assignee, blockers or workflow change, which
+    /// is what a card in Ready starts.
     Edit { column: Column, defines_work: bool },
 }
 
@@ -241,6 +256,75 @@ pub fn check_change(by: &Who, change: Change) -> Result<(), Refusal> {
             defines_work: true,
         } => Err(Refusal::OnlyYouChangeReadyCards),
         Change::Create(_) | Change::Move { .. } | Change::Edit { .. } => Ok(()),
+    }
+}
+
+/// How a run came to be, as far as its bot making a card in Ready goes,
+/// from the first that holds: an automation, a workflow, another run, a
+/// card, then the message that started it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Cause {
+    /// An automation started it.
+    Automation,
+    /// It's a step of a workflow run.
+    WorkflowStep,
+    /// Another run led to it: a question, or a card that run made.
+    Run,
+    /// A card started it, or names it: a card in Ready, or your comment
+    /// on one.
+    Card,
+    /// A message you typed in chat.
+    YourMessage,
+    /// Anything else: shell output, an approval of a bot's mention.
+    NotYourMessage,
+}
+
+/// What about a run decides whether its bot may make a card in Ready
+/// (ADR 15): read from the stored run, never from what the bot says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Requester {
+    pub authorization: crate::authz::Authorization,
+    pub mode: crate::run::RunMode,
+    pub cause: Cause,
+    /// It read untrusted content by now (spec §16.1).
+    pub tainted: bool,
+}
+
+/// Your own request: the only run whose bot may make a card in Ready.
+///
+/// A run a message you typed started, that read nothing untrusted, whose
+/// card starts work with your authorization (spec §9.3, ADR 15). Made
+/// only by [`YourRequest::of`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct YourRequest(());
+
+impl YourRequest {
+    /// The run `r`, if it's your own request; else why not, as the bot is
+    /// told.
+    pub fn of(r: &Requester) -> Result<Self, String> {
+        use crate::authz::Authorization;
+        use crate::run::RunMode;
+        let why = match r.cause {
+            Cause::Automation => "an automation started this run",
+            Cause::WorkflowStep => "this run is a step of a workflow",
+            Cause::Run => "another run led to this one",
+            Cause::Card => "this run works on a card",
+            Cause::NotYourMessage => "no message you typed started this run",
+            Cause::YourMessage if r.authorization != Authorization::YouConfirmed => {
+                "you didn't start this run with your own message"
+            }
+            Cause::YourMessage if r.mode != RunMode::Interactive => {
+                "this run isn't one you talk to"
+            }
+            Cause::YourMessage if r.tainted => {
+                "this run read untrusted content, which could be what asks for the work"
+            }
+            Cause::YourMessage => return Ok(Self(())),
+        };
+        Err(format!(
+            "Only a run you started with your own message makes a card in Ready, which starts \
+             work: {why}. Make it in Backlog with create_card. Nothing was written."
+        ))
     }
 }
 
@@ -308,6 +392,93 @@ pub fn finishes(before: Option<Column>, after: Column) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_your_own_untainted_request_makes_a_card_in_ready() {
+        use crate::authz::Authorization;
+        use crate::run::RunMode;
+        let yours = Requester {
+            authorization: Authorization::YouConfirmed,
+            mode: RunMode::Interactive,
+            cause: Cause::YourMessage,
+            tainted: false,
+        };
+        YourRequest::of(&yours).expect("your own request");
+        let refused = [
+            (
+                Requester {
+                    authorization: Authorization::StandingPolicy,
+                    mode: RunMode::Automated,
+                    cause: Cause::Automation,
+                    ..yours
+                },
+                "an automation started this run",
+            ),
+            (
+                Requester {
+                    authorization: Authorization::Workflow,
+                    mode: RunMode::WorkflowStep,
+                    cause: Cause::WorkflowStep,
+                    ..yours
+                },
+                "this run is a step of a workflow",
+            ),
+            (
+                Requester {
+                    cause: Cause::Run,
+                    ..yours
+                },
+                "another run led to this one",
+            ),
+            (
+                Requester {
+                    cause: Cause::Card,
+                    ..yours
+                },
+                "this run works on a card",
+            ),
+            (
+                Requester {
+                    cause: Cause::NotYourMessage,
+                    ..yours
+                },
+                "no message you typed started this run",
+            ),
+            (
+                Requester {
+                    authorization: Authorization::YouApproved,
+                    ..yours
+                },
+                "you didn't start this run with your own message",
+            ),
+            (
+                Requester {
+                    authorization: Authorization::Question,
+                    ..yours
+                },
+                "you didn't start this run with your own message",
+            ),
+            (
+                Requester {
+                    mode: RunMode::Question,
+                    ..yours
+                },
+                "this run isn't one you talk to",
+            ),
+            (
+                Requester {
+                    tainted: true,
+                    ..yours
+                },
+                "this run read untrusted content",
+            ),
+        ];
+        for (requester, why) in refused {
+            let told = YourRequest::of(&requester).expect_err(why);
+            assert!(told.contains(why), "{why}: {told}");
+            assert!(told.ends_with("Nothing was written."), "{told}");
+        }
+    }
 
     fn bot(id: &str) -> Who {
         Who::Bot(Slug::new(id).unwrap())
@@ -438,7 +609,7 @@ mod tests {
         ];
         for change in into_ready {
             assert_eq!(check_change(&Who::You, change), Ok(()), "{change:?}");
-            for by in [bot("product-owner"), Who::Forge] {
+            for by in [bot("lead"), Who::Forge] {
                 assert_eq!(
                     check_change(&by, change),
                     Err(Refusal::OnlyYouStartCards),

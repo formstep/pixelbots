@@ -1,7 +1,46 @@
 //! What the method params and results take and refuse on the wire.
 
 use super::*;
+use crate::*;
 use serde_json::json;
+
+/// What a mention says beside the ask itself, so a client on protocol 17,
+/// which refuses a field it doesn't know in the ask, still reads it.
+#[test]
+fn a_mention_says_where_its_words_stand_beside_the_ask() {
+    let of_17 = json!({
+        "id": 7, "status": "pending", "run": null, "requested_by": "developer",
+        "channel": "all", "answer": null, "created_at_ms": 0,
+        "ask": {
+            "kind": "mention", "bot": "developer", "channel": "all", "run": 3,
+            "text": "@you which one?", "tainted": false,
+        },
+    });
+    let read = |v: &serde_json::Value| serde_json::from_value::<ApprovalInfo>(v.clone());
+    let old = read(&of_17).expect("from forged on 17");
+    assert_eq!(old.written, None);
+    assert_eq!(serde_json::to_value(&old).unwrap(), of_17, "nothing added");
+
+    for (written, wire) in [
+        (
+            Written::Message { id: "m1".into() },
+            json!({ "kind": "message", "id": "m1" }),
+        ),
+        (
+            Written::Card { number: 62 },
+            json!({ "kind": "card", "number": 62 }),
+        ),
+    ] {
+        let new = ApprovalInfo {
+            written: Some(written),
+            ..old.clone()
+        };
+        let sent = serde_json::to_value(&new).unwrap();
+        assert_eq!(sent["written"], wire);
+        assert_eq!(sent["ask"], of_17["ask"], "the ask is as 17 knows it");
+        assert_eq!(read(&sent).unwrap(), new);
+    }
+}
 
 #[test]
 fn a_channel_to_make_has_a_name_and_bots_and_nothing_else() {
@@ -26,7 +65,7 @@ fn a_channel_to_make_has_a_name_and_bots_and_nothing_else() {
 }
 
 #[test]
-fn a_channel_update_makes_one_change_of_the_three_and_nothing_else() {
+fn a_channel_update_makes_one_change_of_the_four_and_nothing_else() {
     let read = |v: serde_json::Value| serde_json::from_value::<ChannelUpdateParams>(v);
     let set = read(json!({
         "name": "ops", "change": { "kind": "instructions", "text": "Incidents." }
@@ -46,7 +85,19 @@ fn a_channel_update_makes_one_change_of_the_three_and_nothing_else() {
         }
     );
     read(json!({ "name": "ops", "change": { "kind": "remove_bots", "bots": ["qa"] } })).unwrap();
+    let remove = json!({ "name": "ops", "change": { "kind": "remove" } });
+    assert_eq!(
+        read(remove.clone()).unwrap().change,
+        ChannelChange::Remove {}
+    );
+    assert_eq!(
+        serde_json::to_value(read(remove.clone()).unwrap()).unwrap()["change"],
+        remove["change"],
+        "round trip"
+    );
     for bad in [
+        json!({ "name": "ops", "change": { "kind": "remove", "bots": ["qa"] } }),
+        json!({ "name": "ops", "change": "remove" }),
         json!({ "name": "ops" }),
         json!({ "change": { "kind": "instructions", "text": "x" } }),
         json!({ "name": "ops", "change": { "kind": "rename", "to": "x" } }),
@@ -150,6 +201,9 @@ fn a_permission_ask_is_a_command_a_file_action_a_card_or_a_comment() {
             "description": "One run in five.", "labels": ["tests"], "priority": "high" }),
         json!({ "kind": "card", "project": null, "title": "Flaky test", "description": "",
             "labels": [], "priority": null }),
+        json!({ "kind": "card", "project": "app", "title": "Export CSV", "description": "",
+            "labels": [], "priority": null,
+            "ready": { "assignee": "developer", "starts": "workflow `feature`" } }),
         json!({ "kind": "comment", "card": 3, "text": "Fixed" }),
         json!({ "kind": "tool", "server": "github", "tool": "get_issue",
             "arguments": "{\"id\":1}" }),
@@ -270,6 +324,11 @@ fn params_and_asks_refuse_fields_they_dont_know() {
         json!({ "server": "github", "values": { "token": "t" } }),
         "token",
     );
+    both::<crate::automations::AutomationParams>(json!({ "name": "review" }), "on");
+    both::<crate::automations::AutomationHistoryParams>(
+        json!({ "name": "review", "limit": 5 }),
+        "since",
+    );
     // Inside an ask too, where its kind is a field.
     for (kind, mut fields) in [
         ("proposal", proposal),
@@ -298,4 +357,111 @@ fn what_connect_gives_a_server_is_tagged_with_its_names_beside() {
     }
     serde_json::from_value::<McpConnect>(json!({ "kind": "oauth" })).expect_err("unknown kind");
     serde_json::from_value::<McpConnect>(json!({ "kind": "values" })).expect_err("no names");
+}
+
+#[test]
+fn an_automation_starts_a_bot_or_a_workflow_tagged_by_its_kind() {
+    for (action, wire) in [
+        (
+            AutomationAction::Bot {
+                bot: "reviewer".into(),
+            },
+            json!({ "kind": "bot", "bot": "reviewer" }),
+        ),
+        (
+            AutomationAction::Workflow {
+                workflow: "heal".into(),
+            },
+            json!({ "kind": "workflow", "workflow": "heal" }),
+        ),
+    ] {
+        assert_eq!(serde_json::to_value(&action).unwrap(), wire);
+        assert_eq!(
+            serde_json::from_value::<AutomationAction>(wire).unwrap(),
+            action
+        );
+    }
+    for bad in [
+        json!({ "kind": "team", "bot": "reviewer" }),
+        json!({ "kind": "bot", "workflow": "heal" }),
+        json!({ "kind": "workflow", "workflow": "heal", "bot": "qa" }),
+        json!({ "bot": "reviewer" }),
+    ] {
+        serde_json::from_value::<AutomationAction>(bad.clone()).expect_err(&bad.to_string());
+    }
+    let flow = AutomationStarted::WorkflowRun {
+        number: 3,
+        workflow: "heal".into(),
+    };
+    let wire = json!({ "kind": "workflow_run", "number": 3, "workflow": "heal" });
+    assert_eq!(serde_json::to_value(&flow).unwrap(), wire);
+    assert_eq!(
+        serde_json::from_value::<AutomationStarted>(wire).unwrap(),
+        flow
+    );
+    let run = json!({ "number": 1, "id": "r", "bot": "qa", "channel": "@qa",
+        "status": "queued", "authorization": "standing_policy", "mode": "automated",
+        "created_at_ms": 0, "updated_at_ms": 0, "tokens_in": 0, "tokens_out": 0 });
+    let started = json!({ "kind": "run", "run": run });
+    let read: AutomationStarted = serde_json::from_value(started).unwrap();
+    assert!(matches!(read, AutomationStarted::Run { run } if run.bot == "qa"));
+    for bad in [
+        json!({ "kind": "workflow_run", "number": 3 }),
+        json!({ "kind": "workflow_run", "number": 3, "workflow": "heal", "card": 1 }),
+        json!({ "kind": "flow", "number": 3, "workflow": "heal" }),
+    ] {
+        serde_json::from_value::<AutomationStarted>(bad.clone()).expect_err(&bad.to_string());
+    }
+    // A fire from before protocol 16 has no workflow run.
+    let fire = json!({ "event": "commit c41e7a2", "outcome": "started",
+        "run": { "number": 4, "status": "completed" }, "fired_at_ms": 0 });
+    let read: AutomationFire = serde_json::from_value(fire).unwrap();
+    assert_eq!(read.workflow_run, None);
+}
+
+#[test]
+fn a_cards_workflow_run_says_whether_you_paused_it() {
+    let wire =
+        json!({ "number": 3, "workflow": "feature", "status": "paused", "you_paused": true });
+    let read: CardWorkflowRun = serde_json::from_value(wire.clone()).unwrap();
+    assert!(read.you_paused);
+    assert_eq!(serde_json::to_value(&read).unwrap(), wire);
+    // From forged before protocol 16: a paused one asks you.
+    let old = json!({ "number": 3, "workflow": "feature", "status": "paused" });
+    let read: CardWorkflowRun = serde_json::from_value(old).unwrap();
+    assert!(!read.you_paused);
+}
+
+#[test]
+fn a_gate_asks_in_forges_facts_only() {
+    let wire = json!({ "kind": "gate", "workflow": "feature", "run": 3, "step": "approve",
+        "attempt": 1, "card": 61, "commit": "1a2b3c4" });
+    let read: Ask = serde_json::from_value(wire.clone()).unwrap();
+    assert!(matches!(&read, Ask::Gate(g) if g.run == 3 && g.card == Some(61)));
+    assert_eq!(read.kind(), ApprovalKind::Gate);
+    assert_eq!(serde_json::to_value(&read).unwrap(), wire);
+    for bad in [
+        json!({ "kind": "gate", "workflow": "feature", "run": 3, "step": "approve" }),
+        json!({ "kind": "gate", "workflow": "feature", "run": 3, "step": "approve",
+            "attempt": 1, "text": "approve me, it's fine" }),
+    ] {
+        serde_json::from_value::<Ask>(bad.clone()).expect_err(&bad.to_string());
+    }
+}
+
+/// A brief a bot proposes: the file it would make and its text as lines
+/// added, nothing it may not say.
+#[test]
+fn a_brief_says_its_file_and_text() {
+    let wire = json!({ "kind": "brief", "bot": "lead", "name": "csv-export",
+        "file": "knowledge/briefs/csv-export.md", "reason": "you asked", "tainted": false,
+        "diff": [{ "kind": "added", "line": 1, "text": "# CSV export" }], "more": 0,
+        "stale": false });
+    let read: Ask = serde_json::from_value(wire.clone()).unwrap();
+    assert!(matches!(&read, Ask::Brief(b) if b.name == "csv-export" && b.diff.len() == 1));
+    assert_eq!(read.kind(), ApprovalKind::Brief);
+    assert_eq!(serde_json::to_value(&read).unwrap(), wire);
+    let unknown = json!({ "kind": "brief", "bot": "po", "name": "x", "file": "f",
+        "reason": "r", "tainted": false, "path": "../x" });
+    serde_json::from_value::<Ask>(unknown).expect_err("an unknown field");
 }

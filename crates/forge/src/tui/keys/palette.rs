@@ -11,19 +11,26 @@ use crate::tui::completion::{Completion, Item, What};
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
 impl App {
+    /// Pick the item `by` below the picked one, stopping at the ends.
+    pub(in crate::tui) fn pick_completion(&mut self, by: isize) {
+        let Some(list) = self.completion() else {
+            return;
+        };
+        let end = list.items.len().saturating_sub(1);
+        let at = list.selected.saturating_add_signed(by).min(end);
+        self.completing.picked = list.items.get(at).map(|item| item.insert.clone());
+    }
+
     /// A key while the list shows; `None` for a key it leaves to the
     /// composer (letters, backspace, an Enter that sends).
     pub(super) fn palette_key(&mut self, key: KeyEvent) -> Option<Vec<Effect>> {
         let list = self.completion()?;
-        let pick = |at: usize| list.items.get(at).map(|item| item.insert.clone());
         match key.code {
-            KeyCode::Up => self.completing.picked = pick(list.selected.saturating_sub(1)),
-            KeyCode::Down => {
-                self.completing.picked = pick(list.selected + 1).or(pick(list.selected));
-            }
+            KeyCode::Up => self.pick_completion(-1),
+            KeyCode::Down => self.pick_completion(1),
             KeyCode::Tab => self.fill_in(&list),
             KeyCode::Esc => self.close(list.what),
-            KeyCode::Enter => return self.enter(&list),
+            KeyCode::Enter if !self.starts_a_line(key) => return self.enter(&list),
             _ => return None,
         }
         Some(Vec::new())
@@ -48,9 +55,15 @@ impl App {
         match list.what {
             What::Commands => return Some(self.run_selected(list)),
             // A word you chose goes in; else what you typed runs. A word
-            // the command can't run without isn't guessed: it waits.
+            // the command can't run without isn't guessed: its form asks.
             What::Arguments | What::Shell if picked => self.fill_in(list),
-            What::Arguments if list.word.is_empty() && self.needs_a_word() => {}
+            What::Arguments if list.word.is_empty() && self.needs_a_word() => {
+                let typed = self.composer.take();
+                return Some(commands::run(
+                    self,
+                    typed.trim_start().trim_start_matches('/'),
+                ));
+            }
             What::Arguments | What::Shell => return None,
             // A name written out in full is sent, not completed again,
             // even when a longer name starts with it.
@@ -74,7 +87,7 @@ impl App {
             What::Commands => format!("/{} {}", item.insert, self.typed_args()),
             What::Arguments | What::Mentions | What::References | What::Shell => self.with(item),
         };
-        self.composer = Composer::Draft(text);
+        self.composer = Composer::Draft(text.into());
         self.completing.picked = None;
     }
 
@@ -86,8 +99,7 @@ impl App {
     }
 
     /// Enter on a command's name: run the selected command with what you
-    /// typed after it; one that needs arguments you haven't typed is
-    /// filled in instead.
+    /// typed after it; one that needs more opens its form.
     fn run_selected(&mut self, list: &Completion) -> Vec<Effect> {
         let Some(command) = selected_command(list) else {
             let typed = self.composer.take();
@@ -99,10 +111,6 @@ impl App {
             .split_whitespace()
             .map(String::from)
             .collect();
-        if command.needs_args() && args.is_empty() {
-            self.fill_in(list);
-            return Vec::new();
-        }
         self.composer.take();
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         command.run(self, &args)
@@ -134,8 +142,10 @@ fn selected_command(list: &Completion) -> Option<&'static Command> {
 
 #[cfg(test)]
 mod tests {
-    use crate::tui::app::{App, Effect, Focus, Request, Screen};
-    use crate::tui::keys::tests::{ctrl, press, type_text, with_bots};
+    use crate::tui::app::{App, Effect, Focus, Msg, Request, Screen};
+    use crate::tui::keys::KeyMode;
+    use crate::tui::keys::tests::{ctrl, press, run, type_text, with_bots};
+    use forge_proto::RunStatus;
     use ratatui::crossterm::event::KeyCode;
 
     fn names(app: &App) -> Vec<String> {
@@ -180,9 +190,10 @@ mod tests {
     fn arrows_pick_and_enter_runs_the_picked_command() {
         let mut app = with_bots();
         type_text(&mut app, "/");
-        for key in [KeyCode::Down, KeyCode::Down, KeyCode::Down, KeyCode::Up] {
-            press(&mut app, key);
+        for _ in 0..7 {
+            press(&mut app, KeyCode::Down);
         }
+        press(&mut app, KeyCode::Up);
         assert_eq!(selected(&app), "asks");
         assert_eq!(
             press(&mut app, KeyCode::Enter),
@@ -220,7 +231,7 @@ mod tests {
             (Screen::Chat, Focus::Typing),
             "/ opens the palette from any screen"
         );
-        for _ in 0..3 {
+        for _ in 0..7 {
             press(&mut app, KeyCode::Down);
         }
         type_text(&mut app, "r");
@@ -232,18 +243,23 @@ mod tests {
     }
 
     #[test]
-    fn enter_fills_in_a_command_that_needs_arguments_then_runs_it() {
+    fn enter_asks_for_what_a_command_needs_and_runs_it_with_what_you_typed() {
         let mut app = with_bots();
+        app.update(Msg::Runs(vec![run(12, "all", RunStatus::Running)]));
         type_text(&mut app, "/can");
         assert!(press(&mut app, KeyCode::Enter).is_empty());
-        assert_eq!(app.composer.text(), "/cancel ");
+        assert_eq!((app.key_mode(), app.composer.text()), (KeyMode::Form, ""));
+        press(&mut app, KeyCode::Esc);
+        type_text(&mut app, "/can");
+        press(&mut app, KeyCode::Tab);
+        assert_eq!(app.composer.text(), "/cancel ", "tab still fills it in");
         type_text(&mut app, "#12");
         assert_eq!(
             press(&mut app, KeyCode::Enter),
             [Effect::Request(Request::Cancel(12))]
         );
 
-        type_text(&mut app, "/new ops-room developer");
+        type_text(&mut app, "/new-ch ops-room developer");
         press(&mut app, KeyCode::Tab);
         assert_eq!(app.composer.text(), "/new-channel ops-room developer");
         assert_eq!(

@@ -5,6 +5,7 @@
 //! socket that only your user can open.
 
 mod asks;
+mod automations;
 mod board;
 pub mod bridge;
 pub mod browser;
@@ -12,12 +13,15 @@ mod context;
 mod daemon;
 mod files;
 mod git;
+pub mod github;
 mod host;
 mod inside;
 mod local;
 pub mod log;
 mod mcp;
 mod me;
+mod moving;
+mod notifier;
 mod permits;
 mod platform;
 mod redaction;
@@ -27,13 +31,20 @@ mod runner;
 mod runs;
 mod server;
 mod sessions;
+mod setups;
 mod starter;
 mod tools;
 mod trust;
+mod upkeep;
+mod workflows;
 mod workspace;
+mod worktrees;
 
+pub use automations::Here;
 pub use browser::BrowserConfig;
 pub use daemon::{Daemon, DaemonConfig};
+pub use platform::inherited::close as close_inherited;
+pub use platform::notify::{Notice, Notices};
 pub use platform::secrets::Store as SecretStore;
 
 use anyhow::Context;
@@ -65,12 +76,20 @@ pub async fn serve_until(
 ) -> anyhow::Result<()> {
     platform::lock::create_private_dir(&cfg.data_dir)
         .with_context(|| format!("can't create {}", cfg.data_dir.display()))?;
-    let _lock = platform::lock::DaemonLock::acquire(&cfg.data_dir.join("forged.lock"))?;
+    let lock = cfg.data_dir.join(forge_proto::paths::LOCK_FILE);
+    let _lock = platform::lock::DaemonLock::acquire(&lock)?;
+    // Before the factories: one that can't be opened ends forged, and
+    // launchd starts it over and over.
+    upkeep::small_log(cfg.log.as_deref());
 
     let daemon = Daemon::start(cfg).await?;
     let listener = server::bind(&daemon.cfg.socket)?;
     tracing::info!(socket = %daemon.cfg.socket.display(), pid = std::process::id(), "forged is listening");
     let server = tokio::spawn(server::serve(Arc::clone(&daemon), listener));
+    daemon.in_background(automations::keep_looking(Arc::clone(&daemon)));
+    daemon.in_background(notifier::keep_telling(Arc::clone(&daemon)));
+    daemon.in_background(workflows::keep_going(Arc::clone(&daemon)));
+    daemon.in_background(upkeep::keep_up(Arc::clone(&daemon)));
 
     tokio::select! {
         () = stop => {}

@@ -6,7 +6,7 @@
 
 mod permission;
 
-pub use permission::{AskTarget, AskedWrite, Keep, PermissionAsk};
+pub use permission::{AskTarget, AskedWrite, Keep, PermissionAsk, ReadyAsk};
 
 use crate::budget::Exhausted;
 use crate::chat::Trust;
@@ -43,6 +43,13 @@ str_enum!(
         /// An MCP server's tools bots aren't offered until you OK them
         /// (spec §11).
         McpTools => "mcp_tools",
+        /// A new brief a bot proposes for `knowledge/briefs/` (ADR 19).
+        Brief => "brief",
+        /// A glossary term a bot proposes for `knowledge/GLOSSARY.md`
+        /// (spec §5.4, ADR 24).
+        Term => "term",
+        /// A decision record a bot proposes for `knowledge/adr/` (ADR 24).
+        Decision => "decision",
     }
 );
 
@@ -98,6 +105,14 @@ pub enum Ask {
     SkillChange(SkillChangeAsk),
     /// An MCP server's tools to OK before bots are offered them.
     McpTools(McpToolsAsk),
+    /// A workflow run waiting for your OK at a gate.
+    Gate(GateAsk),
+    /// A new brief a bot proposes: a proposal too.
+    Brief(BriefAsk),
+    /// A glossary term a bot proposes: a proposal too.
+    Term(TermAsk),
+    /// A decision record a bot proposes: a proposal too.
+    Decision(DecisionAsk),
 }
 
 impl Ask {
@@ -111,8 +126,31 @@ impl Ask {
             Self::Mention(_) => ApprovalKind::Mention,
             Self::RunStart(_) => ApprovalKind::RunStart,
             Self::McpTools(_) => ApprovalKind::McpTools,
+            Self::Gate(_) => ApprovalKind::Gate,
+            Self::Brief(_) => ApprovalKind::Brief,
+            Self::Term(_) => ApprovalKind::Term,
+            Self::Decision(_) => ApprovalKind::Decision,
         }
     }
+}
+
+/// A workflow run at a gate (ADR 17): `once` passes the step, `deny` fails
+/// it. Forge's words and facts only: no step's output is in it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GateAsk {
+    pub workflow: String,
+    /// The workflow run, by number.
+    pub run: i64,
+    pub step: String,
+    /// The attempt at the step it asks for.
+    pub attempt: u32,
+    /// The card it works on, by number.
+    #[serde(default)]
+    pub card: Option<i64>,
+    /// The commit its branch is at, if it works in one.
+    #[serde(default)]
+    pub commit: Option<String>,
 }
 
 /// An MCP server's tools that bots aren't offered until you OK them.
@@ -176,19 +214,33 @@ pub struct MentionAsk {
     pub run: i64,
     /// What it said, whole.
     pub text: String,
+    /// Where it stands; `None` for an ask stored before this was kept.
+    #[serde(default)]
+    pub written: Option<Written>,
     /// The run had read untrusted content when it said it (spec §16.1).
     #[serde(default)]
     pub tainted: bool,
 }
 
+/// Where a bot's words stand.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Written {
+    /// As the message with this id, in the channel.
+    Message(String),
+    /// As a comment on the card with this number.
+    Card(i64),
+}
+
 impl MentionAsk {
-    /// What `bot` said in `channel`.
-    pub fn new(bot: &str, channel: &str, run: i64, said: &str) -> Self {
+    /// What `bot` said in `channel`, or on a card from there.
+    pub fn new(bot: &str, channel: &str, run: i64, said: &str, written: Written) -> Self {
         Self {
             bot: bot.into(),
             channel: channel.into(),
             run,
             text: said.into(),
+            written: Some(written),
             tainted: false,
         }
     }
@@ -291,6 +343,10 @@ pub struct SkillChangeAsk {
     /// Whether the run that proposed it had read content from outside
     /// (spec §16.1).
     pub tainted: bool,
+    /// The installed template whose skill it is; the factory's own if
+    /// none (ADR 21).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub template: Option<String>,
 }
 
 /// The most of a bot's reason for a skill change that's kept.
@@ -303,13 +359,158 @@ impl SkillChangeAsk {
             skill: skill.into(),
             reason: start(reason, MAX_WHY),
             tainted,
+            template: None,
         }
     }
 
     /// The file it changes, from the factory folder.
     pub fn file(&self) -> String {
-        format!("skills/{}/SKILL.md", self.skill)
+        let top = self
+            .template
+            .as_deref()
+            .map_or_else(String::new, |t| format!("{}/{t}/", crate::template::FOLDER));
+        format!("{top}skills/{}/SKILL.md", self.skill)
     }
+}
+
+/// A new brief a bot proposes (ADR 19). Accepting it makes
+/// `knowledge/briefs/<name>.md`, if no file has that name; rejecting it
+/// changes nothing. The text is kept with the proposal, not here.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BriefAsk {
+    pub bot: String,
+    /// A slug: the file's name without `.md`.
+    pub name: String,
+    /// Why, in the bot's words, at most [`MAX_WHY`] characters.
+    pub reason: String,
+    /// Whether the run that proposed it had read content from outside
+    /// (spec §16.1).
+    pub tainted: bool,
+}
+
+impl BriefAsk {
+    pub fn new(bot: &str, name: &crate::Slug, reason: &str, tainted: bool) -> Self {
+        Self {
+            bot: bot.into(),
+            name: name.to_string(),
+            reason: start(reason, MAX_WHY),
+            tainted,
+        }
+    }
+
+    /// The file it makes, from the factory folder.
+    pub fn file(&self) -> String {
+        brief_file(&self.name)
+    }
+}
+
+/// Where the brief `name` is, from the factory folder.
+pub fn brief_file(name: &str) -> String {
+    format!("{}/briefs/{name}.md", crate::files::KNOWLEDGE)
+}
+
+/// A glossary term a bot proposes (spec §5.4, ADR 24).
+///
+/// Accepting it writes its row into `knowledge/GLOSSARY.md` as the file is
+/// then; rejecting it changes nothing. What it means is kept with the
+/// proposal, and shown as the row's diff.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TermAsk {
+    pub bot: String,
+    pub term: String,
+    /// The words it avoids for the term, which the wording check blocks on
+    /// (ADR 18): said on the ask's one line.
+    pub avoid: Vec<String>,
+    /// Why, in the bot's words, at most [`MAX_WHY`] characters.
+    pub reason: String,
+    /// Whether the run that proposed it had read content from outside
+    /// (spec §16.1).
+    pub tainted: bool,
+}
+
+impl TermAsk {
+    pub fn new(
+        bot: &str,
+        entry: &crate::glossary::entry::Entry,
+        reason: &str,
+        tainted: bool,
+    ) -> Self {
+        Self {
+            bot: bot.into(),
+            term: entry.term.clone(),
+            avoid: entry.avoid.clone(),
+            reason: start(reason, MAX_WHY),
+            tainted,
+        }
+    }
+
+    /// The file it changes, from the factory folder.
+    pub fn file(&self) -> String {
+        crate::files::GLOSSARY.into()
+    }
+}
+
+/// A decision record a bot proposes (ADR 24).
+///
+/// Accepting it makes `knowledge/adr/<number>-<name>.md`, numbered then,
+/// one after the highest there; rejecting it changes nothing. The text is
+/// kept with the proposal, not here.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DecisionAsk {
+    pub bot: String,
+    /// A slug: the file's name without its number and `.md`.
+    pub name: String,
+    /// Why, in the bot's words, at most [`MAX_WHY`] characters.
+    pub reason: String,
+    /// Whether the run that proposed it had read content from outside
+    /// (spec §16.1).
+    pub tainted: bool,
+}
+
+impl DecisionAsk {
+    pub fn new(bot: &str, name: &crate::Slug, reason: &str, tainted: bool) -> Self {
+        Self {
+            bot: bot.into(),
+            name: name.to_string(),
+            reason: start(reason, MAX_WHY),
+            tainted,
+        }
+    }
+
+    /// The file it makes, its number to come: `knowledge/adr/NNNN-<name>.md`.
+    pub fn file(&self) -> String {
+        format!("{}/NNNN-{}.md", decisions(), self.name)
+    }
+}
+
+/// The factory's folder of decision records, from the factory folder.
+pub fn decisions() -> String {
+    format!("{}/adr", crate::files::KNOWLEDGE)
+}
+
+/// Where the decision `number`, `name`, is, from the factory folder.
+pub fn decision_file(number: u32, name: &str) -> String {
+    format!("{}/{number:04}-{name}.md", decisions())
+}
+
+/// The number of a decision record's file name (`0023-a-title.md`), if it
+/// has one: its digits before the first `-`.
+pub fn decision_number(file_name: &str) -> Option<u32> {
+    let (digits, rest) = file_name.split_once('-')?;
+    let numbered = !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit());
+    (numbered && !rest.is_empty())
+        .then(|| digits.parse().ok())
+        .flatten()
+}
+
+/// The name of a decision record's file name, if it's `<number>-<name>.md`.
+pub fn decision_name(file_name: &str) -> Option<&str> {
+    decision_number(file_name)?;
+    let (_, rest) = file_name.split_once('-')?;
+    rest.strip_suffix(".md")
 }
 
 /// Your answer, as stored with the approval.
@@ -390,9 +591,13 @@ impl Closed {
 
 impl ApprovalKind {
     /// Whether an open ask of this kind stays open when the run that made
-    /// it ends: a proposal or a skill change is about a file, not the run.
+    /// it ends: a proposal, a skill change, a brief, a term or a decision is
+    /// about a file, not the run.
     pub fn outlives_its_run(self) -> bool {
-        matches!(self, Self::Proposal | Self::SkillChange)
+        matches!(
+            self,
+            Self::Proposal | Self::SkillChange | Self::Brief | Self::Term | Self::Decision
+        )
     }
 }
 
@@ -450,6 +655,24 @@ mod tests {
             Resolution::yes_no(YesNo::No).status(),
             ApprovalStatus::Rejected
         );
+    }
+
+    /// One that waits from before Forge kept it still reads.
+    #[test]
+    fn a_mention_keeps_where_its_words_stand() {
+        use serde_json::json;
+        let old = json!({ "bot": "qa", "channel": "all", "run": 3, "text": "@you?" });
+        let old: MentionAsk = serde_json::from_value(old).unwrap();
+        assert_eq!(old.written, None);
+        for (written, stored) in [
+            (Written::Message("m1".into()), json!({ "message": "m1" })),
+            (Written::Card(62), json!({ "card": 62 })),
+        ] {
+            let ask = MentionAsk::new("qa", "all", 3, "@you?", written);
+            let kept = serde_json::to_value(&ask).unwrap();
+            assert_eq!(kept["written"], stored);
+            assert_eq!(serde_json::from_value::<MentionAsk>(kept).unwrap(), ask);
+        }
     }
 
     #[test]

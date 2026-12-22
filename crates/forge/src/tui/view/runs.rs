@@ -1,24 +1,25 @@
 //! The Runs screen (spec §10.4, mockup `Runs`): its tabs, the runs by day,
 //! and the selected run with its steps beside them, or under them where the
-//! terminal is narrow. The log tab is drawn by `log`.
+//! terminal is narrow. It always shows its details (spec §17.1): each step,
+//! where a run works, its tokens and the log tab. Steps that don't fit
+//! scroll under a line that names each one that went wrong. The log tab is
+//! drawn by `log`, the automations tab by `automations`.
 
-use super::Theme;
-use super::chrome::{hrule, tabs, vrule};
-use super::rows::{Row, paint};
+use super::chrome::{Grip, TAB_GAP, edge, hrule, note_tabs, tabs};
+use super::rows::{Row, paint, paint_targets};
 use super::text::{clock, day, day_label, short_count, tail_cut, tilde_home, wrap};
+use super::{MARGIN, PICKED, Theme};
 use crate::tui::activity::words;
 use crate::tui::app::{App, RunsTab};
+use crate::tui::spots::{List, Listed, Pane};
 use forge::columns::wide;
 use forge::text::clean;
 use forge_proto::{RunDetail, RunStatus, RunSummary, StepInfo, StepKind, StepStatus};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use std::fmt::Write as _;
 
-/// Blank columns left and right of each pane.
-const MARGIN: u16 = 2;
 /// The list's width when the detail stands beside it.
 const LIST: u16 = 60;
 /// The columns of a run's line: `run #153`, the bot, its status.
@@ -27,54 +28,147 @@ const BOT: usize = 16;
 const STATUS: usize = 15;
 
 pub(super) fn runs(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
-    let pad = u16::from(area.height >= super::ROOMY);
-    let [_, head, body] = Layout::vertical([
-        Constraint::Length(pad),
-        Constraint::Length(2),
-        Constraint::Min(0),
-    ])
-    .areas(area);
+    let (head, panes) = Panes::new(area);
     tab_row(frame, app, t, inside(head));
     match app.runs_tab {
-        RunsTab::Log => super::log::log(frame, app, t, inside(body)),
-        RunsTab::Runs if area.width >= 110 => {
+        RunsTab::Log => super::log::log(frame, app, t, inside(panes.body)),
+        RunsTab::Runs => panes.for_steps().draw(
+            frame,
+            app,
+            t,
+            List::Runs,
+            |t, width| list_rows(app, t, width),
+            |area| detail_rows(app, t, area, panes.pad),
+        ),
+        RunsTab::Automations => panes.draw(
+            frame,
+            app,
+            t,
+            List::Automations,
+            |t, width| super::automations::list_rows(app, t, width),
+            |area| super::automations::detail_rows(app, t, area),
+        ),
+    }
+}
+
+/// Where a tab draws its list and the detail of what's selected in it.
+#[derive(Clone, Copy)]
+struct Panes {
+    /// All of the screen, and what's under the tabs.
+    area: Rect,
+    body: Rect,
+    pad: u16,
+    /// The most rows the list keeps when the detail is under it.
+    most: u16,
+}
+
+impl Panes {
+    /// The screen's `area` as the tabs' row and the panes under it, the
+    /// list keeping up to half of them when the detail is under it.
+    fn new(area: Rect) -> (Rect, Self) {
+        let pad = u16::from(area.height >= super::ROOMY);
+        let [_, head, body] = Layout::vertical([
+            Constraint::Length(pad),
+            Constraint::Length(2 + pad),
+            Constraint::Min(0),
+        ])
+        .areas(area);
+        let most = body.height / 2;
+        (
+            head,
+            Self {
+                area,
+                body,
+                pad,
+                most,
+            },
+        )
+    }
+
+    /// The panes for a run and its steps: on a short terminal the list
+    /// keeps up to a third, so a step and its cut line still fit under
+    /// many runs and a taint line.
+    fn for_steps(self) -> Self {
+        let most = if self.pad > 0 {
+            self.most
+        } else {
+            self.body.height / 3
+        };
+        Self { most, ..self }
+    }
+
+    /// Whether the detail stands beside the list, not under it.
+    fn side_by_side(&self) -> bool {
+        self.area.width >= 110
+    }
+
+    /// Where the list goes, the rule between, and the detail, without its
+    /// margins: beside the list, or under it where the terminal is narrow,
+    /// the list keeping the rows it `wanted`, up to `most`.
+    fn areas(&self, wanted: impl Fn(u16) -> usize) -> [Rect; 3] {
+        let Self {
+            area,
+            body,
+            pad,
+            most,
+        } = *self;
+        let [list, rule, detail] = if self.side_by_side() {
             let [list, rule, detail] = Layout::horizontal([
                 Constraint::Length(LIST),
                 Constraint::Length(1),
                 Constraint::Min(0),
             ])
             .areas(area);
-            run_list(
-                frame,
-                app,
-                t,
-                Rect {
-                    y: body.y,
-                    height: body.height,
-                    ..list
-                },
-            );
-            vrule(frame, t, rule);
+            let list = Rect {
+                y: body.y,
+                height: body.height,
+                ..list
+            };
             let detail = Rect {
                 y: detail.y + pad,
                 height: detail.height.saturating_sub(pad),
                 ..detail
             };
-            paint(frame, inside(detail), &detail_rows(app, t, inside(detail)));
-        }
-        RunsTab::Runs => {
-            // The list keeps what it needs, up to half; the run goes below.
-            let wanted = u16::try_from(list_rows(app, t, body.width).0.len()).unwrap_or(u16::MAX);
-            let [list, rule, detail] = Layout::vertical([
-                Constraint::Length(wanted.min(body.height / 2)),
+            [list, rule, detail]
+        } else {
+            let wanted = u16::try_from(wanted(body.width)).unwrap_or(u16::MAX);
+            Layout::vertical([
+                Constraint::Length(wanted.min(most)),
                 Constraint::Length(1),
                 Constraint::Min(0),
             ])
-            .areas(body);
-            run_list(frame, app, t, list);
+            .areas(body)
+        };
+        [list, rule, inside(detail)]
+    }
+
+    /// The list, with its selected line in view, and the detail. `list`
+    /// gives its rows and the one selected.
+    fn draw(
+        &self,
+        frame: &mut Frame<'_>,
+        app: &App,
+        t: &Theme,
+        kind: List,
+        list: impl Fn(&Theme, u16) -> (Vec<Row>, usize),
+        detail: impl Fn(Rect) -> Vec<Row>,
+    ) {
+        let [list_area, rule, detail_area] = self.areas(|width| list(t, width).0.len());
+        let (rows, selected) = list(t, list_area.width);
+        // The line selected stays in view, with the one under it and, for
+        // the first under a heading, the heading.
+        let height = usize::from(list_area.height);
+        let keep = selected.saturating_sub(usize::from(height > 2))..selected + 2;
+        let start = app.spots.top(kind, keep, rows.len(), height);
+        paint_targets(frame, &app.spots, list_area, &rows[start..]);
+        if self.side_by_side() {
+            edge(frame, t, rule, Grip::Free);
+        } else {
             hrule(frame, t, rule);
-            paint(frame, inside(detail), &detail_rows(app, t, inside(detail)));
         }
+        paint_targets(frame, &app.spots, detail_area, &detail(detail_area));
+        app.spots.pane(list_area, Pane::List);
+        app.spots.pane(detail_area, Pane::Text);
     }
 }
 
@@ -89,11 +183,17 @@ fn inside(area: Rect) -> Rect {
 
 /// The tabs, the current one underlined, and the log's search beside them.
 fn tab_row(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
-    let current = match app.runs_tab {
-        RunsTab::Runs => 0,
-        RunsTab::Log => 1,
-    };
-    let (mut spans, (from, width)) = tabs(&["runs", "log"], current, t);
+    let names = RunsTab::ALL.map(RunsTab::name);
+    let at = RunsTab::ALL.iter().position(|tab| *tab == app.runs_tab);
+    let (mut spans, (from, width)) = tabs(&names, at.unwrap_or_default(), t);
+    let spots = RunsTab::ALL.map(|tab| (tab.name(), Listed::RunsTab(tab).into()));
+    note_tabs(app, area, 0, TAB_GAP, spots);
+    if app.runs_tab == RunsTab::Automations && app.automations.list.is_some() {
+        spans.push(Span::styled(
+            format!("   {} on", app.automations.on()),
+            t.muted,
+        ));
+    }
     if app.runs_tab == RunsTab::Log {
         match (&app.log.typing, app.log.search.as_str()) {
             (Some(typed), _) => {
@@ -115,19 +215,11 @@ fn tab_row(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     );
 }
 
-fn run_list(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
-    let (rows, selected) = list_rows(app, t, area.width);
-    // Keep the selected run's two lines in view.
-    let height = usize::from(area.height);
-    let start = (selected + 2).saturating_sub(height).min(rows.len());
-    paint(frame, area, &rows[start..]);
-}
-
 /// The list's rows in a pane `width` wide, and the row the selected run
 /// starts on.
 fn list_rows(app: &App, t: &Theme, width: u16) -> (Vec<Row>, usize) {
     if app.runs.is_empty() {
-        let empty = "No runs yet. Ask a bot something in chat (g c).";
+        let empty = "No runs yet. Ask a bot something in the chat.";
         return (vec![Row::text(MARGIN, empty, t.muted)], 0);
     }
     let today = day(jiff::Timestamp::now().as_millisecond());
@@ -152,12 +244,14 @@ fn list_rows(app: &App, t: &Theme, width: u16) -> (Vec<Row>, usize) {
         if picked {
             selected = rows.len();
         }
-        for row in [
-            run_line(r, picked, t, inner),
-            Row::text(MARGIN, about(r, inner), t.muted),
-        ] {
+        let mut line = run_line(r, picked, t, inner);
+        if picked {
+            line = line.marked(PICKED, t.accent);
+        }
+        for row in [line, Row::text(MARGIN, about(r, inner), t.muted)] {
+            let row = row.on(Listed::Run(r.number));
             rows.push(if picked {
-                row.fill(1, width.saturating_sub(2), t.selected)
+                row.fill(0, width, t.picked)
             } else {
                 row
             });
@@ -168,7 +262,7 @@ fn list_rows(app: &App, t: &Theme, width: u16) -> (Vec<Row>, usize) {
 
 /// `run #153  qa  ● running  11:10`, the time at the right edge.
 fn run_line(r: &RunSummary, selected: bool, t: &Theme, width: usize) -> Row {
-    let (glyph, style) = status_look(forge::cards::shown(r.status, r.wait_reason), t);
+    let look = forge::glyphs::run(forge::cards::shown(r.status, r.wait_reason));
     let time = clock(r.created_at_ms);
     let bot = if width >= NUMBER + BOT + STATUS + wide(&time) {
         BOT
@@ -181,7 +275,7 @@ fn run_line(r: &RunSummary, selected: bool, t: &Theme, width: usize) -> Row {
             if selected { t.accent } else { t.muted },
         ),
         Span::styled(format!("{:<bot$}", tail_cut(&r.bot, bot - 1)), t.strong),
-        Span::styled(format!("{glyph} "), style),
+        Span::styled(format!("{} ", look.glyph), t.tone(look.tone)),
         Span::styled(r.status.to_string(), t.text),
     ];
     let used: usize = spans.iter().map(Span::width).sum();
@@ -219,92 +313,218 @@ fn place(channel: &str) -> String {
     }
 }
 
-/// A status's glyph and the color it has; the word is always beside it
-/// (spec §17.1).
-fn status_look(status: RunStatus, t: &Theme) -> (&'static str, Style) {
-    let style = match status {
-        RunStatus::Running | RunStatus::Queued => t.good,
-        RunStatus::Waiting => t.accent,
-        RunStatus::Interrupted | RunStatus::Suspended | RunStatus::Failed => t.bad,
-        RunStatus::Completed | RunStatus::Proposed | RunStatus::Cancelled | RunStatus::Rejected => {
-            t.muted
-        }
-    };
-    (forge::glyphs::run(status), style)
-}
-
 /// The selected run: what became of it, who and when, its steps, and what
 /// you can do with it.
-fn detail_rows(app: &App, t: &Theme, area: Rect) -> Vec<Row> {
-    let Some(r) = app.selected_run() else {
-        return Vec::new();
-    };
-    let width = usize::from(area.width).max(10);
-    let detail = app.detail.as_ref().filter(|d| d.run.number == r.number);
-    // The loaded run is the newer word on its status.
-    let r = detail.map_or(r, |d| &d.run);
-    let mut rows = vec![Row::text(
-        0,
-        format!("run #{} {}", r.number, became(r.status)),
-        t.strong,
-    )];
-    for line in wrap(&who(r), width) {
-        rows.push(Row::text(0, line, t.muted));
+fn detail_rows(app: &App, t: &Theme, area: Rect, pad: u16) -> Vec<Row> {
+    Detail::of(app, t, area, pad).map_or_else(Vec::new, |d| d.rows(t, app.steps_from))
+}
+
+/// Which of the selected run's steps the Runs tab shows in a screen body
+/// `area`, as it's laid out now; none on another tab, or with no run.
+pub(super) fn window(app: &App, area: Rect) -> Option<Window> {
+    if app.runs_tab != RunsTab::Runs {
+        return None;
     }
-    for line in wrap(&spent(r, detail), width) {
-        rows.push(Row::text(0, line, t.muted));
+    let t = Theme::plain();
+    let (_, panes) = Panes::new(area);
+    let panes = panes.for_steps();
+    let [_, _, detail] = panes.areas(|width| list_rows(app, &t, width).0.len());
+    Detail::of(app, &t, detail, panes.pad).map(|d| d.window(app.steps_from))
+}
+
+/// The selected run's detail, before its steps are fitted in.
+struct Detail<'a> {
+    /// What stays put above the steps.
+    top: Vec<Row>,
+    /// The steps, once loaded.
+    steps: &'a [StepInfo],
+    /// What stays put under them: an interrupted run's keys.
+    bottom: Vec<Row>,
+    width: usize,
+    height: usize,
+}
+
+impl<'a> Detail<'a> {
+    /// The selected run's detail in `area`, if a run is selected, with
+    /// `pad` blank rows between the run's facts and its steps: none on a
+    /// short terminal, where words come before space.
+    fn of(app: &'a App, t: &Theme, area: Rect, pad: u16) -> Option<Self> {
+        let r = app.selected_run()?;
+        let width = usize::from(area.width).max(10);
+        let detail = app.detail.as_ref().filter(|d| d.run.number == r.number);
+        // The loaded run is the newer word on its status.
+        let r = detail.map_or(r, |d| &d.run);
+        let mut top = vec![Row::text(
+            0,
+            format!("run #{} {}", r.number, became(r.status)),
+            t.strong,
+        )];
+        let said = |top: &mut Vec<Row>, text: &str, style| {
+            top.extend(
+                wrap(text, width)
+                    .into_iter()
+                    .map(|l| Row::text(0, l, style)),
+            );
+        };
+        said(&mut top, &who(r), t.muted);
+        if let Some(spent) = spent(r, detail) {
+            said(&mut top, &spent, t.muted);
+        }
+        if let Some(error) = &r.error {
+            said(&mut top, &clean(error), t.bad);
+        }
+        if r.tainted {
+            said(&mut top, &tainted(r), t.accent);
+        }
+        top.extend((0..pad).map(|_| Row::blank()));
+        let steps = detail.map_or(&[][..], |d| &d.steps);
+        match detail {
+            None => said(&mut top, "loading its steps…", t.muted),
+            Some(_) if steps.is_empty() => said(&mut top, "no steps yet", t.muted),
+            Some(_) => {
+                said(&mut top, &heading(steps.len()), t.muted);
+                if let Some(wrong) = went_wrong(steps) {
+                    said(&mut top, &wrong, t.bad);
+                }
+            }
+        }
+        // What an interrupted run's keys do isn't in the footer's two
+        // words; a working run's `^c stop` is, so it isn't said twice.
+        let mut bottom = Vec::new();
+        if r.status == RunStatus::Interrupted {
+            let keys = [
+                ("r", " resume from the last saved step · "),
+                ("d", " discard"),
+            ];
+            let spans = keys.iter().flat_map(|(key, what)| {
+                [Span::styled(*key, t.strong), Span::styled(*what, t.muted)]
+            });
+            bottom = vec![Row::blank(), Row::new(0, spans.collect())];
+        }
+        Some(Self {
+            top,
+            steps,
+            bottom,
+            width,
+            height: usize::from(area.height),
+        })
     }
-    if let Some(error) = &r.error {
-        for line in wrap(&clean(error), width) {
-            rows.push(Row::text(0, line, t.bad));
+
+    /// The steps shown in the rows the rest leaves, from step index `at`,
+    /// or the newest at the bottom.
+    fn window(&self, at: Option<usize>) -> Window {
+        let room = self
+            .height
+            .saturating_sub(self.top.len() + self.bottom.len());
+        Window::new(self.steps.len(), room, at)
+    }
+
+    fn rows(self, t: &Theme, at: Option<usize>) -> Vec<Row> {
+        let Window { from, to, .. } = self.window(at);
+        let mut rows = self.top;
+        if from > 0 {
+            rows.push(cut(&self.steps[..from], "earlier", t));
+        }
+        let width = self.width;
+        let number = number_width(self.steps);
+        rows.extend(
+            self.steps[from..to]
+                .iter()
+                .map(|s| step(s, t, number, width)),
+        );
+        if to < self.steps.len() {
+            rows.push(cut(&self.steps[to..], "later", t));
+        }
+        rows.extend(self.bottom);
+        rows
+    }
+}
+
+/// Which of a run's steps show: `from..to`, with a line for the ones
+/// above and one for those below when there are any.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Window {
+    from: usize,
+    to: usize,
+    /// The first step shown when the newest is at the bottom.
+    last: usize,
+    len: usize,
+    room: usize,
+}
+
+impl Window {
+    /// `len` steps in `room` rows from step index `at`, or the newest at
+    /// the bottom. Each side that's cut takes a row for its line; one step
+    /// shows however little room there is. From `at` the steps are cut
+    /// below even where it's the first step the newest shows, as a page
+    /// back from the newest can be.
+    fn new(len: usize, room: usize, at: Option<usize>) -> Self {
+        let last = if len <= room {
+            0
+        } else {
+            len - room.saturating_sub(1).clamp(1, len)
+        };
+        let from = at.map_or(last, |at| at.min(last));
+        let to = if at.is_none() || last == 0 {
+            len
+        } else {
+            let lines = if from == 0 { 1 } else { 2 };
+            (from + room.saturating_sub(lines).max(1)).min(len)
+        };
+        Self {
+            from,
+            to,
+            last,
+            len,
+            room,
         }
     }
-    if r.tainted {
-        for line in wrap(&tainted(r), width) {
-            rows.push(Row::text(0, line, t.accent));
-        }
+
+    /// Whether every step shows.
+    pub(super) fn fits(&self) -> bool {
+        self.last == 0
     }
-    rows.push(Row::blank());
-    match detail {
-        None => rows.push(Row::text(0, "loading its steps…", t.muted)),
-        Some(d) if d.steps.is_empty() => rows.push(Row::text(0, "no steps yet", t.muted)),
-        Some(d) => {
-            rows.push(Row::text(0, "steps, saved as they ran", t.muted));
-            // The newest steps, if they don't all fit.
-            let hint = if r.status == RunStatus::Interrupted {
-                2
+
+    /// The first step shown a page on (`down`) or back. A page keeps the
+    /// step at its edge: pgdn makes the bottom step the top one, pgup the
+    /// top step the bottom one, so one carries over whichever side is cut.
+    /// `None` is the newest at the bottom, which then follows new steps.
+    pub(super) fn paged(&self, down: bool) -> Option<usize> {
+        if self.fits() {
+            return None;
+        }
+        // With room for one step only, the next one is a page.
+        if down {
+            let from = (self.to - 1).max(self.from + 1);
+            Some(from).filter(|from| *from < self.last)
+        } else {
+            let from = self.ending_at(self.from + 1);
+            let back = Self::new(self.len, self.room, Some(from));
+            if (back.from, back.to) == (self.from, self.to) {
+                Some(self.from.saturating_sub(1))
             } else {
-                0
-            };
-            let room = usize::from(area.height)
-                .saturating_sub(rows.len() + hint)
-                .max(1);
-            let hidden = d.steps.len().saturating_sub(room.saturating_sub(1));
-            if hidden > 0 && d.steps.len() > room {
-                rows.push(Row::text(0, format!("… {hidden} earlier steps"), t.muted));
-                rows.extend(d.steps[hidden..].iter().map(|s| step(s, t, width)));
-            } else {
-                rows.extend(d.steps.iter().map(|s| step(s, t, width)));
+                Some(from)
             }
         }
     }
-    // What an interrupted run's keys do isn't in the footer's two words;
-    // a working run's `^c stop` is, so it isn't said twice.
-    let keys: &[(&str, &str)] = match r.status {
-        RunStatus::Interrupted => &[
-            ("r", " resume from the last saved step · "),
-            ("d", " discard"),
-        ],
-        _ => &[],
-    };
-    if !keys.is_empty() {
-        rows.push(Row::blank());
-        let spans = keys
-            .iter()
-            .flat_map(|(key, what)| [Span::styled(*key, t.strong), Span::styled(*what, t.muted)]);
-        rows.push(Row::new(0, spans.collect()));
+
+    /// The first step shown `by` steps on, or back when it's less than 0;
+    /// `None` as in [`Self::paged`].
+    pub(super) fn moved(&self, by: isize) -> Option<usize> {
+        let from = self.from.saturating_add_signed(by);
+        Some(from).filter(|from| *from < self.last)
     }
-    rows
+
+    /// The first step of the window whose steps end at `to`, with both
+    /// sides cut; or the first step of all, when the window from it
+    /// reaches `to`.
+    fn ending_at(&self, to: usize) -> usize {
+        if Self::new(self.len, self.room, Some(0)).to >= to {
+            return 0;
+        }
+        let shown = self.room.saturating_sub(2).max(1);
+        to.saturating_sub(shown)
+    }
 }
 
 /// What tainted a run (spec §16.1), and what that means for it.
@@ -364,22 +584,84 @@ fn who(r: &RunSummary) -> String {
     line
 }
 
-/// Where the run works and what it has used.
-fn spent(r: &RunSummary, detail: Option<&RunDetail>) -> String {
+/// Where the run works and what it has used, once it has used any.
+fn spent(r: &RunSummary, detail: Option<&RunDetail>) -> Option<String> {
     let mut parts = Vec::new();
     if let Some(folder) = detail.and_then(|d| d.workspace.as_deref()) {
         parts.push(format!("in {}", tilde_home(folder)));
     }
-    parts.push(format!(
-        "tokens: {} in, {} out",
-        short_count(r.tokens_in),
-        short_count(r.tokens_out)
-    ));
-    parts.join(" · ")
+    if r.tokens_in + r.tokens_out > 0 {
+        parts.push(format!(
+            "tokens: {} in, {} out",
+            short_count(r.tokens_in),
+            short_count(r.tokens_out)
+        ));
+    }
+    (!parts.is_empty()).then(|| parts.join(" · "))
 }
 
-/// A step: its number, what kind of thing it did, and to what.
-fn step(s: &StepInfo, t: &Theme, width: usize) -> Row {
+/// What went wrong in a step, in the words the detail names it with.
+const WRONG: [(StepStatus, &str); 2] = [
+    (StepStatus::Failed, "failed"),
+    (StepStatus::Unknown, "outcome unknown"),
+];
+
+/// Over the steps: `107 steps, saved as they ran`.
+fn heading(n: usize) -> String {
+    match n {
+        1 => "1 step, saved as it ran".into(),
+        n => format!("{n} steps, saved as they ran"),
+    }
+}
+
+/// Each step that failed and each whose outcome is unknown, by number, so
+/// none is hidden however many steps scroll (spec §17.1, §20):
+/// `step 3 failed · steps 7, 9 outcome unknown`; none if all went well.
+fn went_wrong(steps: &[StepInfo]) -> Option<String> {
+    let mut parts = Vec::new();
+    for (status, what) in WRONG {
+        let numbers: Vec<String> = steps
+            .iter()
+            .filter(|s| s.status == status)
+            .map(|s| s.n.to_string())
+            .collect();
+        match numbers.as_slice() {
+            [] => {}
+            [one] => parts.push(format!("step {one} {what}")),
+            many => parts.push(format!("steps {} {what}", many.join(", "))),
+        }
+    }
+    (!parts.is_empty()).then(|| parts.join(" · "))
+}
+
+/// The line that stands for the `which` steps (`earlier` or `later`) that
+/// don't fit, with how many of them went wrong:
+/// `… 80 earlier steps · 2 failed · 1 outcome unknown`.
+fn cut(steps: &[StepInfo], which: &str, t: &Theme) -> Row {
+    let mut parts = vec![match steps.len() {
+        1 => format!("… 1 {which} step"),
+        n => format!("… {n} {which} steps"),
+    }];
+    for (status, what) in WRONG {
+        match steps.iter().filter(|s| s.status == status).count() {
+            0 => {}
+            n => parts.push(format!("{n} {what}")),
+        }
+    }
+    let style = if parts.len() > 1 { t.bad } else { t.muted };
+    Row::text(0, parts.join(" · "), style)
+}
+
+/// The step number column: the largest number and a blank, at least 4
+/// cells, so the verbs line up and step 1000 doesn't run into its verb.
+fn number_width(steps: &[StepInfo]) -> usize {
+    let largest = steps.iter().map(|s| s.n).max().unwrap_or_default();
+    (largest.to_string().len() + 1).max(4)
+}
+
+/// A step: its number in a column `number` wide, what kind of thing it
+/// did, and to what.
+fn step(s: &StepInfo, t: &Theme, number: usize, width: usize) -> Row {
     let summary = s.summary.as_deref().unwrap_or_default();
     let (verb, target, style) = match s.kind {
         StepKind::ToolCall => {
@@ -394,14 +676,17 @@ fn step(s: &StepInfo, t: &Theme, width: usize) -> Row {
         StepStatus::Failed => (" · failed", t.bad),
         StepStatus::Unknown => (" · outcome unknown", t.bad),
     };
-    let room = width.saturating_sub(4 + 9 + wide(status));
+    let room = width.saturating_sub(number + 9 + wide(status));
     Row::new(
         0,
         vec![
-            Span::styled(format!("{:<4}", s.n), t.muted),
+            Span::styled(format!("{:<number$}", s.n), t.muted),
             Span::styled(format!("{:<9}", tail_cut(&verb, 8)), t.muted),
             Span::styled(tail_cut(&target, room), style),
             Span::styled(status, status_style),
         ],
     )
 }
+
+#[cfg(test)]
+mod tests;

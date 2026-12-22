@@ -4,25 +4,35 @@
 
 use super::activity::Activity;
 use super::asks::Asks;
-use super::board::{Board, BoardCall, BoardMsg};
+use super::automations::{AutomationCall, AutomationsMsg, AutomationsTab};
+use super::board::{Awaiting, Board, BoardCall, BoardMsg};
 use super::completion::{Completing, Item};
 pub use super::composer::{Composer, ComposerMode};
+use super::details::Details;
 use super::files::{FilesCall, FilesMsg, FilesTab};
+use super::first_launch::{LaunchForm, StarterCall, StarterMsg};
+use super::install::{InstallForm, TemplateCall, TemplateMsg};
 use super::log::EventLog;
 use super::memory::{MemoryCall, MemoryEdit, MemoryTab};
+use super::messages::{ChannelLog, Page, Place};
+use super::new_factory::{Made, NewFactory, Plan};
 use super::panes::Panes;
 pub use super::screens::{Focus, RunsTab, Screen};
 use super::secrets::{SecretCall, SecretsMsg, SecretsPage};
-use super::waiting::Selection;
+use super::selection::Selection;
+use super::settings::Settings;
+use super::setups::{SetupCall, SetupMsg};
+use super::spots::Spots;
+use super::view::Laid;
 use crate::replies::{Replies, Stream};
-use forge::text::clean;
+use forge::folders::Here;
 use forge_proto::{
-    ApprovalInfo, ApprovalNotice, BotInfo, ChannelChange, ChannelInfo, Check, EventRecord,
-    GrantScope, MemoryList, MessageInfo, PostPreview, RunChanged, RunDelta, RunDetail, RunStatus,
-    RunSummary, ToolCalled,
+    ApprovalInfo, BotInfo, ChannelChange, ChannelInfo, Check, EventRecord, GrantScope, MemoryList,
+    MessageInfo, PostPreview, ProjectInfo, RunChanged, RunDelta, RunDetail, RunStatus, RunSummary,
+    ToolCalled,
 };
 use serde::Deserialize;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -32,9 +42,13 @@ pub enum Connection {
     Connected {
         daemon: String,
         factory: String,
+        build: Build,
     },
     /// forged went away; the runtime keeps trying.
     Lost,
+    /// forged runs, but in a version this TUI doesn't speak: one of them was
+    /// upgraded, or went back, while this was open.
+    AnotherVersion,
     /// forged answers, but no factory is registered yet; the runtime keeps
     /// trying, so one made meanwhile opens here.
     NoFactory,
@@ -43,10 +57,14 @@ pub enum Connection {
     Refused(String),
 }
 
-/// What a first launch with no factory says, once.
-pub const WELCOME: &str = "Welcome to Forge. Its bots work in a factory: a folder that says \
-    who they are and what they may do, kept apart from your code. To make one, run `forge \
-    factory init ~/factories/<name>` in a terminal; it opens here.";
+/// Which build of forged answers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Build {
+    /// The one this forge would start, as far as is known.
+    This,
+    /// Another, such as the one that ran before an upgrade.
+    Another,
+}
 
 /// Something the runtime should do for the app.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -88,6 +106,11 @@ pub enum Editing {
     /// A memory, or an empty one; what you save is kept (`memory.update`,
     /// `memory.create`).
     Memory(MemoryEdit),
+    /// A template's bot's `bot.toml`, in `/install`'s form; what you save
+    /// narrows the bot, if forged finds it does (spec §13.2, `p`).
+    Template { bot: String, text: String },
+    /// A starter bot's `bot.toml`, in first launch's form; the same.
+    Starter { bot: String, text: String },
 }
 
 /// A call to forged.
@@ -103,6 +126,12 @@ pub enum Request {
         text: String,
     },
     LoadHistory(String),
+    /// Load the page of a channel's messages before the one numbered
+    /// `before`.
+    LoadOlder {
+        channel: String,
+        before: i64,
+    },
     LoadChannels,
     LoadBots,
     LoadRuns,
@@ -110,6 +139,10 @@ pub enum Request {
     LoadRun(u64),
     /// Load the project interactive runs work on, for the header.
     LoadProject,
+    /// Load the factory's projects and their folders, for Settings.
+    LoadProjects,
+    /// Make a linked project the default on this Mac.
+    MakeDefault(String),
     /// Load your handle, to complete `@` with.
     LoadMe,
     /// Load the folder your `!` commands run in, to complete paths from.
@@ -139,6 +172,12 @@ pub enum Request {
     Doctor,
     /// Share a message hidden from bots with them.
     Share(String),
+    /// Make a factory, where there's none yet.
+    NewFactory(Plan),
+    /// Have bots work on the code in a folder (`/link-project`).
+    LinkProject(PathBuf),
+    /// One a form sent, which waits to hear what came of it.
+    Filled(Box<Request>),
     /// Make a channel (`/new-channel`).
     NewChannel {
         name: String,
@@ -154,12 +193,20 @@ pub enum Request {
     LoadLog(String),
     /// A bot's memories, for its Memory tab.
     Memory(MemoryCall),
-    /// The Secrets page's list, a value set or deleted, or a server
-    /// connected.
+    /// The secrets and servers Settings lists, a value set or deleted, or
+    /// a server connected.
     Secrets(SecretCall),
     /// The Files screen's list, a file's text, or a pin.
     Files(FilesCall),
     Board(BoardCall),
+    /// The Runs screen's automations: listed, switched, started, paused.
+    Automations(AutomationCall),
+    /// `/install`'s form: a template previewed, or installed.
+    Template(TemplateCall),
+    /// First launch's form: starter bots suggested, checked or added.
+    Starter(StarterCall),
+    /// `/setup`: bots' setups listed, or one started.
+    Setup(SetupCall),
 }
 
 /// Something that happened, for the app to take in.
@@ -170,15 +217,30 @@ pub enum Msg {
         factory: String,
     },
     Disconnected,
-    /// forged answers, but no factory is registered.
-    NoFactory,
+    /// The forged connected to isn't the build this forge would start;
+    /// what to do about it, in words.
+    AnotherBuild(String),
+    /// The forged that answers speaks no protocol this TUI does.
+    AnotherVersion,
+    /// forged answers, but no factory is registered; where you are is what
+    /// Forge suggests one from.
+    NoFactory(Here),
+    /// What came of making one.
+    FactoryMade(Made),
     /// forged answers, but won't serve a factory here, and says why.
     Refused(String),
     Event(EventRecord),
     Delta(RunDelta),
+    /// A channel's newest messages.
     History {
         channel: String,
-        messages: Vec<MessageInfo>,
+        page: Page,
+    },
+    /// The messages of a channel before the loaded ones, or why they
+    /// didn't load.
+    Older {
+        channel: String,
+        answer: Result<Page, String>,
     },
     Channels(Vec<ChannelInfo>),
     /// forged made the channel you asked for.
@@ -193,6 +255,11 @@ pub enum Msg {
     Run(Box<RunDetail>),
     /// The factory's default project, if it has one.
     Project(Option<String>),
+    /// The factory's projects and their folders, or why forged couldn't
+    /// list them.
+    Projects(Result<Vec<ProjectInfo>, String>),
+    /// The project you made the default, or why it isn't.
+    DefaultProject(Result<ProjectInfo, String>),
     /// The folder your `!` commands run in.
     ShellFolder(PathBuf),
     /// Your handle on this Mac, if you set one (spec §6.2).
@@ -216,7 +283,7 @@ pub enum Msg {
         bot: String,
         list: MemoryList,
     },
-    /// What forged said for the Secrets page.
+    /// What forged said of the secrets and servers.
     Secrets(SecretsMsg),
     Preview {
         text: String,
@@ -224,6 +291,10 @@ pub enum Msg {
     },
     /// A line from the client itself, shown in the current channel.
     Note(String),
+    /// Why the folder you named isn't linked.
+    NotLinked(String),
+    /// What came of a request a form sent.
+    Filled(Box<super::dialog::form::Answered>),
     /// Time passed while something on screen moves: the next frame.
     Tick,
     /// The terminal's size, at the start and whenever it changes.
@@ -239,6 +310,13 @@ pub enum Msg {
     },
     Board(BoardMsg),
     Files(FilesMsg),
+    Automations(AutomationsMsg),
+    /// What forged said for `/install`'s form.
+    Template(TemplateMsg),
+    /// What forged said for first launch's form.
+    Starter(StarterMsg),
+    /// What forged said for `/setup`.
+    Setup(SetupMsg),
 }
 
 /// How long a card is on screen before it takes keys, so a key pressed as
@@ -248,55 +326,12 @@ pub const CARD_SETTLE: Duration = Duration::from_millis(400);
 /// leaves something out: in a shorter one it takes no keys.
 pub const CARD_HEIGHT: u16 = 14;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Author {
-    You,
-    /// A command you ran with `!`, and what it printed.
-    Shell,
-    Bot,
-    Forge,
-    /// Written by this TUI, not stored anywhere.
-    Local,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Entry {
-    pub id: Option<String>,
-    pub author: String,
-    pub kind: Author,
-    pub text: String,
-    pub ts_ms: i64,
-    /// The run that wrote it, for bot replies and run notices.
-    pub run_id: Option<String>,
-    /// Hidden from bots until you share it (spec §6.5).
-    pub hidden: bool,
-    /// For a notice from Forge about an approval: the one it asks or
-    /// answers.
-    pub approval: Option<ApprovalNotice>,
-}
-
-#[derive(Debug, Default)]
-pub struct ChannelLog {
-    pub entries: Vec<Entry>,
-    ids: HashSet<String>,
-    pub loaded: bool,
-}
-
-impl ChannelLog {
-    fn push(&mut self, entry: Entry) {
-        if let Some(id) = &entry.id
-            && !self.ids.insert(id.clone())
-        {
-            return;
-        }
-        self.entries.push(entry);
-    }
-}
-
 #[derive(Debug)]
 pub struct App {
     pub screen: Screen,
     pub focus: Focus,
+    /// Which screens show their details (spec §17.1).
+    pub details: Details,
     pub connection: Connection,
     /// Shared channels in sidebar order (`all` first).
     pub channels: Vec<String>,
@@ -314,28 +349,54 @@ pub struct App {
     pub run_cursor: usize,
     /// The run last loaded with its steps; shown while it's the selected one.
     pub detail: Option<RunDetail>,
+    /// The first of the selected run's steps shown, once pgup scrolled
+    /// them; `None` follows the newest.
+    pub steps_from: Option<usize>,
     /// What bots did with their tools, by run.
     pub activity: Activity,
     pub runs_tab: RunsTab,
+    /// The Runs screen's automations tab.
+    pub automations: AutomationsTab,
     /// The log tab: every event, searchable.
     pub log: EventLog,
     pub composer: Composer,
-    /// Lines scrolled up from the newest message.
-    pub scroll: usize,
+    /// The message of yours `↑` brought back into the composer, by its
+    /// number; it counts while the composer holds it unchanged.
+    pub(super) recalled: Option<i64>,
+    /// Where the open chat is scrolled to.
+    pub place: Place,
+    /// The mention's message that `o` looks for in it.
+    pub(super) sought: Option<super::mentions::Sought>,
+    /// What the chats say, as last laid out.
+    pub(super) laid: Laid,
+    /// The text you're selecting with the mouse, or just did.
+    pub(super) selection: Option<Selection>,
+    /// What's asked over the page, which has the keys while it is.
+    pub dialog: Option<super::dialog::Dialog>,
+    /// Where the parts of the screen stand, as last drawn.
+    pub(super) spots: Spots,
     /// Newest event seen; resubscribing starts after it.
     pub last_seq: i64,
     /// The asks waiting on you, and what you did with each so far.
     pub asks: Asks,
     /// The item Waiting has selected.
-    pub waiting_at: Selection,
+    pub waiting_at: super::waiting::Selection,
     /// The Board screen.
     pub board: Board,
     /// The Memory tab of a bot.
     pub memory: MemoryTab,
-    /// The Secrets page.
+    /// The Settings screen's secrets and servers.
     pub secrets: SecretsPage,
     /// The Files screen.
     pub files: FilesTab,
+    /// `/install`'s form, while it's open.
+    pub install: Option<InstallForm>,
+    /// What Forge asks while there's no factory.
+    pub new_factory: Option<NewFactory>,
+    /// First launch's form, while it's open.
+    pub launch: Option<LaunchForm>,
+    /// First launch's form opened by itself once: it doesn't again.
+    pub launch_offered: bool,
     /// The completion list's memory: what you picked or closed, and what
     /// your `!` line could become.
     pub completing: Completing,
@@ -348,8 +409,10 @@ pub struct App {
     /// The terminal's size and how wide you dragged the sidebar.
     pub panes: Panes,
     /// Whether the TUI has the mouse (to drag the divider and scroll);
-    /// `/mouse` gives it back to the terminal, to select text as usual.
+    /// `/mouse` gives it back to the terminal.
     pub mouse_captured: bool,
+    /// The Settings screen, and the colors it switches.
+    pub settings: Settings,
 }
 
 impl Default for App {
@@ -357,6 +420,7 @@ impl Default for App {
         Self {
             screen: Screen::Chat,
             focus: Focus::Typing,
+            details: Details::default(),
             connection: Connection::Connecting,
             channels: vec!["all".into()],
             about: HashMap::new(),
@@ -368,49 +432,64 @@ impl Default for App {
             runs: Vec::new(),
             run_cursor: 0,
             detail: None,
+            steps_from: None,
             activity: Activity::default(),
             runs_tab: RunsTab::default(),
+            automations: AutomationsTab::default(),
             log: EventLog::default(),
             composer: Composer::default(),
-            scroll: 0,
+            recalled: None,
+            place: Place::default(),
+            sought: None,
             last_seq: 0,
             asks: Asks::default(),
-            waiting_at: Selection::default(),
+            waiting_at: super::waiting::Selection::default(),
             board: Board::default(),
             memory: MemoryTab::default(),
             secrets: SecretsPage::default(),
             files: FilesTab::default(),
+            install: None,
+            new_factory: None,
+            launch: None,
+            launch_offered: false,
+            laid: Laid::default(),
+            selection: None,
+            dialog: None,
+            spots: Spots::default(),
             completing: Completing::default(),
             handle: None,
             shell_folder: None,
             frame: 0,
             panes: Panes::default(),
             mouse_captured: true,
+            settings: Settings::default(),
         }
     }
 }
 
 impl App {
-    /// A channel's messages, loaded: in time order with what's there.
-    fn history(&mut self, channel: String, messages: Vec<MessageInfo>) -> Vec<Effect> {
-        let log = self.logs.entry(channel).or_default();
-        log.loaded = true;
-        for m in messages {
-            log.push(entry(m));
-        }
-        log.entries.sort_by_key(|e| e.ts_ms);
-        Vec::new()
+    pub fn update(&mut self, msg: Msg) -> Vec<Effect> {
+        self.selection_met(&msg);
+        let read = self.reads();
+        let effects = self.told(msg);
+        self.reread(read.as_ref());
+        effects
     }
 
-    pub fn update(&mut self, msg: Msg) -> Vec<Effect> {
+    fn told(&mut self, msg: Msg) -> Vec<Effect> {
         match msg {
             Msg::Connected { daemon, factory } => self.connected(daemon, factory),
             Msg::Disconnected => {
                 self.connection = Connection::Lost;
                 Vec::new()
             }
-            Msg::NoFactory => self.unserved(Connection::NoFactory, WELCOME),
+            Msg::AnotherVersion => self.another_version(),
+            Msg::AnotherBuild(why) => self.another_build(&why),
+            Msg::NoFactory(here) => self.no_factory(here),
+            Msg::FactoryMade(made) => self.factory_made(made),
             Msg::Refused(why) => {
+                // Why is said in the chat, which the form would cover.
+                self.close_new_factory();
                 let text = format!("forge: {why}");
                 self.unserved(Connection::Refused(why), &text)
             }
@@ -420,25 +499,19 @@ impl App {
                 effects.extend(self.event(e));
                 effects
             }
-            Msg::Board(m) => board(self.board.take(m)),
+            Msg::Board(m) => self.board_answered(m),
             Msg::Delta(d) => {
                 // Its reply is drawn whole, not by what the piece added.
                 self.replies.piece(d);
                 Vec::new()
             }
-            Msg::History { channel, messages } => self.history(channel, messages),
+            Msg::History { channel, page } => self.history(channel, page),
+            Msg::Older { channel, answer } => self.older_came(channel, answer),
             Msg::Channels(list) => self.take_channels(list),
             Msg::ChannelMade(made) => self.channel_made(made),
             Msg::ChannelChanged { now, change } => self.channel_changed(now, &change),
-            Msg::Bots(bots) => {
-                self.bots = bots;
-                Vec::new()
-            }
-            Msg::Runs(runs) => {
-                self.runs = runs;
-                self.run_cursor = self.run_cursor.min(self.runs.len().saturating_sub(1));
-                self.load_detail()
-            }
+            Msg::Bots(bots) => self.bots_loaded(bots),
+            Msg::Runs(runs) => self.runs_listed(runs),
             Msg::Run(detail) => {
                 // You may have moved on while it loaded.
                 if self
@@ -453,6 +526,8 @@ impl App {
                 self.project = project;
                 Vec::new()
             }
+            Msg::Projects(listed) => self.projects_listed(listed),
+            Msg::DefaultProject(answer) => self.default_answered(answer),
             Msg::ShellFolder(folder) => {
                 self.shell_folder = Some(folder);
                 Vec::new()
@@ -482,28 +557,52 @@ impl App {
             Msg::Memories { bot, list } => self.memories_listed(&bot, list),
             Msg::Secrets(msg) => self.secrets_msg(msg),
             Msg::Files(msg) => self.files_msg(msg),
+            Msg::Automations(msg) => self.automations_msg(msg),
+            Msg::Template(msg) => self.template_msg(msg),
+            Msg::Starter(msg) => self.starter_msg(msg),
+            Msg::Setup(msg) => self.setup_msg(msg),
             Msg::Doctor(checks) => self.doctored(&checks),
             Msg::Preview { text, preview } => self.previewed(&text, preview),
             Msg::Note(text) => {
                 self.note(&text);
                 Vec::new()
             }
+            Msg::NotLinked(why) => {
+                self.note(&format!("That folder isn't linked: {why}."));
+                Vec::new()
+            }
+            Msg::Filled(answer) => self.form_answered(*answer),
             Msg::Tick => {
                 self.frame = self.frame.wrapping_add(1);
                 Vec::new()
             }
-            Msg::Resized { width, height } => {
-                (self.panes.width, self.panes.height) = (width, height);
-                Vec::new()
-            }
+            Msg::Resized { width, height } => self.resized(width, height),
             Msg::Answered { id, reply } => self.answer_replied(id, reply),
         }
+    }
+
+    /// The terminal's size now. Another one wraps the chat anew, so blank
+    /// rows that kept its messages in place go, and under the sidebar's
+    /// width a width being changed is dropped, as the sidebar is.
+    fn resized(&mut self, width: u16, height: u16) -> Vec<Effect> {
+        let was = (self.panes.width, self.panes.height);
+        (self.panes.width, self.panes.height) = (width, height);
+        if width < super::panes::SIDEBAR_FROM {
+            self.settings.resizing = None;
+        }
+        if was != (width, height)
+            && self.place != Place::Newest
+            && let Some(place) = super::view::without_blanks(self)
+        {
+            self.place = place;
+        }
+        Vec::new()
     }
 
     /// What `/doctor` found, a line a check.
     fn doctored(&mut self, checks: &[Check]) -> Vec<Effect> {
         for c in checks {
-            let glyph = forge::glyphs::check(c.status);
+            let glyph = forge::glyphs::check(c.status).glyph;
             self.note(&format!("{glyph} {} · {}", c.name, c.detail));
         }
         Vec::new()
@@ -529,9 +628,32 @@ impl App {
         Vec::new()
     }
 
+    /// Only a new TUI speaks to that forged, so this one says to open one.
+    fn another_version(&mut self) -> Vec<Effect> {
+        let how = "the Forge that runs now is of another version than this window: \
+                   /quit, then open `forge` again. Your bots go on meanwhile.";
+        self.unserved(Connection::AnotherVersion, how)
+    }
+
+    /// The footer says another build runs for as long as it does, and the
+    /// chat what to do about it, once.
+    fn another_build(&mut self, why: &str) -> Vec<Effect> {
+        if let Connection::Connected { build, .. } = &mut self.connection
+            && std::mem::replace(build, Build::Another) == Build::This
+        {
+            self.note(why);
+        }
+        Vec::new()
+    }
+
     /// forged answered: load everything that shows.
     fn connected(&mut self, daemon: String, factory: String) -> Vec<Effect> {
-        self.connection = Connection::Connected { daemon, factory };
+        self.connection = Connection::Connected {
+            daemon,
+            factory,
+            build: Build::This,
+        };
+        self.close_new_factory();
         // Replies cut off by a restart end with the run's events; the asks
         // are loaded again, unanswered ones with cards.
         self.replies.reconnected();
@@ -557,8 +679,29 @@ impl App {
     /// settling, if the terminal has room for one.
     pub fn drawn(&mut self, at: Instant) {
         let room = self.panes.height >= CARD_HEIGHT;
+        // A dialog over it hides it: it settles once that's gone.
+        let room = room && self.dialog.is_none();
         let card = self.card().filter(|_| room).map(|a| a.id);
         self.asks.drawn(card, at);
+        // The form settles as a card does, from when it's first drawn
+        // with its preview; hidden, it starts again.
+        let shown = room && self.install_form().is_some();
+        if let Some(form) = self.install.as_mut() {
+            let ready = matches!(form.stage, super::install::Stage::Shown(_));
+            form.drawn = match form.drawn {
+                Some(since) if shown && ready => Some(since),
+                _ if shown && ready => Some(at),
+                _ => None,
+            };
+        }
+        let shown = room && self.launch_form().is_some() && self.install_form().is_none();
+        if let Some(form) = self.launch.as_mut() {
+            form.drawn = match form.drawn {
+                Some(since) if shown => Some(since),
+                _ if shown => Some(at),
+                _ => None,
+            };
+        }
     }
 
     /// The card that takes keys now: one drawn and on screen for
@@ -585,7 +728,7 @@ impl App {
     /// Post the composer's text to the open channel.
     pub fn send(&mut self) -> Vec<Effect> {
         let text = self.composer.take().trim().to_string();
-        self.scroll = 0;
+        self.show_newest();
         vec![Effect::Request(Request::Post {
             channel: self.current.clone(),
             text,
@@ -609,8 +752,8 @@ impl App {
                     {
                         self.replies.stored(run, m.reply);
                     }
-                    let channel = m.channel.clone();
-                    self.logs.entry(channel).or_default().push(entry(m));
+                    let log = self.logs.entry(m.channel.clone()).or_default();
+                    log.posted(m);
                 }
                 Vec::new()
             }
@@ -626,11 +769,11 @@ impl App {
                 }
                 Vec::new()
             }
-            "channel.created" | "factory.loaded" => vec![
+            _ if lists_changed(&e) => vec![
                 Effect::Request(Request::LoadChannels),
                 Effect::Request(Request::LoadBots),
             ],
-            "project.linked" => vec![
+            "project.linked" | "project.default_set" => vec![
                 Effect::Request(Request::LoadProject),
                 Effect::Request(Request::LoadShellFolder),
             ],
@@ -660,55 +803,26 @@ impl App {
         let kind = e.kind.as_str();
         match self.screen {
             // Pins, and the factory's knowledge, which a load may change.
-            Screen::Files
-                if kind.starts_with("artifact.")
-                    || matches!(kind, "channel.created" | "factory.loaded") =>
-            {
+            Screen::Files if kind.starts_with("artifact.") || lists_changed(e) => {
                 vec![Self::load_files()]
             }
             Screen::Memory if kind.starts_with("memory.") => vec![self.memory.load()],
-            // A bot.toml may grant another secret, or none.
-            Screen::Secrets if kind == "factory.loaded" => {
-                vec![Effect::Request(Request::Secrets(SecretCall::Load))]
+            Screen::Settings => Self::settings_heard(kind),
+            // A run that ends changes what's said of the one that started it.
+            Screen::Runs
+                if self.runs_tab == RunsTab::Automations
+                    && (kind.starts_with("automation.")
+                        || kind.starts_with("run.")
+                        || kind == "factory.loaded") =>
+            {
+                vec![Self::load_automations()]
             }
             Screen::Chat
             | Screen::Board
             | Screen::Runs
-            | Screen::Git
             | Screen::Waiting
             | Screen::Files
-            | Screen::Memory
-            | Screen::Secrets => Vec::new(),
-        }
-    }
-
-    /// A line from the TUI itself in the open channel.
-    pub fn note(&mut self, text: &str) {
-        self.logs
-            .entry(self.current.clone())
-            .or_default()
-            .push(Entry {
-                id: None,
-                author: "forge".into(),
-                kind: Author::Local,
-                text: text.to_string(),
-                ts_ms: jiff::Timestamp::now().as_millisecond(),
-                run_id: None,
-                hidden: false,
-                approval: None,
-            });
-    }
-
-    /// Open a channel or bot chat, loading its history the first time.
-    pub fn open(&mut self, channel: &str) -> Vec<Effect> {
-        self.current = channel.to_string();
-        self.scroll = 0;
-        self.composer.unconfirm();
-        let loaded = self.logs.get(channel).is_some_and(|l| l.loaded);
-        if loaded {
-            Vec::new()
-        } else {
-            vec![Effect::Request(Request::LoadHistory(channel.to_string()))]
+            | Screen::Memory => Vec::new(),
         }
     }
 
@@ -719,10 +833,6 @@ impl App {
             .cloned()
             .chain(self.bots.iter().map(|b| format!("@{}", b.id)))
             .collect()
-    }
-
-    pub fn entries(&self) -> &[Entry] {
-        self.logs.get(&self.current).map_or(&[], |l| &l.entries)
     }
 
     /// The replies being written in the open channel.
@@ -741,11 +851,13 @@ impl App {
     }
 
     /// Ask for the selected run's steps while the Runs screen shows them;
-    /// another run's are dropped at once, so they never show under its name.
+    /// another run's are dropped at once, so they never show under its name,
+    /// and its steps start at the newest.
     pub fn load_detail(&mut self) -> Vec<Effect> {
         let selected = self.selected_run().map(|r| r.number);
         if self.detail.as_ref().map(|d| d.run.number) != selected {
             self.detail = None;
+            self.steps_from = None;
         }
         match selected {
             Some(n) if self.screen == Screen::Runs => vec![Effect::Request(Request::LoadRun(n))],
@@ -753,11 +865,20 @@ impl App {
         }
     }
 
-    /// Whether anything on screen moves: a bot at work, or a reply being
-    /// written. Only then does the runtime tick.
+    /// Whether anything on screen moves: a bot at work, a reply being
+    /// written, or a card or a form in the chat settling, whose keys the
+    /// footer names once it has. Only then does the runtime tick.
     pub fn animating(&self) -> bool {
         let working = |b: &BotInfo| b.status == forge_proto::BotStatus::Running;
-        self.bots.iter().any(working) || self.replies.writing().next().is_some()
+        // In a terminal too short for a card, none settles.
+        let room = self.panes.height >= CARD_HEIGHT;
+        let settling = room
+            && ((self.card().is_some() && self.live_card().is_none())
+                || self.install_form().is_some_and(|f| {
+                    matches!(f.stage, super::install::Stage::Shown(_)) && !self.install_settled()
+                })
+                || (self.launch_form().is_some() && !self.launch_settled()));
+        self.bots.iter().any(working) || self.replies.writing().next().is_some() || settling
     }
 
     /// Runs working right now, for the footer.
@@ -794,14 +915,23 @@ impl App {
         if self.screen == Screen::Waiting {
             return self.waiting_ask();
         }
+        // A form is where the card goes, and yours to finish.
+        let form =
+            self.install.is_some() || self.launch.is_some() || self.new_factory_form().is_some();
+        if !self.card_room() || form {
+            return None;
+        }
+        self.asks.card_in(&self.current)
+    }
+
+    /// Whether the chat has room for a card or a form: it's on screen and
+    /// you aren't writing a draft.
+    pub fn card_room(&self) -> bool {
         let writing = matches!(
             self.composer_mode(),
             ComposerMode::Message | ComposerMode::Confirm | ComposerMode::Shell
         );
-        if self.screen != Screen::Chat || writing {
-            return None;
-        }
-        self.asks.card_in(&self.current)
+        self.screen == Screen::Chat && !writing
     }
 
     /// What the composer holds.
@@ -813,6 +943,18 @@ impl App {
     pub fn edit_for(&self, id: u64) -> Option<&str> {
         self.asks.edit_for(id)
     }
+
+    /// forged's answer to a board call: on the board, and in the chat too
+    /// when a command there asked for the change.
+    fn board_answered(&mut self, msg: BoardMsg) -> Vec<Effect> {
+        let asked_here =
+            self.board.awaiting == Some(Awaiting::Chat) && matches!(msg, BoardMsg::Changed(_));
+        let calls = self.board.take(msg);
+        if asked_here && let Some(said) = self.board.notice.as_ref().map(|n| n.text.clone()) {
+            self.note(&said);
+        }
+        board(calls)
+    }
 }
 
 /// The board's calls, as effects.
@@ -823,23 +965,15 @@ pub fn board(calls: Vec<BoardCall>) -> Vec<Effect> {
         .collect()
 }
 
-fn entry(m: MessageInfo) -> Entry {
-    let hidden = m.hidden();
-    let kind = match m.author_kind.as_str() {
-        "you" => Author::You,
-        "shell" => Author::Shell,
-        "forge" => Author::Forge,
-        _ => Author::Bot,
-    };
-    Entry {
-        id: Some(m.id),
-        author: m.author,
-        kind,
-        text: clean(&m.text),
-        ts_ms: m.ts_ms,
-        run_id: m.run_id,
-        hidden,
-        approval: m.approval.map(super::notices::taken),
+/// Whether event `e` changes the channels and bots forged lists: a factory
+/// load, or a channel made outside one. A channel a new load makes names
+/// its snapshot; that load's `factory.loaded`, in the same write, brings
+/// the lists, so asking for them on both would ask twice.
+fn lists_changed(e: &EventRecord) -> bool {
+    match e.kind.as_str() {
+        "factory.loaded" => true,
+        "channel.created" => e.data.get("snapshot").is_none(),
+        _ => false,
     }
 }
 

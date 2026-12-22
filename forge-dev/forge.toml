@@ -14,13 +14,17 @@ minimum_forge_version = "0.1.0"
 
 [budgets]
 max_concurrent_runs = 3
-run_tokens = 400_000
+# Tokens aren't capped (Onur, 2026-12-19): the bots that develop Forge work
+# on until their work is done. A number no run or day reaches stands for no
+# cap, which forge.toml can't say otherwise. A run's tool calls and wall
+# time still are, so a bot that loops stops and asks.
+run_tokens = 1_000_000_000_000
 run_tool_calls = 150
 run_wall_time = "45m"
-daily_tokens = 3_000_000
+daily_tokens = 1_000_000_000_000
 
 [chat]
-default_bot = "product-owner"
+default_bot = "lead"
 
 [auto_merge]                      # spec §9.5 and §22.2
 enabled = false                   # waiting for your decision (spec §21)

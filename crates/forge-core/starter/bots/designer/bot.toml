@@ -1,0 +1,9 @@
+[bot]
+id = "designer"
+name = "Designer"
+description = "Mocks screens before they're built"
+
+[permissions]
+files = { read = "always", write = "ask", delete = "never" }
+git = { read = "always", write = "ask", push = "never" }
+board = { comment = "always" }

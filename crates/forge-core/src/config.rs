@@ -10,19 +10,25 @@ mod duration;
 mod grants;
 mod guarded;
 mod load;
+mod narrowing;
 mod read;
 mod schema;
 mod skills;
 
 pub use channels::{
-    Added, ChangeError, Changed, ChannelChange, MAX_INSTRUCTIONS, NewChannelError, add_channel,
-    change_channel,
+    Added, ChangeError, Changed, ChannelChange, MAX_INSTRUCTIONS, NewChannelError, Removed,
+    add_channel, change_channel, remove_channel,
 };
 pub use duration::parse_duration;
 pub use grants::{GrantError, grant_in_bot_toml};
 pub use guarded::{Found, MAX_GUARDED, guarded_files, is_guarded, read_guarded};
+pub use load::automations::{
+    ActionToml, AutomationSection, AutomationToml, GuardsToml, On, TriggerToml,
+};
 pub use load::mcp::{Auth, Instances, McpServer, Reach, ServerToml, ServersToml};
+pub use load::workflows::{StepToml, WorkflowSection, WorkflowToml};
 pub use load::{Verified, load_factory, load_factory_with};
+pub use narrowing::{narrowed, taken as narrowing_taken, widenings};
 pub use read::{Unread, read_bytes, read_text};
 pub use schema::{
     AutoMerge, AutomationsSection, BoardModes, BotBudgets, BotSection, BotToml, Budgets,
@@ -32,6 +38,7 @@ pub use schema::{
 };
 pub use skills::{MAX_DESCRIPTION, MAX_SKILL, Skill, SkillError, front_matter, read_skill};
 
+use crate::automation::Automation;
 use crate::board::BoardAction;
 use crate::chat::bot_of_chat;
 use crate::git::GitAction;
@@ -93,6 +100,10 @@ pub struct Factory {
     pub policies: BTreeMap<String, PolicyToml>,
     /// `mcp/servers.toml`'s servers, by id.
     pub mcp: BTreeMap<Slug, McpServer>,
+    /// `automations/<name>.toml`, by name.
+    pub automations: BTreeMap<Slug, Automation>,
+    /// `workflows/<id>.toml`, by id.
+    pub workflows: BTreeMap<Slug, crate::workflow::Workflow>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -102,6 +113,23 @@ pub struct Bot {
     pub system_prompt: String,
     /// The skills it lists, in that order.
     pub skills: Vec<Skill>,
+    /// The installed template it's from; the factory's own if none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub template: Option<Slug>,
+}
+
+impl Bot {
+    /// Its folder in the factory: `bots/<id>`, or
+    /// `templates/<template>/bots/<id>`.
+    pub fn dir(&self) -> String {
+        let top = crate::template::top(self.template.as_ref());
+        format!("{top}bots/{}", self.config.bot.id)
+    }
+
+    /// Its `bot.toml`, by factory path.
+    pub fn toml_path(&self) -> String {
+        format!("{}/bot.toml", self.dir())
+    }
 }
 
 impl Factory {
@@ -120,8 +148,7 @@ impl Factory {
         if let Some(owner) = bot_of_chat(channel) {
             return owner == bot;
         }
-        self.channel(channel)
-            .is_some_and(|c| c.members.is_empty() || c.members.iter().any(|m| m.as_str() == bot))
+        self.channel(channel).is_some_and(|c| c.has(bot))
     }
 
     /// The bot that answers a message without an @mention in `channel`:
@@ -178,27 +205,7 @@ impl Factory {
         let Some(b) = self.bots.get(bot) else {
             return Err(RuleError::UnknownBot(bot.to_string()));
         };
-        let perms = &b.config.permissions;
-        let files = FileModes {
-            read: Some(perms.files.read),
-            write: Some(perms.files.write),
-            delete: Some(perms.files.delete),
-        };
-        let mut set = rule_set(&perms.commands, files, perms.board, RuleSource::Bot)?;
-        set.mcp = mcp_rules(&perms.mcp, RuleSource::Bot);
-        let git = &perms.git;
-        for (action, mode) in [
-            (GitAction::Read, git.read),
-            (GitAction::Write, git.write),
-            (GitAction::Push, git.push),
-        ] {
-            set.git.push(GitRule {
-                action,
-                mode,
-                source: RuleSource::Bot,
-            });
-        }
-        set.hooks.push((git.hooks, RuleSource::Bot));
+        let mut set = bot_rules(&b.config.permissions)?;
         for policy in self.policies.values() {
             if policy.bots.is_empty() || policy.bots.contains(bot) {
                 set.extend(rule_set(
@@ -213,6 +220,32 @@ impl Factory {
         }
         Ok(set)
     }
+}
+
+/// A bot's team rules, from its `bot.toml`'s `[permissions]`, before any
+/// grant or policy.
+pub fn bot_rules(perms: &PermissionsSection) -> Result<RuleSet, RuleError> {
+    let files = FileModes {
+        read: Some(perms.files.read),
+        write: Some(perms.files.write),
+        delete: Some(perms.files.delete),
+    };
+    let mut set = rule_set(&perms.commands, files, perms.board, RuleSource::Bot)?;
+    set.mcp = mcp_rules(&perms.mcp, RuleSource::Bot);
+    let git = &perms.git;
+    for (action, mode) in [
+        (GitAction::Read, git.read),
+        (GitAction::Write, git.write),
+        (GitAction::Push, git.push),
+    ] {
+        set.git.push(GitRule {
+            action,
+            mode,
+            source: RuleSource::Bot,
+        });
+    }
+    set.hooks.push((git.hooks, RuleSource::Bot));
+    Ok(set)
 }
 
 /// MCP rules from one source, as written in TOML.

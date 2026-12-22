@@ -1,6 +1,8 @@
 //! The factory files that decide what bots may do (spec §8.6): forge.toml,
 //! each bot's bot.toml, policies, automations, workflows, MCP servers, and
-//! channels.toml, which decides which bots read a channel.
+//! channels.toml, which decides which bots read a channel; and in each
+//! installed template (ADR 21), its bots' bot.toml, its automations and its
+//! channels.toml.
 //! A change to one applies only once it's trusted: forged reads them here,
 //! decides which version is in force and hands those bytes to
 //! [`super::load_factory_with`], which reads no guarded file from disk.
@@ -28,7 +30,10 @@ pub fn is_guarded(rel: &str) -> bool {
         ["forge.toml" | "channels.toml"]
         | ["mcp", "servers.toml"]
         | ["bots", _, "bot.toml"]
-        | ["automations" | "workflows", _, ..] => true,
+        | ["automations" | "workflows", _, ..]
+        | ["templates", _, "bots", _, "bot.toml"]
+        | ["templates", _, "channels.toml"]
+        | ["templates", _, "automations", _, ..] => true,
         ["policies", name] => is_toml(name),
         _ => false,
     }
@@ -51,6 +56,13 @@ pub fn guarded_files(root: &Path) -> BTreeMap<String, Found> {
     );
     for top in ["automations", "workflows"] {
         paths.extend(files_under(root, top));
+    }
+    for template in names(&root.join("templates")) {
+        let top = format!("templates/{template}");
+        paths.push(format!("{top}/channels.toml"));
+        let bots: Vec<String> = names(&root.join(&top).join("bots")).collect();
+        paths.extend(bots.iter().map(|b| format!("{top}/bots/{b}/bot.toml")));
+        paths.extend(files_under(root, &format!("{top}/automations")));
     }
     paths
         .into_iter()

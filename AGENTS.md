@@ -39,7 +39,8 @@ forge-dev/        the factory whose bots develop Forge (spec §22): bots, skills
 docs/             spec.md, HANDOFF.md, PROGRESS.md, design/ (TUI mockups)
 scripts/          check.sh (every check, for what goes into main), drive_tui.py (drive the TUI in a
                   pseudo-terminal), tui_shots.sh (screenshots of the TUI to put beside
-                  docs/design), git_options.py (the git option table in forge-core)
+                  docs/design), tui_pages.sh (every screen drawn from the tests' fixtures, in
+                  seconds), git_options.py (the git option table in forge-core)
 ```
 
 ## Commands
@@ -53,7 +54,7 @@ bash scripts/check.sh            # all of these, the oldest Rust and cargo-deny;
 # Try it without Claude Code (the fake `claude`), in a throwaway daemon:
 export FORGE_HOME=/tmp/forge-dev-home FORGE_NO_LAUNCHD=1
 cargo build --bins && export FORGE_CLAUDE=$PWD/target/debug/forge-fake-claude
-cargo run --bin forge -- factory init /tmp/acme
+cargo run --bin forge -- factory init /tmp/acme --bots all   # without --bots, `forge` suggests them
 cargo run --bin forge            # the TUI; `forge say "@developer hi"` for one message
 ```
 
@@ -69,9 +70,9 @@ Development builds carry no debuginfo, so `target/` stays small (`Cargo.toml` sa
 
 ## Before a merge into main
 
-Run `scripts/check.sh` on the exact commit that goes in, in a clean worktree
-(`git worktree add --detach <dir> <sha> && bash <dir>/scripts/check.sh`), and say whether it
-passed. GitHub Actions are off for the repository, as Onur decided: `ci.yml` calls the same
+Run `scripts/check.sh` on the exact commit that goes in, in a clean worktree outside the
+temporary folders (`git worktree add --detach <dir> <sha> && bash <dir>/scripts/check.sh`), and
+say whether it passed. GitHub Actions are off for the repository, as Onur decided: `ci.yml` calls the same
 script, but nothing on GitHub checks a commit. A check that's added goes in the script, not in
 `ci.yml`.
 

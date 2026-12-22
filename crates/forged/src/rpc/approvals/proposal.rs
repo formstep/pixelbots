@@ -62,8 +62,9 @@ pub(super) async fn answer(
     let bot = Slug::new(&ask.bot)
         .map_err(|e| Failure::new(code::INTERNAL, format!("the proposal's bot: {e}")))?;
     let (grants, told) = proposed(host, ask, &secrets).await?;
-    // Where a bot's rules are, whatever the stored proposal says.
-    let file = format!("bots/{bot}/bot.toml");
+    // Where a bot's rules are, whatever the stored proposal says: one
+    // gone is refused below.
+    let file = bot_toml(host, &bot);
     let resolution = Resolution {
         rules: ask.rules.clone(),
         ..Resolution::yes_no(YesNo::Yes)
@@ -97,6 +98,17 @@ pub(super) async fn answer(
     .await?;
     let (answered, _) = find(host, wire(id)).await?;
     Ok(info(&answered, None, &secrets))
+}
+
+/// The `bot.toml` of `bot` in the factory as loaded: its template's if
+/// it's a template's (ADR 21), else `bots/<bot>/bot.toml`.
+pub(super) fn bot_toml(host: &FactoryHost, bot: &Slug) -> String {
+    let loaded = host.loaded().ok();
+    let found = loaded.as_ref().and_then(|l| l.factory.bots.get(bot));
+    found.map_or_else(
+        || format!("bots/{bot}/bot.toml"),
+        forge_core::config::Bot::toml_path,
+    )
 }
 
 /// A secret granted since the ask that made the proposal isn't one you were

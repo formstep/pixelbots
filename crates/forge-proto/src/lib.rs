@@ -3,28 +3,48 @@
 //! JSON-RPC 2.0, one JSON object per line, over a Unix socket. Clients depend
 //! on this crate only, never on the daemon's internals.
 
+mod approvals;
+mod automations;
 mod board;
 mod events;
 mod files;
+mod git;
+mod github;
 mod mcp;
 mod memory;
 mod methods;
 mod notices;
 pub mod paths;
+mod program;
 mod secrets;
+mod setups;
 mod status;
+mod templates;
 mod tools;
 mod wire;
+mod workflows;
 
+pub use approvals::{
+    ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, Ask, AskTarget,
+    AskedWrite, BriefAsk, BudgetAsk, DecisionAsk, DiffKind, DiffLine, GateAsk, GivenTo, Keep,
+    MentionAsk, PermissionAsk, ProposalAsk, ProposalEditParams, ProposalText, ReadyAsk,
+    RunStartAsk, SkillChangeAsk, TermAsk, TrustAsk, Written,
+};
+pub use automations::{
+    AutomationAction, AutomationFire, AutomationHistoryParams, AutomationInfo, AutomationList,
+    AutomationParams, AutomationStarted, AutomationsPaused, FiredRun, FiredWorkflowRun,
+};
 pub use board::{
     Actor, BoardInfo, BoardParams, BoardSummary, CardCommentParams, CardCreateParams, CardDetail,
-    CardEditParams, CardInfo, CardMoveParams, CardParams, CardRun, CardSearchParams, ColumnCounts,
-    CommentInfo, CommentResult, Set,
+    CardEditParams, CardInfo, CardMoveParams, CardParams, CardRun, CardSearchParams,
+    CardWorkflowRun, ColumnCounts, CommentInfo, CommentResult, Set,
 };
 pub use events::{EventQueryParams, EventRecord, RunChanged, ToolCalled};
 pub use files::{
     ArtifactDetail, ArtifactInfo, ArtifactListParams, ArtifactParams, ArtifactPinParams,
 };
+pub use git::{GitRestoreParams, GitSnapshotsParams, RestoreResult, SnapshotInfo};
+pub use github::{GithubConnectParams, GithubConnected, GithubDisconnectParams};
 pub use mcp::{
     McpConnect, McpConnectParams, McpConnectReply, McpServerInfo, McpServerParams, McpTestReport,
     McpToolAsked, McpToolInfo, McpToolsAsk,
@@ -34,35 +54,67 @@ pub use memory::{
     MemoryUpdateParams,
 };
 pub use methods::{
-    ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, Ask, AskTarget,
-    BotInfo, BudgetAsk, ChannelInfo, Check, DaemonStatus, FactoryParams, FactorySummary,
-    GitRestoreParams, GitSnapshotsParams, HelloParams, HelloResult, HistoryParams, InitParams,
-    Issue, Keep, MessageInfo, MessageShareParams, PathParams, PermissionAsk, PingResult,
-    PlannedRun, PostParams, PostPreview, PostResult, ProjectInfo, ProjectLinkParams, ProposalAsk,
-    RestartParams, RestoreResult, RunDelta, RunDetail, RunListParams, RunParams, RunSummary,
-    ShellRecordParams, SnapshotInfo, StepInfo, SubscribeParams, SubscribeResult, TrustAsk,
-    ValidateResult,
+    BotInfo, ChannelInfo, Check, DaemonStatus, FactoryParams, FactorySummary, HelloParams,
+    HelloResult, HistoryParams, InitParams, Issue, MessageInfo, MessageShareParams, PathParams,
+    PingResult, PlannedRun, PostParams, PostPreview, PostResult, ProjectDefaultParams, ProjectInfo,
+    ProjectLinkParams, RestartParams, RunDelta, RunDetail, RunListParams, RunParams, RunSummary,
+    ShellRecordParams, StepInfo, SubscribeParams, SubscribeResult, ValidateResult,
 };
-pub use methods::{
-    AskedWrite, ChannelChange, ChannelCreateParams, ChannelUpdateParams, DiffKind, DiffLine,
-    GivenTo, MeInfo, MeSetParams, MentionAsk, ProposalEditParams, ProposalText, RunStartAsk,
-    SkillChangeAsk,
-};
+pub use methods::{ChannelChange, ChannelCreateParams, ChannelUpdateParams, MeInfo, MeSetParams};
 pub use methods::{method, notify};
 pub use notices::ApprovalNotice;
+pub use program::ProgramFile;
 pub use secrets::{SecretInfo, SecretNameParams, SecretSetParams, SecretUse};
+pub use setups::{
+    SetupInfo, SetupLaterParams, SetupList, SetupListParams, SetupStartParams, SetupStarted,
+    SetupState,
+};
 pub use status::{
-    ApprovalKind, ApprovalStatus, ArtifactKind, BotStatus, Budget, CardColumn, CardPriority,
-    CheckStatus, FactoryState, FileOp, GrantScope, RunStatus, SnapshotKind, StepKind, StepStatus,
-    Trust, TrustChange, Visibility, WaitReason,
+    ApprovalKind, ApprovalStatus, ArtifactKind, AttemptStatus, AutomationSwitch, BotStatus, Budget,
+    CardColumn, CardPriority, CheckStatus, FactoryState, FileOp, FireOutcome, GrantScope,
+    RunStatus, SnapshotKind, StepKind, StepStatus, TriggerKind, Trust, TrustChange, Visibility,
+    WaitReason, WorkflowStatus,
+};
+pub use templates::{
+    ChangedBy, StarterAddParams, StarterAdded, StarterBot, StarterSuggestParams,
+    StarterSuggestions, TemplateBot, TemplateBotChange, TemplateChange, TemplateFile, TemplateInfo,
+    TemplateInstallParams, TemplateInstalled, TemplateListParams, TemplateMcp, TemplatePreview,
+    TemplatePreviewParams, TemplateUpdate, TemplateUpdateParams,
 };
 pub use tools::{ToolCallParams, ToolCallResult, ToolImage, ToolInfo, ToolList};
 pub use wire::{Incoming, Notification, Request, Response, RpcError, decode, encode};
+pub use workflows::{
+    WorkflowAttempt, WorkflowInfo, WorkflowRunInfo, WorkflowRunParams, WorkflowRunsParams,
+    WorkflowStartParams,
+};
 
-/// Bumped on any incompatible change to methods, params or notifications.
-pub const PROTOCOL_VERSION: u32 = 14;
+/// Bumped on any incompatible change to methods, params or notifications,
+/// and on an addition a client does without from an older forged.
+///
+/// 18: a mention's ask says where its words stand (`written`). It's only
+/// added, so 17 is still spoken both ways: a client that forged refuses
+/// for its version says hello again as [`MIN_PROTOCOL_VERSION`].
+pub const PROTOCOL_VERSION: u32 = 18;
 /// The oldest protocol this build still speaks.
 ///
+/// 17: a run may wait for Claude Code to start (wait reason `start`), which
+/// an older client can't read.
+/// 16: `workflow.*` and `template.*` are new, which an older forged doesn't
+/// serve;
+/// `card.edit` may name a card's workflow, which an older forged refuses;
+/// a card a bot asks to make may be in Ready (`ready`), which an older
+/// client would show as one in Backlog; and an automation may start a
+/// workflow (`action`, `workflow_run`, `automation.run_now`'s reply, the
+/// fire outcome `refused`), which an older client can't read; a card's
+/// workflow run says if you paused it (`you_paused`), which an older
+/// client shows as one that asks you; a workflow run may wait at a gate
+/// (`waiting_gate`, an ask of kind `gate`), which an older client can't read;
+/// a bot may propose a brief, a glossary term or a decision record (asks
+/// of kind `brief`, `term` and `decision`), which an older client can't
+/// read either; and an automation may name the channel its bot answers in
+/// (`channel`), which an older client refuses.
+/// 15: `automation.*` and `github.*` are new, which an older forged doesn't
+/// serve.
 /// 14: an ask to write a file says what changes in it, not its new content,
 /// and `proposal.get` has the whole text.
 /// 13: an ask says all your OK covers: a file's new content, all of a card,
@@ -90,7 +142,7 @@ pub const PROTOCOL_VERSION: u32 = 14;
 /// write on the board, which an older client can't read.
 /// 4: bots run in Claude Code: `tool.*` for their sessions, and a factory
 /// or a planned run names a model, no provider.
-pub const MIN_PROTOCOL_VERSION: u32 = 14;
+pub const MIN_PROTOCOL_VERSION: u32 = 17;
 
 /// Error codes. Negative codes are JSON-RPC's own; positive ones are Forge's.
 pub mod code {

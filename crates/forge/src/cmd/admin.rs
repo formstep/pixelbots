@@ -1,13 +1,13 @@
 //! `forge status`, `doctor`, `factory …`, `secret …` and `daemon …`.
 
-use crate::launch;
+use crate::launch::{self, LABEL};
+use anyhow::Context as _;
 use clap::Subcommand;
 use forge::text::clean;
 use forge::{Client, ClientError};
 use forge_proto::{
     Check, CheckStatus, DaemonStatus, FactoryParams, FactorySummary, InitParams, PathParams,
-    RestartParams, SecretInfo, SecretNameParams, SecretSetParams, ValidateResult, code, method,
-    paths,
+    SecretInfo, SecretNameParams, SecretSetParams, ValidateResult, code, method,
 };
 use std::io::IsTerminal;
 use std::path::Path;
@@ -21,7 +21,7 @@ pub enum FactoryCommand {
         /// A new folder for the factory, not your project's folder, e.g.
         /// `~/factories/shop`.
         folder: String,
-        /// Defaults to the folder's name.
+        /// Defaults to the folder's name, from its first letter on.
         #[arg(long)]
         id: Option<String>,
         #[arg(long)]
@@ -30,6 +30,10 @@ pub enum FactoryCommand {
         /// Claude Code's own.
         #[arg(long)]
         model: Option<String>,
+        /// Starter bots to add at once, e.g. `developer,reviewer`, or `all`.
+        /// Without it, `forge` suggests bots the first time it opens.
+        #[arg(long, value_delimiter = ',')]
+        bots: Vec<String>,
     },
     /// Serve an existing factory folder.
     Register { folder: String },
@@ -80,6 +84,9 @@ pub async fn status(client: &Client) -> anyhow::Result<()> {
         "forged {} (pid {}) · protocol {} · {} active run(s)",
         s.version, s.pid, s.protocol, s.active_runs
     );
+    if let Some(build) = launch::check_build(client).await {
+        println!("{}", check_line(&build));
+    }
     println!("data {}", s.data_dir);
     if s.factories.is_empty() {
         println!("no factory yet; create one with `forge factory init <folder>`");
@@ -107,17 +114,21 @@ pub async fn me(client: &Client, handle: Option<String>, clear: bool) -> anyhow:
 }
 
 pub async fn doctor(client: &Client) -> anyhow::Result<()> {
-    let checks: Vec<Check> = client.call(method::DAEMON_DOCTOR, ()).await?;
+    let checks = launch::doctor(client).await?;
     let mut failed = false;
     for c in &checks {
         failed |= c.status == CheckStatus::Fail;
-        let glyph = forge::glyphs::check(c.status);
-        println!("{glyph} {:<22} {}", c.name, c.detail);
+        println!("{}", check_line(c));
     }
     if failed {
         anyhow::bail!("some checks failed");
     }
     Ok(())
+}
+
+fn check_line(c: &Check) -> String {
+    let glyph = forge::glyphs::check(c.status).glyph;
+    format!("{glyph} {:<22} {}", c.name, c.detail)
 }
 
 pub async fn factory(
@@ -131,24 +142,55 @@ pub async fn factory(
             id,
             name,
             model,
+            bots,
         } => {
             let path = absolute(&folder)?;
-            let base = path
-                .file_name()
-                .map(|n| n.to_string_lossy().to_lowercase().replace([' ', '_'], "-"))
-                .unwrap_or_default();
+            let id = id
+                .or_else(|| forge::folders::id_of(&path))
+                .context("the folder's name has no letter to name the factory by: add `--id`")?;
             let params = InitParams {
-                id: id.unwrap_or_else(|| base.clone()),
-                name: name.unwrap_or(base),
+                name: name.unwrap_or_else(|| id.clone()),
+                id,
                 model,
                 path: path.display().to_string(),
             };
             let f: FactorySummary = registered(client.call(method::FACTORY_INIT, params).await)?;
             println!("{}", factory_line(&f));
+            let picked = !bots.is_empty();
+            if picked {
+                let bots = if bots.iter().any(|b| b == "all") {
+                    let ask = forge_proto::StarterSuggestParams {
+                        factory: Some(f.id.clone()),
+                        ..Default::default()
+                    };
+                    let all: forge_proto::StarterSuggestions =
+                        client.call(method::STARTER_SUGGEST, ask).await?;
+                    all.bots.into_iter().map(|b| b.id).collect()
+                } else {
+                    bots
+                };
+                let params = forge_proto::StarterAddParams {
+                    factory: Some(f.id.clone()),
+                    bots,
+                    narrowed: std::collections::BTreeMap::new(),
+                };
+                let added: forge_proto::StarterAdded =
+                    client.call(method::STARTER_ADD, params).await?;
+                println!(
+                    "added {}.{}",
+                    added.bots.join(", "),
+                    forge::setups::waiting(&added.setups, "forge setup")
+                );
+            }
             println!(
                 "next: link the folder with your code, `forge project link <name> <folder>`, \
-                 then run `forge` to talk to the bots. They run in Claude Code, so log in once \
-                 with `claude`."
+                 then run `forge` in it{}. They run in Claude Code, so log in once with \
+                 `claude`.",
+                if picked {
+                    " to talk to the bots"
+                } else {
+                    " to pick your bots"
+                }
             );
         }
         FactoryCommand::Register { folder } => {
@@ -274,27 +316,25 @@ pub async fn daemon(command: DaemonCommand) -> anyhow::Result<()> {
         }
         DaemonCommand::Install => {
             launch::install()?;
-            println!("✓ forged installed as a login item ({})", launch::LABEL);
+            println!("✓ forged installed as a login item ({LABEL})");
         }
         DaemonCommand::Uninstall => {
             launch::uninstall()?;
             println!("✓ login item removed");
         }
-        DaemonCommand::Stop if launch::use_launchd() => {
-            launch::stop()?;
-            println!("✓ forged stopped");
-        }
-        DaemonCommand::Stop | DaemonCommand::Restart => {
-            let Ok(client) = Client::connect(&paths::socket_path()).await else {
-                println!("forged isn't running");
-                return Ok(());
+        DaemonCommand::Stop => {
+            let stopped = launch::stop()?;
+            let said = if stopped {
+                "✓ forged stopped"
+            } else {
+                "forged isn't running"
             };
-            let _: serde_json::Value = client
-                .call(method::DAEMON_RESTART, RestartParams { drain: true })
-                .await?;
-            println!(
-                "✓ forged is stopping; running runs are suspended and continue when it starts"
-            );
+            println!("{said}");
+        }
+        DaemonCommand::Restart => {
+            launch::stop()?;
+            let client = launch::connect().await?;
+            println!("✓ forged {} restarted", client.daemon.daemon_version);
         }
     }
     Ok(())

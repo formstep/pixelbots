@@ -13,13 +13,16 @@ mod board;
 mod gate;
 mod mcp;
 mod questions;
+pub(super) use questions::last_reply;
 
 use super::{RunControl, StopKind, journal};
 use crate::context;
 use crate::daemon::Daemon;
+use crate::git::Moves;
 use crate::host::{FactoryHost, Loaded};
 use crate::permits;
 use crate::platform::login_env;
+use crate::platform::sandbox::Sandbox;
 use crate::redaction;
 use crate::rpc;
 use crate::tools::command::{Prepared, given};
@@ -30,10 +33,11 @@ use forge_core::budget::RunBudget;
 use forge_core::config::Bot;
 use forge_core::permissions::Action;
 use forge_core::redact::Redactor;
-use forge_core::run::{RunMode, StepKind, StepStatus};
+use forge_core::run::{RunMode, StepKind, StepStatus, WorkspaceKind};
 use forge_llm::{ChatMessage, ToolCall, ToolSpec};
 use forge_proto::ToolCalled;
 use forge_store::file_changes::{self, NewFileChange};
+use forge_store::run_moves;
 use forge_store::runs::{self, Run};
 use forge_store::steps::{self, NewStep};
 use forge_store::{StoreError, git_snapshots, permission_decisions};
@@ -103,8 +107,8 @@ pub struct Agent {
     pub loaded: Arc<Loaded>,
     /// `claude`, or a stand-in for it.
     pub claude: PathBuf,
-    /// Whether the run's session was started before, so it's resumed.
-    pub resumes: bool,
+    /// How the run's next session starts: again, once one got going.
+    pub start: super::claude::Start,
     /// The number of the reply the run is writing.
     pub replies: super::replies::Numbering,
     /// Where the tools work; without one, no tools are offered.
@@ -131,6 +135,8 @@ pub struct Agent {
     /// Time spent running before this drive.
     pub running_before_ms: i64,
     pub drive_started: std::time::Instant,
+    /// What was in the run's folder before its first sandboxed command.
+    pub plants: std::sync::OnceLock<Arc<crate::platform::sandbox::Plants>>,
 }
 
 impl Agent {
@@ -147,6 +153,34 @@ impl Agent {
             .bots
             .get(self.run.bot.as_str())
             .ok_or_else(|| StoreError::Conflict(format!("the bot `{}` is gone", self.run.bot)))
+    }
+
+    /// Its command line under way, until what it moved is written with its
+    /// result, if it may move your repository's refs (ADR 13).
+    fn under_way(&self, settle: &Settle) -> Option<crate::moving::UnderWay> {
+        let command = matches!(settle, Settle::Go(go) if matches!(go.ready, Ready::Command(_)));
+        (command && self.moves_refs()).then(|| self.daemon.moving.start(&self.run.id))
+    }
+
+    /// Whether the run's commands can move your repository's refs: not
+    /// sandboxed in a worktree Forge made ([`Sandbox::moves_refs`]).
+    fn moves_refs(&self) -> bool {
+        let made = matches!(
+            self.run.workspace,
+            WorkspaceKind::Snapshot | WorkspaceKind::Branch
+        );
+        let sandboxed = |bot: &Bot| bot.config.permissions.sandbox.holds(self.run.mode);
+        !(made && self.bot().is_ok_and(sandboxed))
+    }
+
+    /// What the run's commands run in, if `bot`'s setting says they do
+    /// (spec §8.6).
+    fn sandbox(&self, bot: &Bot, ws: &Workspace) -> Result<Option<Sandbox>, String> {
+        if !bot.config.permissions.sandbox.holds(self.run.mode) {
+            return Ok(None);
+        }
+        let projects = self.host.local.projects().into_iter().map(|p| p.path);
+        ws.sandbox(&projects.collect::<Vec<_>>()).map(Some)
     }
 
     /// The first call in the run's journal that has no result yet, with its
@@ -273,6 +307,7 @@ impl Agent {
             .await?;
         self.tool_calls += 1;
 
+        let under_way = self.under_way(&settle);
         let mut outcome = match settle {
             Settle::Go(go) => self.execute(*go, step.n).await,
             Settle::Refuse { text, .. } => Outcome::refused(text),
@@ -281,6 +316,7 @@ impl Agent {
         };
         let image = outcome.image.take();
         let (text, ok) = self.answer(Some(step), &call, outcome).await?;
+        drop(under_way);
         Ok(Settled::Answered { text, ok, image })
     }
 
@@ -288,15 +324,24 @@ impl Agent {
     async fn execute(&self, go: Go, step: i64) -> Outcome {
         let mut outcome = match (go.ready, self.workspace.clone()) {
             // Written with its result (see `answer`).
-            (Ready::Board(call), _) => return self.board_write(call),
+            (Ready::Board(call, starts), _) => return self.board_write(call, starts),
             (Ready::Mcp(call), _) => return self.call_mcp(call).await,
+            (Ready::Knowledge(proposed), _) => return self.propose(proposed).await,
             (_, None) => return Outcome::refused(NO_PROJECT),
             (Ready::Browser(call), Some(ws)) => self.browse(&call.command, ws).await,
             (Ready::Command(prepared), Some(ws)) => {
-                let env = match self.bot() {
-                    Ok(bot) => self.command_env(bot).await,
+                let bot = match self.bot() {
+                    Ok(bot) => bot,
                     Err(e) => return Outcome::refused(e.to_string()),
                 };
+                let sandbox = match self.sandbox(bot, &ws) {
+                    Ok(sandbox) => sandbox.map(|sandbox| {
+                        let plants = self.plants.get_or_init(|| sandbox.plants());
+                        sandbox.keeping(Arc::clone(plants))
+                    }),
+                    Err(why) => return Outcome::refused(format!("{why}; nothing was run.")),
+                };
+                let env = self.command_env(bot).await;
                 // Read before the redactor is made, so it knows the values.
                 let granted = match self.give(&prepared, step).await {
                     Ok(granted) => granted,
@@ -305,6 +350,7 @@ impl Agent {
                 let cx = tools::command::Context {
                     workspace: &ws,
                     env,
+                    sandbox,
                     timeout: std::time::Duration::from_millis(self.budget.limits.tool_timeout_ms),
                     stop: self.control.token.clone(),
                     hooks: go.hooks,
@@ -315,8 +361,7 @@ impl Agent {
                 tools::command::run(&prepared, cx).await
             }
             (Ready::File(call), Some(ws)) => {
-                let memory = self.memory.clone();
-                let secrets = self.secrets().await;
+                let (memory, secrets) = (self.memory.clone(), go.secrets);
                 match tokio::task::spawn_blocking(move || {
                     tools::run_file_tool(&call, &ws, &memory, &secrets)
                 })
@@ -442,16 +487,27 @@ impl Agent {
         let (change, write) = (outcome.change.clone(), outcome.write.clone());
         let taints = outcome.taints.clone();
         let snapshots = outcome.snapshots.clone();
+        let moves = outcome.moves.clone();
         let ids = Arc::clone(&self.daemon.ids);
-        let (result, ok, tainted) = self
+        // A card made in Ready starts in the same transaction (ADR 15).
+        let cards = self.card_starter(write.as_ref()).await;
+        let readies = cards.is_some();
+        let ((result, ok, tainted), queued) = self
             .host
             .write(self.daemon.now_ms(), move |tx| {
+                let mut queued = Vec::new();
                 // Written with its result, so once or not at all (§16.4).
                 let (said, ok) = match &write {
-                    Some(Write::Board(w)) => tools::board::apply(tx, ids.as_ref(), w, &secrets)?,
-                    Some(Write::SkillChange(p)) => tools::skills::put(tx, p)?,
+                    Some(Write::Board(w)) => {
+                        let applied =
+                            tools::board::apply(tx, ids.as_ref(), w, &secrets, cards.as_ref())?;
+                        queued = applied.started;
+                        (applied.said, applied.ok)
+                    }
+                    Some(Write::Proposal(p)) => tools::proposals::put(tx, p)?,
                     Some(Write::Memory(m)) => tools::memory::put(tx, m)?,
                     Some(Write::Note(n)) => tools::notes::put(tx, n)?,
+                    Some(Write::Setup(f)) => crate::setups::finish(tx, f)?,
                     Some(Write::Answer(child)) => {
                         tools::questions::put(tx, &run_id, child)?;
                         (said, worked)
@@ -494,6 +550,11 @@ impl Agent {
                         },
                     )?;
                 }
+                // Which refs it moved, or that it can't be known (ADR 13).
+                match &moves {
+                    Moves::Known(refs) => run_moves::put(tx, &run_id, refs)?,
+                    Moves::Unknown => run_moves::unsettle(tx, &run_id)?,
+                }
                 for snap in &snapshots {
                     let repo = snap.repo.display().to_string();
                     git_snapshots::record(
@@ -503,9 +564,13 @@ impl Agent {
                 }
                 journal::append(tx, &run_id, &message)?;
                 // Whatever tainted it: what it read, or a question's answer.
-                Ok((message, ok, runs::tainted(tx.conn(), &run_id)?))
+                let tainted = runs::tainted(tx.conn(), &run_id)?;
+                Ok(((message, ok, tainted), queued))
             })
             .await?;
+        if readies && ok {
+            crate::board::drive(&self.daemon, &self.host, queued);
+        }
         if tainted {
             // Its browser reaches only this Mac from now, not from its next
             // command on.
@@ -539,6 +604,7 @@ impl Agent {
         let in_project = self.workspace.is_some();
         let has_skills = self.bot().is_ok_and(|b| !b.skills.is_empty());
         let rules = permits::for_run(&self.host, &self.loaded.factory, &self.run).await?;
+        let in_setup = self.in_setup().await?;
         let mut specs: Vec<ToolSpec> = Tool::ALL
             .into_iter()
             .filter(|t| match t.access() {
@@ -547,7 +613,8 @@ impl Agent {
                 Access::Board(action) => !rules.never(Action::Board(action)),
                 Access::Skills => has_skills,
                 Access::Own => true,
-                Access::Ask => self.run.depth < tools::questions::MAX_DEPTH,
+                Access::Ask => self.run.depth < forge_core::run::MAX_DEPTH,
+                Access::Setup => in_setup,
             })
             // A run that answers a question only reads (spec §5.5).
             .filter(|t| self.run.mode != RunMode::Question || tools::questions::answer_only(*t))
@@ -566,6 +633,16 @@ impl Agent {
         Ok(specs)
     }
 
+    /// Whether this run is part of its bot's open setup (ADR 23), which
+    /// offers it `finish_setup`.
+    async fn in_setup(&self) -> Result<bool, StoreError> {
+        let run = self.run.clone();
+        self.host
+            .store
+            .read(move |c| crate::setups::open_for(c, &run))
+            .await
+    }
+
     /// Run one of the bot's own tools: read one of its skills, from the
     /// factory folder as it is now, propose a change to it, or save a
     /// memory.
@@ -575,6 +652,16 @@ impl Agent {
             OwnCall::SaveMemory(args) => {
                 let secrets = self.secrets().await;
                 return tools::memory::save(&args, &self.run.bot, &self.run.id, &secrets);
+            }
+            OwnCall::FinishSetup => {
+                return tools::setup::finish(crate::setups::Finished {
+                    bot: self.run.bot.clone(),
+                    run_id: self.run.id.clone(),
+                    run_number: self.run.number,
+                    may_be_part: crate::setups::may_be_part(&self.run),
+                    have: crate::setups::with_setup(&self.loaded.factory),
+                    notice_id: self.daemon.ids.new_uuid().to_string(),
+                });
             }
             OwnCall::LeaveNote(args) => {
                 let secrets = self.secrets().await;
@@ -596,19 +683,39 @@ impl Agent {
             Ok(bot) => bot.skills.clone(),
             Err(e) => return Outcome::refused(e.to_string()),
         };
-        let (root, secrets) = (self.host.path.clone(), self.secrets().await);
-        let by = tools::skills::Proposer {
-            bot: self.run.bot.clone(),
-            run_id: self.run.id.clone(),
-            channel: self.run.channel.clone(),
-            notice_id: self.daemon.ids.new_uuid().to_string(),
-        };
-        tokio::task::spawn_blocking(move || match call {
+        let (root, secrets, by) = (
+            self.host.path.clone(),
+            self.secrets().await,
+            self.proposer(),
+        );
+        self.blocking(move || match call {
             SkillCall::Read(args) => tools::skills::read(&root, &skills, &args, &secrets),
             SkillCall::Propose(args) => tools::skills::propose(&root, &skills, &args, by, &secrets),
         })
         .await
-        .unwrap_or_else(|e| {
+    }
+
+    /// Propose checked knowledge its rule let the bot propose (ADR 19,
+    /// ADR 24).
+    async fn propose(&self, proposed: tools::knowledge::Knowledge) -> Outcome {
+        let (root, by) = (self.host.path.clone(), self.proposer());
+        self.blocking(move || proposed.propose(&root, by)).await
+    }
+
+    /// This run, as the maker of a proposal.
+    fn proposer(&self) -> tools::proposals::Proposer {
+        tools::proposals::Proposer {
+            bot: self.run.bot.clone(),
+            run_id: self.run.id.clone(),
+            channel: self.run.channel.clone(),
+            notice_id: self.daemon.ids.new_uuid().to_string(),
+        }
+    }
+
+    /// Run a tool's file system work off the async threads; a panic is
+    /// logged and the model told the tool failed.
+    async fn blocking(&self, work: impl FnOnce() -> Outcome + Send + 'static) -> Outcome {
+        tokio::task::spawn_blocking(work).await.unwrap_or_else(|e| {
             tracing::error!(run = self.run.number, error = %e, "a tool panicked");
             Outcome::refused("The tool failed unexpectedly; Forge logged it.")
         })

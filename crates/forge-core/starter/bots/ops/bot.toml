@@ -1,0 +1,9 @@
+[bot]
+id = "ops"
+name = "Ops"
+description = "Watches production"
+
+[permissions]
+files = { read = "always", write = "never", delete = "never" }
+git = { read = "always", write = "never", push = "never" }
+board = { create_card = "ask", comment = "always" }

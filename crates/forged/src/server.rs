@@ -6,6 +6,7 @@ use crate::daemon::Daemon;
 use crate::host::FactoryHost;
 use crate::rpc::{self, Failure};
 use anyhow::Context;
+use forge_core::descriptors::{polled, unshared};
 use forge_proto::{
     EventRecord, HelloParams, HelloResult, Incoming, MIN_PROTOCOL_VERSION, Notification,
     PROTOCOL_VERSION, Request, Response, RpcError, RunDelta, SubscribeParams, SubscribeResult,
@@ -33,8 +34,8 @@ pub fn bind(path: &Path) -> anyhow::Result<UnixListener> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => return Err(e).context("can't remove the old socket"),
     }
-    let listener =
-        UnixListener::bind(path).with_context(|| format!("can't listen on {}", path.display()))?;
+    let listener = unshared(|| UnixListener::bind(path))
+        .with_context(|| format!("can't listen on {}", path.display()))?;
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
     Ok(listener)
 }
@@ -44,7 +45,7 @@ pub async fn serve(daemon: Arc<Daemon>, listener: UnixListener) {
     let mut connections = JoinSet::new();
     loop {
         tokio::select! {
-            accepted = listener.accept() => match accepted {
+            accepted = polled(|cx| listener.poll_accept(cx)) => match accepted {
                 Ok((stream, _)) => match stream.peer_cred() {
                     Ok(cred) if cred.uid() == me => {
                         connections.spawn(Connection::new(Arc::clone(&daemon)).run(stream));

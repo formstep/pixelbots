@@ -11,17 +11,19 @@ anyhow.workspace = true
 clap.workspace = true
 forge-proto.workspace = true
 jiff.workspace = true
-nix = { workspace = true, features = ["user"] }
+nix = { workspace = true, features = ["signal", "user"] }
 ratatui.workspace = true
 rpassword.workspace = true
 thiserror.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
+toml.workspace = true
 unicode-segmentation.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "io-util", "io-std", "sync", "time", "process", "signal"] }
 
 [dev-dependencies]
+forge-testkit.workspace = true
 unicode-width.workspace = true
 
 [lints]

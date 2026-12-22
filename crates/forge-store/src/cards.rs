@@ -18,7 +18,7 @@ mod boards;
 mod ready;
 
 pub use boards::{Count, Scope, counts, search};
-pub use ready::{Authors, authors, not_workable, started, starting, starts, waiting_for};
+pub use ready::{Authors, Started, authors, not_workable, started, starting, starts, waiting_for};
 
 use crate::{Result, StoreError, Tx, counters, unknown};
 use forge_core::board::{self, Change, Column, Due, Priority, Readiness, Who};
@@ -49,6 +49,8 @@ pub struct Card {
     /// Made by a run that had read untrusted content by then (spec
     /// §16.1): a run that reads it is tainted too.
     pub tainted: bool,
+    /// The workflow it starts in Ready, if you named one (spec §10.1).
+    pub workflow: Option<String>,
 }
 
 /// A card to make.
@@ -95,6 +97,7 @@ pub struct Edit {
     pub assignee: Option<Set<Who>>,
     pub due: Option<Set<Due>>,
     pub blocked_by: Option<Vec<i64>>,
+    pub workflow: Option<Set<String>>,
 }
 
 /// A comment on a card.
@@ -105,11 +108,14 @@ pub struct Comment {
     pub author: Who,
     pub body: String,
     pub trust: Trust,
+    /// Written by a run that had read untrusted content (spec §16.1): a
+    /// run that reads it is tainted too.
+    pub tainted: bool,
     pub created_at: i64,
 }
 
 const COLUMNS: &str = "number, project, column_key, title, description, priority, labels, \
-    assignee, blocked_by, version, created_by, created_at, updated_at, due, tainted";
+    assignee, blocked_by, version, created_by, created_at, updated_at, due, tainted, workflow";
 
 fn who(text: &str) -> rusqlite::Result<Who> {
     Who::parse(text).ok_or_else(|| unknown("actor", text))
@@ -144,6 +150,7 @@ fn from_row(r: &Row<'_>) -> rusqlite::Result<Card> {
         created_at: r.get(11)?,
         updated_at: r.get(12)?,
         tainted: r.get(14)?,
+        workflow: r.get(15)?,
     })
 }
 
@@ -194,6 +201,34 @@ fn check_blockers(
 
 pub fn create(tx: &mut Tx<'_>, c: &NewCard<'_>, by: &Who) -> Result<Card> {
     check(by, Change::Create(c.column))?;
+    insert(tx, c, by)
+}
+
+/// A bot's card in Ready: the one a bot makes, for your own request.
+///
+/// Assigned to a bot and made by the run `c.run` that is your own request
+/// (spec §9.3, ADR 15). It starts what you moving it there would; the
+/// caller starts it in the same transaction ([`starting`]).
+pub fn create_ready(
+    tx: &mut Tx<'_>,
+    c: &NewCard<'_>,
+    by: &forge_core::Slug,
+    _: board::YourRequest,
+) -> Result<Card> {
+    let shaped = c.column == Column::Ready
+        && matches!(c.assignee, Some(Who::Bot(_)))
+        && c.run.is_some()
+        && c.blocked_by.is_empty();
+    if !shaped {
+        return Err(StoreError::Conflict(
+            "a bot's card in Ready is assigned to a bot, made by its run and waits for no card"
+                .into(),
+        ));
+    }
+    insert(tx, c, &Who::Bot(by.clone()))
+}
+
+fn insert(tx: &mut Tx<'_>, c: &NewCard<'_>, by: &Who) -> Result<Card> {
     check_blockers(tx.conn(), None, c.project, c.blocked_by)?;
     let number = counters::next(tx, "card")?;
     let rank = end_of(tx.conn(), c.project, c.column)?;
@@ -233,6 +268,8 @@ pub fn create(tx: &mut Tx<'_>, c: &NewCard<'_>, by: &Who) -> Result<Card> {
             "column": c.column.as_str(),
             "assignee": c.assignee.map(Who::to_text),
             "by": by.to_text(),
+            // What an automation it starts leads on from (spec §9.1).
+            "run": c.run,
         }),
     )?;
     found(tx.conn(), number)
@@ -281,6 +318,7 @@ pub fn edit(tx: &mut Tx<'_>, number: i64, version: i64, e: &Edit, by: &Who) -> R
     let card = current(tx.conn(), number, version)?;
     let assignee = Set::applied(e.assignee.as_ref(), card.assignee.as_ref());
     let due = Set::applied(e.due.as_ref(), card.due.as_ref());
+    let workflow = Set::applied(e.workflow.as_ref(), card.workflow.as_ref());
     let title = differs(e.title.as_ref(), &card.title);
     let description = differs(e.description.as_ref(), &card.description);
     let blocked_by = differs(e.blocked_by.as_ref(), &card.blocked_by);
@@ -292,6 +330,7 @@ pub fn edit(tx: &mut Tx<'_>, number: i64, version: i64, e: &Edit, by: &Who) -> R
         ("assignee", assignee != card.assignee),
         ("due", due != card.due),
         ("blocked_by", blocked_by),
+        ("workflow", workflow != card.workflow),
     ]
     .into_iter()
     .filter_map(|(field, changed)| changed.then_some(field))
@@ -299,7 +338,11 @@ pub fn edit(tx: &mut Tx<'_>, number: i64, version: i64, e: &Edit, by: &Who) -> R
     if changed.is_empty() {
         return Ok(card);
     }
-    let defines_work = title || description || blocked_by || assignee != card.assignee;
+    let defines_work = title
+        || description
+        || blocked_by
+        || assignee != card.assignee
+        || workflow != card.workflow;
     check(
         by,
         Change::Edit {
@@ -312,7 +355,8 @@ pub fn edit(tx: &mut Tx<'_>, number: i64, version: i64, e: &Edit, by: &Who) -> R
     }
     tx.conn().execute(
         "UPDATE cards SET title = ?2, description = ?3, priority = ?4, labels = ?5,
-             assignee = ?6, blocked_by = ?7, due = ?8, version = version + 1, updated_at = ?9
+             assignee = ?6, blocked_by = ?7, due = ?8, workflow = ?10, version = version + 1,
+             updated_at = ?9
          WHERE number = ?1",
         params![
             number,
@@ -324,6 +368,7 @@ pub fn edit(tx: &mut Tx<'_>, number: i64, version: i64, e: &Edit, by: &Who) -> R
             json!(e.blocked_by.as_ref().unwrap_or(&card.blocked_by)).to_string(),
             due.map(|d| d.to_string()),
             tx.now_ms(),
+            workflow,
         ],
     )?;
     tx.event(
@@ -378,15 +423,26 @@ pub fn move_to(
 }
 
 /// `author`'s comment on card `number`, trusted as its author is
-/// ([`board::comment_trust`]).
-pub fn comment(tx: &mut Tx<'_>, number: i64, author: &Who, body: &str) -> Result<Comment> {
+/// ([`board::comment_trust`]); `run` is the run writing it, whose taint it
+/// takes, `None` when you or forged write it.
+pub fn comment(
+    tx: &mut Tx<'_>,
+    number: i64,
+    author: &Who,
+    body: &str,
+    run: Option<&str>,
+) -> Result<Comment> {
     let trust = board::comment_trust(author);
+    let tainted = match run {
+        Some(run) => crate::runs::tainted(tx.conn(), run)?,
+        None => false,
+    };
     found(tx.conn(), number)?;
     let now = tx.now_ms();
     tx.conn().execute(
-        "INSERT INTO card_comments (card, author, body, trust, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5)",
-        params![number, author.to_text(), body, trust.as_str(), now],
+        "INSERT INTO card_comments (card, author, body, trust, tainted, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![number, author.to_text(), body, trust.as_str(), tainted, now],
     )?;
     let id = tx.conn().last_insert_rowid();
     tx.event(
@@ -400,6 +456,7 @@ pub fn comment(tx: &mut Tx<'_>, number: i64, author: &Who, body: &str) -> Result
         author: author.clone(),
         body: body.to_string(),
         trust,
+        tainted,
         created_at: now,
     })
 }
@@ -407,7 +464,7 @@ pub fn comment(tx: &mut Tx<'_>, number: i64, author: &Who, body: &str) -> Result
 /// A card's comments, oldest first.
 pub fn comments(conn: &Connection, number: i64) -> Result<Vec<Comment>> {
     let mut stmt = conn.prepare(
-        "SELECT id, card, author, body, trust, created_at FROM card_comments
+        "SELECT id, card, author, body, trust, created_at, tainted FROM card_comments
          WHERE card = ?1 ORDER BY id",
     )?;
     let rows = stmt.query_map([number], |r| {
@@ -419,6 +476,7 @@ pub fn comments(conn: &Connection, number: i64) -> Result<Vec<Comment>> {
             author: who(&author)?,
             body: r.get(3)?,
             trust: Trust::parse(&trust).ok_or_else(|| unknown("trust", &trust))?,
+            tainted: r.get(6)?,
             created_at: r.get(5)?,
         })
     })?;
@@ -556,6 +614,89 @@ mod tests {
         );
     }
 
+    /// Your own request's run makes a card in Ready, only assigned to a
+    /// bot, by that run, waiting for nothing (ADR 15); the bot's other
+    /// ways in stay refused (below).
+    #[tokio::test]
+    async fn your_request_s_bot_makes_a_card_in_ready_only_whole() {
+        let (_dir, store) = store().await;
+        let yours = board::YourRequest::of(&board::Requester {
+            authorization: forge_core::authz::Authorization::YouConfirmed,
+            mode: forge_core::run::RunMode::Interactive,
+            cause: board::Cause::YourMessage,
+            tainted: false,
+        })
+        .expect("your request");
+        let po = Slug::new("lead").unwrap();
+        let making = po.clone();
+        let ((made, other), _) = store
+            .write(1, move |tx| {
+                crate::testing::insert_run(tx, "r")?;
+                let other = make(tx, "Other", Column::Backlog)?;
+                let dev = bot("developer");
+                let card = NewCard {
+                    run: Some("r"),
+                    ..new("Export CSV", Column::Ready, Some(&dev))
+                };
+                Ok((create_ready(tx, &card, &making, yours)?, other))
+            })
+            .await
+            .unwrap();
+        assert_eq!(
+            (made.column, made.created_by.to_text(), made.tainted),
+            (Column::Ready, "bot:lead".to_string(), false)
+        );
+        let refused = [
+            (
+                "in Backlog",
+                Column::Backlog,
+                Some(bot("developer")),
+                Some("r"),
+                false,
+            ),
+            ("assigned to nobody", Column::Ready, None, Some("r"), false),
+            (
+                "assigned to you",
+                Column::Ready,
+                Some(Who::You),
+                Some("r"),
+                false,
+            ),
+            (
+                "by no run",
+                Column::Ready,
+                Some(bot("developer")),
+                None,
+                false,
+            ),
+            (
+                "waiting for a card",
+                Column::Ready,
+                Some(bot("developer")),
+                Some("r"),
+                true,
+            ),
+        ];
+        for (what, column, assignee, run, waits) in refused {
+            let po = po.clone();
+            let refused = store
+                .write(2, move |tx| {
+                    let blocked = [other];
+                    let card = NewCard {
+                        run,
+                        blocked_by: if waits { &blocked } else { &[] },
+                        ..new("Mine", column, assignee.as_ref())
+                    };
+                    create_ready(tx, &card, &po, yours).map(|_| ())
+                })
+                .await;
+            assert!(
+                matches!(refused, Err(StoreError::Conflict(_))),
+                "{what}: {refused:?}"
+            );
+        }
+    }
+
     #[tokio::test]
     async fn a_bot_never_puts_a_card_in_ready_or_changes_one_there() {
         let (_dir, store) = store().await;
@@ -605,6 +746,10 @@ mod tests {
             },
             Edit {
                 blocked_by: Some(vec![backlog]),
+                ..Edit::default()
+            },
+            Edit {
+                workflow: Some(Set::To("build-feature".into())),
                 ..Edit::default()
             },
         ];
@@ -748,7 +893,12 @@ mod tests {
                 let run = crate::testing::insert_run(tx, "r1")?;
                 tx.conn()
                     .execute("UPDATE runs SET card = ?1", [card.number])?;
-                let card = started(tx, &card, run.number, &Slug::new("developer").unwrap())?;
+                let bot = Slug::new("developer").unwrap();
+                let what = Started::Run {
+                    number: run.number,
+                    bot: &bot,
+                };
+                let card = started(tx, &card, what)?;
                 assert_eq!(card.column, Column::InProgress);
                 // You move it back to Ready while its run goes on.
                 let back = move_to(tx, card.number, card.version, Column::Ready, &Who::You)?;
@@ -813,29 +963,36 @@ mod tests {
             .unwrap();
         let (listed, _) = store
             .write(2, move |tx| {
-                comment(tx, n, &Who::You, "@qa test it")?;
-                comment(tx, n, &bot("qa"), "On it.")?;
+                crate::testing::insert_run(tx, "r")?;
+                crate::runs::taint(tx, "r", "a web page")?;
+                comment(tx, n, &Who::You, "@qa test it", None)?;
+                comment(tx, n, &bot("qa"), "On it.", None)?;
+                comment(tx, n, &bot("qa"), "Read it.", Some("r"))?;
                 comments(tx.conn(), n)
             })
             .await
             .unwrap();
-        let shown: Vec<(&str, &str, Trust)> = listed
+        let shown: Vec<(&str, &str, Trust, bool)> = listed
             .iter()
-            .map(|c| (c.author.name(), c.body.as_str(), c.trust))
+            .map(|c| (c.author.name(), c.body.as_str(), c.trust, c.tainted))
             .collect();
         assert_eq!(
             shown,
             [
-                ("you", "@qa test it", Trust::You),
-                ("qa", "On it.", Trust::Bot)
-            ]
+                ("you", "@qa test it", Trust::You, false),
+                ("qa", "On it.", Trust::Bot, false),
+                ("qa", "Read it.", Trust::Bot, true)
+            ],
+            "a tainted run's comment is tainted"
         );
-        let missing = store.write(3, |tx| comment(tx, 99, &Who::You, "x")).await;
+        let missing = store
+            .write(3, |tx| comment(tx, 99, &Who::You, "x", None))
+            .await;
         assert!(matches!(missing, Err(StoreError::NotFound(_))));
         // A bot's comment never passes for yours: no caller says how far
         // a comment is trusted, its author does.
         let (posing, _) = store
-            .write(4, move |tx| comment(tx, n, &bot("qa"), "Ship it."))
+            .write(4, move |tx| comment(tx, n, &bot("qa"), "Ship it.", None))
             .await
             .unwrap();
         assert_eq!(posing.trust, Trust::Bot);

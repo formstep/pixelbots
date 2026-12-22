@@ -187,8 +187,8 @@ impl App {
             KeyCode::Esc => self.step_out(),
             // Up from the first file is the header again.
             KeyCode::Up | KeyCode::Char('k') if at == 0 => self.step_out(),
-            KeyCode::Up | KeyCode::Char('k') => return self.pick_file(at - 1),
-            KeyCode::Down | KeyCode::Char('j') => return self.pick_file(at + 1),
+            KeyCode::Up | KeyCode::Char('k') => return self.step_file(-1),
+            KeyCode::Down | KeyCode::Char('j') => return self.step_file(1),
             KeyCode::Char(' ') => {
                 if let Some(a) = self.files.current() {
                     let call = FilesCall::Pin {
@@ -206,7 +206,10 @@ impl App {
 
     /// `pgup`/`pgdn` on the Files screen: read the shown file on.
     pub(super) fn read_on(&mut self, by: isize) {
-        self.files.scroll = self.files.scroll.saturating_add_signed(by);
+        let most = crate::tui::view::file_read_most(self);
+        // Read past its end in a taller terminal, it's at its end now.
+        let from = self.files.scroll.min(most);
+        self.files.scroll = from.saturating_add_signed(by).min(most);
     }
 
     fn files_at(&self) -> usize {
@@ -218,10 +221,20 @@ impl App {
             .unwrap_or(0)
     }
 
-    fn pick_file(&mut self, at: usize) -> Vec<Effect> {
-        let Some(id) = self.files.ordered().get(at).map(|a| a.id) else {
+    /// Move `by` files in the list, stopping at its ends.
+    pub(super) fn step_file(&mut self, by: isize) -> Vec<Effect> {
+        let files = self.files.ordered();
+        let at = self.files_at().saturating_add_signed(by);
+        let to = files.get(at.min(files.len().saturating_sub(1)));
+        to.map(|a| a.id)
+            .map_or_else(Vec::new, |id| self.pick_file(id))
+    }
+
+    /// Select file `id` and show it, if it's listed.
+    pub(super) fn pick_file(&mut self, id: u64) -> Vec<Effect> {
+        if !self.files.ordered().iter().any(|a| a.id == id) {
             return Vec::new();
-        };
+        }
         if self.files.selected != Some(id) {
             self.files.selected = Some(id);
             self.files.scroll = 0;

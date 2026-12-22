@@ -3,13 +3,14 @@
 The plan to Forge 1.0, from the release plan in [spec.md](spec.md) §19 and the acceptance
 criteria in §20. Tick an item (`[x]`) with the commit that finished it. An item that can't be
 finished without Onur moves to **Needs you** at the bottom, with exactly what is needed.
-Each milestone ends with its *usable when* scenario, written as a test.
+Each milestone ends with its *usable when* scenario, written as a test. What's fixed or
+answered comes out of this file: git and the ADRs keep the story.
 
-## M0: Daemon and chat (built)
+## M0: Daemon and chat
 
 - [x] forged: socket, versioning, factories, store, event log and subscriptions, run journal,
   interrupt and resume, suspend on shutdown, config snapshots, `/doctor`
-- [x] xAI streaming adapter with a Keychain key; fake provider
+- [x] xAI streaming adapter with a Keychain key; fake provider (replaced by Claude Code, ADR 6)
 - [x] TUI: chat with channels and bot chats, streamed replies, mention confirm, runs screen,
   reconnect; CLI
 - [x] Usable when: `kill -9` mid-reply → interrupted → `r` resumes; two clients stream the same
@@ -17,426 +18,196 @@ Each milestone ends with its *usable when* scenario, written as a test.
 
 ## M0-verify: close the gaps
 
-- [x] First commit of the M0 tree as it was handed over (`chore: Forge at M0`) (deb2a6e)
-- [x] `cargo test --workspace --locked` passes on macOS: 81 tests, clippy clean after marking
-  the off-macOS file secret store (6843302)
-- [x] Two TUI windows stream the same reply (drive two `scripts/drive_tui.py` sessions against
-  one daemon): seen on macOS, both windows showed the same partial and final text;
-  repeatable with `scripts/two_windows.sh` (3818752)
-- [x] Typed run and bot statuses in `forge-proto` (enums instead of strings); also step,
-  wait-reason, check and factory states (d5f5346)
-- [x] `cargo deny check` and the MSRV check (`cargo +1.89 check --workspace --locked`) pass,
-  or `deny.toml` / `rust-version` are corrected: rusqlite 0.41 for a SQLite advisory raised the
-  MSRV to 1.89, jiff replaced the unmaintained chrono (ADR 3); both checks pass (ddf61df)
-- [x] Remove the empty `examples/` folder and `target/forge-import.tar.gz` (both untracked; the
-  archive held only older copies of files committed in deb2a6e) (e0c60e9)
-- Closed: `survives_kill.rs` passes on macOS; thermo-nuclear review of deb2a6e..e0c60e9 found
-  two blockers, both fixed in e0c60e9.
+- [x] First commit of the M0 tree as it was handed over (deb2a6e)
+- [x] `cargo test --workspace --locked` passes on macOS (6843302)
+- [x] Two TUI windows stream the same reply (`scripts/two_windows.sh`, 3818752)
+- [x] Typed run, bot, step, wait-reason, check and factory states in `forge-proto` (d5f5346)
+- [x] `cargo deny check` and the MSRV check pass: rusqlite 0.41, Rust 1.89, jiff (ADR 3) (ddf61df)
+- [x] Remove the empty `examples/` folder and `target/forge-import.tar.gz` (e0c60e9)
 
 ## M1: Bots that change code safely (spec §7.1, §7.3, §8, §6.5, §10.4, §16.2)
 
-Started after e0c60e9 (review its changes with `git diff e0c60e9..HEAD`).
-
-
-- [x] Tool calling in `forge-llm`: streamed OpenAI-style tool calls, usage, retries; the fake
-  provider scripts tool calls (§12, §18) (855b61d; replaced by Claude Code, f32b60f)
-- [x] Agent loop: model turn → tool calls → results → next turn, each tool call a journaled
-  step with side-effect flag and idempotency key; unknown steps reported to the model on resume
-  (§7.4, §16.4) (8c77637; the loop is now Claude Code's, f32b60f)
-- [x] Bots run in Claude Code on your subscription (ADR 0006, Onur's change): a headless
-  session per run with Claude Code's tools off and Forge's tools as its only MCP server
-  (`forged mcp`, a token per session that reaches that run's tools and nothing else), its
-  first event checked for foreign tools and API keys; asks and budgets hold the call open
-  without a slot, and a session that ended first is resumed with a note; usage limits wait;
-  the HTTP providers are removed; a fake `claude` runs every scenario through the real MCP
-  path, and a live check with Claude Code 2.1.326 held a call 150 s (§12) (f32b60f, 1c1132b)
-- [x] Projects: `project.link` with a path per Mac in `local.toml`; interactive runs work in
-  your checkout (§7.1, §14.4) (c2e242c)
-- [x] File tools: read, list, write with the stale-write check; real-path checks (no `.git` at
-  any depth, case-insensitive; no symlink escapes; inside the workspace) (§7.1, §8.6) (8c77637)
-- [x] Command runner: parse, check every segment, run argv directly in its own process group,
-  env allowlist from captured login environment, `CI=1`, stdin closed, 10 min timeout, 5 MB
-  output cap, stop = SIGTERM then SIGKILL (§8.2, §14.1) (8afe4b7)
-- [x] Permission rules in force: team rules, personal grants in `local.toml`, run grants,
-  factory `policies/` ceilings, `never` wins (§8.3, §8.5) (5682c5d)
-- [x] Permission asks: the run waits (`waiting: permission`), an approval is stored, the ask
-  shows the exact parsed command and the bot's reason, answers: once · this run · always on
-  this Mac · always for the team (a proposal to `bot.toml`) · deny, with an editable command;
-  answered in place in the TUI (§8.4, §17.3) (88dd36d, 834b224)
-- [x] Git safety net: refused git forms, hooks off unless allowed, safe git environment,
-  snapshot refs before destructive commands, restore (§8.6) (f8abd0f, c2d444f)
+- [x] Tool calling in `forge-llm` (§12, §18) (855b61d; replaced by Claude Code, f32b60f)
+- [x] Agent loop, each tool call a journaled step (§7.4, §16.4) (8c77637; now Claude Code's)
+- [x] Bots run in Claude Code on your subscription (ADR 6): a headless session per run, Forge's
+  tools its only MCP server, a token per session that reaches that run's tools only (f32b60f,
+  1c1132b)
+- [x] Projects: `project.link`, a path per Mac in `local.toml` (§7.1, §14.4) (c2e242c)
+- [x] File tools with the stale-write and real-path checks (§7.1, §8.6) (8c77637)
+- [x] Command runner: every segment checked, own process group, env allowlist, caps, SIGTERM
+  then SIGKILL (§8.2, §14.1) (8afe4b7)
+- [x] Permission rules: team rules, personal grants, run grants, policies, `never` wins (§8.3,
+  §8.5) (5682c5d)
+- [x] Permission asks with five answers, answered in place in the TUI (§8.4, §17.3) (88dd36d,
+  834b224)
+- [x] Git safety net: refused forms, hooks off, safe environment, snapshots from the
+  repository's state, restore (§8.6) (f8abd0f, c2d444f, d75507a–36d7d18)
 - [x] Redaction of command output and tool results (§16.2) (b743c1d)
-- [x] Your `!` shell in the TUI (PTY in the client), recorded with `shell.record`; hidden from
-  bots unless shared; in a bot chat the bot reacts (§6.5) (db571c4)
-- [x] Runs screen tabs `runs · log`, the log backed by `event.query` (§10.4) (4e64b8f)
-- [x] Run budgets: tokens, tool calls, wall time, per-tool timeout; `waiting: budget` asks to
-  continue (§7.3) (a5132cc)
-- [x] Factory-file trust: permission, automation, workflow and MCP files apply only if they
-  match the last commit or a Forge form wrote them; otherwise one-key confirm (§8.6) (11903b2)
+- [x] Your `!` shell, hidden from bots unless shared (§6.5) (db571c4)
+- [x] Runs screen tabs `runs · log` (§10.4) (4e64b8f)
+- [x] Run budgets; `waiting: budget` asks to continue (§7.3) (a5132cc)
+- [x] Factory-file trust (§8.6) (11903b2)
 - [x] Usable when (§19): developer fixes a failing test in your checkout after one ask for
   `cargo test`; `cargo test && rm -rf x` is refused; a `bot.toml` edited by a command isn't
-  applied until you confirm; a bot's `reset --hard` can be restored (393e37c, the scenario
-  `m1_bots_change_code_safely`; review fixes efa5e3b–a0a4e29)
-- [x] Dogfooding begins: `forge-dev` registered with this repo as its project (§22.3), on a
-  release build with a home of its own in `/Users/onur/git/forge-dogfood` (not your installed
-  Forge; you OK'd spending your subscription on 2026-12-15). Card #1: the developer bot
-  reproduced `forge say` cutting replies, wrote a failing test and fixed the server's order;
-  stopped at 1.6M tokens and finished by hand (03d78ca; the server half waits for you).
+  applied until you confirm; a bot's `reset --hard` can be restored (393e37c,
+  `m1_bots_change_code_safely`)
+- [x] Dogfooding begins: forge-dev on a release build in `/Users/onur/git/forge-dogfood`
+  (§22.3); card #1 (03d78ca)
 
-Closed: thermo-nuclear reviews of `e0c60e9..HEAD` (core and store, the daemon's runtime,
-RPC, protocol and client). The first found blockers (loose asks and answers, free-string
-store columns, a split composer, git reads that wrote files, secrets in a capped ask,
-untested refusals); they were fixed in efa5e3b–a0a4e29. The second, adversarial, defeated
-the git safety net in ways those fixes missed (a planted repository's programs run by a
-local push, `./git`, a symlink made earlier in the same line, `clone --bundle-uri`, losses a
-snapshot can't undo, look-alike program names on APFS) and found house-rule breaks; they
-were fixed in 79b4ce8 and 86dbd2d, each with a test that fails without its fix. A third
-review, of those two commits, found more ways to lose work or reach outside (pruning through
-`tag <x>` or your git config, `reflog drop`, letters a Mac's disk takes for ASCII beyond `ſ`,
-files git opens from the repository's top, remote names counted as files) and that
-`update-ref -d`, `branch -M` and `tag -d|-f` lose commits no snapshot kept; fixed in
-209b3eb–75426a2. Its fixer found that a fetch moving tags by force, the fetch refspecs and
-reflog expiry in your git config, and `core.logAllRefUpdates=false` lose commits too; fixed
-in 4e499d6–c3403cb. A fourth, of the switch to Claude Code (f32b60f), found that a
-resumed session could miss results Forge had and that a call you approved after the model
-spoke was dropped; fixed in a878d47 with its cheap suggestions. It also showed that a
-command you let a bot run can answer Forge's asks over the socket as you: that follows from
-unsandboxed commands, which spec §16.9 accepts, and is under "Needs you". A final
-thermo-nuclear review of all those fixes (1c1132b..c3403cb) found that a snapshot missed a
-ref named in another case or with letters the disk folds, every stash entry behind
-`update-ref -d refs/Stash`, a restore that didn't move refs back, and fetch and push by a
-remote's name refused in a project inside a larger repository; fixed in 93ae6a5–184e2dd,
-with snapshots for a symbolic ref and `stash drop 1` found on the way. Every fix has a test
-that fails without it. A sixth review, of those fixes, got past them again (a symbolic ref
-to the stash, `fetch --refmap`, a `--list --no-list` that hid a refused name, a restore of
-`stash drop 'refs/stash@{1}'` that stopped halfway). What a snapshot saved was read from the
-command's words while git resolves names its own way, so snapshots now come from the
-repository's state: every local ref, stash entry and branch reflog is recorded before a git
-write and what it lost is kept after (d75507a–36d7d18, with a corpus scenario that replays
-every earlier reviewer's command). A seventh review, bounded to blockers, found the state backstop holds every earlier bypass,
-but it broke three restores and relaxed a refusal; fixed in d4f0b93 and c7fce94. It also found
-losses older than the backstop: shallow fetches are now refused (f9f0526), and the old
-words-based snapshot path it left behind is gone (f1b1c7d), each with a test that fails
-without its fix. Onur accepted the backstop with its two remaining gaps on 2026-12-15 (a
-commit only a reflog entry's old side keeps after your own `gc` expired older entries; an
-older stash entry behind a broken newest one; ignored tests in `scenarios/review7.rs`), and
-the spec §8.6 changes that came with it. An eighth review, of everything after the seventh
-(36d7d18..f1b1c7d, with the TUI polish), found three blockers: a tangled broken-ref refusal
-in the git net (one check now, refusing beside any broken ref as before the backstop,
-05c766e), TUI notices read by parsing the daemon's English (each notice now names its
-approval as data, 9ef171f), and chat activity read by key from a text search (typed events
-loaded by kind, c6edfcc–6d0ff4f). A ninth review, of those fixes, found no blockers; its
-comment fixes are in the commit after. What the reviews suggested is under "Follow-ups".
+Closed after nine thermo-nuclear reviews; what they suggested is under "Follow-ups".
 
 ## M2: Workspace (spec §10.1, §10.2, §5.3–5.5, §6.1–6.4, §16.1)
 
-- [x] Board: boards, columns, cards, comments, activity; Ready starts the assigned bot. Built
-  (e83520a..247e63a): cards with every field §10.1 names, comments, activity as events, the
-  start rules, `forge card`, the TUI board (`<` `>` move, `@` assigns), `card.search`
-  and `board.list` with `forge card search|boards` (66f56c6..179e0f0); bots make cards and
-  comment, as themselves, each action under its own `[permissions.board]` rule (cc1890d..).
-  Review 12 (of the board, the search and the fixes since review 11) found one blocker, a card
-  on a project not linked here starting its bot with no project, fixed in 0d37e51; from its
-  suggestions, a bot's card text stays fenced after you edit it and the fence makes every `<`
-  inert (32a584b), reordered blockers start nothing and a search is at most 200 characters
-  (d893b5b), and the start logic is in `cards/ready.rs` (651b374). From review 12 since: an
-  edit that makes a card in Ready startable (you assign its bot, drop what it waits for)
-  starts it once (`scenarios/ready.rs`); forged refusing a subscription isn't shown as forged
-  down (`subscribe_failed`, 26ba9a4's flag, tested); what `board.show` does with each board
-  `board.list` lists is pinned (`each_listed_board_opens_or_says_why_not`) and under "Needs
-  you". A comment's `@bot` asks (the Waiting item). Proposing a glossary term (§8.1) comes
-  with domain-expert (M6), product-owner's cards in Ready with build-feature (M5, §9.3); bots'
-  board actions are in the M2 review's scope; review 12's other two suggestions are
-  follow-ups. Where it differs from the spec is under "Needs you".
-- [x] Waiting screen and approvals of every kind; bot-written and external @mentions go there.
-  Built: a bot's `@bot` waits as a run-start approval, once per run and bot, and approving it
-  starts the bot with `you_approved` in the same transaction that answers it, reading the
-  request fenced as a bot's words (91a5184; protocol 8; `scenarios/requests.rs`, each refusal
-  toggled); the TUI's Waiting, `↑` above the sidebar's first channel, lists permission,
-  budget, run-start, mention and trust asks and interrupted runs by kind, oldest first, answers
-  them with their cards' keys, and holds its selection by item (e821be8); rules proposed for
-  the team are listed and answered there and in the chat too (the Proposals item). Mentions
-  in card comments (`rpc/comments.rs`, `requests::from_comment`; `scenarios/comment_mentions.rs`,
-  each refusal toggled but the write-side "only once written" check, a backstop behind the
-  card check made in the same transaction): your comment's `@bot` goes to that bot's chat as your message
-  `On card #N: …` and starts it there as that message would, as the card's run if it's the
-  card's bot; the TUI shows what it starts first (`card.comment_preview`), `⏎` comments and
-  starts, `esc` goes back to writing, and an edit asks again. A bot's comment's `@bot` goes
-  to that bot's chat as the bot's message and waits in Waiting as its request, once per run
-  and bot with its chat mentions, only once the comment is written (a denied one asks
-  nobody); its `@you` waits as a mention. Neither asks the commenting bot, nor anyone for
-  `@all` (a card has no channel). A tainted run's request or mention is marked `!` in
-  Waiting, the chat and `forge approval list`, and the run it starts is tainted. Gates (M5),
-  reconnects (M3) and escalations (M7) come with their milestones; the `question` kind is under
-  "Needs you" (a bot's question to another needs no approval), as are mentions found in your
-  `!` output.
-- [x] Memory: `memory.save`, full-text search, taint marks, Memory tab, 500 per bot.
-  A bot saves a note with `save_memory` (no ask), written with the call's result; whether
-  its run is tainted is read in that transaction and marks it `!`. A run starts with the
-  bot's memories that share words with its request (the message, or the card's title and
-  description; SQLite FTS5, stemmed, best match then newest; at most 8 and 6000 characters),
-  after its instructions, each fenced as data and without the secrets known now; they count
-  as used, and a `!` one taints the run (`run.tainted`). Private to the bot; a deleted one is
-  gone from every list and run. Refused, for a bot's save and for yours: empty or longer
-  than 2000 characters, a character you wouldn't see, a secret in the text or the tags (with
-  every linked project's `.env`), more than 8 tags or one that isn't a plain word, and an
-  501st memory. `memory.list/search/create/update/delete` (bots can't call them), `forge
-  memory`, the log's lines, and the Memory tab (`tab` in a bot's chat, or `/memory`): read,
-  `e` edit in your editor, `a` add, `d` then `y` delete, `u` least used first to prune
-  (store migration 19, `scenarios/memories.rs`, each refusal toggled). Taint itself is set by
-  the Trust labels item below.
-- [x] Notes (`bot.note`) and questions (`bot.ask`, answer-only runs, depth 3).
-  **Notes:** a bot leaves another a note with `leave_note`, freely, written with the call's
-  result and marked `!` if its run had read untrusted content. The other bot's next run is
-  given it after its memories, fenced as a bot's words and without the secrets known now (a
-  `!` one taints that run); it's read and marked delivered in the transaction that journals
-  the run's seed, so one run gets it, applied when that run completes and sent again if it
-  doesn't. The log shows the trail and the sidebar the count (` · 1 note`). Refused: to
-  yourself, to a bot that isn't there, a secret, text a memory couldn't hold, a 21st waiting
-  (store migration 20, `scenarios/notes.rs`). **Questions:** `ask_bot` starts the asked
-  bot's answer-only run (authorization `question`, depth + 1, no ask to you), linked to the
-  call so a run driven again, or after a restart, finds the one run its call started (unique
-  index, migration 21). The asking run waits without a slot (`waiting · question`, shown as at
-  work) and goes on with the answer, fenced as the bot's words; a tainted answer taints it,
-  and what the answering runs spent counts against its budget. The answering run reads only
-  (files, skills, a question within depth): the rest isn't offered and is refused; it says
-  nothing in the channel and its mentions ask nobody; it gets its memories but not the
-  notes. Refused: yourself, a bot that isn't there, past 3 deep, a run that has read untrusted
-  content, a secret. Stopping or discarding either run: the asker is told, or the answering
-  runs stop with it; an asker whose session dies meanwhile hears the answer in the next. One
-  slot is enough, even three deep (`max_concurrent_runs` below 4 now holds). The board and the
-  Runs screen show a run waiting for an answer as at work, not asking you. Protocol 10
-  (`scenarios/questions.rs`; each refusal toggled).
+- [x] Board: boards, columns, cards, comments, activity; Ready starts the assigned bot; bots
+  make cards and comment under `[permissions.board]` (e83520a..247e63a, 66f56c6..179e0f0,
+  `scenarios/ready.rs`)
+- [x] Waiting screen and approvals of every kind; bot-written and external @mentions go there
+  (91a5184, e821be8; `scenarios/requests.rs`, `scenarios/comment_mentions.rs`)
+- [x] Memory: `save_memory`, full-text search, taint marks, Memory tab, 500 per bot
+  (`scenarios/memories.rs`)
+- [x] Notes (`leave_note`) and questions (`ask_bot`, answer-only runs, depth 3)
+  (`scenarios/notes.rs`, `scenarios/questions.rs`)
 - [x] Custom channels (`/new-channel`), message visibility, the slash command palette
-  (8641ecd..1da7fc8): `channel.create` appends a channel to `channels.toml` (refusals each
-  tested; bots can't call it), a bot reads only the channels it's in (asked elsewhere, only
-  the message that asked it), and `/` shows the palette from the one command table Enter runs
-  from. Visibility itself (shell output hidden until `/share` shares it) was there from M1.
-- [x] Channel instructions and changing a channel's bots (`channel.update`; `/instructions`,
-  `/add-bot`, `/remove-bot`): written through the trust guard, given fenced to member bots
-  only, each refusal tested, bots can't call it. What comes next for channels (inbox, tool
-  limit, rituals) is proposed in [design/channels.md](design/channels.md), not built.
-- [x] TUI navigation and look: `esc`, then `←`/`→` between screens and `↑`/`↓` between
-  channels and bots; `/` opens commands from every screen; a spark per bot that turns while
-  it works; the footer says in words whether Forge's background service runs.
-- [x] TUI polish, responsive layout and completion (dd92a5f and the commits after it on
-  `worktree-agent-a84d1345946e62cb4`): a bot's spark sits left of its name over a message
-  (no tile); one text edge per pane with marks hanging before it; message lines stop at 100
-  columns; the sidebar narrows, hides under 64 columns and is resized by dragging its edge;
-  the footer's state shortens before its keys go; one completion list for `/` commands and
-  their arguments, `@` mentions and `!` shell lines (programs on `$PATH`, paths, shell
-  history; read-only, on this Mac, never sent to forged). Screenshots before and after at
-  60×20, 80×24, 120×40 and 200×56 were taken with a throwaway daemon.
-- [x] Files screen collections; artifacts (§10.2): the Files screen lists what there is to
-  read by collection (pinned; knowledge: glossary, decisions, specs; made by runs; brought in;
-  code), each file with who made it, in which run and when (for a factory file, its last
-  commit's author and `Forge-Run` trailer), the selected one beside the list, and the folder
-  tree one key away (`t`); `space` pins. Store table `artifacts` (migration 23, Appendix A),
-  kept in step with `knowledge/GLOSSARY.md`, `knowledge/adr/*.md` and `knowledge/briefs/` when
-  listed, so a pin outlives a reload and goes with a file that's renamed or deleted.
-  `artifact.list/get/pin` (protocol 11) ask for a file by id, never a path, and show it only
-  if it's a regular file inside the factory (no link), at most 256 KiB and text, without the
-  secrets known now (`scenarios/files.rs`; each refusal toggled). What runs make and what's
-  brought in have nothing to make them yet, and the code link has no Git screen to open
-  (under "Needs you").
-- [x] Proposals: diff, accept, reject, edit; skill changes apply only when accepted.
-  Rules proposed for the team ("always, shared with the team") are accepted or rejected in
-  Waiting and the chat; accepting writes them into `bots/<bot>/bot.toml` keeping its layout,
-  trusted as yours and uncommitted, only while that file is the version in force, nothing
-  says never and no factory policy asks each time for them, and none holds a secret; a link
-  is never followed, and accept, reject and a second accept never cross (`config::grants`,
-  `rpc/factory_edit.rs`, `scenarios/proposals.rs`). A bot is told its skills and reads one
-  with `read_skill`; `propose_skill_change` leaves the whole new `SKILL.md` waiting as a
-  proposal (store table `proposals`, migration 18, protocol 9) while the run goes on, shown
-  in Waiting, the chat and `forge approval show` as a diff from the file as it is. Refused:
-  a skill the bot doesn't list, empty, too big or unchanged text, front matter that doesn't
-  name the skill, characters a diff wouldn't show, a secret in the text or the reason, a
-  second change to the same skill while one waits. You may replace its text (`e` opens your
-  editor; `forge approval text|edit`; `proposal.get`/`proposal.edit`), checked the same way.
-  Accepting writes it only over the version it was made to, never through a link, never with
-  a secret the project knows by then; an edit and an accept never cross; rejecting changes
-  nothing. A tainted run's change is marked (`scenarios/skill_changes.rs`, each refusal
-  toggled but the write-side folder check, a backstop behind the read's, toggled with it).
-  Proposals are listed and answered as approvals (under "Needs you"). Glossary terms and
-  ADRs (domain-expert, M6), automations (M4) and retro proposals (M6) come with their
-  milestones.
-- [x] Trust labels on content and tainted runs (§16.1). Content keeps its label (`you`,
-  `factory`, `bot`, `external`); what you print with `!` is external, and a message or card a
-  tainted run writes is marked so as it's written (migration 22). A run is tainted, in the
-  transaction that gives it the content and with what it read (`runs.taint_sources`, shown on
-  the Runs screen and in the log), when it reads shared shell output, a tainted run's message
-  (its channel's history, or a request you approved), a card a tainted run made (named or
-  started), a `!` memory or note, or a tainted run's answer. A tainted run can't widen its
-  permissions: its asks keep no rule, and an answer for the run, the Mac or the team is
-  refused where it's taken, even for an ask from before the taint; it asks before a `git push`
-  whatever its rules allow (a `never` still refuses); it asks no bot a question
-  (`scenarios/tainted.rs`; each refusal toggled).
+  (8641ecd..1da7fc8)
+- [x] Channel instructions and changing a channel's bots (`channel.update`). What could come
+  next for channels is proposed in [design/channels.md](design/channels.md), not built.
+- [x] TUI navigation and look
+- [x] TUI polish, responsive layout and completion (dd92a5f and after)
+- [x] Files screen collections; artifacts (§10.2) (`scenarios/files.rs`). Nothing makes a file
+  from a run or brings one in yet, and the code link has no Git screen (under "Needs you").
+- [x] Proposals: diff, accept, reject, edit; skill changes apply only when accepted
+  (`scenarios/proposals.rs`, `scenarios/skill_changes.rs`)
+- [x] Trust labels on content and tainted runs (§16.1) (`scenarios/tainted.rs`)
 - [x] Usable when: you @qa from a card comment and press Enter; developer's @qa lands in
-  Waiting; qa's skill change shows as a diff and applies only when you accept it (the
-  scenario `comment_mentions::you_at_qa_from_a_comment_and_developers_at_qa_waits_and_qas_skill_change_waits_for_you`
-  and the TUI's `a_comment_that_mentions_a_bot_says_what_it_starts_before_it_is_sent`)
+  Waiting; qa's skill change shows as a diff and applies only when you accept it
+  (`comment_mentions::you_at_qa_from_a_comment_and_developers_at_qa_waits_and_qas_skill_change_waits_for_you`,
+  the TUI's `a_comment_that_mentions_a_bot_says_what_it_starts_before_it_is_sent`)
 
-The thermo-nuclear review of M2 (80603a1..244afff; four reviewers: RPC, store and proto; the
-run engine and tools; forge-core; the TUI and CLI) found six security blockers and held
-fourteen structural findings as blockers. All are fixed (f5f5889..b8da50b), among them:
-- a tainted run asks before any git command that reaches another repository;
-- a step's summary is kept without secrets;
-- one check for characters you wouldn't see;
-- a comment and its runs are written in one transaction;
-- a comment's trust follows from its author;
-- one `KeyMode` for the keys and the footer, with a test that every key the footer names
-  does something.
-
-The four reviewers re-read the fixes (244afff..8458e2e) and each said "approval bar: yes".
-One regression they found is fixed in 7d24f20: your own Windows line ends were refused. What
-they left is under "Follow-ups".
+Closed by the thermo-nuclear review of 80603a1..244afff and its re-read; what it left is under
+"Follow-ups".
 
 ## M3: MCP, the browser and secrets (spec §11, §16.2, ADR 7, ADR 8)
 
 - [x] `forge-mcp` on rmcp: stdio and Streamable HTTP clients, supervisor, tool cache with
-  schema hashes. Only `forge-mcp` sees rmcp. A local server starts in a process group of its
-  own, in a folder of Forge's, with only the basic variables of your login environment and
-  the ones its entry lists (never a credential); stopping it stops its group, and what it
-  last wrote to stderr says why it failed. The supervisor keeps one instance the factory's
-  runs share, or one per run (`instances = "per-run"`, stopped as the run ends), starts it
-  when first used and again after it stops (waiting 1 s, 2 s, … up to a minute while it keeps
-  failing), and lists its tools again only when the server says they changed. Each tool is
-  kept (`mcp_tools`) with the SHA-256 of everything the model is shown of it.
-  `mcp/servers.toml` is checked as it loads; `forge mcp servers|tools|test`. Tested against a
-  fake server run as a process and over HTTP (`forge-mcp/tests/servers.rs`) and in
-  `scenarios/mcp.rs`; each refusal toggled.
-- [x] OAuth with tokens in the Keychain; `/connect` (ADR 9). An entry says what connecting
-  takes: `auth = "oauth"` (you sign in, in your browser: Forge registers itself with the
-  server's authorization server, the browser comes back once to a listener on `127.0.0.1`,
-  the tokens are kept and refreshed as they run out, one instance at a time), `auth =
-  "token"`, or a local server's `secrets` (variables whose values you type). What `/connect`
-  gives a server is one Keychain item of its own, bound to the server's address or command
-  line: an entry that now says otherwise gets nothing. Plain http with a token, or a sign-in
-  page that isn't https, is refused; values are redacted like secrets and never journaled;
-  connecting or disconnecting starts the server again. `forge mcp connect|disconnect`, and
-  `/connect <server>` and server lines on the Secrets page (`s` connects, `d` disconnects).
-  Tested against the fake's own OAuth server (registration, PKCE, tokens that last 2 s,
-  refresh tokens that work once) in `forge-mcp/tests/oauth.rs` and `scenarios/mcp_connect.rs`,
-  where a sign-in survives two restarts with a refresh between; each refusal toggled.
-- [x] Trust for new servers and changed tools; MCP tools as permissions, offered through
-  Forge's own MCP server to every bot whose rules don't forbid them; per-run instances. A
-  server's tools are offered only as you OK'd them, of the server as its entry is now: a run
-  that starts while a server is new (or its entry changed) asks about it by its command line
-  or address, and Forge doesn't start it for bots before you OK it; then its tools are listed
-  and asked about in Waiting, each in the server's own words (`forge mcp tools` asks about
-  both at once). Later listings ask about new and changed tools, once per set: a set you
-  turned down isn't asked again until it changes, and an OK is for the entry shown. A run is
-  offered each OK'd tool as `<server>__<tool>` (a name Claude Code can't take isn't offered),
-  but none a rule says never for, and none in a run answering a question. Each call is a
-  permission like a command (`[[permissions.mcp]]`, a server's tools or named ones; policies
-  only cap): asked about by default, `server.tool` kept for the run, this Mac or the team; a
-  tainted run asks each time and keeps nothing; a never refuses even after an answer. The
-  server must list the version offered, else the call is refused and the new version asked
-  about. What a server returns, a failure too, taints the run in the transaction that gives it
-  to the model, redacted and cut at 100 000 characters, with its first PNG or JPEG (told by
-  its bytes) as an image; what a server that can't be reached said goes to the log, not to a
-  clean run. `instances = "per-run"` runs one instance per run, stopped as it ends.
-  `scenarios/mcp_trust.rs`, `scenarios/mcp_calls.rs`; each refusal toggled.
-- [x] `forge browser`: a command the runner runs inside forged, a headless Chrome per run
-  with a throwaway profile, element refs, screenshots a bot reads (the read tool returns
-  images), the built-in `browser` skill; pages outside `localhost` taint, and a tainted run
-  asks before opening one. A line that runs Forge must be one `forge browser` command alone;
-  it's ruled, asked about and journaled as a command, and a screenshot's path is a write the
-  bot's file rules decide. Chrome is driven over a pipe (it ends when forged does). The page
-  lives in a browser context whose every connection goes through the run's SOCKS proxy, which
-  notes each host before a byte flows; Chrome's own connections go to a second proxy that
-  refuses them all. A clean run's browser goes anywhere, and the hosts outside this Mac it
-  connected to come back with the result that could carry them and taint the run in its
-  transaction; a run tainted by anything closes its browser to all but this Mac at once,
-  cutting what's open, and a `goto` outside asks, then opens only that host while it loads and
-  cuts it after. Each command starts once what was cut has closed. `read_file`
-  gives a PNG or JPEG to the model as an image (MCP image content), and the journal keeps
-  what it was, not its pixels. What a page says is redacted like any command's output, and
-  downloads are refused (the console says so). `/doctor` names the Chrome. Real-Chrome tests run in the gate
-  (`browser/tests.rs`: images, fetches, beacons, WebSockets, workers, service workers,
-  redirects, popups, odd addresses), with `scenarios/browser.rs`; each refusal toggled.
-- [x] Secrets for bots' commands (ADR 8): `secrets` in `bot.toml` grants a secret to command
-  rules, its value only in those commands' environment, never the bot's; per-factory names in
-  the Keychain; a tainted run asks first; a missing secret stops the command and names it; the
-  journal keeps the names given; the Secrets page (`/secrets`). The store is the Keychain for
-  the installed daemon and 0600 files under the Forge home for a daemon with a home of its own
-  (2d3ac17), so development and tests never touch the Keychain. The value reaches only the
-  command it's granted to, not the next command of the line or of a pipe (7e1eb8d,
-  `scenarios/secrets.rs`; each refusal toggled). The Secrets page and `forge secret
-  set|list|delete` set, replace and delete values, typed hidden; granting from the page is a
-  follow-up, and which MCP servers use a secret comes with MCP.
+  schema hashes (`forge-mcp/tests/servers.rs`, `scenarios/mcp.rs`)
+- [x] OAuth, kept per server; `/connect` (ADR 9) (`forge-mcp/tests/oauth.rs`,
+  `scenarios/mcp_connect.rs`)
+- [x] Trust for new servers and changed tools; MCP tools as permissions; per-run instances
+  (`scenarios/mcp_trust.rs`, `scenarios/mcp_calls.rs`)
+- [x] `forge browser`: a headless Chrome per run behind the gate's proxies; a page outside this
+  Mac taints its run (ADR 7; `browser/tests.rs`, `scenarios/browser.rs`)
+- [x] Secrets for bots' commands (ADR 8): granted to command rules, never to the bot; the
+  Secrets page (2d3ac17, 7e1eb8d, `scenarios/secrets.rs`)
 - [x] Usable when: qa screenshots a page at two widths with `forge browser` and reads them,
   with `forge browser eval` asking; a remote OAuth server survives a daemon restart; qa's
   `npm test` gets `STRIPE_TEST_KEY` while the run's model, chat and journal show only its name
-  (the scenarios pass: `browser::qa_screenshots_a_page_at_two_widths_and_reads_them_and_eval_asks_first`,
-  `mcp_connect::a_remote_oauth_server_stays_signed_in_across_restarts`,
-  `milestones::m3_qas_npm_test_gets_its_secret_while_only_its_name_shows`; ticked 2026-12-18,
-  once the re-reads below had no blockers)
+  (2e51db5, `milestones::m3_qas_npm_test_gets_its_secret_while_only_its_name_shows`)
 
-The thermo-nuclear review of M3 (d28efb0..62d9eb4; four reviewers: the TUI, CLI and protocol;
-secrets, rules and MCP calls in runs; the MCP client and trust; the browser) found blockers in
-each part. Fixed in 3cf1f8d..1b80f89, each refusal toggled: a paste is never keys; the CLI
-cleans servers' words; secrets stay redacted after a restart and before any cut, and are at
-least 8 characters; one URL parser decides where a credential may go; an MCP ask shows all an
-OK covers; a run's browser taints by what its page context connected to (a proxy that notes
-each host before a byte flows), cuts what's open when the run is tainted, and refuses
-Chrome's own connections; a disconnected server's credentials can't come back through a stale
-transport or a refresh; forged owns the work it does on its own; every refusal has a test.
-The re-reads since (2026-12-16 and 17) settled T3, B2 and S8 and kept finding blockers, fixed
-up to 22e4920. The latest, of 4255134 (asks and secrets) and 22e4920 (the MCP client), found 11,
-fixed in d1e8197, c6d38d5 and the commit that says so here: a secret is hidden word by word, so
-it hides no command and none shows for how it's quoted; asks stored in an older shape still
-read; an OK acts only on the file or folder the ask showed; a diff shows each line end and byte
-that changes; what a bot named stands in the ask's box, not in Forge's line; an MCP server that
-never stops talking doesn't hold up its stop; its tools are listed each time one is called, so
-one that changed unsaid isn't; what it writes to stderr and says of its tools is cleared of
-secrets before it's cut, shown or kept; a client secret it gave is kept with the sign-in.
-
-Those refusals were toggled and read again (2026-12-18). The MCP client, supervisor and trust
-(1a963c3..9553b94) had no blockers. Asks and secrets took four more re-reads, each finding one
-blocker the last had missed, fixed on `m3-fix` and squashed into the commit that ticks M3: a
-secret running across a line's operators, redirects or a program's name can't be shown, so the
-line never runs and offers nothing to keep (`CommandLine::shown_all`, read once for the line,
-its commands, files and rules; `scenarios/shown.rs`); a run's step summaries and `tool.called`
-events show a command as its card does, an MCP call cleared name by name before JSON escapes it,
-a tool's name cleared before it's cut; a chat notice and a card for such a line offer only deny;
-a refusal for a `never` that came while you thought names the rule, not the line's words; values
-are found in linear time. The last re-read had no blockers; what it and the others left is under
-"Follow-ups", and a kept secret that is a program's name is under "Needs you".
+Closed after the thermo-nuclear review and its re-reads; what they left is under "Follow-ups".
 
 ## M4: Automations and worktrees (spec §9.1, §7.1, §8.6)
 
+Merged into `main` on 2026-12-22, with M5 and M6 as far as they are, once Onur accepted
+`candidate/0.1`.
+
 - [ ] Automation files, all v1 triggers, guards, circuit breaker, kill switch, automation host,
-  catch-up after sleep, local switches
-- [ ] Worktree manager (create, share per workflow run, remove, sweep orphans)
-- [ ] Sandbox for automated commands (decision §21.2; default on, behind a setting)
-- [ ] Waiting asks with macOS notifications
-- [ ] Native GitHub: PRs, required checks, merge pinned to a SHA
-- [ ] Usable when: review-on-commit posts once per commit, even after a restart; closing the
+  catch-up after sleep, local switches. Built and tested (`automation.rs`, the breaker, the
+  switches, the host, catch-up, the depth cap, budgets); skipping a commit its own bot made is
+  built on `draft/m5` (ADR 13). Left: `error_source` has no events until M7's Sentry source.
+- [ ] Worktree manager (create, share per workflow run, remove, sweep orphans). Built: a
+  snapshot per automated run, removed with it, swept after a week (`beneath.rs`); one per
+  workflow run, and its sweep, on `draft/m5`.
+- [x] Sandbox for automated commands (decision §21.2; on by default, `sandbox` in `bot.toml`;
+  `platform/sandbox.rs`, `walled/tests.rs`)
+- [x] Waiting asks with macOS notifications (`an_automated_run_reads_and_asks_for_the_rest`)
+- [x] Native GitHub: PRs, required checks, merge pinned to a SHA (`github/tests.rs`). Nothing
+  opens or merges a pull request yet: M5's build-feature does.
+- [x] Usable when: review-on-commit posts once per commit, even after a restart; closing the
   lid across a scheduled time gives exactly one catch-up run; a daemon that isn't the host
-  doesn't fire
+  doesn't fire (`review_on_commit_posts_once_for_each_commit_even_after_a_restart`,
+  `a_mac_that_slept_catches_up_once`,
+  `a_mac_that_isnt_the_host_starts_nothing_nor_what_is_old_once_it_is`). Two Forge homes on
+  one Mac both count as its host: see "Needs you".
 
 ## M5: Workflows and build-feature (spec §9.2, §9.3, Appendix B)
 
-- [ ] Workflow engine: bot, check and system steps, attempts, gates, outputs, resume at a step
-- [ ] build-feature: product-owner intake → spec in `knowledge/briefs/` → cards in Ready →
-  worktree → developer, qa, reviewer, wording check → PR with your merge; designer gate
+On `main`. Each part rests on an ADR accepted for 0.x, which may change.
+
+- [x] Which run moved a ref (ADR 13): forged lists the refs around every command line that can
+  move them (`run_moves`, migration 30); a commit or pull request event is caused by the run
+  that moved it, and that bot's own automations skip it. Not yet tested: the cap reached
+  through commits.
+- [ ] Workflow engine: bot, check and system steps, attempts, gates, outputs, resume at a step.
+  Built, each refusal toggled:
+  - workflow files (`config::load::workflows`) and migration 31; the engine
+    (`forged::workflows`, pure `Workflow::next`) goes on where a killed forged left it
+    (`a_workflow_killed_in_step_3_resumes_at_step_3`); a worktree and a branch `forge/<id>-<n>`
+    per run; forged commits each step's work (ADR 14, `workflow_commits.rs`);
+  - checks: `tests` in the sandbox (`workflow_checks.rs`), `glossary_lint` (ADR 18,
+    `wording_check.rs`), `regression_proof` (ADR 20, `regression_proofs.rs`);
+    `permission_fixtures` pauses and asks;
+  - system steps `open_pr`, `merge` and `revert` pause and ask: they push, which ADR 14 asks
+    Onur for;
+  - `workflow.*` and `forge workflow` (protocol 16, `workflow_control.rs`); a card in Ready
+    starts its workflow (`card_workflows.rs`); lead's cards in Ready (ADR 15,
+    `ready_cards.rs`; no bot has the rule until it's accepted); an automation starts a
+    workflow (ADR 16, `automation_workflows.rs`; none on `pull_request` may start one whose
+    check runs the pull request's code); the board's workflows in the TUI
+    (`board/workflows.rs`); gates (ADR 17, `gates.rs`); a workflow run's worktree is swept a
+    week after the run ends.
+  - Not yet: a Workflows tab or screen (under "Needs you"); where a card goes as its workflow
+    run opens a pull request or ends (§9.3 doesn't say; it stays put); an end-to-end test of
+    a `pull_request` automation's workflow; anything tripping a workflow automation's circuit
+    breaker; reviewer approving a gate, and "if the card needs design" (ADR 17).
+- [ ] build-feature: lead's intake → spec in `knowledge/briefs/` → cards in Ready → worktree →
+  developer, qa, reviewer, wording check → PR with your merge; designer gate
 - [ ] Usable when: "Customers want CSV export" becomes a spec and 3 cards; Ready produces a PR
   with tests while your checkout stays untouched; killing the daemon in step 3 resumes at step 3
+  - Shown short of the pull request with the fake model
+    (`build_feature_goes_from_a_card_in_ready_to_its_pull_request`); the brief as a proposal is
+    built (ADR 19, `propose_brief`, `brief_proposals.rs`). Left, each waiting on Onur: pushing
+    (ADR 14), lead's `ready_card` and `propose_brief` rules (ADR 15, ADR 19), the designer gate.
 
 ## M6: First launch, setup, templates, retro (spec §13, §6.3, §5.4)
 
-- [ ] First launch interview and bot suggestions from the `starter` template
-- [ ] domain-expert's glossary terms and ADRs as proposals (§8.1 "propose a glossary term",
-  its own permission; §5.4), shown as a diff and applied only when you accept them
-- [ ] Setup routines, one bot at a time, postponable
+On `main`.
+
+- [x] First launch interview and bot suggestions from the `starter` template (ADR 22):
+  `starter.suggest` reads your project only once you say yes, within bounds
+  (`forge_core::launch`); `starter.add`; the TUI's form in `#all` while a factory has no bots,
+  and `/starter` (`starting.rs`, `first_launch/tests.rs`). `forge factory init` writes no bots;
+  `--bots` adds them.
+- [x] The first factory made in the TUI, with your code linked to it, and `/link-project`
+  (`new_factory/tests.rs`, `calls/projects.rs`; a wrong folder is refused in words, 707fafa; the
+  spec's words are under "Needs you")
+- [x] domain-expert's glossary terms and ADRs as proposals, applied only when you accept them
+  (ADR 24; `propose_glossary_term`, `propose_adr`, `knowledge_proposals.rs`)
+- [x] Setup routines, one bot at a time, postponable (ADR 23; `/setup`, `forge setup`,
+  `scenarios/setups.rs`). No starter bot has a `[setup]` yet: domain-expert's, qa's and ops's
+  come with what their setups need.
 - [ ] Templates: `/install <url>` pinned to a commit, full preview, automations off, `forge.lock`
+  - Built (ADR 21): what a template may hold and `forge.lock` (`forge_core::template`); a
+    factory loads `templates/<name>/` with its automations off on every Mac until switched on
+    (`scenarios/templates.rs`); forged reads a template's commit over `https://`, or walled on
+    this Mac (`git/template.rs`); `template.preview|install|list` (`scenarios/installing.rs`),
+    `forge template`, `/install` in the TUI (`tui::install`) with `p` to narrow a bot's
+    permissions (`config::narrowing`); updating, file by file (ADR 26, `template.update`,
+    `scenarios/updating.rs`).
+  - Left: `/update` in the TUI (the CLI's only for now).
 - [ ] retro-bot retros and proposals that open the right form
+  - Built (ADR 25): a retro is an automation on a card coming into Done, answering in `#retro`
+    and given the card's story (`automations/story.rs`, `scenarios/retros.rs`).
+  - Left: the starter writing the retro automation (off at first), a finished workflow as a
+    trigger, and proposals: `/new-skill` and `/edit-bot` don't exist, retro-bot has no skills
+    to change, and what a numbered proposal is and what inviting the bots concerned asks are
+    open (ADR 25, under "Needs you").
 - [ ] Usable when: on a fresh repo, a new user goes from `forge` to a working team with a
   glossary in under 20 minutes; `/install` previews everything and lands uncommitted with
   automations off; a retro proposal opens the right form
 
 ## M7: heal-incident with your merge (spec §9.4)
+
+Started on `draft/m7`, whose copy of this file says what's built.
 
 - [ ] Sentry error source, incidents (INC-n), structured incident records
 - [ ] Regression proof check; PR with a human merge; wait for deploy; watch; revert proposal
@@ -455,9 +226,70 @@ are found in linear time. The last re-read had no blockers; what it and the othe
 
 - [ ] Chaos tests (kill at random step boundaries, no side effect twice) and migration tests
   from every released schema (§18)
+  - Built (`draft/m6`): seeded `kill -9`s of forged on the tool path
+    (`survives_kill.rs`'s `chaos::killed_at_seeded_points_no_call_runs_twice`) and the workflow
+    path (`workflow_chaos::a_workflow_killed_at_seeded_points_does_each_step_once`,
+    `a_check_a_kill_cut_off_runs_again_as_the_same_attempt`); ignored soaks (`chaos_soak`,
+    `workflow_chaos_soak`) run hundreds more seeds.
+  - Left: reaping a killed forged's commands (spec §14.1, under "Needs you");
+    `a_killed_forgeds_check_command_is_stopped_when_forged_starts` (ignored) passes once it's
+    built. Migration tests from every released schema: none is released yet. Once you say a build
+    is Forge, its schema's number never changes, and a database it wrote becomes a test's fixture.
 - [ ] Signed and notarized release; `forge upgrade` / `forge rollback` (§22.1)
+  - Until then `scripts/install.sh` installs, upgrades and goes back, tried from `main`'s build
+    (schema 27) to this one (37) and back (`docs/guide/installing.md`).
+- [x] Daily database copies, seven kept, and a log that stays small (§14.4) (0fb4666,
+  `a_factorys_database_is_copied_each_day_and_can_be_put_back`)
+- [ ] Events kept 180 days (§15): nothing deletes them yet, and none is that old
+- [x] Simpler pages (ADR 27, accepted 2026-12-19; spec §17.1, §17.2): every screen shows the
+  work in words and `v` the details; what you approve and what went wrong never fold; a
+  read-only Settings page (cards #38 to #44 and #46: 1a45a2b, d2b56fd, 0f43346, 3a3b1c4,
+  9f314dd, 666ec15, 9cc978c, e830096, 847ddb3)
 - [ ] Docs
+  - The README says what `draft/m6` has (be33502). A user guide in `docs/guide/` (card #48),
+    its examples checked (`crates/forge-core/tests/guide.rs`,
+    `every_forge_command_in_the_guide_parses`), was followed end to end on 2026-12-20.
+  - Left: whether these are the docs 1.0 needs (yours to say); a page for templates and
+    setups; the README again once M4 to M6 are merged; walking the TUI's keys, GitHub, MCP
+    sign-ins, the login item, the browser and a snapshot's restore as the guide says.
 - [ ] Every acceptance criterion in §20 checked, each with the test or demo that shows it
+  - Met (read on `draft/m6`, 2026-12-19): 3 (`reports_every_problem_at_once`), 6
+    (`an_ask_shows_in_place_with_its_five_answers`, `never_always_wins`), 7
+    (`every_part_of_a_chain_must_be_allowed`, `refuses_shell_features`), 10 (M2), 11 (M3).
+  - Partly, with what shows the met half:
+    - 1: the plist is tested and a killed forged resumes (`survives_kill.rs`); nobody has watched
+      launchd bring it back.
+    - 2: first launch and setups (`starting.rs`, `setups.rs`); no starter bot has a `[setup]`.
+    - 4: `@bot` then `⏎` (`a_mention_is_previewed_then_needs_a_second_enter`); a message without
+      a mention reaching the lead contradicts your 2026-12-15 call (under "Needs you").
+    - 5: every run has its authorization; a mention in backticks still asks (ADR 33).
+    - 8: a bot's file tools refuse the factory checkout (`refused_paths_change_nothing`) and its
+      own changes go through proposals and trust; a command you allow in an interactive run
+      isn't sandboxed, the accepted risk under "Needs you".
+    - 9: a cut-off call is reported, not repeated
+      (`a_call_cut_off_by_a_crash_is_reported_not_repeated`,
+      `survives_kill::chaos::killed_at_seeded_points_no_call_runs_twice`), and `forge run show`
+      names it (`show_names_each_step_whose_outcome_is_unknown`); the Runs screen's line
+      (`an_unknown_outcome_is_shown_among_steps_that_dont_fit`) is drawn only from a run built by
+      hand, and a command a kill cut goes on, as nothing reaps it.
+    - 12: `review_on_commit_posts_once_for_each_commit_even_after_a_restart`,
+      `a_mac_that_slept_catches_up_once`, `an_automation_that_keeps_failing_switches_itself_off`;
+      two Forge homes on one Mac both count as its host, and nothing trips a workflow
+      automation's breaker.
+    - 13: build-feature reaches its `pr` step; pushing waits on ADR 14.
+    - 15: a retro after Done (ADR 25); no finished-workflow trigger, no proposal forms.
+    - 16: `nothing_kept_at_runtime_is_written_in_the_factorys_folder`,
+      `a_clone_of_the_factory_runs_the_same_bots_channels_and_skills`,
+      `a_workflow_an_automation_starts_leaves_a_factory_in_its_project_as_committed`,
+      `redaction.rs`, `secrets.rs`; a `.env` value a bot writes can probe another (under "Needs
+      you").
+    - 17: `every_mode_fits_80_by_24_and_draws_no_color_when_color_is_off` draws every screen,
+      form, ask and the palette at 80×24, with color and under `NO_COLOR`;
+      `at_80_by_24_no_screen_hides_something_without_saying_so` lists what 24 rows still hide
+      unsaid; at 80 columns the footer drops keys (card #32).
+    - 18: forge-dev's bots ship cards, each read and gated; nothing has gone through
+      build-feature, and nothing can auto-merge yet.
+  - Not met: 14 (M7, M8).
 
 ## Nice to have, after 1.0
 
@@ -476,7 +308,6 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   - *To settle:* whether a plugin and a template are one thing, whether pages belong in it, and
     how far a plugin by a stranger may change what Forge does, since it must never loosen
     what bots may do.
-
 - **An insights page** (Onur, 2026-12-16): the tokens spent, and other metrics. The spec has a
   `usage.summary` call for it (§14) but no page. *To settle:* which numbers, and over what time
   (per bot, run, day).
@@ -486,12 +317,38 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 
 ## Follow-ups found along the way
 
-- A browser that closed wasn't known at once (2026-12-18): the CDP reader failed the waiting
-  calls before `listen` set `gone`, so a command could keep a dead browser and the next one
-  waited its whole tool time (10 minutes) for a reply. Seen as a flaky
-  `a_browser_that_ends_in_a_command_still_tells_what_it_reached` (its "to start again" line;
-  what the page reached was still reported, so taint was never lost). Fixed in b60ebd6.
-
+- **Forge changing hands** (found 2026-12-22, making it ready for daily use):
+  - `/update` in the TUI: its words are on `feat/update-form`, a work in progress; the CLI's
+    `forge template update` does it today.
+  - `forge status | head -1` ends with a "Broken pipe" panic: `println!` to a closed pipe.
+  - `synchronous=NORMAL`: a power cut can cost the last few commits, never the database.
+  - A factory added while forged runs gets its first daily copy within the hour.
+  - A command that ends by itself may leave a process running, if that holds none of its output
+    (`sh -c 'server > log &'`): nothing stops it later, and the spec doesn't say whether it should.
+- `forge project link` with a wrong folder prints the system's words, `No such file or directory (os
+  error 2)`: they're forged's (`rpc/projects.rs`, and a folder that can't be read there too).
+  `/link-project` says it in words since 707fafa, as it looks at the folder before it asks forged.
+- Flaky once, cause unknown: `browser::a_clean_answer_leaves_the_askers_browser_open`
+  (2026-12-20, card #57; then 1,078 passes) and forge-mcp's
+  `remote::talking::a_server_that_asks_without_end_is_hung_up_on` (gate 84). Since b43b061 a wait
+  that runs out lists the events that came instead, and since 4939e00 a call to Chrome ends at
+  its time and names the call that got no reply: read those if either fails again. Also once:
+  Chrome not starting within 30 s in `what_a_page_reached_is_in_the_result_that_could_carry_it`
+  under gate 27's load (3 of 3 alone; the last browser "flake" was a real bug), and
+  `browser::proxy::tests::only_a_socks5_connect_of_a_name_or_an_address_is_taken` waiting 5 s
+  for a hang-up on `main`, most likely the accept race ADR 34's lock closes. And card #77:
+  `sessions::a_session_token_reaches_its_own_tools_and_nothing_else` calls a tool just after
+  `run.completed`, before forged drops the session, and gets one of two "session has ended"
+  refusals worded differently (failed 3 in a row in run #110, then passed 3). Both refuse, so
+  nothing gets through; the test should wait for the session to be gone, or the two be one.
+- A proposal accepted and rejected at once (2026-12-19): writing a skill, a rule for the team or
+  a brief checks again, under the factory-file lock, that the approval still waits
+  (`factory_edit::pending`), so a reject that wins the lock leaves nothing written for an
+  accept already past `approval.resolve`'s own check. The tests that accept and reject at once
+  (`proposals.rs`, `brief_proposals.rs`) check that the file is as the winner says, but don't
+  reliably hit that window: taken out, the check isn't missed by them. For a brief it's now
+  tested deterministically (`factory_edit/tests.rs` calls `make_brief` on an answered
+  approval); `rewrite_skill` and the team's rules have no such test yet.
 - From the M3 re-reads (2026-12-18): a card for a line a secret runs across says why it can't
   run (`OnlyOnce`), and the server refuses `once`, but the TUI still shows the `once` key: give
   `Keep` a deny-only kind (proto, store, TUI); the resume note quotes a call's name and arguments
@@ -501,37 +358,51 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   while `all` hides it whole; an unreadable asked line can't be denied (INTERNAL before the
   deny); `refusing_rule` clears the rule it names only literally; the test that a line of many
   settings is read at once is timed (3 s).
-
 - From review 12 (the board): decide why a card can't start once, on the server, as a typed
   `CardInfo` field (the client works it out again in `forge/src/cards.rs`, and can't say "not
   linked"); the store could return a change's before and after instead of the caller reading
   `before`.
-
 - From custom channels and the palette: `/` opens the palette in a chat only (the Board and
-  Runs screens have their own keys); a terminal too short for the palette cuts its last rows,
-  the picked one included; a mention of a bot that isn't in the channel isn't marked on the
-  confirm line (it runs, reading only your message); there's no `forge channel create` for the
-  CLI; the board's §6.4 commands (`/new-card`, `/move`, `/assign`) aren't commands yet. From
-  its review (not blocking): `rpc/channels.rs` and `rpc/chat.rs` each turn a `ChannelToml`
-  into a `ChannelInfo`; `read_channels` and `check_channels` belong in `config/channels.rs`
-  (load.rs is 928 lines); `submit`'s `/` branch is reachable only around the palette (fold
-  it in, with a test that a command is never posted); `channel_made` asks for the channel
-  list that `channel.created` brings anyway; the ELOOP check copies `workspace.rs`'s; the new
-  `channels.toml` gets the default mode, not the old file's.
-
+  Runs screens have their own keys). From its review (not blocking): `submit`'s `/` branch is
+  reachable only around the palette (fold it in, with a test that a command is never posted);
+  the ELOOP check copies `workspace.rs`'s; the new `channels.toml` gets the default mode, not
+  the old file's.
+- Not toggled, or not tested end to end (HANDOFF §3.4 asks for each to be said):
+  - a comment's mentions: the write-side "only once written" check, a backstop behind the card
+    check in the same transaction (M2);
+  - a skill change: the write-side folder check, toggled only with the read's (M2);
+  - lead's cards in Ready (ADR 15): the write-side checks are backstops, as after your answer
+    the gate decides the call again and refuses first; a start that changed or can't happen
+    between that decision and the write isn't tested, and 6895bb1's message, which says every
+    refusal is toggled, overstates those two;
+  - an automation's workflow (ADR 16): a step's run ending doesn't start it again, untested end
+    to end;
+  - a check's commands sharing the plant list (`Sandbox::keeping`) isn't toggled alone: each
+    command's own list and the take-out after the last catch all but a plant landing between
+    two commands, which no scenario can time;
+  - `setups::added` from `starter.add`: no test reaches it while no starter bot has a `[setup]`;
+  - the workflow chaos test: leaving a step open when its run completed after that look's
+    commits were written guards a race inside one forged; turned off, the test still passes.
+- Where the code is newer than the spec's words: migration 31 names things as the code does,
+  not as Appendix A's line does (`workflow` for `workflow_id`, `config_snapshot` for
+  `config_hash`, `card` and `project` columns, a worktree's path, branch and base commit for
+  `worktree_id`, `budget_tokens` for `budget_json`, plus `round`, `channel` and `error`); a
+  `tests` check's "configured test commands" (§9.3) are the step's `commands`, as the spec
+  doesn't say where they live.
 - Status glyphs and tones in one place: `glyphs` returns a glyph and a tone, `Theme` maps
   tones to styles, the bot-row glyphs move there too (M0-verify review).
 - `FactorySummary` carries `state` and `problem`, one fact twice; fold the problem into the
   degraded state (M0-verify review).
 - `forge doctor` checks: small `ok`/`warn`/`fail` constructors instead of `check(.., status, ..)`
   (M0-verify review).
-- Reap stale command process groups at startup, matching pid and start time (spec §14.1).
+- Reap stale command process groups at startup, matching pid and start time (spec §14.1). Not
+  built, and it shows: after a SIGKILL every command forged started goes on (the chaos tests saw
+  a cut `add.sh` write after its run was done), and a cut-off check runs again beside its first
+  run (`workflow_chaos::a_killed_forgeds_check_command_is_stopped_when_forged_starts`, ignored
+  until this is built). The fix is in `runner.rs` and `platform/process.rs`: Onur reviews it.
 - Cost per run: a price table per provider and model to fill `cost_micros` (spec §7.6, §12).
-- Replay provider and `forge run replay <run>` (spec §12, §18).
 - Blob store for large outputs, with a tool to page through them; today the model sees the
   first and last 16 KB and the rest of a long read or command output isn't kept (spec §7.4).
-- Share one provider per name across runs so the rate-limit gate is shared (spec §12).
-- A macOS notification when an automated run starts waiting on you (spec §8.4, M4).
 - Git reads and writes inside the project without the file permissions: the files git opens
   itself (`commit -F`, `apply`, `init <dir>`, a repository's folder) are checked on disk, but
   a checkout or a merge writes any tracked file (spec §8.6). Git run through a wrapper
@@ -544,12 +415,11 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 - Redaction reads the `.env` files at the top of the project only; a nested `config/.env`
   isn't redacted unless its values match a known key shape (spec §16.2).
 - The fake provider's echo quotes the whole transcript line, `you: …`, in its reply.
-- From the M1 reviews, structure: `runs/agent.rs` (900 lines) should move the permission gate
-  to `runs/gate.rs`; `rpc/methods.rs` and `tui/view.rs` should be split (ask cards to
-  `view/card.rs`); `asks::answered()` returns a tuple that wants a struct; one card model in
-  the client instead of one per ask kind; a `KeyGate` type for the card's settle time; the
-  file memory as an enum; the scenario helpers `read`, `trust_ask`, `FACTORY_RELOAD` and
-  `APPROVAL_LIST` calls are repeated across files, and so are a few small helpers in forged.
+- From the M1 reviews, structure: `rpc/methods.rs` should be split; `asks::answered()` returns a
+  tuple that wants a struct; one card model in the client instead of one per ask kind; a
+  `KeyGate` type for the card's settle time; the file memory as an enum; the scenario helpers
+  `read`, `trust_ask`, `FACTORY_RELOAD` and `APPROVAL_LIST` calls are repeated across files, and
+  so are a few small helpers in forged.
 - From the M1 reviews, types: wire answers should be typed per ask kind instead of
   `GrantScope` doubling as yes/no; `author_kind`, message trust and "bot" are strings on the
   wire; `MessageInfo.visibility` has a default; some wire structs lack
@@ -576,6 +446,16 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 - Redaction covers tool results, asks, notices and decision records. The model's own words
   (its replies, the arguments of its calls, step summaries) aren't redacted: it only sees
   redacted inputs, but could still repeat a secret you typed in chat (spec §16.2).
+- After a kill, forged can resume a run's Claude Code session while the `claude` the killed
+  forged started is still going (it ends once it sees its bridge gone): the chaos soak saw two
+  fake `claude`s save one session at once. Real Claude Code appends to the session's transcript;
+  whether a late write from the old process can spoil the resumed one isn't known. Keeping each
+  session's `claude` pid and waiting for it to end before resuming would rule it out.
+- Redaction's work is the number of values times the text, so a `.env` of thousands of values
+  is slow. How a command line is shown (`command::shown`, `Redactor::across`) hides whole words
+  by every value, found ones too, so a line holding a secret the bot didn't type (one you edited
+  in at an ask) isn't covered by the guarantee that what's shown is the same whatever a bot
+  guessed. A found value can still probe another (under "Needs you").
 - A snapshot's ref is saved before the command runs but its row only when the step finishes;
   after a crash in between, the ref is in the repo but `forge git snapshots` doesn't list it.
 - Factory-file trust (`trust::Commits::of`) treats the last commit as trusted again once the
@@ -621,15 +501,13 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   disarms are read once per command line. Test helpers are duplicated between `held.rs` and
   `survives_kill.rs`, and the fake `claude`'s `FORGE_FAKE_*` switches keep growing.
 - Claude Code sessions (ADR 0006): each held ask keeps an idle `claude` process, with no cap;
-  many at once could be stopped and resumed instead (the fallback path exists). A run whose
-  `claude` never started is resumed with `--resume`, which then fails; resume only once a
-  session started. `waiting: provider` is lost on a restart (the run is interrupted, for you
-  to resume); it could go on by itself. An answer handed to a held session that dies before
-  taking it goes on in a new session (`Ended::Again`), untested because it's a race; an
-  answer in the microseconds before `close()` asks the same budget question again. A session
-  that dies while a call runs fails the run, where it could be interrupted and resumed.
-  `forge run replay` and a replay of recorded runs through the fake `claude` aren't built yet
-  (spec §18).
+  many at once could be stopped and resumed instead (the fallback path exists). `waiting:
+  provider` is lost on a restart (the run is interrupted, for you to resume); it could go on by
+  itself. An answer handed to a held session that dies before taking it goes on in a new session
+  (`Ended::Again`), untested because it's a race; an answer in the microseconds before `close()`
+  asks the same budget question again. A session that dies while a call runs fails the run,
+  where it could be interrupted and resumed. `forge run replay` and a replay of recorded runs
+  through the fake `claude` aren't built yet (spec §18).
 - From the fourth M1 review, sessions: answers reach a run two ways (the `Answers` states with
   `deliver`, and `go_on` with `Ended::Again`); one inbox per run (spec §14.1) and one function
   that gives results either as replies or in the resume note would replace both. `Held` and
@@ -645,7 +523,6 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   side calls isn't counted; reconcile with the `result` event. `sessions/<run>/` is never
   removed, and each run makes a project under `~/.claude/projects/`. A `kill -9` right after
   the `result` event can cut Claude Code's last transcript writes.
-
 - From the seventh M1 review (the state backstop): every git write
   pays two `git log -g` reads of every branch's reflog: about 185–250 ms per write in a small
   repository against about 50 ms before, and 2.1 s with 3000 branches; read only reflogs that
@@ -663,16 +540,8 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 - The TUI against the design canvas (`scripts/tui_shots.sh`): what still differs needs data
   the daemon doesn't send: a command's exit code on its tool line (`tool.called` has only a
   status), the bot's model in a bot chat's title (`BotInfo`), the run's request and "what
-  changed since" in the run detail (`RunDetail`), message context like `· to product-owner`,
+  changed since" in the run detail (`RunDetail`), message context like `· to lead`,
   and verbs for tools besides run, read, write and delete.
-- From dogfooding (forge-dev's board, cards #2–#6, in `/Users/onur/git/forge-dogfood`): bots
-  have no search tool, so every grep asks you (8 times in one run); no edit tool, so a bot
-  rewrites whole files and twice truncated one; budgets count cached input, so a 400k run
-  budget lasts about 15 tool calls (card #1's run reached 1.6M with 18k tokens of output; see
-  "Needs you"); an answer can't allow a pattern of commands. (`forge factory init` pointing to
-  `forge chat` is fixed in 384b807.) Also: plain reads (`ls`, `pwd`, `readlink`) ask (see "Needs you"). (A card
-  line's empty field, `developer · · run #1`, is fixed in 0301892, and a card list that long
-  titles pushed out of line in 7f3ea68.) The full log is `DOGFOOD-LOG.md` there.
 - From the eighth M1 review (not blocking): `Pending::lost` holds the rename exemption inline
   (75 lines; extract `renamed`), and the backstop corpus checks renames with a copy of the
   production rule; `scenarios/review7.rs` copies three helpers, is named after a review
@@ -686,34 +555,15 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   row's first span is its indent; three `place` functions mean different things. Still read
   by key or from prose after the fixes: the CLI's run events (`cmd/chat.rs`, could use
   `RunChanged`), a shell message's exit code (`view/chat.rs::shell`), a card's activity in
-  words (display only, like the log). (`tui/app.rs` is split: its tests are in
-  `tui/app/tests.rs`, fb8aaab.)
-- Streamed replies (review 10 of 03d78ca/05b01f5 found the text matching unfixable): pieces and
-  stored messages carry a reply number (e4c2155–5e38c11), and a reply whose start or middle
-  didn't stream is printed whole (06ea609). Review 11 (of fb8aaab..2788050) found one blocker,
-  a piece that arrives after its run stopped reopening its stream, fixed in 8ceb6ba; its
-  suggestions are in be904ec. Left: with a daemon from before reply numbers a reply's late
-  pieces show again; each piece cleans the whole reply so far again (a resumable `clean` would
-  fix it); a piece's trailing whitespace shows only with the next piece; `session_ended()` in
-  `runs/session.rs` has no test that fails without it; the rule for which events touch
-  replies is checked in both `tui/app.rs` and `render.rs`.
-- From the newcomer trial (`/Users/onur/git/forge-dogfood/newcomer/LOG.md`; real Claude Code,
-  someone who has never seen a software factory asks for a bakery website): they got a working
-  page in 11 runs and 87k tokens, but only with three rescues from outside what Forge showed.
-  Fixed: `project link` took the factory's own folder as the project, so every file tool
-  refused (6e1f278); a bot with no project didn't know it had no tools and didn't know its
-  teammates, so the developer pasted a whole website into chat and product-owner promised
-  that "the builders" would get in touch (e13becc); `factory init` didn't say what a factory
-  is or what comes next (384b807); `forge say` hid permission asks, since it stopped at
-  `run.waiting`, just before forged stores the ask's notice (2788050); with no factory the TUI
-  repeated an error five times and said "forged down" (26ba9a4); `factory init .` in a folder
-  of code locked bots out of it (04d8cb6). A second trial from an empty home
-  (`newcomer2/LOG.md`) went from first launch to a reviewed working site with no rescues in 5
-  runs and 85k tokens; `approval resolve` now prints the run it lets go on (79c17e3). Open: a
-  command ask can be a one-liner a newcomer can't judge (only its reason helps); product-owner
-  can only write a brief in chat until M5 gives it the board; plain reads (`ls`, `pwd`) and the
-  first `list_files` each ask.
-
+  words (display only, like the log).
+- Streamed replies, left from reviews 10 and 11: with a daemon from before reply numbers a
+  reply's late pieces show again; each piece cleans the whole reply so far again (a resumable
+  `clean` would fix it); a piece's trailing whitespace shows only with the next piece;
+  `session_ended()` in `runs/session.rs` has no test that fails without it; the rule for which
+  events touch replies is checked in both `tui/app.rs` and `render.rs`.
+- From the newcomer trials (`/Users/onur/git/forge-dogfood/newcomer/LOG.md`, `newcomer2/LOG.md`;
+  real Claude Code): a command ask can be a one-liner a newcomer can't judge (only its reason
+  helps), and the first `list_files` asks.
 - From the M2 review (thermo-nuclear, four reviewers, of 80603a1..244afff). Its blockers and
   the structural findings it held as blockers are fixed (f5f5889..bd1d1e9). Left, as structure
   rather than behavior, each in code a later milestone changes anyway:
@@ -769,15 +619,7 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     - `notes::leave` and `questions::checked` repeat the same recipient checks.
     - `card.created` doesn't carry `tainted`.
   - Nits: the reserved-handle rule lives in `rpc/me.rs`, plus small ones in each report.
-
 - From the M3 review (not blocking):
-  - S8 (open, see the M3 section): a tainted run's ask for a command given secrets names the
-    grants read when its drive started. A grant added while the ask waits, then a restart,
-    then your "once" may give a secret the ask didn't name: the reviewer traced it through
-    `prepare` (runs.rs) and the `(Ask, Approved)` arm (runs/agent/gate.rs), and
-    `asks::an_ask_outlives_a_restart_and_a_cancel_closes_it` shows an answer after a restart
-    runs the call. Settle it with a scenario; if it gives the secret, close the ask and ask
-    again when the names re-derived aren't among the ones it showed.
   - A secret could be refused names Forge or the shell set: `PATH`, `HOME`, `USER`,
     `LOGNAME`, `LANG`, `TMPDIR`, as `CI` and `GIT_*` are.
   - What an MCP server writes to stderr is logged and told as it is; redact it first.
@@ -823,8 +665,552 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 - From secrets (M3): spec §16.2 lets you grant a secret on the Secrets page as well as in
   `bot.toml`; the page only says how to grant one in `bot.toml` so far. Granting there would
   be a change to the bot's `bot.toml` through `factory_edit`, as a team grant is.
+- From the M4 sandbox fix: in `.git` a sandboxed command writes only what git writes as it
+  works (`GITS_OWN` in `platform/sandbox.rs`). What it leaves out fails closed: `git bisect`
+  (`BISECT_*` files), sparse checkout (`info/sparse-checkout`), submodules (`modules/`) and
+  `git worktree add` (`worktrees/`). Add each only once it's known to name no setting, hook
+  or other repository.
+- From the M4 re-reads (2026-12-18), not fixed yet: your own config pointing into a project
+  (`core.hooksPath=.husky/_`, an include) lets a sandboxed bot edit it; a file named `HEAD`
+  anywhere in a run's folder is refused (fails closed), and so is any repository a command makes
+  in it (`git init`, a clone, a test suite's fixture repos), which should be said where a bot is
+  told it runs in the sandbox; a stale `packed-refs.new` a bot leaves makes your `git pack-refs`
+  fail; the sandbox test of a hard link doesn't say which step was refused; a dev home that
+  connected GitHub on a draft before f83ed61 may still hold `<factory>/github`.
+- From the fourth M4 re-read (2026-12-18), not fixed: the before list is a text file split on
+  newlines (a name with one can add a line); `Plants::before` scans on the async runtime; the
+  quarantine folder is made with default permissions, not `create_private_dir`; `/git restore`
+  (rpc/git.rs) runs git in the run's folder with no check first; a copy (`cp -c`) of a file
+  with `uchg` keeps the flag, which stops the folder (only the bot's own).
+- ADR 11 (Forge's own git runs walled; the plant scan is best-effort for yours), open: forged's
+  git at a project's own path isn't walled; a `*_AUTOSTASH` a bot writes in `.git` makes a
+  restore's checkout store that stash entry; after `brew upgrade git` walled git fails until
+  forged restarts. The code-quality review's must-fixes: the git rules built twice
+  (`Sandbox::keep_git`, `walled::keep_git`), the wall carried as text in the env (a caller that
+  forgets it runs unwalled), four checks of what git reads as a repository (they differ only in
+  characters APFS doesn't ignore: `.g\u200cit` is no `.git` to it or to git), and the plant scan
+  on the async runtime. Known limits, each failing closed: a tracked file named `head` (any
+  case) stops a restore partway, as it stops a sandboxed bot; a repository in the `reftable`
+  format gets no snapshot or restore; a worktree whose folder something else deleted, or whose
+  project is itself a linked worktree, leaves its record in `.git/worktrees`. Not tested: a
+  project outside the temporary folders. Hardening left, each closing one of the three ways
+  past the scan: bots' commands as a macOS user of their own, so forged stops every process of a
+  run before it scans and when the run ends; refusing sandboxed runs where the folder holds a
+  `HEAD` outside `.git`; moving out new links that lead outside the folder, dangling ones too.
+- **A test's fake `git` refused, the real one runs** (`github::fetch` tests): a fake `git` in a
+  folder under `target/` is refused when the checkout itself is in a temporary folder
+  (`git::absolute_path`), and the tests then run the real `git`, which fetches from github.com
+  with the test's made-up token, and fail. Found running the gate in a worktree under
+  `/private/tmp`. The tests should refuse to go on when the fake isn't the `git` that runs.
+- From the M4 review (2026-12-19, four reviewers on `draft/m4-3`), not fixed. Left, from before
+  this branch: `(deny file-write-flags file-write-acl)` doesn't stop `setattrlist` setting an
+  ACL (`ATTR_CMN_EXTENDED_SECURITY`) on a folder a command may write: a deny ACL there leaves
+  the scan unable to read it (it stops the folder, failing closed) and the worktree unremovable,
+  as `to_empty` fixes the mode, not ACLs. Clear ACLs where `to_empty` fixes the mode, and say so
+  in `planted.rs`'s header, which claims no command can set one. By the same premise,
+  `setattrlist` with `ATTR_CMN_FLAGS` likely sets `uchg` past `(deny file-write-flags …)` (not
+  tried): an immutable planted file fails its removal and its move out (closed, but it stalls
+  the clean-up); clear flags with the ACLs. Nits left from all four: a test of `beneath` claims
+  a link's own mode is changed without following it, which only a race reaches; the long-log
+  notifier test shows catching up in one look, not that only asks are read; the launchd,
+  wall-network and long-log tests wait a fixed time.
+  - *The ask still offers "always on this Mac"* to an automated run (it's refused when given):
+    a `Keep` that leaves one answer out is a protocol change.
+  - *Engine:* both daily budgets count only tokens spent, so many events at once start many runs
+    (count what runs under way may still use); a `run_finished` automation on its own bot can
+    never fire but loads; a look that ends during a drain may start runs; an automated run at
+    depth 3 can't ask a question, which it isn't told.
+    Code: `Look` is both a look's findings and the context for starting runs; event keys are
+    strings parsed back for display, event kinds and fields read by string; the engine and the
+    notifier each consume the log their own way.
+  - *GitHub:* an answer over 8 MiB (pages of 100 pull requests with long bodies) fails every
+    look of that repository for good; its looks run inside the automations' tick, and a rate
+    limit's wait (`GithubError::Limited`) isn't kept to; a refused fetch (`http.postBuffer` in
+    the project's config counts, as any `http.*`) still starts a run that fails, and five trip
+    the breaker (holding the event needs a new outcome); two projects tied to one repository
+    share its cursor, so the second sees no event; a reopen at the same commit has the opening's
+    key; disconnecting keeps the cursor. Code: GitHub's HTTP client comes from `forge_mcp`;
+    `events()` belongs beside `happened` in forge-core; states are strings; three shapes of one
+    cursor; `GithubConfig::default()` can't look; `checks` reads only the first page (open,
+    checks, merge are M5's, used only by tests now).
+  - *Sandbox:* the drain after a line's last command may SIGKILL a process group whose id was
+    reused (keep each leader unreaped until the drain ends); the scan runs twice per command;
+    `Plants::before`/`Sandbox.made` take a mode boolean where `Workspace` has a kind;
+    `walled::programs` runs `git --exec-path` unwalled on the async runtime once, and checks
+    PATH folders, not git's real path; `Sandbox::plants()` makes a list silently when
+    `keeping` wasn't called; `planted::quarantine` repeats `beneath`.
+  - *TUI:* the switch state and a fired run's status are words in colour, no glyph; `/automate`'s
+    completion reloads only with the tab open;
+    `forge::automations::{near, day}` repeat `view/text.rs`; the switch notes are written twice
+    (`cmd/automations.rs`, `tui/calls.rs`); `keys/runs.rs` steps back by `step(2)`, true of
+    three tabs only; `MIN_PROTOCOL_VERSION` went to 15 for additions alone.
+- The plant scan reads the whole run folder after each pipeline, `node_modules` and `target`
+  included: on a large worktree that is a cost per command, unmeasured. The quarantine folder
+  in Forge's data is never emptied. A folder stopped for a plant is unlocked only by deleting the
+  file Forge names; no command or TUI page says it yet. Seatbelt matched `.git` names in any case
+  on this Mac even without the rules' own case classes, so the tests don't show those are needed.
 
 ## Needs you
+
+- **Is Forge "ready"? What only you can do or decide** (your goal of 2026-12-22). The judge you
+  asked for, a Fable agent, measures it against "0.x, ready for your daily use": built from source,
+  forged as your login item, bots in the real Claude Code. Version 1.0 as the spec has it (M7, M8, a
+  signed release) is far off. **Its verdict on `candidate/0.1`: ready except for your items.** One is
+  left, and it stands in the way:
+  - **Try the installed Forge once** (about 20 minutes). Tests and trials here never touched your
+     login item, Keychain or data, so nobody has seen these work: `scripts/install.sh` with the login
+     item (tried only without it, from `main`'s build to this one and back); `kill -9` forged and see
+     launchd bring it back; log out and in; `forge daemon stop`, then `forge`; a secret set and
+     deleted, looked up in Keychain Access; the script again after a change, to see whether macOS
+     asks about the Keychain; `scripts/install.sh --back`; a notification of an ask; one real run.
+
+  On 2026-12-22 you said yes to accepting `candidate/0.1` as Forge, its changes to the code that
+  limits bots included, and to merging it into your local `main`; before that, to merging
+  `feat/budgets-skip-cached` (budgets don't count what a run reads again from the cache) and
+  `fix/inherited-descriptors` (forged closes what it's handed when it starts). So **what's below "for
+  your review" or "accept, or say what to change" and is built no longer waits**: ADRs 10, 12 to 26
+  and 33 to 35 are "accepted for 0.x, may change". The entries stay for the questions in them, and
+  say what to look at if you want one changed. What isn't built, and words for the spec, still wait
+  for you.
+- **A stopped command's leftovers are killed, for your review** (`7cf3a69`; the command runner). A
+  command that was cancelled or ran out of time could leave a process running, if the command
+  itself ended at SIGTERM and what it had started ignored it and held no output. Forge now waits
+  until nobody runs in the command's groups, and kills whoever does after five seconds. The judge's
+  note: were a group's id given to another program within the 20 ms between two looks, that one
+  would be killed; ids would have to run round once in that time. Card #84's
+  flaky test was this wait missing. The other flaky test (card #77, `f9e5c5b`) checks that a session's
+  token is refused once its run has ended. It waits now until the session is closed, and takes
+  either of the two refusals until then; anything but a refusal still fails it.
+- **A run whose Claude Code says nothing waits, built from card #81, for your review** (`a3881fa`
+  and the commit after it; it changes how a session starts, `runs/claude.rs`, and the protocol,
+  17). After a minute without a word the run is `waiting: start`, you're told in its channel and by
+  macOS, and it goes on by itself. The time until the first word isn't counted. Words for the spec,
+  after `waiting: provider` in §7.2: "`waiting: start` is a Claude Code that was started and says
+  nothing, as when macOS asks you about it after an update: you're told, and the run goes on by
+  itself once it starts. The time until a session's first word doesn't count towards the run's
+  limit." And in §17.2, among what Waiting lists: "a run whose Claude Code doesn't start".
+- **`forge` says when another build of forged runs, for your review** (`70b8596`; it adds an
+  optional `program` to `daemon.status`: the path, size and time of the file forged was started
+  from). `forge status`, `forge doctor` and the footer (`! another build of Forge runs`) say so until
+  forged is restarted.
+- **A mention's message stands once, built on card #68, for your review** (`3c492dd`, `3d49cb4`,
+  `32c6df5`; it changes the protocol, 18: a mention's ask may say where its words stand, and 17 is
+  still spoken both ways). Its words for the spec, developer's and designer's (say yes or reword):
+  §6.2, after "nothing starts.": "Its card says who mentioned you, where, and how to answer; the
+  message stands once, in its channel as the bot wrote it and in Waiting above the card, and `o`
+  brings it into view, or opens the card it was written on." §17.2: "`o` opens the channel it arose
+  in, at the message for a mention", and "mention" among the kinds. §17.3: "open linked run, file or
+  message".
+- **ADR 35: a channel for a piece of work, and one bot on several cards** (your request of
+  2026-12-21; accept, change or refuse). Lead proposes the channel and you open it with a key; its
+  cards talk there; progress stands at its top; Forge and lead post short updates. A bot works on
+  several cards at once, each in its own worktree, and you still see one bot. Three points to settle
+  are at its end.
+
+- **The spec's words for the new look of the TUI** (you asked for the polish on 2026-12-21; built
+  on `draft/m6`, the spec not changed yet). Say yes, or what to change:
+  - §17.1, "one accent color, green and coral for status and diffs only" → add "a bot's Markdown and
+    code have cool colors of their own, none near those".
+  - §17.1, "(a bot's spark, `#`, `›`)" → "(a bot's spark, `#`, `›`, your `▌`)".
+  - §17.4, "your messages are headed "you" in the accent and nothing beside them" → "your messages
+    are headed "you" in the accent, with a bar in the accent down their side; a bot's have a faint
+    bar, and nothing else has either there (`▌` and `│` without color)".
+  - §17.1, "You can drag the line between the sidebar and the chat" → "the sidebar's edge": space
+    is between them, not a line; every line down a screen is solid, as you asked.
+  - §17.1, new: "A gray background is only behind what needs you: what's picked, an ask, and a list
+    or a box open over the page", as you asked.
+  - §17.2, "Each card is two lines" → "Each card is its title, over two lines when it's long, and a
+    line for its bot and state".
+  - §17.1, "and as `● on` before how to send" → "then as `● Forge is on`, and as `● on` before how to
+    send". While it isn't on, the footer says "○ starting Forge…" or "× Forge stopped · starting it
+    again…".
+  - Waiting's group of runs that stopped halfway is named "interrupted", and a new factory opens with
+    "Welcome to Forge".
+  - §17.4, after "the message's text starts under the name", add "Messages one bot writes in one run,
+    with nothing between them, stand under one name until 5 minutes have passed; with details on,
+    each has its own."
+  - §17.3, "a question, permission ask or approval takes the keys until answered or dismissed" → add
+    "`↑`/`↓` pick one of its answers (`tab` in Waiting, whose arrows move its list) and `⏎` gives the
+    one picked; none is picked at first; each answer's own key works as before".
+  - §17.3, "letters type text; only `⏎`, `esc`, `^` combinations act" → "letters type text where the
+    cursor is; the arrows, `home`/`end` and `alt` with an arrow move it; `alt+⏎`, or `\` then `⏎`,
+    starts a new line in a message; `↑` with nothing written brings back the message you sent here
+    before". A message may then have several lines, and a paste into one keeps its lines.
+  - §17.3's **The mouse**, now three things and "No click answers an ask, runs a command or starts a
+    bot", → "Everything but copying has a key too. The wheel scrolls the text it's over, and moves
+    through the list it's over as `↑`/`↓` do, never out of it. A click goes to a screen or tab, a
+    channel, a bot, a line of a list, a card (again to open it) or a place in what you're writing.
+    Dragging over text copies it, within the part of the screen it starts in; dragging the sidebar's
+    edge resizes it. No click answers an ask, runs a command, changes a setting or starts a bot.
+    `/mouse` gives the mouse back to the terminal until you run it again."
+  - §17.3, after the table: "What can't be undone asks first, in a box over the page: what goes, what
+    stays, `y` for yes and any other key for no. `⏎`, a paste and the mouse never say yes." You asked
+    for it on 2026-12-21. `/remove-channel` and discarding a run (`d`, `/discard`: it deletes the
+    worktree the run had, with changes it hadn't committed) ask now, and deleting a memory or a secret's
+    value and disconnecting a server ask in the same box (5c88bda); they asked on their own line before.
+  - §6.4, after "it never guesses a run": "A command sent without words it needs opens its form over the
+    page, with what you typed filled in: a field for each word that's yours, a list to pick from for
+    each the command offers. `⏎` acts on the line you're on: it leaves a field, picks or ticks a
+    choice, and on the last line, which says what it will do, sends; held down, it stops there. `tab`
+    goes to the next part, `esc` closes. A refusal is said in the form, which keeps what you wrote. No
+    form opens that nothing could come of: the chat says why. Typed in full, a command runs without
+    one." You asked for it for `/new-channel` on 2026-12-21; the others that need words have it too,
+    and all look as designer sketched them for card #79.
+  - §17.3, "The TUI has four focus states" → "five", the fifth: "**a box over the page** (a warning or
+    a command's form has every key but `^q`, and an ask that comes meanwhile waits behind it)". `^c`
+    doesn't stop a run while one is open; `esc` closes it first.
+  - §17.3, on lists, after "letters act on what is selected" → add "(a letter held with `^` or `alt`
+    isn't one)". `^d` in Waiting discarded a run before.
+  - §17.3, new: "Scrolled up, the chat says `↓ newer messages` on the rule above the composer; a click
+    on it goes to the newest, and so does `end` while nothing is written."
+  - §13.1, before "Forge opens straight into `#all`" → "With no factory yet, Forge asks which code
+    the bots work on and where the factory goes, and makes it: the Git checkout you started it in
+    and `~/factories/<its name>` are filled in. It opens no folder that holds a factory already; it
+    names the command that does."
+  - §6.4's **forge** commands → add `/link-project <folder>`: it links your code to the factory under
+    its folder's name, and refuses a name that's another folder's already.
+  - From designer's sketch (card #78), not built, yours to choose: lines of at most 80 columns
+    instead of 100 (code and tables keep 100), a fainter `│` before a bot's words, and a `tainted`
+    mark on the messages a bot wrote after reading outside content (this one changes `forge-proto`).
+
+- **What you asked for on the call, 2026-12-20** (the pages; accept, change or refuse each ADR on
+  its own). The call was written down by speech recognition, so check that each says what you
+  meant. Nothing below is built or in the spec until you say so.
+  - **ADR 28, the client only:** text drawn as Markdown in the chat, cards and files; `o` opens
+    a file in your own app; search on the board and a label picker. *Recommended:* yes; the
+    bots can build it from cards as soon as you say so. The chat's messages are
+    done already (cards #51 to #54, as you asked on 2026-12-20).
+  - **ADR 29, the board is the bots':** you ask a bot for changes, and archive. It turns around
+    §10.1 (only you move cards) and touches §7.5 (moving a card to Ready is your OK to start a
+    run), so it keeps starting work yours. *Recommended:* yes, with Done staying yours at first.
+  - **ADR 30, files:** what a file is for and which bots are given it, and a folder in
+    `knowledge/` as a group of its own. It needs a `forge-proto` change. *Recommended:* yes,
+    with the folder alone deciding the group.
+    A project's `PRODUCT.md` and `DESIGN.md` listed there too, skills on the bot's own page: you
+    agreed to that split on 2026-12-20, so only the rest of the ADR is still to say yes to.
+  - **ADR 31, automations:** in the header in place of runs; shown on their channel; one switch
+    that makes an automation wait for your OK. A bot as the one who approves is left out, since
+    §7.5 says bots never can, and so is email, which the spec has in 1.1. *Recommended:* the
+    header now, the rest after M6 is merged.
+  - *Not in an ADR:* the page for tokens and metrics stays under "Nice to have, after 1.0".
+
+- **ADR 34: no program gets a connection that isn't its own: built, for your review**
+  (`28e129e` on `draft/m6`, one commit to revert whole; it changes the command runner, `server.rs`,
+  `runs/claude.rs`, git's start and the MCP client). A program a bot starts could, rarely,
+  inherit a connection Forge was just accepting: from yours it could read what you send, a secret
+  you set included, and answer in Forge's place. You said yes to building it on 2026-12-20; the
+  ADR stays proposed until you've read the change. Beyond the ADR as first written, the lock
+  covers the command runner's pipes, listeners and the browser proxy's connections too. Left:
+  the HTTP client's connections, over TLS.
+
+- **A descriptor forged is given when it starts reaches every program it starts** (found
+  2026-12-20 in the dogfood; **fixed** in 8e0644e, merged with your yes on 2026-12-22). ADR 34's lock covers what forged
+  opens, not what it inherits. `forge` starts forged (`spawn_detached` in
+  `crates/forge/src/launch.rs`) with every descriptor the client holds that isn't close-on-exec,
+  and nothing in forged closes or marks them, so each command a bot runs gets them too. In the
+  dogfood the TUI, running in the Claude app's terminal, started forged again after a restart;
+  that terminal's shell holds a pipe as fd 11, so every bot command had it, and forged's
+  `descriptors` test failed inside run #103 (all 800 programs saw `/dev/fd/11`). It passes in
+  `check.sh`. A forged that launchd starts as a login item most likely gets none, so this is a
+  forged that `forge` starts: with `FORGE_NO_LAUNCHD`, or the next `forge` after
+  `forge daemon stop`. The fix changes how forged starts and so what bots' commands get
+  (§22.2): forged closes every descriptor above 2 before it opens anything, however it was
+  started. A test starts it with a pipe too many and sees that nobody holds it afterwards; tried
+  with the real `forge` as well, which left a file open to forged before and doesn't now.
+
+- **Settings, redesigned on card #73 and built on card #71** (spec §17; say yes or reword).
+  You asked for `⏎` in place of `space`, a page you can understand, and one layout. Designer's
+  sketch: `⏎` acts on every row you can pick and the footer says what it does (`space` and `s`
+  still work); a row Settings can't change (a project, the factory's files, a server that needs
+  nothing) can't be picked, and its section says where it's changed; every section opens with
+  one plain sentence; one left edge and one value column; the sidebar's width is set with `⏎`
+  and `←`/`→`. Proposed spec words:
+  - §17.2, settings: "…each with where to change it: projects and which is the default,
+    automations on this Mac, MCP servers and secrets. `⏎` acts on the selected line and the
+    footer says how; a line Settings can't change can't be selected, and its part says where
+    it's changed."
+  - §17.1: after "You can drag the line between the sidebar and the chat with the mouse", add
+    "or set it on Settings with `⏎` and `←`/`→`".
+  - §17.3's table: "toggle, pin, pause | `space` (`⏎` on Settings)".
+  - §17.2 too (developer's, from building it): "where rows no line stands on would be skipped,
+    ↑/↓ scroll by a screen less 2 rows, and nothing acts on a line scrolled out of view."
+  Built on card #71 (a69456d, 1b723da; designer checked it: "looks right"). One more for you: the 80×24
+  test's list of what a screen hides unsaid gained an entry: while the sidebar's width is
+  changed, the rest of the page stays out of view until `⏎` or `esc`, as when you type a
+  secret's value. Left out, each a card of its own if you want it: showing `forge.toml` or a bot's `bot.toml`
+  in Forge (card #72, needs a new forged request). Changing the default project
+  (you said yes) is card #74, below.
+
+- **The default project, built on card #74, for your review** (`68f8419`, with `30862d4` and
+  `e5f03d3`, on `draft/m6`; it changes `forge-proto`, so it isn't merged on its own). You said yes
+  to it on card #73. `⏎` on another project in Settings, or `forge project default <id>`, makes it
+  the default on this Mac: a new request, `project.default`, writes it to `local.toml` as linking
+  does. Refused, each saying why: a project that isn't linked here, a name that isn't valid, and a
+  bot's session. A forged from before refuses it, and the CLI and Settings say to restart it. Runs
+  already started and cards already made keep their project. Checks: `check.sh` on `e5f03d3`, 2183
+  tests, 0 failed; each of its 8 refusals and guards, switched off, fails a test; designer: "looks
+  right; nothing to change". The spec's words are for you to accept or reword (developer's, in ask
+  313; designer would accept them):
+  - §17.2, settings: "projects, automations on this Mac (`space` switches one)" → "projects and
+    which is the default on this Mac (`⏎` on another makes it the default; runs already started and
+    cards already made keep their project), automations on this Mac (`⏎` switches one)", and "read
+    only" goes. This is the sentence card #73's words above change too, so take one of the two.
+  - §4 and §14.4, `local.toml`'s lists: add "which project is the default".
+
+- **The board's `a`, `e` and `@` in a box, sketched by designer on card #80** (say yes or reword;
+  built in 1e6512e and f1dbabc, and nothing in them starts work the prompts didn't start before):
+  - §17.2, board: "`@` assigns it" → "`a` adds a card, `e` edits one and `@` assigns it, each in a
+    form over the page whose last line says what `⏎` does, and whether that starts work."
+  - §17.3, the fifth focus state proposed above: "a warning or a command's form" → "a warning, or
+    the form of a command or of the board's `a`, `e` and `@`".
+
+- **A test of the wall around git, changed by the operator, for your review** (`a_promisors_fetch_is_walled`;
+  only the test, no code that limits bots). It passed with the wall taken away, since Forge's rule of
+  https only stopped the same fetch. That rule is off in it now, and it fails without the wall. It also
+  failed about 1 time in 200 under load, when git died of the refused fetch: it reads again then, and
+  checks each time that the program never ran.
+
+- **`/remove-channel`, built on card #69, for your review** (`90e390c` on `draft/m6`; it changes
+  `forge-proto`, so it isn't merged on its own). You asked for it on 2026-12-20. `channel.update`
+  takes a new change, `remove`, which forged answers by cutting the channel's own table from the
+  `channels.toml` it's in, uncommitted and asking no trust; `forge channel remove <name>` does
+  the same from the shell. Refused, each saying why: `#all`, a bot's chat, a channel that isn't
+  there, one an automation posts in (naming its file), and a bot's session. A forged from before
+  refuses it, and the CLI and TUI say to restart it. Checks: gate on `90e390c` 2022 tests, 0
+  failed; each of the 8 refusals and moves, switched off, fails a test; designer: "looks right".
+  The TUI and CLI parts had my read only, not a second reviewer's. It found one gap, fixed in
+  `8571454`: a channel removed from another client (`forge channel remove`, or a hand edit) while
+  the TUI had it open left you in it, where a post is refused; now the chat goes to `#all` and
+  says why. A run still working in a removed channel
+  answers into it, shown again if the channel is made again. Two things for you:
+  - The spec sentence, yours from the card, isn't in `docs/spec.md` yet (§4.1, after `/add-bot`
+    and `/remove-bot`): "`/remove-channel <name>` takes a channel out of `channels.toml`,
+    uncommitted until `/commit`, and only you can; `#all` and a bot's chat can't be removed, nor
+    a channel an automation posts to, which Forge names. Its messages stay in Forge's data, and
+    a channel made later under that name shows them again." Say yes or reword.
+  - A channel made again under a removed one's name shows its old messages to whoever is in it
+    then, a bot never in the old channel included. The developer asked; I kept it, since §4.1
+    says every bot in a channel reads what's written there, as a bot added with `/add-bot` does.
+    If you'd rather not, a channel made again starts empty.
+
+- **Card #60 against the real Claude Code** (one short run, on your subscription): whether it
+  sends its first event before or after it saves a session. Forge now resumes a session once it
+  heard from it and starts afresh otherwise; if the real one says something before it saves, a
+  stop in that gap still fails as before. Only the fake `claude` has been tried. *Recommended:*
+  try it with the next live test you allow.
+
+- **M4 is merged** (2026-12-22). What its review left is under "From the M4 review" in the
+  follow-ups. Say whether what M4 leaves goes where its boxes propose: which run made a commit and
+  one worktree per workflow run to M5 (built), `error_source` events to M7 (whose Sentry source is
+  started on `draft/m7`).
+
+- **ADR 13: which run moved a ref is observed, not read from trailers** (M5, `draft/m5`;
+  accept, or say what to change). It changes the git safety net. Three things in it are yours
+  to say: a bot with `sandbox = "never"` in a workflow can leave a process that moves a ref
+  after forged looks, which then starts a chain as a new root (*recommended*: workflow steps
+  always sandboxed); a push of a commit to a URL rather than a named remote isn't seen, so a
+  pull request it updates has no cause (*recommended*: leave it, or refuse bots' pushes to a
+  URL); and a commit of yours made while an interactive bot's command runs in your checkout
+  is taken for that run's, so that bot's own automations skip it (*recommended*: keep it, it
+  errs toward fewer runs; the other way is to pause looks while such a command runs).
+
+- **ADR 14: forged commits a workflow step's work; the step's bot doesn't** (M5, `draft/m5`;
+  accept, or say what to change). A step's bot can't commit in its worktree, since the sandbox
+  keeps your repository whole (`37cfbb4`); forged's walled git commits what changed when the
+  step ends (probed: it switches, adds and commits on `forge/<workflow>-<n>` in a worktree it
+  made). The other ways were letting the bot's sandbox write your repository, or a clone per
+  workflow run. It also asks for the GitHub token for forged's `git push` of a workflow's
+  branch, handed over as for its fetches (ADR 10's answer covered fetching only).
+
+- **ADR 16: an automation that starts a workflow** (M5, `draft/m5`; accept, or say what to
+  change). §9.1 says only that an automation may start a workflow; the ADR decides which
+  trigger gives which workflow input, that a workflow action takes no `instruction`, what
+  steps are told, that a workflow's own work doesn't start it again, and that it tells in
+  `#all`. Two things to say beside it:
+  - Its breaker: §9.1 switches an automation off after 5 failures in a row, but a workflow run
+    doesn't fail, it pauses for you (§9.2), so nothing trips it. Say whether a paused workflow
+    run counts (*recommended*: yes, once it has waited a day) or not (as built; `daily_tokens`
+    and the depth cap still hold it).
+  - A pull request's code: an automation on `pull_request` can't start a workflow with a
+    `tests` or `regression_proof` check (refused at load), as the check would run anyone's
+    code unasked where the sandbox reads your files and reaches the network. Say if a pull
+    request from the repository itself (not a fork) may, or if such a check should ask you
+    first.
+  - A workflow automation `on = "card"` starts from any card made, a bot's Backlog card too, so
+    a bot can start a workflow run without your request (a shell-started lead did, in
+    `a_tainted_card_taints_each_step_of_the_workflow_it_starts`). §9.1 allows it, as you trust
+    the file; it's the one way besides ADR 15's that a bot's card starts work. Say if it should
+    start only from your cards (`skip_if_author` names bots one by one today).
+
+- **ADR 19: a bot's brief is a proposal you accept** (M5, `draft/m5`; accept, or say what to
+  change). §9.3 step 1 has lead write the spec in `knowledge/briefs/`, but bots can't
+  write the factory (spec §8.6), and a brief isn't a skill. Built as the ADR proposes: a
+  `propose_brief` tool offered only by its own `[permissions.board]` rule (no rule is never),
+  a new file only, written on your accept, uncommitted. Once you accept, say if the default
+  team's lead gets `propose_brief = "ask"` (no bot has it now, forge-dev's included),
+  and if a brief should also be changeable once written (*recommended*: not yet; a new name,
+  or your own edit, until a team needs it). Accepting it changes the spec: §8.1's "A bot's
+  board actions are `create_card` and `comment`" names `propose_brief` (with ADR 15's
+  `ready_card`), and Appendix A's `proposals(kind …)` gains `brief`.
+
+- **ADR 20: a regression proof runs the new test on the base and on the head** (M5,
+  `draft/m5`; accept, or say what to change). §16.3 says the new test must fail before the fix
+  and pass after, but not which test is new or what runs it, and the test is written after the
+  fix, so the commit before it has none. Built as the ADR proposes: the step's `commands` (the
+  team's, never a bot's) run on the base alone, which must pass; on the base with the files the
+  steps it `needs` committed, which must fail; and on the head, which must pass. Three things
+  to say beside it: a base that fails alone asks you rather than failing the step
+  (*recommended*, as built: no attempt mends the base); a test in a file the fix also changed
+  brings the fix onto the base, so the proof fails (a false failure, never a false proof; the
+  team puts the regression test in a file of its own); and any exit code but zero on the base
+  counts as the test failing, one that doesn't compile there too, which shows the fix is
+  needed but not that the test checks the bug (say this before §9.5's auto-merge leans on the
+  proof). The check takes three times a `tests` check's time.
+
+- **ADR 21: a template is installed from a commit you previewed** (M6, `draft/m6`; accept, or
+  say what to change). §13.2 and Appendix B don't say how a template in a repository is named,
+  which URLs and credentials a fetch may use, what keeps a template's automations off on a
+  teammate's Mac, or what installing trusts. Proposed: `https` and local URLs only and never a
+  credential (a private template is installed from your clone); a bare fetch of one commit read
+  without a checkout; only §13.2's layout, with size caps and no secrets; names kept and clashes
+  refused, so Appendix B's internal `<template>/<bot>` ids aren't built (a `/` in an id would
+  reach every place a bot's name is a folder, a branch or a mention); installing trusts what it
+  writes on this Mac; and a template's automations start off on every Mac. A local repository is
+  read in place, walled, not fetched, and its path on your Mac is what `forge.lock` records (in
+  a file the team shares). A template whose bot names an MCP server the factory lacks is
+  refused, as any bot's rule for one is. Built as M6 says. `p` takes only a narrowing, as ADR 21
+  says what counts, and `forge.lock` keeps the template's hashes, so a narrowed bot is your
+  first change to it: say if either should differ. The `/install` form has no mockup in
+  `docs/design`, so it's built from the spec's words.
+
+- **The redactor counts `GIT_CONFIG_KEY_<n>` values as secrets** (secrets code, §22.2;
+  found by forge-dev's developer while dogfooding, 2026-12-19). `redaction::with_dotenv` keeps
+  the values of forged's own variables whose names `looks_secret` (it matches `KEY`), so git
+  setting names a shell passes as `GIT_CONFIG_KEY_<n>` (`core.fsmonitor`, …) are blanked in
+  command output. A bot's `run_command` sets them, so inside a bot's run two scenarios fail
+  (`commands::commands_run_in_your_checkout_and_every_part_is_checked`,
+  `secrets::a_granted_secret_reaches_its_command_and_only_its_name_goes_anywhere_else`); they
+  pass outside. Say which: `looks_secret` stops counting `GIT_CONFIG_KEY_<n>` (with a test
+  for every name it still counts), or a forged setting for the environment the redactor
+  reads, for tests only; or leave it.
+
+- **§20's fourth criterion says a message without a mention in `#all` reaches lead**,
+  which your 2026-12-15 call (channels work like Slack: no mention, no answer) and §6.1 undo;
+  the code follows your call (`at_all_asks_every_bot_in_the_channel_and_no_mention_asks_none`).
+  Say how criterion 4 should read.
+
+- **The spec still has a default bot leaving a channel** (§6.1's `/remove-bot`: "when its
+  default bot leaves, the first one left becomes the default"), while §4.3 says an old
+  `default_bot` answers nothing and §6.2 that only the bots you mention answer in a shared
+  channel, as the code does (no shared channel has a default bot). Found by forge-dev's reviewer
+  on #25. Say whether that clause goes; Forge's bots don't edit the spec.
+
+- **ADR 26: a template update keeps your changes, file by file** (M6, `draft/m6`; accept, or
+  say what to change). Appendix B says only that updating "shows a three-way diff (locked
+  base, your copy, upstream) as a proposal". Proposed: each file is taken whole from the
+  template where only it changed, kept where only you did, and kept where you both did unless
+  you take the template's by name; lines are never merged, as a `[permissions]` merged from two
+  would be rules nobody wrote. "As a proposal" is read as a preview you apply, as installing
+  is, not a row in Asks; an automation the update adds or changes ends switched off. Say if a
+  proposal should wait in Asks instead, or if lines should merge where they can.
+
+- **ADR 25: a retro is an automation on a card coming into Done** (M6, `draft/m6`; accept, or
+  say what to change). §5.4 doesn't say how a retro starts or what retro-bot reads. Proposed:
+  the automation matcher starts it (once a card), `[action] channel` sends it to `#retro`,
+  and a card automation's run is given the card's runs and comments. Three things are yours:
+  whether adding retro-bot from the starter writes that automation, off at first (each card
+  done would be a Claude run); what a retro's numbered proposal is and which forms it opens,
+  as `/new-skill` and `/edit-bot` don't exist yet; and what "invites the bots concerned"
+  should ask.
+
+- **ADR 24: a bot's glossary term or decision is a proposal you accept** (M6, `draft/m6`;
+  accept, or say what to change). The spec doesn't fix `GLOSSARY.md`'s format or how a
+  decision gets its number. Proposed: a term is a row of the first table with a Term column,
+  written into the glossary as it is when you accept it; a decision is numbered when you
+  accept it; each by its own board rule, which only the starter's domain-expert has. Unlike
+  ADR 19, which kept lead's `propose_brief` back until you accept it, domain-expert
+  has both rules (`ask`) already, as spec §5 gives it "propose to `knowledge/`": each proposal
+  still waits for you. Say if it should wait for the ADR too.
+
+- **ADR 23: a bot's setup starts only when you start it** (M6, `draft/m6`; accept, or say
+  what to change). §6.3 doesn't say what "added" is, whether a setup starts by itself, how
+  the bot asks you or where "once" is kept. Proposed: nothing starts one; bots added through
+  Forge wait, and `/setup <bot>` starts each, one at a time, as a `system` run in its chat
+  that may do no more than a chat run, kept per Mac. A setup spans its runs until
+  the bot says it's done, as you chose on 2026-12-19.
+
+- **ADR 22: first launch suggests starter bots from what the repo holds** (M6, `draft/m6`;
+  accept, or say what to change). §13.1 doesn't say who reads your answer and the repo, where
+  the bots you add go, what `factory init` writes now, or which folder is "the repo".
+  Proposed: Forge's own rules, not a model's (no run starts and nothing is spent before you
+  have a team; a model-run interview can replace them later); the factory's linked project
+  is the repo, else the folder `forge` runs in, read only with your yes and within bounds;
+  the bots go to the factory's own `bots/`, not `forge.lock`; `factory init` writes none and
+  takes `--bots`. What the starter grants is yours to check, above all: **developer edits
+  files and commits on its own branch without asking** (it asks before pushing and before
+  every command); lead makes cards without asking but asks before editing files;
+  designer and qa ask before editing files and committing; reviewer, domain-expert and
+  architect ask before editing files and never commit; ops and retro-bot only read. No
+  starter bot has a command rule, so each asks before any command until you add one.
+  Also proposed: the TUI's form gives way to `/install` (a template installed closes it)
+  and `/starter` opens it again; forged asks only about a folder it would read (else it
+  says why and doesn't ask), and reads only the folder your yes was to, so a project linked
+  after it isn't read on it.
+
+- **ADR 15: lead's cards in Ready** (M5, `draft/m5`; accept, or say what to change).
+  §9.3 lets lead make cards directly in Ready from your request, but names no rule
+  for it. Built as the ADR proposes: a `ready_card` rule of its own and a `create_ready_card`
+  tool, refused by forged unless a message you typed started the run, nothing came between
+  and it read nothing untrusted. Once you accept, the default team's lead gets
+  `ready_card = "ask"` (no bot has it now, forge-dev's included), and the spec's §4.2 example
+  and §8.1 table name it. Also say: an untainted bot's words in the run (a message, a note, a
+  clean card) don't taint it, so with `always` or a kept OK they could steer it into a card
+  in Ready unseen. *Recommended*: `ready_card` always asks and its OK is never kept.
+
+- **M5's workflows: five things the spec doesn't say** (`draft/m5`; each pauses its workflow
+  run and asks until it's answered):
+  - *The glossary's avoid list* (§9.3 step 7, `glossary_lint`): the spec names it, but neither
+    it nor `GLOSSARY.md` has one. Built as recommended (ADR 18, proposed): an `Avoid` column in
+    `GLOSSARY.md`'s tables, read from the factory's folder, never the run's branch. Say if that
+    should be the version you trusted instead (`knowledge/` isn't a guarded file today, so a
+    change to it asks nothing), and which words forge-dev's glossary avoids. Also say if it
+    should read every added line, as now (avoiding `task` fails `tokio::task::spawn`), or only
+    prose: Markdown files and comments (*recommended*: every line until a team finds that too
+    strict; telling a comment apart per language is guesswork).
+  - *`regression_proof`'s new test* (§16.3, Appendix B): Appendix B gives the check no
+    commands, and nothing says which test is "the new test". Built as ADR 20 (proposed) says,
+    and listed above with it.
+  - *Gates* (§9.3 step 3, M5's checklist line): the spec gives no step syntax for "you or
+    reviewer approve it". Built as recommended (ADR 17, proposed): a system step
+    `action = "approve"` that waits for your OK in Waiting. Say if reviewer may approve one too
+    (*recommended*: not a bot's word for a person's OK; a reviewer step before your gate
+    instead), and if a gate should apply only "if the card needs design" (a label, say).
+  - *Which workflow a card in Ready starts* (§9.3 step 2, §10.1): "the workflow for its assigned
+    bot". Built as recommended, and easy to change: the one named on the card (Appendix A's
+    `cards.workflow_id`, the board's `/workflow`), else the factory's one workflow with
+    `input = "card"`, else one run of its bot, as before M5. Say if "for its assigned bot" meant
+    something else, such as a workflow named in the bot's `bot.toml`.
+  - *Pushing a workflow's branch* (ADR 14's second half): `open_pr`, `merge` and `revert` need
+    your GitHub token for forged's `git push` and GitHub's API. Until you say, they pause.
+  - *A workflow run in the TUI*: `space` pauses a card's workflow run and lets one you paused
+    go on; one a step paused (it asks you) is resumed only by `forge workflow resume N`
+    (`!` in the TUI), and there's no screen listing workflow runs (§10.4 names three Runs tabs,
+    none for them). *Recommended*: a fourth Runs tab, `workflows`, with each run's steps and
+    attempts and `r` to resume one that asks you, as `/resume` does a run.
+
+- **Two Forge homes on one Mac both count as its automation host** (§9.1; say which): the
+  host is named by the Mac's `LocalHostName`, so a development daemon (`FORGE_HOME`) and yours,
+  or the separate homes of the dogfooding trial, both fire a factory's automations if the same
+  factory is linked in both; so do two Macs given the same name. *Recommended*: name the host
+  as the Mac and the home (`studio/onur`) in `forge.toml`, so a second home is never it unless
+  named; or keep it and say so where the host is set.
+
+- **A planted rebase runs its `exec` lines when you continue it** (spec §8.6; say which): a bot may
+  write `.git/rebase-merge/` (git's own rebase writes it, and bots rebase), so it can leave a
+  rebase "in progress" whose todo has `exec <command>`; your `git rebase --continue` runs it,
+  outside the sandbox. *Recommended*: forged's scan also takes out a rebase or sequencer state
+  with an `exec` line that the run's own git didn't start; or refuse `exec` in todo files by name
+  and let bots rebase without `--exec`.
 
 - **Fewer asks for plain reads and for repeated commands** (dogfooding; say which):
   - *Plain reads* (`ls`, `pwd`, `readlink`) ask each time. On `feat/bot-search-edit`,
@@ -885,6 +1271,7 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   ask yet. The spec's `mcp_servers` columns `status`, `last_error` and `oauth_secret_ref`
   aren't kept: a server's state is the running instance's, and its connection is found by
   the factory and server (`<factory>/mcp/<server>`), so nothing points at it.
+
 - **MCP tools in a run** (spec §11; accept or say otherwise): a run is offered the tools you
   OK'd when its session starts (Claude Code lists tools once), so one you OK while a session
   goes on is offered from its next. "Needs your OK before use" is read as: Forge doesn't start
@@ -901,6 +1288,7 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   `@names` you didn't mean as requests. Built: they start nothing and aren't listed. Say if
   you want them listed as run starts marked external (one per message and bot), or left
   until mail and error sources arrive (M4, M7), where the spec's examples come from.
+
 - **Tainted runs** (spec §16.1; accept or say otherwise):
   - *What's external today* is the shell output you share, what an MCP server returns (a
     failure too) and pages from outside this Mac (M3); mail and production errors arrive with
@@ -926,6 +1314,7 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     tool may send anything, and what it says of itself (`readOnlyHint`) is only its claim.
   - *"Can't widen any permission"*: its asks are answered once or denied, for the run too
     (a run grant widens it); rules kept before the taint still apply.
+
 - **Notes and questions** (spec §5.5, §16.1; accept or say otherwise):
   - *The tools are `leave_note` and `ask_bot`*, as Forge's other tools are named, where the
     spec says `bot.note` and `bot.ask`; every bot has both, as with memory.
@@ -945,6 +1334,7 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   - *The exchange as a thread* (§5.5): the question and the first line of its answer show as
     the asking bot's tool line under its message; the whole answer is in the answering run
     (Runs screen), which says nothing in the channel. Say if you want the answer in chat.
+
 - **Memories** (spec §5.2, §5.3, §16.1; accept or say otherwise):
   - *A run given a `!` memory is tainted* (it has read what an untrusted run wrote). The
     spec doesn't say; the other way is to leave `!` memories out of what runs start with
@@ -960,6 +1350,7 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   - *The Memory tab* is the only tab of a bot's page so far (§17.2): `tab` in the bot's chat,
     or `/memory`, opens it, and `tab` or `esc` goes back. The rest of the page comes with
     its items.
+
 - **Mentions in card comments** (spec §6.2, §10.1, §14.2; accept or say otherwise): the spec
   doesn't say where a comment's `@bot` runs. Built: in that bot's chat, as a message
   `On card #N: <comment>` (yours, or the commenting bot's, so trust and taint carry), the way a
@@ -973,6 +1364,7 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   that bot's message there, and taints a reader only if its run was tainted. The other way
   is to hide it from bots until you approve. A bot that may comment without asking can so
   write into any bot's chat by mentioning it.
+
 - **Files** (spec §10.2, §14.2, Appendix A; accept or say otherwise):
   - *Made by runs and brought in are empty.* The store keeps such files and the screen groups
     them, but nothing makes one: the spec's RPC is `artifact list, get, pin`, with no tool for
@@ -993,6 +1385,7 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     (`Forge-Run: 12` or `#12`); the spec names the trailer but not its value, and nothing writes
     it yet (bots' commits, M4/M5). `artifact.*` made the protocol 11, in `forge-proto`, which
     §22.2 keeps for your review: a bot's session can't call them (`scenarios/sessions.rs`).
+
 - **Proposals are approvals** (spec Appendix A `proposal` RPC and `proposals` table; accept or
   say otherwise): a proposal is listed and answered with `approval.list/get/resolve` (`once`
   accepts, `deny` rejects), and `proposal.get`/`proposal.edit` fetch and replace a skill
@@ -1001,17 +1394,21 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   the file changed since) where Appendix A has `diff_ref`; the diff is worked out from the
   file as it is when shown. Its `status` is its approval's. Say if you want the separate
   `proposal.*` methods too.
+
 - **Waiting opens from the chat** (spec §17.2, worded; accept or reword): `↑` above the
   sidebar's first channel, as the mockup's sidebar row suggests; there's no key for it from
   other screens (`^j`/`^k` and `/` still work there).
+
 - **Cards named in chat** (spec §6.2, §10.1; your call on 2026-12-16): `#62` in a message names
   card 62. Every bot you ask reads the card; when one is the card's bot, its run is the card's
-  run, in the card's project, and the card moves to In progress (from Backlog, Ready or Review). Refused (the bot still
-  answers, and a notice says why): a done card, a card whose run still goes, a card waiting for
-  another, a project not linked here. A `#62` a bot writes or a command prints starts nothing.
-  Each card lists the messages that name it. A channel's name already can't be digits only.
-  `PlannedRun` gained `card` (added with a default, so no protocol bump). Accept, or say
-  otherwise: should naming a card also work for a card with no bot, or assign the bot you ask?
+  run, in the card's project, and the card moves to In progress (from Backlog, Ready or Review).
+  Refused (the bot still answers, and a notice says why): a done card, a card whose run still
+  goes, a card waiting for another, a project not linked here. A `#62` a bot writes or a command
+  prints starts nothing. Each card lists the messages that name it. A channel's name already
+  can't be digits only. `PlannedRun` gained `card` (added with a default, so no protocol bump).
+  Accept, or say otherwise: should naming a card also work for a card with no bot, or assign the
+  bot you ask?
+
 - **Channels work like Slack** (spec §3, §4.1, §4.3, §6.1, §6.2; your call on
   2026-12-15): a message without an @mention starts nothing in a shared channel; every bot in it
   reads it, and only the bots you mention answer. `@all` asks every bot in the channel, so no
@@ -1019,6 +1416,7 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   `channels.toml`, or `[chat]` in `forge.toml`) is still checked when the factory loads but
   answers nothing, which keeps the tests of those checks. Drop the old keys and their checks
   instead? `ChannelInfo.default_bot` is now set only for bot chats (no protocol change).
+
 - **The TUI's keys changed** (spec §17.3, §17.4, §17.1, §6.5 reworded; accept or reword):
   `esc` leaves the composer to navigate (arrows; Enter or typing goes back), a screen's own
   list is one `↓` in and `esc` or `↑` from its top out. Gone: the `g` chords, `q` (now `^q`),
@@ -1027,13 +1425,14 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   ignored, and `BotInfo` lost the field (protocol 7, which older clients refuse); a card on
   the board shows its bot's state only while the bot works on that card (spec §5.1, §17.4;
   f2b8b7b and the commit after it).
+
 - **TUI polish, mouse and completion** (spec §6.2, §6.4, §6.5, §17.1–§17.4 reworded; accept
   or reword). Decide:
-  - *Mouse capture is on by default.* It's what lets you drag the sidebar's edge and scroll
-    with the wheel, but a plain drag no longer selects text in most terminals: hold `option`
-    (iTerm2, Terminal.app) or `shift`, or `/mouse` gives the mouse back until you run it
-    again. Say if you'd rather have it off by default, or remembered between sessions (the
-    dragged width and `/mouse` last only while the TUI is open).
+  - *Mouse capture is on by default.* It's what lets you click, scroll with the wheel and
+    drag the sidebar's edge. Dragging over text copies it, as the terminal would; `/mouse`
+    gives the mouse back, and is remembered on this Mac. With it off most terminals turn the
+    wheel into `↑`/`↓`, which bring back your old messages in the chat. Say if you'd rather
+    have it off by default.
   - *`!` completion reads your shell's history file* (`$HISTFILE`, else `~/.zsh_history` or
     `~/.bash_history`; the last 512 KiB, once, kept in memory). It can hold secrets: lines
     show only in the list above the composer when what you typed starts one, never go to
@@ -1043,35 +1442,41 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     over `asking you`, not `◆ asking you`): spec §17.2 listed the glyphs with the words.
   - *`^c stop run` is in the footer only while a run here can be stopped*, and the Runs
     screen's detail no longer repeats it.
-  - *Cards in chat (`#62`).* `#` completes channels and cards, a `#62` the board has is a
-    link (by forge-core's `card_spans`, the rule forged reads cards by), and a click opens it. The chat has no message cursor, so "Enter on
-    a message" is built as: `⏎` on a draft that is only a card's number opens the card
-    instead of sending it. Say if you'd rather have a cursor over messages. The TUI now
-    loads the board on connecting (it used to wait for your first visit) to know the cards.
+  - *Cards in chat (`#62`).* `#` completes channels and cards, a `#62` the board has is a link
+    (by forge-core's `card_spans`, the rule forged reads cards by), and a click opens it. The
+    chat has no message cursor, so "Enter on a message" is built as: `⏎` on a draft that is only
+    a card's number opens the card instead of sending it. Say if you'd rather have a cursor over
+    messages. The TUI now loads the board on connecting (it used to wait for your first visit)
+    to know the cards.
   - *`@all` is offered by `@` completion* in channels.
+
 - **Channel instructions and `channel.update`** (spec §4.3, §6.1, §6.4; protocol, additive):
   see [design/channels.md](design/channels.md), which also lists the decisions for what
   isn't built (inbox, tool limit per channel, rituals).
+
 - **The concept, distilled** ([docs/design/concept.md](design/concept.md)): two designers' merged
   answer to "how do channels, cards, workflow runs and the bots fit together, and how do bots
   talk to each other". Five nouns (card, channel, bot, run, Waiting), workflows as a card's
   route, three ways bots talk (question, send-back, Waiting), and five ranked spec changes.
   Decide: the direction as a whole; send-back only to the stops a workflow file declares; cut
   `bot.note` for card comments; no bot passes a gate.
-- **`@you` and your handle** (you said build it; ff4483a and the commit after it; it changes
-  the protocol and what a bot's session may call, so review it before any merge): spec §6.2's new paragraph; protocol 6 (`mention` asks, `me.get`,
-  `me.set`, `MeInfo`, `MeSetParams`, `MentionAsk`), so an older client can't connect.
-  There's no desktop notification yet (none of Waiting has one; §8.4's is unbuilt), and the
-  TUI doesn't ask for your handle at first launch yet (it comes with the TUI work in
-  flight); `forge me <handle>` sets it.
-- **`channels.toml` waits for your trust now** (you said guard it; ae8aa96 and the commit
-  after it; trust code, never auto-merged). Review the behaviour:
-  an edit, a new file or a deletion made outside Forge waits for you, and the version in
-  force stays; `/new-channel` writes as you and asks nothing, but refuses while a change
-  waits (`/asks`) or after you refused one (put the version in force back); a factory from
-  before asks once about a `channels.toml` that isn't its last commit's, its custom channels
-  hidden and `/new-channel` refused ("isn't trusted yet") until you answer; deleting a bot that a channel names leaves the factory unusable
-  until you answer both asks (the bot's and `channels.toml`'s). Spec §6.1 and §8.6 say so.
+
+- **`@you` and your handle** (you said build it; ff4483a and the commit after it; it changes the
+  protocol and what a bot's session may call, so review it before any merge): spec §6.2's new
+  paragraph; protocol 6 (`mention` asks, `me.get`, `me.set`, `MeInfo`, `MeSetParams`,
+  `MentionAsk`), so an older client can't connect. There's no desktop notification yet (none of
+  Waiting has one; §8.4's is unbuilt), and the TUI doesn't ask for your handle at first launch
+  (§13.1 doesn't have it ask; say if it should); `forge me <handle>` sets it.
+
+- **`channels.toml` waits for your trust now** (you said guard it; ae8aa96 and the commit after
+  it; trust code, never auto-merged). Review the behaviour: an edit, a new file or a deletion
+  made outside Forge waits for you, and the version in force stays; `/new-channel` writes as you
+  and asks nothing, but refuses while a change waits (`/asks`) or after you refused one (put the
+  version in force back); a factory from before asks once about a `channels.toml` that isn't its
+  last commit's, its custom channels hidden and `/new-channel` refused ("isn't trusted yet")
+  until you answer; deleting a bot that a channel names leaves the factory unusable until you
+  answer both asks (the bot's and `channels.toml`'s). Spec §6.1 and §8.6 say so.
+
 - **Spec sentences added with custom channels** (8641ecd..1da7fc8); accept or reword: who is
   in a channel and that a bot asked in a channel it isn't in reads only that message (§6.2);
   what `/new-channel` refuses and that it writes `channels.toml` uncommitted (§6.1); the
@@ -1096,6 +1501,7 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   version 5; cc1890d..1232933). That last change is in code §22.2 keeps for your review
   (`forge-core/src/permissions`, `forge-proto`); it landed after I read it and its refusal
   tests failed with the code they guard removed.
+
 - **Where the board differs from the spec** (§10.1, §14.2, Appendix A); say if you want any
   changed: there are no `boards` or `columns` tables (a board is the factory's own or a
   project's, and the columns are the five fixed ones, so neither needs a row); the methods are
@@ -1106,13 +1512,28 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   project not linked here is listed with its counts and refused by `board.show` ("link it
   with `forge project link`"). Say if the factory's own board should open by name, or not be
   listed once a project is linked.
-- **Do budgets count cached input?** Claude Code reports input, cache writes and cache reads;
-  a run's `tokens_in` adds all three, so budgets and `daily_tokens` count re-read context,
-  which is most of a long run (card #1: 1.59M in, 18k out). The spec's data model keeps
-  `tokens_cached` apart from `tokens_in` but doesn't say which a budget counts. Suggestion:
-  keep cache reads in `tokens_cached` and count input, cache writes and output against
-  budgets, showing cached tokens beside them. It changes `runs/claude.rs` (§22.2), so it waits
-  for you.
+
+- **Bots search and edit files** (ADR 12, accepted with
+  `candidate/0.1`: it changes what bots may do). `search_files` is a
+  `grep -rn` under the `read` permission: each file is opened as `read_file` opens it, the
+  pattern sees the text with secrets removed, and what a `.gitignore` names without wildcards
+  is skipped. `edit_file` replaces exact text under `write`, asks as a write does, and refuses
+  an edit that touches a line holding a secret. It adds the `regex` crate to `forged`.
+  forge-dev's bots have worked with both in the real Claude Code since 2026-12-19. A search that asks shows the folder it reads
+  ("developer asks to read `src`"), not its pattern: your OK covers reading that folder, more
+  than the lines the bot gets. Say if you want the pattern shown too (a field added to the ask).
+  It also changes `write_file`: an OK'd write whose file went while the ask waited isn't made
+  again in its place; the bot asks again.
+
+- **Do budgets count cached input? No**, as you decided on 2026-12-22 (0f3c043). Claude Code
+  reports input, cache writes and cache reads; a run's `tokens_in` added all three, so budgets
+  and `daily_tokens` counted re-read context, which is most of a long run (card #1: 1.59M in,
+  18k out). The spec's data model keeps `tokens_cached` apart from `tokens_in` but doesn't say
+  which a budget counts. Now cache reads are only in `tokens_cached`, and input, cache writes
+  and output count against budgets. In forge-dev's own Forge 63 of 126 runs went past 400,000
+  tokens as they were counted before, and 6 would without cache reads. Left: a word on it in the
+  spec, which is yours. Showing cached tokens beside the others isn't built.
+
 - **Should the starter bots read the project without asking?** `forge factory init` writes bots
   with no `[permissions]`, so every new run asks before its first read (the newcomer trials:
   each run asked to read `.`, and a newcomer answers `once`). Giving the starter bots `files =
@@ -1120,6 +1541,7 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   or Forge's data), but whatever a bot reads, `.env` included, goes to the model. Suggestion:
   yes for reads, with the ask's notice saying that `mac` stops it asking again. It changes
   what bots may do by default, so it waits for you.
+
 - **What a bot's command may set, and what holds it back** (spec §8.2, §8.4; M3's last
   re-reads; accept or say otherwise): `NAME=value command` is refused, since no shell reads it
   and Forge would take the word for a program in a folder `NAME=…`. A bot writes `env NAME=value
@@ -1130,17 +1552,28 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   that starts before it isn't run. A `never` holds back the program a command runs, or the one
   `env` starts; another program that starts one (`nice rm …`, `xargs rm`, `sh -c 'rm …'`) is
   asked about, and the ask shows it, but no rule reads what it starts.
+
 - **MCP up to 2025-11-25** (spec §11, ADR 9; accept or say otherwise): Forge asks a server
   for 2025-11-25 and refuses one that answers with 2026-07-28, because at that version the SDK
   (rmcp 3.15) keeps every tool a server ever listed for as long as it's connected. A server
   that speaks only 2026-07-28 can't be connected until the SDK changes.
+
+- **GitHub, as forged reaches it** (spec §9.1, ADR 10; accept or say otherwise): one token a
+  factory, kept on this Mac and bound to GitHub's address; a look about once a minute; squash
+  merges pinned to the checked commit. A pull request's commits are fetched from GitHub with
+  the token (your answer, 2026-12-18): on git's file 3 alone, through forged's own credential
+  helper, for GitHub's address only, and not for a project whose own git config could send it
+  elsewhere.
+
 - **Open decisions** (spec §21): auto-merge limits, sandbox for automated commands, who merges
   and reverts. Defaults are built behind settings until you decide.
+
 - **An ask card takes every key** while the composer is empty (spec §17.3, mockup `QaChat`):
   a letter you meant for a message can answer it (`y` allows it for the run, `n` denies).
   A key pressed as the card appears (within 0.4 s of it being drawn) is typed, not taken.
   Keep the spec, or make the card take keys only after you move to it, or ask for a
   deliberate first key? Letters typed mid-draft are safe either way.
+
 - **Where M1 is stricter than the spec**, to keep its promises; say if you want any back:
   - `git clean -x`/`-X`/`-e` is refused (spec §8.6 says `clean` is snapshotted, but a snapshot
     can't hold ignored files like `.env`).
@@ -1192,6 +1625,7 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   - An edited command can be allowed once or denied, not kept as a rule (spec §8.4 says you can
     edit the command first, but the rules kept would be ones you weren't shown; keeping them
     needs a preview of the edited command's rules).
+
 - **Can a command you allow answer Forge's asks?** (fourth M1 review) Commands run as you
   without a sandbox (spec §16.9), so one you let a bot run (`make`, `cargo test`) can connect
   to forged's socket and answer another run's ask as you, or edit Forge's files. A sandbox
@@ -1199,15 +1633,19 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   Forge's data folder would close it and allow everything else. Decide whether interactive
   commands get it (spec §21's second decision covers automated ones); until then it's an
   accepted risk.
+
 - **Anthropic's terms, before Forge goes to anyone else** (GA): Forge launches the official
   Claude Code on your Mac with your own login, which is how you use your subscription. Offering
   that to other people inside a product of their own needs Anthropic's terms checked first
   (ADR 0006).
+
 - **Watch launchd once on the Mac:** `kill -9` forged and see it come back by itself.
+
 - **Secrets on the installed Forge** (M3): development and test daemons keep secrets in files
   under their home, so the Keychain store has only been tested by hand. Once, on the installed
   Forge, run `forge secret set` for a granted name, look for it in Keychain Access (service
   `forge`, account `<factory>/<NAME>`), then run `forge secret delete`.
+
 - **Where secrets are stricter than the spec** (§16.2; accept or say otherwise):
   - *Only the command granted a secret gets it*, not the rest of its line: in `npm test &&
     env`, `env` gets nothing, and neither does the next command of a pipe.
@@ -1222,13 +1660,92 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     from every number it's in, and missed when it's split). `forge secret set` refuses a
     shorter one, and so does the Secrets page. A value of many lines is redacted line by
     line; a line under 8 characters isn't redacted on its own.
+
+- **Commands outlive a killed forged** (spec §14.1, follow-ups): it says forged reaps stale
+  process groups at startup, matching pid and start time; that isn't built, and a SIGKILL leaves
+  a bot's cut command or a check's going while the next forged goes on. Nothing records a
+  group's pid or start time today, so the fix is a store migration (where groups are kept) as
+  well as the command runner and `platform/process.rs`, which you review; the same could wait
+  for a killed forged's `claude` before resuming its session (follow-ups): say if I should build
+  it on `draft/m6` with a test for each group it must leave alone (a reused pid, another start
+  time, not Forge's), or if you'll take it.
+
+- **At 80×24 the footer drops `esc` and other keys** (spec §17.1, §20 criterion 17; say how):
+  card #29's test found that a footer too narrow keeps the first hints and drops the rest, and
+  `esc` is usually last, on most lists, forms and asks. Put `esc` right after how to move
+  everywhere, use shorter labels when narrow, or accept it and reword §17.1. A card for it is
+  in forge-dev's Backlog.
+
+- **What a screen cut at 24 rows should say** (spec §20 criterion 17; fix or accept each): card
+  #47's test compares each screen at 80×24 with the same one drawn tall. Four things scroll out
+  with nothing said, though nothing is lost. The chat's older rows: `pgup` and the wheel bring
+  them back, and the footer names neither (*recommended*: a muted `↑ n earlier · pgup` row at
+  the top). The settings above a secret while you type its value or confirm its delete
+  (*recommended*: accept, `esc` brings them back). The empty chat's hint under first launch's
+  form (accept). Waiting's heading under 30 rows, which says they're oldest first (accept; the
+  count is in the header). What can't be reached at all is a defect, not a choice, and none
+  is left that the 80×24 test finds: a bot below the sidebar's foot, the Settings text between
+  lines you can select and Files' empty groups can be reached since cards #49, #50 and #59. The
+  spec could add to criterion 17: "what doesn't fit says so, or a key the footer shows reaches it".
+
+- **What Forge is and how it looks, in two drafts** (read them, change what's wrong): you asked for
+  a `designer` bot that works with impeccable as FormStep does, and that skill starts from a
+  `PRODUCT.md` and a `DESIGN.md` at the repository's root. Both are written from the spec (§1, §2,
+  §17), ADR 27, `theme.rs` and the mockups, with nothing from ADRs 28–32. The bot designs and
+  checks and never edits a file, as you said; a bot's `files` rule is for the whole project, so
+  developer also writes designer's changes to these two. Impeccable is in whole and unchanged; its
+  launcher downloads a program and runs it, and no bot has a rule for that, so Forge asks you
+  first. Designer has since changed both files with the chat's polish (card #51).
+
+- **The `│` before a bot's words** (§17.2; say yes or reword): the chat draws a bot's bold, code and
+  lists now, so a bot could write a line that looks like your name or an approval. Every row of a
+  bot's message therefore starts with a muted `│`, with color and without. Designer asks whether the
+  spec should say so, at the end of §17.2's chat item: "Every row of a bot's message starts with a
+  muted `│` in the marks' columns, with color and without, and nothing of Forge's or yours has one
+  there, so a bot's words never pass for either. In a bot's message Markdown is drawn, a link always
+  with its address; what isn't drawn stays as written, and an ask is never read for markup."
+  (Without color an ask's box has a `│` there too: it holds the command, the folder and the reason.)
+  *Recommended:* yes; card #54 has drawn the rest of Markdown, so the sentence is true now.
+
+- **ADR 33, where a mention counts** (§6.2; say yes, or change it): a mention in bold
+  (`**@you, …**`) doesn't count today, and one in a code block does. On 2026-12-20 designer asked you
+  something in bold and it never reached Waiting, while `@qa` in its sample text asked for a
+  run, and a developer's report quoting ``In #reviews with `@developer @qa`:`` asked you to
+  start qa (approval 40, denied). *Recommended:* yes: code never mentions anyone, and bold
+  doesn't hide a mention.
+
+- **What the spec says of `/new-card`, `/move` and `/assign`** (§6.4; say yes or reword): the
+  developer on card #27 wrote it into the spec, which bots don't edit, so its commit came onto
+  `draft/m6` without it (066d69b). Its sentence, after "the bots in or out of the channel
+  (`/add-bot`, `/remove-bot`, `/new-channel`),": "the board's cards, the columns and who a card
+  can be for (`/move`, `/assign`, `/workflow`), `restore` and `clear`. `/new-card`, `/move` and
+  `/assign` do what the Board screen's keys do, through the same requests, and say forged's
+  answer in the chat."
+
+- **A value a bot writes to a `.env` can probe another `.env` value** (secrets, spec §16.2;
+  say how far to go): Forge hides a project's `.env` values in what bots see, and a bot may
+  write a `.env`. A value it adds made of what stands before another `.env` value and a guess
+  at that value's first letter is hidden, with what stood before it, only when the guess is
+  right, so it can learn the other value a letter at a time. Forge can't tell a value a bot
+  wrote from one you did. The values Forge keeps (secrets) are safe from this since
+  5be082f and 05eed4e (`forge-core/src/redact.rs`, on `draft/m6`): secrets code, so read them
+  before any merge. 05eed4e also changes three asserts in `forged/src/log.rs` and
+  `forged/src/mcp/tests.rs`: a kept bearer token now shows as `[redacted]`, not `Bearer
+  [redacted]`. Ways out: hide only
+  `.env` values from files no bot run has written, hide them by their name's shape instead, or
+  accept it.
+
 - **`forge-core` depends on `url` now** (9617782; accept or say otherwise): parsing only, no
   network, so one parser (`forge_core::address::keeps_secrets`) decides where a credential
   may be sent, for the config load, the MCP client and the sign-in page alike. The house
   style (`forge-dev/skills/forge-rust-style`) lists forge-core's dependencies as serde,
   thiserror, toml and uuid and calls adding one a design change; say yes and the list gains
   `url`.
+
 - (M3) a remote MCP server with OAuth to test against (bots' browser is Forge's own, ADR 7).
+
 - (M4, M5) a GitHub repository and token for PRs and checks.
+
 - (M7) a Sentry project and a staging environment for the drill.
+
 - (GA) an Apple Developer ID for signing and notarization.

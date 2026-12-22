@@ -3,7 +3,7 @@
 //! Migrations only ever append. Before an existing database is upgraded it is
 //! copied with `VACUUM INTO`, so a failed upgrade can be rolled back by hand.
 
-use crate::Result;
+use crate::{Result, backups};
 use rusqlite::Connection;
 use std::path::Path;
 
@@ -428,28 +428,200 @@ const MIGRATIONS: &[&str] = &[
     UPDATE approvals SET payload = json_remove(payload, '$.content')
         WHERE kind = 'permission' AND json_type(payload, '$.content') IS NOT NULL;
     ",
+    // 28: M4 — automations (spec §9.1): whether each is on here, how far
+    // its schedule was looked at, what started it, the commits the watched
+    // refs had when they were looked at last, and what was seen of each
+    // pull request.
+    r"
+    CREATE TABLE automation_state (
+        automation    TEXT PRIMARY KEY,  -- its file's name
+        switched      TEXT NOT NULL DEFAULT 'on',  -- on | off | tripped
+        switched_at   INTEGER,
+        looked_until  INTEGER
+    );
+    CREATE TABLE automation_fires (
+        id          INTEGER PRIMARY KEY,
+        automation  TEXT NOT NULL,
+        event_key   TEXT NOT NULL,
+        outcome     TEXT NOT NULL,     -- started | over_budget | factory_over_budget | too_deep | no_project
+        run_id      TEXT REFERENCES runs(id),
+        fired_at    INTEGER NOT NULL,
+        UNIQUE (automation, event_key)
+    );
+    CREATE TABLE automations_paused (
+        id         INTEGER PRIMARY KEY CHECK (id = 1),
+        paused_at  INTEGER NOT NULL
+    );
+    CREATE TABLE watched_refs (
+        project  TEXT NOT NULL,
+        ref      TEXT NOT NULL,
+        sha      TEXT NOT NULL,
+        PRIMARY KEY (project, ref)
+    );
+    CREATE TABLE watched_repos (
+        repo    TEXT PRIMARY KEY,  -- owner/name
+        etag    TEXT,
+        newest  TEXT,
+        since   TEXT               -- the first look's newest
+    );
+    CREATE TABLE watched_pulls (
+        repo    TEXT NOT NULL,
+        number  INTEGER NOT NULL,
+        head    TEXT NOT NULL,
+        state   TEXT NOT NULL,     -- open | closed | merged
+        review  INTEGER,
+        updated TEXT,              -- when GitHub last changed it
+        PRIMARY KEY (repo, number)
+    );
+    ALTER TABLE runs ADD COLUMN automation TEXT;
+    ALTER TABLE runs ADD COLUMN at_commit TEXT;
+    ALTER TABLE runs ADD COLUMN went_on INTEGER NOT NULL DEFAULT 0;
+    CREATE INDEX runs_by_automation ON runs(automation, created_at)
+        WHERE automation IS NOT NULL;
+    ",
+    // 29: M4 — when the last review of each pull request was given: GitHub
+    // numbers a review when it's begun, so the number doesn't say which of
+    // two is newer.
+    r"
+    ALTER TABLE watched_pulls ADD COLUMN reviewed TEXT;
+    ",
+    // 30: M5 — which run left each ref where, so a commit or pull-request
+    // event is known to be a run's (ADR 13: forged lists the refs around
+    // each command line); and the runs whose moves couldn't be known.
+    r"
+    CREATE TABLE run_moves (
+        ref     TEXT NOT NULL,
+        sha     TEXT NOT NULL,
+        run_id  TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+        at      INTEGER NOT NULL
+    );
+    CREATE INDEX run_moves_by_ref ON run_moves(ref, sha);
+    CREATE INDEX run_moves_by_sha ON run_moves(sha);
+    CREATE INDEX run_moves_by_run ON run_moves(run_id);
+    CREATE TABLE unsettled_runs (
+        run_id            TEXT PRIMARY KEY REFERENCES runs(id) ON DELETE CASCADE,
+        at                INTEGER NOT NULL,
+        -- Whether a look at the branches, and at the pull requests, of its
+        -- repository has taken what it moved.
+        branches_settled  INTEGER NOT NULL DEFAULT 0,
+        pulls_settled     INTEGER NOT NULL DEFAULT 0
+    );
+    ",
+    // 31: workflow runs (spec §9.2) and each attempt at each of their steps.
+    r"
+    CREATE TABLE workflow_runs (
+        id              TEXT PRIMARY KEY,     -- uuid v7
+        number          INTEGER NOT NULL UNIQUE,
+        workflow        TEXT NOT NULL,
+        version         INTEGER NOT NULL,
+        -- The workflow as it was when the run started.
+        config_snapshot TEXT NOT NULL REFERENCES config_snapshots(id),
+        inputs          TEXT NOT NULL,        -- JSON
+        status          TEXT NOT NULL,        -- running | paused | completed | failed | cancelled
+        -- Each time you resume it, its steps get their attempts again.
+        round           INTEGER NOT NULL DEFAULT 1,
+        channel         TEXT NOT NULL,
+        project         TEXT,
+        card            INTEGER,
+        -- Its worktree and branch, for one that changes code.
+        worktree_path   TEXT,
+        branch          TEXT,
+        base_sha        TEXT,
+        authorization   TEXT NOT NULL,
+        root_id         TEXT NOT NULL,
+        depth           INTEGER NOT NULL,
+        budget_tokens   INTEGER NOT NULL,
+        error           TEXT,
+        started_at      INTEGER NOT NULL,
+        updated_at      INTEGER NOT NULL,
+        ended_at        INTEGER
+    );
+    CREATE INDEX workflow_runs_by_status ON workflow_runs(status);
+    CREATE TABLE workflow_steps (
+        workflow_run_id TEXT NOT NULL REFERENCES workflow_runs(id) ON DELETE CASCADE,
+        step            TEXT NOT NULL,
+        attempt         INTEGER NOT NULL,
+        round           INTEGER NOT NULL,
+        status          TEXT NOT NULL,        -- running | passed | failed | stopped
+        run_id          TEXT REFERENCES runs(id),
+        outputs         TEXT,                 -- JSON
+        error           TEXT,
+        started_at      INTEGER NOT NULL,
+        ended_at        INTEGER,
+        PRIMARY KEY (workflow_run_id, step, attempt)
+    );
+    CREATE INDEX workflow_steps_by_run ON workflow_steps(run_id);
+    -- The workflow run a run is a step of, or the run that led to it is.
+    ALTER TABLE runs ADD COLUMN workflow_run TEXT REFERENCES workflow_runs(id);
+    ",
+    // 32: the workflow a card in Ready starts (spec §10.1), and a card's
+    // workflow runs.
+    r"
+    ALTER TABLE cards ADD COLUMN workflow TEXT;
+    CREATE INDEX workflow_runs_by_card ON workflow_runs(card);
+    ",
+    // 33: an automation that starts a workflow (spec §9.1): the workflow
+    // run an event started, and the automation that started each.
+    r"
+    ALTER TABLE workflow_runs ADD COLUMN automation TEXT;
+    CREATE INDEX workflow_runs_by_automation ON workflow_runs(automation);
+    ALTER TABLE automation_fires ADD COLUMN workflow_run_id TEXT REFERENCES workflow_runs(id);
+    ",
+    // 34: a workflow gate (ADR 17): the workflow run an ask is for, so a
+    // cancelled run closes its ask and a restarted forged finds it.
+    r"
+    ALTER TABLE approvals ADD COLUMN workflow_run_id TEXT REFERENCES workflow_runs(id);
+    CREATE INDEX approvals_by_workflow_run ON approvals(workflow_run_id);
+    ",
+    // 35: bots waiting for their setup (ADR 23), and the run that set each
+    // up.
+    r"
+    CREATE TABLE setups (
+        bot TEXT PRIMARY KEY,
+        state TEXT NOT NULL CHECK (state IN ('waiting', 'started', 'done')),
+        run_id TEXT REFERENCES runs(id),
+        added_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+    );
+    ",
+    // 36: a comment a tainted run wrote taints a run that reads it, as its
+    // card or message would (spec §16.1, ADR 25). A bot's comment from
+    // before kept no run, so whether its run was tainted is unknown: it
+    // counts as tainted.
+    r"
+    ALTER TABLE card_comments ADD COLUMN tainted INTEGER NOT NULL DEFAULT 0;
+    UPDATE card_comments SET tainted = 1 WHERE trust = 'bot';
+    ",
+    // 37: the Claude Code session a run goes on with, once it got going
+    // (spec §7.3). Of a session started before this was kept, how far it
+    // got is unknown: it's resumed, by the run's id, which it had.
+    r"
+    ALTER TABLE runs ADD COLUMN session TEXT;
+    UPDATE runs SET session = id WHERE EXISTS
+        (SELECT 1 FROM run_steps WHERE run_id = runs.id AND kind = 'model_call');
+    ",
 ];
 
 /// The schema version this build writes: one per entry in `MIGRATIONS`.
-pub const SCHEMA_VERSION: u32 = 27;
+pub const SCHEMA_VERSION: u32 = 37;
 const _: () = assert!(MIGRATIONS.len() == SCHEMA_VERSION as usize);
 
 pub fn migrate(conn: &mut Connection, backup_dir: &Path) -> Result<()> {
     let current: u32 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
     if current > SCHEMA_VERSION {
-        return Err(crate::StoreError::Corrupt(format!(
-            "the database is at schema {current}, newer than this build ({SCHEMA_VERSION}); upgrade Forge"
-        )));
+        return Err(crate::StoreError::Newer {
+            found: current,
+            ours: SCHEMA_VERSION,
+        });
     }
     if current == SCHEMA_VERSION {
         return Ok(());
     }
     if current > 0 {
-        std::fs::create_dir_all(backup_dir)?;
-        let backup = backup_dir.join(format!("before-schema-{}.db", current + 1));
-        if !backup.exists() {
-            conn.execute("VACUUM INTO ?1", [backup.to_string_lossy()])?;
-        }
+        backups::write(
+            conn,
+            &backup_dir.join(format!("before-schema-{}.db", current + 1)),
+        )?;
     }
     for (version, sql) in (1..=SCHEMA_VERSION).zip(MIGRATIONS).skip(current as usize) {
         let tx = conn.transaction()?;
@@ -464,6 +636,32 @@ pub fn migrate(conn: &mut Connection, backup_dir: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Upgraded, gone back from, worked with and upgraded again, the backup
+    /// is of the second time.
+    #[test]
+    fn a_backup_is_of_the_database_as_this_upgrade_found_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let backups = dir.path().join("backups");
+        let upgraded = |name: &str, worked: u32| {
+            let mut conn = Connection::open(dir.path().join(name)).unwrap();
+            conn.execute_batch(MIGRATIONS[0]).unwrap();
+            conn.pragma_update(None, "user_version", 1).unwrap();
+            conn.execute_batch(&format!("CREATE TABLE worked AS SELECT {worked} AS days"))
+                .unwrap();
+            migrate(&mut conn, &backups).unwrap();
+        };
+        upgraded("first.db", 1);
+        // A crash while it copied leaves half a file.
+        std::fs::write(backups.join("before-schema-2.db.new"), "half").unwrap();
+        upgraded("again.db", 7);
+        let backup = Connection::open(backups.join("before-schema-2.db")).unwrap();
+        let days: u32 = backup
+            .query_row("SELECT days FROM worked", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(days, 7);
+        assert_eq!(std::fs::read_dir(&backups).unwrap().count(), 1);
+    }
 
     #[test]
     fn migrates_from_empty_and_is_idempotent() {
@@ -663,12 +861,90 @@ mod tests {
         assert!(dir.path().join("backups/before-schema-17.db").exists());
     }
 
+    /// Whether a bot's comment from before came from a tainted run is
+    /// unknown, so it taints a run that reads it.
+    #[test]
+    fn a_bots_comment_from_before_taint_was_kept_counts_as_tainted() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = Connection::open(dir.path().join("x.db")).unwrap();
+        for sql in &MIGRATIONS[..35] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 35).unwrap();
+        conn.execute(
+            "INSERT INTO cards (number, column_key, rank, title, description, priority, labels, \
+             blocked_by, version, created_by, created_at, updated_at) \
+             VALUES (1, 'backlog', 1, 't', '', 'normal', '[]', '[]', 1, 'you', 1, 1)",
+            [],
+        )
+        .unwrap();
+        for (author, trust) in [("you", "you"), ("bot:qa", "bot"), ("forge", "factory")] {
+            conn.execute(
+                "INSERT INTO card_comments (card, author, body, trust, created_at)
+                 VALUES (1, ?1, 'b', ?2, 1)",
+                rusqlite::params![author, trust],
+            )
+            .unwrap();
+        }
+        migrate(&mut conn, &dir.path().join("backups")).unwrap();
+        let tainted: Vec<(String, bool)> = conn
+            .prepare("SELECT author, tainted FROM card_comments ORDER BY id")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(
+            tainted,
+            [
+                ("you".to_string(), false),
+                ("bot:qa".to_string(), true),
+                ("forge".to_string(), false)
+            ]
+        );
+    }
+
+    /// How far a session from before got is unknown, so it's resumed.
+    #[test]
+    fn a_run_whose_session_was_started_before_goes_on_with_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = Connection::open(dir.path().join("x.db")).unwrap();
+        for sql in &MIGRATIONS[..36] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 36).unwrap();
+        // Bare runs, without the channel and config they belong to.
+        conn.pragma_update(None, "foreign_keys", "OFF").unwrap();
+        for (number, id) in [(1, "started"), (2, "queued")] {
+            conn.execute(
+                "INSERT INTO runs (id, number, bot, channel, status, authorization, mode,
+                     workspace, root_id, config_snapshot, budget_tokens, created_at, updated_at)
+                 VALUES (?1, ?2, 'qa', 'all', 'suspended', 'you_confirmed', 'interactive',
+                     'none', ?1, 's', 1, 1, 1)",
+                rusqlite::params![id, number],
+            )
+            .unwrap();
+        }
+        conn.execute(
+            "INSERT INTO run_steps (run_id, n, kind, status, started_at)
+             VALUES ('started', 1, 'model_call', 'failed', 1)",
+            [],
+        )
+        .unwrap();
+        migrate(&mut conn, &dir.path().join("backups")).unwrap();
+        let session = |id| crate::runs::session(&conn, id).unwrap();
+        assert_eq!(session("started").as_deref(), Some("started"));
+        assert_eq!(session("queued"), None);
+    }
+
     #[test]
     fn refuses_a_newer_database() {
         let dir = tempfile::tempdir().unwrap();
         let mut conn = Connection::open(dir.path().join("x.db")).unwrap();
         conn.pragma_update(None, "user_version", SCHEMA_VERSION + 1)
             .unwrap();
-        assert!(migrate(&mut conn, dir.path()).is_err());
+        let refused = migrate(&mut conn, dir.path()).unwrap_err().to_string();
+        assert!(refused.contains("newer than this build"), "{refused}");
+        assert!(!refused.contains("corrupt"), "{refused}");
     }
 }

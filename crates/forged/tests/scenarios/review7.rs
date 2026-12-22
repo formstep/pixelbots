@@ -27,7 +27,7 @@ async fn restore(client: &Client, id: u64) -> Result<RestoreResult, forge::Clien
 
 /// Run git as the user, at a given date (the reflog entry's time).
 fn git_at(dir: &Path, date: &str, args: &[&str]) -> String {
-    let out = std::process::Command::new("git")
+    let out = forge_testkit::git::command()
         .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
         .args(args)
         .current_dir(dir)

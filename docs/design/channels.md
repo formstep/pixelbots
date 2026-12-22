@@ -167,7 +167,7 @@ intersection of its bot's permissions and the channel's limit:
 ```toml
 [[channel]]
 name = "support"
-members = ["product-owner"]
+members = ["lead"]
 instructions = "Customer mail. Answer nothing; file a card for what needs work."
 limit = ["read", "board"]     # no file writes, no commands, no git, no mail out
 ```

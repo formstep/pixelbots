@@ -1,9 +1,11 @@
 //! Changing a file in the factory folder the one way Forge does (spec
 //! §8.6): `channels.toml` when you make or change a channel, a bot's
 //! `bot.toml` when you accept rules proposed for the team, a skill's
-//! `SKILL.md` when you accept a change proposed to it ([`rewrite_skill`]). Only
-//! you change them: a bot's session calls its tools and nothing else
-//! (`server`).
+//! `SKILL.md` when you accept a change proposed to it ([`rewrite_skill`]),
+//! a brief when you accept one proposed ([`make_brief`]), the glossary
+//! when you accept a term ([`write_term`]) and a decision record when you
+//! accept one ([`make_decision`]). Only you change
+//! them: a bot's session calls its tools and nothing else (`server`).
 //!
 //! One change at a time (each reads the file and writes it back), to a file
 //! read only if it's a plain one inside the factory folder, in a factory
@@ -17,14 +19,18 @@ use super::Failure;
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
 use crate::inside::ReadError;
+use crate::tools::knowledge::decisions::{named, next};
+use crate::tools::knowledge::terms::applied;
 use forge_core::Slug;
-use forge_core::approval::{ApprovalStatus, Resolution};
+use forge_core::approval::{ApprovalStatus, Resolution, decision_file, decisions};
 use forge_core::config::{self, Factory, Found, Issue, MAX_GUARDED};
+use forge_core::files::GLOSSARY;
+use forge_core::glossary::entry::Entry;
 use forge_core::trust::{DiskState, TrustSource, Version};
 use forge_proto::code;
 use forge_store::{approvals, factory_files};
 use std::io::{self, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// An approval your change answers, in the transaction that trusts it.
 pub struct Answering {
@@ -95,12 +101,13 @@ pub enum Rewritten {
 pub async fn rewrite_skill(
     daemon: &Daemon,
     host: &FactoryHost,
-    skill: &Slug,
+    (template, skill): (Option<&Slug>, &Slug),
     base: &str,
     text: impl Future<Output = Result<String, Failure>>,
     answering: Answering,
 ) -> Result<Rewritten, Failure> {
-    let rel = format!("skills/{skill}/SKILL.md");
+    let top = forge_core::template::top(template);
+    let rel = format!("{top}skills/{skill}/SKILL.md");
     let rel = rel.as_str();
     debug_assert!(
         !config::is_guarded(rel),
@@ -158,6 +165,209 @@ pub async fn rewrite_skill(
     Ok(done)
 }
 
+/// Make the brief `name`, `knowledge/briefs/<name>.md`, with `text`, only
+/// if no file has its name, answering `answering` after the write (ADR 19).
+/// Like [`rewrite_skill`]: one change at a time, the approval still pending
+/// before anything is read, and `text` awaited under the lock. Its folders
+/// are made if they're missing, and must be plain folders really inside
+/// the factory folder; the file is written beside its place and linked
+/// there only if nothing has the name, so a brief written since is never
+/// overwritten. A plain file there with `text` already is this brief,
+/// written before forged stopped or failed to answer: it's answered now.
+/// Knowledge isn't a guarded file: there's no trust to keep.
+pub async fn make_brief(
+    daemon: &Daemon,
+    host: &FactoryHost,
+    name: &Slug,
+    text: impl Future<Output = Result<String, Failure>>,
+    answering: Answering,
+) -> Result<(), Failure> {
+    let rel = forge_core::approval::brief_file(name.as_str());
+    debug_assert!(
+        !config::is_guarded(&rel),
+        "a guarded file is trusted as it's written"
+    );
+    let _one_at_a_time = host.factory_file.lock().await;
+    pending(host, answering.id).await?;
+    let text = text.await?;
+    let (root, key) = (host.path.clone(), rel.clone());
+    blocking(&rel, move || {
+        folders(&root, &key)?;
+        match create(&root.join(&key), text.as_bytes()) {
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                if crate::tools::briefs::written(&root, &key, &text) {
+                    return Ok(());
+                }
+                Err(Failure::new(
+                    code::CONFLICT,
+                    format!(
+                        "{key} is there now, and Forge won't write over it; reject the proposal"
+                    ),
+                ))
+            }
+            made => made.map_err(|e| {
+                Failure::new(
+                    code::INTERNAL,
+                    format!("can't write {key} in the factory folder: {e}"),
+                )
+            }),
+        }
+    })
+    .await?;
+    host.write(daemon.now_ms(), move |tx| {
+        approvals::answer(tx, answering.id, &answering.resolution, "you").map(drop)
+    })
+    .await?;
+    Ok(())
+}
+
+/// Write a glossary term's row, `entry` awaited under the lock, into
+/// `knowledge/GLOSSARY.md` as the file is then (ADR 24), answering
+/// `answering` after the write. Like [`make_brief`]: one change at a time,
+/// the approval still pending before anything is read, its folder made if
+/// it's missing, and the file read only if it's a plain one inside the
+/// factory folder; it's renamed into place, so a link there is replaced,
+/// never followed. A glossary that has the row already was written before
+/// forged stopped or failed to answer: it's answered now.
+pub async fn write_term(
+    daemon: &Daemon,
+    host: &FactoryHost,
+    entry: impl Future<Output = Result<Entry, Failure>>,
+    answering: Answering,
+) -> Result<(), Failure> {
+    let rel = GLOSSARY;
+    debug_assert!(
+        !config::is_guarded(rel),
+        "a guarded file is trusted as it's written"
+    );
+    let _one_at_a_time = host.factory_file.lock().await;
+    pending(host, answering.id).await?;
+    let entry = entry.await?;
+    let root = host.path.clone();
+    blocking(rel, move || {
+        folders(&root, rel)?;
+        let (now, written) = applied(&root, &entry).map_err(|why| {
+            Failure::new(
+                code::CONFLICT,
+                format!("the glossary can't take the row now: {why}; reject the proposal"),
+            )
+        })?;
+        if written == now {
+            return Ok(());
+        }
+        replace(&root, rel, written.as_bytes()).map_err(|e| {
+            Failure::new(
+                code::INTERNAL,
+                format!("can't write {rel} in the factory folder: {e}"),
+            )
+        })
+    })
+    .await?;
+    host.write(daemon.now_ms(), move |tx| {
+        approvals::answer(tx, answering.id, &answering.resolution, "you").map(drop)
+    })
+    .await?;
+    Ok(())
+}
+
+/// Make the decision `name`, `knowledge/adr/<number>-<name>.md`, with
+/// `text` awaited under the lock, numbered one after the highest there
+/// (ADR 24), answering `answering` after the write. Like [`make_brief`]:
+/// one change at a time, the approval still pending before anything is
+/// read, its folders made if they're missing, and the file linked into
+/// place only if nothing has its name. A decision of its name with `text`
+/// already, whatever its number, was written before forged stopped or
+/// failed to answer: it's answered now, and never written twice.
+pub async fn make_decision(
+    daemon: &Daemon,
+    host: &FactoryHost,
+    name: &Slug,
+    text: impl Future<Output = Result<String, Failure>>,
+    answering: Answering,
+) -> Result<(), Failure> {
+    let (folder, shown) = (decisions(), decisions());
+    let _one_at_a_time = host.factory_file.lock().await;
+    pending(host, answering.id).await?;
+    let text = text.await?;
+    let (root, name) = (host.path.clone(), name.clone());
+    blocking(&shown, move || {
+        let conflict = |why: String| Failure::new(code::CONFLICT, why);
+        folders(&root, &format!("{folder}/{name}.md"))?;
+        if let Some(file) = named(&root, &name).map_err(conflict)? {
+            let rel = format!("{folder}/{file}");
+            if crate::tools::briefs::written(&root, &rel, &text) {
+                return Ok(());
+            }
+            return Err(conflict(format!(
+                "{rel} is a decision `{name}` now, and Forge won't make another; reject the \
+                 proposal"
+            )));
+        }
+        let rel = decision_file(next(&root).map_err(conflict)?, name.as_str());
+        match create(&root.join(&rel), text.as_bytes()) {
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Err(conflict(format!(
+                "{rel} is there now, and Forge won't write over it; accept the proposal again \
+                 to number it after"
+            ))),
+            made => made.map_err(|e| {
+                Failure::new(
+                    code::INTERNAL,
+                    format!("can't write {rel} in the factory folder: {e}"),
+                )
+            }),
+        }
+    })
+    .await?;
+    host.write(daemon.now_ms(), move |tx| {
+        approvals::answer(tx, answering.id, &answering.resolution, "you").map(drop)
+    })
+    .await?;
+    Ok(())
+}
+
+/// The folder of the factory file `rel`, and each folder above it, made if
+/// it's missing: each a folder, not a link to one, really inside the
+/// factory folder.
+fn folders(root: &Path, rel: &str) -> Result<(), Failure> {
+    let mut folder = root.to_path_buf();
+    let parts: Vec<&str> = rel.split('/').collect();
+    for part in &parts[..parts.len().saturating_sub(1)] {
+        folder.push(part);
+        match std::fs::create_dir(&folder) {
+            Err(e) if e.kind() != io::ErrorKind::AlreadyExists => {
+                return Err(Failure::new(
+                    code::INTERNAL,
+                    format!("can't make {} in the factory folder: {e}", folder.display()),
+                ));
+            }
+            _ => {}
+        }
+        if !folder.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+            return Err(Failure::new(
+                code::CONFLICT,
+                format!("{rel} isn't in a folder of the factory; Forge won't write it"),
+            ));
+        }
+        inside(root, &folder, rel)?;
+    }
+    Ok(())
+}
+
+/// Write `bytes` beside `path`, then link it there only if nothing has the
+/// name (`AlreadyExists` if something has): a reader sees no file or the
+/// whole one, and nothing there is replaced or followed.
+fn create(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let next = staged(path, bytes)?;
+    let linked = std::fs::hard_link(&next, path);
+    let removed = std::fs::remove_file(&next);
+    linked?;
+    // It's made: a copy left beside it is removed by the next write there.
+    if let Err(e) = removed {
+        tracing::warn!(path = %next.display(), error = %e, "a written file's copy stays");
+    }
+    Ok(())
+}
+
 /// Do `work` on a pending approval's stored text while no change is under
 /// way: it either comes before an answer that writes the file, or is
 /// refused after it.
@@ -207,12 +417,12 @@ pub async fn answer(
 }
 
 /// The first of a load's issues, to say why it failed.
-fn first(issues: &[Issue]) -> String {
+pub(super) fn first(issues: &[Issue]) -> String {
     issues.first().map(ToString::to_string).unwrap_or_default()
 }
 
 /// File work off the async threads.
-async fn blocking<T: Send + 'static>(
+pub(super) async fn blocking<T: Send + 'static>(
     rel: &str,
     work: impl FnOnce() -> Result<T, Failure> + Send + 'static,
 ) -> Result<T, Failure> {
@@ -224,7 +434,11 @@ async fn blocking<T: Send + 'static>(
 /// Refuse to change `rel` while what's on disk (`None`: no file) isn't the
 /// version in force: a change made outside Forge waits for your answer, or
 /// you refused it (spec §8.6), and writing over it would trust it unseen.
-async fn in_force(host: &FactoryHost, rel: &str, disk: Option<&str>) -> Result<(), Failure> {
+pub(super) async fn in_force(
+    host: &FactoryHost,
+    rel: &str,
+    disk: Option<&str>,
+) -> Result<(), Failure> {
     let key = rel.to_string();
     let known = host
         .store
@@ -295,7 +509,7 @@ async fn write_trusted(
 
 /// The file `rel` as it is; `None` if there's none. Read only if it's a
 /// plain file inside the factory folder ([`crate::inside`]).
-fn read(root: &Path, path: &Path, rel: &str) -> Result<Option<String>, Failure> {
+pub(super) fn read(root: &Path, path: &Path, rel: &str) -> Result<Option<String>, Failure> {
     match crate::inside::read(root, rel, MAX_GUARDED) {
         Ok(text) => Ok(Some(text)),
         // No file: nothing read. Where its folder is missing too (a bot
@@ -323,7 +537,7 @@ fn read(root: &Path, path: &Path, rel: &str) -> Result<Option<String>, Failure> 
 }
 
 /// Refuse a folder that isn't really inside the factory folder.
-fn inside(root: &Path, folder: &Path, rel: &str) -> Result<(), Failure> {
+pub(super) fn inside(root: &Path, folder: &Path, rel: &str) -> Result<(), Failure> {
     match crate::inside::holds(root, folder) {
         Ok(true) => Ok(()),
         Ok(false) => Err(Failure::new(
@@ -341,16 +555,20 @@ fn inside(root: &Path, folder: &Path, rel: &str) -> Result<(), Failure> {
 /// the old file or the new one, never half of one, and a link there is
 /// replaced, never followed. The caller checked the folder is really
 /// inside the factory folder.
-fn replace(root: &Path, rel: &str, bytes: &[u8]) -> io::Result<()> {
+pub(super) fn replace(root: &Path, rel: &str, bytes: &[u8]) -> io::Result<()> {
     let path = root.join(rel);
-    let folder = path.parent().unwrap_or(root);
-    let name = path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let next = folder.join(format!(".{name}.forge-new"));
-    // What a crash left there goes; a new file is never opened through a
-    // link someone put in its place.
+    std::fs::rename(staged(&path, bytes)?, &path)
+}
+
+/// `bytes` written and synced beside `path`, in a new file only Forge
+/// opened, to rename or link into its place: what a crash left there goes
+/// first, and a new file is never opened through a link someone put in
+/// its place.
+fn staged(path: &Path, bytes: &[u8]) -> io::Result<PathBuf> {
+    let (Some(folder), Some(name)) = (path.parent(), path.file_name()) else {
+        return Err(io::Error::other("a file in no folder"));
+    };
+    let next = folder.join(format!(".{}.forge-new", name.to_string_lossy()));
     match std::fs::remove_file(&next) {
         Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
         _ => {}
@@ -361,5 +579,8 @@ fn replace(root: &Path, rel: &str, bytes: &[u8]) -> io::Result<()> {
         .open(&next)?;
     file.write_all(bytes)?;
     file.sync_all()?;
-    std::fs::rename(&next, &path)
+    Ok(next)
 }
+
+#[cfg(test)]
+mod tests;

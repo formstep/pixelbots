@@ -11,8 +11,9 @@
 
 use crate::{Result, StoreError, Tx};
 use forge_core::approval::{
-    ApprovalKind, ApprovalStatus, Ask, BudgetAsk, Closed, McpToolsAsk, MentionAsk, PermissionAsk,
-    ProposalAsk, Resolution, RunStartAsk, SkillChangeAsk, TrustAsk,
+    ApprovalKind, ApprovalStatus, Ask, BriefAsk, BudgetAsk, Closed, DecisionAsk, GateAsk,
+    McpToolsAsk, MentionAsk, PermissionAsk, ProposalAsk, Resolution, RunStartAsk, SkillChangeAsk,
+    TermAsk, TrustAsk,
 };
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::{Value, json};
@@ -30,6 +31,8 @@ pub struct Approval {
     pub resolution: Option<Resolution>,
     pub resolved_at_ms: Option<i64>,
     pub created_at_ms: i64,
+    /// The workflow run it asks for, if it's a gate's.
+    pub workflow_run_id: Option<String>,
 }
 
 impl Approval {
@@ -49,7 +52,7 @@ pub struct NewApproval<'a> {
 }
 
 const COLUMNS: &str = "id, kind, status, run_id, call_key, requested_by, channel, payload, \
-    resolution, resolved_at, created_at";
+    resolution, resolved_at, created_at, workflow_run_id";
 
 /// What an ask of a kind holds, as stored.
 fn payload(ask: &Ask) -> Result<String> {
@@ -62,6 +65,10 @@ fn payload(ask: &Ask) -> Result<String> {
         Ask::RunStart(a) => serde_json::to_string(a),
         Ask::SkillChange(a) => serde_json::to_string(a),
         Ask::McpTools(a) => serde_json::to_string(a),
+        Ask::Gate(a) => serde_json::to_string(a),
+        Ask::Brief(a) => serde_json::to_string(a),
+        Ask::Term(a) => serde_json::to_string(a),
+        Ask::Decision(a) => serde_json::to_string(a),
     };
     json.map_err(|e| StoreError::Corrupt(format!("an ask that can't be stored: {e}")))
 }
@@ -81,6 +88,10 @@ fn read_ask(kind: ApprovalKind, payload: &str) -> std::result::Result<Ask, Strin
         ApprovalKind::Mention => serde_json::from_str::<MentionAsk>(payload).map(Ask::Mention),
         ApprovalKind::RunStart => serde_json::from_str::<RunStartAsk>(payload).map(Ask::RunStart),
         ApprovalKind::McpTools => serde_json::from_str::<McpToolsAsk>(payload).map(Ask::McpTools),
+        ApprovalKind::Gate => serde_json::from_str::<GateAsk>(payload).map(Ask::Gate),
+        ApprovalKind::Brief => serde_json::from_str::<BriefAsk>(payload).map(Ask::Brief),
+        ApprovalKind::Term => serde_json::from_str::<TermAsk>(payload).map(Ask::Term),
+        ApprovalKind::Decision => serde_json::from_str::<DecisionAsk>(payload).map(Ask::Decision),
         other => return Err(format!("a {other} ask isn't built yet")),
     };
     ask.map_err(|e| format!("a {kind} ask that doesn't read: {e}"))
@@ -111,6 +122,7 @@ fn from_row(r: &Row<'_>) -> rusqlite::Result<Approval> {
             .map_err(|e| corrupt(format!("an answer that doesn't read: {e}")))?,
         resolved_at_ms: r.get(9)?,
         created_at_ms: r.get(10)?,
+        workflow_run_id: r.get(11)?,
     })
 }
 
@@ -131,10 +143,37 @@ fn subject(a: &Approval) -> String {
 
 /// Ask; announced as `approval.requested`.
 pub fn ask(tx: &mut Tx<'_>, new: NewApproval<'_>) -> Result<Approval> {
+    insert(tx, new, None)
+}
+
+/// Ask for your OK at workflow run `workflow_run_id`'s gate, in `channel`:
+/// forge asks, for no run of a bot's.
+pub fn ask_at_gate(
+    tx: &mut Tx<'_>,
+    ask: &GateAsk,
+    workflow_run_id: &str,
+    channel: &str,
+) -> Result<Approval> {
+    let ask = Ask::Gate(ask.clone());
+    let new = NewApproval {
+        ask: &ask,
+        run_id: None,
+        call_key: None,
+        requested_by: "forge",
+        channel: Some(channel),
+    };
+    insert(tx, new, Some(workflow_run_id))
+}
+
+fn insert(
+    tx: &mut Tx<'_>,
+    new: NewApproval<'_>,
+    workflow_run_id: Option<&str>,
+) -> Result<Approval> {
     let payload = payload(new.ask)?;
     tx.conn().execute(
-        "INSERT INTO approvals (kind, status, run_id, call_key, requested_by, channel, payload, created_at)
-         VALUES (?1, 'pending', ?2, ?3, ?4, ?5, ?6, ?7)",
+        "INSERT INTO approvals (kind, status, run_id, call_key, requested_by, channel, payload, \
+         created_at, workflow_run_id) VALUES (?1, 'pending', ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
         params![
             new.ask.kind().as_str(),
             new.run_id,
@@ -142,7 +181,8 @@ pub fn ask(tx: &mut Tx<'_>, new: NewApproval<'_>) -> Result<Approval> {
             new.requested_by,
             new.channel,
             payload,
-            tx.now_ms()
+            tx.now_ms(),
+            workflow_run_id
         ],
     )?;
     let id = tx.conn().last_insert_rowid();
@@ -316,6 +356,21 @@ pub fn expire_for_run(tx: &mut Tx<'_>, run_id: &str) -> Result<()> {
     Ok(())
 }
 
+/// A workflow run ended: its gate's ask can't be answered anymore.
+pub fn expire_for_workflow_run(tx: &mut Tx<'_>, workflow_run_id: &str) -> Result<()> {
+    let open: Vec<i64> = {
+        let mut st = tx.conn().prepare_cached(
+            "SELECT id FROM approvals WHERE workflow_run_id = ?1 AND status = 'pending'",
+        )?;
+        let rows = st.query_map([workflow_run_id], |r| r.get(0))?;
+        rows.collect::<rusqlite::Result<_>>()?
+    };
+    for id in open {
+        close(tx, id, Closed::Expired, "forge")?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -467,6 +522,15 @@ mod tests {
                         ..permission("", &change)
                     },
                 )?;
+                let name = forge_core::Slug::new("csv-export").unwrap();
+                let brief = Ask::Brief(BriefAsk::new("lead", &name, "Asked.", false));
+                ask(
+                    tx,
+                    NewApproval {
+                        call_key: None,
+                        ..permission("", &brief)
+                    },
+                )?;
                 ask(tx, permission("r/2/0", &asking()))
             })
             .await
@@ -488,8 +552,12 @@ mod tests {
         let kinds: Vec<ApprovalKind> = proposals.iter().map(Approval::kind).collect();
         assert_eq!(
             kinds,
-            [ApprovalKind::Proposal, ApprovalKind::SkillChange],
-            "a proposal and a skill change outlive their run"
+            [
+                ApprovalKind::Proposal,
+                ApprovalKind::SkillChange,
+                ApprovalKind::Brief
+            ],
+            "a proposal, a skill change and a brief outlive their run"
         );
         let late = store
             .write(7, move |tx| {
@@ -614,5 +682,82 @@ mod tests {
             .unwrap();
         let read = store.read(|c| get(c, 1)).await;
         assert!(read.is_err(), "{read:?}");
+    }
+
+    /// A gate's ask names its workflow run, which finds it while it's open
+    /// and closes it when the run ends; no other ask is touched.
+    #[tokio::test]
+    async fn a_gate_is_asked_for_its_workflow_run_and_closes_with_it() {
+        let (_dir, store) = store().await;
+        let gate = GateAsk {
+            workflow: "feature".into(),
+            run: 1,
+            step: "approve".into(),
+            attempt: 1,
+            card: Some(61),
+            commit: Some("1a2b3c4".into()),
+        };
+        let asked_gate = gate.clone();
+        let (asked, _) = store
+            .write(5, move |tx| {
+                let inputs = json!({});
+                let new = crate::workflow_runs::NewWorkflowRun {
+                    id: "w",
+                    number: 1,
+                    workflow: "feature",
+                    version: 1,
+                    config_snapshot: "snap",
+                    inputs: &inputs,
+                    channel: "all",
+                    project: None,
+                    card: None,
+                    worktree: None,
+                    authorization: forge_core::authz::Authorization::StandingPolicy,
+                    chain: None,
+                    budget_tokens: 1000,
+                    automation: None,
+                };
+                crate::workflow_runs::insert(tx, new)?;
+                insert_run(tx, "r")?;
+                ask(tx, permission("r/2/0", &asking()))?;
+                ask_at_gate(tx, &asked_gate, "w", "all")
+            })
+            .await
+            .unwrap();
+        assert_eq!(asked.ask, Ask::Gate(gate));
+        assert_eq!(
+            (asked.run_id.as_deref(), asked.workflow_run_id.as_deref()),
+            (None, Some("w"))
+        );
+        assert_eq!(asked.requested_by, "forge");
+        let of_w = |all: Vec<Approval>| -> Vec<i64> {
+            all.iter()
+                .filter(|a| a.workflow_run_id.as_deref() == Some("w"))
+                .map(|a| a.id)
+                .collect()
+        };
+        let open = store
+            .read(|c| with_status(c, ApprovalStatus::Pending, 10))
+            .await
+            .unwrap();
+        assert_eq!(of_w(open), [asked.id]);
+
+        store
+            .write(6, |tx| expire_for_workflow_run(tx, "w"))
+            .await
+            .unwrap();
+        let id = asked.id;
+        let closed = store.read(move |c| get(c, id)).await.unwrap().unwrap();
+        assert_eq!(closed.status, ApprovalStatus::Expired);
+        let open = store
+            .read(|c| with_status(c, ApprovalStatus::Pending, 10))
+            .await
+            .unwrap();
+        assert!(of_w(open).is_empty());
+        let others = store
+            .read(|c| with_status(c, ApprovalStatus::Pending, 10))
+            .await
+            .unwrap();
+        assert_eq!(others.len(), 1, "the run's permission ask stays open");
     }
 }

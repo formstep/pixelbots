@@ -9,6 +9,7 @@
 //! checked for anything else.
 
 use crate::bridge;
+use crate::platform::process;
 use nix::sys::signal::{Signal, killpg};
 use nix::unistd::Pid;
 use serde_json::{Value, json};
@@ -163,13 +164,13 @@ pub async fn auth_status(
     program: &Path,
     login: &BTreeMap<String, String>,
 ) -> Result<String, String> {
-    let run = Command::new(program)
-        .args(["auth", "status", "--json"])
+    let mut cmd = Command::new(program);
+    cmd.args(["auth", "status", "--json"])
         .env_clear()
         .envs(env(login))
         .stdin(Stdio::null())
-        .kill_on_drop(true)
-        .output();
+        .kill_on_drop(true);
+    let run = process::output(&mut cmd);
     let out = tokio::time::timeout(std::time::Duration::from_secs(20), run)
         .await
         .map_err(|_elapsed| "`claude auth status` didn't answer".to_string())?
@@ -201,7 +202,7 @@ pub struct Session {
 impl Session {
     /// Start a session: write its MCP config where only you can read it,
     /// start `claude` in a process group of its own, and send its message.
-    pub async fn start(launch: &Launch<'_>) -> std::io::Result<Self> {
+    pub fn start(launch: &Launch<'_>) -> std::io::Result<Self> {
         std::fs::DirBuilder::new()
             .recursive(true)
             .mode(0o700)
@@ -217,8 +218,8 @@ impl Session {
         std::io::Write::write_all(&mut file, text.as_bytes())?;
         drop(file);
 
-        let mut child = Command::new(launch.program)
-            .args(args(launch, &config))
+        let mut cmd = Command::new(launch.program);
+        cmd.args(args(launch, &config))
             .env_clear()
             .envs(env(launch.login))
             .envs(launch.extra_env.iter().cloned())
@@ -227,8 +228,8 @@ impl Session {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .process_group(0)
-            .kill_on_drop(true)
-            .spawn()?;
+            .kill_on_drop(true);
+        let mut child = process::spawn(&mut cmd)?;
         let group = child
             .id()
             .and_then(|id| i32::try_from(id).ok())
@@ -243,13 +244,18 @@ impl Session {
         })
         .to_string()
             + "\n";
-        stdin.write_all(line.as_bytes()).await?;
         // One message per session: closing stdin lets it end after it. It
         // also keeps a held call in the foreground: Claude Code moves a long
         // MCP call to the background only while its input is open (or with
         // `CLAUDE_AUTO_BACKGROUND_TASKS`, which `env` removes), and a call
         // in the background would let the model go on without its result.
-        drop(stdin);
+        //
+        // On its own, since a long message waits for `claude` to read it,
+        // and one that's held at its start doesn't. It ends with `claude`;
+        // what goes wrong shows in how the session ends.
+        tokio::spawn(async move {
+            let _ = stdin.write_all(line.as_bytes()).await;
+        });
         let stdout = child
             .stdout
             .take()
@@ -320,8 +326,11 @@ pub fn kill_group(group: i32) {
 /// Tokens a model turn used, as Claude Code reports them.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Usage {
-    /// Every input token, cached or not.
+    /// Input the model read afresh, what it then kept in its cache too: what
+    /// a budget counts, with the output.
     pub input: u64,
+    /// Input it read back from its cache: most of a long run, as each turn
+    /// reads all before it again, and not in `input`.
     pub cached: u64,
     pub output: u64,
 }
@@ -340,10 +349,9 @@ impl Usage {
 
 fn usage(v: &Value) -> Usage {
     let n = |key: &str| v[key].as_u64().unwrap_or(0);
-    let cached = n("cache_read_input_tokens");
     Usage {
-        input: n("input_tokens") + n("cache_creation_input_tokens") + cached,
-        cached,
+        input: n("input_tokens") + n("cache_creation_input_tokens"),
+        cached: n("cache_read_input_tokens"),
         output: n("output_tokens"),
     }
 }
@@ -727,7 +735,7 @@ mod tests {
                 id: "m1".into(),
                 text: "Hi".into(),
                 usage: Usage {
-                    input: 112,
+                    input: 12,
                     cached: 100,
                     output: 5
                 },
@@ -740,7 +748,7 @@ mod tests {
         let spent = |id: Option<&str>, output| Event::Spent {
             id: id.map(String::from),
             usage: Usage {
-                input: 3597,
+                input: 2948,
                 cached: 649,
                 output,
             },

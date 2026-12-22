@@ -18,7 +18,7 @@ forge="$root/target/debug/forge"
 python=${PYTHON:-python3}
 trap '"$forge" daemon stop >/dev/null 2>&1 || true; rm -rf "$work"' EXIT
 
-"$forge" factory init "$work/acme" >/dev/null
+"$forge" factory init "$work/acme" --bots lead,domain-expert,developer,reviewer >/dev/null
 
 "$python" "$root/scripts/drive_tui.py" "$forge" "@developer explain the build please" "\r" "\r" \
   "wait:1.6" "show:A mid-reply" "wait:5" "show:A done" >"$work/a.txt" &
@@ -34,7 +34,7 @@ cat "$work/a.txt" "$work/b.txt"
 section() { awk -v h="===== $2" '$0 == h {on=1; next} /^=====/ {on=0} on' "$1"; }
 for w in a b; do
   W=$(echo "$w" | tr ab AB)
-  section "$work/$w.txt" "$W mid-reply" | grep -q "● run #1" || { echo "window $W didn't show the reply being written" >&2; exit 1; }
+  section "$work/$w.txt" "$W mid-reply" | grep -q "● writing · run #1" || { echo "window $W didn't show the reply being written" >&2; exit 1; }
 done
 # The reply wraps; its lines start at the one that names the fake model.
 section "$work/a.txt" "A done" | grep -A3 "fake model" >"$work/a.reply"

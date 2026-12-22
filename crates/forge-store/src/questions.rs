@@ -93,6 +93,9 @@ mod tests {
                 workspace_path: None,
                 budget: None,
                 card: None,
+                automation: None,
+                at_commit: None,
+                workflow: None,
             },
         )?;
         link(tx, id, key)?;

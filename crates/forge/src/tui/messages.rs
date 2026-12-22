@@ -1,0 +1,342 @@
+//! The messages of each channel that the TUI has loaded: the newest page
+//! when a channel opens, what's posted from then on, and the older pages
+//! scrolling up asks for, each message once and in forged's order. It also
+//! owns the chat's place: which message you're reading, so nothing that
+//! comes in moves it. How rows are laid out, and so where a scroll ends
+//! up, is the chat view's.
+
+use super::app::{App, Effect, Request, Screen};
+use super::keys::KeyMode;
+use super::{notices, view};
+use crate::replies::Reply;
+use forge::text::clean;
+use forge_proto::{ApprovalNotice, MessageInfo};
+use std::collections::HashSet;
+
+/// The messages a page holds.
+const PAGE: u32 = 200;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Author {
+    You,
+    /// A command you ran with `!`, and what it printed.
+    Shell,
+    Bot,
+    Forge,
+    /// Written by this TUI, not stored anywhere.
+    Local,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Entry {
+    pub id: Option<String>,
+    /// forged's number for a stored message: the order they're in.
+    pub seq: Option<i64>,
+    pub author: String,
+    pub kind: Author,
+    pub text: String,
+    pub ts_ms: i64,
+    /// The run that wrote it, for bot replies and run notices.
+    pub run_id: Option<String>,
+    /// A bot reply's number in its run, if forged numbered it.
+    pub reply: Option<u32>,
+    /// Hidden from bots until you share it (spec §6.5).
+    pub hidden: bool,
+    /// For a notice from Forge about an approval: the one it asks or
+    /// answers.
+    pub approval: Option<ApprovalNotice>,
+}
+
+impl Entry {
+    /// What the chat's place holds on to; none for a line of the TUI's own.
+    pub fn spot(&self) -> Option<Spot> {
+        match (&self.run_id, self.reply) {
+            (Some(run), Some(number)) => Some(Spot::Reply(Reply {
+                run_id: run.clone(),
+                number,
+            })),
+            _ => self.seq.map(Spot::Message),
+        }
+    }
+}
+
+impl From<MessageInfo> for Entry {
+    fn from(m: MessageInfo) -> Self {
+        let hidden = m.hidden();
+        let kind = match m.author_kind.as_str() {
+            "you" => Author::You,
+            "shell" => Author::Shell,
+            "forge" => Author::Forge,
+            _ => Author::Bot,
+        };
+        Self {
+            id: Some(m.id),
+            seq: Some(m.seq),
+            author: m.author,
+            kind,
+            text: clean(&m.text),
+            ts_ms: m.ts_ms,
+            run_id: m.run_id,
+            reply: m.reply,
+            hidden,
+            approval: m.approval.map(notices::taken),
+        }
+    }
+}
+
+/// A message that can be found again however many come before or after it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Spot {
+    /// A stored message, by forged's number for it.
+    Message(i64),
+    /// A bot's reply: the same one while it's written and once it's stored.
+    Reply(Reply),
+}
+
+/// Where the open chat is scrolled to.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum Place {
+    /// At the newest message, following what comes.
+    #[default]
+    Newest,
+    /// The pane's top row is `lines` rows below the first row of `spot`
+    /// (above it when negative), or of the chat when there's no spot.
+    At { spot: Option<Spot>, lines: isize },
+}
+
+/// The messages before the oldest one loaded.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum Older {
+    /// None that the TUI knows of.
+    #[default]
+    None,
+    Unloaded,
+    Loading,
+    /// They didn't load, and why.
+    Failed(String),
+}
+
+/// A page of a channel's messages, oldest first.
+#[derive(Debug, Clone)]
+pub struct Page {
+    messages: Vec<MessageInfo>,
+    /// Whether the channel has messages before these.
+    more: bool,
+}
+
+impl Page {
+    /// How many messages to ask forged for: one more than a page, which
+    /// tells the channel's start from a page that just ends there.
+    pub const ASK: u32 = PAGE + 1;
+
+    /// forged's answer to [`Page::ASK`] messages, oldest first.
+    pub fn new(mut messages: Vec<MessageInfo>) -> Self {
+        let page = usize::try_from(PAGE).unwrap_or(usize::MAX);
+        let extra = messages.len().saturating_sub(page);
+        messages.drain(..extra);
+        Self {
+            messages,
+            more: extra > 0,
+        }
+    }
+
+    fn older(&self) -> Older {
+        if self.more {
+            Older::Unloaded
+        } else {
+            Older::None
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct ChannelLog {
+    pub entries: Vec<Entry>,
+    ids: HashSet<String>,
+    loaded: bool,
+    pub older: Older,
+}
+
+impl ChannelLog {
+    /// A message just posted, or posted while forged was out of reach: in
+    /// its place by forged's number, which is the end but for one that a
+    /// page read after a reconnect overtook.
+    pub fn posted(&mut self, message: MessageInfo) {
+        if !self.ids.insert(message.id.clone()) {
+            return;
+        }
+        let later = |e: &Entry| e.seq.is_some_and(|seq| seq > message.seq);
+        let at = self.entries.iter().position(later);
+        let at = at.unwrap_or(self.entries.len());
+        self.entries.insert(at, message.into());
+    }
+
+    /// Whether the channel's newest page is here.
+    pub fn is_loaded(&self) -> bool {
+        self.loaded
+    }
+
+    /// Where message `id` is found in the chat, if it's loaded.
+    pub fn spot_of(&self, id: &str) -> Option<Spot> {
+        let entry = self.entries.iter().find(|e| e.id.as_deref() == Some(id));
+        entry.and_then(Entry::spot)
+    }
+
+    /// The channel's newest page. Read again after a reconnect, it says
+    /// nothing new of what comes before the older pages already here.
+    fn newest(&mut self, page: Page) {
+        if !self.loaded {
+            self.older = page.older();
+        }
+        self.loaded = true;
+        self.merge(page.messages);
+    }
+
+    /// Start loading the page before the oldest message here, unless one
+    /// is on its way or there's none: the number it ends before.
+    fn load_older(&mut self) -> Option<i64> {
+        if matches!(self.older, Older::None | Older::Loading) {
+            return None;
+        }
+        let before = self.entries.iter().find_map(|e| e.seq)?;
+        self.older = Older::Loading;
+        Some(before)
+    }
+
+    fn older_came(&mut self, answer: Result<Page, String>) {
+        match answer {
+            Ok(page) => {
+                self.older = page.older();
+                self.merge(page.messages);
+            }
+            Err(why) => self.older = Older::Failed(why.trim().trim_end_matches('.').to_string()),
+        }
+    }
+
+    /// Take `messages` in, those already here once: stored ones in
+    /// forged's order, each of the TUI's own lines after the message it
+    /// followed, or by time if it followed none.
+    fn merge(&mut self, messages: Vec<MessageInfo>) {
+        let new: Vec<Entry> = messages
+            .into_iter()
+            .filter(|m| self.ids.insert(m.id.clone()))
+            .map(Entry::from)
+            .collect();
+        let mut follows = None;
+        let mut ordered: Vec<(Option<i64>, Entry)> = Vec::new();
+        for e in std::mem::take(&mut self.entries) {
+            follows = e.seq.or(follows);
+            let earlier = || new.iter().rfind(|n| n.ts_ms <= e.ts_ms);
+            let after = follows.or_else(|| earlier().and_then(|n| n.seq));
+            ordered.push((after, e));
+        }
+        ordered.extend(new.into_iter().map(|e| (e.seq, e)));
+        ordered.sort_by_key(|(after, e)| (*after, e.seq.is_none()));
+        self.entries = ordered.into_iter().map(|(_, e)| e).collect();
+    }
+}
+
+impl App {
+    /// A channel's newest messages, loaded.
+    pub(super) fn history(&mut self, channel: String, page: Page) -> Vec<Effect> {
+        self.logs.entry(channel).or_default().newest(page);
+        self.look_on()
+    }
+
+    /// The messages before those of `channel`, or why they didn't load.
+    pub(super) fn older_came(
+        &mut self,
+        channel: String,
+        answer: Result<Page, String>,
+    ) -> Vec<Effect> {
+        let failed = answer.is_err() && channel == self.current;
+        self.logs.entry(channel).or_default().older_came(answer);
+        if failed {
+            self.looking_failed();
+        }
+        self.look_on()
+    }
+
+    /// Ask for the open channel's messages before the loaded ones, unless
+    /// they're on their way or there are none.
+    pub(super) fn load_older(&mut self) -> Vec<Effect> {
+        let log = self.logs.get_mut(&self.current);
+        let Some(before) = log.and_then(ChannelLog::load_older) else {
+            return Vec::new();
+        };
+        let channel = self.current.clone();
+        vec![Effect::Request(Request::LoadOlder { channel, before })]
+    }
+
+    /// Scroll the chat `by` rows down, or up when negative. Up to the
+    /// oldest message that's loaded, the ones before it are asked for;
+    /// after they failed to load, only from where the row that says why
+    /// shows from its start, so it can be read first. It ends looking for a
+    /// mention's message: the chat goes where you take it.
+    pub(super) fn scroll_chat(&mut self, by: isize) -> Vec<Effect> {
+        self.sought = None;
+        let scrolled = view::scroll_chat(self, by);
+        self.place = scrolled.place;
+        let wanted = match self.older() {
+            Older::Failed(_) => scrolled.read_older,
+            _ => scrolled.at_oldest,
+        };
+        if by >= 0 || !wanted {
+            return Vec::new();
+        }
+        self.load_older()
+    }
+
+    /// Whether `end` goes to the newest message: it's the end of the text
+    /// when you've written some.
+    pub fn end_is_newest(&self) -> bool {
+        self.screen == Screen::Chat
+            && self.place != Place::Newest
+            && self.composer.is_empty()
+            && matches!(self.key_mode(), KeyMode::Typing(_) | KeyMode::Navigating(_))
+    }
+
+    /// A line from the TUI itself in the open channel.
+    pub fn note(&mut self, text: &str) {
+        let log = self.logs.entry(self.current.clone()).or_default();
+        log.entries.push(Entry {
+            id: None,
+            seq: None,
+            author: "forge".into(),
+            kind: Author::Local,
+            text: text.to_string(),
+            ts_ms: jiff::Timestamp::now().as_millisecond(),
+            run_id: None,
+            reply: None,
+            hidden: false,
+            approval: None,
+        });
+    }
+
+    /// Open a channel or bot chat at its newest message, loading its
+    /// history the first time.
+    pub fn open(&mut self, channel: &str) -> Vec<Effect> {
+        self.current = channel.to_string();
+        self.show_newest();
+        self.composer.unconfirm();
+        if self.logs.get(channel).is_some_and(|l| l.loaded) {
+            Vec::new()
+        } else {
+            vec![Effect::Request(Request::LoadHistory(channel.to_string()))]
+        }
+    }
+
+    pub fn entries(&self) -> &[Entry] {
+        self.logs.get(&self.current).map_or(&[], |l| &l.entries)
+    }
+
+    /// What's known of the open channel's messages before the loaded ones.
+    pub fn older(&self) -> &Older {
+        self.logs
+            .get(&self.current)
+            .map_or(&Older::None, |l| &l.older)
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests;

@@ -370,17 +370,17 @@ async fn a_token_a_server_says_back_is_neither_shown_nor_logged() {
     keep(&daemon, &host, &server, Given::Token(token.into()));
     let refused = tools(&daemon, &host, &server, None).await;
     let refused = refused.expect_err("a bad request").to_string();
-    // It's the part with the token that's quoted.
-    assert!(refused.contains("Bearer [redacted]"), "{refused}");
+    // It's the part with the token that's quoted (a bearer token goes whole).
+    assert!(refused.contains("authorization: [redacted]"), "{refused}");
     assert!(!refused.contains(token), "{refused}");
     tracing::info!("the log's end");
     let logged = log.text();
     assert!(logged.contains("the log's end"), "{logged}");
-    assert!(logged.contains("Bearer [redacted]"), "{logged}");
+    assert!(logged.contains("authorization: [redacted]"), "{logged}");
     assert!(!logged.contains(token), "{logged}");
     let last = status(&daemon, &host, &server).await.last_error;
     let last = last.expect("it failed");
-    assert!(last.contains("Bearer [redacted]"), "{last}");
+    assert!(last.contains("authorization: [redacted]"), "{last}");
     assert!(!last.contains(token), "{last}");
 }
 

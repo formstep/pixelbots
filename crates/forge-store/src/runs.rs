@@ -1,10 +1,11 @@
 //! Runs and their life cycle (spec §7.2). Every status change is checked
 //! against [`RunStatus::can_transition_to`] and appends `run.<status>`.
 
+use crate::workflow_runs::WorkflowRun;
 use crate::{Result, StoreError, Tx, counters, steps};
 use forge_core::authz::Authorization;
 use forge_core::budget::RunBudget;
-use forge_core::run::{RunMode, RunStatus, WaitReason, WorkspaceKind};
+use forge_core::run::{RunMode, RunStatus, StepKind, WaitReason, WorkspaceKind};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -30,8 +31,11 @@ pub struct Run {
     pub trigger_message: Option<String>,
     pub config_snapshot: String,
     pub budget_tokens: i64,
+    /// Input the model read afresh. Runs from before the two were told
+    /// apart have what it read back from its cache in it too.
     pub tokens_in: i64,
     pub tokens_out: i64,
+    /// Input it read back from its cache.
     pub tokens_cached: i64,
     pub error: Option<String>,
     pub created_at_ms: i64,
@@ -47,6 +51,23 @@ pub struct Run {
     pub running_ms: i64,
     /// The card it works on: the one whose Ready started it (spec §10.1).
     pub card: Option<i64>,
+    /// The automation that started it, or the run that led to it.
+    pub automation: Option<String>,
+    /// The commit its snapshot is of; none for the project's newest when
+    /// it starts (spec §7.1).
+    pub at_commit: Option<String>,
+    /// The workflow run it's a step of, or the run that led to it is.
+    pub workflow_run: Option<String>,
+}
+
+impl Run {
+    /// Whether nobody at the keyboard started it, or the run it answers:
+    /// an automation did, or a workflow run. Such a run is held to what
+    /// the team's files let automated runs do, not to what you let yours
+    /// do on this Mac (spec §9.1).
+    pub fn unattended(&self) -> bool {
+        self.automation.is_some() || self.workflow_run.is_some()
+    }
 }
 
 /// Everything needed to create a run; it starts `queued`.
@@ -68,12 +89,22 @@ pub struct NewRun<'a> {
     pub budget: Option<&'a RunBudget>,
     /// The card it works on, when a card in Ready starts it.
     pub card: Option<i64>,
+    /// The automation that starts it; a run another run leads to has its
+    /// parent's.
+    pub automation: Option<&'a str>,
+    /// The commit its snapshot is of: see [`Run::at_commit`].
+    pub at_commit: Option<&'a str>,
+    /// The workflow run it's a step of, whose chain it's in, at its depth:
+    /// workflow steps aren't subject to the depth cap (spec §9.2). A run
+    /// another run leads to has its parent's.
+    pub workflow: Option<&'a WorkflowRun>,
 }
 
 const COLUMNS: &str = "id, number, bot, channel, status, wait_reason, authorization, mode, \
     workspace, root_id, parent_id, depth, tainted, trigger_message, config_snapshot, \
     budget_tokens, tokens_in, tokens_out, error, created_at, updated_at, finished_at, \
-    project, workspace_path, tokens_cached, budget, running_ms, card, taint_sources";
+    project, workspace_path, tokens_cached, budget, running_ms, card, taint_sources, \
+    automation, at_commit, workflow_run";
 
 fn parse<T>(what: &str, value: &str, f: impl Fn(&str) -> Option<T>) -> rusqlite::Result<T> {
     f(value).ok_or_else(|| crate::unknown(what, value))
@@ -133,6 +164,9 @@ fn from_row(r: &Row<'_>) -> rusqlite::Result<Run> {
                 rusqlite::Error::FromSqlConversionFailure(28, rusqlite::types::Type::Text, e.into())
             })?
         },
+        automation: r.get(29)?,
+        at_commit: r.get(30)?,
+        workflow_run: r.get(31)?,
     })
 }
 
@@ -148,6 +182,7 @@ fn event_data(run: &Run) -> Value {
         "authorization": run.authorization.as_str(),
         "error": run.error,
         "card": run.card,
+        "automation": run.automation,
     })
 }
 
@@ -162,14 +197,19 @@ fn must_get(conn: &Connection, id: &str) -> Result<Run> {
 /// Create a run in `queued` with the next run number.
 pub fn insert(tx: &mut Tx<'_>, new: NewRun<'_>) -> Result<Run> {
     let number = counters::next(tx, "run")?;
-    let (root_id, parent_id, depth) = match new.parent {
-        Some(p) => (p.root_id.clone(), Some(p.id.clone()), p.depth + 1),
-        None => (new.id.to_string(), None, 0),
+    let (root_id, parent_id, depth) = match (new.parent, new.workflow) {
+        (Some(p), _) => (p.root_id.clone(), Some(p.id.clone()), p.depth + 1),
+        (None, Some(w)) => (w.root_id.clone(), None, w.depth),
+        (None, None) => (new.id.to_string(), None, 0),
     };
+    let workflow_run = new
+        .workflow
+        .map(|w| w.id.as_str())
+        .or(new.parent.and_then(|p| p.workflow_run.as_deref()));
     tx.conn().execute(
         &format!(
             "INSERT INTO runs ({COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, NULL, ?6, ?7, ?8, ?9, ?10, \
-             ?11, 0, ?12, ?13, ?14, 0, 0, NULL, ?15, ?15, NULL, ?16, ?17, 0, ?18, 0, ?19, '[]')"
+             ?11, 0, ?12, ?13, ?14, 0, 0, NULL, ?15, ?15, NULL, ?16, ?17, 0, ?18, 0, ?19, '[]', ?20, ?21, ?22)"
         ),
         params![
             new.id,
@@ -191,6 +231,10 @@ pub fn insert(tx: &mut Tx<'_>, new: NewRun<'_>) -> Result<Run> {
             new.workspace_path,
             new.budget.map(budget_json).transpose()?,
             new.card,
+            new.automation
+                .or(new.parent.and_then(|p| p.automation.as_deref())),
+            new.at_commit,
+            workflow_run,
         ],
     )?;
     let run = must_get(tx.conn(), new.id)?;
@@ -391,12 +435,30 @@ pub fn add_running_ms(tx: &mut Tx<'_>, id: &str, ms: i64) -> Result<()> {
     Ok(())
 }
 
+/// The Claude Code session the run goes on with; `None` while none got
+/// going: the run has none yet, or Forge heard nothing from those it
+/// started.
+pub fn session(conn: &Connection, id: &str) -> Result<Option<String>> {
+    let session = "SELECT session FROM runs WHERE id = ?1";
+    Ok(conn.query_row(session, [id], |r| r.get(0))?)
+}
+
+/// The run's session `session` got going: the run goes on with it.
+pub fn session_got_going(tx: &mut Tx<'_>, id: &str, session: &str) -> Result<()> {
+    tx.conn().execute(
+        "UPDATE runs SET session = ?2 WHERE id = ?1",
+        params![id, session],
+    )?;
+    Ok(())
+}
+
 /// After an unclean stop: runs that were going become `interrupted`.
 ///
 /// That is every run that was running, or waiting on something only a live
 /// run can wait for (a provider); their unfinished steps become `unknown`.
 /// Nothing is retried. A run waiting for your answer keeps waiting: the
-/// answer starts it again.
+/// answer starts it again. An automated run that [`goes_on`] is `queued`
+/// again at once.
 pub fn recover_after_crash(tx: &mut Tx<'_>) -> Result<Vec<Run>> {
     let stuck: Vec<Run> = with_status(tx.conn(), &[RunStatus::Running, RunStatus::Waiting])?
         .into_iter()
@@ -408,6 +470,10 @@ pub fn recover_after_crash(tx: &mut Tx<'_>) -> Result<Vec<Run>> {
     let mut recovered = Vec::with_capacity(stuck.len());
     for run in stuck {
         let unknown_steps = steps::mark_unknown(tx, &run.id)?;
+        // What a command it was running moved can't be known (ADR 13).
+        if run.project.is_some() && cut_short_a_command(tx.conn(), &run.id, &unknown_steps)? {
+            crate::run_moves::unsettle(tx, &run.id)?;
+        }
         tx.conn().execute(
             "UPDATE runs SET status = 'interrupted', wait_reason = NULL, updated_at = ?2 WHERE id = ?1",
             params![run.id, tx.now_ms()],
@@ -416,9 +482,48 @@ pub fn recover_after_crash(tx: &mut Tx<'_>) -> Result<Vec<Run>> {
         let mut data = event_data(&run);
         data["unknown_steps"] = json!(unknown_steps);
         tx.event("run.interrupted", &subject(&run), data)?;
-        recovered.push(run);
+        recovered.push(if goes_on(tx.conn(), &run, &unknown_steps)? {
+            let gone_on = "UPDATE runs SET went_on = 1 WHERE id = ?1";
+            tx.conn().execute(gone_on, [&run.id])?;
+            set_status(tx, &run.id, RunStatus::Queued, None, None)?
+        } else {
+            run
+        });
     }
     Ok(recovered)
+}
+
+/// Whether any of the steps `unknown` of a run ran a command line: what it
+/// moved wasn't recorded. No other tool moves refs.
+fn cut_short_a_command(conn: &Connection, run_id: &str, unknown: &[i64]) -> Result<bool> {
+    for &n in unknown {
+        let step = steps::get(conn, run_id, n)?;
+        if step.is_some_and(|s| {
+            s.kind == StepKind::ToolCall && s.tool.as_deref() == Some("run_command")
+        }) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Whether an interrupted run goes on without you: an automated one, once,
+/// if nothing it was at could have changed anything (spec §7.4): its last
+/// step, and each whose outcome is `unknown`, was a model call or a read.
+fn goes_on(conn: &Connection, run: &Run, unknown: &[i64]) -> Result<bool> {
+    if !matches!(run.mode, RunMode::Automated | RunMode::WorkflowStep) {
+        return Ok(false);
+    }
+    let went_on = "SELECT went_on FROM runs WHERE id = ?1";
+    if conn.query_row(went_on, [&run.id], |r| r.get(0))? {
+        return Ok(false);
+    }
+    let steps = steps::list(conn, &run.id)?;
+    let last = steps.last().map(|s| s.n);
+    Ok(steps
+        .iter()
+        .filter(|s| last == Some(s.n) || unknown.contains(&s.n))
+        .all(|s| !s.side_effect))
 }
 
 #[cfg(test)]
@@ -426,7 +531,7 @@ mod tests {
     use super::*;
     use crate::steps::NewStep;
     use crate::testing::store;
-    use forge_core::run::{StepKind, StepStatus};
+    use forge_core::run::StepStatus;
 
     fn new_run(id: &str) -> NewRun<'_> {
         NewRun {
@@ -444,6 +549,9 @@ mod tests {
             workspace_path: None,
             budget: None,
             card: None,
+            automation: None,
+            at_commit: None,
+            workflow: None,
         }
     }
 
@@ -644,6 +752,71 @@ mod tests {
         assert!(matches!(err, StoreError::Conflict(_)), "{err}");
     }
 
+    /// Each is a run a crash cut off: how it was started, and its steps, by
+    /// whether each had a side effect and finished.
+    #[tokio::test]
+    async fn an_automated_run_cut_off_at_a_read_goes_on_once() {
+        let (_dir, store) = store().await;
+        let call = |run_id, side_effect| NewStep {
+            kind: StepKind::ToolCall,
+            side_effect,
+            ..model_turn(run_id)
+        };
+        for (id, mode, cut_off, goes_on) in [
+            ("model", RunMode::Automated, &[(false, false)][..], true),
+            ("none", RunMode::Automated, &[], true),
+            (
+                "read",
+                RunMode::Automated,
+                &[(true, true), (false, true)],
+                true,
+            ),
+            (
+                "wrote",
+                RunMode::Automated,
+                &[(false, true), (true, true)],
+                false,
+            ),
+            (
+                "writing",
+                RunMode::Automated,
+                &[(true, false), (false, true)],
+                false,
+            ),
+            ("yours", RunMode::Interactive, &[(false, false)], false),
+            ("step", RunMode::WorkflowStep, &[(false, false)], true),
+            ("step-wrote", RunMode::WorkflowStep, &[(true, true)], false),
+        ] {
+            let crash = move |tx: &mut Tx<'_>| {
+                insert(
+                    tx,
+                    NewRun {
+                        mode,
+                        ..new_run(id)
+                    },
+                )?;
+                set_status(tx, id, RunStatus::Running, None, None)?;
+                for (side_effect, finished) in cut_off {
+                    let n = steps::start(tx, call(id, *side_effect))?;
+                    if *finished {
+                        steps::finish(tx, id, n, StepStatus::Finished, None)?;
+                    }
+                }
+                let runs = recover_after_crash(tx)?;
+                // The next time is for you to look at.
+                if runs[0].status == RunStatus::Queued {
+                    set_status(tx, id, RunStatus::Running, None, None)?;
+                    let again = recover_after_crash(tx)?;
+                    assert_eq!(again[0].status, RunStatus::Interrupted, "{id}");
+                }
+                Ok(runs)
+            };
+            let (runs, _) = store.write(5, crash).await.unwrap();
+            let went_on = runs[0].status == RunStatus::Queued;
+            assert_eq!((runs.len(), went_on), (1, goes_on), "{id}");
+        }
+    }
+
     #[tokio::test]
     async fn crash_recovery_interrupts_runs_and_marks_steps_unknown() {
         let (_dir, store) = store().await;
@@ -683,6 +856,48 @@ mod tests {
         assert_eq!(resumed.status, RunStatus::Queued);
     }
 
+    /// A run cut short in a tool, in a project, is unsettled: what its
+    /// command moved can't be known (ADR 13). One cut short thinking, or
+    /// with no project, isn't.
+    #[tokio::test]
+    async fn a_run_cut_short_in_a_command_is_unsettled() {
+        let (_dir, store) = store().await;
+        let tool = |run_id, tool| NewStep {
+            kind: StepKind::ToolCall,
+            tool: Some(tool),
+            ..model_turn(run_id)
+        };
+        store
+            .write(5, move |tx| {
+                for (id, project, step) in [
+                    ("command", Some("shop"), tool("command", "run_command")),
+                    ("writing", Some("shop"), tool("writing", "write_file")),
+                    ("thinking", Some("shop"), model_turn("thinking")),
+                    ("nowhere", None, tool("nowhere", "run_command")),
+                ] {
+                    insert(
+                        tx,
+                        NewRun {
+                            project,
+                            ..new_run(id)
+                        },
+                    )?;
+                    set_status(tx, id, RunStatus::Running, None, None)?;
+                    steps::start(tx, step)?;
+                }
+                recover_after_crash(tx).map(drop)
+            })
+            .await
+            .unwrap();
+        let marks = store.read(crate::run_moves::marks).await.unwrap();
+        let ids: Vec<&str> = marks.iter().map(|m| m.run.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            ["command"],
+            "not writing, thinking, nor with no project"
+        );
+    }
+
     #[tokio::test]
     async fn runs_waiting_for_you_survive_a_crash() {
         let (_dir, store) = store().await;
@@ -691,6 +906,7 @@ mod tests {
                 for (id, reason) in [
                     ("asks", WaitReason::Permission),
                     ("rate", WaitReason::Provider),
+                    ("starts", WaitReason::Start),
                 ] {
                     insert(tx, new_run(id))?;
                     set_status(tx, id, RunStatus::Running, None, None)?;
@@ -702,7 +918,7 @@ mod tests {
             .unwrap();
         let (runs, _) = store.write(10, recover_after_crash).await.unwrap();
         let ids: Vec<&str> = runs.iter().map(|r| r.id.as_str()).collect();
-        assert_eq!(ids, ["rate"], "only a live wait is cut off");
+        assert_eq!(ids, ["rate", "starts"], "only a live wait is cut off");
         let asks = store.read(|c| get(c, "asks")).await.unwrap().unwrap();
         assert_eq!(
             (asks.status, asks.wait_reason),

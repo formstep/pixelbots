@@ -6,15 +6,18 @@
 //! given plus `CI=1`, a time limit and a cap on the output kept. Pipes and
 //! redirects are set up by Forge; `&&`, `||` and `;` follow the shell's
 //! rules. Stopping a command (time out, cancel) is SIGTERM to its groups,
-//! then SIGKILL five seconds later.
+//! then SIGKILL five seconds later to whoever is left in them, though the
+//! command itself has ended.
 //!
 //! Permission checks happen before this; redirect targets are checked here
 //! against the workspace like any other path.
 
 use crate::git::{self, Snapshot};
-use crate::platform::process::signal_group;
+use crate::platform::process::{self, group_runs, signal_group};
+use crate::platform::sandbox::{Plants, Sandbox};
 use crate::workspace::{PathError, Workspace};
 use forge_core::command::{CommandLine, Op, RedirectKind, Segment};
+use forge_core::descriptors::unshared;
 use forge_core::git::{Destructive, GitCommand, RefAtRisk, classify, is_git};
 use forge_core::redact::Redactor;
 use nix::sys::signal::Signal;
@@ -51,6 +54,12 @@ pub struct Job<'a> {
     pub cwd: PathBuf,
     /// The whole environment the commands get; `CI=1` is added.
     pub env: Vec<(String, String)>,
+    /// The environment Forge's own git runs in, around the commands: its
+    /// settings forced as for them, and never a hook, whatever the bot's
+    /// `hooks` says (spec §8.6).
+    pub git_env: Vec<(String, String)>,
+    /// What the commands run in, if this run's do (spec §8.6).
+    pub sandbox: Option<&'a Sandbox>,
     pub timeout: Duration,
     /// Cancelled when the run is stopped.
     pub stop: CancellationToken,
@@ -84,6 +93,8 @@ pub struct Finished {
     pub output: String,
     /// The snapshots kept of what git commands lost.
     pub snapshots: Vec<Snapshot>,
+    /// The refs it moved (ADR 13).
+    pub moves: git::Moves,
 }
 
 /// Why a command line didn't start.
@@ -93,6 +104,10 @@ pub enum RunError {
     Path(#[from] PathError),
     #[error("the output pipe can't be made: {0}")]
     Io(#[from] std::io::Error),
+    /// Something git would obey was planted in the folder and couldn't be
+    /// taken out ([`Plants`]): nothing more runs there.
+    #[error("{0}")]
+    Planted(String),
     /// A secret runs across what's always shown of it, found since it was
     /// checked: it would be told by what runs and is shown.
     #[error(
@@ -128,10 +143,10 @@ pub async fn run(job: Job<'_>) -> Result<Finished, RunError> {
     if shown.crosses {
         return Err(RunError::Crosses);
     }
-    let (reader, writer) = std::io::pipe()?;
+    let (reader, writer) = unshared(std::io::pipe)?;
     let reader = Receiver::from_owned_fd(OwnedFd::from(reader))?;
     let captured = Arc::new(Mutex::new(Captured::default()));
-    let mut reading = tokio::spawn(capture(reader, Arc::clone(&captured)));
+    let reading = tokio::spawn(capture(reader, Arc::clone(&captured)));
 
     let deadline = Instant::now() + job.timeout;
     let mut groups = Vec::new();
@@ -139,6 +154,16 @@ pub async fn run(job: Job<'_>) -> Result<Finished, RunError> {
     let mut ending = None;
     let mut snapshots = Vec::new();
     let mut pending = 0;
+    let plants = job.sandbox.map(Sandbox::plants);
+    // What a process that outlived the run's last command planted since:
+    // out before Forge's git looks, as `ready` does.
+    let before = take_out(plants.as_ref()).await.transpose();
+    let before = before.map_err(RunError::Planted)?.unwrap_or_default();
+    note(&writer, &before).await;
+    // Which refs the line moves, whatever its words: read as Forge's git
+    // reads, once what was planted is out.
+    let tips = tips(&job).await;
+    let mut unsettled = false;
     // Where each pipeline's first command is in the line.
     let mut place = 0;
     for (op, segments) in pipelines {
@@ -168,12 +193,30 @@ pub async fn run(job: Job<'_>) -> Result<Finished, RunError> {
             }
         }
         let ran = run_pipeline(&job, first, segments, &writer, deadline, &mut groups).await;
+        // Before Forge's git looks, and before anything else runs.
+        let planted = match take_out(plants.as_ref()).await.transpose() {
+            Ok(planted) => planted.unwrap_or_default(),
+            Err(said) => {
+                snapshots.extend(stuck(&writer, watching, &said).await);
+                // What it left may still move refs: no git looks again.
+                unsettled = true;
+                status = 1;
+                ending = ran.err();
+                break;
+            }
+        };
+        note(&writer, &planted).await;
         if let Some(watching) = watching {
-            let (snapshot, notes) = watching.after(&job.env, ran.is_err()).await;
+            let (snapshot, notes) = watching.after(&job.git_env, ran.is_err()).await;
             for line in notes {
                 note(&writer, &line).await;
             }
             snapshots.extend(snapshot);
+        }
+        if !planted.is_empty() {
+            status = 1;
+            ending = ran.err();
+            break;
         }
         match ran {
             Ok(Exit::Code(code)) => status = code,
@@ -189,13 +232,61 @@ pub async fn run(job: Job<'_>) -> Result<Finished, RunError> {
         }
         ending = None;
     }
+    let moves = moved(&job, tips, unsettled).await;
     drop(writer);
+    drain(reading, &groups).await;
+    let output = captured.lock().expect("captured output lock").text();
+    Ok(Finished {
+        ending: ending.unwrap_or(Ending::Exited(status)),
+        output,
+        snapshots,
+        moves,
+    })
+}
 
-    // Output ends when every process holding the pipe has exited. One
-    // that left its group can hold it forever: then the pipe is closed
-    // under it, and its next write fails.
+/// Where Forge's own git runs: for a sandboxed bot, at the run's root,
+/// never where the bot chose to run, which may be a repository it planted
+/// (spec §8.6).
+fn forge_git_at<'a>(job: &'a Job<'_>) -> &'a Path {
+    job.sandbox
+        .map_or(job.cwd.as_path(), |_| job.workspace.root())
+}
+
+/// The refs of the run's repository; none outside one, nor for a line
+/// that can't move them, whoever else does (ADR 13).
+async fn tips(job: &Job<'_>) -> Option<(PathBuf, Result<git::Tips, String>)> {
+    if job.sandbox.is_some_and(|s| !s.moves_refs()) {
+        return None;
+    }
+    let top = git::top(forge_git_at(job), &job.git_env).await?;
+    let tips = git::Tips::of(&top, &job.git_env).await;
+    Some((top, tips))
+}
+
+/// The refs a line moved, from where they were before it (ADR 13).
+async fn moved(
+    job: &Job<'_>,
+    before: Option<(PathBuf, Result<git::Tips, String>)>,
+    unsettled: bool,
+) -> git::Moves {
+    let Some((top, before)) = before else {
+        return git::Moves::default();
+    };
+    match (before, unsettled) {
+        (Ok(before), false) => match git::Tips::of(&top, &job.git_env).await {
+            Ok(after) => git::Moves::Known(after.moved_since(&before)),
+            Err(_) => git::Moves::Unknown,
+        },
+        _ => git::Moves::Unknown,
+    }
+}
+
+/// Wait for the output to end: when every process holding the pipe has
+/// exited. One that left its group can hold it forever: then the pipe is
+/// closed under it, and its next write fails.
+async fn drain<T>(mut reading: tokio::task::JoinHandle<T>, groups: &[u32]) {
     if timeout(DRAIN_GRACE, &mut reading).await.is_err() {
-        for pgid in &groups {
+        for pgid in groups {
             let _ = signal_group(*pgid, Signal::SIGKILL);
         }
         if timeout(DRAIN_GRACE, &mut reading).await.is_err() {
@@ -204,12 +295,14 @@ pub async fn run(job: Job<'_>) -> Result<Finished, RunError> {
             let _ = reading.await;
         }
     }
-    let output = captured.lock().expect("captured output lock").text();
-    Ok(Finished {
-        ending: ending.unwrap_or(Ending::Exited(status)),
-        output,
-        snapshots,
-    })
+}
+
+/// What was planted, moved out ([`Plants::take_out`]), off the runtime's
+/// threads: a command decides how much there is to read.
+pub async fn take_out(plants: Option<&Arc<Plants>>) -> Option<Result<String, String>> {
+    let plants = Arc::clone(plants?);
+    let taken = tokio::task::spawn_blocking(move || plants.take_out()).await;
+    Some(taken.unwrap_or_else(|_| Err("forge: the folder's check failed".into())))
 }
 
 /// Get a pipeline ready to run: the files its git commands open checked
@@ -223,8 +316,18 @@ async fn ready(
     named: &[String],
     pending: &mut usize,
 ) -> Result<Option<git::Pending>, String> {
+    let at = forge_git_at(job);
     let top = if segments.iter().any(|seg| is_git(seg.command())) {
-        git::top(&job.cwd, &job.env).await
+        if job.sandbox.is_some()
+            && let Some(inner) = inner_repository(&job.cwd, job.workspace.root())
+        {
+            return Err(format!(
+                "`{}` is a repository inside the run's folder, and a sandboxed bot runs git only \
+                 in the run's own",
+                job.workspace.relative(&inner)
+            ));
+        }
+        git::top(at, &job.git_env).await
     } else {
         None
     };
@@ -243,14 +346,14 @@ async fn ready(
         if command.only_reads && command.destructive.is_none() {
             continue;
         }
-        plan.add(shown.clone(), loses(job, command).await?);
+        plan.add(shown.clone(), loses(job, at, command).await?);
     }
     if plan.is_empty() {
         return Ok(None);
     }
     *pending += 1;
     let name = format!("{}-{pending}", job.snapshot_prefix);
-    git::Pending::before(&job.cwd, &job.env, &plan, &name)
+    git::Pending::before(at, &job.git_env, &plan, &name)
         .await
         .map_err(|e| format!("no snapshot could be saved before `{}` ({e})", plan.shown()))
 }
@@ -259,11 +362,12 @@ async fn ready(
 /// fetch, as the refspecs in your config make it (`forge_core::git::Fetch`).
 async fn loses(
     job: &Job<'_>,
+    at: &Path,
     command: GitCommand,
 ) -> Result<Option<(Destructive, Vec<RefAtRisk>)>, String> {
     let (mut kind, mut refs) = (command.destructive, command.at_risk);
     if let Some(fetch) = command.fetch {
-        let config = git::fetch_config(&job.cwd, &job.env)
+        let config = git::fetch_config(at, &job.git_env)
             .await
             .map_err(|e| format!("your git config can't be read ({e})"))?;
         let moved = fetch.configured(&config).map_err(|why| why.to_string())?;
@@ -273,6 +377,29 @@ async fn loses(
         }
     }
     Ok(kind.map(|kind| (kind, refs)))
+}
+
+/// The folder from `cwd` up to `root`, not `root` itself, that git would
+/// take for a repository's: one holding a `.git`, or a `HEAD` that isn't a
+/// folder, in any case. Read by name, without running git there; one that
+/// can't be read counts.
+fn inner_repository(cwd: &Path, root: &Path) -> Option<PathBuf> {
+    let found = cwd
+        .ancestors()
+        .take_while(|dir| *dir != root && dir.starts_with(root));
+    found.into_iter().find_map(|dir| {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return Some(dir.to_path_buf());
+        };
+        let repository = entries.into_iter().any(|entry| {
+            let Ok(entry) = entry else { return true };
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            let folder = entry.file_type().is_ok_and(|kind| kind.is_dir());
+            name.eq_ignore_ascii_case(".git") || (name.eq_ignore_ascii_case("HEAD") && !folder)
+        });
+        repository.then(|| dir.to_path_buf())
+    })
 }
 
 /// The files and folders git commands open themselves (`commit -F msg`,
@@ -460,7 +587,8 @@ fn exit(status: ExitStatus) -> Exit {
     }
 }
 
-/// SIGTERM the groups, wait up to the grace period, then SIGKILL them.
+/// SIGTERM the groups, wait up to the grace period until nobody runs in
+/// them, what the commands started and left too, then SIGKILL them.
 async fn stop(pgids: &[u32], children: &mut [Child]) {
     for pgid in pgids {
         let _ = signal_group(*pgid, Signal::SIGTERM);
@@ -468,6 +596,10 @@ async fn stop(pgids: &[u32], children: &mut [Child]) {
     let all = async {
         for c in children.iter_mut() {
             let _ = c.wait().await;
+        }
+        // Nobody tells when a process that isn't a child ends.
+        while pgids.iter().any(|pgid| group_runs(*pgid)) {
+            tokio::time::sleep(Duration::from_millis(20)).await;
         }
     };
     if timeout(KILL_GRACE, all).await.is_err() {
@@ -497,7 +629,7 @@ fn spawn(
     let mut out = if last {
         Target::Pipe(capture.try_clone().map_err(io)?)
     } else {
-        let (r, w) = std::io::pipe().map_err(io)?;
+        let (r, w) = unshared(std::io::pipe).map_err(io)?;
         next = Some(r);
         Target::Pipe(w)
     };
@@ -522,13 +654,18 @@ fn spawn(
         }
     }
 
-    let mut cmd = Command::new(program);
+    let mut cmd = match job.sandbox {
+        Some(_) if !installed(program, job) => return Err(not_found(program)),
+        Some(sandbox) => sandbox.command(program),
+        None => Command::new(program),
+    };
     cmd.args(arguments)
         .current_dir(&job.cwd)
         .env_clear()
         .envs(job.env.iter().map(|(k, v)| (k, v)))
         .envs(seg.variables())
         .env("CI", "1")
+        .envs(job.sandbox.map(|s| ("TMPDIR", s.temp())))
         .envs(
             job.granted
                 .get(place)
@@ -541,14 +678,32 @@ fn spawn(
         .stderr(Stdio::from(err))
         .process_group(0)
         .kill_on_drop(true);
-    let child = cmd.spawn().map_err(|e| {
+    let child = process::spawn(&mut cmd).map_err(|e| {
         if e.kind() == std::io::ErrorKind::NotFound {
-            format!("command not found: {program}")
+            not_found(program)
         } else {
             io(e)
         }
     })?;
     Ok((child, next))
+}
+
+fn not_found(program: &str) -> String {
+    format!("command not found: {program}")
+}
+
+/// Whether `program` is there to run: started by the sandbox's own program,
+/// a missing one would be that program's failure, not the line's.
+fn installed(program: &str, job: &Job<'_>) -> bool {
+    if program.contains('/') {
+        return job.cwd.join(program).exists();
+    }
+    let path = job.env.iter().find(|(name, _)| name == "PATH");
+    let folders = path.map(|(_, path)| std::env::split_paths(path));
+    folders
+        .into_iter()
+        .flatten()
+        .any(|folder| job.cwd.join(folder).join(program).exists())
 }
 
 /// Open a redirect's file: truncated for `>`, appended to for `>>`.
@@ -563,6 +718,22 @@ fn open_output(ws: &Workspace, target: &str, kind: RedirectKind) -> Result<File,
     };
     prepared.map_err(|e| format!("{target}: {e}"))?;
     Ok(file)
+}
+
+/// The line stops: something was planted that couldn't be taken out, and
+/// git may not run there now ([`Plants`]). What was saved before a git
+/// write stays, as it was.
+async fn stuck(
+    writer: &PipeWriter,
+    watching: Option<git::Pending>,
+    said: &str,
+) -> Option<Snapshot> {
+    let kept = watching.map(git::Pending::whole);
+    if let Some((_, line)) = &kept {
+        note(writer, line).await;
+    }
+    note(writer, &format!("{}\n", said.trim_end())).await;
+    kept.map(|(snapshot, _)| snapshot)
 }
 
 /// Write a line of Forge's own into the output, in order with what the

@@ -1,0 +1,73 @@
+//! `forge github …`: connect a project to its repository on GitHub, with
+//! your token, kept on this Mac and never shown.
+
+use clap::Subcommand;
+use forge::Client;
+use forge_proto::{GithubConnectParams, GithubConnected, GithubDisconnectParams, method};
+use std::io::IsTerminal;
+
+#[derive(Subcommand)]
+pub enum GithubCommand {
+    /// Connect a project to its repository on GitHub with a token that can
+    /// read it (and, for workflows, open and merge pull requests). The
+    /// token is typed hidden, or read from standard input when that isn't a
+    /// terminal.
+    Connect {
+        /// `owner/name`; the one the project's `origin` names if you leave it
+        /// out.
+        repo: Option<String>,
+        /// The project; your default one if you leave it out.
+        #[arg(long)]
+        project: Option<String>,
+    },
+    /// Forget the token and every project's repository on this Mac.
+    Disconnect {
+        /// Don't ask first.
+        #[arg(long)]
+        yes: bool,
+    },
+}
+
+pub async fn github(
+    client: &Client,
+    factory: Option<String>,
+    command: GithubCommand,
+) -> anyhow::Result<()> {
+    match command {
+        GithubCommand::Connect { repo, project } => {
+            let token = if std::io::stdin().is_terminal() {
+                rpassword::prompt_password("GitHub token: ")?
+            } else {
+                std::io::read_to_string(std::io::stdin())?
+            };
+            let params = GithubConnectParams {
+                factory,
+                project,
+                repo,
+                token,
+            };
+            let done: GithubConnected = client.call(method::GITHUB_CONNECT, params).await?;
+            println!(
+                "✓ {} is connected to {} on GitHub (its default branch is {})",
+                done.project,
+                done.repo,
+                forge::text::clean(&done.default_branch)
+            );
+        }
+        GithubCommand::Disconnect { yes } => {
+            let question = "Forget the GitHub token and repositories on this Mac?";
+            if !super::confirmed(question, yes)? {
+                println!("Kept.");
+                return Ok(());
+            }
+            let () = client
+                .call(
+                    method::GITHUB_DISCONNECT,
+                    GithubDisconnectParams { factory },
+                )
+                .await?;
+            println!("✓ GitHub is disconnected on this Mac");
+        }
+    }
+    Ok(())
+}

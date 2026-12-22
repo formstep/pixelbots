@@ -4,7 +4,7 @@ use crate::host::FactoryHost;
 use crate::platform::login_env::{self, Env};
 use crate::platform::secrets::Store;
 use anyhow::Context;
-use forge_core::{Clock, IdGen, SystemClock, UuidV7};
+use forge_core::{Clock, IdGen, UuidV7};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -28,6 +28,9 @@ pub struct DaemonConfig {
     /// forged's own binary, which serves Forge's tools to a session as
     /// `forged mcp`.
     pub bridge: PathBuf,
+    /// How long a session may say nothing after it's started before you're
+    /// told, and its run waits for it.
+    pub starts_within: Duration,
     /// Variables every session gets on top of your login environment (the
     /// fake `claude`'s settings in tests).
     pub session_env: Vec<(String, String)>,
@@ -40,7 +43,19 @@ pub struct DaemonConfig {
     /// Which Chrome runs' browsers use, and (tests only) names their
     /// proxies look up themselves.
     pub browser: crate::browser::BrowserConfig,
+    /// This Mac's name, clock and time zone, by which automations start.
+    pub here: crate::automations::Here,
+    /// Where notifications go: macOS for your installed Forge only.
+    pub notices: crate::platform::notify::Notices,
+    /// Where GitHub is: none unless this is your installed Forge, or a
+    /// test gives one.
+    pub github: crate::github::GithubConfig,
+    /// The file its log goes to, which forged keeps small; none in tests.
+    pub log: Option<PathBuf>,
 }
+
+/// Claude Code takes about three seconds to its first tool call.
+const STARTS_WITHIN: Duration = Duration::from_secs(60);
 
 impl DaemonConfig {
     /// A daemon keeping its files in `data_dir`, with its socket there.
@@ -51,9 +66,14 @@ impl DaemonConfig {
             data_dir,
             claude: None,
             bridge: std::env::current_exe().unwrap_or_else(|_| "forged".into()),
+            starts_within: STARTS_WITHIN,
             session_env: Vec::new(),
             login_env: None,
             browser: crate::browser::BrowserConfig::default(),
+            here: crate::automations::Here::default(),
+            notices: crate::platform::notify::Notices::default(),
+            github: crate::github::GithubConfig::default(),
+            log: None,
         }
     }
 }
@@ -79,6 +99,9 @@ pub struct Daemon {
     pub clock: Arc<dyn Clock>,
     pub ids: Arc<dyn IdGen>,
     pub started_at_ms: i64,
+    /// The file it was started from, as it was then: a build put in its
+    /// place since runs only once forged is restarted.
+    pub program: Option<forge_proto::ProgramFile>,
     pub run_slots: Arc<Semaphore>,
     factories: RwLock<BTreeMap<String, Arc<FactoryHost>>>,
     draining: AtomicBool,
@@ -88,12 +111,20 @@ pub struct Daemon {
     pub sessions: Arc<crate::sessions::Sessions>,
     /// Runs' browsers (`forge browser`).
     pub browsers: crate::browser::Browsers,
+    /// The runs with a command under way (ADR 13).
+    pub moving: Arc<crate::moving::Moving>,
     /// The factories' MCP servers that are running (spec §11).
     pub mcp: forge_mcp::Supervisor,
     /// MCP sign-ins under way (`/connect`).
     pub sign_ins: crate::mcp::SignIns,
     /// Your handle on this Mac.
     pub me: crate::me::Me,
+    /// Woken when a workflow run may go on: one started, or a run ended.
+    pub workflows: tokio::sync::Notify,
+    /// The workflow runs with a check under way, by id, and what stops
+    /// its commands: a check is no run, so this is how a look knows one
+    /// from a check a stopped forged cut off.
+    pub checks: std::sync::Mutex<std::collections::HashMap<String, CancellationToken>>,
     /// Work forged does on its own, that no request waits for (listing an
     /// OK'd server's tools): given up as forged stops, before the servers
     /// it may start are stopped.
@@ -101,17 +132,29 @@ pub struct Daemon {
 }
 
 impl Daemon {
-    pub async fn start(cfg: DaemonConfig) -> anyhow::Result<Arc<Self>> {
-        let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+    pub async fn start(mut cfg: DaemonConfig) -> anyhow::Result<Arc<Self>> {
+        // Its real path, found before any bot runs: what Forge removes in
+        // it later is reached by this, a folder at a time, none of them a
+        // link (`platform::beneath`), whatever a bot does to the folders
+        // above.
+        std::fs::create_dir_all(&cfg.data_dir)?;
+        cfg.data_dir = cfg.data_dir.canonicalize()?;
+        let clock = Arc::clone(&cfg.here.clock);
         // Browsers' profiles a forged that stopped without closing them
         // left behind: no browser outlives the forged that started it.
         let _ = std::fs::remove_dir_all(cfg.data_dir.join("browsers"));
+        // What reading a template left (ADR 21): each is dropped once read,
+        // so one here is a forged's that stopped while it read.
+        for left in [crate::rpc::TEMPLATE_FETCHES, crate::rpc::TEMPLATE_TRIES] {
+            let _ = std::fs::remove_dir_all(cfg.data_dir.join(left));
+        }
         // Local MCP servers start in a folder of Forge's, not a project's.
         let _ = std::fs::create_dir_all(cfg.data_dir.join("mcp"));
         let secrets = cfg.secrets.clone();
         let clear = forge_mcp::Clear::new(move |text| secrets.redacted(text));
         let daemon = Arc::new(Self {
             started_at_ms: clock.now_ms(),
+            program: forge_proto::ProgramFile::at(&cfg.bridge).ok(),
             clock,
             ids: Arc::new(UuidV7),
             run_slots: Arc::new(Semaphore::new(GLOBAL_RUN_LIMIT)),
@@ -121,9 +164,12 @@ impl Daemon {
             login_env: tokio::sync::Mutex::new(None),
             sessions: Arc::default(),
             browsers: crate::browser::Browsers::default(),
+            moving: Arc::default(),
             mcp: forge_mcp::Supervisor::clearing(clear),
             sign_ins: crate::mcp::SignIns::default(),
             me: crate::me::Me::open(&cfg.data_dir),
+            workflows: tokio::sync::Notify::new(),
+            checks: std::sync::Mutex::default(),
             background: Mutex::default(),
             cfg,
         });
@@ -284,6 +330,17 @@ impl Daemon {
         }
         let deadline = tokio::time::Instant::now() + grace;
         while hosts.iter().any(|h| h.active_count() > 0) && tokio::time::Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        // A check's commands are stopped as a run's are, their process
+        // group signalled; then it's given up with the rest.
+        let checks = || {
+            self.checks
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+        };
+        checks().values().for_each(CancellationToken::cancel);
+        while !checks().is_empty() && tokio::time::Instant::now() < deadline {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
         // What forged was doing on its own may start a server: it's given

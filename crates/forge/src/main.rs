@@ -51,6 +51,9 @@ enum Command {
         #[arg(long)]
         since: Option<i64>,
     },
+    /// The factory's channels: make one, or take one out.
+    #[command(subcommand)]
+    Channel(cmd::channels::ChannelCommand),
     /// List recent runs.
     Runs {
         #[arg(long, default_value_t = 20)]
@@ -84,6 +87,29 @@ enum Command {
     /// The factory's MCP servers: whether each runs, and its tools.
     #[command(subcommand)]
     Mcp(cmd::mcp::McpCommand),
+    /// Connect a project to its repository on GitHub (spec §9).
+    #[command(subcommand)]
+    Github(cmd::github::GithubCommand),
+    /// What starts bots without you typing: see it, switch it on and off
+    /// on this Mac, and pause it all.
+    #[command(subcommand)]
+    Automation(cmd::automations::AutomationCommand),
+    /// The factory's workflows and their runs: start, pause, resume and
+    /// cancel one.
+    #[command(subcommand)]
+    Workflow(cmd::workflows::WorkflowCommand),
+    /// Templates: see all one would write, install it, list those installed.
+    #[command(subcommand)]
+    Template(cmd::templates::TemplateCommand),
+    /// Bots' setups: which have one and where each is, start one bot's,
+    /// which interviews you in its chat, or put its open setup off.
+    Setup {
+        /// The bot whose setup to start; without it, list them.
+        bot: Option<String>,
+        /// `later`: put the bot's open setup off, until you start it again.
+        #[arg(value_enum, requires = "bot")]
+        when: Option<cmd::setups::When>,
+    },
     /// Start, stop and install the daemon.
     #[command(subcommand)]
     Daemon(cmd::admin::DaemonCommand),
@@ -136,6 +162,7 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
                     cmd::chat::say(client, factory, channel, text.join(" ")).await
                 }
                 Command::Watch { since } => cmd::chat::watch(client, factory, since).await,
+                Command::Channel(c) => cmd::channels::channel(&client, factory, c).await,
                 Command::Runs { limit } => cmd::runs::list(&client, factory, limit).await,
                 Command::Run(c) => cmd::runs::run(&client, factory, c).await,
                 Command::Card(c) => cmd::cards::card(&client, factory, c).await,
@@ -146,6 +173,13 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
                 Command::Project(c) => cmd::projects::project(&client, factory, c).await,
                 Command::Secret(c) => cmd::admin::secret(&client, factory, c).await,
                 Command::Mcp(c) => cmd::mcp::mcp(&client, factory, c).await,
+                Command::Github(c) => cmd::github::github(&client, factory, c).await,
+                Command::Automation(c) => cmd::automations::automation(&client, factory, c).await,
+                Command::Workflow(c) => cmd::workflows::workflow(&client, factory, c).await,
+                Command::Template(c) => cmd::templates::template(&client, factory, c).await,
+                Command::Setup { bot, when } => {
+                    cmd::setups::setup(&client, factory, bot, when).await
+                }
                 Command::Daemon(_) => unreachable!("handled above"),
             }
         }
@@ -158,5 +192,153 @@ mod tests {
     fn a_failure_is_said_without_escapes() {
         let e = anyhow::anyhow!("github doesn't work: \u{1b}[2J\u{1b}]0;pwned\u{7}it crashed");
         assert_eq!(super::failed(&e), "forge: github doesn't work: it crashed");
+    }
+
+    #[test]
+    fn channel_create_takes_a_name_its_bots_in_order_and_what_it_is_for() {
+        use super::{Cli, Command, cmd::channels::ChannelCommand};
+        use clap::Parser;
+        let cli = Cli::try_parse_from([
+            "forge",
+            "channel",
+            "create",
+            "ops",
+            "qa",
+            "developer",
+            "--about",
+            "release checks",
+        ])
+        .expect("a name, bots and --about parse");
+        let Some(Command::Channel(made)) = cli.command else {
+            panic!("not a channel command");
+        };
+        assert_eq!(
+            made,
+            ChannelCommand::Create {
+                name: "ops".into(),
+                bots: vec!["qa".into(), "developer".into()],
+                about: Some("release checks".into()),
+            }
+        );
+        let no_bots = Cli::try_parse_from(["forge", "channel", "create", "ops"]);
+        assert!(no_bots.is_err(), "a channel needs one bot at least");
+    }
+
+    #[test]
+    fn channel_remove_takes_one_name() {
+        use super::{Cli, Command, cmd::channels::ChannelCommand};
+        use clap::Parser;
+        let cli = Cli::try_parse_from(["forge", "channel", "remove", "#ops"]).expect("a name");
+        let Some(Command::Channel(removed)) = cli.command else {
+            panic!("not a channel command");
+        };
+        assert_eq!(
+            removed,
+            ChannelCommand::Remove {
+                name: "#ops".into()
+            }
+        );
+        for words in [
+            &["forge", "channel", "remove"][..],
+            &["forge", "channel", "remove", "ops", "qa"],
+        ] {
+            assert!(Cli::try_parse_from(words).is_err(), "{words:?}");
+        }
+    }
+
+    /// Every `forge …` command a `sh` block of the user guide shows is one
+    /// this program has, with options it knows: clap parses its words, and
+    /// nothing runs (docs/guide).
+    #[test]
+    fn every_forge_command_in_the_guide_parses() {
+        use super::Cli;
+        use clap::Parser;
+        use clap::error::ErrorKind;
+        let mut seen = 0;
+        for block in forge_testkit::guide::blocks() {
+            if block.lang() != "sh" {
+                continue;
+            }
+            for (n, line) in block.text.lines().enumerate() {
+                for words in commands(line) {
+                    if words.first().map(String::as_str) != Some("forge") {
+                        continue;
+                    }
+                    seen += 1;
+                    if let Err(e) = Cli::try_parse_from(&words)
+                        && !matches!(e.kind(), ErrorKind::DisplayHelp | ErrorKind::DisplayVersion)
+                    {
+                        let at = format!("docs/guide/{}:{}", block.page, block.line + n + 1);
+                        panic!("{at}: `{}` isn't a command forge takes:\n{e}", line.trim());
+                    }
+                }
+            }
+        }
+        assert!(seen > 0, "the guide's forge commands weren't found");
+    }
+
+    /// The commands of a shell line, each as its words: split at `|`, `&&`,
+    /// `||` and `;`, quotes taken off, a `#` comment and leading `NAME=value`
+    /// words left out.
+    fn commands(line: &str) -> Vec<Vec<String>> {
+        fn end(word: &mut Option<String>, all: &mut [Vec<String>]) {
+            if let Some(w) = word.take() {
+                all.last_mut().expect("one at least").push(w);
+            }
+        }
+        let mut all = vec![Vec::new()];
+        let mut word: Option<String> = None;
+        let mut chars = line.chars().peekable();
+        while let Some(c) = chars.next() {
+            match c {
+                '\'' | '"' => {
+                    let quoted = word.get_or_insert_with(String::new);
+                    for q in chars.by_ref() {
+                        if q == c {
+                            break;
+                        }
+                        quoted.push(q);
+                    }
+                }
+                '#' if word.is_none() => break,
+                ' ' | '\t' => end(&mut word, &mut all),
+                '|' | '&' | ';' => {
+                    end(&mut word, &mut all);
+                    if chars.peek() == Some(&c) {
+                        chars.next();
+                    }
+                    all.push(Vec::new());
+                }
+                _ => word.get_or_insert_with(String::new).push(c),
+            }
+        }
+        end(&mut word, &mut all);
+        for words in &mut all {
+            let set = words
+                .iter()
+                .take_while(|w| w.split_once('=').is_some_and(|(name, _)| is_name(name)))
+                .count();
+            words.drain(..set);
+        }
+        all.retain(|words| !words.is_empty());
+        all
+    }
+
+    fn is_name(word: &str) -> bool {
+        !word.is_empty() && word.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+    }
+
+    #[test]
+    fn a_shell_line_is_read_as_its_commands() {
+        let line = r#"FORGE_NO_LAUNCHD=1 forge say -c all "@qa run it" && op read x | forge secret set K   # a comment"#;
+        assert_eq!(
+            commands(line),
+            [
+                vec!["forge", "say", "-c", "all", "@qa run it"],
+                vec!["op", "read", "x"],
+                vec!["forge", "secret", "set", "K"],
+            ]
+        );
+        assert_eq!(commands("# only a comment"), Vec::<Vec<String>>::new());
     }
 }

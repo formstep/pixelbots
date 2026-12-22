@@ -2,8 +2,9 @@
 //! you, grouped by kind and oldest first in each group. It opens from the
 //! chat, `↑` above the sidebar's first channel, and holds the keys like a
 //! list: arrows pick an item, an ask is answered with the keys its card
-//! shows, an interrupted run is resumed (`r`) or discarded (`d`), `o` opens
-//! where it arose and `esc` goes back to the chat.
+//! shows, an interrupted run is resumed (`r`) or discarded (`d`), one whose
+//! Claude Code doesn't start is stopped (`^c`), `o` opens where it arose, at a
+//! mention's message, and `esc` goes back to the chat.
 //!
 //! The selection is held by what it is, not by its place, so an item
 //! answered elsewhere never moves a key onto another one; the item that
@@ -11,7 +12,7 @@
 //! a key (spec §17.3).
 
 use crate::tui::app::{App, Effect, Focus, Request, Screen};
-use forge_proto::{ApprovalInfo, Ask, RunStatus};
+use forge_proto::{ApprovalInfo, Ask};
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
 /// One thing waiting on you.
@@ -19,6 +20,8 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent};
 pub enum Item {
     /// An ask, by approval id.
     Ask(u64),
+    /// A run whose Claude Code doesn't start, by number.
+    Starting(u64),
     /// An interrupted run, by number.
     Run(u64),
 }
@@ -29,9 +32,11 @@ pub enum Group {
     Permission,
     Budget,
     RunStart,
+    Gate,
     Mention,
     Trust,
     Proposal,
+    Starting,
     Interrupted,
 }
 
@@ -42,10 +47,12 @@ impl Group {
             Self::Permission => "permission",
             Self::Budget => "budget",
             Self::RunStart => "run start",
+            Self::Gate => "gate",
             Self::Mention => "mention",
             Self::Trust => "trust",
             Self::Proposal => "proposal",
-            Self::Interrupted => "interrupted run",
+            Self::Starting => "not started",
+            Self::Interrupted => "interrupted",
         }
     }
 
@@ -54,9 +61,14 @@ impl Group {
             Ask::Permission(_) => Self::Permission,
             Ask::Budget(_) => Self::Budget,
             Ask::RunStart(_) => Self::RunStart,
+            Ask::Gate(_) => Self::Gate,
             Ask::Mention(_) => Self::Mention,
             Ask::Trust(_) | Ask::McpTools(_) => Self::Trust,
-            Ask::Proposal(_) | Ask::SkillChange(_) => Self::Proposal,
+            Ask::Proposal(_)
+            | Ask::SkillChange(_)
+            | Ask::Brief(_)
+            | Ask::Term(_)
+            | Ask::Decision(_) => Self::Proposal,
         }
     }
 }
@@ -80,14 +92,10 @@ impl App {
             .into_iter()
             .map(|(g, a)| (g, Item::Ask(a.id)))
             .collect();
-        let mut runs: Vec<_> = self
-            .runs
-            .iter()
-            .filter(|r| r.status == RunStatus::Interrupted)
-            .map(|r| r.number)
-            .collect();
-        runs.sort_unstable();
-        items.extend(runs.into_iter().map(|n| (Group::Interrupted, Item::Run(n))));
+        let runs = forge::runs::not_starting(&self.runs).into_iter();
+        items.extend(runs.map(|r| (Group::Starting, Item::Starting(r.number))));
+        let runs = forge::runs::interrupted(&self.runs).into_iter();
+        items.extend(runs.map(|r| (Group::Interrupted, Item::Run(r.number))));
         items
     }
 
@@ -128,9 +136,7 @@ impl App {
             (KeyCode::Esc, _) => self.show(Screen::Chat, Focus::Navigating),
             (KeyCode::Char('o'), Some(item)) => self.open_source(item),
             (KeyCode::Char('r'), Some(Item::Run(n))) => vec![Effect::Request(Request::Resume(n))],
-            (KeyCode::Char('d'), Some(Item::Run(n))) => {
-                vec![Effect::Request(Request::Discard(n))]
-            }
+            (KeyCode::Char('d'), Some(Item::Run(n))) => self.warn_of_discard(n),
             // A command is edited where it was asked; any other edit is
             // the card's.
             (KeyCode::Char('e'), Some(Item::Ask(_)))
@@ -145,7 +151,7 @@ impl App {
     }
 
     /// Move the selection `by` items, stopping at the ends.
-    fn pick(&mut self, by: isize) -> Vec<Effect> {
+    pub(super) fn pick(&mut self, by: isize) -> Vec<Effect> {
         let items = self.waiting_items();
         let Some(last) = items.len().checked_sub(1) else {
             return Vec::new();
@@ -162,11 +168,28 @@ impl App {
         Vec::new()
     }
 
-    /// `o`: the channel the item arose in, in the chat.
+    /// Select `item`, if it still waits.
+    pub(super) fn pick_item(&mut self, item: Item) {
+        let place = self.waiting_items().iter().position(|(_, i)| *i == item);
+        if let Some(place) = place {
+            self.waiting_at = Selection {
+                picked: Some(item),
+                place,
+            };
+        }
+    }
+
+    /// `o`: a mention's message, or the channel anything else arose in, in
+    /// the chat.
     fn open_source(&mut self, item: Item) -> Vec<Effect> {
+        if let Item::Ask(id) = item
+            && matches!(self.asks.get(id).map(|a| &a.ask), Some(Ask::Mention(_)))
+        {
+            return self.show_mention(id);
+        }
         let channel = match item {
             Item::Ask(id) => self.asks.get(id).and_then(|a| a.channel.clone()),
-            Item::Run(n) => self
+            Item::Run(n) | Item::Starting(n) => self
                 .runs
                 .iter()
                 .find(|r| r.number == n)
@@ -186,7 +209,10 @@ mod tests {
     use crate::tui::app::{Editing, Msg};
     use crate::tui::keys::asks::tests::{ask, budget_ask, settle, show};
     use crate::tui::keys::tests::{hint_line, press, run, with_bots};
-    use forge_proto::{ApprovalStatus, GrantScope, MentionAsk, ProposalAsk, RunStartAsk, Trust};
+    use forge_proto::{
+        ApprovalStatus, GrantScope, MentionAsk, ProposalAsk, RunStartAsk, RunStatus, Trust,
+        WaitReason,
+    };
 
     fn request(id: u64, at: i64) -> ApprovalInfo {
         ApprovalInfo {
@@ -206,6 +232,7 @@ mod tests {
                 model: Some("sonnet".into()),
                 project: Some("shop".into()),
             }),
+            written: None,
             answer: None,
             created_at_ms: at,
         }
@@ -253,6 +280,35 @@ mod tests {
 
     fn items(app: &App) -> Vec<Item> {
         app.waiting_items().into_iter().map(|(_, i)| i).collect()
+    }
+
+    /// It has no answer: you look for macOS's window, or stop it.
+    #[test]
+    fn a_run_whose_claude_code_doesnt_start_waits_on_you_until_it_does() {
+        let mut app = waiting_on(Vec::new(), &[9]);
+        let mut held = run(8, "all", RunStatus::Waiting);
+        held.wait_reason = Some(WaitReason::Start);
+        app.update(Msg::Runs(vec![
+            held.clone(),
+            run(9, "all", RunStatus::Interrupted),
+        ]));
+        press(&mut app, KeyCode::Up);
+        assert_eq!(items(&app), [Item::Starting(8), Item::Run(9)]);
+        assert_eq!(app.waiting(), 2);
+        assert!(
+            hint_line(&app).contains("^c stop it"),
+            "{}",
+            hint_line(&app)
+        );
+        for key in ['r', 'd', 'y'] {
+            assert_eq!(press(&mut app, KeyCode::Char(key)), [], "{key}");
+        }
+        assert_eq!(app.run_to_stop(), Some(8));
+        press(&mut app, KeyCode::Down);
+        assert_eq!(app.run_to_stop(), None, "an interrupted run is discarded");
+        held.wait_reason = Some(WaitReason::Provider);
+        app.update(Msg::Runs(vec![held]));
+        assert_eq!(items(&app), [], "a usage limit resets by itself");
     }
 
     #[test]
@@ -340,7 +396,8 @@ mod tests {
         press(&mut app, KeyCode::Up);
         settle(&mut app);
         assert!(
-            hint_line(&app).starts_with("↑/↓ item · 1–4 allow · y allow for this run · n deny"),
+            hint_line(&app)
+                .starts_with("↑/↓ item · tab pick · 1–4 allow · y allow for this run · n deny"),
             "{}",
             hint_line(&app)
         );
@@ -365,7 +422,7 @@ mod tests {
         press(&mut app, KeyCode::Down);
         settle(&mut app);
         assert!(
-            hint_line(&app).starts_with("↑/↓ item · y start it · n start nothing"),
+            hint_line(&app).starts_with("↑/↓ item · tab pick · y start it · n start nothing"),
             "{}",
             hint_line(&app)
         );
@@ -376,10 +433,9 @@ mod tests {
             press(&mut app, KeyCode::Char('r')),
             [Effect::Request(Request::Resume(7))]
         );
-        assert_eq!(
-            press(&mut app, KeyCode::Char('d')),
-            [Effect::Request(Request::Discard(7))]
-        );
+        assert_eq!(press(&mut app, KeyCode::Char('d')), [], "it asks first");
+        assert_eq!(app.key_mode(), crate::tui::keys::KeyMode::Warning);
+        press(&mut app, KeyCode::Esc);
         assert!(
             press(&mut app, KeyCode::Char('y')).is_empty(),
             "y doesn't answer a run"
@@ -402,7 +458,8 @@ mod tests {
         press(&mut app, KeyCode::Up);
         settle(&mut app);
         assert!(
-            hint_line(&app).starts_with("↑/↓ item · y accept it · e edit it first · n reject it"),
+            hint_line(&app)
+                .starts_with("↑/↓ item · tab pick · y accept it · e edit it first · n reject it"),
             "{}",
             hint_line(&app)
         );
@@ -418,7 +475,7 @@ mod tests {
         press(&mut app, KeyCode::Up);
         settle(&mut app);
         assert!(
-            hint_line(&app).starts_with("↑/↓ item · y accept it · n reject it"),
+            hint_line(&app).starts_with("↑/↓ item · tab pick · y accept it · n reject it"),
             "{}",
             hint_line(&app)
         );

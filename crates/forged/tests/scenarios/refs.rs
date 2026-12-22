@@ -7,7 +7,6 @@ use crate::harness::{Daemon, bot_toml, command, git, last_results, run_to_end};
 use forge_llm::FakeTurn;
 use forge_proto::{GitSnapshotsParams, SnapshotInfo, method};
 use std::path::Path;
-use std::process::Command;
 
 /// A commit only the ref made for it will reach: no reflog holds it.
 pub(crate) fn only(dir: &Path, name: &str) -> String {
@@ -19,7 +18,7 @@ pub(crate) fn only(dir: &Path, name: &str) -> String {
 
 /// Whether the repository in `dir` still has `commit`.
 pub(crate) fn kept(dir: &Path, commit: &str) -> bool {
-    Command::new("git")
+    forge_testkit::git::command()
         .current_dir(dir)
         .args(["cat-file", "-e", commit])
         .status()

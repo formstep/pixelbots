@@ -2,9 +2,7 @@
 
 use crate::notices::ApprovalNotice;
 use crate::status::{
-    ApprovalKind, ApprovalStatus, BotStatus, Budget, CardPriority, CheckStatus, FactoryState,
-    FileOp, GrantScope, RunStatus, SnapshotKind, StepKind, StepStatus, Trust, TrustChange,
-    Visibility, WaitReason,
+    BotStatus, CheckStatus, FactoryState, RunStatus, StepKind, StepStatus, Visibility, WaitReason,
 };
 use serde::{Deserialize, Serialize};
 
@@ -37,6 +35,8 @@ pub mod method {
 
     pub const PROJECT_LIST: &str = "project.list";
     pub const PROJECT_LINK: &str = "project.link";
+    /// Make a linked project the one runs work in when none is named.
+    pub const PROJECT_DEFAULT: &str = "project.default";
 
     pub const RUN_LIST: &str = "run.list";
     pub const RUN_GET: &str = "run.get";
@@ -102,12 +102,75 @@ pub mod method {
     /// Remove what this Mac keeps for a server, and stop it.
     pub const MCP_DISCONNECT: &str = "mcp.disconnect";
 
+    /// What starts bots without you typing (spec §9.1), and how each is on
+    /// this Mac. Yours alone; a bot's session can't call them.
+    pub const AUTOMATION_LIST: &str = "automation.list";
+    pub const AUTOMATION_GET: &str = "automation.get";
+    /// What last happened to one.
+    pub const AUTOMATION_HISTORY: &str = "automation.history";
+    /// Switch one on or off on this Mac.
+    pub const AUTOMATION_ENABLE: &str = "automation.enable";
+    pub const AUTOMATION_DISABLE: &str = "automation.disable";
+    /// Start one's bot now, whatever it waits for.
+    pub const AUTOMATION_RUN_NOW: &str = "automation.run_now";
+    /// Pause them all (the kill switch), and let them start again.
+    pub const AUTOMATION_PAUSE_ALL: &str = "automation.pause_all";
+    pub const AUTOMATION_RESUME_ALL: &str = "automation.resume_all";
+
+    /// Workflow runs (spec §9.2). Yours alone; a bot's session can't call
+    /// them. Start one of the factory's workflows.
+    pub const WORKFLOW_START: &str = "workflow.start";
+    /// One workflow run, with each attempt at its steps.
+    pub const WORKFLOW_GET_RUN: &str = "workflow.get_run";
+    /// The factory's workflows, as its files say.
+    pub const WORKFLOW_LIST: &str = "workflow.list";
+    /// The newest workflow runs, newest first.
+    pub const WORKFLOW_RUNS: &str = "workflow.runs";
+    /// A running workflow run starts no step more until you resume it.
+    pub const WORKFLOW_PAUSE: &str = "workflow.pause";
+    /// A paused workflow run goes on, its steps' attempts counted afresh.
+    pub const WORKFLOW_RESUME: &str = "workflow.resume";
+    /// A workflow run ends, and its step's run is stopped.
+    pub const WORKFLOW_CANCEL: &str = "workflow.cancel";
+
+    /// Templates (spec §13.2, ADR 21). Yours alone; a bot's session can't
+    /// call them. Read a template's commit and show all installing it
+    /// would write; nothing is written.
+    pub const TEMPLATE_PREVIEW: &str = "template.preview";
+    /// Install the commit you previewed, if its files are the ones you saw.
+    pub const TEMPLATE_INSTALL: &str = "template.install";
+    /// The templates installed, as `forge.lock` pins them.
+    pub const TEMPLATE_LIST: &str = "template.list";
+    /// An installed template brought to a newer commit (ADR 26): shown,
+    /// nothing written; or, given the commit and digest it showed, applied.
+    pub const TEMPLATE_UPDATE: &str = "template.update";
+    /// First launch (spec §13.1, ADR 22), yours alone like templates: the
+    /// built-in `starter` template's bots, ticked or not by what Forge
+    /// reads in your project's folder, with your OK, and what you said.
+    pub const STARTER_SUGGEST: &str = "starter.suggest";
+    /// Write bots of the built-in `starter` template into the factory as
+    /// its own.
+    pub const STARTER_ADD: &str = "starter.add";
+    /// Setup runs (spec §6.3, ADR 23), yours alone: every bot with a setup
+    /// and where it is.
+    pub const SETUP_LIST: &str = "setup.list";
+    /// Start a bot's setup run; nothing else starts one.
+    pub const SETUP_START: &str = "setup.start";
+    /// Put a bot's open setup off: it waits until you start it again.
+    pub const SETUP_LATER: &str = "setup.later";
+
     /// Make a channel (`/new-channel`): written to the factory's
     /// `channels.toml`. Yours alone; a bot's session can't call it.
     pub const CHANNEL_CREATE: &str = "channel.create";
     /// Change a channel in `channels.toml`: what it's for, or its bots.
     /// Yours alone, like making one.
     pub const CHANNEL_UPDATE: &str = "channel.update";
+
+    /// Connect a project to its repository on GitHub with your token, kept
+    /// on this Mac, and forget it again. Yours alone; a bot's session can't
+    /// call them.
+    pub const GITHUB_CONNECT: &str = "github.connect";
+    pub const GITHUB_DISCONNECT: &str = "github.disconnect";
 
     /// Your handle on this Mac (spec §6.2): read it, or set it. Yours
     /// alone; a bot's session can't call them.
@@ -181,6 +244,10 @@ pub struct DaemonStatus {
     pub socket: String,
     pub factories: Vec<FactorySummary>,
     pub active_runs: u32,
+    /// The file forged was started from, as it was then; `None` from one
+    /// that doesn't say yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub program: Option<crate::ProgramFile>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -304,7 +371,7 @@ pub struct ChannelUpdateParams {
     pub change: ChannelChange,
 }
 
-/// The one thing a `channel.update` changes.
+/// The one thing a `channel.update` changes, or the channel taken out.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ChannelChange {
@@ -314,6 +381,14 @@ pub enum ChannelChange {
     AddBots { bots: Vec<String> },
     /// Bots to take out of it; one bot at least stays.
     RemoveBots { bots: Vec<String> },
+    /// Take the channel out of `channels.toml`; the answer is the channel
+    /// as it was. Its messages stay. A forged from before refuses it as
+    /// invalid params.
+    #[expect(
+        clippy::empty_enum_variants_with_brackets,
+        reason = "braced, serde refuses a field beside its kind; a unit variant takes any"
+    )]
+    Remove {},
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -462,6 +537,16 @@ pub struct ProjectInfo {
     pub default: bool,
 }
 
+/// `project.default`: the project to make the default on this Mac, one
+/// linked here. Answers with it as it is now, a [`ProjectInfo`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectDefaultParams {
+    #[serde(default)]
+    pub factory: Option<String>,
+    /// e.g. `app`
+    pub project: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProjectLinkParams {
     #[serde(default)]
@@ -563,425 +648,6 @@ pub struct RunDelta {
     pub bot: String,
     pub channel: String,
     pub text: String,
-}
-
-// ---------------------------------------------------------------- approvals
-
-/// Something waiting on you (spec §3, §8.4).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ApprovalInfo {
-    pub id: u64,
-    pub status: ApprovalStatus,
-    /// The run that waits for it, as in `run #152`.
-    #[serde(default)]
-    pub run: Option<u64>,
-    /// The bot that asked, or `forge`.
-    pub requested_by: String,
-    /// Where it was asked.
-    #[serde(default)]
-    pub channel: Option<String>,
-    /// What is asked.
-    pub ask: Ask,
-    /// The answer given, once answered.
-    #[serde(default)]
-    pub answer: Option<GrantScope>,
-    pub created_at_ms: i64,
-}
-
-/// What an approval asks, tagged with its kind.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum Ask {
-    /// A call the bot's rules don't allow: answered with any grant scope.
-    Permission(PermissionAsk),
-    /// A budget reached: `once` continues with one more allotment, `deny`
-    /// stops the run.
-    Budget(BudgetAsk),
-    /// A factory file changed: `once` applies the change, `deny` keeps the
-    /// version in force.
-    Trust(TrustAsk),
-    /// Rules proposed for the team.
-    Proposal(ProposalAsk),
-    /// A bot mentioned you: `once` (seen) or `deny` (dismissed) clears it,
-    /// and nothing else happens.
-    Mention(MentionAsk),
-    /// A bot asked another bot for work: `once` starts that bot with your
-    /// approval, `deny` starts nothing.
-    RunStart(RunStartAsk),
-    /// A change a bot proposes to one of its skills, a proposal: `once`
-    /// writes it, `deny` changes nothing.
-    SkillChange(SkillChangeAsk),
-    /// An MCP server's tools: `once` offers these versions to bots, `deny`
-    /// leaves them out.
-    McpTools(crate::McpToolsAsk),
-}
-
-impl Ask {
-    pub fn kind(&self) -> ApprovalKind {
-        match self {
-            Self::Permission(_) => ApprovalKind::Permission,
-            Self::Budget(_) => ApprovalKind::Budget,
-            Self::Trust(_) => ApprovalKind::Trust,
-            Self::Proposal(_) => ApprovalKind::Proposal,
-            Self::SkillChange(_) => ApprovalKind::SkillChange,
-            Self::McpTools(_) => ApprovalKind::McpTools,
-            Self::Mention(_) => ApprovalKind::Mention,
-            Self::RunStart(_) => ApprovalKind::RunStart,
-        }
-    }
-}
-
-/// A change a bot proposes to a skill it uses (spec §5.2): what it would
-/// change in the file as it is now, as a diff, folded around the changes.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SkillChangeAsk {
-    pub bot: String,
-    pub skill: String,
-    /// The file it changes, from the factory folder.
-    pub file: String,
-    /// Why, in the bot's words.
-    pub reason: String,
-    /// Whether the run that proposed it had read content from outside.
-    pub tainted: bool,
-    /// From the file as it is to the proposed text: the changed lines with
-    /// a few around them; `gap` lines stand for unchanged ones left out.
-    #[serde(default)]
-    pub diff: Vec<DiffLine>,
-    /// Changed lines left out of `diff`, which is cut when long.
-    #[serde(default)]
-    pub more: u32,
-    /// Whether the file changed since the proposal was made: accepting it
-    /// is refused then.
-    #[serde(default)]
-    pub stale: bool,
-}
-
-/// One line of a diff.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct DiffLine {
-    pub kind: DiffKind,
-    /// Its number in the new text (`kept`, `added`) or the old (`removed`);
-    /// for a `gap`, how many unchanged lines it stands for.
-    pub line: u32,
-    pub text: String,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum DiffKind {
-    Kept,
-    Added,
-    Removed,
-    Gap,
-}
-
-/// What a write a bot asks to do would change in its file.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct AskedWrite {
-    /// Whether there's no such file yet.
-    pub new: bool,
-    /// Whether the file would hold nothing.
-    pub empty: bool,
-    /// How many lines are new, and how many of the old go.
-    pub added: u32,
-    pub removed: u32,
-    /// Like [`SkillChangeAsk::diff`].
-    pub diff: Vec<DiffLine>,
-    /// Changed lines left out of `diff`, which is cut when long:
-    /// `proposal.get` has the whole text.
-    pub more: u32,
-}
-
-/// The text a skill change, or a file a bot asks to write, would have
-/// (`proposal.get`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ProposalText {
-    /// The proposal's approval.
-    pub id: u64,
-    /// The file it would write, from the factory folder or the run's.
-    pub file: String,
-    pub content: String,
-}
-
-/// Your text for a skill change (`proposal.edit`): it replaces the bot's,
-/// checked as the bot's was, and the proposal still waits for your answer.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ProposalEditParams {
-    #[serde(default)]
-    pub factory: Option<String>,
-    /// The proposal's approval.
-    pub id: u64,
-    pub content: String,
-}
-
-/// A bot that mentioned you (`@you`, or your handle) in what it said.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct MentionAsk {
-    pub bot: String,
-    pub channel: String,
-    /// The run that said it, by number.
-    pub run: i64,
-    /// What it said, cut to 500 characters; the whole message is in the
-    /// channel.
-    pub text: String,
-    /// The run had read untrusted content when it said it: shown as `!`.
-    #[serde(default)]
-    pub tainted: bool,
-}
-
-/// A request for work from one bot to another: an `@bot` a bot wrote
-/// (spec §5.5, §6.2). Approving it starts `bot` in `channel`, asked by the
-/// message that mentions it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct RunStartAsk {
-    /// The bot it would start.
-    pub bot: String,
-    /// The bot whose message mentions it.
-    pub by: String,
-    pub channel: String,
-    /// The run that wrote the message, by number.
-    pub run: i64,
-    /// What the message says: all of it while the ask waits for you, as the
-    /// bot it starts reads all of it; its first 500 characters after.
-    pub text: String,
-    /// Whose words the message is: a bot's, or from outside.
-    pub trust: Trust,
-    /// The model the bot would run on, as a confirm line says it.
-    #[serde(default)]
-    pub model: Option<String>,
-    /// The project whose checkout the run would work in; `None` for none.
-    #[serde(default)]
-    pub project: Option<String>,
-    /// The run had read untrusted content when it wrote the message: shown
-    /// as `!`.
-    #[serde(default)]
-    pub tainted: bool,
-}
-
-/// Rules an `always for the team` answer proposes for a bot's `bot.toml`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ProposalAsk {
-    pub bot: String,
-    /// The file the rules go in, from the factory folder.
-    pub file: String,
-    pub rules: Vec<String>,
-    /// The permission ask whose answer proposed them.
-    pub from_approval: u64,
-}
-
-/// A run that reached one of its budgets (spec §7.3).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct BudgetAsk {
-    pub budget: Budget,
-    /// What it reached, e.g. "its tool-call budget (150 calls)".
-    pub reached: String,
-    /// What continuing grants, e.g. "150 more tool calls".
-    pub more: String,
-}
-
-/// A factory file that decides what bots may do changed in a way Forge
-/// didn't write and the factory's last commit doesn't hold (spec §8.6).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct TrustAsk {
-    /// The file, from the factory folder: `bots/developer/bot.toml`.
-    pub path: String,
-    pub change: TrustChange,
-    /// The SHA-256 of the version asked about (`deleted` for a deletion):
-    /// only that version is applied.
-    pub sha256: String,
-    /// What the change is: from the version in force to the one asked
-    /// about, like [`SkillChangeAsk::diff`]. Empty if it can't be shown.
-    #[serde(default)]
-    pub diff: Vec<DiffLine>,
-    /// Changed lines left out of `diff`, which is cut when long.
-    #[serde(default)]
-    pub more: u32,
-    /// Whether the file changed again since it was asked about: trusting it
-    /// is refused then, and it's asked about anew.
-    #[serde(default)]
-    pub stale: bool,
-}
-
-/// A bot asking for something its rules don't allow (spec §8.4): what it
-/// would do, the bot's reason, and what an `always` answer would keep.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PermissionAsk {
-    /// The tool called, e.g. `run_command` or `delete_file`.
-    pub tool: String,
-    pub target: AskTarget,
-    /// Why the bot says it needs it.
-    #[serde(default)]
-    pub reason: Option<String>,
-    pub keep: Keep,
-}
-
-impl PermissionAsk {
-    /// Whether an answer that keeps a rule (run, Mac, team) can be given.
-    pub fn keepable(&self) -> bool {
-        matches!(self.keep, Keep::Rules(_))
-    }
-
-    /// Whether it works on this Mac as whoever the run works as: you, in
-    /// an interactive run (spec §8.6). A bot writes on the board as itself,
-    /// and an MCP server's tool acts as the server does.
-    pub fn works_as_the_run(&self) -> bool {
-        matches!(
-            self.target,
-            AskTarget::Command { .. } | AskTarget::File { .. }
-        )
-    }
-}
-
-/// A command of an asked line, and the secrets it would be given, by name.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct GivenTo {
-    pub command: String,
-    pub secrets: Vec<String>,
-}
-
-/// What a permission ask would do.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-pub enum AskTarget {
-    /// A command line as Forge parsed it and would run it, in `cwd`, with
-    /// its own line breaks and tabs: a client shows where they are;
-    /// `asking` are the commands in it that aren't allowed yet, `given`
-    /// the ones that would be given a secret. Only a command can be edited
-    /// before it's answered.
-    Command {
-        line: String,
-        asking: Vec<String>,
-        cwd: String,
-        #[serde(default)]
-        given: Vec<GivenTo>,
-    },
-    /// A file action on a path in the run's workspace; of a write, what it
-    /// would change there, unless forged can't tell.
-    File {
-        op: FileOp,
-        path: String,
-        #[serde(default)]
-        write: Option<AskedWrite>,
-    },
-    /// A card the bot would make, in Backlog of `project`'s board (the
-    /// factory's own when `None`), as the bot; of a long description, the
-    /// start, saying how long it is.
-    Card {
-        #[serde(default)]
-        project: Option<String>,
-        title: String,
-        #[serde(default)]
-        description: String,
-        #[serde(default)]
-        labels: Vec<String>,
-        #[serde(default)]
-        priority: Option<CardPriority>,
-    },
-    /// A comment the bot would write on card `card`, as the bot: the start
-    /// of a long one, saying how long it is.
-    Comment { card: u64, text: String },
-    /// A call of an MCP server's tool, with its arguments as JSON, whole:
-    /// an OK covers all of them.
-    Tool {
-        server: String,
-        tool: String,
-        arguments: String,
-    },
-}
-
-/// What an answer that keeps a rule would keep.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Keep {
-    /// These rules, e.g. `npx playwright test …` or `files.delete`.
-    Rules(Vec<String>),
-    /// Nothing: only once or deny can be answered, for this reason.
-    OnlyOnce(String),
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ApprovalListParams {
-    #[serde(default)]
-    pub factory: Option<String>,
-    /// Only pending ones unless set.
-    #[serde(default)]
-    pub all: bool,
-    #[serde(default = "default_limit")]
-    pub limit: u32,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ApprovalParams {
-    #[serde(default)]
-    pub factory: Option<String>,
-    pub id: u64,
-}
-
-/// Your answer to an ask (spec §8.4).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ApprovalResolveParams {
-    #[serde(default)]
-    pub factory: Option<String>,
-    pub id: u64,
-    pub answer: GrantScope,
-    /// The command as you edited it; it runs instead, checked again.
-    #[serde(default)]
-    pub command: Option<String>,
-}
-
-// ------------------------------------------------------------------ git
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct GitSnapshotsParams {
-    #[serde(default)]
-    pub factory: Option<String>,
-    #[serde(default = "default_limit")]
-    pub limit: u32,
-}
-
-/// Restore a snapshot (spec §8.6, `/git restore`).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct GitRestoreParams {
-    #[serde(default)]
-    pub factory: Option<String>,
-    pub id: u64,
-}
-
-/// A snapshot saved before a destructive git command.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct SnapshotInfo {
-    pub id: u64,
-    pub kind: SnapshotKind,
-    /// The command it was saved before.
-    pub command: String,
-    pub repo: String,
-    pub branch: Option<String>,
-    pub git_ref: String,
-    /// The run whose command it was saved before.
-    pub run: Option<u64>,
-    pub created_at_ms: i64,
-    pub restored: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct RestoreResult {
-    pub restored: SnapshotInfo,
-    /// What was there before the restore, saved so it can be undone.
-    pub before: SnapshotInfo,
 }
 
 #[cfg(test)]

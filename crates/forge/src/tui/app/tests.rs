@@ -3,6 +3,8 @@
 use super::*;
 use crate::replies::tests::Got::{self, Note, Piece, Stored};
 use crate::replies::tests::{every_review_10, piece, reply};
+use crate::tui::messages::Author;
+use forge::text::clean;
 use serde_json::json;
 
 pub fn message(seq: i64, channel: &str, author: &str, kind: &str, text: &str) -> MessageInfo {
@@ -66,26 +68,16 @@ fn take(app: &mut App, got: &[Got<'_>], seq: &mut i64) {
     }
 }
 
-/// With no factory forged answers but serves nothing, and the runtime
-/// retries: the welcome says once how to make one, and isn't an outage.
+/// forged that won't serve a factory here isn't an outage, and says why
+/// once, however often the runtime tries.
 #[test]
-fn a_first_launch_without_a_factory_says_how_to_make_one_once() {
+fn a_refusal_is_said_once_and_connecting_ends_it() {
     let mut app = App::default();
-    for _ in 0..3 {
-        app.update(Msg::NoFactory);
-    }
-    let shown: Vec<&str> = app.entries().iter().map(|e| e.text.as_str()).collect();
-    assert_eq!(shown, [WELCOME]);
-    assert_eq!(app.connection, Connection::NoFactory);
-
     for why in ["several factories", "several factories", "no factory `x`"] {
         app.update(Msg::Refused(why.into()));
     }
     let shown: Vec<&str> = app.entries().iter().map(|e| e.text.as_str()).collect();
-    assert_eq!(
-        shown,
-        [WELCOME, "forge: several factories", "forge: no factory `x`"]
-    );
+    assert_eq!(shown, ["forge: several factories", "forge: no factory `x`"]);
 
     app.update(Msg::Connected {
         daemon: "0.1.0".into(),
@@ -115,7 +107,8 @@ fn connecting_loads_everything_and_drops_stale_streams() {
             Effect::Request(Request::LoadMe),
             Effect::Request(Request::LoadShellFolder),
             Effect::Request(Request::LoadActivity),
-            Effect::Request(Request::Board(BoardCall::Load))
+            Effect::Request(Request::Board(BoardCall::Load)),
+            Effect::Request(Request::Board(BoardCall::Workflows))
         ]
     );
 }
@@ -235,7 +228,7 @@ fn history_and_events_never_show_a_message_twice() {
     app.update(posted(1, &m));
     app.update(Msg::History {
         channel: "all".into(),
-        messages: vec![m],
+        page: Page::new(vec![m]),
     });
     assert_eq!(app.entries().len(), 1);
 }
@@ -362,7 +355,7 @@ fn channels_say_which_bot_gets_messages_without_a_mention() {
         instructions: None,
     };
     app.update(Msg::Channels(vec![
-        channel("all", Some("product-owner")),
+        channel("all", Some("lead")),
         channel("@developer", None),
     ]));
     assert_eq!(app.channels, ["all"], "bot chats are listed with the bots");
@@ -378,7 +371,7 @@ fn opening_a_channel_loads_its_history_once() {
     );
     app.update(Msg::History {
         channel: "@developer".into(),
-        messages: Vec::new(),
+        page: Page::new(Vec::new()),
     });
     app.open("all");
     assert!(app.open("@developer").is_empty());
@@ -444,9 +437,57 @@ fn the_screen_on_show_loads_again_what_an_event_changes() {
     loaded.extend(listed.clone());
     assert_eq!(heard(&mut app, "factory.loaded"), loaded);
     assert_eq!(heard(&mut app, "channel.created"), loaded);
+    // One a load made: its factory.loaded brings all of that.
+    let made = app.update(Msg::Event(EventRecord {
+        seq: 2,
+        factory: "acme".into(),
+        ts_ms: 1,
+        kind: "channel.created".into(),
+        subject: "channel:ops".into(),
+        data: json!({ "name": "ops", "snapshot": "ab12" }),
+    }));
+    assert_eq!(made, []);
 
     app.screen = Screen::Memory;
     app.memory.bot = "qa".into();
     assert_eq!(heard(&mut app, "memory.saved"), [app.memory.load()]);
     assert_eq!(heard(&mut app, "artifact.pinned"), []);
+}
+
+/// Until you go to the runs, the newest is selected, wherever else you are
+/// in a list as they start.
+#[test]
+fn runs_that_start_while_you_are_elsewhere_leave_the_newest_selected() {
+    use crate::tui::keys::tests::run;
+    let mut app = App::default();
+    app.update(Msg::Runs(vec![run(7, "all", RunStatus::Completed)]));
+    app.show(Screen::Board, Focus::Within);
+    app.update(Msg::Runs(vec![
+        run(8, "all", RunStatus::Running),
+        run(7, "all", RunStatus::Completed),
+    ]));
+    app.show(Screen::Runs, Focus::Within);
+    assert_eq!(app.selected_run().map(|r| r.number), Some(8));
+}
+
+/// `d` and `r` act on the run you chose, also once a newer one comes above.
+#[test]
+fn the_selected_run_stays_selected_when_another_starts() {
+    use crate::tui::keys::tests::run;
+    let list = |numbers: &[u64]| {
+        let runs = numbers
+            .iter()
+            .map(|n| run(*n, "all", RunStatus::Interrupted));
+        Msg::Runs(runs.collect())
+    };
+    let mut app = App::default();
+    app.show(Screen::Runs, Focus::Navigating);
+    app.update(list(&[2, 1]));
+    app.update(list(&[3, 2, 1]));
+    assert_eq!(app.run_cursor, 0, "the newest, until you go to the list");
+    app.focus = Focus::Within;
+    app.update(list(&[4, 3, 2, 1]));
+    assert_eq!(app.runs[app.run_cursor].number, 3);
+    app.update(list(&[4]));
+    assert_eq!(app.run_cursor, 0, "it's gone");
 }

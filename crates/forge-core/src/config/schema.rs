@@ -6,6 +6,7 @@
 
 use crate::ids::Slug;
 use crate::permissions::Mode;
+use crate::run::RunMode;
 use serde::{Deserialize, Serialize};
 
 // ---------------------------------------------------------------- forge.toml
@@ -187,13 +188,27 @@ pub struct SetupSection {
     pub skill: Slug,
 }
 
+/// Which of a bot's runs have their commands in the macOS sandbox (spec
+/// §8.6; an open decision, §21).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Sandbox {
+    /// Those nobody sits in front of.
     #[default]
     Automated,
     Always,
     Never,
+}
+
+impl Sandbox {
+    /// Whether the commands of a run of `mode` run in the sandbox.
+    pub fn holds(self, mode: RunMode) -> bool {
+        match self {
+            Self::Automated => mode != RunMode::Interactive,
+            Self::Always => true,
+            Self::Never => false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -302,6 +317,14 @@ pub struct BoardModes {
     pub create_card: Option<Mode>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub comment: Option<Mode>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ready_card: Option<Mode>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub propose_brief: Option<Mode>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub propose_glossary_term: Option<Mode>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub propose_adr: Option<Mode>,
 }
 
 impl BoardModes {
@@ -309,6 +332,10 @@ impl BoardModes {
         match action {
             crate::board::BoardAction::CreateCard => self.create_card,
             crate::board::BoardAction::Comment => self.comment,
+            crate::board::BoardAction::ReadyCard => self.ready_card,
+            crate::board::BoardAction::ProposeBrief => self.propose_brief,
+            crate::board::BoardAction::ProposeGlossaryTerm => self.propose_glossary_term,
+            crate::board::BoardAction::ProposeAdr => self.propose_adr,
         }
     }
 }
@@ -361,6 +388,25 @@ pub struct ChannelToml {
     /// given to its bots (spec §6.1).
     #[serde(default)]
     pub instructions: Option<String>,
+    /// The installed template whose `channels.toml` has it; the factory's
+    /// own if none (ADR 21). Not in the file: the folder it's in says.
+    #[serde(skip)]
+    pub template: Option<Slug>,
+}
+
+impl ChannelToml {
+    /// Whether `bot` is in it: listed, or every bot is.
+    pub fn has(&self, bot: &str) -> bool {
+        self.members.is_empty() || self.members.iter().any(|m| m.as_str() == bot)
+    }
+
+    /// The `channels.toml` it's in, from the factory folder.
+    pub fn file(&self) -> String {
+        format!(
+            "{}channels.toml",
+            crate::template::top(self.template.as_ref())
+        )
+    }
 }
 
 #[cfg(test)]
@@ -381,6 +427,10 @@ mod tests {
             BoardModes {
                 create_card: Some(Mode::Never),
                 comment: Some(Mode::Always),
+                ready_card: None,
+                propose_brief: None,
+                propose_glossary_term: None,
+                propose_adr: None,
             }
         );
         assert_eq!(

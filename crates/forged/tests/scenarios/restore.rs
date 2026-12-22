@@ -132,3 +132,59 @@ async fn a_restore_checks_first_and_records_what_was_there_first() {
     restore(&client, listed[0].id).await.unwrap();
     assert_eq!(read(&root.join("a.txt")), "yours now\n");
 }
+
+/// A restore runs Forge's git walled (ADR 11): a link left in `.git`'s
+/// logs, where a bot's git may write, leads it to write none of git's
+/// hooks or settings, no other store of objects and no other repository:
+/// here the reflog line of a branch whose name is shell.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restore_writes_nothing_of_gits_through_a_link_in_git() {
+    for (link, written) in [
+        ("../../../../hooks/pre-commit", ".git/hooks/pre-commit"),
+        ("../../../../config", ".git/config"),
+        (
+            "../../../../objects/info/alternates",
+            ".git/objects/info/alternates",
+        ),
+        ("../../../../../sub/HEAD", "sub/HEAD"),
+    ] {
+        restore_through(link, written).await;
+    }
+}
+
+/// Restore a branch whose log a link `link` in `.git` stands for; what's
+/// at `written`, from the folder, is as it was.
+async fn restore_through(link: &str, written: &str) {
+    let branch = "x/c";
+    let d = Daemon::start_with(
+        [
+            command(&format!("git checkout -q -b {branch}")),
+            command("git reset -q --hard"),
+            FakeTurn::text("Done."),
+        ],
+        |f| bot_toml(f, "developer", GIT_OPEN),
+    )
+    .await;
+    let dir = tempfile::tempdir().expect("a folder");
+    repo(dir.path());
+    let root = d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    run_to_end(&client, &mut notes, "@developer tidy", "completed").await;
+
+    std::fs::write(root.join(".git/hooks/pre-commit"), "#!/bin/sh\nexit 0\n").expect("a hook");
+    for folder in ["sub/objects", "sub/refs", ".git/objects/info"] {
+        std::fs::create_dir_all(root.join(folder)).expect("a folder");
+    }
+    let was = std::fs::read(root.join(written)).ok();
+    // Gone since, with its log; a link where git writes its log anew.
+    git(&root, &["checkout", "-q", "--detach"]);
+    git(&root, &["branch", "-D", branch]);
+    let logs = root.join(".git/logs/refs/heads/x");
+    std::fs::create_dir_all(&logs).expect("its logs");
+    std::os::unix::fs::symlink(link, logs.join("c")).expect("a link");
+
+    let snaps = snapshots(&client).await;
+    let _ = restore(&client, snaps[0].id).await;
+    let now = std::fs::read(root.join(written)).ok();
+    assert_eq!(now, was, "{written} was written through {link}");
+}

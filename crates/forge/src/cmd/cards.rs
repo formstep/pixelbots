@@ -106,6 +106,9 @@ pub struct EditArgs {
     /// The cards it waits for, comma-separated, or `none`.
     #[arg(long)]
     blocked_by: Option<String>,
+    /// The workflow it starts in Ready, or `none` for the factory's.
+    #[arg(long)]
+    workflow: Option<String>,
     /// The version you saw; a card changed since is refused.
     #[arg(long)]
     version: Option<u64>,
@@ -226,7 +229,11 @@ pub async fn card(
     Ok(())
 }
 
-async fn show(client: &Client, factory: Option<String>, number: u64) -> anyhow::Result<CardDetail> {
+pub async fn show(
+    client: &Client,
+    factory: Option<String>,
+    number: u64,
+) -> anyhow::Result<CardDetail> {
     Ok(client
         .call(method::CARD_SHOW, CardParams { factory, number })
         .await?)
@@ -288,6 +295,9 @@ fn edit(factory: Option<String>, version: u64, a: EditArgs) -> anyhow::Result<Ca
         assignee,
         due,
         blocked_by,
+        workflow: a
+            .workflow
+            .map(|w| if w == "none" { Set::Clear } else { Set::To(w) }),
     })
 }
 
@@ -467,6 +477,7 @@ mod tests {
             assignee: Some(assignee.into()),
             due: Some(due.into()),
             blocked_by: Some(blocked_by.into()),
+            workflow: None,
             version: None,
         }
     }
@@ -517,6 +528,8 @@ mod tests {
             updated_at_ms: 0,
             run: None,
             waits_for: Vec::new(),
+            workflow: None,
+            workflow_run: None,
         }
     }
 

@@ -254,8 +254,8 @@ pub(super) fn check_bots_rules(
     servers: &BTreeMap<Slug, McpServer>,
     issues: &mut Issues,
 ) {
-    for (id, bot) in bots {
-        let file = format!("bots/{id}/bot.toml");
+    for bot in bots.values() {
+        let file = bot.toml_path();
         check_rules(
             &file,
             "permissions.mcp",
@@ -370,8 +370,8 @@ mcp = [{ server = \"github\", tools = [\"get_issue\"], mode = \"always\" }, \
         );
         let dir = factory(&[
             ("forge.toml", FORGE),
-            ("bots/product-owner/bot.toml", &bot),
-            ("bots/product-owner/system.md", "Cards."),
+            ("bots/lead/bot.toml", &bot),
+            ("bots/lead/system.md", "Cards."),
             (
                 "skills/grill-me/SKILL.md",
                 "---\nname: grill-me\ndescription: Ask hard questions.\n---\n",
@@ -384,7 +384,7 @@ mcp = [{ server = \"github\", tools = [\"get_issue\"], mode = \"always\" }, \
         assert_eq!(
             messages(&dir),
             [
-                "bots/product-owner/bot.toml: permissions.mcp[1]: `jira` isn't a server in \
+                "bots/lead/bot.toml: permissions.mcp[1]: `jira` isn't a server in \
               mcp/servers.toml"
             ]
         );
@@ -400,8 +400,8 @@ mcp = [{ server = \"github\", tools = [\"\"], mode = \"always\" }]",
         );
         let dir = factory(&[
             ("forge.toml", FORGE),
-            ("bots/product-owner/bot.toml", &bot),
-            ("bots/product-owner/system.md", "Cards."),
+            ("bots/lead/bot.toml", &bot),
+            ("bots/lead/system.md", "Cards."),
             (
                 "skills/grill-me/SKILL.md",
                 "---\nname: grill-me\ndescription: Ask hard questions.\n---\n",
@@ -420,7 +420,7 @@ mcp = [{ server = \"github\", tools = [\"\"], mode = \"always\" }]",
         assert_eq!(
             messages(&dir),
             [
-                "bots/product-owner/bot.toml: permissions.mcp[0]: a tool's name is empty",
+                "bots/lead/bot.toml: permissions.mcp[0]: a tool's name is empty",
                 "policies/careful.toml: mcp[0]: a policy can only cap: use `ask` or `never`",
                 "policies/careful.toml: mcp[1]: `jira` isn't a server in mcp/servers.toml",
             ]

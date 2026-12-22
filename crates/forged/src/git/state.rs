@@ -289,6 +289,29 @@ impl Pending {
         (Some(snap), notes)
     }
 
+    /// The snapshot kept whole, without reading the repository again: for
+    /// when git may not run there after the pipeline ([`crate::platform::sandbox::Plants`]).
+    pub fn whole(self) -> (Snapshot, String) {
+        let note = format!(
+            "forge: saved your work as {} before `{}`\n",
+            self.git_ref, self.command
+        );
+        let recorded = self.recorded();
+        let kind = self.kind.unwrap_or_else(|| lost_kind(&recorded));
+        let snap = Snapshot {
+            git_ref: self.git_ref,
+            repo: self.repo,
+            commit: self.commit,
+            head: self.head,
+            branch: self.branch,
+            kind: SnapshotKind::Before(kind),
+            command: self.command,
+            saved: recorded.into_iter().chain(self.remote).collect(),
+            files: self.files,
+        };
+        (snap, note)
+    }
+
     /// Every ref and stash entry recorded before the pipeline, as a
     /// snapshot saves them.
     fn recorded(&self) -> Vec<Saved> {

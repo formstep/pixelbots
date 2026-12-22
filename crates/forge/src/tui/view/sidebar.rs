@@ -1,26 +1,50 @@
 //! The chat sidebar (spec §17.2, mockup `Main`): what waits on you,
 //! channels, then each bot with its spark and, unless it's idle, what
-//! it's doing in words. The spark's shape is the status's glyph, so the
-//! words don't repeat one.
+//! it's doing in words, with its run's number when the chat shows its
+//! details. The spark's shape is the status's glyph, so the words don't
+//! repeat one. When the channels and bots don't all fit, the open one
+//! stays in view and a line above and below says how many are left out.
 
-use super::Theme;
 use super::avatar;
-use super::rows::{Row, paint};
+use super::chrome::{Grip, edge};
+use super::rows::{Row, paint_targets};
 use super::text::tail_cut;
+use super::{MARGIN, PICKED, Theme};
 use crate::tui::app::{App, Focus, Screen};
+use crate::tui::spots::{Pane, Target};
 use forge::columns::wide;
 use forge_proto::{BotInfo, BotStatus};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::Span;
+use std::ops::Range;
 
-/// Blank columns left of the sidebar's text; the first holds the cursor.
-const MARGIN: u16 = 2;
-/// A bot's avatar and the space after it.
-const AVATAR: usize = 4;
+/// The fewest lines a cut list says its counts in: one for each end and
+/// one for the current chat.
+const COUNTED: usize = 3;
 
-pub(super) fn sidebar(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
+/// The sidebar in `area`; `rule` is the column of its edge, which you can
+/// drag.
+pub(super) fn sidebar(frame: &mut Frame<'_>, app: &App, t: &Theme, [area, rule]: [Rect; 2]) {
+    listed(frame, app, t, area);
+    let grip = if app.panes.dragging {
+        Grip::Held
+    } else {
+        Grip::Free
+    };
+    edge(frame, t, rule, grip);
+    // The column on each side is easier to hit.
+    let near = Rect {
+        x: rule.x.saturating_sub(1),
+        width: 3,
+        ..rule
+    };
+    app.spots.note(near, Target::Edge);
+}
+
+/// Its rows: Waiting, the channels and the bots.
+fn listed(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     let width = area.width.saturating_sub(MARGIN * 2);
     let top = usize::from(area.height >= super::ROOMY);
     let busy = app.bots.iter().filter(|b| b.status != BotStatus::Idle);
@@ -29,19 +53,87 @@ pub(super) fn sidebar(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     // goes beside the name, so every bot shows on a small terminal (spec
     // §17.4).
     let roomy = rows_wanted <= usize::from(area.height);
-    let navigating = app.focus == Focus::Navigating && app.screen == Screen::Chat;
     let mut rows = vec![Row::blank(); top];
     rows.extend([waiting(app, t, width), Row::blank()]);
-    rows.push(Row::text(MARGIN, "channels", t.muted));
-    for (i, row) in app.sidebar_rows().iter().enumerate() {
+    let room = usize::from(area.height).saturating_sub(rows.len());
+    rows.extend(list(app, t, area.width, roomy).fitted(room, t));
+    paint_targets(frame, &app.spots, area, &rows);
+    app.spots.pane(area, Pane::Sidebar);
+}
+
+/// The channels and the bots under their headings, however many rows
+/// they take.
+struct List {
+    rows: Vec<Row>,
+    /// The row each channel or bot starts on.
+    starts: Vec<usize>,
+    /// The row of the current chat, also while Waiting is open over it;
+    /// the first when the list doesn't have it.
+    at: usize,
+}
+
+impl List {
+    /// The rows that show in `room` lines: all when they fit, else those
+    /// that keep the current chat in view, between lines that say how many
+    /// channels and bots are above and below.
+    fn fitted(self, room: usize, t: &Theme) -> Vec<Row> {
+        let window = self.window(room);
+        let more = |way: &str, hidden: Range<usize>| {
+            let n = self.starts.iter().filter(|s| hidden.contains(s)).count();
+            let said = n > 0 && room >= COUNTED;
+            said.then(|| Row::text(MARGIN, format!("{way} {n} more"), t.muted))
+        };
+        let above = more("↑", 0..window.start);
+        let below = more("↓", window.end..self.rows.len());
+        let kept = self.rows.into_iter().skip(window.start).take(window.len());
+        above.into_iter().chain(kept).chain(below).collect()
+    }
+
+    /// Which rows show in `room` lines, less a line for each end that is
+    /// cut. From the top until the current chat would pass the foot, then
+    /// with it on the last row; to the end once a single row is below it,
+    /// as that row takes no more than the line that would count it. The
+    /// palette's window goes to its end sooner, which would move the row
+    /// you're on from the foot to the top.
+    fn window(&self, room: usize) -> Range<usize> {
+        let len = self.rows.len();
+        let end = self.at + 1;
+        if len <= room {
+            0..len
+        } else if room < COUNTED {
+            end.saturating_sub(room)..end
+        } else if end < room {
+            0..room - 1
+        } else if end + 1 >= len {
+            len + 1 - room..len
+        } else {
+            end + 2 - room..end
+        }
+    }
+}
+
+/// Every channel and bot, each bot on two lines when the sidebar is
+/// `roomy`, in a sidebar `across` columns wide.
+fn list(app: &App, t: &Theme, across: u16, roomy: bool) -> List {
+    let width = across.saturating_sub(MARGIN * 2);
+    let navigating = app.focus == Focus::Navigating && app.screen == Screen::Chat;
+    let mut rows = vec![Row::text(MARGIN, "channels", t.muted)];
+    let mut starts = Vec::new();
+    let mut at = 0;
+    for (i, name) in app.sidebar_rows().iter().enumerate() {
         if i == app.channels.len() {
             rows.push(Row::blank());
             rows.push(Row::text(MARGIN, "bots", t.muted));
         }
+        starts.push(rows.len());
+        let current = *name == app.current;
+        if current {
+            at = rows.len();
+        }
         // While Waiting is open, it is what's open.
-        let open = *row == app.current && app.screen != Screen::Waiting;
+        let open = current && app.screen != Screen::Waiting;
         let cursor = navigating && open;
-        let bot = row
+        let bot = name
             .strip_prefix('@')
             .and_then(|id| app.bots.iter().find(|b| b.id == id));
         let lines = match bot {
@@ -49,24 +141,22 @@ pub(super) fn sidebar(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
             Some(bot) => vec![one_line(app, bot, t, width)],
             None => vec![vec![
                 Span::styled("# ", if open { t.accent } else { t.muted }),
-                Span::styled(tail_cut(row, usize::from(width).saturating_sub(2)), t.text),
+                Span::styled(tail_cut(name, usize::from(width).saturating_sub(2)), t.text),
             ]],
         };
         for (n, spans) in lines.into_iter().enumerate() {
-            let mut all = vec![
-                // The row ↑/↓ move from, while you navigate.
-                Span::styled(if cursor && n == 0 { "›" } else { " " }, t.accent),
-                Span::raw(" "),
-            ];
-            all.extend(spans);
-            let mut row = Row::new(0, all);
+            let mut row = Row::new(MARGIN, spans).on(Target::Channel(name.clone()));
+            // The row ↑/↓ move from, while you navigate.
+            if cursor && n == 0 {
+                row = row.marked(PICKED, t.accent);
+            }
             if open {
-                row = row.fill(1, area.width.saturating_sub(2), t.selected);
+                row = row.fill(0, across, t.picked);
             }
             rows.push(row);
         }
     }
-    paint(frame, area, &rows);
+    List { rows, starts, at }
 }
 
 /// `◆ waiting`, with how many things wait at the right edge; marked and
@@ -74,26 +164,23 @@ pub(super) fn sidebar(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
 fn waiting(app: &App, t: &Theme, width: u16) -> Row {
     let open = app.screen == Screen::Waiting;
     let count = app.waiting();
-    let mut spans = vec![
-        Span::styled(if open { "›" } else { " " }, t.accent),
-        Span::raw(" "),
-    ];
-    if count == 0 {
-        spans.push(Span::styled("◆ waiting", t.muted));
+    let spans = if count == 0 {
+        vec![Span::styled("◆ waiting", t.muted)]
     } else {
         let count = count.to_string();
         let label = "◆ waiting";
         let gap = usize::from(width).saturating_sub(wide(label) + wide(&count));
-        spans.extend([
+        vec![
             Span::styled("◆", t.accent),
             Span::styled(" waiting", t.strong),
             Span::raw(" ".repeat(gap.max(1))),
             Span::styled(count, t.accent),
-        ]);
-    }
-    let row = Row::new(0, spans);
+        ]
+    };
+    let row = Row::new(MARGIN, spans).on(Target::Waiting);
     if open {
-        row.fill(1, width.saturating_add(MARGIN), t.selected)
+        let across = width.saturating_add(MARGIN * 2);
+        row.marked(PICKED, t.accent).fill(0, across, t.picked)
     } else {
         row
     }
@@ -109,16 +196,16 @@ fn avatar(app: &App, bot: &BotInfo, t: &Theme) -> Vec<Span<'static>> {
 /// A bot with room: its avatar and name, then what it's doing on a line
 /// of its own. An idle bot is its name alone; its still spark says so.
 fn two_lines(app: &App, bot: &BotInfo, t: &Theme, width: u16) -> Vec<Vec<Span<'static>>> {
-    let room = usize::from(width).saturating_sub(AVATAR);
+    let room = usize::from(width).saturating_sub(avatar::WIDTH);
     let mut first = avatar(app, bot, t);
     first.push(Span::styled(tail_cut(&bot.id, room), t.strong));
-    let Some((status, style)) = status(bot, t) else {
+    let Some((status, style)) = status(app, bot, t) else {
         return vec![first];
     };
     vec![
         first,
         vec![
-            Span::raw(" ".repeat(AVATAR)),
+            Span::raw(" ".repeat(avatar::WIDTH)),
             Span::styled(tail_cut(&status, room), style),
         ],
     ]
@@ -126,12 +213,12 @@ fn two_lines(app: &App, bot: &BotInfo, t: &Theme, width: u16) -> Vec<Vec<Span<'s
 
 /// A bot on one line: its avatar, its name, and its status unless idle.
 fn one_line(app: &App, bot: &BotInfo, t: &Theme, width: u16) -> Vec<Span<'static>> {
-    let room = usize::from(width).saturating_sub(AVATAR);
+    let room = usize::from(width).saturating_sub(avatar::WIDTH);
     let name = tail_cut(&bot.id, room);
     let left = room.saturating_sub(wide(&name) + 1);
     let mut spans = avatar(app, bot, t);
     spans.push(Span::styled(name, t.strong));
-    if let Some((status, style)) = status(bot, t)
+    if let Some((status, style)) = status(app, bot, t)
         && left >= 3
     {
         spans.push(Span::styled(format!(" {}", tail_cut(&status, left)), style));
@@ -142,28 +229,158 @@ fn one_line(app: &App, bot: &BotInfo, t: &Theme, width: u16) -> Vec<Span<'static
 /// What a bot is doing, in words (spec §17.2), then the notes waiting for
 /// it (` · 1 note`); the glyph that goes with them is its avatar's shape.
 /// Nothing for an idle bot with no notes.
-fn status(bot: &BotInfo, t: &Theme) -> Option<(String, Style)> {
+fn status(app: &App, bot: &BotInfo, t: &Theme) -> Option<(String, Style)> {
     let notes = match bot.notes {
         0 => None,
         1 => Some("1 note".to_string()),
         n => Some(format!("{n} notes")),
     };
-    match (doing(bot, t), notes) {
+    match (doing(app, bot, t), notes) {
         (Some((words, style)), Some(notes)) => Some((format!("{words} · {notes}"), style)),
         (None, Some(notes)) => Some((notes, t.muted)),
         (doing, None) => doing,
     }
 }
 
-/// What a bot is doing, in words. Nothing for an idle bot.
-fn doing(bot: &BotInfo, t: &Theme) -> Option<(String, Style)> {
-    Some(match (bot.status, bot.run) {
-        (BotStatus::Running, Some(n)) => (format!("run #{n}"), t.good),
-        (BotStatus::Running, None) => ("working".into(), t.good),
-        (BotStatus::Queued, Some(n)) => (format!("run #{n} queued"), t.muted),
-        (BotStatus::Queued, None) => ("queued".into(), t.muted),
-        (BotStatus::Waiting, _) => ("asking you".into(), t.accent),
-        (BotStatus::Interrupted, _) => ("interrupted".into(), t.bad),
+/// What a bot is doing, in words. Nothing for an idle bot. Its run's
+/// number shows with the chat's details on (spec §17.1).
+fn doing(app: &App, bot: &BotInfo, t: &Theme) -> Option<(String, Style)> {
+    let run = bot.run.filter(|_| app.details.shows(Screen::Chat));
+    let words = match (bot.status, run) {
+        (BotStatus::Running, Some(n)) => format!("run #{n}"),
+        (BotStatus::Running, None) => "working".into(),
+        (BotStatus::Queued, Some(n)) => format!("run #{n} queued"),
+        (BotStatus::Queued, None) => "queued".into(),
+        (BotStatus::Waiting, _) => "asking you".into(),
+        (BotStatus::Interrupted, _) => "interrupted".into(),
         (BotStatus::Idle, _) => return None,
-    })
+    };
+    Some((words, t.tone(forge::glyphs::bot(bot.status).tone)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::{buffer, screen, sidebars_edge};
+    use super::*;
+    use crate::tui::keys::tests::{crowded, press};
+    use ratatui::crossterm::event::KeyCode;
+
+    /// The sidebar's rows at 80 columns by `height`, without the header
+    /// and the footer.
+    fn side(app: &App, height: u16) -> Vec<String> {
+        let text = screen(app, 80, height);
+        let rows: Vec<&str> = text.lines().collect();
+        let divider = sidebars_edge(&text).expect("a sidebar");
+        rows[2..rows.len() - 2]
+            .iter()
+            .map(|row| row.chars().take(divider).collect::<String>())
+            .map(|row| row.trim_end().to_string())
+            .collect()
+    }
+
+    /// The lines that say how many are left out, with the row each is on.
+    fn counts(rows: &[String]) -> Vec<(usize, &str)> {
+        let rows = rows.iter().map(|row| row.trim()).enumerate();
+        rows.filter(|(_, row)| row.ends_with(" more")).collect()
+    }
+
+    #[test]
+    fn a_cut_sidebar_keeps_the_open_chat_and_counts_what_is_above_and_below() {
+        let mut app = crowded();
+        for (open, said, last) in [
+            ("all", vec![(19, "↓ 28 more")], "bot-2"),
+            (
+                "@bot-14",
+                vec![(2, "↑ 12 more"), (19, "↓ 16 more")],
+                "bot-14",
+            ),
+            ("@bot-29", vec![(2, "↑ 25 more")], "bot-30"),
+            ("@bot-30", vec![(2, "↑ 25 more")], "bot-30"),
+            ("gone", vec![(19, "↓ 28 more")], "bot-2"),
+        ] {
+            app.current = open.into();
+            let rows = side(&app, 24);
+            assert_eq!(rows.len(), 20);
+            assert_eq!(rows[0], "   ◆ waiting", "{open}");
+            assert_eq!(counts(&rows), said, "{open}:\n{}", rows.join("\n"));
+            let mut bots = rows.iter().filter(|row| row.contains("bot-"));
+            let bottom = bots.next_back().expect("a bot");
+            assert!(bottom.ends_with(&format!(" {last}")), "{open}: {bottom}");
+        }
+    }
+
+    #[test]
+    fn waiting_open_over_a_chat_leaves_the_list_where_it_was() {
+        let mut app = crowded();
+        app.current = "@bot-14".into();
+        let before = side(&app, 24);
+        app.open_waiting();
+        let rows = side(&app, 24);
+        assert_eq!(rows[0], " › ◆ waiting");
+        assert_eq!(rows[1..], before[1..]);
+    }
+
+    #[test]
+    fn a_list_that_just_fits_has_no_counts() {
+        // 45 rows of list, 3 above it, 4 of header and footer.
+        let mut app = crowded();
+        for open in ["all", "@bot-30"] {
+            app.current = open.into();
+            let fits = side(&app, 52);
+            assert!(counts(&fits).is_empty(), "{}", fits.join("\n"));
+            assert_eq!(fits[3], "   channels");
+            assert!(fits[47].ends_with(" bot-30"), "{}", fits.join("\n"));
+            assert_eq!(counts(&side(&app, 51)).len(), 1, "a row fewer, {open}");
+        }
+    }
+
+    #[test]
+    fn a_sidebar_too_low_for_the_counts_still_draws_the_open_chat() {
+        // One and two lines of list, under ◆ waiting and its blank.
+        for height in [7, 8] {
+            let mut app = crowded();
+            for open in ["all", "@bot-14", "@bot-30"] {
+                app.current = open.into();
+                let rows = side(&app, height);
+                let drawn = rows.join("\n");
+                assert_eq!(rows[0], "   ◆ waiting", "{height}, {open}:\n{drawn}");
+                assert!(counts(&rows).is_empty(), "{height}, {open}:\n{drawn}");
+                let name = format!(" {}", open.trim_start_matches('@'));
+                assert!(
+                    rows[2..].iter().any(|row| row.ends_with(&name)),
+                    "{height}, {open}:\n{drawn}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn moving_through_every_row_always_draws_the_selected_one() {
+        let mut app = crowded();
+        app.focus = Focus::Navigating;
+        let all = app.sidebar_rows();
+        assert_eq!(all.len(), 42);
+        let there = all.iter().map(|row| (KeyCode::Down, row));
+        let back = all.iter().rev().map(|row| (KeyCode::Up, row)).skip(1);
+        for (i, (key, row)) in there.chain(back).enumerate() {
+            // The first is open already.
+            if i > 0 {
+                press(&mut app, key);
+            }
+            assert_eq!(app.current, *row);
+            let name = row.trim_start_matches('@');
+            for t in [Theme::color(), Theme::plain()] {
+                let drawn = buffer(&app, &t, 80, 24);
+                let marked: Vec<u16> = (2..22).filter(|y| drawn[(1, *y)].symbol() == "›").collect();
+                assert_eq!(marked.len(), 1, "{key:?} to {row}");
+                let y = marked[0];
+                let words: String = (0..80)
+                    .map(|x| drawn[(x, y)].symbol())
+                    .take_while(|s| *s != "│" && *s != "├")
+                    .collect();
+                let drawn_name = words.split_whitespace().last();
+                assert_eq!(drawn_name, Some(name), "{key:?} to {row}");
+            }
+        }
+    }
 }

@@ -6,9 +6,19 @@
 //! Only your own typing reaches a command: a bot's text that looks like
 //! one is just text, and so is anything posted to a channel.
 
+mod args;
+mod says;
+
+pub use args::{Arg, Args, Takes};
+#[cfg(test)]
+pub use says::ADD_BOT;
+pub use says::{Says, Title};
+
 use super::app::{App, Effect, Focus, Request, Screen};
 use super::channels;
 use super::completion::{self, Offers};
+use super::projects;
+use args::{one, purpose, several, text, word, written};
 
 /// The palette's groups, in spec §6.4's order. Groups whose commands
 /// arrive later aren't here yet.
@@ -31,42 +41,6 @@ impl Group {
     }
 }
 
-/// The words a command takes after its name, by what they stand for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Args {
-    None,
-    /// Words it can't run without: `name bots…`.
-    Needs(&'static str),
-    /// Words it may take: `restore snapshot`.
-    May(&'static str),
-    /// Text it can't run without, as many words as it takes.
-    Text(&'static str),
-}
-
-impl Args {
-    /// As the palette shows them: `name bots…`, `[restore snapshot]`.
-    pub fn shown(self) -> String {
-        match self {
-            Self::None => String::new(),
-            Self::Needs(words) | Self::Text(words) => words.to_string(),
-            Self::May(words) => format!("[{words}]"),
-        }
-    }
-
-    /// As a usage line writes them: `<name> <bots…>`, `[restore snapshot]`.
-    fn usage(self) -> String {
-        match self {
-            Self::Needs(words) => words
-                .split(' ')
-                .map(|w| format!("<{w}>"))
-                .collect::<Vec<_>>()
-                .join(" "),
-            Self::Text(words) => format!("<{words}>"),
-            Self::None | Self::May(_) => self.shown(),
-        }
-    }
-}
-
 /// One slash command: what the palette says about it, and what it does.
 pub struct Command {
     pub name: &'static str,
@@ -77,9 +51,36 @@ pub struct Command {
     pub group: Group,
     /// The words its arguments can be, for the list to complete them.
     pub offers: Option<Offers>,
-    /// What it does with the words after its name; `None` if they don't
-    /// fit it.
-    run: fn(&mut App, &[&str]) -> Option<Vec<Effect>>,
+    /// What it does with the words after its name.
+    run: fn(&mut App, &[&str]) -> Ran,
+}
+
+/// What a command does, or why it doesn't.
+pub type Ran = Result<Vec<Effect>, Refusal>;
+
+/// Why a command didn't run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Refusal {
+    /// The words after its name don't fit it, or some are missing.
+    Words,
+    /// It can't now, as this says.
+    Why(String),
+}
+
+impl From<String> for Refusal {
+    fn from(why: String) -> Self {
+        Self::Why(why)
+    }
+}
+
+impl Refusal {
+    /// The same in words: how to write `command`, if that's what's wrong.
+    pub fn why(self, command: &Command) -> String {
+        match self {
+            Self::Words => format!("usage: {}", command.usage()),
+            Self::Why(why) => why,
+        }
+    }
 }
 
 impl std::fmt::Debug for Command {
@@ -88,10 +89,19 @@ impl std::fmt::Debug for Command {
     }
 }
 
+/// There's one of each name.
+impl PartialEq for Command {
+    fn eq(&self, other: &Self) -> bool {
+        self.name == other.name
+    }
+}
+
+impl Eq for Command {}
+
 impl Command {
     /// Whether it can't run without arguments.
     pub fn needs_args(&self) -> bool {
-        matches!(self.args, Args::Needs(_) | Args::Text(_))
+        matches!(self.args, Args::Needs(..))
     }
 
     /// How to write it: `/resume <run>`.
@@ -102,13 +112,34 @@ impl Command {
         }
     }
 
-    /// Run it with `args`; with words that don't fit it, say how to write
-    /// it instead.
-    pub fn run(&self, app: &mut App, args: &[&str]) -> Vec<Effect> {
-        (self.run)(app, args).unwrap_or_else(|| {
-            app.note(&format!("usage: {}", self.usage()));
-            Vec::new()
-        })
+    /// Run it with `args`. Without the words it needs, its form asks for
+    /// them; with others that don't fit it, say how to write it.
+    pub fn run(&'static self, app: &mut App, args: &[&str]) -> Vec<Effect> {
+        let why = match (self.run_with(app, args), self.args) {
+            (Ok(effects), _) => return effects,
+            (Err(Refusal::Words), Args::Needs(needs, says)) => {
+                match app.ask_for(self, needs, says, args) {
+                    Ok(()) => return Vec::new(),
+                    Err(why) => why,
+                }
+            }
+            (Err(refusal), _) => refusal.why(self),
+        };
+        app.note(&why);
+        Vec::new()
+    }
+
+    /// What its form says; `None` for one that needs no words.
+    pub fn says(&self) -> Option<&'static Says> {
+        match self.args {
+            Args::Needs(_, says) => Some(says),
+            Args::None | Args::May(_) => None,
+        }
+    }
+
+    /// What it does with `args`, or why it doesn't.
+    pub(super) fn run_with(&self, app: &mut App, args: &[&str]) -> Ran {
+        (self.run)(app, args)
     }
 }
 
@@ -121,7 +152,46 @@ pub const COMMANDS: &[Command] = &[
         about: "open the board",
         group: Group::Board,
         offers: None,
-        run: |app, _| Some(app.show(Screen::Board, Focus::Within)),
+        run: |app, _| Ok(app.show(Screen::Board, Focus::Within)),
+    },
+    Command {
+        name: "new-card",
+        also: &[],
+        args: Args::Needs(
+            &[text("title", "e.g. Export orders as CSV")],
+            &says::NEW_CARD,
+        ),
+        about: "add one to Backlog",
+        group: Group::Board,
+        offers: None,
+        run: App::new_card,
+    },
+    Command {
+        name: "move",
+        also: &[],
+        args: Args::Needs(&[one("card"), one("column")], &says::MOVE),
+        about: "move a card; Ready starts its bot",
+        group: Group::Board,
+        offers: Some(crate::tui::board::move_words),
+        run: App::move_card_to,
+    },
+    Command {
+        name: "assign",
+        also: &[],
+        args: Args::Needs(&[one("card"), one("who")], &says::ASSIGN),
+        about: "give it to a bot, you or nobody",
+        group: Group::Board,
+        offers: Some(crate::tui::board::assign_words),
+        run: App::assign_card,
+    },
+    Command {
+        name: "workflow",
+        also: &[],
+        args: Args::Needs(&[one("card"), one("workflow")], &says::WORKFLOW),
+        about: "set its workflow, or `none` for the factory's",
+        group: Group::Board,
+        offers: Some(crate::tui::board::workflow_words),
+        run: App::name_workflow,
     },
     Command {
         name: "runs",
@@ -130,16 +200,16 @@ pub const COMMANDS: &[Command] = &[
         about: "open runs",
         group: Group::Runs,
         offers: None,
-        run: |app, _| Some(app.show(Screen::Runs, Focus::Within)),
+        run: |app, _| Ok(app.show(Screen::Runs, Focus::Within)),
     },
     Command {
         name: "asks",
         also: &["waiting"],
         args: Args::None,
-        about: "open Waiting, and bring back the asks you put off",
+        about: "open Waiting, with the asks you put off",
         group: Group::Runs,
         offers: None,
-        run: |app, _| Some(asks(app)),
+        run: |app, _| Ok(asks(app)),
     },
     Command {
         name: "resume",
@@ -149,14 +219,14 @@ pub const COMMANDS: &[Command] = &[
         group: Group::Runs,
         offers: Some(completion::interrupted_runs),
         run: |app, args| match args {
-            [] => Some(app.resume_here()),
+            [] => Ok(app.resume_here()),
             _ => on_run(args, Request::Resume),
         },
     },
     Command {
         name: "cancel",
         also: &[],
-        args: Args::Needs("run"),
+        args: Args::Needs(&[one("run")], &says::CANCEL),
         about: "stop a run",
         group: Group::Runs,
         offers: Some(completion::active_runs),
@@ -165,11 +235,29 @@ pub const COMMANDS: &[Command] = &[
     Command {
         name: "discard",
         also: &[],
-        args: Args::Needs("run"),
+        args: Args::Needs(&[one("run")], &says::DISCARD),
         about: "discard an interrupted run",
         group: Group::Runs,
         offers: Some(completion::interrupted_runs),
-        run: |_, args| on_run(args, Request::Discard),
+        run: |app, args| Ok(app.warn_of_discard(run_number(args)?)),
+    },
+    Command {
+        name: "automations",
+        also: &[],
+        args: Args::None,
+        about: "what starts bots without you; on or off",
+        group: Group::Runs,
+        offers: None,
+        run: |app, _| Ok(app.open_automations()),
+    },
+    Command {
+        name: "automate",
+        also: &[],
+        args: Args::May("pause-all | resume-all"),
+        about: "pause every automation, or start them again",
+        group: Group::Runs,
+        offers: Some(completion::automation_words),
+        run: App::automate,
     },
     Command {
         name: "git",
@@ -187,7 +275,7 @@ pub const COMMANDS: &[Command] = &[
         about: "open the chat",
         group: Group::Forge,
         offers: None,
-        run: |app, _| Some(app.show(Screen::Chat, Focus::Typing)),
+        run: |app, _| Ok(app.show(Screen::Chat, Focus::Typing)),
     },
     Command {
         name: "share",
@@ -196,22 +284,51 @@ pub const COMMANDS: &[Command] = &[
         about: "show bots your newest hidden shell output",
         group: Group::Forge,
         offers: None,
-        run: |app, _| Some(app.share_here()),
+        run: |app, _| Ok(app.share_here()),
+    },
+    Command {
+        name: "link-project",
+        also: &[],
+        args: Args::Needs(&[text("folder", "e.g. ~/code/shop")], &says::LINK_PROJECT),
+        about: "your code's folder, for bots to work on",
+        group: Group::Forge,
+        offers: None,
+        run: |_, args| projects::link(args),
     },
     Command {
         name: "new-channel",
         also: &[],
-        args: Args::Needs("name bots…"),
-        about: "add a channel; after ` : ` say what it's for",
+        args: Args::Needs(
+            &[
+                word("name", "e.g. releases").hint("lowercase letters, digits and -"),
+                several("bots"),
+                purpose("e.g. deploys and outages"),
+            ],
+            &says::NEW_CHANNEL,
+        ),
+        // 18 columns, all the words a row has at 80×24.
+        about: "e.g. ops qa : logs",
         group: Group::Forge,
         offers: Some(completion::bots_for_a_channel),
-        run: channels::create,
+        run: |_, args| channels::create(args),
+    },
+    Command {
+        name: "remove-channel",
+        also: &[],
+        args: Args::Needs(&[one("channel")], &says::REMOVE_CHANNEL),
+        about: "e.g. ops",
+        group: Group::Forge,
+        offers: Some(completion::channels_to_remove),
+        run: channels::remove_channel,
     },
     Command {
         name: "instructions",
         also: &[],
-        args: Args::Text("what it's for"),
-        about: "say what this channel is for; `clear` takes it away",
+        args: Args::Needs(
+            &[text("what it's for", "e.g. deploys and outages").hint("a line or two")],
+            &says::INSTRUCTIONS,
+        ),
+        about: "what this channel is for; `clear` removes it",
         group: Group::Forge,
         offers: Some(completion::instruction_words),
         run: channels::instructions,
@@ -219,7 +336,7 @@ pub const COMMANDS: &[Command] = &[
     Command {
         name: "add-bot",
         also: &[],
-        args: Args::Needs("bots…"),
+        args: Args::Needs(&[several("bots")], &says::ADD_BOT),
         about: "add bots to this channel",
         group: Group::Forge,
         offers: Some(completion::bots_outside),
@@ -228,7 +345,7 @@ pub const COMMANDS: &[Command] = &[
     Command {
         name: "remove-bot",
         also: &[],
-        args: Args::Needs("bots…"),
+        args: Args::Needs(&[several("bots")], &says::REMOVE_BOT),
         about: "take bots out of this channel",
         group: Group::Forge,
         offers: Some(completion::bots_inside),
@@ -244,44 +361,102 @@ pub const COMMANDS: &[Command] = &[
         run: |app, args| match args {
             [] => {
                 if let Some(bot) = app.chat_bot().map(String::from) {
-                    return Some(app.open_memory(&bot));
+                    return Ok(app.open_memory(&bot));
                 }
                 app.note("whose memory? `/memory <bot>`, or `tab` in a bot's chat");
-                Some(Vec::new())
+                Ok(Vec::new())
             }
-            [bot] => Some(app.open_memory(bot.trim_start_matches('@'))),
-            _ => None,
+            [bot] => Ok(app.open_memory(bot.trim_start_matches('@'))),
+            _ => Err(Refusal::Words),
         },
     },
     Command {
         name: "secrets",
         also: &[],
         args: Args::None,
-        about: "the secrets bots' commands are given: set or delete this Mac's values",
+        about: "the secrets bots' commands are given",
         group: Group::Forge,
         offers: None,
-        run: |app, _| Some(app.open_secrets()),
+        run: |app, _| Ok(app.open_secrets()),
+    },
+    Command {
+        name: "starter",
+        also: &[],
+        args: Args::None,
+        about: "bots suggested for your project",
+        group: Group::Forge,
+        offers: None,
+        run: |app, _| {
+            let mut effects = app.show(Screen::Chat, Focus::Typing);
+            effects.extend(app.open_launch());
+            Ok(effects)
+        },
+    },
+    Command {
+        name: "setup",
+        also: &[],
+        args: Args::May("bot [later]"),
+        about: "start a bot's setup interview, or put it off",
+        group: Group::Forge,
+        offers: Some(completion::a_bot),
+        run: super::setups::command,
+    },
+    Command {
+        name: "install",
+        also: &[],
+        args: Args::Needs(
+            &[
+                word("url", "e.g. https://github.com/acme/bots"),
+                written("[folder] [--at ref]"),
+            ],
+            &says::INSTALL,
+        ),
+        about: "add bots from a template, after a look",
+        group: Group::Forge,
+        offers: None,
+        run: |app, args| Ok(app.install(super::install::asked(args).ok_or(Refusal::Words)?)),
     },
     Command {
         name: "connect",
         also: &[],
-        args: Args::Needs("server"),
-        about: "connect an MCP server on this Mac: sign in, or give its token or keys",
+        args: Args::Needs(
+            &[word("server", "e.g. github").hint("its name in mcp/servers.toml")],
+            &says::CONNECT,
+        ),
+        about: "connect an MCP server on this Mac",
         group: Group::Forge,
         offers: None,
         run: |app, args| match args {
-            [server] => Some(app.connect_server(server)),
-            _ => None,
+            [server] => Ok(app.connect_server(server)),
+            _ => Err(Refusal::Words),
         },
     },
     Command {
         name: "mouse",
         also: &[],
         args: Args::None,
-        about: "let the terminal have the mouse, to select text; again takes it back",
+        about: "give the terminal the mouse, to select text",
         group: Group::Forge,
         offers: None,
-        run: |app, _| Some(mouse(app)),
+        run: |app, _| Ok(mouse(app)),
+    },
+    Command {
+        name: "details",
+        also: &[],
+        args: Args::None,
+        about: "show or hide the chat's details",
+        group: Group::Forge,
+        offers: None,
+        run: super::details::command,
+    },
+    Command {
+        name: "settings",
+        also: &[],
+        args: Args::None,
+        about: "this Mac's settings, and the factory's",
+        group: Group::Forge,
+        offers: None,
+        run: |app, _| Ok(app.show(Screen::Settings, Focus::Within)),
     },
     Command {
         name: "doctor",
@@ -290,7 +465,7 @@ pub const COMMANDS: &[Command] = &[
         about: "check Forge's background service and this Mac",
         group: Group::Forge,
         offers: None,
-        run: |_, _| Some(vec![Effect::Request(Request::Doctor)]),
+        run: |_, _| Ok(vec![Effect::Request(Request::Doctor)]),
     },
     Command {
         name: "help",
@@ -303,7 +478,7 @@ pub const COMMANDS: &[Command] = &[
             for line in HELP {
                 app.note(line);
             }
-            Some(Vec::new())
+            Ok(Vec::new())
         },
     },
     Command {
@@ -313,19 +488,23 @@ pub const COMMANDS: &[Command] = &[
         about: "leave forge",
         group: Group::Forge,
         offers: None,
-        run: |_, _| Some(vec![Effect::Quit]),
+        run: |_, _| Ok(vec![Effect::Quit]),
     },
 ];
 
 /// What `/help` says: the few keys everything else is reached with.
-const HELP: [&str; 5] = [
-    "esc, then ←/→ change the screen (chat, board, files, git, runs) and ↑/↓ the channel or bot; \
+const HELP: [&str; 6] = [
+    "esc, then ←/→ change the screen (chat, board, files, runs, settings) and ↑/↓ the \
+     channel or bot; \
      ⏎ or typing writes again",
+    "v in a screen's list shows or hides its details: each step, numbers, paths, tokens · \
+     /details does it for the chat",
     "@bot asks a bot · a message without @ goes to the channel's bot · ! runs a command in your \
      shell",
     "/ lists the commands; keep typing to narrow them, ↑/↓ pick one, ⏎ runs it",
-    "drag the line beside the sidebar to resize it · the wheel scrolls · to select text hold \
-     option (shift in some terminals), or /mouse gives the terminal its mouse back",
+    "click a screen, a channel or a line to go to it, a card again to open it · the wheel \
+     scrolls what it's over · drag over text to copy it, or the sidebar's edge to resize it · \
+     /mouse gives the terminal its mouse back",
     "^c stops the run here · ^q leaves forge; the bots keep working",
 ];
 
@@ -368,36 +547,39 @@ fn asks(app: &mut App) -> Vec<Effect> {
     effects
 }
 
-/// `/mouse`: give the mouse back to the terminal, so a plain drag selects
-/// text as it did, or take it again to drag the divider and scroll.
+/// `/mouse`: give the mouse back to the terminal, or take it again to
+/// click, scroll and copy.
 fn mouse(app: &mut App) -> Vec<Effect> {
-    app.mouse_captured = !app.mouse_captured;
-    app.panes.dragging = false;
+    let effect = app.switch_mouse();
     app.note(if app.mouse_captured {
-        "forge has the mouse: drag the line beside the sidebar, scroll with the wheel"
+        "forge has the mouse: click, scroll with the wheel, drag over text to copy it"
     } else {
         "the terminal has the mouse: drag selects text · /mouse takes it back"
     });
-    vec![if app.mouse_captured {
-        Effect::CaptureMouse
-    } else {
-        Effect::ReleaseMouse
-    }]
+    vec![effect]
 }
 
 /// `request` for the run `args` names: `7` or `#7`.
-fn on_run(args: &[&str], request: fn(u64) -> Request) -> Option<Vec<Effect>> {
-    let number = args.first()?.trim_start_matches('#').parse().ok()?;
-    Some(vec![Effect::Request(request(number))])
+fn on_run(args: &[&str], request: fn(u64) -> Request) -> Ran {
+    Ok(vec![Effect::Request(request(run_number(args)?))])
+}
+
+fn run_number(args: &[&str]) -> Result<u64, Refusal> {
+    let number = args.first().ok_or(Refusal::Words)?;
+    number
+        .trim_start_matches('#')
+        .parse()
+        .ok()
+        .ok_or(Refusal::Words)
 }
 
 /// `/git` lists the snapshots; `/git restore <n>` puts one back.
-fn git(_: &mut App, args: &[&str]) -> Option<Vec<Effect>> {
+fn git(_: &mut App, args: &[&str]) -> Ran {
     let number = |w: Option<&&str>| w.and_then(|n| n.trim_start_matches('#').parse::<u64>().ok());
     match (args.first().copied(), number(args.get(1))) {
-        (Some("restore"), Some(n)) => Some(vec![Effect::Request(Request::GitRestore(n))]),
-        (Some("restore") | None, None) => Some(vec![Effect::Request(Request::GitSnapshots)]),
-        _ => None,
+        (Some("restore"), Some(n)) => Ok(vec![Effect::Request(Request::GitRestore(n))]),
+        (Some("restore") | None, None) => Ok(vec![Effect::Request(Request::GitSnapshots)]),
+        _ => Err(Refusal::Words),
     }
 }
 
@@ -419,6 +601,15 @@ mod tests {
         assert!(groups.is_sorted(), "the palette shows groups in order");
     }
 
+    /// The columns the palette has for it in a terminal 108 wide.
+    #[test]
+    fn no_command_says_more_than_the_palette_shows() {
+        for c in COMMANDS {
+            let wide = forge::columns::wide(c.about);
+            assert!(wide <= 46, "/{}: {wide} columns: {}", c.name, c.about);
+        }
+    }
+
     #[test]
     fn every_listed_command_runs() {
         for command in COMMANDS {
@@ -426,16 +617,25 @@ mod tests {
             let args: &[&str] = match command.name {
                 "resume" | "cancel" | "discard" => &["7"],
                 "new-channel" => &["ops", "ops"],
+                "remove-channel" => &["ops"],
                 "instructions" => &["Incidents."],
-                "add-bot" | "remove-bot" => &["qa"],
+                "add-bot" | "remove-bot" | "setup" => &["qa"],
                 "connect" => &["github"],
+                "install" => &["/repo"],
                 "git" => &["restore", "4"],
+                "workflow" => &["7", "feature"],
+                "new-card" => &["Fix", "it"],
+                "move" => &["7", "ready"],
+                "assign" => &["7", "you"],
                 _ => &[],
             };
             app.screen = Screen::Files;
             let effects = command.run(&mut app, args);
             let note = app.entries().last().map(|e| e.text.clone());
-            let did = !effects.is_empty() || app.screen != Screen::Files || note.is_some();
+            let did = !effects.is_empty()
+                || app.screen != Screen::Files
+                || app.dialog.is_some()
+                || note.is_some();
             assert!(did, "{}: does nothing", command.name);
             assert!(
                 !note.is_some_and(|n| n.starts_with("usage:")),
@@ -448,7 +648,7 @@ mod tests {
     #[test]
     fn what_isnt_listed_doesnt_run() {
         let mut app = App::default();
-        for typed in ["new-card fix it", "status", "approve 3", "Quit", "x"] {
+        for typed in ["new-bot qa", "status", "approve 3", "Quit", "x"] {
             assert!(run(&mut app, typed).is_empty(), "{typed}");
         }
         assert_eq!(
@@ -458,17 +658,10 @@ mod tests {
     }
 
     #[test]
-    fn a_command_without_the_arguments_it_needs_says_how_to_write_it() {
+    fn a_command_with_words_that_dont_fit_it_says_how_to_write_it() {
         let mut app = App::default();
         assert!(run(&mut app, "resume soon").is_empty());
         assert_eq!(app.entries().last().unwrap().text, "usage: /resume [run]");
-        assert!(run(&mut app, "new-channel").is_empty());
-        assert_eq!(
-            app.entries().last().unwrap().text,
-            "usage: /new-channel <name> <bots…>"
-        );
-        assert!(run(&mut app, "cancel soon").is_empty());
-        assert_eq!(app.entries().last().unwrap().text, "usage: /cancel <run>");
         assert!(run(&mut app, "git undo 3").is_empty());
         assert_eq!(
             app.entries().last().unwrap().text,
@@ -477,13 +670,38 @@ mod tests {
     }
 
     #[test]
+    fn what_a_command_takes_is_shown_and_written_out() {
+        let says = |name: &str| {
+            let command = named(name).expect("a command");
+            (command.args.shown(), command.usage())
+        };
+        for (name, shown, usage) in [
+            ("new-channel", "name bots…", "/new-channel <name> <bots…>"),
+            ("move", "card column", "/move <card> <column>"),
+            ("git", "[restore snapshot]", "/git [restore snapshot]"),
+            (
+                "install",
+                "url [folder] [--at ref]",
+                "/install <url> [folder] [--at ref]",
+            ),
+            ("quit", "", "/quit"),
+        ] {
+            assert_eq!(says(name), (shown.into(), usage.into()));
+        }
+    }
+
+    #[test]
     fn the_palette_narrows_to_the_commands_a_word_starts() {
         let names = |word: &str| -> Vec<&str> { matching(word).iter().map(|c| c.name).collect() };
         assert_eq!(names("").len(), COMMANDS.len());
-        assert_eq!(names("r"), ["runs", "resume", "remove-bot"]);
+        assert_eq!(
+            names("r"),
+            ["runs", "resume", "remove-channel", "remove-bot"]
+        );
         assert_eq!(names("h"), ["help"]);
         assert_eq!(names("q"), ["quit"], "by another name too");
-        assert_eq!(names("new"), ["new-channel"]);
+        assert_eq!(names("new"), ["new-card", "new-channel"]);
+        assert_eq!(names("m"), ["move", "memory", "mouse"]);
         assert!(names("z").is_empty());
     }
 }

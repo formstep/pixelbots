@@ -5,7 +5,8 @@
 //! line, and nothing a card on screen or the answer below says already.
 //! Every other notice is shown as it is.
 
-use super::app::{App, Entry};
+use super::app::App;
+use super::messages::Entry;
 use forge::text::clean;
 use forge_proto::ApprovalNotice;
 

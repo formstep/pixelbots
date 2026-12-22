@@ -4,9 +4,8 @@
 //! layout and comments, and the new text must read back as the old
 //! channels with this one changed and nothing else, or nothing is changed.
 
-use super::{Listed, instructions, quoted};
+use super::{Listed, instructions, quoted, read_channels};
 use crate::config::ALL_CHANNEL;
-use crate::config::load::read_channels;
 use crate::config::schema::ChannelToml;
 use crate::config::{Bot, Issue};
 use crate::ids::Slug;
@@ -53,6 +52,12 @@ pub enum ChangeError {
     /// bots added later out of it.
     #[error("every bot is in #all; make a channel of its own for fewer (`/new-channel`)")]
     Everyone,
+    /// `#all` is where every bot and you meet (spec §6.1): it stays.
+    #[error("#all is every bot's and stays; only a channel made for some can be removed")]
+    AllStays,
+    /// A bot's chat is there as long as its bot is.
+    #[error("{0} is a bot's chat, there as long as the bot is; only a channel can be removed")]
+    BotsChat(String),
     /// `channels.toml` doesn't load, or wouldn't read back as it should.
     #[error("channels.toml can't be changed by Forge ({0}); edit it by hand")]
     Broken(String),
@@ -107,8 +112,7 @@ fn changed(
         ChannelChange::Add(bots) => {
             let bots = listed(known, bots)?;
             // A channel that lists nobody has every bot already.
-            let already = |bot: &Slug| channel.members.is_empty() || channel.members.contains(bot);
-            if let Some(bot) = bots.iter().find(|b| already(b)) {
+            if let Some(bot) = bots.iter().find(|b| channel.has(b.as_str())) {
                 return Err(ChangeError::AlreadyIn(
                     bot.to_string(),
                     channel.name.to_string(),
@@ -159,7 +163,7 @@ fn listed(known: &BTreeMap<Slug, Bot>, bots: &[String]) -> Result<Vec<Slug>, Cha
 
 /// The lines of the `[[channel]]` table whose name is `name`: from its
 /// header to the line before the next table's header.
-fn table_of(text: &str, name: &str) -> Option<std::ops::Range<usize>> {
+pub(super) fn table_of(text: &str, name: &str) -> Option<std::ops::Range<usize>> {
     let lines: Vec<&str> = text.lines().collect();
     let header = |line: &str| line.trim_start().starts_with('[');
     let starts: Vec<usize> = (0..lines.len()).filter(|i| header(lines[*i])).collect();
@@ -248,7 +252,7 @@ fn rewritten(
 }
 
 /// The first problem of a file that doesn't load.
-fn broken(issues: Vec<Issue>) -> ChangeError {
+pub(super) fn broken(issues: Vec<Issue>) -> ChangeError {
     let first = issues
         .into_iter()
         .next()

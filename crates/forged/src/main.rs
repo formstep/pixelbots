@@ -41,14 +41,17 @@ fn main() -> anyhow::Result<()> {
             .build()?
             .block_on(forged::bridge::serve());
     }
-    // Only your installed Forge, in its default home, uses the Keychain.
-    let (data_dir, secrets) = if let Some(dir) = args.data_dir {
+    // Before anything is opened, or a program started.
+    forged::close_inherited()?;
+    // Only your installed Forge, in its default home, uses the Keychain and
+    // notifies you.
+    let (data_dir, secrets, notices) = if let Some(dir) = args.data_dir {
         let store = forged::SecretStore::files(&dir);
-        (dir, store)
+        (dir, store, forged::Notices::Off)
     } else {
         let dir = forge_proto::paths::data_dir();
         let store = forged::SecretStore::installed(&dir);
-        (dir, store)
+        (dir, store, forged::Notices::Mac)
     };
     tracing::subscriber::set_global_default(forged::log::subscriber(
         std::io::stderr,
@@ -57,6 +60,9 @@ fn main() -> anyhow::Result<()> {
 
     let cfg = forged::DaemonConfig {
         secrets,
+        notices,
+        log: Some(forge_proto::paths::log_file()),
+        github: forged::github::GithubConfig::github_com(),
         claude: args.claude,
         browser: forged::BrowserConfig {
             chrome: args.chrome,

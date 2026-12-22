@@ -24,6 +24,19 @@ pub struct Skill {
     /// One line, cleaned: no control characters, at most
     /// [`MAX_DESCRIPTION`] characters.
     pub description: String,
+    /// The installed template whose `skills/` it's in; the factory's own
+    /// if none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub template: Option<Slug>,
+}
+
+impl Skill {
+    /// Its folder in the factory: `skills/<id>`, or
+    /// `templates/<template>/skills/<id>`.
+    pub fn dir(&self) -> String {
+        let top = crate::template::top(self.template.as_ref());
+        format!("{top}skills/{}", self.id)
+    }
 }
 
 /// Why a `SKILL.md` can't be used.
@@ -51,6 +64,7 @@ pub fn read_skill(id: &Slug, text: &str) -> Result<Skill, SkillError> {
     Ok(Skill {
         id: id.clone(),
         description: one_line(&description, MAX_DESCRIPTION),
+        template: None,
     })
 }
 

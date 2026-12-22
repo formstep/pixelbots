@@ -11,6 +11,7 @@ use super::text::{cell, tail_cut};
 use crate::tui::app::App;
 use crate::tui::commands::{self, Command, Group};
 use crate::tui::completion::{Completion, Item, Kind, What};
+use crate::tui::spots::{Pane, Target};
 use forge::columns::wide;
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -18,11 +19,8 @@ use ratatui::text::Span;
 use ratatui::widgets::Clear;
 
 /// Blank columns inside the panel, left and right: its text starts on
-/// the edge the messages' text is on, a mark hanging before it as a
-/// bot's spark hangs before its name.
-const PAD: u16 = 4;
-/// The columns a mark and the space after it take.
-const MARK: u16 = 2;
+/// the edge the messages' and the composer's text is on.
+const PAD: u16 = 2;
 /// The column a command's words start in, after its name and arguments.
 const NAME: usize = 25;
 /// Columns between the two columns of groups.
@@ -41,6 +39,9 @@ struct Palette {
 
 /// The most lines a plain list shows; the rest scroll.
 const LIST_LINES: usize = 8;
+/// The rows from which a list has a blank row at its top and bottom;
+/// with fewer, words come before space.
+const ROOMY: u16 = 14;
 
 /// Draw the list at the bottom of `area`.
 pub(super) fn palette(frame: &mut Frame<'_>, app: &App, list: &Completion, t: &Theme, area: Rect) {
@@ -60,7 +61,12 @@ pub(super) fn palette(frame: &mut Frame<'_>, app: &App, list: &Completion, t: &T
         }
         What::Arguments | What::Mentions | What::References | What::Shell => {
             let height = usize::from(area.height).min(LIST_LINES);
-            plain(app, list, t, area.width, height)
+            let mut rows = plain(app, list, t, area.width, height);
+            if area.height >= ROOMY {
+                rows.insert(0, Row::blank());
+                rows.push(Row::blank());
+            }
+            rows
         }
     };
     let height = u16::try_from(rows.len())
@@ -74,56 +80,58 @@ pub(super) fn palette(frame: &mut Frame<'_>, app: &App, list: &Completion, t: &T
     frame.render_widget(Clear, panel);
     frame.buffer_mut().set_style(panel, t.panel);
     paint(frame, panel, &rows);
+    app.spots.pane(panel, Pane::Completions);
+    app.spots.note(panel, Target::Covered);
 }
 
 /// A plain list in at most `height` lines, scrolled so the picked item
-/// shows: each item's mark, its label and what it is. The last line says
-/// how many are below when they don't all fit.
+/// shows: each item's mark, its label and what it is. When they don't all
+/// fit, a line says how many are above and one how many are below, as
+/// the lines left over allow.
 fn plain(app: &App, list: &Completion, t: &Theme, width: u16, height: usize) -> Vec<Row> {
     let inner = usize::from(width.saturating_sub(PAD * 2));
     let marks = list.items.iter().any(|item| item.kind == Kind::Bot);
+    // A mark and the space after it.
+    let inner = inner.saturating_sub(if marks { 2 } else { 0 });
     let widest = list.items.iter().map(|i| wide(&i.label)).max();
     // Labels share a column, at most three fifths of the line.
     let label = (widest.unwrap_or(0) + 3).min(inner * 3 / 5).max(4);
-    let from = (list.selected + 2)
-        .saturating_sub(height)
-        .min(list.items.len().saturating_sub(height));
-    // The line that says what's below takes the place of an item.
-    let hidden = list.items.len().saturating_sub(from + height);
-    let below = hidden + usize::from(hidden > 0);
-    let mut rows: Vec<Row> = list
-        .items
-        .iter()
-        .enumerate()
-        .skip(from)
-        .take(height)
-        .map(|(i, item)| {
-            let picked = i == list.selected;
-            let mut spans = Vec::new();
-            if marks {
-                spans.extend([mark(app, item, t), Span::raw(" ")]);
-            }
-            let room = inner.saturating_sub(label);
-            spans.extend([
-                Span::styled(cell(&item.label, label), t.text),
-                Span::styled(
-                    tail_cut(&item.about, room),
-                    if picked { t.text } else { t.muted },
-                ),
-            ]);
-            let indent = if marks { PAD - MARK } else { PAD };
-            let row = Row::new(indent, spans);
-            if picked {
-                row.fill(0, width, t.picked)
-            } else {
-                row
-            }
-        })
-        .collect();
-    if below > 0
-        && let Some(last) = rows.last_mut()
-    {
-        *last = Row::text(PAD, format!("↓ {below} more"), t.muted);
+    let window = shown(list.items.len(), list.selected, height);
+    let (above, below) = window.hidden(list.items.len(), height);
+    let mut rows = Vec::new();
+    if above > 0 {
+        rows.push(Row::text(PAD, format!("↑ {above} more"), t.muted));
+    }
+    rows.extend(
+        list.items
+            .iter()
+            .enumerate()
+            .skip(window.start)
+            .take(window.end - window.start)
+            .map(|(i, item)| {
+                let picked = i == list.selected;
+                let mut spans = Vec::new();
+                if marks {
+                    spans.extend([mark(app, item, t), Span::raw(" ")]);
+                }
+                let room = inner.saturating_sub(label);
+                spans.extend([
+                    Span::styled(cell(&item.label, label), t.text),
+                    Span::styled(
+                        tail_cut(&item.about, room),
+                        if picked { t.text } else { t.muted },
+                    ),
+                ]);
+                let row = Row::new(PAD, spans);
+                if picked {
+                    row.fill(0, width, t.picked)
+                } else {
+                    row
+                }
+            }),
+    );
+    if below > 0 {
+        rows.push(Row::text(PAD, format!("↓ {below} more"), t.muted));
     }
     rows
 }
@@ -140,26 +148,98 @@ fn mark(app: &App, item: &Item, t: &Theme) -> Span<'static> {
 const HEAD: usize = 3;
 
 /// `rows` cut to `height` lines when the panel is too short for them: the
-/// head stays, the commands scroll so the picked one shows, and the last
-/// line says how many lines are below.
+/// commands scroll so the picked one shows, with a line saying how many
+/// lines are above it and below it, and the head stays while there's
+/// room for it and three lines of commands.
 fn fitted(mut rows: Vec<Row>, picked: Option<usize>, height: usize, t: &Theme) -> Vec<Row> {
-    if rows.len() <= height || height <= HEAD + 1 {
+    if rows.len() <= height {
         return rows;
     }
-    let room = height - HEAD;
-    let body = rows.split_off(HEAD);
-    // The picked line stays above the line that says what's below.
-    let picked = picked.map_or(0, |at| at.saturating_sub(HEAD));
-    let from = (picked + 2).saturating_sub(room).min(body.len() - room);
-    let below = body.len() - from - room;
-    rows.extend(body.into_iter().skip(from).take(room));
+    let head = if height >= HEAD + 3 { HEAD } else { 0 };
+    let mut body = rows.split_off(head);
+    let at = picked.map_or(0, |at| at.saturating_sub(head));
+    let foot = usize::from(height >= usize::from(ROOMY));
+    if foot > 0 {
+        // The blank row the panel ends in stays its last.
+        body.pop();
+    }
+    let room = height - head - foot;
+    let window = shown(body.len(), at, room);
+    let (above, below) = window.hidden(body.len(), room);
+    if above > 0 {
+        rows.push(Row::text(PAD, format!("↑ {above} more lines"), t.muted));
+    }
+    rows.extend(
+        body.into_iter()
+            .skip(window.start)
+            .take(window.end - window.start),
+    );
     if below > 0 {
         let more = format!("↓ {below} more lines · ↓ or type to see them");
-        if let Some(last) = rows.last_mut() {
-            *last = Row::text(PAD, more, t.muted);
-        }
+        rows.push(Row::text(PAD, more, t.muted));
+    }
+    if foot > 0 {
+        rows.push(Row::blank());
     }
     rows
+}
+
+/// The lines `start..end` of a list that a window shows.
+#[derive(Debug, PartialEq, Eq)]
+struct Shown {
+    start: usize,
+    end: usize,
+}
+
+impl Shown {
+    /// How many of `len` lines are hidden above the window and below it,
+    /// each 0 when `room` leaves no line to say so. What's below is said
+    /// first; what's above, if a line is left for it.
+    fn hidden(&self, len: usize, room: usize) -> (usize, usize) {
+        let count = self.end - self.start;
+        let below = if self.end < len && count < room {
+            len - self.end
+        } else {
+            0
+        };
+        let above = if self.start > 0 && count + usize::from(below > 0) < room {
+            self.start
+        } else {
+            0
+        };
+        (above, below)
+    }
+}
+
+/// Which of `len` lines show in `room` lines so line `at` does, sitting
+/// just above the line that says what's below. A line each is left to say
+/// what's above and below; in two lines only what's below gets one, in
+/// one line neither does.
+fn shown(len: usize, at: usize, room: usize) -> Shown {
+    let at = at.min(len.saturating_sub(1));
+    if len <= room {
+        return Shown { start: 0, end: len };
+    }
+    // Only what's below is hidden: the last line says so.
+    if at + 1 < room {
+        return Shown {
+            start: 0,
+            end: room - 1,
+        };
+    }
+    // Only what's above is hidden: the first line says so.
+    if room > 1 && at + room > len {
+        return Shown {
+            start: len + 1 - room,
+            end: len,
+        };
+    }
+    let marks = room.saturating_sub(1).min(2);
+    let end = at + 1;
+    Shown {
+        start: end - (room - marks),
+        end,
+    }
 }
 
 /// The panel's lines, `width` wide, and which of them is the picked
@@ -207,7 +287,8 @@ fn rows(p: &Palette, t: &Theme, width: u16) -> (Vec<Row>, Option<usize>) {
             row.line.spans.push(Span::raw(" ".repeat(to)));
             row.line.spans.extend(line.spans.clone());
             if line.picked {
-                row = row.fill(at, column, t.picked);
+                // Across its column and the space beside it.
+                row = row.fill(at - PAD, column + PAD * 2, t.picked);
                 picked = Some(rows.len());
             }
         }
@@ -317,7 +398,6 @@ mod tests {
             "resume a stopped run",
             "forge",
             "/new-channel name bots…",
-            "add a channel",
             "/git [restore snapshot]",
             "↑/↓ select",
             "tab fill in",
@@ -342,13 +422,16 @@ mod tests {
             text.contains("more lines · ↓ or type to see them"),
             "{text}"
         );
-        // Down to the last command: it shows, lit, and nothing is below.
+        // Down to the last command: it shows, lit, nothing is below, and a
+        // line says what's above.
         for _ in 1..COMMANDS.len() {
             crate::tui::keys::tests::press(&mut app, KeyCode::Down);
         }
         let text = screen(&app, 90, 26);
         assert!(text.contains("/help"), "{text}");
-        assert!(!text.contains("more lines"), "{text}");
+        assert!(!text.contains("type to see them"), "{text}");
+        assert!(!text.contains("/board"), "{text}");
+        assert!(text.contains("↑ "), "what's above: {text}");
         assert!(
             text.contains("commands · type to filter"),
             "the head stays: {text}"
@@ -356,9 +439,50 @@ mod tests {
     }
 
     #[test]
+    fn however_short_the_terminal_the_picked_command_shows() {
+        // At 9 rows the panel has one line; at 12, four.
+        for height in 9..=26 {
+            let mut app = app();
+            type_text(&mut app, "/");
+            for step in 0..COMMANDS.len() {
+                let list = app.completion().unwrap();
+                let name = format!("/{}", list.items[list.selected].insert.trim_end());
+                let text = screen(&app, 90, height);
+                let shown = text
+                    .lines()
+                    .any(|l| l.split_whitespace().any(|w| w == name));
+                assert!(shown, "no {name} at step {step}, {height} rows:\n{text}");
+                crate::tui::keys::tests::press(&mut app, KeyCode::Down);
+            }
+        }
+        // Halfway down a short list, a line says what's above and below.
+        let mut app = app();
+        type_text(&mut app, "/");
+        for _ in 0..COMMANDS.len() / 2 {
+            crate::tui::keys::tests::press(&mut app, KeyCode::Down);
+        }
+        let text = screen(&app, 90, 12);
+        assert!(text.contains("↑ "), "what's above: {text}");
+        assert!(text.contains("type to see them"), "{text}");
+    }
+
+    #[test]
+    fn a_window_keeps_the_picked_line_and_room_for_what_is_hidden() {
+        use super::{Shown, shown};
+        let at = |start, end| Shown { start, end };
+        assert_eq!(shown(5, 4, 5), at(0, 5), "it all fits");
+        assert_eq!(shown(10, 0, 4), at(0, 3), "a line for what's below");
+        assert_eq!(shown(10, 9, 4), at(7, 10), "a line for what's above");
+        assert_eq!(shown(10, 5, 4), at(4, 6), "a line for each");
+        assert_eq!(shown(10, 5, 2), at(5, 6), "a line for what's below");
+        assert_eq!(shown(10, 5, 1), at(5, 6), "only the picked line");
+        assert_eq!(shown(10, 9, 1), at(9, 10));
+    }
+
+    #[test]
     fn typing_narrows_it_and_the_picked_one_is_lit() {
         let mut app = app();
-        type_text(&mut app, "/new");
+        type_text(&mut app, "/new-ch");
         let text = screen(&app, 164, 40);
         assert!(text.contains("1 command"), "{text}");
         assert!(text.contains("/new-channel"), "{text}");
@@ -376,7 +500,30 @@ mod tests {
 
         type_text(&mut app, "z");
         let text = screen(&app, 164, 40);
-        assert!(text.contains("no command starts with /newz"), "{text}");
+        assert!(text.contains("no command starts with /new-chz"), "{text}");
+    }
+
+    /// Card #65: `/new-channel` shows an example, whole, picked or not, in
+    /// the smallest terminal and a wide one.
+    #[test]
+    fn new_channel_shows_a_whole_example() {
+        let row = "/new-channel name bots…  e.g. ops qa : logs";
+        for (typed, size) in [
+            ("/new-ch", (80, 24)),
+            ("/new", (80, 24)),
+            ("/new-ch", (130, 50)),
+            ("/", (130, 50)),
+        ] {
+            let mut app = app();
+            type_text(&mut app, typed);
+            let text = screen(&app, size.0, size.1);
+            let line = text.lines().find(|l| l.contains("/new-channel"));
+            let line = line.unwrap_or_else(|| panic!("{typed} at {size:?}:\n{text}"));
+            assert!(
+                line.trim_end().ends_with(row),
+                "{typed} at {size:?}:\n{text}"
+            );
+        }
     }
 
     #[test]
@@ -393,7 +540,7 @@ mod tests {
             assert!(rows[at("✢ @developer")].contains("writes and fixes the code"));
             assert_eq!(at("❋ @qa"), at("✢ @developer") + 1, "a line each");
             assert_eq!(at("@you"), at("every bot in this channel") + 1);
-            assert!(at("@you") < at("› ask @"), "over the composer: {text}");
+            assert!(at("@you") < at("▌ ask @"), "over the composer: {text}");
             assert!(text.contains("tab fill in"), "{text}");
         }
         let t = Theme::color();
@@ -437,11 +584,43 @@ mod tests {
             crate::tui::keys::tests::press(&mut app, KeyCode::Down);
         }
         let text = screen(&app, 80, 24);
+        assert!(text.contains("command-19"), "{text}");
+        assert!(text.contains("↑ 13 more"), "what's above: {text}");
+        assert_eq!(text.matches(" more").count(), 1, "nothing below: {text}");
+        assert!(text.contains("command-13"), "{text}");
+        assert!(!text.contains("command-12"), "{text}");
+        // Halfway down, a line says what's above and one what's below.
+        for _ in 0..9 {
+            crate::tui::keys::tests::press(&mut app, KeyCode::Up);
+        }
+        let text = screen(&app, 80, 24);
         assert!(
-            text.contains("command-19") && !text.contains("more"),
+            text.contains("↑ 5 more") && text.contains("↓ 9 more"),
             "{text}"
         );
-        assert!(!text.contains("command-11"), "{text}");
+        assert!(text.contains("command-05") && text.contains("command-10"));
+        assert!(!text.contains("command-04") && !text.contains("command-11"));
+    }
+
+    #[test]
+    fn however_short_the_terminal_the_picked_item_shows() {
+        // At 9 rows the panel has one line.
+        for height in 9..=24 {
+            let mut app = app();
+            type_text(&mut app, "ask @");
+            let count = app.completion().unwrap().items.len();
+            assert!(count > 1, "a list to move through");
+            for step in 0..count {
+                let list = app.completion().unwrap();
+                let label = list.items[list.selected].label.clone();
+                let text = screen(&app, 80, height);
+                let shown = text
+                    .lines()
+                    .any(|l| l.split_whitespace().any(|w| w == label));
+                assert!(shown, "no {label} at step {step}, {height} rows:\n{text}");
+                crate::tui::keys::tests::press(&mut app, KeyCode::Down);
+            }
+        }
     }
 
     #[test]

@@ -61,7 +61,8 @@ fn next_call_id() -> u64 {
 }
 
 /// Without a script it echoes: a short reply that names the bot and quotes
-/// the last message, streamed word by word with `delay` between words.
+/// the last line of the last message, without its author, streamed word by
+/// word with `delay` between words.
 ///
 /// Like a real API it refuses a conversation in which a tool call has no
 /// result, and it keeps every request it was sent for tests to look at.
@@ -128,7 +129,7 @@ impl FakeProvider {
             .iter()
             .rev()
             .find(|m| m.role == Role::User)
-            .map(|m| m.content.lines().last().unwrap_or_default().to_string())
+            .and_then(|m| without_author(&m.content).lines().last())
             .unwrap_or_default();
         let quoted: String = last.chars().take(120).collect();
         format!(
@@ -136,6 +137,25 @@ impl FakeProvider {
              Start forged without FORGE_CLAUDE, with Claude Code installed and logged in, to \
              talk to Claude."
         )
+    }
+}
+
+/// A transcript message without the `author: ` or `author (shell):`
+/// prefix forged puts before each one's text. A message that doesn't start
+/// with such a prefix, like forged's own notes, is kept whole.
+fn without_author(content: &str) -> &str {
+    let Some((author, words)) = content.split_once(':') else {
+        return content;
+    };
+    let name = author.strip_suffix(" (shell)").unwrap_or(author);
+    let is_author = !name.is_empty()
+        && name
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.'));
+    if is_author {
+        words.trim_start()
+    } else {
+        content
     }
 }
 
@@ -242,12 +262,30 @@ mod tests {
             "{}",
             done.text
         );
-        assert!(done.text.contains("You said: \"you: run the tests\""));
+        assert!(
+            done.text.contains("You said: \"run the tests\""),
+            "{}",
+            done.text
+        );
         let mut streamed = String::new();
         while let Ok(d) = rx.try_recv() {
             streamed.push_str(&d);
         }
         assert_eq!(streamed, done.text);
+    }
+
+    #[test]
+    fn quotes_the_words_without_the_author() {
+        let said = |content: &str| {
+            let mut r = req();
+            r.messages[1] = ChatMessage::user(content);
+            FakeProvider::echo_reply(&r)
+        };
+        assert!(said("domain-expert: a: b").contains("You said: \"a: b\""));
+        assert!(said("you (shell):\nok").contains("You said: \"ok\""));
+        assert!(said("you: first\nlast: line").contains("You said: \"last: line\""));
+        assert!(said("Note this: x").contains("You said: \"Note this: x\""));
+        assert!(said("no prefix").contains("You said: \"no prefix\""));
     }
 
     #[tokio::test]

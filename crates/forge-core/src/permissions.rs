@@ -7,7 +7,8 @@
 //! Commands, file actions, git actions and board actions all combine so.
 
 use crate::board::BoardAction;
-use crate::run::FileOp;
+use crate::git::GitAction;
+use crate::run::{FileOp, WorkspaceKind};
 use serde::{Deserialize, Serialize};
 
 mod commands;
@@ -54,6 +55,10 @@ impl Capability {
             Self::Files(FileOp::Delete) => "files.delete",
             Self::Board(BoardAction::CreateCard) => "board.create_card",
             Self::Board(BoardAction::Comment) => "board.comment",
+            Self::Board(BoardAction::ReadyCard) => "board.ready_card",
+            Self::Board(BoardAction::ProposeBrief) => "board.propose_brief",
+            Self::Board(BoardAction::ProposeGlossaryTerm) => "board.propose_glossary_term",
+            Self::Board(BoardAction::ProposeAdr) => "board.propose_adr",
             Self::Mcp => "mcp",
         }
     }
@@ -221,7 +226,25 @@ impl RuleSet {
     /// Decide an action by its rules (`[permissions.files]`,
     /// `[permissions.board]`).
     pub fn decide(&self, action: Action) -> ActionDecision {
-        ActionDecision::of(&self.modes(action))
+        let modes = self.modes(action);
+        // A card in Ready starts work (ADR 15), and a brief, a glossary
+        // term or a decision writes in the factory folder (ADR 19, ADR 24):
+        // with no rule of the bot's or a grant of yours for it, never. A
+        // policy only caps: its `ask` opens nothing.
+        let ruled = modes.iter().any(|(_, s)| *s != RuleSource::FactoryPolicy);
+        let own_rule_only = [
+            BoardAction::ReadyCard,
+            BoardAction::ProposeBrief,
+            BoardAction::ProposeGlossaryTerm,
+            BoardAction::ProposeAdr,
+        ];
+        if !ruled && own_rule_only.iter().any(|&a| action == Action::Board(a)) {
+            return ActionDecision {
+                verdict: Verdict::Deny,
+                source: None,
+            };
+        }
+        ActionDecision::of(&modes)
     }
 
     /// The modes of the rules for `action`, with where each came from.
@@ -338,6 +361,50 @@ impl RuleSet {
         self.mcp.extend(other.mcp);
     }
 
+    /// What every run an automation started may do without asking (spec
+    /// §9.1): read and comment. In a snapshot it may change no file, nor
+    /// the repository, which the copy shares with your checkout: such a
+    /// change would go nowhere, or where nobody asked for it.
+    pub fn automated(workspace: WorkspaceKind) -> Self {
+        let source = RuleSource::AutomatedRun;
+        let mut files = vec![(FileOp::Read, Mode::Always)];
+        let mut git = vec![(GitAction::Read, Mode::Always, source)];
+        let never_moves = |source| {
+            [
+                (GitAction::Write, Mode::Never, source),
+                (GitAction::Push, Mode::Never, source),
+            ]
+        };
+        match workspace {
+            WorkspaceKind::Snapshot => {
+                files.extend([(FileOp::Write, Mode::Never), (FileOp::Delete, Mode::Never)]);
+                git.extend(never_moves(source));
+            }
+            WorkspaceKind::Branch => git.extend(never_moves(RuleSource::WorkflowBranch)),
+            WorkspaceKind::Checkout | WorkspaceKind::None => {}
+        }
+        Self {
+            files: files
+                .into_iter()
+                .map(|(op, mode)| FileRule { op, mode, source })
+                .collect(),
+            git: git
+                .into_iter()
+                .map(|(action, mode, source)| GitRule {
+                    action,
+                    mode,
+                    source,
+                })
+                .collect(),
+            board: vec![BoardRule {
+                action: BoardAction::Comment,
+                mode: Mode::Always,
+                source,
+            }],
+            ..Self::default()
+        }
+    }
+
     /// Rules from grants. One that doesn't parse is an error, never left
     /// out: a dropped `never` would allow what it forbids.
     pub fn from_grants<'g>(
@@ -353,512 +420,4 @@ impl RuleSet {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::command::parse;
-
-    #[test]
-    fn a_team_rule_isnt_kept_under_a_policy_that_asks_or_a_never() {
-        let always = |rule: &str| Grant::Command {
-            rule: rule.into(),
-            mode: Mode::Always,
-        };
-        let mut rules = RuleSet::from_grants(
-            &[
-                Grant::Command {
-                    rule: "git push …".into(),
-                    mode: Mode::Ask,
-                },
-                Grant::Files {
-                    op: FileOp::Delete,
-                    mode: Mode::Ask,
-                },
-                Grant::Board {
-                    action: BoardAction::Comment,
-                    mode: Mode::Ask,
-                },
-            ],
-            RuleSource::FactoryPolicy,
-        )
-        .unwrap();
-        rules.extend(
-            RuleSet::from_grants(
-                &[
-                    Grant::Command {
-                        rule: "rm …".into(),
-                        mode: Mode::Never,
-                    },
-                    Grant::Files {
-                        op: FileOp::Write,
-                        mode: Mode::Never,
-                    },
-                ],
-                RuleSource::Bot,
-            )
-            .unwrap(),
-        );
-        for (grant, why) in [
-            (
-                always("git push origin main"),
-                "a factory policy asks each time for `git push origin main`",
-            ),
-            (always("rm -rf x"), "a rule says never for `rm -rf x`"),
-            (
-                Grant::Files {
-                    op: FileOp::Delete,
-                    mode: Mode::Always,
-                },
-                "a factory policy asks each time for files.delete",
-            ),
-            (
-                Grant::Files {
-                    op: FileOp::Write,
-                    mode: Mode::Always,
-                },
-                "a rule says never for files.write",
-            ),
-            (
-                Grant::Board {
-                    action: BoardAction::Comment,
-                    mode: Mode::Always,
-                },
-                "a factory policy asks each time for board.comment",
-            ),
-            (always("ls; rm x"), "`ls; rm x` isn't a rule"),
-        ] {
-            assert_eq!(rules.cant_keep(&grant).as_deref(), Some(why));
-        }
-        for fine in [
-            always("ls"),
-            always("git status"),
-            Grant::Files {
-                op: FileOp::Read,
-                mode: Mode::Always,
-            },
-            Grant::Board {
-                action: BoardAction::CreateCard,
-                mode: Mode::Always,
-            },
-        ] {
-            assert_eq!(rules.cant_keep(&fine), None, "{fine:?}");
-        }
-    }
-
-    #[test]
-    fn an_mcp_tool_is_asked_about_unless_a_rule_covers_it_and_never_wins() {
-        let rule = |server: &str, tools: &[&str], mode, source| McpRule {
-            server: server.into(),
-            tools: tools.iter().map(|t| (*t).to_string()).collect(),
-            mode,
-            source,
-        };
-        let rules = RuleSet {
-            mcp: vec![
-                rule(
-                    "github",
-                    &["get_pull_request", "list_issues"],
-                    Mode::Always,
-                    RuleSource::Bot,
-                ),
-                rule(
-                    "github",
-                    &["merge_pull_request"],
-                    Mode::Never,
-                    RuleSource::Bot,
-                ),
-                rule("sentry", &[], Mode::Never, RuleSource::Bot),
-                rule("linear", &[], Mode::Always, RuleSource::Bot),
-                rule(
-                    "linear",
-                    &["delete_issue"],
-                    Mode::Ask,
-                    RuleSource::FactoryPolicy,
-                ),
-            ],
-            ..RuleSet::default()
-        };
-        let verdict = |server, tool| rules.decide_tool(server, tool).verdict;
-        assert_eq!(verdict("github", "get_pull_request"), Verdict::Allow);
-        assert_eq!(
-            verdict("github", "create_issue"),
-            Verdict::Ask,
-            "not covered"
-        );
-        assert_eq!(verdict("github", "merge_pull_request"), Verdict::Deny);
-        assert_eq!(verdict("sentry", "get_issue"), Verdict::Deny, "every tool");
-        assert_eq!(
-            verdict("linear", "list_issues"),
-            Verdict::Allow,
-            "every tool"
-        );
-        assert_eq!(
-            verdict("linear", "delete_issue"),
-            Verdict::Ask,
-            "a policy caps it"
-        );
-        assert_eq!(verdict("jira", "get_issue"), Verdict::Ask, "another server");
-        assert!(rules.never_tool("sentry", "anything"));
-        assert!(!rules.never_tool("github", "create_issue"));
-        let keep = |server: &str, tool: &str| {
-            rules.cant_keep(&Grant::Mcp {
-                server: server.into(),
-                tool: tool.into(),
-                mode: Mode::Always,
-            })
-        };
-        assert_eq!(
-            keep("github", "merge_pull_request").as_deref(),
-            Some("a rule says never for github.merge_pull_request")
-        );
-        assert_eq!(
-            keep("linear", "delete_issue").as_deref(),
-            Some("a factory policy asks each time for linear.delete_issue")
-        );
-        assert_eq!(keep("github", "create_issue"), None);
-    }
-
-    #[test]
-    fn capabilities_and_deciders_read_back_as_written_and_nothing_else_reads() {
-        let capabilities = [Capability::Command, Capability::Mcp]
-            .into_iter()
-            .chain(FileOp::ALL.iter().map(|op| Capability::Files(*op)))
-            .chain(BoardAction::ALL.iter().map(|a| Capability::Board(*a)));
-        for c in capabilities {
-            assert_eq!(Capability::parse(c.as_str()), Some(c));
-        }
-        let deciders = [DecidedBy::You]
-            .into_iter()
-            .chain(RuleSource::ALL.iter().map(|s| DecidedBy::Rule(*s)));
-        for d in deciders {
-            assert_eq!(DecidedBy::parse(d.as_str()), Some(d));
-        }
-        for not in [
-            "",
-            "files",
-            "files.",
-            "files.run",
-            "Command",
-            "commands",
-            "board",
-            "board.",
-            "board.move",
-            "board.Comment",
-            "files.comment",
-            "board.read",
-        ] {
-            assert_eq!(Capability::parse(not), None, "{not}");
-        }
-        for not in ["", "You", "me", "policy"] {
-            assert_eq!(DecidedBy::parse(not), None, "{not}");
-        }
-        serde_json::from_str::<Capability>(r#""files.chmod""#).expect_err("refused");
-        serde_json::from_str::<DecidedBy>(r#""someone""#).expect_err("refused");
-    }
-
-    pub(super) fn rule(text: &str, mode: Mode) -> CommandRule {
-        CommandRule::parse(text, mode, RuleSource::Bot).unwrap()
-    }
-
-    /// Decide through the path forged uses: a rule set with only these
-    /// command rules.
-    pub(super) fn decide_line(cmd: &str, rules: &[CommandRule]) -> CommandDecision {
-        let set = RuleSet {
-            commands: rules.to_vec(),
-            ..RuleSet::default()
-        };
-        set.decide_command(&parse(cmd).unwrap())
-    }
-
-    pub(super) fn decide(cmd: &str, rules: &[CommandRule]) -> Verdict {
-        decide_line(cmd, rules).verdict
-    }
-
-    #[test]
-    fn never_always_wins() {
-        let rules = [
-            rule("git …", Mode::Always),
-            CommandRule::parse("git push --force …", Mode::Never, RuleSource::FactoryPolicy)
-                .unwrap(),
-            CommandRule::parse(
-                "git push --force …",
-                Mode::Always,
-                RuleSource::PersonalGrant,
-            )
-            .unwrap(),
-        ];
-        assert_eq!(decide("git status", &rules), Verdict::Allow);
-        let d = decide_line("git push --force origin main", &rules);
-        assert_eq!(d.verdict, Verdict::Deny);
-        assert_eq!(d.segments[0].rule.as_deref(), Some("git push --force …"));
-        assert_eq!(d.segments[0].source, Some(RuleSource::FactoryPolicy));
-    }
-
-    #[test]
-    fn grants_add_up() {
-        let rules = [
-            rule("cargo test …", Mode::Ask),
-            CommandRule::parse("cargo test …", Mode::Always, RuleSource::RunGrant).unwrap(),
-        ];
-        assert_eq!(decide("cargo test --test orders", &rules), Verdict::Allow);
-    }
-
-    pub(super) fn sourced(text: &str, mode: Mode, source: RuleSource) -> CommandRule {
-        CommandRule::parse(text, mode, source).unwrap()
-    }
-
-    #[test]
-    fn combine_modes() {
-        use RuleSource::{Bot, FactoryPolicy, PersonalGrant, RunGrant};
-        assert_eq!(combine(&[]), (Verdict::Ask, None));
-        assert_eq!(
-            combine(&[(Mode::Ask, Bot), (Mode::Always, RunGrant)]),
-            (Verdict::Allow, Some(1))
-        );
-        assert_eq!(
-            combine(&[(Mode::Always, PersonalGrant), (Mode::Never, Bot)]),
-            (Verdict::Deny, Some(1))
-        );
-        // A policy's `always` allows nothing: policies only cap.
-        assert_eq!(
-            combine(&[(Mode::Always, FactoryPolicy)]),
-            (Verdict::Ask, Some(0))
-        );
-    }
-
-    #[test]
-    fn a_policy_ask_caps_every_allow() {
-        for allow in [
-            RuleSource::Bot,
-            RuleSource::PersonalGrant,
-            RuleSource::RunGrant,
-        ] {
-            let rules = [
-                sourced("curl …", Mode::Always, allow),
-                sourced("curl …", Mode::Ask, RuleSource::FactoryPolicy),
-            ];
-            let d = decide_line("curl https://example.com", &rules);
-            assert_eq!(d.verdict, Verdict::Ask, "{allow:?}");
-            assert_eq!(d.segments[0].rule.as_deref(), Some("curl …"));
-        }
-    }
-
-    #[test]
-    fn hooks_run_only_when_always() {
-        for (mode, hooks) in [
-            (Mode::Always, Hooks::Run),
-            (Mode::Ask, Hooks::Off),
-            (Mode::Never, Hooks::Off),
-        ] {
-            let rules = RuleSet {
-                hooks: vec![(mode, RuleSource::Bot)],
-                ..RuleSet::default()
-            };
-            assert_eq!(rules.hooks(), hooks, "{mode:?}");
-        }
-        assert_eq!(RuleSet::default().hooks(), Hooks::Off, "off when not set");
-    }
-
-    #[test]
-    fn a_policy_ask_is_a_cap_no_grant_lifts() {
-        let rules = RuleSet {
-            commands: vec![
-                sourced("curl …", Mode::Ask, RuleSource::FactoryPolicy),
-                sourced("wget …", Mode::Ask, RuleSource::Bot),
-            ],
-            files: vec![FileRule {
-                op: FileOp::Delete,
-                mode: Mode::Ask,
-                source: RuleSource::FactoryPolicy,
-            }],
-            ..RuleSet::default()
-        };
-        assert!(rules.capped_command(&argv("curl https://x")));
-        assert!(
-            !rules.capped_command(&argv("wget https://x")),
-            "a team ask isn't a cap"
-        );
-        assert!(rules.capped(Action::File(FileOp::Delete)));
-        assert!(!rules.capped(Action::File(FileOp::Write)));
-    }
-
-    #[test]
-    fn a_never_from_any_source_beats_every_allow() {
-        let sources = [
-            RuleSource::FactoryPolicy,
-            RuleSource::Bot,
-            RuleSource::PersonalGrant,
-            RuleSource::RunGrant,
-        ];
-        for never in sources {
-            for allow in [
-                RuleSource::Bot,
-                RuleSource::PersonalGrant,
-                RuleSource::RunGrant,
-            ] {
-                let rules = [
-                    sourced("rm …", Mode::Always, allow),
-                    sourced("rm -rf …", Mode::Never, never),
-                ];
-                assert_eq!(
-                    decide("rm -rf target", &rules),
-                    Verdict::Deny,
-                    "{never:?} {allow:?}"
-                );
-                assert_eq!(decide("rm target", &rules), Verdict::Allow);
-            }
-        }
-    }
-
-    pub(super) fn argv(line: &str) -> Vec<String> {
-        parse(line).unwrap().segments.remove(0).words
-    }
-
-    #[test]
-    fn file_rules_combine_the_same_way() {
-        let rules = RuleSet {
-            commands: Vec::new(),
-            files: vec![
-                FileRule {
-                    op: FileOp::Write,
-                    mode: Mode::Ask,
-                    source: RuleSource::Bot,
-                },
-                FileRule {
-                    op: FileOp::Write,
-                    mode: Mode::Always,
-                    source: RuleSource::PersonalGrant,
-                },
-                FileRule {
-                    op: FileOp::Delete,
-                    mode: Mode::Always,
-                    source: RuleSource::Bot,
-                },
-                FileRule {
-                    op: FileOp::Delete,
-                    mode: Mode::Ask,
-                    source: RuleSource::FactoryPolicy,
-                },
-                FileRule {
-                    op: FileOp::Read,
-                    mode: Mode::Always,
-                    source: RuleSource::Bot,
-                },
-                FileRule {
-                    op: FileOp::Read,
-                    mode: Mode::Never,
-                    source: RuleSource::RunGrant,
-                },
-            ],
-            ..RuleSet::default()
-        };
-        assert_eq!(
-            rules.decide(Action::File(FileOp::Write)),
-            ActionDecision {
-                verdict: Verdict::Allow,
-                source: Some(RuleSource::PersonalGrant)
-            }
-        );
-        assert_eq!(
-            rules.decide(Action::File(FileOp::Delete)).verdict,
-            Verdict::Ask
-        );
-        assert_eq!(
-            rules.decide(Action::File(FileOp::Read)).verdict,
-            Verdict::Deny
-        );
-        assert!(
-            rules.never(Action::File(FileOp::Read)) && !rules.never(Action::File(FileOp::Write))
-        );
-        assert_eq!(
-            RuleSet::default()
-                .decide(Action::File(FileOp::Read))
-                .verdict,
-            Verdict::Ask
-        );
-    }
-
-    fn board(rules: &[(BoardAction, Mode, RuleSource)]) -> RuleSet {
-        RuleSet {
-            board: rules
-                .iter()
-                .map(|&(action, mode, source)| BoardRule {
-                    action,
-                    mode,
-                    source,
-                })
-                .collect(),
-            ..RuleSet::default()
-        }
-    }
-
-    #[test]
-    fn board_rules_combine_the_same_way_each_action_on_its_own() {
-        use BoardAction::{Comment, CreateCard};
-        let allows = [
-            RuleSource::Bot,
-            RuleSource::PersonalGrant,
-            RuleSource::RunGrant,
-        ];
-        for allow in allows {
-            let open = board(&[(CreateCard, Mode::Always, allow)]);
-            assert_eq!(
-                open.decide(Action::Board(CreateCard)).verdict,
-                Verdict::Allow
-            );
-            assert_eq!(
-                open.decide(Action::Board(Comment)).verdict,
-                Verdict::Ask,
-                "an allow for one action allows no other"
-            );
-            // A `never` from any source beats it.
-            for never in RuleSource::ALL {
-                let rules = board(&[
-                    (CreateCard, Mode::Always, allow),
-                    (CreateCard, Mode::Never, *never),
-                ]);
-                let d = rules.decide(Action::Board(CreateCard));
-                assert_eq!(
-                    (d.verdict, d.source),
-                    (Verdict::Deny, Some(*never)),
-                    "{allow:?} {never:?}"
-                );
-                assert!(rules.never(Action::Board(CreateCard)));
-            }
-            // A policy's `ask` caps it, and no grant lifts the cap.
-            let capped = board(&[
-                (Comment, Mode::Always, allow),
-                (Comment, Mode::Ask, RuleSource::FactoryPolicy),
-            ]);
-            assert_eq!(capped.decide(Action::Board(Comment)).verdict, Verdict::Ask);
-            assert!(
-                capped.capped(Action::Board(Comment)) && !capped.capped(Action::Board(CreateCard))
-            );
-        }
-        // A policy's `always` allows nothing, and a team `ask` is no cap.
-        let policy = board(&[(Comment, Mode::Always, RuleSource::FactoryPolicy)]);
-        assert_eq!(policy.decide(Action::Board(Comment)).verdict, Verdict::Ask);
-        let team = board(&[(Comment, Mode::Ask, RuleSource::Bot)]);
-        assert!(!team.capped(Action::Board(Comment)));
-        assert_eq!(
-            RuleSet::default().decide(Action::Board(CreateCard)).verdict,
-            Verdict::Ask,
-            "anything not covered is asked about"
-        );
-        assert!(!RuleSet::default().never(Action::Board(Comment)));
-    }
-
-    #[test]
-    fn extending_a_rule_set_keeps_its_board_rules() {
-        let mut rules = board(&[(BoardAction::Comment, Mode::Always, RuleSource::Bot)]);
-        rules.extend(board(&[(
-            BoardAction::Comment,
-            Mode::Never,
-            RuleSource::FactoryPolicy,
-        )]));
-        assert_eq!(
-            rules.decide(Action::Board(BoardAction::Comment)).verdict,
-            Verdict::Deny,
-            "a policy's `never` added later still wins"
-        );
-    }
-}
+mod tests;

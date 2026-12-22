@@ -8,40 +8,66 @@ mod agent;
 mod ask_names;
 #[path = "scenarios/asks.rs"]
 mod asks;
+#[path = "scenarios/automation_lineage.rs"]
+mod automation_lineage;
+#[path = "scenarios/automation_workflows.rs"]
+mod automation_workflows;
+#[path = "scenarios/automations.rs"]
+mod automations;
+#[path = "scenarios/automations_by_hand.rs"]
+mod automations_by_hand;
 #[path = "scenarios/backstop.rs"]
 mod backstop;
 #[path = "scenarios/board.rs"]
 mod board;
 #[path = "scenarios/board_tools.rs"]
 mod board_tools;
+#[path = "scenarios/brief_proposals.rs"]
+mod brief_proposals;
 #[path = "scenarios/browser.rs"]
 mod browser;
 #[path = "scenarios/budgets.rs"]
 mod budgets;
+#[path = "scenarios/build_feature.rs"]
+mod build_feature;
 #[path = "scenarios/card_refs.rs"]
 mod card_refs;
+#[path = "scenarios/card_workflows.rs"]
+mod card_workflows;
 #[path = "scenarios/channel_changes.rs"]
 mod channel_changes;
+#[path = "scenarios/channel_removal.rs"]
+mod channel_removal;
 #[path = "scenarios/channels.rs"]
 mod channels;
 #[path = "scenarios/commands.rs"]
 mod commands;
 #[path = "scenarios/comment_mentions.rs"]
 mod comment_mentions;
+#[path = "scenarios/cut_short.rs"]
+mod cut_short;
 #[path = "scenarios/env_commands.rs"]
 mod env_commands;
 #[path = "scenarios/files.rs"]
 mod files;
+#[path = "scenarios/gates.rs"]
+mod gates;
 #[path = "scenarios/git.rs"]
 mod git;
 #[path = "scenarios/git_files.rs"]
 mod git_files;
 #[path = "scenarios/git_refused.rs"]
 mod git_refused;
+#[path = "scenarios/github.rs"]
+mod github;
 #[path = "scenarios/harness.rs"]
 mod harness;
 #[path = "scenarios/held.rs"]
 mod held;
+#[path = "scenarios/installing.rs"]
+mod installing;
+#[path = "scenarios/knowledge_proposals.rs"]
+mod knowledge_proposals;
 #[path = "scenarios/log.rs"]
 mod log;
 #[path = "scenarios/mcp.rs"]
@@ -58,8 +84,12 @@ mod memories;
 mod mentions;
 #[path = "scenarios/milestones.rs"]
 mod milestones;
+#[path = "scenarios/not_starting.rs"]
+mod not_starting;
 #[path = "scenarios/notes.rs"]
 mod notes;
+#[path = "scenarios/planted.rs"]
+mod planted;
 #[path = "scenarios/projects.rs"]
 mod projects;
 #[path = "scenarios/proposals.rs"]
@@ -68,26 +98,36 @@ mod proposals;
 mod questions;
 #[path = "scenarios/ready.rs"]
 mod ready;
+#[path = "scenarios/ready_cards.rs"]
+mod ready_cards;
 #[path = "scenarios/redaction.rs"]
 mod redaction;
 #[path = "scenarios/ref_names.rs"]
 mod ref_names;
 #[path = "scenarios/refs.rs"]
 mod refs;
+#[path = "scenarios/regression_proofs.rs"]
+mod regression_proofs;
 #[path = "scenarios/replies.rs"]
 mod replies;
 #[path = "scenarios/requests.rs"]
 mod requests;
 #[path = "scenarios/restore.rs"]
 mod restore;
+#[path = "scenarios/retros.rs"]
+mod retros;
 #[path = "scenarios/review7.rs"]
 mod review7;
+#[path = "scenarios/runtime_data.rs"]
+mod runtime_data;
 #[path = "scenarios/secret_asks.rs"]
 mod secret_asks;
 #[path = "scenarios/secrets.rs"]
 mod secrets;
 #[path = "scenarios/sessions.rs"]
 mod sessions;
+#[path = "scenarios/setups.rs"]
+mod setups;
 #[path = "scenarios/shell.rs"]
 mod shell;
 #[path = "scenarios/shown.rs"]
@@ -96,7 +136,27 @@ mod shown;
 mod skill_changes;
 #[path = "scenarios/skills.rs"]
 mod skills;
+#[path = "scenarios/starting.rs"]
+mod starting;
 #[path = "scenarios/tainted.rs"]
 mod tainted;
+#[path = "scenarios/templates.rs"]
+mod templates;
 #[path = "scenarios/trust.rs"]
 mod trust;
+#[path = "scenarios/updating.rs"]
+mod updating;
+#[path = "scenarios/upkeep.rs"]
+mod upkeep;
+#[path = "scenarios/wording_check.rs"]
+mod wording_check;
+#[path = "scenarios/workflow_checks.rs"]
+mod workflow_checks;
+#[path = "scenarios/workflow_commits.rs"]
+mod workflow_commits;
+#[path = "scenarios/workflow_control.rs"]
+mod workflow_control;
+#[path = "scenarios/workflows.rs"]
+mod workflows;
+#[path = "scenarios/worktree_sweep.rs"]
+mod worktree_sweep;

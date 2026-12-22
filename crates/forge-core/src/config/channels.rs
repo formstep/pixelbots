@@ -1,16 +1,20 @@
-//! Adding a channel to `channels.toml` (spec §6.1, `/new-channel`): the
-//! checks, and the file's new text with the channel appended, so what was
-//! there keeps its layout and comments. Writing the file is the daemon's.
-//! Changing a channel that's there (its instructions, its bots) is in
-//! `change`.
+//! The channels of `channels.toml` texts, the factory's and its templates',
+//! and the checks loading makes on them. Adding a channel (spec §6.1,
+//! `/new-channel`): the checks, and the file's new text with the channel
+//! appended, so what was there keeps its layout and comments. Reading the
+//! files from disk is the loader's; writing one is the daemon's. Changing a
+//! channel that's there (its instructions, its bots) is in `change`, and
+//! taking one out in `remove`.
 
 mod change;
+mod remove;
 
 pub use change::{ChangeError, Changed, ChannelChange, change_channel};
+pub use remove::{Removed, remove_channel};
 
-use super::load::read_channels;
-use super::schema::ChannelToml;
-use super::{Bot, Issue};
+use super::load::{Issues, parse};
+use super::schema::{ChannelToml, ChannelsToml};
+use super::{ALL_CHANNEL, Bot, Issue};
 use crate::ids::Slug;
 use crate::text::{Lines, unseen};
 use std::collections::BTreeMap;
@@ -63,6 +67,108 @@ pub fn instructions(text: &str) -> Result<&str, &'static str> {
     Ok(text)
 }
 
+/// The channels a `channels.toml` text holds, checked as loading checks
+/// them against `bots` (`#all` included); every problem otherwise.
+pub(super) fn read_channels(
+    text: &str,
+    bots: &BTreeMap<Slug, Bot>,
+) -> Result<Vec<ChannelToml>, Vec<Issue>> {
+    let mut issues = Issues::default();
+    let file: ChannelsToml = parse("channels.toml", text, &mut issues).unwrap_or_default();
+    let channels = check_channels(vec![(None, file)], bots, &mut issues);
+    issues.into_result(channels)
+}
+
+/// The channels of `files`, each a `channels.toml` by the installed
+/// template it's of: the factory's first, then each template's. A channel
+/// a later file names again is refused there (ADR 21), as is a template's
+/// `#all`, which is the factory's.
+pub(super) fn check_channels(
+    files: Vec<(Option<Slug>, ChannelsToml)>,
+    bots: &BTreeMap<Slug, Bot>,
+    issues: &mut Issues,
+) -> Vec<ChannelToml> {
+    let mut seen = BTreeMap::<Slug, String>::new();
+    let mut channels = Vec::new();
+    for (template, file) in files {
+        for ch in file.channels {
+            let ch = ChannelToml {
+                template: template.clone(),
+                ..ch
+            };
+            let rel = ch.file();
+            let rel = rel.as_str();
+            if template.is_some() && ch.name.as_str() == ALL_CHANNEL {
+                issues.push(
+                    rel,
+                    "#all is the factory's: a template's channels are its own",
+                );
+                continue;
+            }
+            if let Some(first) = seen.get(&ch.name) {
+                let said = if first == rel {
+                    format!("channel `{}` is defined twice", ch.name)
+                } else {
+                    format!("channel `{}` is also in {first}: rename this one", ch.name)
+                };
+                issues.push(rel, said);
+                continue;
+            }
+            seen.insert(ch.name.clone(), rel.to_string());
+            check_channel(rel, &ch, bots, issues);
+            channels.push(ch);
+        }
+    }
+    if !seen.keys().any(|n| n.as_str() == ALL_CHANNEL) {
+        let all = Slug::new(ALL_CHANNEL).expect("`all` is a valid slug");
+        channels.insert(
+            0,
+            ChannelToml {
+                name: all,
+                members: Vec::new(),
+                default_bot: None,
+                instructions: None,
+                template: None,
+            },
+        );
+    }
+    channels
+}
+
+/// One channel's problems, as `rel` defines it.
+fn check_channel(rel: &str, ch: &ChannelToml, bots: &BTreeMap<Slug, Bot>, issues: &mut Issues) {
+    if ch.name.as_str() == ALL_CHANNEL && !ch.members.is_empty() {
+        issues.push(
+            rel,
+            "#all is every bot's: it lists no members; make a channel of its own for fewer",
+        );
+    }
+    for m in &ch.members {
+        if !bots.contains_key(m) {
+            issues.push(
+                rel,
+                format!("#{}: member `{m}` isn't a bot in bots/", ch.name),
+            );
+        }
+    }
+    if let Some(d) = &ch.default_bot {
+        if !bots.contains_key(d) {
+            issues.push(
+                rel,
+                format!("#{}: default_bot `{d}` isn't a bot in bots/", ch.name),
+            );
+        } else if !ch.members.is_empty() && !ch.members.contains(d) {
+            issues.push(
+                rel,
+                format!("#{}: default_bot `{d}` must be a member", ch.name),
+            );
+        }
+    }
+    if let Some(Err(why)) = ch.instructions.as_deref().map(instructions) {
+        issues.push(rel, format!("#{}: its instructions {why}", ch.name));
+    }
+}
+
 /// A channel added to a `channels.toml` text.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Added {
@@ -98,6 +204,7 @@ pub fn add_channel(
         name,
         members,
         instructions: about.map(String::from),
+        template: None,
     };
     let text = appended(text, &channel);
     // The file must read back as it was, plus this channel and nothing else.
@@ -206,6 +313,7 @@ mod tests {
                     config,
                     system_prompt: String::new(),
                     skills: Vec::new(),
+                    template: None,
                 };
                 (Slug::new(*id).unwrap(), bot)
             })

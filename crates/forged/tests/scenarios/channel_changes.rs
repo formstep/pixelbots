@@ -133,14 +133,7 @@ async fn a_channels_instructions_reach_the_bots_in_it_and_nobody_else() {
         "{member}"
     );
     // A bot asked there without being in it isn't.
-    let stranger = told(
-        &d,
-        &client,
-        &mut notes,
-        "friday-wins",
-        "@product-owner and yours?",
-    )
-    .await;
+    let stranger = told(&d, &client, &mut notes, "friday-wins", "@lead and yours?").await;
     assert!(!stranger.contains("reports its wins"), "{stranger}");
     // Nor is the member itself anywhere else.
     let elsewhere = told(&d, &client, &mut notes, "@developer", "hello").await;
@@ -175,8 +168,8 @@ async fn instructions_are_one_line_of_the_channels_table_set_and_taken_away() {
     assert_eq!(
         channels_toml(d.factory_path()),
         before.replace(
-            "name = \"all\"\ndefault_bot = \"product-owner\"\n",
-            "name = \"all\"\ndefault_bot = \"product-owner\"\n\
+            "name = \"all\"\ndefault_bot = \"lead\"\n",
+            "name = \"all\"\ndefault_bot = \"lead\"\n\
              instructions = \"Anything goes here.\"\n"
         ),
         "one line more, the rest as it was"
@@ -204,20 +197,20 @@ async fn bots_join_and_leave_a_channel_and_read_it_only_while_in_it() {
     )
     .await;
 
-    let joined = update(&client, "incidents", add(&["product-owner"]))
+    let joined = update(&client, "incidents", add(&["lead"]))
         .await
         .expect("joined");
-    assert_eq!(joined.members, ["developer", "product-owner"]);
+    assert_eq!(joined.members, ["developer", "lead"]);
     assert!(
         channels_toml(d.factory_path())
-            .contains("name = \"incidents\"\nmembers = [\"developer\", \"product-owner\"]\n")
+            .contains("name = \"incidents\"\nmembers = [\"developer\", \"lead\"]\n")
     );
     told(
         &d,
         &client,
         &mut notes,
         "incidents",
-        "@product-owner what do you see?",
+        "@lead what do you see?",
     )
     .await;
     assert!(
@@ -230,7 +223,7 @@ async fn bots_join_and_leave_a_channel_and_read_it_only_while_in_it() {
     let left = update(&client, "incidents", remove(&["developer"]))
         .await
         .expect("left");
-    assert_eq!(left.members, ["product-owner"]);
+    assert_eq!(left.members, ["lead"]);
     assert_eq!(left.default_bot, None, "no bot answers without @");
     told(
         &d,
@@ -296,7 +289,7 @@ fn refused(long: &str) -> Vec<(&'static str, ChannelChange, i64, &'static str)> 
         ),
         (
             "incidents",
-            add(&["product-owner", "product-owner"]),
+            add(&["lead", "lead"]),
             code::INVALID_PARAMS,
             "listed twice",
         ),
@@ -314,9 +307,9 @@ fn refused(long: &str) -> Vec<(&'static str, ChannelChange, i64, &'static str)> 
         ),
         (
             "incidents",
-            remove(&["product-owner"]),
+            remove(&["lead"]),
             code::CONFLICT,
-            "product-owner isn't in #incidents",
+            "lead isn't in #incidents",
         ),
         (
             "incidents",
@@ -390,7 +383,11 @@ async fn a_channel_isnt_changed_over_an_edit_that_waits_for_you() {
     let held = channel(&client, "incidents").await.expect("incidents");
     assert_eq!(held.instructions, None, "held until you trust it");
 
-    for change in [about("Incidents only."), add(&["product-owner"])] {
+    for change in [
+        about("Incidents only."),
+        add(&["lead"]),
+        ChannelChange::Remove {},
+    ] {
         let refused = update(&client, "incidents", change)
             .await
             .expect_err("not over a held change");
@@ -410,7 +407,7 @@ async fn a_table_forge_cant_rewrite_line_by_line_is_left_alone() {
     let client = d.client().await;
     let path = d.factory_path().join("channels.toml");
     // Members over several lines: trusted first, as an edit of yours.
-    let spread = "[[channel]]\nname = \"all\"\ndefault_bot = \"product-owner\"\n\n\
+    let spread = "[[channel]]\nname = \"all\"\ndefault_bot = \"lead\"\n\n\
                   [[channel]]\nname = \"incidents\"\nmembers = [\n  \"developer\",\n]\n";
     std::fs::write(&path, spread).expect("write");
     reload(&client).await;
@@ -431,7 +428,7 @@ async fn a_table_forge_cant_rewrite_line_by_line_is_left_alone() {
         .expect("trusted");
     reload(&client).await;
 
-    let refused = update(&client, "incidents", add(&["product-owner"]))
+    let refused = update(&client, "incidents", add(&["lead"]))
         .await
         .expect_err("can't be rewritten");
     assert_eq!(refused.code, code::CONFLICT, "{}", refused.message);
@@ -445,4 +442,41 @@ async fn a_table_forge_cant_rewrite_line_by_line_is_left_alone() {
     update(&client, "incidents", about("Incidents only."))
         .await
         .expect("instructions are a line of their own");
+}
+
+/// A bot an automation answers in a channel stays in it (ADR 25): taking
+/// it out is refused, naming the automation, as the factory wouldn't load
+/// after; another bot may go.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bot_an_automation_answers_in_a_channel_stays_in_it() {
+    let d = Daemon::start_with(Vec::<FakeTurn>::new(), |f| {
+        let channels = format!(
+            "{}\n[[channel]]\nname = \"ops\"\nmembers = [\"developer\", \"lead\"]\n",
+            forge_testkit::CHANNELS_TOML
+        );
+        forge_testkit::write(f, "channels.toml", &channels);
+        let watch = "[trigger]\non = \"commit\"\n\n[action]\nbot = \"developer\"\n\
+                     channel = \"ops\"\ninstruction = \"Look.\"\n";
+        crate::automations::with(crate::harness::MAC, &[("watch", watch)])(f);
+    })
+    .await;
+    let client = d.client().await;
+    let e = update(&client, "ops", remove(&["developer"]))
+        .await
+        .expect_err("its automation answers there");
+    assert_eq!(e.code, code::CONFLICT);
+    assert!(
+        e.message
+            .contains("the automation `watch` has developer answer in #ops; change its file first"),
+        "{e:?}"
+    );
+    let file = channels_toml(d.factory_path());
+    assert!(
+        file.contains(r#"members = ["developer", "lead"]"#),
+        "{file}"
+    );
+    let left = update(&client, "ops", remove(&["lead"]))
+        .await
+        .expect("another bot may go");
+    assert_eq!(left.members, ["developer"]);
 }

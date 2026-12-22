@@ -149,7 +149,7 @@ mod tests {
                 let described = make(tx, &described)?;
                 let labelled = make(tx, &card(Some("shop"), "Audit cookies", &labels))?;
                 let commented = make(tx, &card(Some("shop"), "Fix the flaky test", &[]))?;
-                comment(tx, commented, &Who::You, "It fails on Delta days")?;
+                comment(tx, commented, &Who::You, "It fails on Delta days", None)?;
                 let accented = make(tx, &card(None, "Straße über die Brücke", &[]))?;
                 let c = tx.conn();
                 let seen = [

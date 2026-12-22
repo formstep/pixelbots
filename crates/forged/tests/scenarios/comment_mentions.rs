@@ -337,6 +337,8 @@ async fn a_bot_asks_nobody_by_commenting_to_itself_or_all_and_you_hear_your_name
         ("developer", "all", false)
     );
     assert!(you.text.starts_with("On card #1: @developer will do it"));
+    let written = approvals(&client).await.remove(0).written;
+    assert_eq!(written, Some(forge_proto::Written::Card { number: 1 }));
 }
 
 #[tokio::test(flavor = "multi_thread")]

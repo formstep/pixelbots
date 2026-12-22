@@ -50,6 +50,47 @@ wire_enum!(
 );
 
 wire_enum!(
+    /// What starts an automation's bot (spec §9.1).
+    TriggerKind {
+        Commit => "commit",
+        PullRequest => "pull_request",
+        Schedule => "schedule",
+        ErrorSource => "error_source",
+        Card => "card",
+        RunFinished => "run_finished",
+    }
+);
+
+wire_enum!(
+    /// Whether an automation runs on this Mac.
+    AutomationSwitch {
+        On => "on",
+        /// You switched it off.
+        Off => "off",
+        /// It switched itself off, after too many failures in a row.
+        Tripped => "tripped",
+    }
+);
+
+wire_enum!(
+    /// What an event did to an automation it was for.
+    FireOutcome {
+        /// It started a run.
+        Started => "started",
+        /// Its runs had used what they may in a day.
+        OverBudget => "over_budget",
+        /// The run that caused it was as deep as they go.
+        TooDeep => "too_deep",
+        /// The factory's runs had used what they may in a day.
+        FactoryOverBudget => "factory_over_budget",
+        /// Its project isn't linked on this Mac.
+        NoProject => "no_project",
+        /// Its workflow couldn't start a run, as forged said why.
+        Refused => "refused",
+    }
+);
+
+wire_enum!(
     /// What a file is (spec §10.2).
     ArtifactKind {
         Glossary => "glossary",
@@ -86,6 +127,8 @@ wire_enum!(
         Provider => "provider",
         /// For another bot's answer to its question.
         Question => "question",
+        /// For Claude Code to start: it was started, and says nothing.
+        Start => "start",
     }
 );
 
@@ -97,6 +140,31 @@ wire_enum!(
         /// The daemon stopped while it ran; check the state before retrying.
         Unknown => "unknown",
         Failed => "failed",
+    }
+);
+
+wire_enum!(
+    /// Where a workflow run is (spec §9.2).
+    WorkflowStatus {
+        Running => "running",
+        /// Waiting for your OK at a gate: only your answer moves it.
+        WaitingGate => "waiting_gate",
+        /// Waiting for you: a step failed its attempts, or you stopped one.
+        Paused => "paused",
+        Completed => "completed",
+        Failed => "failed",
+        Cancelled => "cancelled",
+    }
+);
+
+wire_enum!(
+    /// Where one attempt at a workflow step is.
+    AttemptStatus {
+        Running => "running",
+        Passed => "passed",
+        Failed => "failed",
+        /// You stopped its run.
+        Stopped => "stopped",
     }
 );
 
@@ -152,6 +220,9 @@ wire_enum!(
         Mention => "mention",
         SkillChange => "skill_change",
         McpTools => "mcp_tools",
+        Brief => "brief",
+        Term => "term",
+        Decision => "decision",
     }
 );
 
@@ -283,6 +354,51 @@ mod tests {
     }
 
     #[test]
+    fn automations_wire_strings_are_pinned() {
+        assert_eq!(
+            wire_strings(TriggerKind::ALL),
+            [
+                "commit",
+                "pull_request",
+                "schedule",
+                "error_source",
+                "card",
+                "run_finished"
+            ]
+        );
+        assert_eq!(
+            wire_strings(AutomationSwitch::ALL),
+            ["on", "off", "tripped"]
+        );
+        assert_eq!(
+            wire_strings(FireOutcome::ALL),
+            [
+                "started",
+                "over_budget",
+                "too_deep",
+                "factory_over_budget",
+                "no_project",
+                "refused"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_waits_reasons_are_pinned() {
+        assert_eq!(
+            wire_strings(WaitReason::ALL),
+            [
+                "permission",
+                "gate",
+                "budget",
+                "provider",
+                "question",
+                "start"
+            ]
+        );
+    }
+
+    #[test]
     fn wire_strings_are_pinned() {
         assert_eq!(
             wire_strings(RunStatus::ALL),
@@ -298,10 +414,6 @@ mod tests {
                 "suspended",
                 "interrupted"
             ]
-        );
-        assert_eq!(
-            wire_strings(WaitReason::ALL),
-            ["permission", "gate", "budget", "provider", "question"]
         );
         assert_eq!(
             wire_strings(StepStatus::ALL),
@@ -328,7 +440,10 @@ mod tests {
                 "budget",
                 "mention",
                 "skill_change",
-                "mcp_tools"
+                "mcp_tools",
+                "brief",
+                "term",
+                "decision"
             ]
         );
         assert_eq!(
@@ -424,6 +539,27 @@ mod tests {
         refuses::<CardColumn>("in_progress");
         refuses::<CardPriority>("urgent");
         refuses::<Trust>("external");
+        refuses::<WorkflowStatus>("paused");
+        refuses::<AttemptStatus>("stopped");
+    }
+
+    #[test]
+    fn workflow_wire_strings_are_pinned() {
+        assert_eq!(
+            wire_strings(WorkflowStatus::ALL),
+            [
+                "running",
+                "waiting_gate",
+                "paused",
+                "completed",
+                "failed",
+                "cancelled"
+            ]
+        );
+        assert_eq!(
+            wire_strings(AttemptStatus::ALL),
+            ["running", "passed", "failed", "stopped"]
+        );
     }
 
     #[test]

@@ -57,7 +57,7 @@ async fn detail(client: &Client, run: u64) -> RunDetail {
 #[tokio::test(flavor = "multi_thread")]
 async fn shared_output_taints_its_reader_and_what_that_run_wrote_taints_the_next() {
     let d = Daemon::start([
-        FakeTurn::text("The deploy failed. @product-owner please check the plan."),
+        FakeTurn::text("The deploy failed. @lead please check the plan."),
         FakeTurn::text("Checked."),
     ])
     .await;
@@ -259,7 +259,7 @@ async fn a_card_a_tainted_run_made_taints_the_run_it_starts() {
     let edit = json!({
         "number": 1,
         "version": card.version,
-        "assignee": { "to": { "bot": "product-owner" } },
+        "assignee": { "to": { "bot": "lead" } },
     });
     let edited: CardInfo = client
         .call(method::CARD_EDIT, edit)

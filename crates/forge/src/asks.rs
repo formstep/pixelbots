@@ -3,8 +3,8 @@
 
 use crate::text::{clean, one_line, place};
 use forge_proto::{
-    ApprovalInfo, Ask, AskTarget, AskedWrite, GivenTo, GrantScope, McpToolsAsk, PermissionAsk,
-    TrustAsk, TrustChange,
+    ApprovalInfo, Ask, AskTarget, AskedWrite, BriefAsk, DecisionAsk, DiffLine, GivenTo, GrantScope,
+    McpToolsAsk, PermissionAsk, SkillChangeAsk, TermAsk, TrustAsk, TrustChange,
 };
 use std::borrow::Cow;
 
@@ -20,7 +20,17 @@ pub fn what(a: &ApprovalInfo) -> String {
                 format!("run {}, given {}", code(line), given_words(line, given))
             }
             AskTarget::File { op, path, .. } => format!("{op} `{path}`"),
-            AskTarget::Card { title, .. } => format!("create the card \"{title}\""),
+            AskTarget::Card {
+                title, ready: None, ..
+            } => format!("create the card \"{title}\""),
+            AskTarget::Card {
+                title,
+                ready: Some(r),
+                ..
+            } => format!(
+                "create the card \"{title}\" in Ready for {}, which starts {}",
+                r.assignee, r.starts
+            ),
             AskTarget::Comment { card, .. } => format!("comment on card #{card}"),
             AskTarget::Tool { server, tool, .. } => format!("call {tool} of MCP server {server}"),
         },
@@ -28,6 +38,25 @@ pub fn what(a: &ApprovalInfo) -> String {
         Ask::Trust(t) => trust_words(t).0,
         Ask::Proposal(p) => format!("proposes {} for the team in {}", p.rules.join(", "), p.file),
         Ask::SkillChange(s) => format!("proposes a change to the skill {}", s.skill),
+        Ask::Brief(b) => format!(
+            "{}proposes the brief {} ({})",
+            mark(b.tainted),
+            b.name,
+            b.file
+        ),
+        Ask::Term(t) => format!(
+            "{}proposes the glossary term `{}`{} ({})",
+            mark(t.tainted),
+            t.term,
+            avoiding(&t.avoid),
+            t.file
+        ),
+        Ask::Decision(d) => format!(
+            "{}proposes the decision {} ({})",
+            mark(d.tainted),
+            d.name,
+            d.file
+        ),
         Ask::McpTools(m) => mcp_tools_words(m),
         Ask::Mention(m) => format!(
             "{}mentioned you in {}: {}",
@@ -42,8 +71,27 @@ pub fn what(a: &ApprovalInfo) -> String {
             place(&r.channel),
             first_line(&r.text)
         ),
+        Ask::Gate(g) => gate_words(g),
     };
     clean(&text)
+}
+
+/// A gate in Forge's words: ``workflow `feature` #3 waits for your OK at
+/// `approve-mock`, on card #61, its branch at 1a2b3c4``.
+fn gate_words(g: &forge_proto::GateAsk) -> String {
+    let card = g.card.map(|card| format!(", on card #{card}"));
+    let commit = g.commit.as_ref().map(|commit| {
+        let short: String = commit.chars().take(7).collect();
+        format!(", its branch at {short}")
+    });
+    format!(
+        "workflow `{}` #{} waits for your OK at `{}`{}{}",
+        g.workflow,
+        g.run,
+        g.step,
+        card.unwrap_or_default(),
+        commit.unwrap_or_default()
+    )
 }
 
 /// A command as code on one line; a backquote in it, which would end the
@@ -97,6 +145,135 @@ pub fn write_words(w: &AskedWrite) -> String {
 /// Where the changed lines are that an ask to write a file leaves out.
 pub fn whole_text(id: u64) -> String {
     format!("`forge approval text {id}` prints the text whole")
+}
+
+/// A text a bot proposes for a factory file, as the CLI and the TUI show
+/// it: a change to one of its skills, a new brief, a glossary term or a
+/// decision record.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Proposed<'a> {
+    pub kind: ProposedKind,
+    pub bot: &'a str,
+    /// The skill's name, the brief's, the term or the decision's.
+    pub name: &'a str,
+    /// The words a term avoids; none for the others.
+    pub avoid: &'a [String],
+    pub file: &'a str,
+    pub reason: &'a str,
+    pub tainted: bool,
+    pub diff: &'a [DiffLine],
+    pub more: u32,
+    /// Whether accepting it is refused now: the skill's file changed since,
+    /// a file has the brief's or the decision's name, or the glossary
+    /// can't take the term's row.
+    pub stale: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProposedKind {
+    SkillChange,
+    Brief,
+    Term,
+    Decision,
+}
+
+impl Proposed<'_> {
+    /// What it is, with who proposes it: `qa proposes the brief export`.
+    pub fn title(&self) -> String {
+        match self.kind {
+            ProposedKind::SkillChange => {
+                format!("{} proposes a change to the skill {}", self.bot, self.name)
+            }
+            ProposedKind::Brief => format!("{} proposes the brief {}", self.bot, self.name),
+            ProposedKind::Term => format!(
+                "{} proposes the glossary term `{}`{}",
+                self.bot,
+                self.name,
+                avoiding(self.avoid)
+            ),
+            ProposedKind::Decision => {
+                format!("{} proposes the decision {}", self.bot, self.name)
+            }
+        }
+    }
+}
+
+/// The words a term avoids, as its title says them: ``, avoiding
+/// `purchase`, `buy` ``; nothing for none.
+fn avoiding(words: &[String]) -> String {
+    if words.is_empty() {
+        return String::new();
+    }
+    let quoted: Vec<String> = words.iter().map(|w| format!("`{w}`")).collect();
+    format!(", avoiding {}", quoted.join(", "))
+}
+
+impl<'a> From<&'a SkillChangeAsk> for Proposed<'a> {
+    fn from(s: &'a SkillChangeAsk) -> Self {
+        Self {
+            kind: ProposedKind::SkillChange,
+            bot: &s.bot,
+            name: &s.skill,
+            avoid: &[],
+            file: &s.file,
+            reason: &s.reason,
+            tainted: s.tainted,
+            diff: &s.diff,
+            more: s.more,
+            stale: s.stale,
+        }
+    }
+}
+
+impl<'a> From<&'a BriefAsk> for Proposed<'a> {
+    fn from(b: &'a BriefAsk) -> Self {
+        Self {
+            kind: ProposedKind::Brief,
+            bot: &b.bot,
+            name: &b.name,
+            avoid: &[],
+            file: &b.file,
+            reason: &b.reason,
+            tainted: b.tainted,
+            diff: &b.diff,
+            more: b.more,
+            stale: b.stale,
+        }
+    }
+}
+
+impl<'a> From<&'a TermAsk> for Proposed<'a> {
+    fn from(t: &'a TermAsk) -> Self {
+        Self {
+            kind: ProposedKind::Term,
+            bot: &t.bot,
+            name: &t.term,
+            avoid: &t.avoid,
+            file: &t.file,
+            reason: &t.reason,
+            tainted: t.tainted,
+            diff: &t.diff,
+            more: t.more,
+            stale: t.stale,
+        }
+    }
+}
+
+impl<'a> From<&'a DecisionAsk> for Proposed<'a> {
+    fn from(d: &'a DecisionAsk) -> Self {
+        Self {
+            kind: ProposedKind::Decision,
+            bot: &d.bot,
+            name: &d.name,
+            avoid: &[],
+            file: &d.file,
+            reason: &d.reason,
+            tainted: d.tainted,
+            diff: &d.diff,
+            more: d.more,
+            stale: d.stale,
+        }
+    }
 }
 
 /// `! ` for what a run wrote after reading untrusted content (spec §16.1).
@@ -153,11 +330,15 @@ impl Answer {
 ///   or always for the team, which keep a rule and are refused when no
 ///   rule can keep it; deny; and, for a command, editing it first.
 /// - Any other ask: yes (`once`) and no (`deny`), each in its own words; a
-///   skill change's text can be edited first.
+///   skill change's, a brief's, a term's meaning or a decision's text can
+///   be edited first.
 pub fn answers(ask: &Ask) -> Vec<Answer> {
     let yes_no = |yes: Cow<'static, str>, no: &'static str| {
         let mut answers = vec![Answer::new(&['y', '1'], Act::Answer(GrantScope::Once), yes)];
-        if matches!(ask, Ask::SkillChange(_)) {
+        if matches!(
+            ask,
+            Ask::SkillChange(_) | Ask::Brief(_) | Ask::Term(_) | Ask::Decision(_)
+        ) {
             answers.push(Answer::new(&['e'], Act::Edit, "edit it first"));
         }
         answers.push(Answer::new(&['n'], Act::Answer(GrantScope::Deny), no));
@@ -171,8 +352,13 @@ pub fn answers(ask: &Ask) -> Vec<Answer> {
         ),
         Ask::Mention(_) => yes_no("seen".into(), "dismiss it"),
         Ask::RunStart(_) => yes_no("start it".into(), "start nothing"),
-        Ask::Proposal(_) | Ask::SkillChange(_) => yes_no("accept it".into(), "reject it"),
+        Ask::Proposal(_)
+        | Ask::SkillChange(_)
+        | Ask::Brief(_)
+        | Ask::Term(_)
+        | Ask::Decision(_) => yes_no("accept it".into(), "reject it"),
         Ask::McpTools(_) => yes_no("offer them to bots".into(), "leave them out"),
+        Ask::Gate(_) => yes_no("pass it".into(), "stop it there"),
         Ask::Trust(t) => {
             let (_, yes, no) = trust_words(t);
             yes_no(yes.into(), no)
@@ -281,9 +467,94 @@ mod tests {
                 reason: None,
                 keep: Keep::Rules(vec!["board.create_card".into()]),
             }),
+            written: None,
             answer: None,
             created_at_ms: 0,
         }
+    }
+
+    #[test]
+    fn a_gate_is_said_in_forges_words_and_answered_yes_or_no() {
+        let mut gate = forge_proto::GateAsk {
+            workflow: "feature".into(),
+            run: 3,
+            step: "approve-mock".into(),
+            attempt: 1,
+            card: Some(61),
+            commit: Some("1a2b3c4d5e6f".into()),
+        };
+        let shown = |g: &forge_proto::GateAsk| ApprovalInfo {
+            run: None,
+            requested_by: "forge".into(),
+            ask: Ask::Gate(g.clone()),
+            ..asked(AskTarget::Comment {
+                card: 1,
+                text: String::new(),
+            })
+        };
+        assert_eq!(
+            what(&shown(&gate)),
+            "workflow `feature` #3 waits for your OK at `approve-mock`, on card #61, its branch at 1a2b3c4"
+        );
+        (gate.card, gate.commit) = (None, None);
+        assert_eq!(
+            what(&shown(&gate)),
+            "workflow `feature` #3 waits for your OK at `approve-mock`"
+        );
+        let said: Vec<(String, Act)> = answers(&Ask::Gate(gate))
+            .into_iter()
+            .map(|a| (a.label.to_string(), a.act))
+            .collect();
+        assert_eq!(
+            said,
+            [
+                ("pass it".to_string(), Act::Answer(GrantScope::Once)),
+                ("stop it there".to_string(), Act::Answer(GrantScope::Deny)),
+            ],
+            "one OK, kept by no rule"
+        );
+    }
+
+    /// A brief says its name and file, marked when its run read content
+    /// from outside, and is accepted, edited first or rejected.
+    #[test]
+    fn a_brief_is_said_by_its_file_and_may_be_edited_first() {
+        let mut brief = forge_proto::BriefAsk {
+            bot: "lead".into(),
+            name: "csv-export".into(),
+            file: "knowledge/briefs/csv-export.md".into(),
+            reason: "you asked".into(),
+            tainted: false,
+            diff: Vec::new(),
+            more: 0,
+            stale: false,
+        };
+        let shown = |b: &forge_proto::BriefAsk| ApprovalInfo {
+            requested_by: "lead".into(),
+            ask: Ask::Brief(b.clone()),
+            ..asked(AskTarget::Comment {
+                card: 1,
+                text: String::new(),
+            })
+        };
+        assert_eq!(
+            what(&shown(&brief)),
+            "proposes the brief csv-export (knowledge/briefs/csv-export.md)"
+        );
+        brief.tainted = true;
+        assert!(what(&shown(&brief)).starts_with("! proposes the brief"));
+        let said: Vec<(String, Act)> = answers(&Ask::Brief(brief))
+            .into_iter()
+            .map(|a| (a.label.to_string(), a.act))
+            .collect();
+        assert_eq!(
+            said,
+            [
+                ("accept it".to_string(), Act::Answer(GrantScope::Once)),
+                ("edit it first".to_string(), Act::Edit),
+                ("reject it".to_string(), Act::Answer(GrantScope::Deny)),
+            ]
+        );
     }
 
     #[test]
@@ -294,8 +565,24 @@ mod tests {
             description: String::new(),
             labels: Vec::new(),
             priority: None,
+            ready: None,
         });
         assert_eq!(what(&card), "create the card \"Flaky test\"");
+        let ready = asked(AskTarget::Card {
+            project: Some("shop".into()),
+            title: "Export CSV".into(),
+            description: String::new(),
+            labels: Vec::new(),
+            priority: None,
+            ready: Some(forge_proto::ReadyAsk {
+                assignee: "developer".into(),
+                starts: "workflow \u{1b}[2Jfeature".into(),
+            }),
+        });
+        assert_eq!(
+            what(&ready),
+            "create the card \"Export CSV\" in Ready for developer, which starts workflow feature"
+        );
         let comment = asked(AskTarget::Comment {
             card: 4,
             text: "Fixed".into(),

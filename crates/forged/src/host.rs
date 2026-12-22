@@ -92,19 +92,24 @@ impl FactoryHost {
         Ok(host)
     }
 
-    /// Bring runs back after a start: interrupted ones wait for you,
-    /// suspended and queued ones continue by themselves (spec §7.4).
+    /// Bring runs back after a start: interrupted ones wait for you, unless
+    /// they were automated and only reading; suspended and queued ones
+    /// continue by themselves (spec §7.4).
     pub async fn resume_after_start(self: &Arc<Self>, daemon: &Arc<Daemon>) {
         let ids = Arc::clone(&daemon.ids);
         let recovered = self
             .write(daemon.now_ms(), move |tx| {
                 let runs = forge_store::runs::recover_after_crash(tx)?;
                 for run in &runs {
+                    let n = run.number;
+                    let next = if run.status == RunStatus::Queued {
+                        "It only read, so it goes on by itself.".to_string()
+                    } else {
+                        format!("Press r to resume it (or `forge run resume {n}`).")
+                    };
                     let text = format!(
-                        "run #{n} ({bot}) was interrupted when forged stopped. \
-                         Press r to resume it (or `forge run resume {n}`).",
-                        n = run.number,
-                        bot = run.bot,
+                        "run #{n} ({}) was interrupted when forged stopped. {next}",
+                        run.bot
                     );
                     let id = ids.new_uuid().to_string();
                     post_notice(tx, &id, &run.channel, &text, Some(&run.id))?;
@@ -197,10 +202,14 @@ impl FactoryHost {
         let bots = factory.bots.len();
         let stored = self
             .write(daemon.now_ms(), move |tx| {
+                // A new load's `factory.loaded` announces the channels it
+                // makes too: each one's `channel.created` says so.
+                let new = snapshots::put(tx, &snap, &body)?;
+                let loaded = new.then_some(snap.as_str());
                 for (name, source) in &names {
-                    channels::ensure(tx, name, source)?;
+                    channels::ensure_in(tx, name, source, loaded)?;
                 }
-                if snapshots::put(tx, &snap, &body)? {
+                if new {
                     let data = json!({ "snapshot": snap, "bots": bots, "channels": names.len() });
                     tx.event("factory.loaded", "factory", data)?;
                 }

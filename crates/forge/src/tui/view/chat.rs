@@ -1,37 +1,46 @@
 //! The chat screen (spec §17.2, mockups `Main` and `QaChat`): the sidebar,
 //! then the open channel: what it is, its messages with what bots did and
-//! are writing, an ask in place, and the composer.
+//! are writing, an ask in place, and the composer. With the chat's details
+//! off (spec §17.1) a message's run number and its calls fold away, and a
+//! `!` command's long output folds to its end.
 
-use super::Theme;
-use super::ask::{Room, card};
-use super::avatar;
-use super::chrome::{branch, hrule, vrule};
-use super::rows::{Row, paint, window};
+mod compose;
+mod confirm;
+mod flow;
+mod laid;
+mod message;
+mod shell;
+mod steps;
+
+use super::ask::{Room, Start, card_in_chat};
+use super::chrome::{branch, hrule};
+use super::field::{At, Shown};
+use super::first_launch;
+use super::install;
+use super::rows::{Row, paint_targets};
 use super::sidebar::sidebar;
-use super::text::{clock, tail, tail_cut, wrap};
-use crate::replies::Stream;
-use crate::tui::app::{App, Author, ComposerMode, Entry, Focus};
-use crate::tui::cards;
+use super::text::{tail_cut, wrap};
+use super::words::{HANG, link};
+use super::{MARGIN, Theme};
+use crate::tui::app::App;
+use crate::tui::mentions::{Stands, mention};
+use crate::tui::messages::{Place, Spot};
 use crate::tui::panes::sidebar_width;
+use crate::tui::spots::{Pane, Target};
+use flow::Flow;
+pub(in crate::tui) use flow::Scrolled;
 use forge::columns::wide;
-use forge::text::{clean, one_line};
-use forge_proto::StepStatus;
+use forge::text::clean;
+pub(in crate::tui) use laid::Laid;
+use message::message_rows;
+pub(super) use message::written;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 
-/// Blank columns left and right of the channel.
-const MARGIN: u16 = 3;
-/// The columns a mark hangs in, left of the text: a bot's spark before its
-/// name, as `#` before a channel's and `›` before what you write. Every
-/// line of text starts on the one edge after it.
-const HANG: u16 = 2;
 /// The widest a line of a message gets, so it reads in one sweep on a wide
 /// terminal.
-const MEASURE: u16 = 100;
-/// The column of what a tool did, after the tool's verb.
-const VERB: usize = 9;
+pub(super) const MEASURE: u16 = 100;
 
 /// The sidebar, the divider and the open channel, side by side in `area`.
 pub(super) fn panes(app: &App, area: Rect) -> [Rect; 3] {
@@ -44,53 +53,114 @@ pub(super) fn panes(app: &App, area: Rect) -> [Rect; 3] {
     .areas(area)
 }
 
-/// The card named by the link drawn at `column`, `row` of a chat screen
-/// whose body is `area`, if one is: what a click there opens.
-pub(in crate::tui) fn card_at(app: &App, area: Rect, column: u16, row: u16) -> Option<u64> {
-    // The list above the composer covers the messages while it shows.
-    if app.completion().is_some() {
-        return None;
-    }
-    // Where things are doesn't depend on their colours.
+/// The open channel's rows in a chat screen whose body is `area`, and how
+/// many of them show.
+fn flow_in(app: &App, area: Rect) -> (Flow, usize) {
     let t = Theme::plain();
     let [_, _, main] = panes(app, area);
     let parts = Parts::of(app, &t, main);
-    let messages = parts.messages;
-    if !messages.contains(ratatui::layout::Position::new(column, row)) {
-        return None;
-    }
-    let rows = message_rows(app, &t, parts.body.width);
-    let shown = window(&rows, usize::from(messages.height), app.scroll);
-    let line = &shown.get(usize::from(row - messages.y))?.line;
-    let mut left = usize::from(column - messages.x);
-    for span in &line.spans {
-        let width = wide(&span.content);
-        if left < width {
-            let number = span.content.strip_prefix('#')?.parse().ok()?;
-            return (span.style == link(&t)).then_some(number);
-        }
-        left -= width;
-    }
-    None
+    let flow = message_rows(app, &t, parts.body.width);
+    (flow, usize::from(parts.messages.height))
 }
 
-/// How a card's number is drawn where it can be opened.
-fn link(t: &Theme) -> Style {
-    t.accent.add_modifier(Modifier::UNDERLINED)
+/// Where scrolling `by` rows ends up in a chat screen whose body is `area`.
+pub(in crate::tui) fn scrolled(app: &App, area: Rect, by: isize) -> Scrolled {
+    let (flow, height) = flow_in(app, area);
+    flow.scrolled(app.chat_place(), height, by)
+}
+
+/// The chat's place now, by the message on top even at the newest, so that
+/// it stays there while more comes.
+pub(in crate::tui) fn held(app: &App, area: Rect) -> Place {
+    let (flow, height) = flow_in(app, area);
+    flow.held(app.chat_place(), height)
+}
+
+/// The place with `spot`'s message at the top of the chat, or the place now
+/// if it isn't in it.
+pub(in crate::tui) fn place_of(app: &App, area: Rect, spot: &Spot) -> Place {
+    let (flow, height) = flow_in(app, area);
+    let place = flow.place_at(spot, height);
+    place.unwrap_or_else(|| app.place.clone())
+}
+
+/// The place with the first row of what's loaded at the top of the chat.
+pub(in crate::tui) fn first_place(app: &App, area: Rect) -> Place {
+    let (flow, height) = flow_in(app, area);
+    flow.first(height)
+}
+
+/// Whether the chat has more rows than it shows.
+pub(in crate::tui) fn scrolls(app: &App, area: Rect) -> bool {
+    let (flow, height) = flow_in(app, area);
+    flow.scrolls(height)
+}
+
+/// Whether the first row of message `id` is in view in a chat screen whose
+/// body is `area`.
+pub(in crate::tui) fn message_starts_in_view(app: &App, area: Rect, id: &str) -> bool {
+    let [_, _, main] = panes(app, area);
+    start_of(app, &Theme::plain(), main, id) == Start::InView
+}
+
+/// Where the first row of message `id` is in the open channel in `main`.
+/// It's decided with the longer of its card's two notes. The shorter one
+/// only makes the messages' pane taller, so what's in view stays in view.
+fn start_of(app: &App, t: &Theme, main: Rect, id: &str) -> Start {
+    let log = app.logs.get(&app.current);
+    let Some(spot) = log.and_then(|log| log.spot_of(id)) else {
+        return Start::OutOfView;
+    };
+    let parts = Parts::with_note(app, t, main, Start::OutOfView);
+    let flow = message_rows(app, t, parts.body.width);
+    let height = usize::from(parts.messages.height);
+    if flow.starts_in_view(&spot, app.chat_place(), height) {
+        Start::InView
+    } else {
+        Start::OutOfView
+    }
+}
+
+/// The chat's place without blank rows above its first one, if it has any.
+pub(in crate::tui) fn without_blanks(app: &App, area: Rect) -> Option<Place> {
+    let (flow, height) = flow_in(app, area);
+    flow.without_blanks(app.chat_place(), height)
+}
+
+/// `/install`'s form in a chat screen whose body is `area`: all its rows,
+/// and how many there's room for.
+pub(in crate::tui) fn install_window(app: &App, area: Rect) -> (usize, usize) {
+    let Some(form) = app.install_form() else {
+        return (0, 0);
+    };
+    let t = Theme::plain();
+    let [_, _, main] = panes(app, area);
+    let parts = Parts::of(app, &t, main);
+    (install::count(form, parts.body.width), parts.room)
+}
+
+/// The columns your text has in the composer of a chat screen whose body
+/// is `area`.
+pub(in crate::tui) fn composer_width(app: &App, area: Rect) -> usize {
+    let [_, _, main] = panes(app, area);
+    compose::columns(inside(main).width)
+}
+
+/// The channel between its margins.
+fn inside(main: Rect) -> Rect {
+    Rect {
+        x: main.x + MARGIN.min(main.width),
+        width: main.width.saturating_sub(MARGIN * 2),
+        ..main
+    }
 }
 
 pub(super) fn chat(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     let [side, rule, main] = panes(app, area);
     if side.width > 0 {
-        sidebar(frame, app, t, side);
-        // The divider is lit while you hold it.
-        let held = Theme {
-            rule: t.accent,
-            ..*t
-        };
-        vrule(frame, if app.panes.dragging { &held } else { t }, rule);
+        sidebar(frame, app, t, [side, rule]);
     }
-    let over = channel(frame, app, t, main);
+    let Channel { over, more_below } = channel(frame, app, t, main);
     // The rule above the composer runs from the sidebar's to the edge.
     let across = Rect {
         x: rule.x,
@@ -102,11 +172,34 @@ pub(super) fn chat(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     } else {
         hrule(frame, t, across);
     }
+    // Held still to select text in, the chat goes on after by itself.
+    if more_below && !app.chat_is_held() {
+        newer(frame, app, t, over);
+    }
+}
+
+/// On the rule above the composer, that there's more below what you read,
+/// and the key that goes there.
+fn newer(frame: &mut Frame<'_>, app: &App, t: &Theme, over: Rect) {
+    let key = if app.end_is_newest() { "end" } else { "pgdn" };
+    let words = Line::from(vec![
+        Span::styled(" ↓ newer messages ", t.accent),
+        Span::styled(format!("{key} "), t.muted),
+    ]);
+    let width = u16::try_from(words.width()).unwrap_or(u16::MAX);
+    let at = Rect {
+        x: over.right().saturating_sub(MARGIN + width).max(over.x),
+        width,
+        height: 1,
+        ..over
+    }
+    .intersection(over);
+    frame.render_widget(words, at);
+    app.spots.note(at, Target::Newest);
 }
 
 /// Where each part of the open channel goes, and the parts whose height
-/// decides it. The view draws from it and a click is read against it, so
-/// what you click is what is drawn there.
+/// decides it.
 struct Parts {
     /// The channel between its margins; the text's own columns in it.
     inner: Rect,
@@ -121,10 +214,26 @@ struct Parts {
     composer: Rect,
     purpose: Vec<Row>,
     asked: Vec<Row>,
+    /// Where the cursor is in it, while you write there.
+    cursor: Option<At>,
+    /// Whether there's room for blank rows around the parts.
+    blanks: Room,
+    /// The rows a card or a form may take.
+    room: usize,
 }
 
 impl Parts {
     fn of(app: &App, t: &Theme, main: Rect) -> Self {
+        let start = match app.card().and_then(mention) {
+            Some((_, Stands::Message(id))) => start_of(app, t, main, id),
+            _ => Start::OutOfView,
+        };
+        Self::with_note(app, t, main, start)
+    }
+
+    /// The parts, with a mention's card saying what fits a message that
+    /// starts at `start`.
+    fn with_note(app: &App, t: &Theme, main: Rect, start: Start) -> Self {
         // Blank lines around the parts where the terminal is tall enough.
         let room = if main.height >= super::ROOMY {
             Room::Roomy
@@ -132,11 +241,7 @@ impl Parts {
             Room::Tight
         };
         let pad = u16::from(room == Room::Roomy);
-        let inner = Rect {
-            x: main.x + MARGIN.min(main.width),
-            width: main.width.saturating_sub(MARGIN * 2),
-            ..main
-        };
+        let inner = inside(main);
         let hang = HANG.min(inner.width);
         let body = Rect {
             x: inner.x + hang,
@@ -146,59 +251,101 @@ impl Parts {
         let confirm = u16::from(app.composer.runs().is_some());
         let purpose = purpose_of(app, t, usize::from(inner.width));
         let purpose_height = u16::try_from(purpose.len()).unwrap_or(0);
-        let fixed = 2 + pad + purpose_height + confirm + 1 + pad + 1 + pad;
+        let writing = compose::height(app, inner.width, main.height, room);
+        let fixed = 2 + pad + purpose_height + confirm + 1 + writing;
         let most = usize::from(inner.height.saturating_sub(fixed));
-        let asked = app
-            .card()
-            .map(|a| card(app, a, t, body.width, room, most))
-            .unwrap_or_default();
-        // The card is never cut short for messages: they give way.
+        let Shown {
+            rows: asked,
+            cursor,
+        } = match (app.install_form(), app.launch_form()) {
+            (Some(form), _) => install::window(form, body.width, most, t).into(),
+            (None, Some(form)) => first_launch::window(form, body.width, most, t),
+            (None, None) => app
+                .card()
+                .map(|a| card_in_chat(app, a, t, inner.width, room, most, start))
+                .unwrap_or_default()
+                .into(),
+        };
+        // The card is never cut short for messages: they give way, and so
+        // do the blank rows above and below it. Without one, a blank row
+        // keeps the newest message off the composer's rule.
         let card_height = u16::try_from(asked.len()).unwrap_or(u16::MAX);
+        let spare = match card_height {
+            0 => 0,
+            _ => u16::try_from(most - asked.len().min(most)).unwrap_or(u16::MAX),
+        };
+        let above = spare.min(1);
+        let below = if card_height == 0 {
+            pad
+        } else {
+            pad.min(spare - above)
+        };
+        // A form's text stands on the messages' edge; an ask's does inside
+        // its panel.
+        let form = app.install_form().is_some() || app.launch_form().is_some();
+        let column = if form { body } else { inner };
         let [
             title,
             purpose_area,
             _,
             messages,
+            _,
             card_area,
             _,
             confirm_area,
             over,
-            _,
             composer,
-            _,
         ] = Layout::vertical([
             Constraint::Length(1 + pad),
             Constraint::Length(purpose_height),
             Constraint::Length(1),
             Constraint::Min(0),
+            Constraint::Length(above),
             Constraint::Length(card_height),
-            Constraint::Length(u16::from(card_height > 0) * pad),
+            Constraint::Length(below),
             Constraint::Length(confirm),
             Constraint::Length(1),
-            Constraint::Length(pad),
-            Constraint::Length(1),
-            Constraint::Length(pad),
+            Constraint::Length(writing),
         ])
         .areas(inner);
+        // With nothing said yet, a form starts where the messages would.
+        let first = app.launch_form().is_some() && app.entries().is_empty();
+        let top = if first { messages.y } else { card_area.y };
         Self {
             inner,
             body,
             title,
             purpose_area,
             messages,
-            card_area,
+            card_area: Rect {
+                x: column.x,
+                y: top,
+                width: column.width,
+                ..card_area
+            },
             confirm_area,
             over,
             composer,
             purpose,
             asked,
+            cursor,
+            blanks: room,
+            room: most,
         }
     }
 }
 
-/// The open channel in `main`; returns the line of the rule above the
-/// composer, for the caller to draw across.
-fn channel(frame: &mut Frame<'_>, app: &App, t: &Theme, main: Rect) -> Rect {
+/// The open channel as it was drawn.
+struct Channel {
+    /// The line of the rule above the composer, for the caller to draw
+    /// across.
+    over: Rect,
+    /// Whether there are messages below those that show.
+    more_below: bool,
+}
+
+/// The open channel in `main`.
+fn channel(frame: &mut Frame<'_>, app: &App, t: &Theme, main: Rect) -> Channel {
     let Parts {
         inner,
         body,
@@ -211,58 +358,83 @@ fn channel(frame: &mut Frame<'_>, app: &App, t: &Theme, main: Rect) -> Rect {
         composer,
         purpose,
         asked,
+        cursor,
+        blanks,
+        ..
     } = Parts::of(app, t, main);
-    let in_body = |area: Rect| Rect {
-        x: body.x,
-        width: body.width,
-        ..area
-    };
-
     let title_line = Rect {
         y: title.bottom().saturating_sub(1),
         height: 1,
         ..title
     };
     frame.render_widget(title_of(app, t, usize::from(inner.width)), title_line);
-    paint(frame, purpose_area, &purpose);
-    let rows = message_rows(app, t, body.width);
-    let shown = window(&rows, usize::from(messages.height), app.scroll);
-    paint(frame, messages, shown);
-    paint(frame, in_body(card_area), &asked);
+    app.spots.pane(main, Pane::Text);
+    paint_targets(frame, &app.spots, purpose_area, &purpose);
+    let flow = message_rows(app, t, body.width);
+    let (part, shown) = flow.shown(app.chat_place(), messages);
+    paint_targets(frame, &app.spots, part, shown);
+    note_links(app, t, part, shown);
+    paint_targets(frame, &app.spots, card_area, &asked);
+    note_links(app, t, card_area, &asked);
+    if let Some(at) = cursor {
+        at.put(frame, card_area);
+    }
     if let Some(list) = app.completion() {
-        // The panel reaches two columns past the text on each side, so
-        // what it lists stands on the messages' own edges.
+        // As wide as the composer it completes, on the same text edge.
         let over_chat = Rect {
-            x: messages.x.saturating_sub(2),
-            width: (messages.width + 4).min(main.right() - messages.x.saturating_sub(2)),
-            height: messages.height + card_area.height,
+            height: card_area.bottom() - messages.y,
             ..messages
         };
         super::palette::palette(frame, app, &list, t, over_chat);
     }
-    if let Some(line) = confirm_line(app, t) {
-        frame.render_widget(line, in_body(confirm_area));
+    let confirm_area = Rect {
+        x: body.x,
+        width: body.width,
+        ..confirm_area
+    };
+    if let Some(line) = confirm::line(app, t, usize::from(confirm_area.width)) {
+        frame.render_widget(line, confirm_area);
     }
-    compose(frame, app, t, composer);
-    over
+    compose::compose(frame, app, t, composer, blanks);
+    Channel {
+        over,
+        more_below: flow.more_below(app.chat_place(), usize::from(messages.height)),
+    }
 }
 
-/// What the open channel is: its name, how to ask its bots (only the
-/// ones you @mention answer, spec §6.2) and which bots are in it, or
-/// what the bot does.
+/// Note where the links to cards are in the rows `shown` in `area`: a click
+/// on one opens its card.
+pub(super) fn note_links(app: &App, t: &Theme, area: Rect, shown: &[Row]) {
+    for (y, row) in (area.y..area.bottom()).zip(shown) {
+        let mut x = area.x;
+        for span in &row.line.spans {
+            let width = u16::try_from(span.width()).unwrap_or(u16::MAX);
+            let card = span.content.strip_prefix('#').map(str::parse);
+            if let Some(Ok(card)) = card
+                && span.style == link(t)
+            {
+                app.spots
+                    .note(Rect::new(x, y, width, 1), Target::Link(card));
+            }
+            x = x.saturating_add(width);
+        }
+    }
+}
+
+/// What the open channel is: its name and which bots are in it, or what
+/// the bot does. How to ask one is the composer's to say.
 fn title_of(app: &App, t: &Theme, width: usize) -> Line<'static> {
     let (name, about) = if let Some(id) = app.current.strip_prefix('@') {
         let bot = app.bots.iter().find(|b| b.id == id);
         let about = bot.map(|b| clean(&b.description)).unwrap_or_default();
         (id.to_string(), about)
     } else {
-        let mut about = vec!["@ a bot to ask it, @all for every bot".to_string()];
-        match app.about.get(&app.current).map(|c| c.members.as_slice()) {
-            Some([]) => about.push("every bot is in it".into()),
-            Some(bots) => about.push(format!("with {}", clean(&bots.join(", ")))),
-            None => {}
-        }
-        (format!("# {}", app.current), about.join(" · "))
+        let about = match app.about.get(&app.current).map(|c| c.members.as_slice()) {
+            Some([]) => "every bot is in it".to_string(),
+            Some(bots) => format!("with {}", clean(&bots.join(", "))),
+            None => String::new(),
+        };
+        (format!("# {}", app.current), about)
     };
     let name = tail_cut(&name, width);
     let room = width.saturating_sub(wide(&name) + 3);
@@ -301,277 +473,12 @@ fn purpose_of(app: &App, t: &Theme, width: usize) -> Vec<Row> {
         .collect()
 }
 
-/// The runs a message with @mentions would start, to confirm.
-fn confirm_line(app: &App, t: &Theme) -> Option<Line<'static>> {
-    let who: Vec<String> = app
-        .composer
-        .runs()?
-        .iter()
-        .map(|r| match &r.model {
-            Some(model) => format!("{} ({model})", r.bot),
-            None => r.bot.clone(),
-        })
-        .collect();
-    Some(Line::from(vec![
-        Span::styled("starts ", t.muted),
-        Span::styled(who.join(", "), t.accent),
-        Span::styled(" · ", t.muted),
-        Span::styled("⏎", t.strong),
-        Span::styled(" start · ", t.muted),
-        Span::styled("esc", t.strong),
-        Span::styled(" edit", t.muted),
-    ]))
-}
-
-/// The composer: what you're writing, or what you could write.
-fn compose(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
-    let typing = app.focus == Focus::Typing;
-    let room = usize::from(area.width).saturating_sub(3);
-    let typed = tail(&one_line(app.composer.text()), room);
-    let shown = if !app.composer.is_empty() {
-        Span::styled(typed.clone(), t.text)
-    } else if let Some(ask) = app.card() {
-        let whose = clean(&ask.requested_by);
-        let text = format!("Answer {whose}'s request above · esc to answer later");
-        Span::styled(tail_cut(&text, room), t.muted)
-    } else {
-        let text = "Ask for something · @ a bot · / commands · ! shell";
-        Span::styled(tail_cut(text, room), t.muted)
-    };
-    let prompt = Span::styled("› ", if typing { t.accent } else { t.muted });
-    frame.render_widget(Line::from(vec![prompt, shown]), area);
-    let writing = typing && (app.card().is_none() || app.composer_mode() != ComposerMode::Empty);
-    if writing {
-        let x = area.x + 2 + u16::try_from(wide(&typed)).unwrap_or(u16::MAX);
-        frame.set_cursor_position((x.min(area.right().saturating_sub(1)), area.y));
-    }
-}
-
-/// Every message of the open channel as rows of text `width` wide, after
-/// the columns marks hang in.
-fn message_rows(app: &App, t: &Theme, width: u16) -> Vec<Row> {
-    let entries = app.entries();
-    if entries.is_empty() && app.streams_here().next().is_none() {
-        let empty = "Nothing here yet. Write a message; @bot asks a bot.";
-        return wrap(empty, usize::from(width).max(10))
-            .into_iter()
-            .map(|line| Row::text(HANG, line, t.muted))
-            .collect();
-    }
-    let page = Page {
-        app,
-        t,
-        width: usize::from(width).max(10),
-    };
-    let mut rows = Vec::new();
-    // Notices are one line each and stand together; messages stand apart.
-    let mut after_notice = false;
-    for (i, e) in entries.iter().enumerate() {
-        let notice = matches!(e.kind, Author::Forge | Author::Local);
-        let block = match e.kind {
-            Author::Forge | Author::Local => page.notice(i, e),
-            Author::You => page.yours(e),
-            Author::Shell => page.shell(e),
-            Author::Bot => page.reply(i, e),
-        };
-        if block.is_empty() {
-            continue;
-        }
-        let together = notice && after_notice;
-        if !rows.is_empty() && !together {
-            rows.push(Row::blank());
-        }
-        after_notice = notice;
-        rows.extend(block);
-    }
-    for s in app.streams_here() {
-        if !rows.is_empty() {
-            rows.push(Row::blank());
-        }
-        rows.extend(page.stream(s));
-    }
-    rows
-}
-
-/// What the messages are laid out on.
-struct Page<'a> {
-    app: &'a App,
-    t: &'a Theme,
-    /// Columns for text, right of the marks.
-    width: usize,
-}
-
-impl Page<'_> {
-    /// What a message says, each card it names that the board has drawn
-    /// as a link (spec §6.2).
-    fn body(&self, text: &str, rows: &mut Vec<Row>) {
-        // Cards are named by the message as written: where the wrap cuts
-        // a long word or parts `run` from its number, no card appears.
-        let named = cards::named(text);
-        let mut at = 0;
-        for line in wrap(text, self.width) {
-            // A line is a stretch of the message, after the space or
-            // line end the wrap dropped.
-            let start = text[at..]
-                .find(line.as_str())
-                .map_or(at, |found| at + found);
-            at = start + line.len();
-            let mut spans = Vec::new();
-            let mut done = 0;
-            for (range, number) in &named {
-                let inside = start <= range.start && range.end <= at;
-                if !inside || self.app.board.card(*number).is_none() {
-                    continue;
-                }
-                let (from, to) = (range.start - start, range.end - start);
-                spans.push(Span::styled(line[done..from].to_string(), self.t.text));
-                spans.push(Span::styled(line[from..to].to_string(), link(self.t)));
-                done = to;
-            }
-            spans.push(Span::styled(line[done..].to_string(), self.t.text));
-            rows.push(Row::new(HANG, spans));
-        }
-    }
-
-    /// Forge's own notice: one compact muted line (mockup `Main`).
-    fn notice(&self, index: usize, e: &Entry) -> Vec<Row> {
-        let Some(text) = self.app.notice(index) else {
-            return Vec::new();
-        };
-        let line = format!("forge {} · {text}", clock(e.ts_ms));
-        wrap(&line, self.width)
-            .into_iter()
-            .map(|l| Row::text(HANG, l, self.t.muted))
-            .collect()
-    }
-
-    /// Your message: `you` in the accent and nothing beside it, on the
-    /// edge bots' names are on.
-    fn yours(&self, e: &Entry) -> Vec<Row> {
-        let mut head = vec![
-            Span::styled("you", self.t.accent.add_modifier(Modifier::BOLD)),
-            Span::styled(format!(" {}", clock(e.ts_ms)), self.t.muted),
-        ];
-        if e.hidden {
-            head.push(Span::styled(
-                " · hidden from bots · /share shows it",
-                self.t.muted,
-            ));
-        }
-        let mut rows = vec![Row::new(HANG, head)];
-        self.body(&e.text, &mut rows);
-        rows
-    }
-
-    /// A command you ran with `!` (spec §6.5): the command and what it
-    /// printed in a block, then how it ended and who can see it.
-    fn shell(&self, e: &Entry) -> Vec<Row> {
-        let t = self.t;
-        let head = vec![
-            Span::styled("you", t.accent.add_modifier(Modifier::BOLD)),
-            Span::styled(format!(" {} · ! shell", clock(e.ts_ms)), t.muted),
-        ];
-        let mut rows = vec![Row::new(HANG, head)];
-        let (output, ending) = match e.text.rsplit_once('\n') {
-            Some((output, last)) if last.starts_with('[') && last.ends_with(']') => {
-                (output, last.trim_matches(['[', ']']))
-            }
-            _ => (e.text.as_str(), ""),
-        };
-        let block = u16::try_from(self.width).unwrap_or(u16::MAX);
-        for line in wrap(output, self.width.saturating_sub(4)) {
-            let style = if line.starts_with("$ ") {
-                t.strong
-            } else {
-                t.text
-            };
-            rows.push(Row::text(HANG + 2, line, style).fill(HANG, block, t.panel));
-        }
-        let mut foot = vec![ending.replace("exit code", "exit")];
-        if e.hidden {
-            foot.push("hidden from bots · /share shows it".into());
-        }
-        foot.retain(|part| !part.is_empty());
-        if !foot.is_empty() {
-            rows.push(Row::text(HANG, foot.join(" · "), t.muted));
-        }
-        rows
-    }
-
-    /// A bot's message: its spark and its name, when and in which run,
-    /// what it wrote, then what it did with its tools.
-    fn reply(&self, index: usize, e: &Entry) -> Vec<Row> {
-        let t = self.t;
-        let run = e.run_id.as_deref();
-        let mut head = vec![
-            avatar::mark(self.app, t, &e.author),
-            Span::raw(" "),
-            Span::styled(e.author.clone(), self.name(&e.author)),
-            Span::styled(format!(" {}", clock(e.ts_ms)), t.muted),
-        ];
-        if let Some(n) = run.and_then(|id| self.app.run_number(id)) {
-            head.push(Span::styled(format!(" · run #{n}"), t.muted));
-        }
-        let mut rows = vec![Row::new(0, head)];
-        self.body(&e.text, &mut rows);
-        if let Some(run) = run {
-            let (from, until) = span_of(self.app.entries(), index, run);
-            for call in self.app.activity.between(run, from, until) {
-                let room = self.width.saturating_sub(VERB);
-                let mut spans = vec![
-                    Span::styled(format!("{:<VERB$}", call.verb), t.muted),
-                    Span::styled(tail_cut(&call.target, room.saturating_sub(9)), t.text),
-                ];
-                if call.status == StepStatus::Failed {
-                    spans.push(Span::styled(" · failed", t.bad));
-                }
-                rows.push(Row::new(HANG, spans));
-            }
-        }
-        rows
-    }
-
-    /// A reply being written: its bot's spark spins, as in the sidebar.
-    fn stream(&self, s: &Stream) -> Vec<Row> {
-        let head = vec![
-            avatar::mark_writing(self.app, self.t, &s.bot),
-            Span::raw(" "),
-            Span::styled(s.bot.clone(), self.name(&s.bot)),
-            Span::styled("  ● writing", self.t.good),
-            Span::styled(format!(" · run #{}", s.run), self.t.muted),
-        ];
-        let mut rows = vec![Row::new(0, head)];
-        self.body(&format!("{}▍", s.text()), &mut rows);
-        rows
-    }
-
-    /// A bot's name: bold, in the bot's hue.
-    fn name(&self, bot: &str) -> Style {
-        avatar::hue(self.app, self.t, bot).add_modifier(Modifier::BOLD)
-    }
-}
-
-/// The time from a bot's message at `index` to its run's next message
-/// here: what the run did in between belongs under this one. The run's
-/// first message also takes what it did before writing anything.
-fn span_of(entries: &[Entry], index: usize, run: &str) -> (i64, Option<i64>) {
-    let same = |e: &&Entry| e.kind == Author::Bot && e.run_id.as_deref() == Some(run);
-    let first = !entries[..index].iter().any(|e| same(&e));
-    let from = if first {
-        i64::MIN
-    } else {
-        entries[index].ts_ms
-    };
-    let until = entries[index + 1..].iter().find(same).map(|e| e.ts_ms);
-    (from, until)
-}
-
 #[cfg(test)]
 mod tests {
     use crate::tui::app::tests::{delta, message, posted};
     use crate::tui::theme::Theme;
     use crate::tui::view::avatar;
-    use crate::tui::view::tests::{app, buffer, screen};
+    use crate::tui::view::tests::{app, buffer, screen, sidebars_edge};
     use ratatui::buffer::Buffer;
     use ratatui::style::Color;
 
@@ -600,13 +507,13 @@ mod tests {
             &message(4, "all", "forge", "forge", "run #1 ended"),
         ));
         let text = screen(&app, 120, 32);
-        for row in ["│     you ", "│     fix the build", "│     and the docs"] {
-            assert!(text.contains(row), "nothing beside {row:?}:\n{text}");
+        for row in ["│   ▌ you ", "│   ▌ fix the build", "│   ▌ and the docs"] {
+            assert!(text.contains(row), "your bar beside {row:?}:\n{text}");
         }
         assert!(text.contains("│   ✢ developer "), "{text}");
-        assert!(text.contains("│     Done."), "under its name: {text}");
+        assert!(text.contains("│   │ Done."), "under its name: {text}");
         assert!(text.contains("│   ❋ qa "), "each bot its spark: {text}");
-        assert!(text.contains("│     Checked."), "{text}");
+        assert!(text.contains("│   │ Checked."), "{text}");
         assert!(
             text.contains("│     forge "),
             "no mark for a notice: {text}"
@@ -626,10 +533,9 @@ mod tests {
     #[test]
     fn the_reply_being_written_twinkles_and_stored_ones_stay_still() {
         let mut app = app();
-        app.update(posted(
-            1,
-            &message(1, "all", "developer", "bot", "Earlier."),
-        ));
+        let mut earlier = message(1, "all", "developer", "bot", "Earlier.");
+        earlier.run_id = Some("run-0".into());
+        app.update(posted(1, &earlier));
         app.update(delta("On it"));
         assert!(app.animating());
         let first = screen(&app, 120, 32);
@@ -667,7 +573,7 @@ mod tests {
         use crate::tui::app::{Msg, Screen};
         use crate::tui::board::BoardMsg;
         use crate::tui::board::tests::board;
-        use crate::tui::mouse::tests::at;
+        use crate::tui::mouse::tests::{at, click};
         use ratatui::crossterm::event::{MouseButton, MouseEventKind};
         use ratatui::style::Modifier;
 
@@ -708,7 +614,6 @@ mod tests {
             "it starts a line"
         );
         assert!(!painted[wrapped].modifier.contains(Modifier::UNDERLINED));
-        let down = MouseEventKind::Down(MouseButton::Left);
         let misses = [
             cell_of(&painted, "#777"),
             cell_of(&painted, "#58"),
@@ -718,7 +623,7 @@ mod tests {
             (x - 1, y),
         ];
         for (x, y) in misses.into_iter().chain([(x + 3, y), (x, y - 1)]) {
-            assert!(app.mouse(at(down, x, y)).is_empty(), "{x},{y}");
+            assert!(click(&mut app, (x, y).into()).is_empty(), "{x},{y}");
             assert_eq!(app.screen, Screen::Chat, "{x},{y}");
         }
         let right = MouseEventKind::Down(MouseButton::Right);
@@ -726,13 +631,48 @@ mod tests {
             app.mouse(at(right, x, y)).is_empty(),
             "only the left button"
         );
-        assert!(!app.mouse(at(down, x + 2, y)).is_empty());
+        assert!(!click(&mut app, (x + 2, y).into()).is_empty());
         assert_eq!((app.screen, app.board.open), (Screen::Board, Some(61)));
     }
 
-    /// The column the divider between the sidebar and the chat is drawn in.
-    fn divider(text: &str) -> Option<usize> {
-        text.lines().nth(1)?.chars().position(|c| c == '┬')
+    /// An ask's card, however tall it is for its room, is drawn whole, and
+    /// so are the parts around it.
+    #[test]
+    fn a_card_as_tall_as_its_room_loses_no_row() {
+        use super::{Parts, Rect};
+        use crate::tui::keys::asks::tests::{ask, show};
+        let t = Theme::plain();
+        let mut filled = 0;
+        for height in [20, 29, 30, 46] {
+            for lines in 1..60 {
+                let mut app = app();
+                let command = "cargo-test-all ".repeat(lines * 4);
+                show(&mut app, vec![ask(7, "all", &command, &["cargo test"])]);
+                let parts = Parts::of(&app, &t, Rect::new(0, 0, 80, height));
+                let at = format!("{lines} lines in {height} rows");
+                assert!(parts.asked.len() <= parts.room, "{at}");
+                filled += usize::from(parts.asked.len() == parts.room);
+                assert_eq!(
+                    usize::from(parts.card_area.height),
+                    parts.asked.len(),
+                    "{at}"
+                );
+                let pad = u16::from(height >= 30);
+                assert_eq!(parts.title.height, 1 + pad, "{at}");
+                assert_eq!(parts.over.height, 1, "{at}");
+                assert_eq!(parts.composer.height, 1 + 2 * pad, "{at}");
+                assert_eq!(parts.composer.bottom(), height, "{at}");
+                assert_eq!(parts.composer.y, parts.over.bottom(), "{at}");
+                assert_eq!(parts.messages.y, parts.title.bottom() + 1, "{at}");
+                // Only the blank rows around the card give way to it.
+                let spare = u16::try_from(parts.room - parts.asked.len()).unwrap();
+                let above = spare.min(1);
+                assert_eq!(parts.card_area.y, parts.messages.bottom() + above, "{at}");
+                let below = parts.over.y - parts.card_area.bottom();
+                assert_eq!(below, pad.min(spare - above), "{at}");
+            }
+        }
+        assert!(filled > 0, "no card was as tall as its room");
     }
 
     #[test]
@@ -744,19 +684,27 @@ mod tests {
             width: 120,
             height: 32,
         });
-        assert_eq!(divider(&screen(&app, 120, 32)), Some(30));
+        assert_eq!(sidebars_edge(&screen(&app, 120, 32)), Some(30));
         app.mouse(at(MouseEventKind::Down(MouseButton::Left), 30, 9));
         app.mouse(at(MouseEventKind::Drag(MouseButton::Left), 41, 9));
         let text = screen(&app, 120, 32);
-        assert_eq!(divider(&text), Some(41), "{text}");
+        assert_eq!(sidebars_edge(&text), Some(41), "{text}");
         let t = Theme::color();
         let held = buffer(&app, &t, 120, 32);
-        assert_eq!(held[(41, 9)].fg, t.accent.fg.unwrap(), "lit while held");
+        assert_eq!(held[(41, 9)].bg, t.accent.fg.unwrap(), "lit while held");
         app.mouse(at(MouseEventKind::Up(MouseButton::Left), 41, 9));
         let let_go = buffer(&app, &t, 120, 32);
-        assert_eq!(let_go[(41, 9)].fg, t.rule.fg.unwrap());
-        assert_eq!(divider(&screen(&app, 80, 24)), Some(35), "less in less");
-        assert_eq!(divider(&screen(&app, 60, 20)), None, "none when narrow");
+        assert_eq!(let_go[(41, 9)].bg, t.canvas.bg.unwrap());
+        assert_eq!(
+            sidebars_edge(&screen(&app, 80, 24)),
+            Some(35),
+            "less in less"
+        );
+        assert_eq!(
+            sidebars_edge(&screen(&app, 60, 20)),
+            None,
+            "none when narrow"
+        );
     }
 
     #[test]
@@ -776,12 +724,12 @@ mod tests {
             assert!(text.contains("# all"), "{width}x{height}:\n{text}");
             assert!(text.contains("twice over."), "{width}x{height}:\n{text}");
             assert!(text.contains("thanks"), "{width}x{height}:\n{text}");
-            assert!(text.contains("› Ask for something"), "{text}");
+            assert!(text.contains("▌ Ask for something"), "{text}");
             assert!(
                 rows.last().unwrap().contains("⏎ send"),
                 "{width}x{height}: {text}"
             );
-            let side = divider(&text);
+            let side = sidebars_edge(&text);
             assert_eq!(side.is_some(), width >= 64, "{width}: {text}");
             // No message line is wider than the measure, however wide.
             let widest = rows
@@ -812,10 +760,7 @@ mod tests {
             channel("long", Some(long.trim())),
         ]));
         let bare = screen(&app, 120, 24);
-        assert!(
-            bare.contains("# all   @ a bot to ask it, @all for every bot · with developer, qa"),
-            "{bare}"
-        );
+        assert!(bare.contains("# all   with developer, qa"), "{bare}");
         app.open("wins");
         let text = screen(&app, 120, 24);
         let rows: Vec<&str> = text.lines().collect();

@@ -5,6 +5,7 @@
 
 mod approvals;
 mod artifacts;
+mod automations;
 mod board;
 mod channels;
 mod chat;
@@ -13,22 +14,32 @@ mod daemon;
 mod factory;
 mod factory_edit;
 mod git;
+mod github;
 mod mcp;
 mod me;
 mod memory;
 mod projects;
 mod runs;
 mod secrets;
+mod setup;
+mod starter;
+mod templates;
 pub mod tools;
+mod trial;
+mod workflows;
 
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, Loaded};
+use crate::workflows::Control;
 use forge_proto::{RpcError, code, method};
 use forge_store::StoreError;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use std::sync::Arc;
+
+pub use templates::FETCHED as TEMPLATE_FETCHES;
+pub use trial::TRIED as TEMPLATE_TRIES;
 
 /// A failed request, convertible from the errors handlers meet.
 #[derive(Debug)]
@@ -104,6 +115,7 @@ pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value) -> Rep
 
         method::PROJECT_LIST => ok(projects::list(daemon, &params(p)?)?),
         method::PROJECT_LINK => ok(projects::link(daemon, params(p)?).await?),
+        method::PROJECT_DEFAULT => ok(projects::make_default(daemon, params(p)?).await?),
 
         method::RUN_LIST => ok(runs::list(daemon, params(p)?).await?),
         method::RUN_GET => ok(runs::get(daemon, params(p)?).await?),
@@ -115,8 +127,8 @@ pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value) -> Rep
         method::APPROVAL_LIST => ok(approvals::list(daemon, params(p)?).await?),
         method::APPROVAL_GET => ok(approvals::get(daemon, params(p)?).await?),
         method::APPROVAL_RESOLVE => ok(approvals::resolve(daemon, params(p)?).await?),
-        method::PROPOSAL_GET => ok(approvals::skill::text(daemon, params(p)?).await?),
-        method::PROPOSAL_EDIT => ok(approvals::skill::edit(daemon, params(p)?).await?),
+        method::PROPOSAL_GET => ok(approvals::proposed::text(daemon, params(p)?).await?),
+        method::PROPOSAL_EDIT => ok(approvals::proposed::edit(daemon, params(p)?).await?),
         method::MEMORY_LIST => ok(memory::list(daemon, params(p)?).await?),
         method::MEMORY_SEARCH => ok(memory::search(daemon, params(p)?).await?),
         method::MEMORY_CREATE => ok(memory::create(daemon, params(p)?).await?),
@@ -140,6 +152,8 @@ pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value) -> Rep
         method::SECRET_SET => ok(secrets::set(daemon, &params(p)?)?),
         method::SECRET_LIST => ok(secrets::list(daemon, params(p)?).await?),
         method::SECRET_DELETE => ok(secrets::delete(daemon, &params(p)?)?),
+        method::GITHUB_CONNECT => ok(github::connect(daemon, params(p)?).await?),
+        method::GITHUB_DISCONNECT => ok(github::disconnect(daemon, &params(p)?)?),
 
         method::MCP_SERVERS => ok(mcp::servers(daemon, params(p)?).await?),
         method::MCP_TOOLS => ok(mcp::tools(daemon, params(p)?).await?),
@@ -147,6 +161,44 @@ pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value) -> Rep
         method::MCP_CONNECT => ok(mcp::connect(daemon, params(p)?).await?),
         method::MCP_CONNECT_WAIT => ok(mcp::connect_wait(daemon, params(p)?).await?),
         method::MCP_DISCONNECT => ok(mcp::disconnect(daemon, params(p)?).await?),
+
+        method::AUTOMATION_LIST => ok(automations::list(daemon, params(p)?).await?),
+        method::AUTOMATION_GET => ok(automations::get(daemon, params(p)?).await?),
+        method::AUTOMATION_HISTORY => ok(automations::history(daemon, params(p)?).await?),
+        method::AUTOMATION_ENABLE => ok(automations::enable(daemon, params(p)?).await?),
+        method::AUTOMATION_DISABLE => ok(automations::disable(daemon, params(p)?).await?),
+        method::AUTOMATION_RUN_NOW => ok(automations::run_now(daemon, params(p)?).await?),
+        method::AUTOMATION_PAUSE_ALL => ok(automations::pause_all(daemon, params(p)?).await?),
+        method::AUTOMATION_RESUME_ALL => ok(automations::resume_all(daemon, params(p)?).await?),
+
+        other => more(daemon, other, p).await,
+    }
+}
+
+/// Templates, the starter and workflows (M5, M6).
+async fn more(daemon: &Arc<Daemon>, name: &str, p: Value) -> Reply {
+    match name {
+        method::TEMPLATE_PREVIEW => ok(templates::preview(daemon, params(p)?).await?),
+        method::TEMPLATE_INSTALL => ok(templates::install(daemon, params(p)?).await?),
+        method::TEMPLATE_LIST => ok(templates::list(daemon, params(p)?).await?),
+        method::TEMPLATE_UPDATE => ok(templates::update(daemon, params(p)?).await?),
+        method::STARTER_SUGGEST => ok(starter::suggest(daemon, params(p)?).await?),
+        method::STARTER_ADD => ok(starter::add(daemon, params(p)?).await?),
+        method::SETUP_LIST => ok(setup::list(daemon, params(p)?).await?),
+        method::SETUP_START => ok(setup::start(daemon, params(p)?).await?),
+        method::SETUP_LATER => ok(setup::later(daemon, params(p)?).await?),
+
+        method::WORKFLOW_START => ok(workflows::start(daemon, params(p)?).await?),
+        method::WORKFLOW_GET_RUN => ok(workflows::get_run(daemon, params(p)?).await?),
+        method::WORKFLOW_LIST => ok(workflows::list(daemon, &params(p)?)?),
+        method::WORKFLOW_RUNS => ok(workflows::runs(daemon, params(p)?).await?),
+        method::WORKFLOW_PAUSE => ok(workflows::control(daemon, params(p)?, Control::Pause).await?),
+        method::WORKFLOW_RESUME => {
+            ok(workflows::control(daemon, params(p)?, Control::Resume).await?)
+        }
+        method::WORKFLOW_CANCEL => {
+            ok(workflows::control(daemon, params(p)?, Control::Cancel).await?)
+        }
 
         other => Err(Failure::new(
             code::METHOD_NOT_FOUND,
@@ -289,6 +341,7 @@ fn wait_reason(w: forge_core::run::WaitReason) -> forge_proto::WaitReason {
         D::Budget => W::Budget,
         D::Provider => W::Provider,
         D::Question => W::Question,
+        D::Start => W::Start,
     }
 }
 

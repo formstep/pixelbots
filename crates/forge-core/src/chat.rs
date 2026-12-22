@@ -293,11 +293,11 @@ mod tests {
         let you = |m: &str| m == "you";
         let a = asked(
             &f,
-            "@developer @all @product-owner and @you, @ghost",
+            "@developer @all @lead and @you, @ghost",
             Writer::Bot("developer"),
             you,
         );
-        assert_eq!(a.bots, ["product-owner"], "not itself, and @all is nobody");
+        assert_eq!(a.bots, ["lead"], "not itself, and @all is nobody");
         assert!(a.you);
         assert_eq!(a.unknown, ["ghost"]);
         assert!(

@@ -1,0 +1,1 @@
+Work in small steps on your own branch. Say what you will change before changing it, keep each commit to one idea, and say how you checked it works. Ask before running a command the rules don't allow.

@@ -8,6 +8,7 @@ use super::{Failure, admitting, host};
 use crate::daemon::Daemon;
 use crate::git::{self, Snapshot};
 use crate::platform::login_env;
+use crate::platform::sandbox::walled;
 use crate::rpc::stored;
 use forge_core::run::RunStatus;
 use forge_proto::{GitRestoreParams, GitSnapshotsParams, RestoreResult, SnapshotInfo, code};
@@ -79,8 +80,11 @@ pub async fn restore(daemon: &Daemon, p: GitRestoreParams) -> Result<RestoreResu
         ));
     }
 
-    let base = login_env::for_command(&*daemon.login_env().await, &[]);
     let repo = Path::new(&snap.repo);
+    // A bot may have written there: Forge's git runs walled (ADR 11).
+    let wall = walled::mark(repo, &daemon.cfg.data_dir);
+    let mut base = login_env::for_command(&*daemon.login_env().await, &[]);
+    base.push(wall);
     let env = git::safe_env(repo, &base, forge_core::permissions::Hooks::Off).await;
     let name = format!("restore-{}-{}", snap.id, daemon.now_ms());
     let cant = |e: String| {

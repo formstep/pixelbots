@@ -1,0 +1,11 @@
+[bot]
+id = "lead"
+name = "Lead"
+description = "Turns requests into briefs and cards"
+
+[context]
+knowledge = ["glossary", "adr", "briefs"]
+
+[permissions]
+files = { read = "always", write = "never", delete = "never" }
+git = { read = "always", write = "never", push = "never", hooks = "never" }

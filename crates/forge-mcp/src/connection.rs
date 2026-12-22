@@ -5,6 +5,7 @@ use crate::McpError;
 use crate::auth::{Credentials, signed_client};
 use crate::bounded::Bounded;
 use crate::child::{Launch, Process};
+use crate::http;
 use crate::requests::Requests;
 use crate::signed::Signed;
 use crate::stderr::{Clear, Stderr};
@@ -37,9 +38,6 @@ const MAX_LISTED: usize = 4 * 1024 * 1024;
 /// a server ever listed, with its schema, for as long as it's connected; and
 /// as that one has no `initialize`, no server can agree on it here.
 const SPOKEN: ProtocolVersion = ProtocolVersion::LATEST_WITH_INITIALIZE;
-
-/// The most redirects a request is sent on by.
-const MAX_REDIRECTS: usize = 5;
 
 /// How forged reaches a server.
 #[derive(Clone, PartialEq, Eq)]
@@ -321,7 +319,7 @@ async fn open_remote(
     // doesn't speak. The call fails instead, and Forge starts again.
     let config = StreamableHttpClientTransportConfig::with_uri(remote.url.as_str())
         .reinit_on_expired_session(false);
-    let http = http_client(&remote.url)?;
+    let http = http::client(&remote.url).map_err(|e| McpError::Start(e.to_string()))?;
     Ok(match &remote.auth {
         RemoteAuth::None => (serve(client, http, config, requests).await?, None),
         RemoteAuth::Bearer(token) => {
@@ -380,30 +378,6 @@ where
     peer.set_response_cache_config(ClientCacheConfig::disabled())
         .await;
     Ok(service)
-}
-
-/// The HTTP client the server at `url` is reached with: past any proxy for
-/// one on this Mac (see [`crate::here`]). It follows a redirect only within
-/// the server's own address: one that sends a request on elsewhere would
-/// send what a bot wrote to an address you never connected.
-fn http_client(url: &str) -> Result<reqwest::Client, McpError> {
-    let within = reqwest::redirect::Policy::custom(|attempt| {
-        let before = attempt.previous();
-        if before.len() > MAX_REDIRECTS {
-            return attempt.error("it keeps sending requests on");
-        }
-        let from = before.last().map(reqwest::Url::origin);
-        if from == Some(attempt.url().origin()) {
-            attempt.follow()
-        } else {
-            attempt.error("it sends requests on to another address")
-        }
-    });
-    let mut building = reqwest::Client::builder().redirect(within);
-    if forge_core::address::on_this_mac(url) {
-        building = building.no_proxy();
-    }
-    building.build().map_err(|e| McpError::Start(e.to_string()))
 }
 
 fn taken<T>(from: &Mutex<Option<T>>) -> Option<T> {

@@ -1,6 +1,6 @@
-//! Loading the bots of a factory: each folder under `bots/`, its
-//! `bot.toml` checked, its skills and system prompt read. Not the rest of
-//! the factory (`load.rs`).
+//! Loading the bots of a factory: each folder under `bots/`, and under each
+//! installed template's `bots/`, its `bot.toml` checked, its skills and
+//! system prompt read. Not the rest of the factory (`load.rs`).
 
 use super::{Files, Issues, check_model, is_contained_relative, read_toml, resolves_inside};
 use crate::config::guarded::MAX_GUARDED;
@@ -13,30 +13,52 @@ use crate::permissions::{CommandRule, Mode, RuleSource};
 use std::collections::BTreeMap;
 use std::path::Path;
 
-/// Every bot folder under `bots/`, by id; a bot with any issue isn't one
-/// (its issues are recorded).
-pub(super) fn load(root: &Path, files: Files<'_>, issues: &mut Issues) -> BTreeMap<Slug, Bot> {
-    let Ok(entries) = std::fs::read_dir(root.join("bots")) else {
-        return BTreeMap::new();
-    };
-    let mut names: Vec<String> = entries
-        .filter_map(Result::ok)
-        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir() || t.is_symlink()))
-        .map(|e| e.file_name().to_string_lossy().into_owned())
-        .filter(|n| !n.starts_with('.'))
-        .collect();
-    names.sort();
-
-    names
-        .into_iter()
-        .filter_map(|name| one(root, files, &name, issues))
-        .map(|bot| (bot.config.bot.id.clone(), bot))
-        .collect()
+/// Every bot folder under `bots/` and under each of `templates`' `bots/`,
+/// by id; a bot with any issue isn't one (its issues are recorded), nor is
+/// one whose id another has (ADR 21: a template's names are refused where
+/// they clash).
+pub(super) fn load(
+    root: &Path,
+    files: Files<'_>,
+    templates: &[Slug],
+    issues: &mut Issues,
+) -> BTreeMap<Slug, Bot> {
+    let mut bots = BTreeMap::<Slug, Bot>::new();
+    for template in std::iter::once(None).chain(templates.iter().map(Some)) {
+        let top = crate::template::top(template);
+        for folder in super::folders(&root.join(format!("{top}bots"))) {
+            let Some(bot) = one(root, files, template, &folder, issues) else {
+                continue;
+            };
+            let id = bot.config.bot.id.clone();
+            if let Some(first) = bots.get(&id) {
+                let suggest = template.map_or_else(String::new, |t| format!(" (`{t}-{id}`)"));
+                issues.push(
+                    bot.toml_path(),
+                    format!(
+                        "bot `{id}` is also {}: rename this one{suggest}",
+                        first.dir()
+                    ),
+                );
+                continue;
+            }
+            bots.insert(id, bot);
+        }
+    }
+    bots
 }
 
-/// Load one bot folder; `None` if it has any issue (all of them recorded).
-fn one(root: &Path, files: Files<'_>, folder: &str, issues: &mut Issues) -> Option<Bot> {
-    let rel_dir = format!("bots/{folder}");
+/// Load one bot folder, of the installed template `template` or the
+/// factory's own; `None` if it has any issue (all of them recorded).
+fn one(
+    root: &Path,
+    files: Files<'_>,
+    template: Option<&Slug>,
+    folder: &str,
+    issues: &mut Issues,
+) -> Option<Bot> {
+    let top = crate::template::top(template);
+    let rel_dir = format!("{top}bots/{folder}");
     let bot_dir = root.join(&rel_dir);
     if !resolves_inside(root, &bot_dir) {
         issues.push(&rel_dir, "points outside the factory folder");
@@ -55,11 +77,12 @@ fn one(root: &Path, files: Files<'_>, folder: &str, issues: &mut Issues) -> Opti
     let before = issues.0.len();
     check_bot(folder, &rel, &config, issues);
     let system_prompt = read_system_prompt(root, &rel_dir, &rel, &config, issues);
-    let skills = read_skills(root, &rel, &config, issues);
+    let skills = read_skills(root, template, &rel, &config, issues);
     (issues.0.len() == before).then_some(Bot {
         config,
         system_prompt,
         skills,
+        template: template.cloned(),
     })
 }
 
@@ -87,6 +110,18 @@ fn check_bot(folder: &str, rel: &str, config: &BotToml, issues: &mut Issues) {
     }
     if config.bot.name.trim().is_empty() {
         issues.push(rel, "bot.name can't be empty");
+    }
+    // Its setup run reads the skill as it reads any of its skills (ADR 23).
+    if let Some(setup) = &config.setup
+        && !config.context.skills.contains(&setup.skill)
+    {
+        issues.push(
+            rel,
+            format!(
+                "setup.skill `{}` must be one of its context.skills",
+                setup.skill
+            ),
+        );
     }
     for (n, r) in config.permissions.commands.iter().enumerate() {
         if let Err(e) = CommandRule::parse(&r.rule, r.mode, RuleSource::Bot) {
@@ -188,16 +223,24 @@ fn check_budgets(rel: &str, b: &BotBudgets, issues: &mut Issues) {
     }
 }
 
-/// The skills a bot lists, each from its `skills/<id>/SKILL.md`: a plain
-/// file inside the factory folder, no larger than [`MAX_SKILL`], whose
-/// front matter names it.
-fn read_skills(root: &Path, rel: &str, config: &BotToml, issues: &mut Issues) -> Vec<Skill> {
+/// The skills a bot lists, each from its `skills/<id>/SKILL.md`, in its
+/// template's folder if it's a template's: a plain file inside the factory
+/// folder, no larger than [`MAX_SKILL`], whose front matter names it.
+fn read_skills(
+    root: &Path,
+    template: Option<&Slug>,
+    rel: &str,
+    config: &BotToml,
+    issues: &mut Issues,
+) -> Vec<Skill> {
+    let top = crate::template::top(template);
     let mut skills = Vec::new();
     for skill in &config.context.skills {
-        let file_rel = format!("skills/{skill}/SKILL.md");
+        let dir = format!("{top}skills/{skill}");
+        let file_rel = format!("{dir}/SKILL.md");
         let file = root.join(&file_rel);
         let builtin = crate::browser::builtin_skill(skill.as_str());
-        if let (false, Some(text)) = (root.join(format!("skills/{skill}")).exists(), builtin) {
+        if let (false, Some(text)) = (root.join(&dir).exists(), builtin) {
             match read_skill(skill, text) {
                 Ok(read) => skills.push(read),
                 Err(e) => issues.push(rel, format!("Forge's own `{skill}` skill {e}")),
@@ -205,16 +248,13 @@ fn read_skills(root: &Path, rel: &str, config: &BotToml, issues: &mut Issues) ->
             continue;
         }
         if !file.exists() {
-            issues.push(
-                rel,
-                format!("context.skills: `{skill}` has no skills/{skill}/SKILL.md"),
-            );
+            issues.push(rel, format!("context.skills: `{skill}` has no {file_rel}"));
             continue;
         }
         if !resolves_inside(root, &file) {
             issues.push(
                 rel,
-                format!("context.skills: skills/{skill} points outside the factory folder"),
+                format!("context.skills: {dir} points outside the factory folder"),
             );
             continue;
         }
@@ -226,7 +266,10 @@ fn read_skills(root: &Path, rel: &str, config: &BotToml, issues: &mut Issues) ->
             }
         };
         match read_skill(skill, &text) {
-            Ok(read) => skills.push(read),
+            Ok(read) => skills.push(Skill {
+                template: template.cloned(),
+                ..read
+            }),
             Err(e) => issues.push(&file_rel, e.to_string()),
         }
     }
@@ -273,14 +316,11 @@ mod tests {
 
     #[test]
     fn a_bots_skills_are_read_from_their_front_matter_and_refused_when_unusable() {
-        let po = Slug::new("product-owner").unwrap();
+        let po = Slug::new("lead").unwrap();
         let ok = factory(&[
             ("forge.toml", FORGE),
-            ("bots/product-owner/bot.toml", PO),
-            (
-                "bots/product-owner/system.md",
-                "You turn requests into cards.",
-            ),
+            ("bots/lead/bot.toml", PO),
+            ("bots/lead/system.md", "You turn requests into cards."),
             (
                 "skills/grill-me/SKILL.md",
                 "---\nname: grill-me\ndescription: >\n  Ask hard questions\n  about a plan.\n---\n# Grill me\n",
@@ -292,6 +332,7 @@ mod tests {
             [Skill {
                 id: Slug::new("grill-me").unwrap(),
                 description: "Ask hard questions about a plan.".into(),
+                template: None,
             }]
         );
 
@@ -319,11 +360,8 @@ mod tests {
         ] {
             let dir = factory(&[
                 ("forge.toml", FORGE),
-                ("bots/product-owner/bot.toml", PO),
-                (
-                    "bots/product-owner/system.md",
-                    "You turn requests into cards.",
-                ),
+                ("bots/lead/bot.toml", PO),
+                ("bots/lead/system.md", "You turn requests into cards."),
                 ("skills/grill-me/SKILL.md", text),
             ]);
             let msgs = messages(&dir).join("\n");
@@ -335,11 +373,8 @@ mod tests {
         for fifo in [false, true] {
             let dir = factory(&[
                 ("forge.toml", FORGE),
-                ("bots/product-owner/bot.toml", PO),
-                (
-                    "bots/product-owner/system.md",
-                    "You turn requests into cards.",
-                ),
+                ("bots/lead/bot.toml", PO),
+                ("bots/lead/system.md", "You turn requests into cards."),
             ]);
             let skill = dir.path().join("skills/grill-me/SKILL.md");
             if fifo {
@@ -363,11 +398,8 @@ mod tests {
         .unwrap();
         let dir = factory(&[
             ("forge.toml", FORGE),
-            ("bots/product-owner/bot.toml", PO),
-            (
-                "bots/product-owner/system.md",
-                "You turn requests into cards.",
-            ),
+            ("bots/lead/bot.toml", PO),
+            ("bots/lead/system.md", "You turn requests into cards."),
         ]);
         fs::create_dir_all(dir.path().join("skills")).unwrap();
         std::os::unix::fs::symlink(outside.path(), dir.path().join("skills/grill-me")).unwrap();
@@ -380,6 +412,36 @@ mod tests {
 
     /// The factory whose bots develop Forge (spec §22) loads, its skills
     /// with their descriptions.
+    /// A setup's skill is one of the bot's own skills, read as they are.
+    #[test]
+    fn a_setup_skill_is_one_of_the_bots_skills() {
+        let skill = "---\nname: qa-setup\ndescription: Interview them.\n---\n# Setup\n";
+        let without = || {
+            let toml = "[bot]\nid = \"lead\"\nname = \"PO\"\n[setup]\nskill = \"qa-setup\"\n";
+            let dir = factory(&[
+                ("forge.toml", FORGE),
+                ("bots/lead/bot.toml", toml),
+                ("bots/lead/system.md", "You turn requests into cards."),
+                ("skills/qa-setup/SKILL.md", skill),
+            ]);
+            messages(&dir).join("\n")
+        };
+        let msgs = without();
+        assert!(
+            msgs.contains("setup.skill `qa-setup` must be one of its context.skills"),
+            "{msgs}"
+        );
+        let toml = "[bot]\nid = \"lead\"\nname = \"PO\"\n[context]\n\
+                    skills = [\"qa-setup\"]\n[setup]\nskill = \"qa-setup\"\n";
+        let ok = factory(&[
+            ("forge.toml", FORGE),
+            ("bots/lead/bot.toml", toml),
+            ("bots/lead/system.md", "You turn requests into cards."),
+            ("skills/qa-setup/SKILL.md", skill),
+        ]);
+        load_factory(ok.path()).expect("it loads");
+    }
+
     #[test]
     fn budgets_must_be_usable() {
         let dir = factory(&[
@@ -388,10 +450,10 @@ mod tests {
                 &format!("{FORGE}\n[budgets]\ntool_timeout = \"soon\"\nrun_tool_calls = 0\n"),
             ),
             (
-                "bots/product-owner/bot.toml",
+                "bots/lead/bot.toml",
                 &format!("{PO}\n[budgets]\nwall_time = \"0s\"\ntokens = 0\n"),
             ),
-            ("bots/product-owner/system.md", "x"),
+            ("bots/lead/system.md", "x"),
             (
                 "skills/grill-me/SKILL.md",
                 "---\nname: grill-me\ndescription: Ask hard questions about a plan.\n---\n",
@@ -402,10 +464,10 @@ mod tests {
             [
                 "forge.toml: budgets.tool_timeout must look like \"45m\", \"90s\" or \"2h\"",
                 "forge.toml: budgets.run_tokens and budgets.run_tool_calls must be at least 1",
-                "bots/product-owner/bot.toml: budgets.wall_time must look like \"45m\", \"90s\" or \"2h\"",
-                "bots/product-owner/bot.toml: budgets.tokens and budgets.tool_calls must be at least 1",
+                "bots/lead/bot.toml: budgets.wall_time must look like \"45m\", \"90s\" or \"2h\"",
+                "bots/lead/bot.toml: budgets.tokens and budgets.tool_calls must be at least 1",
                 // A bot with problems isn't loaded.
-                "forge.toml: chat.default_bot `product-owner` isn't a bot in bots/",
+                "forge.toml: chat.default_bot `lead` isn't a bot in bots/",
             ]
         );
     }

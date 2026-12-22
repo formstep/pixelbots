@@ -116,6 +116,12 @@ fn with_grant(before: &BotToml, grant: &Grant) -> Result<BotToml, GrantError> {
             let slot = match action {
                 crate::board::BoardAction::CreateCard => &mut p.board.create_card,
                 crate::board::BoardAction::Comment => &mut p.board.comment,
+                crate::board::BoardAction::ReadyCard => &mut p.board.ready_card,
+                crate::board::BoardAction::ProposeBrief => &mut p.board.propose_brief,
+                crate::board::BoardAction::ProposeGlossaryTerm => {
+                    &mut p.board.propose_glossary_term
+                }
+                crate::board::BoardAction::ProposeAdr => &mut p.board.propose_adr,
             };
             if *slot == Some(Mode::Never) {
                 return Err(GrantError::Never(format!("board.{action}")));

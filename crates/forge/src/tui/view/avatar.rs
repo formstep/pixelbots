@@ -28,6 +28,9 @@ fn spin(app: &App) -> char {
     SPIN[app.frame % SPIN.len()]
 }
 
+/// A one-line avatar and the space after it, in columns.
+pub(super) const WIDTH: usize = 4;
+
 /// What a bot's spark looks like.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Look {
@@ -98,22 +101,19 @@ pub(super) fn line_as(app: &App, t: &Theme, id: &str, status: BotStatus) -> Vec<
         return vec![Span::styled(" · ", t.muted)];
     };
     let lit = t.bots[look.hue];
-    let still = |mark: char, badge: Style| {
-        vec![
-            Span::styled(format!(" {}", look.center), lit),
-            Span::styled(mark.to_string(), badge),
-        ]
-    };
-    match status {
-        BotStatus::Running => vec![
+    if status == BotStatus::Running {
+        return vec![
             Span::styled("·", lit),
             Span::styled(spin(app).to_string(), lit.add_modifier(Modifier::BOLD)),
             Span::styled("·", lit),
-        ],
-        BotStatus::Interrupted => still('■', t.bad),
-        BotStatus::Queued => still('…', t.muted),
-        BotStatus::Idle | BotStatus::Waiting => still(' ', lit),
+        ];
     }
+    let shown = forge::glyphs::bot(status);
+    let badge = match shown.badge {
+        Some(badge) => Span::styled(badge.to_string(), t.tone(shown.tone)),
+        None => Span::styled(" ", lit),
+    };
+    vec![Span::styled(format!(" {}", look.center), lit), badge]
 }
 
 /// A bot's spark in one cell, left of its name over a message it wrote:
@@ -164,7 +164,7 @@ mod tests {
     #[test]
     fn every_bot_of_a_team_has_a_center_of_its_own_and_keeps_it() {
         let ids = [
-            "product-owner",
+            "lead",
             "domain-expert",
             "designer",
             "developer",

@@ -1,0 +1,5 @@
+[template]
+name = "starter"
+author = "Forge"
+version = "1.0.0"
+description = "The team Forge suggests at first launch: each bot is ordinary files you can change."

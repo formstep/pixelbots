@@ -17,7 +17,7 @@ const HEAD: u64 = 4096;
 /// [`MAX_KNOWLEDGE`].
 pub fn scan(root: &Path) -> Vec<Found> {
     let base = root.join(KNOWLEDGE);
-    let mut paths = vec![format!("{KNOWLEDGE}/GLOSSARY.md")];
+    let mut paths = vec![forge_core::files::GLOSSARY.to_string()];
     for folder in ["adr", "briefs"] {
         let Ok(entries) = std::fs::read_dir(base.join(folder)) else {
             continue;

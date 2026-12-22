@@ -7,7 +7,7 @@
 
 use super::super::opening::Opening;
 use super::{Agent, Gate, Settle};
-use crate::context;
+use crate::context::{self, Place};
 use crate::tools::questions::{self as tool, AskBotArgs};
 use forge_core::authz::Authorization;
 use forge_core::run::{MessageRole, RunMode, RunStatus, WaitReason};
@@ -111,8 +111,9 @@ impl Agent {
                     )));
                 };
                 let you = you.as_ref().map(forge_core::Slug::as_str);
+                let place = Place::of(asker.workspace, asker.project.as_deref());
                 // Its memories are found for the question.
-                let seed = context::seed(factory, bot, None, &[], asker.project.as_deref(), you);
+                let seed = context::seed(factory, bot, None, &[], place, you);
                 let (to, text) = (&question.bot, &question.text);
                 let mode = RunMode::Question;
                 let mut opening = Opening::new(tx.conn(), seed, to, text, mode, &secrets)?;
@@ -139,6 +140,9 @@ impl Agent {
                         project: asker.project.as_deref(),
                         workspace_path: asker.workspace_path.as_deref(),
                         card: None,
+                        automation: None,
+                        at_commit: None,
+                        workflow: None,
                     },
                     opening.messages(),
                 )?;
@@ -191,7 +195,10 @@ impl Agent {
 }
 
 /// What a run said last: the answer of a run that answers a question.
-fn last_reply(conn: &Connection, run_id: &str) -> Result<Option<String>, StoreError> {
+pub(in crate::runs) fn last_reply(
+    conn: &Connection,
+    run_id: &str,
+) -> Result<Option<String>, StoreError> {
     Ok(run_messages::list(conn, run_id)?
         .into_iter()
         .rev()

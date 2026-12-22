@@ -4,7 +4,7 @@
 //! and untrusted (spec §16.1).
 
 use super::Outcome;
-use super::files::{MAX_IMAGE, image_kind};
+use super::files::read::{MAX_IMAGE, image_kind};
 use crate::redaction;
 use forge_core::config::McpServer;
 use forge_core::ids::Slug;

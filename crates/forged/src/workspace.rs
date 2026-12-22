@@ -1,7 +1,7 @@
 //! Where a run may touch files, checked on disk (spec §7.1, §8.6).
 //!
 //! A run works in one folder: your checkout for interactive runs, a worktree
-//! for workflow runs. Every path a bot names is opened first and then checked
+//! of its own, made by Forge, for automated and workflow runs. Every path a bot names is opened first and then checked
 //! by where the kernel says the open file really is, so case tricks, symlinks
 //! and ignorable Unicode can't get past the rules:
 //!
@@ -11,12 +11,13 @@
 //!   change factory files only through proposals),
 //! - nothing inside Forge's own data folder, where your personal grants,
 //!   databases and logs live (a project linked at your home folder must not
-//!   let a bot grant itself permissions).
+//!   let a bot grant itself permissions), but for the run's own worktree.
 //!
 //! This module decides which paths are allowed. Reading, writing and the
 //! stale-write check are the file tools' job.
 
 use crate::platform::realpath;
+use crate::platform::sandbox::{Folders, Sandbox, walled};
 use std::fs::File;
 use std::io;
 use std::path::{Component, Path, PathBuf};
@@ -27,6 +28,11 @@ pub enum PathError {
     Outside(String),
     #[error("`{0}` is inside .git; bots never touch git's own files")]
     Git(String),
+    #[error(
+        "`{0}` would make its folder a repository git, run there, reads the settings of; \
+         bots write no file named HEAD"
+    )]
+    Head(String),
     #[error("`{0}` is in the factory repository; change factory files with a proposal")]
     Factory(String),
     #[error("`{0}` is in Forge's own data folder; bots never touch it")]
@@ -61,6 +67,16 @@ pub struct Workspace {
     factory: PathBuf,
     /// Real path of the daemon's data folder, which bots may never touch.
     forge_data: PathBuf,
+    kind: Kind,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    /// A folder of yours.
+    Yours,
+    /// A worktree in the data folder, made for this run: nothing else
+    /// there is in its root.
+    Worktree,
 }
 
 impl Workspace {
@@ -71,7 +87,30 @@ impl Workspace {
             root: real_dir(root)?,
             factory: real_dir(factory)?,
             forge_data: real_dir(forge_data)?,
+            kind: Kind::Yours,
         })
+    }
+
+    /// The workspace of a run whose worktree Forge made at `root`, right in
+    /// `worktrees`, where it makes them. Anything else in the data folder,
+    /// another run's worktree too, is as far off as from anywhere.
+    pub fn worktree(
+        root: &Path,
+        worktrees: &Path,
+        factory: &Path,
+        forge_data: &Path,
+    ) -> io::Result<Self> {
+        let made = Self {
+            kind: Kind::Worktree,
+            ..Self::new(root, factory, forge_data)?
+        };
+        if made.root.parent() != Some(real_dir(worktrees)?.as_path()) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "it isn't a worktree Forge made",
+            ));
+        }
+        Ok(made)
     }
 
     /// The real path of the workspace folder.
@@ -84,11 +123,54 @@ impl Workspace {
     pub fn off_limits(&self) -> Option<&'static str> {
         if self.root.starts_with(&self.factory) {
             Some("the factory's own folder")
-        } else if self.root.starts_with(&self.forge_data) {
+        } else if self.kind == Kind::Yours && self.root.starts_with(&self.forge_data) {
             Some("Forge's data folder")
         } else {
             None
         }
+    }
+
+    /// The sandbox of commands that run here (spec §8.6). `projects` are the
+    /// folders of yours Forge knows, which stay as they are unless this is
+    /// one.
+    pub fn sandbox(&self, projects: &[PathBuf]) -> Result<Sandbox, String> {
+        let mut yours = Vec::new();
+        let mut repositories = Vec::new();
+        for at in projects {
+            match real_dir(at) {
+                Ok(real) => {
+                    repositories.extend(repository_of(&real));
+                    yours.push(real);
+                }
+                // One that isn't there has nothing in it to keep.
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+                    ) => {}
+                // One that can't be read the sandbox can't keep as it is.
+                Err(e) => {
+                    return Err(format!(
+                        "your project folder `{}` can't be read: {e}",
+                        at.display()
+                    ));
+                }
+            }
+        }
+        if self.kind == Kind::Worktree {
+            // Its refs, objects and hooks are your repository's.
+            repositories.extend(walled::repository(&self.root));
+        }
+        // What git writes in the run's own `.git` the sandbox decides.
+        repositories.retain(|at| !at.starts_with(&self.root));
+        yours.extend(repositories);
+        yours.push(self.factory.clone());
+        Sandbox::new(&Folders {
+            work: &self.root,
+            yours: &yours,
+            forge: &self.forge_data,
+            made: self.kind == Kind::Worktree,
+        })
     }
 
     /// Open an existing file or folder for reading.
@@ -106,6 +188,11 @@ impl Workspace {
     /// real path is refused.
     pub fn open_write(&self, given: &str) -> Result<Opened, PathError> {
         let path = self.join(given)?;
+        // A folder with a `HEAD` is a repository to git, as the sandbox
+        // knows (`platform::sandbox`): this tool writes outside it.
+        if path.file_name().is_some_and(is_head) {
+            return Err(PathError::Head(given.into()));
+        }
         let parent = path
             .parent()
             .ok_or_else(|| PathError::Invalid(given.into()))?;
@@ -125,6 +212,16 @@ impl Workspace {
             real,
             created,
         })
+    }
+
+    /// Open a file that's there to change it in place: checked like a
+    /// write, and nothing is made, neither the file nor its folders.
+    pub fn open_existing(&self, given: &str) -> Result<(File, PathBuf), PathError> {
+        let path = self.join(given)?;
+        let file = realpath::open_existing_rw(&path).map_err(|e| open_error(given, e))?;
+        let real = realpath::of(&file).map_err(|e| PathError::Io(given.into(), e))?;
+        self.check(&real, given)?;
+        Ok((file, real))
     }
 
     /// Open an existing file to delete it: checked like a read, and it must
@@ -180,7 +277,7 @@ impl Workspace {
         if real.starts_with(&self.factory) {
             return Err(PathError::Factory(shown.into()));
         }
-        if real.starts_with(&self.forge_data) {
+        if self.kind == Kind::Yours && real.starts_with(&self.forge_data) {
             return Err(PathError::ForgeData(shown.into()));
         }
         let inside = real.strip_prefix(&self.root).unwrap_or(real);
@@ -223,6 +320,20 @@ impl Workspace {
 
 /// Where an existing path really is, as the kernel names it (with the case
 /// stored on disk, which a path string may not have).
+/// The repository whose work tree holds the folder `at`, a project or a
+/// part of one: its top and its git folders, all yours, wherever they are
+/// (a temporary folder the sandbox could otherwise write). A hook or a ref
+/// written there would run, or move, outside the sandbox.
+fn repository_of(at: &Path) -> Vec<PathBuf> {
+    let has_git = |top: &&Path| top.join(".git").symlink_metadata().is_ok();
+    let Some(top) = at.ancestors().find(has_git) else {
+        return Vec::new();
+    };
+    std::iter::once(top.to_path_buf())
+        .chain(walled::repository(top))
+        .collect()
+}
+
 fn real_dir(path: &Path) -> io::Result<PathBuf> {
     realpath::of(&realpath::open_read(&path.canonicalize()?)?)
 }
@@ -248,6 +359,16 @@ fn is_git(name: &std::ffi::OsStr) -> bool {
     name.eq_ignore_ascii_case(".git")
 }
 
+/// `HEAD` in any case, ignoring what [`is_git`] ignores.
+fn is_head(name: &std::ffi::OsStr) -> bool {
+    let name: String = name
+        .to_string_lossy()
+        .chars()
+        .filter(|c| !is_ignorable(*c))
+        .collect();
+    name.eq_ignore_ascii_case("HEAD")
+}
+
 /// Zero-width and direction marks: invisible, and dropped by some file systems.
 fn is_ignorable(c: char) -> bool {
     matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2064}' | '\u{FEFF}')
@@ -262,6 +383,30 @@ mod tests {
         _dir: tempfile::TempDir,
         root: PathBuf,
         ws: Workspace,
+    }
+
+    /// A project of yours that isn't there is left out of the sandbox; one
+    /// that can't be read, as a folder locked above it leaves it, refuses
+    /// the sandbox: it would no longer be kept as it is. The sandbox is
+    /// the Mac's.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_project_that_cant_be_read_refuses_the_sandbox() {
+        use std::os::unix::fs::PermissionsExt;
+        let f = fixture();
+        let base = f.root.parent().expect("its folder").to_path_buf();
+        let (gone, locked) = (base.join("gone/project"), base.join("locked/project"));
+        std::fs::create_dir_all(&locked).unwrap();
+        f.ws.sandbox(&[gone]).expect("a sandbox without it");
+        let mode =
+            |m| std::fs::set_permissions(base.join("locked"), std::fs::Permissions::from_mode(m));
+        mode(0o000).unwrap();
+        let refused = f.ws.sandbox(std::slice::from_ref(&locked));
+        mode(0o755).unwrap();
+        let Err(why) = refused else {
+            panic!("a sandbox that doesn't keep it");
+        };
+        assert!(why.contains("can't be read"), "{why}");
     }
 
     /// A project with a `.git`, the factory inside it at `factory/` (as
@@ -307,6 +452,59 @@ mod tests {
         assert!(!f.ws.open_write("src/lib.rs").unwrap().created);
     }
 
+    /// A worktree is in Forge's data folder, where nothing else is the
+    /// run's: your grants, the database, another run's worktree.
+    #[test]
+    fn a_runs_worktree_is_all_it_reaches_of_forges_data() {
+        let f = fixture();
+        let data = f.root.join("forge-data");
+        let worktrees = data.join("factories/acme/worktrees");
+        for run in ["r1", "r2"] {
+            std::fs::create_dir_all(worktrees.join(run)).unwrap();
+            std::fs::write(worktrees.join(run).join("a.rs"), "fn a() {}").unwrap();
+        }
+        std::fs::write(worktrees.join("r1/.git"), "gitdir: elsewhere").unwrap();
+        let (local, others) = (
+            data.join("factories/acme/local.toml"),
+            worktrees.join("r2/a.rs"),
+        );
+        std::os::unix::fs::symlink(&local, worktrees.join("r1/mine")).unwrap();
+        let made = |at: &Path| Workspace::worktree(at, &worktrees, &f.root.join("factory"), &data);
+        let ws = made(&worktrees.join("r1")).unwrap();
+        assert_eq!(ws.off_limits(), None);
+        ws.open_read("a.rs").expect("its own");
+        assert!(ws.open_write("b.rs").expect("a new one").created);
+        for refused in [&local, &others, &f.root.join("src/lib.rs")] {
+            let refused = refused.to_str().unwrap();
+            assert!(
+                matches!(ws.open_read(refused), Err(PathError::Outside(_))),
+                "{refused}"
+            );
+        }
+        assert!(matches!(
+            ws.open_read("mine"),
+            Err(PathError::Outside(_) | PathError::Symlink(_))
+        ));
+        assert!(matches!(ws.open_read(".git"), Err(PathError::Git(_))));
+
+        for elsewhere in [
+            &data,
+            &data.join("factories/acme"),
+            &worktrees,
+            &worktrees.join("r1/sub"),
+            &f.root,
+        ] {
+            std::fs::create_dir_all(elsewhere).unwrap();
+            made(elsewhere).expect_err(&elsewhere.display().to_string());
+        }
+        let linked = Workspace::new(&worktrees.join("r1"), &f.root.join("factory"), &data).unwrap();
+        assert!(linked.off_limits().is_some(), "not as a project");
+        assert!(matches!(
+            linked.open_read("a.rs"),
+            Err(PathError::ForgeData(_))
+        ));
+    }
+
     #[test]
     fn refuses_a_pipe_without_waiting_on_it() {
         let f = fixture();
@@ -319,6 +517,26 @@ mod tests {
             f.ws.open_write("out.pipe"),
             Err(PathError::NotPlain(_))
         ));
+    }
+
+    /// A file named `HEAD` beside a `config`, `objects` and `refs` is a
+    /// repository git obeys: no file of that name is written, in any case.
+    #[test]
+    fn refuses_to_write_a_head() {
+        let f = fixture();
+        std::fs::create_dir_all(f.root.join("web")).unwrap();
+        std::fs::write(f.root.join("web/head"), "x").unwrap();
+        for rel in ["x/HEAD", "x/head", "Head", "web/head", "x/HE\u{200B}AD"] {
+            assert!(
+                matches!(f.ws.open_write(rel), Err(PathError::Head(_))),
+                "{rel}"
+            );
+        }
+        assert!(!f.root.join("x").exists());
+        f.ws.open_read("web/head").expect("read, it may be");
+        f.ws.open_write("x/HEADER.md").expect("not a HEAD");
+        f.ws.open_write("src/Head/index.js")
+            .expect("a folder named Head");
     }
 
     #[test]
@@ -488,6 +706,47 @@ mod tests {
         ));
         assert_eq!(
             f.ws.open_deletable("src/lib.rs").unwrap().1,
+            f.root.join("src/lib.rs")
+        );
+    }
+
+    /// A file changed in place is refused where a write is, and opening
+    /// one that isn't there makes nothing.
+    #[test]
+    fn changing_in_place_is_refused_where_writing_is() {
+        let f = fixture();
+        let outside = f.root.parent().unwrap().join("outside");
+        std::os::unix::fs::symlink(&outside, f.root.join("escape")).unwrap();
+        std::os::unix::fs::symlink(outside.join("secret.txt"), f.root.join("s.txt")).unwrap();
+        let refused = |given: &str| f.ws.open_existing(given).unwrap_err();
+        assert!(matches!(refused(".git/config"), PathError::Git(_)));
+        assert!(matches!(refused(".GIT/config"), PathError::Git(_)));
+        assert!(matches!(
+            refused("factory/forge.toml"),
+            PathError::Factory(_)
+        ));
+        assert!(matches!(
+            refused("escape/secret.txt"),
+            PathError::Outside(_)
+        ));
+        assert!(matches!(refused("s.txt"), PathError::Symlink(_)));
+        assert!(matches!(
+            refused(&outside.join("secret.txt").to_string_lossy()),
+            PathError::Outside(_)
+        ));
+        // Given plainly, even where it would lead inside.
+        assert!(matches!(refused(""), PathError::Invalid(_)));
+        assert!(matches!(
+            refused("src/../src/lib.rs"),
+            PathError::Invalid(_)
+        ));
+        assert!(matches!(refused("src"), PathError::Io(..)));
+        assert!(matches!(refused("src/new.rs"), PathError::Io(..)));
+        assert!(matches!(refused("src/new/x.rs"), PathError::Io(..)));
+        assert!(!f.root.join("src/new.rs").exists(), "nothing is made");
+        assert!(!f.root.join("src/new").exists(), "nothing is made");
+        assert_eq!(
+            f.ws.open_existing("src/lib.rs").unwrap().1,
             f.root.join("src/lib.rs")
         );
     }

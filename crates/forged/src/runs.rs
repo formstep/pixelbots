@@ -14,13 +14,14 @@ mod replies;
 mod session;
 pub mod trust;
 
-use crate::context;
+use crate::context::{self, Place};
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, post_notice};
 use crate::local::Project;
 use crate::redaction;
 use crate::tools::FileMemory;
 use crate::workspace::Workspace;
+use crate::worktrees;
 use agent::{Agent, End};
 use forge_core::approval::{Resolution, YesNo};
 use forge_core::authz::Authorization;
@@ -273,13 +274,20 @@ impl Planned {
                 project: project.as_ref().map(|p| p.id.as_str()),
                 workspace_path: project.as_ref().and_then(|p| p.path.to_str()),
                 card,
+                automation: None,
+                at_commit: None,
+                workflow: None,
             },
         )?;
         match work {
             Some(CardWork::Works(card, _)) => {
                 let slug = forge_core::Slug::new(bot.as_str())
                     .map_err(|e| StoreError::Corrupt(format!("bot `{bot}`: {e}")))?;
-                cards::started(tx, &card, run.number, &slug)?;
+                let what = cards::Started::Run {
+                    number: run.number,
+                    bot: &slug,
+                };
+                cards::started(tx, &card, what)?;
             }
             Some(CardWork::Cannot(number, why)) => {
                 let text = format!(
@@ -416,8 +424,8 @@ pub async fn cancel(daemon: &Daemon, host: &FactoryHost, run: &Run) -> Result<Ru
     Ok(cancelled)
 }
 
-/// A run that has ended takes its browser and its own MCP servers with it
-/// (spec §11), and the runs its questions started (spec §5.5): none goes on
+/// A run that has ended takes its browser, its own MCP servers (spec §11)
+/// and the worktree made for it with it, and the runs its questions started (spec §5.5): none goes on
 /// answering nobody. A run that only waits for you keeps them all.
 pub async fn run_ended(
     daemon: &Daemon,
@@ -428,15 +436,14 @@ pub async fn run_ended(
     let ended = host
         .store
         .read(move |c| {
-            let ended = runs::get(c, &id)?.is_none_or(|r| r.status.is_terminal());
-            if ended {
-                forge_store::questions::open(c, &id).map(Some)
-            } else {
-                Ok(None)
+            let run = runs::get(c, &id)?;
+            if run.as_ref().is_some_and(|r| !r.status.is_terminal()) {
+                return Ok(None);
             }
+            Ok(Some((run, forge_store::questions::open(c, &id)?)))
         })
         .await?;
-    let Some(open) = ended else {
+    let Some((run, open)) = ended else {
         return Ok(());
     };
     daemon.browsers.close(run_id).await;
@@ -447,6 +454,17 @@ pub async fn run_ended(
             Ok(_) | Err(StoreError::Conflict(_)) => {}
             Err(e) => return Err(e),
         }
+    }
+    if run.as_ref().is_some_and(|run| run.workflow_run.is_some()) {
+        daemon.workflows.notify_one();
+    }
+    if let Some(run) = &run {
+        crate::setups::run_ended(daemon, host, run).await?;
+    }
+    // Last: a run that answered its question worked there too.
+    if let Some(project) = run.and_then(|run| project_of(host, &run)) {
+        let at = worktrees::of_run(daemon, host, run_id);
+        worktrees::remove(daemon, &project.path, &at).await;
     }
     Ok(())
 }
@@ -490,7 +508,12 @@ async fn drive(
                 if let Some(n) = step {
                     steps::finish(tx, &run_id, n, StepStatus::Failed, Some("stopped"))?;
                 }
-                runs::set_status(tx, &run_id, stopped_status(kind), None, None)
+                // One that waited when you cancelled it is cancelled already.
+                let ended = |run: Run| run.status.is_terminal();
+                if runs::get(tx.conn(), &run_id)?.is_some_and(ended) {
+                    return Ok(());
+                }
+                runs::set_status(tx, &run_id, stopped_status(kind), None, None).map(drop)
             })
             .await?;
             tracing::info!(run = run.number, ?kind, "run stopped");
@@ -533,26 +556,20 @@ async fn prepare(
             }
         },
     };
-    let workspace = match run.workspace_path.as_deref() {
-        None => None,
-        Some(path) => match Workspace::new(Path::new(path), &host.path, &daemon.cfg.data_dir) {
-            Ok(ws) => Some(ws),
-            Err(e) => {
-                return Ok(Err(format!(
-                    "the project folder `{path}` can't be used: {e}"
-                )));
-            }
-        },
+    let workspace = match workspace(daemon, host, run).await {
+        Ok(workspace) => workspace,
+        Err(why) => return Ok(Err(why)),
     };
 
     let conversation = conversation(daemon, host, run, &loaded.factory, bot).await?;
     let run_id = run.id.clone();
-    let (seen, tool_calls, sessions, last_reply, asked_tokens) = host
+    let (seen, tool_calls, going, started, last_reply, asked_tokens) = host
         .store
         .read(move |c| {
             Ok((
                 file_changes::last_seen(c, &run_id)?,
                 steps::count(c, &run_id, StepKind::ToolCall)?,
+                runs::session(c, &run_id)?,
                 steps::count(c, &run_id, StepKind::ModelCall)?,
                 messages::last_reply(c, &run_id)?,
                 forge_store::questions::tokens(c, &run_id)?,
@@ -567,7 +584,7 @@ async fn prepare(
         control: Arc::clone(control),
         loaded,
         claude,
-        resumes: sessions > 0,
+        start: next_session(daemon, run, going, started),
         replies: replies::Numbering::after(last_reply),
         workspace,
         conversation,
@@ -581,7 +598,61 @@ async fn prepare(
         held: std::time::Duration::ZERO,
         running_before_ms: run.running_ms,
         drive_started: std::time::Instant::now(),
+        plants: std::sync::OnceLock::new(),
     }))
+}
+
+/// How `run`'s next session starts: again, if one got `going`, or anew.
+///
+/// A session Forge heard nothing from did none of the run's work, since
+/// its calls are taken only after its first event, so a new one takes its
+/// place. Claude Code may have saved it all the same and refuses an id
+/// it knows, so once any was `started`, a new one gets an id of its own.
+fn next_session(daemon: &Daemon, run: &Run, going: Option<String>, started: u32) -> claude::Start {
+    match going {
+        Some(session) => claude::Start::Resume(session),
+        None if started == 0 => claude::Start::New(run.id.clone()),
+        None => claude::Start::New(daemon.ids.new_uuid().to_string()),
+    }
+}
+
+/// The folder `run` works in, if any, or why it can't be used: your
+/// checkout, or its snapshot, made now if it isn't there yet.
+async fn workspace(
+    daemon: &Daemon,
+    host: &FactoryHost,
+    run: &Run,
+) -> Result<Option<Workspace>, String> {
+    let Some(path) = run.workspace_path.as_deref() else {
+        return Ok(None);
+    };
+    let (at, data) = (Path::new(path), &daemon.cfg.data_dir);
+    let made = match run.workspace {
+        WorkspaceKind::Snapshot => {
+            let project = project_of(host, run).ok_or("its project isn't linked on this Mac")?;
+            worktrees::snapshot(daemon, &project.path, run.at_commit.as_deref(), at).await?;
+            Workspace::worktree(at, &worktrees::folder(daemon, host), &host.path, data)
+        }
+        // Its workflow run made it, and keeps it.
+        WorkspaceKind::Branch if at.is_dir() => {
+            Workspace::worktree(at, &worktrees::folder(daemon, host), &host.path, data)
+        }
+        WorkspaceKind::Branch => return Err(format!("its workflow's worktree `{path}` is gone")),
+        WorkspaceKind::Checkout | WorkspaceKind::None => Workspace::new(at, &host.path, data),
+    };
+    made.map(Some)
+        .map_err(|e| format!("the project folder `{path}` can't be used: {e}"))
+}
+
+/// The linked project a run works in or on a copy of.
+pub(crate) fn project_of(host: &FactoryHost, run: &Run) -> Option<Project> {
+    linked(host, run.project.as_deref()?)
+}
+
+/// The project `id`, if it's linked on this Mac.
+pub(crate) fn linked(host: &FactoryHost, id: &str) -> Option<Project> {
+    let linked = host.local.projects();
+    linked.into_iter().find(|p| p.id.as_str() == id)
 }
 
 /// The run's conversation, as the run starts running: seeded from its
@@ -623,7 +694,7 @@ async fn conversation(
             bot,
             Some(&run.channel),
             &history,
-            run.project.as_deref(),
+            Place::of(run.workspace, run.project.as_deref()),
             you.as_ref().map(forge_core::Slug::as_str),
         );
         // After what it reads: the cards your message names, as they are
@@ -655,6 +726,22 @@ async fn conversation(
                 sources.extend(trust::of_messages([&m]));
             }
         }
+        // Your answer in a bot's chat while its setup is open goes on with
+        // the setup, told again (ADR 23).
+        let setup = if run.authorization == Authorization::YouConfirmed {
+            let r = run.clone();
+            let open = host
+                .store
+                .read(move |c| crate::setups::open_for(c, &r))
+                .await?;
+            bot.config.setup.as_ref().filter(|_| open)
+        } else {
+            None
+        };
+        if let Some(setup) = setup {
+            after.push(ChatMessage::user(context::setup_again(&setup.skill)));
+        }
+        let told = setup.is_some();
         // Its memories are found for the message that asked it.
         let secrets = redaction::for_factory(daemon, host).await;
         let (run_id, number, bot_id) = (run.id.clone(), run.number, run.bot.clone());
@@ -671,6 +758,9 @@ async fn conversation(
                     journal::append(tx, &run_id, m)?;
                 }
                 opening.opened(tx, &run_id, number)?;
+                if told {
+                    forge_store::setups::told(tx, &bot_id, &run_id)?;
+                }
                 runs::set_status(tx, &run_id, RunStatus::Running, None, None)?;
                 Ok(opening)
             })
@@ -683,6 +773,14 @@ async fn conversation(
     })
     .await?;
     stored.iter().map(journal::to_chat).collect()
+}
+
+/// What a run said last, if it said anything.
+pub fn last_words(
+    conn: &forge_store::Connection,
+    run_id: &str,
+) -> Result<Option<String>, StoreError> {
+    agent::last_reply(conn, run_id)
 }
 
 /// The text of the message that started a run, if one did: what its

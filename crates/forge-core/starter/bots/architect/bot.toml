@@ -1,0 +1,9 @@
+[bot]
+id = "architect"
+name = "Architect"
+description = "Keeps the codebase's structure sound"
+
+[permissions]
+files = { read = "always", write = "ask", delete = "never" }
+git = { read = "always", write = "never", push = "never" }
+board = { comment = "always" }

@@ -20,7 +20,7 @@ use forge_core::approval::{
 use forge_core::ids::Slug;
 use forge_core::permissions::{Action, Capability, DecidedBy, Hooks, RuleSet, RuleSource, Verdict};
 use forge_core::redact::Redactor;
-use forge_core::run::{RunMode, RunStatus, WaitReason};
+use forge_core::run::{FileOp, RunMode, RunStatus, WaitReason};
 use forge_core::text::start;
 use forge_llm::ToolCall;
 use forge_store::runs;
@@ -50,8 +50,8 @@ pub(super) enum Settle {
         text: String,
         decision: Option<permission_decisions::Decision>,
     },
-    /// One of the bot's own tools, which need no permission (its skills
-    /// and its memory).
+    /// One of the bot's own tools, which need no permission: its skills
+    /// and its memory.
     Own(OwnCall),
     /// Decided with its result: the answer to a question.
     Done(Box<Outcome>),
@@ -67,6 +67,8 @@ struct Asked<'a> {
     decided: &'a Decided,
     asking: &'a [String],
     rules: &'a RuleSet,
+    /// What's hidden from the bot, as the call was checked.
+    secrets: &'a Redactor,
 }
 
 /// A call allowed to run.
@@ -80,6 +82,9 @@ pub(super) struct Go {
     pub(super) decision: permission_decisions::Decision,
     /// Whether git hooks may run for it.
     pub(super) hooks: Hooks,
+    /// What was hidden from the bot as the call was checked. A file call
+    /// runs with the same, so an edit changes the place its check found.
+    pub(super) secrets: Redactor,
 }
 
 /// A call checked where it would act and decided by the rules.
@@ -117,10 +122,14 @@ pub(super) enum Ready {
     /// line.
     Browser(BrowserCall),
     /// A board call, checked against the run's board; it's checked there
-    /// again as it's written.
-    Board(BoardCall),
+    /// again as it's written. Of a card in Ready, what it starts, as
+    /// decided and asked.
+    Board(BoardCall, Option<String>),
     /// A call of an MCP server's tool, of the version offered.
     Mcp(tools::mcp::McpCall),
+    /// Knowledge, checked, to propose: never asked about, as the proposal
+    /// waits for you (ADR 19, ADR 24).
+    Knowledge(tools::knowledge::Knowledge),
 }
 
 impl Agent {
@@ -169,12 +178,13 @@ impl Agent {
                 decision: None,
             })
         };
-        let decided = match self.decide(&call, &rules).await? {
+        // What's hidden from the bot: it's checked against it, and the
+        // decision, shown in the log, holds none of it.
+        let secrets = self.secrets().await;
+        let decided = match self.decide(&call, &rules, &secrets).await? {
             Ok(d) => d,
             Err(text) => return Ok(cant_run(text)),
         };
-        // The decision is shown in the log: no secrets in its target.
-        let secrets = self.secrets().await;
         let mut decision = permission_decisions::Decision {
             run_id: self.run.id.clone(),
             call_key: key.to_string(),
@@ -198,6 +208,7 @@ impl Agent {
                 edited,
                 decision,
                 hooks: rules.hooks(),
+                secrets: secrets.clone(),
             }))))
         };
         // A `never` refuses even after an answer, and your denial of this
@@ -230,6 +241,7 @@ impl Agent {
                     decided: &decided,
                     asking,
                     rules: &rules,
+                    secrets: &secrets,
                 };
                 self.ask(asked, decision).await?;
                 Ok(Gate::Wait)
@@ -296,10 +308,12 @@ impl Agent {
         &self,
         call: &Call,
         rules: &RuleSet,
+        hidden: &Redactor,
     ) -> Result<Result<Decided, String>, StoreError> {
         let (memory, rules) = (self.memory.clone(), rules.clone());
         let checked = match (call, self.workspace.clone()) {
             (Call::Board(b), _) => return self.decide_board(b, &rules).await,
+            (Call::Knowledge(k), _) => return Ok(self.decide_knowledge(k, &rules).await),
             (Call::Mcp(m), _) => return self.decide_mcp(m, &rules).await,
             // Never decided by rules: `settle` runs them as the bot's own,
             // and settles questions itself.
@@ -311,7 +325,7 @@ impl Agent {
                 let factory = &self.loaded.factory;
                 let secrets = RunSecrets::now(&self.host, factory, &self.run.bot)?;
                 let (store, id) = (self.daemon.cfg.secrets.clone(), factory.id().clone());
-                let hidden = self.secrets().await;
+                let hidden = hidden.clone();
                 tokio::task::spawn_blocking(move || {
                     let cmd = CommandIn {
                         args: &args,
@@ -327,9 +341,11 @@ impl Agent {
                 .await
             }
             (Call::File(file), Some(ws)) => {
-                let file = file.clone();
-                tokio::task::spawn_blocking(move || Ok(decide_file(&file, &ws, &memory, &rules)))
-                    .await
+                let (file, hidden) = (file.clone(), hidden.clone());
+                tokio::task::spawn_blocking(move || {
+                    Ok(decide_file(&file, &ws, &memory, &rules, &hidden))
+                })
+                .await
             }
         };
         Ok(checked.unwrap_or_else(|e| {
@@ -352,13 +368,14 @@ impl Agent {
             decided,
             asking,
             rules,
+            secrets,
         } = asked;
-        let secrets = self.secrets().await;
-        let write = self.asked_write(decided, &secrets).await;
-        let (target, keep) = self.asked(decided, write, asking, rules, &secrets)?;
+        let write = self.asked_write(decided, secrets).await;
+        let (target, keep) = self.asked(decided, write, asking, rules, secrets)?;
         let reason = match call {
             Call::Command(a) => a.reason.as_deref(),
             Call::Board(b) => b.reason(),
+            Call::Knowledge(k) => Some(k.reason()),
             Call::File(_) | Call::Own(_) | Call::Ask(_) | Call::Mcp(_) => None,
         };
         let mut ask = PermissionAsk {
@@ -376,6 +393,7 @@ impl Agent {
         );
         let subject = format!("run:{}", self.run.number);
         let notice_id = self.daemon.ids.new_uuid().to_string();
+        let secrets = secrets.clone();
         let approval = self
             .host
             .write(self.daemon.now_ms(), move |tx| {
@@ -426,12 +444,12 @@ impl Agent {
 
     /// What a write to ask about would change in its file as it is now.
     async fn asked_write(&self, decided: &Decided, secrets: &Redactor) -> Option<AskedWrite> {
-        let (Ready::File(FileCall::Write(w)), Some(ws)) = (&decided.ready, &self.workspace) else {
+        let (Ready::File(file), Some(ws)) = (&decided.ready, &self.workspace) else {
             return None;
         };
-        let (w, ws, secrets) = (w.clone(), ws.clone(), secrets.clone());
+        let (file, ws, secrets) = (file.clone(), ws.clone(), secrets.clone());
         // File work and a diff: off the async threads.
-        tokio::task::spawn_blocking(move || files::asked_write(&ws, &w.path, &w.content, &secrets))
+        tokio::task::spawn_blocking(move || file.asked(&ws, &secrets))
             .await
             .ok()
             .flatten()
@@ -455,23 +473,31 @@ impl Agent {
                 (path.clone(), decided.target.clone())
             }
             (AskTarget::File { path, write, .. }, Ready::File(_)) => {
-                let new = write.as_ref().is_some_and(|w| w.new);
-                let now = if new {
-                    self.asked_write(decided, secrets).await
-                } else {
-                    None
-                };
-                return now.is_some_and(|now| !now.new).then(|| {
-                    format!(
-                        "Nothing was done: there's a file at `{path}` now, and the person was \
-                         shown a new one. Read it, then make the call again to ask them about it."
-                    )
-                });
+                let now = self.asked_write(decided, secrets).await;
+                return files::drift(path, write.as_ref(), now.as_ref());
             }
             (
                 AskTarget::Command { cwd, .. },
                 Ready::Command(p) | Ready::Browser(BrowserCall { prepared: p, .. }),
             ) => (cwd.clone(), p.cwd.display().to_string()),
+            // A card in Ready starts what you OK'd, or isn't made (ADR 15).
+            (
+                AskTarget::Card {
+                    ready: Some(asked), ..
+                },
+                Ready::Board(_, starts),
+            ) => {
+                let now = starts.as_deref().map(|s| secrets.redact(s.trim()));
+                return (now.as_deref() != Some(asked.starts.as_str())).then(|| {
+                    format!(
+                        "Nothing was written: the card would start {} now, and the person was \
+                         shown that it starts {}. Call create_ready_card again to ask them about \
+                         it.",
+                        now.as_deref().unwrap_or("nothing"),
+                        asked.starts
+                    )
+                });
+            }
             _ => return None,
         };
         (shown != now).then(|| {
@@ -521,11 +547,25 @@ impl Agent {
                 };
                 (target, keep)
             }
-            Ready::Board(b) => (
-                board::ask_target(b, self.run.project.as_deref(), secrets),
+            Ready::Board(b, starts) => (
+                board::ask_target(b, self.run.project.as_deref(), starts.as_deref(), secrets),
                 asks::keepable(Asking::Action(Action::Board(b.action())), rules, secrets),
             ),
             Ready::Mcp(call) => super::mcp::asked(call, rules, secrets),
+            // Never asked (see `decide_knowledge`); were it, it's the file
+            // it would write.
+            Ready::Knowledge(proposed) => (
+                AskTarget::File {
+                    op: FileOp::Write,
+                    path: proposed.target(),
+                    write: None,
+                },
+                asks::keepable(
+                    Asking::Action(Action::Board(proposed.action())),
+                    rules,
+                    secrets,
+                ),
+            ),
         })
     }
 }
@@ -623,7 +663,13 @@ fn runs_now(cmd: &CommandIn<'_>, prepared: &Prepared, check: &Check) -> Result<(
 }
 
 /// Check and decide a file call. Blocking: file system work.
-fn decide_file(file: &FileCall, ws: &Workspace, memory: &FileMemory, rules: &RuleSet) -> Decided {
+fn decide_file(
+    file: &FileCall,
+    ws: &Workspace,
+    memory: &FileMemory,
+    rules: &RuleSet,
+    secrets: &Redactor,
+) -> Decided {
     let op = file.op();
     let decision = rules.decide(Action::File(op));
     let (check, stops) = match decision.verdict {
@@ -640,19 +686,14 @@ fn decide_file(file: &FileCall, ws: &Workspace, memory: &FileMemory, rules: &Rul
             } else {
                 Check::Ask(vec![format!("{op} {}", file.path())])
             },
-            tools::check_file_call(file, ws, memory).err(),
+            tools::check_file_call(file, ws, memory, secrets).err(),
         ),
-    };
-    // The file itself, where the path leads through a link.
-    let target = match file {
-        FileCall::Write(_) | FileCall::Delete(_) => files::acts_on(ws, file.path()),
-        FileCall::Read(_) | FileCall::List(_) => None,
     };
     Decided {
         check,
         stops,
         capability: Capability::Files(op),
-        target: target.unwrap_or_else(|| file.path().to_string()),
+        target: file.target(ws),
         rule: None,
         source: decision.source,
         ready: Ready::File(file.clone()),

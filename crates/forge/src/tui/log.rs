@@ -53,12 +53,18 @@ impl EventLog {
         }
     }
 
-    pub fn up(&mut self) {
-        self.from_newest = (self.from_newest + 1).min(self.events.len().saturating_sub(1));
+    /// Move `by` events on, or back when it's less than 0, stopping at the
+    /// ends.
+    pub fn step(&mut self, by: isize) {
+        let last = self.events.len().saturating_sub(1);
+        self.from_newest = self.from_newest.saturating_add_signed(-by).min(last);
     }
 
-    pub fn down(&mut self) {
-        self.from_newest = self.from_newest.saturating_sub(1);
+    /// Select the event numbered `seq`, if it's still kept.
+    pub fn pick(&mut self, seq: i64) {
+        if let Some(from_newest) = self.events.iter().rev().position(|e| e.seq == seq) {
+            self.from_newest = from_newest;
+        }
     }
 
     /// The selected event's index in `events`.
@@ -395,13 +401,13 @@ mod tests {
         let mut log = EventLog::default();
         log.loaded("", (1..=3).map(|n| event(n, "x", json!({}))).collect());
         assert_eq!(log.selected(), Some(2), "the newest");
-        log.up();
+        log.step(-1);
         assert_eq!(log.selected(), Some(1));
         log.take(&event(4, "x", json!({})));
         assert_eq!(log.selected(), Some(1), "still the same event");
-        log.down();
-        log.down();
-        log.down();
+        log.step(1);
+        log.step(1);
+        log.step(1);
         assert_eq!(log.selected(), Some(3));
     }
 }

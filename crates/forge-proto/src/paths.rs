@@ -8,6 +8,9 @@ use std::path::PathBuf;
 
 pub const SOCKET_FILE: &str = "forged.sock";
 
+/// Locked by the forged that serves the data folder for as long as it runs.
+pub const LOCK_FILE: &str = "forged.lock";
+
 pub fn data_dir() -> PathBuf {
     if let Some(dir) = std::env::var_os("FORGE_HOME").filter(|v| !v.is_empty()) {
         return PathBuf::from(dir);
@@ -37,4 +40,9 @@ pub fn log_dir() -> PathBuf {
     } else {
         data_dir().join("logs")
     }
+}
+
+/// What forged writes to stderr, which whoever starts it sends there.
+pub fn log_file() -> PathBuf {
+    log_dir().join("forged.log")
 }

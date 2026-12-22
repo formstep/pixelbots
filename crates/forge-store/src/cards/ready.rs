@@ -5,7 +5,7 @@
 //! Changing a card is the parent module's; starting a run is the daemon's.
 
 use super::{COLUMNS, Card, found, from_row, get, move_to, subject};
-use crate::{Result, StoreError, Tx, runs};
+use crate::{Result, StoreError, Tx, runs, workflow_runs};
 use forge_core::Slug;
 use forge_core::board::{self, Column, Who};
 use rusqlite::Connection;
@@ -36,16 +36,25 @@ fn waiting_on(conn: &Connection, number: i64) -> Result<Vec<Card>> {
         .collect())
 }
 
+/// What a card started that is still going, if anything: its newest run,
+/// or its newest workflow run.
+fn going(conn: &Connection, card: &Card) -> Result<Option<String>> {
+    let runs = runs::of_card(conn, card.number)?;
+    if let Some(run) = runs.last().filter(|r| !r.status.is_terminal()) {
+        return Ok(Some(format!("its run #{} is still going", run.number)));
+    }
+    let workflows = workflow_runs::of_card(conn, card.number)?;
+    let going = workflows.last().filter(|w| !w.status.is_over());
+    Ok(going.map(|w| format!("its workflow run #{} is still going", w.number)))
+}
+
 /// The bot a card starts now (spec §10.1), if any.
 ///
 /// It's in Ready, a bot is responsible for it, every card it waits for is
-/// done, and no run it started is still going, so moving it back and forth
-/// never starts a second one beside it.
+/// done, and nothing it started (a run, a workflow run) is still going, so
+/// moving it back and forth never starts a second one beside it.
 pub fn starts(conn: &Connection, card: &Card) -> Result<Option<Slug>> {
-    let live = runs::of_card(conn, card.number)?
-        .last()
-        .is_some_and(|r| !r.status.is_terminal());
-    if live {
+    if going(conn, card)?.is_some() {
         return Ok(None);
     }
     let done = waiting_for(conn, card)?.is_empty();
@@ -55,16 +64,15 @@ pub fn starts(conn: &Connection, card: &Card) -> Result<Option<Slug>> {
 /// Why a run of `card`'s bot can't be the card's own run now, if it can't.
 ///
 /// That's a run you start with a message naming the card (spec §6.2). It
-/// can't when the card is done, a run it started is still going, or it
-/// waits for a card that isn't done: the rules a card in Ready starts by,
-/// in any column but Done, since you naming it is moving it on.
+/// can't when the card is done, something it started is still going, or
+/// it waits for a card that isn't done: the rules a card in Ready starts
+/// by, in any column but Done, since you naming it is moving it on.
 pub fn not_workable(conn: &Connection, card: &Card) -> Result<Option<String>> {
     if card.column == Column::Done {
         return Ok(Some("it's done".into()));
     }
-    let runs = runs::of_card(conn, card.number)?;
-    if let Some(run) = runs.last().filter(|r| !r.status.is_terminal()) {
-        return Ok(Some(format!("its run #{} is still going", run.number)));
+    if let Some(why) = going(conn, card)? {
+        return Ok(Some(why));
     }
     if let Some(first) = waiting_for(conn, card)?.first() {
         return Ok(Some(format!("it waits for #{first}")));
@@ -99,9 +107,18 @@ pub fn starting(
     Ok(starting)
 }
 
-/// forged started `run` for a card: it moves to In progress, and its
-/// activity says which run works on it.
-pub fn started(tx: &mut Tx<'_>, card: &Card, run: i64, bot: &Slug) -> Result<Card> {
+/// What forged started for a card in Ready.
+#[derive(Debug, Clone, Copy)]
+pub enum Started<'a> {
+    /// Run `number` of `bot`.
+    Run { number: i64, bot: &'a Slug },
+    /// Workflow run `number` of `workflow`.
+    Workflow { number: i64, workflow: &'a str },
+}
+
+/// forged started what works on a card: it moves to In progress, and its
+/// activity says what that is.
+pub fn started(tx: &mut Tx<'_>, card: &Card, what: Started<'_>) -> Result<Card> {
     let moved = move_to(
         tx,
         card.number,
@@ -109,16 +126,21 @@ pub fn started(tx: &mut Tx<'_>, card: &Card, run: i64, bot: &Slug) -> Result<Car
         Column::InProgress,
         &Who::Forge,
     )?;
-    tx.event(
-        "card.started",
-        &subject(card.number),
-        json!({
+    let data = match what {
+        Started::Run { number, bot } => json!({
             "number": card.number,
-            "run": run,
+            "run": number,
             "bot": bot.as_str(),
             "by": Who::Forge.to_text(),
         }),
-    )?;
+        Started::Workflow { number, workflow } => json!({
+            "number": card.number,
+            "workflow_run": number,
+            "workflow": workflow,
+            "by": Who::Forge.to_text(),
+        }),
+    };
+    tx.event("card.started", &subject(card.number), data)?;
     Ok(moved)
 }
 

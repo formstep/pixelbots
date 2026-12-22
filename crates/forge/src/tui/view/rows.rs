@@ -2,6 +2,8 @@
 //! or the row a list is on gets its background. A paragraph can't do it,
 //! because a background must reach past the text to the block's edge.
 
+use crate::tui::spots::{Broken, Spots, Target};
+use forge::columns::wide;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
@@ -14,6 +16,12 @@ pub(super) struct Row {
     /// Column where a stretch starts, its width and its style, in order:
     /// a later one paints over an earlier one.
     fills: Vec<(u16, u16, Style)>,
+    /// What a click on it goes to, where it's drawn with [`paint_targets`].
+    target: Option<Target>,
+    /// The columns before its own text: marks, and what it's set in by.
+    edge: u16,
+    /// How it came of the row above, if that one was too long.
+    broken: Option<Broken>,
 }
 
 impl Row {
@@ -27,19 +35,60 @@ impl Row {
         all.extend(spans);
         Self {
             line: Line::from(all),
-            fills: Vec::new(),
+            edge: indent,
+            ..Self::default()
         }
     }
 
-    /// One span of text after `indent` blank columns.
+    /// The row after `edge`, what's painted behind it moved with it.
+    #[must_use]
+    pub fn after(mut self, edge: [Span<'static>; 2]) -> Self {
+        let wide = edge.iter().map(Span::width).sum::<usize>();
+        let by = u16::try_from(wide).unwrap_or(u16::MAX);
+        self.line.spans.splice(0..0, edge);
+        for (from, _, _) in &mut self.fills {
+            *from = from.saturating_add(by);
+        }
+        self.edge = self.edge.saturating_add(by);
+        self
+    }
+
+    /// The row with its own text from column `edge` on, going on from the
+    /// row above it as `broken` says: what's copied of it is that.
+    #[must_use]
+    pub fn worded(mut self, edge: usize, broken: Option<Broken>) -> Self {
+        self.edge = u16::try_from(edge).unwrap_or(u16::MAX);
+        self.broken(broken)
+    }
+
+    /// The row going on from the one above it as `broken` says.
+    #[must_use]
+    pub fn broken(mut self, broken: Option<Broken>) -> Self {
+        self.broken = broken;
+        self
+    }
+
+    /// The row with `mark` in its first columns, which are blank: its
+    /// indent.
+    #[must_use]
+    pub fn marked(mut self, mark: &str, style: Style) -> Self {
+        let indent = self.line.spans.first().map_or(0, |s| s.content.len());
+        let rest = indent.saturating_sub(wide(mark));
+        let mark = Span::styled(mark.to_string(), style);
+        let blanks = Span::raw(" ".repeat(rest));
+        self.line.spans.splice(..1, [mark, blanks]);
+        self
+    }
+
     /// A line as it is.
     pub fn line(line: Line<'static>) -> Self {
         Self {
             line,
-            fills: Vec::new(),
+            ..Self::default()
         }
     }
 
+    /// One span of text after `indent` blank columns.
     pub fn text(indent: u16, text: impl Into<String>, style: Style) -> Self {
         Self::new(indent, vec![Span::styled(text.into(), style)])
     }
@@ -50,10 +99,34 @@ impl Row {
         self
     }
 
+    /// The row as part of `target`, which a click on it goes to.
+    #[must_use]
+    pub fn on(mut self, target: impl Into<Target>) -> Self {
+        self.target = Some(target.into());
+        self
+    }
+
     /// Whether part of the row is filled with `style`.
     #[cfg(test)]
     pub fn filled(&self, style: Style) -> bool {
         self.fills.iter().any(|(_, _, s)| *s == style)
+    }
+}
+
+/// [`paint`], and note in `spots` what a click on each row goes to and
+/// which of its columns are its own text.
+pub(super) fn paint_targets(frame: &mut Frame<'_>, spots: &Spots, area: Rect, rows: &[Row]) {
+    paint(frame, area, rows);
+    for (y, row) in (area.y..area.bottom()).zip(rows) {
+        if let Some(target) = &row.target {
+            spots.note(Rect::new(area.x, y, area.width, 1), target.clone());
+        }
+        let column = |cells: usize| {
+            let cells = u16::try_from(cells).unwrap_or(u16::MAX);
+            area.x.saturating_add(cells).min(area.right())
+        };
+        let own = column(usize::from(row.edge))..column(row.line.width());
+        spots.note_text(y, own, row.broken);
     }
 }
 
@@ -69,13 +142,4 @@ pub(super) fn paint(frame: &mut Frame<'_>, area: Rect, rows: &[Row]) {
         }
         frame.render_widget(&row.line, Rect::new(area.x, y, area.width, 1));
     }
-}
-
-/// The rows of `all` that show in `height` lines when `scroll` lines are
-/// scrolled up from the newest.
-pub(super) fn window(all: &[Row], height: usize, scroll: usize) -> &[Row] {
-    let end = all
-        .len()
-        .saturating_sub(scroll.min(all.len().saturating_sub(height)));
-    &all[end.saturating_sub(height)..end]
 }
