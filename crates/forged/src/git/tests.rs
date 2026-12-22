@@ -157,10 +157,13 @@ async fn the_transports_people_use_are_let_through() {
     }
     let env = safe_env(&repo, &path, Hooks::Off).await;
     assert_eq!(let_through(&env), ["https", "ssh", "http", "git"]);
+    // No `ssh` of this Mac's is started, which would read your own settings.
+    let mut tried = env.clone();
+    tried.push(("GIT_SSH_COMMAND".into(), "false".into()));
     for name in ["https", "ssh", "http", "git"] {
         // Nothing listens there: git tries, and says so.
         let address = format!("{name}://127.0.0.1:1/y");
-        let said = as_a_bot(&repo, &env, &["ls-remote", &address]).expect_err("nothing listens");
+        let said = as_a_bot(&repo, &tried, &["ls-remote", &address]).expect_err("nothing listens");
         assert!(!said.contains("not allowed"), "{said}");
     }
     let here = format!("file://{}", repo.display());
