@@ -18,7 +18,7 @@ use std::path::Path;
 use std::sync::Arc;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
-use tokio::sync::{broadcast, mpsc, watch};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, broadcast, mpsc, watch};
 use tokio::task::JoinSet;
 
 /// The longest request line accepted.
@@ -28,6 +28,10 @@ const REPLAY_BATCH: u32 = 500;
 /// How many events and deltas a subscriber may be sent ahead of what it
 /// has read.
 const AHEAD: usize = 1024;
+/// How many answers a connection may owe its client at once: requests it
+/// has taken whose answers the client hasn't been written yet. At that
+/// many, no more is read from the client until it takes one.
+const OWED: usize = 256;
 
 /// Bind the socket. The daemon lock is held, so an existing socket file is
 /// left over from a daemon that died and can go.
@@ -74,7 +78,20 @@ struct Connection {
     session: Option<String>,
     /// Subscriptions; aborted when the connection ends.
     subscriptions: JoinSet<()>,
+    /// A place for each answer the client may still be owed ([`OWED`]).
+    owed: Arc<Semaphore>,
 }
+
+/// An answer on its way to the client. It holds its place among those the
+/// connection may owe until it's written, or the client has gone.
+struct Answer {
+    line: String,
+    place: OwnedSemaphorePermit,
+}
+
+/// Where a connection's answers are queued: never more than [`OWED`], as
+/// each holds a place.
+type Answers = mpsc::UnboundedSender<Answer>;
 
 impl Connection {
     fn new(daemon: Arc<Daemon>) -> Self {
@@ -83,12 +100,13 @@ impl Connection {
             hello: false,
             session: None,
             subscriptions: JoinSet::new(),
+            owed: Arc::new(Semaphore::new(OWED)),
         }
     }
 
     async fn run(mut self, stream: UnixStream) {
         let (read, mut write) = stream.into_split();
-        let (out, mut outbox) = mpsc::unbounded_channel::<String>();
+        let (out, mut outbox) = mpsc::unbounded_channel::<Answer>();
         // What subscriptions send waits here for the client to read, and
         // they wait with it: a client that stops reading is sent no more.
         let (notes, mut ahead) = mpsc::channel::<String>(AHEAD);
@@ -96,38 +114,45 @@ impl Connection {
             loop {
                 // An answer first: one asked for after a subscription
                 // began comes before the events that waited meanwhile.
-                let line = tokio::select! {
+                let (line, place) = tokio::select! {
                     biased;
-                    line = outbox.recv() => line,
-                    Some(line) = ahead.recv() => Some(line),
+                    answer = outbox.recv() => match answer {
+                        Some(Answer { line, place }) => (line, Some(place)),
+                        None => break,
+                    },
+                    Some(line) = ahead.recv() => (line, None),
                 };
-                let Some(line) = line else { break };
                 if write.write_all(line.as_bytes()).await.is_err() {
                     break;
                 }
+                // The client has the answer: its place is free.
+                drop(place);
             }
         });
 
         let mut reader = BufReader::new(read);
         let mut line = String::new();
         loop {
+            // A client that doesn't take its answers is asked no more of:
+            // what it sends waits in the socket, not in forged's memory.
+            let Ok(place) = Arc::clone(&self.owed).acquire_owned().await else {
+                break;
+            };
             line.clear();
             match (&mut reader).take(MAX_LINE + 1).read_line(&mut line).await {
                 Ok(0) | Err(_) => break,
                 Ok(_) if !line.ends_with('\n') => {
                     let too_big = RpcError::new(code::INVALID_REQUEST, "message too large");
-                    send(&out, &Response::err(None, too_big));
+                    send(&out, place, &Response::err(None, too_big));
                     break;
                 }
                 Ok(_) => {}
             }
             match decode(&line) {
-                Ok(Incoming::Request(req)) => self.request(req, &out, &notes).await,
+                Ok(Incoming::Request(req)) => self.request(req, place, &out, &notes).await,
                 // Clients don't send notifications or responses in this protocol.
                 Ok(_) => {}
-                Err(e) => {
-                    send(&out, &Response::err(None, e));
-                }
+                Err(e) => send(&out, place, &Response::err(None, e)),
             }
         }
         self.subscriptions.abort_all();
@@ -135,11 +160,13 @@ impl Connection {
         let _ = writer.await;
     }
 
-    /// Answer `req` on `out`; a subscription it begins sends on `notes`.
+    /// Answer `req` on `out`, in the place `place` among the answers owed;
+    /// a subscription it begins sends on `notes`.
     async fn request(
         &mut self,
         req: Request,
-        out: &mpsc::UnboundedSender<String>,
+        place: OwnedSemaphorePermit,
+        out: &Answers,
         notes: &mpsc::Sender<String>,
     ) {
         let reply = match req.method.as_str() {
@@ -150,18 +177,19 @@ impl Connection {
             )),
             method::TOOL_LIST | method::TOOL_CALL => {
                 let Some(token) = self.session.clone() else {
-                    let only = "only a bot's session calls tools";
-                    send(
-                        out,
-                        &respond(req.id, Err(RpcError::new(code::FORBIDDEN, only))),
-                    );
+                    let only = RpcError::new(code::FORBIDDEN, "only a bot's session calls tools");
+                    send(out, place, &respond(req.id, Err(only)));
                     return;
                 };
                 let daemon = Arc::clone(&self.daemon);
                 let out = out.clone();
                 tokio::spawn(async move {
                     let result = tools(&daemon, &token, &req.method, req.params).await;
-                    send(&out, &respond(req.id, result.map_err(Failure::into_rpc)));
+                    send(
+                        &out,
+                        place,
+                        &respond(req.id, result.map_err(Failure::into_rpc)),
+                    );
                 });
                 return;
             }
@@ -169,9 +197,19 @@ impl Connection {
                 code::FORBIDDEN,
                 "a bot's session calls its tools and nothing else",
             )),
-            method::SUBSCRIBE => match self.subscribe(&req, out, notes).await {
-                // The subscription sent its own reply before its first event.
-                Ok(()) => return,
+            method::SUBSCRIBE => match self.subscription(&req).await {
+                Ok(begun) => {
+                    // Its answer is queued before its first event is.
+                    send(out, place, &Response::ok(req.id, &begun.result));
+                    self.subscriptions.spawn(forward(
+                        begun.host,
+                        begun.cursor,
+                        begun.wake,
+                        begun.deltas,
+                        notes.clone(),
+                    ));
+                    return;
+                }
                 Err(e) => Err(e),
             },
             _ => {
@@ -181,12 +219,16 @@ impl Connection {
                 let out = out.clone();
                 tokio::spawn(async move {
                     let result = rpc::handle(&daemon, &req.method, req.params).await;
-                    send(&out, &respond(req.id, result.map_err(Failure::into_rpc)));
+                    send(
+                        &out,
+                        place,
+                        &respond(req.id, result.map_err(Failure::into_rpc)),
+                    );
                 });
                 return;
             }
         };
-        send(out, &respond(req.id, reply));
+        send(out, place, &respond(req.id, reply));
     }
 
     fn hello(&mut self, req: &Request) -> Result<serde_json::Value, RpcError> {
@@ -235,12 +277,9 @@ impl Connection {
         .unwrap_or_default())
     }
 
-    async fn subscribe(
-        &mut self,
-        req: &Request,
-        out: &mpsc::UnboundedSender<String>,
-        notes: &mpsc::Sender<String>,
-    ) -> Result<(), RpcError> {
+    /// What a subscription `req` asks for begins with: its answer, and
+    /// where its events are read from.
+    async fn subscription(&self, req: &Request) -> Result<Subscription, RpcError> {
         let params: SubscribeParams = rpc::params(req.params.clone()).map_err(Failure::into_rpc)?;
         let host = rpc::host(&self.daemon, params.factory.as_deref()).map_err(Failure::into_rpc)?;
         // Subscribe to wake-ups before reading the log, so nothing written in
@@ -253,20 +292,27 @@ impl Connection {
             .await
             .map_err(|e| Failure::from(e).into_rpc())?;
 
-        let result = SubscribeResult {
-            factory: host.id.clone(),
-            last_seq,
-        };
-        send(out, &Response::ok(req.id, result));
-        self.subscriptions.spawn(forward(
+        Ok(Subscription {
+            result: SubscribeResult {
+                factory: host.id.clone(),
+                last_seq,
+            },
             host,
-            params.since_seq.unwrap_or(last_seq),
+            cursor: params.since_seq.unwrap_or(last_seq),
             wake,
             deltas,
-            notes.clone(),
-        ));
-        Ok(())
+        })
     }
+}
+
+/// A subscription about to begin: its answer, and what [`forward`] sends
+/// its events from.
+struct Subscription {
+    result: SubscribeResult,
+    host: Arc<FactoryHost>,
+    cursor: i64,
+    wake: watch::Receiver<i64>,
+    deltas: Option<broadcast::Receiver<RunDelta>>,
 }
 
 /// Send stored events after `cursor` in order, then live events and deltas,
@@ -352,9 +398,15 @@ async fn tools(
     value(serde_json::to_value(call))
 }
 
-/// Queue a line for the client; false once the client has gone.
-fn send(out: &mpsc::UnboundedSender<String>, msg: &impl serde::Serialize) -> bool {
-    out.send(encode(msg)).is_ok()
+/// Queue an answer for the client, in its place among those owed. Once
+/// the client has gone, nothing is queued and the place is free.
+fn send(out: &Answers, place: OwnedSemaphorePermit, msg: &impl serde::Serialize) {
+    let answer = Answer {
+        line: encode(msg),
+        place,
+    };
+    // Nobody is left to answer when this fails.
+    let _gone = out.send(answer);
 }
 
 /// Queue a subscription's line for the client, once it has read enough of
@@ -373,7 +425,75 @@ fn respond(id: u64, result: Result<serde_json::Value, RpcError>) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::forged_with_factory;
+    use crate::testing::{forged, forged_with_factory};
+    use std::collections::BTreeSet;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    fn hello() -> String {
+        let params = HelloParams {
+            client: "test".into(),
+            protocol: PROTOCOL_VERSION,
+            session: None,
+        };
+        encode(&Request::new(0, method::HELLO, params))
+    }
+
+    /// A client that asks and asks and reads no answer is asked no more
+    /// of once forged owes it [`OWED`] answers: the rest of what it sends
+    /// waits in the socket, not answered into forged's memory. When it
+    /// reads, every answer comes.
+    #[tokio::test]
+    async fn a_client_that_takes_no_answers_is_owed_only_so_many() {
+        const ASKED: usize = 3 * OWED;
+        let (_home, daemon) = forged().await;
+        let (client, served) = UnixStream::pair().expect("a socket");
+        let connection = Connection::new(Arc::clone(&daemon));
+        let owed = Arc::clone(&connection.owed);
+        let serving = tokio::spawn(connection.run(served));
+        let (answers, mut asks) = client.into_split();
+
+        // Each asks for a method there isn't, by a long name: the answer
+        // names it, so a few fill the socket both ways.
+        let sent = Arc::new(AtomicUsize::new(0));
+        let asking = tokio::spawn({
+            let sent = Arc::clone(&sent);
+            async move {
+                asks.write_all(hello().as_bytes()).await.expect("hello");
+                let nowhere = "x".repeat(8000);
+                for id in 1..=ASKED {
+                    let ask = encode(&Request::new(id as u64, nowhere.as_str(), ()));
+                    asks.write_all(ask.as_bytes()).await.expect("asked");
+                    sent.fetch_add(1, Ordering::SeqCst);
+                }
+                asks
+            }
+        });
+        let all_taken = || sent.load(Ordering::SeqCst) == ASKED;
+        tokio::time::timeout(Duration::from_secs(30), async {
+            while owed.available_permits() > 0 {
+                assert!(!all_taken(), "every request was taken, and no answer read");
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("forged stops taking requests");
+        for _ in 0..1000 {
+            tokio::task::yield_now().await;
+            assert!(!all_taken(), "the rest wait in the socket");
+        }
+
+        let mut answers = BufReader::new(answers).lines();
+        let mut answered = BTreeSet::new();
+        while answered.len() <= ASKED {
+            let line = answers.next_line().await.expect("read").expect("an answer");
+            let answer: Response = serde_json::from_str(&line).expect("a response");
+            answered.insert(answer.id.expect("its request's id"));
+        }
+        assert_eq!(answered, (0..=ASKED as u64).collect::<BTreeSet<_>>());
+        drop(asking.await.expect("all asked"));
+        serving.await.expect("the connection ends");
+    }
 
     /// A client that stops reading (a `forge` suspended with ctrl-z, or
     /// piped into a pager) is sent no more than a few events ahead: what it
