@@ -14,6 +14,7 @@
 pub mod approvals;
 pub mod artifacts;
 pub mod automations;
+mod backups;
 pub mod cards;
 pub mod channels;
 pub mod counters;
@@ -61,6 +62,12 @@ pub enum StoreError {
     Io(#[from] std::io::Error),
     #[error("stored data is corrupt: {0}")]
     Corrupt(String),
+    /// A newer Forge changed the database, and nothing here wrote to it.
+    #[error(
+        "its database is at schema {found}, newer than this build ({ours}): go on with the newer \
+         Forge, or see \"Go back\" in docs/guide/installing.md"
+    )]
+    Newer { found: u32, ours: u32 },
 }
 
 pub type Result<T, E = StoreError> = std::result::Result<T, E>;
@@ -140,7 +147,7 @@ impl Store {
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
-        migrations::migrate(&mut conn, &dir.join("backups"))?;
+        migrations::migrate(&mut conn, &backups::folder(path))?;
 
         let (jobs, rx) = mpsc::channel::<Job>();
         std::thread::Builder::new()

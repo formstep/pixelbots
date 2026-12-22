@@ -509,6 +509,7 @@ fn waiting(app: &App) -> Vec<Hint> {
     let mut keys = fixed(&[("↑/↓", "item")]);
     match (app.waiting_selected(), app.card()) {
         (Some(Item::Run(_)), _) => keys.extend(fixed(&[("r", "resume"), ("d", "discard")])),
+        (Some(Item::Starting(_)), _) => keys.extend(fixed(&[("^c", "stop it")])),
         // A command is edited where it was asked, not here.
         (Some(Item::Ask(_)), Some(card)) => {
             keys.extend(fixed(&[("tab", "pick")]));

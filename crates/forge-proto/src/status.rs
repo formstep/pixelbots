@@ -127,6 +127,8 @@ wire_enum!(
         Provider => "provider",
         /// For another bot's answer to its question.
         Question => "question",
+        /// For Claude Code to start: it was started, and says nothing.
+        Start => "start",
     }
 );
 
@@ -382,6 +384,21 @@ mod tests {
     }
 
     #[test]
+    fn a_waits_reasons_are_pinned() {
+        assert_eq!(
+            wire_strings(WaitReason::ALL),
+            [
+                "permission",
+                "gate",
+                "budget",
+                "provider",
+                "question",
+                "start"
+            ]
+        );
+    }
+
+    #[test]
     fn wire_strings_are_pinned() {
         assert_eq!(
             wire_strings(RunStatus::ALL),
@@ -397,10 +414,6 @@ mod tests {
                 "suspended",
                 "interrupted"
             ]
-        );
-        assert_eq!(
-            wire_strings(WaitReason::ALL),
-            ["permission", "gate", "budget", "provider", "question"]
         );
         assert_eq!(
             wire_strings(StepStatus::ALL),

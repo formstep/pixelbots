@@ -23,7 +23,7 @@ pub struct ApprovalInfo {
     /// What is asked.
     pub ask: Ask,
     /// Where the words a mention is about stand. `None` for any other ask,
-    /// for a mention stored before protocol 17 and from an older forged.
+    /// for a mention stored before protocol 18 and from an older forged.
     /// It's here, not in [`MentionAsk`], which an older client refuses to
     /// read with a field more.
     #[serde(default, skip_serializing_if = "Option::is_none")]

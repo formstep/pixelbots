@@ -182,18 +182,25 @@ fn save(id: &str, kept: &Kept) -> Result<(), String> {
 }
 
 /// Stop at `point` if `FORGE_FAKE_HOLD` names it, for a test to end the
-/// session there: `unsaved` and `saved` (before and after it's first kept,
-/// both before its first event), `spoke` (after the first words of a
-/// reply), `called` (after a turn's calls). Its pid is in
-/// `fake-claude.held` once it's there. It gives up after a minute, so a
-/// test that failed leaves none behind.
+/// session there: `frozen` (before it reads its message, as macOS holds a
+/// program it asks you about), `unsaved` and `saved` (before and after it's
+/// first kept, both before its first event), `spoke` (after the first words
+/// of a reply), `called` (after a turn's calls). Its pid is in
+/// `fake-claude.held` once it's there. It goes on once `fake-claude.go` is
+/// there, and gives up after a minute, so a test that failed leaves none
+/// behind.
 async fn hold(point: &str) -> Result<(), String> {
     if std::env::var("FORGE_FAKE_HOLD").as_deref() != Ok(point) {
         return Ok(());
     }
     std::fs::write("fake-claude.held", format!("{}\n", std::process::id()))
         .map_err(|e| format!("can't write fake-claude.held: {e}"))?;
-    tokio::time::sleep(Duration::from_secs(60)).await;
+    for _ in 0..6000 {
+        if std::path::Path::new("fake-claude.go").exists() {
+            return Ok(());
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
     Err(format!("held at `{point}` and never ended"))
 }
 
@@ -221,6 +228,7 @@ struct Session {
 }
 
 async fn session(args: Args) -> Result<(), String> {
+    hold("frozen").await?;
     let (id, mut kept) = match (args.get("--session-id"), args.get("--resume")) {
         // As Claude Code refuses it.
         (Some(id), _) if kept_path(id)?.exists() => {

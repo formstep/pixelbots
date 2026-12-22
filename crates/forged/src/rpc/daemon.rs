@@ -17,6 +17,7 @@ pub fn status(daemon: &Daemon) -> DaemonStatus {
         socket: daemon.cfg.socket.display().to_string(),
         factories: daemon.hosts().iter().map(|h| h.summary()).collect(),
         active_runs: u32::try_from(daemon.active_runs()).unwrap_or(u32::MAX),
+        program: daemon.program.clone(),
     }
 }
 
@@ -170,5 +171,29 @@ fn fail(name: &str, detail: impl Into<String>) -> Check {
         name: name.into(),
         status: CheckStatus::Fail,
         detail: detail.into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::DaemonConfig;
+    use forge_proto::ProgramFile;
+
+    /// Built again while it runs, it's still the old one that answers.
+    #[tokio::test]
+    async fn status_names_the_file_forged_was_started_from_as_it_was_then() {
+        let home = tempfile::tempdir().expect("a home");
+        let forged = home.path().join("forged");
+        std::fs::write(&forged, "old").expect("a forged");
+        let then = ProgramFile::at(&forged).expect("its file");
+        let daemon = Daemon::start(DaemonConfig {
+            bridge: forged.clone(),
+            ..DaemonConfig::in_dir(home.path().join("data"))
+        })
+        .await
+        .expect("started");
+        std::fs::write(&forged, "built again").expect("another");
+        assert_eq!(status(&daemon).program, Some(then));
     }
 }

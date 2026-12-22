@@ -3,7 +3,7 @@
 //! Migrations only ever append. Before an existing database is upgraded it is
 //! copied with `VACUUM INTO`, so a failed upgrade can be rolled back by hand.
 
-use crate::Result;
+use crate::{Result, backups};
 use rusqlite::Connection;
 use std::path::Path;
 
@@ -609,19 +609,19 @@ const _: () = assert!(MIGRATIONS.len() == SCHEMA_VERSION as usize);
 pub fn migrate(conn: &mut Connection, backup_dir: &Path) -> Result<()> {
     let current: u32 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
     if current > SCHEMA_VERSION {
-        return Err(crate::StoreError::Corrupt(format!(
-            "the database is at schema {current}, newer than this build ({SCHEMA_VERSION}); upgrade Forge"
-        )));
+        return Err(crate::StoreError::Newer {
+            found: current,
+            ours: SCHEMA_VERSION,
+        });
     }
     if current == SCHEMA_VERSION {
         return Ok(());
     }
     if current > 0 {
-        std::fs::create_dir_all(backup_dir)?;
-        let backup = backup_dir.join(format!("before-schema-{}.db", current + 1));
-        if !backup.exists() {
-            conn.execute("VACUUM INTO ?1", [backup.to_string_lossy()])?;
-        }
+        backups::write(
+            conn,
+            &backup_dir.join(format!("before-schema-{}.db", current + 1)),
+        )?;
     }
     for (version, sql) in (1..=SCHEMA_VERSION).zip(MIGRATIONS).skip(current as usize) {
         let tx = conn.transaction()?;
@@ -636,6 +636,32 @@ pub fn migrate(conn: &mut Connection, backup_dir: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Upgraded, gone back from, worked with and upgraded again, the backup
+    /// is of the second time.
+    #[test]
+    fn a_backup_is_of_the_database_as_this_upgrade_found_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let backups = dir.path().join("backups");
+        let upgraded = |name: &str, worked: u32| {
+            let mut conn = Connection::open(dir.path().join(name)).unwrap();
+            conn.execute_batch(MIGRATIONS[0]).unwrap();
+            conn.pragma_update(None, "user_version", 1).unwrap();
+            conn.execute_batch(&format!("CREATE TABLE worked AS SELECT {worked} AS days"))
+                .unwrap();
+            migrate(&mut conn, &backups).unwrap();
+        };
+        upgraded("first.db", 1);
+        // A crash while it copied leaves half a file.
+        std::fs::write(backups.join("before-schema-2.db.new"), "half").unwrap();
+        upgraded("again.db", 7);
+        let backup = Connection::open(backups.join("before-schema-2.db")).unwrap();
+        let days: u32 = backup
+            .query_row("SELECT days FROM worked", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(days, 7);
+        assert_eq!(std::fs::read_dir(&backups).unwrap().count(), 1);
+    }
 
     #[test]
     fn migrates_from_empty_and_is_idempotent() {
@@ -917,6 +943,8 @@ mod tests {
         let mut conn = Connection::open(dir.path().join("x.db")).unwrap();
         conn.pragma_update(None, "user_version", SCHEMA_VERSION + 1)
             .unwrap();
-        assert!(migrate(&mut conn, dir.path()).is_err());
+        let refused = migrate(&mut conn, dir.path()).unwrap_err().to_string();
+        assert!(refused.contains("newer than this build"), "{refused}");
+        assert!(!refused.contains("corrupt"), "{refused}");
     }
 }

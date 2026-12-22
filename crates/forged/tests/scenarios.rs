@@ -84,6 +84,8 @@ mod memories;
 mod mentions;
 #[path = "scenarios/milestones.rs"]
 mod milestones;
+#[path = "scenarios/not_starting.rs"]
+mod not_starting;
 #[path = "scenarios/notes.rs"]
 mod notes;
 #[path = "scenarios/planted.rs"]
@@ -144,6 +146,8 @@ mod templates;
 mod trust;
 #[path = "scenarios/updating.rs"]
 mod updating;
+#[path = "scenarios/upkeep.rs"]
+mod upkeep;
 #[path = "scenarios/wording_check.rs"]
 mod wording_check;
 #[path = "scenarios/workflow_checks.rs"]

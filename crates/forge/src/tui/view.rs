@@ -781,6 +781,33 @@ pub(crate) mod tests {
         assert_eq!(plain, kept, "without color the characters are all there is");
     }
 
+    /// The footer says so for as long as it runs, the chat once what to do.
+    #[test]
+    fn another_build_of_forged_is_said_until_it_is_gone() {
+        let mut app = app();
+        let how = "`forge daemon install` starts this one's";
+        app.update(Msg::AnotherBuild(how.into()));
+        app.update(Msg::AnotherBuild(how.into()));
+        let text = screen(&app, 80, 24);
+        let said = text.matches("this one's").count();
+        assert_eq!(said, 1, "{text}");
+        let footer = text.lines().last().unwrap();
+        assert!(
+            footer.ends_with("! another build of Forge runs"),
+            "{footer}"
+        );
+        let small = screen(&app, 60, 20);
+        let footer = small.lines().last().unwrap();
+        assert!(footer.contains("! another build"), "{footer}");
+        app.update(Msg::Disconnected);
+        app.update(Msg::Connected {
+            daemon: "0.1.0".into(),
+            factory: "acme".into(),
+        });
+        let text = screen(&app, 80, 24);
+        assert!(text.contains("● Forge is on"), "{text}");
+    }
+
     #[test]
     fn a_lost_daemon_is_shown_in_the_footer() {
         let mut app = app();
@@ -788,7 +815,7 @@ pub(crate) mod tests {
         let text = screen(&app, 80, 24);
         let footer = text.lines().last().unwrap();
         assert!(
-            footer.ends_with("× Forge is off · starting it…"),
+            footer.ends_with("× Forge is off · waiting for it…"),
             "{footer}"
         );
         assert!(
@@ -798,7 +825,7 @@ pub(crate) mod tests {
         let wide = screen(&app, 164, 40);
         let footer = wide.lines().last().unwrap();
         assert!(
-            footer.ends_with("× Forge stopped · starting it again…"),
+            footer.ends_with("× Forge stopped · waiting for it…"),
             "{footer}"
         );
     }

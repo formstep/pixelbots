@@ -28,6 +28,9 @@ pub struct DaemonConfig {
     /// forged's own binary, which serves Forge's tools to a session as
     /// `forged mcp`.
     pub bridge: PathBuf,
+    /// How long a session may say nothing after it's started before you're
+    /// told, and its run waits for it.
+    pub starts_within: Duration,
     /// Variables every session gets on top of your login environment (the
     /// fake `claude`'s settings in tests).
     pub session_env: Vec<(String, String)>,
@@ -47,7 +50,12 @@ pub struct DaemonConfig {
     /// Where GitHub is: none unless this is your installed Forge, or a
     /// test gives one.
     pub github: crate::github::GithubConfig,
+    /// The file its log goes to, which forged keeps small; none in tests.
+    pub log: Option<PathBuf>,
 }
+
+/// Claude Code takes about three seconds to its first tool call.
+const STARTS_WITHIN: Duration = Duration::from_secs(60);
 
 impl DaemonConfig {
     /// A daemon keeping its files in `data_dir`, with its socket there.
@@ -58,12 +66,14 @@ impl DaemonConfig {
             data_dir,
             claude: None,
             bridge: std::env::current_exe().unwrap_or_else(|_| "forged".into()),
+            starts_within: STARTS_WITHIN,
             session_env: Vec::new(),
             login_env: None,
             browser: crate::browser::BrowserConfig::default(),
             here: crate::automations::Here::default(),
             notices: crate::platform::notify::Notices::default(),
             github: crate::github::GithubConfig::default(),
+            log: None,
         }
     }
 }
@@ -89,6 +99,9 @@ pub struct Daemon {
     pub clock: Arc<dyn Clock>,
     pub ids: Arc<dyn IdGen>,
     pub started_at_ms: i64,
+    /// The file it was started from, as it was then: a build put in its
+    /// place since runs only once forged is restarted.
+    pub program: Option<forge_proto::ProgramFile>,
     pub run_slots: Arc<Semaphore>,
     factories: RwLock<BTreeMap<String, Arc<FactoryHost>>>,
     draining: AtomicBool,
@@ -141,6 +154,7 @@ impl Daemon {
         let clear = forge_mcp::Clear::new(move |text| secrets.redacted(text));
         let daemon = Arc::new(Self {
             started_at_ms: clock.now_ms(),
+            program: forge_proto::ProgramFile::at(&cfg.bridge).ok(),
             clock,
             ids: Arc::new(UuidV7),
             run_slots: Arc::new(Semaphore::new(GLOBAL_RUN_LIMIT)),

@@ -10,7 +10,9 @@ forge status
 `doctor` checks what Forge needs and says what to fix: that its data folder and socket are
 yours alone, that forged runs as a login item, what your login environment gives commands, that
 each factory loads, that Claude Code is installed and logged in, and that Google Chrome is
-there for the browser. It exits non-zero when a check fails. `/doctor` in the TUI shows the same.
+there for the browser. It also says when the forged that runs is another build than your
+`forge`, as after an upgrade until forged is restarted; the TUI's footer says so too. It exits
+non-zero when a check fails. `/doctor` in the TUI shows the same.
 `status` shows forged's version, its factories and how many runs are going.
 
 A factory that doesn't load says why in both. Check its folder for every problem at once, fix
@@ -32,9 +34,10 @@ forge daemon stop
 forge daemon install
 ```
 
-`restart` suspends running runs, and they go on by themselves when forged is back. After
-`stop`, the next `forge` command starts it again. `install` sets up the login item if
-`forge doctor` says forged wasn't started by launchd; `uninstall` removes it.
+`restart` suspends running runs, and they go on by themselves when forged is back. `stop` waits
+until forged has ended, which can take a minute or two while runs reach the end of a step; the
+next `forge` command starts it again, and a TUI that's open waits for it. `install` sets up the
+login item if `forge doctor` says forged wasn't started by launchd; `uninstall` removes it.
 
 ## Runs
 
@@ -51,6 +54,12 @@ prints events as they happen.
 (`budget`), for another bot's answer (`question`), or until your Claude subscription's usage
 limit resets. Answer what's in Waiting (`forge approval list`); a usage limit needs nothing,
 the run goes on by itself.
+
+**Claude Code doesn't start.** A run is `waiting` for `start` when Claude Code was started and
+has said nothing for a minute. macOS may be holding it to ask you about it, as it can after an
+update of Claude Code: look for its window, also behind others and on other desktops. The run
+goes on by itself once Claude Code starts, and the time it stood still doesn't count towards its
+budget. If there's no window, run `claude` in a terminal to see what it says.
 
 **A run failed.** `forge run show 12` says why. Ask the bot again, in its chat or by moving its
 card back into Ready.
@@ -84,12 +93,18 @@ crash, look for a stray `cargo` or `npm` before you start again.
 |---|---|
 | forged's data | `~/Library/Application Support/forge/` |
 | one factory's runs, messages, cards and memories | `factories/<id>/forge.db` there |
+| copies of it, one a day, the last seven | `factories/<id>/backups/daily-<date>.db` there |
 | this Mac's project paths and personal grants | `factories/<id>/local.toml` there |
 | workflow runs' worktrees | `factories/<id>/worktrees/` there |
 | the TUI's display settings | `tui.toml` there |
-| forged's log | `~/Library/Logs/forge/forged.log` |
+| forged's log | `~/Library/Logs/forge/forged.log`, older parts in `.1` to `.3` |
 | secrets and MCP connections | the Keychain |
 
 Your factory's own files stay in its folder, in Git. With `FORGE_HOME` set, everything above
 is under that folder instead, the log in its `logs/` and secrets in files there, which is how
 to try Forge apart from the one you use every day.
+
+**To go back to a day's copy**, put it in place of `forge.db`, as
+[going back to an older build](installing.md#go-back) does with the copy from before an upgrade.
+What happened since that copy was made is only in the database you put aside. The copies are on
+the same disk as the rest, so they're no replacement for backing up your Mac.

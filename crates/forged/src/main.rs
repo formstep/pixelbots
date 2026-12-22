@@ -59,6 +59,7 @@ fn main() -> anyhow::Result<()> {
     let cfg = forged::DaemonConfig {
         secrets,
         notices,
+        log: Some(forge_proto::paths::log_file()),
         github: forged::github::GithubConfig::github_com(),
         claude: args.claude,
         browser: forged::BrowserConfig {

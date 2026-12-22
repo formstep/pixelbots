@@ -15,6 +15,7 @@ mod memory;
 mod methods;
 mod notices;
 pub mod paths;
+mod program;
 mod secrets;
 mod setups;
 mod status;
@@ -62,6 +63,7 @@ pub use methods::{
 pub use methods::{ChannelChange, ChannelCreateParams, ChannelUpdateParams, MeInfo, MeSetParams};
 pub use methods::{method, notify};
 pub use notices::ApprovalNotice;
+pub use program::ProgramFile;
 pub use secrets::{SecretInfo, SecretNameParams, SecretSetParams, SecretUse};
 pub use setups::{
     SetupInfo, SetupLaterParams, SetupList, SetupListParams, SetupStartParams, SetupStarted,
@@ -89,12 +91,14 @@ pub use workflows::{
 /// Bumped on any incompatible change to methods, params or notifications,
 /// and on an addition a client does without from an older forged.
 ///
-/// 17: a mention's ask says where its words stand (`written`). It's only
-/// added, so 16 is still spoken both ways: a client that forged refuses
+/// 18: a mention's ask says where its words stand (`written`). It's only
+/// added, so 17 is still spoken both ways: a client that forged refuses
 /// for its version says hello again as [`MIN_PROTOCOL_VERSION`].
-pub const PROTOCOL_VERSION: u32 = 17;
+pub const PROTOCOL_VERSION: u32 = 18;
 /// The oldest protocol this build still speaks.
 ///
+/// 17: a run may wait for Claude Code to start (wait reason `start`), which
+/// an older client can't read.
 /// 16: `workflow.*` and `template.*` are new, which an older forged doesn't
 /// serve;
 /// `card.edit` may name a card's workflow, which an older forged refuses;
@@ -138,7 +142,7 @@ pub const PROTOCOL_VERSION: u32 = 17;
 /// write on the board, which an older client can't read.
 /// 4: bots run in Claude Code: `tool.*` for their sessions, and a factory
 /// or a planned run names a model, no provider.
-pub const MIN_PROTOCOL_VERSION: u32 = 16;
+pub const MIN_PROTOCOL_VERSION: u32 = 17;
 
 /// Error codes. Negative codes are JSON-RPC's own; positive ones are Forge's.
 pub mod code {

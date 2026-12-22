@@ -1,0 +1,87 @@
+# Installing, upgrading and going back
+
+There's no download yet: you build Forge from its repository and a script puts it in place. You
+need a Mac, [Rust](https://rustup.rs) and [Claude Code](https://code.claude.com), signed in.
+
+## Install
+
+From the repository:
+
+```sh
+scripts/install.sh
+export PATH="$HOME/.local/bin:$PATH"      # in your ~/.zshrc too
+forge
+```
+
+The script builds `forge` and `forged`, puts both in `~/.local/bin` (`FORGE_BIN` names another
+folder), and installs forged as a login item that runs from there. What you build later in
+`target/` changes nothing about the Forge you use until you run the script again.
+
+To try Forge apart from the one you use, give it a home and a folder of its own, and no login
+item:
+
+```sh
+export FORGE_HOME=/tmp/forge-try FORGE_BIN=/tmp/forge-try/bin FORGE_NO_LAUNCHD=1
+scripts/install.sh
+```
+
+**The Keychain.** macOS keeps a secret for the program that stored it, and to macOS each build
+you make yourself is another program. After an upgrade it may ask whether `forged` may use what's
+stored under `forge`: "Always Allow" keeps it quiet until the next build. If you have a code
+signing identity (`security find-identity -v -p codesigning` lists yours), sign with it and it
+asks only once:
+
+```sh
+FORGE_SIGN_AS="Apple Development: …" scripts/install.sh
+```
+
+## Upgrade
+
+```sh
+git pull
+scripts/install.sh
+```
+
+Running runs are suspended at the end of their step and go on by themselves on the new build. The
+builds you had stay beside the new ones, as `forge.previous` and `forged.previous`.
+
+A new build may change how Forge's database is laid out. It does that the first time it opens
+each factory, after copying the database as it was to `backups/before-schema-<n>.db` in that
+factory's folder (see [where Forge keeps things](trouble.md#where-forge-keeps-things)).
+
+Until the new forged runs, `forge status`, `forge doctor` and the TUI's footer say that another
+build does. `forge daemon install` starts the one that belongs to your `forge`.
+
+## Go back
+
+```sh
+scripts/install.sh --back
+```
+
+This puts the build you had before in place and starts it; the same command again undoes that.
+
+If the newer build changed the database, the older forged refuses to open it and says that it's
+"newer than this build". Nothing is lost: go forward again with `--back`, or go on with the copy
+from before the upgrade. **That copy doesn't have what you did since the upgrade**: messages, runs,
+cards and memories from after it stay in the newer database, which you keep aside. For each
+factory it names, here `acme` with a copy from before schema 38:
+
+```sh
+forge daemon stop
+cd ~/Library/Application\ Support/forge/factories/acme
+mkdir newer && mv forge.db* newer/
+mv backups/before-schema-38.db forge.db
+forge daemon start
+```
+
+Your factory's own files, your code and your secrets aren't in the database, and stay as they are.
+
+## Remove
+
+```sh
+forge daemon uninstall
+rm ~/.local/bin/{forge,forged,forge.previous,forged.previous}
+```
+
+Your chats, board and settings stay in `~/Library/Application Support/forge/`, and secrets in the
+Keychain under `forge`, for when you install Forge again.

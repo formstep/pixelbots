@@ -135,13 +135,21 @@ Version 1.0 isn't out, and there's no download yet, so you build it yourself. On
 everything above is built and tested. Some of it rests on decisions that haven't been made final,
 so details may still change; [PROGRESS.md](docs/PROGRESS.md) says which.
 
+What 0.x is for: one person, on their own Mac, with their own projects. Bots chat, read, write
+and run commands within the rules you set, from messages, cards and automations; they use a
+browser, MCP servers and secrets you grant. What they did can be looked up and undone, and an
+upgrade keeps your data.
+
+What it isn't for yet: running it for others or on their subscription, templates by people you
+don't know, and leaving what matters to it unwatched.
+
 What's missing:
 
 - **Pull requests.** Forge follows yours and their checks, but doesn't open or merge them. A
   workflow stops just before.
 - **Fixing production errors by itself**: noticing one, repairing it, and watching the fix after
   it's deployed. This is where Forge is headed.
-- **Installing and upgrading** as a signed app.
+- **A signed app to download**, that upgrades itself. A script builds, installs and upgrades it.
 - **Other systems.** It runs on macOS only.
 
 ## Try it
@@ -149,8 +157,8 @@ What's missing:
 You need a Mac, Rust, and [Claude Code](https://code.claude.com) signed in to your subscription.
 
 ```sh
-cargo build --release
-export PATH="$PWD/target/release:$PATH"
+scripts/install.sh                        # builds Forge and puts it in ~/.local/bin
+export PATH="$HOME/.local/bin:$PATH"
 claude                                    # once, to sign in to Claude Code
 cd ~/code/shop                            # your project's folder
 forge
@@ -162,13 +170,17 @@ it. (`forge factory init` and `forge project link` do the same from a script.) T
 read your project's folder and suggest bots that fit it.
 Pick some, then say hello in `#all`. `/` lists everything you can do from there.
 
-From then on, Forge starts when you log in. `forge daemon uninstall` ends that.
+From then on, Forge starts when you log in. `forge daemon uninstall` ends that. To upgrade, pull
+and run the script again; `scripts/install.sh --back` returns to the build you had
+([more](docs/guide/installing.md)).
 
-**Only looking?** Run this from the repository before `forge`. Forge then starts in
-the background only, and its bots give canned answers without calling Claude:
+**Only looking?** Run this from the repository instead of the script. Forge then starts in the
+background only, with a home of its own, and its bots give canned answers without calling Claude:
 
 ```sh
-export FORGE_NO_LAUNCHD=1 FORGE_CLAUDE=$PWD/target/release/forge-fake-claude
+cargo build --release
+export PATH="$PWD/target/release:$PATH" FORGE_HOME=/tmp/forge-look FORGE_NO_LAUNCHD=1
+export FORGE_CLAUDE=$PWD/target/release/forge-fake-claude
 ```
 
 The [user guide](docs/guide/README.md) goes on from here: writing a bot, what asks mean, the

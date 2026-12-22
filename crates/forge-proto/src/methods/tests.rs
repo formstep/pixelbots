@@ -4,11 +4,11 @@ use super::*;
 use crate::*;
 use serde_json::json;
 
-/// What a mention says beside the ask itself, so a client on protocol 16,
+/// What a mention says beside the ask itself, so a client on protocol 17,
 /// which refuses a field it doesn't know in the ask, still reads it.
 #[test]
 fn a_mention_says_where_its_words_stand_beside_the_ask() {
-    let of_16 = json!({
+    let of_17 = json!({
         "id": 7, "status": "pending", "run": null, "requested_by": "developer",
         "channel": "all", "answer": null, "created_at_ms": 0,
         "ask": {
@@ -17,9 +17,9 @@ fn a_mention_says_where_its_words_stand_beside_the_ask() {
         },
     });
     let read = |v: &serde_json::Value| serde_json::from_value::<ApprovalInfo>(v.clone());
-    let old = read(&of_16).expect("from forged on 16");
+    let old = read(&of_17).expect("from forged on 17");
     assert_eq!(old.written, None);
-    assert_eq!(serde_json::to_value(&old).unwrap(), of_16, "nothing added");
+    assert_eq!(serde_json::to_value(&old).unwrap(), of_17, "nothing added");
 
     for (written, wire) in [
         (
@@ -37,7 +37,7 @@ fn a_mention_says_where_its_words_stand_beside_the_ask() {
         };
         let sent = serde_json::to_value(&new).unwrap();
         assert_eq!(sent["written"], wire);
-        assert_eq!(sent["ask"], of_16["ask"], "the ask is as 16 knows it");
+        assert_eq!(sent["ask"], of_17["ask"], "the ask is as 17 knows it");
         assert_eq!(read(&sent).unwrap(), new);
     }
 }

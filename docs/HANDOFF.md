@@ -34,11 +34,14 @@ merge into `main` is Onur's.
 - `draft/m5`: M5's workflow engine and build-feature, up to the pull request.
 - `draft/m6`: M6, plus everything forge-dev's bots built since 2026-12-19. **Work goes on
   here**, in the worktree `.claude/worktrees/m4` (named before the branch moved).
+- `candidate/0.1`: `draft/m6` plus `feat/bot-search-edit`, checked: the commit proposed as "Forge,
+  ready for daily use" (below). Work doesn't go on here; it's made again from the two.
 - `draft/m7`: M7 so far (a Sentry error opens an incident), in `.claude/worktrees/m7`. It merges
   `draft/m6` now and then (last at 3ff1316) and keeps M7's entries in its own copies of this file
   and PROGRESS.md: in a conflict on them, take `draft/m6`'s and add M7's entries back.
 - Apart, for Onur's review: `feat/bot-search-edit` (bots' `search_files` and `edit_file`, ADR
   12) and `feat/unshared-descriptors` (ADR 34's lock, also on `draft/m6` as 28e129e).
+- Set aside: `feat/update-form` (words for `/update` in the TUI, one work-in-progress commit).
 
 A change Onur asks for lands on the lowest branch it belongs to and is merged forward.
 
@@ -67,30 +70,30 @@ The loop, per card:
 5. Cherry-pick onto `draft/m6` with your own tests or fixes, merge `draft/m6` into
    `dogfood-run`, put a new release build in `bin/`, move the card to Done, log it.
 
-Now: the bots run on Opus 5.6 and no run is active. Card #74 (the default project) is built and on
-`draft/m6` as 68f8419; like #69 (`/remove-channel`; 90e390c) it changes the protocol, so both wait
-for Onur's review, and so does ask 313 (its spec words). #19 and #20 in Backlog are Onur's; #77 is a
-flaky test; #81 is a Claude Code that never starts (macOS held a new one behind a dialog on
-2026-12-22, and its run stood still for hours unseen); #82 is a result above a long list in
-Settings. Ask 256 (designer's #78, an easier-to-read chat) was only marked seen: which of its six
-screens become cards is still Onur's to say. #83 is a card so bots search with `search_files`, not
-`grep` (#113 asked 20 times to grep).
+**Is it ready?** Onur's goal of 2026-12-22: go on until Forge is ready for production, and let a
+Fable agent decide. The judge set the bar at "0.x, ready for Onur's daily use": built from source,
+forged as the login item, bots in the real Claude Code, and README's "Where it stands" saying what
+that is and isn't for. What it asked of the code is built. What's left is Onur's: the first entry
+under "Needs you" in PROGRESS.md.
 
-The TUI's look is the operator's meanwhile, not the bots': Onur asked for it on 2026-12-21, after
-OpenCode, and it's on `draft/m6` from bb0d4ec on. `scripts/tui_pages.sh` draws every screen from
-the tests' fixtures; DESIGN.md has the rules (one margin, solid lines, one lit bar). Built: the box
-over the page for warnings and forms (6aa6495, e3a4b8f, 5c88bda), the six changes designer asked
-for when it checked them (card #80; d02884c), and the board's `a`, `@` and `e` in it, from its sketch
-(run #119; 1e6512e, f1dbabc). Left to do, in order:
+Now: no bot works, and the next cards wait for a word to Onur. The bots run on Opus 5.6. Cards that
+change the protocol wait for Onur's review though they're on `draft/m6`: #68 (a mention's message
+stands once), #69 (`/remove-channel`), #74 (the default project) and #81 (a Claude Code that never
+starts). So does ask 313 (#74's spec words). In Backlog: #19 and #20 are Onur's; #77 and #84 are
+flaky tests; #82 is a result above a long list in Settings; #83 has bots search with
+`search_files`, not `grep`; #85 keeps `esc` in Waiting's footer. Ask 256 (designer's #78, an
+easier-to-read chat) was only marked seen: which of its six screens become cards is Onur's to say.
 
-1. Restart the dogfood on the new build, with Onur's OK. Merge `draft/m6` into `dogfood-run` in the
-   clone and build the release there, never from `draft/m6`, which lacks the bots' search and edit
-   tools. `operator-scripts/swap.sh <dogfood> <clone>/target/release <name>` copies `home/`, puts
-   both files in `bin/` and restarts `forged`. It refuses while a run is active, and without
-   `env.sh` sourced, since `forge` would then talk to Onur's own Forge.
-2. Then move #74 to Done, which starts #68 (a mention leaves the chat once seen; the protocol too),
-   and #79 with it.
-3. Have designer check the board's three boxes (card #80), then #80 to Done.
+The TUI's look is the operator's, not the bots': Onur asked for it on 2026-12-21, after OpenCode, and
+it's on `draft/m6` from bb0d4ec on. `scripts/tui_pages.sh` draws every screen from the tests'
+fixtures; DESIGN.md has the rules (one margin, solid lines, one lit bar). Left: designer checks the
+board's three boxes (card #80), then #80 goes to Done.
+
+A new build for the dogfood: merge `draft/m6` into `dogfood-run` and build there, never from
+`draft/m6`, which lacks the bots' search and edit tools. Then, with `env.sh` sourced (without it
+`forge` would talk to Onur's own Forge) and no run active,
+`operator-scripts/swap.sh <dogfood> <clone>/target/release <name>` copies `home/`, puts both files in
+`bin/` and restarts `forged`.
 
 Traps:
 

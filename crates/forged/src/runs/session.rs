@@ -10,6 +10,7 @@
 //! note saying what happened.
 
 mod resume;
+mod starting;
 
 use super::StopKind;
 use super::agent::{Agent, End, Settled};
@@ -27,6 +28,7 @@ use forge_store::steps::{self, NewStep};
 use forge_store::{StoreError, runs};
 use resume::resume_note;
 use serde_json::Value;
+use starting::Starting;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -58,6 +60,8 @@ struct Seen {
     usage: HashMap<String, claude::Usage>,
     /// The subscription's limit was reached, and when it resets.
     limit: Option<Limit>,
+    /// It has said nothing yet.
+    starting: Option<Starting>,
     /// The first event came and was checked.
     checked: bool,
     /// Calls the model made that the session hasn't made yet.
@@ -182,7 +186,8 @@ impl Agent {
             extra_env: &self.daemon.cfg.session_env,
             message: &message,
         };
-        let mut session = match claude::Session::start(&launch).await {
+        seen.starting = Some(Starting::now());
+        let mut session = match claude::Session::start(&launch) {
             Ok(s) => s,
             Err(e) => {
                 return Ok(Ended::Run(End::Failed {
@@ -198,6 +203,9 @@ impl Agent {
         // can ask until it's gone.
         self.control.take_answers();
         let end = self.follow(&mut session, &mut calls, &mut seen).await;
+        if let Some(starting) = &seen.starting {
+            self.never_ran(starting);
+        }
         self.replies.session_ended();
         session.kill();
         let stderr = session.finish().await;
@@ -257,6 +265,9 @@ impl Agent {
                     if let Some(end) = self.session_call(call, &mut held).await? {
                         return Ok(Some(end));
                     }
+                }
+                () = self.late(seen.starting.as_ref()) => {
+                    self.not_starting(seen.starting.as_mut()).await?;
                 }
             }
         }
@@ -571,6 +582,9 @@ impl Agent {
 
     async fn on_event(&mut self, event: Event, seen: &mut Seen) -> Result<Option<End>, StoreError> {
         self.got_going().await?;
+        if let Some(starting) = seen.starting.take() {
+            self.has_started(starting).await?;
+        }
         match event {
             Event::Init {
                 tools,

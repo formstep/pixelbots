@@ -10,7 +10,9 @@ have a factory, a project linked to it, and `forge` open. Read the pages in this
 3. [The board and automations](board-and-automations.md): cards that start bots, automations
    that start them without you typing, and workflows that take a card through steps.
 4. [Connections](connections.md): projects, GitHub, MCP servers, secrets and the browser.
-5. [When something goes wrong](trouble.md): `forge doctor`, the daemon, runs that wait, fail
+5. [Installing, upgrading and going back](installing.md): where Forge's programs live, what an
+   upgrade does to your data, and how to undo one.
+6. [When something goes wrong](trouble.md): `forge doctor`, the daemon, runs that wait, fail
    or were cut off, and where Forge keeps its data and logs.
 
 Each page shows whole files and whole commands. Every `toml` example loads as the file its first

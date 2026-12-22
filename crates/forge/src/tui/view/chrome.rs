@@ -4,7 +4,7 @@
 
 use super::Theme;
 use super::text::{clock, tail_cut};
-use crate::tui::app::{App, Connection, Focus, Screen};
+use crate::tui::app::{App, Build, Connection, Focus, Screen};
 use crate::tui::keys::{Goes, Hint, goes, hints};
 use crate::tui::mentions::{Looking, Sought};
 use crate::tui::spots::Target;
@@ -284,8 +284,14 @@ fn service(app: &App, t: &Theme, words: Words) -> Vec<Span<'static>> {
         )
     };
     match &app.connection {
-        Connection::Connected { .. } => {
-            let mut spans = by("● Forge is on", "● Forge is on", "● on", t.good);
+        Connection::Connected { build, .. } => {
+            let mut spans = match build {
+                Build::This => by("● Forge is on", "● Forge is on", "● on", t.good),
+                Build::Another => {
+                    let another = "! another build of Forge runs";
+                    by(another, another, "! another build", t.bad)
+                }
+            };
             if matches!(words, Words::Only | Words::Least) {
                 return spans;
             }
@@ -312,8 +318,8 @@ fn service(app: &App, t: &Theme, words: Words) -> Vec<Span<'static>> {
             t.muted,
         ),
         Connection::Lost => by(
-            "× Forge stopped · starting it again…",
-            "× Forge is off · starting it…",
+            "× Forge stopped · waiting for it…",
+            "× Forge is off · waiting for it…",
             "× off",
             t.bad,
         ),

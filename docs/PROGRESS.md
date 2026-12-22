@@ -233,8 +233,14 @@ Started on `draft/m7`, whose copy of this file says what's built.
     `workflow_chaos_soak`) run hundreds more seeds.
   - Left: reaping a killed forged's commands (spec §14.1, under "Needs you");
     `a_killed_forgeds_check_command_is_stopped_when_forged_starts` (ignored) passes once it's
-    built. Migration tests from every released schema (none is released yet).
+    built. Migration tests from every released schema: none is released yet. Once you say a build
+    is Forge, its schema's number never changes, and a database it wrote becomes a test's fixture.
 - [ ] Signed and notarized release; `forge upgrade` / `forge rollback` (§22.1)
+  - Until then `scripts/install.sh` installs, upgrades and goes back, tried from `main`'s build
+    (schema 27) to this one (37) and back (`docs/guide/installing.md`).
+- [x] Daily database copies, seven kept, and a log that stays small (§14.4) (0fb4666,
+  `a_factorys_database_is_copied_each_day_and_can_be_put_back`)
+- [ ] Events kept 180 days (§15): nothing deletes them yet, and none is that old
 - [x] Simpler pages (ADR 27, accepted 2026-12-19; spec §17.1, §17.2): every screen shows the
   work in words and `v` the details; what you approve and what went wrong never fold; a
   read-only Settings page (cards #38 to #44 and #46: 1a45a2b, d2b56fd, 0f43346, 3a3b1c4,
@@ -252,7 +258,7 @@ Started on `draft/m7`, whose copy of this file says what's built.
     (`every_part_of_a_chain_must_be_allowed`, `refuses_shell_features`), 10 (M2), 11 (M3).
   - Partly, with what shows the met half:
     - 1: the plist is tested and a killed forged resumes (`survives_kill.rs`); nobody has watched
-      launchd bring it back, and there's no installer yet.
+      launchd bring it back.
     - 2: first launch and setups (`starting.rs`, `setups.rs`); no starter bot has a `[setup]`.
     - 4: `@bot` then `⏎` (`a_mention_is_previewed_then_needs_a_second_enter`); a message without
       a mention reaching the lead contradicts your 2026-12-15 call (under "Needs you").
@@ -311,6 +317,12 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 
 ## Follow-ups found along the way
 
+- **Forge changing hands** (found 2026-12-22, making it ready for daily use):
+  - `/update` in the TUI: its words are on `feat/update-form`, a work in progress; the CLI's
+    `forge template update` does it today.
+  - `forge status | head -1` ends with a "Broken pipe" panic: `println!` to a closed pipe.
+  - `synchronous=NORMAL`: a power cut can cost the last few commits, never the database.
+  - A factory added while forged runs gets its first daily copy within the hour.
 - `forge project link` with a wrong folder prints the system's words, `No such file or directory (os
   error 2)`: they're forged's (`rpc/projects.rs`, and a folder that can't be read there too).
   `/link-project` says it in words since 707fafa, as it looks at the folder before it asks forged.
@@ -738,6 +750,43 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 
 ## Needs you
 
+- **Is Forge "ready"? What only you can do or decide** (your goal of 2026-12-22). The judge you
+  asked for, a Fable agent, measured it against "0.x, ready for your daily use": built from
+  source, forged as your login item, bots in the real Claude Code. Version 1.0 as the spec has it
+  (M7, M8, a signed release) is far off. What it asked of the code is built; these are yours:
+  - **Try the installed Forge once** (about 20 minutes). Tests and trials here never touched your
+    login item, Keychain or data, so nobody has seen these work: `scripts/install.sh` with the login
+    item (tried only without it, from `main`'s build to this one and back); `kill -9` forged and see
+    launchd bring it back; log out and in; `forge daemon stop`, then `forge`; a secret set and
+    deleted, looked up in Keychain Access; the script again after a change, to see whether macOS
+    asks about the Keychain; a notification of an ask; one real run.
+  - **Say which commit is Forge.** It holds changes to the code that limits bots, which only you
+    accept. *Recommended:* take it all as 0.x: `draft/m4-3`, `draft/m5`, `draft/m6`,
+    `feat/bot-search-edit` (ADR 12), with ADRs 10, 13 to 26 and 33 to 35 marked "accepted for 0.x,
+    may change".
+  - **Do budgets count cached input?** Asked further down. *Recommended:* no. As it is, the default
+    run budget is gone after some 15 tool calls and the day's after some four runs.
+  - **The descriptor forged inherits.** Asked further down. *Recommended:* build the fix.
+- **A run whose Claude Code says nothing waits, built from card #81, for your review** (`a3881fa`
+  and the commit after it; it changes how a session starts, `runs/claude.rs`, and the protocol,
+  17). After a minute without a word the run is `waiting: start`, you're told in its channel and by
+  macOS, and it goes on by itself. The time until the first word isn't counted. Words for the spec,
+  after `waiting: provider` in §7.2: "`waiting: start` is a Claude Code that was started and says
+  nothing, as when macOS asks you about it after an update: you're told, and the run goes on by
+  itself once it starts. The time until a session's first word doesn't count towards the run's
+  limit." And in §17.2, among what Waiting lists: "a run whose Claude Code doesn't start".
+- **`forge` says when another build of forged runs, for your review** (`70b8596`; it adds an
+  optional `program` to `daemon.status`: the path, size and time of the file forged was started
+  from). `forge status`, `forge doctor` and the footer (`! another build of Forge runs`) say so until
+  forged is restarted.
+- **A mention's message stands once, built on card #68, for your review** (`3c492dd`, `3d49cb4`,
+  `32c6df5`; it changes the protocol, 18: a mention's ask may say where its words stand, and 17 is
+  still spoken both ways). Its words for the spec, developer's and designer's (say yes or reword):
+  §6.2, after "nothing starts.": "Its card says who mentioned you, where, and how to answer; the
+  message stands once, in its channel as the bot wrote it and in Waiting above the card, and `o`
+  brings it into view, or opens the card it was written on." §17.2: "`o` opens the channel it arose
+  in, at the message for a mention", and "mention" among the kinds. §17.3: "open linked run, file or
+  message".
 - **ADR 35: a channel for a piece of work, and one bot on several cards** (your request of
   2026-12-21; accept, change or refuse). Lead proposes the channel and you open it with a key; its
   cards talk there; progress stands at its top; Forge and lead post short updates. A bot works on
@@ -1451,7 +1500,17 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   project not linked here is listed with its counts and refused by `board.show` ("link it
   with `forge project link`"). Say if the factory's own board should open by name, or not be
   listed once a project is linked.
-
+- **Bots search and edit files** (ADR 12, branch `feat/bot-search-edit`, off `main`; accept
+  or say otherwise, and merge it yourself: it changes what bots may do). `search_files` is a
+  `grep -rn` under the `read` permission: each file is opened as `read_file` opens it, the
+  pattern sees the text with secrets removed, and what a `.gitignore` names without wildcards
+  is skipped. `edit_file` replaces exact text under `write`, asks as a write does, and refuses
+  an edit that touches a line holding a secret. It adds the `regex` crate to `forged`.
+  forge-dev's bots have worked with both in the real Claude Code since 2026-12-19. A search that asks shows the folder it reads
+  ("developer asks to read `src`"), not its pattern: your OK covers reading that folder, more
+  than the lines the bot gets. Say if you want the pattern shown too (a field added to the ask).
+  It also changes `write_file`: an OK'd write whose file went while the ask waited isn't made
+  again in its place; the bot asks again.
 - **Do budgets count cached input?** Claude Code reports input, cache writes and cache reads;
   a run's `tokens_in` adds all three, so budgets and `daily_tokens` count re-read context,
   which is most of a long run (card #1: 1.59M in, 18k out). The spec's data model keeps
