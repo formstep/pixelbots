@@ -37,12 +37,7 @@ his.
   and isn't pushed ("Needs you" in PROGRESS.md has its open questions). `draft/m7` will conflict
   with it.
 - `feat/forge-folder`: this factory's folder is `forge/`, no longer `forge-dev/` (ADR 36; its id
-  stays). It goes into `main` when Onur says so; `git branch --contains 3796c0cc` tells whether it
-  has. To bring the dogfood to it, in this order: close its TUI, which starts `forged` again by
-  itself; stop `forged`; merge into `dogfood-run`; change the folder's path in `home/daemon.toml`;
-  only then start `forged` (the first trap below) or run `swap.sh`, whose first command starts it.
-  Leave the ask about `forge.toml` to Onur. Tried on a copy, with the fake `claude` and no run under
-  way: its 127 runs, 85 cards, memories and grants were all there.
+  stays). In `main` since 2026-12-23, and the dogfood follows it.
 - `cleanup/*`: the branches that work was done on, all in `main`; their worktrees are gone.
 - `draft/m7`: M7 so far (a Sentry error opens an incident), in `.claude/worktrees/m7`. It merges
   `draft/m6` now and then (last at 3ff1316) and keeps M7's entries in its own copies of this file
@@ -86,11 +81,12 @@ had tried the installed Forge on his Mac; the first entry under "Needs you" in P
 what he tried and what nobody has seen yet. His installed Forge runs a403bf8a, `main` with the
 cleanup, since 2026-12-23, when he asked for it; never touch it unless he asks.
 
-Now: no bot works, and the next cards wait for a word to Onur. The bots run on Opus 5.6. No ask
-waits. In Backlog: #19 and #20 are Onur's; #82 is a result above a long
-list in Settings; #83 has bots search with `search_files`, not `grep`; #85 keeps `esc` in Waiting's
-footer. Ask 256 (designer's #78, an easier-to-read chat) was only marked seen: which of its six
-screens become cards is Onur's to say.
+Now (2026-12-23): Onur asked to have the bots watched, with a word to him about every ten minutes, and
+what's found fixed without asking first. #85 and #82 (what came of `⏎` in Settings stands on its own
+line) are built, checked and Done; the bots run on Opus 5.6. Next is #88, the same fault on Runs'
+automations tab, designer first. In Backlog: #20 is Onur's; #83 has bots search with `search_files`,
+not `grep`; #89 is about cards a card's text names. Ask 256 (designer's #78, an easier-to-read chat)
+was only marked seen: which of its six screens become cards is Onur's to say.
 
 The TUI's look is the operator's, not the bots': Onur asked for it on 2026-12-21, after OpenCode, and
 it's on `draft/m6` from bb0d4ec on. `scripts/tui_pages.sh` draws every screen from the tests'
@@ -100,9 +96,9 @@ all of it; its last two changes to the board's boxes are in.
 A new build for the dogfood: merge `draft/m6` into `dogfood-run` and build there, never from
 `draft/m6`, which lacks its model line. Then, with `env.sh` sourced (without it `forge` would talk
 to Onur's own Forge) and no run active, `operator-scripts/swap.sh <dogfood> <clone>/target/release
-<name>` copies `home/`, puts both files in `bin/` and restarts `forged`. It runs `dogfood-run` at
-90fb11a1, the cleanup included, since 2026-12-23. It's no login item: after the Mac restarts, start
-it as the first trap below says.
+<name>` copies `home/`, puts both files in `bin/` and restarts `forged`. The log's last entry on it
+says which commit runs. It's no login item: after the Mac restarts, start it as the first trap below
+says.
 
 Traps:
 
@@ -114,6 +110,10 @@ Traps:
 - Copy `home/` before a newer build: its migrations are one-way.
 - The account's 5-hour limit pauses runs, and Forge resumes them by itself. `forge run resume`
   refuses a run waiting for the limit (card #76); `forge daemon restart` resumes it.
+- One web page a bot reads marks what it writes after as untrusted, and that marks the next runs: a
+  marked run can't use `ask_bot`, so bots stop asking each other. After such a run, read its memories
+  whole, save each again as Onur's words (`forge memory add`) and delete the marked one
+  (`operator-scripts/vouch.py`). Onur left that to the operator on 2026-12-23.
 - `forge factory reload` back to a config the store had announces nothing (card #75): reopen
   the TUI.
 
