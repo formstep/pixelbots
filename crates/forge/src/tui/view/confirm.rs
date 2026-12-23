@@ -133,7 +133,7 @@ pub(super) fn line(app: &App, t: &Theme, width: usize) -> Option<Line<'static>> 
 #[cfg(test)]
 mod tests {
     use crate::tui::app::{App, Msg};
-    use crate::tui::keys::tests::planned;
+    use crate::tui::keys::tests::confirm;
     use crate::tui::view::tests::{app, screen};
     use forge_proto::ChannelInfo;
 
@@ -147,7 +147,7 @@ mod tests {
     }
 
     /// The drawn confirm line, from its `starts` on.
-    fn confirm(app: &App, width: u16) -> String {
+    fn line_of(app: &App, width: u16) -> String {
         let text = screen(app, width, 24);
         let line = text
             .lines()
@@ -166,7 +166,7 @@ mod tests {
         app.switch_details();
         app.open("reviews");
         app.composer = "@developer look".into();
-        app.composer.confirm(vec![planned("developer")]);
+        confirm(&mut app, &["developer"]);
         let text = screen(&app, 140, 24);
         assert!(
             text.contains(
@@ -177,8 +177,7 @@ mod tests {
         );
 
         app.composer = "@developer @qa look".into();
-        app.composer
-            .confirm(vec![planned("developer"), planned("qa")]);
+        confirm(&mut app, &["developer", "qa"]);
         let text = screen(&app, 140, 24);
         assert!(
             text.contains(
@@ -189,7 +188,7 @@ mod tests {
 
         app.open("all");
         app.composer = "@developer look".into();
-        app.composer.confirm(vec![planned("developer")]);
+        confirm(&mut app, &["developer"]);
         let text = screen(&app, 140, 24);
         assert!(
             text.contains("starts developer (sonnet) · ⏎ start"),
@@ -205,9 +204,8 @@ mod tests {
         app.switch_details();
         app.open("reviews");
         app.composer = "@developer @qa look".into();
-        app.composer
-            .confirm(vec![planned("developer"), planned("qa")]);
-        let line = confirm(&app, 80);
+        confirm(&mut app, &["developer", "qa"]);
+        let line = line_of(&app, 80);
         assert!(
             line.contains("starts developer (not in #reviews), qa"),
             "both ids and developer's mark show: {line}"
@@ -225,18 +223,17 @@ mod tests {
         app.update(Msg::Channels(vec![channel("reviews", &["qa"])]));
         app.open("reviews");
         app.composer = "@developer @qa look".into();
-        app.composer
-            .confirm(vec![planned("developer"), planned("qa")]);
+        confirm(&mut app, &["developer", "qa"]);
         for width in [80, 140] {
             assert_eq!(
-                confirm(&app, width),
+                line_of(&app, width),
                 "starts developer, qa · ⏎ start · esc edit",
                 "no model, no channel note at {width}"
             );
         }
         app.switch_details();
         assert_eq!(
-            confirm(&app, 140),
+            line_of(&app, 140),
             "starts developer (sonnet; not in #reviews), qa (sonnet) · ⏎ start · esc edit",
             "/details shows them"
         );

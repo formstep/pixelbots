@@ -213,7 +213,7 @@ mod tests {
         assert!(
             matches!(
                 press(&mut app, KeyCode::Enter)[..],
-                [Effect::Request(Request::Post { .. })]
+                [Effect::Request(Request::Post(_))]
             ),
             "and it is sent as written"
         );
@@ -259,10 +259,9 @@ mod tests {
         let open = Effect::Request(Request::Board(BoardCall::Open(61)));
         assert!(effects.contains(&open), "{effects:?}");
         assert!(
-            !effects.iter().any(|e| matches!(
-                e,
-                Effect::Request(Request::Post { .. } | Request::Preview { .. })
-            )),
+            !effects
+                .iter()
+                .any(|e| matches!(e, Effect::Request(Request::Post(_) | Request::Preview(_)))),
             "nothing is sent: {effects:?}"
         );
 
@@ -273,7 +272,7 @@ mod tests {
             let effects = press(&mut app, KeyCode::Enter);
             assert_eq!(app.screen, Screen::Chat, "{text}");
             assert!(
-                matches!(effects[..], [Effect::Request(Request::Post { .. })]),
+                matches!(effects[..], [Effect::Request(Request::Post(_))]),
                 "{text}: {effects:?}"
             );
         }

@@ -143,6 +143,7 @@ impl App {
 mod tests {
     use crate::tui::app::tests::{message, posted};
     use crate::tui::app::{App, ComposerMode, Effect, Focus, Request};
+    use crate::tui::composer::Outgoing;
     use crate::tui::keys::tests::{press, type_text, with_bots};
     use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
@@ -200,10 +201,7 @@ mod tests {
         assert!(press(&mut app, KeyCode::Enter).is_empty());
         type_text(&mut app, "two");
         assert_eq!(app.composer.text(), "one\ntwo");
-        let sent = Effect::Request(Request::Post {
-            channel: "all".into(),
-            text: "one\ntwo".into(),
-        });
+        let sent = Effect::Request(Request::Post(Outgoing::in_chat("all", "one\ntwo")));
         assert_eq!(press(&mut app, KeyCode::Enter), [sent]);
 
         for command in ["!ls", "/runs"] {
@@ -285,10 +283,7 @@ mod tests {
         assert!(app.completion().is_none(), "it's written: no list");
         let effects = press(&mut app, KeyCode::Enter);
         assert!(
-            matches!(
-                effects.as_slice(),
-                [Effect::Request(Request::Preview { .. })]
-            ),
+            matches!(effects.as_slice(), [Effect::Request(Request::Preview(_))]),
             "{effects:?}"
         );
         assert_eq!(app.composer_mode(), ComposerMode::Message);

@@ -4,8 +4,6 @@
 //! off (spec §17.1) a message's run number and its calls fold away, and a
 //! `!` command's long output folds to its end.
 
-mod compose;
-mod confirm;
 mod flow;
 mod laid;
 mod message;
@@ -22,7 +20,7 @@ use super::rows::{Row, paint_targets};
 use super::sidebar::sidebar;
 use super::text::{tail_cut, wrap};
 use super::words::HANG;
-use super::{MARGIN, Theme, inside};
+use super::{MARGIN, Theme, compose, confirm, inside};
 use crate::tui::app::App;
 use crate::tui::mentions::{Stands, mention};
 use crate::tui::messages::{Place, Spot};

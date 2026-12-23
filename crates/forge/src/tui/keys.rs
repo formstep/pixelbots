@@ -318,14 +318,15 @@ impl App {
             self.composer.clear();
             return self.open_card(card);
         }
-        if self.composer_mode() == ComposerMode::Confirm || !text.contains('@') {
-            return self.send();
+        if let Some(message) = self.composer.confirming().cloned() {
+            return self.post(message);
+        }
+        let message = self.outgoing();
+        if !message.text.contains('@') {
+            return self.post(message);
         }
         // It may @mention bots: let the daemon say which runs it starts.
-        vec![Effect::Request(Request::Preview {
-            channel: self.current.clone(),
-            text,
-        })]
+        vec![Effect::Request(Request::Preview(message))]
     }
 
     /// ^c: stop the run [`App::run_to_stop`] names.
@@ -375,6 +376,7 @@ pub use hints::{Goes, Hint, goes, hints};
 pub(crate) mod tests {
     use super::*;
     use crate::tui::app::Msg;
+    use crate::tui::composer::Outgoing;
     use forge_proto::{BotInfo, BotStatus, ChannelInfo, PlannedRun, PostPreview, RunSummary};
 
     /// The footer's hints on one line, `key label · key label`.
@@ -460,6 +462,13 @@ pub(crate) mod tests {
         }
     }
 
+    /// `app` with what it would send previewed: it starts `bots`.
+    pub(crate) fn confirm(app: &mut App, bots: &[&str]) {
+        let message = app.outgoing();
+        let runs = bots.iter().copied().map(planned).collect();
+        app.composer.confirm(message, runs);
+    }
+
     pub(crate) fn planned(bot: &str) -> PlannedRun {
         PlannedRun {
             bot: bot.into(),
@@ -472,29 +481,21 @@ pub(crate) mod tests {
     fn a_mention_is_previewed_then_needs_a_second_enter() {
         let mut app = with_bots();
         type_text(&mut app, "@developer fix it");
+        let fix = Outgoing::in_chat("all", "@developer fix it");
         let asked = press(&mut app, KeyCode::Enter);
-        assert_eq!(
-            asked,
-            [Effect::Request(Request::Preview {
-                channel: "all".into(),
-                text: "@developer fix it".into()
-            })]
-        );
+        assert_eq!(asked, [Effect::Request(Request::Preview(fix.clone()))]);
         app.update(Msg::Preview {
-            text: "@developer fix it".into(),
-            preview: PostPreview {
+            message: fix.clone(),
+            answer: Ok(PostPreview {
                 mentioned: true,
                 runs: vec![planned("developer")],
                 unknown_mentions: Vec::new(),
-            },
+            }),
         });
         assert_eq!(app.composer.runs(), Some(&[planned("developer")][..]));
         assert_eq!(
             press(&mut app, KeyCode::Enter),
-            [Effect::Request(Request::Post {
-                channel: "all".into(),
-                text: "@developer fix it".into()
-            })]
+            [Effect::Request(Request::Post(fix))]
         );
         assert!(app.composer.is_empty() && app.composer.runs().is_none());
     }
@@ -503,7 +504,7 @@ pub(crate) mod tests {
     fn esc_cancels_the_confirm_and_then_leaves_typing() {
         let mut app = with_bots();
         type_text(&mut app, "@developer x");
-        app.composer.confirm(vec![planned("developer")]);
+        confirm(&mut app, &["developer"]);
         press(&mut app, KeyCode::Esc);
         assert!(app.composer.runs().is_none());
         assert_eq!(app.focus, Focus::Typing);
@@ -517,37 +518,43 @@ pub(crate) mod tests {
         type_text(&mut app, "what next?");
         assert!(matches!(
             press(&mut app, KeyCode::Enter)[..],
-            [Effect::Request(Request::Post { .. })]
+            [Effect::Request(Request::Post(_))]
         ));
 
         type_text(&mut app, "cc @nobody");
         press(&mut app, KeyCode::Enter);
         let sent = app.update(Msg::Preview {
-            text: "cc @nobody".into(),
-            preview: PostPreview {
+            message: Outgoing::in_chat("all", "cc @nobody"),
+            answer: Ok(PostPreview {
                 mentioned: true,
                 runs: Vec::new(),
                 unknown_mentions: vec!["nobody".into()],
-            },
+            }),
         });
-        assert!(matches!(sent[..], [Effect::Request(Request::Post { .. })]));
+        assert!(matches!(sent[..], [Effect::Request(Request::Post(_))]));
     }
 
     #[test]
     fn a_stale_preview_is_ignored() {
-        let mut app = with_bots();
-        type_text(&mut app, "@developer a");
-        press(&mut app, KeyCode::Enter);
-        type_text(&mut app, "b");
-        let effects = app.update(Msg::Preview {
-            text: "@developer a".into(),
-            preview: PostPreview {
-                mentioned: true,
-                runs: vec![planned("developer")],
-                unknown_mentions: Vec::new(),
-            },
-        });
-        assert!(effects.is_empty() && app.composer.runs().is_none());
+        let changes: [fn(&mut App); 2] = [
+            |app| type_text(app, "b"),
+            |app| drop(app.open("@developer")),
+        ];
+        for change in changes {
+            let mut app = with_bots();
+            type_text(&mut app, "@developer a");
+            press(&mut app, KeyCode::Enter);
+            change(&mut app);
+            let effects = app.update(Msg::Preview {
+                message: Outgoing::in_chat("all", "@developer a"),
+                answer: Ok(PostPreview {
+                    mentioned: true,
+                    runs: vec![planned("developer")],
+                    unknown_mentions: Vec::new(),
+                }),
+            });
+            assert!(effects.is_empty() && app.composer.runs().is_none());
+        }
     }
 
     #[test]

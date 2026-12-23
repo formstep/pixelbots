@@ -4,13 +4,14 @@
 //! messages have. It's as tall as what's in it, up to a third of the pane,
 //! and then shows the rows around the cursor.
 
-use super::{HANG, Room, first_launch};
+use super::ask::Room;
+use super::first_launch;
+use super::words::{HANG, MINE, bar};
 use crate::tui::app::{App, ComposerMode, Focus};
 use crate::tui::spots::Target;
 use crate::tui::view::Theme;
 use crate::tui::view::rows::{Row, paint};
 use crate::tui::view::text::whole_parts;
-use crate::tui::view::words::{MINE, bar};
 use forge::text::{clean, one_line};
 use forge_proto::Ask;
 use ratatui::Frame;

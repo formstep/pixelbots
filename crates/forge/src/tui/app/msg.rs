@@ -4,6 +4,7 @@
 use crate::tui::automations::AutomationsMsg;
 use crate::tui::board::BoardMsg;
 use crate::tui::completion::Item;
+use crate::tui::composer::{Outgoing, Posted};
 use crate::tui::dialog::form::Answered;
 use crate::tui::files::FilesMsg;
 use crate::tui::first_launch::StarterMsg;
@@ -95,10 +96,13 @@ pub enum Msg {
     },
     /// What forged said of the secrets and servers.
     Secrets(SecretsMsg),
+    /// Which runs a message would start, or why forged can't say.
     Preview {
-        text: String,
-        preview: PostPreview,
+        message: Outgoing,
+        answer: Result<PostPreview, String>,
     },
+    /// What came of posting a message, or why it wasn't posted.
+    Posted(Result<Posted, String>),
     /// A line from the client itself, shown in the current channel.
     Note(String),
     /// Why the folder you named isn't linked.

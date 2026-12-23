@@ -492,3 +492,30 @@ fn the_selected_run_stays_selected_when_another_starts() {
     app.update(list(&[4]));
     assert_eq!(app.run_cursor, 0, "it's gone");
 }
+
+/// The chat shows a message itself, so all it says is what went wrong.
+#[test]
+fn what_came_of_a_post_is_said_in_the_chat_only_when_something_is_wrong() {
+    let mut app = App::default();
+    let notes = |app: &App| -> Vec<String> {
+        let entries = app.entries().iter();
+        entries.map(|e| e.text.clone()).collect()
+    };
+    app.update(Msg::Posted(Ok(Posted {
+        bots: vec!["lead".into()],
+        unknown: Vec::new(),
+    })));
+    assert!(notes(&app).is_empty());
+    app.update(Msg::Posted(Ok(Posted {
+        bots: Vec::new(),
+        unknown: vec!["ghost".into(), "qa2".into()],
+    })));
+    app.update(Msg::Posted(Err("the message is too long".into())));
+    assert_eq!(
+        notes(&app),
+        [
+            "no bot called @ghost, @qa2",
+            "forge: the message is too long"
+        ]
+    );
+}

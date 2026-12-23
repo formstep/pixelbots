@@ -422,10 +422,7 @@ mod tests {
         ("confirming the runs a message starts", || {
             let mut app = worked();
             type_text(&mut app, "@developer @lead look");
-            app.composer.confirm(vec![
-                crate::tui::keys::tests::planned("developer"),
-                crate::tui::keys::tests::planned("lead"),
-            ]);
+            crate::tui::keys::tests::confirm(&mut app, &["developer", "lead"]);
             app
         }),
         ("completing a command", || {

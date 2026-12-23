@@ -9,6 +9,8 @@ mod board;
 mod card;
 mod chat;
 mod chrome;
+mod compose;
+mod confirm;
 mod dialog;
 #[cfg(test)]
 mod drawn;

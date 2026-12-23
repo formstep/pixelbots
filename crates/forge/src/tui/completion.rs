@@ -450,6 +450,7 @@ pub fn bots_for_a_channel(app: &App, before: &[&str]) -> Vec<Item> {
 mod tests {
     use super::*;
     use crate::tui::app::{Effect, Msg, Request};
+    use crate::tui::composer::Outgoing;
     use crate::tui::keys::tests::{press, run, type_text, with_bots};
     use forge_proto::{ChannelInfo, RunStatus};
     use ratatui::crossterm::event::KeyCode;
@@ -543,10 +544,10 @@ mod tests {
         app.composer = "@developer".into();
         assert_eq!(
             press(&mut app, KeyCode::Enter),
-            [Effect::Request(Request::Preview {
-                channel: "all".into(),
-                text: "@developer".into()
-            })],
+            [Effect::Request(Request::Preview(Outgoing::in_chat(
+                "all",
+                "@developer"
+            )))],
             "a name written out is sent, not completed again"
         );
 
@@ -575,10 +576,9 @@ mod tests {
             assert_ne!(list.selected().unwrap().label, list.word, "{text}");
             assert_eq!(
                 press(&mut app, KeyCode::Enter),
-                [Effect::Request(Request::Preview {
-                    channel: "all".into(),
-                    text: text.into()
-                })],
+                [Effect::Request(Request::Preview(Outgoing::in_chat(
+                    "all", text
+                )))],
                 "{text} isn't turned into the longer name"
             );
             assert_eq!(app.composer.text(), text);

@@ -13,6 +13,7 @@ use super::automations::AutomationsTab;
 use super::board::{Awaiting, Board, BoardCall, BoardMsg};
 use super::completion::Completing;
 pub use super::composer::{Composer, ComposerMode};
+use super::composer::{Outgoing, Posted};
 use super::details::Details;
 use super::files::FilesTab;
 use super::first_launch::LaunchForm;
@@ -318,7 +319,8 @@ impl App {
             Msg::Starter(msg) => self.starter_msg(msg),
             Msg::Setup(msg) => self.setup_msg(msg),
             Msg::Doctor(checks) => self.doctored(&checks),
-            Msg::Preview { text, preview } => self.previewed(&text, preview),
+            Msg::Preview { message, answer } => self.previewed(message, answer),
+            Msg::Posted(answer) => self.posted(answer),
             Msg::Note(text) => {
                 self.note(&text);
                 Vec::new()
@@ -468,27 +470,48 @@ impl App {
         self.asks.settled(id, CARD_SETTLE).then_some(id)
     }
 
-    /// The daemon said what a message would start: confirm @mentions first,
-    /// send anything else now. Ignored if you edited the text meanwhile.
-    fn previewed(&mut self, text: &str, preview: PostPreview) -> Vec<Effect> {
-        if self.composer.text().trim() != text {
+    /// What Enter sends now: the composer's text, to the open channel.
+    pub fn outgoing(&self) -> Outgoing {
+        Outgoing::in_chat(&self.current, self.composer.text().trim())
+    }
+
+    /// The daemon said what `message` would start: confirm @mentions first,
+    /// send anything else now. Ignored if you edited it or went to another
+    /// chat meanwhile.
+    fn previewed(&mut self, message: Outgoing, answer: Result<PostPreview, String>) -> Vec<Effect> {
+        let preview = match answer {
+            Ok(preview) => preview,
+            Err(why) => {
+                self.note(&format!("forge: {why}"));
+                return Vec::new();
+            }
+        };
+        if self.outgoing() != message {
             return Vec::new();
         }
         if preview.mentioned && !preview.runs.is_empty() {
-            self.composer.confirm(preview.runs);
+            self.composer.confirm(message, preview.runs);
             return Vec::new();
         }
-        self.send()
+        self.post(message)
     }
 
-    /// Post the composer's text to the open channel.
-    pub fn send(&mut self) -> Vec<Effect> {
-        let text = self.composer.take().trim().to_string();
+    /// Post `message`, which is what the composer holds.
+    pub fn post(&mut self, message: Outgoing) -> Vec<Effect> {
+        self.composer.take();
         self.show_newest();
-        vec![Effect::Request(Request::Post {
-            channel: self.current.clone(),
-            text,
-        })]
+        vec![Effect::Request(Request::Post(message))]
+    }
+
+    /// What came of a message you posted, in the chat if it's to be said
+    /// there: the chat shows the message itself.
+    fn posted(&mut self, answer: Result<Posted, String>) -> Vec<Effect> {
+        match answer {
+            Ok(posted) if posted.unknown.is_empty() => {}
+            Ok(posted) => self.note(&posted.unknown_names()),
+            Err(why) => self.note(&format!("forge: {why}")),
+        }
+        Vec::new()
     }
 
     fn event(&mut self, e: EventRecord) -> Vec<Effect> {
