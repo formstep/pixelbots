@@ -191,15 +191,10 @@ fn summary(app: &App, card: &CardInfo, t: &Theme, width: u16) -> Vec<Row> {
         ],
     )];
     let about = clean(&card.description);
-    let about = about
-        .lines()
-        .find(|l| !l.trim().is_empty())
-        .unwrap_or("no description");
-    rows.push(labeled(
-        "about",
-        vec![Span::styled(tail_cut(about, room), t.text)],
-        t,
-    ));
+    if let Some(about) = about.lines().find(|l| !l.trim().is_empty()) {
+        let about = Span::styled(tail_cut(about, room), t.text);
+        rows.push(labeled("about", vec![about], t));
+    }
     for (label, spans) in facts(app, card, t, room) {
         rows.push(labeled(label, spans, t));
     }
@@ -214,20 +209,23 @@ pub(super) fn facts(
     t: &Theme,
     room: usize,
 ) -> Vec<(&'static str, Vec<Span<'static>>)> {
+    // The state in its tone, and whose it is as plain words.
+    let state_of = |state: &State, whose: &str| {
+        let words = tail_cut(&said(app, state), room);
+        let whose = format!(" · {}", clean(whose));
+        let whose = tail_cut(&whose, room.saturating_sub(wide(&words)));
+        vec![
+            Span::styled(words, state_style(state, t)),
+            Span::styled(whose, t.text),
+        ]
+    };
     let mut rows = Vec::new();
     if let Some(run) = &card.run {
         let status = State::Run {
             number: run.number,
             status: run.status,
         };
-        let words = format!("{} · {}", said(app, &status), clean(&run.bot));
-        rows.push((
-            "run",
-            vec![Span::styled(
-                tail_cut(&words, room),
-                state_style(&status, t),
-            )],
-        ));
+        rows.push(("run", state_of(&status, &run.bot)));
     } else if let Some(s) = state(card).filter(|s| !matches!(s, State::Workflow { .. })) {
         rows.push((
             "run",
@@ -238,15 +236,7 @@ pub(super) fn facts(
         ));
     }
     if let Some(w) = &card.workflow_run {
-        let status = workflow_state(w);
-        let words = format!("{} · {}", said(app, &status), clean(&w.workflow));
-        rows.push((
-            "workflow",
-            vec![Span::styled(
-                tail_cut(&words, room),
-                state_style(&status, t),
-            )],
-        ));
+        rows.push(("workflow", state_of(&workflow_state(w), &w.workflow)));
     } else if let Some(name) = &card.workflow {
         let words = format!("{}, when it comes into Ready", clean(name));
         rows.push((

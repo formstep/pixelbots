@@ -16,7 +16,7 @@ use crate::tui::app::{App, Screen};
 use crate::tui::markup::Reply;
 use forge::cards::{activity, assignee, column};
 use forge::text::clean;
-use forge_proto::{Actor, CardInfo, CommentInfo, EventRecord};
+use forge_proto::{Actor, CardInfo, CardPriority, CommentInfo, EventRecord};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Modifier;
@@ -117,8 +117,10 @@ fn rows(app: &App, card: &CardInfo, t: &Theme, width: u16) -> Vec<Row> {
         Row::blank(),
         labeled("column", text(column(card.column).into()), t),
         labeled("assignee", text(assignee(card)), t),
-        labeled("priority", text(card.priority.to_string()), t),
     ];
+    if card.priority != CardPriority::Normal {
+        rows.push(labeled("priority", text(card.priority.to_string()), t));
+    }
     if !card.labels.is_empty() {
         rows.push(labeled("labels", text(clean(&card.labels.join(", "))), t));
     }

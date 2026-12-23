@@ -26,6 +26,9 @@ use std::ops::Range;
 const ALL_FIVE: u16 = 120;
 /// The most rows of a title where there's room.
 const TITLE: usize = 2;
+/// The blank columns right of a column's text: one inside the lit card, and
+/// one between it and the next column.
+const ASIDE: u16 = 2;
 
 /// The columns side by side, the current card highlighted: all five where
 /// there's room, else the current one with its neighbors. `pad` blank rows
@@ -84,15 +87,15 @@ struct Place {
 }
 
 impl Place {
-    /// The columns a card's text has: the next column's margin keeps them
-    /// apart.
+    /// The columns a card's text has.
     fn text(&self) -> usize {
-        usize::from(self.width.saturating_sub(MARGIN))
+        usize::from(self.width.saturating_sub(MARGIN + ASIDE))
     }
 
-    /// `row` lit as the chosen one, across the column.
+    /// `row` lit as the chosen one, across the column but for the blank one
+    /// before the next.
     fn lit(&self, row: Row, t: &Theme) -> Row {
-        row.fill(0, self.width, t.picked)
+        row.fill(0, self.width.saturating_sub(1), t.picked)
     }
 }
 
@@ -102,7 +105,7 @@ fn column(app: &App, t: &Theme, col: CardColumn, place: &Place) -> Vec<Row> {
     let cards = app.board.cards_in(col);
     let mut rows = heading(col, cards.len(), t, place);
     if cards.is_empty() {
-        rows.extend(empty(col, t, place));
+        rows.extend(place.here.then(|| empty(t, place)));
         return rows;
     }
     let chosen = place
@@ -180,7 +183,7 @@ fn heading(col: CardColumn, cards: usize, t: &Theme, place: &Place) -> Vec<Row> 
         head.push(Span::styled(" ›", t.muted));
     }
     let under = match col {
-        CardColumn::Ready => tail_cut("starts the assigned bot", place.text()),
+        CardColumn::Ready => tail_cut("starts its bot", place.text()),
         _ => String::new(),
     };
     let mut rows = vec![Row::new(MARGIN, head), Row::text(MARGIN, under, t.muted)];
@@ -188,18 +191,12 @@ fn heading(col: CardColumn, cards: usize, t: &Theme, place: &Place) -> Vec<Row> 
     rows
 }
 
-/// What a column with no cards says: that, and how to add one where the
-/// keys are.
-fn empty(col: CardColumn, t: &Theme, place: &Place) -> Vec<Row> {
-    let text = place.text();
-    let nothing = tail_cut(&format!("nothing in {}", column_name(col)), text);
-    let nothing = Row::text(MARGIN, nothing, t.muted);
-    if !place.here {
-        return vec![nothing];
-    }
-    let adds = tail_cut(" adds a card here", text.saturating_sub(1));
+/// How to add a card to a column with none, where the keys are. That it has
+/// none is what the `0` by its name says.
+fn empty(t: &Theme, place: &Place) -> Row {
+    let adds = tail_cut(" adds a card here", place.text().saturating_sub(1));
     let adds = vec![Span::styled("a", t.strong), Span::styled(adds, t.muted)];
-    vec![place.lit(nothing, t), Row::new(MARGIN, adds)]
+    place.lit(Row::new(MARGIN, adds).marked(PICKED, t.accent), t)
 }
 
 /// A card: its number and title, on up to `most` rows, then who it's for

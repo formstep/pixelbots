@@ -112,6 +112,10 @@ Space is counted in cells across and rows down.
 - **Lines are solid.** A line down the side of something is a background, never a character: a
   terminal that spaces its rows shows a column of `│` or `▌` as dashes. `Theme::solid` draws a bar so.
   Without color the characters are all there is, and they stay.
+- **The board's columns** have 1 blank cell between them, the lit card ends before it, and a card's
+  text ends 1 cell inside the lit one. An empty column is its name and `0`. The rows under the columns
+  and on an open card name only what the card has: no priority while it's normal, no missing
+  description.
 - **Two panes side by side:** the sidebar, or a list with what's selected in it beside it. Space is
   the edge between them, and the row picked is lit up to it. While you drag the sidebar's edge, it's
   a line in the accent. Without color it's a line always.

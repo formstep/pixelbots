@@ -217,6 +217,9 @@ pub fn hints(app: &App) -> Vec<Hint> {
             ("o", "open run"),
             ("esc", "board"),
         ],
+        None if app.board.current().is_none() => {
+            &[("←/→", "column"), ("a", "add card"), ("esc", "screens")]
+        }
         None => &[
             ("←/→", "column"),
             ("↑/↓", "card"),
@@ -232,6 +235,7 @@ pub fn hints(app: &App) -> Vec<Hint> {
     };
     let mut hints: Vec<Hint> = pairs
         .iter()
+        .filter(|(k, _)| *k != "o" || app.board.run_of().is_some())
         .map(|(k, l)| ((*k).into(), (*l).into()))
         .collect();
     // How to move comes first, where there's more than the screen shows.
@@ -243,7 +247,8 @@ pub fn hints(app: &App) -> Vec<Hint> {
     }
     if app.board.prompt.is_none() && app.board.open.is_none() && app.board.has_others() {
         // After the arrows, which move on the one that's shown.
-        hints.insert(2, ("p".into(), "next board".into()));
+        let arrows = hints.iter().take_while(|(k, _)| k.contains(['→', '↓']));
+        hints.insert(arrows.count(), ("p".into(), "next board".into()));
     }
     if app.board.prompt.is_none()
         && let Some(hold) = app.board.hold_hint()
@@ -285,6 +290,23 @@ pub(crate) mod tests {
             [Effect::Request(Request::Board(call))] => Some(call),
             _ => None,
         }
+    }
+
+    /// Without a card under the keys, no key that acts on one is named, and
+    /// `o` only for one that has a run.
+    #[test]
+    fn the_footer_names_only_keys_the_card_takes() {
+        let mut app = on_board();
+        assert!(hint_line(&app).contains("e edit"), "{}", hint_line(&app));
+        assert!(!hint_line(&app).contains("open run"), "#64 has none");
+        app.board.pick(61);
+        assert!(hint_line(&app).contains("o open run"));
+        app.board.column = 3;
+        app.board.selected = None;
+        assert_eq!(
+            hint_line(&app),
+            "←/→ column · a add card · esc screens · / commands · ! shell"
+        );
     }
 
     #[test]
