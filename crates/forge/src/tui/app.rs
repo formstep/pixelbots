@@ -34,7 +34,7 @@ use forge_proto::{
     RunDetail, RunStatus, RunSummary, ToolCalled,
 };
 use serde::Deserialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -81,6 +81,8 @@ pub struct App {
     pub focus: Focus,
     /// Which screens show their details (spec §17.1).
     pub details: Details,
+    /// The runs whose steps you opened in the chat.
+    pub(super) opened: HashSet<String>,
     pub connection: Connection,
     /// Shared channels in sidebar order (`all` first).
     pub channels: Vec<String>,
@@ -170,6 +172,7 @@ impl Default for App {
             screen: Screen::Chat,
             focus: Focus::Typing,
             details: Details::default(),
+            opened: HashSet::new(),
             connection: Connection::Connecting,
             channels: vec!["all".into()],
             about: HashMap::new(),

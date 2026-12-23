@@ -57,6 +57,7 @@ impl App {
             Target::Form(line) => self.click_form(line),
             _ if mode == KeyMode::Form => {}
             Target::Link(card) => return self.open_card(card),
+            Target::Steps(run) => self.open_steps(run),
             Target::Newest => self.show_newest(),
             Target::Edge | Target::Covered => {}
             Target::Screen(Screen::Chat) => return self.show(Screen::Chat, Focus::Typing),

@@ -26,6 +26,8 @@ pub enum Target {
     Channel(String),
     /// A link to a card in a message.
     Link(u64),
+    /// The line a run's steps are folded in, by the run's id.
+    Steps(String),
     /// The chat's newest message, from above it.
     Newest,
     /// The sidebar's edge, which you can drag.

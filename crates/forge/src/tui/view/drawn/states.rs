@@ -283,11 +283,14 @@ pub(super) fn states() -> Vec<(&'static str, App)> {
     };
     let mut detailed = ran();
     detailed.switch_details();
+    let mut opened = ran();
+    opened.open_steps("r1".into());
     let mut nothing_waits = app();
     nothing_waits.open_waiting();
     vec![
         ("chat-runs", ran()),
         ("chat-runs-details", detailed),
+        ("chat-runs-opened", opened),
         ("chat-crowded", many()),
         ("runs-day", day_of_runs()),
         ("runs-automations", automated()),

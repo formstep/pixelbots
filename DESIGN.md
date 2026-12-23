@@ -158,8 +158,10 @@ column, so nothing a bot wrote starts a row where a name does.
   columns. Cells wrap in their column. Where the columns can't fit, each row is stacked: a muted
   label, then its value.
 - **Tool call:** a muted verb in a column of 9 cells, then what it acted on: `propose  term Order`,
-  `call     github create_issue`. Folded, one muted line under the words, edits first:
-  `· 2 edits · 3 commands · 4 reads · 1 failed`, or `· 9 steps · 1 failed` where that doesn't fit.
+  `call     github create_issue`. Folded, one muted line under the last of a bot's messages in a
+  row, for all it did there, edits first: `· 2 edits · 3 commands · 4 reads · 1 failed`, or
+  `· 9 steps · 1 failed` where that doesn't fit. A click on the line shows that run's calls under it,
+  set in by 2 cells, and another folds them; the line stays where it is.
 - **A cut line of short facts** (`a · b · c`) loses whole facts from its end, not half of one.
 - **Composer:** a field in the panel's color while the keys are its own, from the marks' column to
   the right margin, with your text 2 cells in. While the keys are elsewhere, or an ask's, it has no

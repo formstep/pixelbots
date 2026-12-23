@@ -196,6 +196,11 @@ impl Flow {
         self.rows.append(block.rows);
     }
 
+    /// Rows that go with the message before them.
+    pub fn under(&mut self, rows: impl IntoIterator<Item = Row>) {
+        self.rows.extend(rows);
+    }
+
     /// The top row of a pane `height` rows tall at the newest message.
     fn last(&self, height: usize) -> isize {
         signed(self.rows.len().saturating_sub(height))
