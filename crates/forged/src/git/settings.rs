@@ -72,7 +72,8 @@ const REFUSED: &str = "refused-by-forge";
 /// The config keys Forge makes harmless when a config sets them
 /// ([`disarm`]). git lists a key with its first and last parts in lowercase.
 /// The name between them may be empty (`[filter ""]`) where the pattern says
-/// `.*`; elsewhere git starts nothing for such a one, and refuses some.
+/// `.*`. For the others git takes nothing from such a one, and for a branch
+/// it stops at what would be forced for it.
 const DISARMED: &[&str] = &[
     // The programs of a diff, filter or merge driver.
     r"(diff|filter|merge)\..*\.(command|textconv|clean|smudge|process|driver)",
@@ -80,9 +81,9 @@ const DISARMED: &[&str] = &[
     r"diff\.external",
     // The programs of the other end of a fetch or push, the one a remote
     // names in place of a transport, and a remote's pruning.
-    r"remote\..+\.(uploadpack|receivepack|prune|prunetags|vcs)",
+    r"remote\..*\.(uploadpack|receivepack|prune|prunetags|vcs)",
     // What a push that names no ref sends, which can be every one.
-    r"remote\..+\.(mirror|push)",
+    r"remote\..*\.(mirror|push)",
     // How soon reflog entries expire, for all refs or those a pattern matches.
     r"gc\.(.+\.)?(reflogexpire|reflogexpireunreachable)",
     // Programs that tell which objects `gc` keeps: git starts every one.
@@ -103,7 +104,7 @@ const DISARMED: &[&str] = &[
     r"core\.alternaterefscommand",
     // What shows a page of git's manual.
     r"help\.format",
-    r"man\..+\.(cmd|path)",
+    r"man\..*\.(cmd|path)",
     // An alias stands before a command git is to lose, and this is the one
     // of those a bot may run. It may be named in a section of its own.
     r"alias\.(\.?whatchanged|whatchanged\.command)",
@@ -213,7 +214,13 @@ impl Configs {
             ..
         } = own.unwrap_or_default();
         remotes.extend(remotes_of(&set).map(str::to_string));
-        set.extend(others);
+        // git makes a remote of each setting of `[remote ""]` (`.vcs`), so
+        // what's forced for one that isn't here would add some.
+        set.extend(
+            others
+                .into_iter()
+                .filter(|(key, _)| !key.starts_with("remote..")),
+        );
         Self {
             env,
             set,

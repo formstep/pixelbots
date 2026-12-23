@@ -262,6 +262,8 @@ fn planted(name: &str) -> Vec<Planted> {
             &[("remote.r.url", NOWHERE), ("remote.r.vcs", name)],
             &["fetch", "r"],
         ),
+        // One without a name: git calls it by the setting.
+        Planted::new(&[("remote..vcs", name)], &["fetch", ".vcs"]),
         // The remote a branch or every push goes to.
         Planted::new(
             &[
@@ -346,12 +348,16 @@ async fn an_address_the_repository_holds_starts_no_program_from_the_path() {
 #[tokio::test]
 async fn an_address_the_repository_holds_runs_no_alias() {
     for name in ["ssh", "git"] {
-        for remote in [
-            [("remote.r.url", format!("{name}::y"))].as_slice(),
-            &[
-                ("remote.r.url", NOWHERE.to_string()),
-                ("remote.r.vcs", name.to_string()),
-            ],
+        for (fetched, remote) in [
+            ("r", [("remote.r.url", format!("{name}::y"))].as_slice()),
+            (
+                "r",
+                &[
+                    ("remote.r.url", NOWHERE.to_string()),
+                    ("remote.r.vcs", name.to_string()),
+                ],
+            ),
+            (".vcs", &[("remote..vcs", name.to_string())]),
         ] {
             let dir = tempfile::tempdir().unwrap();
             let (repo, _path, ran) = with_helper(&dir.path().canonicalize().unwrap());
@@ -362,7 +368,7 @@ async fn an_address_the_repository_holds_runs_no_alias() {
             }
             let path = vec![("PATH".to_string(), "/usr/bin:/bin".to_string())];
             let env = safe_env(&repo, &path, Hooks::Off).await;
-            let said = as_a_bot(&repo, &env, &["fetch", "r"]).expect_err("refused");
+            let said = as_a_bot(&repo, &env, &["fetch", fetched]).expect_err("refused");
             assert!(!ran.exists(), "{remote:?} ran the alias");
             assert!(said.contains("not allowed"), "{said}");
         }

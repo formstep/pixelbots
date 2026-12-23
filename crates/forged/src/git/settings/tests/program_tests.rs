@@ -317,6 +317,7 @@ async fn help_is_shown_in_man_alone() {
         for set in [
             &[("man.viewer", "own"), ("man.own.cmd", "PROGRAM")][..],
             &[("man.man.path", "PROGRAM")],
+            &[("man.viewer", ""), ("man..path", "PROGRAM")],
             &[
                 ("help.format", "web"),
                 ("help.browser", "own"),
@@ -329,7 +330,7 @@ async fn help_is_shown_in_man_alone() {
             }
             let _ = repo.bot(git, &["help", "commit"]).await;
             let env = safe_env(&repo.top, &[], Hooks::Off).await;
-            let forced = ["man.own.cmd", "man.man.path", "help.format"];
+            let forced = ["man.own.cmd", "man.man.path", "man..path", "help.format"];
             assert!(forced.iter().any(|key| value(&env, key) == Some("man")));
         }
     }

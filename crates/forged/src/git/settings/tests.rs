@@ -335,6 +335,8 @@ async fn a_remote_only_a_config_elsewhere_has_fails_no_fetch() {
             ("remote.my.work.prune", "true"),
             // Nothing is forced for this one, and so nothing made of it.
             ("remote.harmless.push", "HEAD"),
+            // git would make a remote of what's forced for it.
+            ("remote..prune", "true"),
         ] {
             run_git(&repo.top, &["config", "--file", elsewhere, key, value]);
         }
@@ -351,7 +353,7 @@ async fn a_remote_only_a_config_elsewhere_has_fails_no_fetch() {
             run_as_a_bot(git, &repo.top, &path, fetched).unwrap();
         }
         let listed = run_as_a_bot(git, &repo.top, &env, &["remote"]).unwrap();
-        assert!(!listed.contains("harmless"), "{listed}");
+        assert_eq!(listed, "my.work\nr");
     }
 }
 
@@ -381,22 +383,35 @@ async fn a_remote_of_the_folders_own_is_never_passed_by() {
 /// so a push by those that send snapshots is refused.
 #[tokio::test]
 async fn a_push_the_config_widens_publishes_no_snapshot() {
-    for git in gits() {
+    // A remote without a name is called by the setting, and gets its address
+    // from a rewrite.
+    let remotes = [
+        ("r", "remote.r.url", "remote.r.mirror"),
+        (".mirror", "", "remote..mirror"),
+    ];
+    for (git, (remote, address, mirror)) in gits()
+        .into_iter()
+        .flat_map(|git| remotes.map(|remote| (git, remote)))
+    {
         let repo = Repo::new();
         let there = repo.top.with_file_name("there");
         let url = there.to_str().unwrap();
         run_git(&repo.top, &["init", "-q", "--bare", url]);
         run_git(&repo.top, &["update-ref", "refs/forge/snapshots/s", "main"]);
         run_git(&repo.top, &["push", "-q", url, "main:theirs"]);
-        repo.set("remote.r.url", url);
-        repo.set("remote.r.mirror", "true");
+        if address.is_empty() {
+            repo.set(&format!("url.{url}.insteadOf"), remote);
+        } else {
+            repo.set(address, url);
+        }
+        repo.set(mirror, "true");
         repo.set("push.default", "current");
         let path = [("PATH".to_string(), "/usr/bin:/bin".to_string())];
         let mut env = safe_env(&repo.top, &path, Hooks::Off).await;
         assert!(!refuses_by(&env, Unforced::Push));
         // The other end is a folder here, which no bot's may be.
         env.push(("GIT_ALLOW_PROTOCOL".into(), "file".into()));
-        run_as_a_bot(git, &repo.top, &env, &["push", "r"]).unwrap();
+        run_as_a_bot(git, &repo.top, &env, &["push", remote]).unwrap();
         let refs = run_as_a_bot(git, &there, &path, &["for-each-ref", "--format=%(refname)"]);
         assert_eq!(refs.unwrap(), "refs/heads/main\nrefs/heads/theirs");
     }
