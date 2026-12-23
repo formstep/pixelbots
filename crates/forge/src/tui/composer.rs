@@ -4,9 +4,68 @@
 
 mod writing;
 
+use super::page_prompt::About;
 use forge_proto::PlannedRun;
 use std::ops::Range;
 pub use writing::{Breaks, Edit, Step, Writing};
+
+/// A message of yours and where it goes. It's made once, when you press
+/// Enter: what's previewed is what you confirm, and what's posted.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Outgoing {
+    /// A shared channel, or `@bot` for a bot's chat.
+    pub channel: String,
+    /// What you wrote.
+    pub text: String,
+    /// The page you wrote it under and what's picked there; none in the
+    /// chat.
+    pub about: Option<About>,
+}
+
+impl Outgoing {
+    /// A message to the chat that's open.
+    pub fn in_chat(channel: &str, text: &str) -> Self {
+        Self {
+            channel: channel.into(),
+            text: text.into(),
+            about: None,
+        }
+    }
+
+    /// The card the page it's from names in it, and not you: the one
+    /// picked or open on the board.
+    pub fn page_card(&self) -> Option<u64> {
+        match self.about {
+            Some(About::Board(card)) => card,
+            _ => None,
+        }
+    }
+
+    /// What's posted: what you wrote and, as its last line, the page it's
+    /// from.
+    pub fn whole(&self) -> String {
+        match self.about {
+            Some(about) => format!("{}\n{about}", self.text),
+            None => self.text.clone(),
+        }
+    }
+}
+
+/// What a posted message did.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Posted {
+    /// The bots it started, in the order asked.
+    pub bots: Vec<String>,
+    /// The names after `@` that are nobody's.
+    pub unknown: Vec<String>,
+}
+
+impl Posted {
+    /// Whom it named that isn't there.
+    pub fn unknown_names(&self) -> String {
+        format!("no bot called @{}", self.unknown.join(", @"))
+    }
+}
 
 /// The composer's text and what it is for.
 #[derive(Debug, Clone, PartialEq)]
@@ -16,6 +75,8 @@ pub enum Composer {
     /// A message whose runs are shown, waiting for a second Enter.
     Confirm {
         text: Writing,
+        /// What that Enter posts, as it was previewed.
+        message: Outgoing,
         runs: Vec<PlannedRun>,
     },
     /// The command of the ask you are editing (spec §8.4).
@@ -84,11 +145,21 @@ impl Composer {
         }
     }
 
-    /// Show the runs a draft would start and wait for a second Enter.
-    pub fn confirm(&mut self, runs: Vec<PlannedRun>) {
+    /// The message a second Enter posts, while you confirm it.
+    pub fn confirming(&self) -> Option<&Outgoing> {
+        match self {
+            Self::Confirm { message, .. } => Some(message),
+            Self::Draft(_) | Self::AskEdit { .. } => None,
+        }
+    }
+
+    /// Show the runs `message`, made of the draft, would start and wait for
+    /// a second Enter.
+    pub fn confirm(&mut self, message: Outgoing, runs: Vec<PlannedRun>) {
         if let Self::Draft(text) = self {
             *self = Self::Confirm {
                 text: std::mem::take(text),
+                message,
                 runs,
             };
         }
@@ -196,7 +267,7 @@ mod tests {
         assert_eq!(c.mode(), ComposerMode::Shell, "` !ls` runs `ls`");
         let mut c = Composer::from("hi @developer");
         assert_eq!(c.mode(), ComposerMode::Message);
-        c.confirm(Vec::new());
+        c.confirm(Outgoing::in_chat("all", "hi @developer"), Vec::new());
         assert_eq!(c.mode(), ComposerMode::Confirm);
         c.push('!');
         assert_eq!(

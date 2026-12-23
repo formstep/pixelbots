@@ -19,6 +19,12 @@ pub fn named(text: &str) -> Vec<(Range<usize>, u64)> {
 }
 
 impl App {
+    /// Where `text` names a card the board has, which a click opens.
+    pub fn links(&self, text: &str) -> Vec<Range<usize>> {
+        let known = |(at, number)| self.board.card(number).map(|_| at);
+        named(text).into_iter().filter_map(known).collect()
+    }
+
     /// The card `text` names and nothing else, if the board has it: what
     /// Enter opens instead of sending.
     pub fn card_alone(&self, text: &str) -> Option<u64> {
@@ -207,7 +213,7 @@ mod tests {
         assert!(
             matches!(
                 press(&mut app, KeyCode::Enter)[..],
-                [Effect::Request(Request::Post { .. })]
+                [Effect::Request(Request::Post(_))]
             ),
             "and it is sent as written"
         );
@@ -253,10 +259,9 @@ mod tests {
         let open = Effect::Request(Request::Board(BoardCall::Open(61)));
         assert!(effects.contains(&open), "{effects:?}");
         assert!(
-            !effects.iter().any(|e| matches!(
-                e,
-                Effect::Request(Request::Post { .. } | Request::Preview { .. })
-            )),
+            !effects
+                .iter()
+                .any(|e| matches!(e, Effect::Request(Request::Post(_) | Request::Preview(_)))),
             "nothing is sent: {effects:?}"
         );
 
@@ -267,7 +272,7 @@ mod tests {
             let effects = press(&mut app, KeyCode::Enter);
             assert_eq!(app.screen, Screen::Chat, "{text}");
             assert!(
-                matches!(effects[..], [Effect::Request(Request::Post { .. })]),
+                matches!(effects[..], [Effect::Request(Request::Post(_))]),
                 "{text}: {effects:?}"
             );
         }

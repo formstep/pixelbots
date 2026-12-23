@@ -226,9 +226,9 @@ fn a_one_row_result_adds_one_row() {
 
 #[test]
 fn the_pane_grows_for_a_long_reason_and_leaves_the_rule_its_row() {
-    // The body has 14 rows at 60×20, and half of them are the list's.
+    // Under the tabs are 14 rows at 60×22, and half of them are the list's.
     for n in [1, 8, 15] {
-        let mut app = fifteen((60, 20), n);
+        let mut app = fifteen((60, 22), n);
         assert_eq!(pane(&app).len(), 7);
         failed(&mut app, off(n), &long(6));
         let said = format!("× {}", long(6).replace('\n', " "));
@@ -244,7 +244,7 @@ fn the_pane_grows_for_a_long_reason_and_leaves_the_rule_its_row() {
 #[test]
 fn a_reason_taller_than_the_pane_ends_in_an_ellipsis() {
     for n in [1, 8, 15] {
-        let mut app = fifteen((60, 20), n);
+        let mut app = fifteen((60, 22), n);
         failed(&mut app, off(n), &long(40));
         for theme in [Theme::color(), Theme::plain()] {
             let (drawn, first, shown) = rows(&app, &theme);
@@ -270,11 +270,11 @@ fn a_reason_taller_than_the_pane_ends_in_an_ellipsis() {
 /// that its result is cut.
 #[test]
 fn a_pane_of_one_row_shows_the_picked_line() {
-    let mut app = fifteen((60, 20), 15);
+    let mut app = fifteen((60, 22), 15);
     failed(&mut app, off(15), &long(3));
     app.update(Msg::Resized {
         width: 60,
-        height: 8,
+        height: 10,
     });
     assert_eq!(own(&pane(&app), 15), Some((0, 0)), "{:?}", pane(&app));
 }
@@ -358,7 +358,7 @@ fn what_is_held_stands_in_order_with_one_blank_row_after() {
 /// you can't see.
 #[test]
 fn what_is_held_never_takes_the_picked_lines_rows() {
-    let mut app = fifteen((60, 20), 15);
+    let mut app = fifteen((60, 22), 15);
     failed(&mut app, off(15), &long(3));
     failed(&mut app, AutomationCall::Load, &long(30));
     let shown = pane(&app);
@@ -368,7 +368,7 @@ fn what_is_held_never_takes_the_picked_lines_rows() {
     assert!(shown[7].contains("part-08"), "{shown:?}");
 
     // With no list there's no line to leave room for.
-    let mut app = fifteen((60, 20), 15);
+    let mut app = fifteen((60, 22), 15);
     app.automations.list = None;
     failed(&mut app, AutomationCall::Load, &long(30));
     let shown = pane(&app);
@@ -433,7 +433,7 @@ fn a_switch_in_settings_ends_a_result_here() {
     app.show(Screen::Settings, Focus::Within);
     app.settings.selected = Line::Automation(name(3));
     assert_eq!(press(&mut app, KeyCode::Enter).len(), 1, "it asks");
-    app.screen = Screen::Runs;
+    app.show(Screen::Runs, Focus::Within);
     assert_eq!(result(&app, 8).as_deref(), Some(""));
 }
 

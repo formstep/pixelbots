@@ -51,7 +51,16 @@ impl Board {
         }
         let at = self.place().map_or(0, |(at, _)| at - 1);
         let to = (at.cast_signed() + by).rem_euclid(boards.len().cast_signed());
-        self.picked = Some(boards[to.cast_unsigned()].clone());
+        self.show_project(&boards[to.cast_unsigned()])
+    }
+
+    /// Show the board of `project`, if it's linked. A change on its way
+    /// keeps the board it was made on.
+    pub fn show_project(&mut self, project: &str) -> Vec<BoardCall> {
+        if self.awaiting.is_some() || !self.linked().any(|(p, _)| p == project) {
+            return Vec::new();
+        }
+        self.picked = Some(project.into());
         self.leave_cards();
         self.reload()
     }
@@ -169,7 +178,7 @@ pub(crate) mod tests {
         b.take(BoardMsg::Boards(vec![summary(Some("shop"), true, 5, 0)]));
         assert_eq!(b.step_board(1), [], "the only one");
         let mut b = on_shop();
-        b.awaiting = Some(Awaiting::Move);
+        b.awaiting = Some(Awaiting::Change);
         assert_eq!(b.step_board(1), []);
         assert_eq!(b.project(), Some("shop"));
     }

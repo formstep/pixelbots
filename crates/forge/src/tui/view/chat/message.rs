@@ -10,9 +10,9 @@ use super::laid::Said;
 use super::{HANG, Theme, shell, steps};
 use crate::replies::Stream;
 use crate::tui::app::{App, Screen};
-use crate::tui::cards;
 use crate::tui::markup::Reply;
 use crate::tui::messages::{Author, Entry, Older, Spot};
+use crate::tui::spots::Target;
 use crate::tui::view::avatar;
 use crate::tui::view::rows::Row;
 use crate::tui::view::text::{clock, wrap};
@@ -46,6 +46,7 @@ pub(super) fn message_rows(app: &App, t: &Theme, width: u16) -> Flow {
     let mut flow = Flow::new(app.older(), t, width);
     let spans = spans(entries, app.older());
     let mut last = Last::Nothing;
+    let mut did = None;
     for (i, e) in entries.iter().enumerate() {
         // With details on each message says when it came and in which run.
         let goes_on = !page.details() && last.goes_on(e);
@@ -56,6 +57,9 @@ pub(super) fn message_rows(app: &App, t: &Theme, width: u16) -> Flow {
             Author::Bot => page.reply(e, spans[i], goes_on),
         };
         if !block.rows.is_empty() {
+            if !goes_on {
+                page.tell(&mut flow, did.take());
+            }
             let now = if goes_on { last } else { Last::of(e) };
             // Notices are one line each and stand together; messages stand
             // apart.
@@ -66,16 +70,24 @@ pub(super) fn message_rows(app: &App, t: &Theme, width: u16) -> Flow {
             last = now;
         }
         flow.push(e.spot(), block);
+        if let (Author::Bot, Some(run)) = (e.kind, e.run_id.as_deref()) {
+            let (from, until) = spans[i];
+            let from = did.map_or(from, |did: Did<'_>| did.from);
+            did = Some(Did { run, from, until });
+        }
     }
     for s in app.streams_here() {
+        let goes_on = !page.details() && last.is_from(&s.reply.run_id, &s.bot);
+        if !goes_on {
+            page.tell(&mut flow, did.take());
+        }
         if !flow.is_empty() {
             flow.gap();
         }
-        flow.push(
-            Some(Spot::Reply(s.reply.clone())),
-            page.stream(s, !page.details() && last.is_from(&s.reply.run_id, &s.bot)),
-        );
+        let block = page.stream(s, goes_on);
+        flow.push(Some(Spot::Reply(s.reply.clone())), block);
     }
+    page.tell(&mut flow, did.take());
     for run in working(app) {
         let goes_on = last.is_from(&run.id, &run.bot);
         if !flow.is_empty() && !goes_on {
@@ -166,6 +178,15 @@ impl<'a> Last<'a> {
     }
 }
 
+/// What a run did under one name in the chat: its steps from the first of
+/// the messages there, before the next one elsewhere.
+#[derive(Clone, Copy)]
+struct Did<'a> {
+    run: &'a str,
+    from: i64,
+    until: Option<i64>,
+}
+
 /// What the messages are laid out on.
 struct Page<'a> {
     app: &'a App,
@@ -180,11 +201,7 @@ impl Page<'_> {
     fn said(&self, text: &str, by: Said) -> Rc<[Row]> {
         // Cards are named by the message as written: where the wrap cuts
         // a long word or parts `run` from its number, no card appears.
-        let links = cards::named(text)
-            .into_iter()
-            .filter(|(_, number)| self.app.board.card(*number).is_some())
-            .map(|(at, _)| at)
-            .collect();
+        let links = self.app.links(text);
         let you = match by {
             Said::ByBot(_) => self.app.you_in(text),
             Said::ByYou => Vec::new(),
@@ -245,8 +262,9 @@ impl Page<'_> {
     }
 
     /// A bot's message: its spark and its name, when and in which run,
-    /// unless it `goes_on` from the one above, then what it wrote and what
-    /// it did with its tools from `from` on and before `until`.
+    /// unless it `goes_on` from the one above, then what it wrote and, with
+    /// details on, what it did with its tools from `from` on and before
+    /// `until`.
     fn reply(&self, e: &Entry, (from, until): (i64, Option<i64>), goes_on: bool) -> Block {
         let t = self.t;
         let run = e.run_id.as_deref();
@@ -264,18 +282,30 @@ impl Page<'_> {
         if says {
             rows.share(self.said(&e.text, Said::ByBot(Reply::Whole)));
         }
-        if let Some(run) = run {
+        if let Some(run) = run.filter(|_| self.details()) {
             let calls: Vec<_> = self.app.activity.between(run, from, until).collect();
-            if self.details() {
-                if says && !calls.is_empty() {
-                    rows.push(Row::blank());
-                }
-                rows.extend(steps::each(&calls, t, self.width));
-            } else {
-                rows.extend(steps::told(&calls, t, self.width));
+            if says && !calls.is_empty() {
+                rows.push(Row::blank());
             }
+            rows.extend(steps::each(&calls, t, HANG, self.width));
         }
         Block { rows, head }
+    }
+
+    /// With details off, what a run `did` in one line under the last of its
+    /// messages in a row, and each step under that once you've opened it.
+    fn tell(&self, flow: &mut Flow, did: Option<Did<'_>>) {
+        let Some(Did { run, from, until }) = did.filter(|_| !self.details()) else {
+            return;
+        };
+        let calls: Vec<_> = self.app.activity.between(run, from, until).collect();
+        let Some(line) = steps::told(&calls, self.t, self.width) else {
+            return;
+        };
+        flow.under([line.on(Target::Steps(run.to_string()))]);
+        if self.app.opened.contains(run) {
+            flow.under(steps::each(&calls, self.t, 2 * HANG, self.width));
+        }
     }
 
     /// A reply being written: its bot's spark spins, as in the sidebar.
@@ -357,7 +387,7 @@ mod tests {
     use crate::tui::app::tests::{delta, message, posted};
     use crate::tui::app::{App, Msg};
     use crate::tui::keys::tests::run;
-    use crate::tui::view::tests::{app, screen};
+    use crate::tui::view::tests::{app, composer_area, screen};
     use forge_proto::RunStatus;
 
     /// developer says `text` in run `run_id`, `ts_ms` after the start.
@@ -371,7 +401,8 @@ mod tests {
     /// The chat's own rows, from under the channel's name to the composer.
     fn drawn(app: &App) -> Vec<String> {
         let text = screen(app, 120, 32);
-        let above = text.lines().take_while(|row| !row.contains('├'));
+        let composer = composer_area(app, 120, 32).expect("a composer");
+        let above = text.lines().take(usize::from(composer.y));
         let rows = above.filter_map(|row| row.split_once('│'));
         let rows = rows.map(|(_, chat)| chat.trim_end().to_string());
         let mut rows: Vec<String> = rows.skip(2).collect();
@@ -441,6 +472,45 @@ mod tests {
         assert!(at("One.") < at("before.rs") && at("between.rs") < at("Two."));
         assert!(at("Two.") < at("after.rs") && at("after.rs") < at("Another run's."));
         assert!(at("Another run's.") < at("theirs.rs"), "{rows:#?}");
+    }
+
+    /// Messages in a row under one name have one line of what was done,
+    /// under the last: the same name again, or another's words, start anew.
+    #[test]
+    fn a_runs_steps_are_counted_once_under_its_messages_in_a_row() {
+        use crate::tui::activity::tests::{call, called, event};
+        let mut app = app();
+        says(&mut app, 10, "r1", 10, "One.");
+        says(&mut app, 30, "r1", 30, "Two.");
+        app.update(posted(50, &message(50, "all", "you", "you", "And?")));
+        says(&mut app, 60, "r1", 60, "Three.");
+        let mut failed = call("r1", "run_command", "cargo test");
+        failed.status = forge_proto::StepStatus::Failed;
+        app.update(Msg::Activity(vec![
+            event(1, 5, &failed),
+            called(2, 20, "r1", "read_file", "src/lib.rs"),
+            called(3, 40, "r1", "edit_file", "src/lib.rs"),
+            called(4, 70, "r1", "read_file", "src/main.rs"),
+        ]));
+        let rows = drawn(&app);
+        let rows: Vec<&str> = rows.iter().map(|row| row.trim()).collect();
+        assert_eq!(
+            rows,
+            [
+                "✢ developer 01:00",
+                "│ One.",
+                "",
+                "│ Two.",
+                "· 1 edit · 1 command · 1 read · 1 failed",
+                "",
+                "▌ you 01:00",
+                "▌ And?",
+                "",
+                "✢ developer 01:00",
+                "│ Three.",
+                "· 1 read",
+            ]
+        );
     }
 
     #[test]

@@ -3,9 +3,10 @@
 ## Cards
 
 Each project has a board of cards in five columns: Backlog, Ready, In progress, Review, Done.
-Open it with the Board tab in the TUI (`/board`): `<` and `>` move the selected card, `@`
-assigns it. It opens on the default project's board; `p` shows the next project's and `P` the
-one before. Or from a shell:
+Open it with the Board tab in the TUI (`/board`). To add, move, assign or edit a card, ask a
+bot: press `tab` and write under the board what you want done with the card you're on. The Board
+tab opens on the default project's board; `p` shows the next project's and `P` the one before.
+Or from a shell:
 
 ```sh
 forge card create Export orders as CSV --description "GET /orders.csv with a header row" --assignee developer --priority high
@@ -17,12 +18,59 @@ forge card show 41
 **A card in Ready starts its bot.** When a card assigned to a bot comes into Ready and every
 card it waits for (`--blocked-by 39,40`) is done, Forge starts that bot on it once and moves it
 to In progress. Its run is told the card's title and description. When the run ends, the card
-stays in In progress and shows how the run ended; moving it on is yours. A bot may make cards in
-Backlog and comment on them, if its rules let it. It puts one in Ready, which starts work, only
-if its `ready_card` rule says so or you answer its ask.
+stays in In progress and shows how the run ended; moving it on is yours, or a bot's you ask.
 
 Writing `#41` in a message gives each bot you ask that card to read. Commenting `@qa` on a card
 asks qa in its chat, like a message would.
+
+### Ask a bot to change a card
+
+Tell a bot what should happen, naming the card:
+
+> @lead move #41 to review, and give #43 to qa with high priority
+
+It can make cards in Backlog, comment, move cards, and change a card's title, description,
+labels, priority and assignee, on the board of the project it works on. Each is a rule of its
+own in the bot's `bot.toml`, and asks you where the rule is left out:
+
+```toml
+# bots/lead/bot.toml
+[bot]
+id = "lead"
+name = "Lead"
+description = "Turns requests into specs and cards"
+
+[permissions]
+files = { read = "always", write = "ask", delete = "never" }
+git = { read = "always", write = "never", push = "never" }
+board = { create_card = "always", comment = "always", move_card = "always", edit_card = "always", ready_card = "ask" }
+```
+
+The card's activity says who changed what: `forge card show 41`, or open the card in the TUI and
+press `v`. When a bot replaces a title or a description, the old text is kept there, without any
+secrets it held.
+
+**Starting work is a rule of its own, `ready_card`.** It covers making a card in Ready, moving
+one there, and moving a card to Done when that starts a card in Ready that waited for it. A bot
+does any of these only if all of this is so:
+
+- Its own `ready_card` rule is `ask` or `always`. Without one it's refused; Forge doesn't ask.
+- You started its run with a message you typed. A run that an automation, a workflow, another
+  bot or a card started is refused, and so is one that has read something from outside.
+- Nothing it starts has changed since you were asked.
+
+With `ask`, you see the whole card and every bot it starts before you say yes. If you keep your
+answer, it covers every card that bot starts later on a message of yours, not only this one.
+Bots never change the title, description or assignee of a card that's in Ready.
+
+The lead bot Forge suggests for a new factory has the rules above. **In a factory you already
+have, lead has only the rules its `bot.toml` says.** For it to start cards you ask it to start,
+put `ready_card = "ask"` in the `board` line under `[permissions]` of `bots/lead/bot.toml`,
+commit it, and run `forge factory reload`; or save the file and say yes to it in Waiting.
+Without that line Forge never asks you about a start, so there's no answer to keep that would
+add it. A policy doesn't add it either: a policy's `ask` only turns an `always` into an ask.
+Moves and edits that start nothing work without a line of their own: Forge asks you each time,
+and `move_card = "always"` and `edit_card = "always"` let lead make them at once.
 
 ## Automations
 

@@ -3,6 +3,7 @@
 
 use crate::tui::automations::AutomationCall;
 use crate::tui::board::BoardCall;
+use crate::tui::composer::Outgoing;
 use crate::tui::files::FilesCall;
 use crate::tui::first_launch::StarterCall;
 use crate::tui::install::TemplateCall;
@@ -63,15 +64,9 @@ pub enum Editing {
 /// A call to forged.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Request {
-    Post {
-        channel: String,
-        text: String,
-    },
+    Post(Outgoing),
     /// Ask which runs a message would start, before posting it.
-    Preview {
-        channel: String,
-        text: String,
-    },
+    Preview(Outgoing),
     LoadHistory(String),
     /// Load the page of a channel's messages before the one numbered
     /// `before`.

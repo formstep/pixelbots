@@ -100,20 +100,28 @@ pub(super) fn screens() -> Vec<(&'static str, App)> {
     let mut commands = app();
     crate::tui::keys::tests::type_text(&mut commands, "/");
     let on = |screen: Screen| {
-        let mut app = talked();
+        let mut app = prompts::with_lead(talked());
         app.show(screen, Focus::Within);
         app
     };
-    let mut files = on(Screen::Files);
-    files.update(Msg::Files(FilesMsg::Listed(
-        crate::tui::files::tests::knowledge(),
-    )));
-    files.update(Msg::Files(FilesMsg::Shown {
-        id: 1,
-        text: Ok(REPORT.into()),
-    }));
-    let mut on_board = on(Screen::Board);
-    on_board.board.column = 2;
+    let files = || {
+        let mut files = on(Screen::Files);
+        files.update(Msg::Files(FilesMsg::Listed(
+            crate::tui::files::tests::knowledge(),
+        )));
+        files.update(Msg::Files(FilesMsg::Shown {
+            id: 1,
+            text: Ok(REPORT.into()),
+        }));
+        files
+    };
+    let on_board = || {
+        let mut board = on(Screen::Board);
+        board.board.column = 2;
+        board
+    };
+    let mut review = on_board();
+    review.board.step_column(1);
     let mut card = on(Screen::Board);
     card.board.column = 2;
     crate::tui::view::board::tests::open_with(&mut card, REPORT);
@@ -128,7 +136,7 @@ pub(super) fn screens() -> Vec<(&'static str, App)> {
          register ~/factories/shop` in a terminal; for a new one, name another folder."
             .into(),
     )));
-    vec![
+    let mut screens = vec![
         ("chat", talked()),
         ("chat-details", detailed(talked())),
         ("chat-empty", empty),
@@ -138,11 +146,12 @@ pub(super) fn screens() -> Vec<(&'static str, App)> {
         ("ask-command", asking()),
         ("ask-file", file_asking()),
         ("waiting", waiting()),
-        ("board", on_board),
+        ("board", on_board()),
+        ("board-empty-column", review),
         ("card", card),
-        ("files", files),
+        ("files", files()),
         ("runs", on(Screen::Runs)),
-        ("settings", on_factory()),
+        ("settings", prompts::with_lead(on_factory())),
         ("warning", crate::tui::dialog::tests::removing()),
         ("warning-run", crate::tui::dialog::tests::discarding()),
         ("warning-memory", crate::tui::dialog::tests::forgetting()),
@@ -159,9 +168,6 @@ pub(super) fn screens() -> Vec<(&'static str, App)> {
             crate::tui::dialog::form::tests::with_nine_bots(),
         ),
         ("form-missing", crate::tui::dialog::form::tests::missing()),
-        ("form-new", crate::tui::board::form_tests::adding()),
-        ("form-assign", crate::tui::board::form_tests::assigning()),
-        ("form-edit", crate::tui::board::form_tests::editing()),
         (
             "form-cards",
             crate::tui::dialog::form::tests::with_forty_cards(),
@@ -171,7 +177,12 @@ pub(super) fn screens() -> Vec<(&'static str, App)> {
         ("first-launch", picked),
         ("first-launch-answer", answer),
         ("first-launch-bots", launch::picking()),
-    ]
+    ];
+    screens.extend(states::states());
+    screens.extend(asks::asked());
+    screens.extend(prompts::prompts(on_board, files(), on(Screen::Runs)));
+    screens.extend(prompts::hidden(on_board(), talked()));
+    screens
 }
 
 /// A color as CSS, or `or` where the terminal's own shows.
@@ -243,6 +254,7 @@ fn every_screen_is_drawn_and_takes_keys_in_a_window_of_a_few_cells() {
         KeyCode::PageUp,
         KeyCode::PageDown,
         KeyCode::Tab,
+        KeyCode::BackTab,
         KeyCode::Esc,
     ];
     for (_, mut app) in screens() {

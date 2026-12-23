@@ -30,6 +30,7 @@ mod messages;
 mod mouse;
 mod new_factory;
 mod notices;
+mod page_prompt;
 mod panes;
 mod projects;
 mod screens;

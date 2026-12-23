@@ -384,6 +384,7 @@ fn name(setting: Setting) -> String {
         Setting::Details(screen) => format!("details on {}", place(screen)),
         Setting::Colors => "colors".into(),
         Setting::Mouse => "the mouse".into(),
+        Setting::Prompt => "the prompt".into(),
         Setting::Sidebar => "the sidebar's width".into(),
     }
 }
@@ -408,6 +409,8 @@ fn value(app: &App, t: &Theme, setting: Setting) -> Value {
         Setting::Colors => on_off(app.settings.colors),
         Setting::Mouse if app.mouse_captured => "Forge takes it".into(),
         Setting::Mouse => "the terminal has it".into(),
+        Setting::Prompt if app.prompt_off => "hidden until you write".into(),
+        Setting::Prompt => "shown".into(),
         Setting::Sidebar if !app.changeable(setting) => {
             format!("hidden under {SIDEBAR_FROM} columns")
         }
@@ -441,6 +444,10 @@ fn help(app: &App, setting: Setting) -> Vec<String> {
         Setting::Mouse => &[
             "Taken, the wheel scrolls and you drag the sidebar's edge in the chat.",
             "Given back, a drag selects text. /mouse switches it too.",
+        ],
+        Setting::Prompt => &[
+            "At the foot of every screen, to ask a bot from there. Hidden, tab still writes in it.",
+            "⇧tab hides and shows it too.",
         ],
         Setting::Sidebar => {
             if let Some(width) = app.resizing() {

@@ -10,9 +10,10 @@ pub use self::msg::Msg;
 use super::activity::Activity;
 use super::asks::Asks;
 use super::automations::AutomationsTab;
-use super::board::{Awaiting, Board, BoardCall, BoardMsg};
+use super::board::{Board, BoardCall};
 use super::completion::Completing;
 pub use super::composer::{Composer, ComposerMode};
+use super::composer::{Outgoing, Posted};
 use super::details::Details;
 use super::files::FilesTab;
 use super::first_launch::LaunchForm;
@@ -21,6 +22,7 @@ use super::log::EventLog;
 use super::memory::MemoryTab;
 use super::messages::{ChannelLog, Place};
 use super::new_factory::NewFactory;
+use super::page_prompt::PagePrompt;
 use super::panes::Panes;
 pub use super::screens::{Focus, RunsTab, Screen};
 use super::secrets::SecretsPage;
@@ -34,7 +36,7 @@ use forge_proto::{
     RunDetail, RunStatus, RunSummary, ToolCalled,
 };
 use serde::Deserialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -81,6 +83,11 @@ pub struct App {
     pub focus: Focus,
     /// Which screens show their details (spec §17.1).
     pub details: Details,
+    /// The first of the sidebar's channels' and bots' rows in view, once you
+    /// turned the wheel over them; until then they follow the open chat.
+    pub(super) sidebar_from: Option<usize>,
+    /// The runs whose steps you opened in the chat.
+    pub(super) opened: HashSet<String>,
     pub connection: Connection,
     /// Shared channels in sidebar order (`all` first).
     pub channels: Vec<String>,
@@ -109,6 +116,11 @@ pub struct App {
     /// The log tab: every event, searchable.
     pub log: EventLog,
     pub composer: Composer,
+    /// What the prompt under a page keeps besides what you write.
+    pub(super) page_prompt: PagePrompt,
+    /// Whether you've hidden the prompt: then it's drawn only while you
+    /// write in it or it has something to say.
+    pub prompt_off: bool,
     /// The message of yours `↑` brought back into the composer, by its
     /// number; it counts while the composer holds it unchanged.
     pub(super) recalled: Option<i64>,
@@ -170,6 +182,8 @@ impl Default for App {
             screen: Screen::Chat,
             focus: Focus::Typing,
             details: Details::default(),
+            sidebar_from: None,
+            opened: HashSet::new(),
             connection: Connection::Connecting,
             channels: vec!["all".into()],
             about: HashMap::new(),
@@ -187,6 +201,8 @@ impl Default for App {
             automations: AutomationsTab::default(),
             log: EventLog::default(),
             composer: Composer::default(),
+            page_prompt: PagePrompt::default(),
+            prompt_off: false,
             recalled: None,
             place: Place::default(),
             sought: None,
@@ -219,13 +235,6 @@ impl Default for App {
 impl App {
     pub fn update(&mut self, msg: Msg) -> Vec<Effect> {
         self.selection_met(&msg);
-        let read = self.reads();
-        let effects = self.told(msg);
-        self.reread(read.as_ref());
-        effects
-    }
-
-    fn told(&mut self, msg: Msg) -> Vec<Effect> {
         match msg {
             Msg::Connected { daemon, factory } => self.connected(daemon, factory),
             Msg::Disconnected => {
@@ -242,13 +251,8 @@ impl App {
                 let text = format!("forge: {why}");
                 self.unserved(Connection::Refused(why), &text)
             }
-            Msg::Event(e) => {
-                let mut effects = board(self.board.heard(&e));
-                effects.extend(self.screen_heard(&e));
-                effects.extend(self.event(e));
-                effects
-            }
-            Msg::Board(m) => self.board_answered(m),
+            Msg::Event(e) => self.heard(e),
+            Msg::Board(m) => board(self.board.take(m)),
             Msg::Delta(d) => {
                 // Its reply is drawn whole, not by what the piece added.
                 self.replies.piece(d);
@@ -311,7 +315,8 @@ impl App {
             Msg::Starter(msg) => self.starter_msg(msg),
             Msg::Setup(msg) => self.setup_msg(msg),
             Msg::Doctor(checks) => self.doctored(&checks),
-            Msg::Preview { text, preview } => self.previewed(&text, preview),
+            Msg::Preview { message, answer } => self.previewed(message, answer),
+            Msg::Posted { message, answer } => self.posted(message, answer),
             Msg::Note(text) => {
                 self.note(&text);
                 Vec::new()
@@ -328,6 +333,15 @@ impl App {
             Msg::Resized { width, height } => self.resized(width, height),
             Msg::Answered { id, reply } => self.answer_replied(id, reply),
         }
+    }
+
+    /// An event of the factory: for the board, the screen you're on and
+    /// the rest of the app.
+    fn heard(&mut self, e: EventRecord) -> Vec<Effect> {
+        let mut effects = board(self.board.heard(&e));
+        effects.extend(self.screen_heard(&e));
+        effects.extend(self.event(e));
+        effects
     }
 
     /// The terminal's size now. Another one wraps the chat anew, so blank
@@ -461,27 +475,73 @@ impl App {
         self.asks.settled(id, CARD_SETTLE).then_some(id)
     }
 
-    /// The daemon said what a message would start: confirm @mentions first,
-    /// send anything else now. Ignored if you edited the text meanwhile.
-    fn previewed(&mut self, text: &str, preview: PostPreview) -> Vec<Effect> {
-        if self.composer.text().trim() != text {
-            return Vec::new();
-        }
-        if preview.mentioned && !preview.runs.is_empty() {
-            self.composer.confirm(preview.runs);
-            return Vec::new();
-        }
-        self.send()
+    /// What Enter sends now: the composer's text, to the open channel or,
+    /// under a page, where it says (`page_prompt`); or why it can't be sent.
+    pub fn outgoing(&self) -> Result<Outgoing, String> {
+        let text = self.composer.text().trim();
+        let Some(about) = self.page_about() else {
+            return Ok(Outgoing::in_chat(&self.current, text));
+        };
+        Ok(Outgoing {
+            channel: self.page_channel(text)?,
+            text: text.into(),
+            about: Some(about),
+        })
     }
 
-    /// Post the composer's text to the open channel.
-    pub fn send(&mut self) -> Vec<Effect> {
-        let text = self.composer.take().trim().to_string();
-        self.show_newest();
-        vec![Effect::Request(Request::Post {
-            channel: self.current.clone(),
-            text,
-        })]
+    /// The daemon said what `message` would start: confirm @mentions first,
+    /// and a run that would work the card a page named as its own, which
+    /// moves the card; send anything else now. Ignored if you edited it or
+    /// went to another chat or page meanwhile.
+    fn previewed(&mut self, message: Outgoing, answer: Result<PostPreview, String>) -> Vec<Effect> {
+        let writing = message.about.is_none() || self.focus == Focus::Typing;
+        let still = writing && self.outgoing().as_ref() == Ok(&message);
+        match answer {
+            Err(why) if message.about.is_none() => self.note(&format!("forge: {why}")),
+            Err(why) if still => self.refuse(why),
+            Ok(preview) if still => {
+                let mentions = preview.mentioned && !preview.runs.is_empty();
+                let card = message.page_card();
+                let works = card.is_some() && preview.runs.iter().any(|run| run.card == card);
+                if !mentions && !works {
+                    return self.post(message);
+                }
+                self.composer.confirm(message, preview.runs);
+            }
+            Ok(_) | Err(_) => {}
+        }
+        Vec::new()
+    }
+
+    /// Post `message`, which is what the composer holds. Under a page the
+    /// keys are the page's again.
+    pub fn post(&mut self, message: Outgoing) -> Vec<Effect> {
+        self.composer.take();
+        if message.about.is_some() {
+            self.focus = Focus::Within;
+        }
+        if message.channel == self.current {
+            self.show_newest();
+        }
+        vec![Effect::Request(Request::Post(message))]
+    }
+
+    /// What came of a message you posted. One from the chat shows there
+    /// itself, so only what's wrong is said.
+    fn posted(&mut self, message: Outgoing, answer: Result<Posted, String>) -> Vec<Effect> {
+        match (message.about, answer) {
+            (Some(about), answer) => self.posted_from_page(about, message, answer),
+            (None, Ok(posted)) => self.note_unknown(&posted),
+            (None, Err(why)) => self.note(&format!("forge: {why}")),
+        }
+        Vec::new()
+    }
+
+    /// Say in the chat whom a message named that isn't there.
+    pub(super) fn note_unknown(&mut self, posted: &Posted) {
+        if !posted.unknown.is_empty() {
+            self.note(&posted.unknown_names());
+        }
     }
 
     fn event(&mut self, e: EventRecord) -> Vec<Effect> {
@@ -691,18 +751,6 @@ impl App {
     /// Your edit of the card's command, if you made one.
     pub fn edit_for(&self, id: u64) -> Option<&str> {
         self.asks.edit_for(id)
-    }
-
-    /// forged's answer to a board call: on the board, and in the chat too
-    /// when a command there asked for the change.
-    fn board_answered(&mut self, msg: BoardMsg) -> Vec<Effect> {
-        let asked_here =
-            self.board.awaiting == Some(Awaiting::Chat) && matches!(msg, BoardMsg::Changed(_));
-        let calls = self.board.take(msg);
-        if asked_here && let Some(said) = self.board.notice.as_ref().map(|n| n.text.clone()) {
-            self.note(&said);
-        }
-        board(calls)
     }
 }
 

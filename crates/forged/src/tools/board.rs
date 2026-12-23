@@ -1,27 +1,33 @@
-//! The board tools (spec §8.1, §10.1): a bot makes a card or comments on
-//! one, as itself, on its run's board: its project's, or the factory's own
-//! when the run has none.
+//! The board tools (spec §8.1, §10.1): a bot makes a card, moves or edits
+//! one, or comments on it, as itself, on its run's board: its project's, or
+//! the factory's own when the run has none.
 //!
-//! A bot's card is made in Backlog with nobody assigned, so it never starts
-//! anything; a bot can't assign, move or edit a card. The one exception
-//! (§9.3, ADR 15): with its own `ready_card` rule, a bot whose run is your
-//! own request makes a card in Ready for a bot, which starts as one you
-//! moved there would, in that run's chain. Its comment is trusted as a
-//! bot's, never as yours (§16.1). What it writes fits the limits yours does (`forge_core::board`)
+//! A bot's card is made in Backlog with nobody assigned, so it starts
+//! nothing. Work starts one way (§9.3, ADR 15): with its own `ready_card`
+//! rule, a bot whose run is your own request makes a card in Ready for a
+//! bot, moves one there, or moves one to Done that cards in Ready wait for,
+//! and they start as if you had moved it, in that run's chain. Its comment
+//! is trusted as a bot's, never as yours, and so is what it writes on a card
+//! (§16.1). What it writes fits the limits yours does (`forge_core::board`)
 //! and is cleared of secrets first, as its ask showed it (§16.2).
 //! Its rule (`[permissions.board]`) is decided by the run's gate; this
-//! module checks a call against the board and writes it.
+//! module checks a call against the board and writes it. Moving and editing
+//! are in [`changes`].
+
+pub mod changes;
 
 use crate::board::Starter;
 use crate::requests::{self, Said};
+use changes::{Against, EditArgs, MoveArgs};
 use forge_core::Slug;
+use forge_core::approval::{EditAsk, MoveAsk};
 use forge_core::board::{
-    self, BoardAction, Cause, Column, Priority, Requester, Unfit, Who, YourRequest,
+    self, BoardAction, Cause, Column, Priority, Requester, Start, Unfit, Who, YourRequest,
 };
 use forge_core::chat::Asked;
 use forge_core::ids::IdGen;
 use forge_core::redact::Redactor;
-use forge_store::cards::{self, NewCard};
+use forge_store::cards::{self, Card, NewCard};
 use forge_store::runs::Run;
 use forge_store::{Connection, StoreError, Tx, messages, runs};
 use serde::Deserialize;
@@ -76,15 +82,31 @@ pub enum BoardCall {
     CreateCard(CardArgs),
     ReadyCard(ReadyArgs),
     Comment(CommentArgs),
+    Move(MoveArgs),
+    Edit(EditArgs),
 }
 
 impl BoardCall {
-    /// The permission it needs.
+    /// The permission its tool needs. A move that starts work needs
+    /// another ([`Would::action`]).
     pub fn action(&self) -> BoardAction {
         match self {
             Self::CreateCard(_) => BoardAction::CreateCard,
             Self::ReadyCard(_) => BoardAction::ReadyCard,
             Self::Comment(_) => BoardAction::Comment,
+            Self::Move(_) => BoardAction::MoveCard,
+            Self::Edit(_) => BoardAction::EditCard,
+        }
+    }
+
+    /// Whether it may start cards, or name a bot: what it would do then
+    /// takes a [`Starter`] to say.
+    pub fn needs_starter(&self) -> bool {
+        match self {
+            Self::CreateCard(_) | Self::Comment(_) => false,
+            Self::ReadyCard(_) => true,
+            Self::Move(a) => matches!(a.column, Column::Ready | Column::Done),
+            Self::Edit(a) => a.assignee.is_some(),
         }
     }
 
@@ -94,15 +116,62 @@ impl BoardCall {
             Self::CreateCard(a) => a.reason.as_deref(),
             Self::ReadyCard(a) => a.reason.as_deref(),
             Self::Comment(a) => a.reason.as_deref(),
+            Self::Move(a) => a.reason.as_deref(),
+            Self::Edit(a) => a.reason.as_deref(),
         }
     }
 
-    /// What it acts on, in a few words: the card's title, or `#12`.
+    /// What it acts on, in a few words: the card's title, `#12`, or `#12 to
+    /// Review`.
     pub fn target(&self) -> String {
         match self {
             Self::CreateCard(a) => a.title.trim().to_string(),
             Self::ReadyCard(a) => a.title.trim().to_string(),
             Self::Comment(a) => format!("#{}", a.card),
+            Self::Move(a) => format!("#{} to {}", a.card, a.column.name()),
+            Self::Edit(a) => format!("#{}", a.card),
+        }
+    }
+}
+
+/// What a call would do, as the store is: what the gate decides, what its
+/// ask shows, and all that's written of it. A call that would do anything
+/// else by the time it's written isn't written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Would {
+    /// Make a card in Backlog, or comment: what it does is in the call.
+    Write,
+    /// Make a card in Ready, which starts this, in words.
+    Start(String),
+    Move(Box<MoveAsk>),
+    Edit(Box<EditAsk>),
+    /// Change nothing: the card is so already. What the model is told.
+    Nothing(String),
+    /// Start work this way, but a card it starts can't start: why, for the
+    /// model. Told only to a bot that may start work, once its rule and its
+    /// run are checked.
+    Stuck(Start, String),
+}
+
+impl Would {
+    /// The rule that decides it: its tool's own, but for a move that starts
+    /// work, which is decided as making a card in Ready is.
+    pub fn action(&self, call: &BoardCall) -> BoardAction {
+        match self {
+            Self::Move(asked) => asked.action(),
+            Self::Stuck(..) => BoardAction::ReadyCard,
+            Self::Write | Self::Start(_) | Self::Edit(_) | Self::Nothing(_) => call.action(),
+        }
+    }
+
+    /// How it starts work, if it does or may: only for your own request
+    /// ([`your_request`]).
+    pub fn start(&self) -> Option<Start> {
+        match self {
+            Self::Start(_) => Some(Start::NewCard),
+            Self::Move(asked) => changes::start_of(asked),
+            Self::Stuck(start, _) => Some(*start),
+            Self::Write | Self::Edit(_) | Self::Nothing(_) => None,
         }
     }
 }
@@ -123,13 +192,13 @@ pub struct BoardWrite {
     pub board: Option<String>,
     /// Who a comment asks with its mentions: asked only once it's written.
     pub asks: Asked,
-    /// What a card in Ready starts, as decided and asked: it's made only
-    /// if it starts that still.
-    pub starts: Option<String>,
+    /// What it does, as decided and asked: it's written only if it does
+    /// that still.
+    pub would: Would,
 }
 
-/// What writing a board call did: what the model is told, whether it was
-/// written, and the runs a card it made in Ready started, to drive once
+/// What writing a board call did: what the model is told, whether it did
+/// what it was asked, and the runs of the cards it started, to drive once
 /// the transaction is in ([`crate::board::drive`]).
 #[derive(Debug)]
 pub struct Applied {
@@ -173,8 +242,7 @@ pub fn spec(action: BoardAction) -> (&'static str, Value) {
         BoardAction::ProposeAdr => super::knowledge::decisions::spec(),
         BoardAction::CreateCard => (
             "Make a card on this run's board (its project's, or the factory's own): in Backlog, \
-             with nobody assigned, made by you. For work found that should be done later; you \
-             can't assign, move or edit cards.",
+             with nobody assigned, made by you. For work found that should be done later.",
             json!({
                 "type": "object",
                 "properties": {
@@ -207,6 +275,8 @@ pub fn spec(action: BoardAction) -> (&'static str, Value) {
                 "additionalProperties": false
             }),
         ),
+        BoardAction::MoveCard => changes::move_spec(&reason),
+        BoardAction::EditCard => changes::edit_spec(&reason),
         BoardAction::Comment => (
             "Write a comment, as you, on a card of this run's board: card 12 is `#12`.",
             json!({
@@ -223,19 +293,62 @@ pub fn spec(action: BoardAction) -> (&'static str, Value) {
     }
 }
 
-/// Check a call against the board it would write on, changing nothing:
-/// what it says, without secrets, fits, and a comment's card is on that
-/// board. The inner error is what the model is told.
-pub fn check(
+/// What a call would do on the board it works `to`, changing nothing: what
+/// it says, without secrets, fits, a card it names is on that board, and
+/// one it starts can start. The inner error is what the model is told.
+pub fn would(
     conn: &Connection,
     call: &BoardCall,
-    board: Option<&str>,
-    secrets: &Redactor,
-) -> Result<Result<(), String>, StoreError> {
-    Ok(checked(conn, call, board, secrets)?.map(drop))
+    to: &Against<'_>,
+) -> Result<Result<Would, String>, StoreError> {
+    let written = match call {
+        BoardCall::Move(a) => return changes::would_move(conn, a, to),
+        BoardCall::Edit(a) => return changes::would_edit(conn, a, to),
+        BoardCall::CreateCard(_) | BoardCall::ReadyCard(_) | BoardCall::Comment(_) => {
+            checked(conn, call, to.board, to.secrets)?
+        }
+    };
+    Ok(written.and_then(|write| match write {
+        Write::Card {
+            ready: Some(assignee),
+            ..
+        } => to
+            .starter()?
+            .starts(to.board, &assignee)
+            .map(Would::Start)
+            .or_else(|why| {
+                let why = format!("The card can't start: {why}. Nothing was written.");
+                Ok(Would::Stuck(Start::NewCard, why))
+            }),
+        Write::Card { ready: None, .. } | Write::Comment { .. } => Ok(Would::Write),
+    }))
 }
 
-/// What a call would write, checked as [`check`] says.
+/// Card `number`, if it's on `board`. The inner error is what the model is
+/// told: a bot changes only its run's board.
+fn on_board(
+    conn: &Connection,
+    number: u64,
+    board: Option<&str>,
+) -> Result<Result<Card, String>, StoreError> {
+    let n = i64::try_from(number).unwrap_or(i64::MAX);
+    let Some(card) = cards::get(conn, n)? else {
+        return Ok(Err(format!(
+            "There's no card #{number}; nothing was written."
+        )));
+    };
+    if card.project.as_deref() != board {
+        return Ok(Err(format!(
+            "Card #{number} is on another board; you work only on cards of {}. Nothing was \
+             written.",
+            board_name(board)
+        )));
+    }
+    Ok(Ok(card))
+}
+
+/// What a call writes that isn't a change to a card, checked as [`would`]
+/// says.
 fn checked(
     conn: &Connection,
     call: &BoardCall,
@@ -243,6 +356,9 @@ fn checked(
     secrets: &Redactor,
 ) -> Result<Result<Write, String>, StoreError> {
     match call {
+        BoardCall::Move(_) | BoardCall::Edit(_) => Ok(Err(
+            "That changes a card that's there. Nothing was written.".into(),
+        )),
         BoardCall::CreateCard(a) => Ok(card(a, None, secrets)),
         BoardCall::ReadyCard(a) => Ok(match Slug::new(a.assignee.trim()) {
             Ok(assignee) => card(&a.as_card(), Some(assignee), secrets),
@@ -256,22 +372,10 @@ fn checked(
                 Ok(text) => text,
                 Err(why) => return Ok(Err(unfit(why))),
             };
-            let n = i64::try_from(a.card).unwrap_or(i64::MAX);
-            let Some(card) = cards::get(conn, n)? else {
-                return Ok(Err(format!(
-                    "There's no card #{}; nothing was written.",
-                    a.card
-                )));
-            };
-            if card.project.as_deref() != board {
-                return Ok(Err(format!(
-                    "Card #{} is on another board; you comment only on cards of {}. Nothing \
-                     was written.",
-                    a.card,
-                    board_name(board)
-                )));
-            }
-            Ok(Ok(Write::Comment { card: n, text }))
+            Ok(on_board(conn, a.card, board)?.map(|card| Write::Comment {
+                card: card.number,
+                text,
+            }))
         }
     }
 }
@@ -307,19 +411,20 @@ impl ReadyArgs {
 }
 
 /// Whether the stored run `run_id` is your own request (ADR 15), as it is
-/// now in the store: what decides whether its bot makes a card in Ready.
-/// The inner error is what the model is told.
+/// now in the store: what decides whether its bot may `start` work on a
+/// card. The inner error is what the model is told.
 pub fn your_request(
     conn: &Connection,
     run_id: &str,
+    start: Start,
 ) -> Result<Result<YourRequest, String>, StoreError> {
     let Some(run) = runs::get(conn, run_id)? else {
         return Err(StoreError::NotFound(format!("there's no run {run_id}")));
     };
-    Ok(YourRequest::of(&requester(conn, &run)?))
+    Ok(YourRequest::of(&requester(conn, &run)?, start))
 }
 
-/// What about `run` decides whether its bot makes a card in Ready, as it
+/// What about `run` decides whether its bot starts work on a card, as it
 /// is now.
 fn requester(conn: &Connection, run: &Run) -> Result<Requester, StoreError> {
     let trigger = match run.trigger_message.as_deref() {
@@ -360,7 +465,7 @@ fn unfit(why: Unfit) -> String {
 
 /// Write an allowed call in the caller's transaction, after checking it
 /// again there, with what a comment asks (`ids` names what that writes).
-/// A card in Ready is started by `starter`, made for the run.
+/// The cards it starts are started by `starter`, made for the run.
 pub fn apply(
     tx: &mut Tx<'_>,
     ids: &dyn IdGen,
@@ -369,6 +474,18 @@ pub fn apply(
     starter: Option<&Starter>,
 ) -> Result<Applied, StoreError> {
     let board = w.board.as_deref();
+    if matches!(w.call, BoardCall::Move(_) | BoardCall::Edit(_)) {
+        let to = Against {
+            by: &w.by,
+            board,
+            secrets,
+            starter,
+        };
+        return match would(tx.conn(), &w.call, &to)? {
+            Ok(now) => changes::apply(tx, w, now, &to),
+            Err(why) => Ok(Applied::told(why, false)),
+        };
+    }
     let write = match checked(tx.conn(), &w.call, board, secrets)? {
         Ok(write) => write,
         Err(why) => return Ok(Applied::told(why, false)),
@@ -456,7 +573,7 @@ fn ready(
     starter: Option<&Starter>,
 ) -> Result<Applied, StoreError> {
     let nothing = |why: String| Ok(Applied::told(format!("{why} Nothing was written."), false));
-    let request = match your_request(tx.conn(), &w.run_id)? {
+    let request = match your_request(tx.conn(), &w.run_id, Start::NewCard)? {
         Ok(request) => request,
         Err(why) => return Ok(Applied::told(why, false)),
     };
@@ -464,8 +581,8 @@ fn ready(
         return nothing("Forge can't start cards now.".into());
     };
     let board = w.board.as_deref();
-    match starter.starts(board, &card.assignee) {
-        Ok(now) if Some(&now) == w.starts.as_ref() => {}
+    let starts = match starter.starts(board, &card.assignee) {
+        Ok(now) if w.would == Would::Start(now.clone()) => now,
         Ok(now) => {
             return nothing(format!(
                 "What the card would start changed since it was decided: it would start {now} \
@@ -473,7 +590,7 @@ fn ready(
             ));
         }
         Err(why) => return nothing(format!("The card can't start: {why}.")),
-    }
+    };
     let assignee = Who::Bot(card.assignee.clone());
     let new = NewCard {
         project: board,
@@ -497,12 +614,11 @@ fn ready(
     Ok(match made {
         Ok((made, runs)) => Applied {
             said: format!(
-                "Made card #{} \"{}\" in Ready of {}, for {}: it starts {}.",
+                "Made card #{} \"{}\" in Ready of {}, for {}: it starts {starts}.",
                 made.number,
                 made.title,
                 board_name(board),
-                card.assignee,
-                w.starts.as_deref().unwrap_or("its work")
+                card.assignee
             ),
             ok: true,
             started: runs,
@@ -641,8 +757,8 @@ mod tests {
     async fn a_card_in_ready_is_written_only_for_your_request_as_it_is_now() {
         let refusal = |why: &str| {
             format!(
-                "Only a run you started with your own message makes a card in Ready, which \
-                 starts work: {why}. Make it in Backlog with create_card. Nothing was written."
+                "Only a run the person started with their own message starts work on a card: \
+                 {why}. Make it in Backlog with create_card. Nothing was written."
             )
         };
         let changes: [(&str, &str, String); 3] = [
@@ -654,7 +770,7 @@ mod tests {
             (
                 "UPDATE runs SET trigger_message = 's' WHERE id = 'r'",
                 "shell output",
-                refusal("no message you typed started this run"),
+                refusal("no message the person typed started this run"),
             ),
             (
                 "SELECT 1",
@@ -680,7 +796,7 @@ mod tests {
                         run_id: "r".into(),
                         board: None,
                         asks: Asked::default(),
-                        starts: Some("a run of developer".into()),
+                        would: Would::Start("a run of developer".into()),
                     };
                     let ids = forge_core::ids::UuidV7;
                     apply(tx, &ids, &w, &Redactor::default(), None)
@@ -700,7 +816,7 @@ mod tests {
         }
     }
 
-    /// Each way a run comes to be, as it decides a card in Ready: only a
+    /// Each way a run comes to be, as it decides starting a card: only a
     /// message you typed makes it your own request, and anything that
     /// came between, an automation, a workflow, another run or a card,
     /// counts first, whatever message there is (ADR 15).

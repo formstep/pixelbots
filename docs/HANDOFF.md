@@ -39,6 +39,18 @@ each time.
   limits bots with it (1bf6c851, d200058e). `draft/m7` will conflict with it. Since 4db8966e, which
   `main` has on Onur's Mac, it holds Forge Reader (ADR 37) and fixes to unlinking a project, both
   waiting for Onur's yes; most of it is code that limits bots.
+- `feat/bots-change-you-ask`: **read-only Forge, built for the board** (ADR 38; in `main` on
+  Onur's Mac since 2026-12-23, by his yes to merging it; its worktree is
+  `.claude/worktrees/autonomy`). Bots move and edit cards (`move_card`, `edit_card`,
+  protocol 19); one prompt sits at the foot of every screen, the chat's own included, and `⇧tab`
+  hides it; the board's `<`/`>`, `a`, `e`, `@` and `/new-card`, `/move`, `/assign` are gone. It
+  holds `feat/tui-polish` (the footer and the mouse), `design/read-only-forge` (ADR 38,
+  `PRODUCT.md`, the mockups) and `feat/page-prompt`, so those three need no merge of their own.
+  It changes the code that limits bots; "Needs you" in PROGRESS.md has the points Onur hasn't
+  answered one by one. A factory made before it has none of the three rules in lead's
+  `bot.toml`: without `move_card` and `edit_card` each move or edit asks, and without `ready_card`
+  a move that starts work is refused, not asked (both driven with the fake `claude`). This
+  factory's own lead (`forge/bots/lead/bot.toml`) has none of them and wasn't changed.
 - `feat/forge-folder`: this factory's folder is `forge/`, no longer `forge-dev/` (ADR 36; its id
   stays). In `main` since 2026-12-23, and the dogfood follows it.
 - `cleanup/*`: the branches that work was done on, all in `main`; their worktrees are gone.

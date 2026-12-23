@@ -1,8 +1,9 @@
 # Product
 
 What Forge is and who it's for, for whoever designs its screens. A draft from the spec
-([docs/spec.md](docs/spec.md) §1, §2 and §17) and
-[ADR 27](forge/knowledge/adr/0027-every-page-shows-the-work-and-folds-the-machinery.md); where
+([docs/spec.md](docs/spec.md) §1, §2 and §17),
+[ADR 27](forge/knowledge/adr/0027-every-page-shows-the-work-and-folds-the-machinery.md) and
+[ADR 38](forge/knowledge/adr/0038-bots-make-the-changes-and-you-ask-see-answer-and-stop.md); where
 they differ, the spec decides. How it looks is in [DESIGN.md](DESIGN.md).
 
 ## Positioning
@@ -11,13 +12,29 @@ they differ, the spec decides. How it looks is in [DESIGN.md](DESIGN.md).
 You talk to the team in a chat. The bots have the tools a team has: a board, files, automations and
 channels where they work together. You follow what happens and step in where they need your yes.
 
+## Where it's going
+
+**Forge is meant to run on its own: less input from people, more work by bots.** Every change to
+the product is judged by that. A person asks, sees how it's going, answers when a bot needs their
+yes, and stops what should stop. Everything else is a bot's job, and a change to the factory or
+the work is made by a bot that was asked in chat, from whatever screen the person is on (ADR 38).
+
+So a screen shows; it doesn't edit. What stays a person's own key is short: writing to a bot,
+answering an ask, the stops (an automation's on/off, pause all, cancel a run), a comment on a
+card, a secret's value, and this Mac's display.
+
+This is where Forge is going, not all of what's built. The board is there: no key moves, adds,
+edits or assigns a card, and you ask a bot for it in the prompt at the foot of the screen. Channels,
+bots, their instructions and permissions still have their commands and forms, and each stays until
+asking a bot does the same.
+
 ## Users
 
 One person on one Mac, who owns the software the bots work on. They're at home in a terminal, and
 they have other work: they look in on Forge rather than sit in it. They come to it for one of three
 things:
 
-- **To ask for something**, in a sentence, and get on with their day.
+- **To ask for something**, in a sentence, from any screen, and get on with their day.
 - **To see how it's going:** who works on what, what's done, what failed.
 - **To answer.** A bot wants to run a command, start work or change a shared file, and waits for
   them.
@@ -52,16 +69,20 @@ person read machinery to find the work.
 
 ## Design principles
 
-1. **The work first, the machinery behind one key.** A screen says in words who is doing what; `v`
+1. **A bot's job before a person's key.** Before a screen gets a key, a form or a command that
+   changes something, ask whether a bot can make that change when asked. It nearly always can, and
+   then the screen needs only to show the result. What a person must do themselves is on the short
+   list above.
+2. **The work first, the machinery behind one key.** A screen says in words who is doing what; `v`
    shows the rest. What went wrong never folds away.
-2. **An approval is the most careful thing on screen.** The exact command, where it runs and what
+3. **An approval is the most careful thing on screen.** The exact command, where it runs and what
    each answer keeps, whole. What a bot says never passes for what Forge says or what you said, with
    color or without.
-3. **One glance, one answer.** The eye lands first on what needs the person, and the next key is
+4. **One glance, one answer.** The eye lands first on what needs the person, and the next key is
    in the footer.
-4. **Same thing, same look.** A status, a bot, a card number and a command look alike on every
+5. **Same thing, same look.** A status, a bot, a card number and a command look alike on every
    screen, with the same space around them.
-5. **Nothing is lost without a word.** What doesn't fit says so, or a key the footer shows
+6. **Nothing is lost without a word.** What doesn't fit says so, or a key the footer shows
    reaches it.
 
 ## Accessibility

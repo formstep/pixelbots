@@ -5,8 +5,8 @@
 
 use super::{Card, yes_no};
 use crate::tui::mentions::Stands;
+use crate::tui::view::links::link;
 use crate::tui::view::text::clock;
-use crate::tui::view::words::link;
 use forge::text::{clean, place};
 use forge_proto::MentionAsk;
 use ratatui::style::{Modifier, Style};

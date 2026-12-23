@@ -252,7 +252,7 @@ async fn a_tainted_card_taints_each_step_of_the_workflow_it_starts() {
     assert!(step.tainted, "{step:?}");
     assert_eq!(
         step.taint_sources,
-        ["card #1, made after reading untrusted content"]
+        ["card #1, written after reading untrusted content"]
     );
     // It's in the chain of the run that made the card, one deeper.
     let made_by = shot.runs[0].number;

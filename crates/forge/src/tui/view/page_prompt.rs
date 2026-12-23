@@ -1,0 +1,231 @@
+//! The prompt (spec §17.3, mockup `FactoryPrompt`): the composer at the
+//! foot of every screen, the chat's too, between a rule of its own and the
+//! footer's. Set into its rule are who a message would start or what came
+//! of the last one, at the left, and at the right the card or run a message
+//! from this page is about. A screen is as much shorter as the prompt is
+//! tall, and what's read of its layout is read of that shorter screen.
+//! Hidden (`App::prompt_shown`), the screen has all of the body.
+
+use super::automations::failure;
+use super::chrome::hrule;
+use super::text::tail_cut;
+use super::words::HANG;
+use super::{Theme, avatar, chat, compose, confirm, inside, palette};
+use crate::tui::app::{App, Focus};
+use crate::tui::page_prompt::{About, Said};
+use crate::tui::spots::Pane;
+use forge::text::clean;
+use ratatui::Frame;
+use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::style::Modifier;
+use ratatui::text::{Line, Span};
+use ratatui::widgets::Clear;
+
+/// The fewest columns between two things said on its rule: a blank beside
+/// each, and rule between those.
+const APART: usize = 3;
+/// The rows of the prompt with one row of text in it and a blank one over
+/// it and under it: its rule, and those three.
+const PADDED: u16 = 4;
+
+/// A screen's body, from the top.
+struct Parts {
+    page: Rect,
+    /// The prompt's rule, and what's said on it.
+    rule: Rect,
+    /// Its rows under that, from edge to edge.
+    composer: Rect,
+    /// The blank rows in it over your text, and as many under it.
+    pad: u16,
+}
+
+impl Parts {
+    /// The parts of `body`; none where no prompt is drawn.
+    fn of(app: &App, body: Rect) -> Option<Self> {
+        if !app.prompt_shown() {
+            return None;
+        }
+        // Blank rows only where the page has its own beside them. What you
+        // write doesn't decide it, so your text stays where it is as you
+        // write on.
+        let pad = u16::from(body.height >= super::ROOMY + PADDED);
+        let tall = compose::rows(app, inside(body).width, body.height) + 2 * pad;
+        let [page, rule, composer] = Layout::vertical([
+            Constraint::Min(0),
+            Constraint::Length(1),
+            Constraint::Length(tall),
+        ])
+        .areas(body);
+        Some(Self {
+            page,
+            rule,
+            composer,
+            pad,
+        })
+    }
+}
+
+/// The rows what you write takes in the prompt now, more than the one it
+/// always has.
+pub(super) fn grown(app: &App) -> u16 {
+    if !app.prompt_shown() {
+        return 0;
+    }
+    let body = super::body(app);
+    compose::rows(app, inside(body).width, body.height) - 1
+}
+
+/// What a screen has of its `body`.
+pub(super) fn page(app: &App, body: Rect) -> Rect {
+    Parts::of(app, body).map_or(body, |parts| parts.page)
+}
+
+/// The columns your text has in the prompt of a screen with this `body`.
+pub(super) fn columns(body: Rect) -> usize {
+    compose::columns(inside(body).width)
+}
+
+/// Draw a screen's `body`: with `page`, what the screen shows, and the
+/// prompt under it unless it's hidden.
+pub(super) fn over(
+    frame: &mut Frame<'_>,
+    app: &App,
+    t: &Theme,
+    body: Rect,
+    page: impl FnOnce(&mut Frame<'_>, Rect),
+) {
+    let Some(parts) = Parts::of(app, body) else {
+        return page(frame, body);
+    };
+    // First, so a line down the screen can join it.
+    hrule(frame, t, parts.rule);
+    app.spots.pane(parts.composer, Pane::Prompt);
+    page(frame, parts.page);
+    if let Some(list) = app.completion() {
+        let listed = palette::palette(frame, app, &list, t, inside(parts.page));
+        beside(frame, parts.page, listed);
+    }
+    let writing = app.focus == Focus::Typing;
+    let width = usize::from(columns_of(parts.rule));
+    // What stands at the right is never what gives way: you'd send a message
+    // to a card you can't see named, or miss what the chat says below.
+    let about = app.page_about().filter(|_| writing);
+    let about = about.and_then(About::picked);
+    let right = match &about {
+        Some(about) => about.chars().count(),
+        // Its words have a blank each side already.
+        None if app.composer.runs().is_some() => {
+            chat::newer(app, t, parts.page).map_or(0, |words| words.width().saturating_sub(1))
+        }
+        None => 0,
+    };
+    let room = match right {
+        0 => width,
+        right => width.saturating_sub(right + APART),
+    };
+    if let Some(said) = said(app, t, writing, room) {
+        say(frame, parts.rule, 0, said);
+    }
+    if let Some(about) = about {
+        let from = width.saturating_sub(about.chars().count());
+        say(frame, parts.rule, from, Line::styled(about, t.strong));
+    }
+    compose::compose(frame, app, t, inside(parts.composer), parts.pad);
+}
+
+/// Blank the margins of `page` beside a list over it, where a rule's ends
+/// or a picked card's mark would stand alone.
+fn beside(frame: &mut Frame<'_>, page: Rect, listed: Rect) {
+    let left = Rect {
+        x: page.x,
+        width: listed.x.saturating_sub(page.x),
+        ..listed
+    };
+    let right = Rect {
+        x: listed.right(),
+        width: page.right().saturating_sub(listed.right()),
+        ..listed
+    };
+    frame.render_widget(Clear, left);
+    frame.render_widget(Clear, right);
+}
+
+/// The columns the prompt's rule has for words: those the composer's text
+/// has.
+fn columns_of(rule: Rect) -> u16 {
+    inside(rule).width.saturating_sub(HANG)
+}
+
+/// What the prompt's rule says of the message you confirm, or of the last
+/// one you sent.
+fn said(app: &App, t: &Theme, writing: bool, width: usize) -> Option<Line<'static>> {
+    let starts = confirm::line(app, t, width).filter(|_| writing);
+    starts.or_else(|| app.page_said().map(|said| came_of_it(app, t, said, width)))
+}
+
+/// `words` set into the `rule`, `from` columns after the edge of the
+/// composer's text, with a blank each side.
+fn say(frame: &mut Frame<'_>, rule: Rect, from: usize, mut words: Line<'static>) {
+    let from = u16::try_from(from).unwrap_or(u16::MAX);
+    words.spans.insert(0, Span::raw(" "));
+    words.spans.push(Span::raw(" "));
+    let x = (inside(rule).x + HANG)
+        .saturating_add(from)
+        .saturating_sub(1);
+    let at = Rect {
+        x,
+        width: u16::try_from(words.width()).unwrap_or(u16::MAX),
+        ..rule
+    };
+    frame.render_widget(words, at.intersection(rule));
+}
+
+/// What came of the last message sent from here.
+fn came_of_it(app: &App, t: &Theme, said: &Said, width: usize) -> Line<'static> {
+    let (channel, posted) = match said {
+        Said::Refused(why) => {
+            let (why, style) = failure(why, t);
+            return Line::styled(tail_cut(&why, width), style);
+        }
+        Said::Sent { channel, posted } => (channel, posted),
+    };
+    let place = match channel.strip_prefix('@') {
+        Some(bot) => format!("{}'s chat", clean(bot)),
+        None => format!("#{}", clean(channel)),
+    };
+    let mut spans = Vec::new();
+    for (i, bot) in posted.bots.iter().enumerate() {
+        if i > 0 {
+            spans.push(Span::styled(", ", t.muted));
+        }
+        let name = avatar::hue(app, t, bot).add_modifier(Modifier::BOLD);
+        spans.push(avatar::mark(app, t, bot));
+        spans.push(Span::styled(format!(" {}", clean(bot)), name));
+    }
+    let mut rest = match posted.bots.as_slice() {
+        [] => format!("It's in {place}, and starts no bot"),
+        [_] => format!(" is on it · its answer is in {place}"),
+        _ => format!(" are on it · their answers are in {place}"),
+    };
+    if !posted.unknown.is_empty() {
+        rest = format!("{rest} · {}", clean(&posted.unknown_names()));
+    }
+    let used: usize = spans.iter().map(Span::width).sum();
+    spans.push(Span::styled(
+        tail_cut(&rest, width.saturating_sub(used)),
+        t.muted,
+    ));
+    Line::from(spans)
+}
+
+/// What you could write under a page, while nothing is.
+pub(super) fn placeholder(app: &App, about: About) -> String {
+    if !app.has_lead() {
+        return "@ a bot to ask it".into();
+    }
+    let picked = about.picked().map(|picked| format!(" about {picked}"));
+    format!("Ask lead{} · @ another bot", picked.unwrap_or_default())
+}
+
+#[cfg(test)]
+mod tests;

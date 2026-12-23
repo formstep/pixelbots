@@ -1,6 +1,7 @@
 //! This Mac's display (spec §17.2, settings): which screens show their
-//! details, whether colors are on, whether the TUI takes the mouse, and
-//! the sidebar's width. The TUI keeps it in `tui.toml` in Forge's data
+//! details, whether colors are on, whether the TUI takes the mouse,
+//! whether the prompt is at the foot of every screen, and the sidebar's
+//! width. The TUI keeps it in `tui.toml` in Forge's data
 //! folder, never in forged's `local.toml`: it's read once when the TUI
 //! starts and handed to the app, and the runtime writes it again whenever
 //! it changes. A missing or broken file is the defaults. `NO_COLOR` still
@@ -16,7 +17,7 @@
 pub mod lines;
 pub mod projects;
 
-use super::app::{App, Effect, Screen};
+use super::app::{App, Effect, Focus, Screen};
 use super::details::Details;
 use super::panes::{SIDEBAR_FROM, SIDEBAR_MAX, SIDEBAR_MIN, widest};
 use super::view::{self, SettingsWalk};
@@ -41,18 +42,21 @@ pub struct Display {
     pub colors: bool,
     /// Whether the TUI takes the mouse.
     pub mouse: bool,
+    /// Whether the prompt is drawn while you aren't writing in it.
+    pub prompt: bool,
     /// The sidebar's width as you dragged it; `None` for the terminal's.
     pub sidebar: Option<u16>,
 }
 
 impl Default for Display {
-    /// Every screen's details off, colors on, the mouse taken, and the
-    /// sidebar as wide as the terminal makes it.
+    /// Every screen's details off, colors on, the mouse taken, the prompt
+    /// shown, and the sidebar as wide as the terminal makes it.
     fn default() -> Self {
         Self {
             details: Details::default(),
             colors: true,
             mouse: true,
+            prompt: true,
             sidebar: None,
         }
     }
@@ -64,6 +68,7 @@ impl Default for Display {
 struct File {
     colors: bool,
     mouse: bool,
+    prompt: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     sidebar: Option<u16>,
     details: BTreeMap<String, bool>,
@@ -84,6 +89,7 @@ impl From<&Display> for File {
         Self {
             colors: d.colors,
             mouse: d.mouse,
+            prompt: d.prompt,
             sidebar: d.sidebar,
             details,
         }
@@ -99,6 +105,7 @@ impl From<File> for Display {
             details: Details::SCREENS.iter().filter(shown).copied().collect(),
             colors: f.colors,
             mouse: f.mouse,
+            prompt: f.prompt,
             sidebar: f.sidebar.map(|w| w.clamp(SIDEBAR_MIN, SIDEBAR_MAX)),
         }
     }
@@ -183,6 +190,8 @@ pub enum Setting {
     Details(Screen),
     Colors,
     Mouse,
+    /// Whether the prompt is drawn while you aren't writing in it.
+    Prompt,
     /// Changed here with `⏎` and `←`/`→`, or by dragging the divider in
     /// the chat.
     Sidebar,
@@ -192,9 +201,9 @@ impl Setting {
     /// The lines in the order they stand: one for each screen in
     /// [`Details::SCREENS`], so a screen added there is listed too, then
     /// the rest.
-    pub const ALL: [Self; Details::SCREENS.len() + 3] = {
+    pub const ALL: [Self; Details::SCREENS.len() + 4] = {
         const N: usize = Details::SCREENS.len();
-        let mut all = [Self::Colors; N + 3];
+        let mut all = [Self::Colors; N + 4];
         let mut i = 0;
         while i < N {
             all[i] = Self::Details(Details::SCREENS[i]);
@@ -202,7 +211,8 @@ impl Setting {
         }
         all[N] = Self::Colors;
         all[N + 1] = Self::Mouse;
-        all[N + 2] = Self::Sidebar;
+        all[N + 2] = Self::Prompt;
+        all[N + 3] = Self::Sidebar;
         all
     };
 
@@ -270,6 +280,11 @@ impl App {
         let mut app = Self::default();
         app.details = display.details;
         app.mouse_captured = display.mouse;
+        app.prompt_off = !display.prompt;
+        if app.prompt_off {
+            // The keys in it would have it drawn.
+            app.focus = Focus::Navigating;
+        }
         app.panes.wanted = display.sidebar;
         app.settings = Settings {
             colors: display.colors,
@@ -286,6 +301,7 @@ impl App {
             details: self.details.clone(),
             colors: self.settings.colors,
             mouse: self.mouse_captured,
+            prompt: !self.prompt_off,
             sidebar: self.panes.wanted,
         }
     }
@@ -388,6 +404,8 @@ impl App {
             Setting::Details(screen) => self.switch_details_of(screen),
             Setting::Colors => self.settings.colors = !self.settings.colors,
             Setting::Mouse => return vec![self.switch_mouse()],
+            Setting::Prompt if self.prompt_off => self.show_prompt(),
+            Setting::Prompt => self.hide_prompt(),
             Setting::Sidebar => self.settings.resizing = Some(self.panes.sidebar()),
         }
         Vec::new()
@@ -431,7 +449,6 @@ impl App {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::tui::app::Focus;
     use crate::tui::keys::tests::{press, type_text, with_bots};
 
     /// A display unlike the defaults in every way.
@@ -440,6 +457,7 @@ pub(crate) mod tests {
             details: [Screen::Files, Screen::Chat].into_iter().collect(),
             colors: false,
             mouse: false,
+            prompt: false,
             sidebar: Some(34),
         }
     }
@@ -476,6 +494,7 @@ pub(crate) mod tests {
         let read = Display::read(&path);
         assert!(!read.mouse);
         assert!(read.colors, "a key it doesn't name is the default");
+        assert!(read.prompt, "from before the prompt could be hidden");
         std::fs::write(
             &path,
             "sidebar = 3\n[details]\ngit = true\nsecrets = true\nboard = true\nnope = true\n",
@@ -492,7 +511,7 @@ pub(crate) mod tests {
         let path = dir.path().join(FILE);
         std::fs::write(
             &path,
-            "colors = false\nmouse = false\nsidebar = 34\n\
+            "colors = false\nmouse = false\nprompt = false\nsidebar = 34\n\
              [details]\nchat = true\nwaiting = true\nruns = false\nfiles = true\n",
         )
         .unwrap();
@@ -521,7 +540,12 @@ pub(crate) mod tests {
         assert_eq!(switches, Details::SCREENS);
         assert_eq!(
             Setting::ALL[Details::SCREENS.len()..],
-            [Setting::Colors, Setting::Mouse, Setting::Sidebar]
+            [
+                Setting::Colors,
+                Setting::Mouse,
+                Setting::Prompt,
+                Setting::Sidebar
+            ]
         );
     }
 
@@ -545,6 +569,60 @@ pub(crate) mod tests {
 
         let again = App::with_display(read, false, path);
         assert!(again.details.shows(Screen::Files), "and comes back");
+    }
+
+    /// A prompt you've hidden stays hidden: the chat, where Forge opens, has
+    /// the keys on the screen and not in it.
+    #[test]
+    fn a_hidden_prompt_is_kept_and_hidden_when_forge_opens_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE);
+        let (mut kept, display) = Kept::read(path.clone());
+        let mut app = App::with_display(display, false, path.clone());
+        assert!(app.prompt_shown());
+        assert_eq!(app.focus, Focus::Typing);
+        press(&mut app, KeyCode::BackTab);
+        kept.keep(app.display()).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("prompt = false"), "{text}");
+
+        let mut again = App::with_display(Display::read(&path), false, path);
+        assert!(!again.prompt_shown());
+        assert!(!kept.differs(&again.display()));
+        press(&mut again, KeyCode::BackTab);
+        assert!(again.prompt_shown() && kept.differs(&again.display()));
+    }
+
+    #[test]
+    fn settings_hides_the_prompt_and_shows_it_and_says_which() {
+        let mut app = on_settings();
+        select(&mut app, Setting::Prompt);
+        for key in [KeyCode::Enter, KeyCode::Char(' ')] {
+            assert!(hint_line(&app).contains("⏎ hide it"), "{}", hint_line(&app));
+            press(&mut app, key);
+            assert!(!app.prompt_shown() && !app.display().prompt);
+            assert_eq!(app.settings_line(), Line::Mac(Setting::Prompt));
+            assert!(hint_line(&app).contains("⏎ show it"), "{}", hint_line(&app));
+            press(&mut app, key);
+            assert!(app.prompt_shown() && app.display().prompt);
+        }
+    }
+
+    /// Hidden, the prompt still says what came of a message: this line goes
+    /// by what's kept, and `⇧tab` by what you see.
+    #[test]
+    fn settings_shows_a_prompt_thats_hidden_and_there_for_what_it_says() {
+        use crate::tui::page_prompt::tests::sent_from;
+        let mut app = on_settings();
+        press(&mut app, KeyCode::BackTab);
+        let mut app = sent_from(app);
+        select(&mut app, Setting::Prompt);
+        assert!(app.prompt_shown() && app.prompt_off);
+        let keys = crate::tui::keys::tests::hint_line(&app);
+        assert!(keys.contains("⏎ show it"), "{keys}");
+        assert!(keys.contains("⇧tab hide"), "{keys}");
+        press(&mut app, KeyCode::Enter);
+        assert!(app.prompt_shown() && app.display().prompt, "it stays");
     }
 
     #[test]
@@ -712,11 +790,12 @@ pub(crate) mod tests {
         assert_eq!(app.focus, Focus::Navigating, "esc steps out at once");
     }
 
-    /// The footer's keys as drawn, without the commands and the shell
-    /// every list has.
+    /// The footer's keys as drawn, without the commands, the shell and the
+    /// prompt's `⇧tab` every list has.
     fn hint_line(app: &App) -> String {
         crate::tui::keys::tests::hint_line(app)
             .replace(" · / commands · ! shell", "")
+            .replace(" · ⇧tab hide", "")
             .replace(" · ", "   ")
     }
 
@@ -735,39 +814,39 @@ pub(crate) mod tests {
         let rows = [
             (
                 Line::Mac(Setting::Details(Screen::Chat)),
-                "↑/↓ setting   ⏎ switch on   esc screens",
+                "↑/↓ setting   tab write   ⏎ switch on   esc screens",
             ),
             (
                 Line::Mac(Setting::Colors),
-                "↑/↓ setting   ⏎ switch off   esc screens",
+                "↑/↓ setting   tab write   ⏎ switch off   esc screens",
             ),
             (
                 Line::Mac(Setting::Mouse),
-                "↑/↓ setting   ⏎ give it back   esc screens",
+                "↑/↓ setting   tab write   ⏎ give it back   esc screens",
             ),
             (
                 Line::Mac(Setting::Sidebar),
-                "↑/↓ setting   ⏎ change   esc screens",
+                "↑/↓ setting   tab write   ⏎ change   esc screens",
             ),
             (
                 Line::Project("docs".into()),
-                "↑/↓ setting   ⏎ make it the default   esc screens",
+                "↑/↓ setting   tab write   ⏎ make it the default   esc screens",
             ),
             (
                 Line::Automation("review-on-commit".into()),
-                "↑/↓ setting   ⏎ switch off   esc screens",
+                "↑/↓ setting   tab write   ⏎ switch off   esc screens",
             ),
             (
                 Line::Automation("heal-incident".into()),
-                "↑/↓ setting   ⏎ switch on   esc screens",
+                "↑/↓ setting   tab write   ⏎ switch on   esc screens",
             ),
             (
                 Line::Secret("STRIPE_TEST_KEY".into()),
-                "↑/↓ setting   ⏎ replace   d delete   esc screens",
+                "↑/↓ setting   tab write   ⏎ replace   d delete   esc screens",
             ),
             (
                 Line::Server("github".into()),
-                "↑/↓ setting   ⏎ connect   esc screens",
+                "↑/↓ setting   tab write   ⏎ connect   esc screens",
             ),
         ];
         for (line, footer) in rows {
@@ -777,7 +856,10 @@ pub(crate) mod tests {
         let mut app = on_settings();
         select(&mut app, Setting::Mouse);
         press(&mut app, KeyCode::Enter);
-        assert_eq!(hint_line(&app), "↑/↓ setting   ⏎ take it   esc screens");
+        assert_eq!(
+            hint_line(&app),
+            "↑/↓ setting   tab write   ⏎ take it   esc screens"
+        );
         select(&mut app, Setting::Sidebar);
         press(&mut app, KeyCode::Enter);
         assert_eq!(
@@ -787,15 +869,18 @@ pub(crate) mod tests {
         press(&mut app, KeyCode::Enter);
         assert_eq!(
             hint_line(&app),
-            "↑/↓ setting   ⏎ change   d terminal's width   esc screens"
+            "↑/↓ setting   tab write   ⏎ change   d terminal's width   esc screens"
         );
 
         let mut app = crate::tui::secrets::tests::on_secrets();
-        assert_eq!(hint_line(&app), "↑/↓ setting   ⏎ set   esc screens");
+        assert_eq!(
+            hint_line(&app),
+            "↑/↓ setting   tab write   ⏎ set   esc screens"
+        );
         crate::tui::settings::lines::tests::select(&mut app, &Line::Server("docs".into()));
         assert_eq!(
             hint_line(&app),
-            "↑/↓ setting   ⏎ connect again   d disconnect   esc screens"
+            "↑/↓ setting   tab write   ⏎ connect again   d disconnect   esc screens"
         );
     }
 

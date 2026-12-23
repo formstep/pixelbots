@@ -1,6 +1,13 @@
 //! Asks in words (spec §8.4, §7.3, §8.6), the same in the TUI and the CLI.
 //! What a bot wrote is cleaned of terminal escapes (spec §16.8).
 
+mod cards;
+
+pub use cards::{
+    CARD_FROM_OUTSIDE, Changed, changes, description_words, if_kept, start_words, starts_tainted,
+    starts_who,
+};
+
 use crate::text::{clean, one_line, place};
 use forge_proto::{
     ApprovalInfo, Ask, AskTarget, AskedWrite, BriefAsk, DecisionAsk, DiffLine, GivenTo, GrantScope,
@@ -32,6 +39,10 @@ pub fn what(a: &ApprovalInfo) -> String {
                 r.assignee, r.starts
             ),
             AskTarget::Comment { card, .. } => format!("comment on card #{card}"),
+            AskTarget::Move(m) => {
+                format!("{}{}", mark(starts_tainted(m)), cards::move_words(m))
+            }
+            AskTarget::Edit(e) => cards::edit_words(e),
             AskTarget::Tool { server, tool, .. } => format!("call {tool} of MCP server {server}"),
         },
         Ask::Budget(b) => format!("reached {}", b.reached),

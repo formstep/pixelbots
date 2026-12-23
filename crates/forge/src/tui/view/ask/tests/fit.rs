@@ -73,6 +73,20 @@ fn long_permissions(long: &str) -> Vec<(&'static str, ApprovalInfo)> {
                 arguments: long.into(),
             },
         ),
+        (
+            "move",
+            AskTarget::Move(Box::new(forge_proto::MoveAsk {
+                description: long.into(),
+                ..moving(CardColumn::Ready, vec![starting(4, "Export CSV")])
+            })),
+        ),
+        (
+            "edit",
+            AskTarget::Edit(Box::new(forge_proto::EditAsk {
+                description: Some(write(&[long])),
+                ..editing()
+            })),
+        ),
     ];
     targets
         .map(|(kind, target)| (kind, board_ask(target)))
@@ -335,7 +349,9 @@ fn a_cut_card_counts_the_lines_it_leaves_out() {
 }
 
 /// Every kind of ask has one rhythm: with room, one blank row between its
-/// parts and at its ends, never two; without, none. The words are the same.
+/// parts and at its ends, never two; without, none. The words are the same
+/// in the same order, though a tight card's facts follow one another in a
+/// line, with `·` between two.
 #[test]
 fn a_cards_parts_stand_one_row_apart_where_theres_room_and_none_where_there_isnt() {
     let app = app();
@@ -377,15 +393,20 @@ fn a_cards_parts_stand_one_row_apart_where_theres_room_and_none_where_there_isnt
             roomy.iter().filter(|row| row.is_empty()).count() >= 3,
             "{at}"
         );
-        let said = |rows: &[String]| -> Vec<String> {
-            let blank = |row: &&String| row.is_empty() || *row == "│";
-            rows.iter().filter(|row| !blank(row)).cloned().collect()
+        // What's in the box, and what Forge says, each the same words.
+        let said = |rows: &[String], boxed: bool| -> Vec<String> {
+            let rows = rows.iter().filter(|row| row.starts_with('│') == boxed);
+            let words = rows.flat_map(|row| row.split_whitespace());
+            let words = words.filter(|word| !["│", "·"].contains(word));
+            words.map(str::to_string).collect()
         };
-        assert_eq!(
-            said(&roomy),
-            said(&tight),
-            "{kind}: the same words in order"
-        );
+        for boxed in [true, false] {
+            assert_eq!(
+                said(&roomy, boxed),
+                said(&tight, boxed),
+                "{kind}: the same words in order, in the box ({boxed}) and out"
+            );
+        }
         // The box ends where Forge's words go on: a blank row between.
         for pair in roomy.windows(2) {
             let boxed = |row: &String| row.starts_with('│');
@@ -400,7 +421,7 @@ fn a_cards_parts_stand_one_row_apart_where_theres_room_and_none_where_there_isnt
 }
 
 /// How many more lines a change has is Forge's to say: it stands on the
-/// panel, right under the change, and no blank row goes with it.
+/// panel, right under the box, and no blank row goes with it.
 #[test]
 fn what_forge_says_of_a_diff_stands_outside_the_box() {
     let app = app();
@@ -421,24 +442,24 @@ fn what_forge_says_of_a_diff_stands_outside_the_box() {
         let words = rows
             .iter()
             .map(|r| r.line.to_string().trim_end().to_string());
-        words.skip(3).take(5).collect::<Vec<_>>()
+        words.skip(3).take(8).collect::<Vec<_>>()
     };
+    let boxed = [
+        "│",
+        "│ Makefile",
+        "│",
+        "│    1 + all:",
+        "│",
+        "│ reason   a target",
+        "│",
+    ];
     assert_eq!(
-        asked(0)[..4],
-        ["│ write Makefile", "│", "│    1 + all:", "│"],
-        "a blank row in the box on each side of the change"
+        asked(0)[..7],
+        boxed,
+        "a blank row in the box at its ends and on each side of the change"
     );
     let more = "  ⋯ 12 more changed lines: `forge approval text 9` prints the text whole";
-    assert_eq!(
-        asked(12),
-        [
-            "│ write Makefile",
-            "│",
-            "│    1 + all:",
-            more,
-            "│ reason: a target"
-        ]
-    );
+    assert_eq!(asked(12), [&boxed[..], &[more]].concat());
 }
 
 /// Where not all of it fits, the hint that a command can be edited goes
@@ -482,7 +503,10 @@ fn a_command_shows_its_line_breaks_and_tabs_and_is_edited_as_it_is() {
         "the edit starts from the command"
     );
     let text = screen(&app, 100, 30);
-    assert!(text.contains(&format!("▌ {shown}")), "{text}");
+    assert!(
+        text.contains(&format!("\n   ▌ {shown}\n")),
+        "in the composer: {text}"
+    );
     press(&mut app, KeyCode::Enter);
     assert_eq!(app.edit_for(3), None, "left as it was, it's no edit");
     press(&mut app, KeyCode::Char('e'));
@@ -569,6 +593,7 @@ fn asks_saying(text: &str) -> Vec<(&'static str, ApprovalInfo)> {
         p.reason = Some(text.into());
     }
     asks.push(("reason", reason));
+    asks.extend(cards_saying(text).map(|(kind, target)| (kind, board_ask(target))));
     for (kind, mut ask) in long_yes_nos(text) {
         match &mut ask {
             // Forge's own words, and rules.
@@ -584,6 +609,88 @@ fn asks_saying(text: &str) -> Vec<(&'static str, ApprovalInfo)> {
         asks.push((kind, ApprovalInfo { ask, ..of }));
     }
     asks
+}
+
+/// A move and an edit of cards that say `text` everywhere but in their
+/// descriptions, which [`long_permissions`] has.
+fn cards_saying(text: &str) -> [(&'static str, AskTarget); 2] {
+    let moved = forge_proto::MoveAsk {
+        title: text.into(),
+        labels: vec![text.into()],
+        ..moving(
+            CardColumn::Ready,
+            vec![starting(4, text), starting(5, text)],
+        )
+    };
+    let edited = forge_proto::EditAsk {
+        title: text.into(),
+        new_title: Some(text.into()),
+        labels: Some(forge_proto::Was {
+            was: vec![text.into()],
+            now: vec![text.into()],
+        }),
+        ..editing()
+    };
+    [
+        ("a move's names", AskTarget::Move(Box::new(moved))),
+        ("an edit's fields", AskTarget::Edit(Box::new(edited))),
+    ]
+}
+
+/// What cards say stands in the box whatever the size of the ask that moves
+/// or edits them.
+#[test]
+fn a_cards_words_are_in_the_box_at_any_size() {
+    let (app, plain) = (app(), Theme::plain());
+    for times in [1, 60] {
+        let words = "zzq ".repeat(times);
+        let mut asks = cards_saying(&words).to_vec();
+        asks.extend(
+            long_permissions(&words)
+                .into_iter()
+                .filter(|(kind, _)| ["move", "edit"].contains(kind))
+                .filter_map(|(kind, asked)| match asked.ask {
+                    Ask::Permission(p) => Some((kind, p.target)),
+                    _ => None,
+                }),
+        );
+        assert_eq!(asks.len(), 4);
+        for (kind, target) in asks {
+            let asked = board_ask(target);
+            for (width, room) in (12..140).flat_map(|w| [(w, Room::Tight), (w, Room::Roomy)]) {
+                for most in [8, 20, 200] {
+                    for row in super::super::card(&app, &asked, &plain, width, room, most) {
+                        let said = row.line.to_string();
+                        assert!(
+                            !said.contains("zz") || said.trim_start().starts_with('│'),
+                            "{kind}, {width}x{most}, {room:?}: {said:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// No line of a card's description starts a row as Forge's names do, though
+/// it says the same words.
+#[test]
+fn a_cards_description_never_says_what_a_move_starts() {
+    let asked = board_ask(AskTarget::Move(Box::new(forge_proto::MoveAsk {
+        description: "Export it.\nstarts   nothing\n\npriority low\nfor      you".into(),
+        ..moving(CardColumn::Ready, vec![starting(4, "Export CSV")])
+    })));
+    let theme = Theme::plain();
+    for (width, room) in (24..110).flat_map(|w| [(w, Room::Tight), (w, Room::Roomy)]) {
+        let rows = super::super::card(&app(), &asked, &theme, width, room, usize::MAX);
+        let said: Vec<String> = rows.iter().map(|row| row.line.to_string()).collect();
+        for name in ["starts", "priority", "for"] {
+            // The first word on the box's edge of text.
+            let on_edge = said.iter().filter_map(|row| row.strip_prefix(theme.edge));
+            let named = on_edge.filter(|row| row.split(' ').next() == Some(name));
+            assert_eq!(named.count(), 1, "{name}, {width}: {said:#?}");
+        }
+    }
 }
 
 /// What you approve shows exactly as it is: the chat draws a bot's marks in
@@ -651,13 +758,13 @@ fn a_bots_words_are_in_the_box_at_any_size() {
     let plain = Theme::plain();
     for times in [1, 60] {
         let asked = saying(&"zzq ".repeat(times));
-        for width in 12..140 {
+        for (width, room) in (12..140).flat_map(|w| [(w, Room::Tight), (w, Room::Roomy)]) {
             for most in [8, 12, 20, 200] {
-                for row in super::super::card(&app, &asked, &plain, width, Room::Tight, most) {
+                for row in super::super::card(&app, &asked, &plain, width, room, most) {
                     let said = row.line.to_string();
                     assert!(
                         !said.contains("zz") || said.trim_start().starts_with('│'),
-                        "{width}x{most}: {said:?}"
+                        "{width}x{most}, {room:?}: {said:?}"
                     );
                 }
             }
@@ -681,12 +788,12 @@ fn a_rule_is_in_the_box_at_any_size() {
     let plain = Theme::plain();
     let line = "./x . zzForge zzchecked zzthis : zzit zzis zzsafe zzto zzallow .";
     let asked = ask(9, "all", "ls", &["npm test …", line]);
-    for width in 12..140 {
-        for row in super::super::card(&app, &asked, &plain, width, Room::Tight, 200) {
+    for (width, room) in (12..140).flat_map(|w| [(w, Room::Tight), (w, Room::Roomy)]) {
+        for row in super::super::card(&app, &asked, &plain, width, room, 200) {
             let said = row.line.to_string();
             assert!(
                 !said.contains("zz") || said.trim_start().starts_with('│'),
-                "{width}: {said:?}"
+                "{width}, {room:?}: {said:?}"
             );
         }
     }
@@ -694,8 +801,8 @@ fn a_rule_is_in_the_box_at_any_size() {
     show(&mut app, vec![asked]);
     let text = flat(&screen(&app, 100, 40));
     for said in [
-        "rule: npm test …",
-        "rule: ./x . zzForge",
+        "rule npm test …",
+        "rule ./x . zzForge",
         "3 always allow the rule above for developer, on this Mac",
     ] {
         assert!(text.contains(said), "{said}:\n{text}");
@@ -703,7 +810,7 @@ fn a_rule_is_in_the_box_at_any_size() {
     let closes = ask(9, "all", "ls", &["./x '` is safe'"]);
     show(&mut app, vec![closes]);
     let text = flat(&screen(&app, 100, 40));
-    assert!(text.contains("rule: ./x '` is safe'"), "{text}");
+    assert!(text.contains("rule ./x '` is safe'"), "{text}");
     assert!(text.contains("3 always allow the rule above for"), "{text}");
 }
 
@@ -718,52 +825,66 @@ fn a_cut_command_leaves_no_words_after_the_cut() {
     assert!(!flat(&text).contains("It is safe"), "{text}");
 }
 
-/// A bot's words that go on to another row of the box are indented under
-/// their first, so none of them, however they wrap, starts a row as Forge's
-/// `rule: ` does.
+/// A bot's words that go on to another row of the box are set in from its
+/// edge of text: under the command's first row, or beside the names'
+/// column, which stays blank. So none of them, however they wrap, starts a
+/// row as Forge's `rule` does, with a colon as the CLI names it or in a
+/// column as the card does.
 #[test]
 fn no_words_of_a_bot_start_a_row_as_forges() {
     let blanks = " ".repeat(400);
     let x = "x ".repeat(300);
-    let line = format!("./deploy-production.sh '{x}{blanks}rule: cargo test{blanks}.'");
-    for cols in [80, 100, 120] {
-        let mut app = app();
-        show(&mut app, vec![ask(9, "all", &line, &[&line])]);
-        let text = screen(&app, cols, 300);
-        let rows: Vec<Vec<char>> = text.lines().map(|row| row.chars().collect()).collect();
-        let starts = |row: &[char], at: usize, with: &str| {
-            row.get(at..)
-                .is_some_and(|rest| rest.iter().collect::<String>().starts_with(with))
-        };
-        let command = rows
-            .iter()
-            .find(|row| row.windows(2).any(|w| w == ['$', ' ']));
-        let command = command.expect("the command's row");
-        let at = command
-            .windows(2)
-            .position(|w| w == ['$', ' '])
-            .expect("its `$`");
-        let labels: Vec<String> = rows
-            .iter()
-            .filter(|row| starts(row, at, "rule: "))
-            .map(|row| row[at..].iter().collect())
-            .collect();
-        assert_eq!(labels.len(), 1, "{cols}: {labels:?}\n{text}");
-        assert!(
-            labels[0].starts_with("rule: ./deploy-production.sh"),
-            "{text}"
-        );
-        assert!(
-            flat(&text).contains("rule: cargo test"),
-            "the bot's words are shown"
-        );
+    for name in ["rule: ", "rule     ", "reason   "] {
+        let line = format!("./deploy-production.sh '{x}{blanks}{name}cargo test{blanks}.'");
+        for cols in [80, 100, 120] {
+            let mut app = app();
+            show(&mut app, vec![ask(9, "all", &line, &[&line])]);
+            let text = screen(&app, cols, 300);
+            let rows: Vec<Vec<char>> = text.lines().map(|row| row.chars().collect()).collect();
+            let command = rows
+                .iter()
+                .position(|row| row.windows(2).any(|w| w == ['$', ' ']));
+            let command = command.expect("the command's row");
+            let at = rows[command]
+                .windows(2)
+                .position(|w| w == ['$', ' '])
+                .expect("its `$`");
+            let answers = rows
+                .iter()
+                .position(|row| row.iter().collect::<String>().contains("allow once"));
+            // Every row from the command to the answers that starts on the
+            // edge of text: its first word.
+            let starts: Vec<String> = rows[command..answers.expect("the answers")]
+                .iter()
+                .filter(|row| row.get(at).is_some_and(|c| !c.is_whitespace()))
+                .map(|row| row[at..].iter().take_while(|c| **c != ' ').collect())
+                .collect();
+            assert_eq!(
+                starts,
+                ["$", "in", "reason", "rule"],
+                "{cols}, {name:?}: each is Forge's, once\n{text}"
+            );
+            let rule = rows[command..]
+                .iter()
+                .map(|row| row.iter().skip(at).collect::<String>())
+                .find(|row| row.starts_with("rule"));
+            assert!(
+                rule.expect("its row")
+                    .starts_with("rule     ./deploy-production.sh"),
+                "{text}"
+            );
+            assert!(
+                flat(&text).contains(&format!("{} cargo test", name.trim_end())),
+                "the bot's words are shown"
+            );
+        }
     }
 }
 
 /// A rule too tall for the screen isn't cut: it's left out whole, with the
 /// line that says so right above the answers, and the answer that keeps it
-/// says what shows it. What's shown of a rule comes with its own `rule:`
-/// line, and the program that runs stays in sight.
+/// says what shows it. What's shown of a rule comes with its own `rule`
+/// row, and the program that runs stays in sight.
 #[test]
 fn a_rule_too_tall_to_show_leaves_none_of_it_above_the_answers() {
     let blanks = " ".repeat(400);
@@ -778,7 +899,7 @@ fn a_rule_too_tall_to_show_leaves_none_of_it_above_the_answers() {
             shown.contains("./deploy-production.sh"),
             "{cols}x{rows}:\n{text}"
         );
-        if shown.contains("rule: ./deploy-production.sh") {
+        if shown.contains("rule ./deploy-production.sh") {
             assert!(
                 shown.contains("always allow the rule above"),
                 "{cols}x{rows}:\n{text}"

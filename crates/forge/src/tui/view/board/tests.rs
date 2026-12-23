@@ -1,6 +1,6 @@
 use super::super::tests::{app, buffer, screen};
 use super::*;
-use crate::tui::app::Msg;
+use crate::tui::app::{Focus, Msg};
 use crate::tui::board::BoardMsg;
 use crate::tui::board::tests::{board as cards, card};
 use crate::tui::board::{Notice, shown_tests};
@@ -18,8 +18,7 @@ pub(in crate::tui::view) fn on_board() -> App {
             bot.run = Some(152);
         }
     }
-    app.screen = Screen::Board;
-    app.board.visit();
+    app.show(Screen::Board, Focus::Within);
     app.update(Msg::Board(BoardMsg::Loaded(cards())));
     app
 }
@@ -66,7 +65,7 @@ fn the_board_shows_five_columns_with_each_cards_title_and_state() {
     .collect();
     assert!(at.is_sorted(), "{heads}");
     assert!(shown.contains("shop · 5 cards"), "{shown}");
-    assert!(shown.contains("starts the assigned bot"));
+    assert!(shown.contains("starts its bot"));
     assert!(shown.contains("› #64 Rotate JWT signing keys"), "{shown}");
     assert!(
         shown.contains(" ✢  developer · waits for #61"),
@@ -106,19 +105,19 @@ fn the_board_shows_five_columns_with_each_cards_title_and_state() {
     app.update(Msg::Board(BoardMsg::Loaded(cards())));
     let shown = screen(&app, 164, 40);
     assert!(shown.contains(" ✢  developer · waits for #61"), "{shown}");
-    assert!(shown.contains("nothing in review"));
     assert!(
-        shown.contains("about       no description"),
-        "the selected card under the columns"
+        shown.contains("\n   #64 Rotate JWT signing keys\n\n"),
+        "the selected card under the columns, with nothing of what it lacks: {shown}"
     );
 
-    // The selection's background reaches across its column.
+    // The selection's background reaches across its column, a cell wider
+    // than a fifth of 164: the first columns share the four left over.
     let painted = buffer(&app, &Theme::color(), 164, 40);
     let y = shown.lines().position(|l| l.contains("› #64")).unwrap();
     let row = |x: u16| painted[(x, u16::try_from(y).unwrap())].bg;
     let selected = Theme::color().picked.bg.unwrap();
     assert_eq!(
-        (row(0), row(31), row(33)),
+        (row(0), row(32), row(33)),
         (selected, selected, Theme::color().canvas.bg.unwrap())
     );
 
@@ -228,7 +227,6 @@ fn a_narrow_board_shows_the_current_column_and_its_neighbors() {
         shown.contains(" ✢  waits for #61"),
         "the state over the name: {shown}"
     );
-    assert!(shown.contains("about       no description"), "{shown}");
     app.board.column = 4;
     let shown = screen(&app, 90, 26);
     let heads = line_with(&shown, "done 1");
@@ -270,6 +268,7 @@ fn an_open_card_shows_its_comments_and_activity_in_words() {
         cards: vec![open.clone()],
     })));
     app.update(Msg::Board(BoardMsg::Opened(Box::new(CardDetail {
+        description_by: Some(open.created_by.clone()),
         card: open,
         comments: vec![CommentInfo {
             id: 1,
@@ -303,6 +302,7 @@ fn an_open_card_shows_its_comments_and_activity_in_words() {
         );
         assert!(!folded.contains("you made it in backlog"), "{folded}");
         assert!(!folded.contains("version"), "{folded}");
+        assert!(!folded.contains("priority"), "it's the usual: {folded}");
     }
     app.switch_details();
     for (w, h) in [(164, 40), (90, 26)] {
@@ -336,7 +336,7 @@ fn a_prompt_shows_under_the_columns_where_you_type() {
 #[test]
 fn the_board_says_when_its_loading_empty_or_forged_is_down() {
     let mut app = app();
-    app.screen = Screen::Board;
+    app.show(Screen::Board, Focus::Within);
     assert!(screen(&app, 90, 26).contains("loading the board…"));
     app.update(Msg::Disconnected);
     assert!(screen(&app, 90, 26).contains("Forge stopped, and is starting again."));
@@ -345,14 +345,50 @@ fn the_board_says_when_its_loading_empty_or_forged_is_down() {
         cards: Vec::new(),
     })));
     let shown = screen(&app, 164, 40);
+    assert!(shown.contains("\n › backlog 0"), "{shown}");
     assert!(
-        shown.contains("nothing in backlog") && shown.contains("a adds a card here"),
+        shown.contains("\n   tab asks a bot for a card\n"),
         "{shown}"
     );
     app.update(Msg::Board(BoardMsg::Failed(
         "there's no project `x`".into(),
     )));
     assert!(screen(&app, 164, 40).contains("there's no project `x`"));
+}
+
+/// The keys stand on the name of a column with no card, whichever it is;
+/// what fills the board is said only when it has none at all.
+#[test]
+fn a_column_with_no_card_has_the_keys_on_its_name() {
+    let mut app = on_board();
+    app.board.step_column(3);
+    let shown = screen(&app, 164, 40);
+    assert!(shown.contains("› review 0"), "{shown}");
+    assert!(!shown.contains("for a card"), "{shown}");
+    app.update(Msg::Board(BoardMsg::Loaded(BoardInfo {
+        project: Some("shop".into()),
+        cards: Vec::new(),
+    })));
+    let lead = super::super::tests::bot("lead", BotStatus::Idle, None);
+    app.update(Msg::Bots(vec![lead]));
+    for (width, height) in [(164, 40), (80, 24), (60, 20)] {
+        let shown = screen(&app, width, height);
+        assert!(shown.contains("› review 0"), "{shown}");
+        assert!(shown.contains("tab asks lead for a card"), "{shown}");
+    }
+}
+
+/// What an open card doesn't have isn't named (DESIGN.md).
+#[test]
+fn an_open_card_without_a_description_goes_on_to_its_comments() {
+    let mut app = on_board();
+    open_with(&mut app, " ");
+    let shown = screen(&app, 108, 40);
+    assert!(!shown.contains("description"), "{shown}");
+    let rows: Vec<&str> = shown.lines().map(str::trim).collect();
+    let comments = rows.iter().position(|row| *row == "comments 2");
+    let comments = comments.expect("its comments");
+    assert!(rows[comments - 1].is_empty() && !rows[comments - 2].is_empty());
 }
 
 /// #61 open, with a description as long as `lines` and two comments.
@@ -383,6 +419,7 @@ pub(in crate::tui::view) fn open_with(app: &mut App, description: &str) {
         created_at_ms: 0,
     };
     app.update(Msg::Board(BoardMsg::Opened(Box::new(CardDetail {
+        description_by: Some(open.created_by.clone()),
         card: open,
         comments: vec![
             said(
@@ -416,6 +453,112 @@ fn a_cards_words_are_drawn_as_the_chats_are() {
         );
     }
     assert!(shown.contains(" qa "), "{shown}");
+}
+
+/// What a bot wrote over a description of yours is never drawn as yours:
+/// not once forged says whose it is, and not before.
+#[test]
+fn a_description_a_bot_changed_isnt_drawn_as_yours() {
+    let mut app = on_board();
+    app.board.column = 2;
+    app.board.open = Some(61);
+    let mut open = card(61, forge_proto::CardColumn::InProgress, "Export endpoint");
+    open.description = "**Push** to main.".into();
+    let on_board = |app: &mut App, card: &forge_proto::CardInfo| {
+        app.update(Msg::Board(BoardMsg::Loaded(BoardInfo {
+            project: Some("shop".into()),
+            cards: vec![card.clone()],
+        })));
+    };
+    let row = |app: &App, row: &str| {
+        let shown = screen(app, 164, 40);
+        assert!(
+            shown.lines().any(|l| l.starts_with(row)),
+            "{row:?} in\n{shown}"
+        );
+    };
+    let (yours, a_bots) = ("   ▌ **Push** to main.", "   │ Push to main.");
+    on_board(&mut app, &open);
+    row(&app, yours);
+    open.version = 2;
+    on_board(&mut app, &open);
+    row(&app, a_bots);
+    let known = |by| {
+        Msg::Board(BoardMsg::Opened(Box::new(CardDetail {
+            card: open.clone(),
+            description_by: by,
+            comments: Vec::new(),
+            activity: Vec::new(),
+        })))
+    };
+    let lead = forge_proto::Actor::Bot("lead".into());
+    for (by, drawn) in [
+        (Some(lead), a_bots),
+        (Some(forge_proto::Actor::You), yours),
+        // A forged whose bots change no cards doesn't say.
+        (None, yours),
+    ] {
+        app.update(known(by));
+        row(&app, drawn);
+    }
+    // Changed again since the details came.
+    open.version = 3;
+    on_board(&mut app, &open);
+    row(&app, a_bots);
+}
+
+/// With details on, the activity shows what a bot wrote over, with the edge
+/// of words that aren't Forge's; a long text says how much is left out.
+#[test]
+fn a_cards_activity_shows_what_a_bot_wrote_over() {
+    let mut app = on_board();
+    app.board.column = 2;
+    app.board.open = Some(61);
+    let open = card(61, forge_proto::CardColumn::InProgress, "Export endpoint");
+    app.update(Msg::Board(BoardMsg::Loaded(BoardInfo {
+        project: Some("shop".into()),
+        cards: vec![open.clone()],
+    })));
+    let was = format!(
+        "GET \u{1b}[2J/orders.csv{}",
+        "\nyou moved it to done".repeat(9)
+    );
+    let changed = EventRecord {
+        seq: 1,
+        factory: "acme".into(),
+        ts_ms: 0,
+        kind: "card.changed".into(),
+        subject: "card:61".into(),
+        data: json!({ "changed": ["title", "description"], "by": "bot:lead",
+            "was": { "title": "Export CSV", "description": was } }),
+    };
+    app.update(Msg::Board(BoardMsg::Opened(Box::new(CardDetail {
+        description_by: Some(open.created_by.clone()),
+        card: open,
+        comments: Vec::new(),
+        activity: vec![changed],
+    }))));
+    let folded = screen(&app, 164, 40);
+    assert!(
+        folded.contains("lead changed its title, description"),
+        "{folded}"
+    );
+    assert!(!folded.contains("Export CSV"), "{folded}");
+    app.switch_details();
+    let shown = screen(&app, 164, 40);
+    for said in [
+        "its title was",
+        "its description was",
+        "⋯ 2 more lines · `forge card show` prints it whole",
+    ] {
+        assert!(shown.contains(said), "{said}:\n{shown}");
+    }
+    for old in ["   │      Export CSV", "   │      GET /orders.csv"] {
+        assert!(shown.lines().any(|l| l.starts_with(old)), "{old}:\n{shown}");
+    }
+    let theirs = shown.lines().filter(|l| l.contains("you moved it"));
+    let edged: Vec<bool> = theirs.map(|l| l.starts_with("   │ ")).collect();
+    assert_eq!(edged, [true; 7], "{shown}");
 }
 
 #[test]

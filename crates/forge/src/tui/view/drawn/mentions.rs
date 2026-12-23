@@ -188,7 +188,8 @@ fn in_a_small_chat_then_its_message() {
 │
 │     ◆ developer mentioned you in #all";
     assert_holds(&newest, end, "the message's end above its card");
-    assert!(newest[21].contains("▌ Answer developer's mention above"));
+    let whole = rows(&buffer(&app, &Theme::color(), 80, 24));
+    assert_eq!(whole[21], "   ▌ Answer developer's mention above");
     let keys = "   ↑/↓ pick   pgup/pgdn scroll   y seen   n dismiss it   esc later  ";
     assert!(footer(&app, SMALL_SIZE).starts_with(keys));
     assert!(footer(&app, SMALL_SIZE).trim_end().ends_with("  ● on"));
@@ -312,9 +313,10 @@ fn in_waiting_a_picked_answer_leaves_out_tab_before_esc() {
         "\n== in Waiting, an answer picked, 60×20, NO_COLOR\n{}",
         shown.join("\n")
     );
-    let keys = "   ↑/↓ item   ⏎ give it   y seen   n dismiss it  ";
+    // The card has its answers by their keys; nothing else says how to
+    // leave.
+    let keys = "   ↑/↓ item   ⏎ give it   esc back to the chat   ";
     assert!(footer(&app, size).starts_with(keys));
-    assert!(!footer(&app, size).contains("esc"));
 
     // Where every key fits, every key is said.
     let mut app = in_waiting(mention(SAYS), (140, 50));
@@ -487,7 +489,7 @@ fn a_mentions_card_has_its_colors_and_says_them_without() {
     };
     assert_eq!(look(&t, "Its message", 0), (t.muted.fg, false));
     assert_eq!(look(&t, "· o shows it", 2), (t.muted.fg, true));
-    assert_eq!(look(&t, "y  seen", 0), (t.accent.fg, false));
+    assert_eq!(look(&t, "y  seen", 0), (t.muted.fg, false));
     assert_eq!(look(&t, "n  dismiss it", 0), (t.muted.fg, false));
     assert_eq!(look(&t, "n  dismiss it", 3), (t.text.fg, false));
     assert_eq!(look(&t, "@you which", 0), (t.accent.fg, true));

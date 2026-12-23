@@ -24,10 +24,21 @@ pub enum Target {
     Waiting,
     /// A channel or a bot's chat in the sidebar.
     Channel(String),
-    /// A link to a card in a message.
+    /// A card named somewhere, by its number: it opens.
     Link(u64),
+    /// The run a card started, by its number, on the Runs screen.
+    Run(u64),
+    /// Another project's board, by the project's name.
+    Board(String),
+    /// The line a run's steps are folded in, by the run's id.
+    Steps(String),
     /// The chat's newest message, from above it.
     Newest,
+    /// What's out of view here: the wheel turned this many notches brings
+    /// it in.
+    More(isize),
+    /// A line of the list of what you could write, by what it writes.
+    Offer(String),
     /// The sidebar's edge, which you can drag.
     Edge,
     /// What you write: where its text stands and the first of its rows
@@ -77,8 +88,10 @@ pub enum Pane {
     Text,
     /// A column of the board.
     Column(CardColumn),
-    /// The list of what you could write, over the chat.
+    /// The list of what you could write, over the screen.
     Completions,
+    /// What you write, at the foot of the screen.
+    Prompt,
 }
 
 /// A list longer than its place on the screen can be.
@@ -95,6 +108,7 @@ pub enum List {
     Log,
     Memories,
     Runs,
+    Sidebar,
     Waiting,
 }
 

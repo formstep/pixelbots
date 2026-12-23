@@ -9,9 +9,10 @@
 # the finished chat, a bot's chat, the files, the runs, the log and the settings. Then a
 # few cards go on the board, one of them moved to Ready, which starts the
 # developer on it: the board, a card open with its comments and activity, and
-# the prompts; last, a channel made with /new-channel. The chat, the runs, the
-# board and the card are shot with their details folded and shown (`v`). The
-# TUI keeps that switch for its next start, so each pass puts it back.
+# what you ask a bot about it; last, a channel made with /new-channel. The
+# chat, the runs, the board and the card are shot with their details folded
+# and shown (`v`). The TUI keeps that switch for its next start, so each pass
+# puts it back.
 #
 # The canvas mockups are 1280x800 at 13px on 20px lines, which is 164x40
 # cells; a second pass at 90x26 shows the small layout. Needs pyte (`pip
@@ -101,7 +102,7 @@ model=$!
 
 # One pass through the story at a size; the second pass only looks.
 esc='\x1b'
-left='\x1b[D' right='\x1b[C' down='\x1b[B'
+right='\x1b[C' down='\x1b[B'
 FORGE_TUI_SIZE=164x40 FORGE_TUI_SHOTS="$out" "$python" "$root/scripts/drive_tui.py" "$forge" \
   "show:1-start" "/" "wait:1" "show:0-palette" "$esc" \
   "@developer the add test fails, please fix it" "\r" "wait:1" "show:2-confirm" \
@@ -113,14 +114,14 @@ FORGE_TUI_SIZE=164x40 FORGE_TUI_SHOTS="$out" "$python" "$root/scripts/drive_tui.
   "$esc" "wait:1" "show:16-navigating" "$down" "\r" "wait:1" "show:6-bot-chat" \
   "$esc" "$right" "$right" "$down" "wait:1" "show:17-files" \
   "$esc" "$right" "$down" "wait:1" "show:7-runs" \
-  "v" "wait:1" "show:7-runs-details" "\t" "\t" "wait:1" "show:8-log" "v" \
+  "v" "wait:1" "show:7-runs-details" "$right" "$right" "wait:1" "show:8-log" "v" \
   "$esc" "$right" "$down" "wait:1" "show:19-settings" >"$out/screens.txt"
 FORGE_TUI_SIZE=90x26 FORGE_TUI_SHOTS="$out" "$python" "$root/scripts/drive_tui.py" "$forge" \
   "wait:1" "show:5-done-90x26" \
   "$esc" "wait:1" "show:16-navigating-90x26" \
   "$right" "$right" "$down" "wait:1" "show:17-files-90x26" \
   "$esc" "$right" "$down" "wait:1" "show:7-runs-90x26" \
-  "v" "\t" "\t" "wait:1" "show:8-log-90x26" "v" \
+  "v" "$right" "$right" "wait:1" "show:8-log-90x26" "v" \
   "$esc" "$right" "$down" "wait:1" "show:19-settings-90x26" >>"$out/screens.txt"
 
 # The board: five cards; moving the export card to Ready starts the developer,
@@ -137,8 +138,7 @@ FORGE_TUI_SIZE=164x40 FORGE_TUI_SHOTS="$out" "$python" "$root/scripts/drive_tui.
   "$esc" "$right" "$down" "until:asks you" "$right" "$right" "wait:1" "show:9-board" \
   "\r" "wait:1" "show:10-card" "v" "wait:1" "show:10-card-details" "$esc" \
   "wait:1" "show:9-board-details" "v" \
-  "$left" "$left" "a" "Export button on the orders page" "show:11-new-card" "$esc" \
-  "@" "show:12-assign" "$esc" "e" "show:13-edit" >>"$out/screens.txt"
+  "\t" "wait:1" "move it to review once the tests pass" "show:11-board-prompt" >>"$out/screens.txt"
 FORGE_TUI_SIZE=90x26 FORGE_TUI_SHOTS="$out" "$python" "$root/scripts/drive_tui.py" "$forge" \
   "$esc" "$right" "$down" "until:asks you" "$right" "$right" "wait:1" "show:9-board-90x26" \
   "\r" "wait:1" "show:10-card-90x26" >>"$out/screens.txt"

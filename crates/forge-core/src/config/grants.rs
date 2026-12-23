@@ -117,6 +117,8 @@ fn with_grant(before: &BotToml, grant: &Grant) -> Result<BotToml, GrantError> {
                 crate::board::BoardAction::CreateCard => &mut p.board.create_card,
                 crate::board::BoardAction::Comment => &mut p.board.comment,
                 crate::board::BoardAction::ReadyCard => &mut p.board.ready_card,
+                crate::board::BoardAction::MoveCard => &mut p.board.move_card,
+                crate::board::BoardAction::EditCard => &mut p.board.edit_card,
                 crate::board::BoardAction::ProposeBrief => &mut p.board.propose_brief,
                 crate::board::BoardAction::ProposeGlossaryTerm => {
                     &mut p.board.propose_glossary_term

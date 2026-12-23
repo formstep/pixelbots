@@ -192,6 +192,8 @@ async fn check_answer(
             AskTarget::File { .. }
             | AskTarget::Card { .. }
             | AskTarget::Comment { .. }
+            | AskTarget::Move(_)
+            | AskTarget::Edit(_)
             | AskTarget::Tool { .. },
             Some(_),
         ) => {
@@ -201,13 +203,18 @@ async fn check_answer(
             ));
         }
         (AskTarget::File { op, .. }, None) => Answering::Action(Action::File(*op)),
-        // A card in Backlog or in Ready, or a comment: its own action.
-        (AskTarget::Card { .. } | AskTarget::Comment { .. }, None) => {
-            match ask.target.board_action() {
-                Some(action) => Answering::Action(Action::Board(action)),
-                None => return Err(Failure::new(code::INTERNAL, "a board ask names no action")),
-            }
-        }
+        // The rule that decides it: a move that starts work has another
+        // than one that doesn't.
+        (
+            AskTarget::Card { .. }
+            | AskTarget::Comment { .. }
+            | AskTarget::Move(_)
+            | AskTarget::Edit(_),
+            None,
+        ) => match ask.target.board_action() {
+            Some(action) => Answering::Action(Action::Board(action)),
+            None => return Err(Failure::new(code::INTERNAL, "a board ask names no action")),
+        },
         (AskTarget::Tool { server, tool, .. }, None) => Answering::Tool { server, tool },
         (AskTarget::Command { line, .. }, Some(edited)) => {
             if let Some(mark) = mark_left_in(edited, line) {
@@ -387,9 +394,12 @@ pub(super) fn grants(ask: &PermissionAsk, resolution: &Resolution) -> Vec<Grant>
             op: *op,
             mode: Mode::Always,
         }],
-        // Its own action: a card in Ready's OK keeps `ready_card`, never
-        // `create_card`.
-        AskTarget::Card { .. } | AskTarget::Comment { .. } => ask
+        // The rule that decides it: an OK that starts work keeps
+        // `ready_card`, never `create_card` or `move_card`.
+        AskTarget::Card { .. }
+        | AskTarget::Comment { .. }
+        | AskTarget::Move(_)
+        | AskTarget::Edit(_) => ask
             .target
             .board_action()
             .map(|action| Grant::Board {

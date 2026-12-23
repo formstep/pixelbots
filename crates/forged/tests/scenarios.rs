@@ -34,6 +34,8 @@ mod build_feature;
 mod card_refs;
 #[path = "scenarios/card_workflows.rs"]
 mod card_workflows;
+#[path = "scenarios/change_cards.rs"]
+mod change_cards;
 #[path = "scenarios/channel_changes.rs"]
 mod channel_changes;
 #[path = "scenarios/channel_removal.rs"]
@@ -84,6 +86,10 @@ mod memories;
 mod mentions;
 #[path = "scenarios/milestones.rs"]
 mod milestones;
+#[path = "scenarios/move_answers.rs"]
+mod move_answers;
+#[path = "scenarios/move_cards.rs"]
+mod move_cards;
 #[path = "scenarios/not_starting.rs"]
 mod not_starting;
 #[path = "scenarios/notes.rs"]

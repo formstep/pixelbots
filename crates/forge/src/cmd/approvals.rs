@@ -6,15 +6,16 @@ use crate::render::Printer;
 use clap::{Subcommand, ValueEnum};
 use forge::Client;
 use forge::asks::{
-    Act, Proposed, ProposedKind, answers, given_words, what, whole_text, write_words,
+    Act, CARD_FROM_OUTSIDE, Proposed, ProposedKind, answers, changes, description_words,
+    given_words, if_kept, start_words, starts_tainted, starts_who, what, whole_text, write_words,
 };
 use forge::columns::hung;
 use forge::runs::{interrupted, not_starting, waiting_line};
 use forge::text::{Out, clean, printed};
 use forge_proto::{
-    ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, Ask, AskTarget,
-    DiffKind, DiffLine, FileOp, GrantScope, Keep, PermissionAsk, ProposalEditParams, ProposalText,
-    RunDetail, RunParams, RunStartAsk, method,
+    Actor, ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, Ask, AskTarget,
+    DiffKind, DiffLine, EditAsk, FileOp, GrantScope, Keep, MoveAsk, PermissionAsk,
+    ProposalEditParams, ProposalText, RunDetail, RunParams, RunStartAsk, method,
 };
 use ratatui::crossterm::terminal::size;
 use std::borrow::Cow;
@@ -283,6 +284,8 @@ fn show(a: &ApprovalInfo) -> Vec<String> {
             AskTarget::Tool { arguments, .. } => {
                 out.push(format!("  with:    {}", clean(arguments)));
             }
+            AskTarget::Move(m) => out.extend(moved(m, &a.requested_by)),
+            AskTarget::Edit(e) => out.extend(edited(e, a)),
             AskTarget::File { write: Some(w), .. } => {
                 out.push(format!("  writes:  {}", write_words(w)));
                 out.extend(diff(&w.diff, w.more, &whole_text(a.id)));
@@ -294,6 +297,8 @@ fn show(a: &ApprovalInfo) -> Vec<String> {
         }
         if let Keep::Rules(rules) = &p.keep {
             out.push(format!("  keeps:   {}", clean(&rules.join(", "))));
+            let covers = if_kept(&a.requested_by, p);
+            out.extend(covers.map(|covers| format!("  if kept: {covers}")));
         }
     }
     match &a.ask {
@@ -349,6 +354,56 @@ fn print(lines: &[String]) {
 
 fn fitted(line: &str, wide: Option<usize>) -> Cow<'_, str> {
     wide.map_or(line.into(), |wide| hung(line, wide, SET_IN).into())
+}
+
+/// The board an ask is about, and as whom: `web (as qa)`.
+fn on_board(project: Option<&str>, bot: &str) -> String {
+    let board = project.map_or("the factory's".into(), clean);
+    format!("  board:   {board} (as {})", clean(bot))
+}
+
+/// A move a bot asks for: the card whole, then what it starts, if it
+/// starts work.
+fn moved(m: &MoveAsk, bot: &str) -> Vec<String> {
+    let mut out = vec![on_board(m.project.as_deref(), bot)];
+    let whom = m.assignee.as_ref().map_or("nobody", Actor::name);
+    out.push(format!("  for:     {}", clean(whom)));
+    if !m.description.is_empty() {
+        out.push(format!("  says:    {}", set_in(&m.description)));
+    }
+    if !m.labels.is_empty() {
+        out.push(format!("  labels:  {}", clean(&m.labels.join(", "))));
+    }
+    out.push(format!("  priority: {}", m.priority));
+    if let Some(who) = starts_who(m) {
+        out.push(format!("  starts:  {who}"));
+        let each = m.starts.iter();
+        out.extend(each.map(|s| format!("           {}", set_in(&start_words(s, m.card)))));
+    }
+    if starts_tainted(m) {
+        out.push(format!("  trust:   {CARD_FROM_OUTSIDE}"));
+    }
+    out
+}
+
+/// An edit a bot asks for: each field it changes and what it was, the
+/// description as a diff.
+fn edited(e: &EditAsk, a: &ApprovalInfo) -> Vec<String> {
+    let mut out = vec![on_board(e.project.as_deref(), &a.requested_by)];
+    for change in changes(e) {
+        let name = format!("{}:", change.field);
+        let now = clean(&change.now).replace('\n', " ");
+        out.push(format!("  {name:<8} {now}"));
+        out.push(format!(
+            "    was:   {}",
+            clean(&change.was).replace('\n', " ")
+        ));
+    }
+    if let Some(w) = &e.description {
+        out.push(format!("  description: {}", description_words(w)));
+        out.extend(diff(&w.diff, w.more, &whole_text(a.id)));
+    }
+    out
 }
 
 /// Said of what a run wrote after reading untrusted content (spec §16.1).

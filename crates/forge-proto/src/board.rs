@@ -134,6 +134,11 @@ pub struct CardParams {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CardDetail {
     pub card: CardInfo,
+    /// Who wrote its description: the bot, if any of it may be a bot's.
+    /// `None` only from a forged before protocol 19, which doesn't say: its
+    /// bots change no cards, so it's the card's maker.
+    #[serde(default)]
+    pub description_by: Option<Actor>,
     pub comments: Vec<CommentInfo>,
     pub activity: Vec<EventRecord>,
 }
@@ -363,6 +368,27 @@ mod tests {
             wrong["run"] = bad.clone();
             serde_json::from_value::<CardInfo>(wrong).expect_err(&bad.to_string());
         }
+    }
+
+    /// A client still opens a card of a forged from before protocol 19
+    /// ([`crate::OLDEST_FORGED`]).
+    #[test]
+    fn an_open_card_says_who_described_it_and_one_from_before_reads_without() {
+        let shown = json!({
+            "card": {
+                "number": 61, "project": null, "column": "ready", "title": "x",
+                "description": "", "priority": "normal", "labels": [], "assignee": null,
+                "due": null, "blocked_by": [], "version": 2, "created_by": "you",
+                "created_at_ms": 0, "updated_at_ms": 0,
+            },
+            "comments": [], "activity": [],
+        });
+        let old: CardDetail = serde_json::from_value(shown.clone()).expect("a card from before");
+        assert_eq!(old.description_by, None);
+        let mut said = shown;
+        said["description_by"] = json!({ "bot": "lead" });
+        let said: CardDetail = serde_json::from_value(said).expect("a card");
+        assert_eq!(said.description_by, Some(Actor::Bot("lead".into())));
     }
 
     #[test]

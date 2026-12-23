@@ -127,12 +127,6 @@ fn live(card: &CardInfo) -> [bool; 2] {
     ]
 }
 
-/// Whether work the card started still goes: until it ends, the card
-/// starts no other.
-pub fn at_work(card: &CardInfo) -> bool {
-    live(card).contains(&true)
-}
-
 /// A card's workflow run as the board says it.
 pub fn workflow_state(run: &forge_proto::CardWorkflowRun) -> State {
     State::Workflow {
@@ -177,6 +171,17 @@ pub fn column(c: CardColumn) -> &'static str {
         CardColumn::InProgress => "in progress",
         CardColumn::Review => "review",
         CardColumn::Done => "done",
+    }
+}
+
+/// A column as Forge names it in a sentence, as forged does: `In progress`.
+pub fn column_name(c: CardColumn) -> &'static str {
+    match c {
+        CardColumn::Backlog => "Backlog",
+        CardColumn::Ready => "Ready",
+        CardColumn::InProgress => "In progress",
+        CardColumn::Review => "Review",
+        CardColumn::Done => "Done",
     }
 }
 
@@ -300,6 +305,20 @@ pub fn activity(e: &EventRecord) -> String {
         },
     };
     clean(&text)
+}
+
+/// What an entry of a card's activity says it wrote over, as it was: the
+/// title, then the description, each by its name. Forge keeps it when a bot
+/// changes them, so nothing you wrote is lost.
+pub fn replaced(e: &EventRecord) -> Vec<(&'static str, String)> {
+    let was = |field: &'static str| {
+        let text = e.data["was"][field].as_str()?;
+        Some((field, clean(text)))
+    };
+    ["title", "description"]
+        .into_iter()
+        .filter_map(was)
+        .collect()
 }
 
 #[cfg(test)]
@@ -463,6 +482,32 @@ mod tests {
         // A run of its own that goes, once the workflow run is over.
         let card = with_run(card, RunStatus::Running);
         assert_eq!(said(&card).as_deref(), Some("● run #152"));
+    }
+
+    #[test]
+    fn a_bots_edit_says_what_it_wrote_over() {
+        let changed = |data: serde_json::Value| EventRecord {
+            seq: 1,
+            factory: "acme".into(),
+            ts_ms: 0,
+            kind: "card.changed".into(),
+            subject: "card:61".into(),
+            data,
+        };
+        let edit = changed(
+            json!({ "changed": ["title", "description"], "by": "bot:lead",
+            "was": { "description": "GET\n\u{1b}[2J/orders", "title": "Export" } }),
+        );
+        assert_eq!(activity(&edit), "lead changed its title, description");
+        assert_eq!(
+            replaced(&edit),
+            [
+                ("title", "Export".to_string()),
+                ("description", "GET\n/orders".into())
+            ]
+        );
+        let yours = changed(json!({ "changed": ["title"], "by": "you" }));
+        assert_eq!(replaced(&yours), []);
     }
 
     #[test]

@@ -320,6 +320,10 @@ pub struct BoardModes {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ready_card: Option<Mode>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub move_card: Option<Mode>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub edit_card: Option<Mode>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub propose_brief: Option<Mode>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub propose_glossary_term: Option<Mode>,
@@ -333,6 +337,8 @@ impl BoardModes {
             crate::board::BoardAction::CreateCard => self.create_card,
             crate::board::BoardAction::Comment => self.comment,
             crate::board::BoardAction::ReadyCard => self.ready_card,
+            crate::board::BoardAction::MoveCard => self.move_card,
+            crate::board::BoardAction::EditCard => self.edit_card,
             crate::board::BoardAction::ProposeBrief => self.propose_brief,
             crate::board::BoardAction::ProposeGlossaryTerm => self.propose_glossary_term,
             crate::board::BoardAction::ProposeAdr => self.propose_adr,
@@ -420,14 +426,19 @@ mod tests {
                 "[bot]\nid = \"qa\"\nname = \"QA\"\n[permissions]\n{permissions}"
             ))
         };
-        let read =
-            bot("board = { create_card = \"never\", comment = \"always\" }").expect("both actions");
+        let read = bot(
+            "board = { create_card = \"never\", comment = \"always\", move_card = \"always\", \
+             edit_card = \"ask\" }",
+        )
+        .expect("each action");
         assert_eq!(
             read.permissions.board,
             BoardModes {
                 create_card: Some(Mode::Never),
                 comment: Some(Mode::Always),
                 ready_card: None,
+                move_card: Some(Mode::Always),
+                edit_card: Some(Mode::Ask),
                 propose_brief: None,
                 propose_glossary_term: None,
                 propose_adr: None,

@@ -78,7 +78,7 @@ pub(in crate::tui::view) fn idle_servers() -> App {
 /// The page `app` shows, row by row as text without the selection's mark,
 /// and the rows of it on screen.
 fn page_text(app: &App) -> (Vec<String>, std::ops::Range<usize>) {
-    let room = crate::tui::view::body(app);
+    let room = crate::tui::view::page(app);
     let (page, top) = super::shown(app, &Theme::plain(), super::size(room));
     let rows = page.rows.iter().map(|row| {
         let text = row.line.to_string().replace('›', " ");
@@ -96,7 +96,7 @@ fn seen(app: &App, seen: &mut std::collections::HashSet<String>) {
 
 /// Spec §17.2: ↓ from the first line to the page's end shows every row of
 /// it, and ↑ from there back to the header does too, at heights from 10
-/// rows, where only rows no line stands on lie between some lines.
+/// rows over the prompt, where only rows no line stands on lie between some lines.
 #[test]
 fn walking_down_and_back_up_shows_every_row_at_any_height() {
     for (name, fixture) in [
@@ -108,7 +108,7 @@ fn walking_down_and_back_up_shows_every_row_at_any_height() {
         ("results taller than the screen", results::tall),
     ] {
         for width in [60, 80, 130] {
-            for height in 10..=60 {
+            for height in 12..=62 {
                 let mut app = fixture();
                 app.update(Msg::Resized {
                     width,
@@ -199,7 +199,7 @@ fn nothing_acts_on_a_line_read_past_and_the_footer_says_only_how_to_move() {
     assert!(!crate::tui::view::settings_picked_shown(&app));
     assert_eq!(
         hint_line(&app),
-        "↑/↓ setting · esc screens · / commands · ! shell"
+        "↑/↓ setting · tab write · ⇧tab hide · esc screens · / commands · ! shell"
     );
     for key in [
         KeyCode::Enter,
@@ -244,7 +244,9 @@ fn every_part_starts_at_the_text_edge_and_every_value_in_one_column() {
                 app.settings.selected = line.clone();
                 let drawn = screen(&app, width, height);
                 let rows: Vec<&str> = drawn.lines().collect();
-                for r in &rows[2..rows.len() - 2] {
+                // But for the prompt under it.
+                let page = crate::tui::view::page(&app);
+                for r in &rows[usize::from(page.y)..usize::from(page.bottom())] {
                     if let Err(why) = laid_out(r) {
                         wrong.push(format!("{width}×{height}, {line:?}: {why}: {r:?}"));
                     }
@@ -481,7 +483,7 @@ fn drawn_on(app: &mut App, on: &Line) -> String {
 #[test]
 fn settings_shows_the_factorys_settings_in_words_and_where_they_are_changed() {
     let mut app = on_factory();
-    let text = drawn_on(&mut app, &Line::Automation("review-on-commit".into()));
+    let text = drawn_on(&mut app, &Line::Project("docs".into()));
     let words = flat(&text);
     assert!(has_row(&text, "  Projects"), "{text}");
     assert!(
@@ -496,7 +498,7 @@ fn settings_shows_the_factorys_settings_in_words_and_where_they_are_changed() {
         "{text}"
     );
     assert!(has_row(&text, &row(" ", "shop", "default")), "{text}");
-    assert!(has_row(&text, "  docs"), "{text}");
+    assert!(has_row(&text, "› docs"), "{text}");
     assert!(!text.contains("/code/"), "a folder is a detail: {text}");
 
     let text = drawn_on(&mut app, &Line::Automation("heal-incident".into()));

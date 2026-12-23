@@ -6,6 +6,7 @@
 use super::message::Block;
 use super::{HANG, Theme};
 use crate::tui::messages::{Older, Place, Spot};
+use crate::tui::spots::Target;
 use crate::tui::view::rows::Row;
 use crate::tui::view::text::wrap;
 use forge::text::clean;
@@ -159,7 +160,9 @@ impl Flow {
         let said = wrap(&said, width);
         let older_from = OLDER_ROOM.saturating_sub(said.len());
         let mut rows = vec![Row::blank(); older_from];
-        rows.extend(said.into_iter().map(|l| Row::text(HANG, l, t.muted)));
+        // A click on them goes back a little, as the wheel does.
+        let back = |line| Row::text(HANG, line, t.muted).on(Target::More(-1));
+        rows.extend(said.into_iter().map(back));
         Self {
             rows: rows.into(),
             blocks: Vec::new(),
@@ -194,6 +197,11 @@ impl Flow {
             });
         }
         self.rows.append(block.rows);
+    }
+
+    /// Rows that go with the message before them.
+    pub fn under(&mut self, rows: impl IntoIterator<Item = Row>) {
+        self.rows.extend(rows);
     }
 
     /// The top row of a pane `height` rows tall at the newest message.

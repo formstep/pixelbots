@@ -9,6 +9,8 @@ mod board;
 mod card;
 mod chat;
 mod chrome;
+mod compose;
+mod confirm;
 mod dialog;
 #[cfg(test)]
 mod drawn;
@@ -16,9 +18,11 @@ mod field;
 mod files;
 mod first_launch;
 mod install;
+mod links;
 mod log;
 mod memory;
 mod new_factory;
+mod page_prompt;
 mod palette;
 mod rows;
 mod runs;
@@ -34,7 +38,6 @@ pub use settings::Walk as SettingsWalk;
 pub(in crate::tui) use self::chat::Laid;
 use self::rows::Row;
 use super::app::{App, Screen};
-use super::dialog::form::Form;
 use super::messages::{Place, Spot};
 use super::selection::Taken;
 use super::settings::lines::Line;
@@ -47,6 +50,13 @@ use ratatui::style::Color;
 /// The height from which a screen's parts get blank lines around them, as
 /// on the design canvas; a shorter terminal gets every line for content.
 const ROOMY: u16 = 30;
+
+/// Whether the parts of a screen that has `area` get blank lines around
+/// them. What you write in the prompt takes rows of the screen as it grows;
+/// those count here, so that nothing on it jumps as you write on.
+fn roomy(app: &App, area: Rect) -> bool {
+    area.height + page_prompt::grown(app) >= ROOMY
+}
 
 /// Blank columns left and right of a screen's text, the header's and the
 /// footer's too, so every screen has one left edge. The row a list is on is
@@ -94,119 +104,113 @@ fn list_and_detail(area: Rect, body: Rect, pad: u16, width: u16) -> [Rect; 3] {
 
 /// Where scrolling the chat `by` rows ends up, as it's laid out now.
 pub fn scroll_chat(app: &App, by: isize) -> chat::Scrolled {
-    let all = Rect::new(0, 0, app.panes.width, app.panes.height);
-    let [_, _, body, _, _] = parts(all);
-    chat::scrolled(app, body, by)
+    chat::scrolled(app, page(app), by)
 }
 
 /// The chat's place now, by the message on top even at the newest, so that
 /// it stays there while more comes.
 pub fn held_place(app: &App) -> Place {
-    chat::held(app, body(app))
+    chat::held(app, page(app))
 }
 
 /// The place with `spot`'s message at the top of the chat, as it's laid out
 /// now.
 pub fn place_of(app: &App, spot: &Spot) -> Place {
-    chat::place_of(app, body(app), spot)
+    chat::place_of(app, page(app), spot)
 }
 
 /// The place with the first row of what's loaded at the top of the chat.
 pub fn first_place(app: &App) -> Place {
-    chat::first_place(app, body(app))
+    chat::first_place(app, page(app))
 }
 
 /// Whether the chat has more rows than it shows, so pgup/pgdn scroll them.
 pub fn chat_scrolls(app: &App) -> bool {
-    chat::scrolls(app, body(app))
+    chat::scrolls(app, page(app))
 }
 
 /// Whether the first row of message `id` is in view in the open chat.
 pub fn message_starts_in_view(app: &App, id: &str) -> bool {
-    chat::message_starts_in_view(app, body(app), id)
+    chat::message_starts_in_view(app, page(app), id)
 }
 
 /// The chat's place without blank rows above its first one, if it has any.
 pub fn without_blanks(app: &App) -> Option<Place> {
-    let all = Rect::new(0, 0, app.panes.width, app.panes.height);
-    let [_, _, body, _, _] = parts(all);
-    chat::without_blanks(app, body)
+    chat::without_blanks(app, page(app))
 }
 
 /// `/install`'s form as the chat shows it now: all its rows, and how many
 /// the chat has room for. The keys scroll it and know its end by it, so
 /// what's read is what was drawn.
 pub fn install_window(app: &App) -> (usize, usize) {
-    let all = Rect::new(0, 0, app.panes.width, app.panes.height);
-    let [_, _, body, _, _] = parts(all);
-    chat::install_window(app, body)
+    chat::install_window(app, page(app))
 }
 
 /// Whether the Runs tab shows the selected run's steps only in part, so
 /// pgup/pgdn scroll them.
 pub fn steps_scroll(app: &App) -> bool {
-    runs::window(app, body(app)).is_some_and(|w| !w.fits())
+    runs::window(app, page(app)).is_some_and(|w| !w.fits())
 }
 
 /// The most rows of the selected file you can have read past on the Files
 /// screen, as it's laid out now.
 pub fn file_read_most(app: &App) -> usize {
-    files::read_most(app, body(app))
+    files::read_most(app, page(app))
 }
 
 /// The most rows an open card can be scrolled, as it's laid out now.
 pub fn card_scroll_most(app: &App) -> usize {
-    board::card_scroll_most(app, body(app))
+    board::card_scroll_most(app, page(app))
 }
 
-/// The columns your text has in the composer, as the chat is laid out now:
-/// `↑` and `↓` move by the rows it makes there.
+/// The columns your text has in the composer, as the screen is laid out
+/// now: `↑` and `↓` move by the rows it makes there.
 pub fn composer_width(app: &App) -> usize {
-    chat::composer_width(app, body(app))
+    page_prompt::columns(body(app))
 }
 
-/// The columns your text has in a field of `form`, as it's laid out now:
-/// `↑` and `↓` move by the rows it makes there.
-pub fn form_width(app: &App, form: &Form) -> usize {
-    dialog::form_width(app, form, body(app))
+/// The columns your text has in a form's field, as it's laid out now: `↑`
+/// and `↓` move by the rows it makes there.
+pub fn form_width(app: &App) -> usize {
+    dialog::form_width(app, body(app))
 }
 
 /// The first of the selected run's steps shown a page on (`down`) or
 /// back, as the Runs tab is laid out now; `None` for the newest at the
 /// bottom, which then follows new steps.
 pub fn steps_paged(app: &App, down: bool) -> Option<usize> {
-    runs::window(app, body(app)).and_then(|w| w.paged(down))
+    runs::window(app, page(app)).and_then(|w| w.paged(down))
 }
 
 /// The first of the selected run's steps shown `by` steps on, or back when
 /// it's less than 0, as the Runs tab is laid out now; `None` as in
 /// [`steps_paged`].
 pub fn steps_moved(app: &App, by: isize) -> Option<usize> {
-    runs::window(app, body(app)).and_then(|w| w.moved(by))
+    runs::window(app, page(app)).and_then(|w| w.moved(by))
 }
 
 /// What `↓` (`down`) or `↑` does on the Settings screen as it's laid out
 /// now: move to the next line, or read on past rows no line stands on.
 pub fn settings_walk(app: &App, down: bool) -> SettingsWalk {
-    settings::walk(app, body(app), down)
+    settings::walk(app, page(app), down)
 }
 
 /// The Settings page's row on top once `line`, clicked on row `y`, is
 /// selected, so that it stays under the pointer.
 pub fn settings_top_for(app: &App, line: &Line, y: u16) -> usize {
-    settings::top_for(app, body(app), line, y)
+    settings::top_for(app, page(app), line, y)
 }
 
 /// Whether the Settings screen's selected line is on screen now, so that
 /// keys can act on it.
 pub fn settings_picked_shown(app: &App) -> bool {
-    settings::picked_shown(app, body(app))
+    settings::picked_shown(app, page(app))
 }
 
 /// Whether every row of the Settings screen's selected line is on screen
 /// now, what came of `⏎` on it included.
 pub fn settings_picked_whole(app: &App) -> bool {
-    settings::picked_whole(app, body(app))
+    settings::picked_whole(app, page(app))
 }
 
 /// The screen's body in the terminal as it is now.
@@ -214,6 +218,12 @@ fn body(app: &App) -> Rect {
     let all = Rect::new(0, 0, app.panes.width, app.panes.height);
     let [_, _, body, _, _] = parts(all);
     body
+}
+
+/// The body without the prompt under it: what a page has of the terminal
+/// as it is now.
+fn page(app: &App) -> Rect {
+    page_prompt::page(app, body(app))
 }
 
 /// The header and its rule, the screen's body, the footer's rule and the
@@ -285,15 +295,15 @@ fn draw_page(frame: &mut Frame<'_>, app: &App, t: &Theme) {
     if let Some(form) = app.new_factory_form() {
         return new_factory::new_factory(frame, app, form, t, body);
     }
-    match app.screen {
-        Screen::Chat => chat::chat(frame, app, t, body),
-        Screen::Board => board::board(frame, app, t, body),
-        Screen::Runs => runs::runs(frame, app, t, body),
-        Screen::Files => files::files(frame, app, t, body),
-        Screen::Waiting => waiting::waiting(frame, app, t, body),
-        Screen::Memory => memory::memory(frame, app, t, body),
-        Screen::Settings => settings::settings(frame, app, t, body),
-    }
+    page_prompt::over(frame, app, t, body, |frame, page| match app.screen {
+        Screen::Chat => chat::chat(frame, app, t, page),
+        Screen::Board => board::board(frame, app, t, page),
+        Screen::Runs => runs::runs(frame, app, t, page),
+        Screen::Files => files::files(frame, app, t, page),
+        Screen::Waiting => waiting::waiting(frame, app, t, page),
+        Screen::Memory => memory::memory(frame, app, t, page),
+        Screen::Settings => settings::settings(frame, app, t, page),
+    });
 }
 
 #[cfg(test)]
@@ -304,12 +314,14 @@ pub(crate) mod tests {
     use crate::tui::app::{Focus, Msg, RunsTab};
     use crate::tui::keys::asks::tests::{ask, budget_ask, show, trust_ask};
     use crate::tui::keys::tests::run;
+    use crate::tui::spots::Target;
     use forge_proto::{
         Ask, BotInfo, BotStatus, ChannelInfo, Keep, RunDetail, RunStatus, StepInfo, StepKind,
         StepStatus,
     };
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
+    use ratatui::layout::Position;
 
     pub(crate) fn buffer(app: &App, t: &Theme, width: u16, height: u16) -> Buffer {
         let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
@@ -332,20 +344,45 @@ pub(crate) mod tests {
             .join("\n")
     }
 
+    /// Where the cursor is in `app` drawn `width` by `height`, if it shows
+    /// one.
+    pub(crate) fn cursor(app: &App, width: u16, height: u16) -> Option<Position> {
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+        terminal.draw(|f| draw_in(f, app, &Theme::color())).unwrap();
+        // Hidden, it stays where it began, and nothing is written there.
+        let at = terminal.get_cursor_position().unwrap();
+        (at != Position::ORIGIN).then_some(at)
+    }
+
+    /// Where the composer is in `app` drawn `width` by `height`, if it has
+    /// one: the cells a click on goes to it.
+    pub(crate) fn composer_area(app: &App, width: u16, height: u16) -> Option<Rect> {
+        buffer(app, &Theme::color(), width, height);
+        let its = |at: &Position| matches!(app.spots.at(*at), Some(Target::Composer { .. }));
+        let cells: Vec<Position> = Rect::new(0, 0, width, height)
+            .positions()
+            .filter(its)
+            .collect();
+        let (first, last) = (cells.first()?, cells.last()?);
+        let (wide, tall) = (last.x - first.x + 1, last.y - first.y + 1);
+        Some(Rect::new(first.x, first.y, wide, tall))
+    }
+
     /// The column of the sidebar's edge in a drawn screen, if it has one:
     /// on the first row under the header, before anything a bot said.
     pub(crate) fn sidebars_edge(text: &str) -> Option<usize> {
         text.lines().nth(2)?.chars().position(|c| c == '│')
     }
 
-    /// The words right of the sidebar on one line, however they wrapped.
+    /// The words right of the sidebar on one line, however they wrapped,
+    /// and all of what's on the rows it doesn't reach.
     pub(crate) fn flat(text: &str) -> String {
         let side = sidebars_edge(text);
         let words: Vec<&str> = text
             .lines()
             .map(
                 |row| match (side, row.char_indices().nth(side.unwrap_or(0))) {
-                    (Some(_), Some((at, _))) => &row[at..],
+                    (Some(_), Some((at, '│'))) => &row[at..],
                     _ => row,
                 },
             )
@@ -402,10 +439,7 @@ pub(crate) mod tests {
         for (width, height) in [(80, 24), (90, 26), (164, 40)] {
             let text = screen(&app, width, height);
             let flat = flat(&text);
-            assert!(
-                flat.contains("developer wants to run a command it isn't allowed yet"),
-                "{text}"
-            );
+            assert!(flat.contains("developer wants to run a command"), "{text}");
             assert!(
                 !text.contains('\u{1b}'),
                 "escapes from a bot never reach the terminal"
@@ -415,7 +449,7 @@ pub(crate) mod tests {
                 "the whole command shows:\n{text}"
             );
             assert!(
-                flat.contains("in /code/shop reason: check the fix runs as you on this Mac"),
+                flat.contains("in /code/shop reason check the fix as you, on this Mac"),
                 "{text}"
             );
             for answer in [
@@ -431,14 +465,13 @@ pub(crate) mod tests {
                     "{answer} missing at {width}x{height}:\n{text}"
                 );
             }
-            assert!(
-                text.contains("  1–4 allow   y allow for this run"),
-                "{text}"
-            );
-            assert!(
-                flat.contains("▌ Answer developer's request above"),
-                "{text}"
-            );
+            let footer = text.lines().last().expect("a footer");
+            let same = footer.contains("y allow for this run");
+            assert!(same == (width > 90), "`2` on the card does it: {footer}");
+            let keys = "n deny   e edit command   esc later  ";
+            assert!(footer.contains(keys), "{footer}");
+            let end = "e edit the command first Answer developer's request above";
+            assert!(flat.replace("▌ ", "").contains(end), "{text}");
         }
     }
 
@@ -497,17 +530,16 @@ pub(crate) mod tests {
         assert!(!text.contains("run #"), "run numbers are details: {text}");
         assert!(text.contains("On it, looking at▍"));
         assert!(
-            text.contains("▌ Ask for something · @ a bot · / commands"),
+            text.contains("\n   ▌ Ask for something · @ a bot · / commands · ! shell\n"),
             "{text}"
         );
         assert!(
-            rows[23].starts_with("   ⏎ send   esc screens, channels   @ ask a bot   ^c stop run  "),
+            rows[23].starts_with("   ⏎ send   esc screens, channels   ^c stop run  "),
             "a narrow footer has its keys, then the state: {}",
             rows[23]
         );
         let wide = screen(&app, 180, 40);
-        let all = "   ⏎ send   esc screens, channels   @ ask a bot   / commands   ! shell   \
-                   ^c stop run   ↑ your last message";
+        let all = "   ⏎ send   esc screens, channels   ^c stop run   ↑ your last message  ";
         let wide_footer = wide.lines().last().unwrap();
         assert!(wide_footer.starts_with(all), "{wide}");
         assert!(rows[23].ends_with("● Forge is on"), "{}", rows[23]);
@@ -530,7 +562,7 @@ pub(crate) mod tests {
             vec![ask(7, "all", "cargo test", &["cargo test"])],
         );
         let mut runs = app();
-        runs.screen = Screen::Runs;
+        runs.show(Screen::Runs, Focus::Within);
         runs.update(Msg::Runs(vec![run(1, "all", RunStatus::Interrupted)]));
         let board = board::tests::on_board();
         for app in [&chat, &runs, &board] {
@@ -758,7 +790,7 @@ pub(crate) mod tests {
     #[test]
     fn the_log_tab_shows_events_in_words() {
         let mut app = app();
-        app.screen = Screen::Runs;
+        app.show(Screen::Runs, Focus::Within);
         app.runs_tab = RunsTab::Log;
         assert!(screen(&app, 80, 24).contains("Loading the log"));
         let failed = forge_proto::ToolCalled {

@@ -58,25 +58,21 @@ const TOP: &str = "   This Mac
    details on a bot's memory   off
    colors                      on
    the mouse                   Forge takes it
+   the prompt                  shown
    the sidebar's width         26 columns, by the terminal's width
 
    Details are each step, run and step numbers, ids, paths and tokens.
-   v shows or hides them on their own screen too.
+   v shows or hides them on their own screen too.";
 
-   Projects
-   The code the bots work on, each in its folder on this Mac. When a message
-   or a card names no project, bots work in the default, which you can change";
-
-const WIDTH: &str = "   the mouse                   Forge takes it
+const WIDTH: &str = "   the prompt                  shown
  › the sidebar's width         ‹ 28 columns ›
 
    The chat keeps 51 columns in this terminal; 16 to 35 fit here.
 
    Projects";
 
-const AUTOMATION: &str = "   Projects
-   The code the bots work on, each in its folder on this Mac. When a message
-   or a card names no project, bots work in the default, which you can change
+const AUTOMATION: &str =
+    "   or a card names no project, bots work in the default, which you can change
    here.
    /link-project <folder> links one, named after its folder; `forge project
    link <id> <folder>` in a terminal moves it.
@@ -137,6 +133,7 @@ const WIDE: &str = "   Automations on this Mac
 
 const SMALL: &str = "   colors                      on
  › the mouse                   Forge takes it
+   the prompt                  shown
    the sidebar's width         hidden under 64 columns
 
    Taken, the wheel scrolls and you drag the sidebar's
@@ -181,39 +178,36 @@ mod the_settings_screens_as_drawn {
     /// picked, and `⏎` failed or worked.
     #[test]
     fn what_came_of_enter_on_the_last_of_15_projects() {
-        let default = "   project-1                   default";
         let failed = " › project-15                  × this forged can't change the default project
                                yet; restart it with `forge daemon restart`";
         let failed_60 = " › project-15                  × this forged can't change
                                the default project yet;
                                restart it with `forge
                                daemon restart`";
-        let worked = "\n › project-1                   project-15 is the default on this Mac now.";
+        let worked = " › project-1                   project-15 is the default on this Mac now.";
         let worked_60 = " › project-1                   project-15 is the default
                                on this Mac now.";
         let new_default = "   project-15                  default";
+        // The page starts at the row that says so, so the help is cut.
+        let (cut_help, _) = PROJECT_HELP.rsplit_once('\n').expect("three lines");
         let list = |of| others("project", of, "");
         for (came, size, body) in [
             (
                 Err(OLDER),
                 (80, 24),
-                [default, &list(2..=14), failed, PROJECT_HELP].join("\n"),
+                [&list(3..=14), failed, PROJECT_HELP].join("\n"),
             ),
             (
                 Ok(()),
                 (80, 24),
-                [worked, &list(2..=14), new_default, PROJECT_HELP].join("\n"),
+                [worked, &list(2..=14), new_default, cut_help].join("\n"),
             ),
             (
                 Err(OLDER),
                 (60, 20),
-                [&list(9..=14), failed_60, PROJECT_HELP_60].join("\n"),
+                [&list(11..=14), failed_60, PROJECT_HELP_60].join("\n"),
             ),
-            (
-                Ok(()),
-                (60, 20),
-                [worked_60, &list(2..=14), new_default].join("\n"),
-            ),
+            (Ok(()), (60, 20), [worked_60, &list(2..=13)].join("\n")),
         ] {
             came_on(&project_line(15), came, size, &body);
         }
@@ -243,22 +237,22 @@ mod the_settings_screens_as_drawn {
             (
                 Ok(()),
                 (80, 24),
-                ["", &list(1..=14), worked, AUTOMATION_HELP].join("\n"),
+                [&list(2..=14), worked, AUTOMATION_HELP].join("\n"),
             ),
             (
                 Err(UNREACHED),
                 (80, 24),
-                [&list(1..=14), failed, AUTOMATION_HELP].join("\n"),
+                [&list(3..=14), failed, AUTOMATION_HELP].join("\n"),
             ),
             (
                 Ok(()),
                 (60, 20),
-                [&list(5..=14), worked_60, AUTOMATION_HELP].join("\n"),
+                [&list(7..=14), worked_60, AUTOMATION_HELP].join("\n"),
             ),
             (
                 Err(UNREACHED),
                 (60, 20),
-                [&list(6..=14), failed_60, AUTOMATION_HELP].join("\n"),
+                [&list(8..=14), failed_60, AUTOMATION_HELP].join("\n"),
             ),
         ] {
             came_on(&automation_line(15), came, size, &body);
@@ -285,7 +279,8 @@ mod the_settings_screens_as_drawn {
         }
         let what = if came.is_ok() { "worked" } else { "failed" };
         for drawn in print(&format!("⏎ on {line:?} {what}"), &mut app, size) {
-            assert_eq!(drawn[2..drawn.len() - 2].join("\n"), body, "{line:?}");
+            // Under the page are its prompt's two rows.
+            assert_eq!(drawn[2..drawn.len() - 4].join("\n"), body, "{line:?}");
         }
     }
 
@@ -296,9 +291,30 @@ mod the_settings_screens_as_drawn {
             assert_holds(&drawn, TOP, "the top");
             let footer = drawn.last().expect("a footer");
             assert!(
-                footer.starts_with("   ↑/↓ setting   ⏎ switch on   esc screens"),
+                footer.starts_with("   ↑/↓ setting   tab write   ⏎ switch on   esc screens"),
                 "{footer}"
             );
+        }
+    }
+
+    #[test]
+    fn the_prompt_hidden_here_gives_the_page_its_rows() {
+        let mut app = sketched();
+        select(&mut app, &Line::Mac(Setting::Prompt));
+        for size in [(80, 24), (60, 20)] {
+            for drawn in print("the prompt picked", &mut app, size) {
+                assert!(has(&drawn, " › the prompt                  shown"));
+            }
+        }
+        press(&mut app, KeyCode::Enter);
+        for size in [(80, 24), (60, 20)] {
+            for drawn in print("the prompt, hidden", &mut app, size) {
+                let row = " › the prompt                  hidden until you write";
+                assert!(has(&drawn, row), "{}", drawn.join("\n"));
+                let rules = drawn.iter().filter(|row| row.starts_with('─'));
+                assert_eq!(rules.count(), 2, "the header's and the footer's");
+                assert!(has(&drawn, "   ⇧tab hides and shows it too."));
+            }
         }
     }
 
@@ -337,7 +353,7 @@ mod the_settings_screens_as_drawn {
             assert!(has(&drawn, row), "{}", drawn.join("\n"));
             let footer = drawn.last().expect("a footer");
             assert!(
-                footer.starts_with("   ↑/↓ setting   ⏎ change   d terminal's width"),
+                footer.starts_with("   ↑/↓ setting   tab write   ⏎ change   d terminal's width"),
                 "{footer}"
             );
         }
@@ -363,8 +379,11 @@ mod the_settings_screens_as_drawn {
                 }
                 assert!(has(&drawn, " › docs"), "{}", drawn.join("\n"));
                 let footer = drawn.last().expect("a footer");
+                let footer = footer.replace("   ⇧tab hide", "");
                 assert!(
-                    footer.starts_with("   ↑/↓ setting   ⏎ make it the default   esc screens"),
+                    footer.starts_with(
+                        "   ↑/↓ setting   tab write   ⏎ make it the default   esc screens"
+                    ),
                     "{footer}"
                 );
             }
@@ -426,7 +445,7 @@ mod the_settings_screens_as_drawn {
             assert_holds(&drawn, LAST, "the page's end");
             let footer = drawn.last().expect("a footer");
             assert!(
-                footer.starts_with("   ↑/↓ setting   ⏎ connect   esc screens"),
+                footer.starts_with("   ↑/↓ setting   tab write   ⏎ connect   esc screens"),
                 "{footer}"
             );
         }
@@ -498,7 +517,7 @@ mod the_settings_screens_as_drawn {
                 height: 24,
             });
             let tall = rows(&buffer(&app, &Theme::plain(), 80, 400));
-            let page: Vec<String> = tall[2..tall.len() - 2].iter().map(|r| strip(r)).collect();
+            let page: Vec<String> = tall[2..tall.len() - 6].iter().map(|r| strip(r)).collect();
             let mut seen = std::collections::HashSet::new();
             for press_n in 0..60 {
                 let drawn = rows(&buffer(&app, &Theme::plain(), 80, 24));

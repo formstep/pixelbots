@@ -91,9 +91,10 @@ pub struct Completing {
 pub type Offers = fn(&App, &[&str]) -> Vec<Item>;
 
 impl App {
-    /// The list, while a chat's composer holds something it can complete.
+    /// The list, while the composer holds something it can complete.
     pub fn completion(&self) -> Option<Completion> {
-        if self.screen != Screen::Chat || self.focus != Focus::Typing {
+        let composes = self.screen == Screen::Chat || self.has_page_prompt();
+        if !composes || self.focus != Focus::Typing {
             return None;
         }
         let Composer::Draft(writing) = &self.composer else {
@@ -225,10 +226,13 @@ impl App {
             .collect();
         let outside = self.bots.iter().filter(|b| !inside(&b.id));
         out.extend(outside.map(|b| bot(b, "not in this channel; reads only this message".into())));
-        if !self.current.starts_with('@') {
-            let all = "every bot in this channel";
-            out.push(("all".into(), all.into(), Kind::Word));
-        }
+        let all = if self.has_page_prompt() {
+            Some("every bot, in #all")
+        } else {
+            let shared = !self.current.starts_with('@');
+            shared.then_some("every bot in this channel")
+        };
+        out.extend(all.map(|about| ("all".into(), about.into(), Kind::Word)));
         out.push(("you".into(), "yourself; starts nothing".into(), Kind::Word));
         if let Some(handle) = &self.handle {
             out.push((
@@ -240,8 +244,12 @@ impl App {
         out
     }
 
-    /// The bots in the open channel; `None` when every bot is.
+    /// The bots in the open channel; `None` when every bot is, and under a
+    /// page, from where a message goes to whoever it names.
     pub(super) fn members_here(&self) -> Option<Vec<String>> {
+        if self.has_page_prompt() {
+            return None;
+        }
         if let Some(bot) = self.current.strip_prefix('@') {
             return Some(vec![bot.to_string()]);
         }
@@ -450,6 +458,7 @@ pub fn bots_for_a_channel(app: &App, before: &[&str]) -> Vec<Item> {
 mod tests {
     use super::*;
     use crate::tui::app::{Effect, Msg, Request};
+    use crate::tui::composer::Outgoing;
     use crate::tui::keys::tests::{press, run, type_text, with_bots};
     use forge_proto::{ChannelInfo, RunStatus};
     use ratatui::crossterm::event::KeyCode;
@@ -543,10 +552,10 @@ mod tests {
         app.composer = "@developer".into();
         assert_eq!(
             press(&mut app, KeyCode::Enter),
-            [Effect::Request(Request::Preview {
-                channel: "all".into(),
-                text: "@developer".into()
-            })],
+            [Effect::Request(Request::Preview(Outgoing::in_chat(
+                "all",
+                "@developer"
+            )))],
             "a name written out is sent, not completed again"
         );
 
@@ -575,10 +584,9 @@ mod tests {
             assert_ne!(list.selected().unwrap().label, list.word, "{text}");
             assert_eq!(
                 press(&mut app, KeyCode::Enter),
-                [Effect::Request(Request::Preview {
-                    channel: "all".into(),
-                    text: text.into()
-                })],
+                [Effect::Request(Request::Preview(Outgoing::in_chat(
+                    "all", text
+                )))],
                 "{text} isn't turned into the longer name"
             );
             assert_eq!(app.composer.text(), text);

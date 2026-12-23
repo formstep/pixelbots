@@ -15,10 +15,12 @@ use ratatui::text::Span;
 /// The column of what a tool did, after the tool's verb.
 const VERB: usize = 9;
 
-/// Each call on its line: its verb, what it acted on cut to `width`, and
-/// `· failed` when it did. Only one that failed is as bright as the words.
-pub(super) fn each(calls: &[&ToolCall], t: &Theme, width: usize) -> Vec<Row> {
-    let room = width.saturating_sub(VERB);
+/// Each call on its line, `indent` columns in: its verb, what it acted on
+/// cut to `width`, and `· failed` when it did. Only one that failed is as
+/// bright as the words.
+pub(super) fn each(calls: &[&ToolCall], t: &Theme, indent: u16, width: usize) -> Vec<Row> {
+    let set_in = usize::from(indent.saturating_sub(HANG));
+    let room = width.saturating_sub(VERB + set_in);
     calls
         .iter()
         .map(|call| {
@@ -31,7 +33,7 @@ pub(super) fn each(calls: &[&ToolCall], t: &Theme, width: usize) -> Vec<Row> {
             if failed {
                 spans.push(Span::styled(" · failed", t.bad));
             }
-            Row::new(HANG, spans)
+            Row::new(indent, spans)
         })
         .collect()
 }
@@ -165,6 +167,44 @@ mod tests {
         );
         assert!(text.contains("│     read     src/lib.rs"), "{text}");
         assert!(!text.contains("1 command"), "{text}");
+    }
+
+    /// A click on the line shows that run's steps and no other's, without
+    /// the chat's details; the line stays where it is, so a second click
+    /// there folds them again.
+    #[test]
+    fn a_click_on_the_line_opens_that_runs_steps_and_another_folds_them() {
+        use crate::tui::messages::Place;
+        use crate::tui::mouse::tests::click_on;
+        let mut app = did(&[("run_command", "cargo test", true)]);
+        let mut theirs = message(40, "all", "qa", "bot", "I'll look too.");
+        theirs.run_id = Some("r2".into());
+        app.update(posted(40, &theirs));
+        let read = |n| called(n, 50, "r2", "read_file", &format!("src/{n}.rs"));
+        app.update(Msg::Activity((100..160).map(read).collect()));
+        app.update(Msg::Resized {
+            width: 120,
+            height: 32,
+        });
+        let kept = app.display();
+        let row_of = |app: &App, words: &str| {
+            let text = screen(app, 120, 32);
+            let row = text.lines().position(|row| row.contains(words));
+            row.unwrap_or_else(|| panic!("no {words}:\n{text}"))
+        };
+
+        let at = row_of(&app, "· 60 reads");
+        assert!(click_on(&mut app, "· 60 reads").is_empty());
+        assert_eq!(row_of(&app, "· 60 reads"), at, "it stays");
+        assert_eq!(row_of(&app, "read     src/100.rs"), at + 1);
+        assert!(!screen(&app, 120, 32).contains("cargo test"), "not theirs");
+        assert_ne!(app.place, Place::Newest, "there's more below");
+        assert_eq!(app.display(), kept, "a click changes no setting");
+
+        click_on(&mut app, "· 60 reads");
+        assert_eq!(row_of(&app, "· 60 reads"), at);
+        assert!(!screen(&app, 120, 32).contains("src/100.rs"));
+        assert_eq!(app.place, Place::Newest, "it follows what comes again");
     }
 
     #[test]

@@ -1,6 +1,6 @@
 //! The keys of the completion list (spec §6.4, §17.3, mockup `Palette`):
-//! while what you type in a chat can be completed, the list shows above
-//! the composer, narrowed as you type. ↑/↓ pick an item and tab fills it
+//! while what you type in the composer can be completed, the list shows
+//! above it, narrowed as you type. ↑/↓ pick an item and tab fills it
 //! in. Enter runs a `/` command, accepts an `@`, and runs a `!` line as
 //! typed unless you picked something; esc closes the list. What the list
 //! holds is `completion`'s.
@@ -107,13 +107,18 @@ impl App {
             .collect();
         self.composer.take();
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
-        command.run(self, &args)
+        let mut effects = self.go_to_the_chat();
+        effects.extend(command.run(self, &args));
+        effects
     }
 
     /// Run the command in the composer as you typed it, which empties it.
     fn run_typed(&mut self) -> Vec<Effect> {
         let typed = self.composer.take();
-        commands::run(self, typed.trim_start().trim_start_matches('/'))
+        let mut effects = self.go_to_the_chat();
+        let command = typed.trim_start().trim_start_matches('/');
+        effects.extend(commands::run(self, command));
+        effects
     }
 
     /// Whether the command being written can't run with the words typed
@@ -190,7 +195,7 @@ mod tests {
     fn arrows_pick_and_enter_runs_the_picked_command() {
         let mut app = with_bots();
         type_text(&mut app, "/");
-        for _ in 0..7 {
+        for _ in 0..4 {
             press(&mut app, KeyCode::Down);
         }
         press(&mut app, KeyCode::Up);
@@ -231,7 +236,7 @@ mod tests {
             (Screen::Chat, Focus::Typing),
             "/ opens the palette from any screen"
         );
-        for _ in 0..7 {
+        for _ in 0..4 {
             press(&mut app, KeyCode::Down);
         }
         type_text(&mut app, "r");

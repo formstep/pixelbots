@@ -91,7 +91,7 @@ impl App {
         match setting {
             Setting::Colors => !self.settings.no_color,
             Setting::Sidebar => self.panes.width >= SIDEBAR_FROM,
-            Setting::Details(_) | Setting::Mouse => true,
+            Setting::Details(_) | Setting::Mouse | Setting::Prompt => true,
         }
     }
 
@@ -368,7 +368,7 @@ pub(crate) mod tests {
             width: 60,
             height: 20,
         });
-        assert_eq!(app.settings_line(), Line::Mac(Setting::Mouse), "the last");
+        assert_eq!(app.settings_line(), Line::Mac(Setting::Prompt), "the last");
         app.update(Msg::Resized {
             width: 80,
             height: 24,

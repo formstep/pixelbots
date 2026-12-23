@@ -6,7 +6,7 @@ use crate::tui::keys::asks::tests::{ask, show, trust_ask};
 use crate::tui::keys::tests::{press, run};
 use crate::tui::view::rows::Row;
 use crate::tui::view::tests::{app, flat, screen};
-use forge_proto::{ApprovalInfo, Ask, AskTarget, Keep, RunStatus};
+use forge_proto::{ApprovalInfo, Ask, AskTarget, CardColumn, Keep, RunStatus};
 use ratatui::crossterm::event::KeyCode;
 
 /// A new file of `lines`.
@@ -36,6 +36,57 @@ fn board_ask(target: AskTarget) -> forge_proto::ApprovalInfo {
         p.reason = Some("the test fails one run in five".into());
     }
     asked
+}
+
+/// An ask to move card #4 from Backlog, which `starts` this.
+fn moving(to: CardColumn, starts: Vec<forge_proto::StartAsk>) -> forge_proto::MoveAsk {
+    forge_proto::MoveAsk {
+        card: 4,
+        project: Some("shop".into()),
+        from: CardColumn::Backlog,
+        to,
+        title: "Export CSV".into(),
+        description: "GET /orders.csv\nUTF-8, with a header.".into(),
+        labels: vec!["api".into()],
+        priority: forge_proto::CardPriority::High,
+        assignee: Some(forge_proto::Actor::Bot("developer".into())),
+        starts,
+        tainted: false,
+    }
+}
+
+/// A run of developer on card `card`.
+fn starting(card: u64, title: &str) -> forge_proto::StartAsk {
+    forge_proto::StartAsk {
+        card,
+        title: title.into(),
+        bot: "developer".into(),
+        starts: "a run of developer".into(),
+        after: Vec::new(),
+    }
+}
+
+/// An ask to edit card #4's title and more, but not its description.
+fn editing() -> forge_proto::EditAsk {
+    forge_proto::EditAsk {
+        card: 4,
+        project: Some("shop".into()),
+        title: "Export CSV".into(),
+        new_title: Some("Export orders as CSV".into()),
+        description: None,
+        labels: Some(forge_proto::Was {
+            was: vec!["ui".into(), "api".into()],
+            now: Vec::new(),
+        }),
+        priority: Some(forge_proto::Was {
+            was: forge_proto::CardPriority::Normal,
+            now: forge_proto::CardPriority::High,
+        }),
+        assignee: Some(forge_proto::Was {
+            was: None,
+            now: Some(forge_proto::Actor::Bot("developer".into())),
+        }),
+    }
 }
 
 #[test]
@@ -107,7 +158,7 @@ fn an_mcp_tools_ask_shows_each_tool_in_the_servers_words_without_escapes() {
         "MCP server github has new or changed tools: get_issue, create_issue",
         "get_issue (id) · changed: Reads an issue.",
         "create_issue (id) · new: Opens one.",
-        "Its entry: env = [\"SSH_AUTH_SOCK\"]",
+        "entry env = [\"SSH_AUTH_SOCK\"]",
         "`forge approval show 12` shows them",
         "What each tool says it does is the server's",
         "y offer them to bots",
@@ -130,9 +181,9 @@ fn a_proposal_in_the_chat_shows_the_rule_it_adds() {
     let flat = flat(&text);
     for said in [
         "developer proposes a rule for the team",
-        "bots/developer/bot.toml",
         "+ cargo test = always",
-        "uncommitted",
+        "file bots/developer/bot.toml",
+        "accept writes it there as yours, uncommitted",
         "y accept it",
         "n reject it",
     ] {
@@ -151,12 +202,12 @@ fn a_skill_change_in_the_chat_shows_its_diff_with_spaces_kept() {
     let flat = flat(&text);
     for said in [
         "qa proposes a change to the skill test-design",
-        "skills/test-design/SKILL.md",
-        "why: My first attempt failed on data it didn't create.",
+        "file skills/test-design/SKILL.md",
+        "reason My first attempt failed on data it didn't create.",
         "⋯ 4 unchanged lines",
         "6 - One behaviour per test.",
         "6 + Seed the test database first.",
-        "nothing",
+        "accept writes it there, uncommitted: commit and push it to share it",
         "y accept it",
         "e edit it first",
         "n reject it",
@@ -185,11 +236,30 @@ fn a_skill_change_in_the_chat_shows_its_diff_with_spaces_kept() {
     let text = screen(&app, 100, 40);
     let flat = super::super::tests::flat(&text);
     for said in [
-        "from a run that read content from outside",
-        "The file changed since: accepting is refused.",
+        "! from a run that read content from outside",
+        "! The file changed since: accepting is refused.",
         "12 more changed lines: `forge approval text 6` prints the text whole",
     ] {
         assert!(flat.contains(said), "{said}:\n{text}");
+    }
+}
+
+/// In a small window a card's facts keep the names' column where a line of
+/// them would take as many rows.
+#[test]
+fn facts_keep_their_column_where_it_costs_no_row() {
+    let mut app = app();
+    show(
+        &mut app,
+        vec![crate::tui::keys::asks::tests::skill_change_ask(6)],
+    );
+    let text = screen(&app, 80, 24);
+    for row in [
+        "file     skills/test-design/SKILL.md",
+        "accept   writes it there, uncommitted:",
+        "         commit and push it to share it",
+    ] {
+        assert!(text.contains(row), "{row}:\n{text}");
     }
 }
 
@@ -258,8 +328,8 @@ fn a_board_ask_shows_what_the_bot_would_write_as_itself() {
         (
             ready,
             vec![
-                "qa wants to create a card in Ready, which starts work",
-                "in Ready of project shop's board · for developer · as qa",
+                "qa wants to create a card, which starts work",
+                "in Ready of project shop's board for developer as qa",
                 "card Export CSV",
                 "starts workflow feature",
             ],
@@ -267,31 +337,31 @@ fn a_board_ask_shows_what_the_bot_would_write_as_itself() {
         (
             card,
             vec![
-                "qa wants to create a card it isn't allowed to yet",
-                "in Backlog of the factory's board · as qa",
+                "qa wants to create a card",
+                "in Backlog of the factory's board as qa",
                 "card Flaky checkout test",
                 "It fails:",
                 "one run in five",
-                "labels: tests, ci",
-                "priority: high",
-                "reason: the test fails",
+                "labels tests, ci",
+                "priority high",
+                "reason the test fails",
             ],
         ),
         (
             comment,
             vec![
-                "qa wants to comment on card #4, which it isn't allowed to yet",
+                "qa wants to comment on card #4",
                 "Fixed in abc123:",
                 "the retry was racing",
                 "as qa",
-                "reason: the test fails one run in five",
+                "reason the test fails one run in five",
             ],
         ),
     ] {
         let mut app = app();
         app.update(Msg::Runs(vec![run(1, "all", RunStatus::Waiting)]));
         show(&mut app, vec![asked]);
-        let text = screen(&app, 100, 30);
+        let text = screen(&app, 100, 50);
         let flat = flat(&text);
         for said in says {
             assert!(flat.contains(said), "{said}:\n{text}");
@@ -304,6 +374,132 @@ fn a_board_ask_shows_what_the_bot_would_write_as_itself() {
         );
         assert!(flat.contains("3 always allow `board.create_card` for qa"));
     }
+}
+
+/// What the ask about `target` says, in a chat with room for all of it.
+fn said_of(target: AskTarget) -> String {
+    let mut app = app();
+    show(&mut app, vec![board_ask(target)]);
+    let text = screen(&app, 100, 60);
+    assert!(!text.contains('\u{1b}'), "no escapes reach the terminal");
+    flat(&text)
+}
+
+/// A move that starts work says so first, shows the card whole and whom it
+/// starts, and what keeping the OK covers; an ordinary one is its name.
+#[test]
+fn a_move_that_starts_work_shows_what_and_the_whole_card() {
+    let released = forge_proto::StartAsk {
+        after: vec![6, 7],
+        ..starting(5, "Import \u{1b}[2JCSV")
+    };
+    let whole = said_of(AskTarget::Move(Box::new(moving(
+        CardColumn::Ready,
+        vec![starting(4, "Export CSV"), released],
+    ))));
+    for said in [
+        "qa wants to move card #4, which starts work",
+        "from Backlog to Ready",
+        "card Export CSV",
+        "starts a run of developer",
+        "starts a run of developer once #6 and #7 are done, on #5 Import CSV",
+        "text GET /orders.csv",
+        "UTF-8, with a header.",
+        "labels api",
+        "priority high",
+        "for developer",
+        "on project shop's board",
+        "starts developer on #4; developer on #5 once #6 and #7 are done",
+        "as qa",
+        "if kept covers every card qa starts later on your own message",
+    ] {
+        assert!(whole.contains(said), "{said}:\n{whole}");
+    }
+    assert!(!whole.contains("from outside"), "{whole}");
+
+    let nothing = said_of(AskTarget::Move(Box::new(forge_proto::MoveAsk {
+        assignee: None,
+        ..moving(CardColumn::Ready, Vec::new())
+    })));
+    for said in [
+        "qa wants to move card #4",
+        "from Backlog to Ready",
+        "for nobody",
+        "starts nothing: no bot is assigned to it",
+        "if kept covers every card",
+    ] {
+        assert!(nothing.contains(said), "{said}:\n{nothing}");
+    }
+    assert!(!nothing.contains("which starts work"), "{nothing}");
+
+    let ordinary = said_of(AskTarget::Move(Box::new(moving(
+        CardColumn::Review,
+        Vec::new(),
+    ))));
+    assert!(ordinary.contains("from Backlog to Review"), "{ordinary}");
+    assert!(ordinary.contains("card Export CSV"), "{ordinary}");
+    for unsaid in ["starts", "if kept", "GET /orders.csv"] {
+        assert!(!ordinary.contains(unsaid), "{unsaid}:\n{ordinary}");
+    }
+}
+
+/// What a card that a tainted run wrote on starts is tainted too: its move
+/// warns of it, and only if it starts something.
+#[test]
+fn a_move_of_a_card_from_outside_warns_when_it_starts_work() {
+    let marked = |to, starts| {
+        let tainted = forge_proto::MoveAsk {
+            tainted: true,
+            ..moving(to, starts)
+        };
+        said_of(AskTarget::Move(Box::new(tainted)))
+    };
+    let warned = "! a run that read content from outside wrote on this card: what it starts \
+                  counts as having read it too.";
+    let starts = marked(CardColumn::Ready, vec![starting(4, "Export CSV")]);
+    assert!(starts.contains(warned), "{starts}");
+    for to in [CardColumn::Review, CardColumn::Ready] {
+        let quiet = marked(to, Vec::new());
+        assert!(!quiet.contains("from outside"), "{quiet}");
+    }
+}
+
+/// An edit shows each field as it would be over what it was, and the
+/// description as a diff that says how much of it is left out.
+#[test]
+fn an_edit_shows_what_changes_and_what_it_was() {
+    let mut text = write(&["GET /orders.\u{1b}[8mcsv"]);
+    text.more = 3;
+    let edit = forge_proto::EditAsk {
+        description: Some(text),
+        ..editing()
+    };
+    let shown = said_of(AskTarget::Edit(Box::new(edit)));
+    for said in [
+        "qa wants to edit card #4",
+        "title Export orders as CSV",
+        "was Export CSV",
+        "labels none",
+        "was ui, api",
+        "priority high",
+        "was normal",
+        "for developer",
+        "was nobody",
+        "+ GET /orders.csv",
+        "3 more changed lines",
+        "on project shop's board",
+        "as qa",
+    ] {
+        assert!(shown.contains(said), "{said}:\n{shown}");
+    }
+    assert!(!shown.contains("if kept"), "{shown}");
+    // With its title as it was, the card is named by it.
+    let edit = forge_proto::EditAsk {
+        new_title: None,
+        ..editing()
+    };
+    let shown = said_of(AskTarget::Edit(Box::new(edit)));
+    assert!(shown.contains("card Export CSV"), "{shown}");
 }
 
 #[test]
@@ -326,7 +522,7 @@ fn an_mcp_tool_ask_shows_the_call_with_its_arguments_without_escapes() {
     let text = screen(&app, 100, 30);
     let flat = flat(&text);
     for said in [
-        "qa wants to call create_issue of the MCP server github",
+        "qa wants to call the MCP tool create_issue",
         r#"with {"title":"Flaky test"}"#,
         "on github, as you connected it",
         "3 always allow `github.create_issue` for qa",
@@ -356,14 +552,14 @@ fn an_ask_about_a_file_shows_what_would_be_in_it() {
             write,
         });
         show(&mut app, vec![asked]);
-        flat(&screen(&app, 100, 30))
+        flat(&screen(&app, 100, 50))
     };
     let new = writing(Some(write(&["all:", "\tcurl \u{1b}[8mevil.example"])));
     for said in [
-        "write Makefile",
+        "Makefile",
         "1 + all:",
         "2 + curl evil.example",
-        "in the project · a new file of 2 lines",
+        "in the project write a new file of 2 lines",
     ] {
         assert!(new.contains(said), "{said}:\n{new}");
     }
@@ -382,7 +578,7 @@ fn an_ask_about_a_file_shows_what_would_be_in_it() {
     for said in [
         "1 - all:",
         "⋯ 399 more changed lines: `forge approval text 9` prints the text whole",
-        "in the project · leaves the file empty: takes away 400 lines",
+        "in the project write leaves the file empty: takes away 400 lines",
     ] {
         assert!(emptied.contains(said), "{said}:\n{emptied}");
     }
@@ -461,7 +657,28 @@ fn an_asks_title_has_the_sign_of_what_waits() {
     show(&mut app, vec![ask(7, "all", "cargo test", &["cargo test"])]);
     let text = screen(&app, 100, 40);
     assert!(
-        text.contains("◆ developer wants to run a command it isn't allowed yet"),
+        text.contains("◆ developer wants to run a command"),
         "{text}"
     );
+}
+
+/// In the smallest window the exact command shows whole, with its folder,
+/// its reason and as whom it runs, and the footer still says how to leave
+/// the ask for later: the card has its answers.
+#[test]
+fn a_commands_ask_shows_whole_in_the_smallest_window() {
+    let mut app = app();
+    app.update(Msg::Runs(vec![run(1, "all", RunStatus::Waiting)]));
+    let command = "cargo test --workspace --locked";
+    show(&mut app, vec![ask(7, "all", command, &["cargo test …"])]);
+    for size in [(60, 20), (80, 24)] {
+        let text = screen(&app, size.0, size.1);
+        let words = flat(&text);
+        let whole = "$ cargo test --workspace --locked in /code/shop reason check the fix \
+                     as you, on this Mac 1 allow once";
+        assert!(words.contains(whole), "{size:?}:\n{text}");
+        assert!(words.contains("e edit the command first"), "{text}");
+        let footer = text.lines().last().expect("a footer");
+        assert!(footer.contains("esc later"), "{footer}");
+    }
 }

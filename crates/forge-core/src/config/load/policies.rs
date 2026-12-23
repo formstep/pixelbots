@@ -140,16 +140,14 @@ mcp = [{ server = "github", tools = ["merge_pull_request"], mode = "never" }]
                 })
                 .collect::<Vec<_>>()
         };
-        // create_card, comment, ready_card, propose_brief,
-        // propose_glossary_term, propose_adr: the policy's `never` wins over
-        // everything; what nothing covers is asked about, but a card in
-        // Ready, a brief, a term or a decision with no rule is never made
-        // (ADR 15, ADR 19, ADR 24).
-        assert_eq!(
-            board(&qa),
-            ["allow", "deny", "deny", "deny", "deny", "deny"]
-        );
-        assert_eq!(board(&po), ["ask", "deny", "deny", "deny", "deny", "deny"]);
+        // create_card, comment, ready_card, move_card, edit_card,
+        // propose_brief, propose_glossary_term, propose_adr: the policy's
+        // `never` wins over everything; what nothing covers is asked about,
+        // but with no rule work on a card is never started, nor a brief, a
+        // term or a decision made (ADR 15, ADR 19, ADR 24).
+        let rest = ["deny", "deny", "ask", "ask", "deny", "deny", "deny"];
+        assert_eq!(board(&qa), [&["allow"][..], &rest].concat());
+        assert_eq!(board(&po), [&["ask"][..], &rest].concat());
         let tool = |set: &crate::permissions::RuleSet, tool| {
             set.decide_tool("github", tool).verdict.as_str()
         };

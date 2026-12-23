@@ -21,7 +21,7 @@ use forge_proto::{
     CardEditParams, CardInfo, CardMoveParams, CardParams, CardPriority, CardRun, CardSearchParams,
     CardWorkflowRun, ColumnCounts, CommentInfo, FactoryParams, Set,
 };
-use forge_store::cards::{self, Card, Comment, Edit, NewCard, Scope};
+use forge_store::cards::{self, By, Card, Comment, Edit, NewCard, Scope};
 use forge_store::runs::Run;
 use forge_store::workflow_runs::{self, WorkflowRun};
 use forge_store::{Connection, StoreError, Tx, events, runs};
@@ -132,19 +132,21 @@ fn holds_cards(c: &Connection, project: &str) -> Result<bool, StoreError> {
 pub async fn card(daemon: &Daemon, p: CardParams) -> Result<CardDetail, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
     let n = stored(p.number);
-    let (card, comments, activity) = host
+    let found = host
         .store
         .read(move |c| {
             let Some(card) = info(c, n)? else {
-                return Ok((None, Vec::new(), Vec::new()));
+                return Ok(None);
             };
+            let authors = cards::authors(c, n)?;
             let comments = cards::comments(c, n)?;
-            Ok((Some(card), comments, activity(c, n)?))
+            Ok(Some((card, authors, comments, activity(c, n)?)))
         })
         .await?;
-    let card = card.ok_or_else(|| missing(p.number))?;
+    let (card, authors, comments, activity) = found.ok_or_else(|| missing(p.number))?;
     Ok(CardDetail {
         card,
+        description_by: Some(actor(&authors.description)),
         comments: comments.iter().map(comment_info).collect(),
         activity: activity
             .into_iter()
@@ -229,7 +231,7 @@ pub async fn edit(daemon: &Arc<Daemon>, p: CardEditParams) -> Result<CardInfo, F
     let (n, version) = (stored(p.number), stored(p.version));
     started_by(daemon, &host, move |tx| {
         let before = cards::get(tx.conn(), n)?;
-        Ok((before, cards::edit(tx, n, version, &change, &Who::You)?))
+        Ok((before, cards::edit(tx, n, version, &change, By::You)?))
     })
     .await
 }
@@ -240,7 +242,7 @@ pub async fn move_card(daemon: &Arc<Daemon>, p: CardMoveParams) -> Result<CardIn
     let (n, version, to) = (stored(p.number), stored(p.version), column(p.column));
     started_by(daemon, &host, move |tx| {
         let before = cards::get(tx.conn(), n)?;
-        Ok((before, cards::move_to(tx, n, version, to, &Who::You)?))
+        Ok((before, cards::move_to(tx, n, version, to, By::You)?))
     })
     .await
 }
@@ -417,7 +419,7 @@ fn column(c: CardColumn) -> Column {
     }
 }
 
-fn card_column(c: Column) -> CardColumn {
+pub(super) fn card_column(c: Column) -> CardColumn {
     match c {
         Column::Backlog => CardColumn::Backlog,
         Column::Ready => CardColumn::Ready,
@@ -445,7 +447,7 @@ pub(super) fn card_priority(p: Priority) -> CardPriority {
     }
 }
 
-fn actor(who: &Who) -> Actor {
+pub(super) fn actor(who: &Who) -> Actor {
     match who {
         Who::You => Actor::You,
         Who::Forge => Actor::Forge,

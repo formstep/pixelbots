@@ -5,7 +5,9 @@
 use super::Told;
 use super::shown::{self, code};
 use crate::tools::board::board_name;
-use forge_core::approval::{AskTarget, GrantScope, Keep, PermissionAsk, Resolution};
+use forge_core::approval::{
+    AskTarget, EditAsk, GrantScope, Keep, MoveAsk, PermissionAsk, Resolution, StartAsk,
+};
 use forge_core::command::Shown;
 use forge_core::redact::{MARK, Redactor};
 use forge_core::text::{Lines, marked, start};
@@ -104,7 +106,61 @@ pub fn asking(bot: &str, ask: &PermissionAsk, secrets: &Redactor) -> String {
             "{bot} asks to comment on card #{card}: {}",
             quoted_start(text, secrets)
         ),
+        AskTarget::Move(asked) => format!("{bot} asks to {}", moving(asked, secrets)),
+        AskTarget::Edit(asked) => format!("{bot} asks to {}", editing(asked, secrets)),
     }
+}
+
+/// `move card #4 "Export CSV" from Backlog to Ready on app's board, which
+/// starts a run of developer`.
+fn moving(asked: &MoveAsk, secrets: &Redactor) -> String {
+    let card = &asked.card;
+    let mut said = format!(
+        "move card #{} {} from {} to {} on {}",
+        card.number,
+        quoted(&card.title, secrets),
+        asked.from.name(),
+        asked.to.name(),
+        board_name(card.project.as_deref())
+    );
+    if !asked.starts_work() {
+        return said;
+    }
+    match asked.starts.as_slice() {
+        [] => said.push_str(", which starts nothing: no bot is assigned to it"),
+        starts => {
+            let each = starts.iter().map(|s| starting(s, card.number, secrets));
+            let _ = write!(
+                said,
+                ", which starts {}",
+                each.collect::<Vec<_>>().join(", ")
+            );
+        }
+    }
+    said
+}
+
+/// `a run of developer on card #5 "Import CSV" once #4 is done`: the card
+/// only if it isn't the one that's `moved`.
+fn starting(start: &StartAsk, moved: i64, secrets: &Redactor) -> String {
+    let mut said = secrets.redact(&start.starts).into_owned();
+    if start.card != moved {
+        let title = quoted(&start.title, secrets);
+        let _ = write!(said, " on card #{} {title}", start.card);
+    }
+    said.push_str(&start.once());
+    said
+}
+
+/// `change the title and labels of card #4 "Export CSV"`.
+fn editing(asked: &EditAsk, secrets: &Redactor) -> String {
+    format!(
+        "change the {} of card #{} {} on {}",
+        asked.fields().join(", "),
+        asked.number,
+        quoted(&asked.title, secrets),
+        board_name(asked.project.as_deref())
+    )
 }
 
 /// The notice posted where the run asks: what it asks (its [`asking`]
@@ -164,6 +220,10 @@ pub fn answered(
             format!("the card {}{ready}", quoted(title, secrets))
         }
         (None, AskTarget::Comment { card, .. }) => format!("the comment on card #{card}"),
+        (None, AskTarget::Move(asked)) => {
+            format!("moving card #{} to {}", asked.card.number, asked.to.name())
+        }
+        (None, AskTarget::Edit(asked)) => format!("the change to card #{}", asked.number),
         (None, AskTarget::Tool { server, tool, .. }) => name(&format!("{server}.{tool}")),
     };
     let rules = rules(&resolution.rules, secrets);
@@ -183,6 +243,8 @@ pub fn answered(
 mod tests {
     use super::super::TAINTED;
     use super::*;
+    use forge_core::approval::{CardAsked, Was};
+    use forge_core::board::{Column, Priority};
     use forge_core::run::FileOp;
     use forge_core::secret::SecretName;
 
@@ -250,6 +312,90 @@ mod tests {
             answered("qa", &comment, &deny, &none()),
             "You denied the comment on card #7; qa is told nothing ran."
         );
+    }
+
+    /// A move says what it starts, and an edit what it changes; neither
+    /// says a card's texts beyond its title, nor a secret in that.
+    #[test]
+    fn a_change_to_a_card_says_what_it_does_and_starts() {
+        let start = |card, title: &str, after: &[i64]| StartAsk {
+            card,
+            title: title.into(),
+            bot: forge_core::Slug::new("developer").expect("an id"),
+            starts: "a run of developer".into(),
+            after: after.to_vec(),
+        };
+        let moved = |to, starts| MoveAsk {
+            card: CardAsked {
+                number: 4,
+                version: 9,
+                project: Some("app".into()),
+                title: "Export s3cret-word".into(),
+                description: "GET /orders.csv".into(),
+                labels: Vec::new(),
+                priority: Priority::Normal,
+                assignee: None,
+                tainted: false,
+            },
+            from: Column::InProgress,
+            to,
+            starts,
+        };
+        let secrets = Redactor::default().and_found(["s3cret-word".to_string()]);
+        let ask = |target| PermissionAsk { target, ..ask() };
+        let says = |target| asking("lead", &ask(target), &secrets);
+        let head = format!("lead asks to move card #4 \"Export {MARK}\" from In progress to");
+        for (to, starts, said) in [
+            (Column::Done, Vec::new(), "Done on project `app`'s board"),
+            (
+                Column::Ready,
+                Vec::new(),
+                "Ready on project `app`'s board, which starts nothing: no bot is assigned to it",
+            ),
+            (
+                Column::Done,
+                vec![start(4, "Export", &[]), start(5, "Import", &[4, 6])],
+                "Done on project `app`'s board, which starts a run of developer, a run of \
+                 developer on card #5 \"Import\" once #4 and #6 are done",
+            ),
+        ] {
+            assert_eq!(
+                says(AskTarget::Move(Box::new(moved(to, starts)))),
+                format!("{head} {said}")
+            );
+        }
+        let edited = AskTarget::Edit(Box::new(EditAsk {
+            number: 4,
+            version: 9,
+            project: None,
+            title: "Export s3cret-word".into(),
+            new_title: Some("Export orders".into()),
+            description: None,
+            labels: Some(Was {
+                was: Vec::new(),
+                now: vec!["api".into()],
+            }),
+            priority: None,
+            assignee: None,
+        }));
+        assert_eq!(
+            says(edited.clone()),
+            format!(
+                "lead asks to change the title, labels of card #4 \"Export {MARK}\" on the \
+                 factory's board"
+            )
+        );
+        let once = Resolution {
+            answer: GrantScope::Once,
+            command: None,
+            rules: Vec::new(),
+        };
+        let answered = |target| answered("lead", &ask(target), &once, &secrets);
+        assert_eq!(
+            answered(AskTarget::Move(Box::new(moved(Column::Done, Vec::new())))),
+            "You allowed moving card #4 to Done once."
+        );
+        assert_eq!(answered(edited), "You allowed the change to card #4 once.");
     }
 
     /// A line a secret has come to run across offers no rule to keep, nor

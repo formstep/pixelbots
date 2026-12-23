@@ -12,6 +12,7 @@ use super::panes::{SIDEBAR_MAX, SIDEBAR_MIN};
 use super::selection::Click;
 use super::spots::{Listed, Target};
 use super::view;
+use super::wheel::Turn;
 use ratatui::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::{Position, Rect};
 
@@ -57,8 +58,15 @@ impl App {
             Target::Form(line) => self.click_form(line),
             _ if mode == KeyMode::Form => {}
             Target::Link(card) => return self.open_card(card),
+            Target::Run(run) => return self.go_to_run(run),
+            Target::Board(project) => return self.go_to_board(&project),
+            Target::Steps(run) => self.open_steps(run),
             Target::Newest => self.show_newest(),
+            Target::More(notches) => return self.wheel(Turn { at, notches }),
+            Target::Offer(insert) => self.completing.picked = Some(insert),
             Target::Edge | Target::Covered => {}
+            // An open card is over the board you clicked.
+            Target::Screen(Screen::Board) if self.screen == Screen::Board && self.close_card() => {}
             Target::Screen(Screen::Chat) => return self.show(Screen::Chat, Focus::Typing),
             Target::Screen(screen) => return self.show(screen, Focus::Navigating),
             Target::Waiting => return self.open_waiting(),
@@ -67,7 +75,10 @@ impl App {
                 // An ask or a form over it has the keys.
                 if matches!(
                     mode,
-                    KeyMode::Typing(_) | KeyMode::Completing(_) | KeyMode::Navigating(_)
+                    KeyMode::Typing(_)
+                        | KeyMode::Completing(_)
+                        | KeyMode::Navigating(_)
+                        | KeyMode::Within(_)
                 ) {
                     self.write_at(at, text, first);
                 }
@@ -118,8 +129,14 @@ impl App {
     /// Write on from where you clicked, in the composer whose text stands
     /// at `text`, from its row `first` on.
     fn write_at(&mut self, at: Position, text: Rect, first: usize) {
-        self.focus = Focus::Typing;
-        let row = first + usize::from(at.y.saturating_sub(text.y));
+        if self.focus != Focus::Typing {
+            // Under a page, it's about what's picked there now.
+            self.write_here();
+            self.focus = Focus::Typing;
+        }
+        // A blank row over your text or under it is the row it's beside.
+        let down = at.y.saturating_sub(text.y);
+        let row = first + usize::from(down.min(text.height.saturating_sub(1)));
         let column = usize::from(at.x.saturating_sub(text.x));
         let width = view::composer_width(self);
         self.composer.go_to(width, row, column);
@@ -243,7 +260,7 @@ pub(crate) mod tests {
         assert!(app.panes.dragging, "a column beside it is near enough");
         app.mouse(at(UP, 31, 10));
 
-        app.screen = Screen::Board;
+        app.show(Screen::Board, Focus::Within);
         let mut app = drawn(app, 120, 40);
         app.mouse(at(DOWN, 30, 10));
         app.mouse(at(DRAG, 40, 10));
@@ -318,6 +335,44 @@ pub(crate) mod tests {
         assert_eq!(app.board.open, Some(card));
     }
 
+    /// What the card under the keys is about is a click away: the cards it
+    /// names, its run, and the board again from an open card.
+    #[test]
+    fn a_click_goes_from_a_card_to_what_it_names_and_back_to_the_board() {
+        let mut app = drawn(crate::tui::keys::board::tests::on_board(), 164, 40);
+        click_target(&mut app, Listed::Card(61));
+        click_on(&mut app, "#63 starts when");
+        assert_eq!(app.board.open, Some(63));
+        for on in ["board  files", "shop ·"] {
+            app.board.open = Some(63);
+            assert!(click_on(&mut app, on).is_empty(), "{on}");
+            assert_eq!(app.board.open, None, "{on}");
+            let at = app.board.current().map(|c| c.number);
+            assert_eq!((at, app.focus), (Some(63), Focus::Within), "{on}");
+        }
+        click_target(&mut app, Listed::Card(61));
+        click_on(&mut app, "#61 Export endpoint GET /orders.csv");
+        assert_eq!(app.board.open, Some(61), "its title under the columns");
+
+        app.update(Msg::Runs(vec![run(152, "all", RunStatus::Running)]));
+        let effects = click_on(&mut app, "● working");
+        assert_eq!((app.screen, app.runs_tab), (Screen::Runs, RunsTab::Runs));
+        let loads = [Request::LoadRuns, Request::LoadRun(152)].map(Effect::Request);
+        assert_eq!(effects, loads);
+    }
+
+    #[test]
+    fn a_click_on_another_projects_name_shows_its_board() {
+        use crate::tui::board::{BoardMsg, shown_tests::boards};
+        let mut app = crate::tui::keys::board::tests::on_board();
+        app.update(Msg::Board(BoardMsg::Boards(boards())));
+        app.focus = Focus::Navigating;
+        let mut app = drawn(app, 164, 40);
+        assert!(!click_on(&mut app, "web 3").is_empty(), "it loads");
+        assert_eq!(app.board.project(), Some("web"));
+        assert_eq!(app.focus, Focus::Within);
+    }
+
     /// A click selects an ask; only a key answers it, once it has been
     /// there to be read.
     #[test]
@@ -359,22 +414,19 @@ pub(crate) mod tests {
         assert_eq!(app.focus, Focus::Navigating);
     }
 
-    /// A comment or a title half written isn't lost to a stray click.
+    /// A comment half written isn't lost to a stray click.
     #[test]
     fn no_click_leaves_what_you_write_on_the_board() {
-        for (opens, elsewhere) in [('c', "done"), ('a', "#64")] {
-            let mut app = crate::tui::keys::board::tests::on_board();
-            press(&mut app, KeyCode::Char(opens));
-            type_text(&mut app, "Export");
-            let mut app = drawn(app, 164, 40);
-            let written = |app: &App| format!("{:?} {:?}", app.board.prompt, app.dialog);
-            let before = written(&app);
-            assert!(before.contains("Export"), "{before}");
-            click_target(&mut app, Target::Screen(Screen::Chat));
-            click_on(&mut app, elsewhere);
-            assert_eq!(app.screen, Screen::Board, "{opens}");
-            assert_eq!(written(&app), before);
-        }
+        let mut app = crate::tui::keys::board::tests::on_board();
+        press(&mut app, KeyCode::Char('c'));
+        type_text(&mut app, "Export");
+        let mut app = drawn(app, 164, 40);
+        let before = app.board.prompt.clone();
+        assert!(before.as_ref().is_some_and(|p| p.text == "Export"));
+        click_target(&mut app, Target::Screen(Screen::Chat));
+        click_on(&mut app, "done");
+        assert_eq!(app.screen, Screen::Board);
+        assert_eq!(app.board.prompt, before);
     }
 
     /// Dragged over, text is copied once, from the chat alone, and what's

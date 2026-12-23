@@ -320,6 +320,34 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 
 ## Follow-ups found along the way
 
+- **The read-only board's code, from its review** (2026-12-23, `feat/bots-change-you-ask`; a
+  strict maintainability read by a second agent, which found nothing wrong in what it does). Four
+  findings are fixed on the branch: a move's ask lists what it starts without a third state, only
+  `card.show` says who described a card, the store refuses a starting move to a column where
+  nothing starts, and `at_work` is gone. Left, none changing behaviour:
+  - `tools/board.rs` has two models side by side: `Write` and `checked` for create, ready and
+    comment, `Would` and `changes::apply` for move and edit, with arms that can't happen.
+  - "What you were shown has changed" is checked in three places (`changes.rs`, `tools/board.rs`,
+    `runs/agent/gate.rs`) with three wordings; send the ready-card case through `drifted`.
+  - `Against.starter` is optional because `needs_starter` guesses whether it's needed, and nothing
+    checks the two agree.
+  - Which fields define a card's work is listed in both `forge-core` (`approval/cards.rs`) and
+    `forge-store` (`cards.rs`).
+  - The chat draws `↓ newer messages` on the prompt's rule and the prompt asks the chat how wide
+    that is: one of them should own the row.
+  - `keys.rs` has five checks before its mode match, and `tab`'s place is spelled out where
+    `⇧tab`'s is a `KeyMode` method; hints are found by their text.
+  - Whose request a run is (`your_request`, `Requester`, `Cause`) sits among tool specs and card
+    rules: a `request` module in each crate.
+  - `view/ask/permission.rs` matches on the ask's target in five places.
+  - Tests copy setup: `card` and `chain` in three scenario files, a run your message started in
+    two unit-test modules.
+  - Near the 1000-line limit: `view/ask/tests/fit.rs` (997), `keys/mode.rs` (971, of which about
+    125 aren't tests).
+  - An approval stored by a build of this branch from before 1ef1bafe, for a move that starts
+    nothing, no longer reads, and one such row fails the whole list. Only throwaway test
+    factories ran those builds.
+
 - **Forge changing hands** (found 2026-12-22, making it ready for daily use):
   - `/update` in the TUI: its words are on `feat/update-form`, a work in progress; the CLI's
     `forge template update` does it today.
@@ -772,6 +800,33 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 
 ## Needs you
 
+- **Read-only Forge, built for the board** (ADR 38, your words of 2026-12-23; from
+  `feat/bots-change-you-ask`, in your local `main` since the same day by your "Yes. Merge and
+  try."; the points below you haven't answered one by one, so say what to change). You write "move it to
+  ready" under the board, lead asks, you say yes, the card moves and its bot starts: driven in the
+  real TUI with the fake `claude`. Bots have `move_card` and `edit_card`; the prompt is at the foot
+  of every screen and `⇧tab` hides it; the board's `<`/`>`, `a`, `e`, `@`, `/new-card`, `/move` and
+  `/assign` are gone (`c`, `⏎`, `o`, `p`, `v`, `^c` and `/workflow` stay, and `forge card` in a
+  shell does all of it). It changes the code that limits bots: each of its refusals has a test,
+  and five of them, switched off one at a time, each failed one. Yours to decide:
+  - **The starter lead's rules**: `move_card` and `edit_card` always, `ready_card = "ask"`. A
+    factory made before has none of them: each move or edit asks, and a move that starts work is
+    refused, not asked, until lead's `bot.toml` has `ready_card`. forge-dev's own lead has none,
+    and wasn't changed: say whether it gets the starter's line.
+  - **A bot starts work only in a run your own typed message started.** Unasked, a move into
+    Ready, or into Done when that releases a waiting card, is refused. ADR 38's first open point.
+  - **A message that names no bot goes to lead.** ADR 38's fourth open point.
+  - **What a kept answer lets through** (found by the agent that built it, reading its own code;
+    not driven): with `ready_card` kept as always, a clean run of lead
+    moves a card a tainted run wrote into Ready on your message without asking; while it asks,
+    the ask warns. Lead moves a card to Done unasked when nothing waits for it. A tainted run's
+    change of labels, priority or assignee doesn't taint the card (title and description do).
+  - **The spec's words** (§9.3, §10.1, §17) are proposals in their own commits, and ADR 38's text
+    waits for your yes.
+  - **Small ones**: Waiting and a bot's Memory have no prompt; in the chat the prompt runs under
+    the sidebar; a message from a page still ends in a line like `from board · #61`, which the
+    prompt no longer shows; padding is one blank row over and under the text from 38 rows up.
+
 - **Forge is ready, for your daily use** (your goal of 2026-12-22). The judge you asked for, a Fable
   agent, measured it against "0.x, ready for Onur's daily use": built from source, forged as your
   login item, bots in the real Claude Code. **Its last word, the same day: ready**, at 3abee87.
@@ -1074,7 +1129,8 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   right; nothing to change". The spec has its words: developer's, with designer's `⏎` for `space`
   (§4, §14.4 and §17.2).
 
-- **The board's `a`, `e` and `@` in a box, sketched by designer on card #80** (say yes or reword;
+- **The board's `a`, `e` and `@` in a box, sketched by designer on card #80** (overtaken on
+  `feat/bots-change-you-ask`, where those keys and their forms are gone, ADR 38; say yes or reword;
   built in 1e6512e and f1dbabc, and nothing in them starts work the prompts didn't start before):
   - §17.2, board: "`@` assigns it" → "`a` adds a card, `e` edits one and `@` assigns it, each in a
     form over the page whose last line says what `⏎` does, and whether that starts work."
@@ -1858,7 +1914,8 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   start qa (approval 40, denied). *Recommended:* yes: code never mentions anyone, and bold
   doesn't hide a mention.
 
-- **What the spec says of `/new-card`, `/move` and `/assign`** (§6.4; say yes or reword): the
+- **What the spec says of `/new-card`, `/move` and `/assign`** (§6.4; overtaken on
+  `feat/bots-change-you-ask`, where the three commands are gone, ADR 38; say yes or reword): the
   developer on card #27 wrote it into the spec, which bots don't edit, so its commit came onto
   `draft/m6` without it (066d69b). Its sentence, after "the bots in or out of the channel
   (`/add-bot`, `/remove-bot`, `/new-channel`),": "the board's cards, the columns and who a card

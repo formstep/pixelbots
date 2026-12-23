@@ -868,11 +868,11 @@ mod tests {
         assert_eq!(told(&none), Ok(None));
         assert_eq!(told(&json!({ "told": null })), Ok(None));
         let whole = json!({ "told": { "automation": "heal", "what": "card #3 was made",
-            "given": null, "sources": ["card #3, made after reading untrusted content"] } });
+            "given": null, "sources": ["card #3, written after reading untrusted content"] } });
         let read = told(&whole).expect("read").expect("told");
         assert_eq!(
             read.sources,
-            ["card #3, made after reading untrusted content"]
+            ["card #3, written after reading untrusted content"]
         );
         for bad in [
             json!({ "told": { "automation": "heal", "what": "card #3 was made" } }),
