@@ -237,11 +237,46 @@ fn the_pane_grows_for_a_long_reason_and_leaves_the_rule_its_row() {
         assert_eq!(shown.len(), 8, "one above, the line and six rows");
         assert_eq!(own(&shown, n), Some((1, 6)), "{n}");
     }
-    let mut app = fifteen((60, 20), 8);
-    failed(&mut app, off(8), &long(40));
-    let shown = pane(&app);
-    assert_eq!(shown.len(), 13, "all but the rule's row");
-    assert_eq!(own(&shown, 8), Some((0, 12)), "its line first");
+}
+
+/// It says that it's cut, on a row lit like the ones above it; one that
+/// just fits is whole.
+#[test]
+fn a_reason_taller_than_the_pane_ends_in_an_ellipsis() {
+    for n in [1, 8, 15] {
+        let mut app = fifteen((60, 20), n);
+        failed(&mut app, off(n), &long(40));
+        for theme in [Theme::color(), Theme::plain()] {
+            let (drawn, first, shown) = rows(&app, &theme);
+            assert_eq!(shown.len(), 13, "all but the rule's row");
+            assert_eq!(own(&shown, n), Some((0, 12)), "its line first");
+            assert!(shown[11].ends_with("part-11-of-a-longer-reason"), "{n}");
+            assert_eq!(shown[12].trim(), "…", "{n}");
+            assert!((first..first + 13).all(|y| lit(&drawn, &theme, y)), "{n}");
+            let fg = theme.muted.fg.unwrap_or_default();
+            assert_eq!(drawn[(FROM, first + 12)].fg, fg, "{n}");
+        }
+        app.focus = Focus::Navigating;
+        click_on(&mut app, "   …");
+        assert!(app.focus == Focus::Within, "the list has the keys");
+
+        failed(&mut app, off(n), &long(12));
+        let shown = pane(&app);
+        assert!(shown[12].ends_with("part-12-of-a-longer-reason"), "{n}");
+    }
+}
+
+/// With a single row for the list, the line picked is worth more than
+/// that its result is cut.
+#[test]
+fn a_pane_of_one_row_shows_the_picked_line() {
+    let mut app = fifteen((60, 20), 15);
+    failed(&mut app, off(15), &long(3));
+    app.update(Msg::Resized {
+        width: 60,
+        height: 8,
+    });
+    assert_eq!(own(&pane(&app), 15), Some((0, 0)), "{:?}", pane(&app));
 }
 
 /// What's about all of them is in view, and the picked line too.
@@ -433,6 +468,16 @@ fn a_result_about_one_that_is_gone_stands_above_the_list() {
     app.automations.list = None;
     let shown = pane(&app);
     assert_eq!(shown, ["   × no such automation"], "nothing listed yet");
+}
+
+/// What forged says can hold a file's or a program's words.
+#[test]
+fn no_control_codes_are_drawn_with_what_forged_said() {
+    let mut app = fifteen((80, 24), 15);
+    did(&mut app, off(15), "it's \u{1b}[31moff");
+    assert_eq!(result(&app, 15).as_deref(), Some("it's off"));
+    failed(&mut app, off(15), "\u{1b}[2Jforge: no");
+    assert_eq!(result(&app, 15).as_deref(), Some("× forge: no"));
 }
 
 #[test]
