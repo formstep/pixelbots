@@ -5,7 +5,7 @@
 //! and waits for the next address ([`Reader::next`]). Whoever wants a page
 //! read ([`Reader::read`]) waits for a turn, as Chrome reads one page at a
 //! time and leaves a site some seconds between two. Chrome itself keeps the
-//! extension to your sites; the look here refuses the others before anything
+//! extension's tab to your sites; the look here refuses the others before anything
 //! opens. Who may read, and what of it a bot sees, isn't decided here.
 
 pub mod host;
@@ -20,7 +20,7 @@ use tokio::time::{Instant, sleep_until, timeout};
 /// How long the extension waits for an address before it's told there's
 /// none and asks again.
 const POLL: Duration = Duration::from_secs(25);
-/// How long Chrome may take over a page.
+/// How long Chrome may take over a page once it has it.
 const READ: Duration = Duration::from_secs(60);
 /// How long the extension may take to ask again.
 const AGAIN: Duration = Duration::from_secs(5);
@@ -140,7 +140,9 @@ struct Chrome {
 struct Waiting {
     id: u64,
     url: String,
-    given: bool,
+    site: String,
+    /// Told as the extension takes it; gone once it has.
+    taken: Option<oneshot::Sender<()>>,
     reply: oneshot::Sender<Result<Page, String>>,
 }
 
@@ -194,6 +196,8 @@ impl State {
             Some(429) => TURNED_AWAY,
             Some(403) => visits.refused + 1,
             Some(_) => 0,
+            // It's opened again only once its rest is over.
+            None if visits.refused >= TURNED_AWAY => 0,
             None => visits.refused,
         };
         let turned_away = matches!(status, Some(403 | 429)) && visits.refused >= TURNED_AWAY;
@@ -275,15 +279,19 @@ impl Reader {
         let Some(chrome) = chrome.as_mut().filter(|chrome| chrome.asked == asked) else {
             return Answer::AskedAnew;
         };
-        let Some(page) = page.as_mut().filter(|page| !page.given) else {
+        let Some(page) = page.as_mut() else {
             return Answer::NoneYet;
         };
-        page.given = true;
-        chrome.until = Instant::now() + READ + AGAIN;
-        Answer::Page(ToRead {
-            id: page.id,
-            url: page.url.clone(),
-        })
+        let Some(taken) = page.taken.take() else {
+            return Answer::NoneYet;
+        };
+        // Whoever asked for it may have stopped waiting.
+        let _gone = taken.send(());
+        let now = Instant::now();
+        chrome.until = now + READ + AGAIN;
+        let (id, url, site) = (page.id, page.url.clone(), page.site.clone());
+        state.visit(&site, None, now);
+        Answer::Page(ToRead { id, url })
     }
 
     /// Read a page in your Chrome, when it's its turn. Dropped, it gives its
@@ -295,8 +303,13 @@ impl Reader {
         // You may have taken the site away meanwhile.
         let (site, _) = self.state().allowed(url, Instant::now())?;
         let said = {
+            let (taken, opens) = oneshot::channel();
             let (reply, said) = oneshot::channel();
-            let _waiting = self.wait_for(url, &site, reply);
+            let _waiting = self.wait_for(url, &site, taken, reply);
+            // Chrome may still read a page whose run was stopped.
+            if !matches!(timeout(READ + AGAIN, opens).await, Ok(Ok(()))) {
+                return Err(ReadError::NotThere);
+            }
             timeout(READ, said).await
         };
         let page = match said {
@@ -321,15 +334,16 @@ impl Reader {
         &self,
         url: &PageUrl,
         site: &str,
+        taken: oneshot::Sender<()>,
         reply: oneshot::Sender<Result<Page, String>>,
     ) -> StopsWaiting<'_> {
         let mut state = self.state();
-        state.visit(site, None, Instant::now());
         state.pages += 1;
         state.page = Some(Waiting {
             id: state.pages,
             url: url.to_string(),
-            given: false,
+            site: site.to_string(),
+            taken: Some(taken),
             reply,
         });
         drop(state);

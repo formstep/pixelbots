@@ -39,12 +39,7 @@ pub async fn next(daemon: &Daemon, p: ReaderNextParams) -> Result<ReaderNext, Fa
 }
 
 pub async fn read(daemon: &Daemon, p: ReaderReadParams) -> Result<ReaderPage, Failure> {
-    let url = PageUrl::parse(&p.url).map_err(|e| Failure::invalid(e.to_string()))?;
-    if !url.is_https() {
-        return Err(Failure::invalid(format!(
-            "`{url}` isn't an `https` address, and Forge Reader opens no other"
-        )));
-    }
+    let url = PageUrl::parse_https(&p.url).map_err(|e| Failure::invalid(e.to_string()))?;
     let page = daemon.reader.read(&url).await;
     let page = page.map_err(|e| Failure::conflict(e.to_string()))?;
     Ok(ReaderPage {

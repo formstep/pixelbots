@@ -122,8 +122,10 @@ async fn a_page_that_sends_chrome_to_another_site_isnt_told() {
 #[tokio::test(start_paused = true)]
 async fn a_site_that_turns_chrome_away_is_left_alone_for_a_while() {
     let reader = Arc::new(Reader::default());
-    let given = extension(&reader, |url| {
-        Ok(page(url, if url.contains("much") { 429 } else { 403 }))
+    let given = extension(&reader, |url| match url.rsplit('/').next() {
+        Some("gone") => Err("the tab was closed".into()),
+        Some("much") => Ok(page(url, 429)),
+        _ => Ok(page(url, 403)),
     });
     connected(&reader).await;
     let rests = |left: Duration| {
@@ -140,6 +142,10 @@ async fn a_site_that_turns_chrome_away_is_left_alone_for_a_while() {
     assert_eq!(given.lock().unwrap().len(), 2, "it isn't asked again");
     tokio::time::advance(REST).await;
     connected(&reader).await;
+    // Its rest is over: a page that then fails isn't a third refusal.
+    let gone = url("https://example.com/gone");
+    reader.read(&gone).await.unwrap_err();
+    reader.read(&gone).await.unwrap_err();
     // A 429 is, at once.
     reader.read(&url("https://example.com/much")).await.unwrap();
     assert_eq!(reader.read(&private).await, rests(REST));
@@ -225,6 +231,57 @@ async fn what_chrome_couldnt_read_says_why_and_no_answer_ends_the_wait() {
         reader.read(&a).await,
         Err(ReadError::Failed("the tab was closed".into()))
     );
+}
+
+/// Chrome reads a stopped run's page to its end first: that's not time the
+/// next run's page took.
+#[tokio::test(start_paused = true)]
+async fn a_page_whose_run_was_stopped_takes_no_time_from_the_next() {
+    const LONG: Duration = Duration::from_secs(40);
+    let reader = Arc::new(Reader::default());
+    let (a, b) = (url("https://example.com/a"), url("https://example.com/b"));
+    let chrome = async {
+        let given = reader.next(asking("bots", None)).await.unwrap().unwrap();
+        tokio::time::sleep(LONG).await;
+        let late = Some((given.id, Err("too late".into())));
+        let given = reader.next(asking("bots", late)).await.unwrap().unwrap();
+        tokio::time::sleep(LONG).await;
+        let done = Some((given.id, Ok(page(&given.url, 200))));
+        reader.next(asking("bots", done)).await
+    };
+    let runs = async {
+        let stopped = timeout(Duration::from_secs(1), reader.read(&a)).await;
+        stopped.expect_err("it was stopped");
+        reader.read(&b).await
+    };
+    let (_, read) = tokio::join!(chrome, runs);
+    assert_eq!(read, Ok(page("https://example.com/b", 200)));
+
+    // One that never comes back wasn't given the next page.
+    let (_, stopped) = tokio::join!(
+        reader.next(asking("bots", None)),
+        timeout(PACE * 2, reader.read(&a))
+    );
+    stopped.expect_err("it was stopped");
+    let left = reader.read(&b).await.unwrap_err();
+    assert_eq!(left, ReadError::NotThere);
+}
+
+/// Whatever Chrome may have opened marks the run that asked for it.
+#[test]
+fn a_page_counts_as_opened_unless_chrome_never_had_it() {
+    let site = || SITE.to_string();
+    let left = REST;
+    for (why, opened) in [
+        (ReadError::NotThere, false),
+        (ReadError::NotAllowed(site()), false),
+        (ReadError::Resting { site: site(), left }, false),
+        (ReadError::SentOn(site()), true),
+        (ReadError::Failed("why".into()), true),
+        (ReadError::NoAnswer, true),
+    ] {
+        assert_eq!(why.opened(), opened, "{why}");
+    }
 }
 
 /// A run you stop gives its turn back, and the pause still holds.

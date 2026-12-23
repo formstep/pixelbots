@@ -32,9 +32,11 @@ Other ways weighed:
   one kind of message each way: "this is what the last page said, which is next?" and an address.
   The extension can call nothing else in forged, as `forged reader` makes that one call itself.
 - **You keep the list of sites, in Chrome.** The extension starts with none. You add one in its
-  settings, and Chrome asks you to allow it. Chrome itself refuses the extension any other site, so
-  no bot, factory or template can add one. forged refuses such an address too, before anything opens,
-  and a page that ended up on a site you didn't allow.
+  settings, and Chrome asks you to allow it, so no bot, factory or template can add one. The tab a
+  page is read in opens nothing but `https` pages of those sites: a rule in Chrome itself blocks the
+  rest, wherever a page sends it. forged refuses such an address too, before anything opens.
+- **It keeps nothing.** A download that starts while a page is read is cancelled and its file removed,
+  whoever started it: the profile is the bots'.
 - **One Chrome profile at a time.** Install it in a profile of its own, signed in only to what bots may
   read. While one profile is the reader, another is refused.
 - **Bots read with `forge browser read <address>…`**, ruled, asked about, journaled and redacted like
@@ -57,7 +59,10 @@ Other ways weighed:
   from one that does something when it's opened (a sign-out link). The account being one for reading,
   and the short list of sites, are what limits that.
 - There is no Forge proxy in that Chrome: a page there loads whatever it loads for you.
-- An address can carry words a bot chose to the sites on the list. As with `goto`, a run that has read
+- The extension asks for more of Chrome than reading alone needs: `declarativeNetRequest` for that
+  rule, `webRequest` to see what a site answered (it can't change a request), `downloads` to cancel
+  them.
+- An address can carry words a bot chose to the sites on the list, but to no other. As with `goto`, a run that has read
   untrusted content asks first.
 - What needs a key press isn't read: ChatGPT answers only after Return.
 - Spec §11 says bots never use your Chrome profile. The words that change are proposed in

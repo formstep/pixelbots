@@ -179,6 +179,41 @@ async fn a_bot_without_a_rule_for_it_asks_before_anything_is_opened() {
     assert!(!run_detail(&client, 1).await.run.tainted);
 }
 
+/// Chrome may have opened the page of a run that didn't wait for it to the
+/// end, so the run is marked all the same.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_that_stops_waiting_for_a_page_is_marked() {
+    let read = "forge browser read https://example.com/a https://example.org/b";
+    let d = Daemon::start_with([command(read), FakeTurn::text("Too slow.")], |f| {
+        let limit = "\n[budgets]\ntool_timeout = \"1s\"\n";
+        bot_toml(f, "developer", &format!("{READS}{limit}"));
+    })
+    .await;
+    let _project = d.new_project(&[]).await;
+    let (client, mut notes) = d.watcher().await;
+    // It takes a page and says nothing more.
+    let mut wire = Wire::start(d.socket());
+    let here = json!({ "profile": "bots", "sites": ["example.com", "example.org"] });
+    wire.say(&here).expect("it's there");
+    eventually("the extension is there", async || {
+        let status: ReaderStatus = call(&client, method::READER_STATUS, Value::Null).await;
+        status.connected.then_some(())
+    })
+    .await;
+    post(&client, "all", "@developer read them").await;
+    event(&mut notes, "run.completed", "run:1").await;
+    let said = &last_results(&d)[0];
+    assert!(
+        said.ends_with("The rest weren't read: the pages took longer than 1 s."),
+        "{said}"
+    );
+    let run = run_detail(&client, 1).await.run;
+    assert_eq!(
+        run.taint_sources,
+        ["a page from example.com, in the browser"]
+    );
+}
+
 /// What `forge reader read` does, for you and for a factory's own server.
 #[tokio::test(flavor = "multi_thread")]
 async fn you_read_a_page_of_your_sites_and_no_other() {
@@ -246,6 +281,11 @@ async fn the_extension_can_ask_for_its_next_page_and_nothing_else() {
             "{said}"
         );
     }
+    let mut long = Wire::start(d.socket());
+    let length = 4 * 1024 * 1024 + 1_u32;
+    long.to.write_all(&length.to_ne_bytes()).expect("a length");
+    let said = long.hear().expect("it says why");
+    assert_eq!(said["error"], "the page is too long to pass on");
     let other = ask(json!({ "profile": "mine", "sites": ["bank.test"] }));
     assert!(
         other.starts_with("another Chrome profile is the reader"),
