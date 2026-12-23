@@ -286,6 +286,56 @@ fn in_a_small_waiting_its_message_is_cut() {
     assert!(says.iter().all(|cell| cell.fg == accent));
 }
 
+/// The card marks the answer you picked, so `tab pick` leaves its room to
+/// the `esc` that goes back. The key still picks.
+#[test]
+fn in_waiting_a_picked_answer_leaves_out_tab_before_esc() {
+    let mut app = in_waiting(mention(SAYS), SMALL_SIZE);
+    press(&mut app, KeyCode::Tab);
+    let picked = drawn("in Waiting, an answer picked", &app, SMALL_SIZE);
+    assert_holds(
+        &picked,
+        "│     › y  seen\n│       n  dismiss it",
+        "the pick",
+    );
+    let keys = "   ↑/↓ item   ⏎ give it   y seen   n dismiss it   esc back to the chat   ● on";
+    assert_eq!(footer(&app, SMALL_SIZE).trim_end(), keys);
+    press(&mut app, KeyCode::Tab);
+    let next = pane(&app, &Theme::color(), SMALL_SIZE);
+    assert_holds(&next, "│       y  seen\n│     › n  dismiss it", "the next");
+
+    let size = (60, 20);
+    let mut app = in_waiting(mention(SAYS), size);
+    press(&mut app, KeyCode::Tab);
+    let shown = rows(&buffer(&app, &Theme::plain(), size.0, size.1));
+    println!(
+        "\n== in Waiting, an answer picked, 60×20, NO_COLOR\n{}",
+        shown.join("\n")
+    );
+    let keys = "   ↑/↓ item   ⏎ give it   y seen   n dismiss it  ";
+    assert!(footer(&app, size).starts_with(keys));
+    assert!(!footer(&app, size).contains("esc"));
+
+    // Where every key fits, every key is said.
+    let mut app = in_waiting(mention(SAYS), (140, 50));
+    press(&mut app, KeyCode::Tab);
+    let keys = "   ↑/↓ item   tab pick   ⏎ give it   y seen   n dismiss it   o its message   \
+                esc back to the chat  ";
+    assert!(footer(&app, (140, 50)).starts_with(keys));
+}
+
+/// The same for any ask in Waiting, not only a mention.
+#[test]
+fn in_waiting_any_asks_picked_answer_leaves_out_tab_first() {
+    let mut app = in_waiting(mention(SAYS), SMALL_SIZE);
+    app.pick_item(Item::Ask(command_ask().id));
+    settle(&mut app);
+    assert!(footer(&app, SMALL_SIZE).contains("tab pick"));
+    press(&mut app, KeyCode::Tab);
+    let footer = footer(&app, SMALL_SIZE);
+    assert!(footer.starts_with("   ↑/↓ item   ⏎ give it   "), "{footer}");
+}
+
 #[test]
 fn in_a_big_waiting_its_message_is_whole() {
     let app = in_waiting(mention(SAYS), BIG);

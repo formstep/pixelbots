@@ -32,6 +32,9 @@ const SCROLL: &str = "scroll";
 /// What `o` does on a mention: the card says it too.
 const ITS_MESSAGE: &str = "its message";
 const ITS_CARD: &str = "its card";
+/// What `tab` does on an ask in Waiting. Nothing else there names it until
+/// you've picked an answer, which the card then marks.
+const PICK: &str = "pick";
 
 /// When a footer too narrow for all its hints leaves one out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,6 +53,7 @@ pub fn goes(app: &App, (key, does): &Hint) -> Goes {
         // Nothing else in a form names it, as the composer's does.
         ("alt+⏎", _) if matches!(app.dialog, Some(Dialog::Form(_))) => Goes::Next,
         ("tab", NEXT | TOP) | ("o", ITS_MESSAGE | ITS_CARD) => Goes::First,
+        ("tab", PICK) if app.card().is_some_and(|c| app.asks.picked(c.id).is_some()) => Goes::First,
         ("pgup/pgdn", SCROLL) => Goes::Next,
         (key, _) if FIRST_TO_GO.contains(&key) => Goes::First,
         _ => Goes::Last,
@@ -514,7 +518,7 @@ fn waiting(app: &App) -> Vec<Hint> {
         (Some(Item::Starting(_)), _) => keys.extend(fixed(&[("^c", "stop it")])),
         // A command is edited where it was asked, not here.
         (Some(Item::Ask(_)), Some(card)) => {
-            keys.extend(fixed(&[("tab", "pick")]));
+            keys.extend(fixed(&[("tab", PICK)]));
             keys.extend(giving(app, card.id));
             keys.extend(
                 answers(&card.ask)
