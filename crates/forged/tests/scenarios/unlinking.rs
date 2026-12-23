@@ -1,10 +1,14 @@
 //! Unlinking a project (spec §14.4): this Mac forgets where it is, its
 //! board goes from those shown, and its folder, cards and runs stay. Never
 //! while its work goes on, and the default goes last. What bots committed
-//! there is asked about as before: `trust.rs`.
+//! there is asked about as before (`trust.rs`), and its `.env` values stay
+//! hidden.
 
 use crate::automations::project;
-use crate::harness::{Daemon, call, command, event, eventually, next_ask, post, refusal, runs};
+use crate::harness::{
+    Daemon, bot_toml, call, command, event, eventually, git, last_results, next_ask, post, refusal,
+    run_to_end, runs,
+};
 use crate::workflows::{until, workflow};
 use forge::client::Client;
 use forge_llm::FakeTurn;
@@ -227,4 +231,50 @@ instruction = "Build it."
     .await;
     unlink(&client, "app").await;
     assert!(linked(&client).await.is_empty());
+}
+
+/// Text from when a project was linked stays, so its `.env` values are
+/// known as before: no memory may hold one, and what a run in another
+/// checkout of the same repository prints is shown without them.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unlinked_projects_secrets_stay_hidden() {
+    const VALUE: &str = "tok-4f9a2c7e1b";
+    let d = Daemon::start_with([command("cat notes.txt"), FakeTurn::text("done")], |f| {
+        let cat = "[permissions]\ncommands = [{ rule = \"cat …\", mode = \"always\" }]";
+        bot_toml(f, "developer", cat);
+    })
+    .await;
+    let app = project();
+    forge_testkit::write(app.path(), ".env", &format!("API_TOKEN={VALUE}\n"));
+    let elsewhere = tempfile::tempdir().expect("a folder");
+    let web = elsewhere.path().join("web");
+    git(
+        app.path(),
+        &["worktree", "add", "-q", &web.display().to_string()],
+    );
+    forge_testkit::write(&web, "notes.txt", &format!("the token is {VALUE}\n"));
+    let (client, mut notes) = d.watcher().await;
+    link(&client, "app", app.path()).await;
+    link(&client, "web", &web).await;
+    let _: ProjectInfo = call(
+        &client,
+        method::PROJECT_DEFAULT,
+        json!({ "project": "web" }),
+    )
+    .await;
+    unlink(&client, "app").await;
+
+    let memory = json!({ "bot": "developer", "text": format!("The token is {VALUE}") });
+    let (_, why) = refusal(&client, method::MEMORY_CREATE, memory).await;
+    assert!(why.contains("looks like a secret"), "{why}");
+    run_to_end(
+        &client,
+        &mut notes,
+        "@developer read the notes",
+        "completed",
+    )
+    .await;
+    let printed = last_results(&d).join("\n");
+    assert!(printed.contains("the token is [redacted]"), "{printed}");
+    assert!(!d.stored().contains(VALUE));
 }

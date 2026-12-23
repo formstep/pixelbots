@@ -24,7 +24,8 @@ pub struct LocalToml {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_project: Option<Slug>,
     /// Folders that were a project's and are no project's now. Bots may
-    /// have committed there, so `trust` still counts them.
+    /// have committed there, so `trust` still counts them, and written of
+    /// what's in them, so `redaction` still hides their `.env` values.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub once_linked: Vec<PathBuf>,
     #[serde(default)]

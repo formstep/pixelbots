@@ -21,23 +21,24 @@ const MAX_DOTENV: u64 = 256 * 1024;
 
 /// A redactor for a run working in `root`, or for text about no project.
 /// A run in a copy of a commit has no `.env` that Git ignores beside it,
-/// but its commands can read your checkout's: those values too.
+/// but its commands can read your checkout's: those values too, also once
+/// that checkout is unlinked.
 pub async fn redactor(daemon: &Daemon, root: Option<&Path>) -> Redactor {
     let mut roots: Vec<PathBuf> = root.map(Path::to_path_buf).into_iter().collect();
     if let Some(repo) = root.and_then(walled::shared) {
-        let linked = daemon.hosts().into_iter().flat_map(|h| h.local.projects());
+        let folders = daemon.hosts().into_iter().flat_map(|h| h.local.folders());
         let shares =
             |at: &PathBuf| root != Some(at.as_path()) && walled::shared(at).as_ref() == Some(&repo);
-        roots.extend(linked.map(|p| p.path).filter(shares));
+        roots.extend(folders.filter(shares));
     }
     with_dotenv(daemon, roots).await
 }
 
 /// A redactor for text about any project of the factory, such as a bot's
-/// memories: with the `.env` values of every project linked to it here.
+/// memories: with the `.env` values of every project linked to it here, now
+/// or before, since what bots wrote then stays.
 pub async fn for_factory(daemon: &Daemon, host: &FactoryHost) -> Redactor {
-    let roots = host.local.projects().into_iter().map(|p| p.path).collect();
-    with_dotenv(daemon, roots).await
+    with_dotenv(daemon, host.local.folders()).await
 }
 
 async fn with_dotenv(daemon: &Daemon, roots: Vec<PathBuf>) -> Redactor {

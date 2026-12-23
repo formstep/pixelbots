@@ -1815,7 +1815,8 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   by you on 2026-12-23, makes this Mac forget where a project is. Its folder, cards and runs stay.
   Refused, each saying why: a project that isn't linked, one whose run or workflow run hasn't ended,
   the default while others are linked, and a bot's session. A folder bots worked in is remembered in
-  `local.toml` (`once_linked`), so a bot's commit to the factory doesn't become trusted by unlinking.
+  `local.toml` (`once_linked`): a bot's commit to the factory doesn't become trusted by unlinking, and
+  the folder's `.env` values stay hidden. Nothing takes a folder out of it again.
   A forged from before can't read a `local.toml` that has such a folder, so after `install.sh --back`
   that factory doesn't open until the line is taken out; a folder that another project still
   uses isn't written there. Proposed for §14.2's table: "project | list, link, default, unlink,
