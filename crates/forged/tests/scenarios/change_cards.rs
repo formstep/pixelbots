@@ -45,8 +45,11 @@ async fn yours(client: &Client, new: Value) -> CardInfo {
 }
 
 async fn card(client: &Client, n: u64) -> CardInfo {
-    let shown: CardDetail = call(client, method::CARD_SHOW, json!({ "number": n })).await;
-    shown.card
+    shown(client, n).await.card
+}
+
+async fn shown(client: &Client, n: u64) -> CardDetail {
+    call(client, method::CARD_SHOW, json!({ "number": n })).await
 }
 
 /// The kinds of the events about card 1, and the data of each.
@@ -580,12 +583,12 @@ async fn a_bots_edit_keeps_what_it_replaced_and_is_never_taken_for_yours() {
 
     // Neither the board nor the next bot takes it for yours: developer
     // reads your title as yours, and lead's description as lead's.
-    let shown = card(&client, 1).await;
+    let shown = shown(&client, 1).await;
     assert_eq!(
-        (shown.created_by, shown.description_by),
+        (shown.card.created_by, shown.description_by),
         (Actor::You, Some(Actor::Bot("lead".into())))
     );
-    let version = shown.version;
+    let version = shown.card.version;
     let ready = json!({ "number": 1, "version": version, "column": "ready" });
     let _: CardInfo = call(&client, method::CARD_MOVE, ready).await;
     event(&mut notes, "run.completed", "run:2").await;

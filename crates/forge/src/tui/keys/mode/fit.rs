@@ -533,6 +533,7 @@ fn long_card() -> App {
     };
     app.update(Msg::Board(BoardMsg::Opened(Box::new(CardDetail {
         card: card.clone(),
+        description_by: Some(card.created_by.clone()),
         comments: (1..=30).map(comment).collect(),
         activity: (1..=30).map(event).collect(),
     }))));

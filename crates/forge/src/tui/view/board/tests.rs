@@ -268,6 +268,7 @@ fn an_open_card_shows_its_comments_and_activity_in_words() {
         cards: vec![open.clone()],
     })));
     app.update(Msg::Board(BoardMsg::Opened(Box::new(CardDetail {
+        description_by: Some(open.created_by.clone()),
         card: open,
         comments: vec![CommentInfo {
             id: 1,
@@ -418,6 +419,7 @@ pub(in crate::tui::view) fn open_with(app: &mut App, description: &str) {
         created_at_ms: 0,
     };
     app.update(Msg::Board(BoardMsg::Opened(Box::new(CardDetail {
+        description_by: Some(open.created_by.clone()),
         card: open,
         comments: vec![
             said(
@@ -482,10 +484,9 @@ fn a_description_a_bot_changed_isnt_drawn_as_yours() {
     on_board(&mut app, &open);
     row(&app, a_bots);
     let known = |by| {
-        let mut card = open.clone();
-        card.description_by = by;
         Msg::Board(BoardMsg::Opened(Box::new(CardDetail {
-            card,
+            card: open.clone(),
+            description_by: by,
             comments: Vec::new(),
             activity: Vec::new(),
         })))
@@ -532,6 +533,7 @@ fn a_cards_activity_shows_what_a_bot_wrote_over() {
             "was": { "title": "Export CSV", "description": was } }),
     };
     app.update(Msg::Board(BoardMsg::Opened(Box::new(CardDetail {
+        description_by: Some(open.created_by.clone()),
         card: open,
         comments: Vec::new(),
         activity: vec![changed],

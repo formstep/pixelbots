@@ -531,7 +531,6 @@ mod tests {
             blocked_by: Vec::new(),
             version: 1,
             created_by: Actor::You,
-            description_by: None,
             created_at_ms: 0,
             updated_at_ms: 0,
             run: None,

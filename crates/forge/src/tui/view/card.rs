@@ -71,8 +71,9 @@ pub(super) fn scroll_most(app: &App, area: Rect) -> usize {
 }
 
 /// What `who` wrote in a card, as it is in the chat: yours on your panel
-/// and as you wrote it, a bot's with what it marks up.
-fn written(app: &App, who: &Actor, text: &str, t: &Theme, wide: usize) -> Vec<Row> {
+/// and as you wrote it, a bot's with what it marks up. Where it isn't known
+/// who did, a bot may have: it's drawn as a bot's, never as yours.
+fn written(app: &App, who: Option<&Actor>, text: &str, t: &Theme, wide: usize) -> Vec<Row> {
     let text = clean(text.trim_end());
     let words = Words {
         text: &text,
@@ -82,10 +83,10 @@ fn written(app: &App, who: &Actor, text: &str, t: &Theme, wide: usize) -> Vec<Ro
         width: wide.saturating_sub(usize::from(HANG)).max(1),
     };
     match who {
-        Actor::You => words.yours(),
-        Actor::Bot(_) => words.bots(Reply::Whole),
+        Some(Actor::You) => words.yours(),
+        Some(Actor::Bot(_)) | None => words.bots(Reply::Whole),
         // Forge's own words, with no mark before them.
-        Actor::Forge => {
+        Some(Actor::Forge) => {
             let unmarked = |row: Row| row.after([Span::raw(" "), Span::raw(" ")]);
             words.page().into_iter().map(unmarked).collect()
         }
@@ -109,21 +110,20 @@ fn comment(app: &App, c: &CommentInfo, t: &Theme, wide: usize) -> Vec<Row> {
         }
     };
     let mut rows = vec![head];
-    rows.extend(written(app, &c.author, &c.text, t, wide));
+    rows.extend(written(app, Some(&c.author), &c.text, t, wide));
     rows
 }
 
-/// Whose words a card's description is drawn as. A bot may have changed
-/// one you wrote: until forged has said so with its details, a card changed
-/// since you made it isn't drawn as yours.
-fn describer(card: &CardInfo, detail: Option<&CardDetail>) -> Actor {
+/// Who wrote a card's description, if it's known. A bot may have changed
+/// one you wrote: until its details as it is now have come, that's not known
+/// of a card changed since it was made.
+fn describer<'a>(card: &'a CardInfo, detail: Option<&'a CardDetail>) -> Option<&'a Actor> {
     match detail {
-        Some(CardDetail { card: known, .. }) if known.version >= card.version => {
-            let by = known.description_by.as_ref();
-            by.unwrap_or(&known.created_by).clone()
+        Some(d) if d.card.version >= card.version => {
+            Some(d.description_by.as_ref().unwrap_or(&d.card.created_by))
         }
-        _ if card.version == 1 => card.created_by.clone(),
-        _ => Actor::Bot(String::new()),
+        _ if card.version == 1 => Some(&card.created_by),
+        _ => None,
     }
 }
 
@@ -169,7 +169,7 @@ fn rows(app: &App, card: &CardInfo, t: &Theme, width: u16) -> Vec<Row> {
     if !card.description.trim().is_empty() {
         rows.push(Row::blank());
         let by = describer(card, detail);
-        rows.extend(written(app, &by, &card.description, t, wide));
+        rows.extend(written(app, by, &card.description, t, wide));
     }
     let Some(detail) = detail else {
         rows.push(Row::blank());

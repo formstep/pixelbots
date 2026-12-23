@@ -132,20 +132,21 @@ fn holds_cards(c: &Connection, project: &str) -> Result<bool, StoreError> {
 pub async fn card(daemon: &Daemon, p: CardParams) -> Result<CardDetail, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
     let n = stored(p.number);
-    let (card, comments, activity) = host
+    let found = host
         .store
         .read(move |c| {
-            let Some(mut card) = info(c, n)? else {
-                return Ok((None, Vec::new(), Vec::new()));
+            let Some(card) = info(c, n)? else {
+                return Ok(None);
             };
-            card.description_by = Some(actor(&cards::authors(c, n)?.description));
+            let authors = cards::authors(c, n)?;
             let comments = cards::comments(c, n)?;
-            Ok((Some(card), comments, activity(c, n)?))
+            Ok(Some((card, authors, comments, activity(c, n)?)))
         })
         .await?;
-    let card = card.ok_or_else(|| missing(p.number))?;
+    let (card, authors, comments, activity) = found.ok_or_else(|| missing(p.number))?;
     Ok(CardDetail {
         card,
+        description_by: Some(actor(&authors.description)),
         comments: comments.iter().map(comment_info).collect(),
         activity: activity
             .into_iter()
@@ -473,7 +474,6 @@ fn card_info(
         blocked_by: c.blocked_by.iter().copied().map(wire).collect(),
         version: wire(c.version),
         created_by: actor(&c.created_by),
-        description_by: None,
         created_at_ms: c.created_at,
         updated_at_ms: c.updated_at,
         run: run.map(|r| CardRun {
