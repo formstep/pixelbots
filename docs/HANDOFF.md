@@ -37,6 +37,15 @@ each time.
   ("Needs you" in PROGRESS.md has its open questions). What watching the bots found went in the same
   day by another (725a6083, then 53645172 with cards #88 and #91), two changes to the code that
   limits bots with it (1bf6c851, d200058e). `draft/m7` will conflict with it.
+- `feat/bots-change-you-ask`: **read-only Forge, built for the board** (ADR 38; 2026-12-23, not in
+  `main`, in `.claude/worktrees/autonomy`). Bots move and edit cards (`move_card`, `edit_card`,
+  protocol 19); one prompt sits at the foot of every screen, the chat's own included, and `⇧tab`
+  hides it; the board's `<`/`>`, `a`, `e`, `@` and `/new-card`, `/move`, `/assign` are gone. It
+  holds `feat/tui-polish` (the footer and the mouse), `design/read-only-forge` (ADR 38,
+  `PRODUCT.md`, the mockups) and `feat/page-prompt`, so those three need no merge of their own.
+  It changes the code that limits bots, so it goes into `main` only by Onur's yes: "Needs you" in
+  PROGRESS.md has what to decide. A factory made before it needs `ready_card = "ask"` in lead's
+  `bot.toml`, or lead is refused when it starts a card.
 - `feat/forge-folder`: this factory's folder is `forge/`, no longer `forge-dev/` (ADR 36; its id
   stays). In `main` since 2026-12-23, and the dogfood follows it.
 - `cleanup/*`: the branches that work was done on, all in `main`; their worktrees are gone.

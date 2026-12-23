@@ -762,6 +762,30 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 
 ## Needs you
 
+- **Read-only Forge, built for the board** (ADR 38, your words of 2026-12-23; on
+  `feat/bots-change-you-ask`, not in `main`; say yes, or what to change). You write "move it to
+  ready" under the board, lead asks, you say yes, the card moves and its bot starts: driven in the
+  real TUI with the fake `claude`. Bots have `move_card` and `edit_card`; the prompt is at the foot
+  of every screen and `⇧tab` hides it; the board's `<`/`>`, `a`, `e`, `@`, `/new-card`, `/move` and
+  `/assign` are gone (`c`, `⏎`, `o`, `p`, `v`, `^c` and `/workflow` stay, and `forge card` in a
+  shell does all of it). It changes the code that limits bots: each of its refusals has a test,
+  and five of them, switched off one at a time, each failed one. Yours to decide:
+  - **The starter lead's rules**: `move_card` and `edit_card` always, `ready_card = "ask"`. A
+    factory made before needs that last line in lead's `bot.toml`; without it lead is refused, not
+    asked.
+  - **A bot starts work only in a run your own typed message started.** Unasked, a move into
+    Ready, or into Done when that releases a waiting card, is refused. ADR 38's first open point.
+  - **A message that names no bot goes to lead.** ADR 38's fourth open point.
+  - **What a kept answer lets through**: with `ready_card` kept as always, a clean run of lead
+    moves a card a tainted run wrote into Ready on your message without asking; while it asks,
+    the ask warns. Lead moves a card to Done unasked when nothing waits for it. A tainted run's
+    change of labels, priority or assignee doesn't taint the card (title and description do).
+  - **The spec's words** (§9.3, §10.1, §17) are proposals in their own commits, and ADR 38's text
+    waits for your yes.
+  - **Small ones**: Waiting and a bot's Memory have no prompt; in the chat the prompt runs under
+    the sidebar; a message from a page still ends in a line like `from board · #61`, which the
+    prompt no longer shows; padding is one blank row over and under the text from 38 rows up.
+
 - **Forge is ready, for your daily use** (your goal of 2026-12-22). The judge you asked for, a Fable
   agent, measured it against "0.x, ready for Onur's daily use": built from source, forged as your
   login item, bots in the real Claude Code. **Its last word, the same day: ready**, at 3abee87.
