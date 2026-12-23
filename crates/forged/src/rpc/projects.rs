@@ -8,12 +8,11 @@ use crate::host::FactoryHost;
 use crate::local::{LinkError, Project};
 use crate::workspace::Workspace;
 use forge_core::Slug;
-use forge_core::run::RunStatus;
 use forge_core::workflow::WorkflowStatus;
 use forge_proto::{
     FactoryParams, ProjectDefaultParams, ProjectInfo, ProjectLinkParams, ProjectUnlinkParams,
 };
-use forge_store::{Connection, StoreError, runs, workflow_runs};
+use forge_store::{Connection, StoreError, automations, runs, workflow_runs};
 use serde_json::json;
 use std::path::Path;
 
@@ -53,7 +52,10 @@ pub async fn link(daemon: &Daemon, p: ProjectLinkParams) -> Result<ProjectInfo, 
     let project = host.local.link(id, path)?;
     let data =
         json!({ "project": project.id.as_str(), "path": project.path.display().to_string() });
+    let named = project.id.to_string();
     host.write(daemon.now_ms(), move |tx| {
+        // The commits already there are none an automation starts for.
+        automations::forget_refs(tx, &named)?;
         tx.event("project.linked", "factory", data)?;
         Ok(())
     })
@@ -121,8 +123,7 @@ async fn still_open(
                 )));
             }
         }
-        let going = RunStatus::ALL.iter().copied().filter(|s| !s.is_terminal());
-        let going = runs::with_status(c, &going.collect::<Vec<_>>())?;
+        let going = runs::unfinished(c)?;
         Ok(going.iter().find(|r| here(&r.project)).map(|r| {
             let (n, status) = (r.number, r.status);
             (

@@ -322,8 +322,7 @@ pub fn refs_looked_at(
     project: &str,
     refs: &BTreeMap<String, String>,
 ) -> Result<()> {
-    tx.conn()
-        .execute("DELETE FROM watched_refs WHERE project = ?1", [project])?;
+    forget_refs(tx, project)?;
     let mut st = tx
         .conn()
         .prepare_cached("INSERT INTO watched_refs (project, ref, sha) VALUES (?1, ?2, ?3)")?;
@@ -331,6 +330,14 @@ pub fn refs_looked_at(
     for (name, sha) in refs {
         st.execute([project, name, sha])?;
     }
+    Ok(())
+}
+
+/// Forget a project's refs, so the next look at them starts anew: it was
+/// just linked, and what's there may be another repository's, or old.
+pub fn forget_refs(tx: &mut Tx<'_>, project: &str) -> Result<()> {
+    tx.conn()
+        .execute("DELETE FROM watched_refs WHERE project = ?1", [project])?;
     Ok(())
 }
 

@@ -2,19 +2,19 @@
 //! board goes from those shown, and its folder, cards and runs stay. Never
 //! while its work goes on, and the default goes last. What bots committed
 //! there is asked about as before (`trust.rs`), and its `.env` values stay
-//! hidden.
+//! hidden. Linked again, it starts anew for automations.
 
-use crate::automations::project;
+use crate::automations::{self, MANY_LOOKS, REVIEW, commit, project, seen, started};
 use crate::harness::{
-    Daemon, bot_toml, call, command, event, eventually, git, last_results, next_ask, post, refusal,
-    run_to_end, runs,
+    Daemon, MAC, bot_toml, call, chat_seen, command, event, eventually, git, last_results,
+    next_ask, post, refusal, resolve, run_detail, run_to_end, runs,
 };
 use crate::workflows::{until, workflow};
 use forge::client::Client;
 use forge_llm::FakeTurn;
 use forge_proto::{
-    BoardInfo, BoardSummary, CardDetail, CardInfo, ProjectInfo, RunStatus, WorkflowRunInfo,
-    WorkflowStatus, code, method,
+    BoardInfo, BoardSummary, CardDetail, CardInfo, GrantScope, ProjectInfo, RunStatus,
+    WorkflowRunInfo, WorkflowStatus, code, method,
 };
 use serde_json::json;
 use std::path::Path;
@@ -177,6 +177,60 @@ async fn a_project_with_a_run_that_hasnt_ended_stays_linked() {
     let going = post(&client, "all", "@developer once more").await.runs[0].clone();
     assert_eq!(going.project.as_deref(), Some("web"));
     unlink(&client, "app").await;
+}
+
+/// Work asked for just as its project is unlinked finds no folder to work
+/// in: it fails, and says why. Here the link went from `local.toml` while
+/// the run waited.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_whose_project_went_meanwhile_doesnt_work_in_its_folder() {
+    let turns = [command("touch made"), FakeTurn::text("done")];
+    let mut d = Daemon::start(turns).await;
+    let app = d.new_project(&[]).await;
+    let (client, mut notes) = d.watcher().await;
+    post(&client, "all", "@developer make it").await;
+    let ask = next_ask(&mut notes).await;
+    drop((client, notes));
+    d.stop().await;
+    std::fs::write(d.factory_data().join("local.toml"), "").expect("no project");
+    d.boot().await;
+
+    let (client, mut notes) = d.watcher().await;
+    resolve(&client, ask, GrantScope::Once, None)
+        .await
+        .expect("allowed");
+    event(&mut notes, "run.failed", "run:1").await;
+    let run = run_detail(&client, 1).await.run;
+    let why = run.error.unwrap_or_default();
+    assert!(
+        why.contains("its project isn't linked on this Mac"),
+        "{why}"
+    );
+    assert!(!app.path().join("made").exists(), "it worked there");
+}
+
+/// What was committed while it was unlinked is old by the time it's linked
+/// again: only what comes after starts an automation.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_project_linked_again_starts_no_automation_for_what_was_already_there() {
+    let turns = [FakeTurn::text("Fine.")];
+    let review = [("review-on-commit", REVIEW)];
+    let d = Daemon::start_with(turns, automations::with(MAC, &review)).await;
+    let dir = project();
+    d.link(dir.path()).await;
+    seen(&d).await;
+    let (client, mut notes) = d.watcher().await;
+    unlink(&client, "app").await;
+    commit(dir.path(), "src/lib.rs", "fn while_unlinked() {}\n");
+    link(&client, "app", dir.path()).await;
+    seen(&d).await;
+    tokio::time::sleep(MANY_LOOKS).await;
+    assert!(runs(&client).await.is_empty(), "an old commit started one");
+
+    let sha = commit(dir.path(), "src/lib.rs", "fn after() {}\n");
+    started(&client, &mut notes, "review-on-commit").await;
+    assert_eq!(runs(&client).await.len(), 1);
+    assert!(chat_seen(&d).contains(&sha), "it reviewed another one");
 }
 
 /// A workflow run is named before its steps' runs: they end with it.

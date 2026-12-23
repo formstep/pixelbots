@@ -279,6 +279,13 @@ pub fn newest_by_card(conn: &Connection) -> Result<HashMap<i64, Run>> {
         .map_err(Into::into)
 }
 
+/// The runs that haven't ended, and so may still work in their project,
+/// oldest first.
+pub fn unfinished(conn: &Connection) -> Result<Vec<Run>> {
+    let going = RunStatus::ALL.iter().copied().filter(|s| !s.is_terminal());
+    with_status(conn, &going.collect::<Vec<_>>())
+}
+
 /// Runs in any of `statuses`, oldest first.
 pub fn with_status(conn: &Connection, statuses: &[RunStatus]) -> Result<Vec<Run>> {
     let wanted: Vec<&str> = statuses.iter().map(|s| s.as_str()).collect();

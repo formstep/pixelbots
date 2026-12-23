@@ -390,10 +390,7 @@ pub async fn run_ended(
         failed.get_or_insert(e);
     }
     // Last: a run that answered its question worked there too.
-    if let Some(project) = run.and_then(|run| project_of(host, &run)) {
-        let at = worktrees::of_run(daemon, host, run_id);
-        worktrees::remove(daemon, &project.path, &at).await;
-    }
+    worktrees::remove(daemon, host, &worktrees::of_run(daemon, host, run_id)).await;
     failed.map_or(Ok(()), Err)
 }
 
@@ -545,7 +542,8 @@ fn next_session(daemon: &Daemon, run: &Run, going: Option<String>, started: u32)
 }
 
 /// The folder `run` works in, if any, or why it can't be used: your
-/// checkout, or its snapshot, made now if it isn't there yet.
+/// checkout, or its snapshot, made now if it isn't there yet. None once its
+/// project is unlinked, which a run queued meanwhile finds here.
 async fn workspace(
     daemon: &Daemon,
     host: &FactoryHost,
@@ -555,10 +553,10 @@ async fn workspace(
         return Ok(None);
     };
     let (at, data) = (Path::new(path), &daemon.cfg.data_dir);
+    let project = project_of(host, run).ok_or("its project isn't linked on this Mac")?;
     let made = match run.workspace {
         WorkspaceKind::Snapshot => {
-            let project = project_of(host, run).ok_or("its project isn't linked on this Mac")?;
-            worktrees::snapshot(daemon, &project.path, run.at_commit.as_deref(), at).await?;
+            worktrees::snapshot(daemon, host, &project.path, run.at_commit.as_deref(), at).await?;
             Workspace::worktree(at, &worktrees::folder(daemon, host), &host.path, data)
         }
         // Its workflow run made it, and keeps it.

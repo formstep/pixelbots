@@ -7,6 +7,7 @@
 //! The daemon owns the file: it reads it when the factory opens and writes it
 //! (atomically) whenever something here changes.
 
+use anyhow::Context;
 use forge_core::Slug;
 use forge_core::github::Repo;
 use forge_core::permissions::{Grant, RuleError, RuleSource};
@@ -36,11 +37,12 @@ pub struct LocalToml {
 }
 
 impl LocalToml {
-    /// A project's folder was `folder` until now: remember it, unless a
-    /// project still has it.
-    fn left(&mut self, folder: PathBuf) {
-        if !self.once_linked.contains(&folder) {
-            self.once_linked.push(folder);
+    /// Remember each folder that was a project's `before`, and is none's now.
+    fn remember_left(&mut self, before: &BTreeMap<Slug, ProjectEntry>) {
+        for ProjectEntry { path, .. } in before.values() {
+            if !self.once_linked.contains(path) {
+                self.once_linked.push(path.clone());
+            }
         }
         let linked = &self.projects;
         self.once_linked
@@ -152,8 +154,7 @@ impl Local {
                 path: path.clone(),
                 github: None,
             });
-            let before = std::mem::replace(&mut entry.path, path.clone());
-            state.left(before);
+            entry.path.clone_from(&path);
             Ok(Project { id, path })
         })
     }
@@ -172,7 +173,6 @@ impl Local {
                 }
                 state.default_project = None;
             }
-            state.left(entry.path.clone());
             Ok(Project {
                 id: id.clone(),
                 path: entry.path,
@@ -256,7 +256,9 @@ impl Local {
         let mut state = self.lock();
         let mut next = state.clone();
         let changed = change(&mut next)?;
-        self.write(&next)?;
+        next.remember_left(&state.projects);
+        self.write(&next)
+            .with_context(|| format!("can't write {}", self.path.display()))?;
         *state = next;
         Ok(changed)
     }
@@ -399,6 +401,24 @@ mod tests {
         assert_eq!(folders(), ["/code/desk", "/code/docs", "/code/docs2"]);
         local.link(slug("app"), "/code/desk".into()).unwrap();
         assert_eq!(folders(), ["/code/desk", "/code/docs", "/code/docs2"]);
+    }
+
+    #[test]
+    fn a_change_that_cant_be_written_changes_nothing_and_names_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let local = Local::open(dir.path()).unwrap();
+        for id in ["app", "web"] {
+            local.link(slug(id), format!("/code/{id}").into()).unwrap();
+        }
+        let before = local.snapshot();
+        let in_the_way = dir.path().join("local.toml.tmp");
+        std::fs::create_dir(&in_the_way).unwrap();
+        let refused = local.unlink(&slug("web")).unwrap_err();
+        assert!(matches!(refused, LinkError::Write(_)), "{refused}");
+        let named = format!("can't write {}", dir.path().join(FILE).display());
+        assert!(refused.to_string().starts_with(&named), "{refused}");
+        assert_eq!(local.snapshot(), before);
+        assert_eq!(Local::open(dir.path()).unwrap().snapshot(), before);
     }
 
     #[test]

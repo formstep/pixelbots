@@ -6,7 +6,7 @@ use nix::errno::Errno;
 use std::ffi::{OsStr, OsString};
 use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Check `commit` of the repository `dir` out at `at`, on no branch, or on
 /// a new `branch` made there; the commit's sha. `env` must come from
@@ -53,21 +53,20 @@ pub async fn commit_of(
 }
 
 /// Remove the worktree at `at`, changed files and all, and what the
-/// repository `dir` keeps of it. Forge removes them, not git: git reads a
+/// repositories `dirs` keep of it. Forge removes them, not git: git reads a
 /// folder's kind and then opens it by its name, so a process a run's
 /// command left running can swap one for a link in between and have git
 /// delete what the link leads to. Each folder is opened from the one above
-/// it, none a link ([`beneath`]); the repository's own folder is
-/// `dir`'s `.git`, not where git, which reads a `HEAD` a bot may break,
-/// would look.
-pub async fn remove(dir: &Path, at: &Path) -> Result<(), String> {
-    let (dir, at) = (dir.to_path_buf(), at.to_path_buf());
-    tokio::task::spawn_blocking(move || removed(&dir, &at))
+/// it, none a link ([`beneath`]); a repository's own folder is its `.git`,
+/// not where git, which reads a `HEAD` a bot may break, would look.
+pub async fn remove(dirs: Vec<PathBuf>, at: &Path) -> Result<(), String> {
+    let at = at.to_path_buf();
+    tokio::task::spawn_blocking(move || removed(&dirs, &at))
         .await
         .map_err(|e| format!("the removal stopped: {e}"))?
 }
 
-fn removed(dir: &Path, at: &Path) -> Result<(), String> {
+fn removed(dirs: &[PathBuf], at: &Path) -> Result<(), String> {
     let failed = |e: Errno| format!("`{}` wasn't removed: {}", at.display(), beneath::why(e));
     // `at` as Forge named it, in its data folder's real path: not found
     // again through links, which a bot may put in the folders above it.
@@ -75,17 +74,23 @@ fn removed(dir: &Path, at: &Path) -> Result<(), String> {
         return Err(failed(Errno::EINVAL));
     };
     let above = beneath::folder(above).map_err(failed)?;
-    // What the repository keeps of it: the folder in its `worktrees` whose
+    // What a repository keeps of it: the folder in its `worktrees` whose
     // `gitdir` names this one, as git wrote it there, where no bot may
     // write; not what the worktree's own `.git` says. Not `git worktree
     // prune`, which forgets every worktree of yours it can't find.
-    let kept = dir
-        .canonicalize()
-        .ok()
-        .map(|dir| dir.join(".git/worktrees"))
-        .and_then(|records| kept_of(&records, &at.join(".git")));
+    let mut records: Vec<PathBuf> = dirs
+        .iter()
+        .filter_map(|dir| Some(dir.canonicalize().ok()?.join(".git/worktrees")))
+        .collect();
+    // Several projects may share one folder.
+    records.sort();
+    records.dedup();
+    let kept: Vec<_> = records
+        .iter()
+        .filter_map(|records| kept_of(records, &at.join(".git")))
+        .collect();
     beneath::remove(above.as_fd(), name).map_err(failed)?;
-    if let Some((records, name)) = kept {
+    for (records, name) in kept {
         beneath::remove(records.as_fd(), &name).map_err(failed)?;
     }
     Ok(())
@@ -115,9 +120,9 @@ fn kept_of(records: &Path, git: &Path) -> Option<(OwnedFd, OsString)> {
 }
 
 /// `path` with its `.` and `..` taken out by name.
-fn lexical(path: &Path) -> std::path::PathBuf {
+fn lexical(path: &Path) -> PathBuf {
     use std::path::Component;
-    let mut out = std::path::PathBuf::new();
+    let mut out = PathBuf::new();
     for part in path.components() {
         match part {
             Component::CurDir => {}
@@ -153,15 +158,24 @@ mod tests {
         let env = safe_env(&dir, &[("PATH".into(), "/usr/bin:/bin".into())], Hooks::Off).await;
         let at = base.join("wt");
         add(&dir, &env, &at, "HEAD", None).await.expect("made");
-        remove(&dir, &at).await.expect("removed");
+        remove(vec![dir.clone()], &at).await.expect("removed");
         assert!(!at.exists());
         assert!(!dir.join(".git/worktrees/wt").exists(), "forgotten");
         let yours = dir.join(".git/worktrees/yours");
         assert!(yours.exists(), "yours is still known");
+        // Whichever of the folders keeps it, one that isn't there among them,
+        // and one that two projects share.
+        add(&dir, &env, &at, "HEAD", None).await.expect("made");
+        let other = base.join("other");
+        std::fs::create_dir_all(other.join(".git/worktrees")).unwrap();
+        let folders = vec![base.join("gone"), other, dir.clone(), dir.clone()];
+        remove(folders, &at).await.expect("removed");
+        assert!(!dir.join(".git/worktrees/wt").exists(), "forgotten");
+        assert!(yours.exists(), "yours is still known");
         // Nor one that its `.git`, which a bot may write, names.
         add(&dir, &env, &at, "HEAD", None).await.expect("made");
         std::fs::write(at.join(".git"), format!("gitdir: {}\n", yours.display())).unwrap();
-        remove(&dir, &at).await.expect("removed");
+        remove(vec![dir.clone()], &at).await.expect("removed");
         assert!(yours.exists(), "yours is still known");
         assert!(!dir.join(".git/worktrees/wt").exists(), "forgotten");
         // As git records it with relative paths.
@@ -174,7 +188,7 @@ mod tests {
         add(&dir, &env, &at, "HEAD", None).await.expect("made");
         let record = std::fs::read_to_string(dir.join(".git/worktrees/wt/gitdir")).unwrap();
         assert!(!record.starts_with('/'), "{record}");
-        remove(&dir, &at).await.expect("removed");
+        remove(vec![dir.clone()], &at).await.expect("removed");
         assert!(
             !dir.join(".git/worktrees/wt").exists(),
             "forgotten: {record}"
@@ -206,7 +220,7 @@ mod tests {
         std::fs::create_dir_all(&planted).unwrap();
         std::fs::write(planted.join("gitdir"), format!("{}/.git\n", at.display())).unwrap();
         std::fs::write(dir.join(".git/HEAD"), "garbage\n").unwrap();
-        remove(&dir, &at).await.expect("removed");
+        remove(vec![dir.clone()], &at).await.expect("removed");
         assert!(
             planted.exists(),
             "a record of the repository above was removed"
@@ -240,7 +254,9 @@ mod tests {
         std::os::unix::fs::symlink(base.join("victim/Documents"), base.join("fake/forge/wt"))
             .unwrap();
         std::os::unix::fs::symlink(base.join("fake"), base.join("a")).unwrap();
-        remove(&dir, &at).await.expect_err("not found again");
+        remove(vec![dir.clone()], &at)
+            .await
+            .expect_err("not found again");
         assert!(
             base.join("victim/Documents/kept").exists(),
             "yours was removed"
@@ -269,7 +285,7 @@ mod tests {
         let other = dir.join(".git/worktrees/other");
         std::fs::create_dir_all(&other).unwrap();
         std::fs::write(other.join("gitdir"), format!("{}/.git\n", at.display())).unwrap();
-        remove(&dir, &at).await.expect("removed");
+        remove(vec![dir.clone()], &at).await.expect("removed");
         assert!(other.exists() && dir.join(".git/worktrees/wt").exists());
     }
 
@@ -295,7 +311,7 @@ mod tests {
         let at = base.join("wt");
         add(&dir, &env, &at, "HEAD", None).await.expect("made");
         std::os::unix::fs::symlink(&at, base.join("a")).unwrap();
-        remove(&dir, &at).await.expect("removed");
+        remove(vec![dir.clone()], &at).await.expect("removed");
         assert!(dir.join(".git/worktrees/a").exists(), "yours was forgotten");
         assert!(!dir.join(".git/worktrees/wt").exists(), "forgotten");
     }
@@ -349,13 +365,13 @@ while time.time() < end:
             .spawn()
             .unwrap();
         tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-        let _ = remove(&dir, &at).await;
+        let _ = remove(vec![dir.clone()], &at).await;
         let _ = racing.wait();
         let left = std::fs::read_dir(&victim).unwrap().count();
         assert_eq!(left, 200, "files outside were deleted");
         // Once nothing swaps any more, it goes, its links as links.
         if at.exists() {
-            remove(&dir, &at).await.expect("removed");
+            remove(vec![dir.clone()], &at).await.expect("removed");
         }
         assert!(!at.exists());
         assert_eq!(std::fs::read_dir(&victim).unwrap().count(), 200);
@@ -413,7 +429,7 @@ while time.time() < end:
             .await
             .expect("made again");
         std::fs::write(at.join("a.txt"), "changed\n").expect("a change");
-        remove(&dir, &at).await.expect("removed");
+        remove(vec![dir.clone()], &at).await.expect("removed");
         assert!(!at.exists());
         let left = git(&dir, &env, &["worktree", "list"])
             .await
