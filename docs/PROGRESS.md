@@ -333,19 +333,22 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 - `forge project link` with a wrong folder prints the system's words, `No such file or directory (os
   error 2)`: they're forged's (`rpc/projects.rs`, and a folder that can't be read there too).
   `/link-project` says it in words since 707fafa, as it looks at the folder before it asks forged.
-- Flaky once, cause unknown: `browser::a_clean_answer_leaves_the_askers_browser_open`
-  (2026-12-20, card #57; then 1,078 passes) and forge-mcp's
+- Flaky once, cause unknown: `browser::a_clean_answer_leaves_the_askers_browser_open` (2026-12-20,
+  card #57; then 1,078 passes) and forge-mcp's
   `remote::talking::a_server_that_asks_without_end_is_hung_up_on` (gate 84). Since b43b061 a wait
-  that runs out lists the events that came instead, and since 4939e00 a call to Chrome ends at
-  its time and names the call that got no reply: read those if either fails again. Also once:
-  Chrome not starting within 30 s in `what_a_page_reached_is_in_the_result_that_could_carry_it`
-  under gate 27's load (3 of 3 alone; the last browser "flake" was a real bug), and
-  `browser::proxy::tests::only_a_socks5_connect_of_a_name_or_an_address_is_taken` waiting 5 s
-  for a hang-up on `main`, most likely the accept race ADR 34's lock closes. And card #77:
+  that runs out lists the events that came instead, and since 4939e00 a call to Chrome ends at its
+  time and names the call that got no reply: read those if either fails again. Also once: Chrome not
+  starting within 30 s in `what_a_page_reached_is_in_the_result_that_could_carry_it` under gate 27's
+  load (3 of 3 alone; the last browser "flake" was a real bug), and again on 2026-12-23 in
+  `a_browser_belongs_to_its_run_and_ends_with_it`, as it started a second one (then 40 of 40, 36 of
+  them six at once): `Browser.getVersion`, the first call, got no reply; its profile and pipe are
+  its own, so the next step is what Chrome itself is doing by then (`sample <pid>`); and
+  `browser::proxy::tests::only_a_socks5_connect_of_a_name_or_an_address_is_taken` waiting 5 s for a
+  hang-up on `main`, most likely the accept race ADR 34's lock closes. And card #77:
   `sessions::a_session_token_reaches_its_own_tools_and_nothing_else` calls a tool just after
-  `run.completed`, before forged drops the session, and gets one of two "session has ended"
-  refusals worded differently (failed 3 in a row in run #110, then passed 3). Both refuse, so
-  nothing gets through; the test should wait for the session to be gone, or the two be one.
+  `run.completed`, before forged drops the session, and gets one of two "session has ended" refusals
+  worded differently (failed 3 in a row in run #110, then passed 3). Both refuse, so nothing gets
+  through; the test should wait for the session to be gone, or the two be one.
 - A proposal accepted and rejected at once (2026-12-19): writing a skill, a rule for the team or
   a brief checks again, under the factory-file lock, that the approval still waits
   (`factory_edit::pending`), so a reject that wins the lock leaves nothing written for an
