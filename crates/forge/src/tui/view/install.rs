@@ -11,7 +11,7 @@ use super::Theme;
 use super::rows::Row;
 use super::text::wrap;
 use crate::tui::install::{FormRow, InstallForm, Stage};
-use forge::columns::drawn;
+use forge::columns::cut;
 use forge::templates::{GUTTER, Shown, Tone, shown};
 use forge::text::{closed_up, one_line};
 use ratatui::text::Span;
@@ -28,12 +28,6 @@ fn laid(form: &InstallForm, width: u16) -> Rc<[FormRow]> {
 }
 
 fn lay_out(form: &InstallForm, width: usize) -> Vec<FormRow> {
-    let row = |indent: usize, tone, gutter, text| FormRow {
-        indent: u16::try_from(indent).unwrap_or(0),
-        tone,
-        gutter,
-        text,
-    };
     let preview = match &form.stage {
         Stage::Fetching => {
             let what = format!(
@@ -54,7 +48,56 @@ fn lay_out(form: &InstallForm, width: usize) -> Vec<FormRow> {
     };
     let mut rows = Vec::new();
     // What became of your change to a bot, first, where you look.
-    let said = match (&form.stage, &form.narrowing) {
+    let said = narrowing_said(form);
+    for text in &said {
+        let indent = text.len() - text.trim_start().len();
+        rows.extend(hung(indent, Tone::Warn, text.trim_start(), width));
+    }
+    if !said.is_empty() {
+        rows.push(row(0, Tone::Plain, false, String::new()));
+    }
+    for line in shown(preview, files) {
+        let indent = usize::from(line.indent).min(width / 2);
+        if line.tone == Tone::File {
+            let room = width.saturating_sub(indent + GUTTER.chars().count()).max(1);
+            // Cut where the width ends and nowhere else: its spaces are
+            // what the file holds.
+            for piece in cut(&line.text.replace('\t', "    "), room) {
+                rows.push(row(indent, Tone::File, true, piece.into()));
+            }
+            continue;
+        }
+        rows.extend(hung(indent, line.tone, &line.text, width));
+    }
+    if matches!(form.stage, Stage::Installing(_)) {
+        rows.push(row(0, Tone::Plain, false, String::new()));
+        rows.push(row(0, Tone::Muted, false, "Installing…".into()));
+    }
+    rows
+}
+
+fn row(indent: usize, tone: Tone, gutter: bool, text: String) -> FormRow {
+    FormRow {
+        indent: u16::try_from(indent).unwrap_or(0),
+        tone,
+        gutter,
+        text,
+    }
+}
+
+/// `text` in rows of `width` columns, from the column `indent`. A row it
+/// wraps onto hangs a column in: no line of Forge's starts there, so none
+/// it holds passes for one.
+fn hung(indent: usize, tone: Tone, text: &str, width: usize) -> impl Iterator<Item = FormRow> {
+    let room = width.saturating_sub(indent + 1).max(1);
+    let rows = wrap(text, room).into_iter().enumerate();
+    rows.map(move |(i, piece)| row(indent + usize::from(i > 0), tone, false, piece))
+}
+
+/// What became of your change to a bot's permissions, in lines: that it's
+/// being checked, or why it wasn't taken, each reason set in.
+fn narrowing_said(form: &InstallForm) -> Vec<String> {
+    match (&form.stage, &form.narrowing) {
         (Stage::Narrowing(_), Some(n)) => vec![format!(
             "Checking what you changed in {}'s permissions…",
             one_line(&n.bot)
@@ -70,40 +113,7 @@ fn lay_out(form: &InstallForm, width: usize) -> Vec<FormRow> {
             std::iter::once(first).chain(why).collect()
         }),
         _ => Vec::new(),
-    };
-    for text in &said {
-        let indent = text.len() - text.trim_start().len();
-        let room = width.saturating_sub(indent + 1).max(1);
-        for (i, piece) in wrap(text.trim_start(), room).into_iter().enumerate() {
-            let at = if i == 0 { indent } else { indent + 1 };
-            rows.push(row(at, Tone::Warn, false, piece));
-        }
     }
-    if !said.is_empty() {
-        rows.push(row(0, Tone::Plain, false, String::new()));
-    }
-    for line in shown(preview, files) {
-        let indent = usize::from(line.indent).min(width / 2);
-        if line.tone == Tone::File {
-            let room = width.saturating_sub(indent + GUTTER.chars().count()).max(1);
-            for piece in cut(&line.text.replace('\t', "    "), room) {
-                rows.push(row(indent, Tone::File, true, piece));
-            }
-            continue;
-        }
-        // A row it wraps onto hangs a column in: no line of Forge's starts
-        // there, so none it holds passes for one.
-        let room = width.saturating_sub(indent + 1).max(1);
-        for (i, piece) in wrap(&line.text, room).into_iter().enumerate() {
-            let at = if i == 0 { indent } else { indent + 1 };
-            rows.push(row(at, line.tone, false, piece));
-        }
-    }
-    if matches!(form.stage, Stage::Installing(_)) {
-        rows.push(row(0, Tone::Plain, false, String::new()));
-        rows.push(row(0, Tone::Muted, false, "Installing…".into()));
-    }
-    rows
 }
 
 fn styled(r: &FormRow, t: &Theme) -> Row {
@@ -121,22 +131,6 @@ fn styled(r: &FormRow, t: &Theme) -> Row {
         return Row::new(r.indent, spans);
     }
     Row::text(r.indent, r.text.clone(), style)
-}
-
-/// `text` in rows of at most `width` columns, cut where the width ends and
-/// nowhere else: its spaces are what the file holds.
-fn cut(text: &str, width: usize) -> Vec<String> {
-    let mut out = vec![String::new()];
-    let mut used = 0;
-    for (piece, w) in drawn(text) {
-        if used + w > width && used > 0 {
-            out.push(String::new());
-            used = 0;
-        }
-        out.last_mut().expect("a row").push_str(piece);
-        used += w;
-    }
-    out
 }
 
 /// How many rows the form takes at `width` columns.
@@ -164,16 +158,4 @@ pub(super) fn window(form: &InstallForm, width: u16, room: usize, t: &Theme) -> 
     let more = format!("↓ {left} more rows: read on to install");
     rows.push(Row::text(0, more, t.muted));
     rows
-}
-
-#[cfg(test)]
-mod tests {
-    use super::cut;
-
-    #[test]
-    fn a_files_line_is_cut_where_the_width_ends() {
-        assert_eq!(cut("  a  b", 3), ["  a", "  b"]);
-        assert_eq!(cut("", 3), [""]);
-        assert_eq!(cut("日本語", 4), ["日本", "語"]);
-    }
 }

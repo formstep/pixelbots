@@ -3,13 +3,13 @@
 //! said or did anything is resumed.
 
 use crate::harness::{
-    Daemon, WAIT, file_permissions, next_event, post, resume_note, run_detail, tool_results,
+    Daemon, WAIT, eventually, file_permissions, next_event, post, resume_note, run_detail,
+    tool_results,
 };
 use forge::Client;
 use forge_llm::{ChatMessage, FakeTurn, Role};
 use forge_proto::{Notification, RunParams, RunStatus, RunSummary, StepKind, method, notify};
 use serde_json::json;
-use std::time::Duration;
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::time::timeout;
 
@@ -27,18 +27,11 @@ const UNHEARD: [&str; 2] = ["unsaved", "saved"];
 async fn held(d: &Daemon, client: &Client) -> String {
     let run_id = run_detail(client, 1).await.run.id;
     let path = d.session_dir(&run_id).join("fake-claude.held");
-    timeout(WAIT, async {
-        loop {
-            if let Ok(pid) = std::fs::read_to_string(&path)
-                && pid.ends_with('\n')
-            {
-                return pid.trim().to_string();
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
+    eventually("the session is held", async || {
+        let pid = std::fs::read_to_string(&path).ok()?;
+        pid.ends_with('\n').then(|| pid.trim().to_string())
     })
     .await
-    .expect("the session is held")
 }
 
 /// Wait for run #1 to end, which must be well.
@@ -107,13 +100,7 @@ async fn a_run_killed_before_its_session_said_anything_starts_it_afresh_when_res
             .kill_on_drop(true)
             .spawn()
             .expect("start forged");
-        timeout(WAIT, async {
-            while Client::connect(d.socket()).await.is_err() {
-                tokio::time::sleep(Duration::from_millis(20)).await;
-            }
-        })
-        .await
-        .expect("forged comes up");
+        d.answers().await;
         let client = d.client().await;
         post(&client, "all", ASKED).await;
         let session = held(&d, &client).await;
@@ -155,8 +142,7 @@ async fn a_session_that_spoke_or_called_a_tool_is_resumed_never_started_afresh()
             |f| file_permissions(f, "developer", "read = \"always\"\nwrite = \"always\""),
         )
         .await;
-        let project = tempfile::tempdir().expect("a project folder");
-        d.link(project.path()).await;
+        let _project = d.new_project(&[]).await;
         d.session_env = vec![(HOLD.into(), point.into())];
         d.restart().await;
         let (client, mut notes) = d.streams().await;

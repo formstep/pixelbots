@@ -1,6 +1,7 @@
 //! The daemon: registered factories, global limits, shutdown.
 
 use crate::host::FactoryHost;
+use crate::local::{Local, Project};
 use crate::platform::login_env::{self, Env};
 use crate::platform::secrets::Store;
 use anyhow::Context;
@@ -104,6 +105,9 @@ pub struct Daemon {
     pub program: Option<forge_proto::ProgramFile>,
     pub run_slots: Arc<Semaphore>,
     factories: RwLock<BTreeMap<String, Arc<FactoryHost>>>,
+    /// Held while a factory is registered: opening one takes a while, and
+    /// two at once for the same folder would each open its store.
+    registering: tokio::sync::Mutex<()>,
     draining: AtomicBool,
     stop: CancellationToken,
     login_env: tokio::sync::Mutex<Option<Arc<Env>>>,
@@ -159,6 +163,7 @@ impl Daemon {
             ids: Arc::new(UuidV7),
             run_slots: Arc::new(Semaphore::new(GLOBAL_RUN_LIMIT)),
             factories: RwLock::new(BTreeMap::new()),
+            registering: tokio::sync::Mutex::default(),
             draining: AtomicBool::new(false),
             stop: CancellationToken::new(),
             login_env: tokio::sync::Mutex::new(None),
@@ -235,10 +240,13 @@ impl Daemon {
         }
     }
 
-    fn write_registry(&self) -> anyhow::Result<()> {
+    /// Keep the factories served, and `new` with them.
+    fn write_registry(&self, new: &Arc<FactoryHost>) -> anyhow::Result<()> {
+        let mut hosts = self.hosts();
+        hosts.push(Arc::clone(new));
+        hosts.sort_by(|a, b| a.id.cmp(&b.id));
         let reg = DaemonToml {
-            factories: self
-                .hosts()
+            factories: hosts
                 .iter()
                 .map(|h| Registered {
                     id: h.id.clone(),
@@ -269,12 +277,29 @@ impl Daemon {
             .cloned()
     }
 
+    /// The projects linked in `host` and in every other factory registered
+    /// here: one not open yet, as forged starts, has them in its file.
+    pub fn projects_beside(&self, host: &FactoryHost) -> anyhow::Result<Vec<Project>> {
+        let open = self.hosts();
+        let mut projects = host.local.projects();
+        for other in open.iter().filter(|other| other.id != host.id) {
+            projects.extend(other.local.projects());
+        }
+        for reg in self.read_registry()?.factories {
+            if reg.id != host.id && !open.iter().any(|other| other.id == reg.id) {
+                projects.extend(Local::open(&self.factory_dir(&reg.id))?.projects());
+            }
+        }
+        Ok(projects)
+    }
+
     /// Register a factory folder, or return the host already serving it.
     pub async fn register(
         self: &Arc<Self>,
         id: &str,
         path: &Path,
     ) -> anyhow::Result<Arc<FactoryHost>> {
+        let _one_at_a_time = self.registering.lock().await;
         if let Some(existing) = self.host(id) {
             anyhow::ensure!(
                 existing.path == path,
@@ -284,11 +309,12 @@ impl Daemon {
             return Ok(existing);
         }
         let host = FactoryHost::open(self, id, path).await?;
+        // Kept first: one served only until forged stops is no factory.
+        self.write_registry(&host)?;
         self.factories
             .write()
             .expect("factories lock")
             .insert(id.to_string(), Arc::clone(&host));
-        self.write_registry()?;
         host.resume_after_start(self).await;
         Ok(host)
     }
@@ -361,5 +387,47 @@ impl Daemon {
 
     pub fn active_runs(&self) -> usize {
         self.hosts().iter().map(|h| h.active_count()).sum()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Two clients registering one folder at once (`forge` started twice
+    /// in a new factory) get the one host: a second would open the store
+    /// again and resume its runs a second time.
+    #[tokio::test]
+    async fn a_factory_registered_twice_at_once_is_opened_once() {
+        let (home, daemon) = crate::testing::forged().await;
+        let factory = home.path().join("acme");
+        forge_testkit::write_factory(&factory);
+        let (first, second) = tokio::join!(
+            daemon.register("test-factory", &factory),
+            daemon.register("test-factory", &factory)
+        );
+        let (first, second) = (first.expect("registered"), second.expect("registered"));
+        assert!(Arc::ptr_eq(&first, &second), "one host serves the factory");
+        assert_eq!(daemon.hosts().len(), 1);
+    }
+
+    /// Kept in memory alone, it would be served until forged stops, without
+    /// its runs going on, and then be forgotten.
+    #[tokio::test]
+    async fn a_factory_that_cant_be_kept_isnt_registered_and_the_next_try_keeps_it() {
+        let (home, daemon) = crate::testing::forged().await;
+        let factory = home.path().join("acme");
+        forge_testkit::write_factory(&factory);
+        let in_the_way = home.path().join("daemon.toml.tmp");
+        std::fs::create_dir(&in_the_way).unwrap();
+        let refused = daemon.register("test-factory", &factory).await;
+        refused.expect_err("daemon.toml can't be written");
+        assert!(daemon.hosts().is_empty());
+
+        std::fs::remove_dir(&in_the_way).unwrap();
+        daemon.register("test-factory", &factory).await.unwrap();
+        let kept = daemon.read_registry().unwrap().factories;
+        let kept: Vec<_> = kept.into_iter().map(|f| f.id).collect();
+        assert_eq!(kept, ["test-factory"]);
     }
 }

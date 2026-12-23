@@ -1,7 +1,6 @@
 # 16. An automation starts a workflow from what its trigger gives
 
-Date: 2026-12-19 · Status: proposed (M5); fills in what spec §9.1 leaves open, so Onur's to
-accept or change
+Date: 2026-12-19 · Status: accepted for 0.x, may change (Onur, 2026-12-22, with `candidate/0.1`)
 
 ## Context
 

@@ -2,15 +2,15 @@
 //! a channel you make with `/new-channel` is written to `channels.toml`.
 
 use crate::harness::{
-    Daemon, bot_toml, chat_seen, event, events, git, next_event, post, reload, resolve,
+    Daemon, approvals, bot_toml, channels, channels_toml, chat_seen, event, events, git,
+    next_event, post, reload, resolve,
 };
 use forge::Client;
 use forge_llm::FakeTurn;
 use forge_proto::{
-    ApprovalInfo, ApprovalListParams, Ask, BotInfo, ChannelCreateParams, ChannelInfo,
-    FactoryParams, GrantScope, Notification, RpcError, code, method,
+    Ask, BotInfo, ChannelCreateParams, ChannelInfo, FactoryParams, GrantScope, Notification,
+    RpcError, code, method,
 };
-use std::path::Path;
 use tokio::sync::mpsc::UnboundedReceiver;
 
 /// Make a channel, as `/new-channel` does.
@@ -30,40 +30,19 @@ async fn create(client: &Client, name: &str, bots: &[&str]) -> Result<ChannelInf
         })
 }
 
-async fn channels(client: &Client) -> Vec<ChannelInfo> {
-    client
-        .call(method::CHANNEL_LIST, FactoryParams { factory: None })
-        .await
-        .expect("channel.list")
-}
-
 async fn channel(client: &Client, name: &str) -> Option<ChannelInfo> {
     channels(client).await.into_iter().find(|c| c.name == name)
 }
 
 /// The paths of the trust asks waiting on you.
 async fn trust_asks(client: &Client) -> Vec<String> {
-    let asks: Vec<ApprovalInfo> = client
-        .call(
-            method::APPROVAL_LIST,
-            ApprovalListParams {
-                factory: None,
-                all: false,
-                limit: 100,
-            },
-        )
-        .await
-        .expect("approval.list");
+    let asks = approvals(client).await;
     asks.into_iter()
         .filter_map(|a| match a.ask {
             Ask::Trust(t) => Some(t.path),
             _ => None,
         })
         .collect()
-}
-
-fn channels_toml(factory: &Path) -> String {
-    std::fs::read_to_string(factory.join("channels.toml")).expect("channels.toml")
 }
 
 /// Post `text` in `channel` and wait for the one run it starts to end.
@@ -297,17 +276,7 @@ async fn a_channel_forge_writes_asks_no_trust_and_launders_no_held_change() {
 
 /// The trust ask waiting on you about `channels.toml`, if one is.
 async fn channels_toml_ask(client: &Client) -> Option<u64> {
-    let asks: Vec<ApprovalInfo> = client
-        .call(
-            method::APPROVAL_LIST,
-            ApprovalListParams {
-                factory: None,
-                all: false,
-                limit: 100,
-            },
-        )
-        .await
-        .expect("approval.list");
+    let asks = approvals(client).await;
     asks.into_iter()
         .find(|a| matches!(&a.ask, Ask::Trust(t) if t.path == "channels.toml"))
         .map(|a| a.id)

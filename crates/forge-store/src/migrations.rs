@@ -606,7 +606,9 @@ const MIGRATIONS: &[&str] = &[
 pub const SCHEMA_VERSION: u32 = 37;
 const _: () = assert!(MIGRATIONS.len() == SCHEMA_VERSION as usize);
 
-pub fn migrate(conn: &mut Connection, backup_dir: &Path) -> Result<()> {
+/// The schema the database is at. One a newer Forge upgraded is refused:
+/// this reads only, so it's the first thing to ask of a database.
+pub fn version(conn: &Connection) -> Result<u32> {
     let current: u32 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
     if current > SCHEMA_VERSION {
         return Err(crate::StoreError::Newer {
@@ -614,6 +616,11 @@ pub fn migrate(conn: &mut Connection, backup_dir: &Path) -> Result<()> {
             ours: SCHEMA_VERSION,
         });
     }
+    Ok(current)
+}
+
+pub fn migrate(conn: &mut Connection, backup_dir: &Path) -> Result<()> {
+    let current = version(conn)?;
     if current == SCHEMA_VERSION {
         return Ok(());
     }

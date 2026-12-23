@@ -3,7 +3,7 @@
 use super::*;
 use crate::replies::tests::Got::{self, Note, Piece, Stored};
 use crate::replies::tests::{every_review_10, piece, reply};
-use crate::tui::messages::Author;
+use crate::tui::messages::{Author, Page};
 use forge::text::clean;
 use serde_json::json;
 

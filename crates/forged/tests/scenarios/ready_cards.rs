@@ -6,19 +6,17 @@
 
 use crate::automations::project;
 use crate::harness::{
-    Daemon, bot_toml, event, history, next_ask, next_ask_id, permission, post, reload, resolve,
-    tool_results,
+    Daemon, all_approvals, all_results, approval, board_rules, call, event, eventually, history,
+    next_ask, next_ask_id, permission, post, reload, resolve,
 };
 use crate::workflows::{until, workflow};
 use forge::client::Client;
 use forge_llm::FakeTurn;
 use forge_proto::{
-    Actor, ApprovalInfo, ApprovalKind, ApprovalParams, AskTarget, BoardInfo, CardColumn,
-    CardDetail, CardInfo, GrantScope, Keep, PostResult, ReadyAsk, ShellRecordParams,
-    WorkflowStatus, method,
+    Actor, ApprovalKind, AskTarget, BoardInfo, CardColumn, CardDetail, CardInfo, GrantScope, Keep,
+    PostResult, ReadyAsk, ShellRecordParams, WorkflowStatus, method,
 };
-use serde_json::{Value, json};
-use std::path::Path;
+use serde_json::json;
 
 /// lead makes a card in Ready for `assignee`.
 fn ready(assignee: &str) -> FakeTurn {
@@ -28,29 +26,6 @@ fn ready(assignee: &str) -> FakeTurn {
         &json!({ "title": "Export CSV", "description": "GET /orders.csv",
             "assignee": assignee, "reason": "you asked for it" }),
     )
-}
-
-/// lead's `[permissions.board]`.
-fn po_rules(factory: &Path, rules: &str) {
-    bot_toml(factory, "lead", &format!("[permissions.board]\n{rules}"));
-}
-
-/// A daemon with the project `app` linked, so the cards go on its board.
-async fn in_app(
-    turns: impl IntoIterator<Item = FakeTurn>,
-    setup: impl FnOnce(&Path),
-) -> (Daemon, tempfile::TempDir) {
-    let d = Daemon::start_with(turns, setup).await;
-    let dir = tempfile::tempdir().expect("a project");
-    d.link(dir.path()).await;
-    (d, dir)
-}
-
-async fn call<R: serde::de::DeserializeOwned>(client: &Client, method: &str, params: Value) -> R {
-    client
-        .call(method, params.clone())
-        .await
-        .unwrap_or_else(|e| panic!("{method} {params}: {e}"))
 }
 
 async fn card(client: &Client, n: u64) -> CardInfo {
@@ -66,34 +41,6 @@ async fn board(client: &Client) -> Vec<(u64, CardColumn)> {
         .into_iter()
         .map(|c| (c.number, c.column))
         .collect()
-}
-
-/// Every tool result any run's model was sent, once each, in order.
-fn results(d: &Daemon) -> Vec<String> {
-    let mut all: Vec<String> = Vec::new();
-    for request in d.fake.requests() {
-        for result in tool_results(&request.messages) {
-            if !all.contains(&result) {
-                all.push(result);
-            }
-        }
-    }
-    all
-}
-
-/// Every ask so far, answered or not.
-async fn asks(client: &Client) -> Vec<ApprovalInfo> {
-    client
-        .call(
-            method::APPROVAL_LIST,
-            forge_proto::ApprovalListParams {
-                factory: None,
-                all: true,
-                limit: 50,
-            },
-        )
-        .await
-        .expect("approval.list")
 }
 
 /// The refusal a run that isn't your own request is told.
@@ -116,13 +63,13 @@ async fn chain(d: &Daemon, number: u64) -> forge_store::runs::Run {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn your_request_s_bot_makes_a_card_in_ready_that_starts_in_its_chain() {
-    let (d, _dir) = in_app(
+    let (d, _dir) = Daemon::start_in_app(
         [
             ready("developer"),
             FakeTurn::text("Done."),
             FakeTurn::text("Done."),
         ],
-        |f| po_rules(f, "ready_card = \"always\""),
+        |f| board_rules(f, "lead", "ready_card = \"always\""),
     )
     .await;
     let (client, mut notes) = d.watcher().await;
@@ -134,13 +81,13 @@ async fn your_request_s_bot_makes_a_card_in_ready_that_starts_in_its_chain() {
     event(&mut notes, "run.completed", &format!("run:{started}")).await;
 
     assert!(
-        results(&d).contains(
+        all_results(&d).contains(
             &"Made card #1 \"Export CSV\" in Ready of project `app`'s board, for developer: it \
               starts a run of developer."
                 .to_string()
         ),
         "{:?}",
-        results(&d)
+        all_results(&d)
     );
     let tools: Vec<String> = d.fake.requests()[0]
         .tools
@@ -200,7 +147,7 @@ async fn your_request_s_card_in_ready_starts_the_workflow_for_cards_in_its_chain
             FakeTurn::text("Done."),
         ],
         |f| {
-            po_rules(f, "ready_card = \"always\"");
+            board_rules(f, "lead", "ready_card = \"always\"");
             workflow(f, "feature", feature);
         },
     )
@@ -215,13 +162,13 @@ async fn your_request_s_card_in_ready_starts_the_workflow_for_cards_in_its_chain
 
     assert_eq!(done.card, Some(1));
     assert!(
-        results(&d).contains(
+        all_results(&d).contains(
             &"Made card #1 \"Export CSV\" in Ready of project `app`'s board, for developer: it \
               starts workflow `feature`."
                 .to_string()
         ),
         "{:?}",
-        results(&d)
+        all_results(&d)
     );
     let asking = chain(&d, po).await;
     let flow = d
@@ -238,22 +185,19 @@ async fn your_request_s_card_in_ready_starts_the_workflow_for_cards_in_its_chain
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_card_in_ready_asks_what_it_starts_and_an_ok_keeps_ready_card_only() {
-    let (d, _dir) = in_app(
+    let (d, _dir) = Daemon::start_in_app(
         [
             ready("developer"),
             FakeTurn::text("Done."),
             FakeTurn::text("Done."),
         ],
-        |f| po_rules(f, "ready_card = \"ask\""),
+        |f| board_rules(f, "lead", "ready_card = \"ask\""),
     )
     .await;
     let (client, mut notes) = d.watcher().await;
     post(&client, "all", "@lead we need a CSV export").await;
     let id = next_ask(&mut notes).await;
-    let asked: ApprovalInfo = client
-        .call(method::APPROVAL_GET, ApprovalParams { factory: None, id })
-        .await
-        .expect("approval.get");
+    let asked = approval(&client, id).await;
     let ask = permission(&asked);
     assert_eq!(
         (&ask.target, &ask.keep),
@@ -285,17 +229,11 @@ async fn a_card_in_ready_asks_what_it_starts_and_an_ok_keeps_ready_card_only() {
         .await
         .expect("the answer is taken");
     // Made and started once you answer.
-    let made = loop {
-        let shown = client
-            .call::<_, CardDetail>(method::CARD_SHOW, json!({ "number": 1 }))
-            .await;
-        if let Ok(shown) = shown
-            && shown.card.run.is_some()
-        {
-            break shown.card;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-    };
+    let made = eventually("the card starts its run", async || {
+        let shown = client.call::<_, CardDetail>(method::CARD_SHOW, json!({ "number": 1 }));
+        shown.await.ok().map(|s| s.card).filter(|c| c.run.is_some())
+    })
+    .await;
     assert_eq!(made.column, CardColumn::InProgress);
     let local = d.home.path().join("factories/test-factory/local.toml");
     let kept = std::fs::read_to_string(local).expect("local.toml");
@@ -307,7 +245,8 @@ async fn a_card_in_ready_asks_what_it_starts_and_an_ok_keeps_ready_card_only() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn with_no_rule_a_bot_is_never_offered_a_card_in_ready() {
-    let (d, _dir) = in_app([ready("developer"), FakeTurn::text("Done.")], |_| {}).await;
+    let (d, _dir) =
+        Daemon::start_in_app([ready("developer"), FakeTurn::text("Done.")], |_| {}).await;
     let (client, mut notes) = d.watcher().await;
     let asked = post(&client, "all", "@lead we need a CSV export").await;
     let po = asked.runs[0].number;
@@ -319,14 +258,17 @@ async fn with_no_rule_a_bot_is_never_offered_a_card_in_ready() {
         .map(|t| t.name.clone())
         .collect();
     assert!(!tools.contains(&"create_ready_card".into()), "{tools:?}");
-    assert_eq!(results(&d), ["No rule lets this bot make cards in Ready."]);
+    assert_eq!(
+        all_results(&d),
+        ["No rule lets this bot make cards in Ready."]
+    );
     assert!(board(&client).await.is_empty());
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_card_in_ready_that_can_t_start_is_refused_before_any_ask() {
-    let (d, _dir) = in_app([ready("nobody"), FakeTurn::text("Done.")], |f| {
-        po_rules(f, "ready_card = \"ask\"");
+    let (d, _dir) = Daemon::start_in_app([ready("nobody"), FakeTurn::text("Done.")], |f| {
+        board_rules(f, "lead", "ready_card = \"ask\"");
     })
     .await;
     let (client, mut notes) = d.watcher().await;
@@ -335,7 +277,7 @@ async fn a_card_in_ready_that_can_t_start_is_refused_before_any_ask() {
     event(&mut notes, "run.completed", &format!("run:{po}")).await;
 
     assert_eq!(
-        results(&d),
+        all_results(&d),
         [
             "The card can't start: its bot `nobody` isn't in the factory; assign another. \
              Nothing was written."
@@ -348,8 +290,8 @@ async fn a_card_in_ready_that_can_t_start_is_refused_before_any_ask() {
 /// would start while its ask waited, nothing is written.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_card_in_ready_whose_start_changed_while_it_waited_is_not_made() {
-    let (d, _dir) = in_app([ready("developer"), FakeTurn::text("Done.")], |f| {
-        po_rules(f, "ready_card = \"ask\"");
+    let (d, _dir) = Daemon::start_in_app([ready("developer"), FakeTurn::text("Done.")], |f| {
+        board_rules(f, "lead", "ready_card = \"ask\"");
     })
     .await;
     let (client, mut notes) = d.watcher().await;
@@ -370,7 +312,7 @@ async fn a_card_in_ready_whose_start_changed_while_it_waited_is_not_made() {
     event(&mut notes, "run.completed", &format!("run:{po}")).await;
 
     assert_eq!(
-        results(&d),
+        all_results(&d),
         [
             "Nothing was written: the card would start workflow `feature` now, and the person \
              was shown that it starts a run of developer. Call create_ready_card again to ask \
@@ -382,8 +324,8 @@ async fn a_card_in_ready_whose_start_changed_while_it_waited_is_not_made() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_run_tainted_while_its_card_in_ready_waits_for_you_makes_none() {
-    let (d, _dir) = in_app([ready("developer"), FakeTurn::text("Done.")], |f| {
-        po_rules(f, "ready_card = \"ask\"");
+    let (d, _dir) = Daemon::start_in_app([ready("developer"), FakeTurn::text("Done.")], |f| {
+        board_rules(f, "lead", "ready_card = \"ask\"");
     })
     .await;
     let (client, mut notes) = d.watcher().await;
@@ -405,7 +347,7 @@ async fn a_run_tainted_while_its_card_in_ready_waits_for_you_makes_none() {
     event(&mut notes, "run.completed", &format!("run:{po}")).await;
 
     assert_eq!(
-        results(&d),
+        all_results(&d),
         [not_yours(
             "this run read untrusted content, which could be what asks for the work"
         )]
@@ -415,8 +357,8 @@ async fn a_run_tainted_while_its_card_in_ready_waits_for_you_makes_none() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_run_a_card_started_makes_no_card_in_ready() {
-    let (d, _dir) = in_app([ready("developer"), FakeTurn::text("Done.")], |f| {
-        po_rules(f, "ready_card = \"ask\"");
+    let (d, _dir) = Daemon::start_in_app([ready("developer"), FakeTurn::text("Done.")], |f| {
+        board_rules(f, "lead", "ready_card = \"ask\"");
     })
     .await;
     let (client, mut notes) = d.watcher().await;
@@ -431,8 +373,8 @@ async fn a_run_a_card_started_makes_no_card_in_ready() {
     event(&mut notes, "run.completed", &format!("run:{po}")).await;
 
     // Refused before any ask: you aren't asked to OK what it can't do.
-    assert_eq!(results(&d), [not_yours("this run works on a card")]);
-    assert!(asks(&client).await.is_empty());
+    assert_eq!(all_results(&d), [not_yours("this run works on a card")]);
+    assert!(all_approvals(&client).await.is_empty());
     assert_eq!(board(&client).await, [(1, CardColumn::InProgress)]);
 }
 
@@ -440,8 +382,8 @@ async fn a_run_a_card_started_makes_no_card_in_ready() {
 /// (§6.2): it works on that card, and makes none in Ready.
 #[tokio::test(flavor = "multi_thread")]
 async fn your_message_working_on_a_card_makes_no_card_in_ready() {
-    let (d, _dir) = in_app([ready("developer"), FakeTurn::text("Done.")], |f| {
-        po_rules(f, "ready_card = \"ask\"");
+    let (d, _dir) = Daemon::start_in_app([ready("developer"), FakeTurn::text("Done.")], |f| {
+        board_rules(f, "lead", "ready_card = \"ask\"");
     })
     .await;
     let (client, mut notes) = d.watcher().await;
@@ -457,16 +399,16 @@ async fn your_message_working_on_a_card_makes_no_card_in_ready() {
     event(&mut notes, "run.completed", &format!("run:{po}")).await;
 
     assert_eq!(chain(&d, po).await.card, Some(1), "the card's run");
-    assert_eq!(results(&d), [not_yours("this run works on a card")]);
-    assert!(asks(&client).await.is_empty());
+    assert_eq!(all_results(&d), [not_yours("this run works on a card")]);
+    assert!(all_approvals(&client).await.is_empty());
     // Only yours, worked on as your message said.
     assert_eq!(board(&client).await, [(1, CardColumn::InProgress)]);
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_run_shell_output_started_makes_no_card_in_ready() {
-    let (d, _dir) = in_app([ready("developer"), FakeTurn::text("Done.")], |f| {
-        po_rules(f, "ready_card = \"ask\"");
+    let (d, _dir) = Daemon::start_in_app([ready("developer"), FakeTurn::text("Done.")], |f| {
+        board_rules(f, "lead", "ready_card = \"ask\"");
     })
     .await;
     let (client, mut notes) = d.watcher().await;
@@ -489,9 +431,9 @@ async fn a_run_shell_output_started_makes_no_card_in_ready() {
     event(&mut notes, "run.completed", &format!("run:{po}")).await;
 
     assert_eq!(
-        results(&d),
+        all_results(&d),
         [not_yours("no message you typed started this run")]
     );
-    assert!(asks(&client).await.is_empty());
+    assert!(all_approvals(&client).await.is_empty());
     assert!(board(&client).await.is_empty());
 }

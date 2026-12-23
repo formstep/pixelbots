@@ -8,10 +8,10 @@ use super::Failure;
 use super::factory_edit::blocking;
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
+use crate::inside::folder::{Folder, parted};
 use crate::trust;
 use forge_core::config::{Factory, Verified, is_guarded, load_factory_with};
 use forge_core::template;
-use forge_proto::code;
 use std::io;
 use std::path::Path;
 
@@ -61,9 +61,8 @@ pub(super) async fn tried_without(
     }
     let (root, tries) = (host.path.clone(), daemon.cfg.data_dir.join(TRIED));
     blocking("the factory", move || {
-        let copy = copied(&root, &tries, &files, &removed).map_err(|e| {
-            Failure::new(code::INTERNAL, format!("the factory can't be tried: {e}"))
-        })?;
+        let copy = copied(&root, &tries, &files, &removed)
+            .map_err(|e| Failure::internal(format!("the factory can't be tried: {e}")))?;
         Ok(loaded(copy.path(), &verified))
     })
     .await
@@ -96,101 +95,16 @@ fn copied(
         };
         copy_entry(&from, &copy.path().join(name), &meta)?;
     }
+    // Never through a link the copy keeps of the factory's: only into it.
+    let top = Folder::open(copy.path(), "").map_err(io::Error::other)?;
     for (rel, text) in files {
-        put_in(copy.path(), rel, text, Put::Replace)?;
+        let (folder, name) = parted(rel);
+        top.make(folder)?.put(name, text.as_bytes())?;
     }
     for rel in removed {
-        remove_in(copy.path(), rel)?;
+        top.remove(rel)?;
     }
     Ok(copy)
-}
-
-/// Write `text` as the new file `rel` in `top`, making its folders one at
-/// a time: never through a link (the copy keeps the factory's) or `..`,
-/// so only into `top`.
-pub(super) fn write_in(top: &Path, rel: &str, text: &str) -> io::Result<()> {
-    put_in(top, rel, text, Put::New)
-}
-
-/// Whether [`put_in`] may replace a file there.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Put {
-    New,
-    /// A file there, or a link, is removed first; a folder isn't. Only in
-    /// a copy, which is Forge's own.
-    Replace,
-}
-
-/// [`write_in`], or with `Put::Replace` in place of a file there: removed
-/// only once its folders are known to be `top`'s own, never through a link.
-fn put_in(top: &Path, rel: &str, text: &str, put: Put) -> io::Result<()> {
-    folders_in(top, rel)?;
-    let there = top.join(rel);
-    if put == Put::Replace && there.symlink_metadata().is_ok_and(|m| !m.is_dir()) {
-        std::fs::remove_file(&there)?;
-    }
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(there)?;
-    io::Write::write_all(&mut file, text.as_bytes())
-}
-
-/// Make `rel`'s folders in `top` one at a time, any that aren't there:
-/// never through a link or `..`, so only in `top`.
-pub(super) fn folders_in(top: &Path, rel: &str) -> io::Result<()> {
-    let path = Path::new(rel);
-    let out = || io::Error::other(format!("{rel} leads out of the factory"));
-    if !path
-        .components()
-        .all(|part| matches!(part, std::path::Component::Normal(_)))
-    {
-        return Err(out());
-    }
-    let mut at = top.to_path_buf();
-    for part in path.parent().into_iter().flat_map(Path::components) {
-        at.push(part);
-        match at.symlink_metadata() {
-            Ok(meta) if meta.is_dir() => {}
-            Ok(_) => return Err(out()),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => std::fs::create_dir(&at)?,
-            Err(e) => return Err(e),
-        }
-    }
-    Ok(())
-}
-
-/// Remove the file `rel` in `top`, if it's there, then each of its folders
-/// it leaves empty: never through a link or `..`.
-pub(super) fn remove_in(top: &Path, rel: &str) -> io::Result<()> {
-    let path = Path::new(rel);
-    let out = || io::Error::other(format!("{rel} leads out of the factory"));
-    if !path
-        .components()
-        .all(|part| matches!(part, std::path::Component::Normal(_)))
-    {
-        return Err(out());
-    }
-    let mut folders = Vec::new();
-    let mut at = top.to_path_buf();
-    for part in path.parent().into_iter().flat_map(Path::components) {
-        at.push(part);
-        match at.symlink_metadata() {
-            Ok(meta) if meta.is_dir() => folders.push(at.clone()),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
-            _ => return Err(out()),
-        }
-    }
-    match std::fs::remove_file(top.join(path)) {
-        Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
-        _ => {}
-    }
-    for folder in folders.iter().rev() {
-        if std::fs::remove_dir(folder).is_err() {
-            break;
-        }
-    }
-    Ok(())
 }
 
 /// Copy `from` to `to` as it is: a folder with what's in it, a file, or a
@@ -245,24 +159,6 @@ mod tests {
         let theirs = outside.path().join("retro/template.toml");
         assert_eq!(std::fs::read_to_string(theirs).unwrap(), "theirs\n");
         assert_eq!(std::fs::read_dir(outside.path()).unwrap().count(), 1);
-    }
-
-    /// Nor up and out by a path's `..`, which forged never sends but this
-    /// mustn't count on.
-    #[test]
-    fn a_write_goes_up_no_folder() {
-        let top = tempfile::tempdir().unwrap();
-        let inner = top.path().join("in");
-        std::fs::create_dir(&inner).unwrap();
-        for rel in ["../out/x.md", "a/../../out/x.md", "./../x.md"] {
-            let refused = write_in(&inner, rel, "x").unwrap_err();
-            assert!(
-                refused.to_string().contains("leads out"),
-                "{rel}: {refused}"
-            );
-        }
-        assert_eq!(std::fs::read_dir(top.path()).unwrap().count(), 1);
-        assert_eq!(std::fs::read_dir(&inner).unwrap().count(), 0);
     }
 
     /// A file the change replaces is replaced in the copy: a link the

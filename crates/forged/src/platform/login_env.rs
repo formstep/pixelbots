@@ -39,7 +39,9 @@ pub fn for_command(login: &Env, listed: &[String]) -> Vec<(String, String)> {
 /// Start `shell` as a login shell and read the environment it sets up.
 /// Falls back to forged's own environment if that fails.
 pub async fn capture(shell: &Path) -> Env {
-    match run_env(shell, &["-l", "-c", "/usr/bin/env -0"]).await {
+    // What a login file prints comes before the first NUL, no variable's part.
+    let print = "/usr/bin/printf '\\0'; /usr/bin/env -0";
+    match run_env(shell, &["-l", "-c", print]).await {
         Ok(env) if env.contains_key("PATH") => env,
         Ok(_) => {
             tracing::warn!(shell = %shell.display(), "the login shell set no PATH; using forged's environment");
@@ -125,6 +127,25 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(env["BIG"].len(), 200 * 1024);
+    }
+
+    /// A login file that greets you takes no variable with it.
+    #[tokio::test]
+    async fn what_a_shell_prints_as_it_starts_isnt_part_of_a_variable() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let shell = |name: &str, greets: &str| {
+            let path = dir.path().join(name);
+            let run = "exec /usr/bin/env -i PATH=/usr/bin:/bin /bin/sh -c \"$3\"";
+            std::fs::write(&path, format!("#!/bin/sh\n{greets}\n{run}\n")).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            path
+        };
+        let quiet = capture(&shell("quiet", "")).await;
+        assert_eq!(quiet["PATH"], "/usr/bin:/bin");
+        let greeted = capture(&shell("greets", "echo Welcome")).await;
+        // Said without values: forged's own are read where the shell's aren't.
+        assert!(greeted == quiet, "{:?}", greeted.keys());
     }
 
     #[test]

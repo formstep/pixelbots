@@ -35,6 +35,9 @@ export PATH="$PATH:$HOME/.cargo/bin"
 unset FORGE_CLAUDE FORGE_FACTORY FORGE_LIVE_CLAUDE
 FORGE_HOME="$(mktemp -d)" || exit 1
 export FORGE_HOME FORGE_NO_LAUNCHD=1
+# The folder is this run's own: it goes with it, however the run ends.
+made="$FORGE_HOME"
+trap 'rm -rf "$made"' EXIT
 
 failed=""
 

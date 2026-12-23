@@ -159,6 +159,24 @@ pub struct Notice {
     pub refused: bool,
 }
 
+impl Notice {
+    /// What a change did.
+    pub fn news(text: String) -> Self {
+        Self {
+            text,
+            refused: false,
+        }
+    }
+
+    /// Why a change wasn't made.
+    pub fn refusal(text: String) -> Self {
+        Self {
+            text,
+            refused: true,
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct Board {
     /// The board as last loaded; `None` until it is.
@@ -260,10 +278,7 @@ impl Board {
             BoardMsg::Held(reply) => self.held(reply),
             BoardMsg::Workflows(list) => self.workflows = list,
             BoardMsg::Failed(why) => {
-                self.notice = Some(Notice {
-                    text: clean(&why),
-                    refused: true,
-                });
+                self.notice = Some(Notice::refusal(clean(&why)));
             }
         }
         Vec::new()
@@ -399,10 +414,7 @@ impl Board {
                 }
                 self.selected = Some(card.number);
                 self.column = index(card.column);
-                self.notice = Some(Notice {
-                    text: said(&card),
-                    refused: false,
-                });
+                self.notice = Some(Notice::news(said(&card)));
                 // Shown at once; the events that follow load the rest.
                 if let Some(info) = &mut self.info {
                     match info.cards.iter_mut().find(|c| c.number == card.number) {
@@ -416,10 +428,7 @@ impl Board {
                 if let Some(column) = self.selected.and_then(|n| self.card(n)).map(|c| c.column) {
                     self.column = index(column);
                 }
-                self.notice = Some(Notice {
-                    text: clean(&why),
-                    refused: true,
-                });
+                self.notice = Some(Notice::refusal(clean(&why)));
             }
         }
     }
@@ -463,16 +472,10 @@ impl Board {
                         .collect();
                     said.push(format!("asked nobody for {}", names.join(", ")));
                 }
-                self.notice = Some(Notice {
-                    text: said.join(" · "),
-                    refused: false,
-                });
+                self.notice = Some(Notice::news(said.join(" · ")));
             }
             Err(why) => {
-                self.notice = Some(Notice {
-                    text: clean(&why),
-                    refused: true,
-                });
+                self.notice = Some(Notice::refusal(clean(&why)));
             }
         }
     }

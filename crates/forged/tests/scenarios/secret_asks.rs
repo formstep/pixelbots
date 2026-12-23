@@ -46,8 +46,7 @@ impl Started {
             forge_testkit::write(f, "bots/developer/bot.toml", toml);
         })
         .await;
-        let project = tempfile::tempdir().expect("a project");
-        d.link(project.path()).await;
+        let project = d.new_project(&[]).await;
         let (client, notes) = d.watcher().await;
         set(&client, "STRIPE_TEST_KEY", KEY).await.expect("set");
         post(&client, "all", "@developer go").await;
@@ -294,8 +293,7 @@ async fn a_no_to_a_write_is_told_as_one_though_the_file_changed() {
         |f| crate::harness::file_permissions(f, "developer", "write = \"ask\""),
     )
     .await;
-    let project = tempfile::tempdir().expect("a project");
-    d.link(project.path()).await;
+    let project = d.new_project(&[]).await;
     let (client, mut notes) = d.watcher().await;
     post(&client, "all", "@developer go").await;
     let asked = next_ask_of(&client, &mut notes, ApprovalKind::Permission).await;

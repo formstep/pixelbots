@@ -201,8 +201,8 @@ fn settling(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::new_run;
     use forge_core::authz::Authorization;
-    use forge_core::run::{RunMode, WorkspaceKind};
     use forge_store::Store;
     use forge_store::run_moves::Move;
     use forge_store::runs::NewRun;
@@ -221,23 +221,9 @@ mod tests {
                     forge_store::runs::insert(
                         tx,
                         NewRun {
-                            id,
-                            bot: "developer",
-                            channel: "all",
                             authorization: Authorization::YouConfirmed,
-                            mode: RunMode::Interactive,
-                            workspace: WorkspaceKind::None,
-                            parent: None,
-                            trigger_message: None,
-                            config_snapshot: "snap",
-                            budget_tokens: 1000,
                             project: Some(project),
-                            workspace_path: None,
-                            budget: None,
-                            card: None,
-                            automation: None,
-                            at_commit: None,
-                            workflow: None,
+                            ..new_run(id, "developer", "all")
                         },
                     )?;
                     let deeper = format!("UPDATE runs SET depth = {depth} WHERE id = ?1");

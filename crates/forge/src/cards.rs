@@ -198,9 +198,8 @@ pub fn numbers(text: &str) -> Result<Vec<u64>, String> {
     list(text)
         .iter()
         .map(|n| {
-            n.trim_start_matches('#')
-                .parse()
-                .map_err(|_bad| format!("`{n}` isn't a card number; write them as #61, #62"))
+            crate::text::number(n)
+                .ok_or_else(|| format!("`{n}` isn't a card number; write them as #61, #62"))
         })
         .collect()
 }
@@ -217,24 +216,22 @@ pub fn numbers(text: &str) -> Result<Vec<u64>, String> {
 /// are text.
 pub fn card_spans(text: &str) -> Vec<(Range<usize>, u64)> {
     let mut out = Vec::new();
-    let mut before: Option<char> = None;
-    let mut chars = text.char_indices().peekable();
-    while let Some((at, c)) = chars.next() {
-        let starts = c == '#' && before.is_none_or(|b| b.is_whitespace() || b == '(');
-        before = Some(c);
-        if !starts {
+    // From one `#` to the next, not character by character: the chat reads
+    // every message for its cards each time it's drawn.
+    for (at, _) in text.match_indices('#') {
+        let before = text[..at].chars().next_back();
+        if before.is_some_and(|b| !b.is_whitespace() && b != '(') {
             continue;
         }
-        let mut end = at + 1;
-        while let Some((i, d)) = chars.peek().copied().filter(|(_, d)| d.is_ascii_digit()) {
-            end = i + d.len_utf8();
-            before = Some(d);
-            chars.next();
-        }
-        let digits = &text[at + 1..end];
-        let word_goes_on = chars
-            .peek()
-            .is_some_and(|(_, a)| a.is_alphanumeric() || "-_#".contains(*a));
+        let rest = &text[at + 1..];
+        let digits = rest
+            .find(|c: char| !c.is_ascii_digit())
+            .unwrap_or(rest.len());
+        let (digits, after) = rest.split_at(digits);
+        let word_goes_on = after
+            .chars()
+            .next()
+            .is_some_and(|a| a.is_alphanumeric() || "-_#".contains(a));
         if digits.is_empty()
             || digits.len() > 12
             || word_goes_on
@@ -245,7 +242,7 @@ pub fn card_spans(text: &str) -> Vec<(Range<usize>, u64)> {
         if let Ok(n) = digits.parse::<u64>()
             && n > 0
         {
-            out.push((at..end, n));
+            out.push((at..at + 1 + digits.len(), n));
         }
     }
     out
@@ -310,6 +307,17 @@ mod tests {
     use super::*;
     use forge_proto::{CardPriority, CardRun};
     use serde_json::json;
+
+    /// What it finds in many texts is held against forge-core's answer in
+    /// forged's scenarios (`the_tui_links_the_cards_forged_reads`).
+    #[test]
+    fn a_card_is_found_where_it_stands() {
+        assert_eq!(
+            card_spans("é #62, (#7) #62"),
+            [(3..6, 62), (9..11, 7), (13..16, 62)]
+        );
+        assert_eq!(card_spans("#0 #x ##5 a#5 #5a #5- run #5 Runs  #5 #5#6"), []);
+    }
 
     fn card(column: CardColumn, assignee: Option<Actor>) -> CardInfo {
         CardInfo {

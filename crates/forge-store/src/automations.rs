@@ -4,7 +4,7 @@
 //! (`automation_fires`), the commits the watched refs had when they were
 //! last looked at (`watched_refs`), and whether all of them are paused.
 
-use crate::{Result, Tx, unknown};
+use crate::{Result, Tx, named, named_if_any};
 use forge_core::automation::{FireOutcome, Switch};
 use forge_core::run::RunStatus;
 use forge_core::workflow::WorkflowStatus;
@@ -30,9 +30,8 @@ pub fn state(conn: &Connection, automation: &str, first: Switch) -> Result<State
              WHERE automation = ?1",
             [automation],
             |r| {
-                let switch: String = r.get(0)?;
                 Ok(State {
-                    switch: Switch::parse(&switch).ok_or_else(|| unknown("switch", &switch))?,
+                    switch: named(r, 0, "switch", Switch::parse)?,
                     switched_at_ms: r.get(1)?,
                     looked_until_ms: r.get(2)?,
                 })
@@ -162,26 +161,18 @@ pub fn fires(conn: &Connection, automation: &str, limit: u32) -> Result<Vec<Fire
 }
 
 fn fire(r: &Row<'_>) -> rusqlite::Result<Fire> {
-    let outcome: String = r.get(2)?;
-    let run = match r.get::<_, Option<String>>(4)? {
-        Some(status) => {
-            let status = RunStatus::parse(&status).ok_or_else(|| unknown("run status", &status))?;
-            Some((r.get(3)?, status))
-        }
+    let run = match named_if_any(r, 4, "run status", RunStatus::parse)? {
+        Some(status) => Some((r.get(3)?, status)),
         None => None,
     };
-    let workflow_run = match r.get::<_, Option<String>>(7)? {
-        Some(status) => {
-            let status = WorkflowStatus::parse(&status)
-                .ok_or_else(|| unknown("workflow status", &status))?;
-            Some((r.get(6)?, status))
-        }
+    let workflow_run = match named_if_any(r, 7, "workflow status", WorkflowStatus::parse)? {
+        Some(status) => Some((r.get(6)?, status)),
         None => None,
     };
     Ok(Fire {
         automation: r.get(0)?,
         event_key: r.get(1)?,
-        outcome: FireOutcome::parse(&outcome).ok_or_else(|| unknown("fire outcome", &outcome))?,
+        outcome: named(r, 2, "fire outcome", FireOutcome::parse)?,
         run,
         workflow_run,
         fired_at_ms: r.get(5)?,
@@ -217,11 +208,13 @@ pub fn under_way(conn: &Connection) -> Result<Vec<i64>> {
     let mut st = conn.prepare_cached(
         "SELECT number, status FROM runs WHERE automation IS NOT NULL ORDER BY number",
     )?;
-    let runs = st.query_map([], |r| Ok((r.get(0)?, r.get::<_, String>(1)?)))?;
+    let runs = st.query_map([], |r| {
+        Ok((r.get(0)?, named(r, 1, "run status", RunStatus::parse)?))
+    })?;
     let mut numbers = Vec::new();
     for run in runs {
         let (number, status) = run?;
-        if RunStatus::parse(&status).is_some_and(|status| !status.is_terminal()) {
+        if !status.is_terminal() {
             numbers.push(number);
         }
     }
@@ -234,11 +227,16 @@ pub fn workflows_under_way(conn: &Connection) -> Result<Vec<i64>> {
     let mut st = conn.prepare_cached(
         "SELECT number, status FROM workflow_runs WHERE automation IS NOT NULL ORDER BY number",
     )?;
-    let runs = st.query_map([], |r| Ok((r.get(0)?, r.get::<_, String>(1)?)))?;
+    let runs = st.query_map([], |r| {
+        Ok((
+            r.get(0)?,
+            named(r, 1, "workflow status", WorkflowStatus::parse)?,
+        ))
+    })?;
     let mut numbers = Vec::new();
     for run in runs {
         let (number, status) = run?;
-        if WorkflowStatus::parse(&status).is_some_and(|status| !status.is_over()) {
+        if !status.is_over() {
             numbers.push(number);
         }
     }
@@ -576,6 +574,58 @@ mod tests {
             .await
             .unwrap();
         assert!(store.read(workflows_under_way).await.unwrap().is_empty());
+    }
+
+    /// A status a newer Forge wrote may be one that's under way: it's an
+    /// error that says which, not a run that has ended.
+    #[tokio::test]
+    async fn a_status_this_build_doesnt_know_isnt_taken_for_ended() {
+        let (_dir, store) = store().await;
+        store
+            .write(DAY, |tx| {
+                started(tx, "nightly", "a", None)?;
+                tx.conn()
+                    .execute("UPDATE runs SET status = 'resting' WHERE id = 'a'", [])?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        let err = store.read(under_way).await.unwrap_err();
+        assert!(
+            err.to_string().contains("unknown run status `resting`"),
+            "{err}"
+        );
+
+        let (_dir, store) = crate::testing::store().await;
+        store
+            .write(DAY, |tx| {
+                let inputs = json!({});
+                let new = crate::workflow_runs::NewWorkflowRun {
+                    id: "w",
+                    number: 1,
+                    workflow: "heal",
+                    version: 1,
+                    config_snapshot: "snap",
+                    inputs: &inputs,
+                    channel: "all",
+                    project: None,
+                    card: None,
+                    worktree: None,
+                    authorization: forge_core::authz::Authorization::StandingPolicy,
+                    chain: None,
+                    budget_tokens: 1000,
+                    automation: Some("heal-errors"),
+                };
+                crate::workflow_runs::insert(tx, new)?;
+                tx.conn()
+                    .execute("UPDATE workflow_runs SET status = 'resting'", [])?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        let err = store.read(workflows_under_way).await.unwrap_err();
+        let said = err.to_string();
+        assert!(said.contains("unknown workflow status `resting`"), "{said}");
     }
 
     /// What the breaker counts: failures after the last run that worked,

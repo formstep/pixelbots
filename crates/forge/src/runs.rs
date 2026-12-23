@@ -3,7 +3,7 @@
 //! One line a run, and a run with its steps and what to know before going
 //! on with it. Fetching runs and acting on them stays with the commands.
 
-use crate::text::{clean, place};
+use crate::text::{clean, place, short};
 use forge_proto::{RunDetail, RunStatus, RunSummary, StepStatus, WaitReason};
 
 /// One run on one line: number, status, bot, channel, tokens.
@@ -18,10 +18,16 @@ pub fn line(r: &RunSummary) -> String {
         "#{:<5} {:<12} {:<16} {channel:<13} {} in / {} out{error}",
         r.number,
         status(r),
-        r.bot,
+        clean(&r.bot),
         r.tokens_in,
         r.tokens_out
     )
+}
+
+/// What a run is once you've resumed, cancelled or discarded it: `run #4
+/// is cancelled`.
+pub fn is_now(r: &RunSummary) -> String {
+    format!("run #{} is {}", r.number, r.status)
 }
 
 /// The interrupted runs, which wait on you to resume or discard them, in
@@ -78,13 +84,14 @@ fn status(r: &RunSummary) -> String {
 /// A run, its steps, and what to know before going on with it: every step
 /// whose outcome is unknown is named (spec §20, 9).
 pub fn shown(d: &RunDetail) -> Vec<String> {
+    let snapshot = clean(&d.config_snapshot);
     let mut lines = vec![
         line(&d.run),
         format!(
             "  authorization {} · mode {} · config {}",
-            d.run.authorization,
-            d.run.mode,
-            &d.config_snapshot[..12.min(d.config_snapshot.len())]
+            clean(&d.run.authorization),
+            clean(&d.run.mode),
+            short(&snapshot)
         ),
     ];
     for s in &d.steps {
@@ -197,6 +204,15 @@ mod tests {
     }
 
     #[test]
+    fn a_run_you_changed_says_what_it_is_now() {
+        let r = RunSummary {
+            status: RunStatus::Cancelled,
+            ..summary()
+        };
+        assert_eq!(is_now(&r), "run #4 is cancelled");
+    }
+
+    #[test]
     fn a_waiting_runs_names_are_cleaned() {
         let r = RunSummary {
             status: RunStatus::Interrupted,
@@ -208,6 +224,34 @@ mod tests {
             waiting_line(&r),
             "      interrupted  dev (run #4) in #all: forge run resume 4 · forge run discard 4"
         );
+    }
+
+    /// What forged says of a run is printed clean, and none of it can
+    /// stop the command: its snapshot's id is cut by characters.
+    #[test]
+    fn a_runs_line_and_its_detail_are_cleaned() {
+        let r = RunSummary {
+            bot: "dev\u{1b}[2J".into(),
+            authorization: "you\u{1b}[31m".into(),
+            mode: "inter\u{7}active".into(),
+            error: None,
+            ..summary()
+        };
+        assert_eq!(
+            line(&r),
+            "#4     × failed     dev              #all          0 in / 0 out"
+        );
+        let d = RunDetail {
+            run: r,
+            config_snapshot: "aééééééé\u{1b}[2J".into(),
+            ..detail(&[])
+        };
+        let lines = shown(&d);
+        assert_eq!(
+            lines[1],
+            "  authorization you · mode interactive · config aééééééé"
+        );
+        assert!(!lines.concat().contains('\u{1b}'), "{lines:#?}");
     }
 
     #[test]

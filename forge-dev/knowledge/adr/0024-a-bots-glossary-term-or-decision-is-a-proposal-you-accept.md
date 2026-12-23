@@ -1,7 +1,6 @@
 # 24. A bot's glossary term or decision is a proposal you accept
 
-Date: 2026-12-19 · Status: proposed (M6); changes what bots may do in the factory folder, so
-Onur's to accept
+Date: 2026-12-19 · Status: accepted for 0.x, may change (Onur, 2026-12-22, with `candidate/0.1`)
 
 ## Context
 

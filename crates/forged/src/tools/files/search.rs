@@ -14,8 +14,8 @@
 
 mod gitignore;
 
-use super::{check_read, read_all};
-use crate::tools::{Outcome, SearchArgs};
+use super::{SearchArgs, check_read, read_all};
+use crate::tools::Outcome;
 use crate::workspace::Workspace;
 use forge_core::redact::Redactor;
 use gitignore::Rules;

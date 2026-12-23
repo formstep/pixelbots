@@ -302,6 +302,26 @@ async fn links_submodules_and_what_isnt_text_are_refused() {
     );
 }
 
+/// git tidies a repository after a fetch, in a process that outlives it:
+/// one that writes in a folder Forge is about to remove.
+#[tokio::test]
+async fn a_fetch_leaves_nothing_running() {
+    let src = tempfile::tempdir().unwrap();
+    source(src.path(), FITS);
+    let forge = Forge::new();
+    let trace = src.path().join("trace");
+    let mut env = with_file();
+    env.push(("GIT_TRACE".into(), trace.display().to_string()));
+    let from = fetched_from(src.path());
+    fetch(&forge.fetched(), env, &from, None, 64 << 20)
+        .await
+        .expect("fetched");
+    let started = std::fs::read_to_string(trace).unwrap();
+    assert!(started.contains("git fetch"), "{started}");
+    assert!(!started.contains("maintenance"), "{started}");
+    assert!(forge.none_left());
+}
+
 #[tokio::test]
 async fn a_fetch_that_grows_past_its_limit_is_stopped() {
     let src = tempfile::tempdir().unwrap();

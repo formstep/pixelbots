@@ -125,3 +125,114 @@ pub struct AutomationsPaused {
     #[serde(default)]
     pub workflow_runs: Vec<u64>,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{on_the_wire, read, refused};
+    use serde_json::json;
+
+    #[test]
+    fn an_automation_says_what_starts_it_what_it_starts_and_what_it_did_last() {
+        let nightly = AutomationInfo {
+            name: "nightly".into(),
+            on: TriggerKind::Schedule,
+            when: "every day at 02:00".into(),
+            project: Some("shop".into()),
+            action: AutomationAction::Bot { bot: "qa".into() },
+            channel: None,
+            instruction: "Run the tests.".into(),
+            guards: vec!["3 runs a day".into()],
+            switch: AutomationSwitch::Tripped,
+            last: Some(AutomationFire {
+                event: "02:00".into(),
+                outcome: FireOutcome::Started,
+                run: Some(FiredRun {
+                    number: 152,
+                    status: RunStatus::Failed,
+                }),
+                workflow_run: None,
+                fired_at_ms: 7,
+            }),
+            next_ms: None,
+        };
+        let wire = json!({
+            "name": "nightly", "on": "schedule", "when": "every day at 02:00", "project": "shop",
+            "action": { "kind": "bot", "bot": "qa" }, "instruction": "Run the tests.",
+            "guards": ["3 runs a day"], "switch": "tripped",
+            "last": {
+                "event": "02:00", "outcome": "started",
+                "run": { "number": 152, "status": "failed" }, "workflow_run": null,
+                "fired_at_ms": 7,
+            },
+            "next_ms": null,
+        });
+        on_the_wire(&nightly, &wire);
+        let in_ops = AutomationInfo {
+            channel: Some("ops".into()),
+            last: None,
+            ..nightly.clone()
+        };
+        let sent = serde_json::to_value(&in_ops).unwrap();
+        assert_eq!(sent["channel"], "ops", "said only when it's named");
+        on_the_wire(
+            &AutomationList {
+                host: Some("studio".into()),
+                here: false,
+                this_mac: Some("laptop".into()),
+                paused_at_ms: Some(3),
+                automations: vec![nightly],
+            },
+            &json!({
+                "host": "studio", "here": false, "this_mac": "laptop", "paused_at_ms": 3,
+                "automations": [wire],
+            }),
+        );
+    }
+
+    #[test]
+    fn an_automation_is_named_and_nothing_about_it_is_the_callers_to_say() {
+        on_the_wire(
+            &AutomationParams {
+                factory: None,
+                name: "nightly".into(),
+            },
+            &json!({ "factory": null, "name": "nightly" }),
+        );
+        on_the_wire(
+            &AutomationHistoryParams {
+                factory: Some("acme".into()),
+                name: "nightly".into(),
+                limit: 20,
+            },
+            &json!({ "factory": "acme", "name": "nightly", "limit": 20 }),
+        );
+        refused::<AutomationHistoryParams>(json!({ "name": "nightly" }));
+        for extra in ["bot", "instruction", "project", "authorization"] {
+            let mut named = json!({ "name": "nightly" });
+            named[extra] = json!("x");
+            refused::<AutomationParams>(named);
+        }
+    }
+
+    #[test]
+    fn pausing_says_what_is_still_under_way() {
+        on_the_wire(
+            &AutomationsPaused {
+                under_way: vec![4, 9],
+                workflow_runs: vec![2],
+            },
+            &json!({ "under_way": [4, 9], "workflow_runs": [2] }),
+        );
+        // From forged before protocol 16.
+        let old: AutomationsPaused = read(json!({ "under_way": [] }));
+        assert!(old.workflow_runs.is_empty());
+        on_the_wire(
+            &FiredWorkflowRun {
+                number: 2,
+                status: WorkflowStatus::Running,
+            },
+            &json!({ "number": 2, "status": "running" }),
+        );
+    }
+}

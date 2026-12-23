@@ -20,20 +20,19 @@ pub mod setup;
 pub mod skills;
 
 pub use board::{BoardCall, BoardWrite};
-pub use files::{FileChange, FileMemory};
+pub use files::{FileCall, FileChange, FileMemory, check_file_call, run_file_tool};
 pub use memory::{MemorySave, SaveMemoryArgs};
 pub use notes::{LeaveNoteArgs, NoteSend};
 pub use questions::AskBotArgs;
 pub use skills::SkillCall;
 
 use crate::git::Snapshot;
-use crate::workspace::Workspace;
-use forge_core::approval::AskedWrite;
 use forge_core::board::BoardAction;
 use forge_core::redact::Redactor;
 use forge_core::run::FileOp;
 use forge_llm::ToolSpec;
 use serde::Deserialize;
+use serde::de::DeserializeOwned;
 use serde_json::json;
 use std::borrow::Cow;
 
@@ -191,58 +190,12 @@ impl Tool {
             Self::LeaveNote => notes::spec(),
             Self::AskBot => questions::spec(),
             Self::FinishSetup => setup::spec(),
-            Self::ReadFile => (
-                "Read a text file in the project. Long files are shortened in the middle; \
-                 read a part with `offset` (first line, from 1) and `limit` (number of lines).",
-                json!({
-                    "type": "object",
-                    "properties": {
-                        "path": { "type": "string", "description": "Path relative to the project folder" },
-                        "offset": { "type": "integer", "minimum": 1 },
-                        "limit": { "type": "integer", "minimum": 1 }
-                    },
-                    "required": ["path"],
-                    "additionalProperties": false
-                }),
-            ),
-            Self::ListFiles => (
-                "List a folder in the project. Folders end with `/`, symlinks with `@`.",
-                json!({
-                    "type": "object",
-                    "properties": {
-                        "path": { "type": "string", "description": "Folder relative to the project folder; default `.`" },
-                        "recursive": { "type": "boolean", "description": "Include everything below the folder" }
-                    },
-                    "additionalProperties": false
-                }),
-            ),
+            Self::ReadFile => files::read::spec(),
+            Self::ListFiles => files::list::spec(),
             Self::SearchFiles => files::search::spec(),
             Self::EditFile => files::edit::spec(),
-            Self::WriteFile => (
-                "Create a file or replace its whole content. An existing file must be read \
-                 first; if it changed since you read it, the write is refused: read it again \
-                 and redo your change.",
-                json!({
-                    "type": "object",
-                    "properties": {
-                        "path": { "type": "string", "description": "Path relative to the project folder" },
-                        "content": { "type": "string", "description": "The file's complete new content" }
-                    },
-                    "required": ["path", "content"],
-                    "additionalProperties": false
-                }),
-            ),
-            Self::DeleteFile => (
-                "Delete a file you have read. Folders can't be deleted.",
-                json!({
-                    "type": "object",
-                    "properties": {
-                        "path": { "type": "string", "description": "Path relative to the project folder" }
-                    },
-                    "required": ["path"],
-                    "additionalProperties": false
-                }),
-            ),
+            Self::WriteFile => files::write_spec(),
+            Self::DeleteFile => files::delete_spec(),
             Self::RunCommand => (
                 "Run a command in the project folder, without a shell: words, quotes, `|`, \
                  `&&`, `||`, `;` and redirects (`<`, `>`, `>>`, `2>`, `2>&1`) work; variables, \
@@ -297,130 +250,6 @@ pub enum OwnCall {
     FinishSetup,
 }
 
-/// A call of one of the file tools.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum FileCall {
-    Read(ReadArgs),
-    List(ListArgs),
-    Search(SearchArgs),
-    Write(WriteArgs),
-    Edit(EditArgs),
-    Delete(PathArgs),
-}
-
-impl FileCall {
-    pub fn tool(&self) -> Tool {
-        match self {
-            Self::Read(_) => Tool::ReadFile,
-            Self::List(_) => Tool::ListFiles,
-            Self::Search(_) => Tool::SearchFiles,
-            Self::Write(_) => Tool::WriteFile,
-            Self::Edit(_) => Tool::EditFile,
-            Self::Delete(_) => Tool::DeleteFile,
-        }
-    }
-
-    /// What it does to files, the permission it needs.
-    pub fn op(&self) -> FileOp {
-        match self {
-            Self::Read(_) | Self::List(_) | Self::Search(_) => FileOp::Read,
-            Self::Write(_) | Self::Edit(_) => FileOp::Write,
-            Self::Delete(_) => FileOp::Delete,
-        }
-    }
-
-    /// What it acts on, as it's shown: for a change, the file a link
-    /// leads to. Blocking: file system work.
-    pub fn target(&self, ws: &Workspace) -> String {
-        let changed = (self.op() != FileOp::Read)
-            .then(|| files::acts_on(ws, self.path()))
-            .flatten();
-        changed.unwrap_or_else(|| self.path().to_string())
-    }
-
-    /// What a write or an edit would change in its file now, without
-    /// `secrets`, to ask about; `None` for the other calls, or if it can't
-    /// be told. Blocking: file system work.
-    pub fn asked(&self, ws: &Workspace, secrets: &Redactor) -> Option<AskedWrite> {
-        match self {
-            Self::Write(w) => files::asked_write(ws, &w.path, &w.content, secrets),
-            Self::Edit(e) => files::edit::asked(ws, e, secrets),
-            Self::Read(_) | Self::List(_) | Self::Search(_) | Self::Delete(_) => None,
-        }
-    }
-
-    /// The path it acts on, as the model gave it.
-    pub fn path(&self) -> &str {
-        match self {
-            Self::Read(a) => &a.path,
-            Self::List(a) => &a.path,
-            Self::Search(a) => &a.path,
-            Self::Write(a) => &a.path,
-            Self::Edit(a) => &a.path,
-            Self::Delete(a) => &a.path,
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ReadArgs {
-    pub path: String,
-    #[serde(default)]
-    pub offset: Option<usize>,
-    #[serde(default)]
-    pub limit: Option<usize>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ListArgs {
-    #[serde(default = "here")]
-    pub path: String,
-    #[serde(default)]
-    pub recursive: bool,
-}
-
-fn here() -> String {
-    ".".to_string()
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SearchArgs {
-    pub pattern: String,
-    #[serde(default = "here")]
-    pub path: String,
-    /// Only files whose name matches this, with `*` and `?`.
-    #[serde(default)]
-    pub name: Option<String>,
-    #[serde(default)]
-    pub ignore_case: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct WriteArgs {
-    pub path: String,
-    pub content: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct EditArgs {
-    pub path: String,
-    pub old_string: String,
-    pub new_string: String,
-    #[serde(default)]
-    pub replace_all: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PathArgs {
-    pub path: String,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CommandArgs {
@@ -447,61 +276,31 @@ impl Call {
         } else {
             arguments
         };
-        let bad = |e: serde_json::Error| format!("The arguments for `{name}` aren't valid: {e}.");
         Ok(match tool {
-            Tool::ReadFile => Self::File(FileCall::Read(
-                serde_json::from_str(arguments).map_err(bad)?,
-            )),
-            Tool::ListFiles => Self::File(FileCall::List(
-                serde_json::from_str(arguments).map_err(bad)?,
-            )),
-            Tool::SearchFiles => Self::File(FileCall::Search(
-                serde_json::from_str(arguments).map_err(bad)?,
-            )),
-            Tool::WriteFile => Self::File(FileCall::Write(
-                serde_json::from_str(arguments).map_err(bad)?,
-            )),
-            Tool::EditFile => Self::File(FileCall::Edit(
-                serde_json::from_str(arguments).map_err(bad)?,
-            )),
-            Tool::DeleteFile => Self::File(FileCall::Delete(
-                serde_json::from_str(arguments).map_err(bad)?,
-            )),
-            Tool::RunCommand => Self::Command(serde_json::from_str(arguments).map_err(bad)?),
-            Tool::CreateCard => Self::Board(BoardCall::CreateCard(
-                serde_json::from_str(arguments).map_err(bad)?,
-            )),
-            Tool::CreateReadyCard => Self::Board(BoardCall::ReadyCard(
-                serde_json::from_str(arguments).map_err(bad)?,
-            )),
-            Tool::CommentOnCard => Self::Board(BoardCall::Comment(
-                serde_json::from_str(arguments).map_err(bad)?,
-            )),
-            Tool::ReadSkill => Self::Own(OwnCall::Skill(SkillCall::Read(
-                serde_json::from_str(arguments).map_err(bad)?,
-            ))),
-            Tool::ProposeSkillChange => Self::Own(OwnCall::Skill(SkillCall::Propose(
-                serde_json::from_str(arguments).map_err(bad)?,
-            ))),
-            Tool::ProposeBrief => Self::Knowledge(knowledge::Args::Brief(
-                serde_json::from_str(arguments).map_err(bad)?,
-            )),
-            Tool::ProposeGlossaryTerm => Self::Knowledge(knowledge::Args::Term(
-                serde_json::from_str(arguments).map_err(bad)?,
-            )),
-            Tool::ProposeAdr => Self::Knowledge(knowledge::Args::Decision(
-                serde_json::from_str(arguments).map_err(bad)?,
-            )),
-            Tool::SaveMemory => Self::Own(OwnCall::SaveMemory(
-                serde_json::from_str(arguments).map_err(bad)?,
-            )),
-            Tool::LeaveNote => Self::Own(OwnCall::LeaveNote(
-                serde_json::from_str(arguments).map_err(bad)?,
-            )),
-            Tool::AskBot => Self::Ask(serde_json::from_str(arguments).map_err(bad)?),
+            Tool::ReadFile => Self::File(FileCall::Read(args(name, arguments)?)),
+            Tool::ListFiles => Self::File(FileCall::List(args(name, arguments)?)),
+            Tool::SearchFiles => Self::File(FileCall::Search(args(name, arguments)?)),
+            Tool::WriteFile => Self::File(FileCall::Write(args(name, arguments)?)),
+            Tool::EditFile => Self::File(FileCall::Edit(args(name, arguments)?)),
+            Tool::DeleteFile => Self::File(FileCall::Delete(args(name, arguments)?)),
+            Tool::RunCommand => Self::Command(args(name, arguments)?),
+            Tool::CreateCard => Self::Board(BoardCall::CreateCard(args(name, arguments)?)),
+            Tool::CreateReadyCard => Self::Board(BoardCall::ReadyCard(args(name, arguments)?)),
+            Tool::CommentOnCard => Self::Board(BoardCall::Comment(args(name, arguments)?)),
+            Tool::ReadSkill => Self::Own(OwnCall::Skill(SkillCall::Read(args(name, arguments)?))),
+            Tool::ProposeSkillChange => {
+                Self::Own(OwnCall::Skill(SkillCall::Propose(args(name, arguments)?)))
+            }
+            Tool::ProposeBrief => Self::Knowledge(knowledge::Args::Brief(args(name, arguments)?)),
+            Tool::ProposeGlossaryTerm => {
+                Self::Knowledge(knowledge::Args::Term(args(name, arguments)?))
+            }
+            Tool::ProposeAdr => Self::Knowledge(knowledge::Args::Decision(args(name, arguments)?)),
+            Tool::SaveMemory => Self::Own(OwnCall::SaveMemory(args(name, arguments)?)),
+            Tool::LeaveNote => Self::Own(OwnCall::LeaveNote(args(name, arguments)?)),
+            Tool::AskBot => Self::Ask(args(name, arguments)?),
             Tool::FinishSetup => {
-                let given: serde_json::Map<String, serde_json::Value> =
-                    serde_json::from_str(arguments).map_err(bad)?;
+                let given: serde_json::Map<String, serde_json::Value> = args(name, arguments)?;
                 if let Some(name) = given.keys().next() {
                     return Err(format!("finish_setup takes no arguments, not `{name}`"));
                 }
@@ -601,8 +400,14 @@ impl Call {
     }
 }
 
+/// A call's arguments, read from the JSON the model wrote. The error is
+/// what the model is told.
+fn args<T: DeserializeOwned>(name: &str, json: &str) -> Result<T, String> {
+    serde_json::from_str(json).map_err(|e| format!("The arguments for `{name}` aren't valid: {e}."))
+}
+
 /// What running a call produced.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Outcome {
     /// Whether the call did what it was asked.
     pub ok: bool,
@@ -650,24 +455,14 @@ impl Outcome {
             ok: true,
             text: text.into(),
             change,
-            snapshots: Vec::new(),
-            moves: crate::git::Moves::default(),
-            write: None,
-            taints: Vec::new(),
-            image: None,
+            ..Self::default()
         }
     }
 
     pub fn refused(text: impl Into<String>) -> Self {
         Self {
-            ok: false,
             text: text.into(),
-            change: None,
-            snapshots: Vec::new(),
-            moves: crate::git::Moves::default(),
-            write: None,
-            taints: Vec::new(),
-            image: None,
+            ..Self::default()
         }
     }
 
@@ -675,57 +470,15 @@ impl Outcome {
     /// replaces this text.
     pub fn writing(write: Write) -> Self {
         Self {
-            ok: false,
-            text: "Nothing was written.".into(),
-            change: None,
-            snapshots: Vec::new(),
-            moves: crate::git::Moves::default(),
             write: Some(write),
-            taints: Vec::new(),
-            image: None,
+            ..Self::refused("Nothing was written.")
         }
-    }
-}
-
-/// Whether a file call could go ahead, changing nothing; the error is what
-/// the model is told. An edit is made in memory, without `secrets`, to see
-/// that it can be. Blocking: file system work.
-pub fn check_file_call(
-    call: &FileCall,
-    ws: &Workspace,
-    memory: &FileMemory,
-    secrets: &Redactor,
-) -> Result<(), String> {
-    match call {
-        FileCall::Read(a) => files::check_read(ws, &a.path),
-        FileCall::List(a) => files::check_read(ws, &a.path),
-        FileCall::Search(a) => files::search::check(ws, a),
-        FileCall::Write(a) => files::check_write(ws, memory, &a.path),
-        FileCall::Edit(a) => files::edit::check(ws, memory, a, secrets),
-        FileCall::Delete(a) => files::check_delete(ws, memory, &a.path),
-    }
-}
-
-/// Run a file tool call in a workspace. Blocking: file system work.
-/// Commands go through [`command::run`] instead.
-pub fn run_file_tool(
-    call: &FileCall,
-    ws: &Workspace,
-    memory: &FileMemory,
-    secrets: &Redactor,
-) -> Outcome {
-    match call {
-        FileCall::Read(a) => files::read::run(ws, a, secrets),
-        FileCall::List(a) => files::list(ws, a),
-        FileCall::Search(a) => files::search::run(ws, a, secrets),
-        FileCall::Write(a) => files::write(ws, memory, a),
-        FileCall::Edit(a) => files::edit::run(ws, memory, a, secrets),
-        FileCall::Delete(a) => files::delete(ws, memory, &a.path),
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::files::{ListArgs, ReadArgs};
     use super::*;
 
     #[test]

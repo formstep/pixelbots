@@ -18,7 +18,7 @@ use forge_core::config::Factory;
 use forge_core::run::{RunStatus, WaitReason};
 use forge_proto::{
     BotInfo, BotStatus, ChannelInfo, FactoryParams, HistoryParams, MessageInfo, MessageShareParams,
-    PlannedRun, PostParams, PostPreview, PostResult, ShellRecordParams, code,
+    PlannedRun, PostParams, PostPreview, PostResult, ShellRecordParams,
 };
 use forge_store::messages::{self, NewMessage};
 use forge_store::runs::Run;
@@ -59,13 +59,10 @@ pub async fn post(daemon: &Arc<Daemon>, p: PostParams) -> Result<PostResult, Fai
     let loaded = crate::rpc::loaded(&host)?;
     let text = p.text.trim().to_string();
     if text.is_empty() {
-        return Err(Failure::new(code::INVALID_PARAMS, "the message is empty"));
+        return Err(Failure::invalid("the message is empty"));
     }
     if text.chars().count() > MAX_MESSAGE {
-        return Err(Failure::new(
-            code::INVALID_PARAMS,
-            "the message is too long",
-        ));
+        return Err(Failure::invalid("the message is too long"));
     }
     check_channel(&loaded.factory, &p.channel)?;
     let you = |m: &str| daemon.me.is(m, |_| false);
@@ -265,7 +262,7 @@ pub async fn shell_record(
     let loaded = crate::rpc::loaded(&host)?;
     let command = p.command.trim();
     if command.is_empty() {
-        return Err(Failure::new(code::INVALID_PARAMS, "the command is empty"));
+        return Err(Failure::invalid("the command is empty"));
     }
     check_channel(&loaded.factory, &p.channel)?;
     let ending = p
@@ -375,9 +372,7 @@ pub(super) async fn planned(
 
 pub async fn bots(daemon: &Daemon, p: FactoryParams) -> Result<Vec<BotInfo>, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
-    let loaded = host
-        .loaded()
-        .map_err(|why| Failure::new(code::CONFLICT, why))?;
+    let loaded = host.loaded().map_err(Failure::conflict)?;
     let (open, notes) = host
         .store
         .read(|c| {
@@ -449,10 +444,9 @@ pub(super) fn check_channel(factory: &Factory, channel: &str) -> Result<(), Fail
     if exists {
         Ok(())
     } else {
-        Err(Failure::new(
-            code::NOT_FOUND,
-            format!("there's no channel `{channel}`"),
-        ))
+        Err(Failure::not_found(format!(
+            "there's no channel `{channel}`"
+        )))
     }
 }
 

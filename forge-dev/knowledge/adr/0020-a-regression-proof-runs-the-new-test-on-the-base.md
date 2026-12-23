@@ -1,7 +1,6 @@
 # 20. A regression proof runs the new test on the base and on the head
 
-Date: 2026-12-19 · Status: proposed (M5); fills in what spec §16.3 and Appendix B leave open,
-so Onur's to accept or change
+Date: 2026-12-19 · Status: accepted for 0.x, may change (Onur, 2026-12-22, with `candidate/0.1`)
 
 ## Context
 

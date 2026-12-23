@@ -1,15 +1,14 @@
 //! Retros (spec §5.4, ADR 25): an automation on a card coming into Done
 //! starts retro-bot in `#retro`, given the card's story, once per card.
 
-use crate::automations::{MANY_LOOKS, started, with};
-use crate::harness::{self, Daemon, MAC, history, run_to_end};
+use crate::automations::{MANY_LOOKS, looked, started, with};
+use crate::harness::{self, Daemon, MAC, asked, call, history, run_to_end};
 use forge::Client;
 use forge_llm::FakeTurn;
 use forge_proto::{
     AutomationFire, CardDetail, CardInfo, CommentResult, MessageInfo, PostResult, method,
 };
-use serde::de::DeserializeOwned;
-use serde_json::{Value, json};
+use serde_json::json;
 use std::path::Path;
 
 const RETRO: &str = r#"[trigger]
@@ -44,25 +43,11 @@ fn team(factory: &Path) {
     forge_testkit::write(factory, "channels.toml", &channels);
 }
 
-async fn call<R: DeserializeOwned>(client: &Client, method: &str, params: Value) -> R {
-    client
-        .call(method, params.clone())
-        .await
-        .unwrap_or_else(|e| panic!("{method} {params}: {e}"))
-}
-
 /// Move card `number` to `column` from the version it's at now.
 async fn move_to(client: &Client, number: u64, column: &str) -> CardInfo {
     let now: CardDetail = call(client, method::CARD_SHOW, json!({ "number": number })).await;
     let params = json!({ "number": number, "version": now.card.version, "column": column });
     call(client, method::CARD_MOVE, params).await
-}
-
-/// Everything the fake model was asked in request `request`, as one text.
-fn asked(d: &Daemon, request: usize) -> String {
-    let told = &d.fake.requests()[request].messages;
-    let all = told.iter().map(|m| m.content.as_str());
-    all.collect::<Vec<_>>().join("\n")
 }
 
 /// A card that comes into Done gets one retro, in `#retro`, given the runs
@@ -76,7 +61,7 @@ async fn a_card_done_gets_one_retro_in_retro_with_its_story() {
     ];
     let d = Daemon::start_with(turns, team).await;
     let (client, mut notes) = d.watcher().await;
-    tokio::time::sleep(MANY_LOOKS).await;
+    looked(&d).await;
     let card: CardInfo = call(
         &client,
         method::CARD_CREATE,
@@ -189,7 +174,7 @@ async fn a_comment_from_a_tainted_run_taints_the_retro() {
     })
     .await;
     let (client, mut notes) = d.watcher().await;
-    tokio::time::sleep(MANY_LOOKS).await;
+    looked(&d).await;
     let card: CardInfo = call(
         &client,
         method::CARD_CREATE,

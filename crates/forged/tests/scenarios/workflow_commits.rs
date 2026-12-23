@@ -5,29 +5,12 @@
 
 use crate::automation_lineage::lineage;
 use crate::automations::{self, project};
-use crate::harness::{self, Daemon, git};
+use crate::harness::{self, Daemon, git, may_write, worktree, writes};
 use crate::workflows::{ONE, begin, start, tried, until, workflow};
 use forge_llm::FakeTurn;
 use forge_proto::{AttemptStatus, GrantScope, WorkflowStatus};
 use forge_store::workflow_runs;
 use std::path::Path;
-
-/// The developer writes `src/csv.rs`.
-fn writes_csv() -> FakeTurn {
-    FakeTurn::call(
-        "",
-        "write_file",
-        &serde_json::json!({ "path": "src/csv.rs", "content": "pub fn csv() {}\n" }),
-    )
-}
-
-fn may_write(factory: &Path) {
-    harness::file_permissions(
-        factory,
-        "developer",
-        "read = \"always\"\nwrite = \"always\"",
-    );
-}
 
 /// A step's bot changes files on the run's branch and moves no ref there:
 /// forged commits its work when its run completes, as the step's run's
@@ -36,7 +19,7 @@ fn may_write(factory: &Path) {
 async fn forged_commits_a_step_s_work_on_its_branch() {
     let turns = [
         harness::command("git commit -am mine"),
-        writes_csv(),
+        writes("src/csv.rs", "pub fn csv() {}\n"),
         FakeTurn::text("Built a CSV button."),
     ];
     let d = Daemon::start_with(turns, |f| {
@@ -91,7 +74,7 @@ async fn a_step_s_commit_leads_on_from_its_run() {
     let on_commit = "[trigger]\non = \"commit\"\n\n[action]\nbot = \"lead\"\n\
                      instruction = \"Review it.\"\n";
     let turns = [
-        writes_csv(),
+        writes("src/csv.rs", "pub fn csv() {}\n"),
         FakeTurn::text("Built."),
         FakeTurn::text("Reviewed."),
     ];
@@ -110,7 +93,7 @@ async fn a_step_s_commit_leads_on_from_its_run() {
         .await
         .expect("it starts");
     let review = automations::started(&client, &mut notes, "po-review").await;
-    let all = automations::runs(&client).await;
+    let all = crate::harness::runs(&client).await;
     let step = all
         .iter()
         .find(|r| r.bot == "developer")
@@ -125,7 +108,7 @@ async fn a_step_s_commit_leads_on_from_its_run() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_step_s_work_that_can_t_be_committed_asks_you() {
     let turns = [
-        writes_csv(),
+        writes("src/csv.rs", "pub fn csv() {}\n"),
         harness::command("ls"),
         FakeTurn::text("Built."),
     ];
@@ -203,7 +186,10 @@ async fn after_a_stop(d: &mut Daemon, dir: &Path, move_to: &str) -> String {
 }
 
 async fn held() -> (Daemon, tempfile::TempDir, String) {
-    let turns = [writes_csv(), FakeTurn::text("Built.")];
+    let turns = [
+        writes("src/csv.rs", "pub fn csv() {}\n"),
+        FakeTurn::text("Built."),
+    ];
     let d = Daemon::start_with(turns, |f| {
         workflow(f, "held", HELD);
         may_write(f);
@@ -250,15 +236,4 @@ async fn a_branch_moved_under_a_step_s_commit_asks_you() {
         "{why}"
     );
     assert_eq!(git(dir.path(), &["rev-parse", "forge/held-1"]), yours);
-}
-
-/// The worktree of the project's only workflow run.
-fn worktree(project: &Path) -> std::path::PathBuf {
-    let listed = git(project, &["worktree", "list", "--porcelain"]);
-    let path = listed
-        .lines()
-        .filter_map(|l| l.strip_prefix("worktree "))
-        .find(|p| p.contains("/worktrees/"))
-        .expect("a workflow's worktree");
-    std::path::PathBuf::from(path)
 }

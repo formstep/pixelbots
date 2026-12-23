@@ -1,6 +1,6 @@
 //! Chat messages, in channel order. Posting one appends `message.posted`.
 
-use crate::{Result, StoreError, Tx, channels, unknown};
+use crate::{Result, StoreError, Tx, channels, named, unknown};
 use forge_core::approval::Notice;
 use forge_core::chat::{Visibility, card_refs};
 use rusqlite::{Connection, OptionalExtension, Row, params};
@@ -51,7 +51,6 @@ const COLUMNS: &str = "seq, id, channel, author, author_kind, trust, text, run_i
      visibility, approval, reply, tainted";
 
 fn from_row(r: &Row<'_>) -> rusqlite::Result<Message> {
-    let visibility: String = r.get(9)?;
     Ok(Message {
         seq: r.get(0)?,
         id: r.get(1)?,
@@ -62,8 +61,7 @@ fn from_row(r: &Row<'_>) -> rusqlite::Result<Message> {
         text: r.get(6)?,
         run_id: r.get(7)?,
         ts_ms: r.get(8)?,
-        visibility: Visibility::parse(&visibility)
-            .ok_or_else(|| unknown("visibility", &visibility))?,
+        visibility: named(r, 9, "visibility", Visibility::parse)?,
         approval: r
             .get::<_, Option<String>>(10)?
             .map(|json| serde_json::from_str(&json).map_err(|_bad| unknown("approval", &json)))

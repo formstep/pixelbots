@@ -1,6 +1,7 @@
 //! What the method params and results take and refuse on the wire.
 
 use super::*;
+use crate::testing::{on_the_wire, read, refused};
 use crate::*;
 use serde_json::json;
 
@@ -464,4 +465,363 @@ fn a_brief_says_its_file_and_text() {
     let unknown = json!({ "kind": "brief", "bot": "po", "name": "x", "file": "f",
         "reason": "r", "tainted": false, "path": "../x" });
     serde_json::from_value::<Ask>(unknown).expect_err("an unknown field");
+}
+
+/// What a client and forged say first, as each side of protocol 17 and 18
+/// writes it.
+#[test]
+fn hello_names_the_client_and_the_protocol_it_speaks() {
+    on_the_wire(
+        &HelloParams {
+            client: "forge 0.1.0".into(),
+            protocol: 18,
+            session: None,
+        },
+        &json!({ "client": "forge 0.1.0", "protocol": 18 }),
+    );
+    on_the_wire(
+        &HelloParams {
+            client: "claude".into(),
+            protocol: 18,
+            session: Some("tok".into()),
+        },
+        &json!({ "client": "claude", "protocol": 18, "session": "tok" }),
+    );
+    refused::<HelloParams>(json!({ "client": "forge" }));
+    refused::<HelloParams>(json!({ "client": "forge", "protocol": "18" }));
+    on_the_wire(
+        &HelloResult {
+            daemon_version: "0.1.0".into(),
+            protocol: 18,
+            min_protocol: 17,
+        },
+        &json!({ "daemon_version": "0.1.0", "protocol": 18, "min_protocol": 17 }),
+    );
+    on_the_wire(&PingResult { now_ms: 5 }, &json!({ "now_ms": 5 }));
+    assert_eq!(
+        read::<SubscribeParams>(json!({})),
+        SubscribeParams::default()
+    );
+    on_the_wire(
+        &SubscribeParams {
+            factory: Some("acme".into()),
+            since_seq: Some(40),
+            deltas: true,
+        },
+        &json!({ "factory": "acme", "since_seq": 40, "deltas": true }),
+    );
+    on_the_wire(
+        &SubscribeResult {
+            factory: "acme".into(),
+            last_seq: 41,
+        },
+        &json!({ "factory": "acme", "last_seq": 41 }),
+    );
+}
+
+#[test]
+fn forged_says_what_it_is_and_which_factories_it_has() {
+    let status = DaemonStatus {
+        version: "0.1.0".into(),
+        protocol: 18,
+        pid: 4242,
+        started_at_ms: 9,
+        data_dir: "/data".into(),
+        socket: "/data/forged.sock".into(),
+        factories: vec![FactorySummary {
+            id: "acme".into(),
+            name: "Acme".into(),
+            path: "/acme".into(),
+            state: FactoryState::Degraded,
+            problem: Some("bots/qa/bot.toml: no model".into()),
+            bots: 3,
+            channels: 2,
+        }],
+        active_runs: 1,
+        program: Some(ProgramFile {
+            path: "/bin/forged".into(),
+            bytes: 100,
+            modified_ms: 7,
+        }),
+    };
+    let wire = json!({
+        "version": "0.1.0", "protocol": 18, "pid": 4242, "started_at_ms": 9,
+        "data_dir": "/data", "socket": "/data/forged.sock",
+        "factories": [{
+            "id": "acme", "name": "Acme", "path": "/acme", "state": "degraded",
+            "problem": "bots/qa/bot.toml: no model", "bots": 3, "channels": 2,
+        }],
+        "active_runs": 1,
+        "program": { "path": "/bin/forged", "bytes": 100, "modified_ms": 7 },
+    });
+    on_the_wire(&status, &wire);
+    // A forged from before it said which file it runs from.
+    let mut older = wire;
+    older.as_object_mut().unwrap().remove("program");
+    older["factories"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("problem");
+    let older: DaemonStatus = read(older);
+    assert_eq!((older.program, &older.factories[0].problem), (None, &None));
+    assert_eq!(
+        read::<RestartParams>(json!({})),
+        RestartParams { drain: false }
+    );
+    on_the_wire(
+        &Check {
+            name: "claude".into(),
+            status: CheckStatus::Warn,
+            detail: "not logged in".into(),
+        },
+        &json!({ "name": "claude", "status": "warn", "detail": "not logged in" }),
+    );
+    on_the_wire(
+        &ValidateResult {
+            ok: false,
+            factory: None,
+            issues: vec![Issue {
+                file: "factory.toml".into(),
+                message: "no name".into(),
+            }],
+        },
+        &json!({
+            "ok": false, "factory": null,
+            "issues": [{ "file": "factory.toml", "message": "no name" }],
+        }),
+    );
+    on_the_wire(
+        &InitParams {
+            path: "/acme".into(),
+            id: "acme".into(),
+            name: "Acme".into(),
+            model: None,
+        },
+        &json!({ "path": "/acme", "id": "acme", "name": "Acme", "model": null }),
+    );
+}
+
+#[test]
+fn a_run_says_who_runs_what_and_how_it_stands() {
+    let run = RunSummary {
+        number: 152,
+        id: "r1".into(),
+        bot: "developer".into(),
+        channel: "all".into(),
+        status: RunStatus::Waiting,
+        wait_reason: Some(WaitReason::Permission),
+        authorization: "you_confirmed".into(),
+        mode: "interactive".into(),
+        created_at_ms: 1,
+        updated_at_ms: 2,
+        error: None,
+        tokens_in: 10,
+        tokens_out: 20,
+        project: Some("shop".into()),
+        card: Some(62),
+        tainted: true,
+        taint_sources: vec!["a web page".into()],
+    };
+    let wire = json!({
+        "number": 152, "id": "r1", "bot": "developer", "channel": "all", "status": "waiting",
+        "wait_reason": "permission", "authorization": "you_confirmed", "mode": "interactive",
+        "created_at_ms": 1, "updated_at_ms": 2, "error": null, "tokens_in": 10,
+        "tokens_out": 20, "project": "shop", "card": 62, "tainted": true,
+        "taint_sources": ["a web page"],
+    });
+    on_the_wire(&run, &wire);
+    // The least an older forged says of a run: the rest is none of it.
+    let least: RunSummary = read(json!({
+        "number": 1, "id": "r", "bot": "qa", "channel": "all", "status": "queued",
+        "authorization": "you_confirmed", "mode": "interactive", "created_at_ms": 0,
+        "updated_at_ms": 0, "tokens_in": 0, "tokens_out": 0,
+    }));
+    assert_eq!(
+        (least.wait_reason, least.error, least.project, least.card),
+        (None, None, None, None)
+    );
+    assert!(!least.tainted && least.taint_sources.is_empty());
+    let step = StepInfo {
+        n: 2,
+        kind: StepKind::ToolCall,
+        tool: Some("run_command".into()),
+        status: StepStatus::Finished,
+        started_at_ms: 3,
+        finished_at_ms: Some(4),
+        summary: Some("cargo test".into()),
+        secrets: vec!["NPM_TOKEN".into()],
+    };
+    let step_wire = json!({
+        "n": 2, "kind": "tool_call", "tool": "run_command", "status": "finished",
+        "started_at_ms": 3, "finished_at_ms": 4, "summary": "cargo test",
+        "secrets": ["NPM_TOKEN"],
+    });
+    on_the_wire(&step, &step_wire);
+    on_the_wire(
+        &RunDetail {
+            run,
+            steps: vec![step],
+            config_snapshot: "sha".into(),
+            workspace: Some("/shop".into()),
+        },
+        &json!({
+            "run": wire, "steps": [step_wire], "config_snapshot": "sha", "workspace": "/shop",
+        }),
+    );
+    on_the_wire(
+        &RunParams {
+            factory: None,
+            run: 152,
+        },
+        &json!({ "factory": null, "run": 152 }),
+    );
+    refused::<RunParams>(json!({ "run": "r1" }));
+    assert_eq!(read::<RunListParams>(json!({})).limit, 50);
+}
+
+#[test]
+fn a_post_says_the_channel_and_the_text_and_answers_with_what_it_started() {
+    on_the_wire(
+        &PostParams {
+            factory: None,
+            channel: "all".into(),
+            text: "@qa test it".into(),
+        },
+        &json!({ "factory": null, "channel": "all", "text": "@qa test it" }),
+    );
+    refused::<PostParams>(json!({ "channel": "all" }));
+    let history: HistoryParams = read(json!({ "channel": "all" }));
+    assert_eq!((history.before, history.limit), (None, 50));
+    let message = MessageInfo {
+        seq: 3,
+        id: "m3".into(),
+        channel: "all".into(),
+        author: "you".into(),
+        author_kind: "you".into(),
+        text: "@qa test it".into(),
+        ts_ms: 1,
+        run_id: None,
+        reply: None,
+        visibility: Visibility::Humans,
+        approval: None,
+    };
+    assert!(message.hidden());
+    let message_wire = json!({
+        "seq": 3, "id": "m3", "channel": "all", "author": "you", "author_kind": "you",
+        "text": "@qa test it", "ts_ms": 1, "run_id": null, "reply": null,
+        "visibility": "humans", "approval": null,
+    });
+    on_the_wire(&message, &message_wire);
+    // A message from before some were hidden from bots is for everyone.
+    let mut older = message_wire.clone();
+    older.as_object_mut().unwrap().remove("visibility");
+    assert!(!read::<MessageInfo>(older).hidden());
+    on_the_wire(
+        &PostResult {
+            message,
+            runs: Vec::new(),
+            unknown_mentions: vec!["qq".into()],
+        },
+        &json!({ "message": message_wire, "runs": [], "unknown_mentions": ["qq"] }),
+    );
+    on_the_wire(
+        &PostPreview {
+            mentioned: true,
+            runs: vec![PlannedRun {
+                bot: "qa".into(),
+                model: Some("sonnet".into()),
+                card: None,
+            }],
+            unknown_mentions: Vec::new(),
+        },
+        &json!({
+            "mentioned": true, "runs": [{ "bot": "qa", "model": "sonnet", "card": null }],
+            "unknown_mentions": [],
+        }),
+    );
+    let planned: PostPreview = read(json!({ "mentioned": false, "runs": [{ "bot": "qa" }] }));
+    assert_eq!(
+        (planned.runs[0].model.as_deref(), planned.runs[0].card),
+        (None, None)
+    );
+}
+
+#[test]
+fn channels_bots_and_projects_are_listed_as_they_always_were() {
+    on_the_wire(
+        &ChannelInfo {
+            name: "ops".into(),
+            members: vec!["ops".into(), "qa".into()],
+            default_bot: Some("ops".into()),
+            instructions: None,
+        },
+        &json!({ "name": "ops", "members": ["ops", "qa"], "default_bot": "ops" }),
+    );
+    on_the_wire(
+        &BotInfo {
+            id: "qa".into(),
+            name: "QA".into(),
+            description: "Tests.".into(),
+            status: BotStatus::Waiting,
+            run: Some(4),
+            notes: 2,
+        },
+        &json!({
+            "id": "qa", "name": "QA", "description": "Tests.", "status": "waiting", "run": 4,
+            "notes": 2,
+        }),
+    );
+    let idle: BotInfo = read(json!({
+        "id": "qa", "name": "QA", "description": "Tests.", "status": "idle",
+    }));
+    assert_eq!((idle.run, idle.notes), (None, 0));
+    on_the_wire(
+        &ProjectInfo {
+            id: "shop".into(),
+            path: "/shop".into(),
+            default: true,
+        },
+        &json!({ "id": "shop", "path": "/shop", "default": true }),
+    );
+    on_the_wire(
+        &ProjectLinkParams {
+            factory: None,
+            project: "shop".into(),
+            path: "/shop".into(),
+        },
+        &json!({ "factory": null, "project": "shop", "path": "/shop" }),
+    );
+    on_the_wire(
+        &ProjectDefaultParams {
+            factory: None,
+            project: "shop".into(),
+        },
+        &json!({ "factory": null, "project": "shop" }),
+    );
+    on_the_wire(&MeInfo { handle: None }, &json!({ "handle": null }));
+    refused::<MeSetParams>(json!({ "handle": "onur", "trust": "you" }));
+}
+
+/// What your `!` command printed is recorded as yours, for you: nothing in
+/// the params says who ran it or who may see it.
+#[test]
+fn a_shell_record_says_what_ran_and_nothing_about_who_sees_it() {
+    let record = json!({
+        "channel": "all", "command": "ls", "cwd": "/shop", "output": "a\n", "exit_code": 0,
+    });
+    let recorded: ShellRecordParams = read(record.clone());
+    assert_eq!((recorded.factory, recorded.exit_code), (None, Some(0)));
+    for extra in ["author", "author_kind", "visibility", "trust", "run_id"] {
+        let mut posed = record.clone();
+        posed[extra] = json!("bot");
+        refused::<ShellRecordParams>(posed);
+    }
+    on_the_wire(
+        &MessageShareParams {
+            factory: None,
+            id: "m3".into(),
+        },
+        &json!({ "factory": null, "id": "m3" }),
+    );
+    refused::<MessageShareParams>(json!({ "id": "m3", "visibility": "all" }));
 }

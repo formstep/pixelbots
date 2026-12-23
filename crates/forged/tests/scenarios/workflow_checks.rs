@@ -4,12 +4,11 @@
 //! mends it, fenced and tainting, and the worktree is put back after.
 
 use crate::automations::project;
-use crate::harness::{self, Daemon, git};
+use crate::harness::{self, Daemon, alive, eventually, git, worktree, worktree_made};
 use crate::workflows::{begin, start, tried, until, workflow};
 use forge_llm::FakeTurn;
 use forge_proto::{AttemptStatus, WorkflowRunInfo, WorkflowStatus};
 use std::path::Path;
-use std::time::Duration;
 
 /// The developer writes `path`.
 fn writes(path: &str) -> FakeTurn {
@@ -161,18 +160,6 @@ fn ignoring() -> tempfile::TempDir {
     dir
 }
 
-/// The worktree of the project's only workflow run, once it's made.
-fn made(project: &Path) -> Option<std::path::PathBuf> {
-    let listed = git(project, &["worktree", "list", "--porcelain"]);
-    let mut at = listed.lines().filter_map(|l| l.strip_prefix("worktree "));
-    at.find(|p| p.contains("/worktrees/")).map(Into::into)
-}
-
-/// The worktree of the project's only workflow run.
-fn worktree(project: &Path) -> std::path::PathBuf {
-    made(project).expect("its worktree")
-}
-
 /// Start `w`, and wait until its check's child is there: its pid.
 async fn checking(d: &Daemon, dir: &Path) -> (u64, String) {
     d.link(dir).await;
@@ -180,36 +167,13 @@ async fn checking(d: &Daemon, dir: &Path) -> (u64, String) {
     let started = start(&client, begin("w", Some("app")))
         .await
         .expect("it starts");
-    let pid = tokio::time::timeout(harness::WAIT, async {
-        loop {
-            if let Some(at) = made(dir)
-                && let Ok(pid) = std::fs::read_to_string(at.join("ignored/pid"))
-                && !pid.trim().is_empty()
-            {
-                return pid.trim().to_string();
-            }
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
+    let pid = eventually("the check's child starts", async || {
+        let at = worktree_made(dir)?;
+        let pid = std::fs::read_to_string(at.join("ignored/pid")).ok()?;
+        Some(pid.trim().to_string()).filter(|pid| !pid.is_empty())
     })
-    .await
-    .expect("the check's child starts");
+    .await;
     (started.number, pid)
-}
-
-/// Whether process `pid` is gone, within a few seconds.
-async fn gone(pid: &str) -> bool {
-    for _ in 0..100 {
-        let alive = std::process::Command::new("kill")
-            .args(["-0", pid])
-            .stderr(std::process::Stdio::null())
-            .status()
-            .is_ok_and(|s| s.success());
-        if !alive {
-            return true;
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    false
 }
 
 /// A check a stopped forged cut off runs again when it starts, as the same
@@ -222,7 +186,10 @@ async fn a_check_cut_off_runs_again_as_the_same_attempt() {
     let (n, pid) = checking(&d, dir.path()).await;
 
     d.stop().await;
-    assert!(gone(&pid).await, "the check's child was stopped");
+    eventually("the check's child is stopped", async || {
+        (!alive(&pid)).then_some(())
+    })
+    .await;
     let at = worktree(dir.path());
     std::fs::write(at.join("stray.txt"), "").expect("a stray file");
     std::fs::write(at.join("ignored/go"), "").expect("go");
@@ -280,7 +247,10 @@ async fn a_cancelled_workflow_run_stops_its_check() {
         tried(&cancelled),
         [("build", 1, passed), ("test", 1, stopped)]
     );
-    assert!(gone(&pid).await, "the check's child was stopped");
+    eventually("the check's child is stopped", async || {
+        (!alive(&pid)).then_some(())
+    })
+    .await;
     tokio::time::sleep(crate::automations::MANY_LOOKS).await;
     let after = crate::workflows::get(&client, n).await;
     assert_eq!(after.status, WorkflowStatus::Cancelled);

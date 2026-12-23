@@ -14,7 +14,7 @@ use forge_core::memory::{self, Kept, MAX_PER_BOT};
 use forge_core::redact::Redactor;
 use forge_proto::{
     MemoryCreateParams, MemoryInfo, MemoryList, MemoryListParams, MemoryParams, MemorySearchParams,
-    MemoryUpdateParams, code,
+    MemoryUpdateParams,
 };
 use forge_store::memories::{self, Full, Memory, NewMemory};
 use std::sync::Arc;
@@ -47,10 +47,10 @@ pub async fn list(daemon: &Daemon, p: MemoryListParams) -> Result<MemoryList, Fa
 pub async fn search(daemon: &Daemon, p: MemorySearchParams) -> Result<MemoryList, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
     if p.query.trim().is_empty() {
-        return Err(invalid("say what to search for"));
+        return Err(Failure::invalid("say what to search for"));
     }
     if p.query.chars().count() > MAX_QUERY {
-        return Err(invalid(format!(
+        return Err(Failure::invalid(format!(
             "the search is too long; at most {MAX_QUERY} characters"
         )));
     }
@@ -72,10 +72,10 @@ pub async fn create(daemon: &Arc<Daemon>, p: MemoryCreateParams) -> Result<Memor
     let host = host(daemon, p.factory.as_deref())?;
     let loaded = crate::rpc::loaded(&host)?;
     if !loaded.factory.bots.contains_key(p.bot.as_str()) {
-        return Err(Failure::new(
-            code::NOT_FOUND,
-            format!("there's no bot `{}` in the factory", p.bot),
-        ));
+        return Err(Failure::not_found(format!(
+            "there's no bot `{}` in the factory",
+            p.bot
+        )));
     }
     let secrets = redaction::for_factory(daemon, &host).await;
     let (body, tags) = yours(&p.text, &p.tags, &secrets)?;
@@ -96,10 +96,9 @@ pub async fn create(daemon: &Arc<Daemon>, p: MemoryCreateParams) -> Result<Memor
         })
         .await?
         .map_err(|Full| {
-            Failure::new(
-                code::CONFLICT,
-                format!("the bot keeps {MAX_PER_BOT} memories, the most it may; delete some first"),
-            )
+            Failure::conflict(format!(
+                "the bot keeps {MAX_PER_BOT} memories, the most it may; delete some first"
+            ))
         })?;
     Ok(info(&saved, &secrets))
 }
@@ -146,7 +145,7 @@ fn yours(
     secrets: &Redactor,
 ) -> Result<(String, Vec<String>), Failure> {
     memory::checked(Kept::Memory, text, tags, secrets)
-        .map_err(|why| invalid(format!("the memory can't be kept: {why}")))
+        .map_err(|why| Failure::invalid(format!("the memory can't be kept: {why}")))
 }
 
 async fn listed(daemon: &Daemon, host: &FactoryHost, found: &[Memory], count: usize) -> MemoryList {
@@ -176,8 +175,4 @@ fn info(m: &Memory, secrets: &Redactor) -> MemoryInfo {
         last_used_at_ms: m.last_used_at_ms,
         use_count: m.use_count,
     }
-}
-
-fn invalid(why: impl Into<String>) -> Failure {
-    Failure::new(code::INVALID_PARAMS, why)
 }

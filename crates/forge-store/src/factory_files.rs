@@ -4,7 +4,7 @@
 //! change you last chose not to apply. Rows are never deleted, so a file
 //! with no trusted version can still carry a refusal.
 
-use crate::{Result, Tx, unknown};
+use crate::{Result, Tx, named_if_any};
 use forge_core::trust::{DiskState, FactoryFile, TrustSource, Version};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::json;
@@ -15,8 +15,6 @@ const COLUMNS: &str = "path, sha256, content, source, refused_sha";
 fn from_row(r: &Row<'_>) -> rusqlite::Result<FactoryFile> {
     let sha256: Option<String> = r.get(1)?;
     let content: Option<Vec<u8>> = r.get(2)?;
-    let source: Option<String> = r.get(3)?;
-    let refused: Option<String> = r.get(4)?;
     let corrupt = |why: String| {
         rusqlite::Error::FromSqlConversionFailure(1, rusqlite::types::Type::Text, why.into())
     };
@@ -32,12 +30,8 @@ fn from_row(r: &Row<'_>) -> rusqlite::Result<FactoryFile> {
     Ok(FactoryFile {
         path: r.get(0)?,
         trusted,
-        source: source
-            .map(|s| TrustSource::parse(&s).ok_or_else(|| unknown("trust source", &s)))
-            .transpose()?,
-        refused: refused
-            .map(|s| DiskState::parse(&s).ok_or_else(|| unknown("file state", &s)))
-            .transpose()?,
+        source: named_if_any(r, 3, "trust source", TrustSource::parse)?,
+        refused: named_if_any(r, 4, "file state", DiskState::parse)?,
     })
 }
 

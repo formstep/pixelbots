@@ -100,7 +100,9 @@ host = "my-mac"
 What's there when Forge first looks, up to 5 seconds later, starts nothing: a commit trigger
 goes by the commits after that. An automation starts once for each event; a schedule missed while your Mac slept runs once
 when it wakes. Its runs' commands run in the macOS sandbox, and their asks come as
-notifications. After 5 failures in a row it switches itself off. Switching is per Mac:
+notifications. macOS shows one for a few seconds and then keeps it in Notification Center; what
+waits is in `forge approval list` too. After 5 failures in a row an automation switches itself off.
+Switching is per Mac:
 
 ```sh
 forge automation list

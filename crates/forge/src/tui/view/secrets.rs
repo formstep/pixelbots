@@ -163,16 +163,7 @@ fn detail(page: &Page, app: &App, t: &Theme, s: &SecretInfo) -> Vec<Row> {
     ));
     let typing = app.secrets.entering.as_ref();
     if let Some(entry) = typing.filter(|e| e.name == s.name && e.server.is_none()) {
-        let dots = "•".repeat(entry.value.len().min(MAX_DOTS));
-        rows.push(Row::blank());
-        rows.push(Row::new(
-            EDGE,
-            vec![
-                Span::styled(format!("{}: ", clean(&s.name)), t.strong),
-                Span::styled(dots, t.text),
-                Span::styled("▏", t.accent),
-            ],
-        ));
+        rows.extend(typed(&clean(&s.name), entry.value.len(), t));
     }
     rows
 }
@@ -199,21 +190,22 @@ fn server_detail(page: &Page, app: &App, t: &Theme, s: &McpServerInfo) -> Vec<Ro
     }
     let typing = app.secrets.entering.as_ref();
     if let Some(entry) = typing.filter(|e| e.server.as_ref().is_some_and(|c| c.id == s.id)) {
-        let dots = "•".repeat(entry.value.len().min(MAX_DOTS));
-        rows.push(Row::blank());
-        rows.push(Row::new(
-            EDGE,
-            vec![
-                Span::styled(
-                    format!("{} {}: ", clean(&s.id), clean(&entry.name)),
-                    t.strong,
-                ),
-                Span::styled(dots, t.text),
-                Span::styled("▏", t.accent),
-            ],
-        ));
+        let name = format!("{} {}", clean(&s.id), clean(&entry.name));
+        rows.extend(typed(&name, entry.value.len(), t));
     }
     rows
+}
+
+/// The value being typed for `name`, `long` so far, as dots after a blank
+/// row.
+fn typed(name: &str, long: usize, t: &Theme) -> [Row; 2] {
+    let dots = "•".repeat(long.min(MAX_DOTS));
+    let spans = vec![
+        Span::styled(format!("{name}: "), t.strong),
+        Span::styled(dots, t.text),
+        Span::styled("▏", t.accent),
+    ];
+    [Row::blank(), Row::new(EDGE, spans)]
 }
 
 fn store_name(store: &str) -> &str {

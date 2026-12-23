@@ -8,139 +8,35 @@
 mod agent;
 pub mod budgets;
 pub mod claude;
+mod control;
+mod conversation;
 mod journal;
 pub mod opening;
 mod replies;
 mod session;
+pub mod slots;
 pub mod trust;
 
-use crate::context::{self, Place};
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, post_notice};
 use crate::local::Project;
-use crate::redaction;
 use crate::tools::FileMemory;
 use crate::workspace::Workspace;
 use crate::worktrees;
 use agent::{Agent, End};
+pub use control::{RunControl, StopKind};
 use forge_core::approval::{Resolution, YesNo};
 use forge_core::authz::Authorization;
 use forge_core::board::Who;
 use forge_core::budget::RunBudget;
-use forge_core::chat::Visibility;
-use forge_core::config::{Bot, Factory};
+use forge_core::config::Factory;
 use forge_core::run::{RunMode, RunStatus, StepKind, StepStatus, WorkspaceKind};
 use forge_llm::ChatMessage;
 use forge_store::runs::{NewRun, Run};
-use forge_store::{
-    StoreError, Tx, approvals, cards, file_changes, messages, run_messages, runs, steps,
-};
-use opening::Opening;
+use forge_store::{StoreError, Tx, approvals, cards, file_changes, messages, runs, steps};
+use slots::Slots;
 use std::path::Path;
-use std::sync::{Arc, Mutex};
-use tokio::sync::OwnedSemaphorePermit;
-use tokio_util::sync::CancellationToken;
-
-/// Why a live run was told to stop.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum StopKind {
-    /// You cancelled it.
-    Cancel,
-    /// forged is shutting down cleanly; the run resumes on the next start.
-    Suspend,
-}
-
-/// Whether a live run takes your answers itself: while its session makes
-/// a call, an ask or a budget holds the call open, and your answer goes to
-/// the run instead of starting it again.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-enum Answers {
-    /// The run isn't taking a call: an answer starts it again.
-    #[default]
-    Off,
-    /// The run is taking a call and takes the answer to any ask it makes.
-    Taken,
-    /// An answer was handed over and not yet picked up.
-    Given,
-}
-
-/// The handle the host keeps for each live run.
-#[derive(Debug, Default)]
-pub struct RunControl {
-    token: CancellationToken,
-    kind: Mutex<Option<StopKind>>,
-    answers: Mutex<Answers>,
-    answered: tokio::sync::Notify,
-}
-
-impl RunControl {
-    /// From now on, until [`RunControl::close`], your answers go to the
-    /// run. Set before an ask can exist, so no answer misses the run.
-    fn take_answers(&self) {
-        *self.answers() = Answers::Taken;
-    }
-
-    /// Answers start the run again from now on; true if one was handed
-    /// over and not picked up, which the run must then act on itself.
-    fn close(&self) -> bool {
-        std::mem::take(&mut *self.answers()) == Answers::Given
-    }
-
-    /// Hand your answer to the run if it takes answers itself; false if it
-    /// doesn't, so a new task must take the run on.
-    pub fn deliver(&self) -> bool {
-        let mut answers = self.answers();
-        if *answers == Answers::Taken {
-            *answers = Answers::Given;
-            self.answered.notify_one();
-            return true;
-        }
-        false
-    }
-
-    /// Wait for an answer and pick it up; the run still takes the next.
-    async fn answer(&self) {
-        loop {
-            let given = self.answered.notified();
-            {
-                let mut answers = self.answers();
-                if *answers == Answers::Given {
-                    *answers = Answers::Taken;
-                    return;
-                }
-            }
-            given.await;
-        }
-    }
-
-    fn answers(&self) -> std::sync::MutexGuard<'_, Answers> {
-        self.answers.lock().expect("run control lock poisoned")
-    }
-
-    /// Ask the run to stop; the first reason given wins.
-    pub fn stop(&self, kind: StopKind) {
-        self.kind
-            .lock()
-            .expect("run control lock poisoned")
-            .get_or_insert(kind);
-        self.token.cancel();
-    }
-
-    fn stop_kind(&self) -> StopKind {
-        self.kind
-            .lock()
-            .expect("run control lock poisoned")
-            .unwrap_or(StopKind::Cancel)
-    }
-
-    fn is_stopped(&self) -> bool {
-        self.token.is_cancelled()
-    }
-
-    async fn cancelled(&self) {
-        self.token.cancelled().await;
-    }
-}
+use std::sync::Arc;
 
 /// A request to start a bot in a channel.
 #[derive(Debug, Clone, Copy)]
@@ -392,16 +288,20 @@ pub fn spawn(daemon: Arc<Daemon>, host: Arc<FactoryHost>, run: Run) {
         if let Some(why) = failure {
             tracing::error!(run = number, error = %why, "run failed outside a step");
             let id2 = id.clone();
-            let _ = host
+            let failed = host
                 .write(daemon.now_ms(), move |tx| {
                     runs::set_status(tx, &id2, RunStatus::Failed, None, Some(&why))
                 })
                 .await;
+            match failed {
+                // It had ended already: cancelled as it started, say.
+                Ok(_) | Err(StoreError::Conflict(_)) => {}
+                Err(e) => tracing::error!(run = number, error = %e, "the run isn't kept as failed"),
+            }
         }
         host.untrack(&id, &control);
-        if let Err(e) = run_ended(&daemon, &host, &id).await {
-            tracing::error!(run = number, error = %e, "the runs its questions started go on");
-        }
+        // What fails in it is logged there.
+        let _ = run_ended(&daemon, &host, &id).await;
     });
 }
 
@@ -409,8 +309,18 @@ pub fn spawn(daemon: Arc<Daemon>, host: Arc<FactoryHost>, run: Run) {
 /// one that waits, or that nothing drives, is cancelled here, and so are
 /// the runs its questions started.
 pub async fn cancel(daemon: &Daemon, host: &FactoryHost, run: &Run) -> Result<Run, StoreError> {
-    if run.status != RunStatus::Waiting && host.stop(&run.id, StopKind::Cancel) {
+    let Some(cancelled) = stop(daemon, host, run).await? else {
         return Ok(run.clone());
+    };
+    run_ended(daemon, host, &run.id).await?;
+    Ok(cancelled)
+}
+
+/// Tell a live run to stop, or keep one that isn't as cancelled: it's
+/// returned as it is then, for [`run_ended`].
+async fn stop(daemon: &Daemon, host: &FactoryHost, run: &Run) -> Result<Option<Run>, StoreError> {
+    if run.status != RunStatus::Waiting && host.stop(&run.id, StopKind::Cancel) {
+        return Ok(None);
     }
     let id = run.id.clone();
     let cancelled = host
@@ -420,13 +330,16 @@ pub async fn cancel(daemon: &Daemon, host: &FactoryHost, run: &Run) -> Result<Ru
         .await?;
     // A task just handed the run by an answer sees it has ended.
     host.stop(&run.id, StopKind::Cancel);
-    run_ended(daemon, host, &run.id).await?;
-    Ok(cancelled)
+    Ok(Some(cancelled))
 }
 
 /// A run that has ended takes its browser, its own MCP servers (spec §11)
-/// and the worktree made for it with it, and the runs its questions started (spec §5.5): none goes on
-/// answering nobody. A run that only waits for you keeps them all.
+/// and the worktree made for it with it, and the runs its questions
+/// started (spec §5.5): none goes on answering nobody. A run that only
+/// waits for you keeps them all.
+///
+/// Each of these is done though one before it failed: what failed is
+/// logged here, once, and the first failure is the one returned.
 pub async fn run_ended(
     daemon: &Daemon,
     host: &FactoryHost,
@@ -442,31 +355,46 @@ pub async fn run_ended(
             }
             Ok(Some((run, forge_store::questions::open(c, &id)?)))
         })
-        .await?;
+        .await
+        .inspect_err(|e| {
+            tracing::error!(run_id, error = %e, "what a run's ending stops can't be read");
+        })?;
     let Some((run, open)) = ended else {
         return Ok(());
     };
     daemon.browsers.close(run_id).await;
     daemon.mcp.stop_run(run_id).await;
+    let mut failed = None;
     for child in open {
-        match Box::pin(cancel(daemon, host, &child)).await {
-            // It ended meanwhile.
-            Ok(_) | Err(StoreError::Conflict(_)) => {}
-            Err(e) => return Err(e),
+        match stop(daemon, host, &child).await {
+            Ok(Some(_)) => {
+                if let Err(e) = Box::pin(run_ended(daemon, host, &child.id)).await {
+                    failed.get_or_insert(e);
+                }
+            }
+            // It ends itself, or ended meanwhile.
+            Ok(None) | Err(StoreError::Conflict(_)) => {}
+            Err(e) => {
+                tracing::error!(run = child.number, error = %e, "a run whose asker ended goes on");
+                failed.get_or_insert(e);
+            }
         }
     }
     if run.as_ref().is_some_and(|run| run.workflow_run.is_some()) {
         daemon.workflows.notify_one();
     }
-    if let Some(run) = &run {
-        crate::setups::run_ended(daemon, host, run).await?;
+    if let Some(run) = &run
+        && let Err(e) = crate::setups::run_ended(daemon, host, run).await
+    {
+        tracing::error!(run = run.number, error = %e, "its setup's chat isn't told it ended");
+        failed.get_or_insert(e);
     }
     // Last: a run that answered its question worked there too.
     if let Some(project) = run.and_then(|run| project_of(host, &run)) {
         let at = worktrees::of_run(daemon, host, run_id);
         worktrees::remove(daemon, &project.path, &at).await;
     }
-    Ok(())
+    failed.map_or(Ok(()), Err)
 }
 
 async fn drive(
@@ -475,7 +403,7 @@ async fn drive(
     run: Run,
     control: Arc<RunControl>,
 ) -> Result<(), StoreError> {
-    let Some(slots) = acquire_slots(&daemon, &host, &control).await else {
+    let Some(slots) = slots::acquire(&daemon, &host, &control).await else {
         return stop_before_start(&daemon, &host, &run, control.stop_kind()).await;
     };
     // Read again: a run handed over by your answer may have been cancelled
@@ -561,7 +489,7 @@ async fn prepare(
         Err(why) => return Ok(Err(why)),
     };
 
-    let conversation = conversation(daemon, host, run, &loaded.factory, bot).await?;
+    let conversation = conversation::start(daemon, host, run, &loaded.factory, bot).await?;
     let run_id = run.id.clone();
     let (seen, tool_calls, going, started, last_reply, asked_tokens) = host
         .store
@@ -655,202 +583,12 @@ pub(crate) fn linked(host: &FactoryHost, id: &str) -> Option<Project> {
     linked.into_iter().find(|p| p.id.as_str() == id)
 }
 
-/// The run's conversation, as the run starts running: seeded from its
-/// channel on its first start, read back from its journal after.
-async fn conversation(
-    daemon: &Daemon,
-    host: &FactoryHost,
-    run: &Run,
-    factory: &Factory,
-    bot: &Bot,
-) -> Result<Vec<ChatMessage>, StoreError> {
-    let run_id = run.id.clone();
-    let stored = host
-        .store
-        .read(move |c| run_messages::list(c, &run_id))
-        .await?;
-    if stored.is_empty() {
-        // What the bot reads of its channel (spec §6.2): in it, the recent
-        // messages; asked there without being in it, only the one that
-        // asked it. Your shell output stays out until you share it (§6.5).
-        let (channel, trigger) = (run.channel.clone(), run.trigger_message.clone());
-        let mut history = if factory.is_member(&run.bot, &run.channel) {
-            host.store
-                .read(move |c| messages::for_bots(c, &channel, context::HISTORY_LIMIT))
-                .await?
-        } else {
-            host.store
-                .read(move |c| asking(c, &channel, trigger.as_deref()))
-                .await?
-        };
-        // A bot's request you approved is given fenced (below), and only
-        // so: in the history too, it would read as the bot's plain words.
-        if run.authorization == Authorization::YouApproved {
-            history.retain(|m| Some(&m.id) != run.trigger_message.as_ref());
-        }
-        let you = daemon.me.handle();
-        let seed = context::seed(
-            factory,
-            bot,
-            Some(&run.channel),
-            &history,
-            Place::of(run.workspace, run.project.as_deref()),
-            you.as_ref().map(forge_core::Slug::as_str),
-        );
-        // After what it reads: the cards your message names, as they are
-        // now, journaled with the rest, so a resumed run reads what it
-        // started from.
-        let mut after = Vec::new();
-        let trigger = run.trigger_message.clone();
-        let named = host
-            .store
-            .read(move |c| named_cards(c, trigger.as_deref()))
-            .await?;
-        if let Some(text) = context::cards_named(&named, run.card) {
-            after.push(ChatMessage::user(text));
-        }
-        // What it reads that taints it (spec §16.1), marked as it's given.
-        let mut sources = trust::of_messages(&history);
-        sources.extend(trust::of_cards(named.iter().map(|(card, _)| card)));
-        // A bot's request you approved (spec §5.5): what it asks, fenced as
-        // a bot's words.
-        if run.authorization == Authorization::YouApproved {
-            let trigger = run.trigger_message.clone();
-            let asked = host
-                .store
-                .read(move |c| trigger.map(|id| messages::get(c, &id)).transpose())
-                .await?
-                .flatten();
-            if let Some(m) = asked.filter(|m| m.author_kind == "bot") {
-                after.push(ChatMessage::user(context::requested(&m.author, &m.text)));
-                sources.extend(trust::of_messages([&m]));
-            }
-        }
-        // Your answer in a bot's chat while its setup is open goes on with
-        // the setup, told again (ADR 23).
-        let setup = if run.authorization == Authorization::YouConfirmed {
-            let r = run.clone();
-            let open = host
-                .store
-                .read(move |c| crate::setups::open_for(c, &r))
-                .await?;
-            bot.config.setup.as_ref().filter(|_| open)
-        } else {
-            None
-        };
-        if let Some(setup) = setup {
-            after.push(ChatMessage::user(context::setup_again(&setup.skill)));
-        }
-        let told = setup.is_some();
-        // Its memories are found for the message that asked it.
-        let secrets = redaction::for_factory(daemon, host).await;
-        let (run_id, number, bot_id) = (run.id.clone(), run.number, run.bot.clone());
-        let (trigger, mode) = (run.trigger_message.clone(), run.mode);
-        let opening = host
-            .write(daemon.now_ms(), move |tx| {
-                let request = request(tx.conn(), trigger.as_deref())?;
-                let mut opening = Opening::new(tx.conn(), seed, &bot_id, &request, mode, &secrets)?;
-                for m in after {
-                    opening.push(m);
-                }
-                opening.read(sources);
-                for m in opening.messages() {
-                    journal::append(tx, &run_id, m)?;
-                }
-                opening.opened(tx, &run_id, number)?;
-                if told {
-                    forge_store::setups::told(tx, &bot_id, &run_id)?;
-                }
-                runs::set_status(tx, &run_id, RunStatus::Running, None, None)?;
-                Ok(opening)
-            })
-            .await?;
-        return Ok(opening.into_messages());
-    }
-    let run_id = run.id.clone();
-    host.write(daemon.now_ms(), move |tx| {
-        runs::set_status(tx, &run_id, RunStatus::Running, None, None)
-    })
-    .await?;
-    stored.iter().map(journal::to_chat).collect()
-}
-
 /// What a run said last, if it said anything.
 pub fn last_words(
     conn: &forge_store::Connection,
     run_id: &str,
 ) -> Result<Option<String>, StoreError> {
     agent::last_reply(conn, run_id)
-}
-
-/// The text of the message that started a run, if one did: what its
-/// memories are searched by.
-fn request(conn: &forge_store::Connection, trigger: Option<&str>) -> Result<String, StoreError> {
-    Ok(trigger
-        .map(|id| messages::get(conn, id))
-        .transpose()?
-        .flatten()
-        .map(|m| m.text)
-        .unwrap_or_default())
-}
-
-/// The cards the message that started a run names as `#62`, each with
-/// who wrote its title and description: only a message you typed for bots
-/// to read names cards (spec §6.2), not shell output or a bot's words.
-fn named_cards(
-    conn: &forge_store::Connection,
-    trigger: Option<&str>,
-) -> Result<Vec<(cards::Card, cards::Authors)>, StoreError> {
-    let Some(message) = trigger
-        .map(|id| messages::get(conn, id))
-        .transpose()?
-        .flatten()
-    else {
-        return Ok(Vec::new());
-    };
-    if message.author_kind != "you" || message.visibility != Visibility::All {
-        return Ok(Vec::new());
-    }
-    let mut named = Vec::new();
-    for number in forge_core::chat::card_refs(&message.text) {
-        if let Some(card) = cards::get(conn, number)? {
-            named.push((card, cards::authors(conn, number)?));
-        }
-    }
-    Ok(named)
-}
-
-/// The message that asked a bot in a channel it isn't in, if it was posted
-/// there for bots to read.
-fn asking(
-    conn: &forge_store::Connection,
-    channel: &str,
-    trigger: Option<&str>,
-) -> Result<Vec<messages::Message>, StoreError> {
-    let Some(id) = trigger else {
-        return Ok(Vec::new());
-    };
-    Ok(messages::get(conn, id)?
-        .filter(|m| m.channel == channel && m.visibility == Visibility::All)
-        .into_iter()
-        .collect())
-}
-
-/// A run's place among those running at once: in all of forged, and in
-/// its factory.
-pub type Slots = (OwnedSemaphorePermit, OwnedSemaphorePermit);
-
-/// Wait for a global and a factory slot, unless the run is stopped first.
-async fn acquire_slots(daemon: &Daemon, host: &FactoryHost, control: &RunControl) -> Option<Slots> {
-    let both = async {
-        let global = Arc::clone(&daemon.run_slots).acquire_owned().await.ok()?;
-        let local = Arc::clone(&host.slots).acquire_owned().await.ok()?;
-        Some((global, local))
-    };
-    tokio::select! {
-        () = control.token.cancelled() => None,
-        permits = both => permits,
-    }
 }
 
 /// Fail the run (and its step, if one started), and say so in its channel.
@@ -907,5 +645,80 @@ fn stopped_status(kind: StopKind) -> RunStatus {
     match kind {
         StopKind::Cancel => RunStatus::Cancelled,
         StopKind::Suspend => RunStatus::Suspended,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{forged_with_factory, new_run};
+    use forge_core::chat::bot_chat;
+    use forge_store::{questions, setups};
+
+    /// The run of a setup ended, with two runs its questions started, the
+    /// second of which asked too. The store won't change the first nor the
+    /// one the second asked; the second is cancelled all the same and the
+    /// setup's chat is told. The first failure is said, and each is logged
+    /// once.
+    #[tokio::test]
+    async fn what_fails_as_a_run_ends_doesnt_keep_the_rest_from_happening() {
+        let (_home, daemon, host) = forged_with_factory().await;
+        let log = crate::log::InMemory::default();
+        let to = log.clone();
+        let subscriber = crate::log::subscriber(move || to.clone(), daemon.cfg.secrets.clone());
+        let _logging = tracing::subscriber::set_default(subscriber);
+        let chat = bot_chat("developer");
+        let made = host.write(1, move |tx| {
+            forge_store::snapshots::put(tx, "snap", "{}")?;
+            for channel in ["all", &chat] {
+                forge_store::channels::ensure(tx, channel, "factory")?;
+            }
+            let asker = runs::insert(tx, new_run("asker", "developer", &chat))?;
+            let mut answer = |id, by: &Run, call| {
+                let new = NewRun {
+                    parent: Some(by),
+                    ..new_run(id, "developer", "all")
+                };
+                let run = runs::insert(tx, new)?;
+                questions::link(tx, id, call)?;
+                Ok::<Run, StoreError>(run)
+            };
+            answer("first", &asker, "asker/1/0")?;
+            let second = answer("second", &asker, "asker/1/1")?;
+            answer("deep", &second, "second/1/0")?;
+            setups::started(tx, "developer", "asker")?;
+            runs::set_status(tx, "asker", RunStatus::Cancelled, None, None)?;
+            tx.conn().execute_batch(
+                "CREATE TRIGGER stuck BEFORE UPDATE ON runs WHEN OLD.id IN ('first', 'deep')
+                 BEGIN SELECT RAISE(ABORT, 'stuck'); END",
+            )?;
+            Ok(())
+        });
+        made.await.expect("the runs are made");
+
+        let ended = run_ended(&daemon, &host, "asker").await;
+
+        let stuck = ended.expect_err("the failure is said").to_string();
+        assert!(stuck.contains("stuck"), "{stuck}");
+        let logged = log.text();
+        assert_eq!(logged.matches("stuck").count(), 2, "{logged}");
+        let (first, second, told) = host
+            .store
+            .read(|c| {
+                let first = runs::get(c, "first")?.map(|run| run.status);
+                let second = runs::get(c, "second")?.map(|run| run.status);
+                let chat = messages::for_bots(c, &bot_chat("developer"), 10)?;
+                Ok((first, second, chat))
+            })
+            .await
+            .expect("read");
+        assert_eq!(first, Some(RunStatus::Queued), "the store kept it");
+        assert_eq!(second, Some(RunStatus::Cancelled));
+        let told: Vec<&str> = told.iter().map(|m| m.text.as_str()).collect();
+        assert!(
+            told.iter()
+                .any(|text| text.contains("Its setup is still open")),
+            "{told:?}"
+        );
     }
 }

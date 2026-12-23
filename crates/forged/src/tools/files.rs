@@ -1,16 +1,22 @@
-//! `read_file`, `list_files`, `write_file`, `edit_file` and `delete_file`
-//! (spec §7.1).
+//! The file tools (spec §7.1): `write_file` and `delete_file` here, the
+//! others in modules of their own.
 //!
 //! Interactive runs work in your checkout without a lock, so a write is
 //! refused if the file changed since the bot last saw it: the bot reads it
 //! again and redoes its change. What it saw is the SHA-256 of the whole file
 //! as it read or wrote it, even when only a part was shown.
 
+mod call;
 pub(crate) mod edit;
+pub(crate) mod list;
 pub(crate) mod read;
 pub(crate) mod search;
 
-use super::{ListArgs, Outcome, WriteArgs};
+pub use call::{
+    EditArgs, FileCall, ListArgs, ReadArgs, SearchArgs, WriteArgs, check_file_call, run_file_tool,
+};
+
+use super::Outcome;
 use crate::workspace::{PathError, Workspace};
 use forge_core::approval::AskedWrite;
 use forge_core::diff::Change;
@@ -18,16 +24,14 @@ use forge_core::digest::sha256_hex;
 use forge_core::redact::Redactor;
 use forge_core::run::FileOp;
 use forge_core::text::before_and_after;
-use std::collections::{HashMap, VecDeque};
-use std::fmt::Write as _;
+use serde_json::{Value, json};
+use std::collections::HashMap;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 /// Files larger than this aren't read at all.
 const MAX_READ: u64 = 8 * 1024 * 1024;
-/// The most entries `list_files` returns.
-const MAX_ENTRIES: usize = 1000;
 
 /// A file a call read, wrote or deleted.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -86,65 +90,22 @@ fn read_all(file: &File, shown: &str) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
-pub fn list(ws: &Workspace, args: &ListArgs) -> Outcome {
-    let (file, real) = match ws.open_read(&args.path) {
-        Ok(opened) => opened,
-        Err(e) => return refused(&e),
-    };
-    if !file.metadata().is_ok_and(|m| m.is_dir()) {
-        return Outcome::refused(format!(
-            "`{}` is a file; read it with read_file.",
-            args.path
-        ));
-    }
-    let mut entries = Vec::new();
-    let mut more = false;
-    let mut folders = VecDeque::from([real]);
-    while let Some(dir) = folders.pop_front() {
-        let Ok(listing) = std::fs::read_dir(&dir) else {
-            continue;
-        };
-        let mut names: Vec<PathBuf> = listing.filter_map(|e| e.ok().map(|e| e.path())).collect();
-        names.sort();
-        for path in names {
-            // `.git` and the factory checkout aren't shown, as they can't be used.
-            if ws.check(&path, "").is_err() {
-                continue;
-            }
-            if entries.len() == MAX_ENTRIES {
-                more = true;
-                break;
-            }
-            let Ok(meta) = path.symlink_metadata() else {
-                continue;
-            };
-            let shown = ws.relative(&path);
-            if meta.is_symlink() {
-                entries.push(format!("{shown}@"));
-            } else if meta.is_dir() {
-                entries.push(format!("{shown}/"));
-                if args.recursive {
-                    folders.push_back(path);
-                }
-            } else {
-                entries.push(shown);
-            }
-        }
-        if more {
-            break;
-        }
-    }
-    if entries.is_empty() {
-        return Outcome::done("(empty folder)", None);
-    }
-    let mut text = entries.join("\n");
-    if more {
-        let _ = write!(
-            text,
-            "\n[… more entries not shown; list a smaller folder (at most {MAX_ENTRIES} entries)]"
-        );
-    }
-    Outcome::done(text, None)
+/// What the model is told about `write_file`.
+pub fn write_spec() -> (&'static str, Value) {
+    (
+        "Create a file or replace its whole content. An existing file must be read \
+         first; if it changed since you read it, the write is refused: read it again \
+         and redo your change.",
+        json!({
+            "type": "object",
+            "properties": {
+                "path": { "type": "string", "description": "Path relative to the project folder" },
+                "content": { "type": "string", "description": "The file's complete new content" }
+            },
+            "required": ["path", "content"],
+            "additionalProperties": false
+        }),
+    )
 }
 
 pub fn write(ws: &Workspace, memory: &FileMemory, args: &WriteArgs) -> Outcome {
@@ -239,7 +200,7 @@ impl Held {
     ) -> Result<Self, String> {
         let shown = ws.relative(&real);
         let old = read_all(&file, &shown)?;
-        unchanged(memory.get(&real), Some(&sha256_hex(&old)), &shown)?;
+        unchanged(memory.get(&real), &sha256_hex(&old), &shown)?;
         Ok(Self {
             file,
             real,
@@ -249,7 +210,7 @@ impl Held {
         })
     }
 
-    /// Replace what it holds with `bytes`.
+    /// Replace what it holds with `bytes`, or leave it as it was.
     fn replace(self, bytes: &[u8]) -> Result<Put, String> {
         let Self {
             mut file,
@@ -258,10 +219,24 @@ impl Held {
             old,
             made,
         } = self;
-        file.set_len(0)
-            .and_then(|()| file.seek(SeekFrom::Start(0)))
-            .and_then(|_| file.write_all(bytes))
-            .map_err(|e| format!("`{shown}` can't be written: {e}"))?;
+        let mut emptied = false;
+        let mut fill = |bytes: &[u8]| {
+            file.set_len(0)?;
+            emptied = true;
+            file.seek(SeekFrom::Start(0))?;
+            file.write_all(bytes)
+        };
+        // A write that fails halfway, as on a full disk, gives back what the
+        // file held: it may be what you haven't committed.
+        if let Err(e) = fill(bytes) {
+            let put_back = fill(&old).is_ok();
+            let lost = if emptied && !put_back {
+                ", nor what it held put back"
+            } else {
+                ""
+            };
+            return Err(format!("`{shown}` can't be written{lost}: {e}"));
+        }
         Ok(Put {
             created: made,
             change: FileChange {
@@ -275,20 +250,27 @@ impl Held {
     }
 }
 
+/// What the model is told about `delete_file`.
+pub fn delete_spec() -> (&'static str, Value) {
+    (
+        "Delete a file you have read. Folders can't be deleted.",
+        json!({
+            "type": "object",
+            "properties": {
+                "path": { "type": "string", "description": "Path relative to the project folder" }
+            },
+            "required": ["path"],
+            "additionalProperties": false
+        }),
+    )
+}
+
 pub fn delete(ws: &Workspace, memory: &FileMemory, path: &str) -> Outcome {
-    let (file, real) = match ws.open_deletable(path) {
-        Ok(opened) => opened,
-        Err(e) => return refused(&e),
-    };
-    let shown = ws.relative(&real);
-    let hash = match read_all(&file, &shown) {
-        Ok(bytes) => sha256_hex(&bytes),
+    let Deletable { real, shown, hash } = match deletable(ws, memory, path) {
+        Ok(there) => there,
         Err(why) => return Outcome::refused(why),
     };
-    if let Err(why) = unchanged(memory.get(&real), Some(&hash), &shown) {
-        return Outcome::refused(why);
-    }
-    if let Err(e) = std::fs::remove_file(&real) {
+    if let Err(e) = remove(&real) {
         return Outcome::refused(format!("`{shown}` can't be deleted: {e}"));
     }
     Outcome::done(
@@ -300,6 +282,14 @@ pub fn delete(ws: &Workspace, memory: &FileMemory, path: &str) -> Outcome {
             after: None,
         }),
     )
+}
+
+/// Remove the file at `real`, where it was when it was opened and checked:
+/// its folders are opened one from the other, none of them a link, so one
+/// that a process the run left behind swapped for a link since leads to no
+/// file elsewhere.
+fn remove(real: &Path) -> std::io::Result<()> {
+    crate::platform::beneath::remove_file_at(real).map_err(std::io::Error::from)
 }
 
 /// Whether a read could go ahead, changing nothing.
@@ -328,7 +318,7 @@ impl Current {
     fn unchanged(&self, memory: &FileMemory) -> Result<(), String> {
         unchanged(
             memory.get(&self.real),
-            Some(&sha256_hex(&self.bytes)),
+            &sha256_hex(&self.bytes),
             &self.shown,
         )
     }
@@ -415,18 +405,29 @@ fn asked_change(old: Option<&[u8]>, new: &str, secrets: &Redactor) -> AskedWrite
 
 /// Whether a delete could go ahead, changing nothing.
 pub fn check_delete(ws: &Workspace, memory: &FileMemory, path: &str) -> Result<(), String> {
+    deletable(ws, memory, path).map(drop)
+}
+
+/// A file that may be deleted: it's as the bot last saw it.
+struct Deletable {
+    real: PathBuf,
+    shown: String,
+    hash: String,
+}
+
+/// The file at `path`, if it may be deleted. The error is what the bot is
+/// told.
+fn deletable(ws: &Workspace, memory: &FileMemory, path: &str) -> Result<Deletable, String> {
     let (file, real) = ws.open_deletable(path).map_err(|e| format!("{e}."))?;
     let shown = ws.relative(&real);
     let hash = sha256_hex(&read_all(&file, &shown)?);
-    unchanged(memory.get(&real), Some(&hash), &shown)
+    unchanged(memory.get(&real), &hash, &shown)?;
+    Ok(Deletable { real, shown, hash })
 }
 
 /// The stale-write check: an existing file may be changed only if it is as
-/// the bot last saw it. A missing file may always be created.
-fn unchanged(seen: Option<&Option<String>>, now: Option<&str>, shown: &str) -> Result<(), String> {
-    let Some(now) = now else {
-        return Ok(());
-    };
+/// the bot last saw it.
+fn unchanged(seen: Option<&Option<String>>, now: &str, shown: &str) -> Result<(), String> {
     match seen {
         Some(Some(hash)) if hash == now => Ok(()),
         None => Err(format!(
@@ -445,7 +446,6 @@ fn refused(e: &PathError) -> Outcome {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::tools::ReadArgs;
 
     /// A project, its workspace and what a run saw of its files; the
     /// other file tools' tests use it too.
@@ -491,7 +491,7 @@ pub(crate) mod tests {
         }
 
         fn list(&self, path: &str, recursive: bool) -> Outcome {
-            list(
+            list::run(
                 &self.ws,
                 &ListArgs {
                     path: path.into(),
@@ -704,6 +704,32 @@ pub(crate) mod tests {
         );
     }
 
+    /// What a process the run left behind can do between the checks of a
+    /// delete and the delete: the file's folder becomes a link to another
+    /// that holds a file of its name.
+    #[test]
+    fn a_delete_whose_folder_became_a_link_removes_nothing_elsewhere() {
+        let f = fixture();
+        let outside = tempfile::tempdir().unwrap();
+        std::fs::write(outside.path().join("a.txt"), "yours\n").unwrap();
+        forge_testkit::write(&f.root, "dir/a.txt", "the bot's\n");
+        let (_opened, real) = f.ws.open_deletable("dir/a.txt").unwrap();
+
+        std::fs::rename(f.root.join("dir"), f.root.join("was")).unwrap();
+        std::os::unix::fs::symlink(outside.path(), f.root.join("dir")).unwrap();
+
+        remove(&real).expect_err("its folder is a link now");
+        assert_eq!(
+            std::fs::read_to_string(outside.path().join("a.txt")).unwrap(),
+            "yours\n"
+        );
+        assert_eq!(
+            f.on_disk("was/a.txt"),
+            "the bot's\n",
+            "nor the one it checked"
+        );
+    }
+
     #[test]
     fn folders_are_neither_read_nor_deleted() {
         let mut f = fixture();
@@ -765,5 +791,62 @@ pub(crate) mod tests {
         assert!(!f.list("README.md", false).ok);
         std::fs::create_dir(f.root.join("empty")).unwrap();
         assert_eq!(f.list("empty", false).text, "(empty folder)");
+    }
+
+    /// A write that fails halfway, as on a full disk, leaves the file as it
+    /// was: it may hold what you haven't committed.
+    #[test]
+    fn a_write_that_fails_halfway_leaves_the_file_as_it_was() {
+        const NO_ROOM: &str = "FORGE_TEST_NO_ROOM";
+        const NAME: &str =
+            "tools::files::tests::a_write_that_fails_halfway_leaves_the_file_as_it_was";
+        // No file larger than 512 bytes, in a process of its own: the limit
+        // is a whole process's.
+        if std::env::var_os(NO_ROOM).is_none() {
+            let limited = "trap '' XFSZ; ulimit -f 1; exec \"$0\" --exact \"$1\"";
+            let mut alone = std::process::Command::new("/bin/sh");
+            alone
+                .args(["-c", limited])
+                .arg(std::env::current_exe().unwrap())
+                .arg(NAME)
+                .env(NO_ROOM, "1")
+                .stdout(std::process::Stdio::piped());
+            let started = forge_core::descriptors::unshared(|| alone.spawn());
+            let out = started.unwrap().wait_with_output().unwrap();
+            let said = String::from_utf8_lossy(&out.stdout);
+            assert!(out.status.success() && said.contains("1 passed"), "{said}");
+            return;
+        }
+        let mut f = fixture();
+        let yours = "yours\n".repeat(50);
+        std::fs::write(f.root.join("src/lib.rs"), &yours).unwrap();
+        f.read("src/lib.rs");
+        let out = f.write("src/lib.rs", &"the bot's\n".repeat(200));
+        assert!(
+            !out.ok && out.text.contains("can't be written"),
+            "{}",
+            out.text
+        );
+        assert_eq!(f.on_disk("src/lib.rs"), yours);
+        // It's as the bot last saw it, so a smaller change goes through.
+        assert!(f.write("src/lib.rs", "small\n").ok);
+    }
+
+    /// A file that can't even be emptied holds what it held: the bot isn't
+    /// told that it's lost.
+    #[test]
+    fn a_file_that_cant_be_emptied_isnt_said_to_be_lost() {
+        let f = fixture();
+        let real = f.root.join("src/lib.rs");
+        let held = Held {
+            // For reading only, so it can't be.
+            file: File::open(&real).unwrap(),
+            shown: "src/lib.rs".into(),
+            old: std::fs::read(&real).unwrap(),
+            real,
+            made: false,
+        };
+        let why = held.replace(b"the bot's").err().expect("it can't be");
+        assert!(why.starts_with("`src/lib.rs` can't be written: "), "{why}");
     }
 }

@@ -1,7 +1,6 @@
 # 14. forged commits a workflow step's work; the step's bot doesn't
 
-Date: 2026-12-19 · Status: proposed (M5); changes the sandbox's reach and the git safety net,
-so Onur's to accept
+Date: 2026-12-19 · Status: accepted for 0.x, may change (Onur, 2026-12-22, with `candidate/0.1`)
 
 ## Context
 

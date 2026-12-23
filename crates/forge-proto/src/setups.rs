@@ -66,3 +66,57 @@ pub struct SetupList {
 pub struct SetupStarted {
     pub run: RunSummary,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{on_the_wire, read, refused};
+    use serde_json::json;
+
+    #[test]
+    fn a_setup_is_in_one_of_four_states() {
+        let states = [
+            (SetupState::Waiting, "waiting"),
+            (SetupState::Started, "started"),
+            (SetupState::Done, "done"),
+            (SetupState::Never, "never"),
+        ];
+        for (state, name) in states {
+            on_the_wire(&state, &json!(name));
+        }
+        refused::<SetupState>(json!("skipped"));
+        on_the_wire(
+            &SetupList {
+                setups: vec![SetupInfo {
+                    bot: "developer".into(),
+                    skill: "setup".into(),
+                    state: SetupState::Started,
+                    run: Some(4),
+                }],
+            },
+            &json!({ "setups": [
+                { "bot": "developer", "skill": "setup", "state": "started", "run": 4 },
+            ] }),
+        );
+        let waiting: SetupInfo = read(json!({ "bot": "qa", "skill": "setup", "state": "waiting" }));
+        assert_eq!(waiting.run, None);
+    }
+
+    #[test]
+    fn a_setup_is_started_for_a_bot_and_nothing_else_is_said() {
+        on_the_wire(
+            &SetupStartParams {
+                factory: None,
+                bot: "qa".into(),
+            },
+            &json!({ "factory": null, "bot": "qa" }),
+        );
+        assert_eq!(
+            read::<SetupListParams>(json!({})),
+            SetupListParams::default()
+        );
+        refused::<SetupStartParams>(json!({}));
+        refused::<SetupStartParams>(json!({ "bot": "qa", "skill": "other" }));
+        refused::<SetupListParams>(json!({ "bot": "qa" }));
+    }
+}

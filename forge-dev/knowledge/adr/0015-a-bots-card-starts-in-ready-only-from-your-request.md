@@ -1,7 +1,6 @@
 # 15. A bot's card starts in Ready only from your own request, by its own rule
 
-Date: 2026-12-19 · Status: proposed (M5); changes what bots may do on the board, so Onur's to
-accept
+Date: 2026-12-19 · Status: accepted for 0.x, may change (Onur, 2026-12-22, with `candidate/0.1`)
 
 ## Context
 

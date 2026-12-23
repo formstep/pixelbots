@@ -21,7 +21,7 @@ use super::rows::{Row, paint_targets};
 use super::sidebar::sidebar;
 use super::text::{tail_cut, wrap};
 use super::words::{HANG, link};
-use super::{MARGIN, Theme};
+use super::{MARGIN, Theme, inside};
 use crate::tui::app::App;
 use crate::tui::mentions::{Stands, mention};
 use crate::tui::messages::{Place, Spot};
@@ -53,10 +53,18 @@ pub(super) fn panes(app: &App, area: Rect) -> [Rect; 3] {
     .areas(area)
 }
 
+/// The theme the chat is drawn in. Where a key or the wheel takes the chat
+/// is read from its layout in the same one, though no color decides it:
+/// the rows kept of each message for the frames serve that too, and no
+/// message is laid out a second time to be counted.
+fn theme(app: &App) -> Theme {
+    Theme::shown(app.settings.colored())
+}
+
 /// The open channel's rows in a chat screen whose body is `area`, and how
 /// many of them show.
 fn flow_in(app: &App, area: Rect) -> (Flow, usize) {
-    let t = Theme::plain();
+    let t = theme(app);
     let [_, _, main] = panes(app, area);
     let parts = Parts::of(app, &t, main);
     let flow = message_rows(app, &t, parts.body.width);
@@ -100,7 +108,7 @@ pub(in crate::tui) fn scrolls(app: &App, area: Rect) -> bool {
 /// body is `area`.
 pub(in crate::tui) fn message_starts_in_view(app: &App, area: Rect, id: &str) -> bool {
     let [_, _, main] = panes(app, area);
-    start_of(app, &Theme::plain(), main, id) == Start::InView
+    start_of(app, &theme(app), main, id) == Start::InView
 }
 
 /// Where the first row of message `id` is in the open channel in `main`.
@@ -133,9 +141,8 @@ pub(in crate::tui) fn install_window(app: &App, area: Rect) -> (usize, usize) {
     let Some(form) = app.install_form() else {
         return (0, 0);
     };
-    let t = Theme::plain();
     let [_, _, main] = panes(app, area);
-    let parts = Parts::of(app, &t, main);
+    let parts = Parts::of(app, &theme(app), main);
     (install::count(form, parts.body.width), parts.room)
 }
 
@@ -144,15 +151,6 @@ pub(in crate::tui) fn install_window(app: &App, area: Rect) -> (usize, usize) {
 pub(in crate::tui) fn composer_width(app: &App, area: Rect) -> usize {
     let [_, _, main] = panes(app, area);
     compose::columns(inside(main).width)
-}
-
-/// The channel between its margins.
-fn inside(main: Rect) -> Rect {
-    Rect {
-        x: main.x + MARGIN.min(main.width),
-        width: main.width.saturating_sub(MARGIN * 2),
-        ..main
-    }
 }
 
 pub(super) fn chat(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
@@ -372,8 +370,8 @@ fn channel(frame: &mut Frame<'_>, app: &App, t: &Theme, main: Rect) -> Channel {
     paint_targets(frame, &app.spots, purpose_area, &purpose);
     let flow = message_rows(app, t, body.width);
     let (part, shown) = flow.shown(app.chat_place(), messages);
-    paint_targets(frame, &app.spots, part, shown);
-    note_links(app, t, part, shown);
+    paint_targets(frame, &app.spots, part, &shown);
+    note_links(app, t, part, &shown);
     paint_targets(frame, &app.spots, card_area, &asked);
     note_links(app, t, card_area, &asked);
     if let Some(at) = cursor {

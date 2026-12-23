@@ -6,7 +6,7 @@ use crate::daemon::Daemon;
 use crate::rpc::stored;
 use forge_core::run::RunStatus;
 use forge_proto::{
-    EventQueryParams, EventRecord, RunDetail, RunListParams, RunParams, RunSummary, StepInfo, code,
+    EventQueryParams, EventRecord, RunDetail, RunListParams, RunParams, RunSummary, StepInfo,
 };
 use forge_store::runs::Run;
 use forge_store::{events, runs, steps};
@@ -58,13 +58,10 @@ pub async fn resume(daemon: &Arc<Daemon>, p: RunParams) -> Result<RunSummary, Fa
     let host = host(daemon, p.factory.as_deref())?;
     let run = find(&host, p.run).await?;
     if !matches!(run.status, RunStatus::Interrupted | RunStatus::Suspended) {
-        return Err(Failure::new(
-            code::CONFLICT,
-            format!(
-                "run #{} is {}; only interrupted or suspended runs can be resumed",
-                p.run, run.status
-            ),
-        ));
+        return Err(Failure::conflict(format!(
+            "run #{} is {}; only interrupted or suspended runs can be resumed",
+            p.run, run.status
+        )));
     }
     let id = run.id.clone();
     let queued = host
@@ -76,12 +73,11 @@ pub async fn resume(daemon: &Arc<Daemon>, p: RunParams) -> Result<RunSummary, Fa
     Ok(run_summary(&queued))
 }
 
-/// Give up on an interrupted or suspended run.
+/// Give up on an interrupted or suspended run: it's cancelled as a live
+/// one is, so `run.discard` is `run.cancel` under the name the client
+/// gives it for a run that isn't going on.
 pub async fn discard(daemon: &Daemon, p: RunParams) -> Result<RunSummary, Failure> {
-    let host = host(daemon, p.factory.as_deref())?;
-    let run = find(&host, p.run).await?;
-    let discarded = crate::runs::cancel(daemon, &host, &run).await?;
-    Ok(run_summary(&discarded))
+    cancel(daemon, p).await
 }
 
 pub async fn events(daemon: &Daemon, p: EventQueryParams) -> Result<Vec<EventRecord>, Failure> {
@@ -110,5 +106,5 @@ async fn find(host: &crate::host::FactoryHost, number: u64) -> Result<Run, Failu
     host.store
         .read(move |c| runs::by_number(c, n))
         .await?
-        .ok_or_else(|| Failure::new(code::NOT_FOUND, format!("there's no run #{number}")))
+        .ok_or_else(|| Failure::not_found(format!("there's no run #{number}")))
 }

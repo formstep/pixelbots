@@ -4,7 +4,7 @@
 //! step still `started` after an unclean stop becomes `unknown` and is never
 //! retried automatically if it had effects.
 
-use crate::{Result, StoreError, Tx};
+use crate::{Result, StoreError, Tx, named};
 use forge_core::run::{StepKind, StepStatus};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::Serialize;
@@ -44,13 +44,11 @@ const COLUMNS: &str = "run_id, n, kind, status, side_effect, idempotency_key, su
     started_at, finished_at, tool, args, secrets";
 
 fn from_row(r: &Row<'_>) -> rusqlite::Result<Step> {
-    let kind: String = r.get(2)?;
-    let status: String = r.get(3)?;
     Ok(Step {
         run_id: r.get(0)?,
         n: r.get(1)?,
-        kind: StepKind::parse(&kind).ok_or_else(|| crate::unknown("step kind", &kind))?,
-        status: StepStatus::parse(&status).ok_or_else(|| crate::unknown("step status", &status))?,
+        kind: named(r, 2, "step kind", StepKind::parse)?,
+        status: named(r, 3, "step status", StepStatus::parse)?,
         side_effect: r.get(4)?,
         idempotency_key: r.get(5)?,
         summary: r.get(6)?,

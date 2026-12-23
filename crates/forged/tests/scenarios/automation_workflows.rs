@@ -3,17 +3,16 @@
 //! it; each step is told what happened, and the workflow's own work never
 //! starts it again.
 
-use crate::automations::{MANY_LOOKS, commit, project, seen, with};
-use crate::harness::{self, Daemon, MAC, git, history};
+use crate::automations::{MANY_LOOKS, commit, looked, project, seen, with};
+use crate::harness::{self, Daemon, MAC, asked, eventually, git, history, may_write, writes};
 use crate::workflows::{ONE, get, until, workflow};
 use forge::Client;
 use forge_llm::FakeTurn;
 use forge_proto::{
-    AutomationFire, AutomationStarted, CardInfo, FireOutcome, PostResult, ShellRecordParams,
-    WorkflowStatus, method,
+    AutomationFire, AutomationStarted, CardInfo, FireOutcome, FiredWorkflowRun, PostResult,
+    ShellRecordParams, WorkflowStatus, method,
 };
 use serde_json::json;
-use std::path::Path;
 
 /// On a commit to any branch, start `one`.
 const ON_COMMIT: &str = r#"[trigger]
@@ -33,23 +32,6 @@ events = ["created"]
 workflow = "card"
 "#;
 
-fn may_write(factory: &Path) {
-    harness::file_permissions(
-        factory,
-        "developer",
-        "read = \"always\"\nwrite = \"always\"",
-    );
-}
-
-/// The developer writes `src/csv.rs`.
-fn writes_csv() -> FakeTurn {
-    FakeTurn::call(
-        "",
-        "write_file",
-        &json!({ "path": "src/csv.rs", "content": "pub fn csv() {}\n" }),
-    )
-}
-
 async fn fires(client: &Client, name: &str) -> Vec<AutomationFire> {
     let params = json!({ "name": name, "limit": 10 });
     client
@@ -58,11 +40,15 @@ async fn fires(client: &Client, name: &str) -> Vec<AutomationFire> {
         .expect("what happened to it")
 }
 
-/// Everything the fake model was asked in request `request`, as one text.
-fn asked(d: &Daemon, request: usize) -> String {
-    let told = &d.fake.requests()[request].messages;
-    let all = told.iter().map(|m| m.content.as_str());
-    all.collect::<Vec<_>>().join("\n")
+/// Wait until the automation `name` has started a workflow run: the run,
+/// and everything that happened to the automation by then, newest first.
+async fn workflow_started(client: &Client, name: &str) -> (FiredWorkflowRun, Vec<AutomationFire>) {
+    eventually("it starts the workflow", async || {
+        let fired = fires(client, name).await;
+        let run = fired.iter().find_map(|f| f.workflow_run)?;
+        Some((run, fired))
+    })
+    .await
 }
 
 /// A commit starts a run of the workflow from that commit, whose step is
@@ -70,7 +56,10 @@ fn asked(d: &Daemon, request: usize) -> String {
 /// run's branch, doesn't start it again.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_commit_starts_its_workflow_from_it_and_the_workflow_s_own_never_does() {
-    let turns = [writes_csv(), FakeTurn::text("Built.")];
+    let turns = [
+        writes("src/csv.rs", "pub fn csv() {}\n"),
+        FakeTurn::text("Built."),
+    ];
     let d = Daemon::start_with(turns, |f| {
         with(MAC, &[("build-on-commit", ON_COMMIT)])(f);
         workflow(f, "one", ONE);
@@ -86,17 +75,7 @@ async fn a_commit_starts_its_workflow_from_it_and_the_workflow_s_own_never_does(
     git(dir.path(), &["checkout", "-q", "-b", "side"]);
     let sha = commit(dir.path(), "src/lib.rs", "fn two() {}\n");
     git(dir.path(), &["checkout", "-q", "main"]);
-    let first = tokio::time::timeout(harness::WAIT, async {
-        loop {
-            let fired = fires(&client, "build-on-commit").await;
-            if let Some(run) = fired.first().and_then(|f| f.workflow_run) {
-                return run;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-        }
-    })
-    .await
-    .expect("it starts the workflow");
+    let (first, _) = workflow_started(&client, "build-on-commit").await;
     let done = until(&client, first.number, WorkflowStatus::Completed).await;
     assert_eq!(done.base_sha.as_deref(), Some(sha.as_str()));
     let told = asked(&d, 0);
@@ -180,7 +159,7 @@ async fn a_card_starts_its_workflow_on_it_or_is_written_down_why_not() {
     })
     .await;
     // What's in the log when it first looks is before its time.
-    tokio::time::sleep(MANY_LOOKS).await;
+    looked(&d).await;
     let client = d.client().await;
 
     // With no project linked, a card is on the factory's own board, where
@@ -200,18 +179,7 @@ async fn a_card_starts_its_workflow_on_it_or_is_written_down_why_not() {
         )
         .await
         .expect("a card");
-    let run = tokio::time::timeout(harness::WAIT, async {
-        loop {
-            let fired = fires(&client, "on-card").await;
-            if let Some(run) = fired.iter().find_map(|f| f.workflow_run) {
-                return (run, fired);
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-        }
-    })
-    .await
-    .expect("it starts the workflow");
-    let (started, fired) = run;
+    let (started, fired) = workflow_started(&client, "on-card").await;
     let done = until(&client, started.number, WorkflowStatus::Completed).await;
     assert_eq!(done.card, Some(3));
     let told = asked(&d, 0);
@@ -251,7 +219,7 @@ async fn a_tainted_card_taints_each_step_of_the_workflow_it_starts() {
         harness::bot_toml(f, "lead", "[permissions.board]\ncreate_card = \"always\"");
     })
     .await;
-    tokio::time::sleep(MANY_LOOKS).await;
+    looked(&d).await;
     let client = d.client().await;
     // Output in its chat starts lead, which reads it.
     let shot: PostResult = client
@@ -270,17 +238,7 @@ async fn a_tainted_card_taints_each_step_of_the_workflow_it_starts() {
         .expect("shell.record");
     assert_eq!(shot.runs.len(), 1);
 
-    let run = tokio::time::timeout(harness::WAIT, async {
-        loop {
-            let fired = fires(&client, "on-any-card").await;
-            if let Some(run) = fired.iter().find_map(|f| f.workflow_run) {
-                return run;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-        }
-    })
-    .await
-    .expect("it starts the workflow");
+    let (run, _) = workflow_started(&client, "on-any-card").await;
     let done = until(&client, run.number, WorkflowStatus::Completed).await;
     assert_eq!(done.card, None, "`look` doesn't start from a card");
     let told = asked(&d, 2);
@@ -368,24 +326,14 @@ async fn a_card_its_own_workflow_run_makes_never_starts_it_again() {
         );
     })
     .await;
-    tokio::time::sleep(MANY_LOOKS).await;
+    looked(&d).await;
     let client = d.client().await;
     let _: CardInfo = client
         .call(method::CARD_CREATE, json!({ "title": "Export CSV" }))
         .await
         .expect("a card");
 
-    let run = tokio::time::timeout(harness::WAIT, async {
-        loop {
-            let fired = fires(&client, "split-cards").await;
-            if let Some(run) = fired.iter().find_map(|f| f.workflow_run) {
-                return run;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-        }
-    })
-    .await
-    .expect("it starts the workflow");
+    let (run, _) = workflow_started(&client, "split-cards").await;
     until(&client, run.number, WorkflowStatus::Completed).await;
     let second: forge_proto::CardDetail = client
         .call(method::CARD_SHOW, json!({ "number": 2 }))

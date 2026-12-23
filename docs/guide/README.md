@@ -1,6 +1,6 @@
 # Using Forge
 
-This guide is for you once you've followed the [README](../../README.md)'s "Try it" steps: you
+This guide is for you once you've followed the [README](../../README.md)'s "Getting started": you
 have a factory, a project linked to it, and `forge` open. Read the pages in this order:
 
 1. [Bots](bots.md): what your factory's folder holds, how to write a bot, how to ask it for
@@ -18,6 +18,29 @@ have a factory, a project linked to it, and `forge` open. Read the pages in this
 Each page shows whole files and whole commands. Every `toml` example loads as the file its first
 line names, and every `forge` command parses, or Forge's tests fail
 (`crates/forge-core/tests/guide.rs`, `crates/forge/src/main.rs`).
+
+## Where it stands
+
+Forge is version 0.x: good for daily use by one person on their own Mac, and not finished. What the
+bots read goes to Anthropic, the same as when you use Claude Code yourself.
+
+Automated tests can't reach the real Keychain, or Forge coming back by itself after a crash, so
+those were tried by hand on one Mac, as was starting when you log in. Some details may still change
+before 1.0; [PROGRESS.md](../PROGRESS.md) says which.
+
+Don't use it yet to run bots for other people, to install templates from people you don't know, or
+to leave bots alone with something that matters. It stops while your Mac sleeps and catches up when
+it wakes.
+
+Still missing:
+
+- **Opening and merging pull requests.** Forge follows yours and their checks. A workflow stops
+  just before opening one.
+- **Fixing production errors by itself**: noticing one, repairing it and watching the fix after it's
+  deployed. That's where Forge is headed.
+- **A signed app to download** that upgrades itself.
+- **Removing a project or a factory** once you've added it.
+- **Anything other than macOS.**
 
 ## Words used here
 

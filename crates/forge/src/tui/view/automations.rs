@@ -91,13 +91,18 @@ pub(super) fn list_rows(app: &App, t: &Theme, width: u16) -> (Vec<Row>, usize) {
     (rows, selected)
 }
 
-/// `review-on-commit  reviewer  on   last 11:17`
-fn line(a: &AutomationInfo, t: &Theme, width: usize, now_ms: i64) -> Row {
-    let style = match a.switch {
+/// How an automation's switch is lit: on, off, or off after failing.
+pub(super) fn switch_style(switch: AutomationSwitch, t: &Theme) -> Style {
+    match switch {
         AutomationSwitch::On => t.good,
         AutomationSwitch::Off => t.muted,
         AutomationSwitch::Tripped => t.bad,
-    };
+    }
+}
+
+/// `review-on-commit  reviewer  on   last 11:17`
+fn line(a: &AutomationInfo, t: &Theme, width: usize, now_ms: i64) -> Row {
+    let style = switch_style(a.switch, t);
     // Short in the list, which gives the time the room; the detail says
     // it in full.
     let state = match a.switch {
@@ -124,7 +129,7 @@ fn line(a: &AutomationInfo, t: &Theme, width: usize, now_ms: i64) -> Row {
         next.or_else(|| last("last ")).unwrap_or_default()
     };
     let room = room(bot);
-    let mut spans = vec![Span::styled(cell(&a.name, NAME), t.strong)];
+    let mut spans = vec![Span::styled(cell(&clean(&a.name), NAME), t.strong)];
     if bot {
         spans.push(Span::styled(cell(&starts(a), BOT), t.muted));
     }
@@ -141,14 +146,11 @@ pub(super) fn detail_rows(app: &App, t: &Theme, area: Rect) -> Vec<Row> {
         return Vec::new();
     };
     let width = usize::from(area.width).max(LABEL + 10);
-    let mut rows = vec![Row::text(
-        0,
-        format!("{} · {}", a.name, switch(a)),
-        t.strong,
-    )];
+    let name = clean(&a.name);
+    let mut rows = vec![Row::text(0, format!("{name} · {}", switch(a)), t.strong)];
     rows.push(Row::text(
         0,
-        tail_cut(&format!("defined in automations/{}.toml", a.name), width),
+        tail_cut(&format!("defined in automations/{name}.toml"), width),
         t.muted,
     ));
     rows.push(Row::blank());
@@ -337,6 +339,21 @@ mod tests {
             assert!(at("on commit") < at("on schedule"), "{text}");
             assert!(!text.contains("None starts"), "{text}");
         }
+    }
+
+    /// An automation's name is its file's: it's drawn without the letters
+    /// of an escape, in the list and beside it.
+    #[test]
+    fn an_automations_name_is_drawn_clean() {
+        let mut list = listed(None);
+        list.automations[1].name = "re\u{1b}[2Jview".into();
+        let text = screen(&on_automations(list), 164, 40);
+        assert!(text.contains("review "), "{text}");
+        assert!(
+            text.contains("defined in automations/review.toml"),
+            "{text}"
+        );
+        assert!(!text.contains("[2J"), "{text}");
     }
 
     /// An automation whose runs answer in a channel says which.

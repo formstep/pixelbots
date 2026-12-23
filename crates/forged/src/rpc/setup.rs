@@ -9,7 +9,7 @@ use crate::setups::{self, Starting};
 use crate::{redaction, runs};
 use forge_proto::{
     SetupInfo, SetupLaterParams, SetupList, SetupListParams, SetupStartParams, SetupStarted,
-    SetupState, code,
+    SetupState,
 };
 use forge_store::setups::State;
 use std::collections::HashMap;
@@ -72,19 +72,15 @@ pub async fn start(daemon: &Arc<Daemon>, p: SetupStartParams) -> Result<SetupSta
     let host = host(daemon, p.factory.as_deref())?;
     let loaded = loaded(&host)?;
     let Some((bot, found)) = loaded.factory.bots.get_key_value(p.bot.as_str()) else {
-        return Err(Failure::new(
-            code::NOT_FOUND,
-            format!(
-                "the factory has no bot `{}`",
-                forge_core::launch::shown(&p.bot)
-            ),
-        ));
+        return Err(Failure::not_found(format!(
+            "the factory has no bot `{}`",
+            forge_core::launch::shown(&p.bot)
+        )));
     };
     let Some(setup) = &found.config.setup else {
-        return Err(Failure::new(
-            code::CONFLICT,
-            format!("{bot} has no setup: its bot.toml has no [setup]"),
-        ));
+        return Err(Failure::conflict(format!(
+            "{bot} has no setup: its bot.toml has no [setup]"
+        )));
     };
     let starting = Starting {
         bot: bot.clone(),

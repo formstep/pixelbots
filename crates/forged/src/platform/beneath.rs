@@ -5,7 +5,7 @@
 use nix::dir::{Dir, Type};
 use nix::errno::Errno;
 use nix::fcntl::{OFlag, open, openat, renameat};
-use nix::sys::stat::{FchmodatFlags, Mode, fchmod, fchmodat, fstat};
+use nix::sys::stat::{FchmodatFlags, Mode, fchmod, fchmodat, fstat, mkdirat};
 use nix::unistd::{UnlinkatFlags, unlinkat};
 use std::ffi::{OsStr, OsString};
 use std::io::Read as _;
@@ -20,19 +20,51 @@ const FOLDER: OFlag = OFlag::O_RDONLY
     .union(OFlag::O_NOFOLLOW)
     .union(OFlag::O_CLOEXEC);
 
+/// How a folder is opened to be gone through, or to make something in: one
+/// you may not list may still be. It can't be read from what's opened.
+const WAY: OFlag = OFlag::from_bits_retain(nix::libc::O_SEARCH)
+    .union(OFlag::O_NOFOLLOW)
+    .union(OFlag::O_CLOEXEC);
+
 /// The folder at `path`, an absolute one with no `.` or `..`, opened from
 /// `/` a folder at a time; a link on the way is `ELOOP` or `ENOTDIR`.
 pub fn folder(path: &Path) -> Result<OwnedFd, Errno> {
-    let mut parts = path.components();
+    let mut parts = path.components().peekable();
     if parts.next() != Some(Component::RootDir) {
         return Err(Errno::EINVAL);
     }
     let mut at = open("/", FOLDER, Mode::empty())?;
-    for part in parts {
+    while let Some(part) = parts.next() {
         let Component::Normal(part) = part else {
             return Err(Errno::EINVAL);
         };
-        at = openat(at.as_fd(), part, FOLDER, Mode::empty())?;
+        let how = if parts.peek().is_some() { WAY } else { FOLDER };
+        at = openat(at.as_fd(), part, how, Mode::empty())?;
+    }
+    Ok(at)
+}
+
+/// The folder `inside` of the folder `top`, an absolute path, with those
+/// that aren't there made: opened from `top` a folder at a time, so nothing
+/// is made where a link on the way leads. It's opened to make a file in, not
+/// to be listed.
+pub fn made(top: &Path, inside: &Path) -> Result<OwnedFd, Errno> {
+    let next = |at: &OwnedFd, name| openat(at.as_fd(), name, WAY, Mode::empty());
+    let mut at = open(top, WAY, Mode::empty())?;
+    for part in inside.components() {
+        let Component::Normal(part) = part else {
+            return Err(Errno::EINVAL);
+        };
+        at = match next(&at, part) {
+            Err(Errno::ENOENT) => {
+                match mkdirat(at.as_fd(), part, Mode::from_bits_truncate(0o777)) {
+                    // Made by another meanwhile.
+                    Ok(()) | Err(Errno::EEXIST) => next(&at, part)?,
+                    Err(e) => return Err(e),
+                }
+            }
+            opened => opened?,
+        };
     }
     Ok(at)
 }
@@ -148,6 +180,16 @@ pub fn remove_at(path: &Path) -> Result<(), Errno> {
         return Err(Errno::EINVAL);
     };
     remove(folder(above)?.as_fd(), name)
+}
+
+/// Remove the file at `path`, an absolute one with no `.` or `..`, its
+/// folder reached as [`folder`] reaches it; a link there is removed, not
+/// followed, and a folder stays (`EPERM`, as macOS says it).
+pub fn remove_file_at(path: &Path) -> Result<(), Errno> {
+    let (Some(above), Some(name)) = (path.parent(), path.file_name()) else {
+        return Err(Errno::EINVAL);
+    };
+    unlinkat(folder(above)?.as_fd(), name, UnlinkatFlags::NoRemoveDir)
 }
 
 /// Remove `name` in `parent`, and what's in it if it's a folder, each
@@ -283,6 +325,43 @@ mod tests {
         );
     }
 
+    /// One file goes: a link in its place goes itself, a folder stays, and
+    /// a link on the way there leads to no file.
+    #[test]
+    fn a_file_is_removed_where_it_is_and_nothing_a_link_leads_to() {
+        let dir = tempfile::tempdir().expect("a folder");
+        let base = dir.path().canonicalize().expect("its real path");
+        forge_testkit::write(&base, "outside/kept.txt", "x");
+        forge_testkit::write(&base, "in/a.txt", "x");
+        forge_testkit::write(&base, "in/folder/b.txt", "x");
+        std::os::unix::fs::symlink(base.join("outside"), base.join("through")).unwrap();
+        std::os::unix::fs::symlink(base.join("outside/kept.txt"), base.join("in/link")).unwrap();
+
+        remove_file_at(&base.join("in/a.txt")).expect("removed");
+        assert!(!base.join("in/a.txt").exists());
+        remove_file_at(&base.join("in/link")).expect("the link itself");
+        base.join("in/link").symlink_metadata().expect_err("gone");
+        assert_eq!(
+            remove_file_at(&base.join("through/kept.txt")).unwrap_err(),
+            Errno::ENOTDIR
+        );
+        assert!(base.join("outside/kept.txt").exists());
+        assert_eq!(
+            remove_file_at(&base.join("in/folder")).unwrap_err(),
+            Errno::EPERM
+        );
+        assert!(base.join("in/folder/b.txt").exists());
+        assert_eq!(
+            remove_file_at(&base.join("in/../outside/kept.txt")).unwrap_err(),
+            Errno::EINVAL
+        );
+        assert_eq!(remove_file_at(Path::new("/")).unwrap_err(), Errno::EINVAL);
+        assert_eq!(
+            remove_file_at(&base.join("in/a.txt")).unwrap_err(),
+            Errno::ENOENT
+        );
+    }
+
     /// A folder a command made unreadable, or one it may not change, is
     /// removed all the same; a folder outside a link in it leads to keeps
     /// its mode.
@@ -353,15 +432,53 @@ mod tests {
         assert_ne!(nonce(), nonce(), "a new one each time");
     }
 
+    /// No program Forge starts is given a folder it opened.
+    #[test]
+    fn a_folder_opened_reaches_no_program() {
+        use nix::fcntl::{FcntlArg, FdFlag, fcntl};
+        let dir = tempfile::tempdir().expect("a folder");
+        let base = dir.path().canonicalize().expect("its real path");
+        for opened in [made(&base, Path::new("a/b")), folder(&base)] {
+            let flags = fcntl(opened.expect("opened"), FcntlArg::F_GETFD);
+            let flags = FdFlag::from_bits_retain(flags.expect("its flags"));
+            assert!(flags.contains(FdFlag::FD_CLOEXEC));
+        }
+    }
+
+    /// A folder on the way that you may not list is gone through all the
+    /// same, and what's below it listed and removed.
+    #[test]
+    fn a_way_that_cant_be_listed_is_gone_through() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().expect("a folder");
+        let base = dir.path().canonicalize().expect("its real path");
+        forge_testkit::write(&base, "shut/in/gone/a.txt", "x");
+        let mode = |mode| {
+            let set = std::fs::Permissions::from_mode(mode);
+            std::fs::set_permissions(base.join("shut"), set).expect("a mode");
+        };
+        mode(0o300);
+        let listed = folder(&base.join("shut/in")).and_then(|at| names(at.as_fd(), 9));
+        let removed = remove_at(&base.join("shut/in/gone"));
+        mode(0o700);
+        let listed: Vec<_> = listed.expect("listed").into_iter().map(|n| n.0).collect();
+        assert_eq!(listed, ["gone"]);
+        assert_eq!(removed, Ok(()));
+        assert!(!base.join("shut/in/gone").exists());
+    }
+
     /// A path with a link above what it names removes nothing.
     #[test]
     fn nothing_is_removed_through_a_link_above() {
         let dir = tempfile::tempdir().expect("a folder");
         let base = dir.path().canonicalize().expect("its real path");
-        forge_testkit::write(&base, "victim/run/kept", "x");
+        forge_testkit::write(&base, "victim/run/deep/kept", "x");
         std::os::unix::fs::symlink(base.join("victim"), base.join("a")).unwrap();
         assert_eq!(remove_at(&base.join("a/run")), Err(Errno::ENOTDIR));
-        assert!(base.join("victim/run/kept").exists());
+        // The link further up, where a folder is only gone through.
+        let further = remove_at(&base.join("a/run/deep"));
+        assert!(matches!(further, Err(Errno::ENOTDIR | Errno::ELOOP)));
+        assert!(base.join("victim/run/deep/kept").exists());
         remove_at(&base.join("victim/run")).expect("removed");
         assert!(!base.join("victim/run").exists());
     }

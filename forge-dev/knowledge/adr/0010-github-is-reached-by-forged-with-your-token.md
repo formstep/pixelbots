@@ -1,6 +1,6 @@
 # 10. GitHub is reached by forged with your token, bound to GitHub's address
 
-Date: 2026-12-18 · Status: proposed (accept or say otherwise; listed under "Needs you")
+Date: 2026-12-18 · Status: accepted for 0.x, may change (Onur, 2026-12-22, with `candidate/0.1`)
 
 ## Context
 

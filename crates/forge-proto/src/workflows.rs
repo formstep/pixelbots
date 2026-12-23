@@ -102,3 +102,118 @@ pub struct WorkflowAttempt {
     /// Why it failed or was stopped.
     pub error: Option<String>,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{on_the_wire, read, refused};
+    use serde_json::json;
+
+    #[test]
+    fn a_start_names_its_workflow_and_nothing_it_isnt_asked() {
+        let bare: WorkflowStartParams = read(json!({ "workflow": "ship" }));
+        assert_eq!(
+            bare,
+            WorkflowStartParams {
+                factory: None,
+                workflow: "ship".into(),
+                project: None,
+                commit: None,
+                channel: None,
+                card: None,
+            }
+        );
+        on_the_wire(
+            &WorkflowStartParams {
+                factory: Some("acme".into()),
+                workflow: "ship".into(),
+                project: Some("shop".into()),
+                commit: Some("4f2a91c".into()),
+                channel: Some("dev".into()),
+                card: Some(62),
+            },
+            &json!({
+                "factory": "acme", "workflow": "ship", "project": "shop", "commit": "4f2a91c",
+                "channel": "dev", "card": 62,
+            }),
+        );
+        refused::<WorkflowStartParams>(json!({}));
+        // What a run is allowed and how much it may spend isn't the caller's.
+        for extra in ["authorization", "budget_tokens", "inputs", "automation"] {
+            let mut start = json!({ "workflow": "ship" });
+            start[extra] = json!("x");
+            refused::<WorkflowStartParams>(start);
+        }
+    }
+
+    #[test]
+    fn a_run_is_asked_for_by_its_number_and_a_list_has_fifty() {
+        on_the_wire(
+            &WorkflowRunParams {
+                factory: None,
+                number: 3,
+            },
+            &json!({ "factory": null, "number": 3 }),
+        );
+        refused::<WorkflowRunParams>(json!({ "number": -1 }));
+        refused::<WorkflowRunParams>(json!({ "number": 3, "id": "wf-3" }));
+        let runs: WorkflowRunsParams = read(json!({}));
+        assert_eq!((runs.factory, runs.limit), (None, 50));
+        refused::<WorkflowRunsParams>(json!({ "status": "running" }));
+    }
+
+    #[test]
+    fn a_workflow_run_carries_its_attempts() {
+        let run = WorkflowRunInfo {
+            number: 3,
+            workflow: "ship".into(),
+            version: 2,
+            status: WorkflowStatus::WaitingGate,
+            error: None,
+            channel: "dev".into(),
+            project: Some("shop".into()),
+            card: Some(62),
+            branch: Some("forge/ship-3".into()),
+            base_sha: None,
+            round: 1,
+            budget_tokens: 1000,
+            tokens_used: 250,
+            started_at_ms: 5,
+            ended_at_ms: None,
+            attempts: vec![WorkflowAttempt {
+                step: "build".into(),
+                attempt: 2,
+                round: 1,
+                status: AttemptStatus::Passed,
+                run: Some(152),
+                error: None,
+            }],
+        };
+        on_the_wire(
+            &run,
+            &json!({
+                "number": 3, "workflow": "ship", "version": 2, "status": "waiting_gate",
+                "error": null, "channel": "dev", "project": "shop", "card": 62,
+                "branch": "forge/ship-3", "base_sha": null, "round": 1, "budget_tokens": 1000,
+                "tokens_used": 250, "started_at_ms": 5, "ended_at_ms": null,
+                "attempts": [{
+                    "step": "build", "attempt": 2, "round": 1, "status": "passed", "run": 152,
+                    "error": null,
+                }],
+            }),
+        );
+        on_the_wire(
+            &WorkflowInfo {
+                id: "ship".into(),
+                version: 2,
+                input: "A card.".into(),
+                workspace: "worktree".into(),
+                steps: vec!["build".into(), "review".into()],
+            },
+            &json!({
+                "id": "ship", "version": 2, "input": "A card.", "workspace": "worktree",
+                "steps": ["build", "review"],
+            }),
+        );
+    }
+}

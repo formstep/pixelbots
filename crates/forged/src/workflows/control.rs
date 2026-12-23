@@ -85,7 +85,12 @@ pub async fn control(
         super::check::stop(daemon, &run.id);
     }
     if let Some(step_run) = step_run {
-        crate::runs::cancel(daemon, host, &step_run).await?;
+        match crate::runs::cancel(daemon, host, &step_run).await {
+            // It ended meanwhile, by itself: the workflow run is cancelled
+            // all the same.
+            Ok(_) | Err(StoreError::Conflict(_)) => {}
+            Err(e) => return Err(e),
+        }
     }
     if what == Control::Resume {
         daemon.workflows.notify_one();
@@ -111,4 +116,68 @@ fn stop_attempt(
     let step_run = last.run_id.as_deref().map(|id| runs::get(tx.conn(), id));
     let step_run = step_run.transpose()?.flatten();
     Ok(step_run.filter(|r| !r.status.is_terminal()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{forged_with_factory, new_run};
+    use forge_core::authz::Authorization;
+    use forge_core::run::{RunMode, RunStatus};
+    use forge_store::runs::NewRun;
+    use forge_store::workflow_runs::NewWorkflowRun;
+
+    /// The step's run may end by itself between the write that cancels the
+    /// workflow run and the stop of that run: here a trigger ends it the
+    /// moment the workflow run is cancelled. The workflow run is cancelled
+    /// all the same, and that's the answer.
+    #[tokio::test]
+    async fn a_cancel_whose_steps_run_ended_meanwhile_is_still_a_cancel() {
+        let (_home, daemon, host) = forged_with_factory().await;
+        let made = host.write(1, |tx| {
+            forge_store::snapshots::put(tx, "snap", "{}")?;
+            forge_store::channels::ensure(tx, "all", "factory")?;
+            let number = workflow_runs::number(tx)?;
+            let new = NewWorkflowRun {
+                id: "w",
+                number,
+                workflow: "two",
+                version: 1,
+                config_snapshot: "snap",
+                inputs: &serde_json::Value::Null,
+                channel: "all",
+                project: None,
+                card: None,
+                worktree: None,
+                authorization: Authorization::YouConfirmed,
+                chain: None,
+                budget_tokens: 1000,
+                automation: None,
+            };
+            let workflow = workflow_runs::insert(tx, new)?;
+            let step = NewRun {
+                authorization: Authorization::Workflow,
+                mode: RunMode::WorkflowStep,
+                workflow: Some(&workflow),
+                ..new_run("step", "developer", "all")
+            };
+            runs::insert(tx, step)?;
+            workflow_runs::start_attempt(tx, &workflow, "plan", 1, Some("step"))?;
+            tx.conn().execute_batch(
+                "CREATE TRIGGER the_step_ends AFTER UPDATE OF status ON workflow_runs
+                 WHEN NEW.status = 'cancelled'
+                 BEGIN UPDATE runs SET status = 'completed' WHERE id = 'step'; END",
+            )?;
+            Ok(number)
+        });
+        let number = made.await.expect("a workflow run at its first step");
+
+        let cancelled = control(&daemon, &host, number, Control::Cancel).await;
+
+        let cancelled = cancelled.expect("it's cancelled");
+        assert_eq!(cancelled.status, WorkflowStatus::Cancelled);
+        let step = host.store.read(|c| runs::get(c, "step")).await;
+        let step = step.expect("read").expect("the step's run");
+        assert_eq!(step.status, RunStatus::Completed, "it ended by itself");
+    }
 }

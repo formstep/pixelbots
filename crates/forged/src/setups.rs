@@ -249,6 +249,23 @@ pub fn added(before: &Factory, after: &Factory) -> Vec<String> {
         .collect()
 }
 
+/// `bot` was added through Forge just now, with a setup: it waits for you
+/// to start it. A setup it left open when it was in the factory before is
+/// put off first, or it would be listed as open, with a run of the bot
+/// that was, and never offered. One whose run still goes on stays open:
+/// that run is under way.
+pub fn added_waits(tx: &mut Tx<'_>, bot: &str) -> Result<(), StoreError> {
+    if let Some(open) = setups::open(tx.conn())?.filter(|open| open.bot == bot) {
+        let run = open.run_id.as_deref();
+        let run = run.map(|id| forge_store::runs::get(tx.conn(), id));
+        let going = run.transpose()?.flatten();
+        if going.is_none_or(|run| run.status.is_terminal()) {
+            setups::close(tx, bot, false)?;
+        }
+    }
+    setups::wait_for(tx, bot)
+}
+
 /// The setups of bots that still have one, in the order they were added.
 pub fn stored(conn: &Connection, have: &[(String, String)]) -> Result<Vec<Setup>, StoreError> {
     let mut all = setups::all(conn)?;
@@ -303,6 +320,37 @@ mod tests {
         let dir = forge_testkit::temp_factory();
         edit(dir.path());
         forge_core::config::load_factory(dir.path()).expect("it loads")
+    }
+
+    /// A bot that left the factory while its setup was open, and is added
+    /// again: its setup waits, as the answer to adding it says, and isn't
+    /// listed as open with a run of the bot that was. One whose run still
+    /// goes on stays open: that run is under way.
+    #[tokio::test]
+    async fn a_bot_added_again_waits_for_its_setup_unless_its_run_goes_on() {
+        use crate::testing::new_run;
+        use forge_core::run::RunStatus;
+        use forge_store::setups::State;
+        let dir = tempfile::tempdir().expect("a folder");
+        let store = forge_store::Store::open(&dir.path().join("forge.db")).expect("a store");
+        let states = store.write(1, |tx| {
+            forge_store::snapshots::put(tx, "snap", "{}")?;
+            forge_store::channels::ensure(tx, "@qa", "factory")?;
+            let mut states = Vec::new();
+            for (id, ends) in [("ended", true), ("going", false)] {
+                let new = new_run(id, "qa", "@qa");
+                forge_store::runs::insert(tx, new)?;
+                if ends {
+                    forge_store::runs::set_status(tx, id, RunStatus::Cancelled, None, None)?;
+                }
+                setups::started(tx, "qa", id)?;
+                added_waits(tx, "qa")?;
+                states.push(setups::all(tx.conn())?[0].state);
+            }
+            Ok(states)
+        });
+        let (states, _events) = states.await.expect("written");
+        assert_eq!(states, [State::Waiting, State::Started]);
     }
 
     fn give_setup(f: &std::path::Path, bot: &str) {

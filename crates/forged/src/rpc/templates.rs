@@ -7,7 +7,7 @@
 //! template beside them, and loaded with the versions in force and the
 //! template's guarded files as installing would trust them.
 
-use super::factory_edit::{blocking, first, inside, replace};
+use super::factory_edit::{blocking, load, made, opened, rewrite, trust_yours};
 use super::{Failure, host, trial};
 use crate::daemon::Daemon;
 use crate::git::template as git;
@@ -16,19 +16,17 @@ use crate::inside::ReadError;
 use crate::platform::login_env;
 use crate::setups;
 use forge_core::Slug;
-use forge_core::automation::Switch;
-use forge_core::config::{BotToml, Factory, is_guarded, narrowing_taken};
+use forge_core::automation::{Automation, Switch};
+use forge_core::config::{BotToml, Factory, narrowing_taken};
 use forge_core::template::{
     self, ForgeLock, Locked, Source, TEMPLATE_TOML, TemplateToml, check_at, check_folder,
 };
-use forge_core::trust::{TrustSource, Version};
 use forge_proto::{
     TemplateBot, TemplateFile, TemplateInfo, TemplateInstallParams, TemplateInstalled,
-    TemplateListParams, TemplateMcp, TemplatePreview, TemplatePreviewParams, code,
+    TemplateListParams, TemplateMcp, TemplatePreview, TemplatePreviewParams,
 };
-use forge_store::{automations, factory_files};
+use forge_store::automations;
 use std::collections::BTreeMap;
-use std::io;
 use std::path::Path;
 
 mod update;
@@ -61,9 +59,13 @@ impl Read {
         self.about.template.name.as_str()
     }
 
-    /// Its folder in the factory.
-    fn top(&self) -> String {
-        template::top(Some(&self.about.template.name))
+    /// Its files by path in the factory, with their text.
+    fn in_factory(&self) -> Vec<(String, String)> {
+        let top = template::top(Some(&self.about.template.name));
+        self.files
+            .iter()
+            .map(|(path, text)| (format!("{top}{path}"), text.clone()))
+            .collect()
     }
 }
 
@@ -74,7 +76,7 @@ pub async fn preview(
 ) -> Result<TemplatePreview, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
     if let Some(at) = &p.at {
-        check_at(at).map_err(invalid)?;
+        check_at(at).map_err(Failure::invalid)?;
     }
     let mut read = read(daemon, &p.url, &p.folder, p.at.as_deref()).await?;
     narrow(&mut read, &p.narrowed)?;
@@ -88,18 +90,16 @@ pub async fn install(
     p: TemplateInstallParams,
 ) -> Result<TemplateInstalled, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
-    let full = matches!(p.commit.len(), 40 | 64) && p.commit.bytes().all(|b| b.is_ascii_hexdigit());
-    if !full {
-        return Err(invalid(
-            "install takes the commit the preview read, in full".into(),
+    if !in_full(&p.commit) {
+        return Err(Failure::invalid(
+            "install takes the commit the preview read, in full",
         ));
     }
     // Read before the factory's files are held: no change of yours waits
     // on the network.
     let mut read = read(daemon, &p.url, &p.folder, Some(&p.commit)).await?;
     if read.commit != p.commit || template::digest(&read.hashes) != p.digest {
-        return Err(Failure::new(
-            code::CONFLICT,
+        return Err(Failure::conflict(
             "the template's files aren't the ones previewed: preview it again",
         ));
     }
@@ -107,48 +107,35 @@ pub async fn install(
     let _one_at_a_time = host.factory_file.lock().await;
     let (refused, loaded) = tried(daemon, &host, &read).await?;
     let Some(loaded) = loaded.filter(|_| refused.is_empty()) else {
-        return Err(Failure::new(code::CONFLICT, refused.join("\n")));
+        return Err(Failure::conflict(refused.join("\n")));
     };
     let waiting = setups::added(&super::loaded(&host)?.factory, &loaded);
     let written = write(&host, &read).await?;
     let switched_off: Vec<String> = ours(&loaded.automations, &read)
         .map(ToString::to_string)
         .collect();
-    let guarded: Vec<(String, Vec<u8>)> = written
-        .iter()
-        .filter(|rel| is_guarded(rel))
-        .filter_map(|rel| {
-            let path = rel.strip_prefix(&read.top())?;
-            Some((rel.clone(), read.files.get(path)?.clone().into_bytes()))
-        })
-        .collect();
-    let (off, wait) = (switched_off.clone(), waiting.clone());
+    let (wrote, off, wait) = (read.in_factory(), switched_off.clone(), waiting.clone());
     // Written first: a crash before this leaves files nobody trusted, which
     // the next load asks you about, never trust in files that aren't there.
     host.write(daemon.now_ms(), move |tx| {
-        for (rel, bytes) in guarded {
-            factory_files::trust(tx, &rel, &Version::new(bytes), TrustSource::You)?;
-        }
+        trust_yours(tx, &wrote, &[])?;
         // On this Mac even where it kept a switch for one of that name.
         for name in &off {
             automations::switch(tx, name, Switch::Off)?;
         }
         for bot in &wait {
-            forge_store::setups::wait_for(tx, bot)?;
+            crate::setups::added_waits(tx, bot)?;
         }
         Ok(())
     })
     .await?;
-    if let Err(issues) = host.reload(daemon).await {
-        return Err(Failure::new(
-            code::CONFLICT,
-            format!(
-                "template `{}` is written, but the factory doesn't load now: {}",
-                read.name(),
-                first(&issues)
-            ),
-        ));
-    }
+    load(daemon, &host, |why| {
+        format!(
+            "template `{}` is written, but the factory doesn't load now: {why}",
+            read.name()
+        )
+    })
+    .await?;
     Ok(TemplateInstalled {
         name: read.name().to_string(),
         commit: read.commit,
@@ -179,8 +166,8 @@ pub async fn list(daemon: &Daemon, p: TemplateListParams) -> Result<Vec<Template
 /// The template at `url`'s `folder`, at `at`, read; refused if it isn't one
 /// that fits.
 async fn read(daemon: &Daemon, url: &str, folder: &str, at: Option<&str>) -> Result<Read, Failure> {
-    let source = Source::parse(url).map_err(invalid)?;
-    check_folder(folder).map_err(invalid)?;
+    let source = Source::parse(url).map_err(Failure::invalid)?;
+    check_folder(folder).map_err(Failure::invalid)?;
     let login = daemon.login_env().await;
     let env = login_env::for_command(&login, &[]);
     let path = env.iter().find(|(k, _)| k == "PATH");
@@ -189,22 +176,22 @@ async fn read(daemon: &Daemon, url: &str, folder: &str, at: Option<&str>) -> Res
     let fetched = data.join(FETCHED);
     let (reading, commit) = git::open(&source, at, &fetched, data, path, MOST_FETCHED)
         .await
-        .map_err(|e| conflict(format!("{source}: {e}")))?;
+        .map_err(|e| Failure::conflict(format!("{source}: {e}")))?;
     let files = git::read(&reading, &commit, folder)
         .await
         .map_err(|problems| {
             let problems = problems.join("\n");
-            conflict(format!(
+            Failure::conflict(format!(
                 "{source} at {commit} isn't a template Forge installs:\n{problems}"
             ))
         })?;
     let Some(about) = files.get(TEMPLATE_TOML) else {
-        return Err(conflict(format!(
+        return Err(Failure::conflict(format!(
             "{source} at {commit} has no {TEMPLATE_TOML} in `{folder}`: it isn't a template"
         )));
     };
     let about = TemplateToml::parse(about, env!("CARGO_PKG_VERSION"))
-        .map_err(|e| conflict(format!("{TEMPLATE_TOML}: {e}")))?;
+        .map_err(|e| Failure::conflict(format!("{TEMPLATE_TOML}: {e}")))?;
     Ok(Read {
         source,
         folder: folder.to_string(),
@@ -243,7 +230,7 @@ fn narrow(read: &mut Read, narrowed: &BTreeMap<String, String>) -> Result<(), Fa
     }
     if !problems.is_empty() {
         problems.insert(0, "only narrowing is taken; nothing was changed:".into());
-        return Err(invalid(problems.join("\n")));
+        return Err(Failure::invalid(problems.join("\n")));
     }
     for (id, path, text) in mine {
         if let Some(theirs) = read.files.insert(path, text.clone()) {
@@ -262,29 +249,12 @@ async fn tried(
 ) -> Result<(Vec<String>, Option<Factory>), Failure> {
     // Loaded first, as forged loads it: a factory that doesn't load gets
     // no template.
-    host.reload(daemon).await.map_err(|issues| {
-        conflict(format!(
-            "the factory can't be used: {}; fix it first",
-            first(&issues)
-        ))
-    })?;
-    let (root, name) = (host.path.clone(), read.name().to_string());
-    let installed = blocking(template::LOCK, move || {
-        let templates = root.join(template::FOLDER);
-        if templates.symlink_metadata().is_ok() {
-            inside(&root, &templates, template::FOLDER)?;
-        }
-        let lock = lock(&root)?;
-        let there = templates.join(&name);
-        Ok(lock.get(&name).is_some() || there.symlink_metadata().is_ok())
+    load(daemon, host, |why| {
+        format!("the factory can't be used: {why}; fix it first")
     })
     .await?;
-    if installed {
-        let name = read.name();
-        let refused = format!(
-            "template `{name}` is installed already: `forge template update {name}` brings it \
-             to a newer commit"
-        );
+    let (root, name) = (host.path.clone(), read.name().to_string());
+    if let Some(refused) = blocking(template::LOCK, move || installed(&root, &name)).await? {
         return Ok((vec![refused], None));
     }
     // Templates never hold secrets (spec §13.2).
@@ -296,77 +266,83 @@ async fn tried(
             format!("`{path}` holds what looks like a secret: a template never holds one")
         })
         .collect();
-    let top = read.top();
-    let files = read
-        .files
-        .iter()
-        .map(|(path, text)| (format!("{top}{path}"), text.clone()))
-        .collect();
-    let (mut refused, loaded) = trial::tried(daemon, host, files).await?;
+    let (mut refused, loaded) = trial::tried(daemon, host, read.in_factory()).await?;
     refused.extend(secrets);
     Ok((refused, loaded))
+}
+
+/// Why the template `name` can't be installed as a new one, if it can't:
+/// it's installed already, or something has its folder.
+fn installed(root: &Path, name: &str) -> Result<Option<String>, Failure> {
+    let folder = root.join(template::FOLDER);
+    let there = if folder.symlink_metadata().is_ok() {
+        opened(root, template::FOLDER, template::FOLDER)?.has(name)
+    } else {
+        false
+    };
+    Ok(if lock(root)?.get(name).is_some() {
+        Some(format!(
+            "template `{name}` is installed already: `forge template update {name}` brings it \
+             to a newer commit"
+        ))
+    } else if there {
+        // An update would refuse it: it goes by what `forge.lock` says.
+        let (folder, lock) = (template::FOLDER, template::LOCK);
+        Some(format!(
+            "template `{name}` is installed already, but {lock} has no entry for it, so it \
+             can't be updated: remove {folder}/{name}, then install it again"
+        ))
+    } else {
+        None
+    })
 }
 
 /// `forge.lock` as it is; empty if there's none.
 fn lock(root: &Path) -> Result<ForgeLock, Failure> {
     match crate::inside::read(root, template::LOCK, MAX_LOCK) {
-        Ok(text) => {
-            ForgeLock::parse(&text).map_err(|e| conflict(format!("{}: {e}", template::LOCK)))
-        }
+        Ok(text) => ForgeLock::parse(&text)
+            .map_err(|e| Failure::conflict(format!("{}: {e}", template::LOCK))),
         Err(ReadError::NotFound) => Ok(ForgeLock::default()),
-        Err(e) => Err(conflict(format!("can't read {}: {e:?}", template::LOCK))),
+        Err(e) => Err(Failure::conflict(format!(
+            "can't read {}: {e}",
+            template::LOCK
+        ))),
     }
 }
 
 /// Write `read` into the factory as `templates/<name>/`, all at once, and
-/// pin it in `forge.lock`; the factory's files written, by path.
+/// pin it in `forge.lock`: both, or nothing. The factory's files written,
+/// by path.
 async fn write(host: &FactoryHost, read: &Read) -> Result<Vec<String>, Failure> {
     let root = host.path.clone();
-    let (name, top) = (read.about.template.name.clone(), read.top());
-    let files: Vec<(String, String)> = read
-        .files
-        .iter()
-        .map(|(p, t)| (p.clone(), t.clone()))
-        .collect();
+    let (name, files) = (read.name().to_string(), read.files.clone());
     let locked = Locked {
-        name: name.clone(),
+        name: read.about.template.name.clone(),
         url: read.source.to_string(),
         folder: read.folder.clone(),
         commit: read.commit.clone(),
         files: read.hashes.clone(),
     };
     blocking(template::LOCK, move || {
-        let templates = root.join(template::FOLDER);
-        std::fs::create_dir_all(&templates).map_err(|e| internal(&e))?;
-        inside(&root, &templates, template::FOLDER)?;
+        let templates = made(&root, template::FOLDER, template::FOLDER)?;
         let mut lock = lock(&root)?;
-        // Made beside its place, then moved there whole: a load sees all of
-        // it or none (a folder starting with `.` isn't loaded).
-        // A crash's leftover goes first; a link there is removed, not
-        // followed.
-        let staged = templates.join(format!(".{name}.forge-new"));
-        match std::fs::remove_dir_all(&staged) {
-            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(internal(&e)),
-            _ => {}
-        }
-        std::fs::create_dir(&staged).map_err(|e| internal(&e))?;
-        let wrote = files
-            .iter()
-            .try_for_each(|(path, text)| trial::write_in(&staged, path, text));
-        let place = templates.join(name.as_str());
-        // A folder of that name there now (one made since the check) stays.
-        let moved = wrote.and_then(|()| std::fs::rename(&staged, &place));
-        if let Err(e) = moved {
-            let _ = std::fs::remove_dir_all(&staged);
-            return Err(conflict(format!("templates/{name} can't be written: {e}")));
-        }
         lock.templates.push(locked);
-        replace(&root, template::LOCK, lock.to_toml().as_bytes()).map_err(|e| internal(&e))?;
-        let mut written: Vec<String> = files.iter().map(|(p, _)| format!("{top}{p}")).collect();
-        written.push(template::LOCK.to_string());
-        Ok(written)
+        // A folder of that name there now (one made since the check) stays.
+        let texts = files.iter().map(|(path, text)| (&**path, &**text));
+        templates
+            .put_whole(&name, texts)
+            .map_err(|e| Failure::conflict(format!("templates/{name} can't be written: {e}")))?;
+        rewrite(&root, template::LOCK, &lock.to_toml()).inspect_err(|_| {
+            // Without its entry it could be neither updated nor installed.
+            if let Err(e) = templates.remove_whole(&name) {
+                tracing::warn!(template = %name, error = %e, "a template that wasn't installed stays");
+            }
+        })
     })
-    .await
+    .await?;
+    let mut written: Vec<String> = read.in_factory().into_iter().map(|(rel, _)| rel).collect();
+    written.push(template::LOCK.to_string());
+    Ok(written)
 }
 
 /// What installing `read` would write, as a preview shows it.
@@ -463,23 +439,46 @@ fn shown(
 }
 
 /// The automations in `all` that are `read`'s.
-fn ours<'a>(
-    all: &'a BTreeMap<forge_core::Slug, forge_core::automation::Automation>,
-    read: &'a Read,
-) -> impl Iterator<Item = &'a forge_core::Slug> {
+fn ours<'a>(all: &'a BTreeMap<Slug, Automation>, read: &'a Read) -> impl Iterator<Item = &'a Slug> {
     all.iter()
         .filter(|(_, a)| a.template.as_ref() == Some(&read.about.template.name))
         .map(|(name, _)| name)
 }
 
-fn invalid(why: String) -> Failure {
-    Failure::new(code::INVALID_PARAMS, why)
+/// Whether `commit` is a commit's whole hash, as a preview gives it.
+fn in_full(commit: &str) -> bool {
+    matches!(commit.len(), 40 | 64) && commit.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-fn conflict(why: String) -> Failure {
-    Failure::new(code::CONFLICT, why)
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-fn internal(e: &io::Error) -> Failure {
-    Failure::new(code::INTERNAL, format!("can't write the template: {e}"))
+    /// An update goes by a template's entry in `forge.lock`, and refuses one
+    /// that has none: a folder without its entry isn't sent to one.
+    #[test]
+    fn a_template_there_without_its_entry_isnt_sent_to_an_update_that_refuses_it() {
+        let factory = tempfile::tempdir().expect("a factory");
+        let root = factory.path();
+        let why = || installed(root, "retro").expect("it's read");
+        assert_eq!(why(), None);
+
+        forge_testkit::write(root, "templates/retro/template.toml", "");
+        let left = why().expect("something has its folder");
+        assert!(left.contains("forge.lock has no entry for it"), "{left}");
+        assert!(left.contains("remove templates/retro"), "{left}");
+        assert!(!left.contains("forge template update"), "{left}");
+
+        let mut lock = ForgeLock::default();
+        lock.templates.push(Locked {
+            name: Slug::new("retro").expect("a name"),
+            url: "https://example.com/retro".into(),
+            folder: String::new(),
+            commit: "a".repeat(40),
+            files: BTreeMap::new(),
+        });
+        forge_testkit::write(root, template::LOCK, &lock.to_toml());
+        let pinned = why().expect("it's installed");
+        assert!(pinned.contains("`forge template update retro`"), "{pinned}");
+    }
 }

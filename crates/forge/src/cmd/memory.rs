@@ -77,7 +77,8 @@ pub async fn memory(
             print!("{}", listed(&bot, &found));
         }
         MemoryCommand::Search { bot, words, days } => {
-            let since_ms = days.map(|d| now_ms() - i64::from(d) * 86_400_000);
+            let now_ms = jiff::Timestamp::now().as_millisecond();
+            let since_ms = days.map(|d| now_ms - i64::from(d) * 86_400_000);
             let found: MemoryList = client
                 .call(
                     method::MEMORY_SEARCH,
@@ -128,12 +129,6 @@ pub async fn memory(
         }
     }
     Ok(())
-}
-
-fn now_ms() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
 }
 
 /// The memories found, under how many the bot keeps.

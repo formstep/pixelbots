@@ -82,12 +82,15 @@ pub async fn status(client: &Client) -> anyhow::Result<()> {
     let s: DaemonStatus = client.call(method::DAEMON_STATUS, ()).await?;
     println!(
         "forged {} (pid {}) · protocol {} · {} active run(s)",
-        s.version, s.pid, s.protocol, s.active_runs
+        clean(&s.version),
+        s.pid,
+        s.protocol,
+        s.active_runs
     );
     if let Some(build) = launch::check_build(client).await {
         println!("{}", check_line(&build));
     }
-    println!("data {}", s.data_dir);
+    println!("data {}", clean(&s.data_dir));
     if s.factories.is_empty() {
         println!("no factory yet; create one with `forge factory init <folder>`");
     }
@@ -106,11 +109,16 @@ pub async fn me(client: &Client, handle: Option<String>, clear: bool) -> anyhow:
     } else {
         client.call(method::ME_GET, ()).await?
     };
-    match me.handle {
-        Some(h) => println!("you're @{h} on this Mac; bots mention you by @{h} or @you"),
-        None => println!("no handle yet; bots mention you by @you (set one: `forge me <handle>`)"),
-    }
+    println!("{}", me_line(me.handle.as_deref()));
     Ok(())
+}
+
+/// Your handle on this Mac, or how to set one.
+fn me_line(handle: Option<&str>) -> String {
+    match handle.map(clean) {
+        Some(h) => format!("you're @{h} on this Mac; bots mention you by @{h} or @you"),
+        None => "no handle yet; bots mention you by @you (set one: `forge me <handle>`)".into(),
+    }
 }
 
 pub async fn doctor(client: &Client) -> anyhow::Result<()> {
@@ -128,7 +136,7 @@ pub async fn doctor(client: &Client) -> anyhow::Result<()> {
 
 fn check_line(c: &Check) -> String {
     let glyph = forge::glyphs::check(c.status).glyph;
-    format!("{glyph} {:<22} {}", c.name, c.detail)
+    format!("{glyph} {:<22} {}", clean(&c.name), clean(&c.detail))
 }
 
 pub async fn factory(
@@ -158,29 +166,7 @@ pub async fn factory(
             println!("{}", factory_line(&f));
             let picked = !bots.is_empty();
             if picked {
-                let bots = if bots.iter().any(|b| b == "all") {
-                    let ask = forge_proto::StarterSuggestParams {
-                        factory: Some(f.id.clone()),
-                        ..Default::default()
-                    };
-                    let all: forge_proto::StarterSuggestions =
-                        client.call(method::STARTER_SUGGEST, ask).await?;
-                    all.bots.into_iter().map(|b| b.id).collect()
-                } else {
-                    bots
-                };
-                let params = forge_proto::StarterAddParams {
-                    factory: Some(f.id.clone()),
-                    bots,
-                    narrowed: std::collections::BTreeMap::new(),
-                };
-                let added: forge_proto::StarterAdded =
-                    client.call(method::STARTER_ADD, params).await?;
-                println!(
-                    "added {}.{}",
-                    added.bots.join(", "),
-                    forge::setups::waiting(&added.setups, "forge setup")
-                );
+                println!("{}", add_starters(client, &f.id, bots).await?);
             }
             println!(
                 "next: link the folder with your code, `forge project link <name> <folder>`, \
@@ -208,21 +194,16 @@ pub async fn factory(
                 .call(method::FACTORY_VALIDATE, PathParams { path })
                 .await?;
             if r.ok {
-                println!("✓ {} is valid", r.factory.unwrap_or_default());
+                println!("✓ {} is valid", clean(&r.factory.unwrap_or_default()));
             } else {
                 for i in &r.issues {
-                    println!("× {}: {}", i.file, i.message);
+                    println!("{}", issue_line(i));
                 }
                 anyhow::bail!("{} problem(s)", r.issues.len());
             }
         }
         FactoryCommand::Reload => {
-            let f: FactorySummary = registered(
-                client
-                    .call(method::FACTORY_RELOAD, super::factory_params(factory))
-                    .await,
-            )?;
-            println!("{}", factory_line(&f));
+            reload(client, factory).await?;
         }
         FactoryCommand::List => {
             let list: Vec<FactorySummary> = client.call(method::FACTORY_LIST, ()).await?;
@@ -231,6 +212,51 @@ pub async fn factory(
             }
         }
     }
+    Ok(())
+}
+
+/// Add the starter bots named to the factory, every one of them for `all`:
+/// which were added, and whose setups wait for you.
+async fn add_starters(client: &Client, factory: &str, bots: Vec<String>) -> anyhow::Result<String> {
+    let bots = if bots.iter().any(|b| b == "all") {
+        let ask = forge_proto::StarterSuggestParams {
+            factory: Some(factory.to_string()),
+            ..Default::default()
+        };
+        let all: forge_proto::StarterSuggestions =
+            client.call(method::STARTER_SUGGEST, ask).await?;
+        all.bots.into_iter().map(|b| b.id).collect()
+    } else {
+        bots
+    };
+    let params = forge_proto::StarterAddParams {
+        factory: Some(factory.to_string()),
+        bots,
+        narrowed: std::collections::BTreeMap::new(),
+    };
+    let added: forge_proto::StarterAdded = client.call(method::STARTER_ADD, params).await?;
+    Ok(format!(
+        "added {}.{}",
+        clean(&added.bots.join(", ")),
+        forge::setups::waiting(&added.setups, "forge setup")
+    ))
+}
+
+/// Load the factory's files again, and say which changes to them wait for
+/// your yes. After a problem too: it's in the version in force, and the
+/// change that waits may be its repair.
+async fn reload(client: &Client, factory: Option<String>) -> anyhow::Result<()> {
+    let params = super::factory_params(factory.clone());
+    let loaded = registered(client.call(method::FACTORY_RELOAD, params).await);
+    if let Ok(f) = &loaded {
+        println!("{}", factory_line(f));
+    }
+    let held = super::approvals::held_files(client, factory).await;
+    for line in held.iter().flatten() {
+        println!("{line}");
+    }
+    loaded?;
+    held?;
     Ok(())
 }
 
@@ -253,7 +279,7 @@ pub async fn secret(
                 value,
             };
             let () = client.call(method::SECRET_SET, params).await?;
-            println!("✓ {name} set on this Mac");
+            println!("✓ {}", secret_set(&name));
         }
         SecretCommand::List => {
             let list: Vec<SecretInfo> = client
@@ -277,10 +303,21 @@ pub async fn secret(
                 name: name.clone(),
             };
             let () = client.call(method::SECRET_DELETE, params).await?;
-            println!("✓ {name} deleted from this Mac");
+            println!("✓ {}", secret_deleted(&name));
         }
     }
     Ok(())
+}
+
+/// What setting this Mac's value for the secret `name` came to, as
+/// Settings says it too.
+pub fn secret_set(name: &str) -> String {
+    format!("{name} set on this Mac")
+}
+
+/// What deleting this Mac's value for it came to.
+pub fn secret_deleted(name: &str) -> String {
+    format!("{name} deleted from this Mac")
 }
 
 /// A secret as listed: `✓ STRIPE_TEST_KEY  qa: npm test · last given 2026-12-16 14:03`.
@@ -302,7 +339,7 @@ fn secret_line(s: &SecretInfo) -> String {
     let unset = if s.set { "" } else { " · not set here" };
     format!(
         "{mark} {}  {}{unset}{}",
-        s.name,
+        clean(&s.name),
         used.join("; "),
         when.unwrap_or_default()
     )
@@ -312,7 +349,8 @@ pub async fn daemon(command: DaemonCommand) -> anyhow::Result<()> {
     match command {
         DaemonCommand::Start => {
             let client = launch::connect().await?;
-            println!("forged {} is running", client.daemon.daemon_version);
+            let version = clean(&client.daemon.daemon_version);
+            println!("forged {version} is running");
         }
         DaemonCommand::Install => {
             launch::install()?;
@@ -334,20 +372,29 @@ pub async fn daemon(command: DaemonCommand) -> anyhow::Result<()> {
         DaemonCommand::Restart => {
             launch::stop()?;
             let client = launch::connect().await?;
-            println!("✓ forged {} restarted", client.daemon.daemon_version);
+            let version = clean(&client.daemon.daemon_version);
+            println!("✓ forged {version} restarted");
         }
     }
     Ok(())
 }
 
 fn factory_line(f: &FactorySummary) -> String {
+    let (id, path) = (clean(&f.id), clean(&f.path));
     match &f.problem {
         None => format!(
-            "✓ {} · {} · {} bots · {} channels · {}",
-            f.id, f.name, f.bots, f.channels, f.path
+            "✓ {id} · {} · {} bots · {} channels · {path}",
+            clean(&f.name),
+            f.bots,
+            f.channels
         ),
-        Some(why) => format!("× {} · degraded: {why} · {}", f.id, f.path),
+        Some(why) => format!("× {id} · degraded: {} · {path}", clean(why)),
     }
+}
+
+/// A problem in one of a factory's files.
+fn issue_line(i: &forge_proto::Issue) -> String {
+    format!("× {}: {}", clean(&i.file), clean(&i.message))
 }
 
 /// Print every issue of an invalid factory before failing.
@@ -360,7 +407,7 @@ fn registered(result: Result<FactorySummary, ClientError>) -> anyhow::Result<Fac
                 .and_then(|d| serde_json::from_value(d).ok())
                 .unwrap_or_default();
             for i in &issues {
-                eprintln!("× {}: {}", i.file, i.message);
+                eprintln!("{}", issue_line(i));
             }
             Err(e.into())
         }
@@ -380,7 +427,8 @@ fn absolute(folder: &str) -> anyhow::Result<std::path::PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use forge_proto::SecretUse;
+    use crate::cmd::fake_forged;
+    use forge_proto::{ApprovalInfo, Response, RpcError, SecretUse, encode};
 
     #[test]
     fn a_secrets_uses_are_printed_without_escapes() {
@@ -395,5 +443,85 @@ mod tests {
             last_used_ms: None,
         };
         assert_eq!(secret_line(&s), "✓ STRIPE_TEST_KEY  qa: npm test");
+    }
+
+    /// What forged says of itself, of a factory and of its files' problems
+    /// may quote a file or a program's words.
+    #[test]
+    fn what_forged_says_is_printed_without_escapes() {
+        let odd = |word: &str| format!("{word}\u{1b}[2J");
+        let check = Check {
+            name: odd("claude"),
+            status: CheckStatus::Warn,
+            detail: odd("not on the PATH"),
+        };
+        assert_eq!(
+            check_line(&check),
+            "! claude                 not on the PATH"
+        );
+        let mut f = FactorySummary {
+            id: odd("acme"),
+            name: odd("Acme"),
+            path: odd("/factories/acme"),
+            state: forge_proto::FactoryState::Ok,
+            problem: None,
+            bots: 2,
+            channels: 1,
+        };
+        assert_eq!(
+            factory_line(&f),
+            "✓ acme · Acme · 2 bots · 1 channels · /factories/acme"
+        );
+        f.problem = Some(odd("forge.toml: unknown field"));
+        assert_eq!(
+            factory_line(&f),
+            "× acme · degraded: forge.toml: unknown field · /factories/acme"
+        );
+        let issue = forge_proto::Issue {
+            file: odd("bots/qa/bot.toml"),
+            message: odd("unknown field `x`"),
+        };
+        assert_eq!(issue_line(&issue), "× bots/qa/bot.toml: unknown field `x`");
+        assert_eq!(
+            me_line(Some(&odd("erik"))),
+            "you're @erik on this Mac; bots mention you by @erik or @you"
+        );
+        let secret = SecretInfo {
+            name: odd("STRIPE_TEST_KEY"),
+            set: false,
+            store: "file".into(),
+            used_by: Vec::new(),
+            last_used_ms: None,
+        };
+        assert_eq!(secret_line(&secret), "· STRIPE_TEST_KEY   · not set here");
+    }
+
+    /// Onur's install: the edit that repaired the factory waited, and
+    /// reload said only that the problem was still there.
+    #[tokio::test]
+    async fn a_reload_that_fails_still_looks_for_changes_that_wait() {
+        let problem = || {
+            let data = [forge_proto::Issue {
+                file: "forge.toml".into(),
+                message: "unknown field".into(),
+            }];
+            RpcError::new(code::INVALID_FACTORY, "the factory has 1 problem(s)").with_data(data)
+        };
+        let (client, forged) = fake_forged::start(move |call| match call.method.as_str() {
+            method::FACTORY_RELOAD => encode(&Response::err(Some(call.id), problem())),
+            method::APPROVAL_LIST => fake_forged::ok(call, Vec::<ApprovalInfo>::new()),
+            other => panic!("not expected: {other}"),
+        })
+        .await;
+        let failed = factory(&client, None, FactoryCommand::Reload).await;
+        let why = failed.expect_err("the reload's problem").to_string();
+        assert!(why.contains("the factory has 1 problem(s)"), "{why}");
+        drop(client);
+        let calls = forged.calls().await;
+        let methods: Vec<&str> = calls.iter().map(|c| c.method.as_str()).collect();
+        assert_eq!(
+            methods[1..],
+            [method::FACTORY_RELOAD, method::APPROVAL_LIST]
+        );
     }
 }

@@ -4,15 +4,17 @@
 //! nothing and waits for you, as its message would. `@all` in a comment asks
 //! nobody (a card has no channel); a bot never asks itself.
 
-use crate::harness::{Daemon, bot_toml, event, next_ask_of, post, resolve, run_to_end};
+use crate::harness::{
+    Daemon, approvals, bot_toml, call, event, next_ask_of, post, resolve, run_to_end, saying,
+};
 use forge::Client;
 use forge_llm::FakeTurn;
 use forge_proto::{
-    ApprovalInfo, ApprovalKind, ApprovalListParams, ApprovalStatus, Ask, CardInfo, CommentResult,
-    DiffKind, GrantScope, MentionAsk, MessageInfo, Notification, PostPreview, RunListParams,
-    RunStartAsk, RunSummary, SkillChangeAsk, Trust, code, method,
+    ApprovalKind, ApprovalStatus, Ask, CardInfo, CommentResult, DiffKind, GrantScope, MentionAsk,
+    MessageInfo, Notification, PostPreview, RunListParams, RunStartAsk, RunSummary, SkillChangeAsk,
+    Trust, code, method,
 };
-use serde_json::{Value, json};
+use serde_json::json;
 use tokio::sync::mpsc::UnboundedReceiver;
 
 const SKILL: &str = "---\nname: test-design\ndescription: How to design tests.\n---\n# Test design\n\nOne behaviour per test.\n";
@@ -50,18 +52,6 @@ fn comment(card: u64, text: &str) -> FakeTurn {
     )
 }
 
-/// A turn that says `text` and runs `echo`, so the run goes on after it.
-fn saying(text: &str) -> FakeTurn {
-    FakeTurn::call(text, "run_command", &json!({ "command": "echo hi" }))
-}
-
-async fn call<R: serde::de::DeserializeOwned>(client: &Client, method: &str, params: Value) -> R {
-    client
-        .call(method, params.clone())
-        .await
-        .unwrap_or_else(|e| panic!("{method} {params}: {e}"))
-}
-
 async fn card(client: &Client, title: &str, assignee: Option<&str>) -> CardInfo {
     let mut params = json!({ "title": title });
     if let Some(bot) = assignee {
@@ -78,18 +68,6 @@ async fn preview(client: &Client, number: u64, text: &str) -> PostPreview {
 async fn your_comment(client: &Client, number: u64, text: &str) -> CommentResult {
     let params = json!({ "number": number, "text": text });
     call(client, method::CARD_COMMENT, params).await
-}
-
-async fn approvals(client: &Client) -> Vec<ApprovalInfo> {
-    let params = ApprovalListParams {
-        factory: None,
-        all: false,
-        limit: 100,
-    };
-    client
-        .call(method::APPROVAL_LIST, params)
-        .await
-        .expect("approval.list")
 }
 
 /// The requests for work waiting on you, oldest first.

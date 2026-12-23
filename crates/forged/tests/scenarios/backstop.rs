@@ -5,10 +5,10 @@
 //! of one repository: the reviews' reproducers among them, refused or not.
 
 use crate::git::{GIT_OPEN, GitServer, repo};
-use crate::harness::{Daemon, bot_toml, git, last_results, run_to_end};
+use crate::harness::{Daemon, bot_toml, git, last_results, restore, run_to_end, snapshots};
 use crate::refs::{in_dir, only};
 use forge_llm::FakeTurn;
-use forge_proto::{GitRestoreParams, GitSnapshotsParams, RestoreResult, SnapshotInfo, method};
+use forge_proto::SnapshotInfo;
 use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
@@ -230,16 +230,7 @@ async fn no_command_loses_a_commit_and_a_restore_puts_its_refs_back() {
         if !lost.is_empty() {
             failures.push(format!("{line}: lost {lost:?}\n{results:#?}"));
         }
-        let snaps: Vec<SnapshotInfo> = client
-            .call(
-                method::GIT_SNAPSHOTS,
-                GitSnapshotsParams {
-                    factory: None,
-                    limit: 500,
-                },
-            )
-            .await
-            .unwrap();
+        let snaps = snapshots(&client).await;
         let run = u64::try_from(i + 1).unwrap();
         let ours: Vec<&SnapshotInfo> = snaps.iter().filter(|s| s.run == Some(run)).collect();
         if *keeps_nothing && !ours.is_empty() {
@@ -247,12 +238,7 @@ async fn no_command_loses_a_commit_and_a_restore_puts_its_refs_back() {
         }
         // Newest first: each restore puts back what its command changed.
         for snap in ours {
-            let params = GitRestoreParams {
-                factory: None,
-                id: snap.id,
-            };
-            let restored: Result<RestoreResult, _> = client.call(method::GIT_RESTORE, params).await;
-            if let Err(e) = restored {
+            if let Err(e) = restore(&client, snap.id).await {
                 failures.push(format!("{line}: restoring {}: {e}", snap.git_ref));
             }
         }

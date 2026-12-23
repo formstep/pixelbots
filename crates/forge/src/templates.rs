@@ -5,7 +5,7 @@
 //! outside: cleaned of terminal escapes and shown as the template's, never
 //! as Forge's.
 
-use crate::text::{clean, closed_up, one_line};
+use crate::text::{clean, closed_up, one_line, short};
 use forge_proto::{ChangedBy, TemplateChange, TemplateInstalled, TemplatePreview, TemplateUpdate};
 use std::path::Path;
 
@@ -427,11 +427,6 @@ pub fn installed(done: &TemplateInstalled, how: &str) -> String {
         files.join(", "),
         crate::setups::waiting(&done.setups, how)
     ))
-}
-
-/// A commit's first twelve characters.
-pub fn short(commit: &str) -> &str {
-    commit.get(..12).unwrap_or(commit)
 }
 
 /// The repository `url` as forged takes it: a path on this Mac made whole

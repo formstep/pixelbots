@@ -2,21 +2,13 @@
 //! suggested from what your project's folder holds, read only with your OK,
 //! and the ones you pick are written into the factory as its own.
 
-use crate::harness::{Daemon, git, post};
-use crate::templates::waiting;
+use crate::harness::{Daemon, approvals, channels, git, history, post, rpc};
 use forge_proto::{
-    Ask, BotInfo, ChannelInfo, FactoryParams, RpcError, StarterAddParams, StarterAdded,
-    StarterSuggestParams, StarterSuggestions, code, method,
+    Ask, BotInfo, FactoryParams, StarterAddParams, StarterAdded, StarterSuggestParams,
+    StarterSuggestions, code, method,
 };
 use std::collections::BTreeMap;
 use std::path::Path;
-
-fn rpc(e: forge::ClientError) -> RpcError {
-    match e {
-        forge::ClientError::Rpc(rpc) => rpc,
-        other => panic!("forged went away: {other}"),
-    }
-}
 
 /// A factory with no bots yet, as `forge factory init` makes one.
 async fn empty() -> Daemon {
@@ -161,14 +153,11 @@ async fn the_bots_you_pick_are_added_as_the_factorys_own() {
     let mut want: Vec<String> = ticked.iter().map(ToString::to_string).collect();
     want.sort();
     assert_eq!(there, want);
-    let channels: Vec<ChannelInfo> = client
-        .call(method::CHANNEL_LIST, FactoryParams { factory: None })
-        .await
-        .expect("channel.list");
+    let channels = channels(&client).await;
     let retro = channels.iter().find(|c| c.name == "retro").expect("#retro");
     assert_eq!(retro.members, ["retro-bot"]);
     assert!(channels.iter().any(|c| c.name == "all"));
-    let asks = waiting(&client).await;
+    let asks = approvals(&client).await;
     assert!(
         !asks.iter().any(|a| matches!(a.ask, Ask::Trust(_))),
         "{asks:?}"
@@ -355,4 +344,9 @@ async fn a_message_with_no_bots_to_read_it_starts_nothing() {
     let posted = post(&client, "all", "@developer hello?").await;
     assert!(posted.runs.is_empty(), "{posted:?}");
     assert_eq!(posted.unknown_mentions, ["developer"]);
+    let kept = history(&client, "all").await;
+    assert!(
+        kept.iter().any(|m| m.text == "@developer hello?"),
+        "{kept:?}"
+    );
 }

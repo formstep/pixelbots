@@ -4,31 +4,24 @@
 //! approval, reading the request fenced as a bot's words, and rejecting it
 //! starts nothing.
 
-use crate::harness::{Daemon, event, events, next_ask_of, post, reload, resolve};
+use crate::harness::{
+    Daemon, approval, approvals, asked_with, event, events, next_ask_of, post, reload, resolve,
+    saying,
+};
 use forge::Client;
 use forge_llm::FakeTurn;
 use forge_proto::{
-    ApprovalInfo, ApprovalKind, ApprovalListParams, ApprovalParams, ApprovalStatus, Ask,
-    GrantScope, Notification, RunListParams, RunStartAsk, RunSummary, Trust, code, method,
+    ApprovalKind, ApprovalStatus, Ask, GrantScope, Notification, RunListParams, RunStartAsk,
+    RunSummary, Trust, code, method,
 };
 use serde_json::json;
 use tokio::sync::mpsc::UnboundedReceiver;
-
-/// A turn that says `text` and runs `echo`, so the run goes on after it.
-fn saying(text: &str) -> FakeTurn {
-    FakeTurn::call(text, "run_command", &json!({ "command": "echo hi" }))
-}
 
 /// A daemon with a third bot, qa, in every channel that lists none, whose
 /// developer may run `echo`.
 async fn daemon(turns: Vec<FakeTurn>) -> Daemon {
     Daemon::start_with(turns, |f| {
-        forge_testkit::write(
-            f,
-            "bots/qa/bot.toml",
-            "[bot]\nid = \"qa\"\nname = \"QA\"\n\n[model]\nmodel = \"opus\"\n",
-        );
-        forge_testkit::write(f, "bots/qa/system.md", "Test it.");
+        crate::harness::qa_bot(f);
         forge_testkit::write(
             f,
             "bots/developer/bot.toml",
@@ -41,17 +34,7 @@ async fn daemon(turns: Vec<FakeTurn>) -> Daemon {
 
 /// The requests for work waiting on you, oldest first.
 async fn requests(client: &Client) -> Vec<(u64, RunStartAsk)> {
-    let asks: Vec<ApprovalInfo> = client
-        .call(
-            method::APPROVAL_LIST,
-            ApprovalListParams {
-                factory: None,
-                all: false,
-                limit: 100,
-            },
-        )
-        .await
-        .expect("approval.list");
+    let asks = approvals(client).await;
     let mut found: Vec<(u64, RunStartAsk)> = asks
         .into_iter()
         .filter_map(|a| match a.ask {
@@ -83,22 +66,6 @@ async fn run(client: &Client, notes: &mut UnboundedReceiver<Notification>, text:
     let number = post(client, "all", text).await.runs[0].number;
     event(notes, "run.completed", &format!("run:{number}")).await;
     number
-}
-
-/// The text of every model request that says `needle`.
-fn asked_with(d: &Daemon, needle: &str) -> Vec<String> {
-    d.fake
-        .requests()
-        .iter()
-        .map(|r| {
-            r.messages
-                .iter()
-                .map(|m| m.content.as_str())
-                .collect::<Vec<_>>()
-                .join("\n")
-        })
-        .filter(|text| text.contains(needle))
-        .collect()
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -205,10 +172,7 @@ async fn a_request_is_shown_whole_however_long_the_message_is() {
     run(&client, &mut notes, "@developer export orders").await;
     let (id, listed) = requests(&client).await.remove(0);
     assert_eq!(listed.text, shown);
-    let asked: ApprovalInfo = client
-        .call(method::APPROVAL_GET, ApprovalParams { factory: None, id })
-        .await
-        .expect("approval.get");
+    let asked = approval(&client, id).await;
     assert!(matches!(asked.ask, Ask::RunStart(r) if r.text == shown));
 }
 

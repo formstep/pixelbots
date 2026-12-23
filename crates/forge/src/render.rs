@@ -117,16 +117,16 @@ impl<W: Write> Printer<W> {
             self.own.remove(i);
             return Ok(());
         }
-        let text = clean(&m.text);
+        let (author, text) = (clean(&m.author), clean(&m.text));
         let Some(run) = m.run_id.as_deref().filter(|_| m.author_kind == "bot") else {
-            return self.line(&format!("{} › {text}", m.author));
+            return self.line(&format!("{author} › {text}"));
         };
         let text = text.trim();
         let Some(shown) = self.replies.stored(run, m.reply) else {
-            return self.line(&format!("{} › {text}", m.author));
+            return self.line(&format!("{author} › {text}"));
         };
         let Some(rest) = text.strip_prefix(shown.text()) else {
-            return self.line(&format!("{} › {text}", m.author));
+            return self.line(&format!("{author} › {text}"));
         };
         if self.line.as_ref() == Some(&shown.reply) {
             self.line = None;
@@ -134,7 +134,7 @@ impl<W: Write> Printer<W> {
         } else if rest.is_empty() {
             Ok(())
         } else {
-            self.line(&format!("{} › {CONTINUED}{rest}", m.author))
+            self.line(&format!("{author} › {CONTINUED}{rest}"))
         }
     }
 
@@ -151,16 +151,17 @@ impl<W: Write> Printer<W> {
         if !piece.continues || self.line.as_ref() != Some(&piece.reply) {
             self.end_line()?;
             let mark = if piece.continues { CONTINUED } else { "" };
-            write!(self.out, "{} › {mark}", piece.bot)?;
+            write!(self.out, "{} › {mark}", clean(&piece.bot))?;
             self.line = Some(piece.reply);
         }
         write!(self.out, "{}", piece.added)?;
         self.out.flush()
     }
 
-    /// Print a line from the client itself.
+    /// Print a line from the client itself. It may name what forged sent,
+    /// an event's kind for one, so it's cleaned as a message is.
     pub fn note(&mut self, text: &str) -> io::Result<()> {
-        self.line(text)
+        self.line(&clean(text))
     }
 
     /// End the last line, if a reply was being streamed on it.

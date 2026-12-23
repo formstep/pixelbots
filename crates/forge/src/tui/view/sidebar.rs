@@ -260,8 +260,10 @@ fn doing(app: &App, bot: &BotInfo, t: &Theme) -> Option<(String, Style)> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::tests::{buffer, screen, sidebars_edge};
+    use super::super::tests::{app, bot, buffer, screen, sidebars_edge};
     use super::*;
+    use crate::tui::app::Msg;
+    use crate::tui::app::tests::{message, posted};
     use crate::tui::keys::tests::{crowded, press};
     use ratatui::crossterm::event::KeyCode;
 
@@ -382,5 +384,84 @@ mod tests {
                 assert_eq!(drawn_name, Some(name), "{key:?} to {row}");
             }
         }
+    }
+
+    #[test]
+    fn a_narrow_terminal_drops_the_sidebar_and_keeps_the_chat() {
+        let mut app = app();
+        app.update(posted(1, &message(1, "all", "developer", "bot", "Done.")));
+        let text = screen(&app, 60, 20);
+        assert!(
+            sidebars_edge(&text).is_none() && !text.contains("\n   channels"),
+            "{text}"
+        );
+        assert!(text.contains("# all"), "{text}");
+        assert!(
+            text.lines()
+                .last()
+                .unwrap()
+                .starts_with("   ⏎ send   esc screens, channels"),
+            "how to send and to move stay: {text}"
+        );
+        assert!(
+            text.trim_end().ends_with("● Forge is on"),
+            "the state, without the bots: {text}"
+        );
+        assert!(text.contains("developer"), "{text}");
+        assert!(text.contains("Done."), "{text}");
+        assert!(text.contains("✢ developer"), "its spark stays: {text}");
+    }
+
+    #[test]
+    fn a_short_sidebar_gives_each_bot_one_line() {
+        let mut app = app();
+        let many = (0..9)
+            .map(|n| bot(&format!("bot-{n}"), BotStatus::Waiting, None))
+            .collect();
+        app.update(Msg::Bots(many));
+        let text = screen(&app, 120, 24);
+        assert!(text.contains("   ✹  bot-8 asking you"), "{text}");
+        let tall = screen(&app, 120, 40);
+        assert!(tall.contains("   ✹  bot-8  "), "{tall}");
+        assert!(tall.contains("      asking you"), "{tall}");
+    }
+
+    #[test]
+    fn the_sidebar_says_working_or_queued_and_the_run_only_with_details_on() {
+        let mut app = app();
+        app.update(Msg::Bots(vec![
+            bot("developer", BotStatus::Running, Some(3)),
+            bot("qa", BotStatus::Queued, Some(4)),
+        ]));
+        let text = screen(&app, 120, 40);
+        assert!(text.contains("      working "), "{text}");
+        assert!(text.contains("      queued "), "{text}");
+        assert!(!text.contains("run #"), "{text}");
+        app.switch_details();
+        let text = screen(&app, 120, 40);
+        assert!(text.contains("      run #3 "), "{text}");
+        assert!(text.contains("      run #4 queued "), "{text}");
+    }
+
+    #[test]
+    fn the_sidebar_counts_a_bots_waiting_notes() {
+        let mut app = app();
+        let notes = |mut b: BotInfo, n| {
+            b.notes = n;
+            b
+        };
+        app.update(Msg::Bots(vec![
+            notes(bot("developer", BotStatus::Running, Some(3)), 2),
+            notes(bot("qa", BotStatus::Idle, None), 1),
+        ]));
+        let text = screen(&app, 120, 40);
+        assert!(text.contains("working · 2 notes"), "{text}");
+        app.switch_details();
+        let text = screen(&app, 120, 40);
+        assert!(text.contains("run #3 · 2 notes"), "{text}");
+        assert!(
+            text.contains("1 note"),
+            "an idle bot shows its note: {text}"
+        );
     }
 }

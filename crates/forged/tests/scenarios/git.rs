@@ -2,13 +2,11 @@
 //! which you can restore; and what the git scenarios share.
 
 use crate::harness::{
-    Daemon, bot_toml, command, event, git, last_results, next_ask, post, resolve, run_to_end,
+    Daemon, bot_toml, command, event, git, last_results, next_ask, post, resolve, restore,
+    run_to_end, snapshots,
 };
 use forge_llm::FakeTurn;
-use forge_proto::{
-    GitRestoreParams, GitSnapshotsParams, GrantScope, RestoreResult, RunStatus, SnapshotInfo, code,
-    method,
-};
+use forge_proto::{GrantScope, RunStatus, code};
 use std::net::{TcpListener, TcpStream};
 use std::os::fd::OwnedFd;
 use std::path::Path;
@@ -31,6 +29,49 @@ pub(crate) fn repo(dir: &Path) {
 
 pub(crate) fn read(path: &Path) -> String {
     std::fs::read_to_string(path).unwrap_or_default()
+}
+
+/// The git of every day shows and does what it does for you: no setting
+/// Forge forces breaks one of these commands.
+#[tokio::test(flavor = "multi_thread")]
+async fn everyday_git_works_for_a_bot() {
+    let day = [
+        ("git status --short", " M a.txt"),
+        ("git diff", "-one\n+two"),
+        ("git diff --stat", "1 file changed"),
+        ("git switch -c topic", "topic"),
+        ("git add -A", ""),
+        ("git diff --cached", "-one\n+two"),
+        ("git commit -m second", "second"),
+        ("git log -p -1", "-one\n+two"),
+        ("git show HEAD", "-one\n+two"),
+        ("git diff main topic", "-one\n+two"),
+        ("git blame a.txt", "two"),
+        ("git switch main", "main"),
+        ("git merge topic", "Fast-forward"),
+        ("git revert --no-edit HEAD", "Revert"),
+        ("git cherry-pick topic", "second"),
+        ("git branch -d topic", "Deleted branch topic"),
+        ("git fetch --all", ""),
+        ("git log --oneline", "second"),
+    ];
+    let turns = day.iter().map(|(line, _)| command(line));
+    let turns = turns.chain([FakeTurn::text("Done.")]);
+    let d = Daemon::start_with(turns, |f| bot_toml(f, "developer", GIT_OPEN)).await;
+    let dir = tempfile::tempdir().unwrap();
+    repo(dir.path());
+    forge_testkit::write(dir.path(), "a.txt", "two\n");
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    run_to_end(&client, &mut notes, "@developer go on", "completed").await;
+    let results = last_results(&d);
+    assert_eq!(results.len(), day.len());
+    for ((line, shows), result) in day.iter().zip(&results) {
+        assert!(
+            result.contains(shows) && result.ends_with("[exit code 0]"),
+            "{line}: {result}"
+        );
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -62,31 +103,13 @@ async fn a_bots_reset_hard_and_clean_can_be_restored() {
     assert_eq!(read(&root.join("a.txt")), "one\n", "the reset ran");
     assert!(!root.join("new.txt").exists(), "the clean ran");
 
-    let snaps: Vec<SnapshotInfo> = client
-        .call(
-            method::GIT_SNAPSHOTS,
-            GitSnapshotsParams {
-                factory: None,
-                limit: 10,
-            },
-        )
-        .await
-        .unwrap();
+    let snaps = snapshots(&client).await;
     let kinds: Vec<&str> = snaps.iter().map(|s| s.kind.as_str()).collect();
     assert_eq!(kinds, ["clean", "reset_hard"], "newest first");
     assert_eq!(snaps[1].run, Some(1));
 
     // Restore the one before the reset: the edit and the untracked file.
-    let done: RestoreResult = client
-        .call(
-            method::GIT_RESTORE,
-            GitRestoreParams {
-                factory: None,
-                id: snaps[1].id,
-            },
-        )
-        .await
-        .unwrap();
+    let done = restore(&client, snaps[1].id).await.unwrap();
     assert_eq!(read(&root.join("a.txt")), "two, not committed\n");
     assert_eq!(read(&root.join("new.txt")), "untracked\n");
     assert_eq!(
@@ -102,28 +125,10 @@ async fn a_bots_reset_hard_and_clean_can_be_restored() {
     assert_eq!(done.before.kind, forge_proto::SnapshotKind::Restore);
 
     // The restore can be undone the same way.
-    let _: RestoreResult = client
-        .call(
-            method::GIT_RESTORE,
-            GitRestoreParams {
-                factory: None,
-                id: done.before.id,
-            },
-        )
-        .await
-        .unwrap();
+    restore(&client, done.before.id).await.unwrap();
     assert_eq!(read(&root.join("a.txt")), "one\n");
 
-    let missing = client
-        .call::<_, RestoreResult>(
-            method::GIT_RESTORE,
-            GitRestoreParams {
-                factory: None,
-                id: 99,
-            },
-        )
-        .await
-        .unwrap_err();
+    let missing = restore(&client, 99).await.unwrap_err();
     assert!(
         matches!(missing, forge::ClientError::Rpc(ref e) if e.code == code::NOT_FOUND),
         "{missing}"
@@ -160,29 +165,13 @@ async fn a_checkout_that_could_discard_edits_saves_them_first() {
     assert!(second.contains("saved your work"), "{second}");
     assert_eq!(read(&root.join("a.txt")), "one\n");
 
-    let snaps: Vec<SnapshotInfo> = client
-        .call(
-            method::GIT_SNAPSHOTS,
-            GitSnapshotsParams {
-                factory: None,
-                limit: 10,
-            },
-        )
-        .await
-        .unwrap();
+    let snaps = snapshots(&client).await;
     assert_eq!(snaps.len(), 1);
     assert_eq!(snaps[0].branch.as_deref(), Some("topic"));
     // Not while a run waits in the project: it goes on from its tree.
     post(&client, "all", "@developer wait").await;
     let asked = next_ask(&mut notes).await;
-    let restore = GitRestoreParams {
-        factory: None,
-        id: snaps[0].id,
-    };
-    let refused = match client
-        .call::<_, RestoreResult>(method::GIT_RESTORE, restore.clone())
-        .await
-    {
+    let refused = match restore(&client, snaps[0].id).await {
         Err(forge::ClientError::Rpc(e)) => e,
         other => panic!("a run waits: {other:?}"),
     };
@@ -198,16 +187,7 @@ async fn a_checkout_that_could_discard_edits_saves_them_first() {
         .await
         .expect("denied");
     event(&mut notes, "run.completed", "run:3").await;
-    let _: RestoreResult = client
-        .call(
-            method::GIT_RESTORE,
-            GitRestoreParams {
-                factory: None,
-                id: snaps[0].id,
-            },
-        )
-        .await
-        .unwrap();
+    restore(&client, snaps[0].id).await.unwrap();
     assert_eq!(read(&root.join("a.txt")), "an edit\n");
 }
 
@@ -229,16 +209,7 @@ async fn a_snapshot_never_names_a_secret() {
     let (client, mut notes) = d.watcher().await;
     run_to_end(&client, &mut notes, "@developer reset", "completed").await;
 
-    let snaps: Vec<SnapshotInfo> = client
-        .call(
-            method::GIT_SNAPSHOTS,
-            GitSnapshotsParams {
-                factory: None,
-                limit: 10,
-            },
-        )
-        .await
-        .unwrap();
+    let snaps = snapshots(&client).await;
     assert_eq!(snaps.len(), 1, "saved before the reset");
     assert_eq!(snaps[0].command, "git reset --hard [redacted]");
     let message = git(&root, &["log", "-1", "--format=%B", &snaps[0].git_ref]);
@@ -373,16 +344,7 @@ async fn a_ref_deleted_or_moved_keeps_its_commits_in_a_snapshot() {
         assert!(kept.success(), "commit {commit} is gone: {results:#?}");
     }
 
-    let snaps: Vec<SnapshotInfo> = client
-        .call(
-            method::GIT_SNAPSHOTS,
-            GitSnapshotsParams {
-                factory: None,
-                limit: 10,
-            },
-        )
-        .await
-        .unwrap();
+    let snaps = snapshots(&client).await;
     let kinds: Vec<&str> = snaps.iter().map(|s| s.kind.as_str()).collect();
     assert_eq!(
         kinds,
@@ -390,16 +352,7 @@ async fn a_ref_deleted_or_moved_keeps_its_commits_in_a_snapshot() {
         "newest first"
     );
     for snap in [&snaps[1], &snaps[3]] {
-        let _: RestoreResult = client
-            .call(
-                method::GIT_RESTORE,
-                GitRestoreParams {
-                    factory: None,
-                    id: snap.id,
-                },
-            )
-            .await
-            .unwrap();
+        restore(&client, snap.id).await.unwrap();
     }
     assert_eq!(
         git(&root, &["rev-parse", "t1^{commit}"]),
@@ -448,22 +401,10 @@ async fn a_restore_puts_moved_refs_back_and_can_be_undone() {
     let later = git(&root, &["rev-parse", "main"]);
     git(&root, &["switch", "-q", "-c", "topic"]);
 
-    let snaps: Vec<SnapshotInfo> = client
-        .call(
-            method::GIT_SNAPSHOTS,
-            GitSnapshotsParams {
-                factory: None,
-                limit: 10,
-            },
-        )
-        .await
-        .unwrap();
-    let restore = |id: u64| {
-        client.call::<_, RestoreResult>(method::GIT_RESTORE, GitRestoreParams { factory: None, id })
-    };
+    let snaps = snapshots(&client).await;
     // Newest first: the symbolic ref's, then the tag's.
-    let undo = restore(snaps[0].id).await.unwrap().before;
-    restore(snaps[1].id).await.unwrap();
+    let undo = restore(&client, snaps[0].id).await.unwrap().before;
+    restore(&client, snaps[1].id).await.unwrap();
     assert_eq!(git(&root, &["rev-parse", "t2"]), t2, "the tag is back");
     assert_eq!(git(&root, &["rev-parse", "t3"]), t3, "the other one too");
     assert_eq!(
@@ -474,7 +415,7 @@ async fn a_restore_puts_moved_refs_back_and_can_be_undone() {
     );
     assert_eq!(git(&root, &["branch", "--show-current"]), "topic");
 
-    restore(undo.id).await.unwrap();
+    restore(&client, undo.id).await.unwrap();
     assert_eq!(git(&root, &["branch", "--show-current"]), "topic");
     assert_eq!(git(&root, &["rev-parse", "main"]), later, "main is yours");
     assert_eq!(

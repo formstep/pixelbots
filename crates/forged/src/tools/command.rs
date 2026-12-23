@@ -355,12 +355,9 @@ pub async fn ran(prepared: &Prepared, cx: Context<'_>) -> Result<Ran, Outcome> {
     // Forge's git there runs walled, the settings it reads too (ADR 11).
     let wall = cx.sandbox.as_ref().map(Sandbox::git_wall);
     let base: Vec<(String, String)> = cx.env.iter().cloned().chain(wall).collect();
-    let git_env = crate::git::safe_env(at, &base, Hooks::Off).await;
-    let env = if cx.hooks == Hooks::Off {
-        git_env.clone()
-    } else {
-        crate::git::safe_env(at, &base, cx.hooks).await
-    };
+    let configs = crate::git::Configs::read(at, &base).await;
+    let git_env = configs.env(Hooks::Off);
+    let env = configs.env(cx.hooks);
     let env = env.into_iter().filter(|(k, _)| k != walled::MARK).collect();
     let finished = runner::run(Job {
         line: &prepared.line,
@@ -831,6 +828,76 @@ mod tests {
         let out = go(&ws, "cat missing.txt", Some("sub")).await;
         assert!(out.text.ends_with("[exit code 1]"), "{}", out.text);
         assert!(!out.ok);
+    }
+
+    /// A line is refused when it's prepared, before any rule is asked or
+    /// anything shown, if a secret runs across what's always shown of it;
+    /// the same words quoted, so the secret is one word, are prepared.
+    #[test]
+    fn a_line_that_cant_be_shown_without_a_secret_isnt_prepared() {
+        let (_dir, ws) = fixture();
+        let secrets = Redactor::new([
+            "abc;def12345".to_string(),
+            "correct horse battery".to_string(),
+        ]);
+        let prepared = |command: &str| {
+            let args = CommandArgs {
+                command: command.into(),
+                cwd: None,
+                reason: None,
+            };
+            prepare(&args, &ws, &secrets).map(drop)
+        };
+        for (command, why) in [
+            ("echo abc;def12345", "a secret goes on across"),
+            (
+                "env PASS=correct horse battery ./login",
+                "a secret goes on into the name of the program",
+            ),
+        ] {
+            let told = prepared(command).expect_err(command);
+            assert!(told.contains(why), "{command}: {told}");
+            assert!(told.ends_with("Nothing was run."), "{told}");
+            assert!(
+                !told.contains("def12345") && !told.contains("horse"),
+                "{told}"
+            );
+        }
+        for command in [
+            "echo 'abc;def12345'",
+            "env PASS='correct horse battery' ./login",
+        ] {
+            prepared(command).expect(command);
+        }
+    }
+
+    /// The bot's value for a variable would be lost where Forge gives the
+    /// command a secret of that name: the line is refused, by the command
+    /// that's given it only.
+    #[test]
+    fn a_line_that_sets_a_secret_its_command_is_given_is_refused() {
+        use forge_core::secret::{SecretGrantToml, SecretGrants, SecretName};
+        let grants = SecretGrants::parse(&[SecretGrantToml {
+            name: SecretName::new("STRIPE_TEST_KEY").unwrap(),
+            commands: vec!["npm test".into()],
+        }])
+        .unwrap();
+        let checked = |command: &str| {
+            let line = parse(command).unwrap();
+            check_variables(&line, &Given::new(&grants, &line))
+        };
+        let told = checked("env STRIPE_TEST_KEY=mine npm test").unwrap_err();
+        assert!(told.contains("it sets `STRIPE_TEST_KEY`"), "{told}");
+        assert!(told.ends_with("Nothing was run."), "{told}");
+        assert!(!told.contains("mine"), "{told}");
+        for allowed in [
+            "npm test",
+            "env OTHER=1 npm test",
+            // Not the command that's given it.
+            "env STRIPE_TEST_KEY=mine npm run lint && npm test",
+        ] {
+            assert_eq!(checked(allowed), Ok(()), "{allowed}");
+        }
     }
 
     #[test]

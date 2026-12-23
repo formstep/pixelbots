@@ -2,6 +2,7 @@
 //! the Runs screen: how one is on this Mac, what last happened to it and
 //! when it's due next.
 
+use crate::text::clean;
 use forge_proto::{
     AutomationAction, AutomationFire, AutomationInfo, AutomationList, AutomationStarted,
     AutomationSwitch, AutomationsPaused, FireOutcome,
@@ -79,19 +80,31 @@ fn why_none_start(list: &AutomationList) -> Option<(String, Option<String>)> {
 /// What it starts, in words: `reviewer`, `workflow heal`.
 pub fn starts(automation: &AutomationInfo) -> String {
     match &automation.action {
-        AutomationAction::Bot { bot } => bot.clone(),
-        AutomationAction::Workflow { workflow } => format!("workflow {workflow}"),
+        AutomationAction::Bot { bot } => clean(bot),
+        AutomationAction::Workflow { workflow } => format!("workflow {}", clean(workflow)),
     }
 }
 
 /// What starting it by hand started: `reviewer started as run #17`.
 pub fn started(started: &AutomationStarted) -> String {
     match started {
-        AutomationStarted::Run { run } => format!("{} started as run #{}", run.bot, run.number),
+        AutomationStarted::Run { run } => {
+            format!("{} started as run #{}", clean(&run.bot), run.number)
+        }
         AutomationStarted::WorkflowRun { number, workflow } => {
-            format!("{workflow} started as workflow run #{number}")
+            format!("{} started as workflow run #{number}", clean(workflow))
         }
     }
+}
+
+/// What switching it on did.
+pub fn switched_on(automation: &AutomationInfo) -> String {
+    format!("{} is on", clean(&automation.name))
+}
+
+/// What switching it off did.
+pub fn switched_off(automation: &AutomationInfo) -> String {
+    format!("{} is off on this Mac", clean(&automation.name))
 }
 
 /// Whether it's switched on here.
@@ -243,6 +256,16 @@ mod tests {
             fired_at_ms: 0,
         };
         assert_eq!(came_of(&fire), "commit c41e7a2 · workflow run #3 paused");
+    }
+
+    /// A bot's and a workflow's names are from the factory's files.
+    #[test]
+    fn what_an_automation_starts_is_said_without_escapes() {
+        let flow = AutomationStarted::WorkflowRun {
+            number: 3,
+            workflow: "he\u{1b}[2Jal".into(),
+        };
+        assert_eq!(started(&flow), "heal started as workflow run #3");
     }
 
     #[test]

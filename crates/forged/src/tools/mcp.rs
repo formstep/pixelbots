@@ -141,7 +141,7 @@ pub fn outcome(server: &Slug, called: Called, secrets: &Redactor) -> Outcome {
     let mut image = None;
     for content in called.content {
         match content {
-            Content::Text(text) => parts.push(secrets.redact(&text).into_owned()),
+            Content::Text(text) => parts.push(text),
             Content::Image { mime_type, data } => match picture(&data) {
                 Some(kind) if image.is_none() => {
                     image = Some(ToolImage {
@@ -154,7 +154,7 @@ pub fn outcome(server: &Slug, called: Called, secrets: &Redactor) -> Outcome {
             Content::Other(what) => parts.push(format!("[{what}, not passed on]")),
         }
     }
-    let mut text = parts.join("\n");
+    let mut text = secrets.redact(&parts.join("\n")).into_owned();
     let length = text.chars().count();
     if length > MAX_RESULT {
         let kept: String = text.chars().take(MAX_RESULT).collect();
@@ -308,6 +308,16 @@ mod tests {
         };
         let cut = super::outcome(&github(), across, &Redactor::new([secret.to_string()]));
         assert!(!cut.text.contains("s3cr3"), "its start is left");
+        // One in the name of what isn't passed on, too.
+        let named = Called {
+            failed: false,
+            content: vec![
+                Content::Text("y".repeat(MAX_RESULT - 20)),
+                Content::Other(format!("a resource ({secret})")),
+            ],
+        };
+        let cut = super::outcome(&github(), named, &Redactor::new([secret.to_string()]));
+        assert!(!cut.text.contains("s3c"), "its start is left");
         // A PNG by its bytes, whatever the server calls it; the first only.
         let png = base64::engine::general_purpose::STANDARD.encode(b"\x89PNG\r\n\x1a\n....");
         let not_png = base64::engine::general_purpose::STANDARD.encode(b"<svg onload=x>");

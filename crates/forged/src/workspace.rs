@@ -1,9 +1,10 @@
 //! Where a run may touch files, checked on disk (spec §7.1, §8.6).
 //!
 //! A run works in one folder: your checkout for interactive runs, a worktree
-//! of its own, made by Forge, for automated and workflow runs. Every path a bot names is opened first and then checked
-//! by where the kernel says the open file really is, so case tricks, symlinks
-//! and ignorable Unicode can't get past the rules:
+//! of its own, made by Forge, for automated and workflow runs. Every path a
+//! bot names is opened first and then checked by where the kernel says the
+//! open file really is, so case tricks, symlinks and ignorable Unicode can't
+//! get past the rules:
 //!
 //! - nothing outside the workspace,
 //! - nothing inside `.git` at any depth,
@@ -16,10 +17,13 @@
 //! This module decides which paths are allowed. Reading, writing and the
 //! stale-write check are the file tools' job.
 
-use crate::platform::realpath;
 use crate::platform::sandbox::{Folders, Sandbox, walled};
+use crate::platform::{beneath, realpath};
+use nix::errno::Errno;
+use nix::unistd::{UnlinkatFlags, unlinkat};
 use std::fs::File;
 use std::io;
+use std::os::fd::AsFd;
 use std::path::{Component, Path, PathBuf};
 
 #[derive(Debug, thiserror::Error)]
@@ -186,6 +190,11 @@ impl Workspace {
     /// needed. Nothing is truncated: the caller checks what the file holds
     /// before changing it. A file this call created is removed again if its
     /// real path is refused.
+    ///
+    /// The folders, the file and its removal are reached from the workspace
+    /// a folder at a time, through no link: a process a command left running
+    /// may swap one on the way at any moment, and nothing is to be made, or
+    /// removed, where it leads.
     pub fn open_write(&self, given: &str) -> Result<Opened, PathError> {
         let path = self.join(given)?;
         // A folder with a `HEAD` is a repository to git, as the sandbox
@@ -193,17 +202,24 @@ impl Workspace {
         if path.file_name().is_some_and(is_head) {
             return Err(PathError::Head(given.into()));
         }
-        let parent = path
-            .parent()
-            .ok_or_else(|| PathError::Invalid(given.into()))?;
-        self.create_parents(parent, given)?;
-        let created = path.symlink_metadata().is_err();
-        let file = realpath::open_rw(&path).map_err(|e| open_error(given, e))?;
+        let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+            return Err(PathError::Invalid(given.into()));
+        };
+        let failed = |e: Errno| open_error(given, e.into());
+        // Said to be a folder, and not made as a file.
+        if given.ends_with('/') || given.ends_with("/.") {
+            return Err(failed(Errno::EISDIR));
+        }
+        let parent = self.parent(parent, given)?;
+        let inside = parent.strip_prefix(&self.root).unwrap_or(&parent);
+        let folder = beneath::made(&self.root, inside).map_err(failed)?;
+        let opened = realpath::open_rw_in(folder.as_fd(), name);
+        let (file, created) = opened.map_err(|e| open_error(given, e))?;
         let real = realpath::of(&file).map_err(|e| PathError::Io(given.into(), e))?;
         if let Err(refused) = self.check(&real, given) {
             if created {
                 // We made it a moment ago; leave nothing behind.
-                let _ = std::fs::remove_file(&real);
+                let _ = unlinkat(folder.as_fd(), name, UnlinkatFlags::NoRemoveDir);
             }
             return Err(refused);
         }
@@ -307,19 +323,18 @@ impl Workspace {
         })
     }
 
-    /// Create missing folders, checking the nearest existing one first.
-    fn create_parents(&self, parent: &Path, given: &str) -> Result<(), PathError> {
+    /// Where the folder `parent` of a file to be written really is, or will
+    /// be: checked, and nothing is made.
+    fn parent(&self, parent: &Path, given: &str) -> Result<PathBuf, PathError> {
         if !parent.is_dir() {
-            self.resolve_new(&self.relative(parent))?;
-            std::fs::create_dir_all(parent).map_err(|e| PathError::Io(given.into(), e))?;
+            return self.resolve_new(&self.relative(parent));
         }
         let real = real_dir(parent).map_err(|e| PathError::Io(given.into(), e))?;
-        self.check(&real, given)
+        self.check(&real, given)?;
+        Ok(real)
     }
 }
 
-/// Where an existing path really is, as the kernel names it (with the case
-/// stored on disk, which a path string may not have).
 /// The repository whose work tree holds the folder `at`, a project or a
 /// part of one: its top and its git folders, all yours, wherever they are
 /// (a temporary folder the sandbox could otherwise write). A hook or a ref
@@ -334,6 +349,8 @@ fn repository_of(at: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
+/// Where an existing path really is, as the kernel names it (with the case
+/// stored on disk, which a path string may not have).
 fn real_dir(path: &Path) -> io::Result<PathBuf> {
     realpath::of(&realpath::open_read(&path.canonicalize()?)?)
 }
@@ -617,6 +634,59 @@ mod tests {
         );
     }
 
+    /// A process a command left running swaps a folder for a link to one
+    /// outside, over and over, while files are written there: nothing is
+    /// made outside, and a file that's there isn't removed, taken for one
+    /// that was just made.
+    #[test]
+    fn a_folder_swapped_for_a_link_leads_no_write_outside() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let f = fixture();
+        let outside = f.root.parent().unwrap().join("outside");
+        let dir = f.root.join("dir");
+        let there = || {
+            let names = std::fs::read_dir(&outside).unwrap();
+            let names = names.map(|entry| entry.unwrap().file_name());
+            names.collect::<Vec<_>>()
+        };
+        let stop = AtomicBool::new(false);
+        std::thread::scope(|threads| {
+            threads.spawn(|| {
+                // Each fails where a write got there first.
+                for n in 0.. {
+                    let _ = std::fs::create_dir(&dir);
+                    let _ = std::fs::rename(&dir, f.root.join(format!("was{n}")));
+                    let _ = std::os::unix::fs::symlink(&outside, &dir);
+                    let _ = std::fs::remove_file(&dir);
+                    if stop.load(Ordering::Relaxed) {
+                        break;
+                    }
+                }
+            });
+            for n in 0..2000 {
+                for name in ["secret.txt", &format!("new{n}"), &format!("in{n}/new")] {
+                    let _ = f.ws.open_write(&format!("dir/{name}"));
+                }
+                if there() != ["secret.txt"] {
+                    break;
+                }
+            }
+            stop.store(true, Ordering::Relaxed);
+        });
+        assert_eq!(there(), ["secret.txt"]);
+    }
+
+    /// A path that says it's a folder makes no file of that name.
+    #[test]
+    fn a_path_of_a_folder_makes_no_file() {
+        let f = fixture();
+        for given in ["new/", "new/.", "src/", "src/."] {
+            let refused = f.ws.open_write(given).unwrap_err();
+            assert!(matches!(refused, PathError::Io(..)), "{given}: {refused}");
+        }
+        assert!(!f.root.join("new").exists());
+    }
+
     #[test]
     fn refuses_the_factory_checkout() {
         let f = fixture();
@@ -633,6 +703,42 @@ mod tests {
             Err(PathError::Factory(_))
         ));
         assert!(!f.root.join("factory/bots").exists());
+    }
+
+    /// What a file just made really is tells whether it's refused: it's
+    /// taken away again. Here the factory's folder is gone, and the file
+    /// has its name.
+    #[test]
+    fn a_new_file_that_turns_out_refused_is_removed() {
+        let f = fixture();
+        std::fs::remove_dir_all(f.root.join("factory")).unwrap();
+        let refused = f.ws.open_write("factory").unwrap_err();
+        assert!(matches!(refused, PathError::Factory(_)), "{refused}");
+        assert!(!f.root.join("factory").exists());
+    }
+
+    /// A folder on the way that may be gone through, but not listed, is no
+    /// reason to refuse a write; nor is the workspace's own.
+    #[test]
+    fn a_file_is_written_below_a_folder_that_cant_be_listed() {
+        use std::os::unix::fs::PermissionsExt;
+        let f = fixture();
+        let shut = f.root.join("shut");
+        std::fs::create_dir_all(shut.join("in")).unwrap();
+        let mode = |mode| {
+            for at in [&shut, &f.root] {
+                std::fs::set_permissions(at, std::fs::Permissions::from_mode(mode)).unwrap();
+            }
+        };
+        mode(0o300);
+        let opened = ["shut/in/b.txt", "shut/in/new/c.txt"].map(|given| {
+            let opened = f.ws.open_write(given);
+            opened
+                .map(|opened| opened.created)
+                .map_err(|e| e.to_string())
+        });
+        mode(0o700);
+        assert_eq!(opened, [Ok(true), Ok(true)], "made");
     }
 
     #[test]

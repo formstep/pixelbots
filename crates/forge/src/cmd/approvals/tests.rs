@@ -615,3 +615,48 @@ fn a_decision_is_shown_with_the_number_it_would_get() {
         ]
     );
 }
+
+/// An ask about a change to `forge.toml`, forged's id 3.
+fn trust_ask() -> ApprovalInfo {
+    ApprovalInfo {
+        id: 3,
+        status: ApprovalStatus::Pending,
+        run: None,
+        requested_by: "forge".into(),
+        channel: Some("all".into()),
+        ask: Ask::Trust(forge_proto::TrustAsk {
+            path: "forge.toml".into(),
+            change: forge_proto::TrustChange::Changed,
+            sha256: "abc".into(),
+            diff: Vec::new(),
+            more: 0,
+            stale: false,
+        }),
+        written: None,
+        answer: None,
+        created_at_ms: 0,
+    }
+}
+
+#[tokio::test]
+async fn held_files_are_the_changes_that_wait_for_your_yes_and_no_other_ask() {
+    let budget: ApprovalInfo =
+        serde_json::from_value(answer(method::APPROVAL_RESOLVE)).expect("an ask");
+    let asks = [budget, trust_ask()];
+    let (client, forged) = fake_forged::start(move |call| ok(call, &asks)).await;
+    let held = held_files(&client, Some("acme".into())).await;
+    assert_eq!(
+        held.expect("held"),
+        [
+            "! forge.toml changed outside Forge; that waits for your yes: \
+             `forge approval show 3` shows it, `forge approval resolve 3 once` applies it"
+        ]
+    );
+    drop(client);
+    let calls = forged.calls().await;
+    let list = calls.last().expect("a call");
+    assert_eq!(
+        (&list.params["factory"], &list.params["all"]),
+        (&json!("acme"), &json!(false))
+    );
+}

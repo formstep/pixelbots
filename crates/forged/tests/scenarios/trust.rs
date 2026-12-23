@@ -3,8 +3,8 @@
 //! or once you confirm a change made any other way.
 
 use crate::harness::{
-    Daemon, approval_notices, bot_toml, command, events, git, next_ask_of, reload, resolve,
-    run_answering, run_to_end, tool_results, trust,
+    Daemon, approval_notices, approvals, bot_toml, command, events, git, next_ask_of, reload,
+    resolve, run_answering, run_to_end, tool_results, trust,
 };
 use forge_llm::FakeTurn;
 use forge_proto::{
@@ -34,17 +34,7 @@ fn changed_lines(ask: &TrustAsk) -> Vec<(DiffKind, &str)> {
 
 /// The pending trust asks, oldest first.
 async fn pending(client: &forge::Client) -> Vec<TrustAsk> {
-    let asks: Vec<ApprovalInfo> = client
-        .call(
-            method::APPROVAL_LIST,
-            ApprovalListParams {
-                factory: None,
-                all: false,
-                limit: 100,
-            },
-        )
-        .await
-        .expect("approval.list");
+    let asks = approvals(client).await;
     let mut asks: Vec<TrustAsk> = asks
         .into_iter()
         .filter_map(|a| match a.ask {
@@ -96,8 +86,7 @@ async fn a_bot_toml_changed_by_a_command_applies_only_once_you_trust_it() {
         .into_iter(),
     )
     .await;
-    let project = tempfile::tempdir().expect("a project");
-    d.link(project.path()).await;
+    let _project = d.new_project(&[]).await;
     let (client, mut notes) = d.watcher().await;
 
     // Something other than Forge gives the developer `echo` for good.
@@ -198,8 +187,7 @@ async fn a_new_bot_or_a_deleted_policy_waits_for_you() {
         forge_testkit::write(f, "policies/caps.toml", "files = { delete = \"never\" }\n");
     })
     .await;
-    let project = tempfile::tempdir().expect("a project");
-    d.link(project.path()).await;
+    let _project = d.new_project(&[]).await;
     let f = d.factory_path();
     let (client, mut notes) = d.watcher().await;
 
@@ -250,17 +238,7 @@ async fn a_new_bot_or_a_deleted_policy_waits_for_you() {
         "the deleted policy still caps"
     );
 
-    let asks: Vec<ApprovalInfo> = client
-        .call(
-            method::APPROVAL_LIST,
-            ApprovalListParams {
-                factory: None,
-                all: false,
-                limit: 100,
-            },
-        )
-        .await
-        .expect("approval.list");
+    let asks = approvals(&client).await;
     for a in asks {
         resolve(&client, a.id, GrantScope::Once, None)
             .await
@@ -524,6 +502,118 @@ async fn a_commit_in_a_factory_holding_a_project_waits_for_you() {
     assert_eq!(
         changes(&client).await,
         [("bots/developer/bot.toml".into(), TrustChange::Changed)]
+    );
+    assert_eq!(name_of(&client, "developer").await, "Developer");
+}
+
+/// The name of the test factory's developer in force, and the files it asks
+/// about, where `zeta` is served beside it.
+async fn beside_another(client: &forge::Client) -> (String, Vec<String>) {
+    let factory = || Some("test-factory".to_string());
+    let bots: Vec<BotInfo> = client
+        .call(method::BOT_LIST, FactoryParams { factory: factory() })
+        .await
+        .expect("bot.list");
+    let name = bots.into_iter().find(|b| b.id == "developer");
+    let asks: Vec<ApprovalInfo> = client
+        .call(
+            method::APPROVAL_LIST,
+            ApprovalListParams {
+                factory: factory(),
+                all: false,
+                limit: 100,
+            },
+        )
+        .await
+        .expect("approval.list");
+    let asked = asks.iter().map(|a| trust(a).path.clone()).collect();
+    (name.expect("the developer").name, asked)
+}
+
+const HELD: &str = "bots/developer/bot.toml";
+
+/// The bots of every factory on this Mac may commit in a project of their
+/// own, and it can be this factory's repository.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_commit_where_another_factorys_bots_work_waits_for_you() {
+    let mut d = Daemon::start_with([], commit_all).await;
+    let f = d.factory_path().to_path_buf();
+    let _other = d.another_factory(&f, |_| {}).await;
+    let client = d.client().await;
+
+    rename(&f, "Dev two");
+    git(&f, &["commit", "-qam", "a bot's commit"]);
+    let _: serde_json::Value = client
+        .call(
+            method::FACTORY_RELOAD,
+            FactoryParams {
+                factory: Some("test-factory".into()),
+            },
+        )
+        .await
+        .expect("factory.reload");
+    let held = ("Developer".to_string(), vec![HELD.to_string()]);
+    assert_eq!(beside_another(&client).await, held);
+
+    // As forged starts, the factory is read before the other one is open.
+    rename(&f, "Developer");
+    d.stop().await;
+    rename(&f, "Dev three");
+    git(&f, &["commit", "-qam", "another"]);
+    d.boot().await;
+    assert_eq!(beside_another(&d.client().await).await, held);
+}
+
+/// Which other factories there are is in Forge's own list of them: where
+/// that can't be read, their bots may work in this factory's repository.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_commit_waits_for_you_where_the_other_factories_cant_be_told() {
+    let d = Daemon::start_with([], commit_all).await;
+    let f = d.factory_path();
+    let client = d.client().await;
+    rename(f, "Dev two");
+    git(f, &["commit", "-qam", "yours"]);
+    reload(&client).await;
+    assert_eq!(changes(&client).await, []);
+    assert_eq!(name_of(&client, "developer").await, "Dev two");
+
+    let list = d.home.path().join("daemon.toml");
+    assert!(list.exists());
+    std::fs::write(&list, "not a list").expect("write the list");
+    rename(f, "Dev three");
+    git(f, &["commit", "-qam", "whose?"]);
+    reload(&client).await;
+    assert_eq!(
+        changes(&client).await,
+        [(HELD.into(), TrustChange::Changed)]
+    );
+    assert_eq!(name_of(&client, "developer").await, "Dev two");
+}
+
+/// A command in a project may write its `.git/HEAD`, and git finds no
+/// repository there once it's broken; one in the factory's worktree still
+/// works.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_commit_waits_for_you_where_the_projects_head_is_broken() {
+    let elsewhere = tempfile::tempdir().expect("a folder");
+    let project = elsewhere.path().join("app");
+    forge_testkit::write_factory(&project);
+    commit_all(&project);
+    let root = tempfile::tempdir().expect("a factory's folder");
+    let at = root.path().display().to_string();
+    git(&project, &["worktree", "add", "-q", "-b", "factory", &at]);
+    let d = Daemon::start_in([], root).await;
+    d.link(&project).await;
+    let client = d.client().await;
+
+    let f = d.factory_path();
+    rename(f, "Dev two");
+    git(f, &["commit", "-qam", "a bot's commit"]);
+    std::fs::write(project.join(".git/HEAD"), "broken\n").expect("write HEAD");
+    reload(&client).await;
+    assert_eq!(
+        changes(&client).await,
+        [(HELD.into(), TrustChange::Changed)]
     );
     assert_eq!(name_of(&client, "developer").await, "Developer");
 }

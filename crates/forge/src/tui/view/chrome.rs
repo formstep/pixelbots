@@ -424,3 +424,161 @@ pub(super) fn branch(frame: &mut Frame<'_>, t: &Theme, area: Rect) {
         cell.set_symbol("├");
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::{app, buffer, flat, screen};
+    use super::*;
+    use crate::tui::app::{Effect, Msg};
+
+    #[test]
+    fn the_header_marks_the_screen_the_arrows_move_while_you_navigate() {
+        let mut app = app();
+        let typing = screen(&app, 100, 24);
+        assert!(
+            typing.starts_with("   forge   chat  board  files  runs"),
+            "{typing}"
+        );
+        app.focus = Focus::Navigating;
+        let text = screen(&app, 100, 24);
+        assert!(
+            text.starts_with("   forge  ‹chat› board  files  runs"),
+            "{text}"
+        );
+        assert!(text.contains("› # all"), "the open chat is marked: {text}");
+        assert!(
+            text.lines()
+                .last()
+                .unwrap()
+                .starts_with("   ←/→ screens   ↑/↓ channels, bots, waiting   ⏎ or type to write  "),
+            "{text}"
+        );
+        app.screen = Screen::Runs;
+        let text = screen(&app, 100, 24);
+        assert!(
+            text.starts_with("   forge   chat  board  files ‹runs›"),
+            "nothing else moves: {text}"
+        );
+        assert!(text.lines().nth(1).unwrap().contains("─━━━━─"), "{text}");
+        let plain = buffer(&app, &Theme::plain(), 100, 24);
+        assert!(
+            plain[(31, 0)]
+                .modifier
+                .contains(ratatui::style::Modifier::REVERSED),
+            "without color the tab is reversed"
+        );
+    }
+
+    /// Spec §17.2: the git tab shows once Git is built; until then `/git`
+    /// still lists the snapshots and puts one back.
+    #[test]
+    fn the_header_hides_git_until_it_is_built() {
+        use crate::tui::app::{Effect, Request};
+        use crate::tui::keys::tests::{press, type_text};
+        use ratatui::crossterm::event::KeyCode;
+        let mut app = app();
+        for focus in [Focus::Typing, Focus::Navigating] {
+            app.focus = focus;
+            let header = screen(&app, 120, 24).lines().next().unwrap().to_string();
+            assert!(!header.contains("git"), "{header}");
+            assert!(header.contains("files  runs"), "{header}");
+        }
+        assert!(!Screen::ALL.iter().any(|s| s.name() == "git"));
+        app.focus = Focus::Typing;
+        type_text(&mut app, "/git");
+        assert_eq!(
+            press(&mut app, KeyCode::Enter),
+            [Effect::Request(Request::GitSnapshots)]
+        );
+    }
+
+    #[test]
+    fn no_factory_yet_isnt_shown_as_a_lost_daemon() {
+        let mut app = App::default();
+        app.update(Msg::NoFactory(crate::tui::new_factory::tests::in_shop()));
+        let text = screen(&app, 80, 24);
+        let footer = text.lines().last().unwrap();
+        assert!(footer.ends_with("○ no factory yet"), "{footer}");
+    }
+
+    /// The footer says so for as long as it runs, the chat once what to do.
+    #[test]
+    fn another_build_of_forged_is_said_until_it_is_gone() {
+        let mut app = app();
+        let how = "`forge daemon install` starts this one's";
+        app.update(Msg::AnotherBuild(how.into()));
+        app.update(Msg::AnotherBuild(how.into()));
+        let text = screen(&app, 80, 24);
+        let said = text.matches("this one's").count();
+        assert_eq!(said, 1, "{text}");
+        let footer = text.lines().last().unwrap();
+        assert!(
+            footer.ends_with("! another build of Forge runs"),
+            "{footer}"
+        );
+        let small = screen(&app, 60, 20);
+        let footer = small.lines().last().unwrap();
+        assert!(footer.contains("! another build"), "{footer}");
+        app.update(Msg::Disconnected);
+        app.update(Msg::Connected {
+            daemon: "0.1.0".into(),
+            factory: "acme".into(),
+        });
+        let text = screen(&app, 80, 24);
+        assert!(text.contains("● Forge is on"), "{text}");
+    }
+
+    /// It isn't off, and waiting for it won't help: you open forge again.
+    #[test]
+    fn a_forged_of_another_version_says_to_open_forge_again() {
+        let mut app = app();
+        app.update(Msg::Disconnected);
+        app.update(Msg::AnotherVersion);
+        app.update(Msg::AnotherVersion);
+        let text = flat(&screen(&app, 80, 24));
+        let said = text.matches("/quit, then open `forge` again").count();
+        assert_eq!(said, 1, "{text}");
+        for (width, says) in [
+            (164, "! another version of Forge runs · open it again"),
+            (80, "! another version of Forge runs"),
+            (60, "! open it again"),
+        ] {
+            let text = screen(&app, width, 24);
+            let footer = text.lines().last().unwrap();
+            assert!(footer.ends_with(says), "{footer}");
+        }
+        app.show(Screen::Board, Focus::Navigating);
+        let text = flat(&screen(&app, 80, 24));
+        assert!(
+            text.contains("Another version of Forge runs now."),
+            "{text}"
+        );
+        app.show(Screen::Chat, Focus::Typing);
+        crate::tui::keys::tests::type_text(&mut app, "/quit");
+        let enter = ratatui::crossterm::event::KeyCode::Enter;
+        let effects = crate::tui::keys::tests::press(&mut app, enter);
+        assert_eq!(effects, [Effect::Quit], "it closes without a forged to ask");
+    }
+
+    #[test]
+    fn a_lost_daemon_is_shown_in_the_footer() {
+        let mut app = app();
+        app.update(Msg::Disconnected);
+        let text = screen(&app, 80, 24);
+        let footer = text.lines().last().unwrap();
+        assert!(
+            footer.ends_with("× Forge is off · waiting for it…"),
+            "{footer}"
+        );
+        assert!(
+            footer.starts_with("   ⏎ send   esc screens, channels"),
+            "{footer}"
+        );
+        let wide = screen(&app, 164, 40);
+        let footer = wide.lines().last().unwrap();
+        assert!(
+            footer.ends_with("× Forge stopped · waiting for it…"),
+            "{footer}"
+        );
+    }
+}

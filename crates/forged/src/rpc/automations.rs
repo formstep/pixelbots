@@ -11,10 +11,10 @@ use forge_core::automation::{self, Action, Automation, Switch, Trigger};
 use forge_proto::{
     AutomationAction, AutomationFire, AutomationHistoryParams, AutomationInfo, AutomationList,
     AutomationParams, AutomationStarted, AutomationSwitch, AutomationsPaused, FactoryParams,
-    FireOutcome, FiredRun, FiredWorkflowRun, TriggerKind, code,
+    FireOutcome, FiredRun, FiredWorkflowRun, TriggerKind,
 };
 use forge_store::automations::{Fire, State};
-use forge_store::{StoreError, Tx, automations as store};
+use forge_store::{StoreError, automations as store};
 use std::sync::Arc;
 
 /// How each automation is here: its switch, and what last happened to it.
@@ -122,7 +122,7 @@ pub async fn run_now(
                 here.name.as_deref().unwrap_or("its name")
             ),
         };
-        return Err(Failure::new(code::CONFLICT, why));
+        return Err(Failure::conflict(why));
     }
     match automations::by_hand(daemon, &host, loaded, automation).await {
         Ok(Started::Run(run)) => Ok(AutomationStarted::Run {
@@ -132,24 +132,31 @@ pub async fn run_now(
             number: wire(run.number),
             workflow: run.workflow,
         }),
-        Err(ByHandError::HeldBack(why)) => Err(Failure::new(code::CONFLICT, why)),
+        Err(ByHandError::HeldBack(why)) => Err(Failure::conflict(why)),
         Err(ByHandError::Store(e)) => Err(e.into()),
     }
 }
 
 /// The kill switch: nothing starts by itself until you say so again. What
 /// automations started already goes on, for you to cancel.
+///
+/// The pause is kept first, on its own: it holds whatever listing what's
+/// under way does. If that can't be listed, the answer is the failure,
+/// which says so: an empty list would say nothing goes on.
 pub async fn pause_all(daemon: &Daemon, p: FactoryParams) -> Result<AutomationsPaused, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
-    let (under_way, workflow_runs) = host
-        .write(daemon.now_ms(), |tx: &mut Tx<'_>| {
-            store::pause_all(tx)?;
-            Ok((
-                store::under_way(tx.conn())?,
-                store::workflows_under_way(tx.conn())?,
-            ))
-        })
-        .await?;
+    host.write(daemon.now_ms(), store::pause_all).await?;
+    let listed = host
+        .store
+        .read(|c| Ok((store::under_way(c)?, store::workflows_under_way(c)?)))
+        .await;
+    let (under_way, workflow_runs) = listed.map_err(|e| {
+        let why = format!(
+            "every automation is paused, but what they started that still goes on can't be \
+             listed: {e}"
+        );
+        Failure::internal(why)
+    })?;
     Ok(AutomationsPaused {
         under_way: under_way.into_iter().map(wire).collect(),
         workflow_runs: workflow_runs.into_iter().map(wire).collect(),
@@ -172,12 +179,9 @@ fn named(host: &FactoryHost, name: &str) -> Result<Automation, Failure> {
 }
 
 fn unknown(name: &str) -> Failure {
-    Failure::new(
-        code::NOT_FOUND,
-        format!(
-            "there's no automation `{name}` in force. `forge automation list` shows those there are"
-        ),
-    )
+    Failure::not_found(format!(
+        "there's no automation `{name}` in force. `forge automation list` shows those there are"
+    ))
 }
 
 fn next(automation: &Automation, here: &Here, now_ms: i64) -> Option<i64> {
@@ -253,5 +257,55 @@ fn fire(f: &Fire) -> AutomationFire {
             status: super::workflows::status(status),
         }),
         fired_at_ms: f.fired_at_ms,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{forged_with_factory, new_run};
+    use forge_store::runs::{self, NewRun};
+
+    /// A run an automation started, its status set to the SQL `status`.
+    async fn a_run_in_status(host: &FactoryHost, status: &'static str) {
+        let made = host.write(1, move |tx| {
+            forge_store::snapshots::put(tx, "snap", "{}")?;
+            forge_store::channels::ensure(tx, "all", "factory")?;
+            let run = NewRun {
+                automation: Some("nightly"),
+                ..new_run("r", "developer", "all")
+            };
+            runs::insert(tx, run)?;
+            tx.conn()
+                .execute_batch(&format!("UPDATE runs SET status = {status} WHERE id = 'r'"))?;
+            Ok(())
+        });
+        made.await.expect("the run is made");
+    }
+
+    /// The kill switch holds though what's under way can't be listed: a
+    /// run an automation started has a status that isn't text, or one a
+    /// later Forge wrote, which this one can't tell from a run that ended.
+    /// The answer is the failure, which says that everything is paused.
+    #[tokio::test]
+    async fn everything_is_paused_though_whats_under_way_cant_be_listed() {
+        for status in ["X'00'", "'a-status-of-later'"] {
+            let (_home, daemon, host) = forged_with_factory().await;
+            a_run_in_status(&host, status).await;
+
+            let answer = pause_all(&daemon, FactoryParams { factory: None }).await;
+
+            let failed = answer.expect_err("the list can't be read").into_rpc();
+            assert!(
+                failed.message.starts_with("every automation is paused"),
+                "{status}: {}",
+                failed.message
+            );
+            let paused = host.store.read(store::paused_at).await;
+            assert!(
+                paused.expect("read").is_some(),
+                "{status}: the pause was kept"
+            );
+        }
     }
 }

@@ -6,15 +6,21 @@ use super::fetch::{destination, given, writes_local_refs};
 use super::{GitRefusal, RefName};
 
 /// The commands refused by what they are, not by an option: the filter,
-/// merge and diff tools and `submodule foreach` and `bisect run` run other
-/// programs; `maintenance register` and `start` write your git config and
-/// schedule git with launchd, outside the project.
+/// merge and diff tools, `submodule foreach` and `bisect run`, `view` and
+/// `visualize` run other programs; `maintenance register` and `start`
+/// write your git config and schedule git with launchd, outside the
+/// project. What a bisect does is its first word that isn't an option (git
+/// refuses an option before it): `view` after it is a branch or a path.
 pub(super) fn refused_command(sub: &str, rest: &[&str]) -> Option<GitRefusal> {
     if matches!(
         sub,
         "filter-branch" | "filter-repo" | "mergetool" | "difftool"
     ) || (sub == "submodule" && rest.contains(&"foreach"))
-        || (sub == "bisect" && rest.contains(&"run"))
+        || (sub == "bisect"
+            && rest
+                .iter()
+                .find(|w| !w.starts_with('-'))
+                .is_some_and(|w| matches!(*w, "run" | "view" | "visualize")))
     {
         return Some(GitRefusal::RunsPrograms(sub.into()));
     }
@@ -53,6 +59,47 @@ pub(super) fn names_outside(word: &str) -> bool {
     })
 }
 
+/// The commands that take the address of another repository, as a word
+/// or for a remote to keep.
+const TAKE_AN_ADDRESS: [&str; 6] = ["clone", "fetch", "pull", "push", "remote", "submodule"];
+
+/// The transports git speaks itself to a server, as the daemon lets them
+/// through, `ssh` by its two other spellings too, and `file`, which
+/// [`names_outside`] refuses.
+const GITS_OWN: [&str; 7] = ["https", "ssh", "http", "git", "git+ssh", "ssh+git", "file"];
+
+/// The program git would start for an address, by the `<name>` in
+/// `git-remote-<name>`: for `<name>::<rest>` whatever the name, and for a
+/// `<name>://` that isn't one of [`GITS_OWN`], compared as written, as
+/// git does. A name is what git reads as one: a letter or digit, then
+/// letters, digits, `+`, `-` and `.`, so `user@host:path`, `[::1]:path`
+/// and a refspec name none. A word is read whole, and a long option from
+/// its `=` too (`--repo=<address>`), whatever the table says the option
+/// takes; not what follows a `=` in any other word, which is a push
+/// option's value (`-o merge_request.title=std::fmt`).
+pub(super) fn remote_helper<'a>(sub: &str, word: &'a str) -> Option<&'a str> {
+    if !TAKE_AN_ADDRESS.contains(&sub) {
+        return None;
+    }
+    let value = word
+        .strip_prefix("--")
+        .and_then(|option| option.split_once('='))
+        .map(|(_, value)| value);
+    [Some(word), value]
+        .into_iter()
+        .flatten()
+        .find_map(|address| {
+            let named = address
+                .find(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')))
+                .unwrap_or(address.len());
+            let (name, rest) = address.split_at(named);
+            let starts = name.starts_with(|c: char| c.is_ascii_alphanumeric());
+            let program =
+                rest.starts_with("::") || (rest.starts_with("://") && !GITS_OWN.contains(&name));
+            (starts && program).then_some(name)
+        })
+}
+
 /// Whether a refspec could change or publish `refs/forge/` without naming
 /// it: a pattern covering it where refs are written (a fetch's
 /// destination, deleted too with `--prune`), and for a push on either side
@@ -69,6 +116,16 @@ pub(super) fn may_touch_forge_refs(sub: &str, word: &str) -> bool {
         side.split_once('*')
             .is_some_and(|(prefix, _)| "refs/forge/".starts_with(prefix))
     })
+}
+
+/// Whether a push by `refspec` publishes Forge's snapshots or writes over a
+/// remote's, by name or by a pattern.
+///
+/// It's one a config gives a remote (`remote.<name>.push`), where one that
+/// starts with `^` only leaves refs out.
+pub fn publishes_snapshots(refspec: &str) -> bool {
+    let named = refspec.to_ascii_lowercase().contains("refs/forge/");
+    !refspec.starts_with('^') && (named || may_touch_forge_refs("push", refspec))
 }
 
 /// Whether a push goes to this repository itself (`git push . a:b`), which
@@ -168,6 +225,20 @@ pub(super) fn loses_unrecoverably(sub: &str, args: &Args<'_>) -> Option<String> 
     }
 }
 
+/// `--submodule=diff`, for which git runs `git diff` in each submodule: it
+/// shows the changes by the programs that submodule's own config names, and
+/// Forge may not find that config beforehand. The other ways to show a
+/// submodule (`short`, `log`) start nothing. Read from the words as they
+/// are, shortened too: some commands take the option and don't list it.
+pub(super) fn diffs_submodules(sub: &str, rest: &[&str]) -> Option<String> {
+    let option = |word: &&str| {
+        word.strip_suffix("=diff")
+            .is_some_and(|name| name.len() > 2 && "--submodule".starts_with(name))
+    };
+    let given = rest.iter().any(option);
+    given.then(|| format!("{sub} --submodule=diff"))
+}
+
 #[cfg(test)]
 mod tests {
     use crate::git::testing::*;
@@ -246,6 +317,84 @@ mod tests {
         assert_eq!(action("git push -u origin topic"), GitAction::Push);
     }
 
+    /// A diff inside a submodule is another git's, under a config of its own:
+    /// refused for every command that shows one, however it's written.
+    #[test]
+    fn refuses_a_diff_inside_submodules() {
+        for (cmd, shown) in [
+            ("git diff --submodule=diff", "diff"),
+            ("git diff --cached --submodule=diff HEAD", "diff"),
+            ("git diff --submod=diff", "diff"),
+            ("git diff --submodule=diff --submodule=short", "diff"),
+            ("git show --submodule=diff HEAD", "show"),
+            ("git log -p --submodule=diff", "log"),
+            ("git-log -p --submodule=diff", "log"),
+            // git doesn't list the option for this one, and takes it.
+            ("git format-patch --submodule=diff -1", "format-patch"),
+            ("git format-patch --subm=diff -1", "format-patch"),
+            // What `--` is here only git knows: an option's value.
+            ("git log -p --grep -- --submodule=diff", "log"),
+        ] {
+            let form = format!("{shown} --submodule=diff");
+            assert_eq!(git(cmd), Err(GitRefusal::RunsPrograms(form)), "{cmd}");
+        }
+        for cmd in [
+            "git diff --submodule",
+            "git diff --submodule=log",
+            "git show --submodule=short",
+            "git diff --submodule=short",
+            "git diff -- submodule=diff",
+            "git log --grep=--submodule=diff",
+        ] {
+            assert_eq!(action(cmd), GitAction::Read, "{cmd}");
+        }
+    }
+
+    /// `git bisect view` starts another program, as `bisect run` does,
+    /// under either of its names and whatever follows. git takes what to do
+    /// from the first word alone: after it, the same word is a branch or a
+    /// path.
+    #[test]
+    fn refuses_bisect_where_it_starts_a_program() {
+        for cmd in [
+            "git bisect view",
+            "git bisect visualize",
+            "git bisect view --stat",
+            "git bisect visualize status",
+            "git-bisect view",
+            "git bisect run make",
+            "git bisect run",
+            "git-bisect run make",
+            // git refuses these itself: an option or `--` comes before.
+            "git bisect -- view",
+            "git bisect --quiet view",
+            "git bisect --no-checkout run make",
+            "git bisect -- run make",
+        ] {
+            assert_eq!(
+                git(cmd),
+                Err(GitRefusal::RunsPrograms("bisect".into())),
+                "{cmd}"
+            );
+        }
+        // The rest of a bisect goes on.
+        for cmd in [
+            "git bisect start HEAD v1.0",
+            "git bisect good",
+            "git bisect bad HEAD~2",
+            "git bisect skip",
+            "git bisect log",
+            "git bisect reset",
+            "git bisect start HEAD v1 -- view",
+            "git bisect start HEAD v1 -- src run visualize",
+            "git bisect good view",
+            "git bisect bad run",
+            "git bisect reset visualize",
+        ] {
+            assert_eq!(action(cmd), GitAction::Write, "{cmd}");
+        }
+    }
+
     #[test]
     fn refuses_files_git_would_name_itself() {
         for cmd in [
@@ -318,6 +467,130 @@ mod tests {
                 "{cmd}: {:?}",
                 git(cmd)
             );
+        }
+    }
+
+    /// For an address `<name>::<rest>`, and for a `<name>://` it doesn't
+    /// speak itself, git starts a program `git-remote-<name>`: refused
+    /// before git starts, typed or given to a remote, in any command that
+    /// takes an address.
+    #[test]
+    fn refuses_an_address_git_starts_a_program_for() {
+        for (cmd, name) in [
+            ("git fetch ext::sh", "ext"),
+            ("git fetch x::y main", "x"),
+            ("git pull x::y main", "x"),
+            ("git push x::y HEAD", "x"),
+            ("git push --repo=x::y", "x"),
+            ("git push --repo x::y", "x"),
+            ("git clone x::y copy", "x"),
+            ("git clone -q -- x::y copy", "x"),
+            ("git remote add up x::y", "x"),
+            ("git remote add -f up x::y", "x"),
+            ("git remote set-url up x::y", "x"),
+            ("git remote set-url --push up x::y", "x"),
+            ("git remote set-url --add up x::y", "x"),
+            ("git submodule add x::y sub", "x"),
+            ("git submodule add -b main -- x::y sub", "x"),
+            ("git submodule set-url sub x::y", "x"),
+            ("git-fetch x::y", "x"),
+            // A transport git speaks, named as a program: `git-remote-ssh`
+            // is none of git's own, so it's whatever the `PATH` has.
+            ("git fetch ssh::y", "ssh"),
+            ("git fetch git::y", "git"),
+            ("git fetch https::https://example.com/x", "https"),
+            ("git fetch http::y", "http"),
+            // A name as git reads one: letters, digits, `+`, `-`, `.`.
+            ("git fetch a+b-c.d::y", "a+b-c.d"),
+            ("git fetch 9p::y", "9p"),
+            ("git fetch host::path", "host"),
+            // A `<name>://` git has no transport of its own for.
+            ("git fetch x://y", "x"),
+            ("git fetch ftp://example.com/x", "ftp"),
+            ("git fetch ftps://example.com/x", "ftps"),
+            ("git clone rsync://example.com/x copy", "rsync"),
+            ("git remote add up ftp://example.com/x", "ftp"),
+            ("git submodule add ftp://example.com/x sub", "ftp"),
+            ("git push --repo=ftp://example.com/x", "ftp"),
+            // git compares the name as written, and a Mac's disk doesn't:
+            // `git-remote-HTTPS` is `git-remote-https` there.
+            ("git fetch HTTPS://example.com/x", "HTTPS"),
+            ("git fetch Ssh://example.com/x", "Ssh"),
+            // Wherever in the command it stands, as an option's value too.
+            ("git fetch --multiple origin x::y", "x"),
+            ("git push -o x::y origin", "x"),
+            ("git fetch --no-such-option=x::y", "x"),
+        ] {
+            let refused = git(cmd).expect_err(cmd);
+            let GitRefusal::RemoteHelper(shown, program) = &refused else {
+                panic!("{cmd}: {refused:?}");
+            };
+            assert_eq!(program, name, "{cmd}");
+            assert!(shown.contains(name), "{cmd}: {shown}");
+        }
+        let said = git("git fetch ext::sh").expect_err("refused").to_string();
+        assert!(said.contains("`git-remote-ext`"), "{said}");
+    }
+
+    /// What only looks like such an address, and the addresses git speaks
+    /// itself: none is refused for its transport.
+    #[test]
+    fn an_address_git_reaches_itself_isnt_refused_for_its_transport() {
+        for cmd in [
+            "git fetch https://example.com/x",
+            "git fetch http://example.com/x main",
+            "git fetch ssh://git@example.com:22/x",
+            "git fetch git://example.com/x",
+            // git's other spellings of `ssh://`, for which it starts none.
+            "git fetch git+ssh://example.com/x",
+            "git fetch ssh+git://example.com/x",
+            "git clone https://example.com/x copy",
+            "git push https://example.com/x HEAD:refs/heads/main",
+            "git push --repo=https://example.com/x",
+            "git remote add up git@example.com:me/x.git",
+            "git remote set-url up ssh://git@example.com/me/x.git",
+            "git submodule add https://example.com/x sub",
+            // `user@host:path`, with a port, a host by its number, and a
+            // path that starts at the root.
+            "git fetch git@example.com:me/x.git",
+            "git fetch example.com:me/x.git",
+            "git fetch [::1]:me/x.git",
+            "git fetch git@[::1]:me/x.git",
+            "git fetch ssh://[::1]:22/me/x.git",
+            "git fetch example.com:/srv/x.git",
+            // A remote by its name, and refspecs.
+            "git fetch origin main",
+            "git fetch origin +refs/heads/*:refs/remotes/origin/*",
+            "git push origin HEAD:refs/heads/topic",
+            "git push origin :topic",
+            "git push --force-with-lease=main:0123abc origin main",
+            "git pull origin main:main",
+            "git fetch -o key=value origin",
+            // What a push option says, which is no address.
+            "git push -o merge_request.title=std::fmt origin main",
+            "git push --push-option=merge_request.title=std::fmt origin main",
+            "git push -o ci.variable=URL=ftp://example.com origin main",
+            // A name starts with a letter or a digit.
+            "git fetch origin +x::y",
+            "git push origin .x::y",
+        ] {
+            let read = git(cmd);
+            assert!(!matches!(read, Err(GitRefusal::RemoteHelper(..))), "{cmd}");
+            assert!(read.is_ok(), "{cmd}: {read:?}");
+        }
+        // A command that takes no address reads `::` as it did: a path
+        // in a revision, a message.
+        for cmd in [
+            "git log --grep=x::y",
+            "git commit -m x::y",
+            "git show HEAD:src/a::b.rs",
+            "git grep std::fmt",
+        ] {
+            assert!(git(cmd).is_ok(), "{cmd}: {:?}", git(cmd));
+        }
+        // A repository on this Mac keeps its own refusal.
+        for cmd in ["git fetch file:///srv/x", "git clone FILE:///srv/x copy"] {
+            assert!(matches!(git(cmd), Err(GitRefusal::Outside(_))), "{cmd}");
         }
     }
 

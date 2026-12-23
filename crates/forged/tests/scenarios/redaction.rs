@@ -2,15 +2,13 @@
 //! reach the model, the chat or the log, and an ask never shows or keeps
 //! one.
 
+use crate::automations;
 use crate::harness::{
-    Daemon, bot_toml, command, events, file_permissions, last_results, next_ask, permission, post,
-    resolve, run_to_end, stored_asks,
+    Daemon, MAC, all_approvals, approval, bot_toml, command, events, file_permissions,
+    last_results, next_ask, permission, post, resolve, run_to_end, stored_asks,
 };
 use forge_llm::FakeTurn;
-use forge_proto::{
-    ApprovalInfo, ApprovalListParams, ApprovalParams, AskTarget, FileOp, GrantScope, Keep, code,
-    method,
-};
+use forge_proto::{ApprovalParams, AskTarget, FileOp, GrantScope, Keep, code, method};
 use serde_json::json;
 
 const TOKEN: &str = "ghp_abcdefghijklmnopqrstuvwxyz0123456789";
@@ -73,6 +71,32 @@ async fn secrets_never_reach_the_model_the_chat_or_the_log() {
     }
 }
 
+/// An automation's run works in a copy of the commit, without the `.env`
+/// that Git ignores; a command there can still read your checkout's.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_in_a_copy_is_shown_no_secret_of_your_checkout() {
+    let dir = automations::project();
+    let dotenv = dir.path().join(".env");
+    let read = command(&format!("cat '{}'", dotenv.display()));
+    let d = Daemon::start_with([read, FakeTurn::text("Read it.")], |f| {
+        automations::with(MAC, &[("review-on-commit", automations::REVIEW)])(f);
+        bot_toml(
+            f,
+            "developer",
+            "[permissions]\ncommands = [{ rule = \"cat …\", mode = \"always\" }]",
+        );
+    })
+    .await;
+    d.link(dir.path()).await;
+    automations::seen(&d).await;
+    let (client, mut notes) = d.watcher().await;
+    std::fs::write(&dotenv, format!("DB_PASSWORD={DOTENV}\n")).expect("write .env");
+    automations::commit(dir.path(), ".gitignore", ".env\n");
+    automations::started(&client, &mut notes, "review-on-commit").await;
+    let seen = sent(&d);
+    assert!(seen.contains("DB_PASSWORD=[redacted]"), "{seen}");
+}
+
 /// What a write would do to its file as it is: your OK covers what it
 /// takes away too.
 #[tokio::test(flavor = "multi_thread")]
@@ -132,10 +156,7 @@ async fn a_write_asks_with_what_it_would_change_without_secrets() {
         ),
     ] {
         let id = next_ask(&mut notes).await;
-        let asked: ApprovalInfo = client
-            .call(method::APPROVAL_GET, ApprovalParams { factory: None, id })
-            .await
-            .expect("approval.get");
+        let asked = approval(&client, id).await;
         let AskTarget::File {
             op: FileOp::Write,
             path: at,
@@ -179,15 +200,11 @@ async fn a_secret_at_the_end_of_a_reason_thats_cut_isnt_shown() {
         FakeTurn::text("Done."),
     ])
     .await;
-    let dir = tempfile::tempdir().unwrap();
-    d.link(dir.path()).await;
+    let _dir = d.new_project(&[]).await;
     let (client, mut notes) = d.watcher().await;
     post(&client, "all", "@developer go").await;
     let id = next_ask(&mut notes).await;
-    let asked: ApprovalInfo = client
-        .call(method::APPROVAL_GET, ApprovalParams { factory: None, id })
-        .await
-        .expect("approval.get");
+    let asked = approval(&client, id).await;
     let said = permission(&asked).reason.as_deref();
     assert_eq!(said, Some(format!("{start}[redacted]").as_str()));
     let token = &TOKEN[..6];
@@ -234,27 +251,8 @@ async fn ask_without_secrets(policy: Policy) {
     post(&client, "all", "@developer fetch").await;
     let asked = next_ask(&mut notes).await;
 
-    let shown: ApprovalInfo = client
-        .call(
-            method::APPROVAL_GET,
-            ApprovalParams {
-                factory: None,
-                id: asked,
-            },
-        )
-        .await
-        .expect("the call");
-    let listed: Vec<ApprovalInfo> = client
-        .call(
-            method::APPROVAL_LIST,
-            ApprovalListParams {
-                factory: None,
-                all: true,
-                limit: 10,
-            },
-        )
-        .await
-        .expect("the call");
+    let shown = approval(&client, asked).await;
+    let listed = all_approvals(&client).await;
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].ask, shown.ask, "listed as shown");
     let ask = permission(&shown);

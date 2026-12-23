@@ -1,0 +1,290 @@
+//! A run's conversation as it starts running: read back from its journal,
+//! or, for a run a message in a channel started, made on its first start
+//! from what its bot reads there (spec §6.2).
+//!
+//! What it reads is decided here: in its channel, the recent messages; asked
+//! there without being in it, only the one that asked it; the cards your
+//! message names; a bot's request you approved, fenced as the bot's words.
+//! The memories and notes it's given with them are [`Opening`]'s. A run
+//! queued with its seed ([`super::queue`]) has a journal from the start.
+
+use super::opening::Opening;
+use super::{journal, trust};
+use crate::context::{self, Place};
+use crate::daemon::Daemon;
+use crate::host::FactoryHost;
+use crate::redaction;
+use forge_core::Slug;
+use forge_core::authz::Authorization;
+use forge_core::chat::Visibility;
+use forge_core::config::{Bot, Factory};
+use forge_core::redact::Redactor;
+use forge_core::run::RunStatus;
+use forge_llm::ChatMessage;
+use forge_store::cards::{self, Authors, Card};
+use forge_store::messages::{self, Message};
+use forge_store::runs::{self, Run};
+use forge_store::{Connection, StoreError, Tx, run_messages};
+
+/// The conversation `run` goes on from, with the run set running: its
+/// journal, started now if it has none.
+pub async fn start(
+    daemon: &Daemon,
+    host: &FactoryHost,
+    run: &Run,
+    factory: &Factory,
+    bot: &Bot,
+) -> Result<Vec<ChatMessage>, StoreError> {
+    let run_id = run.id.clone();
+    let stored = host
+        .store
+        .read(move |c| run_messages::list(c, &run_id))
+        .await?;
+    if !stored.is_empty() {
+        let run_id = run.id.clone();
+        host.write(daemon.now_ms(), move |tx| {
+            runs::set_status(tx, &run_id, RunStatus::Running, None, None)
+        })
+        .await?;
+        return stored.iter().map(journal::to_chat).collect();
+    }
+    let (asked, member) = (run.clone(), factory.is_member(&run.bot, &run.channel));
+    let read = host
+        .store
+        .read(move |c| Read::of(c, &asked, member))
+        .await?;
+    let you = daemon.me.handle();
+    let first = read.first(run, factory, bot, you.as_ref());
+    // Its memories are found for the message that asked it.
+    let secrets = redaction::for_factory(daemon, host).await;
+    let run = run.clone();
+    host.write(daemon.now_ms(), move |tx| first.open(tx, &run, &secrets))
+        .await
+}
+
+/// What the store holds of what a run reads on its first start.
+struct Read {
+    /// The message that started it, if one did.
+    trigger: Option<Message>,
+    /// What it reads of its channel.
+    history: Vec<Message>,
+    /// The cards the message that started it names, each with who wrote
+    /// its title and description.
+    named: Vec<(Card, Authors)>,
+    /// Whether it goes on with its bot's open setup (ADR 23).
+    in_setup: bool,
+}
+
+impl Read {
+    /// `member` says whether the run's bot is in the run's channel.
+    fn of(conn: &Connection, run: &Run, member: bool) -> Result<Self, StoreError> {
+        let trigger = run
+            .trigger_message
+            .as_deref()
+            .map(|id| messages::get(conn, id))
+            .transpose()?
+            .flatten();
+        // What the bot reads of its channel (spec §6.2): in it, the recent
+        // messages; asked there without being in it, only the one that
+        // asked it. Your shell output stays out until you share it (§6.5).
+        let history = if member {
+            messages::for_bots(conn, &run.channel, context::HISTORY_LIMIT)?
+        } else {
+            asking(&run.channel, trigger.as_ref())
+        };
+        // Your answer in a bot's chat while its setup is open goes on with
+        // the setup.
+        let in_setup =
+            run.authorization == Authorization::YouConfirmed && crate::setups::open_for(conn, run)?;
+        Ok(Self {
+            named: named_cards(conn, trigger.as_ref())?,
+            trigger,
+            history,
+            in_setup,
+        })
+    }
+
+    /// What `run` starts from, before its memories and notes: its bot's
+    /// instructions, what it reads, and what it's asked.
+    fn first(self, run: &Run, factory: &Factory, bot: &Bot, you: Option<&Slug>) -> First {
+        let Self {
+            trigger,
+            mut history,
+            named,
+            in_setup,
+        } = self;
+        // A bot's request you approved is given fenced (below), and only
+        // so: in the history too, it would read as the bot's plain words.
+        let approved = run.authorization == Authorization::YouApproved;
+        if approved {
+            history.retain(|m| Some(&m.id) != run.trigger_message.as_ref());
+        }
+        let seed = context::seed(
+            factory,
+            bot,
+            Some(&run.channel),
+            &history,
+            Place::of(run.workspace, run.project.as_deref()),
+            you.map(Slug::as_str),
+        );
+        // After what it reads: the cards your message names, as they are
+        // now, journaled with the rest, so a resumed run reads what it
+        // started from.
+        let mut after = Vec::new();
+        if let Some(text) = context::cards_named(&named, run.card) {
+            after.push(ChatMessage::user(text));
+        }
+        // What it reads that taints it (spec §16.1), marked as it's given.
+        let mut sources = trust::of_messages(&history);
+        sources.extend(trust::of_cards(named.iter().map(|(card, _)| card)));
+        // A bot's request you approved (spec §5.5): what it asks, fenced as
+        // a bot's words.
+        if let Some(m) = trigger
+            .as_ref()
+            .filter(|m| approved && m.author_kind == "bot")
+        {
+            after.push(ChatMessage::user(context::requested(&m.author, &m.text)));
+            sources.extend(trust::of_messages([m]));
+        }
+        // Told again that its setup is open (ADR 23).
+        let setup = bot.config.setup.as_ref().filter(|_| in_setup);
+        if let Some(setup) = setup {
+            after.push(ChatMessage::user(context::setup_again(&setup.skill)));
+        }
+        First {
+            seed,
+            after,
+            sources,
+            told_setup: setup.is_some(),
+            request: trigger.map(|m| m.text).unwrap_or_default(),
+        }
+    }
+}
+
+/// What a run a message started starts from, ready to be journaled.
+struct First {
+    /// Its bot's instructions, then what it reads of its channel.
+    seed: Vec<ChatMessage>,
+    /// What comes after what it reads.
+    after: Vec<ChatMessage>,
+    /// What in those taints the run.
+    sources: Vec<String>,
+    /// Whether it was told its setup is still open.
+    told_setup: bool,
+    /// The text of the message that started it, if one did: what its
+    /// memories are searched by.
+    request: String,
+}
+
+impl First {
+    /// Journal it as `run`'s conversation, with the memories and notes the
+    /// run is given, and set the run running: all of it, or none.
+    fn open(
+        self,
+        tx: &mut Tx<'_>,
+        run: &Run,
+        secrets: &Redactor,
+    ) -> Result<Vec<ChatMessage>, StoreError> {
+        let conn = tx.conn();
+        let mut opening =
+            Opening::new(conn, self.seed, &run.bot, &self.request, run.mode, secrets)?;
+        for m in self.after {
+            opening.push(m);
+        }
+        opening.read(self.sources);
+        for m in opening.messages() {
+            journal::append(tx, &run.id, m)?;
+        }
+        opening.opened(tx, &run.id, run.number)?;
+        if self.told_setup {
+            forge_store::setups::told(tx, &run.bot, &run.id)?;
+        }
+        runs::set_status(tx, &run.id, RunStatus::Running, None, None)?;
+        Ok(opening.into_messages())
+    }
+}
+
+/// The cards the message that started a run names as `#62`, each with
+/// who wrote its title and description: only a message you typed for bots
+/// to read names cards (spec §6.2), not shell output or a bot's words.
+fn named_cards(
+    conn: &Connection,
+    trigger: Option<&Message>,
+) -> Result<Vec<(Card, Authors)>, StoreError> {
+    let Some(message) = trigger.filter(|m| names_cards(m)) else {
+        return Ok(Vec::new());
+    };
+    let mut named = Vec::new();
+    for number in forge_core::chat::card_refs(&message.text) {
+        if let Some(card) = cards::get(conn, number)? {
+            named.push((card, cards::authors(conn, number)?));
+        }
+    }
+    Ok(named)
+}
+
+/// Whether the `#62`s in `message` name cards: you typed it, for bots to
+/// read.
+fn names_cards(message: &Message) -> bool {
+    message.author_kind == "you" && message.visibility == Visibility::All
+}
+
+/// The message that asked a bot in a channel it isn't in, if it was posted
+/// there for bots to read.
+fn asking(channel: &str, trigger: Option<&Message>) -> Vec<Message> {
+    trigger
+        .filter(|m| m.channel == channel && m.visibility == Visibility::All)
+        .cloned()
+        .into_iter()
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn message(author_kind: &str, visibility: Visibility) -> Message {
+        Message {
+            seq: 1,
+            id: "m1".into(),
+            channel: "all".into(),
+            author: "you".into(),
+            author_kind: author_kind.into(),
+            trust: "you".into(),
+            text: "look at #62".into(),
+            run_id: None,
+            reply: None,
+            ts_ms: 0,
+            visibility,
+            approval: None,
+            tainted: false,
+        }
+    }
+
+    /// A bot asked in a channel it isn't in reads the message that asked
+    /// it and no other: not one posted elsewhere, and not what's hidden
+    /// from bots.
+    #[test]
+    fn a_bot_outside_the_channel_reads_only_the_message_that_asked_it_there() {
+        let asked = message("you", Visibility::All);
+        let read = asking("all", Some(&asked));
+        assert_eq!(read.len(), 1);
+        assert_eq!(read[0].id, "m1");
+
+        assert!(asking("incidents", Some(&asked)).is_empty(), "elsewhere");
+        let hidden = message("shell", Visibility::Humans);
+        assert!(asking("all", Some(&hidden)).is_empty(), "hidden from bots");
+        assert!(asking("all", None).is_empty(), "nothing asked it");
+    }
+
+    /// `#62` names a card only in what you typed for bots to read: what a
+    /// program printed or a bot wrote may say `#62` too, and gives the
+    /// run no card.
+    #[test]
+    fn only_a_message_you_typed_for_bots_names_cards() {
+        assert!(names_cards(&message("you", Visibility::All)));
+        assert!(!names_cards(&message("shell", Visibility::All)));
+        assert!(!names_cards(&message("bot", Visibility::All)));
+        assert!(!names_cards(&message("you", Visibility::Humans)));
+    }
+}

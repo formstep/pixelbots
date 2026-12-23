@@ -5,7 +5,8 @@
 //! offered.
 
 use crate::harness::{
-    Daemon, bot_toml, event, last_results, next_ask_of, post, reload, resolve, run_detail,
+    Daemon, alive, bot_toml, event, eventually, last_results, next_ask_of, post, reload, resolve,
+    run_detail,
 };
 use crate::mcp_trust::{next_tools_ask, offered, open_asks, servers_toml, tools};
 use forge::Client;
@@ -428,9 +429,11 @@ async fn a_run_you_stop_doesnt_wait_for_its_server_to_list() {
         FakeTurn::text("Done."),
     ]);
     let number = post(&client, "all", "@developer echo").await.runs[0].number;
-    while !d.factory_path().join("github.listing").exists() {
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+    let listing = d.factory_path().join("github.listing");
+    eventually("its server is asked to list", async || {
+        listing.exists().then_some(())
+    })
+    .await;
     let stop = RunParams {
         factory: None,
         run: number,
@@ -487,15 +490,6 @@ async fn a_tool_the_server_now_describes_differently_is_refused_and_asked_about(
     );
 }
 
-/// Whether process `pid` is still there.
-fn alive(pid: &str) -> bool {
-    std::process::Command::new("kill")
-        .args(["-0", pid])
-        .stderr(std::process::Stdio::null())
-        .status()
-        .is_ok_and(|s| s.success())
-}
-
 #[tokio::test(flavor = "multi_thread")]
 async fn a_server_that_keeps_state_runs_for_each_run_and_stops_with_it() {
     let d = Daemon::start_with([], |f| {
@@ -534,14 +528,10 @@ async fn a_server_that_keeps_state_runs_for_each_run_and_stops_with_it() {
     let number = post(&client, "all", "@developer one").await.runs[0].number;
     event(&mut notes, "run.completed", &format!("run:{number}")).await;
     let pid = last_results(&d).pop().expect("a pid");
-    let gone = async {
-        while alive(&pid) {
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-        }
-    };
-    tokio::time::timeout(std::time::Duration::from_secs(10), gone)
-        .await
-        .expect("the run's server stops when it ends");
+    eventually("the run's server stops when it ends", async || {
+        (!alive(&pid)).then_some(())
+    })
+    .await;
 
     // Another run starts its own: none of the first run's calls counted.
     ops(&client).await;

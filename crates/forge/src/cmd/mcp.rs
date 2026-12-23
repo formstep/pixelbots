@@ -83,7 +83,7 @@ pub async fn mcp(
                 server: server.clone(),
             };
             let () = client.call(method::MCP_DISCONNECT, params).await?;
-            println!("✓ {server} disconnected on this Mac");
+            println!("✓ {}", disconnected(&server));
         }
     }
     Ok(())
@@ -125,8 +125,18 @@ async fn connect(client: &Client, factory: Option<String>, server: String) -> an
         };
         let () = client.call(method::MCP_CONNECT_WAIT, params).await?;
     }
-    println!("✓ {server} connected on this Mac");
+    println!("✓ {}", connected(&server));
     Ok(())
+}
+
+/// What connecting `server` came to, as Settings says it too.
+pub fn connected(server: &str) -> String {
+    format!("{server} connected on this Mac")
+}
+
+/// What disconnecting `server` came to.
+pub fn disconnected(server: &str) -> String {
+    format!("{server} disconnected on this Mac")
 }
 
 /// A value for each of `names`, typed hidden, or a line each from standard

@@ -25,26 +25,20 @@ pub async fn setup(
     bot: Option<String>,
     when: Option<When>,
 ) -> anyhow::Result<()> {
-    match (bot, when) {
+    // `@qa` is fine too.
+    let bot = bot.map(|bot| bot.trim_start_matches('@').to_string());
+    let list: SetupList = match (bot, when) {
         (None, _) => {
-            let list: SetupList = client
+            client
                 .call(method::SETUP_LIST, SetupListParams { factory })
-                .await?;
-            for l in listed(&list, HOW) {
-                println!("{l}");
-            }
+                .await?
         }
         (Some(bot), Some(When::Later)) => {
-            let bot = bot.trim_start_matches('@').to_string();
-            let list: SetupList = client
+            client
                 .call(method::SETUP_LATER, SetupLaterParams { factory, bot })
-                .await?;
-            for l in listed(&list, HOW) {
-                println!("{l}");
-            }
+                .await?
         }
         (Some(bot), None) => {
-            let bot = bot.trim_start_matches('@').to_string();
             let started: SetupStarted = client
                 .call(method::SETUP_START, SetupStartParams { factory, bot })
                 .await?;
@@ -54,7 +48,11 @@ pub async fn setup(
                  TUI, or with `forge say -c @{bot} <answer>`.",
                 started.run.number
             );
+            return Ok(());
         }
+    };
+    for l in listed(&list, HOW) {
+        println!("{l}");
     }
     Ok(())
 }

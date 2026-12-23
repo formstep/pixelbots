@@ -4,7 +4,7 @@
 //! by [`sync_factory`]; what runs make and what's brought in have rows of
 //! their own. A row can be pinned.
 
-use crate::{Result, StoreError, Tx, unknown};
+use crate::{Result, StoreError, Tx, named};
 use forge_core::files::{ArtifactKind, Origin};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::json;
@@ -50,15 +50,13 @@ const COLUMNS: &str =
     "id, kind, title, blob_ref, repo_path, origin_type, origin_id, pinned, created_at";
 
 fn from_row(r: &Row<'_>) -> rusqlite::Result<Artifact> {
-    let kind: String = r.get(1)?;
-    let origin: String = r.get(5)?;
     Ok(Artifact {
         id: r.get(0)?,
-        kind: ArtifactKind::parse(&kind).ok_or_else(|| unknown("artifact kind", &kind))?,
+        kind: named(r, 1, "artifact kind", ArtifactKind::parse)?,
         title: r.get(2)?,
         blob_ref: r.get(3)?,
         repo_path: r.get(4)?,
-        origin: Origin::parse(&origin).ok_or_else(|| unknown("artifact origin", &origin))?,
+        origin: named(r, 5, "artifact origin", Origin::parse)?,
         origin_id: r.get(6)?,
         pinned: r.get(7)?,
         created_at: r.get(8)?,

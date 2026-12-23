@@ -245,14 +245,14 @@ pub async fn tools(
     Ok(tools)
 }
 
-/// How the instance of `server` its factory's runs share is now, with no
-/// secret in why it last failed (see [`said`]).
+/// How the instance of `server` its factory's runs share is now, with why
+/// it last failed as [`said`] has it.
 pub async fn status(daemon: &Daemon, host: &FactoryHost, server: &McpServer) -> Status {
     let status = daemon.mcp.status(&instance(host, server, None)).await;
     Status {
         last_error: status
             .last_error
-            .map(|why| daemon.cfg.secrets.redacted(&why)),
+            .map(|why| in_short(daemon.cfg.secrets.redacted(&why))),
         ..status
     }
 }

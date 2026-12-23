@@ -7,7 +7,7 @@ use crate::daemon::Daemon;
 use crate::local::{DefaultError, Project};
 use crate::workspace::Workspace;
 use forge_core::Slug;
-use forge_proto::{FactoryParams, ProjectDefaultParams, ProjectInfo, ProjectLinkParams, code};
+use forge_proto::{FactoryParams, ProjectDefaultParams, ProjectInfo, ProjectLinkParams};
 use serde_json::json;
 use std::path::Path;
 
@@ -24,28 +24,25 @@ pub fn list(daemon: &Daemon, p: &FactoryParams) -> Result<Vec<ProjectInfo>, Fail
 
 pub async fn link(daemon: &Daemon, p: ProjectLinkParams) -> Result<ProjectInfo, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
-    let id = Slug::new(p.project).map_err(|e| Failure::new(code::INVALID_PARAMS, e.to_string()))?;
+    let id = Slug::new(p.project).map_err(|e| Failure::invalid(e.to_string()))?;
     let path = Path::new(&p.path)
         .canonicalize()
-        .map_err(|e| Failure::new(code::NOT_FOUND, format!("{}: {e}", p.path)))?;
+        .map_err(|e| Failure::not_found(format!("{}: {e}", p.path)))?;
     if !path.is_dir() {
-        return Err(Failure::new(
-            code::INVALID_PARAMS,
-            format!("{} isn't a folder", path.display()),
-        ));
+        return Err(Failure::invalid(format!(
+            "{} isn't a folder",
+            path.display()
+        )));
     }
     // Bots would be refused every file there, so they couldn't do anything.
     let workspace = Workspace::new(&path, &host.path, &daemon.cfg.data_dir)
-        .map_err(|e| Failure::new(code::NOT_FOUND, format!("{}: {e}", p.path)))?;
+        .map_err(|e| Failure::not_found(format!("{}: {e}", p.path)))?;
     if let Some(what) = workspace.off_limits() {
-        return Err(Failure::new(
-            code::INVALID_PARAMS,
-            format!(
-                "{} is in {what}, where bots never change files; link the folder with your \
+        return Err(Failure::invalid(format!(
+            "{} is in {what}, where bots never change files; link the folder with your \
                  code, or a new empty folder for a new project",
-                path.display()
-            ),
-        ));
+            path.display()
+        )));
     }
     let project = host.local.link(id, path)?;
     let data =
@@ -66,9 +63,9 @@ pub async fn make_default(
     p: ProjectDefaultParams,
 ) -> Result<ProjectInfo, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
-    let id = Slug::new(p.project).map_err(|e| Failure::new(code::INVALID_PARAMS, e.to_string()))?;
+    let id = Slug::new(p.project).map_err(|e| Failure::invalid(e.to_string()))?;
     let project = host.local.make_default(&id).map_err(|e| match e {
-        DefaultError::NotLinked(_) => Failure::new(code::NOT_FOUND, e.to_string()),
+        DefaultError::NotLinked(_) => Failure::not_found(e.to_string()),
         DefaultError::Write(e) => e.into(),
     })?;
     let data = json!({ "project": project.id.as_str() });

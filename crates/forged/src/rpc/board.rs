@@ -19,7 +19,7 @@ use forge_core::{Slug, config::Factory};
 use forge_proto::{
     Actor, BoardInfo, BoardParams, BoardSummary, CardColumn, CardCreateParams, CardDetail,
     CardEditParams, CardInfo, CardMoveParams, CardParams, CardPriority, CardRun, CardSearchParams,
-    CardWorkflowRun, ColumnCounts, CommentInfo, FactoryParams, Set, code,
+    CardWorkflowRun, ColumnCounts, CommentInfo, FactoryParams, Set,
 };
 use forge_store::cards::{self, Card, Comment, Edit, NewCard, Scope};
 use forge_store::runs::Run;
@@ -97,10 +97,10 @@ pub async fn search(daemon: &Daemon, p: CardSearchParams) -> Result<Vec<CardInfo
     let host = host(daemon, p.factory.as_deref())?;
     let words = p.text.trim().to_string();
     if words.is_empty() {
-        return Err(invalid("say what to search for"));
+        return Err(Failure::invalid("say what to search for"));
     }
     if words.chars().count() > MAX_SEARCH {
-        return Err(invalid(format!(
+        return Err(Failure::invalid(format!(
             "the search is too long; at most {MAX_SEARCH} characters"
         )));
     }
@@ -292,7 +292,7 @@ async fn started_by(
 ) -> Result<CardInfo, Failure> {
     let secrets = redaction::for_factory(daemon, host).await;
     let starter = Starter::new(daemon, host, secrets)
-        .map_err(|why| Failure::new(code::CONFLICT, format!("the factory can't be used: {why}")))?;
+        .map_err(|why| Failure::conflict(format!("the factory can't be used: {why}")))?;
     let (n, queued) = host
         .write(daemon.now_ms(), move |tx| {
             let (before, after) = change(tx)?;
@@ -318,23 +318,18 @@ fn project(host: &FactoryHost, named: Option<&str>) -> Result<Option<String>, Fa
 }
 
 fn no_project(named: &str) -> Failure {
-    Failure::new(
-        code::NOT_FOUND,
-        format!("there's no project `{named}`; link it with `forge project link`"),
-    )
-}
-
-fn invalid(why: impl Into<String>) -> Failure {
-    Failure::new(code::INVALID_PARAMS, why)
+    Failure::not_found(format!(
+        "there's no project `{named}`; link it with `forge project link`"
+    ))
 }
 
 pub(super) fn missing(number: u64) -> Failure {
-    Failure::new(code::NOT_FOUND, format!("there's no card #{number}"))
+    Failure::not_found(format!("there's no card #{number}"))
 }
 
 /// What a card would say doesn't fit: the request is refused.
 pub(super) fn unfit(why: board::Unfit) -> Failure {
-    invalid(why.to_string())
+    Failure::invalid(why.to_string())
 }
 
 fn title(title: &str) -> Result<String, Failure> {
@@ -354,7 +349,7 @@ fn assignee(factory: &crate::host::Loaded, actor: Actor) -> Result<Who, Failure>
     match actor {
         Actor::You => Ok(Who::You),
         Actor::Bot(id) => bot(&factory.factory, &id).map(Who::Bot),
-        Actor::Forge => Err(invalid("a card is yours or a bot's")),
+        Actor::Forge => Err(Failure::invalid("a card is yours or a bot's")),
     }
 }
 
@@ -363,18 +358,18 @@ fn bot(factory: &Factory, id: &str) -> Result<Slug, Failure> {
     Slug::new(id)
         .ok()
         .filter(|_| known)
-        .ok_or_else(|| Failure::new(code::NOT_FOUND, format!("there's no bot `{id}`")))
+        .ok_or_else(|| Failure::not_found(format!("there's no bot `{id}`")))
 }
 
 /// The workflow `id`, if a card can start it: one whose `input` is `card`.
 fn for_cards(factory: &Factory, id: &str) -> Result<String, Failure> {
     let Some(workflow) = Slug::new(id).ok().and_then(|s| factory.workflows.get(&s)) else {
         let why = format!("there's no workflow `{id}` in workflows/");
-        return Err(Failure::new(code::NOT_FOUND, why));
+        return Err(Failure::not_found(why));
     };
     if workflow.input != forge_core::workflow::Input::Card {
         let input = workflow.input.as_str();
-        return Err(invalid(format!(
+        return Err(Failure::invalid(format!(
             "workflow `{id}` starts from {input}, not a card: its file says `input = \"{input}\"`"
         )));
     }
@@ -383,12 +378,12 @@ fn for_cards(factory: &Factory, id: &str) -> Result<String, Failure> {
 
 fn due(text: &str) -> Result<Due, Failure> {
     board::parse_due(text.trim())
-        .ok_or_else(|| invalid(format!("`{text}` isn't a day; write it as YYYY-MM-DD")))
+        .ok_or_else(|| Failure::invalid(format!("`{text}` isn't a day; write it as YYYY-MM-DD")))
 }
 
 fn blockers(numbers: &[u64]) -> Result<Vec<i64>, Failure> {
     if numbers.len() > MAX_BLOCKERS {
-        return Err(invalid(format!(
+        return Err(Failure::invalid(format!(
             "a card waits for at most {MAX_BLOCKERS} others"
         )));
     }

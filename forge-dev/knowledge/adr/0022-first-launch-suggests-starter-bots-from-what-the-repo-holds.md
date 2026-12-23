@@ -1,7 +1,6 @@
 # 22. First launch suggests starter bots from what the repo holds
 
-Date: 2026-12-19 · Status: proposed (M6); fills in what spec §13.1 leaves open, and adds
-bots whose files decide what they may do, so Onur's to accept or change
+Date: 2026-12-19 · Status: accepted for 0.x, may change (Onur, 2026-12-22, with `candidate/0.1`)
 
 ## Context
 

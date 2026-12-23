@@ -1,6 +1,6 @@
 # 25. A retro is an automation on a card coming into Done
 
-Date: 2026-12-19 · Status: proposed (M6); Onur's to accept
+Date: 2026-12-19 · Status: accepted for 0.x, may change (Onur, 2026-12-22, with `candidate/0.1`)
 
 ## Context
 

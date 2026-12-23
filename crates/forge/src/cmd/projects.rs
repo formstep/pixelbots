@@ -3,6 +3,7 @@
 
 use clap::Subcommand;
 use forge::Client;
+use forge::text::clean;
 use forge_proto::{FactoryParams, ProjectDefaultParams, ProjectInfo, ProjectLinkParams, method};
 
 #[derive(Subcommand)]
@@ -88,7 +89,7 @@ const OLDER_FORGED: &str =
 
 fn line(p: &ProjectInfo) -> String {
     let default = if p.default { " (default)" } else { "" };
-    format!("{}{default} · {}", p.id, p.path)
+    format!("{}{default} · {}", clean(&p.id), clean(&p.path))
 }
 
 #[cfg(test)]
@@ -116,6 +117,17 @@ mod tests {
             serde_json::to_value(asked.params).unwrap(),
             json!({ "factory": "acme", "project": "docs" })
         );
+    }
+
+    /// A folder's name may hold anything.
+    #[test]
+    fn a_project_is_printed_without_escapes() {
+        let p = ProjectInfo {
+            id: "docs\u{1b}[2J".into(),
+            path: "/code/do\u{1b}]0;pwned\u{7}cs".into(),
+            default: true,
+        };
+        assert_eq!(line(&p), "docs (default) · /code/docs");
     }
 
     #[tokio::test]

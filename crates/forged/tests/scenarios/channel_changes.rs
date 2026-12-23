@@ -3,22 +3,14 @@
 //! bots join and leave, and every change is one line of `channels.toml`
 //! or nothing.
 
-use crate::harness::{Daemon, event, post, reload};
+use crate::harness::{Daemon, approvals, channels, channels_toml, event, post, reload, rpc};
 use forge::Client;
 use forge_llm::{FakeTurn, Role};
 use forge_proto::{
-    ChannelChange, ChannelCreateParams, ChannelInfo, ChannelUpdateParams, FactoryParams,
-    Notification, RpcError, code, method,
+    ChannelChange, ChannelCreateParams, ChannelInfo, ChannelUpdateParams, Notification, RpcError,
+    code, method,
 };
-use std::path::Path;
 use tokio::sync::mpsc::UnboundedReceiver;
-
-fn rpc(e: forge::ClientError) -> RpcError {
-    match e {
-        forge::ClientError::Rpc(rpc) => rpc,
-        other => panic!("forged went away: {other}"),
-    }
-}
 
 async fn update(
     client: &Client,
@@ -53,15 +45,8 @@ fn remove(bots: &[&str]) -> ChannelChange {
 }
 
 async fn channel(client: &Client, name: &str) -> Option<ChannelInfo> {
-    let all: Vec<ChannelInfo> = client
-        .call(method::CHANNEL_LIST, FactoryParams { factory: None })
-        .await
-        .expect("channel.list");
+    let all = channels(client).await;
     all.into_iter().find(|c| c.name == name)
-}
-
-fn channels_toml(factory: &Path) -> String {
-    std::fs::read_to_string(factory.join("channels.toml")).expect("channels.toml")
 }
 
 /// Post `text` in `channel`, wait for the one run it starts to end, and
@@ -411,17 +396,7 @@ async fn a_table_forge_cant_rewrite_line_by_line_is_left_alone() {
                   [[channel]]\nname = \"incidents\"\nmembers = [\n  \"developer\",\n]\n";
     std::fs::write(&path, spread).expect("write");
     reload(&client).await;
-    let asks: Vec<forge_proto::ApprovalInfo> = client
-        .call(
-            method::APPROVAL_LIST,
-            forge_proto::ApprovalListParams {
-                factory: None,
-                all: false,
-                limit: 100,
-            },
-        )
-        .await
-        .expect("approval.list");
+    let asks = approvals(&client).await;
     let ask = asks.first().expect("the trust ask").id;
     crate::harness::resolve(&client, ask, forge_proto::GrantScope::Once, None)
         .await

@@ -6,15 +6,14 @@
 pub(super) mod automations;
 mod bots;
 pub(super) mod mcp;
+mod policies;
 mod templates;
 pub(super) mod workflows;
 
 use super::guarded::{MAX_GUARDED, is_guarded};
 use super::read::read_text;
-use super::schema::{ChannelsToml, ForgeToml, PolicyToml};
-use super::{Bot, Factory, Issue, McpServer, SCHEMA_VERSION, parse_duration};
-use crate::ids::Slug;
-use crate::permissions::{CommandRule, Mode, RuleSource};
+use super::schema::{ChannelsToml, ForgeToml};
+use super::{Factory, Issue, SCHEMA_VERSION, parse_duration};
 use serde::de::DeserializeOwned;
 use std::collections::BTreeMap;
 use std::path::{Component, Path};
@@ -140,7 +139,7 @@ fn load(root: &Path, files: Files<'_>) -> Result<Factory, Vec<Issue>> {
     let channels = super::channels::check_channels(channel_files, &bots, &mut issues);
     let mcp = mcp::load(root, files, &mut issues);
     mcp::check_bots_rules(&bots, &mcp, &mut issues);
-    let policies = load_policies(root, files, &bots, &mcp, &mut issues);
+    let policies = policies::load(root, files, &bots, &mcp, &mut issues);
     let workflows = workflows::load(root, files, &bots, &mut issues);
     let automations = automations::load(
         root,
@@ -211,7 +210,7 @@ fn check_forge_toml(f: &ForgeToml, issues: &mut Issues) {
         issues.push(
             "forge.toml",
             format!(
-                "schema_version {version} is older than {SCHEMA_VERSION}; run `forge factory migrate`"
+                "schema_version {version} is older than this Forge reads; set it to {SCHEMA_VERSION}, and `forge factory validate` lists what else has to change"
             ),
         );
     }
@@ -255,72 +254,12 @@ pub(super) fn check_model(rel: &str, key: &str, model: &str, issues: &mut Issues
     }
 }
 
-/// `policies/*.toml`, by file name without `.toml`.
-fn load_policies(
-    root: &Path,
-    files: Files<'_>,
-    bots: &BTreeMap<Slug, Bot>,
-    servers: &BTreeMap<Slug, McpServer>,
-    issues: &mut Issues,
-) -> BTreeMap<String, PolicyToml> {
-    let mut policies = BTreeMap::new();
-    for name in files.tomls_in(root, "policies") {
-        let rel = format!("policies/{name}");
-        let Some(policy) = read_toml::<PolicyToml>(root, files, &rel, issues) else {
-            continue;
-        };
-        let before = issues.0.len();
-        check_policy(&rel, &policy, bots, issues);
-        mcp::check_rules(&rel, "mcp", &policy.mcp, servers, issues);
-        if issues.0.len() == before {
-            let stem = Path::new(&name).file_stem().unwrap_or_default();
-            policies.insert(stem.to_string_lossy().into_owned(), policy);
-        }
-    }
-    policies
-}
-
 /// A `.toml` file name in any case: macOS file systems ignore case, so a
 /// policy named `caps.TOML` must not be skipped.
 fn is_toml(name: &str) -> bool {
     Path::new(name)
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("toml"))
-}
-
-fn check_policy(rel: &str, policy: &PolicyToml, bots: &BTreeMap<Slug, Bot>, issues: &mut Issues) {
-    const ONLY_CAPS: &str = "a policy can only cap: use `ask` or `never`";
-    for (n, r) in policy.commands.iter().enumerate() {
-        if let Err(e) = CommandRule::parse(&r.rule, r.mode, RuleSource::FactoryPolicy) {
-            issues.push(rel, format!("commands[{n}]: {e}"));
-        } else if r.mode == Mode::Always {
-            issues.push(rel, format!("commands[{n}]: {ONLY_CAPS}"));
-        }
-    }
-    for (op, mode) in [
-        ("read", policy.files.read),
-        ("write", policy.files.write),
-        ("delete", policy.files.delete),
-    ] {
-        if mode == Some(Mode::Always) {
-            issues.push(rel, format!("files.{op}: {ONLY_CAPS}"));
-        }
-    }
-    for &action in crate::board::BoardAction::ALL {
-        if policy.board.get(action) == Some(Mode::Always) {
-            issues.push(rel, format!("board.{action}: {ONLY_CAPS}"));
-        }
-    }
-    for (n, r) in policy.mcp.iter().enumerate() {
-        if r.mode == Mode::Always {
-            issues.push(rel, format!("mcp[{n}]: {ONLY_CAPS}"));
-        }
-    }
-    for bot in &policy.bots {
-        if !bots.contains_key(bot) {
-            issues.push(rel, format!("bots: `{bot}` isn't a bot in bots/"));
-        }
-    }
 }
 
 pub(super) fn read_toml<T: DeserializeOwned>(
@@ -335,15 +274,31 @@ pub(super) fn read_toml<T: DeserializeOwned>(
 
 pub(super) fn parse<T: DeserializeOwned>(rel: &str, text: &str, issues: &mut Issues) -> Option<T> {
     toml::from_str(text)
-        .map_err(|e| issues.push(rel, format!("{}{}", e.message(), line_of(text, e.span()))))
+        .map_err(|e| {
+            let (said, line) = (e.message(), line_of(text, e.span()));
+            issues.push(rel, format!("{said}{line}{}", if_gone(rel, said)));
+        })
         .ok()
+}
+
+/// What to do about a setting from before bots ran in Claude Code (ADR
+/// 0006); nothing for any other problem. It names them all, since only the
+/// first unknown field of a file is found.
+fn if_gone(rel: &str, said: &str) -> &'static str {
+    let had_them = rel == "forge.toml" || rel.ends_with("/bot.toml");
+    let gone = ["unknown field `provider`", "unknown field `temperature`"];
+    if had_them && gone.iter().any(|g| said.starts_with(g)) {
+        "; bots run in Claude Code now: remove `provider` and `temperature`, and `model` unless it's one of Claude's"
+    } else {
+        ""
+    }
 }
 
 fn line_of(text: &str, span: Option<std::ops::Range<usize>>) -> String {
     let Some(span) = span else {
         return String::new();
     };
-    let line = text[..span.start.min(text.len())].lines().count().max(1);
+    let line = text[..span.start.min(text.len())].matches('\n').count() + 1;
     format!(" (line {line})")
 }
 
@@ -381,7 +336,8 @@ pub(super) fn resolves_inside(root: &Path, path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::permissions::Verdict;
+    use crate::ids::Slug;
+    use crate::permissions::{Mode, Verdict};
     use std::fs;
 
     pub(super) const FORGE: &str = r#"
@@ -467,6 +423,30 @@ commands = [{ rule = "cargo test …", mode = "always" }]
             f.rules_for(&gone),
             Err(crate::permissions::RuleError::UnknownBot("gone".into())),
             "a bot the factory doesn't have has no rules to drop"
+        );
+    }
+
+    /// As with its rules: a bot the factory doesn't have isn't read as one
+    /// that's granted nothing.
+    #[test]
+    fn a_bot_the_factory_doesnt_have_has_no_secret_grants_to_read() {
+        let dir = factory(&[
+            ("forge.toml", FORGE),
+            ("bots/lead/bot.toml", PO),
+            ("bots/lead/system.md", "You turn requests into cards."),
+            (
+                "skills/grill-me/SKILL.md",
+                "---\nname: grill-me\ndescription: Ask hard questions about a plan.\n---\n",
+            ),
+        ]);
+        let f = load_factory(dir.path()).unwrap();
+        f.secret_grants(&Slug::new("lead").unwrap())
+            .expect("a bot of the factory");
+        let gone = f.secret_grants(&Slug::new("gone").unwrap());
+        assert!(
+            matches!(&gone, Err(crate::permissions::RuleError::UnknownBot(bot)) if bot == "gone"),
+            "{:?}",
+            gone.err()
         );
     }
 
@@ -591,11 +571,32 @@ commands = [{ rule = "cargo test …", mode = "always" }]
     }
 
     #[test]
-    fn a_provider_is_no_setting_any_more() {
-        let forge = format!("{FORGE}\n[defaults]\nprovider = \"openrouter\"\n");
-        let dir = factory(&[("forge.toml", &forge)]);
+    fn a_setting_from_before_claude_code_says_what_to_remove() {
+        let what = "bots run in Claude Code now: remove `provider` and `temperature`";
+        for gone in ["provider = \"openrouter\"", "temperature = 0.2"] {
+            let key = gone.split(' ').next().unwrap();
+            let forge = format!("[defaults]\n{gone}\n{FORGE}");
+            let bot = format!("[bot]\n{gone}\nid = \"qa\"\nname = \"QA\"\n");
+            let dir = factory(&[("forge.toml", &forge), ("bots/qa/bot.toml", &bot)]);
+            let msgs = messages(&dir);
+            for file in ["forge.toml", "bots/qa/bot.toml"] {
+                let head = format!("{file}: unknown field `{key}`");
+                let said = msgs.iter().find(|m| m.starts_with(&head));
+                let said = said.unwrap_or_else(|| panic!("{head}: {msgs:?}"));
+                assert!(said.contains("(line 2)") && said.contains(what), "{said}");
+            }
+        }
+    }
+
+    #[test]
+    fn another_unknown_setting_isnt_put_down_to_claude_code() {
+        let forge = format!("[defaults]\ncolour = 1\n{FORGE}");
+        let channels = "provider = \"x\"\n";
+        let dir = factory(&[("forge.toml", &forge), ("channels.toml", channels)]);
         let msgs = messages(&dir).join("\n");
-        assert!(msgs.contains("provider"), "{msgs}");
+        assert!(msgs.contains("unknown field `colour`"), "{msgs}");
+        assert!(msgs.contains("unknown field `provider`"), "{msgs}");
+        assert!(!msgs.contains("Claude Code"), "{msgs}");
     }
 
     #[test]
@@ -778,6 +779,14 @@ commands = [{ rule = "npm test && rm -rf x", mode = "always" }]
         assert!(messages(&dir)[0].contains("newer than this Forge understands"));
     }
 
+    #[test]
+    fn older_schema_says_which_to_set() {
+        let forge = FORGE.replace("schema_version = 2", "schema_version = 1");
+        let dir = factory(&[("forge.toml", &forge)]);
+        let said = &messages(&dir)[0];
+        assert!(said.contains("set it to 2"), "{said}");
+    }
+
     #[cfg(unix)]
     #[test]
     fn symlinks_cant_escape_the_factory() {
@@ -799,132 +808,5 @@ commands = [{ rule = "npm test && rm -rf x", mode = "always" }]
             messages(&dir),
             vec!["bots/qa/system.md: points outside the bot's folder"]
         );
-    }
-
-    #[test]
-    fn policies_cap_the_bots_they_name() {
-        let dir = factory(&[
-            ("forge.toml", FORGE),
-            ("bots/lead/bot.toml", PO),
-            ("bots/lead/system.md", "Cards."),
-            (
-                "skills/grill-me/SKILL.md",
-                "---\nname: grill-me\ndescription: Ask hard questions about a plan.\n---\n",
-            ),
-            (
-                "bots/qa/bot.toml",
-                "[bot]\nid = \"qa\"\nname = \"QA\"\n[permissions]\n\
-                 mcp = [{ server = \"github\", mode = \"always\" }]\n\
-                 [permissions.board]\ncreate_card = \"always\"\n",
-            ),
-            ("bots/qa/system.md", "Test."),
-            (
-                "mcp/servers.toml",
-                "[[server]]\nid = \"github\"\ncommand = [\"gh-mcp\"]\n",
-            ),
-            (
-                "policies/safety.toml",
-                r#"description = "No force pushes"
-commands = [{ rule = "git push --force …", mode = "never" }]
-files = { delete = "ask" }
-board = { comment = "never" }
-mcp = [{ server = "github", tools = ["merge_pull_request"], mode = "never" }]
-"#,
-            ),
-            (
-                "policies/qa-only.TOML",
-                "bots = [\"qa\"]\ncommands = [{ rule = \"curl …\", mode = \"ask\" }]\n",
-            ),
-        ]);
-        let f = load_factory(dir.path()).unwrap();
-        assert_eq!(f.policies.len(), 2);
-        let qa = f.rules_for(&Slug::new("qa").unwrap()).unwrap();
-        let po = f.rules_for(&Slug::new("lead").unwrap()).unwrap();
-        assert!(f.policies.contains_key("qa-only"));
-        let from_policy = |set: &crate::permissions::RuleSet| {
-            set.commands
-                .iter()
-                .filter(|r| r.source == RuleSource::FactoryPolicy)
-                .map(|r| r.text.clone())
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(from_policy(&qa), ["curl …", "git push --force …"]);
-        assert_eq!(from_policy(&po), ["git push --force …"]);
-        assert_eq!(
-            po.decide(crate::permissions::Action::File(crate::run::FileOp::Delete))
-                .verdict,
-            crate::permissions::Verdict::Ask
-        );
-        let board = |set: &crate::permissions::RuleSet| {
-            crate::board::BoardAction::ALL
-                .iter()
-                .map(|a| {
-                    set.decide(crate::permissions::Action::Board(*a))
-                        .verdict
-                        .as_str()
-                })
-                .collect::<Vec<_>>()
-        };
-        // create_card, comment, ready_card, propose_brief,
-        // propose_glossary_term, propose_adr: the policy's `never` wins over
-        // everything; what nothing covers is asked about, but a card in
-        // Ready, a brief, a term or a decision with no rule is never made
-        // (ADR 15, ADR 19, ADR 24).
-        assert_eq!(
-            board(&qa),
-            ["allow", "deny", "deny", "deny", "deny", "deny"]
-        );
-        assert_eq!(board(&po), ["ask", "deny", "deny", "deny", "deny", "deny"]);
-        let tool = |set: &crate::permissions::RuleSet, tool| {
-            set.decide_tool("github", tool).verdict.as_str()
-        };
-        assert_eq!(tool(&qa, "get_pull_request"), "allow");
-        assert_eq!(
-            tool(&qa, "merge_pull_request"),
-            "deny",
-            "the policy's never"
-        );
-        assert_eq!(tool(&po, "get_pull_request"), "ask");
-    }
-
-    #[test]
-    fn policies_can_only_cap() {
-        let dir = factory(&[
-            ("forge.toml", FORGE),
-            ("bots/lead/bot.toml", PO),
-            ("bots/lead/system.md", "Cards."),
-            (
-                "skills/grill-me/SKILL.md",
-                "---\nname: grill-me\ndescription: Ask hard questions about a plan.\n---\n",
-            ),
-            (
-                "policies/loose.toml",
-                r#"bots = ["ghost"]
-commands = [
-  { rule = "cargo …", mode = "always" },
-  { rule = "a && b", mode = "never" },
-]
-files = { write = "always" }
-board = { create_card = "always" }
-"#,
-            ),
-            ("policies/typo.toml", "comands = []\n"),
-        ]);
-        let found = messages(&dir);
-        assert_eq!(
-            found[..5],
-            [
-                "policies/loose.toml: commands[0]: a policy can only cap: use `ask` or `never`",
-                "policies/loose.toml: commands[1]: rule `a && b` must be one command, without operators or redirects",
-                "policies/loose.toml: files.write: a policy can only cap: use `ask` or `never`",
-                "policies/loose.toml: board.create_card: a policy can only cap: use `ask` or `never`",
-                "policies/loose.toml: bots: `ghost` isn't a bot in bots/",
-            ]
-        );
-        assert!(
-            found[5].starts_with("policies/typo.toml: unknown field `comands`"),
-            "{found:?}"
-        );
-        assert_eq!(found.len(), 6);
     }
 }

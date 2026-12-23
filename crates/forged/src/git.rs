@@ -1,12 +1,7 @@
 //! Forge's own use of git (spec §8.6): the settings forced on every command
-//! a bot runs, and the snapshot refs that keep what its git commands lose,
-//! so you can restore them.
+//! a bot runs ([`settings`]), and the snapshot refs that keep what its git
+//! commands lose, so you can restore them.
 //!
-//! The settings go through git's environment (`GIT_CONFIG_COUNT`), which
-//! beats every config file: no fsmonitor, no hooks unless the bot has
-//! `hooks = "always"`, no credential helpers, no external diff, no pruning
-//! a fetch isn't asked for, reflogs kept, and the diff, filter and merge
-//! drivers the repo's config names made harmless.
 //! A snapshot is a commit whose parents are `HEAD` and the commits of the
 //! refs and stash entries a command lost, and whose tree is the whole
 //! worktree when the command could discard files; it lives under
@@ -16,7 +11,6 @@
 
 use crate::platform::process;
 use crate::platform::sandbox::{SANDBOX_EXEC, walled};
-use forge_core::permissions::Hooks;
 use forge_core::trust::Committed;
 use std::collections::HashMap;
 use std::io;
@@ -29,6 +23,7 @@ use tokio::time::timeout;
 pub mod branches;
 mod refs;
 mod restore;
+mod settings;
 mod snapshot;
 mod state;
 pub mod step;
@@ -36,6 +31,7 @@ pub mod template;
 mod tips;
 pub mod worktree;
 pub use restore::check_restore;
+pub use settings::{Configs, refuses_by, safe_env, with_settings};
 pub use snapshot::Snapshot;
 pub use state::{Pending, Plan};
 pub use tips::{Moves, Tips};
@@ -48,143 +44,6 @@ const GIT_TIMEOUT: Duration = Duration::from_secs(120);
 /// The most of what one of Forge's git commands says on stderr that's
 /// read, when its stdout is read only up to a size.
 const MOST_SAID: u64 = 64 * 1024;
-
-/// Settings forced on every command a bot runs. A bare repo is used only
-/// when named: files a bot writes can look like one (`HEAD`, `objects/`,
-/// `config`) without any `.git` in their paths, and its config would be
-/// git's. The programs a config can name run as git's own, so they are
-/// pinned to the usual ones, and nothing is signed. A repository named by
-/// its path is refused: git starts the other end's git without these
-/// settings, under that repository's own config and hooks. A fetch prunes
-/// only when told to (`--prune`, checked by `forge_core::git`): pruning
-/// turned on in a config can delete local branches and tags, which no
-/// snapshot saves. Every branch keeps a reflog, as git's default is: a
-/// branch moved by `branch -f`, a rebase or a fetch keeps its old commits
-/// in it; and no reflog entry expires (git's own default is 90 days, 30
-/// for a commit nothing else reaches), so `gc` never takes them. New
-/// settings go last: a bot's tests may name one by its number.
-const FORCED: &[(&str, &str)] = &[
-    ("safe.bareRepository", "explicit"),
-    ("core.fsmonitor", "false"),
-    ("credential.helper", ""),
-    ("core.askPass", ""),
-    ("core.sshCommand", "ssh"),
-    ("diff.external", ""),
-    ("protocol.ext.allow", "never"),
-    ("core.pager", "cat"),
-    ("commit.gpgSign", "false"),
-    ("tag.gpgSign", "false"),
-    ("gpg.program", "gpg"),
-    ("gpg.ssh.program", "ssh-keygen"),
-    ("gpg.x509.program", "gpgsm"),
-    ("protocol.file.allow", "never"),
-    ("fetch.prune", "false"),
-    ("fetch.pruneTags", "false"),
-    ("core.logAllRefUpdates", "true"),
-    ("gc.reflogExpire", "never"),
-    ("gc.reflogExpireUnreachable", "never"),
-    // A checkout or reset goes into no repository a bot may have planted.
-    ("submodule.recurse", "false"),
-];
-
-/// The config keys, named for a driver, a remote or refs, that Forge
-/// makes harmless when a config sets them: the programs of a diff, filter
-/// or merge driver or of the other end of a fetch or push, a remote's
-/// pruning, and how soon `gc` and `maintenance` expire reflog entries, for
-/// all refs or those a pattern matches (`gc.<pattern>.reflogExpire`). git
-/// lists a key with its last part in lowercase.
-const DISARMED: &str = r"^((diff|filter|merge)\..+\.(command|textconv|clean|smudge|process|driver)|remote\..+\.(uploadpack|receivepack|prune|prunetags)|gc\.(.+\.)?(reflogexpire|reflogexpireunreachable)|hook\..+\.command)$";
-
-/// The environment for a bot's command: `env` without any `GIT_` variable
-/// it had, plus the forced settings (spec §8.6).
-pub async fn safe_env(cwd: &Path, env: &[(String, String)], hooks: Hooks) -> Vec<(String, String)> {
-    let mut out: Vec<(String, String)> = env
-        .iter()
-        .filter(|(name, _)| !name.starts_with("GIT_"))
-        .cloned()
-        .collect();
-    let mut config: Vec<(String, String)> = FORCED
-        .iter()
-        .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
-        .collect();
-    if hooks == Hooks::Off {
-        config.push(("core.hooksPath".into(), "/dev/null".into()));
-    }
-    // Read with the settings forced, as every git of Forge's runs.
-    let mut reading = out.clone();
-    reading.push(("GIT_CONFIG_COUNT".into(), FORCED.len().to_string()));
-    for (i, (key, value)) in FORCED.iter().enumerate() {
-        reading.push((format!("GIT_CONFIG_KEY_{i}"), (*key).to_string()));
-        reading.push((format!("GIT_CONFIG_VALUE_{i}"), (*value).to_string()));
-    }
-    for key in armed(cwd, &reading).await {
-        // A hook a config names (`hook.<name>.command`) is a hook: it runs
-        // only where hooks do.
-        if key.starts_with("hook.") && hooks != Hooks::Off {
-            continue;
-        }
-        config.extend(disarm(&key));
-    }
-    out.push(("GIT_CONFIG_COUNT".into(), config.len().to_string()));
-    for (i, (key, value)) in config.into_iter().enumerate() {
-        out.push((format!("GIT_CONFIG_KEY_{i}"), key));
-        out.push((format!("GIT_CONFIG_VALUE_{i}"), value));
-    }
-    for (name, value) in [
-        ("GIT_TERMINAL_PROMPT", "0"),
-        ("GIT_PAGER", "cat"),
-        ("GIT_EDITOR", ":"),
-        ("GIT_SEQUENCE_EDITOR", ":"),
-    ] {
-        out.push((name.into(), value.into()));
-    }
-    out
-}
-
-/// The keys [`DISARMED`] covers that are set in the config git would read
-/// in `cwd`.
-async fn armed(cwd: &Path, env: &[(String, String)]) -> Vec<String> {
-    let listed = git(
-        cwd,
-        env,
-        &["config", "--null", "--name-only", "--get-regexp", DISARMED],
-    )
-    .await
-    .unwrap_or_default();
-    listed
-        .split('\0')
-        .filter(|k| !k.is_empty())
-        .map(String::from)
-        .collect()
-}
-
-/// What makes one key harmless: filters and external diffs do nothing, a
-/// textconv shows the file as it is, a merge driver always conflicts, a
-/// remote's other end is git's own, a remote prunes only when told to, and
-/// reflog entries never expire. Not git's defaults (90 days, 30 for
-/// commits the ref no longer reaches, never for `refs/stash`): a pattern
-/// may match the stash, and a config may keep entries longer.
-fn disarm(key: &str) -> Vec<(String, String)> {
-    let Some((driver, setting)) = key.rsplit_once('.') else {
-        return Vec::new();
-    };
-    if driver.starts_with("hook.") {
-        return vec![(format!("{driver}.enabled"), "false".into())];
-    }
-    match setting {
-        "clean" | "smudge" | "process" => vec![
-            (key.to_string(), String::new()),
-            (format!("{driver}.required"), "false".into()),
-        ],
-        "textconv" => vec![(key.to_string(), "cat".into())],
-        // The program `false` for a merge driver; no for pruning.
-        "driver" | "prune" | "prunetags" => vec![(key.to_string(), "false".into())],
-        "reflogexpire" | "reflogexpireunreachable" => vec![(key.to_string(), "never".into())],
-        "uploadpack" => vec![(key.to_string(), "git-upload-pack".into())],
-        "receivepack" => vec![(key.to_string(), "git-receive-pack".into())],
-        _ => vec![(key.to_string(), String::new())],
-    }
-}
 
 /// Whether a repo has nothing uncommitted, untracked files included. A
 /// folder that isn't a repo counts as not clean, so the snapshot is tried
@@ -299,33 +158,6 @@ pub async fn repo_settings(
         .filter(|pair| matches!(pair[0], "local" | "worktree"))
         .map(|pair| pair[1].to_string())
         .collect())
-}
-
-/// `env`, from [`safe_env`], with `settings` forced too, after its own.
-pub fn with_settings(
-    env: &[(String, String)],
-    settings: &[(String, String)],
-) -> Vec<(String, String)> {
-    let count = |(name, value): &(String, String)| {
-        (name == "GIT_CONFIG_COUNT")
-            .then(|| value.parse::<usize>().ok())
-            .flatten()
-    };
-    let had = env.iter().find_map(count).unwrap_or(0);
-    let mut out: Vec<(String, String)> = env
-        .iter()
-        .filter(|(name, _)| name != "GIT_CONFIG_COUNT")
-        .cloned()
-        .collect();
-    for (i, (key, value)) in settings.iter().enumerate() {
-        out.push((format!("GIT_CONFIG_KEY_{}", had + i), key.clone()));
-        out.push((format!("GIT_CONFIG_VALUE_{}", had + i), value.clone()));
-    }
-    out.push((
-        "GIT_CONFIG_COUNT".into(),
-        (had + settings.len()).to_string(),
-    ));
-    out
 }
 
 /// The top folder of the repository `cwd` is in, as git finds it; `None`

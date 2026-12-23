@@ -28,12 +28,7 @@ pub fn add(tx: &mut Tx<'_>, run_id: &str, run_subject: &str, grant: &Grant) -> R
 pub fn list(conn: &Connection, run_id: &str) -> Result<Vec<Grant>> {
     let mut st =
         conn.prepare_cached("SELECT rule_json FROM run_grants WHERE run_id = ?1 ORDER BY id")?;
-    let rows = st.query_map([run_id], |r| {
-        let json: String = r.get(0)?;
-        serde_json::from_str(&json).map_err(|e| {
-            rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, e.into())
-        })
-    })?;
+    let rows = st.query_map([run_id], |r| crate::json(r, 0))?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 

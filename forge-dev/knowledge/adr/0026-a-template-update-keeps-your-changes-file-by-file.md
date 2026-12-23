@@ -1,7 +1,6 @@
 # 26. A template update keeps your changes, file by file
 
-Date: 2026-12-19 · Status: proposed (M6); rewrites files that decide what bots may do, so
-Onur's to accept or change
+Date: 2026-12-19 · Status: accepted for 0.x, may change (Onur, 2026-12-22, with `candidate/0.1`)
 
 ## Context
 

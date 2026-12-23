@@ -3,14 +3,12 @@
 //! else.
 
 use crate::harness::{
-    Daemon, approval_notices, bot_toml, command, event, next_ask_of, permission, post, resolve,
+    Daemon, all_approvals, approval, approval_notices, bot_toml, command, event, next_ask_of,
+    permission, post, resolve,
 };
 use crate::secrets::set;
 use forge_llm::FakeTurn;
-use forge_proto::{
-    ApprovalInfo, ApprovalKind, ApprovalListParams, ApprovalParams, AskTarget, GrantScope, Keep,
-    method,
-};
+use forge_proto::{ApprovalInfo, ApprovalKind, AskTarget, GrantScope, Keep};
 use serde_json::json;
 
 /// forge-dev's developer writes files without asking.
@@ -34,8 +32,7 @@ async fn a_dotenv_a_bot_wrote_hides_no_command_it_runs() {
         |f| bot_toml(f, "developer", WRITES),
     )
     .await;
-    let project = tempfile::tempdir().expect("a project");
-    d.link(project.path()).await;
+    let project = d.new_project(&[]).await;
     let (client, mut notes) = d.watcher().await;
     post(&client, "all", "@developer go").await;
     event(&mut notes, "run.completed", "run:1").await;
@@ -220,8 +217,7 @@ async fn an_edit_of_a_call_with_listed_arguments_is_taken() {
         |_| {},
     )
     .await;
-    let project = tempfile::tempdir().expect("a project");
-    d.link(project.path()).await;
+    let _project = d.new_project(&[]).await;
     let (client, mut notes) = d.watcher().await;
     post(&client, "all", "@developer go").await;
     let asked = next_ask_of(&client, &mut notes, ApprovalKind::Permission).await;
@@ -296,8 +292,7 @@ async fn what_becomes_a_secret_while_an_ask_waits_is_hidden_in_it() {
         },
     )
     .await;
-    let project = tempfile::tempdir().expect("a project");
-    d.link(project.path()).await;
+    let project = d.new_project(&[]).await;
     let (client, mut notes) = d.watcher().await;
     set(&client, "KEY", "sk-live-1234").await.expect("set");
     post(&client, "all", "@developer go").await;
@@ -315,14 +310,7 @@ async fn what_becomes_a_secret_while_an_ask_waits_is_hidden_in_it() {
     assert_eq!(parts(&asked), [const { "npm run deploy-prod-123" }; 3]);
 
     std::fs::write(project.path().join(".env"), format!("TARGET={VALUE}\n")).expect("a .env");
-    let params = ApprovalParams {
-        factory: None,
-        id: asked.id,
-    };
-    let asked: ApprovalInfo = client
-        .call(method::APPROVAL_GET, params)
-        .await
-        .expect("approval.get");
+    let asked = approval(&client, asked.id).await;
     assert_eq!(parts(&asked), [const { "npm run [redacted]" }; 3]);
 }
 
@@ -355,14 +343,7 @@ async fn a_secret_across_commands_found_while_an_ask_waits_is_never_allowed() {
     assert_eq!(command_parts(&asked)[0], LINE);
 
     std::fs::write(project.path().join(".env"), "PASS=\"s3cret word99\"\n").expect("a .env");
-    let params = ApprovalParams {
-        factory: None,
-        id: asked.id,
-    };
-    let asked: ApprovalInfo = client
-        .call(method::APPROVAL_GET, params)
-        .await
-        .expect("approval.get");
+    let asked = approval(&client, asked.id).await;
     assert_eq!(
         command_parts(&asked),
         [
@@ -375,17 +356,7 @@ async fn a_secret_across_commands_found_while_an_ask_waits_is_never_allowed() {
         matches!(permission(&asked).keep, Keep::OnlyOnce(_)),
         "{asked:?}"
     );
-    let listed: Vec<ApprovalInfo> = client
-        .call(
-            method::APPROVAL_LIST,
-            ApprovalListParams {
-                factory: None,
-                all: true,
-                limit: 50,
-            },
-        )
-        .await
-        .expect("approval.list");
+    let listed = all_approvals(&client).await;
     let all = serde_json::to_string(&(&asked, &listed)).expect("JSON");
     for part in ["s3cret", "word99"] {
         assert!(!all.contains(part), "{part}: {all}");

@@ -1,6 +1,6 @@
 # 13. Which run moved a ref is observed by forged, not read from trailers
 
-Date: 2026-12-19 · Status: proposed (M5); changes the git safety net, so Onur's to accept
+Date: 2026-12-19 · Status: accepted for 0.x, may change (Onur, 2026-12-22, with `candidate/0.1`)
 
 ## Context
 

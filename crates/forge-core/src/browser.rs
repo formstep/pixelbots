@@ -460,6 +460,13 @@ mod tests {
             "http://localhost:/",
             "http://[::1/",
             "http://exämple.com/",
+            // Chrome opens these: without the slashes, and with a tab,
+            // which it leaves out.
+            "http:localhost",
+            "http:/localhost/",
+            "http:///evil.com/",
+            "http://local\thost/",
+            "http://evil.com\t@localhost/",
         ] {
             assert!(PageUrl::parse(bad).is_err(), "{bad}");
         }

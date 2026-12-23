@@ -129,7 +129,7 @@ pub struct Agent {
     /// the session ends meanwhile, the run waits on without it.
     pub asking: bool,
     /// The run's slots, given back while it waits for you.
-    pub slots: Option<super::Slots>,
+    pub slots: Option<super::slots::Slots>,
     /// Time this drive spent waiting for you, which isn't running time.
     pub held: std::time::Duration,
     /// Time spent running before this drive.
@@ -352,7 +352,7 @@ impl Agent {
                     env,
                     sandbox,
                     timeout: std::time::Duration::from_millis(self.budget.limits.tool_timeout_ms),
-                    stop: self.control.token.clone(),
+                    stop: self.control.stopping().clone(),
                     hooks: go.hooks,
                     snapshot_prefix: format!("{}-{step}", self.run.id),
                     secrets: self.secrets().await,
@@ -362,17 +362,8 @@ impl Agent {
             }
             (Ready::File(call), Some(ws)) => {
                 let (memory, secrets) = (self.memory.clone(), go.secrets);
-                match tokio::task::spawn_blocking(move || {
-                    tools::run_file_tool(&call, &ws, &memory, &secrets)
-                })
-                .await
-                {
-                    Ok(outcome) => outcome,
-                    Err(e) => {
-                        tracing::error!(run = self.run.number, error = %e, "a tool panicked");
-                        Outcome::refused("The tool failed unexpectedly; Forge logged it.")
-                    }
-                }
+                self.blocking(move || tools::run_file_tool(&call, &ws, &memory, &secrets))
+                    .await
             }
         };
         if go.edited {
@@ -402,7 +393,7 @@ impl Agent {
             tainted,
             secrets: &secrets,
             limit: std::time::Duration::from_millis(self.budget.limits.tool_timeout_ms),
-            stop: &self.control.token,
+            stop: self.control.stopping(),
         };
         let done = self
             .daemon

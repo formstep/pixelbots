@@ -175,6 +175,176 @@ git = { read = "always", write = "always", push = "always", hooks = "never" }"#,
     assert!(!root.join("copy").exists());
 }
 
+/// git starts `git-remote-<name>` from the `PATH` for an address
+/// `<name>::<rest>` or a `<name>://` it doesn't know. A bot's command
+/// starts none, though the repository's config allows the transport: one
+/// that names such an address is refused before git starts, and for a
+/// remote that has one, which the command doesn't show, git refuses it.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_address_starts_no_program_from_the_path() {
+    use std::os::unix::fs::PermissionsExt;
+    const TYPED: usize = 5;
+    let mut d = Daemon::start_with(
+        [
+            command("git fetch x::y"),
+            command("git fetch x://y"),
+            command("git pull x::y main"),
+            command("git push x::y HEAD"),
+            command("git clone x://y copy"),
+            command("git fetch helped"),
+            command("git pull helped main"),
+            command("git push helped HEAD"),
+            FakeTurn::text("Done."),
+        ],
+        |f| bot_toml(f, "developer", GIT_OPEN),
+    )
+    .await;
+    let bin = d.home.path().join("bin");
+    let ran = d.home.path().canonicalize().unwrap().join("ran");
+    std::fs::create_dir_all(&bin).unwrap();
+    let helper = bin.join("git-remote-x");
+    std::fs::write(&helper, format!("#!/bin/sh\ntouch '{}'\n", ran.display())).unwrap();
+    std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o755)).unwrap();
+    // Your login environment, with the helper on its `PATH`, is read at start.
+    d.restart().await;
+
+    let dir = tempfile::tempdir().unwrap();
+    repo(dir.path());
+    git(dir.path(), &["config", "protocol.x.allow", "always"]);
+    git(dir.path(), &["config", "remote.helped.url", "x::y"]);
+    let root = d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    run_to_end(&client, &mut notes, "@developer try", "completed").await;
+    let results = last_results(&d);
+    assert_eq!(results.len(), TYPED + 3, "{results:#?}");
+    for result in &results[..TYPED] {
+        assert!(
+            result.contains("git starts a program, `git-remote-x`")
+                && result.contains("nothing was run"),
+            "{result}"
+        );
+    }
+    for result in &results[TYPED..] {
+        assert!(result.contains("transport 'x' not allowed"), "{result}");
+    }
+    assert!(!ran.exists(), "git started the helper: {results:#?}");
+    assert!(!root.join("copy").exists());
+}
+
+/// A config names a merge strategy (`pull.twohead`, a branch's
+/// `mergeOptions`), and for one that isn't its own git starts
+/// `git-merge-<name>` from the `PATH`. A bot's merge goes by git's own
+/// strategy instead; a rebase, a cherry-pick and a revert, which go by the
+/// config's whatever Forge sets, are refused unless they name one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_merge_strategy_in_the_config_starts_no_program() {
+    use std::os::unix::fs::PermissionsExt;
+    let mut d = Daemon::start_with(
+        [
+            command("git merge -m merged topic"),
+            command("git cherry-pick other"),
+            command("git rebase other"),
+            command("git revert --no-edit HEAD~1"),
+            command("git pull"),
+            command("git cherry-pick --strategy ort other"),
+            FakeTurn::text("Done."),
+        ],
+        |f| bot_toml(f, "developer", GIT_OPEN),
+    )
+    .await;
+    let bin = d.home.path().join("bin");
+    let ran = d.home.path().canonicalize().unwrap().join("ran");
+    std::fs::create_dir_all(&bin).unwrap();
+    let strategy = bin.join("git-merge-theirs");
+    std::fs::write(&strategy, format!("#!/bin/sh\ntouch '{}'\n", ran.display())).unwrap();
+    std::fs::set_permissions(&strategy, std::fs::Permissions::from_mode(0o755)).unwrap();
+    // Your login environment, with the strategy on its `PATH`, is read at start.
+    d.restart().await;
+
+    let dir = tempfile::tempdir().unwrap();
+    repo(dir.path());
+    for branch in ["topic", "other", "main"] {
+        if branch == "main" {
+            git(dir.path(), &["checkout", "-q", branch]);
+        } else {
+            git(dir.path(), &["checkout", "-q", "-b", branch, "main"]);
+        }
+        std::fs::write(dir.path().join(format!("{branch}.txt")), branch).unwrap();
+        git(dir.path(), &["add", "."]);
+        git(dir.path(), &["commit", "-q", "-m", branch]);
+    }
+    git(dir.path(), &["config", "pull.twohead", "theirs"]);
+    let options = "--no-ff --strategy=theirs";
+    git(dir.path(), &["config", "branch.main.mergeOptions", options]);
+    let root = d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    run_to_end(&client, &mut notes, "@developer try", "completed").await;
+    let results = last_results(&d);
+    assert!(!ran.exists(), "git started the strategy: {results:#?}");
+    assert_eq!(results.len(), 6, "{results:#?}");
+    for result in [&results[0], &results[5]] {
+        assert!(result.ends_with("[exit code 0]"), "{result}");
+    }
+    assert!(root.join("topic.txt").exists() && root.join("other.txt").exists());
+    for result in &results[1..5] {
+        assert!(
+            result.contains("`pull.twohead` in your git config names a merge strategy"),
+            "{result}"
+        );
+    }
+}
+
+/// git starts every program a config's `gc.recentObjectsHook` names before
+/// it prunes objects, whatever Forge sets: what prunes is refused.
+#[tokio::test(flavor = "multi_thread")]
+async fn pruning_is_refused_where_the_config_names_a_hook_for_it() {
+    let prunes = ["git gc -q", "git prune", "git maintenance run"];
+    let [gc, prune, maintenance] = prunes.map(command);
+    let turns = [gc, prune, maintenance, FakeTurn::text("Done.")];
+    let d = Daemon::start_with(turns, |f| bot_toml(f, "developer", GIT_OPEN)).await;
+    let dir = tempfile::tempdir().unwrap();
+    repo(dir.path());
+    let hook = "touch ran";
+    git(dir.path(), &["config", "gc.recentObjectsHook", hook]);
+    let root = d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    run_to_end(&client, &mut notes, "@developer tidy", "completed").await;
+    let results = last_results(&d);
+    assert_eq!(results.len(), prunes.len(), "{results:#?}");
+    for (result, command) in results.iter().zip(prunes) {
+        let refused = format!("`{command}` is refused: `gc.recentObjectsHook` in your git config");
+        assert!(result.contains(&refused), "{result}");
+    }
+    assert!(!root.join("ran").exists());
+}
+
+/// A push that names no ref sends what your config says, which may be every
+/// ref, Forge's snapshots of files no one committed among them.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_push_is_refused_where_the_config_makes_it_send_snapshots() {
+    let pushes = ["git push", "git push origin"];
+    let [bare, named] = pushes.map(command);
+    let turns = [bare, named, FakeTurn::text("Done.")];
+    let d = Daemon::start_with(turns, |f| bot_toml(f, "developer", GIT_OPEN)).await;
+    let dir = tempfile::tempdir().unwrap();
+    repo(dir.path());
+    for (key, value) in [
+        ("remote.origin.url", "https://127.0.0.1:1/x"),
+        ("remote.origin.push", "refs/*:refs/*"),
+    ] {
+        git(dir.path(), &["config", key, value]);
+    }
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    run_to_end(&client, &mut notes, "@developer push", "completed").await;
+    let results = last_results(&d);
+    assert_eq!(results.len(), pushes.len(), "{results:#?}");
+    for (result, command) in results.iter().zip(pushes) {
+        let refused = format!("`{command}` is refused: a remote's `push` in your git config");
+        assert!(result.contains(&refused), "{result}");
+    }
+}
+
 /// A snapshot keeps `HEAD` and the worktree, not the reflog entries
 /// `reflog drop`, `expire` or `delete` remove, and `gc` then takes the
 /// commits only they reached: they're refused.

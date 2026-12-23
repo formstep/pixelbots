@@ -2,19 +2,15 @@
 //! puts what it said in Waiting, once per run, and starts nothing; your
 //! handle is yours to set on this Mac, and a bot's session can't.
 
-use crate::harness::{Daemon, bot_toml, event, post, reload, resolve, run_detail};
+use crate::harness::{
+    Daemon, approval, approvals, bot_toml, event, history, post, reload, resolve, run_detail, runs,
+    saying,
+};
 use forge::Client;
 use forge_llm::FakeTurn;
 use forge_proto::{
-    ApprovalInfo, ApprovalListParams, ApprovalStatus, Ask, GrantScope, HistoryParams, MeInfo,
-    MeSetParams, MentionAsk, MessageInfo, RpcError, RunSummary, code, method,
+    ApprovalStatus, Ask, GrantScope, MeInfo, MeSetParams, MentionAsk, RpcError, code, method,
 };
-use serde_json::json;
-
-/// A turn that says `text` and runs `echo`, so the run goes on after it.
-fn saying(text: &str) -> FakeTurn {
-    FakeTurn::call(text, "run_command", &json!({ "command": "echo hi" }))
-}
 
 /// A daemon whose developer may run `echo`, in a linked project.
 async fn daemon(turns: Vec<FakeTurn>) -> (Daemon, tempfile::TempDir) {
@@ -26,24 +22,13 @@ async fn daemon(turns: Vec<FakeTurn>) -> (Daemon, tempfile::TempDir) {
         );
     })
     .await;
-    let dir = tempfile::tempdir().expect("a project folder");
-    d.link(dir.path()).await;
+    let dir = d.new_project(&[]).await;
     (d, dir)
 }
 
 /// The mentions waiting on you, newest first.
 async fn mentions(client: &Client) -> Vec<(u64, MentionAsk)> {
-    let asks: Vec<ApprovalInfo> = client
-        .call(
-            method::APPROVAL_LIST,
-            ApprovalListParams {
-                factory: None,
-                all: false,
-                limit: 100,
-            },
-        )
-        .await
-        .expect("approval.list");
+    let asks = approvals(client).await;
     asks.into_iter()
         .filter_map(|a| match a.ask {
             Ask::Mention(m) => Some((a.id, m)),
@@ -70,34 +55,6 @@ async fn set(client: &Client, handle: Option<&str>) -> Result<MeInfo, RpcError> 
 async fn handle(client: &Client) -> Option<String> {
     let me: MeInfo = client.call(method::ME_GET, ()).await.expect("me.get");
     me.handle
-}
-
-async fn history(client: &Client, channel: &str) -> Vec<MessageInfo> {
-    client
-        .call(
-            method::CHANNEL_HISTORY,
-            HistoryParams {
-                factory: None,
-                channel: channel.into(),
-                before: None,
-                limit: 200,
-            },
-        )
-        .await
-        .expect("channel.history")
-}
-
-async fn runs(client: &Client) -> Vec<RunSummary> {
-    client
-        .call(
-            method::RUN_LIST,
-            forge_proto::RunListParams {
-                factory: None,
-                limit: 100,
-            },
-        )
-        .await
-        .expect("run.list")
 }
 
 /// Post `text` in `#all` and wait for its run to end as completed.
@@ -161,16 +118,7 @@ async fn a_bot_that_mentions_you_puts_it_in_waiting_once_and_goes_on() {
 
     // It says which message that is, and is of the same time.
     let said = history(&client, "all").await;
-    let asked: ApprovalInfo = client
-        .call(
-            method::APPROVAL_GET,
-            forge_proto::ApprovalParams {
-                factory: None,
-                id: *id,
-            },
-        )
-        .await
-        .expect("approval.get");
+    let asked = approval(&client, *id).await;
     let message = said.iter().find(|m| m.text == ask.text).expect("said");
     let written = forge_proto::Written::Message {
         id: message.id.clone(),
@@ -335,6 +283,7 @@ async fn your_handle_outlives_a_new_factory_and_a_restart() {
         )
         .await
         .expect("factory.init");
+    assert_eq!(handle(&client).await.as_deref(), Some("onur"));
     d.restart().await;
     let client = d.client().await;
     assert_eq!(handle(&client).await.as_deref(), Some("onur"));

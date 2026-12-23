@@ -25,12 +25,12 @@ pub fn status(daemon: &Daemon) -> DaemonStatus {
 /// Stop the daemon after replying. Under launchd it starts again by itself;
 /// running runs are suspended and resume then.
 pub fn restart(daemon: &Arc<Daemon>, _params: RestartParams) -> Reply {
-    let daemon = Arc::clone(daemon);
-    // Owned by the daemon's stop token: this only delays the request a moment
-    // so the reply reaches the client first.
-    tokio::spawn(async move {
+    let asked = Arc::clone(daemon);
+    // A moment later, so the reply reaches the client first. While forged
+    // stops it isn't started: forged is doing what it would ask for.
+    daemon.in_background(async move {
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-        daemon.request_stop();
+        asked.request_stop();
     });
     // `ok` here is the doctor check below; this is the RPC reply.
     super::ok(serde_json::json!({ "restarting": true }))
@@ -224,11 +224,35 @@ mod tests {
         let then = ProgramFile::at(&forged).expect("its file");
         let daemon = Daemon::start(DaemonConfig {
             bridge: forged.clone(),
-            ..DaemonConfig::in_dir(home.path().join("data"))
+            ..crate::testing::config(&home.path().join("data"))
         })
         .await
         .expect("started");
         std::fs::write(&forged, "built again").expect("another");
         assert_eq!(status(&daemon).program, Some(then));
+    }
+
+    /// The moment a restart waits, so its answer is sent first, is
+    /// forged's: once forged has stopped, nothing of it is left to ask
+    /// again.
+    #[tokio::test]
+    async fn a_restart_asked_for_as_forged_stops_is_given_up_with_it() {
+        let (_home, daemon) = crate::testing::forged().await;
+        tokio::time::pause();
+        let _answer = restart(&daemon, RestartParams::default());
+        daemon.drain(std::time::Duration::ZERO).await;
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        let asked = tokio::time::timeout(std::time::Duration::ZERO, daemon.stopped()).await;
+        assert!(asked.is_err(), "forged was asked to stop after it had");
+    }
+
+    /// A restart asks forged to stop, a moment later.
+    #[tokio::test]
+    async fn a_restart_asks_forged_to_stop() {
+        let (_home, daemon) = crate::testing::forged().await;
+        tokio::time::pause();
+        let _answer = restart(&daemon, RestartParams::default());
+        let asked = tokio::time::timeout(std::time::Duration::from_secs(1), daemon.stopped());
+        asked.await.expect("forged is asked to stop");
     }
 }

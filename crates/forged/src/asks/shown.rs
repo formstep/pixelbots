@@ -18,6 +18,7 @@ use crate::redaction;
 use forge_core::command::{CommandLine, RedirectKind, Shown, parse};
 use forge_core::permissions::is_ellipsis;
 use forge_core::redact::{MARK, Redactor};
+use forge_core::text::{Lines, marked};
 use serde_json::Value;
 use std::borrow::Cow;
 
@@ -96,9 +97,11 @@ pub fn arguments(text: &str, secrets: &Redactor) -> String {
 }
 
 /// What isn't Forge's to say, as code in a sentence of Forge's; a backquote
-/// in it, which would end the code, is marked.
+/// or a line break in it, which would end the code, is marked, as is what
+/// you wouldn't see.
 pub fn code(clear: &str) -> String {
-    format!("`{}`", clear.replace('`', "⟨U+0060⟩"))
+    let marked = marked(clear, Lines::One).replace('`', "⟨U+0060⟩");
+    format!("`{marked}`")
 }
 
 /// Whether a rule holds a secret in any word of it, the program's name too:

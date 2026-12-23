@@ -2,14 +2,11 @@
 //! through the client.
 
 use crate::harness::{
-    Daemon, bot_toml, command, git, next_ask_of, run_answering, run_to_end, tool_results, trust,
+    Daemon, all_approvals, bot_toml, command, git, history, next_ask_of, reload, restore,
+    run_answering, run_to_end, snapshots, tool_results, trust,
 };
 use forge_llm::FakeTurn;
-use forge_proto::{
-    ApprovalInfo, ApprovalKind, ApprovalListParams, Ask, FactoryParams, FactorySummary,
-    GitRestoreParams, GitSnapshotsParams, GrantScope, HistoryParams, MessageInfo, RestoreResult,
-    SecretSetParams, SnapshotInfo, SnapshotKind, method,
-};
+use forge_proto::{ApprovalKind, Ask, GrantScope, SecretSetParams, SnapshotKind, method};
 use serde_json::json;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
@@ -36,20 +33,6 @@ fn read(path: &Path) -> String {
 /// The tool results of the model request `n`, in order.
 fn results(d: &Daemon, n: usize) -> Vec<String> {
     tool_results(&d.fake.requests()[n].messages)
-}
-
-async fn approvals(client: &forge::Client) -> Vec<ApprovalInfo> {
-    client
-        .call(
-            method::APPROVAL_LIST,
-            ApprovalListParams {
-                factory: None,
-                all: true,
-                limit: 100,
-            },
-        )
-        .await
-        .expect("approval.list")
 }
 
 /// The daemon for M1: developer may read and write files and use git;
@@ -128,7 +111,7 @@ async fn m1_bots_change_code_safely() {
     )
     .await;
     assert_eq!(read(&root.join("src/lib.rs")), FIXED);
-    let asks: Vec<Vec<String>> = approvals(&client)
+    let asks: Vec<Vec<String>> = all_approvals(&client)
         .await
         .into_iter()
         .rev()
@@ -183,27 +166,9 @@ async fn m1_bots_change_code_safely() {
     assert_eq!(read(&root.join("src/lib.rs")), FAILING, "the reset ran");
 
     // You restore it.
-    let snaps: Vec<SnapshotInfo> = client
-        .call(
-            method::GIT_SNAPSHOTS,
-            GitSnapshotsParams {
-                factory: None,
-                limit: 10,
-            },
-        )
-        .await
-        .expect("git.snapshots");
+    let snaps = snapshots(&client).await;
     assert_eq!(snaps[0].kind, SnapshotKind::ResetHard);
-    let _: RestoreResult = client
-        .call(
-            method::GIT_RESTORE,
-            GitRestoreParams {
-                factory: None,
-                id: snaps[0].id,
-            },
-        )
-        .await
-        .expect("git.restore");
+    restore(&client, snaps[0].id).await.expect("git.restore");
     assert_eq!(read(&root.join("src/lib.rs")), FIXED, "the fix is back");
 
     // Once you confirm the edit, it applies.
@@ -227,10 +192,7 @@ async fn edit_outside_forge(d: &Daemon, client: &forge::Client) {
         .status()
         .expect("sh runs");
     assert!(edited.success());
-    let _: FactorySummary = client
-        .call(method::FACTORY_RELOAD, FactoryParams { factory: None })
-        .await
-        .expect("factory.reload");
+    reload(client).await;
 }
 
 /// Wait for the next trust ask; its id.
@@ -291,8 +253,7 @@ async fn m3_qas_npm_test_gets_its_secret_while_only_its_name_shows() {
     std::fs::set_permissions(bin.join("npm"), std::fs::Permissions::from_mode(0o755))
         .expect("executable");
     d.restart().await;
-    let dir = tempfile::tempdir().expect("a checkout");
-    d.link(dir.path()).await;
+    let _dir = d.new_project(&[]).await;
     let (client, mut notes) = d.watcher().await;
     let set = SecretSetParams {
         factory: None,
@@ -318,18 +279,7 @@ async fn m3_qas_npm_test_gets_its_secret_while_only_its_name_shows() {
     assert_eq!(step.secrets, ["STRIPE_TEST_KEY"], "the journal names it");
 
     let model = serde_json::to_string(&d.fake.requests()).expect("requests");
-    let chat: Vec<MessageInfo> = client
-        .call(
-            method::CHANNEL_HISTORY,
-            HistoryParams {
-                factory: None,
-                channel: "all".into(),
-                before: None,
-                limit: 200,
-            },
-        )
-        .await
-        .expect("channel.history");
+    let chat = history(&client, "all").await;
     let chat = serde_json::to_string(&chat).expect("chat");
     let journal = serde_json::to_string(&run).expect("journal");
     let database = d.stored();

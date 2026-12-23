@@ -30,6 +30,12 @@ pub fn drawn(text: &str) -> impl DoubleEndedIterator<Item = (&str, usize)> {
 
 /// The columns `text` takes.
 pub fn wide(text: &str) -> usize {
+    // Most of what's measured is plain ASCII, and all of it is measured
+    // again whenever it's laid out: there every character that's drawn is
+    // a piece of one column.
+    if text.is_ascii() {
+        return text.bytes().filter(|byte| !byte.is_ascii_control()).count();
+    }
     drawn(text).map(|(_, width)| width).sum()
 }
 
@@ -95,6 +101,11 @@ pub fn fitted(text: &str, columns: usize) -> String {
 /// `text` in stretches at most `most` columns wide, spaces kept; an empty
 /// text is one empty stretch.
 pub fn cut(text: &str, most: usize) -> Vec<&str> {
+    // Nearly every line is plain ASCII that fits, and that's counted at
+    // once. Other text is walked below in any case.
+    if text.is_ascii() && wide(text) <= most {
+        return vec![text];
+    }
     let mut stretches = Vec::new();
     let (mut start, mut at, mut used) = (0, 0, 0);
     for (piece, width) in drawn(text) {
@@ -165,6 +176,22 @@ mod tests {
         ];
         for (text, columns) in texts {
             assert_eq!(wide(&fitted(text, columns)), columns, "{text}");
+        }
+    }
+
+    /// Plain ASCII is counted without asking how it's drawn: what isn't
+    /// drawn of it, a line's end of two characters too, takes no column
+    /// either way.
+    #[test]
+    fn ascii_takes_the_columns_its_pieces_are_drawn_in() {
+        let pieces = [
+            "a", " ", "~", "\r", "\n", "\r\n", "\t", "\u{7f}", "\u{1b}", "\0",
+        ];
+        let mut next = forge_testkit::random::numbers(3);
+        for _ in 0..5_000 {
+            let text: String = (0..next(12)).map(|_| pieces[next(pieces.len())]).collect();
+            let drawn: usize = drawn(&text).map(|(_, width)| width).sum();
+            assert_eq!(wide(&text), drawn, "{text:?}");
         }
     }
 
@@ -270,12 +297,7 @@ mod tests {
             "\u{1161}",
             "\u{E33}",
         ];
-        // A fixed sequence of numbers that look random.
-        let mut state: u32 = 1;
-        let mut next = |below: usize| {
-            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-            usize::try_from(state >> 16).unwrap() % below
-        };
+        let mut next = forge_testkit::random::numbers(1);
         let (mut wide_ones, mut long_ones) = (0, 0);
         for _ in 0..20_000 {
             let mut text = String::new();
@@ -301,8 +323,13 @@ mod tests {
     #[test]
     fn a_text_is_cut_into_stretches_with_nothing_lost() {
         assert_eq!(cut("", 4), [""]);
+        assert_eq!(cut("", 3), [""]);
+        assert_eq!(cut("abcd", 4), ["abcd"]);
+        assert_eq!(cut("abcde", 4), ["abcd", "e"]);
         assert_eq!(cut("ab  cdefg", 4), ["ab  ", "cdef", "g"]);
+        assert_eq!(cut("  a  b", 3), ["  a", "  b"]);
         assert_eq!(cut("日本語", 3), ["日", "本", "語"]);
+        assert_eq!(cut("日本語", 4), ["日本", "語"]);
     }
 
     #[test]

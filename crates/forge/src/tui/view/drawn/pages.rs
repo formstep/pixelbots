@@ -8,6 +8,7 @@ use crate::tui::first_launch::tests as launch;
 use crate::tui::new_factory::tests as new_factory;
 use crate::tui::new_factory::{Field, Made};
 use crate::tui::settings::lines::tests::on_factory;
+use ratatui::buffer::Cell;
 use ratatui::style::Color;
 use std::fmt::Write as _;
 use std::path::Path;
@@ -226,6 +227,105 @@ fn write_every_screen() {
                 crate::tui::view::solid(&mut drawn);
                 let file = format!("{name}-{width}x{height}{colors}.html");
                 std::fs::write(Path::new(&folder).join(file), page(&drawn)).expect("written");
+            }
+        }
+    }
+}
+
+/// A window dragged down to a few cells, or to none, is still a window:
+/// every screen is drawn in it and takes the keys and the wheel there,
+/// though it has room for next to nothing.
+#[test]
+fn every_screen_is_drawn_and_takes_keys_in_a_window_of_a_few_cells() {
+    let keys = [
+        KeyCode::Up,
+        KeyCode::Down,
+        KeyCode::PageUp,
+        KeyCode::PageDown,
+        KeyCode::Tab,
+        KeyCode::Esc,
+    ];
+    for (_, mut app) in screens() {
+        for (width, height) in [(0, 0), (1, 1), (5, 2), (19, 4), (39, 9), (2, 14), (44, 3)] {
+            app.update(Msg::Resized { width, height });
+            buffer(&app, &Theme::color(), width, height);
+            for code in keys {
+                press(&mut app, code);
+                let at = ratatui::layout::Position::new(width / 2, height / 2);
+                app.wheel(crate::tui::wheel::Turn { at, notches: 1 });
+                buffer(&app, &Theme::color(), width, height);
+            }
+        }
+    }
+}
+
+/// What a bot, a command or a file can put in a message, at its worst:
+/// escapes and control characters, marks that never close, one letter under
+/// thousands of accents, words and tables wider than any window.
+fn odd_texts() -> Vec<String> {
+    vec![
+        "\u{1b}[31mred\u{1b}[0m \u{1b}]0;title\u{7} \u{9b}31m a\0b\u{7f}c\u{85}d".into(),
+        "a\tb\r\nc\rd\n\te\n```\n\tcode\ttab\n```".into(),
+        format!("a{} {}", "\u{301}".repeat(3000), "e\u{301}".repeat(200)),
+        format!(
+            "{} {}",
+            "👩\u{200d}👩\u{200d}👧".repeat(40),
+            "🇳🇴".repeat(99)
+        ),
+        format!("{} {}", "W".repeat(3000), "日本語".repeat(300)),
+        format!("\u{202e}abc\u{202c} {} x", "\u{200b}\u{feff}".repeat(300)),
+        format!("- {}\n  - {}", "語".repeat(200), "語".repeat(200)),
+        "```rust\nfn main() {".into(),
+        (0..100).fold(String::new(), |all, n| all + &"  ".repeat(n) + "- item\n"),
+        (1..80).fold(String::new(), |all, n| all + &">".repeat(n) + "x\n"),
+        format!("{0}|\n{1}|\n{0}|", "|cell".repeat(60), "|---".repeat(60)),
+        format!(
+            "|a|b|\n|-|-|\n|{}|{}|\n|1|\n||||",
+            "語".repeat(90),
+            "W".repeat(300)
+        ),
+        format!("{} {}", "#1 ".repeat(500), "@you ".repeat(500)),
+        format!("{}{}", "*".repeat(1001), "_a_ ".repeat(300)),
+        format!(
+            "{}text{} {}",
+            "[".repeat(300),
+            "](x)".repeat(300),
+            "`".repeat(601)
+        ),
+        format!(
+            "# {}\n\n{}x{}",
+            "W".repeat(400),
+            "\n".repeat(300),
+            " ".repeat(2000)
+        ),
+        "$ cmd\n[exit code 1]".into(),
+        String::new(),
+    ]
+}
+
+/// Whoever's message it is and however small the window, the chat draws
+/// it and scrolls through it: nothing a bot can write ends the TUI.
+#[test]
+fn odd_text_in_any_message_is_drawn_and_scrolled_at_any_size() {
+    let kinds = [
+        ("developer", "bot"),
+        ("you", "you"),
+        ("you", "shell"),
+        ("forge", "forge"),
+    ];
+    for text in odd_texts() {
+        for (author, kind) in kinds {
+            let mut app = detailed(app());
+            app.update(posted(1, &message(1, "all", author, kind, &text)));
+            app.update(Msg::Delta(crate::replies::tests::piece("run-9", 0, &text)));
+            for (width, height) in [(1, 1), (11, 5), (40, 12), (80, 24)] {
+                app.update(Msg::Resized { width, height });
+                for code in [KeyCode::PageUp, KeyCode::PageUp, KeyCode::End] {
+                    let drawn = buffer(&app, &Theme::color(), width, height);
+                    let shown: String = drawn.content().iter().map(Cell::symbol).collect();
+                    assert!(!shown.contains("[31m"), "an escape's rest shows: {text:?}");
+                    press(&mut app, code);
+                }
             }
         }
     }
