@@ -112,8 +112,9 @@ Space is counted in cells across and rows down.
 - **Lines are solid.** A line down the side of something is a background, never a character: a
   terminal that spaces its rows shows a column of `│` or `▌` as dashes. `Theme::solid` draws a bar so.
   Without color the characters are all there is, and they stay.
-- **The board's columns** have 1 blank cell between them, the lit card ends before it, and a card's
-  text ends 1 cell inside the lit one. An empty column is its name and `0`. The rows under the columns
+- **The board's columns** share every cell of the width, the first ones taking what an even split
+  leaves over. A card's text ends 1 cell before its column does: inside its own lit card, and clear
+  of one lit in the next column. An empty column is its name and `0`. The rows under the columns
   and on an open card name only what the card has: no priority while it's normal, no missing
   description.
 - **Waiting's list** is as wide as the card under it. The first item of a kind names it for those

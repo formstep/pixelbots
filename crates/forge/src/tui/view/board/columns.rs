@@ -26,22 +26,22 @@ use std::ops::Range;
 const ALL_FIVE: u16 = 120;
 /// The most rows of a title where there's room.
 const TITLE: usize = 2;
-/// The blank columns right of a column's text: one inside the lit card, and
-/// one between it and the next column.
-const ASIDE: u16 = 2;
+/// The blank column right of a column's text: its words end a cell inside
+/// its own lit card and a cell before the next column's.
+const ASIDE: u16 = 1;
 
 /// The columns side by side, the current card highlighted: all five where
 /// there's room, else the current one with its neighbors. `pad` blank rows
-/// go between a column's parts.
+/// go between a column's parts. The cells an even split leaves over go to
+/// the first columns, one each, so none is lost at the right edge.
 pub(super) fn columns(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect, pad: u16) {
     let (first, count) = shown_columns(app.board.column, area.width);
-    let width = area.width / count;
+    let (even, spare) = (area.width / count, area.width % count);
+    let mut x = area.x;
     for (i, col) in (0..count).zip(&COLUMNS[usize::from(first)..]) {
-        let rect = Rect {
-            x: area.x + i * width,
-            width,
-            ..area
-        };
+        let width = even + u16::from(i < spare);
+        let rect = Rect { x, width, ..area };
+        x += width;
         let at = usize::from(first + i);
         let place = Place {
             here: at == app.board.column,
@@ -92,10 +92,9 @@ impl Place {
         usize::from(self.width.saturating_sub(MARGIN + ASIDE))
     }
 
-    /// `row` lit as the chosen one, across the column but for the blank one
-    /// before the next.
+    /// `row` lit as the chosen one, across the column.
     fn lit(&self, row: Row, t: &Theme) -> Row {
-        row.fill(0, self.width.saturating_sub(1), t.picked)
+        row.fill(0, self.width, t.picked)
     }
 }
 

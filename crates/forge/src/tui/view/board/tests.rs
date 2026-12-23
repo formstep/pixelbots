@@ -52,7 +52,7 @@ fn the_other_projects_boards_are_named_around_the_one_shown() {
 fn the_board_shows_five_columns_with_each_cards_title_and_state() {
     let mut app = on_board();
     app.switch_details();
-    let shown = screen(&app, 174, 40);
+    let shown = screen(&app, 164, 40);
     let heads = line_with(&shown, "backlog 2");
     let at: Vec<usize> = [
         "backlog 2",
@@ -88,7 +88,7 @@ fn the_board_shows_five_columns_with_each_cards_title_and_state() {
             bot.status = BotStatus::Waiting;
         }
     }
-    let shown = screen(&app, 174, 40);
+    let shown = screen(&app, 164, 40);
     assert!(shown.contains(" ✢  developer · ● run #152"), "{shown}");
     // The card's own words say it asks; the spark never has a badge for it.
     let mut asking = cards();
@@ -98,22 +98,22 @@ fn the_board_shows_five_columns_with_each_cards_title_and_state() {
         }
     }
     app.update(Msg::Board(BoardMsg::Loaded(asking)));
-    let shown = screen(&app, 174, 40);
+    let shown = screen(&app, 164, 40);
     assert!(
         shown.contains(" ✢  ◆ run #152 asks you"),
         "one ◆, not two: {shown}"
     );
     app.update(Msg::Board(BoardMsg::Loaded(cards())));
-    let shown = screen(&app, 174, 40);
+    let shown = screen(&app, 164, 40);
     assert!(shown.contains(" ✢  developer · waits for #61"), "{shown}");
     assert!(
         shown.contains("\n   #64 Rotate JWT signing keys\n\n"),
         "the selected card under the columns, with nothing of what it lacks: {shown}"
     );
 
-    // The selection's background reaches across its column, but for a blank
-    // cell before the next.
-    let painted = buffer(&app, &Theme::color(), 174, 40);
+    // The selection's background reaches across its column, a cell wider
+    // than a fifth of 164: the first columns share the four left over.
+    let painted = buffer(&app, &Theme::color(), 164, 40);
     let y = shown.lines().position(|l| l.contains("› #64")).unwrap();
     let row = |x: u16| painted[(x, u16::try_from(y).unwrap())].bg;
     let selected = Theme::color().picked.bg.unwrap();
@@ -123,7 +123,7 @@ fn the_board_shows_five_columns_with_each_cards_title_and_state() {
     );
 
     app.board.column = 2;
-    let shown = screen(&app, 174, 40);
+    let shown = screen(&app, 164, 40);
     let title = line_with(&shown, "› #61 Export endpoint GET");
     let next = shown.lines().skip_while(|l| *l != title).nth(1).unwrap();
     assert!(
@@ -147,7 +147,7 @@ fn the_board_shows_five_columns_with_each_cards_title_and_state() {
 #[test]
 fn with_details_off_a_card_says_its_state_in_words_without_run_numbers() {
     let mut app = on_board();
-    let folded = screen(&app, 174, 40);
+    let folded = screen(&app, 164, 40);
     assert!(
         folded.contains("·✢· developer · ● working"),
         "lit on the card it's at work on: {folded}"
@@ -161,14 +161,14 @@ fn with_details_off_a_card_says_its_state_in_words_without_run_numbers() {
         }
     }
     app.update(Msg::Board(BoardMsg::Loaded(asking)));
-    let folded = screen(&app, 174, 40);
+    let folded = screen(&app, 164, 40);
     assert!(
         folded.contains("·✢· developer · ◆ asks you"),
         "what you're asked never folds; the name fits beside it: {folded}"
     );
     app.update(Msg::Board(BoardMsg::Loaded(cards())));
     app.board.column = 2;
-    let folded = screen(&app, 174, 40);
+    let folded = screen(&app, 164, 40);
     assert!(
         folded.contains("run         ● working · developer"),
         "the strip under the board in words: {folded}"
