@@ -36,7 +36,9 @@ each time.
   the review and cleanup of the whole codebase, which went into `main` on 2026-12-23 by Onur's yes
   ("Needs you" in PROGRESS.md has its open questions). What watching the bots found went in the same
   day by another (725a6083, then 53645172 with cards #88 and #91), two changes to the code that
-  limits bots with it (1bf6c851, d200058e). `draft/m7` will conflict with it.
+  limits bots with it (1bf6c851, d200058e). `draft/m7` will conflict with it. Since 4db8966e, which
+  `main` has on Onur's Mac, it holds Forge Reader (ADR 37) and fixes to unlinking a project, both
+  waiting for Onur's yes; most of it is code that limits bots.
 - `feat/forge-folder`: this factory's folder is `forge/`, no longer `forge-dev/` (ADR 36; its id
   stays). In `main` since 2026-12-23, and the dogfood follows it.
 - `cleanup/*`: the branches that work was done on, all in `main`; their worktrees are gone.

@@ -96,6 +96,9 @@ Closed by the thermo-nuclear review of 80603a1..244afff and its re-read; what it
   (`scenarios/mcp_trust.rs`, `scenarios/mcp_calls.rs`)
 - [x] `forge browser`: a headless Chrome per run behind the gate's proxies; a page outside this
   Mac taints its run (ADR 7; `browser/tests.rs`, `scenarios/browser.rs`)
+- [x] Forge Reader: sites that need a sign-in, read by Forge's own Chrome extension in a profile you
+  set up, `forge browser read` for bots and `forge reader` for you (ADR 37; `reader/tests.rs`,
+  `scenarios/reader.rs`, `scripts/try_reader.py`). Its first read of a real site is still to come.
 - [x] Secrets for bots' commands (ADR 8): granted to command rules, never to the bot; the
   Secrets page (2d3ac17, 7e1eb8d, `scenarios/secrets.rs`)
 - [x] Usable when: qa screenshots a page at two widths with `forge browser` and reads them,
