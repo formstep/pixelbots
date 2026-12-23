@@ -68,11 +68,6 @@ const HIDDEN: &[(&str, Details, &str)] = &[
         "the rest of the settings stay out of view while the width is changed; ⏎ or esc \
          gives ↑/↓ back",
     ),
-    (
-        "waiting, 30 asks",
-        Details::Both,
-        "under 30 rows Waiting drops its heading: the count, and that it's oldest first",
-    ),
 ];
 
 /// What a screen says when it holds more than it shows, besides a count

@@ -26,7 +26,7 @@ use std::ops::Range;
 const PAD: u16 = 2;
 /// The widest a card gets, so it reads in one sweep on a wide terminal: a
 /// message's widest line and the marks' columns before it.
-const WIDEST: u16 = 102;
+pub(super) const WIDEST: u16 = 102;
 /// The column of an answer's key, and the gap before what it does.
 const KEY: usize = 3;
 /// Before an answer's key: the mark of the one you've picked, or the room

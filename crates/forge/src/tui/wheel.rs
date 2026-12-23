@@ -71,7 +71,9 @@ impl App {
             Screen::Runs => return self.wheel_runs(by, pane),
             Screen::Files if pane == Some(Pane::Text) => self.read_on(by * NOTCH),
             Screen::Files => return self.step_file(by),
-            Screen::Waiting => return self.pick(by),
+            Screen::Waiting if pane == Some(Pane::List) => return self.pick(by),
+            // The item in full, which its keys act on, stays.
+            Screen::Waiting => {}
             Screen::Memory => self.pick_memory(by),
             Screen::Settings => self.wheel_settings(by),
         }
@@ -241,7 +243,9 @@ mod tests {
         crate::tui::keys::asks::tests::settle(&mut app);
         let first = app.live_card().expect("an ask");
         let mut app = sized(app, 120, 40);
-        turn(&mut app, (60, 10), 1);
+        turn(&mut app, (60, 20), 1);
+        assert_eq!(app.live_card(), Some(first), "over its card it's left");
+        turn(&mut app, (60, 5), 1);
         assert_ne!(
             app.waiting_selected(),
             Some(crate::tui::waiting::Item::Ask(first))

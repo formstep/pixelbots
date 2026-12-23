@@ -7,7 +7,7 @@
 
 mod mentioned;
 
-use super::ask::{Room, card};
+use super::ask::{Room, WIDEST, card};
 use super::chat::panes;
 use super::links::note_links;
 use super::rows::{Row, paint, paint_targets};
@@ -25,6 +25,7 @@ use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::Span;
+use std::ops::Range;
 
 /// Blank columns before the page's text, an ask's too, and after it: the
 /// selected item is lit and an ask's card starts at the first of them.
@@ -33,19 +34,25 @@ const PAD: u16 = 2;
 const MARK: usize = 2;
 /// The column of an item's kind: the longest and the space after it.
 const KIND: usize = 13;
+/// The fewest rows of a cut list that spare one to count the rest.
+const COUNTED: usize = 3;
 
 pub(super) fn waiting(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     let [side, rule, main] = panes(app, area);
     if side.width > 0 {
         sidebar(frame, app, t, [side, rule]);
     }
+    // The list is as wide as the card under it.
     let inner = inside(main);
+    let inner = Rect {
+        width: inner.width.min(WIDEST),
+        ..inner
+    };
     let room = if main.height >= super::ROOMY {
         Room::Roomy
     } else {
         Room::Tight
     };
-    app.spots.pane(main, Pane::List);
     let items = app.waiting_items();
     let mut rows = vec![Row::blank(); usize::from(room == Room::Roomy)];
     if items.is_empty() {
@@ -58,21 +65,7 @@ pub(super) fn waiting(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
         paint(frame, inner, &rows);
         return;
     }
-    let title = Row::new(
-        PAD,
-        vec![
-            Span::styled("Waiting for you", t.strong),
-            Span::styled(
-                format!(" · {} · oldest first in each group", items.len()),
-                t.muted,
-            ),
-        ],
-    );
     let selected = app.waiting_selected();
-    let list: Vec<Row> = items
-        .iter()
-        .map(|(group, item)| line(app, t, *group, *item, selected == Some(*item), inner.width))
-        .collect();
     let at = items
         .iter()
         .position(|(_, i)| Some(*i) == selected)
@@ -85,12 +78,35 @@ pub(super) fn waiting(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     // only if everything else fits.
     let height = usize::from(inner.height);
     let left = height.saturating_sub(rows.len() + 1 + full.len()).max(1);
-    let shown = list.len().min(left);
-    let from = app.spots.top(List::Waiting, at..at + 1, list.len(), shown);
-    if rows.len() + 2 + list.len() + 1 + full.len() <= height {
-        rows.extend([title, Row::blank()]);
+    let counted = items.len() > left && left >= COUNTED;
+    let shown = items.len().min(left - usize::from(counted));
+    let from = app.spots.top(List::Waiting, at..at + 1, items.len(), shown);
+    if rows.len() + 2 + items.len() + 1 + full.len() <= height {
+        // How many there are, the header says.
+        rows.extend([Row::text(PAD, "Waiting for you", t.strong), Row::blank()]);
     }
-    rows.extend(list.into_iter().skip(from).take(shown));
+    let top = rows.len();
+    let mut above = None;
+    for (group, item) in &items[from..from + shown] {
+        // The first of a kind names it for those below.
+        let kind = if above == Some(group) {
+            ""
+        } else {
+            group.name()
+        };
+        above = Some(group);
+        let picked = selected == Some(*item);
+        rows.push(line(app, t, kind, *item, picked, inner.width));
+    }
+    if counted {
+        rows.push(rest(&items, from..from + shown, t));
+    }
+    let list = Rect {
+        y: inner.y + u16::try_from(top).unwrap_or(u16::MAX),
+        height: u16::try_from(rows.len() - top).unwrap_or(u16::MAX),
+        ..inner
+    };
+    app.spots.pane(list.intersection(inner), Pane::List);
     rows.push(Row::blank());
     rows.extend(full);
     rows.truncate(height);
@@ -106,9 +122,23 @@ fn said(text: &str, style: Style, width: u16) -> Vec<Row> {
         .collect()
 }
 
-/// One item of the list: its kind, what it is, and who, where and when at
-/// the right edge; marked and lit across if it's selected.
-fn line(app: &App, t: &Theme, group: Group, item: Item, picked: bool, width: u16) -> Row {
+/// How many items are above and below the ones `shown`; a click goes on to
+/// the next one down, or up from the end.
+fn rest(items: &[(Group, Item)], shown: Range<usize>, t: &Theme) -> Row {
+    let counts = [("↑", shown.start), ("↓", items.len() - shown.end)];
+    let counts = counts.into_iter().filter(|(_, n)| *n > 0);
+    let counts: Vec<String> = counts.map(|(way, n)| format!("{way} {n} more")).collect();
+    let indent = PAD + u16::try_from(MARK).unwrap_or(0);
+    let next = items
+        .get(shown.end)
+        .unwrap_or(&items[shown.start.saturating_sub(1)]);
+    Row::text(indent, counts.join(" · "), t.muted).on(Listed::Item(next.1))
+}
+
+/// One item of the list: its `kind`, unless the one above says it, what it
+/// is, and who, where and when at the right edge; marked and lit across if
+/// it's selected.
+fn line(app: &App, t: &Theme, kind: &str, item: Item, picked: bool, width: u16) -> Row {
     let (what, source) = match item {
         Item::Ask(id) => app.asks.get(id).map_or_else(
             || (String::new(), Vec::new()),
@@ -143,7 +173,7 @@ fn line(app: &App, t: &Theme, group: Group, item: Item, picked: bool, width: u16
     let source = tail_cut(&kept(n.min(source.len())), room / 3);
     let what = tail_cut(&what, room.saturating_sub(wide(&source) + 2));
     let gap = room.saturating_sub(wide(&what) + wide(&source));
-    let (mark, kind, text) = if picked {
+    let (mark, named, text) = if picked {
         ("› ", t.accent, t.strong)
     } else {
         ("  ", t.muted, t.text)
@@ -152,7 +182,7 @@ fn line(app: &App, t: &Theme, group: Group, item: Item, picked: bool, width: u16
         PAD,
         vec![
             Span::styled(mark, t.accent),
-            Span::styled(cell(group.name(), KIND), kind),
+            Span::styled(cell(kind, KIND), named),
             Span::styled(what, text),
             Span::raw(" ".repeat(gap)),
             Span::styled(source, t.muted),
@@ -284,7 +314,7 @@ mod tests {
             let shown = screen(&app, width, height);
             // Short of lines, the title goes before the ask's answers.
             assert_eq!(
-                shown.contains("Waiting for you · 3"),
+                shown.contains("Waiting for you"),
                 height >= 24,
                 "{width}×{height}:\n{shown}"
             );
@@ -316,12 +346,37 @@ mod tests {
             crate::tui::keys::tests::press(&mut app, ratatui::crossterm::event::KeyCode::Down);
         }
         let shown = screen(&app, 60, 20);
-        assert!(
-            shown.contains("› permission   run `cargo test 6`"),
-            "{shown}"
-        );
+        let picked = shown.lines().find(|row| row.contains('›'));
+        let picked = picked.unwrap_or_else(|| panic!("none picked:\n{shown}"));
+        assert!(picked.contains("run `cargo test 6`"), "{shown}");
         assert!(shown.contains("$ cargo test 6"), "its card:\n{shown}");
         assert!(shown.contains("n  deny"), "its answers:\n{shown}");
+    }
+
+    /// The first of a kind names it, a list too long for its place counts
+    /// the rest, and a click on the count goes on to them.
+    #[test]
+    fn a_long_list_names_each_kind_once_and_counts_what_it_leaves_out() {
+        use crate::tui::mouse::tests::click_on;
+        let mut asks: Vec<ApprovalInfo> = (1..=20)
+            .map(|id| ask(id, "all", &format!("cargo test {id}"), &["cargo test …"]))
+            .collect();
+        asks.push(request(21));
+        let mut app = waiting(asks, &[5]);
+        app.update(Msg::Resized {
+            width: 80,
+            height: 24,
+        });
+        for above in [false, true, true] {
+            let shown = screen(&app, 80, 24);
+            assert_eq!(shown.matches("permission").count(), 1, "{shown}");
+            let count = shown.lines().find(|row| row.contains(" more"));
+            let count = count.unwrap_or_else(|| panic!("no count:\n{shown}"));
+            assert_eq!(count.contains('↑'), above, "{count}");
+            let before = app.waiting_selected();
+            click_on(&mut app, " more");
+            assert_ne!(app.waiting_selected(), before, "{count}");
+        }
     }
 
     #[test]

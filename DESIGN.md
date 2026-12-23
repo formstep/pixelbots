@@ -116,6 +116,8 @@ Space is counted in cells across and rows down.
   text ends 1 cell inside the lit one. An empty column is its name and `0`. The rows under the columns
   and on an open card name only what the card has: no priority while it's normal, no missing
   description.
+- **Waiting's list** is as wide as the card under it. The first item of a kind names it for those
+  below, and a list too long for its place counts the rest in its last row, as a form's does.
 - **Files** names only the groups that hold something. A file's head is its title and one muted line of
   facts (`spec · by Onur · dec 6`), so a small window keeps its rows for what you read.
 - **Two panes side by side:** the sidebar, or a list with what's selected in it beside it. Space is

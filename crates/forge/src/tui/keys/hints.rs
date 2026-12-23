@@ -527,7 +527,10 @@ fn runs(app: &App) -> Vec<Hint> {
 /// Waiting: how to move, the selected item's answers (an ask's from its
 /// card; an interrupted run's resume and discard), then how to leave.
 fn waiting(app: &App) -> Vec<Hint> {
-    let mut keys = fixed(&[("↑/↓", "item")]);
+    let mut keys = Vec::new();
+    if app.waiting() > 0 {
+        keys.extend(fixed(&[("↑/↓", "item")]));
+    }
     match (app.waiting_selected(), app.card()) {
         (Some(Item::Run(_)), _) => keys.extend(fixed(&[("r", "resume"), ("d", "discard")])),
         (Some(Item::Starting(_)), _) => keys.extend(fixed(&[("^c", "stop it")])),
