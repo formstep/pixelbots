@@ -128,7 +128,7 @@ pub(super) fn screens() -> Vec<(&'static str, App)> {
          register ~/factories/shop` in a terminal; for a new one, name another folder."
             .into(),
     )));
-    vec![
+    let mut screens = vec![
         ("chat", talked()),
         ("chat-details", detailed(talked())),
         ("chat-empty", empty),
@@ -171,7 +171,9 @@ pub(super) fn screens() -> Vec<(&'static str, App)> {
         ("first-launch", picked),
         ("first-launch-answer", answer),
         ("first-launch-bots", launch::picking()),
-    ]
+    ];
+    screens.extend(asks::asked());
+    screens
 }
 
 /// A color as CSS, or `or` where the terminal's own shows.

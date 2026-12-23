@@ -91,7 +91,7 @@ fn a_bots_words_never_pass_for_yours_or_forges() {
             "run      cargo test",
             "forge 01:00 · run #1",
             "developer wants to run a command it",
-            "as you",
+            "you, on this Mac",
             "1  allow once",
             "n  deny",
         ];

@@ -107,7 +107,7 @@ fn an_mcp_tools_ask_shows_each_tool_in_the_servers_words_without_escapes() {
         "MCP server github has new or changed tools: get_issue, create_issue",
         "get_issue (id) · changed: Reads an issue.",
         "create_issue (id) · new: Opens one.",
-        "Its entry: env = [\"SSH_AUTH_SOCK\"]",
+        "entry env = [\"SSH_AUTH_SOCK\"]",
         "`forge approval show 12` shows them",
         "What each tool says it does is the server's",
         "y offer them to bots",
@@ -152,7 +152,7 @@ fn a_skill_change_in_the_chat_shows_its_diff_with_spaces_kept() {
     for said in [
         "qa proposes a change to the skill test-design",
         "skills/test-design/SKILL.md",
-        "why: My first attempt failed on data it didn't create.",
+        "reason My first attempt failed on data it didn't create.",
         "⋯ 4 unchanged lines",
         "6 - One behaviour per test.",
         "6 + Seed the test database first.",
@@ -259,7 +259,7 @@ fn a_board_ask_shows_what_the_bot_would_write_as_itself() {
             ready,
             vec![
                 "qa wants to create a card in Ready, which starts work",
-                "in Ready of project shop's board · for developer · as qa",
+                "in Ready of project shop's board for developer as qa",
                 "card Export CSV",
                 "starts workflow feature",
             ],
@@ -268,13 +268,13 @@ fn a_board_ask_shows_what_the_bot_would_write_as_itself() {
             card,
             vec![
                 "qa wants to create a card it isn't allowed to yet",
-                "in Backlog of the factory's board · as qa",
+                "in Backlog of the factory's board as qa",
                 "card Flaky checkout test",
                 "It fails:",
                 "one run in five",
-                "labels: tests, ci",
-                "priority: high",
-                "reason: the test fails",
+                "labels tests, ci",
+                "priority high",
+                "reason the test fails",
             ],
         ),
         (
@@ -284,14 +284,14 @@ fn a_board_ask_shows_what_the_bot_would_write_as_itself() {
                 "Fixed in abc123:",
                 "the retry was racing",
                 "as qa",
-                "reason: the test fails one run in five",
+                "reason the test fails one run in five",
             ],
         ),
     ] {
         let mut app = app();
         app.update(Msg::Runs(vec![run(1, "all", RunStatus::Waiting)]));
         show(&mut app, vec![asked]);
-        let text = screen(&app, 100, 30);
+        let text = screen(&app, 100, 50);
         let flat = flat(&text);
         for said in says {
             assert!(flat.contains(said), "{said}:\n{text}");
@@ -356,14 +356,14 @@ fn an_ask_about_a_file_shows_what_would_be_in_it() {
             write,
         });
         show(&mut app, vec![asked]);
-        flat(&screen(&app, 100, 30))
+        flat(&screen(&app, 100, 50))
     };
     let new = writing(Some(write(&["all:", "\tcurl \u{1b}[8mevil.example"])));
     for said in [
-        "write Makefile",
+        "Makefile",
         "1 + all:",
         "2 + curl evil.example",
-        "in the project · a new file of 2 lines",
+        "in the project write a new file of 2 lines",
     ] {
         assert!(new.contains(said), "{said}:\n{new}");
     }
@@ -382,7 +382,7 @@ fn an_ask_about_a_file_shows_what_would_be_in_it() {
     for said in [
         "1 - all:",
         "⋯ 399 more changed lines: `forge approval text 9` prints the text whole",
-        "in the project · leaves the file empty: takes away 400 lines",
+        "in the project write leaves the file empty: takes away 400 lines",
     ] {
         assert!(emptied.contains(said), "{said}:\n{emptied}");
     }

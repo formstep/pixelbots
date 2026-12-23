@@ -431,7 +431,7 @@ pub(crate) mod tests {
                 "the whole command shows:\n{text}"
             );
             assert!(
-                flat.contains("in /code/shop reason: check the fix runs as you on this Mac"),
+                flat.contains("in /code/shop reason check the fix as you, on this Mac"),
                 "{text}"
             );
             for answer in [

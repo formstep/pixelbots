@@ -29,6 +29,7 @@ use ratatui::buffer::Buffer;
 use ratatui::crossterm::event::KeyCode;
 use ratatui::style::Modifier;
 
+mod asks;
 mod automations;
 mod boxes;
 mod mentions;
@@ -194,10 +195,8 @@ fn assert_holds(rows: &[String], sketch: &str, what: &str) {
     );
 }
 
-/// 108×50, details on, `NO_COLOR`: from the bot's message to the composer.
-const PLAIN: &str = r#"│   ✢ developer 01:00 · run #1
-│   │ I found the cause. Checks:
-│   │ • `cargo test` fails in `checkout::retry` one run in five, because the
+/// 108×50, details on, `NO_COLOR`: from the bot's words to the composer.
+const PLAIN: &str = r#"│   │ • `cargo test` fails in `checkout::retry` one run in five, because the
 │   │   retry races the timer and the test reads the clock twice
 │   │ • see #61 and #61
 │   │
@@ -218,11 +217,14 @@ const PLAIN: &str = r#"│   ✢ developer 01:00 · run #1
 │
 │     ◆ developer wants to run a command it isn't allowed yet
 │
+│   │
 │   │ $ cargo test --workspace --locked
-│   │ in /code/shop
-│   │ reason: check the fix
+│   │
+│   │ in       /code/shop
+│   │ reason   check the fix
+│   │
 │
-│     runs as you on this Mac
+│     as       you, on this Mac
 │
 │       1  allow once
 │       2  allow for this run · recommended
@@ -250,15 +252,18 @@ const COLOR_ASK: &str = r"│     forge 01:00 · run #1 ended
 │
 │     ◆ developer wants to run a command it isn't allowed yet
 │
-│     $ cargo test --workspace --locked
-│     in /code/shop
-│     reason: check the fix
 │
-│     runs as you on this Mac
+│     $ cargo test --workspace --locked
+│
+│     in       /code/shop
+│     reason   check the fix
+│
+│
+│     as       you, on this Mac
 │
 │       1  allow once";
 
-/// Details off, the same size: a short chat's five spare rows stand above
+/// Details off, the same size: a short chat's two spare rows stand above
 /// the ask's blank row and the top of its panel.
 const FOLDED: &str = r"│   ▌ you 01:00
 │   ▌ Fix the flaky checkout test, see #61
@@ -273,9 +278,6 @@ const FOLD: &str = r"│   │ │ }
 │
 │
 │
-│
-│
-│
 │     ◆ developer wants to run a command it isn't allowed yet";
 
 const SMALL: &str = r"│     forge 01:00 · run #1 ended
@@ -283,9 +285,9 @@ const SMALL: &str = r"│     forge 01:00 · run #1 ended
 │     ◆ developer wants to run a command it isn't
 │       allowed yet
 │     $ cargo test --workspace --locked
-│     in /code/shop
-│     reason: check the fix
-│     runs as you on this Mac
+│     in       /code/shop
+│     reason   check the fix
+│     as you, on this Mac
 │       1  allow once
 │       2  allow for this run · recommended
 │       3  always allow `cargo test …` for
@@ -315,7 +317,8 @@ const SMALL_FOLDED: &str = r"│   ▌ Fix the flaky checkout test, see #61
 
 const FILE: &str = r"│     ◆ developer wants to write a file it isn't allowed to yet
 │
-│   │ write src/checkout/retry.rs
+│   │
+│   │ src/checkout/retry.rs
 │   │
 │   │   12   fn retry() {
 │   │   13 -     sleep(1);
@@ -324,9 +327,12 @@ const FILE: &str = r"│     ◆ developer wants to write a file it isn't allowe
 │   │      ⋯ 40 unchanged lines
 │   │   55 +     // the timer fires once
 │   │
-│   │ reason: the test reads the clock twice
+│   │ reason   the test reads the clock twice
+│   │
 │
-│     in the project · changes the file: takes away 1 line, adds 2 · as you
+│     in       the project
+│     write    changes the file: takes away 1 line, adds 2
+│     as       you
 │
 │       1  allow once
 │       2  allow for this run · recommended
@@ -339,15 +345,15 @@ const FILE: &str = r"│     ◆ developer wants to write a file it isn't allowe
 const SMALL_FILE: &str = r"│
 │     ◆ developer wants to write a file it isn't
 │       allowed to yet
-│     write src/checkout/retry.rs
+│     src/checkout/retry.rs
 │       12   fn retry() {
 │       13 -     sleep(1);
 │       13 +     clock.advance(RETRY);
 │       14   }
 │     ⋯ 3 more lines of this request: `forge
 │     approval show 8` shows them
-│     in the project · changes the file: takes
-│     away 1 line, adds 2 · as you
+│     in the project · write changes the file:
+│     takes away 1 line, adds 2 · as you
 │       1  allow once
 │       2  allow for this run · recommended
 │       3  always allow `files.write` for

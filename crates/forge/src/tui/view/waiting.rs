@@ -487,7 +487,7 @@ mod tests {
             "› proposal",
             "lead proposes the brief csv-export",
             "knowledge/briefs/csv-export.md · from a run that read content from outside",
-            "why: you asked for CSV export",
+            "reason you asked for CSV export",
             "1 + # CSV export",
             "A file has its name now: accepting is refused",
             "Accepting makes the file in the factory's knowledge, uncommitted",

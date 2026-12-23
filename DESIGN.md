@@ -124,9 +124,13 @@ Space is counted in cells across and rows down.
   into them, so the messages never move.
 - **A card** starts in the marks' columns, with 2 cells inside each side, and is at most 102 cells
   wide. Its parts are the head, the box, the facts and the answers. An answer's key has a column of
-  3 cells, and what the answer does wraps beside it, not under the key.
-- **Blank rows around a screen's parts,** and between a card's, appear from 30 rows up. Below that,
-  words come before space. The composer has a second blank row above it, the board's detail one on
+  3 cells, and what the answer does wraps beside it, not under the key. A name (`in`, `reason`, a
+  fact's `as`) has a column of 9 cells, as a tool call's verb has, and its words wrap beside it. In
+  a card with less than 24 cells left for them, a name is followed by its words.
+- **Blank rows around a screen's parts,** and between a card's, appear from 30 rows up. A card's box
+  then has one inside its top and its bottom, and one between what it holds of different kinds: the
+  command or file, a file's change, the named rows. Below that, words come before space, and a
+  card's facts follow one another in a line (`in the project · as you`). The composer has a second blank row above it, the board's detail one on
   each side of its rule, and the tabs on Runs one under them.
 - **The terminal's size decides:** from 60×20 up, every screen at 80×24. The sidebar is 30 cells in
   a terminal of 110 or more, 26 from 80, narrower from 64, hidden below.
@@ -136,7 +140,9 @@ Space is counted in cells across and rows down.
 Two steps, by background only: a panel on the canvas, and inside a panel a box back on the canvas's
 color. What's picked is lit one step lighter than a panel, on a panel or not. The box holds words
 that aren't Forge's: the exact command, the folder, a bot's reason. The box starts 1 cell inside the
-panel, and its text is on the card's text edge. What Forge says about the box stands outside it.
+panel, and its text is on the card's text edge. What Forge says about the box stands outside it,
+but for the muted names of its rows: words that go on to another row stay beside the names'
+column, so nothing a bot wrote starts a row where a name does.
 
 ## Components
 
@@ -158,8 +164,10 @@ panel, and its text is on the card's text edge. What Forge says about the box st
   background. One blank row always stands over it and no rule. It grows with what you write, up to
   a third of the pane, then shows the rows around the cursor. Without color a rule stands on that
   row and your bar beside your text, as your messages have.
-- **Ask card:** the head, in bold after `◆`, the sign of what waits; the box with the exact command
-  and folder; the facts (`runs as you on this Mac`); the answers, each by its key, `e` too. `↑/↓`
+- **Ask card:** the head, in bold after `◆`, the sign of what waits, and a warning under it if
+  there's one; the box with the exact command alone, then `in` its folder and the bot's `reason`;
+  the facts, each a muted name and its words (`as  you, on this Mac`); the answers, each by its
+  key, `e` too, only the recommended one's key in the accent. `↑/↓`
   pick an answer, marked `›` and lit across the card, and `⏎` gives it. None is picked at first, so
   a `⏎` meant for something else answers nothing.
 - **Mention card:** the head, a muted line that says where its message is and what `o` does, while `o`
