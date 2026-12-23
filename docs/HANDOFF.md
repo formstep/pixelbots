@@ -25,17 +25,17 @@ automations and workflows are files in a Git repository called a *factory*.
 
 ## 2. Pick up here (2026-12-22)
 
-**Branches.** `main` is Forge as Onur accepted it on 2026-12-22 (his yes to `candidate/0.1`): M0 to
-M4, M5 up to the pull request, M6, and what forge-dev's bots built since 2026-12-19; and, since
-2026-12-23, the cleanup. He had it pushed to GitHub on the 22nd, without the cleanup; the other
-branches are only on his Mac. Pushing is his to ask for each time, and every merge into `main` stays
-his.
+**Branches.** `main` is Forge as Onur accepted it on 2026-12-22 (their yes to `candidate/0.1`): M0
+to M4, M5 up to the pull request, M6, and what forge-dev's bots built since 2026-12-19; and, since
+2026-12-23, the cleanup. Onur had it pushed to GitHub on the 22nd, without the cleanup; the other
+branches are only on Onur's Mac. Pushing, and every merge into `main`, stays Onur's to ask for each
+time.
 
 - `draft/m6`: **work goes on here**, in the worktree `.claude/worktrees/m4` (named before the branch
-  moved). It started again from `main` on 2026-12-22, bots' search and edit tools included, and
-  held the review and cleanup of the whole codebase, which went into `main` on 2026-12-23 by his yes
+  moved). It started again from `main` on 2026-12-22, bots' search and edit tools included, and held
+  the review and cleanup of the whole codebase, which went into `main` on 2026-12-23 by Onur's yes
   and isn't pushed ("Needs you" in PROGRESS.md has its open questions). What watching the bots found
-  went in the same day by his yes (725a6083), two changes to the code that limits bots with it
+  went in the same day by another (725a6083), two changes to the code that limits bots with it
   (1bf6c851, d200058e). `draft/m7` will conflict with it.
 - `feat/forge-folder`: this factory's folder is `forge/`, no longer `forge-dev/` (ADR 36; its id
   stays). In `main` since 2026-12-23, and the dogfood follows it.
@@ -50,7 +50,7 @@ his.
 - Set aside: `feat/update-form` (words for `/update` in the TUI, one work-in-progress commit).
 
 **Forge building Forge.** With Onur's OK (no token cap since 2026-12-19), forge-dev's bots run
-in the real Claude Code on cards from forge-dev's board, in a Forge apart from his:
+in the real Claude Code on cards from forge-dev's board, in a Forge apart from Onur's:
 `/Users/onur/git/forge-dogfood`. `source env.sh` there first. `bin/` is its release build,
 `forge/` the clone the bots work in (branch `dogfood-run`: `draft/m6` plus
 its own model line in `forge.toml`), `DOGFOOD-LOG.md` the operator's log, newest last. Tell Onur before
@@ -61,7 +61,7 @@ The loop, per card:
 1. Moving a card to Done starts the next card blocked by it at once, even beside a run working
    in the same checkout. Don't move one while another run works there.
 2. Answer the bots' asks as Onur (`forge approval list`, `forge approval resolve N once`). Not
-   these, which wait for him: anything touching the code that limits bots (§3, "Safety"), and
+   these, which wait for Onur: anything touching the code that limits bots (§3, "Safety"), and
    any command that names `impeccable`.
 3. A card about a screen goes as two: `designer` sketches (it never edits files; it works from
    the impeccable skill and `PRODUCT.md` and `DESIGN.md` at the root), `developer` builds,
@@ -74,15 +74,15 @@ The loop, per card:
 5. Cherry-pick onto `draft/m6` with your own tests or fixes, merge `draft/m6` into
    `dogfood-run`, put a new release build in `bin/`, move the card to Done, log it.
 
-**Is it ready? Yes, for Onur's daily use** (2026-12-22, at 3abee87). His goal was to go on until
+**Is it ready? Yes, for Onur's daily use** (2026-12-22, at 3abee87). Onur's goal was to go on until
 Forge is ready for production and to let a Fable agent decide. The judge set the bar at "0.x, ready
 for Onur's daily use": built from source, forged as the login item, bots in the real Claude Code,
 and the user guide's "Where it stands" saying what that is and isn't for. It said ready once Onur
-had tried the installed Forge on his Mac; the first entry under "Needs you" in PROGRESS.md says
-what he tried and what nobody has seen yet. His installed Forge runs a403bf8a, `main` with the
-cleanup, since 2026-12-23, when he asked for it; never touch it unless he asks.
+had tried the installed Forge on their Mac; the first entry under "Needs you" in PROGRESS.md says
+what they tried and what nobody has seen yet. That installed Forge runs a403bf8a, `main` with the
+cleanup, since 2026-12-23, when Onur asked for it; never touch it unless they ask.
 
-Now (2026-12-23): Onur asked to have the bots watched, with a word to him about every ten minutes, and
+Now (2026-12-23): Onur asked to have the bots watched, with a status about every ten minutes, and
 what's found fixed without asking first. #85, #82 (what came of `⏎` in Settings stands on its own
 line), #88 (the same for `space` and `r` on Runs' automations tab) and #91 are built, checked and
 Done; the bots run on Opus 5.6. In Backlog: #20 is Onur's; #89 is about cards a card's text names.
@@ -191,12 +191,12 @@ with the test binary from `target/debug/deps`.
   - Don't read or change `~/Library/Application Support/forge`,
     `~/Library/LaunchAgents/local.forge.forged.plist` or the Keychain entries under the service
     `forge`.
-  - Never run `forge secret …` against his daemon.
+  - Never run `forge secret …` against Onur's daemon.
   - A daemon with a `FORGE_HOME` (or `--data-dir`) keeps secrets in files in that home and
     never uses the Keychain. Only the installed Forge, in its default home, does.
   - Stop the daemons you start (`forge daemon stop` with the same `FORGE_HOME`), and only
     those.
-- **Don't spend Onur's Claude subscription without his OK** (forge-dev's bots have it, §2):
+- **Don't spend Onur's Claude subscription without their OK** (forge-dev's bots have it, §2):
   - Develop with the fake `claude`: `export FORGE_CLAUDE=$PWD/target/debug/forge-fake-claude`
     after `cargo build --bins` (`FORGE_FAKE_DELAY_MS` sets its speed).
   - Tests with the real Claude Code are opt-in: `FORGE_LIVE_CLAUDE=1 cargo test -- --ignored
@@ -335,7 +335,7 @@ Don't decide these; ask, and until answered build the spec's defaults behind a s
 Also ask before:
 
 - pushing anywhere. The repo is github.com/formstep/forge, private, with only `main` (Onur's choice,
-  2026-12-20); the drafts stay here. He wants GitHub Actions off and Formstep's way instead:
+  2026-12-20); the drafts stay here. Onur wants GitHub Actions off and Formstep's way instead:
   `scripts/check.sh` by hand on the exact commit, which `ci.yml` only calls;
 - spending on model APIs;
 - adding a dependency with a non-permissive license;
