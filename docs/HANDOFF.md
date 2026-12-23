@@ -86,8 +86,8 @@ had tried the installed Forge on his Mac; the first entry under "Needs you" in P
 what he tried and what nobody has seen yet. His installed Forge runs a403bf8a, `main` with the
 cleanup, since 2026-12-23, when he asked for it; never touch it unless he asks.
 
-Now: no bot works, and the next cards wait for a word to Onur. The bots run on Opus 5.6. Ask 313
-(#74's spec words) waits for Onur. In Backlog: #19 and #20 are Onur's; #82 is a result above a long
+Now: no bot works, and the next cards wait for a word to Onur. The bots run on Opus 5.6. No ask
+waits. In Backlog: #19 and #20 are Onur's; #82 is a result above a long
 list in Settings; #83 has bots search with `search_files`, not `grep`; #85 keeps `esc` in Waiting's
 footer. Ask 256 (designer's #78, an easier-to-read chat) was only marked seen: which of its six
 screens become cards is Onur's to say.
