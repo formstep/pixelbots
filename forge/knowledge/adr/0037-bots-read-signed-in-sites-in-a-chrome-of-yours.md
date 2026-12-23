@@ -35,9 +35,9 @@ Other ways weighed:
   settings, and Chrome asks you to allow it, so no bot, factory or template can add one. The tab a
   page is read in opens nothing but `https` pages of those sites: a rule in Chrome itself blocks the
   rest, wherever a page sends it. forged refuses such an address too, before anything opens.
-- **It keeps nothing.** Chrome doesn't fetch what a page's download link names. Any other download that
-  starts while a page is read, or in the five seconds after, is cancelled and its file removed,
-  whoever started it: the profile is the bots'.
+- **It keeps nothing.** A download that starts while a page is read, or in the minute after, is
+  cancelled and its file removed, whoever started it: the profile is the bots'. A page can start one
+  that its site is slow to give, so that it comes when the page is closed.
 - **It follows a page that goes on to another by itself**, as one that says "One moment" does, up to
   three times, and gives the last. It does nothing to get past one that waits for a person.
 - **One Chrome profile at a time.** Install it in a profile of its own, signed in only to what bots may

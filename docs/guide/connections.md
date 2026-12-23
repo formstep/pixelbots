@@ -144,8 +144,8 @@ forge reader install
 This writes the extension and says how to load it. Make a new Chrome profile for it, and sign in
 there only to what bots may read: they see what that profile sees. Then click the extension's icon
 and add each site; Chrome asks you to allow it. Keep a window of that profile open, and use another
-one for your own browsing: a download that starts there while a bot's page is read, or just after,
-is cancelled.
+one for your own browsing: a download that starts there while a bot's page is read, or in the
+minute after, is cancelled.
 
 ```sh
 forge reader status

@@ -11,8 +11,8 @@ tab, no file. Nothing goes to the network: every name leads to this Mac.
 
 The sites are added in the extension's settings, as you do it. The question Chrome then shows is
 answered before it's asked, on Chrome's own page for extensions: nobody is here to click it. --shots
-writes pictures of the settings page. --hang also reads a page that never lets go, which takes a
-minute. --idle waits before the last read, as Chrome stops an extension that does nothing.
+writes pictures of the settings page. --hang also waits until your own downloads are kept again, and
+reads a page that never lets go, which takes two minutes. --idle waits before the last read, as Chrome stops an extension that does nothing.
 """
 
 import argparse
@@ -78,6 +78,20 @@ class Pages(http.server.BaseHTTPRequestHandler):
             # One with a name, which another address gives, and one made in the page, again and again.
             body = """<title>Makes files</title>its words<a id="named" download href="/named"></a><a id="made" download="b.txt"></a>
 <script>made.href = URL.createObjectURL(new Blob(['x'])); onload = () => { named.click(); setInterval(() => made.click(), 40) }</script>"""
+        elif self.path == "/named":
+            # It comes when the page that asked for it is long closed.
+            time.sleep(12)
+            headers = {"Content-Type": "application/zip", "Content-Disposition": "attachment; filename=named.zip"}
+        elif self.path == "/data.json":
+            headers, body = {"Content-Type": "application/json"}, '"words it fetched"'
+        elif self.path == "/fetches":
+            # As some frameworks do it: Chrome is told to get it before the script asks.
+            body = """<title>Fetches</title><link rel="preload" as="fetch" crossorigin href="/data.json"><p id="said">nothing yet</p>
+<script>fetch('/data.json').then((r) => r.json()).then((words) => { said.textContent = words }, () => { said.textContent = 'it failed' })</script>"""
+        elif self.path == "/at-once":
+            body = "<title>One moment</title>wait<meta http-equiv=refresh content='0; url=/arrived'>"
+        elif self.path == "/as-it-loads":
+            body = "<title>One moment</title>wait<script>onload = () => setTimeout(() => location = '/arrived')</script>"
         elif self.path == "/moment":
             body = "<title>One moment</title>wait<script>setTimeout(() => location = '/arrived', 300)</script>"
         elif self.path == "/moment-much":
@@ -257,7 +271,8 @@ def main():
             print(forge("reader", "read", f"https://{SITE}/saved"))
             return
 
-        [page] = read(f"{SITE}/article")
+        [page, fetches] = read(f"{SITE}/article", f"{SECOND}/fetches")
+        assert fetches.get("text") == "words it fetched", fetches
         text = page["text"]
         assert page["title"] == "Which form tool?" and page["status"] == 200, page
         for words in ["# Which form tool?", f"[ada](https://{SITE}/user/ada)", "2 hours ago (2026-12-23T08:00:00Z)",
@@ -268,7 +283,7 @@ def main():
             assert words not in text, f"{words!r} is in:\n{text}"
         print("✓ a page gives its words, links and times, not what's hidden or typed")
 
-        [out, leaves, other, plain] = read(f"{SECOND}/out", f"{THIRD}/leaves", f"{OTHER}/", f"http://{SITE}/")
+        [leaves, out, other, plain] = read(f"{THIRD}/leaves", f"{SECOND}/out", f"{OTHER}/", f"http://{SITE}/")
         assert f"sent Chrome on to `{OTHER}`" in out["error"], out
         assert leaves.get("text") == "its words", leaves
         assert "isn't a site Forge Reader may read" in other["error"], other
@@ -276,14 +291,14 @@ def main():
         assert OTHER not in {host for _, host, _ in Pages.asked}, "the other site was opened"
         print("✓ another site isn't opened, whether named or sent to")
 
-        [file, makes, starts, moment] = read(f"{SITE}/file", f"{SECOND}/makes-files", f"{THIRD}/starts-file", f"{SITE}/moment")
+        [file, makes, starts] = read(f"{SITE}/file", f"{SECOND}/makes-files", f"{THIRD}/starts-file")
         assert "it’s a file" in file.get("error", ""), file
         assert starts.get("text") == makes.get("text") == "its words", (starts, makes)
         asked = [path for _, _, path in Pages.asked]
-        assert asked.count("/file") == 2 and "/named" not in asked, asked
-        assert not any((work / "downloads").iterdir()), list((work / "downloads").iterdir())
-        print("✓ a file isn't kept, whether named or started by a page")
-        assert (moment["url"], moment.get("text")) == (f"https://{SITE}/arrived", "the page itself"), moment
+        assert asked.count("/file") == 2 and "/named" in asked, asked
+        # What makes /named slow ends while these are read, and is looked for below.
+        for moment in read(f"{SITE}/moment", f"{SECOND}/at-once", f"{THIRD}/as-it-loads"):
+            assert moment["url"].endswith("/arrived") and moment.get("text") == "the page itself", moment
         print("✓ a page that goes on to another by itself gives that one")
 
         def downloads_in_another_tab():
@@ -300,11 +315,12 @@ def main():
             [slow] = reading.result()
         assert slow.get("text") == "slow words", slow
         assert not downloads_in_another_tab()
-        time.sleep(5)
-        assert downloads_in_another_tab()
-        print("✓ a file of another tab is kept, but not during a read or just after, and ends no read")
+        print("✓ a file isn't kept, whether named, started by a page, or in another tab meanwhile, which ends no read")
 
         if options.hang:
+            time.sleep(60)
+            assert downloads_in_another_tab()
+            print("✓ a minute later, yours is")
             [hangs, after_it] = read(f"{SECOND}/hangs", f"{THIRD}/article")
             assert "It took over 50 seconds" in hangs["error"] and after_it["status"] == 200, (hangs, after_it)
             print("✓ a page that never lets go is given up, and the next one is read")

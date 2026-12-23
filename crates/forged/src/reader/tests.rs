@@ -310,6 +310,54 @@ async fn a_site_that_turned_a_stopped_runs_page_away_is_left_alone_too() {
     assert!(matches!(refused, ReadError::Resting { .. }), "{refused}");
 }
 
+/// The site that answered is the one left alone, not the one that sent
+/// Chrome there.
+#[tokio::test(start_paused = true)]
+async fn the_site_a_page_ended_on_is_the_one_that_turned_it_away() {
+    let reader = Reader::default();
+    let asks = |done| Asking {
+        sites: vec![SITE.into(), "example.org".into()],
+        ..asking("bots", done)
+    };
+    let (a, b) = (url("https://example.com/a"), url("https://example.org/b"));
+    let chrome = async {
+        let given = reader.next(asks(None)).await.unwrap().unwrap();
+        let much = Some((given.id, Ok(page("https://example.org/login", 429))));
+        reader.next(asks(much)).await
+    };
+    let (_, read) = tokio::join!(chrome, reader.read(&a));
+    assert_eq!(read.unwrap().status, Some(429));
+    assert_eq!(reader.next(asks(None)).await, Ok(None));
+    let refused = reader.read(&b).await.unwrap_err();
+    assert!(matches!(refused, ReadError::Resting { .. }), "{refused}");
+    let state = reader.state();
+    assert_eq!(state.visits[SITE].refused, 0, "it only sent Chrome on");
+}
+
+/// The pause counts from the answer: a slow site isn't asked again at once.
+/// An answer to another page than the last one given isn't a site's.
+#[tokio::test(start_paused = true)]
+async fn a_site_is_left_alone_for_a_while_after_it_answered() {
+    let reader = Reader::default();
+    let a = url("https://example.com/a");
+    let chrome = async {
+        let given = reader.next(asking("bots", None)).await.unwrap().unwrap();
+        tokio::time::sleep(PACE * 3).await;
+        let other = Some((given.id + 1, Ok(page(&given.url, 429))));
+        let _none = reader.next(asking("bots", other)).await;
+        let answered = Instant::now();
+        let done = Some((given.id, Ok(page(&given.url, 200))));
+        let next = reader.next(asking("bots", done)).await.unwrap();
+        (next.expect("the second page"), answered.elapsed())
+    };
+    let twice = async {
+        reader.read(&a).await.unwrap();
+        timeout(PACE * 2, reader.read(&a)).await
+    };
+    let ((_, waited), _) = tokio::join!(chrome, twice);
+    assert!(waited >= PACE, "{waited:?}");
+}
+
 /// forged counts its pages anew when it starts: one Chrome was given before
 /// that is no answer to a page it doesn't have yet.
 #[tokio::test(start_paused = true)]

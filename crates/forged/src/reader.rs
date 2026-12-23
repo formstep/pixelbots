@@ -271,7 +271,11 @@ impl Reader {
             && let Some((_, site)) = state.given.take_if(|(given, _)| *given == id)
         {
             if let Ok(page) = &said {
-                state.answered(&site, page.status, Instant::now());
+                // One site may have sent Chrome on to another, which answered.
+                let at = PageUrl::parse(&page.url).ok();
+                let chrome = state.chrome.as_ref();
+                let landed = at.and_then(|at| Some(chrome?.site(&at)?.to_string()));
+                state.answered(&landed.unwrap_or(site), page.status, Instant::now());
             }
             if let Some(page) = state.page.take_if(|page| page.id == id) {
                 // Whoever asked for it may have stopped waiting.

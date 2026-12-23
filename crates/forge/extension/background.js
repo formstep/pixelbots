@@ -16,8 +16,8 @@ const LOAD_MS = 30_000
 const READ_MS = 50_000
 /** How many pages may lead to one another by themselves, as one that says "One moment" does. */
 const MOST_PAGES = 4
-/** How long after a page is closed a file may still come of it. */
-const AFTER_MS = 5_000
+/** How long after a page is closed a file may still come of it, from a site that's slow to give it. */
+const AFTER_MS = 60_000
 const NO_PAGE = 'There’s no page to read: it’s a file, it’s empty, or it goes on to a site that isn’t on your list.'
 /** The most characters read of a page. */
 const MOST = 300_000
@@ -88,8 +88,10 @@ async function read(url) {
   } catch (error) {
     const { answered, page } = into
     // Chrome shows a page of its own for an error without words, and for a
-    // site that isn't on the list. A 304 is a page Chrome had already.
-    const wordless = answered !== null && answered.status >= 300 && ![304, page?.status].includes(answered.status)
+    // site that isn't on the list. A page that was read counts unless the
+    // one it went on to was refused.
+    const least = page === null ? 300 : 400
+    const wordless = answered !== null && answered.status >= least && answered.status !== page?.status
     if (wordless) return { page: { ...answered, title: '', text: '' } }
     if (page !== null) return { page }
     return { failed: error.message }
@@ -116,11 +118,24 @@ async function words(url, into) {
     // Chrome tells the address of a page on your sites, and of no other.
     const { url: at } = await chrome.tabs.get(into.tab)
     if (at === undefined && into.answered?.status < 300) throw new Error(NO_PAGE)
-    const [read] = await chrome.scripting.executeScript({ target: { tabId: into.tab }, func: readPage, args: [MOST] })
-    if (!read?.result) throw new Error('The page went before it was read.')
-    const { leaves, ...page } = read.result
+    // One that goes on before it's read may never answer: Chrome keeps it, stopped.
+    const read = said(into.tab)
+    const first = pages < MOST_PAGES ? await Promise.race([read, loaded(into, pages + 1)]) : await read
+    if (!first) continue
+    const { leaves, ...page } = first
     into.page = page
     if (!leaves) return
+  }
+  if (into.page === null) throw new Error('The page went before it was read.')
+}
+
+/** What the page in `tab` says; nothing when it went before it was read. */
+async function said(tab) {
+  try {
+    const [read] = await chrome.scripting.executeScript({ target: { tabId: tab }, func: readPage, args: [MOST] })
+    return read?.result
+  } catch (error) {
+    if (!/^Frame with ID \d+ was removed/.test(error.message)) throw error
   }
 }
 
@@ -138,11 +153,10 @@ async function keepToSites(tab) {
   if (requestDomains.length === 0) throw new Error('There’s no site on Forge Reader’s list.')
   const pages = { tabIds: [tab], resourceTypes: ['main_frame'] }
   await chrome.declarativeNetRequest.updateSessionRules({
-    removeRuleIds: [1, 2, 3],
+    removeRuleIds: [1, 2],
     addRules: [
       { id: 1, priority: 1, action: { type: 'block' }, condition: pages },
       { id: 2, priority: 2, action: { type: 'allow' }, condition: { ...pages, urlFilter: '|https://', requestDomains } },
-      { id: 3, priority: 1, action: { type: 'block' }, condition: { tabIds: [tab], resourceTypes: ['other'] } },
     ],
   })
 }

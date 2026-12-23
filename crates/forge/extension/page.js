@@ -63,7 +63,8 @@ export async function readPage(most) {
   let leaves = false
   const leaving = new Promise((go) => {
     navigation.addEventListener('navigate', ({ destination, downloadRequest }) => {
-      if (destination.sameDocument || downloadRequest !== null) return
+      const page = !destination.sameDocument && downloadRequest === null && /^https?:/.test(destination.url)
+      if (!page) return
       leaves = true
       go()
     })

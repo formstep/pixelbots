@@ -762,6 +762,13 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   in Forge's data is never emptied. A folder stopped for a plant is unlocked only by deleting the
   file Forge names; no command or TUI page says it yet. Seatbelt matched `.git` names in any case
   on this Mac even without the rules' own case classes, so the tests don't show those are needed.
+- From the reviews of Forge Reader and of unlinking a project (not blocking):
+  - A look at GitHub that began before `forge github disconnect` and ends after you connected again
+    writes down the time of the older first look. An old pull request that changes next then counts
+    as opened. It takes a few seconds' coincidence: skip a look whose cursor isn't the stored one.
+  - A page that goes on to an address without content (status 204) takes 35 seconds to read.
+  - `forge project link` to another folder isn't refused while a run waits: that run ends in the
+    folder it began in, as the guide says of runs.
 
 ## Needs you
 
