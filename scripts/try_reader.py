@@ -91,7 +91,7 @@ class Pages(http.server.BaseHTTPRequestHandler):
         elif self.path == "/at-once":
             body = "<title>One moment</title>wait<meta http-equiv=refresh content='0; url=/arrived'>"
         elif self.path == "/as-it-loads":
-            body = "<title>One moment</title>wait<script>onload = () => setTimeout(() => location = '/arrived')</script>"
+            body = "<title>One moment</title>wait<script>onload = () => setTimeout(() => location.replace('/arrived'))</script>"
         elif self.path == "/moment":
             body = "<title>One moment</title>wait<script>setTimeout(() => location = '/arrived', 300)</script>"
         elif self.path == "/moment-much":
@@ -177,7 +177,9 @@ class Chrome:
         """A tab with `url`, by its session."""
         target = self.call("Target.createTarget", url=url)["targetId"]
         yield self.call("Target.attachToTarget", targetId=target, flatten=True)["sessionId"]
-        self.call("Target.closeTarget", targetId=target)
+        # Chrome may have closed one that only started a download.
+        with contextlib.suppress(RuntimeError):
+            self.call("Target.closeTarget", targetId=target)
 
     def until(self, session, script):
         """Run `script` in a page, as if you had clicked, until it gives something."""
@@ -314,6 +316,7 @@ def main():
             assert not downloads_in_another_tab()
             [slow] = reading.result()
         assert slow.get("text") == "slow words", slow
+        time.sleep(8)
         assert not downloads_in_another_tab()
         print("✓ a file isn't kept, whether named, started by a page, or in another tab meanwhile, which ends no read")
 
