@@ -111,7 +111,7 @@ span{{display:inline-block;height:20px;vertical-align:top;overflow:visible}}
 """
 
 
-TABS = ["chat", "board", "files", "factory", "settings"]
+TABS = ["chat", "board", "files", "git", "factory", "settings"]
 
 
 def chrome(s, tab, waiting, keys, state="● Forge is on · 1 bot working"):
@@ -124,11 +124,14 @@ def chrome(s, tab, waiting, keys, state="● Forge is on · 1 bot working"):
         if here:
             s.put(1, col, "━" * len(name), ACCENT)
         col = end + 2
-    where = [("acme / shop", MUTED)]
+    # The factory's and the project's names go first where the tabs need the room.
+    where = [("acme / shop", MUTED)] if s.w >= 100 else []
     if waiting:
-        count = [("◆ ", ACCENT), (f"{waiting}", ACCENT), (" waiting", TEXT), ("   ", TEXT)]
+        count = [("◆ ", ACCENT), (f"{waiting}", ACCENT), (" waiting", TEXT)]
     else:
-        count = [("◆ 0 waiting", MUTED), ("   ", TEXT)]
+        count = [("◆ 0 waiting", MUTED)]
+    if where:
+        count.append(("   ", TEXT))
     s.right(0, s.w - MARGIN, *count, *where)
     s.put(s.h - 2, 0, "─" * s.w, RULE)
     col = MARGIN
@@ -436,87 +439,303 @@ def small():
     return s
 
 
-def proposal():
-    s = Screen(164, 40, "waiting, a bot proposes an automation")
-    keys = [("↑/↓", "item"), ("y", "add it"), ("n", "don't"), ("e", "say what to change"), ("o", "its message"), ("esc", "back to the chat")]
-    chrome(s, "chat", 3, keys, "◆ 3 waiting on you")
-    # The sidebar, as the chat has it.
+# What waits, as Waiting lists it: kind, what, who and when.
+ITEMS = [
+    ("proposal", "add the automation gmail-billing", "lead · 10:43"),
+    ("proposal", "connect gmail", "lead · 10:43"),
+    ("permission", "run cargo test --workspace --locked", "developer · 10:31"),
+    ("question", "which mock to build for #62", "designer · 10:20"),
+]
+CARD = 102  # the most columns a card has
+LABEL = 9  # the column a fact's name has
+
+
+def waiting(title, at, keys, whole=True):
+    """Waiting with item `at` picked. Returns the screen, the card's left
+    column and the row it starts on. A tall card leaves the list one row
+    and a count."""
+    s = Screen(164, 40, title)
+    chrome(s, "chat", len(ITEMS), keys, f"◆ {len(ITEMS)} waiting on you")
     side = 31
     picked(s, 3, 0, side)
     s.parts(3, MARGIN, ("◆", ACCENT), (" waiting", TEXT, True))
-    s.right(3, side - 3, ("3", ACCENT))
+    s.right(3, side - 3, (f"{len(ITEMS)}", ACCENT))
     s.put(5, MARGIN, "channels", MUTED)
     s.parts(6, MARGIN, ("#", MUTED), (" all", TEXT))
     s.put(8, MARGIN, "bots", MUTED)
     row = 9
+    words = {"lead": ("asking you", ACCENT), "developer": ("asking you", ACCENT), "designer": ("asking you", ACCENT)}
     for name, (spark, hue) in BOTS.items():
         s.put(row, MARGIN + 1, spark, hue)
         s.put(row, MARGIN + 4, name, TEXT, True)
-        words = {"lead": ("asking you", ACCENT), "developer": ("working", GOOD), "designer": ("asking you", ACCENT)}
         if name in words:
             row += 1
             s.put(row, MARGIN + 4, *words[name])
         row += 1
     left = side + 3
     edge = left + 2
-    s.parts(3, edge, ("Waiting for you", TEXT, True), (" · 3", MUTED))
-    items = [
-        ("proposal", "add the automation `gmail-billing`", "lead · asked on factory · 10:43", True),
-        ("proposal", "connect `gmail`, which needs a secret from you", "lead · asked on factory · 10:43", False),
-        ("question", "which of two mocks for the export button", "designer · #62 · 10:20", False),
-    ]
+    s.parts(3, edge, ("Waiting for you", TEXT, True), (f" · {len(ITEMS)}", MUTED))
     row = 5
-    for kind, what, where, here in items:
+    shown = list(enumerate(ITEMS)) if whole else [(at, ITEMS[at])]
+    for n, (kind, what, where) in shown:
+        here = n == at
         if here:
-            s.fill(row, left, s.w - MARGIN - left, RULE)
+            s.fill(row, left, CARD, RULE)
             s.put(row, edge, "›", ACCENT)
         s.put(row, edge + 2, kind, ACCENT if here else MUTED)
-        s.put(row, edge + 13, what, TEXT, here)
-        s.right(row, s.w - MARGIN - 2, (where, MUTED))
+        s.put(row, edge + 14, what, TEXT, here)
+        s.right(row, left + CARD - 2, (where, MUTED))
         row += 1
-    # The card: a panel, and in it a box back on the canvas's color.
-    top, width = 9, 102
-    lines = [
-        ("[automation]", None),
-        ('name = "gmail-billing"', None),
-        ("[trigger]", None),
-        ('on = "mail"', None),
-        ('from = ["billing@stripe.com"]', None),
-        ("[action]", None),
-        ('bot = "ops"', None),
-        ('instruction = "Check the invoice against this month\'s orders. Post what differs in #all."', None),
-        ("[guards]", None),
-        ('once_per = "mail"', None),
-        ("daily_tokens = 50_000", None),
+    if not whole:
+        s.put(row, edge + 2, f"{len(ITEMS) - 1} more", MUTED)
+        row += 1
+    return s, left, row + 1
+
+
+def changed(number, sign, text):
+    """A line of a diff: its number, `+` or `-` in its color, the line."""
+    tone = {"+": GOOD, "-": BAD}.get(sign, TEXT)
+    return [(f"{number:>3} ", MUTED), (f"{sign or ' '} ", tone), (text, tone)]
+
+
+def card(s, top, left, head, box, facts, warning, answers):
+    """An ask: its head, the box with what isn't Forge's, the facts, the
+    answers. One blank row stands between its parts, inside the box's top
+    and bottom, and inside the panel's."""
+    edge = left + 2
+    height = 3 + len(box) + 2 + 1 + len(facts) + (1 if warning else 0) + 1 + len(answers) + 1
+    if not facts and not warning:
+        height -= 1
+    for r in range(top, top + height):
+        s.fill(r, left, CARD, PANEL)
+    row = top + 1
+    s.parts(row, edge, ("◆", ACCENT), (" " + head, TEXT, True))
+    row += 2
+    for r in range(row, row + len(box) + 2):
+        s.fill(r, left + 1, CARD - 2, CANVAS)
+    row += 1
+    for line in box:
+        s.parts(row, edge, *line)
+        row += 1
+    row += 2
+    for name, value in facts:
+        s.put(row, edge, name, MUTED)
+        s.parts(row, edge + LABEL, *value)
+        row += 1
+    if warning:
+        s.parts(row, edge, ("!", BAD), (" " + warning, TEXT))
+        row += 1
+    if facts or warning:
+        row += 1
+    for key, does, more, best in answers:
+        s.put(row, edge + 2, key, ACCENT if best else MUTED)
+        end = s.put(row, edge + 5, does, TEXT)
+        if best:
+            end = s.parts(row, end, (" · ", MUTED), ("recommended", ACCENT))
+        s.put(row, end, more, MUTED)
+        row += 1
+    return top + height
+
+
+def plain(text):
+    return [(text, TEXT)]
+
+
+def proposal():
+    keys = [("↑/↓", "item"), ("y", "add it"), ("n", "don't"), ("e", "say what to change"), ("o", "its message"), ("esc", "back to the chat")]
+    s, left, top = waiting("waiting, a bot proposes an automation", 0, keys, whole=False)
+    box = [
+        [("automations/gmail-billing.toml", TEXT), (" · new file", MUTED)],
+        [],
+        plain("[automation]"),
+        plain('name = "gmail-billing"'),
+        [],
+        plain("[trigger]"),
+        plain('on = "mail"'),
+        plain('from = ["billing@stripe.com"]'),
+        [],
+        plain("[action]"),
+        plain('bot = "ops"'),
+        plain('instruction = "Check the invoice against this month\'s orders. Post what differs in #all."'),
+        [],
+        plain("[guards]"),
+        plain("daily_tokens = 50_000"),
     ]
-    bottom = top + 2 + 1 + len(lines) + 2 + 5 + 4
-    for r in range(top, bottom + 1):
-        s.fill(r, left, width, PANEL)
-    s.parts(top + 1, edge, ("◆", ACCENT), (" lead wants to add an automation", TEXT, True))
-    box = top + 3
-    for r in range(box, box + len(lines) + 3):
-        s.fill(r, left + 1, width - 2, CANVAS)
-    s.parts(box, edge, ("new file ", MUTED), ("automations/gmail-billing.toml", TEXT))
-    for n, (text, _) in enumerate(lines, 1):
-        s.right(box + n, edge + 4, (f"{n}", MUTED))
-        if text:
-            s.put(box + n, edge + 5, "+", GOOD)
-            s.put(box + n, edge + 7, text, GOOD)
-    s.parts(box + len(lines) + 2, edge, ("reason: ", MUTED), ("you asked for it on the factory screen at 10:42", TEXT))
-    facts = box + len(lines) + 4
-    s.put(facts, edge, "starts ops on its own, for every mail that says it's from billing@stripe.com", MUTED)
-    s.put(facts + 1, edge, "ops starts with read and comment only · 50k tokens a day", MUTED)
-    s.parts(facts + 2, edge, ("!", BAD), (" a sender can be faked: whoever writes such a mail starts ops, and ops reads what they wrote", TEXT))
-    s.put(facts + 3, edge, "needs gmail connected · the next item", MUTED)
-    answers = facts + 5
-    for n, (key, does, more) in enumerate([
-        ("y", "add it", ""),
-        ("n", "don't", ""),
-        ("e", "say what to change", " · goes to lead"),
-    ]):
-        s.put(answers + n, edge + 2, key, MUTED)
-        end = s.put(answers + n, edge + 5, does, TEXT)
-        s.put(answers + n, end, more, MUTED)
+    facts = [
+        ("starts", plain("ops, on its own, for each mail that says it's from billing@stripe.com")),
+        ("may", plain("read and comment · 50k tokens a day")),
+    ]
+    warning = "A sender can be faked: whoever writes such a mail starts ops, and ops reads what they wrote."
+    answers = [("y", "add it", " · it starts once gmail is connected", False), ("n", "don't", "", False),
+               ("e", "say what to change", "", False)]
+    card(s, top, left, "lead wants to add an automation", box, facts, warning, answers)
+    return s
+
+
+def ask_connect():
+    keys = [("↑/↓", "item"), ("y", "connect it"), ("n", "don't"), ("e", "say what to change"), ("o", "its message"), ("esc", "back to the chat")]
+    s, left, top = waiting("waiting, a bot proposes a connection", 1, keys)
+    box = [
+        plain("mcp/servers.toml"),
+        [],
+        changed(14, "", "[servers.sentry]"),
+        changed(15, "", 'url = "https://mcp.sentry.dev/mcp"'),
+        changed(16, "+", ""),
+        changed(17, "+", "[servers.gmail]"),
+        changed(18, "+", 'url = "https://mcp.example.com/gmail"'),
+        changed(19, "+", 'secret = "GMAIL_TOKEN"'),
+        changed(20, "+", 'bots = ["lead", "ops"]'),
+    ]
+    facts = [
+        ("gives", plain("lead and ops: read your mail, nothing else")),
+        ("needs", plain("GMAIL_TOKEN · you type it in Settings, and it never reaches a bot")),
+    ]
+    warning = "What a mail says is outside content: a run that read one can't widen its permissions."
+    answers = [("y", "connect it", "", False), ("n", "don't", "", False), ("e", "say what to change", "", False)]
+    card(s, top, left, "lead wants to connect gmail", box, facts, warning, answers)
+    return s
+
+
+def ask_command():
+    keys = [("↑/↓", "item"), ("1–4", "allow"), ("y", "allow for this run"), ("n", "deny"), ("e", "edit command"), ("o", "its message"), ("esc", "back to the chat")]
+    s, left, top = waiting("waiting, a bot asks to run a command", 2, keys)
+    box = [
+        [("$ ", MUTED), ("cargo test --workspace --locked", TEXT)],
+        [],
+        [("in".ljust(LABEL), MUTED), ("~/code/shop", TEXT)],
+        [("why".ljust(LABEL), MUTED), ("check the fix", TEXT)],
+    ]
+    facts = [("runs", plain("as you, on this Mac"))]
+    answers = [
+        ("1", "allow once", "", False),
+        ("2", "allow for this run", "", True),
+        ("3", "always allow cargo test … for developer, on this Mac", "", False),
+        ("4", "always allow, and share with the team", " · changes developer's bot.toml", False),
+        ("n", "deny", "", False),
+        ("e", "edit the command first", "", False),
+    ]
+    card(s, top, left, "developer wants to run a command it isn't allowed yet", box, facts, None, answers)
+    return s
+
+
+def ask_question():
+    keys = [("↑/↓", "item"), ("1–2", "answer"), ("e", "answer in words"), ("o", "its message"), ("esc", "back to the chat")]
+    s, left, top = waiting("waiting, a bot asks a question", 3, keys)
+    box = [
+        plain("Two mocks for the export button are in Files › designs. A puts it in the toolbar, where"),
+        plain("the filters are. B puts it in each row's menu. Which should developer build?"),
+    ]
+    facts = [("holds", plain("#62 Export button, until you answer"))]
+    answers = [("1", "A, in the toolbar", "", False), ("2", "B, in each row's menu", "", False),
+               ("e", "answer in words", "", False)]
+    card(s, top, left, "designer asks which mock to build", box, facts, None, answers)
+    return s
+
+
+def git():
+    s = Screen(164, 40, "git")
+    keys = [("↑/↓", "pick"), ("pgup/pgdn", "read"), ("v", "details"), ("tab", "write"), ("esc", "screens")]
+    chrome(s, "git", 1, keys)
+    end = SPLIT
+    s.parts(3, MARGIN, ("shop", TEXT, True), (" · on main · 3 files changed · 2 bots at work", MUTED))
+    row = 5
+
+    def label(text, note=None):
+        nonlocal row
+        s.put(row, MARK, text, MUTED)
+        if note:
+            s.right(row, end - 2, (note, MUTED))
+        row += 1
+
+    def count(r, added, removed):
+        parts = [(f"+{added}", GOOD)]
+        if removed:
+            parts += [(" ", TEXT), (f"−{removed}", BAD)]
+        s.right(r, end - 2, *parts)
+
+    label("your changes", "not committed")
+    for mark, name, added, removed in [("M", "src/checkout/retry.rs", 4, 2), ("M", "tests/common.rs", 1, 9), ("?", "notes.md", 12, 0)]:
+        s.put(row, MARK, mark, MUTED)
+        s.put(row, EDGE, name, TEXT)
+        count(row, added, removed)
+        row += 1
+    row += 1
+    label("bots' work", "each in its own worktree")
+    work = [
+        ("developer", "#61 Export endpoint GET /orders.csv", [("● working", GOOD)], 212, 18, True),
+        ("designer", "#62 Export button on the orders page", [("◆ asking you", ACCENT)], 64, 3, False),
+        ("qa", "#61 end-to-end test for the export", [("queued", MUTED)], 0, 0, False),
+    ]
+    for bot, what, state, added, removed, here in work:
+        if here:
+            for r in (row, row + 1):
+                s.fill(r, 0, end, RULE)
+            s.put(row, 1, "›", ACCENT)
+        s.put(row, MARK, BOTS[bot][0], BOTS[bot][1])
+        s.put(row, EDGE, what, TEXT, here)
+        if added:
+            count(row, added, removed)
+        s.parts(row + 1, EDGE, (bot, MUTED), (" · ", MUTED), *state)
+        row += 2
+    row += 1
+    label("pull requests", "2 open")
+    for number, title, state in [
+        ("#232", "Export endpoint GET /orders.csv", [("✓", GOOD), (" checks pass · reviewer is reading it", MUTED)]),
+        ("#231", "Paginate GET /orders", [("×", BAD), (" 1 check failed", BAD), (" · developer is on it", MUTED)]),
+    ]:
+        s.parts(row, EDGE, (number, MUTED), (" " + title, TEXT))
+        s.parts(row + 1, EDGE, *state)
+        row += 2
+    row += 1
+    label("branches")
+    for name, says in [
+        ("main", "2 ahead of origin"),
+        ("forge/61-export-endpoint", "PR #232"),
+        ("forge/62-export-button", "no pull request yet"),
+        ("forge/58-paginate", "PR #231"),
+    ]:
+        s.put(row, EDGE, name, TEXT)
+        s.put(row, 34, says, MUTED)
+        row += 1
+    # What's picked: its files, then each file's changes.
+    row = 3
+    s.put(row, RIGHT, "#61 Export endpoint GET /orders.csv", TEXT, True)
+    s.parts(row + 1, RIGHT, ("developer · 5 files against main · ", MUTED), ("+212", GOOD), (" ", TEXT), ("−18", BAD),
+            (" · PR #232", MUTED))
+    row += 3
+    for name, added, removed in [
+        ("src/orders/export.rs", 148, 0),
+        ("src/orders/mod.rs", 3, 1),
+        ("src/orders/query.rs", 22, 17),
+        ("tests/orders_export.rs", 36, 0),
+        ("docs/api.md", 3, 0),
+    ]:
+        s.put(row, RIGHT, name, TEXT)
+        parts = [(f"+{added}", GOOD)] + ([(" ", TEXT), (f"−{removed}", BAD)] if removed else [])
+        s.right(row, RIGHT + 44, *parts)
+        row += 1
+    row += 1
+    s.put(row, RIGHT, "src/orders/query.rs", TEXT, True)
+    row += 2
+    for line in [
+        changed(41, "", "pub fn paid(day: NaiveDate) -> Query {"),
+        changed(42, "-", "    let rows = orders::table.filter(orders::paid_on.eq(day)).load(conn)?;"),
+        changed(43, "-", "    rows.into_iter().map(Order::from).collect()"),
+        changed(42, "+", "    orders::table"),
+        changed(43, "+", "        .filter(orders::paid_on.eq(day))"),
+        changed(44, "+", "        .order(orders::id.asc())"),
+        changed(45, "", "}"),
+        [("    ⋯ 12 unchanged lines", MUTED)],
+        changed(58, "+", "/// One page of a day's paid orders, oldest first, for the export to stream."),
+        changed(59, "+", "pub fn page(day: NaiveDate, after: OrderId, size: i64) -> Query {"),
+        changed(60, "+", "    paid(day).filter(orders::id.gt(after)).limit(size)"),
+        changed(61, "+", "}"),
+    ]:
+        s.parts(row, RIGHT, *line)
+        row += 1
+    row += 1
+    s.put(row, RIGHT, "… 3 more files · pgdn", MUTED)
+    prompt(s, ASK_LEAD.format("#61's changes"))
     return s
 
 
@@ -611,6 +830,10 @@ PAGES = {
     "FactorySent": factory_sent,
     "FactorySmall": small,
     "Proposal": proposal,
+    "AskConnect": ask_connect,
+    "AskCommand": ask_command,
+    "AskQuestion": ask_question,
+    "Git": git,
     "Board": board,
     "Settings": settings,
 }

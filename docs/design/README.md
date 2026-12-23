@@ -39,9 +39,28 @@ terminal can't show. The screens above still show what's built.
 | The prompt under a page, while you write to a bot | [FactoryPrompt.html](read-only/FactoryPrompt.html) |
 | The page after you asked: one line, and the bot is working | [FactorySent.html](read-only/FactorySent.html) |
 | Factory at 80×24 | [FactorySmall.html](read-only/FactorySmall.html) |
-| Waiting: a bot proposes an automation, with its file | [Proposal.html](read-only/Proposal.html) |
+| Git: your changes, bots' work in their worktrees, pull requests, branches, and the diff of what's picked | [Git.html](read-only/Git.html) |
+| Ask: a bot proposes an automation, with its file | [Proposal.html](read-only/Proposal.html) |
+| Ask: a bot proposes a connection, as a change to a file | [AskConnect.html](read-only/AskConnect.html) |
+| Ask: a bot wants to run a command | [AskCommand.html](read-only/AskCommand.html) |
+| Ask: a bot asks a question | [AskQuestion.html](read-only/AskQuestion.html) |
 | Board, with nothing to edit | [Board.html](read-only/Board.html) |
 | Settings: this Mac, the default project, secrets | [Settings.html](read-only/Settings.html) |
+
+Every ask is one card, built the same way, with one blank row between its parts and inside the
+panel's and the box's top and bottom:
+
+- **The head:** `◆` and one bold sentence, who wants what.
+- **The box:** what isn't Forge's, plain and whole. A new file is its lines, with no numbers and no
+  `+`; a changed file is a diff. A command stands alone, then `in` and `why` in a column.
+- **The facts:** what Forge says of it, a muted name in a column of 9 cells and its words beside it.
+  A warning comes last, after `!`.
+- **The answers:** each by its key. Only what's recommended is in the accent.
+
+A card taller than the page leaves Waiting's list one row, the one picked, and `3 more`.
+
+The Git screen has no commit history and no key that changes anything: bots commit, push and open
+pull requests. It shows once Git is built, as before.
 
 What the drawings decide beyond his answers, each open to a no:
 
