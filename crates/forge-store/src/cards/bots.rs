@@ -5,7 +5,7 @@
 //! writes takes (§16.1).
 
 use super::{Card, current, moved};
-use crate::{Result, Tx};
+use crate::{Result, StoreError, Tx};
 use forge_core::Slug;
 use forge_core::board::{Column, Who, YourRequest};
 use forge_core::redact::Redactor;
@@ -52,7 +52,8 @@ impl By<'_> {
 /// 15): a card into Ready, or to Done with cards in Ready waiting for it.
 ///
 /// It does what your own move would; the caller starts what it starts in
-/// the same transaction ([`super::starting`]).
+/// the same transaction ([`super::starting`]). To any other column a move
+/// starts nothing, so it's refused here: it's [`super::move_to`]'s.
 pub fn move_starting(
     tx: &mut Tx<'_>,
     number: i64,
@@ -61,6 +62,14 @@ pub fn move_starting(
     by: InRun<'_>,
     _: YourRequest,
 ) -> Result<Card> {
+    match column {
+        Column::Ready | Column::Done => {}
+        Column::Backlog | Column::InProgress | Column::Review => {
+            return Err(StoreError::Conflict(
+                "a bot's move that starts work is into Ready or to Done".into(),
+            ));
+        }
+    }
     let card = current(tx.conn(), number, version)?;
     moved(tx, card, column, By::Bot(by))
 }
@@ -70,8 +79,8 @@ mod tests {
     use super::*;
     use crate::cards::testing::{as_bot, bot, by_bot, make, new};
     use crate::cards::{Edit, NewCard, Set, create, edit, get, move_to, starting};
+    use crate::runs;
     use crate::testing::{insert_run, store};
-    use crate::{StoreError, runs};
     use forge_core::board::{self, Cause, Priority, Requester, Start};
     use serde_json::json;
 
@@ -282,5 +291,34 @@ mod tests {
             (&last["by"], &last["run"]),
             (&json!("bot:lead"), &json!("r"))
         );
+    }
+
+    /// Your request lets a bot start work, and nothing else past the rules
+    /// for its moves: one to a column where no card starts isn't written.
+    #[tokio::test]
+    async fn a_move_that_starts_work_is_into_ready_or_to_done() {
+        let (_dir, store) = store().await;
+        let (n, _) = store
+            .write(1, |tx| {
+                insert_run(tx, "r")?;
+                make(tx, "Export CSV", Column::Ready)
+            })
+            .await
+            .unwrap();
+        for column in [Column::Backlog, Column::InProgress, Column::Review] {
+            let refused = store
+                .write(2, move |tx| {
+                    as_bot("lead", |by| move_starting(tx, n, 1, column, by, yours()))
+                })
+                .await;
+            assert!(
+                matches!(&refused, Err(StoreError::Conflict(why))
+                    if why == "a bot's move that starts work is into Ready or to Done"),
+                "{column:?}: {refused:?}"
+            );
+            let card = store.read(move |c| get(c, n)).await.unwrap();
+            let card = card.expect("the card");
+            assert_eq!((card.column, card.version), (Column::Ready, 1));
+        }
     }
 }
