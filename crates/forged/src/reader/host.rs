@@ -8,6 +8,7 @@
 //! this ends, and the extension starts it again.
 
 use anyhow::Context as _;
+use forge_core::descriptors::unshared;
 use forge_proto::{
     HelloParams, Incoming, PROTOCOL_VERSION, ReaderNext, ReaderNextParams, Request, RpcError,
     decode, encode, method,
@@ -73,7 +74,8 @@ struct Forged {
 
 impl Forged {
     fn connect(socket: &Path) -> anyhow::Result<Self> {
-        let write = UnixStream::connect(socket).context("Forge isn't running; start `forge`")?;
+        let write = unshared(|| UnixStream::connect(socket))
+            .context("Forge isn't running; start `forge`")?;
         let mut forged = Self {
             read: BufReader::new(write.try_clone()?),
             write,
