@@ -88,7 +88,7 @@ pub struct Theme {
     /// [`solid`](Self::solid), as every bar is.
     pub theirs: Style,
     /// The background of an ask, of a list open over the page, and of the
-    /// composer while the keys are its own. Gray says "this needs you", so
+    /// composer while the keys are its own. Gray says "you act here", so
     /// nothing else has it but what's picked.
     pub panel: Style,
     /// A box inside a panel, back on the canvas's color.

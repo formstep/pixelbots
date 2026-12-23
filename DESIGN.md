@@ -51,9 +51,9 @@ then here.
 
 Forge is read in glances. Most of a screen is plain text on a dark canvas; what asks for the person
 is in the one accent; a bot is told by its spark and its hue. Space does the work that boxes and
-lines do elsewhere. A gray background is rare, and means "this needs you": what's picked, an ask,
-a list or a box open over the page, and the composer while the keys are its own. Nothing else has
-one: not a side pane, a message, code or a form's field.
+lines do elsewhere. A gray background means "you act here": what's picked, an ask, a list or a box
+open over the page, and the composer while the keys are its own. Nothing else has one: not a side
+pane, a message, code or a form's field.
 
 ## Colors
 
