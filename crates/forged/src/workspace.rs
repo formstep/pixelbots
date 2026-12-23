@@ -705,6 +705,40 @@ mod tests {
         assert!(!f.root.join("factory/bots").exists());
     }
 
+    /// What a file just made really is tells whether it's refused: it's
+    /// taken away again. Here the factory's folder is gone, and the file
+    /// has its name.
+    #[test]
+    fn a_new_file_that_turns_out_refused_is_removed() {
+        let f = fixture();
+        std::fs::remove_dir_all(f.root.join("factory")).unwrap();
+        let refused = f.ws.open_write("factory").unwrap_err();
+        assert!(matches!(refused, PathError::Factory(_)), "{refused}");
+        assert!(!f.root.join("factory").exists());
+    }
+
+    /// A folder on the way that may be gone through, but not listed, is no
+    /// reason to refuse a write.
+    #[test]
+    fn a_file_is_written_below_a_folder_that_cant_be_listed() {
+        use std::os::unix::fs::PermissionsExt;
+        let f = fixture();
+        let shut = f.root.join("shut");
+        std::fs::create_dir_all(shut.join("in")).unwrap();
+        let mode = |mode| {
+            std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        mode(0o300);
+        let opened = ["shut/in/b.txt", "shut/in/new/c.txt"].map(|given| {
+            let opened = f.ws.open_write(given);
+            opened
+                .map(|opened| opened.created)
+                .map_err(|e| e.to_string())
+        });
+        mode(0o700);
+        assert_eq!(opened, [Ok(true), Ok(true)], "made");
+    }
+
     #[test]
     fn opening_for_writing_changes_nothing() {
         let f = fixture();

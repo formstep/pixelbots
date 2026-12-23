@@ -20,37 +20,46 @@ const FOLDER: OFlag = OFlag::O_RDONLY
     .union(OFlag::O_NOFOLLOW)
     .union(OFlag::O_CLOEXEC);
 
+/// How a folder is opened to be gone through, or to make something in: one
+/// you may not list may still be. It can't be read from what's opened.
+const WAY: OFlag = OFlag::from_bits_retain(nix::libc::O_SEARCH)
+    .union(OFlag::O_NOFOLLOW)
+    .union(OFlag::O_CLOEXEC);
+
 /// The folder at `path`, an absolute one with no `.` or `..`, opened from
 /// `/` a folder at a time; a link on the way is `ELOOP` or `ENOTDIR`.
 pub fn folder(path: &Path) -> Result<OwnedFd, Errno> {
-    let mut parts = path.components();
+    let mut parts = path.components().peekable();
     if parts.next() != Some(Component::RootDir) {
         return Err(Errno::EINVAL);
     }
     let mut at = open("/", FOLDER, Mode::empty())?;
-    for part in parts {
+    while let Some(part) = parts.next() {
         let Component::Normal(part) = part else {
             return Err(Errno::EINVAL);
         };
-        at = openat(at.as_fd(), part, FOLDER, Mode::empty())?;
+        let how = if parts.peek().is_some() { WAY } else { FOLDER };
+        at = openat(at.as_fd(), part, how, Mode::empty())?;
     }
     Ok(at)
 }
 
 /// The folder `inside` of the folder `top`, an absolute path, with those
 /// that aren't there made: opened from `top` a folder at a time, so nothing
-/// is made where a link on the way leads.
+/// is made where a link on the way leads. It's opened to make a file in, not
+/// to be listed.
 pub fn made(top: &Path, inside: &Path) -> Result<OwnedFd, Errno> {
-    let mut at = open(top, FOLDER, Mode::empty())?;
+    let next = |at: &OwnedFd, name| openat(at.as_fd(), name, WAY, Mode::empty());
+    let mut at = open(top, WAY, Mode::empty())?;
     for part in inside.components() {
         let Component::Normal(part) = part else {
             return Err(Errno::EINVAL);
         };
-        at = match inner(at.as_fd(), part) {
+        at = match next(&at, part) {
             Err(Errno::ENOENT) => {
                 match mkdirat(at.as_fd(), part, Mode::from_bits_truncate(0o777)) {
                     // Made by another meanwhile.
-                    Ok(()) | Err(Errno::EEXIST) => inner(at.as_fd(), part)?,
+                    Ok(()) | Err(Errno::EEXIST) => next(&at, part)?,
                     Err(e) => return Err(e),
                 }
             }
@@ -423,15 +432,40 @@ mod tests {
         assert_ne!(nonce(), nonce(), "a new one each time");
     }
 
+    /// A folder on the way that you may not list is gone through all the
+    /// same, and what's below it listed and removed.
+    #[test]
+    fn a_way_that_cant_be_listed_is_gone_through() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().expect("a folder");
+        let base = dir.path().canonicalize().expect("its real path");
+        forge_testkit::write(&base, "shut/in/gone/a.txt", "x");
+        let mode = |mode| {
+            let set = std::fs::Permissions::from_mode(mode);
+            std::fs::set_permissions(base.join("shut"), set).expect("a mode");
+        };
+        mode(0o300);
+        let listed = folder(&base.join("shut/in")).and_then(|at| names(at.as_fd(), 9));
+        let removed = remove_at(&base.join("shut/in/gone"));
+        mode(0o700);
+        let listed: Vec<_> = listed.expect("listed").into_iter().map(|n| n.0).collect();
+        assert_eq!(listed, ["gone"]);
+        assert_eq!(removed, Ok(()));
+        assert!(!base.join("shut/in/gone").exists());
+    }
+
     /// A path with a link above what it names removes nothing.
     #[test]
     fn nothing_is_removed_through_a_link_above() {
         let dir = tempfile::tempdir().expect("a folder");
         let base = dir.path().canonicalize().expect("its real path");
-        forge_testkit::write(&base, "victim/run/kept", "x");
+        forge_testkit::write(&base, "victim/run/deep/kept", "x");
         std::os::unix::fs::symlink(base.join("victim"), base.join("a")).unwrap();
         assert_eq!(remove_at(&base.join("a/run")), Err(Errno::ENOTDIR));
-        assert!(base.join("victim/run/kept").exists());
+        // The link further up, where a folder is only gone through.
+        let further = remove_at(&base.join("a/run/deep"));
+        assert!(matches!(further, Err(Errno::ENOTDIR | Errno::ELOOP)));
+        assert!(base.join("victim/run/deep/kept").exists());
         remove_at(&base.join("victim/run")).expect("removed");
         assert!(!base.join("victim/run").exists());
     }
