@@ -18,8 +18,8 @@ use crate::tools::knowledge::{decisions, terms};
 use crate::tools::{briefs, skills};
 use forge_core::Slug;
 use forge_core::approval::{
-    ApprovalStatus, Ask, AskTarget, BriefAsk, DecisionAsk, GrantScope, PermissionAsk, Resolution,
-    SkillChangeAsk, TermAsk, YesNo,
+    ApprovalStatus, Ask, AskTarget, BriefAsk, DecisionAsk, GrantScope, Resolution, SkillChangeAsk,
+    TermAsk, YesNo,
 };
 use forge_core::glossary::entry::Entry;
 use forge_core::redact::Redactor;
