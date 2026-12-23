@@ -4,6 +4,7 @@
 //! of the last one, at the left, and at the right the card or run a message
 //! from this page is about. A screen is as much shorter as the prompt is
 //! tall, and what's read of its layout is read of that shorter screen.
+//! Hidden (`App::prompt_shown`), the screen has all of the body.
 
 use super::automations::failure;
 use super::chrome::hrule;
@@ -39,7 +40,7 @@ struct Parts {
 }
 
 impl Parts {
-    /// The parts of `body`; none on a screen without a prompt.
+    /// The parts of `body`; none where no prompt is drawn.
     fn of(app: &App, body: Rect) -> Option<Self> {
         if !app.prompt_shown() {
             return None;
@@ -85,7 +86,7 @@ pub(super) fn columns(body: Rect) -> usize {
 }
 
 /// Draw a screen's `body`: with `page`, what the screen shows, and the
-/// prompt under it if the screen has one.
+/// prompt under it unless it's hidden.
 pub(super) fn over(
     frame: &mut Frame<'_>,
     app: &App,

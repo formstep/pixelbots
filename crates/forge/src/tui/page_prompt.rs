@@ -5,7 +5,7 @@
 //! (`keys`), and it's drawn by `view::page_prompt`.
 
 use super::app::{App, Connection, Focus, RunsTab, Screen};
-use super::composer::{ComposerMode, Outgoing, Posted};
+use super::composer::{Composer, ComposerMode, Outgoing, Posted};
 use forge::mentions::mentions;
 use std::fmt;
 
@@ -92,10 +92,50 @@ impl App {
         self.about_now().is_some()
     }
 
-    /// Whether the prompt is drawn at the foot of the screen: in the chat,
-    /// and on every page that has one.
+    /// Whether the screen you're on has the prompt at its foot, hidden or
+    /// not: the chat, but for the form that makes the first factory in its
+    /// place, and every page that has one.
+    pub fn has_prompt(&self) -> bool {
+        let chat = self.screen == Screen::Chat && self.new_factory_form().is_none();
+        chat || self.has_page_prompt()
+    }
+
+    /// Whether the prompt is drawn. Hidden, it still is while you write in
+    /// it, confirm a message there or edit an ask's command, and while it
+    /// says what came of a message: the keys are never in a prompt you
+    /// can't see.
     pub fn prompt_shown(&self) -> bool {
-        self.screen == Screen::Chat || self.has_page_prompt()
+        let needed = self.focus == Focus::Typing
+            || self.page_said().is_some()
+            || !matches!(self.composer, Composer::Draft(_));
+        self.has_prompt() && (!self.prompt_off || needed)
+    }
+
+    /// `⇧tab`: hide the prompt that's there, or show it again.
+    pub(super) fn switch_prompt(&mut self) {
+        if self.prompt_shown() {
+            self.hide_prompt();
+        } else {
+            self.show_prompt();
+        }
+    }
+
+    /// Show the prompt at the foot of every screen from now on.
+    pub(super) fn show_prompt(&mut self) {
+        self.keep_line_shown(|app| app.prompt_off = false);
+    }
+
+    /// Hide the prompt until you write. The keys go to the screen over it,
+    /// and what you wrote is kept as a draft.
+    pub(super) fn hide_prompt(&mut self) {
+        self.keep_line_shown(|app| {
+            app.prompt_off = true;
+            app.page_prompt.said = None;
+            app.composer.unconfirm();
+            if app.focus == Focus::Typing {
+                app.focus = app.screen.focus(Focus::Within);
+            }
+        });
     }
 
     /// The page you're on, with what's picked on it now. None in the chat

@@ -181,6 +181,7 @@ pub(super) fn screens() -> Vec<(&'static str, App)> {
     screens.extend(states::states());
     screens.extend(asks::asked());
     screens.extend(prompts::prompts(on_board, files(), on(Screen::Runs)));
+    screens.extend(prompts::hidden(on_board(), talked()));
     screens
 }
 
@@ -253,6 +254,7 @@ fn every_screen_is_drawn_and_takes_keys_in_a_window_of_a_few_cells() {
         KeyCode::PageUp,
         KeyCode::PageDown,
         KeyCode::Tab,
+        KeyCode::BackTab,
         KeyCode::Esc,
     ];
     for (_, mut app) in screens() {

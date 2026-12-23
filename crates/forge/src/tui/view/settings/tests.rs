@@ -199,7 +199,7 @@ fn nothing_acts_on_a_line_read_past_and_the_footer_says_only_how_to_move() {
     assert!(!crate::tui::view::settings_picked_shown(&app));
     assert_eq!(
         hint_line(&app),
-        "↑/↓ setting · tab write · esc screens · / commands · ! shell"
+        "↑/↓ setting · tab write · ⇧tab hide · esc screens · / commands · ! shell"
     );
     for key in [
         KeyCode::Enter,

@@ -58,14 +58,13 @@ const TOP: &str = "   This Mac
    details on a bot's memory   off
    colors                      on
    the mouse                   Forge takes it
+   the prompt                  shown
    the sidebar's width         26 columns, by the terminal's width
 
    Details are each step, run and step numbers, ids, paths and tokens.
-   v shows or hides them on their own screen too.
+   v shows or hides them on their own screen too.";
 
-   Projects";
-
-const WIDTH: &str = "   the mouse                   Forge takes it
+const WIDTH: &str = "   the prompt                  shown
  › the sidebar's width         ‹ 28 columns ›
 
    The chat keeps 51 columns in this terminal; 16 to 35 fit here.
@@ -134,6 +133,7 @@ const WIDE: &str = "   Automations on this Mac
 
 const SMALL: &str = "   colors                      on
  › the mouse                   Forge takes it
+   the prompt                  shown
    the sidebar's width         hidden under 64 columns
 
    Taken, the wheel scrolls and you drag the sidebar's
@@ -298,6 +298,27 @@ mod the_settings_screens_as_drawn {
     }
 
     #[test]
+    fn the_prompt_hidden_here_gives_the_page_its_rows() {
+        let mut app = sketched();
+        select(&mut app, &Line::Mac(Setting::Prompt));
+        for size in [(80, 24), (60, 20)] {
+            for drawn in print("the prompt picked", &mut app, size) {
+                assert!(has(&drawn, " › the prompt                  shown"));
+            }
+        }
+        press(&mut app, KeyCode::Enter);
+        for size in [(80, 24), (60, 20)] {
+            for drawn in print("the prompt, hidden", &mut app, size) {
+                let row = " › the prompt                  hidden until you write";
+                assert!(has(&drawn, row), "{}", drawn.join("\n"));
+                let rules = drawn.iter().filter(|row| row.starts_with('─'));
+                assert_eq!(rules.count(), 2, "the header's and the footer's");
+                assert!(has(&drawn, "   ⇧tab hides and shows it too."));
+            }
+        }
+    }
+
+    #[test]
     fn changing_the_sidebars_width() {
         let mut app = sketched();
         select(&mut app, &Line::Mac(Setting::Sidebar));
@@ -358,6 +379,7 @@ mod the_settings_screens_as_drawn {
                 }
                 assert!(has(&drawn, " › docs"), "{}", drawn.join("\n"));
                 let footer = drawn.last().expect("a footer");
+                let footer = footer.replace("   ⇧tab hide", "");
                 assert!(
                     footer.starts_with(
                         "   ↑/↓ setting   tab write   ⏎ make it the default   esc screens"

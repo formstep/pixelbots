@@ -22,6 +22,10 @@ use std::borrow::Cow;
 /// only save you some typing.
 const FIRST_TO_GO: [&str; 5] = ["@", "/", "!", "alt+⏎", "↑"];
 
+/// The key that hides the prompt and shows it again. Settings has a line
+/// that does it too.
+const HIDES: &str = "⇧tab";
+
 /// What `tab` does in a form. `↑/↓` get there too, so a narrow footer
 /// leaves it out before the `esc` that closes the form.
 const NEXT: &str = "next";
@@ -39,6 +43,8 @@ const PICK: &str = "pick";
 /// When a footer too narrow for all its hints leaves one out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Goes {
+    /// Before Forge's state says any less than all of it.
+    AtOnce,
     /// Before Forge's state shrinks to a word.
     First,
     /// Once the state has.
@@ -54,6 +60,7 @@ pub enum Goes {
 pub fn goes(app: &App, hint: &Hint) -> Goes {
     let (key, does) = hint;
     match (key.as_ref(), does.as_ref()) {
+        (HIDES, _) => Goes::AtOnce,
         ("tab", NEXT | TOP) | ("o", ITS_MESSAGE | ITS_CARD) => Goes::First,
         ("tab", PICK) if app.card().is_some_and(|c| app.asks.picked(c.id).is_some()) => Goes::First,
         // The card's own key for it is a digit.
@@ -88,7 +95,7 @@ pub(in crate::tui) const WRITE: (&str, &str) = ("tab", "write");
 /// The keys valid right now, for the footer.
 pub fn hints(app: &App) -> Vec<Hint> {
     let mode = app.key_mode();
-    let mut keys = match mode {
+    let mut keys: Vec<Hint> = match mode {
         KeyMode::AskEdit(_) => fixed(&[("⏎", "keep edit"), ("esc", "drop edit")]),
         KeyMode::Card { .. } => {
             let mut keys = match app.focus_mode() {
@@ -130,6 +137,20 @@ pub fn hints(app: &App) -> Vec<Hint> {
             Screen::Chat => Vec::new(),
         },
     };
+    if mode.switches_prompt() && app.has_prompt() {
+        // Hidden, nothing on screen says what it would show.
+        let does = if app.prompt_shown() {
+            "hide"
+        } else {
+            "show prompt"
+        };
+        // Beside the key that writes in it, where there's one.
+        let write = keys
+            .iter()
+            .position(|(key, does)| (&**key, &**does) == WRITE);
+        let at = write.map_or(keys.len(), |at| at + 1);
+        keys.insert(at, (HIDES.into(), does.into()));
+    }
     if mode.commands_and_shell() {
         keys.extend(fixed(&[("/", "commands"), ("!", "shell")]));
     }
@@ -303,6 +324,8 @@ fn settings(app: &App) -> Vec<Hint> {
         (Line::Mac(Setting::Colors), _) => keys.push(("⏎", on_off(app.settings.colors))),
         (Line::Mac(Setting::Mouse), _) if app.mouse_captured => keys.push(("⏎", "give it back")),
         (Line::Mac(Setting::Mouse), _) => keys.push(("⏎", "take it")),
+        (Line::Mac(Setting::Prompt), _) if app.prompt_off => keys.push(("⏎", "show it")),
+        (Line::Mac(Setting::Prompt), _) => keys.push(("⏎", "hide it")),
         (Line::Mac(Setting::Sidebar), _) => {
             keys.push(("⏎", "change"));
             if app.panes.wanted.is_some() {
@@ -630,7 +653,7 @@ mod tests {
         assert!(!hint_line(&app).contains("^c"), "it runs elsewhere");
         app.update(Msg::Runs(vec![run(1, "all", RunStatus::Running)]));
         assert!(
-            hint_line(&app).ends_with("^c stop run"),
+            hint_line(&app).ends_with("^c stop run · ⇧tab hide"),
             "{}",
             hint_line(&app)
         );
@@ -644,9 +667,12 @@ mod tests {
     fn the_footer_doesnt_repeat_what_the_composer_says() {
         use crate::tui::keys::tests::type_text;
         let mut app = with_bots();
-        assert_eq!(hint_line(&app), "⏎ send · esc screens, channels");
+        assert_eq!(
+            hint_line(&app),
+            "⏎ send · esc screens, channels · ⇧tab hide"
+        );
         type_text(&mut app, "look at this");
-        let keys = "⏎ send · esc screens, channels · @ ask a bot · alt+⏎ new line";
+        let keys = "⏎ send · esc screens, channels · @ ask a bot · alt+⏎ new line · ⇧tab hide";
         assert_eq!(hint_line(&app), keys);
     }
 
@@ -665,7 +691,8 @@ mod tests {
         ] {
             app.update(Msg::Runs(vec![run(1, "all", status)]));
             let all = format!(
-                "←/→ tabs · ↑/↓ run · tab write · {keys}esc screens · / commands · ! shell"
+                "←/→ tabs · ↑/↓ run · tab write · ⇧tab hide · {keys}esc screens · \
+                 / commands · ! shell"
             );
             assert_eq!(hint_line(&app), all, "{status:?}");
         }

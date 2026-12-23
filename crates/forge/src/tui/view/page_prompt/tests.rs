@@ -416,3 +416,30 @@ fn the_chat_has_the_prompt_the_pages_have() {
         assert_eq!(rule, "─".repeat(usize::from(size.0)), "nothing picked");
     }
 }
+
+/// The rows it had are the screen's while it's hidden, and nothing is left
+/// of it: the page goes on to the footer's rule.
+#[test]
+fn hidden_it_leaves_the_screen_all_of_the_body() {
+    let chat = (
+        "the chat",
+        crate::tui::keys::tests::with_bots as fn() -> App,
+        "",
+    );
+    for (name, screen, _) in PAGES.into_iter().chain([chat]) {
+        for size in [(60, 20), SMALL, (108, 40), BIG] {
+            let mut app = sized(screen(), size);
+            let whole = crate::tui::view::body(&app);
+            assert!(page(&app, whole).height < whole.height, "{name}");
+            press(&mut app, KeyCode::BackTab);
+            assert_eq!(page(&app, whole), whole, "{name}, {size:?}");
+            assert_eq!(composer_area(&app, size.0, size.1), None, "{name}");
+            for t in [Theme::color(), Theme::plain()] {
+                let drawn = buffer(&app, &t, size.0, size.1);
+                let last = row(&drawn, size.1 - 3);
+                assert!(!last.contains('▌'), "{name}, {size:?}: {last}");
+                assert!(!last.starts_with('─'), "{name}, {size:?}: {last}");
+            }
+        }
+    }
+}

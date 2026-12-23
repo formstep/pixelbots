@@ -1,5 +1,5 @@
 //! The prompt under a page (`page_prompt`) at each step of asking a bot
-//! from it, for a person to look at (`pages`) and for the guards that read
+//! from it, and hidden there and in the chat, for a person to look at (`pages`) and for the guards that read
 //! every screen.
 
 use super::*;
@@ -51,5 +51,18 @@ pub(super) fn prompts(board: impl Fn() -> App, files: App, runs: App) -> Vec<(&'
             "runs-prompt-refused",
             sent(runs, Err("the message is too long".into())),
         ),
+    ]
+}
+
+/// `board` and `chat` with the prompt hidden, moving around.
+pub(super) fn hidden(board: App, chat: App) -> Vec<(&'static str, App)> {
+    let hide = |mut app: App| {
+        press(&mut app, KeyCode::BackTab);
+        assert!(!app.prompt_shown());
+        app
+    };
+    vec![
+        ("board-prompt-hidden", hide(board)),
+        ("chat-prompt-hidden", hide(chat)),
     ]
 }
