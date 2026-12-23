@@ -99,14 +99,22 @@ pub fn kind_name(kind: ArtifactKind) -> (&'static str, &'static str) {
     }
 }
 
+/// The number `title` starts with; one without any comes after those.
+fn number(title: &str) -> u64 {
+    let end = title.find(|c: char| !c.is_ascii_digit());
+    title[..end.unwrap_or(title.len())]
+        .parse()
+        .unwrap_or(u64::MAX)
+}
+
 impl FilesTab {
     pub fn files(&self) -> &[ArtifactInfo] {
         self.list.as_deref().unwrap_or_default()
     }
 
     /// The files in the order the screen shows them: by collection, then
-    /// kind, then title; or, by folder, by path (files Forge keeps itself
-    /// last).
+    /// kind, then title, the numbered ones (`2. …`, `10. …`) by number; or,
+    /// by folder, by path (files Forge keeps itself last).
     pub fn ordered(&self) -> Vec<&ArtifactInfo> {
         let mut all: Vec<&ArtifactInfo> = self.files().iter().collect();
         if self.folders {
@@ -119,7 +127,7 @@ impl FilesTab {
                 let kind = ArtifactKind::ALL.iter().position(|k| *k == a.kind);
                 (collection, kind)
             };
-            all.sort_by(|a, b| (place(a), &a.title).cmp(&(place(b), &b.title)));
+            all.sort_by_key(|a| (place(a), number(&a.title), &a.title));
         }
         all
     }
@@ -344,6 +352,25 @@ pub(crate) mod tests {
         );
         press(&mut app, KeyCode::Up);
         assert_eq!(app.focus, Focus::Navigating, "up from the first");
+    }
+
+    #[test]
+    fn numbered_decisions_are_in_the_order_of_their_numbers() {
+        let decision = |(id, title): (u64, &&str)| file(id, ArtifactKind::Decision, title, "d.md");
+        let titles = [
+            "Use SQLite",
+            "10. GitHub is reached by forged",
+            "2. How Rust is written",
+            "1. Skills",
+            "10. A second tenth",
+            "99999999999999999999999. Too long to be a number",
+        ];
+        let tab = FilesTab {
+            list: Some((1..).zip(&titles).map(decision).collect()),
+            ..FilesTab::default()
+        };
+        let ids: Vec<u64> = tab.ordered().iter().map(|a| a.id).collect();
+        assert_eq!(ids, [4, 3, 5, 2, 6, 1]);
     }
 
     #[test]
