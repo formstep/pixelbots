@@ -1,10 +1,12 @@
 //! The chat and Waiting as whole screens, beside the sketch they're built
-//! from (DESIGN.md), Files and a run's steps where they scroll, and
-//! Settings (`settings`). To look at them, all or one by its test's name:
+//! from (DESIGN.md), Files and a run's steps where they scroll, Settings
+//! (`settings`) and the automations tab (`automations`). To look at them,
+//! all or one by its test's name:
 //!
 //! ```sh
 //! cargo test -p forge --locked --bin forge the_chat_screens_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge the_settings_screens_as_drawn -- --nocapture --test-threads 1
+//! cargo test -p forge --locked --bin forge the_automations_tab_as_drawn -- --nocapture --test-threads 1
 //! ```
 
 use super::tests::{app, buffer};
@@ -27,6 +29,7 @@ use ratatui::buffer::Buffer;
 use ratatui::crossterm::event::KeyCode;
 use ratatui::style::Modifier;
 
+mod automations;
 mod boxes;
 mod mentions;
 mod pages;

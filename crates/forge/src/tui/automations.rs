@@ -32,8 +32,10 @@ pub struct AutomationsTab {
     happened: Option<(String, Result<Vec<AutomationFire>, String>)>,
     /// Why the automations can't be listed: until they are.
     unlisted: Option<String>,
-    /// What forged last said to what you asked here: until your next key.
-    said: Option<Said>,
+    /// What you last asked here and what forged said to that. About one
+    /// automation, it stays until the next `space` or `r` or until the tab
+    /// opens again; about all of them, until your next key on the tab.
+    said: Option<(AutomationCall, Said)>,
     /// The automation last switched and what forged said to that, which
     /// Settings shows on its line: until you switch another, or until
     /// Settings opens again.
@@ -69,6 +71,19 @@ pub enum AutomationCall {
     RunNow(String),
     PauseAll,
     ResumeAll,
+}
+
+impl AutomationCall {
+    /// The automation it's about; none if it's about all of them.
+    fn about(&self) -> Option<&str> {
+        match self {
+            Self::LoadHappened(name)
+            | Self::SwitchOn(name)
+            | Self::SwitchOff(name)
+            | Self::RunNow(name) => Some(name),
+            Self::Load | Self::PauseAll | Self::ResumeAll => None,
+        }
+    }
 }
 
 impl AutomationsTab {
@@ -109,9 +124,30 @@ impl AutomationsTab {
         self.unlisted.as_deref()
     }
 
-    /// What forged last said to what you asked here.
-    pub fn said(&self) -> Option<&Said> {
-        self.said.as_ref()
+    /// What came of what you last asked about the one named `name`.
+    pub fn said_of(&self, name: &str) -> Option<&Said> {
+        let (call, said) = self.said.as_ref()?;
+        (call.about() == Some(name)).then_some(said)
+    }
+
+    /// What came of what you last asked about all of them, or about one
+    /// that isn't listed, which has no line to say it on.
+    pub fn said_of_all(&self) -> Option<&Said> {
+        let (call, said) = self.said.as_ref()?;
+        let shown = self.shown();
+        let has_line = |name| shown.iter().any(|a| a.name == name);
+        (!call.about().is_some_and(has_line)).then_some(said)
+    }
+
+    /// Whether what's said now is that all of them were paused.
+    pub fn says_paused(&self) -> bool {
+        matches!(self.said, Some((AutomationCall::PauseAll, Said::Did(_))))
+    }
+
+    /// The tab opens: what came of a key on one automation goes. What came
+    /// of pausing or resuming them all stays, as that's typed in the chat.
+    pub(super) fn opened(&mut self) {
+        self.said.take_if(|(call, _)| call.about().is_some());
     }
 
     /// How many are switched on here.
@@ -206,11 +242,11 @@ impl App {
     /// What forged said to `call`: the tab shows it whatever you asked,
     /// Settings only what came of a switch.
     fn automations_answered(&mut self, call: AutomationCall, said: Said) {
-        if let AutomationCall::SwitchOn(name) | AutomationCall::SwitchOff(name) = call {
-            let switched = Some((name, said.clone()));
+        if let AutomationCall::SwitchOn(name) | AutomationCall::SwitchOff(name) = &call {
+            let switched = Some((name.clone(), said.clone()));
             self.keep_line_shown(|app| app.automations.switched = switched);
         }
-        self.automations.said = Some(said);
+        self.automations.said = Some((call, said));
     }
 
     /// What happened to `of`, if it's still the one selected: a late answer
@@ -232,8 +268,11 @@ impl App {
     }
 
     pub(super) fn automations_key(&mut self, key: KeyEvent) -> Vec<Effect> {
-        // What forged said stays until you do something next.
-        self.automations.said = None;
+        // What came of a key on one stays while you move; what's said of
+        // all of them, until any key.
+        let acts = matches!(key.code, KeyCode::Char(' ' | 'r'));
+        let said = &mut self.automations.said;
+        said.take_if(|(call, _)| acts || call.about().is_none());
         let at = self.automations.at();
         let current = self.automations.current().map(|a| a.name.clone());
         match (key.code, current) {
