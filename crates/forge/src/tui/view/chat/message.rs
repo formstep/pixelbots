@@ -321,7 +321,7 @@ impl Page<'_> {
     fn stream(&self, s: &Stream, goes_on: bool) -> Block {
         let mut rows = Stack::default();
         if !goes_on {
-            rows.push(self.busy(&s.bot, s.run, "writing"));
+            rows.push(self.busy(&s.bot, s.run, Some("writing")));
         }
         let head = rows.len();
         rows.share(self.said(s.text(), Said::ByBot(Reply::Writing)));
@@ -329,26 +329,30 @@ impl Page<'_> {
     }
 
     /// A run that works and writes nothing yet, so a quiet chat isn't taken
-    /// for a stuck one.
+    /// for a stuck one. Beside its bot's name the spinning spark says so by
+    /// itself; with no name there, a word does.
     fn working(&self, run: &RunSummary, goes_on: bool) -> Block {
         let row = if goes_on {
             let spark = avatar::mark_writing(self.app, self.t, &run.bot);
             let says = Span::styled(" working…", self.t.muted);
             Row::new(0, vec![spark, says])
         } else {
-            self.busy(&run.bot, run.number, "working")
+            self.busy(&run.bot, run.number, None)
         };
         vec![row].into()
     }
 
-    /// The head over what a bot does now.
-    fn busy(&self, bot: &str, run: u64, doing: &str) -> Row {
+    /// The head over what a bot does now, in words where the spinning spark
+    /// doesn't say it all.
+    fn busy(&self, bot: &str, run: u64, doing: Option<&str>) -> Row {
         let mut head = vec![
             avatar::mark_writing(self.app, self.t, bot),
             Span::raw(" "),
             Span::styled(bot.to_string(), self.name(bot)),
-            Span::styled(format!("  ● {doing}"), self.t.good),
         ];
+        if let Some(doing) = doing {
+            head.push(Span::styled(format!("  ● {doing}"), self.t.good));
+        }
         if self.details() {
             head.push(Span::styled(format!(" · run #{run}"), self.t.muted));
         }
@@ -394,7 +398,7 @@ fn spans(entries: &[Entry], older: &Older) -> Vec<(i64, Option<i64>)> {
 mod tests {
     use super::HEAD_AGAIN_MS;
     use crate::tui::app::tests::{delta, message, posted};
-    use crate::tui::app::{App, Msg};
+    use crate::tui::app::{App, Msg, Screen};
     use crate::tui::keys::tests::run;
     use crate::tui::view::tests::{app, composer_area, screen};
     use forge_proto::RunStatus;
@@ -523,21 +527,27 @@ mod tests {
     }
 
     #[test]
-    fn a_running_bot_that_writes_nothing_is_said_to_work() {
+    fn a_running_bot_that_writes_nothing_has_its_spinning_spark_and_name() {
         let mut app = app();
         app.update(Msg::Runs(vec![run(1, "all", RunStatus::Running)]));
         let you = message(1, "all", "you", "you", "fix it");
         app.update(posted(1, &you));
-        assert_eq!(drawn(&app).last().unwrap(), "   ✢ developer  ● working");
+        assert_eq!(drawn(&app).last().unwrap(), "   ✢ developer");
+        app.frame += 1;
+        assert_eq!(drawn(&app).last().unwrap(), "   ✶ developer", "it spins");
+        app.switch_details_of(Screen::Chat);
+        assert_eq!(drawn(&app).last().unwrap(), "   ✶ developer · run #1");
+        app.switch_details_of(Screen::Chat);
+        app.frame -= 1;
 
         says(&mut app, 2, "r1", 2, "I'll look.");
         let rows = drawn(&app);
         assert_eq!(rows[rows.len() - 2..], ["   │ I'll look.", "   ✢ working…"]);
 
         app.update(Msg::Runs(vec![run(1, "all", RunStatus::Waiting)]));
-        assert!(!drawn(&app).join("\n").contains("working"), "it waits");
+        assert_eq!(drawn(&app).last().unwrap(), "   │ I'll look.", "it waits");
         app.update(Msg::Runs(vec![run(1, "ops", RunStatus::Running)]));
-        assert!(!drawn(&app).join("\n").contains("working"), "elsewhere");
+        assert_eq!(drawn(&app).last().unwrap(), "   │ I'll look.", "elsewhere");
     }
 
     #[test]
