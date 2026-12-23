@@ -196,6 +196,22 @@ fn the_picked_line_and_its_whole_result_are_on_screen_lit_at_every_size() {
 }
 
 #[test]
+fn a_failure_is_coral_and_what_worked_is_muted() {
+    let theme = Theme::color();
+    for line in [project_line(8), automation_line(8)] {
+        for (came, style) in [(Ok(()), theme.muted), (Err(UNREACHED), theme.bad)] {
+            let mut app = fifteen_of_each();
+            ask(&mut app, &line);
+            answer(&mut app, &line, came);
+            let drawn = buffer(&app, &theme, 80, 24);
+            let rows = rows_of(&drawn, name(&app.settings_line()));
+            let last = *rows.last().expect("its row is on screen");
+            assert_eq!(Some(drawn[(VALUE, last)].fg), style.fg, "{line:?}");
+        }
+    }
+}
+
+#[test]
 fn a_result_adds_only_the_rows_that_dont_fit_beside_the_name() {
     for (line, came, more) in [
         (project_line(15), Ok(()), 0),

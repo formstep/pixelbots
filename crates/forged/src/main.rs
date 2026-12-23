@@ -1,5 +1,6 @@
+use anyhow::Context as _;
 use clap::Parser;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// The Forge daemon. Normally started by launchd; `forge` installs and
 /// starts it for you.
@@ -46,6 +47,7 @@ fn main() -> anyhow::Result<()> {
     // Only your installed Forge, in its default home, uses the Keychain and
     // notifies you.
     let (data_dir, secrets, notices) = if let Some(dir) = args.data_dir {
+        let dir = here(&dir)?;
         let store = forged::SecretStore::files(&dir);
         (dir, store, forged::Notices::Off)
     } else {
@@ -53,6 +55,16 @@ fn main() -> anyhow::Result<()> {
         let store = forged::SecretStore::installed(&dir);
         (dir, store, forged::Notices::Mac)
     };
+    let log = here(&forge_proto::paths::log_file())?;
+    let claude = match args.claude {
+        // A name alone is looked for on your login PATH.
+        Some(name) if name.components().count() == 1 => Some(name),
+        given => given.as_deref().map(here).transpose()?,
+    };
+    let chrome = args.chrome.as_deref().map(here).transpose()?;
+    // The folder `forge` was typed in may be removed while forged runs, and
+    // Claude Code doesn't start in one that's gone. launchd starts it in `/`.
+    std::env::set_current_dir("/").context("can't work from /")?;
     tracing::subscriber::set_global_default(forged::log::subscriber(
         std::io::stderr,
         secrets.clone(),
@@ -61,11 +73,11 @@ fn main() -> anyhow::Result<()> {
     let cfg = forged::DaemonConfig {
         secrets,
         notices,
-        log: Some(forge_proto::paths::log_file()),
+        log: Some(log),
         github: forged::github::GithubConfig::github_com(),
-        claude: args.claude,
+        claude,
         browser: forged::BrowserConfig {
-            chrome: args.chrome,
+            chrome,
             ..forged::BrowserConfig::default()
         },
         // The fake `claude`'s settings, for a development daemon.
@@ -80,4 +92,9 @@ fn main() -> anyhow::Result<()> {
         .thread_name("forged")
         .build()?
         .block_on(forged::run(cfg))
+}
+
+/// `path` as it's meant where forged is started, for after it left there.
+fn here(path: &Path) -> anyhow::Result<PathBuf> {
+    std::path::absolute(path).with_context(|| format!("can't find {}", path.display()))
 }

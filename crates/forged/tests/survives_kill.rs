@@ -5,6 +5,8 @@
 
 #[path = "survives_kill/chaos.rs"]
 mod chaos;
+#[path = "survives_kill/folder.rs"]
+mod folder;
 #[path = "survives_kill/workflow_chaos.rs"]
 mod workflow_chaos;
 
