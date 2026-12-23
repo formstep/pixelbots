@@ -225,6 +225,20 @@ pub(super) fn loses_unrecoverably(sub: &str, args: &Args<'_>) -> Option<String> 
     }
 }
 
+/// `--submodule=diff`, for which git runs `git diff` in each submodule: it
+/// shows the changes by the programs that submodule's own config names, and
+/// Forge may not find that config beforehand. The other ways to show a
+/// submodule (`short`, `log`) start nothing. Read from the words as they
+/// are, shortened too: some commands take the option and don't list it.
+pub(super) fn diffs_submodules(sub: &str, rest: &[&str]) -> Option<String> {
+    let option = |word: &&str| {
+        word.strip_suffix("=diff")
+            .is_some_and(|name| name.len() > 2 && "--submodule".starts_with(name))
+    };
+    let given = rest.iter().any(option);
+    given.then(|| format!("{sub} --submodule=diff"))
+}
+
 #[cfg(test)]
 mod tests {
     use crate::git::testing::*;
@@ -301,6 +315,39 @@ mod tests {
         }
         // `push -u` sets the upstream; it runs nothing.
         assert_eq!(action("git push -u origin topic"), GitAction::Push);
+    }
+
+    /// A diff inside a submodule is another git's, under a config of its own:
+    /// refused for every command that shows one, however it's written.
+    #[test]
+    fn refuses_a_diff_inside_submodules() {
+        for (cmd, shown) in [
+            ("git diff --submodule=diff", "diff"),
+            ("git diff --cached --submodule=diff HEAD", "diff"),
+            ("git diff --submod=diff", "diff"),
+            ("git diff --submodule=diff --submodule=short", "diff"),
+            ("git show --submodule=diff HEAD", "show"),
+            ("git log -p --submodule=diff", "log"),
+            ("git-log -p --submodule=diff", "log"),
+            // git doesn't list the option for this one, and takes it.
+            ("git format-patch --submodule=diff -1", "format-patch"),
+            ("git format-patch --subm=diff -1", "format-patch"),
+            // What `--` is here only git knows: an option's value.
+            ("git log -p --grep -- --submodule=diff", "log"),
+        ] {
+            let form = format!("{shown} --submodule=diff");
+            assert_eq!(git(cmd), Err(GitRefusal::RunsPrograms(form)), "{cmd}");
+        }
+        for cmd in [
+            "git diff --submodule",
+            "git diff --submodule=log",
+            "git show --submodule=short",
+            "git diff --submodule=short",
+            "git diff -- submodule=diff",
+            "git log --grep=--submodule=diff",
+        ] {
+            assert_eq!(action(cmd), GitAction::Read, "{cmd}");
+        }
     }
 
     /// `git bisect view` starts another program, as `bisect run` does,

@@ -17,7 +17,8 @@ async fn a_diff_is_shown_where_no_config_names_a_program() {
 
 /// A program a config shows diffs by, all of them or a driver's, isn't
 /// started, whichever config names it: the diff fails and says how to have
-/// git's own.
+/// git's own, also where the config takes how the program ends for whether
+/// the files differ.
 #[tokio::test]
 async fn a_program_that_shows_diffs_is_never_started() {
     for git in gits() {
@@ -31,12 +32,44 @@ async fn a_program_that_shows_diffs_is_never_started() {
                 let config = repo.top.with_file_name(config);
                 let config = ["config", "--file", config.to_str().unwrap()];
                 run_git(&repo.top, &[&config[..], &[key, &repo.program]].concat());
+                let (named, _) = key.rsplit_once('.').unwrap();
+                let trusted = format!("{named}.trustExitCode");
+                run_git(&repo.top, &[&config[..], &[&trusted, "true"]].concat());
                 repo.starts(git, &["diff"]);
                 let said = repo.bot(git, &["diff"]).await.expect_err("no diff");
                 assert!(said.contains("add --no-ext-diff"), "{key}: {said}");
                 let diff = repo.bot(git, &["diff", "--no-ext-diff"]).await;
                 assert!(diff.expect("git's own").ends_with("-one\n+two"), "{key}");
             }
+        }
+    }
+}
+
+/// A repository in the folder that Forge doesn't find, one git's index no
+/// longer lists, is gone into by no `git show` that a config has show a
+/// submodule's own diff.
+#[tokio::test]
+async fn no_diff_is_shown_by_a_repository_forge_doesnt_find() {
+    for git in gits() {
+        for (key, attributes) in [("diff.external", ""), ("diff.x.command", "* diff=x\n")] {
+            let repo = Repo::new();
+            let inner = repo.top.join("n");
+            std::fs::write(repo.top.join(".gitattributes"), attributes).unwrap();
+            run_git(&repo.top, &["add", ".gitattributes"]);
+            run_git(&repo.top, &["commit", "-q", "-m", "attributes"]);
+            run_git(&repo.top, &["clone", "-q", ".", "n"]);
+            run_git(&inner, &["config", key, &repo.program]);
+            run_git(
+                &repo.top,
+                &["-c", "advice.addEmbeddedRepo=false", "add", "n"],
+            );
+            run_git(&repo.top, &["commit", "-q", "-m", "added"]);
+            run_git(&repo.top, &["rm", "-q", "--cached", "n"]);
+            run_git(&repo.top, &["commit", "-q", "-m", "gone"]);
+            repo.set("diff.submodule", "diff");
+            repo.starts(git, &["show"]);
+            let said = repo.bot(git, &["show"]).await.expect("shown");
+            assert!(said.contains("-Subproject commit"), "{said}");
         }
     }
 }
@@ -212,6 +245,17 @@ async fn no_other_key_of_a_config_starts_a_program() {
                 true,
             ),
             (&[("trailer.a.cmd", "PROGRAM")], trailer("a: typed"), true),
+            // Those of a trailer and a format without a name.
+            (
+                &[("trailer..command", "PROGRAM")],
+                trailer("b: typed"),
+                true,
+            ),
+            (
+                &[("tar..command", "PROGRAM")],
+                vec!["archive", "--format=", "HEAD"],
+                false,
+            ),
             // Which key signs.
             (
                 &[

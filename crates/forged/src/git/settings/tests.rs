@@ -167,6 +167,7 @@ async fn git_settings_are_forced_and_a_bots_git_variables_dropped() {
     assert_eq!(value(&safe, "safe.bareRepository"), Some("explicit"));
     assert_eq!(value(&safe, "commit.gpgSign"), Some("false"));
     assert_eq!(value(&safe, "core.sshCommand"), Some("ssh"));
+    assert_eq!(value(&safe, "diff.submodule"), Some("short"));
     let hooks_on = safe_env(&dir, &env, Hooks::Run).await;
     assert_eq!(value(&hooks_on, "core.hooksPath"), None);
 }
@@ -329,9 +330,13 @@ async fn a_remote_only_a_config_elsewhere_has_fails_no_fetch() {
         repo.set("includeIf.onbranch:other.path", "elsewhere");
         let elsewhere = repo.top.join(".git/elsewhere");
         let elsewhere = elsewhere.to_str().unwrap();
-        for remote in ["r", "my.work"] {
-            let prune = format!("remote.{remote}.prune");
-            run_git(&repo.top, &["config", "--file", elsewhere, &prune, "true"]);
+        for (key, value) in [
+            ("remote.r.prune", "true"),
+            ("remote.my.work.prune", "true"),
+            // Nothing is forced for this one, and so nothing made of it.
+            ("remote.harmless.push", "HEAD"),
+        ] {
+            run_git(&repo.top, &["config", "--file", elsewhere, key, value]);
         }
         let path = [("PATH".to_string(), "/usr/bin:/bin".to_string())];
         let mut env = safe_env(&repo.top, &path, Hooks::Off).await;
@@ -345,6 +350,28 @@ async fn a_remote_only_a_config_elsewhere_has_fails_no_fetch() {
             let fetched = &["rev-parse", "--verify", "refs/remotes/r/theirs"];
             run_as_a_bot(git, &repo.top, &path, fetched).unwrap();
         }
+        let listed = run_as_a_bot(git, &repo.top, &env, &["remote"]).unwrap();
+        assert!(!listed.contains("harmless"), "{listed}");
+    }
+}
+
+/// A remote the folder's own config has is fetched with the others,
+/// whichever of its settings says so and whatever is set for it elsewhere.
+#[tokio::test]
+async fn a_remote_of_the_folders_own_is_never_passed_by() {
+    for own in ["url", "pushurl", "fetch", "prune"] {
+        let repo = Repo::new();
+        repo.set(&format!("remote.r.{own}"), "x");
+        repo.set("includeIf.onbranch:other.path", "elsewhere");
+        let elsewhere = repo.top.join(".git/elsewhere");
+        let elsewhere = ["config", "--file", elsewhere.to_str().unwrap()];
+        run_git(
+            &repo.top,
+            &[&elsewhere[..], &["remote.r.prune", "true"]].concat(),
+        );
+        let env = safe_env(&repo.top, &[], Hooks::Off).await;
+        assert_eq!(value(&env, "remote.r.prune"), Some("false"), "{own}");
+        assert_eq!(value(&env, "remote.r.skipFetchAll"), None, "{own}");
     }
 }
 

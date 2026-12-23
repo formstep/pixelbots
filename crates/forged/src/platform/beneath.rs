@@ -432,6 +432,19 @@ mod tests {
         assert_ne!(nonce(), nonce(), "a new one each time");
     }
 
+    /// No program Forge starts is given a folder it opened.
+    #[test]
+    fn a_folder_opened_reaches_no_program() {
+        use nix::fcntl::{FcntlArg, FdFlag, fcntl};
+        let dir = tempfile::tempdir().expect("a folder");
+        let base = dir.path().canonicalize().expect("its real path");
+        for opened in [made(&base, Path::new("a/b")), folder(&base)] {
+            let flags = fcntl(opened.expect("opened"), FcntlArg::F_GETFD);
+            let flags = FdFlag::from_bits_retain(flags.expect("its flags"));
+            assert!(flags.contains(FdFlag::FD_CLOEXEC));
+        }
+    }
+
     /// A folder on the way that you may not list is gone through all the
     /// same, and what's below it listed and removed.
     #[test]

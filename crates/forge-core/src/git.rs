@@ -22,8 +22,8 @@ pub use fetch::Fetch;
 pub use refname::RefName;
 pub use refusals::publishes_snapshots;
 use refusals::{
-    loses_unrecoverably, may_touch_forge_refs, names_outside, pushes_to_itself, ref_not_ascii,
-    refused_command, remote_helper,
+    diffs_submodules, loses_unrecoverably, may_touch_forge_refs, names_outside, pushes_to_itself,
+    ref_not_ascii, refused_command, remote_helper,
 };
 pub use saved::Saved;
 pub use strategy::{merge_options_fit, only_gits};
@@ -350,7 +350,7 @@ pub fn classify(argv: &[String]) -> Result<GitCommand, GitRefusal> {
     if let Some(form) = loses_unrecoverably(sub, &given) {
         return Err(GitRefusal::Unrecoverable(form));
     }
-    if let Some(form) = strategy::not_gits(sub, &given) {
+    if let Some(form) = strategy::not_gits(sub, &given).or_else(|| diffs_submodules(sub, &rest)) {
         return Err(GitRefusal::RunsPrograms(form));
     }
     let Some(found) = found else {

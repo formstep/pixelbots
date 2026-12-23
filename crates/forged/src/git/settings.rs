@@ -11,7 +11,7 @@ use super::git_raw;
 use crate::platform::sandbox::walled;
 use forge_core::git::{Unforced, merge_options_fit, only_gits, publishes_snapshots};
 use forge_core::permissions::Hooks;
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 
 mod elsewhere;
@@ -39,6 +39,9 @@ pub(super) const FORCED: &[(&str, &str)] = &[
     ("credential.helper", ""),
     ("core.askPass", ""),
     ("core.sshCommand", "ssh"),
+    // `diff` would have git show a submodule's changes by the submodule's
+    // own config, which may be in none that Forge finds ([`elsewhere`]).
+    ("diff.submodule", "short"),
     ("protocol.ext.allow", "never"),
     ("core.pager", "cat"),
     ("commit.gpgSign", "false"),
@@ -67,8 +70,9 @@ pub(super) const FORCED: &[(&str, &str)] = &[
 const REFUSED: &str = "refused-by-forge";
 
 /// The config keys Forge makes harmless when a config sets them
-/// ([`disarm`]). git lists a key with its first and last parts in lowercase;
-/// the name between them may be empty (`[filter ""]`).
+/// ([`disarm`]). git lists a key with its first and last parts in lowercase.
+/// The name between them may be empty (`[filter ""]`) where the pattern says
+/// `.*`; elsewhere git starts nothing for such a one, and refuses some.
 const DISARMED: &[&str] = &[
     // The programs of a diff, filter or merge driver.
     r"(diff|filter|merge)\..*\.(command|textconv|clean|smudge|process|driver)",
@@ -76,19 +80,19 @@ const DISARMED: &[&str] = &[
     r"diff\.external",
     // The programs of the other end of a fetch or push, the one a remote
     // names in place of a transport, and a remote's pruning.
-    r"remote\..*\.(uploadpack|receivepack|prune|prunetags|vcs)",
+    r"remote\..+\.(uploadpack|receivepack|prune|prunetags|vcs)",
     // What a push that names no ref sends, which can be every one.
-    r"remote\..*\.(mirror|push)",
+    r"remote\..+\.(mirror|push)",
     // How soon reflog entries expire, for all refs or those a pattern matches.
-    r"gc\.(.*\.)?(reflogexpire|reflogexpireunreachable)",
+    r"gc\.(.+\.)?(reflogexpire|reflogexpireunreachable)",
     // Programs that tell which objects `gc` keeps: git starts every one.
     r"gc\.recentobjectshook",
     r"hook\..*\.command",
     // How a submodule is updated, which may be a command.
-    r"submodule\..*\.update",
+    r"submodule\..+\.update",
     // The merge strategies: for one that isn't its own git starts a program.
     r"pull\.(twohead|octopus)",
-    r"branch\..*\.mergeoptions",
+    r"branch\..+\.mergeoptions",
     // The programs a hunk is shown through, an archive is compressed with, a
     // trailer's value or a key to sign with comes from, and one that lists
     // the refs of a repository objects are borrowed from.
@@ -99,7 +103,7 @@ const DISARMED: &[&str] = &[
     r"core\.alternaterefscommand",
     // What shows a page of git's manual.
     r"help\.format",
-    r"man\..*\.(cmd|path)",
+    r"man\..+\.(cmd|path)",
     // An alias stands before a command git is to lose, and this is the one
     // of those a bot may run. It may be named in a section of its own.
     r"alias\.(\.?whatchanged|whatchanged\.command)",
@@ -129,15 +133,18 @@ const REWRITE_KEYS: &str = r"^url\..*\.(insteadof|pushinsteadof)$";
 /// The config keys that lead to configs [`elsewhere`]: a file git reads
 /// where a condition holds, and where a submodule's repository is (with
 /// `extensions.submodulePathConfig`).
-const ELSEWHERE_KEYS: &str = r"^(includeif\..*\.path|submodule\..*\.gitdir)$";
+const ELSEWHERE_KEYS: &str = r"^(includeif\..+\.path|submodule\..+\.gitdir)$";
 
-/// The config keys that give a remote its address.
-const REMOTE_KEYS: &str = r"^remote\..*\.url$";
+/// The config keys that say there is a remote: its address, or what's
+/// fetched from it, where another key's rewrite makes its name an address.
+const REMOTE_KEYS: &str = r"^remote\..+\.(url|pushurl|fetch)$";
 
 /// What is forced for a program that shows a diff. git has no value for
-/// "none", and an empty one fails every diff without saying why.
+/// "none", and an empty one fails every diff without saying why. A 1 would
+/// say that the files differ, where the config trusts it (`trustExitCode`);
+/// what git gives the program after this is a comment.
 const NO_DIFF_PROGRAM: &str =
-    "echo 'Forge starts no diff program a git config names: add --no-ext-diff' >&2; exit 1 #";
+    "echo 'Forge starts no diff program a git config names: add --no-ext-diff' >&2; exit 2 #";
 
 /// The environment for a bot's command: `env` without any `GIT_` variable
 /// it had, plus the forced settings (spec §8.6).
@@ -153,8 +160,8 @@ pub struct Configs {
     env: Vec<(String, String)>,
     /// What the config in the folder sets, then those elsewhere.
     set: Vec<(String, String)>,
-    /// The remotes that only configs elsewhere have.
-    remotes_elsewhere: Vec<String>,
+    /// The remotes the config in the folder has.
+    remotes: HashSet<String>,
     /// `GIT_ALLOW_PROTOCOL`.
     transports: String,
 }
@@ -200,14 +207,17 @@ impl Configs {
                 String::new()
             }
         };
-        let own = own.unwrap_or_default();
-        let remotes_elsewhere = remotes_elsewhere(&own, &others);
-        let mut set = own.set;
+        let Config {
+            mut set,
+            mut remotes,
+            ..
+        } = own.unwrap_or_default();
+        remotes.extend(remotes_of(&set).map(str::to_string));
         set.extend(others);
         Self {
             env,
             set,
-            remotes_elsewhere,
+            remotes,
             transports,
         }
     }
@@ -237,8 +247,13 @@ impl Configs {
             }
         }
         // A setting forced for a remote makes it one here, with its name for
-        // an address: `fetch --all` would fail on it.
-        for remote in &self.remotes_elsewhere {
+        // an address: `fetch --all` would fail on it. It passes it by, and
+        // does so too where the config that has it comes to hold.
+        let elsewhere: BTreeSet<String> = remotes_of(&config)
+            .filter(|remote| !self.remotes.contains(*remote))
+            .map(str::to_string)
+            .collect();
+        for remote in elsewhere {
             config.push((format!("remote.{remote}.skipFetchAll"), "true".into()));
         }
         let mut out = self.env.clone();
@@ -277,8 +292,8 @@ struct Config {
     included: Vec<String>,
     /// Where it says a submodule's repository is.
     git_dirs: Vec<PathBuf>,
-    /// The remotes it gives an address.
-    remotes: Vec<String>,
+    /// The remotes [`REMOTE_KEYS`] say it has.
+    remotes: HashSet<String>,
 }
 
 /// What the config git would read in `cwd` says, or why it can't be read.
@@ -298,8 +313,8 @@ async fn in_config(cwd: &Path, env: &[(String, String)]) -> Result<Config, Strin
             config.included.push(included(cwd, origin, value));
         } else if key.starts_with("submodule.") && key.ends_with(".gitdir") {
             config.git_dirs.push(value.into());
-        } else if let Some((remote, "url")) = remote_setting(key) {
-            config.remotes.push(remote.to_string());
+        } else if let Some((remote, "url" | "pushurl" | "fetch")) = remote_setting(key) {
+            config.remotes.insert(remote.to_string());
         } else {
             config.set.push((key.to_string(), value.to_string()));
         }
@@ -313,17 +328,9 @@ fn remote_setting(key: &str) -> Option<(&str, &str)> {
 }
 
 /// The remotes `set` has a setting of.
-fn remotes(set: &[(String, String)]) -> impl Iterator<Item = &str> {
+fn remotes_of(set: &[(String, String)]) -> impl Iterator<Item = &str> {
     set.iter()
         .filter_map(|(key, _)| Some(remote_setting(key)?.0))
-}
-
-/// The remotes `others` set something for that `own` says nothing of.
-fn remotes_elsewhere(own: &Config, others: &[(String, String)]) -> Vec<String> {
-    let addressed = own.remotes.iter().map(String::as_str);
-    let mut known: HashSet<&str> = remotes(&own.set).chain(addressed).collect();
-    let unknown = remotes(others).filter(|remote| known.insert(remote));
-    unknown.map(str::to_string).collect()
 }
 
 /// The file `path` names in the config `origin` that git read in `cwd`:
@@ -378,17 +385,17 @@ fn rewritten_into<'a>(set: &'a [(String, String)], name: &str) -> Option<&'a str
 }
 
 /// What makes one key, set to `value`, harmless: filters do nothing, a diff
-/// a program would show fails and says how to have git's own, a textconv shows the file as it is, a merge driver
-/// always conflicts, a remote's other end is git's own and its program one
-/// git refuses, a remote prunes only when told to and is no mirror (`push
-/// --mirror` is refused too), a submodule a command would update is left as
-/// it is (one git updates itself stays so), a merge goes by git's own
-/// strategies (and by the config's, if they are), a trailer says what was
-/// typed, an archive is compressed by git or not made, the manual is shown
-/// in `man`, and reflog entries never expire. Not git's defaults for those
-/// (90 days, 30 for commits the ref no longer reaches, never for
-/// `refs/stash`): a pattern may match the stash, and a config may keep
-/// entries longer.
+/// a program would show fails and says how to have git's own, a textconv
+/// shows the file as it is, a merge driver always conflicts, a remote's
+/// other end is git's own and its program one git refuses, a remote prunes
+/// only when told to and is no mirror (`push --mirror` is refused too), a
+/// submodule a command would update is left as it is (one git updates
+/// itself stays so), a merge goes by git's own strategies (and by the
+/// config's, if they are), a trailer says what was typed, an archive is
+/// compressed by git or not made, the manual is shown in `man`, and reflog
+/// entries never expire. Not git's defaults for those (90 days, 30 for
+/// commits the ref no longer reaches, never for `refs/stash`): a pattern
+/// may match the stash, and a config may keep entries longer.
 ///
 /// A key set more than once is made harmless if one of its values isn't:
 /// git goes by the last of most, but a rebase by the first `pull.twohead`.

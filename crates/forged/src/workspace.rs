@@ -718,7 +718,7 @@ mod tests {
     }
 
     /// A folder on the way that may be gone through, but not listed, is no
-    /// reason to refuse a write.
+    /// reason to refuse a write; nor is the workspace's own.
     #[test]
     fn a_file_is_written_below_a_folder_that_cant_be_listed() {
         use std::os::unix::fs::PermissionsExt;
@@ -726,7 +726,9 @@ mod tests {
         let shut = f.root.join("shut");
         std::fs::create_dir_all(shut.join("in")).unwrap();
         let mode = |mode| {
-            std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(mode)).unwrap();
+            for at in [&shut, &f.root] {
+                std::fs::set_permissions(at, std::fs::Permissions::from_mode(mode)).unwrap();
+            }
         };
         mode(0o300);
         let opened = ["shut/in/b.txt", "shut/in/new/c.txt"].map(|given| {
