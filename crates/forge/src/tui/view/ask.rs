@@ -189,18 +189,30 @@ impl<'t> Card<'t> {
 
     /// Forge's facts about the ask, each a name and its words: one to a
     /// row, the words beside the names' column, where the card has the
-    /// rows and the columns for that. Else two or more follow one another
-    /// in a line, so what the box shows keeps its rows.
+    /// rows and the columns for that. Else they follow one another in a
+    /// line if that takes fewer rows, so what the box shows keeps its own.
     fn facts(&mut self, facts: &[(&str, String)]) {
-        let t = self.t;
-        let a_row_each = self.room == Room::Roomy || facts.len() == 1;
-        if a_row_each && self.names_beside() {
-            for (name, what) in facts {
-                let name = Span::styled(format!("{name:<NAME$}"), t.muted);
-                self.wrapped(vec![name], &[(what, t.text)]);
-            }
-            return;
+        let mut line = self.part();
+        line.facts_in_a_line(facts);
+        let mut column = self.part();
+        for (name, what) in facts {
+            let name = Span::styled(format!("{name:<NAME$}"), self.t.muted);
+            column.wrapped(vec![name], &[(what, self.t.text)]);
         }
+        let has_rows = self.room == Room::Roomy || column.rows.len() <= line.rows.len();
+        let part = if has_rows && self.names_beside() {
+            column
+        } else {
+            line
+        };
+        for row in part.rows {
+            self.push(row);
+        }
+    }
+
+    /// [`Card::facts`], one after another.
+    fn facts_in_a_line(&mut self, facts: &[(&str, String)]) {
+        let t = self.t;
         let mut parts = Vec::new();
         for (name, what) in facts {
             if !parts.is_empty() {
@@ -556,28 +568,26 @@ fn built<'t>(
             let (bot, by) = (clean(&r.bot), clean(&r.by));
             let title = format!("{by} asks {bot} for work in {}", place(&r.channel));
             let channel = place(&r.channel);
+            let on = match r.model.as_deref() {
+                Some(model) => format!(" on {}", clean(model)),
+                None => String::new(),
+            };
             let folder = match r.project.as_deref() {
-                Some(project) => format!("in your checkout of {}", clean(project)),
-                None => "with no project folder".to_string(),
+                Some(project) => format!("your checkout of {}", clean(project)),
+                None => "no project's folder".to_string(),
             };
-            let would = match r.model.as_deref() {
-                Some(model) => format!(
-                    "would start {bot} on {} in {channel}, {folder}",
-                    clean(model)
-                ),
-                None => format!("would start {bot} in {channel}, {folder}"),
-            };
-            let what = format!(
-                "A bot can't start another bot: starting {bot} is yours to approve. It would \
-                 read {by}'s message as {by}'s words, not yours."
-            );
+            let facts = [
+                ("starts", format!("{bot}{on} in {channel}")),
+                ("in", folder),
+                ("reads it", format!("as {by}'s words, not yours")),
+            ];
             let why = format!(
                 "! {by} had read content from outside: {bot} would count as having read it too"
             );
             let why = r.tainted.then_some(why.as_str());
             about(&mut card, &title, why);
             card.quote(&r.text);
-            yes_no(&mut card, &[&would, &what]);
+            yes_no(&mut card, &facts);
         }
         Ask::Proposal(p) => proposal(&mut card, p),
         Ask::SkillChange(s) => proposed(&mut card, a, &s.into()),
@@ -587,9 +597,9 @@ fn built<'t>(
         Ask::McpTools(m) => mcp_tools(&mut card, a.id, m),
         Ask::Gate(_) => {
             about(&mut card, &forge::asks::what(a), None);
-            let what = "Yes passes the step and the workflow run goes on. No stops it there: \
-                        the run waits for you, and resuming it asks again.";
-            yes_no(&mut card, &[what]);
+            card.stay();
+            let stopped = "Stopped there, it waits for you, and resuming it asks again.";
+            decided(&mut card, stopped);
         }
     }
     card.gap();
@@ -630,7 +640,9 @@ fn mcp_tools(card: &mut Card<'_>, id: u64, m: &forge_proto::McpToolsAsk) {
     if m.server_only() {
         let what = "It's new, or its entry in mcp/servers.toml changed. Forge starts it for bots \
                     only once you OK it, and then asks about its tools.";
-        yes_no(card, &[what]);
+        card.stay();
+        card.gap();
+        decided(card, what);
         return;
     }
     let schemas = format!(
@@ -642,7 +654,7 @@ fn mcp_tools(card: &mut Card<'_>, id: u64, m: &forge_proto::McpToolsAsk) {
     let what = "Bots are offered only these versions; each call is still ruled by their \
                 permissions.";
     card.stay();
-    decided(card, &[what]);
+    decided(card, what);
 }
 
 /// A factory file that changed outside Forge (spec §8.6): what changed,
@@ -662,7 +674,7 @@ fn trust(card: &mut Card<'_>, trust: &TrustAsk) {
     }
     let why = "It decides what bots may do; the change isn't in the factory's last commit.";
     card.stay();
-    decided(card, &[why]);
+    decided(card, why);
 }
 
 /// A text a bot proposes for a factory file, a change to one of its skills
@@ -677,41 +689,29 @@ fn proposed(card: &mut Card<'_>, a: &ApprovalInfo, p: &Proposed<'_>) {
                  again from the file as it is.",
                 p.bot
             ),
-            "Skills are shared with the team: accepting writes it into the file, uncommitted; \
-             commit and push it to share it. Rejecting changes nothing.",
+            UNCOMMITTED,
         ),
         ProposedKind::Brief => (
             "A file has its name now: accepting is refused, and Forge won't write over it. \
              Reject it."
                 .to_string(),
-            "Accepting makes the file in the factory's knowledge, uncommitted; commit and push \
-             it to share it. Rejecting writes nothing.",
+            UNCOMMITTED,
         ),
         ProposedKind::Term => (
             "The glossary can't take its row now: accepting is refused. Reject it.".to_string(),
-            "Accepting writes the row into the glossary as it is then, uncommitted, and the \
-             wording check blocks the words it avoids; commit and push it to share it. \
-             Rejecting writes nothing.",
+            "writes its row there, uncommitted, and the wording check blocks the words it \
+             avoids",
         ),
         ProposedKind::Decision => (
             "A decision has its name now: accepting is refused, and Forge won't make another. \
              Reject it."
                 .to_string(),
-            "Accepting makes the decision in the factory's knowledge, numbered then, \
-             uncommitted; commit and push it to share it. Rejecting writes nothing.",
+            "writes it there, numbered then, uncommitted: commit and push it to share it",
         ),
     };
     let t = card.t;
-    card.title(&p.title());
-    if p.tainted {
-        card.text(&[
-            (p.file, t.muted),
-            (" · from a run that read content from outside", t.bad),
-        ]);
-    } else {
-        card.text(&[(p.file, t.muted)]);
-    }
-    card.gap();
+    let from = "! from a run that read content from outside";
+    about(card, &p.title(), p.tainted.then_some(from));
     card.named("reason", p.reason);
     card.diff(p.diff);
     card.more(p.more, &whole_text(a.id));
@@ -719,24 +719,34 @@ fn proposed(card: &mut Card<'_>, a: &ApprovalInfo, p: &Proposed<'_>) {
     card.gap();
     if p.stale {
         card.text(&[(&stale, t.bad)]);
+        card.gap();
     }
-    decided(card, &[what]);
+    accepting(card, p.file, what);
+}
+
+/// What accepting most proposals does.
+const UNCOMMITTED: &str = "writes it there, uncommitted: commit and push it to share it";
+
+/// A proposal's facts, the file it's for and what `accept` does there, then
+/// its answers.
+fn accepting(card: &mut Card<'_>, file: &str, accept: &str) {
+    card.facts(&[("file", file.into()), ("accept", accept.into())]);
+    card.gap();
+    card.answers();
 }
 
 /// Rules proposed for the team (spec §8.4): what would be added to the
 /// bot's `bot.toml`, as a diff, and what accepting does.
 fn proposal(card: &mut Card<'_>, p: &ProposalAsk) {
-    let t = card.t;
     let title = format!("{} proposes a rule for the team", p.bot);
-    card.title(&title);
-    card.text(&[(&p.file, t.muted)]);
-    card.gap();
+    about(card, &title, None);
     for rule in &p.rules {
         card.inset("+ ", &format!("{rule} = always"));
     }
-    let what = "Accepting writes it into the file as yours, uncommitted: commit and push it to \
-                share it. Rejecting changes nothing.";
-    yes_no(card, &[what]);
+    card.stay();
+    card.gap();
+    let accept = "writes it there as yours, uncommitted: commit and push it to share it";
+    accepting(card, &p.file, accept);
 }
 
 /// A run that reached a budget, asking whether to go on (spec §7.3).
@@ -757,19 +767,19 @@ fn about(card: &mut Card<'_>, title: &str, warn: Option<&str>) {
     card.gap();
 }
 
-/// The part of a yes-or-no ask that stays on screen: what a yes does, then
-/// the answers.
-fn yes_no(card: &mut Card<'_>, what: &[&str]) {
+/// The part of a yes-or-no ask that stays on screen: its `facts`, then the
+/// answers.
+fn yes_no(card: &mut Card<'_>, facts: &[(&str, String)]) {
     card.stay();
     card.gap();
-    decided(card, what);
+    card.facts(facts);
+    card.gap();
+    card.answers();
 }
 
-/// What a yes does, going on from the facts before it, then the answers.
-fn decided(card: &mut Card<'_>, what: &[&str]) {
-    for part in what {
-        card.text(&[(part, card.t.muted)]);
-    }
+/// What a yes does, in a sentence, then the answers.
+fn decided(card: &mut Card<'_>, what: &str) {
+    card.text(&[(what, card.t.muted)]);
     card.gap();
     card.answers();
 }

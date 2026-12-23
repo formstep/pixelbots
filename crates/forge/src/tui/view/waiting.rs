@@ -409,7 +409,10 @@ mod tests {
         );
         assert!(shown.contains("y start it"), "{shown}");
         assert!(
-            shown.contains("would start lead on sonnet in #all, in your checkout of shop"),
+            shown.contains(
+                "starts lead on sonnet in #all in your checkout of shop reads it as \
+                 developer's words, not yours"
+            ),
             "{shown}"
         );
     }
@@ -542,11 +545,12 @@ mod tests {
         for said in [
             "› proposal",
             "lead proposes the brief csv-export",
-            "knowledge/briefs/csv-export.md · from a run that read content from outside",
+            "! from a run that read content from outside",
+            "file knowledge/briefs/csv-export.md",
             "reason you asked for CSV export",
             "1 + # CSV export",
             "A file has its name now: accepting is refused",
-            "Accepting makes the file in the factory's knowledge, uncommitted",
+            "accept writes it there, uncommitted",
             "y accept it",
             "e edit it",
             "n reject it",

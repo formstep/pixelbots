@@ -130,9 +130,9 @@ fn a_proposal_in_the_chat_shows_the_rule_it_adds() {
     let flat = flat(&text);
     for said in [
         "developer proposes a rule for the team",
-        "bots/developer/bot.toml",
         "+ cargo test = always",
-        "uncommitted",
+        "file bots/developer/bot.toml",
+        "accept writes it there as yours, uncommitted",
         "y accept it",
         "n reject it",
     ] {
@@ -151,12 +151,12 @@ fn a_skill_change_in_the_chat_shows_its_diff_with_spaces_kept() {
     let flat = flat(&text);
     for said in [
         "qa proposes a change to the skill test-design",
-        "skills/test-design/SKILL.md",
+        "file skills/test-design/SKILL.md",
         "reason My first attempt failed on data it didn't create.",
         "⋯ 4 unchanged lines",
         "6 - One behaviour per test.",
         "6 + Seed the test database first.",
-        "nothing",
+        "accept writes it there, uncommitted: commit and push it to share it",
         "y accept it",
         "e edit it first",
         "n reject it",
@@ -185,11 +185,30 @@ fn a_skill_change_in_the_chat_shows_its_diff_with_spaces_kept() {
     let text = screen(&app, 100, 40);
     let flat = super::super::tests::flat(&text);
     for said in [
-        "from a run that read content from outside",
+        "! from a run that read content from outside",
         "The file changed since: accepting is refused.",
         "12 more changed lines: `forge approval text 6` prints the text whole",
     ] {
         assert!(flat.contains(said), "{said}:\n{text}");
+    }
+}
+
+/// In a small window a card's facts keep the names' column where a line of
+/// them would take as many rows.
+#[test]
+fn facts_keep_their_column_where_it_costs_no_row() {
+    let mut app = app();
+    show(
+        &mut app,
+        vec![crate::tui::keys::asks::tests::skill_change_ask(6)],
+    );
+    let text = screen(&app, 80, 24);
+    for row in [
+        "file     skills/test-design/SKILL.md",
+        "accept   writes it there, uncommitted:",
+        "         commit and push it to share it",
+    ] {
+        assert!(text.contains(row), "{row}:\n{text}");
     }
 }
 

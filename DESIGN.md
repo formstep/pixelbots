@@ -137,10 +137,11 @@ Space is counted in cells across and rows down.
   a card with less than 24 cells left for them, a name is followed by its words.
 - **Blank rows around a screen's parts,** and between a card's, appear from 30 rows up. A card's box
   then has one inside its top and its bottom, and one between what it holds of different kinds: the
-  command or file, a file's change, the named rows. Below that, words come before space: two or
-  more of a card's facts follow one another in a line (`in the project · as you`), and in the chat
-  an ask that needs it has the blank row under the channel's name too. The composer has a second blank row above it, the board's detail one on
-  each side of its rule, and the tabs on Runs one under them.
+  command or file, a file's change, the named rows. Below that, words come before space: a
+  card's facts follow one another in a line (`in the project · as you`) where that takes fewer rows,
+  and in the chat an ask that needs it has the blank row under the channel's name too. The composer
+  has a second blank row above it, the board's detail one on each side of its rule, and the tabs on
+  Runs one under them.
 - **The terminal's size decides:** from 60×20 up, every screen at 80×24. The sidebar is 30 cells in
   a terminal of 110 or more, 26 from 80, narrower from 64, hidden below.
 
@@ -183,8 +184,9 @@ column, so nothing a bot wrote starts a row where a name does.
   row and your bar beside your text, as your messages have.
 - **Ask card:** the head, in bold after `◆`, the sign of what waits, who wants what in as few words
   as say it (`developer wants to run a command`: that it isn't allowed yet goes without saying), and
-  a warning under it if there's one; the box with the exact command alone, then `in` its folder and the bot's `reason`;
-  the facts, each a muted name and its words (`as  you, on this Mac`); the answers, each by its
+  a warning under it if there's one, after `!`; the box with the exact command alone, then `in` its
+  folder and the bot's `reason`; the facts, each a muted name and its words (`as  you, on this Mac`,
+  a proposal's `file` and what `accept` does to it); the answers, each by its
   key, `e` too, only the recommended one's key in the accent. `↑/↓`
   pick an answer, marked `›` and lit across the card, and `⏎` gives it. None is picked at first, so
   a `⏎` meant for something else answers nothing.
