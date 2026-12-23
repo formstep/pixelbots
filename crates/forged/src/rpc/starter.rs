@@ -149,7 +149,7 @@ fn project_folder(folder: &str, factory: &Path, home: Option<&Path>) -> Result<P
              folder to have it read"
         ));
     }
-    // A project may hold its factory (Forge's own holds `forge-dev/`); a
+    // A project may hold its factory (Forge's own holds `forge/`); a
     // folder in the factory is no project's.
     let factory = factory
         .canonicalize()

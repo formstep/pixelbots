@@ -311,7 +311,7 @@ async fn first_workflow_run(client: &Client) -> WorkflowRunInfo {
     .await
 }
 
-/// As Forge's own repository holds its factory, in its `forge-dev/`
+/// As Forge's own repository holds its factory, in its `forge/`
 /// folder: an automation starts a workflow whose step changes the project
 /// on the run's branch. The branch is all that's new in the project's
 /// repository; its checkout and the factory's folder are as committed.
@@ -324,7 +324,7 @@ async fn a_workflow_an_automation_starts_leaves_a_factory_in_its_project_as_comm
     );
     let mut written = Vec::new();
     let d = Daemon::start_nested([write, FakeTurn::text("Built.")], |p| {
-        let f = p.join("forge-dev");
+        let f = p.join("forge");
         with(MAC, &[("on-card", ON_CARD)])(&f);
         workflow(&f, "card", CARD_WORKFLOW);
         harness::file_permissions(&f, "developer", "read = \"always\"\nwrite = \"always\"");

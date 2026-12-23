@@ -201,7 +201,7 @@ fn a_table_that_cant_be_read_cell_by_cell_is_refused() {
 /// term: its domain-expert proposes into it.
 #[test]
 fn forge_dev_s_glossary_takes_a_term() {
-    let ours = include_str!("../../../../../forge-dev/knowledge/GLOSSARY.md");
+    let ours = include_str!("../../../../../forge/knowledge/GLOSSARY.md");
     let written = entry("Widget", "A thing on a screen.", &[])
         .into_glossary(ours)
         .expect("written");

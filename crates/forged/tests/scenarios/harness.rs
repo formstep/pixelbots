@@ -44,7 +44,7 @@ pub const WAIT: Duration = Duration::from_secs(30);
 pub struct Daemon {
     pub home: tempfile::TempDir,
     /// The folder holding the factory: the factory itself, or a project
-    /// with the factory in `forge-dev/` (see [`Daemon::start_nested`]).
+    /// with the factory in `forge/` (see [`Daemon::start_nested`]).
     pub root: tempfile::TempDir,
     factory: PathBuf,
     pub fake: Arc<FakeProvider>,
@@ -117,7 +117,7 @@ impl Daemon {
         (d, dir)
     }
 
-    /// A daemon serving the testkit factory in the `forge-dev/` folder of a
+    /// A daemon serving the testkit factory in the `forge/` folder of a
     /// project, as Forge's own repository holds its factory; `setup` gets
     /// the project's folder.
     pub async fn start_nested(
@@ -125,7 +125,7 @@ impl Daemon {
         setup: impl FnOnce(&Path),
     ) -> Self {
         let root = tempfile::tempdir().expect("a project");
-        let factory = root.path().join("forge-dev");
+        let factory = root.path().join("forge");
         forge_testkit::write_factory(&factory);
         setup(root.path());
         Self::serve(turns, root, factory).await

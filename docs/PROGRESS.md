@@ -786,9 +786,18 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   and 33 to 35 are "accepted for 0.x, may change". The entries stay for the questions in them, and
   say what to look at if you want one changed. What isn't built, and words for the spec, still wait
   for you.
+- **Which files never merge by themselves** (spec §22.2, `never_paths` in `forge/forge.toml`; found on
+  2026-12-23, when the folder was renamed). Nothing merges by itself yet, so nothing is open. But the
+  list, in the spec and in the file, lacks some code that limits bots: `crates/forged/src/git/**`
+  (most of the git safety net, as only `git.rs` is named), `crates/forged/src/runner/**` (the command
+  runner's tests), and `crates/forged/src/browser/proxy.rs`. And `bots/**` and
+  `policies/**` stand for folders at the repository's root, while this factory's are in `forge/`. Add
+  these three, and `forge/**` in place of `forge/skills/**`? (Proposed: yes, before auto-merge is
+  built.)
 - **The whole codebase reviewed and cleaned up** (your request of 2026-12-22; in `main` since
-  2026-12-23, by your yes, not on GitHub yet). What's below still waits for you. Fable agents and then Opus ones read it area by area, others that
-  wrote none of it reviewed the result, and `git log 8d53e2b..a403bf8a` says what was fixed and why.
+  2026-12-23, by your yes, not on GitHub yet). What's below still waits for you. Fable agents and
+  then Opus ones read it area by area, others that wrote none of it reviewed the result, and `git log
+  8d53e2b..a403bf8a` says what was fixed and why.
   Each commit that touches the code that limits bots ends its subject in `[limits]`
   (`git log --grep='\[limits\]' 8d53e2b..a403bf8a`), and four more say how a factory's files are
   written and trusted: `50596de7`, `49437add`, `17f02233` and `5e56fcdd`. A reviewer who wrote none
@@ -1709,7 +1718,7 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   - A redirect (`> file`) is decided by the bot's file rules and the stale-write check, like
     `write_file`.
   - When a linked project can reach the factory's repository (the same repository, a worktree
-    of it, or one folder inside the other, as `forge-dev` in this repo), the last commit
+    of it, or one folder inside the other, as `forge/` in this repo), the last commit
     isn't trusted by itself: every change to a guarded factory file is asked about, your
     teammates' pulled commits too.
   - An edited command can be allowed once or denied, not kept as a rule (spec §8.4 says you can
@@ -1828,7 +1837,7 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 - **`forge-core` depends on `url` now** (9617782; accept or say otherwise): parsing only, no
   network, so one parser (`forge_core::address::keeps_secrets`) decides where a credential
   may be sent, for the config load, the MCP client and the sign-in page alike. The house
-  style (`forge-dev/skills/forge-rust-style`) lists forge-core's dependencies as serde,
+  style (`forge/skills/forge-rust-style`) lists forge-core's dependencies as serde,
   thiserror, toml and uuid and calls adding one a design change; say yes and the list gains
   `url`.
 

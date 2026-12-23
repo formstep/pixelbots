@@ -9,7 +9,7 @@ and checked by tools hold up better than taste.
 
 ## Decision
 
-- `forge-dev/skills/forge-rust-style` holds the binding house rules. Microsoft's Pragmatic Rust
+- `forge/skills/forge-rust-style` holds the binding house rules. Microsoft's Pragmatic Rust
   Guidelines and Apollo's Rust best practices are the references behind them, in that order.
 - Tools enforce what they can: rustfmt, clippy with the `pedantic` group and selected
   `restriction` lints at `-D warnings`, `unsafe_code = "forbid"`, cargo-deny for licenses and

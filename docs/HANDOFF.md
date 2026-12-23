@@ -16,9 +16,9 @@ automations and workflows are files in a Git repository called a *factory*.
 
 1. [docs/spec.md](spec.md): the specification. If code and spec disagree, the spec wins unless
    Onur says otherwise; propose spec changes, don't make them silently.
-2. [forge-dev/knowledge/adr/](../forge-dev/knowledge/adr/): decisions made after the spec. Each
+2. [forge/knowledge/adr/](../forge/knowledge/adr/): decisions made after the spec. Each
    says whether it's accepted or proposed; a proposed one is built but waits for Onur.
-3. [AGENTS.md](../AGENTS.md) and the skills in [forge-dev/skills/](../forge-dev/skills/): how
+3. [AGENTS.md](../AGENTS.md) and the skills in [forge/skills/](../forge/skills/): how
    code is written and reviewed here.
 4. [docs/design/](design/): HTML mockups of the TUI's screens. The spec decides where they
    differ.
@@ -27,18 +27,27 @@ automations and workflows are files in a Git repository called a *factory*.
 
 **Branches.** `main` is Forge as Onur accepted it on 2026-12-22 (his yes to `candidate/0.1`): M0 to
 M4, M5 up to the pull request, M6, and what forge-dev's bots built since 2026-12-19; and, since
-2026-12-23, the cleanup. He had it pushed to GitHub on the 22nd, without the cleanup; the other branches are only on his Mac. Pushing is his to ask for each
-time, and every merge into `main` stays his.
+2026-12-23, the cleanup. He had it pushed to GitHub on the 22nd, without the cleanup; the other
+branches are only on his Mac. Pushing is his to ask for each time, and every merge into `main` stays
+his.
 
 - `draft/m6`: **work goes on here**, in the worktree `.claude/worktrees/m4` (named before the branch
   moved). It started again from `main` on 2026-12-22, bots' search and edit tools included, and
   held the review and cleanup of the whole codebase, which went into `main` on 2026-12-23 by his yes
   and isn't pushed ("Needs you" in PROGRESS.md has its open questions). `draft/m7` will conflict
   with it.
+- `feat/forge-folder`: this factory's folder is `forge/`, no longer `forge-dev/` (ADR 36; its id
+  stays). It goes into `main` when Onur says so; `git branch --contains 3796c0cc` tells whether it
+  has. To bring the dogfood to it, in this order: close its TUI, which starts `forged` again by
+  itself; stop `forged`; merge into `dogfood-run`; change the folder's path in `home/daemon.toml`;
+  only then start `forged` (the first trap below) or run `swap.sh`, whose first command starts it.
+  Leave the ask about `forge.toml` to Onur. Tried on a copy, with the fake `claude` and no run under
+  way: its 127 runs, 85 cards, memories and grants were all there.
 - `cleanup/*`: the branches that work was done on, all in `main`; their worktrees are gone.
 - `draft/m7`: M7 so far (a Sentry error opens an incident), in `.claude/worktrees/m7`. It merges
   `draft/m6` now and then (last at 3ff1316) and keeps M7's entries in its own copies of this file
-  and PROGRESS.md: in a conflict on them, take `draft/m6`'s and add M7's entries back.
+  and PROGRESS.md: in a conflict on them, take `draft/m6`'s and add M7's entries back. Its
+  ADR 32 is still in `forge-dev/`: a merge with `forge/` puts it there and asks you to confirm.
 - In `main` already, kept until Onur says to delete them: `draft/m4-3`, `draft/m5`, `candidate/0.1`,
   `feat/bot-search-edit`, `feat/budgets-skip-cached`, `fix/inherited-descriptors`. And
   `feat/unshared-descriptors`, whose change is in as 28e129e.
@@ -74,8 +83,8 @@ Forge is ready for production and to let a Fable agent decide. The judge set the
 for Onur's daily use": built from source, forged as the login item, bots in the real Claude Code,
 and the user guide's "Where it stands" saying what that is and isn't for. It said ready once Onur
 had tried the installed Forge on his Mac; the first entry under "Needs you" in PROGRESS.md says
-what he tried and what nobody has seen yet. His installed Forge runs 3abee87, from `draft/m6`;
-never touch it.
+what he tried and what nobody has seen yet. His installed Forge runs a403bf8a, `main` with the
+cleanup, since 2026-12-23, when he asked for it; never touch it unless he asks.
 
 Now: no bot works, and the next cards wait for a word to Onur. The bots run on Opus 5.6. Ask 313
 (#74's spec words) waits for Onur. In Backlog: #19 and #20 are Onur's; #82 is a result above a long
@@ -91,8 +100,9 @@ all of it; its last two changes to the board's boxes are in.
 A new build for the dogfood: merge `draft/m6` into `dogfood-run` and build there, never from
 `draft/m6`, which lacks its model line. Then, with `env.sh` sourced (without it `forge` would talk
 to Onur's own Forge) and no run active, `operator-scripts/swap.sh <dogfood> <clone>/target/release
-<name>` copies `home/`, puts both files in `bin/` and restarts `forged`. Next to do: `dogfood-run`
-is built with the accepted code, and waits for that.
+<name>` copies `home/`, puts both files in `bin/` and restarts `forged`. It runs `dogfood-run` at
+90fb11a1, the cleanup included, since 2026-12-23. It's no login item: after the Mac restarts, start
+it as the first trap below says.
 
 Traps:
 
@@ -116,7 +126,7 @@ and the descriptor `forged` inherits.
 Read [AGENTS.md](../AGENTS.md) first; it's binding. In short:
 
 1. **Before writing code**, read the spec sections the work touches and
-   [forge-rust-style](../forge-dev/skills/forge-rust-style/SKILL.md). Open the
+   [forge-rust-style](../forge/skills/forge-rust-style/SKILL.md). Open the
    pragmatic-rust-guidelines and rust-best-practices references that matter for the change.
 2. **Work in vertical slices.** For each slice:
    1. Write or extend the test that shows the behavior. Scenario tests drive the real daemon
@@ -151,7 +161,7 @@ Read [AGENTS.md](../AGENTS.md) first; it's binding. In short:
    - Never push, force-push, amend or rewrite history unless Onur asks.
 6. **Review before closing a milestone:**
    - Run the
-     [thermo-nuclear-code-quality-review](../forge-dev/skills/thermo-nuclear-code-quality-review/SKILL.md)
+     [thermo-nuclear-code-quality-review](../forge/skills/thermo-nuclear-code-quality-review/SKILL.md)
      skill on the milestone's commits (`git diff <milestone-start>..HEAD`), with four
      reviewers, one per part.
    - Fix what they block, then have the fixes re-read.
@@ -164,7 +174,7 @@ Read [AGENTS.md](../AGENTS.md) first; it's binding. In short:
    found, move anything that needs Onur to *Needs you* with exactly what's needed, and take out
    what's fixed or answered.
 9. **Keep docs true:** README's "what works", this file's section 2, the glossary
-   ([forge-dev/knowledge/GLOSSARY.md](../forge-dev/knowledge/GLOSSARY.md)) for new terms, an ADR
+   ([forge/knowledge/GLOSSARY.md](../forge/knowledge/GLOSSARY.md)) for new terms, an ADR
    for any decision the spec doesn't already make.
 
 A flaky test is a finding. Before calling it fixed, loop it under load: 4 at once, 20 rounds,

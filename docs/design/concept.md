@@ -123,7 +123,7 @@ You acted four times: your request, the mock, the merge and the retro proposals.
 5. **Send-back, staged.** First as a Waiting item on the card, answered with one key. Then,
    once every refusal has a test, direct.
 
-Also: add a designer bot to `forge-dev/bots`, which has none, so this story can be dogfooded.
+Also: add a designer bot to `forge/bots`, which has none, so this story can be dogfooded.
 
 ## Decisions for Onur
 

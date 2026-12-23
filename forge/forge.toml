@@ -47,5 +47,5 @@ never_paths = [
   "crates/forged/src/bridge.rs", "crates/forged/src/runs/claude.rs",
   "crates/forge-proto/**",
   # The rules the bots are reviewed against.
-  "forge-dev/skills/**",
+  "forge/skills/**",
 ]

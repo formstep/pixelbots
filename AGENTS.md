@@ -9,7 +9,7 @@ for anyone changing the code: people, coding agents, and from milestone M1 Forge
 
 ## Rules
 
-Read and follow these skills; they're in [forge-dev/skills](forge-dev/skills/) and linked from
+Read and follow these skills; they're in [forge/skills](forge/skills/) and linked from
 `.claude/skills`:
 
 - **forge-rust-style**: binding house rules for all Rust in `crates/`. Read it before writing code.
@@ -35,7 +35,8 @@ crates/
   forged/         the daemon
   forge/          the client: TUI and CLI
   forge-testkit/  test fixtures
-forge-dev/        the factory whose bots develop Forge (spec §22): bots, skills, glossary, ADRs
+forge/            the factory whose bots develop Forge, `forge-dev` by its id (spec §22): bots,
+                  skills, glossary, ADRs. The client is crates/forge/
 docs/             spec.md, HANDOFF.md, PROGRESS.md, design/ (TUI mockups)
 scripts/          check.sh (every check, for what goes into main), drive_tui.py (drive the TUI in a
                   pseudo-terminal), tui_shots.sh (screenshots of the TUI to put beside
@@ -83,5 +84,5 @@ script, but nothing on GitHub checks a commit. A check that's added goes in the 
 - Commits: Conventional Commits (`feat(store): …`, `fix(forged): …`), with a body that says why.
 - Commit locally after each verified step. Never push, force-push or rewrite history unless
   Onur asks. Never commit secrets.
-- New domain terms go in [forge-dev/knowledge/GLOSSARY.md](forge-dev/knowledge/GLOSSARY.md);
-  decisions in `forge-dev/knowledge/adr/`.
+- New domain terms go in [forge/knowledge/GLOSSARY.md](forge/knowledge/GLOSSARY.md);
+  decisions in `forge/knowledge/adr/`.

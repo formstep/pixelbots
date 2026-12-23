@@ -216,8 +216,8 @@ async fn a_files_text_goes_out_without_secrets() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_factory_in_a_projects_repository_shows_its_commits() {
     let d = Daemon::start_nested([], |project| {
-        forge_testkit::write(project, "forge-dev/knowledge/adr/0001-a.md", "# Use A\n");
-        forge_testkit::write(project, "forge-dev/knowledge/adr/0002-café.md", "# Café\n");
+        forge_testkit::write(project, "forge/knowledge/adr/0001-a.md", "# Use A\n");
+        forge_testkit::write(project, "forge/knowledge/adr/0002-café.md", "# Café\n");
         git(project, &["init", "-q"]);
         git(project, &["add", "."]);
         git(project, &["commit", "-qm", "a\n\nForge-Run: #7"]);

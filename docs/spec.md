@@ -860,7 +860,7 @@ Forge is developed with Forge as soon as it can carry the work. Using it on itse
 
 - **The Forge you run is always an installed, signed release.** Bots never work on the binary or configuration that runs them. They work on the Forge source repo like any other project, in worktrees.
 - **Upgrades are yours.** A merge produces a build; you decide when to switch to it (`forge upgrade`). The previous release stays installed (`forge rollback`), so a broken build never leaves you without the tool you'd use to fix it. The daemon never upgrades itself from its own merges.
-- **A factory of its own.** The Forge source repo is the project of a separate factory, `forge-dev`, whose bots, skills and automations are kept apart from the built-in `starter` template that ships to users. It lives in the repo's `forge-dev/` folder; its skills are also linked from `.claude/skills`, so people using other coding agents follow the same rules as the bots.
+- **A factory of its own.** The Forge source repo is the project of a separate factory, `forge-dev`, whose bots, skills and automations are kept apart from the built-in `starter` template that ships to users. It lives in the repo's `forge/` folder; its skills are also linked from `.claude/skills`, so people using other coding agents follow the same rules as the bots.
 - **The rules it works by.** `forge-rust-style` (house rules), Microsoft's Pragmatic Rust Guidelines and Apollo's Rust best practices for writing code; the thermo-nuclear code quality review for every change before merge. reviewer runs the review; retro-bot proposes changes to the skills.
 
 ### 22.2 Protecting the code that controls bots
@@ -868,7 +868,7 @@ Forge is developed with Forge as soon as it can carry the work. Using it on itse
 The permission engine, command runner and git safety net, sandbox, credential handling, factory trust, how bots' Claude Code sessions are launched and what their tokens reach, and the protocol decide what bots can do. Changes to them always need your review and are never auto-merged:
 
 ```toml
-# forge-dev/forge.toml
+# forge/forge.toml
 [auto_merge]
 never_paths = [
   # …the defaults from §4.1, plus:
@@ -881,7 +881,7 @@ never_paths = [
   "crates/forged/src/server.rs", "crates/forged/src/sessions.rs",   # what a session's token reaches
   "crates/forged/src/bridge.rs", "crates/forged/src/runs/claude.rs",  # how Claude Code is launched
   "crates/forge-proto/**",
-  "forge-dev/skills/**",                  # the rules bots are written and reviewed against
+  "forge/skills/**",                      # the rules bots are written and reviewed against
 ]
 ```
 
