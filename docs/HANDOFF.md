@@ -37,9 +37,10 @@ his.
   and isn't pushed ("Needs you" in PROGRESS.md has its open questions). `draft/m7` will conflict
   with it.
 - `feat/forge-folder`: this factory's folder is `forge/`, no longer `forge-dev/` (ADR 36; its id
-  stays), in `.claude/worktrees/forge-folder`. It waits for Onur's yes to go into `main`. The first
-  dogfood build with it needs the folder's new path in `home/daemon.toml`, changed while `forged` is
-  stopped.
+  stays), in `.claude/worktrees/forge-folder`. It waits for Onur's yes to go into `main`. To
+  bring the dogfood to it: stop its `forged`, merge into `dogfood-run`, change the folder's path in
+  `home/daemon.toml`, start it, and leave the ask about `forge.toml` to Onur. Tried on a copy: its
+  127 runs, 85 cards, memories and grants were all there.
 - `cleanup/*`: the branches that work was done on, all in `main`; their worktrees are gone.
 - `draft/m7`: M7 so far (a Sentry error opens an incident), in `.claude/worktrees/m7`. It merges
   `draft/m6` now and then (last at 3ff1316) and keeps M7's entries in its own copies of this file

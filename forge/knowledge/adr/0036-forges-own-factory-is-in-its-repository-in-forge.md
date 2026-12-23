@@ -27,5 +27,7 @@ nothing to someone who opens the repository.
 - Spec §22.1 and §22.2 name the new folder, and so does `never_paths` in `forge.toml`. A test fails if
   a path there names nothing anymore, since a moved one would silently protect nothing.
 - A Forge that serves this factory has to be told its new folder. No command does that yet
-  (`forge factory register` refuses the id from another path): stop forged, change the `path` in its
-  `daemon.toml`, and start it.
+  (`forge factory register` refuses the id from another path): stop forged, bring the checkout to the
+  new folder, change the `path` in its `daemon.toml`, and start it. It then asks once whether to trust
+  `forge.toml`, whose `never_paths` changed. If forged starts between those steps, it takes the files
+  for deleted and asks about each, until the path is right.
