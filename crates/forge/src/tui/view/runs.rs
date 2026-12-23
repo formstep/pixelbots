@@ -32,7 +32,7 @@ pub(super) fn runs(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     let (head, panes) = Panes::new(area);
     tab_row(frame, app, t, inside(head));
     match app.runs_tab {
-        RunsTab::Log => super::log::log(frame, app, t, inside(panes.body)),
+        RunsTab::Log => super::log::log(frame, app, t, panes.body),
         RunsTab::Runs => panes.for_steps().draw(
             frame,
             app,
