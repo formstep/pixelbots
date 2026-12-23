@@ -112,16 +112,13 @@ fn parts(area: Rect) -> [Rect; 3] {
     .areas(area)
 }
 
-/// The screen's name, how many files there are and how they're grouped.
+/// The screen's name, how many files there are, and that they're by folder:
+/// the names of the groups say it when they're by what they are.
 fn heading(tab: &FilesTab, t: &Theme, width: u16) -> Row {
     let count = tab.files().len();
-    let grouped = if tab.folders {
-        "by folder"
-    } else {
-        "by what they are"
-    };
     let about = match &tab.list {
-        Some(_) => format!(" · {count} · {grouped}"),
+        Some(_) if tab.folders => format!(" · {count} · by folder"),
+        Some(_) => format!(" · {count}"),
         None => String::new(),
     };
     let room = usize::from(width.saturating_sub(MARGIN * 2)).saturating_sub("Files".len());
@@ -134,21 +131,16 @@ fn heading(tab: &FilesTab, t: &Theme, width: u16) -> Row {
     )
 }
 
-/// The list's rows that fit `area`, keeping the selected file in sight,
-/// and after the last file the empty groups below it, which no key stops on.
+/// The list's rows that fit `area`, keeping the selected file in sight.
 fn shown_rows(app: &App, t: &Theme, area: Rect, level: Level) -> Vec<Row> {
     let tab = &app.files;
     let (rows, at) = list_rows(tab, t, area.width, level);
     let height = usize::from(area.height);
-    let last = tab.ordered().last().map(|a| a.id) == tab.current().map(|a| a.id);
     let start = at.map_or(0, |at| {
         // With the row under it and, for the first in a group, the
         // group's name.
-        let keep = if last {
-            at..rows.len()
-        } else {
-            at.saturating_sub(usize::from(height > 2))..at + 2
-        };
+        let below = (at + 2).min(rows.len());
+        let keep = at.saturating_sub(usize::from(height > 2))..below;
         app.spots.top(List::Files, keep, rows.len(), height)
     });
     rows.into_iter().skip(start).take(height).collect()
@@ -193,9 +185,6 @@ fn list_rows(tab: &FilesTab, t: &Theme, width: u16, level: Level) -> (Vec<Row>, 
             }
             item(&mut rows, a, name);
         }
-        if rows.is_empty() {
-            rows.push(Row::text(MARGIN, "No files yet.", t.muted));
-        }
         return (rows, at);
     }
     for collection in Collection::ALL {
@@ -204,8 +193,8 @@ fn list_rows(tab: &FilesTab, t: &Theme, width: u16, level: Level) -> (Vec<Row>, 
             .copied()
             .filter(|a| Collection::of(a) == collection)
             .collect();
-        // Nothing pinned: no heading for it.
-        if collection == Collection::Pinned && mine.is_empty() {
+        // Nothing in it: no heading for it.
+        if mine.is_empty() {
             continue;
         }
         if !rows.is_empty() {
@@ -220,9 +209,7 @@ fn list_rows(tab: &FilesTab, t: &Theme, width: u16, level: Level) -> (Vec<Row>, 
     (rows, at)
 }
 
-/// A collection's heading: its name, and how many of each kind it holds, or
-/// that it's empty. That has no row of its own, so that at 80×24 the last
-/// file still shows with every empty group below it.
+/// A collection's heading: its name, and how many of each kind it holds.
 fn collection_row(t: &Theme, c: Collection, mine: &[&ArtifactInfo], width: usize) -> Row {
     let mut kinds: Vec<String> = Vec::new();
     for kind in ArtifactKind::ALL {
@@ -232,11 +219,7 @@ fn collection_row(t: &Theme, c: Collection, mine: &[&ArtifactInfo], width: usize
             kinds.push(format!("{n} {}", if n == 1 { one } else { many }));
         }
     }
-    let about = if mine.is_empty() {
-        "  none yet".to_string()
-    } else {
-        format!("  {}", kinds.join(" · "))
-    };
+    let about = format!("  {}", kinds.join(" · "));
     let name = c.name();
     Row::new(
         MARGIN,
@@ -306,14 +289,13 @@ fn detail_rows(tab: &FilesTab, t: &Theme, area: Rect, level: Level) -> Vec<Row> 
     let width = usize::from(area.width);
     let height = usize::from(area.height);
     let Some(a) = tab.current() else {
-        return vec![
-            Row::text(0, "There's nothing to read yet.", t.strong),
-            Row::text(
-                0,
-                "The factory's glossary, decisions (knowledge/adr) and specs (knowledge/briefs) show here.",
-                t.muted,
-            ),
-        ];
+        let what =
+            "The factory's glossary, its decisions and its specs show here once it has some.";
+        let lines = wrap(what, width.min(READABLE));
+        return lines
+            .into_iter()
+            .map(|line| Row::text(0, line, t.muted))
+            .collect();
     };
     let mut rows = head_rows(a, t, width, level);
     match tab.text() {
@@ -367,30 +349,20 @@ fn text_rows(a: &ArtifactInfo, text: &str, t: &Theme, width: usize) -> Vec<Row> 
     words.page()
 }
 
-/// What the selected file is, over its text: its title, its kind and who
-/// made it.
+/// What the selected file is, over its text: its title, then its kind and
+/// who made it; with details, where it is too.
 fn head_rows(a: &ArtifactInfo, t: &Theme, width: usize, level: Level) -> Vec<Row> {
     let mut rows: Vec<Row> = wrap(&clean(&a.title), width)
         .into_iter()
         .map(|l| Row::text(0, l, t.strong))
         .collect();
-    let (kind, _) = kind_name(a.kind);
-    let place = match (&a.path, level) {
-        (Some(path), Level::Details) => format!("{kind} · {}", clean(path)),
-        _ => kind.to_string(),
-    };
-    rows.push(Row::text(0, tail_cut(&place, width), t.muted));
-    let mut made = made(a, Said::Long, level);
-    if a.pinned {
-        made.push_str(if made.is_empty() {
-            "pinned"
-        } else {
-            " · pinned"
-        });
-    }
-    if !made.is_empty() {
-        rows.push(Row::text(0, tail_cut(&made, width), t.muted));
-    }
+    let mut facts = vec![kind_name(a.kind).0.to_string()];
+    facts.extend(Some(made(a, Said::Long, level)).filter(|made| !made.is_empty()));
+    facts.extend(a.pinned.then(|| "pinned".to_string()));
+    let place = a.path.as_deref().filter(|_| level == Level::Details);
+    let lines = [Some(facts.join(" · ")), place.map(clean)];
+    let lines = lines.into_iter().flatten();
+    rows.extend(lines.map(|line| Row::text(0, tail_cut(&line, width), t.muted)));
     rows.push(Row::blank());
     rows
 }
@@ -445,28 +417,25 @@ mod tests {
         assert!(next.starts_with('─'), "{next}:\n{shot}");
     }
 
+    /// A group's name with nothing under it would take rows from the file
+    /// below, and say nothing.
     #[test]
-    fn the_last_file_shows_with_every_empty_group_below_it() {
+    fn a_group_with_no_files_isnt_named() {
         let mut app = on_files();
         let mut listed = knowledge();
         for file in &mut listed {
             file.pinned = true;
         }
         app.update(Msg::Files(FilesMsg::Listed(listed)));
-        for _ in 0..4 {
-            press(&mut app, KeyCode::Down);
+        let shot = screen(&app, 80, 24);
+        assert!(shot.contains("Pinned  1 glossary · 1 decision"), "{shot}");
+        for group in ["Knowledge", "Made by runs", "Brought in"] {
+            assert!(!shot.contains(group), "{group}:\n{shot}");
         }
-        // The other groups are empty: six rows below the file. 60×20 is the
-        // smallest terminal Forge is drawn for.
-        for (width, height) in [(80, 24), (80, 20), (60, 20)] {
-            let shot = screen(&app, width, height);
-            let rows: Vec<&str> = shot.lines().map(str::trim).collect();
-            assert!(rows.iter().any(|row| row.starts_with("› ")), "{shot}");
-            for group in ["Knowledge", "Made by runs", "Brought in"] {
-                let empty = format!("{group}  none yet");
-                assert!(rows.contains(&empty.as_str()), "{empty}:\n{shot}");
-            }
-        }
+        app.update(Msg::Files(FilesMsg::Listed(Vec::new())));
+        let shot = screen(&app, 80, 24);
+        assert!(shot.contains("its specs show here once it has"), "{shot}");
+        assert!(!shot.contains("↑/↓ files"), "no key of a list: {shot}");
     }
 
     #[test]
@@ -483,16 +452,14 @@ mod tests {
         }));
         let shot = screen(&app, 164, 40);
         for said in [
-            "Files · 3 · by what they are",
+            "Files · 3 ",
             "Pinned  1 decision",
             "› Use SQLite",
             "Onur · dec 6",
             "Knowledge  1 glossary · 1 spec",
             "Glossary",
             "CSV export",
-            "Made by runs  none yet",
-            "Brought in  none yet",
-            "by Onur · dec 6 · pinned",
+            "decision · by Onur · dec 6 · pinned",
             "One writer thread.",
             "↓ files",
         ] {
@@ -511,8 +478,8 @@ mod tests {
         let shot = screen(&app, 164, 40);
         for said in [
             "Onur · run #12 · dec 6",
-            "decision · knowledge/adr/0001-sqlite.md",
-            "by Onur · run #12 · dec 6 · pinned",
+            "decision · by Onur · run #12 · dec 6 · pinned",
+            "knowledge/adr/0001-sqlite.md",
         ] {
             assert!(shot.contains(said), "{said}:\n{shot}");
         }
@@ -551,7 +518,7 @@ mod tests {
         let shot = screen(&app, 90, 26);
         for said in [
             "› Glossary",
-            "glossary · knowledge/GLOSSARY.md",
+            "knowledge/GLOSSARY.md",
             "line 1",
             "more lines · pgdn",
         ] {
@@ -588,8 +555,8 @@ mod tests {
         let shot = screen(&app, 164, 40);
         for said in [
             "not committed",
-            "glossary · knowledge/GLOSSARY.md",
-            "not committed yet: who made it isn't known",
+            "knowledge/GLOSSARY.md",
+            "glossary · not committed yet: who made it isn't known",
         ] {
             assert!(shot.contains(said), "{said}:\n{shot}");
         }
@@ -610,7 +577,7 @@ mod tests {
         );
         app.update(Msg::Files(FilesMsg::Listed(Vec::new())));
         let shot = screen(&app, 120, 30);
-        assert!(shot.contains("There's nothing to read yet."), "{shot}");
+        assert!(shot.contains("The factory's glossary, its"), "{shot}");
     }
 
     /// What a Markdown file marks up is drawn; any other file is as it is.

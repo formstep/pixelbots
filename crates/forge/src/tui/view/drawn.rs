@@ -622,7 +622,7 @@ mod the_chat_screens_as_drawn {
         }
     }
 
-    /// Card #50: the last file brings the empty groups below it into view.
+    /// The last of more files than show is the list's last row.
     #[test]
     fn files_on_the_last_one() {
         let mut app = app();
@@ -637,18 +637,7 @@ mod the_chat_screens_as_drawn {
         }
         for size in [SMALL_SIZE, (164, 40)] {
             for drawn in print_whole("files, the last one", &app, size) {
-                let empty = ["Made by runs  none yet", "Brought in  none yet"];
-                assert_in_order(&drawn, &[&["› file 49"], &empty[..]].concat());
-            }
-        }
-        // Card #59: with every file pinned, three groups are empty.
-        for file in app.files.list.as_mut().expect("files listed") {
-            file.pinned = true;
-        }
-        for size in [SMALL_SIZE, (80, 20), (60, 20)] {
-            for drawn in print_whole("files, every one pinned", &app, size) {
-                let words = ["› file 49", "Knowledge  none yet", "Brought in  none yet"];
-                assert_in_order(&drawn, &words);
+                assert_in_order(&drawn, &["Files · 40", "file 48", "› file 49"]);
             }
         }
     }

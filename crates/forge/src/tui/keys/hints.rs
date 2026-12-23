@@ -453,6 +453,9 @@ fn launch(app: &App, settled: bool) -> Vec<Hint> {
 /// In the Files screen's list: `space` pins the selected file or takes its
 /// pin off; `t` groups by folder or by what files are.
 fn files(app: &App) -> Vec<Hint> {
+    if app.files.current().is_none() {
+        return fixed(&[("esc", "screens")]);
+    }
     let mut keys = vec![("↑/↓", "files")];
     match app.files.current() {
         Some(a) if a.pinned => keys.push(("space", "unpin")),
