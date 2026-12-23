@@ -741,7 +741,7 @@ def git():
 
 def board():
     s = Screen(164, 40, "board, read-only")
-    keys = [("←/→", "column"), ("↑/↓", "card"), ("⏎", "open"), ("v", "details"), ("tab", "write"), ("esc", "screens")]
+    keys = [("←/→", "column"), ("↑/↓", "card"), ("⏎", "open"), ("c", "comment"), ("v", "details"), ("tab", "write"), ("esc", "screens")]
     chrome(s, "board", 1, keys)
     s.parts(3, MARGIN, ("shop", TEXT, True), (" · 5 cards", MUTED))
     cols = [MARGIN + 32 * i for i in range(5)]

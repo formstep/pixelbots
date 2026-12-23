@@ -25,9 +25,11 @@ The spec (§17) decides behavior where a mockup differs; screens arrive with the
 
 ## Proposed: read-only Forge
 
-What Onur decided on 2026-12-23, drawn before the spec says it: Forge's screens show, and bots
-change things when asked. He keeps the stops (an automation's on/off, pause all, cancel), secrets
-and his answers. `factory` takes the place of `runs`, and a prompt stands under every page. These
+What Onur decided on 2026-12-23
+([ADR 38](../../forge/knowledge/adr/0038-bots-make-the-changes-and-you-ask-see-answer-and-stop.md)),
+drawn before the spec says it: Forge's screens show, and bots change things when asked. He keeps
+the stops (an automation's on/off, pause all, cancel), a comment on a card, secrets and his
+answers. `factory` takes the place of `runs`, and a prompt stands under every page. These
 are drawn on the TUI's own grid of cells by [read-only/draw.py](read-only/draw.py)
 (`python3 docs/design/read-only/draw.py docs/design/read-only`), so nothing in them is anything a
 terminal can't show. The screens above still show what's built.
@@ -66,7 +68,8 @@ What the drawings decide beyond his answers, each open to a no:
 
 - A message written under a page with no `@` goes to lead.
 - What's picked on the page rides along as one muted line, `from factory · review-on-commit`.
-- The board has no key that changes a card: no add, move, edit, assign or comment.
+- The board has no key that changes a card: no add, move, edit or assign. `c` still comments
+  (Onur, 2026-12-23: "Comment is good").
 - A firing that failed or read outside content says so on its line; nothing else of a run shows
   until `v`.
 - Connections (MCP servers) are a part of `factory`; Settings keeps only the secrets they need.
