@@ -134,7 +134,9 @@ impl App {
             self.write_here();
             self.focus = Focus::Typing;
         }
-        let row = first + usize::from(at.y.saturating_sub(text.y));
+        // A blank row over your text or under it is the row it's beside.
+        let down = at.y.saturating_sub(text.y);
+        let row = first + usize::from(down.min(text.height.saturating_sub(1)));
         let column = usize::from(at.x.saturating_sub(text.x));
         let width = view::composer_width(self);
         self.composer.go_to(width, row, column);

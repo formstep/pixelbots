@@ -44,6 +44,16 @@ impl KeyMode {
     pub fn commands_and_shell(self) -> bool {
         matches!(self, Self::Navigating(_) | Self::Within(_))
     }
+
+    /// Whether `⇧tab` hides the prompt and shows it again: in the prompt
+    /// and in the screen over it. Asks and forms have `⇧tab` for
+    /// themselves, and what's being filled in a list isn't left by it.
+    pub fn switches_prompt(self) -> bool {
+        matches!(
+            self,
+            Self::Navigating(_) | Self::Within(_) | Self::Typing(_)
+        )
+    }
 }
 
 impl App {
@@ -484,6 +494,26 @@ pub(crate) mod tests {
         ("navigating settings", || {
             on(Screen::Settings, Focus::Navigating)
         }),
+        ("navigating the chat, its prompt hidden", || {
+            hidden(on(Screen::Chat, Focus::Navigating))
+        }),
+        ("typing, the prompt hidden", || {
+            let mut app = hidden(on(Screen::Chat, Focus::Navigating));
+            type_text(&mut app, "hi");
+            app
+        }),
+        ("in the board's cards, the prompt hidden", || {
+            hidden(on_board())
+        }),
+        ("in files, the prompt hidden", || {
+            hidden(files(Focus::Within))
+        }),
+        ("under the hidden board, a message", || {
+            prompts::written(hidden(on_board()), "split it")
+        }),
+        ("under the hidden board, after a message", || {
+            prompts::sent_from(hidden(on_board()))
+        }),
         ("in the board's cards", on_board),
         ("in an open card", || {
             let mut app = on_board();
@@ -542,6 +572,17 @@ pub(crate) mod tests {
             app
         }),
         ("in the settings", on_settings),
+        ("in the settings, on the prompt", || {
+            let mut app = on_settings();
+            select(&mut app, Setting::Prompt);
+            app
+        }),
+        ("in the settings, on the prompt, hidden", || {
+            let mut app = on_settings();
+            select(&mut app, Setting::Prompt);
+            press(&mut app, KeyCode::Enter);
+            app
+        }),
         ("in the settings, on the sidebar's width", || {
             let mut app = on_settings();
             app.panes.wanted = Some(40);
@@ -689,6 +730,13 @@ pub(crate) mod tests {
         }),
     ];
 
+    /// `app` with the prompt hidden.
+    fn hidden(mut app: App) -> App {
+        press(&mut app, KeyCode::BackTab);
+        assert!(!app.prompt_shown());
+        app
+    }
+
     fn installing(bots: usize) -> App {
         shown(preview(bots))
     }
@@ -736,6 +784,30 @@ pub(crate) mod tests {
             "hinted keys that do nothing:\n{}",
             idle.join("\n")
         );
+    }
+
+    /// Asks, forms and what's being filled in a list have `⇧tab` for
+    /// themselves or leave it alone. A card or a form that has just come
+    /// lets the keys through for a moment, to where you were typing.
+    #[test]
+    fn shift_tab_hides_the_prompt_only_where_the_footer_says_so() {
+        for (name, fixture) in FIXTURES {
+            let mut app = fixture();
+            let says = hints::hints(&app).iter().any(|(key, _)| key == "⇧tab");
+            let through = matches!(
+                app.key_mode(),
+                KeyMode::Card { settled: false, .. }
+                    | KeyMode::Install { settled: false }
+                    | KeyMode::Launch { settled: false }
+            );
+            let (screen, before) = (app.screen, (app.prompt_off, app.prompt_shown()));
+            // As a terminal sends it.
+            app.key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT));
+            // From a bot's memory it goes back to its chat.
+            let after = (app.prompt_off, app.prompt_shown());
+            let switched = app.screen == screen && after != before;
+            assert_eq!(switched, says || through, "{name}");
+        }
     }
 
     /// Whether a drawn footer row shows `hints` as spec §17.1 has it: the

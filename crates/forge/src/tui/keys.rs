@@ -156,6 +156,10 @@ impl App {
             self.switch_details();
             return Vec::new();
         }
+        if mode.switches_prompt() && key.code == KeyCode::BackTab && self.has_prompt() {
+            self.switch_prompt();
+            return Vec::new();
+        }
         if matches!(mode, KeyMode::Within(_) | KeyMode::Navigating(_))
             && key.code == KeyCode::Tab
             && self.has_page_prompt()
@@ -657,7 +661,8 @@ pub(crate) mod tests {
         assert_eq!(app.focus, Focus::Navigating);
         assert_eq!(
             hint_line(&app),
-            "←/→ screens · ↑/↓ channels, bots, waiting · ⏎ or type to write · / commands · ! shell · \
+            "←/→ screens · ↑/↓ channels, bots, waiting · ⏎ or type to write · ⇧tab hide · \
+             / commands · ! shell · \
              ^q quit"
         );
         assert_eq!(

@@ -9,7 +9,7 @@
 //! cargo test -p forge --locked --bin forge the_automations_tab_as_drawn -- --nocapture --test-threads 1
 //! ```
 
-use super::tests::{app, buffer, composer_area};
+use super::tests::{app, buffer};
 use super::text::clock;
 use crate::tui::activity::tests::{call, event};
 use crate::tui::app::tests::{message, posted};
@@ -171,21 +171,6 @@ fn pane(app: &App, t: &Theme, (width, height): (u16, u16)) -> Vec<String> {
     rows(&drawn).into_iter().map(right).collect()
 }
 
-/// `plain`, the rows of `app` drawn without color, with its composer as
-/// color draws it. A field marks it there; without color a rule over it
-/// and your bar beside it do.
-fn fielded(app: &App, (width, height): (u16, u16), mut plain: Vec<String>) -> Vec<String> {
-    let Some(composer) = composer_area(app, width, height) else {
-        return plain;
-    };
-    let over = usize::from(composer.y - 1);
-    plain[over] = plain[over].replace('├', "│").replace('─', " ");
-    for row in &mut plain[over + 1..=over + usize::from(composer.height)] {
-        *row = row.replacen('▌', " ", 1);
-    }
-    plain.iter().map(|row| row.trim_end().to_string()).collect()
-}
-
 /// Whether `rows` holds the rows of `sketch`, one right after another.
 fn assert_holds(rows: &[String], sketch: &str, what: &str) {
     let sketch: Vec<&str> = sketch.lines().collect();
@@ -197,7 +182,7 @@ fn assert_holds(rows: &[String], sketch: &str, what: &str) {
     );
 }
 
-/// 108×50, details on, `NO_COLOR`: from the bot's words to the composer.
+/// 108×50, details on, `NO_COLOR`: from the bot's words to the prompt's rule.
 const PLAIN: &str = r#"│   │ • `cargo test` fails in `checkout::retry` one run in five, because the
 │   │   retry races the timer and the test reads the clock twice
 │   │ • see #61 and #61
@@ -237,9 +222,7 @@ const PLAIN: &str = r#"│   │ • `cargo test` fails in `checkout::retry` one
 │       e  edit the command first
 │
 │
-├─────────────────────────────────────────────────────────────────────────────────
-│   ▌
-│   ▌ Answer developer's request above"#;
+┴─────────────────────────────────────────────────────────────────────────────────"#;
 
 /// The same in color, where a background marks the code and the box.
 const COLOR: &str = r"│   │ • see #61 and #61
@@ -297,8 +280,7 @@ const SMALL: &str = r"│     forge 01:00 · run #1 ended
 │          · proposes developer's bot.toml
 │       n  deny
 │       e  edit the command first
-│
-│     Answer developer's request above";
+──────────────────────────────────────────────────────";
 
 const SMALL_FOLDED: &str = r"│   ▌ Fix the flaky checkout test, see #61
 │

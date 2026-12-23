@@ -16,7 +16,7 @@ use crate::tui::keys::tests::{crowded, press, run, with_bots};
 use crate::tui::settings::lines::tests::on_factory;
 use crate::tui::settings::tests::on_settings;
 use crate::tui::theme::Theme;
-use crate::tui::view::tests::buffer;
+use crate::tui::view::tests::{buffer, composer_area};
 use forge_proto::ArtifactInfo;
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
@@ -103,10 +103,11 @@ const MOVES: &[&str] = &["↑/↓", "←/→", "pgup/pgdn", "↓"];
 
 /// A drawing's body cut into its panes, and its footer: side by side at
 /// the dividers the header's rule marks, one above another at a rule
-/// across the pane, whose words are the pane's under it. Each pane is its
+/// across the pane, whose words are the pane's under it. The prompt under
+/// all of them is the last one, from edge to edge. Each pane is its
 /// rows' text without the selection's marks. What's asked over the page is
 /// one pane, and all there is: the page under it comes back with the key
-/// that ends it. So is a list, over a page, of what you could write.
+/// that ends it. So is a list, over a screen, of what you could write.
 fn panes(app: &App, height: u16) -> (Vec<Vec<String>>, String) {
     let drawn = buffer(app, &Theme::plain(), WIDTH, height);
     let rows: Vec<Vec<String>> = drawn
@@ -123,7 +124,7 @@ fn panes(app: &App, height: u16) -> (Vec<Vec<String>>, String) {
     // For each column, its panes from the top.
     let mut columns: Vec<Vec<Vec<String>>> = vec![vec![Vec::new()]; dividers.len() + 1];
     let footer = rows.last().map(|r| r.concat()).unwrap_or_default();
-    if app.dialog.is_some() || app.has_page_prompt() && app.completion().is_some() {
+    if app.dialog.is_some() || app.completion().is_some() {
         let over = app.spots.last_pane().expect("its box");
         let across = usize::from(over.left())..usize::from(over.right());
         let down = usize::from(over.top())..usize::from(over.bottom());
@@ -132,7 +133,11 @@ fn panes(app: &App, height: u16) -> (Vec<Vec<String>>, String) {
             .map(|row| normal(&row[across.clone()].concat()));
         return (vec![text.filter(|row| !row.is_empty()).collect()], footer);
     }
-    let body = &rows[2..rows.len() - 2];
+    let prompt = composer_area(app, WIDTH, height).map(|area| usize::from(area.y) - 1);
+    let (body, prompt) = match prompt {
+        Some(rule) => (&rows[2..rule], &rows[rule..rows.len() - 2]),
+        None => (&rows[2..rows.len() - 2], &rows[..0]),
+    };
     for row in body {
         let mut from = 0;
         for (column, to) in dividers.iter().chain([&row.len()]).enumerate() {
@@ -151,7 +156,12 @@ fn panes(app: &App, height: u16) -> (Vec<Vec<String>>, String) {
             from = to + 1;
         }
     }
-    (columns.concat(), footer)
+    let mut panes = columns.concat();
+    if !prompt.is_empty() {
+        let text = prompt.iter().map(|row| normal(&row.concat()));
+        panes.push(text.filter(|row| !row.is_empty()).collect());
+    }
+    (panes, footer)
 }
 
 /// A row's words, without the selection's marks, the cursor, your bar or
@@ -297,8 +307,8 @@ fn at_80_by_24_no_screen_hides_something_without_saying_so() {
     assert!(wrong.is_empty(), "at 80×24:\n{}", wrong.join("\n"));
 }
 
-/// The rule above the composer says when there's more below: it still parts
-/// the messages from the composer, so a scrolled chat has the same panes.
+/// The prompt's rule says when there's more below: it still parts the
+/// messages from the prompt, so a scrolled chat has the same panes.
 #[test]
 fn a_chat_scrolled_up_has_the_panes_it_had() {
     let mut app = app(long_chat, false, SHORT);

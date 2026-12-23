@@ -274,7 +274,7 @@ pub(crate) mod tests {
         app.board.selected = None;
         assert_eq!(
             hint_line(&app),
-            "←/→ column · tab write · esc screens · / commands · ! shell"
+            "←/→ column · tab write · ⇧tab hide · esc screens · / commands · ! shell"
         );
     }
 
@@ -296,7 +296,7 @@ pub(crate) mod tests {
         );
         assert_eq!(
             hint_line(&app),
-            "←/→ screens · ↓ cards · tab write · / commands · ! shell · ^q quit"
+            "←/→ screens · ↓ cards · tab write · ⇧tab hide · / commands · ! shell · ^q quit"
         );
         app.update(Msg::Board(BoardMsg::Loaded(cards())));
         for letter in ['c', 'o', ' ', 'q'] {
@@ -308,7 +308,7 @@ pub(crate) mod tests {
         assert_eq!(app.focus, Focus::Within);
         assert_eq!(
             hint_line(&app),
-            "←/→ column · ↑/↓ card · ⏎ open · tab write · c comment · esc screens · / commands · \
+            "←/→ column · ↑/↓ card · ⏎ open · tab write · ⇧tab hide · c comment · esc screens · / commands · \
              ! shell"
         );
         press(&mut app, KeyCode::Right);
@@ -389,7 +389,7 @@ pub(crate) mod tests {
             call(&press(&mut app, KeyCode::Enter)),
             Some(&BoardCall::Open(64))
         );
-        assert!(hint_line(&app).starts_with("tab write · c comment"));
+        assert!(hint_line(&app).starts_with("tab write · ⇧tab hide · c comment"));
         press(&mut app, KeyCode::Char('c'));
         assert_eq!(
             press(&mut app, KeyCode::Enter),
@@ -529,7 +529,7 @@ pub(crate) mod tests {
 
         working(&mut app, WorkflowStatus::Running, false);
         assert!(
-            hint_line(&app).contains("tab write · space pause · c comment"),
+            hint_line(&app).contains("tab write · ⇧tab hide · space pause · c comment"),
             "{}",
             hint_line(&app)
         );

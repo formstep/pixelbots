@@ -11,7 +11,7 @@ use crate::tui::spots::Target;
 use forge::columns::wide;
 use forge::text::{clean, place as channel_name};
 use ratatui::Frame;
-use ratatui::layout::{Constraint, Layout, Position, Rect};
+use ratatui::layout::{Position, Rect};
 use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
 
@@ -192,9 +192,9 @@ const BETWEEN: usize = 2;
 
 /// The rule above the footer, and the footer: keys on the left and, on the
 /// right, always, how Forge's background service is doing: in full where
-/// every key fits beside it, shorter while the keys said nowhere else do,
-/// and in a word before those go. How to send and how to move stay on a
-/// narrow terminal.
+/// every key fits beside it but the one that hides the prompt, shorter
+/// while the keys said nowhere else do, and in a word before those go. How
+/// to send and how to move stay on a narrow terminal.
 pub(super) fn footer(frame: &mut Frame<'_>, app: &App, t: &Theme, rule: Rect, line: Rect) {
     hrule(frame, t, rule);
     let hints = match app.copied() {
@@ -205,15 +205,18 @@ pub(super) fn footer(frame: &mut Frame<'_>, app: &App, t: &Theme, rule: Rect, li
     let note = app.looking().filter(|_| app.copied().is_none()).map(looks);
     let width = usize::from(line.width);
     let needs = |hints: &[&Hint]| note.as_deref().map_or_else(|| hints_width(hints), wide);
-    let all = needs(&hints.iter().collect::<Vec<_>>());
     let room_beside = |state: &[Span<'_>]| {
         let state: usize = state.iter().map(Span::width).sum();
         width.saturating_sub(state + 2 * MARGIN + BETWEEN)
     };
-    // Some keys can go before the state shrinks to a word; the rest can't.
-    let stays = |hint: &&Hint| goes(app, hint) != Goes::First;
-    let unsaid: Vec<&Hint> = hints.iter().filter(stays).collect();
-    let unsaid = needs(&unsaid);
+    // Some keys go before the state says any less, and more of them before
+    // it shrinks to a word; the rest can't.
+    let without = |gone: &[Goes]| {
+        let stays = |hint: &&Hint| !gone.contains(&goes(app, hint));
+        needs(&hints.iter().filter(stays).collect::<Vec<_>>())
+    };
+    let all = without(&[Goes::AtOnce]);
+    let unsaid = without(&[Goes::AtOnce, Goes::First]);
     let needed = [
         (Words::Full, all),
         (Words::Short, unsaid),
@@ -339,7 +342,7 @@ fn hints_width(hints: &[&Hint]) -> usize {
 /// card has, then the last ones.
 fn fit_hints(app: &App, hints: &[Hint], room: usize, t: &Theme) -> Vec<Span<'static>> {
     let mut kept: Vec<&Hint> = hints.iter().collect();
-    for when in [Goes::First, Goes::Next] {
+    for when in [Goes::AtOnce, Goes::First, Goes::Next] {
         while hints_width(&kept) > room
             && let Some(spare) = kept.iter().rposition(|hint| goes(app, hint) == when)
         {
@@ -409,16 +412,6 @@ pub(super) fn edge(frame: &mut Frame<'_>, t: &Theme, area: Rect, grip: Grip) {
         if let Some(cell) = cell.filter(|c| c.symbol() == "─") {
             cell.set_symbol(joint);
         }
-    }
-}
-
-/// A rule from a pane's edge, in `area`'s first column, to its right edge.
-pub(super) fn branch(frame: &mut Frame<'_>, t: &Theme, area: Rect) {
-    let [joint, along] =
-        Layout::horizontal([Constraint::Length(1), Constraint::Min(0)]).areas(area);
-    hrule(frame, t, along);
-    if let Some(cell) = frame.buffer_mut().cell_mut(joint.as_position()) {
-        cell.set_symbol("├");
     }
 }
 

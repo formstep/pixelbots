@@ -504,7 +504,7 @@ fn a_command_shows_its_line_breaks_and_tabs_and_is_edited_as_it_is() {
     );
     let text = screen(&app, 100, 30);
     assert!(
-        text.contains(&format!("    {shown}")),
+        text.contains(&format!("\n   ▌ {shown}\n")),
         "in the composer: {text}"
     );
     press(&mut app, KeyCode::Enter);

@@ -47,7 +47,7 @@ pub(super) fn sidebar(frame: &mut Frame<'_>, app: &App, t: &Theme, [area, rule]:
 /// Its rows: Waiting, the channels and the bots.
 fn listed(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     let width = area.width.saturating_sub(MARGIN * 2);
-    let top = usize::from(area.height >= super::ROOMY);
+    let top = usize::from(super::roomy(app, area));
     let busy = app.bots.iter().filter(|b| b.status != BotStatus::Idle);
     let rows_wanted = top + 6 + app.channels.len() + app.bots.len() + busy.count();
     // A second line for what a bot is doing when they all fit; else it
@@ -292,14 +292,15 @@ mod tests {
     use crate::tui::keys::tests::{crowded, press};
     use ratatui::crossterm::event::KeyCode;
 
-    /// The sidebar's rows at 80 columns by `height`, without the header
-    /// and the footer.
+    /// The sidebar's rows at 80 columns by `height`: those between the
+    /// header and the prompt, or the footer where there's no prompt.
     fn side(app: &App, height: u16) -> Vec<String> {
         let text = screen(app, 80, height);
         let rows: Vec<&str> = text.lines().collect();
         let divider = sidebars_edge(&text).expect("a sidebar");
         rows[2..rows.len() - 2]
             .iter()
+            .take_while(|row| row.chars().nth(divider) == Some('│'))
             .map(|row| row.chars().take(divider).collect::<String>())
             .map(|row| row.trim_end().to_string())
             .collect()
@@ -326,7 +327,7 @@ mod tests {
             ("gone", vec![(19, "↓ 28 more")], "bot-2"),
         ] {
             app.current = open.into();
-            let rows = side(&app, 24);
+            let rows = side(&app, 26);
             assert_eq!(rows.len(), 20);
             assert_eq!(rows[0], "   ◆ waiting", "{open}");
             assert_eq!(counts(&rows), said, "{open}:\n{}", rows.join("\n"));
@@ -336,35 +337,47 @@ mod tests {
         }
     }
 
+    /// Waiting has no prompt under it, so a list that's cut shows as many
+    /// rows more there as the prompt takes.
     #[test]
     fn waiting_open_over_a_chat_leaves_the_list_where_it_was() {
         let mut app = crowded();
         app.current = "@bot-14".into();
-        let before = side(&app, 24);
-        app.open_waiting();
-        let rows = side(&app, 24);
-        assert_eq!(rows[0], " › ◆ waiting");
-        assert_eq!(rows[1..], before[1..]);
+        for (height, more) in [(60, 0), (24, 2)] {
+            app.screen = Screen::Chat;
+            let before = side(&app, height);
+            app.open_waiting();
+            let rows = side(&app, height);
+            let marked = rows.iter().position(|row| row == " › ◆ waiting");
+            let at = marked.expect("Waiting, open");
+            if more == 0 {
+                assert_eq!(rows[at + 1..before.len()], before[at + 1..], "{height}");
+                continue;
+            }
+            assert_eq!(rows.len(), before.len() + more);
+            let ends = |rows: &[String]| rows[rows.len() - 2..].to_vec();
+            assert_eq!(ends(&rows), ends(&before), "the open chat at its foot");
+        }
     }
 
     #[test]
     fn a_list_that_just_fits_has_no_counts() {
-        // 45 rows of list, 3 above it, 4 of header and footer.
+        // 45 rows of list, 3 above it, 4 of header and footer, 4 of prompt.
         let mut app = crowded();
         for open in ["all", "@bot-30"] {
             app.current = open.into();
-            let fits = side(&app, 52);
+            let fits = side(&app, 56);
             assert!(counts(&fits).is_empty(), "{}", fits.join("\n"));
             assert_eq!(fits[3], "   channels");
             assert!(fits[47].ends_with(" bot-30"), "{}", fits.join("\n"));
-            assert_eq!(counts(&side(&app, 51)).len(), 1, "a row fewer, {open}");
+            assert_eq!(counts(&side(&app, 55)).len(), 1, "a row fewer, {open}");
         }
     }
 
     #[test]
     fn a_sidebar_too_low_for_the_counts_still_draws_the_open_chat() {
         // One and two lines of list, under ◆ waiting and its blank.
-        for height in [7, 8] {
+        for height in [9, 10] {
             let mut app = crowded();
             for open in ["all", "@bot-14", "@bot-30"] {
                 app.current = open.into();

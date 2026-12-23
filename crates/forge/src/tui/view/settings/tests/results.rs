@@ -376,7 +376,7 @@ fn a_new_default_stands_on_the_project_the_keys_are_on_or_on_its_own_row() {
 fn a_result_stays_until_the_next_enter_in_its_part_or_until_settings_opens() {
     let results = || {
         let mut app = fifteen_of_each();
-        sized(&mut app, (130, 60));
+        sized(&mut app, (130, 62));
         for line in [project_line(8), automation_line(8)] {
             ask(&mut app, &line);
             answer(&mut app, &line, Err("no"));

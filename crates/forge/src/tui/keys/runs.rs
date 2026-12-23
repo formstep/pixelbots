@@ -163,7 +163,8 @@ mod tests {
         );
         assert_eq!(
             hint_line(&app),
-            "←/→ tabs · ↑/↓ move · tab write · f find · esc clear search · / commands · ! shell"
+            "←/→ tabs · ↑/↓ move · tab write · ⇧tab hide · f find · esc clear search · \
+             / commands · ! shell"
         );
         assert_eq!(
             press(&mut app, KeyCode::Esc),

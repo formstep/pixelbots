@@ -51,9 +51,9 @@ then here.
 
 Forge is read in glances. Most of a screen is plain text on a dark canvas; what asks for the person
 is in the one accent; a bot is told by its spark and its hue. Space does the work that boxes and
-lines do elsewhere. A gray background means "you act here": what's picked, an ask, a list or a box
-open over the page, and the composer while the keys are its own. Nothing else has one: not a side
-pane, a message, code or a form's field.
+lines do elsewhere. A gray background means "you act here": what's picked, an ask, and a list or a
+box open over the page. Nothing else has one: not a side pane, a message, code, the prompt or a
+form's field.
 
 ## Colors
 
@@ -69,16 +69,17 @@ pane, a message, code or a form's field.
   block that names its language; a block that names none is in the color of code. They're cool
   colors, none near the accent, green or coral, so nothing a bot writes looks like a status or like
   yours. An added or removed line of a `diff` block is green or coral: it's a diff.
-- **Canvas, panel, rule** are the screen, an ask, an open list or the composer's field, and what's
-  picked. The thin dividers and a bot's bar have the last one's color too.
+- **Canvas, panel, rule** are the screen, an ask or an open list, and what's picked. The thin
+  dividers and a bot's bar have the last one's color too.
 
 Every row of a bot's words starts with a muted `│` in the marks' column, with color and without;
 nothing of Forge's or the person's has one there. Every row of what the person wrote starts with a
-thick `▌` there, in the accent; nothing else has that. What a `!` command printed has a faint
-bar of its own under theirs, set in by 2 cells: they didn't write it, and it can say anything. With `NO_COLOR` there is no color at all, backgrounds
+thick `▌` there, in the accent, and so does the prompt while they write in it; nothing else has
+that. What a `!` command printed has a faint bar of its own under theirs, set in by 2 cells: they
+didn't write it, and it can say anything. With `NO_COLOR` there is no color at all, backgrounds
 included. Every difference must survive that: bold, a glyph, a word, a `│` edge or reversed video
 carries it. There, a code block and an ask's box, told apart by colors otherwise, get a `│` edge of
-their own, and the composer, a field otherwise, a rule over it and the person's `▌` beside it.
+their own. The prompt needs nothing more there: its two rules and its bar are drawn either way.
 
 ## Typography
 
@@ -141,9 +142,10 @@ Space is counted in cells across and rows down.
   then has one inside its top and its bottom, and one between what it holds of different kinds: the
   command or file, a file's change, the named rows. Below that, words come before space: a
   card's facts follow one another in a line (`in the project · as you`) where that takes fewer rows,
-  and in the chat an ask that needs it has the blank row under the channel's name too. The composer
-  has a second blank row above it, the board's detail one on each side of its rule, and the tabs on
-  Runs one under them.
+  and in the chat an ask that needs it has the blank row under the channel's name too. The board's
+  detail has one on each side of its rule, and the tabs on Runs one under them. The prompt has one
+  over what you write and one under it in a terminal of 38 rows or more, where the screen above
+  keeps its own. The rows your text grows by never take a screen's blank ones, so nothing jumps.
 - **The terminal's size decides:** from 60×20 up, every screen at 80×24. The sidebar is 30 cells in
   a terminal of 110 or more, 26 from 80, narrower from 64, hidden below.
 
@@ -163,9 +165,10 @@ column, so nothing a bot wrote starts a row where a name does.
   on · 1 bot working`. It names no key that what's selected doesn't take, nor what the page says
   already: an empty composer names `@`, `/` and `!`, and the header counts what waits. On a page
   with a prompt under it `tab write` comes right after the keys that move, so 80 columns keep it.
-  Where they don't all fit, the hints you can do without go first (`o its message`,
-  or `tab pick` once an answer is picked), then the state gets shorter, then an ask's answers go, all
-  at once, as its card has each by its key, then the other keys, from the end.
+  Where they don't all fit, `⇧tab hide` goes before anything else, as Settings has a line for it.
+  Then the hints you can do without go (`o its message`, or `tab pick` once an answer is picked),
+  then the state gets shorter, then an ask's answers go, all at once, as its card has each by its
+  key, then the other keys, from the end.
 - **Message:** the bot's spark and name, the time, then its words on the text edge, then what it did.
 - **Table in a message:** no borders. The head is bold over a muted rule, with 2 cells between
   columns. Cells wrap in their column. Where the columns can't fit, each row is stacked: a muted
@@ -181,20 +184,26 @@ column, so nothing a bot wrote starts a row where a name does.
   `· 9 steps · 1 failed` where that doesn't fit. A click on the line shows that run's calls under it,
   set in by 2 cells, and another folds them; the line stays where it is.
 - **A cut line of short facts** (`a · b · c`) loses whole facts from its end, not half of one.
-- **Composer:** a field in the panel's color while the keys are its own, from the marks' column to
-  the right margin, with your text 2 cells in. While the keys are elsewhere, or an ask's, it has no
-  background. One blank row always stands over it and no rule. It grows with what you write, up to
-  a third of the pane, then shows the rows around the cursor. Without color a rule stands on that
-  row and your bar beside your text, as your messages have.
-- **Page prompt:** the same composer under the board, the files, the runs and the settings, over the
-  footer's rule. Its rows come off the page. With the keys elsewhere it's one row, which says whom
-  you'd ask and about what (`Ask lead about #61 · @ another bot`), or a draft's first row, ending in
-  `…` if there's more. What you write about is one muted line on the text edge (`from board · #61`):
-  in the field's own blank row where the page keeps 30 rows, else on the row over it. That row also says who a
-  message starts while you confirm it, and what came of the last one: the bot's spark and name and
-  `is on it · its answer is in lead's chat`, or `×` and why it wasn't sent. What you write about then
-  goes to the row's right end, if there's room. The completion list lies over the page, and its rows
-  are blank to each side.
+- **Prompt:** one composer at the foot of every screen, the chat's too, from edge to edge under the
+  sidebar and the page alike. It stands between two rules, its own and the footer's, on the canvas:
+  no background and no box. Your bar stands beside all its rows from the marks' column, with your
+  text 2 cells in. It's in the accent while the keys are the prompt's own, and muted while they're
+  elsewhere or an ask's. It grows with what you write, up to a third of the body and 12 rows at
+  most, then shows the rows around the cursor. With the keys elsewhere it has one row of text: what
+  you could write, or a draft's first row, ending in `…` if there's more. Its rows come off the
+  screen above. Waiting and a bot's memory have none.
+- **What the prompt's rule says** is set into it with a blank to each side, so the rule goes on
+  around the words. At the left is who a message starts while you confirm it, then what came of the
+  last one: the bot's spark and name and `is on it · its answer is in lead's chat`, or `×` and why
+  it wasn't sent. At the right, in bold, is the number a message from this page is about (`#61`,
+  `run #152`) while you write. It never gives way: the words at the left are cut first. It names no
+  screen, since the header does. In the chat, `↓ newer messages` stands on the same rule.
+- **Under a page** the empty prompt says whom you'd ask and about what (`Ask lead about #61 · @
+  another bot`). The completion list lies over the page, right above the prompt, and its rows are
+  blank to each side.
+- **Hidden prompt:** `⇧tab` hides it on every screen and the screen gets its rows, down to the
+  footer's rule. It's drawn again while you write (`tab` on a page, any letter in the chat) or while
+  it says what came of a message, and `esc` puts it away. It never has the keys unseen.
 - **Ask card:** the head, in bold after `◆`, the sign of what waits, who wants what in as few words
   as say it (`developer wants to run a command`: that it isn't allowed yet goes without saying), and
   a warning under it if there's one, after `!`; the box with the exact command alone, then `in` its

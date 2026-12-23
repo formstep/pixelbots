@@ -34,8 +34,8 @@ pub(super) fn files(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     let tab = &app.files;
     let level = app.details.level(Screen::Files);
     let beside = area.width >= BESIDE;
-    let [list, rule, detail] = panes(tab, t, area, level);
-    let [_, head, _] = parts(area);
+    let [list, rule, detail] = panes(app, t, area, level);
+    let [_, head, _] = parts(app, area);
     let head = Rect {
         width: list.width,
         ..head
@@ -62,8 +62,9 @@ pub(super) fn files(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
 /// The list, what stands beside or under it, and the selected file, in
 /// the screen's `area`. Beside the list, the file starts at the top, where
 /// the screen's name is.
-fn panes(tab: &FilesTab, t: &Theme, area: Rect, level: Level) -> [Rect; 3] {
-    let [pad, _, body] = parts(area);
+fn panes(app: &App, t: &Theme, area: Rect, level: Level) -> [Rect; 3] {
+    let tab = &app.files;
+    let [pad, _, body] = parts(app, area);
     let [list, rule, detail] = if area.width >= BESIDE {
         list_and_detail(area, body, pad.height, LIST)
     } else if tab.list.is_none() {
@@ -92,7 +93,7 @@ pub(super) fn read_most(app: &App, area: Rect) -> usize {
     // Where things are doesn't depend on their colours.
     let t = Theme::plain();
     let level = app.details.level(Screen::Files);
-    let [_, _, detail] = panes(tab, &t, area, level);
+    let [_, _, detail] = panes(app, &t, area, level);
     let head = head_rows(a, &t, usize::from(detail.width), level).len();
     // One row says what's above.
     let room = usize::from(detail.height).saturating_sub(head + 1);
@@ -101,8 +102,8 @@ pub(super) fn read_most(app: &App, area: Rect) -> usize {
 }
 
 /// The blank row on top, the screen's name and the rest.
-fn parts(area: Rect) -> [Rect; 3] {
-    let pad = u16::from(area.height >= super::ROOMY);
+fn parts(app: &App, area: Rect) -> [Rect; 3] {
+    let pad = u16::from(super::roomy(app, area));
     Layout::vertical([
         Constraint::Length(pad),
         Constraint::Length(2),

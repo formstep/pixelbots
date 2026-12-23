@@ -31,14 +31,14 @@ const LABEL: usize = 12;
 const STRIP: u16 = 18;
 
 /// The blank rows around each part: one where the terminal is tall.
-fn blank(area: Rect) -> u16 {
-    u16::from(area.height >= super::ROOMY)
+fn blank(app: &App, area: Rect) -> u16 {
+    u16::from(super::roomy(app, area))
 }
 
 /// The board's parts from the top, blank rows between: its name, then the
 /// columns or the open card, then the selected card or what you're writing.
 fn parts(app: &App, area: Rect) -> [Rect; 5] {
-    let (b, pad) = (&app.board, blank(area));
+    let (b, pad) = (&app.board, blank(app, area));
     let bottom = match &b.prompt {
         Some(prompt) => prompt_height(prompt) + pad * 2,
         None if area.height >= STRIP && b.open.is_none() => 5 + pad * 2,
@@ -62,7 +62,7 @@ pub(super) fn card_scroll_most(app: &App, area: Rect) -> usize {
 
 pub(super) fn board(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     let b = &app.board;
-    let pad = blank(area);
+    let pad = blank(app, area);
     let [_, title, _, body, under] = parts(app, area);
     title_line(frame, app, t, inside(title));
     match (&b.info, &app.connection) {

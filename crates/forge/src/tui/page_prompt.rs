@@ -5,7 +5,7 @@
 //! (`keys`), and it's drawn by `view::page_prompt`.
 
 use super::app::{App, Connection, Focus, RunsTab, Screen};
-use super::composer::{ComposerMode, Outgoing, Posted};
+use super::composer::{Composer, ComposerMode, Outgoing, Posted};
 use forge::mentions::mentions;
 use std::fmt;
 
@@ -65,7 +65,7 @@ impl fmt::Display for About {
     }
 }
 
-/// What the row over the prompt says of the last `⏎` there.
+/// What the prompt's rule says of the last `⏎` there.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Said {
     /// It was posted in `channel`.
@@ -90,6 +90,52 @@ impl App {
     /// Whether the page you're on has a prompt under it.
     pub fn has_page_prompt(&self) -> bool {
         self.about_now().is_some()
+    }
+
+    /// Whether the screen you're on has the prompt at its foot, hidden or
+    /// not: the chat, but for the form that makes the first factory in its
+    /// place, and every page that has one.
+    pub fn has_prompt(&self) -> bool {
+        let chat = self.screen == Screen::Chat && self.new_factory_form().is_none();
+        chat || self.has_page_prompt()
+    }
+
+    /// Whether the prompt is drawn. Hidden, it still is while you write in
+    /// it, confirm a message there or edit an ask's command, and while it
+    /// says what came of a message: the keys are never in a prompt you
+    /// can't see.
+    pub fn prompt_shown(&self) -> bool {
+        let needed = self.focus == Focus::Typing
+            || self.page_said().is_some()
+            || !matches!(self.composer, Composer::Draft(_));
+        self.has_prompt() && (!self.prompt_off || needed)
+    }
+
+    /// `⇧tab`: hide the prompt that's there, or show it again.
+    pub(super) fn switch_prompt(&mut self) {
+        if self.prompt_shown() {
+            self.hide_prompt();
+        } else {
+            self.show_prompt();
+        }
+    }
+
+    /// Show the prompt at the foot of every screen from now on.
+    pub(super) fn show_prompt(&mut self) {
+        self.keep_line_shown(|app| app.prompt_off = false);
+    }
+
+    /// Hide the prompt until you write. The keys go to the screen over it,
+    /// and what you wrote is kept as a draft.
+    pub(super) fn hide_prompt(&mut self) {
+        self.keep_line_shown(|app| {
+            app.prompt_off = true;
+            app.page_prompt.said = None;
+            app.composer.unconfirm();
+            if app.focus == Focus::Typing {
+                app.focus = app.screen.focus(Focus::Within);
+            }
+        });
     }
 
     /// The page you're on, with what's picked on it now. None in the chat
@@ -123,7 +169,7 @@ impl App {
         Some(self.page_prompt.about.filter(|_| writing).unwrap_or(now))
     }
 
-    /// What the row over the prompt says of your last `⏎` there.
+    /// What the prompt's rule says of your last `⏎` there.
     pub fn page_said(&self) -> Option<&Said> {
         self.page_prompt.said.as_ref().map(|(said, _)| said)
     }
@@ -166,7 +212,7 @@ impl App {
         self.page_prompt.said = Some((said, self.composer.text().to_string()));
     }
 
-    /// Say in the row over the prompt why `⏎` sent nothing.
+    /// Say on the prompt's rule why `⏎` sent nothing.
     pub(super) fn refuse(&mut self, why: String) {
         self.say_on_page(Said::Refused(why));
     }

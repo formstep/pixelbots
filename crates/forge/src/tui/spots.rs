@@ -88,8 +88,10 @@ pub enum Pane {
     Text,
     /// A column of the board.
     Column(CardColumn),
-    /// The list of what you could write, over the chat.
+    /// The list of what you could write, over the screen.
     Completions,
+    /// What you write, at the foot of the screen.
+    Prompt,
 }
 
 /// A list longer than its place on the screen can be.

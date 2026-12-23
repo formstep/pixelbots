@@ -118,6 +118,9 @@ pub struct App {
     pub composer: Composer,
     /// What the prompt under a page keeps besides what you write.
     pub(super) page_prompt: PagePrompt,
+    /// Whether you've hidden the prompt: then it's drawn only while you
+    /// write in it or it has something to say.
+    pub prompt_off: bool,
     /// The message of yours `↑` brought back into the composer, by its
     /// number; it counts while the composer holds it unchanged.
     pub(super) recalled: Option<i64>,
@@ -199,6 +202,7 @@ impl Default for App {
             log: EventLog::default(),
             composer: Composer::default(),
             page_prompt: PagePrompt::default(),
+            prompt_off: false,
             recalled: None,
             place: Place::default(),
             sought: None,

@@ -1,17 +1,19 @@
-//! The prompt under a page (spec §17.3, mockup `FactoryPrompt`): the
-//! chat's composer over the footer's rule, and a row over it that says who
-//! a message would start, what came of the last one, or what the one you're
-//! writing is about. A page is as much shorter as they are tall, and what's
-//! read of a page's layout is read of that shorter page.
+//! The prompt (spec §17.3, mockup `FactoryPrompt`): the composer at the
+//! foot of every screen, the chat's too, between a rule of its own and the
+//! footer's. Set into its rule are who a message would start or what came
+//! of the last one, at the left, and at the right the card or run a message
+//! from this page is about. A screen is as much shorter as the prompt is
+//! tall, and what's read of its layout is read of that shorter screen.
+//! Hidden (`App::prompt_shown`), the screen has all of the body.
 
-use super::ask::Room;
 use super::automations::failure;
 use super::chrome::hrule;
 use super::text::tail_cut;
 use super::words::HANG;
-use super::{Theme, avatar, compose, confirm, inside, palette};
+use super::{Theme, avatar, chat, compose, confirm, inside, palette};
 use crate::tui::app::{App, Focus};
 use crate::tui::page_prompt::{About, Said};
+use crate::tui::spots::Pane;
 use forge::text::clean;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -19,59 +21,72 @@ use ratatui::style::Modifier;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Clear;
 
-/// The fewest blank columns between two things said on one row.
+/// The fewest columns between two things said on its rule: a blank beside
+/// each, and rule between those.
 const APART: usize = 3;
+/// The rows of the prompt with one row of text in it and a blank one over
+/// it and under it: its rule, and those three.
+const PADDED: u16 = 4;
 
-/// A page's body, from the top.
+/// A screen's body, from the top.
 struct Parts {
     page: Rect,
-    /// The row over the composer: blank, or a rule without color, and what
-    /// it says on it.
-    over: Rect,
+    /// The prompt's rule, and what's said on it.
+    rule: Rect,
+    /// Its rows under that, from edge to edge.
     composer: Rect,
-    room: Room,
+    /// The blank rows in it over your text, and as many under it.
+    pad: u16,
 }
 
 impl Parts {
-    /// The parts of `body`; none where the page has no prompt.
+    /// The parts of `body`; none where no prompt is drawn.
     fn of(app: &App, body: Rect) -> Option<Self> {
-        if !app.has_page_prompt() {
+        if !app.prompt_shown() {
             return None;
         }
-        let tall = |room| compose::height(app, inside(body).width, body.height, room);
-        // Blank rows in its field only where the page keeps its own.
-        let room = if body.height > super::ROOMY + tall(Room::Roomy) {
-            Room::Roomy
-        } else {
-            Room::Tight
-        };
-        let [page, over, composer] = Layout::vertical([
+        // Blank rows only where the page has its own beside them. What you
+        // write doesn't decide it, so your text stays where it is as you
+        // write on.
+        let pad = u16::from(body.height >= super::ROOMY + PADDED);
+        let tall = compose::rows(app, inside(body).width, body.height) + 2 * pad;
+        let [page, rule, composer] = Layout::vertical([
             Constraint::Min(0),
             Constraint::Length(1),
-            Constraint::Length(tall(room)),
+            Constraint::Length(tall),
         ])
         .areas(body);
         Some(Self {
             page,
-            over,
-            composer: inside(composer),
-            room,
+            rule,
+            composer,
+            pad,
         })
     }
 }
 
-/// What a page has of its `body`.
+/// The rows what you write takes in the prompt now, more than the one it
+/// always has.
+pub(super) fn grown(app: &App) -> u16 {
+    if !app.prompt_shown() {
+        return 0;
+    }
+    let body = super::body(app);
+    compose::rows(app, inside(body).width, body.height) - 1
+}
+
+/// What a screen has of its `body`.
 pub(super) fn page(app: &App, body: Rect) -> Rect {
     Parts::of(app, body).map_or(body, |parts| parts.page)
 }
 
-/// The columns your text has in the prompt under a page with this `body`.
+/// The columns your text has in the prompt of a screen with this `body`.
 pub(super) fn columns(body: Rect) -> usize {
     compose::columns(inside(body).width)
 }
 
 /// Draw a screen's `body`: with `page`, what the screen shows, and the
-/// prompt under it if it has one.
+/// prompt under it unless it's hidden.
 pub(super) fn over(
     frame: &mut Frame<'_>,
     app: &App,
@@ -82,37 +97,40 @@ pub(super) fn over(
     let Some(parts) = Parts::of(app, body) else {
         return page(frame, body);
     };
-    // First, so a line down the page can join it.
-    if !compose::is_field(t) {
-        hrule(frame, t, parts.over);
-    }
+    // First, so a line down the screen can join it.
+    hrule(frame, t, parts.rule);
+    app.spots.pane(parts.composer, Pane::Prompt);
     page(frame, parts.page);
     if let Some(list) = app.completion() {
         let listed = palette::palette(frame, app, &list, t, inside(parts.page));
         beside(frame, parts.page, listed);
     }
     let writing = app.focus == Focus::Typing;
+    let width = usize::from(columns_of(parts.rule));
+    // What stands at the right is never what gives way: you'd send a message
+    // to a card you can't see named, or miss what the chat says below.
     let about = app.page_about().filter(|_| writing);
-    let mut head = about.map(|about| Span::styled(about.to_string(), t.muted));
-    let width = usize::from(columns_of(parts.over));
-    let said = said(app, t, writing, width);
-    // With no blank row in the field, what it's about stands over it: at
-    // the right end, if there's room, of a row that says more.
-    if let Some(about) = head.take_if(|_| parts.room == Room::Tight) {
-        let from = match &said {
-            None => Some(0),
-            Some(said) => width
-                .checked_sub(about.width())
-                .filter(|from| *from >= said.width() + APART),
-        };
-        if let Some(from) = from {
-            say(frame, t, parts.over, from, Line::from(about));
+    let about = about.and_then(About::picked);
+    let right = match &about {
+        Some(about) => about.chars().count(),
+        // Its words have a blank each side already.
+        None if app.composer.runs().is_some() => {
+            chat::newer(app, t, parts.page).map_or(0, |words| words.width().saturating_sub(1))
         }
+        None => 0,
+    };
+    let room = match right {
+        0 => width,
+        right => width.saturating_sub(right + APART),
+    };
+    if let Some(said) = said(app, t, writing, room) {
+        say(frame, parts.rule, 0, said);
     }
-    if let Some(said) = said {
-        say(frame, t, parts.over, 0, said);
+    if let Some(about) = about {
+        let from = width.saturating_sub(about.chars().count());
+        say(frame, parts.rule, from, Line::styled(about, t.strong));
     }
-    compose::compose(frame, app, t, parts.composer, parts.room, head);
+    compose::compose(frame, app, t, inside(parts.composer), parts.pad);
 }
 
 /// Blank the margins of `page` beside a list over it, where a rule's ends
@@ -120,50 +138,46 @@ pub(super) fn over(
 fn beside(frame: &mut Frame<'_>, page: Rect, listed: Rect) {
     let left = Rect {
         x: page.x,
-        width: listed.x - page.x,
+        width: listed.x.saturating_sub(page.x),
         ..listed
     };
     let right = Rect {
         x: listed.right(),
-        width: page.right() - listed.right(),
+        width: page.right().saturating_sub(listed.right()),
         ..listed
     };
     frame.render_widget(Clear, left);
     frame.render_widget(Clear, right);
 }
 
-/// The columns the row over the composer has for words: those the
-/// composer's text has.
-fn columns_of(over: Rect) -> u16 {
-    inside(over).width.saturating_sub(HANG)
+/// The columns the prompt's rule has for words: those the composer's text
+/// has.
+fn columns_of(rule: Rect) -> u16 {
+    inside(rule).width.saturating_sub(HANG)
 }
 
-/// What the row over the composer says of the message you confirm, or of
-/// the last one you sent.
+/// What the prompt's rule says of the message you confirm, or of the last
+/// one you sent.
 fn said(app: &App, t: &Theme, writing: bool, width: usize) -> Option<Line<'static>> {
     let starts = confirm::line(app, t, width).filter(|_| writing);
     starts.or_else(|| app.page_said().map(|said| came_of_it(app, t, said, width)))
 }
 
-/// `words` on the row `over` the composer, `from` columns after the edge of
-/// its text; on a rule they have a blank each side.
-fn say(frame: &mut Frame<'_>, t: &Theme, over: Rect, from: usize, mut words: Line<'static>) {
+/// `words` set into the `rule`, `from` columns after the edge of the
+/// composer's text, with a blank each side.
+fn say(frame: &mut Frame<'_>, rule: Rect, from: usize, mut words: Line<'static>) {
     let from = u16::try_from(from).unwrap_or(u16::MAX);
-    let mut at = Rect {
-        x: (inside(over).x + HANG).saturating_add(from),
-        width: columns_of(over).saturating_sub(from),
-        ..over
+    words.spans.insert(0, Span::raw(" "));
+    words.spans.push(Span::raw(" "));
+    let x = (inside(rule).x + HANG)
+        .saturating_add(from)
+        .saturating_sub(1);
+    let at = Rect {
+        x,
+        width: u16::try_from(words.width()).unwrap_or(u16::MAX),
+        ..rule
     };
-    if !compose::is_field(t) {
-        words.spans.insert(0, Span::raw(" "));
-        words.spans.push(Span::raw(" "));
-        at.x -= 1;
-        at.width += 2;
-    }
-    at.width = at
-        .width
-        .min(u16::try_from(words.width()).unwrap_or(u16::MAX));
-    frame.render_widget(words, at.intersection(over));
+    frame.render_widget(words, at.intersection(rule));
 }
 
 /// What came of the last message sent from here.

@@ -43,7 +43,12 @@ pub(crate) fn send(app: &mut App) -> Vec<Effect> {
 
 /// A message from the board on its way to its bot, and what came of it.
 fn answered(answer: Result<Posted, String>) -> App {
-    let mut app = written(on_board(), "split it");
+    answered_on(on_board(), answer)
+}
+
+/// The same from `page`.
+fn answered_on(page: App, answer: Result<Posted, String>) -> App {
+    let mut app = written(page, "split it");
     let message = app.outgoing().expect("the lead's");
     send(&mut app);
     app.update(Msg::Posted { message, answer });
@@ -80,7 +85,11 @@ pub(crate) fn confirming() -> App {
 }
 
 pub(crate) fn sent() -> App {
-    answered(Ok(started(&["lead"])))
+    sent_from(on_board())
+}
+
+pub(crate) fn sent_from(page: App) -> App {
+    answered_on(page, Ok(started(&["lead"])))
 }
 
 pub(crate) fn refused() -> App {
@@ -117,7 +126,7 @@ fn asked(effects: &[Effect]) -> (&str, String) {
     }
 }
 
-/// What the row over the prompt says of the last `⏎`, if it was refused.
+/// What the prompt's rule says of the last `⏎`, if it was refused.
 fn refusal(app: &App) -> &str {
     match app.page_said() {
         Some(Said::Refused(why)) => why,
@@ -375,7 +384,7 @@ fn a_message_that_names_bots_is_confirmed_as_it_is_posted() {
         answer: Ok(preview),
     });
     assert_eq!(app.composer.confirming(), Some(message));
-    assert_eq!(hint_line(&app), "⏎ start · esc edit");
+    assert_eq!(hint_line(&app), "⏎ start · esc edit · ⇧tab hide");
     assert_eq!(
         press(&mut app, KeyCode::Enter),
         [Effect::Request(Request::Post(message.clone()))]
@@ -576,4 +585,175 @@ fn it_takes_several_lines_and_a_cards_number_alone_opens_the_card() {
     let mut app = written(app, "#61 ");
     press(&mut app, KeyCode::Enter);
     assert_eq!((app.screen, app.board.open), (Screen::Board, Some(61)));
+}
+
+/// `page` with its prompt hidden, as `⇧tab` hides it.
+fn hidden(mut page: App) -> App {
+    press(&mut page, KeyCode::BackTab);
+    assert!(!page.prompt_shown());
+    page
+}
+
+fn chat() -> App {
+    let mut app = with_bots();
+    app.focus = Focus::Navigating;
+    app
+}
+
+/// Every screen that has the prompt, the keys on it and not in the prompt.
+fn screens() -> impl Iterator<Item = (&'static str, fn() -> App)> {
+    let pages = PAGES.into_iter().map(|(name, page, _)| (name, page));
+    pages.chain([("the chat", chat as fn() -> App)])
+}
+
+#[test]
+fn shift_tab_hides_the_prompt_on_every_screen_and_shows_it_again() {
+    for (name, screen) in screens() {
+        for focus in [Focus::Within, Focus::Navigating, Focus::Typing] {
+            let mut app = screen();
+            app.focus = app.screen.focus(focus);
+            assert!(hint_line(&app).contains("⇧tab hide"), "{name}, {focus:?}");
+            press(&mut app, KeyCode::BackTab);
+            let on = app.screen.focus(if focus == Focus::Typing {
+                Focus::Within
+            } else {
+                focus
+            });
+            assert_eq!(app.focus, on, "{name}: the keys are the screen's");
+            assert_eq!(composer_area(&app, 80, 24), None, "{name}, {focus:?}");
+            assert!(
+                hint_line(&app).contains("⇧tab show prompt"),
+                "{name}, {focus:?}"
+            );
+            // It's hidden everywhere, until you show it.
+            app.show(Screen::Files, Focus::Within);
+            assert_eq!(composer_area(&app, 80, 24), None, "{name}: on files");
+            press(&mut app, KeyCode::BackTab);
+            assert!(app.prompt_shown() && !app.prompt_off, "{name}, {focus:?}");
+            assert_eq!(app.focus, Focus::Within, "it takes no keys");
+        }
+    }
+}
+
+#[test]
+fn hidden_the_prompt_is_there_while_you_write_and_esc_hides_it_again() {
+    for (name, page, _) in PAGES {
+        let mut app = hidden(page());
+        assert!(hint_line(&app).contains("tab write"), "{name}");
+        press(&mut app, KeyCode::Tab);
+        assert_eq!(app.focus, Focus::Typing, "{name}");
+        type_text(&mut app, "look");
+        assert!(composer_area(&app, 80, 24).is_some(), "{name}");
+        press(&mut app, KeyCode::Esc);
+        assert_eq!(app.focus, Focus::Within, "{name}");
+        assert_eq!(composer_area(&app, 80, 24), None, "{name}");
+        // What you wrote waits there.
+        press(&mut app, KeyCode::Tab);
+        assert_eq!(app.composer.text(), "look", "{name}");
+        assert!(app.prompt_shown() && app.prompt_off, "{name}");
+    }
+
+    let mut app = hidden(chat());
+    type_text(&mut app, "look");
+    assert_eq!((app.focus, app.composer.text()), (Focus::Typing, "look"));
+    assert!(composer_area(&app, 80, 24).is_some());
+    press(&mut app, KeyCode::BackTab);
+    assert_eq!(composer_area(&app, 80, 24), None, "as esc does");
+    assert_eq!(app.composer.text(), "look", "a draft");
+}
+
+/// You'd not know otherwise whether anybody is on it.
+#[test]
+fn hidden_the_prompt_says_what_came_of_a_message_until_you_hide_that_too() {
+    let refused = |page| answered_on(page, Err("can't reach forged".into()));
+    for sent in [sent_from, refused] {
+        let mut app = sent(hidden(on_board()));
+        assert_eq!(app.focus, Focus::Within);
+        assert!(app.page_said().is_some());
+        assert!(composer_area(&app, 80, 24).is_some());
+        assert!(hint_line(&app).contains("⇧tab hide"), "{}", hint_line(&app));
+        press(&mut app, KeyCode::BackTab);
+        assert_eq!(app.page_said(), None);
+        assert_eq!(composer_area(&app, 80, 24), None);
+        assert!(app.prompt_off, "it stays hidden");
+    }
+}
+
+#[test]
+fn hiding_the_prompt_while_you_confirm_starts_nothing_and_leaves_a_draft() {
+    let mut in_chat = with_bots();
+    type_text(&mut in_chat, "@developer split it");
+    confirm(&mut in_chat, &["developer"]);
+    for mut app in [confirming(), in_chat] {
+        assert_eq!(app.composer_mode(), ComposerMode::Confirm);
+        let effects = press(&mut app, KeyCode::BackTab);
+        assert_eq!(effects, []);
+        assert_eq!(app.composer_mode(), ComposerMode::Message);
+        assert_eq!(app.composer.text(), "@developer split it");
+        assert!(!app.prompt_shown());
+        assert_ne!(app.focus, Focus::Typing);
+    }
+}
+
+/// An ask's arrows go to the screens while you move around, and so does
+/// `⇧tab`; with the keys on its card it picks an answer.
+#[test]
+fn an_asks_card_and_its_edited_command_keep_shift_tab() {
+    use crate::tui::keys::asks::tests::{ask, show};
+    let asked = || {
+        let mut app = with_bots();
+        show(&mut app, vec![ask(7, "all", "cargo test", &["cargo test"])]);
+        app
+    };
+    let mut app = asked();
+    press(&mut app, KeyCode::BackTab);
+    assert!(app.asks.picked(7).is_some() && !app.prompt_off, "it picks");
+
+    let mut app = asked();
+    app.focus = Focus::Navigating;
+    press(&mut app, KeyCode::BackTab);
+    assert!(app.asks.picked(7).is_none() && !app.prompt_shown());
+
+    // Hidden, the composer is there for the command you edit.
+    press(&mut app, KeyCode::Char('e'));
+    let editing = (Focus::Typing, ComposerMode::AskEdit(7));
+    assert_eq!((app.focus, app.composer_mode()), editing);
+    assert!(composer_area(&app, 80, 24).is_some());
+    press(&mut app, KeyCode::BackTab);
+    assert_eq!((app.focus, app.composer_mode()), editing, "the keys stay");
+    assert!(app.prompt_shown());
+}
+
+/// A draft holds an ask's card back in the chat, hidden as well as shown, so
+/// that no letter of it answers. The header still counts the ask.
+#[test]
+fn a_hidden_draft_holds_an_asks_card_back_until_its_sent_or_cleared() {
+    use crate::tui::keys::asks::tests::{ask, show};
+    let mut app = with_bots();
+    type_text(&mut app, "look");
+    press(&mut app, KeyCode::BackTab);
+    show(&mut app, vec![ask(7, "all", "cargo test", &["cargo test"])]);
+    assert!(app.card().is_none() && !app.prompt_shown());
+    assert_eq!(app.waiting(), 1);
+    type_text(&mut app, "y");
+    assert_eq!(app.composer.text(), "looky", "yours to go on with");
+    assert!(app.prompt_shown());
+    for _ in 0.."looky".len() {
+        press(&mut app, KeyCode::Backspace);
+    }
+    assert_eq!(app.card().map(|ask| ask.id), Some(7));
+}
+
+/// The form that makes the first factory stands in the chat's place, prompt
+/// and all: there's nothing to hide, and `⇧tab` is the form's.
+#[test]
+fn without_a_factory_shift_tab_hides_nothing() {
+    use crate::tui::new_factory::tests::asked;
+    let mut app = asked();
+    press(&mut app, KeyCode::BackTab);
+    assert!(!app.prompt_off);
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(app.focus, Focus::Navigating);
+    press(&mut app, KeyCode::BackTab);
+    assert!(!app.prompt_off && !hint_line(&app).contains("⇧tab"));
 }
