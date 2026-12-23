@@ -1064,7 +1064,8 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   right; nothing to change". The spec has its words: developer's, with designer's `⏎` for `space`
   (§4, §14.4 and §17.2).
 
-- **The board's `a`, `e` and `@` in a box, sketched by designer on card #80** (say yes or reword;
+- **The board's `a`, `e` and `@` in a box, sketched by designer on card #80** (overtaken on
+  `feat/bots-change-you-ask`, where those keys and their forms are gone, ADR 38; say yes or reword;
   built in 1e6512e and f1dbabc, and nothing in them starts work the prompts didn't start before):
   - §17.2, board: "`@` assigns it" → "`a` adds a card, `e` edits one and `@` assigns it, each in a
     form over the page whose last line says what `⏎` does, and whether that starts work."
@@ -1838,7 +1839,8 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   start qa (approval 40, denied). *Recommended:* yes: code never mentions anyone, and bold
   doesn't hide a mention.
 
-- **What the spec says of `/new-card`, `/move` and `/assign`** (§6.4; say yes or reword): the
+- **What the spec says of `/new-card`, `/move` and `/assign`** (§6.4; overtaken on
+  `feat/bots-change-you-ask`, where the three commands are gone, ADR 38; say yes or reword): the
   developer on card #27 wrote it into the spec, which bots don't edit, so its commit came onto
   `draft/m6` without it (066d69b). Its sentence, after "the bots in or out of the channel
   (`/add-bot`, `/remove-bot`, `/new-channel`),": "the board's cards, the columns and who a card

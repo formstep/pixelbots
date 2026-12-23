@@ -1,8 +1,10 @@
 # 38. Bots make the changes; you ask, see, answer and stop
 
 Date: 2026-12-23 · Status: the principle is Onur's, in his words below (2026-12-23); this text of it
-waits for his yes. What it changes in the spec and the code is still to do, in the order under
-"Order of work"; the points under "To settle" are open.
+waits for his yes. For the board it's built, on `feat/bots-change-you-ask` (2026-12-23, not in
+`main`): bots' `move_card` and `edit_card`, the prompt at the foot of every screen, and the board
+without its changing keys. The rest is still to do, in the order under "Order of work"; the points
+under "To settle" are open, and two of them say how the board was built meanwhile.
 
 ## Context
 
@@ -67,9 +69,11 @@ the rest.
 ## Consequences
 
 - **Nothing goes before a bot can do it.** A key or command is removed only once asking a bot does
-  the same thing from the same screen. Today a bot can make a card in Backlog and comment, and
-  can't move, assign or edit one (spec §10.1), so the board's keys stay until that's built.
-- Bots need tools to move, assign and edit cards, to make channels and to change members. That is
+  the same thing from the same screen. The board was first: once a bot could move, assign and edit
+  a card (`move_card`, `edit_card`, spec §10.1), its `<`/`>`, `a`, `e` and `@` went, with
+  `/new-card`, `/move` and `/assign`. `forge card` in a shell still does all of it.
+- Bots have tools to move, assign and edit cards, and still need them to make channels and to
+  change members. That is
   code that decides what bots may do: it gets a test for every case it refuses and Onur's review,
   and isn't auto-merged (AGENTS.md).
 - ADR 29 is taken further: its keys don't move behind `v`, they go, and so do `/move` and
@@ -83,9 +87,10 @@ the rest.
 
 1. Mockups of the read-only screens and the prompt (drawn, [docs/design/read-only](../../../docs/design/read-only/)).
 2. The spec, with this ADR.
-3. Bots' tools for the changes a person makes by key today.
-4. The prompt under every page.
-5. The keys, commands and forms go, each after its bot's way works.
+3. Bots' tools for the changes a person makes by key today (built for cards).
+4. The prompt under every page (built: the board, files, runs and settings, and the chat's own is
+   the same one).
+5. The keys, commands and forms go, each after its bot's way works (gone from the board).
 
 ## To settle
 
@@ -94,9 +99,13 @@ the rest.
    for it (§10.1). When Onur writes "move #63 to ready" under the board, lead acts on his message,
    which fits that rule. May a bot move a card into either when Onur didn't ask? ADR 29 asked the
    same of Done. *Recommended:* no, a bot's request to start a card waits in **◆ waiting**.
+   *Built as:* a bot starts work only in a run Onur's own typed message started, by its
+   `ready_card` rule, and the starter's lead asks each time; unasked, the move is refused and the
+   bot is told to say so in its reply. Nothing waits in **◆ waiting** for an unasked start yet.
 2. Where a bot's instructions, permissions and memory are read, now that no form edits them.
 3. The `runs` screen becoming `factory`, and the Git screen, are drawn with the same mockups but
    are their own decisions.
 4. **Who gets a message that names no bot.** The mockups send it to lead. Onur hasn't said.
+   *Built as:* lead, in lead's chat; a factory without a lead refuses it and keeps the text.
 5. **Archiving.** ADR 29 records Onur asking for a key that takes a card in Done off the board.
    Does that key stay with the stops and the comment, or is archiving something you ask a bot for?

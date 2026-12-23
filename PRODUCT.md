@@ -23,8 +23,10 @@ So a screen shows; it doesn't edit. What stays a person's own key is short: writ
 answering an ask, the stops (an automation's on/off, pause all, cancel a run), a comment on a
 card, a secret's value, and this Mac's display.
 
-This is where Forge is going, not all of what's built: the board still has keys that move and edit
-a card, and they stay until asking a bot does the same from that screen.
+This is where Forge is going, not all of what's built. The board is there: no key moves, adds,
+edits or assigns a card, and you ask a bot for it in the prompt at the foot of the screen. Channels,
+bots, their instructions and permissions still have their commands and forms, and each stays until
+asking a bot does the same.
 
 ## Users
 
