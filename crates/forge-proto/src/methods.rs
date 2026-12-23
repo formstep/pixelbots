@@ -37,6 +37,8 @@ pub mod method {
     pub const PROJECT_LINK: &str = "project.link";
     /// Make a linked project the one runs work in when none is named.
     pub const PROJECT_DEFAULT: &str = "project.default";
+    /// Forget where a project is on this Mac; its cards and runs stay.
+    pub const PROJECT_UNLINK: &str = "project.unlink";
 
     pub const RUN_LIST: &str = "run.list";
     pub const RUN_GET: &str = "run.get";
@@ -541,6 +543,19 @@ pub struct ProjectInfo {
 /// linked here. Answers with it as it is now, a [`ProjectInfo`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProjectDefaultParams {
+    #[serde(default)]
+    pub factory: Option<String>,
+    /// e.g. `app`
+    pub project: String,
+}
+
+/// `project.unlink`: the project whose folder to forget on this Mac.
+///
+/// Answers with it as it was, a [`ProjectInfo`]. Refused while a run or a
+/// workflow run in it hasn't ended, and for the default one while others
+/// are linked.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectUnlinkParams {
     #[serde(default)]
     pub factory: Option<String>,
     /// e.g. `app`

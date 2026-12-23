@@ -1,7 +1,7 @@
 //! The daemon: registered factories, global limits, shutdown.
 
 use crate::host::FactoryHost;
-use crate::local::{Local, Project};
+use crate::local::Local;
 use crate::platform::login_env::{self, Env};
 use crate::platform::secrets::Store;
 use anyhow::Context;
@@ -277,20 +277,21 @@ impl Daemon {
             .cloned()
     }
 
-    /// The projects linked in `host` and in every other factory registered
-    /// here: one not open yet, as forged starts, has them in its file.
-    pub fn projects_beside(&self, host: &FactoryHost) -> anyhow::Result<Vec<Project>> {
+    /// Where bots work or have worked ([`Local::folders`]), in `host` and
+    /// in every other factory registered here: one not open yet, as forged
+    /// starts, has them in its file.
+    pub fn folders_beside(&self, host: &FactoryHost) -> anyhow::Result<Vec<PathBuf>> {
         let open = self.hosts();
-        let mut projects = host.local.projects();
+        let mut folders = host.local.folders();
         for other in open.iter().filter(|other| other.id != host.id) {
-            projects.extend(other.local.projects());
+            folders.extend(other.local.folders());
         }
         for reg in self.read_registry()?.factories {
             if reg.id != host.id && !open.iter().any(|other| other.id == reg.id) {
-                projects.extend(Local::open(&self.factory_dir(&reg.id))?.projects());
+                folders.extend(Local::open(&self.factory_dir(&reg.id))?.folders());
             }
         }
-        Ok(projects)
+        Ok(folders)
     }
 
     /// Register a factory folder, or return the host already serving it.

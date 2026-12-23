@@ -522,7 +522,7 @@ impl App {
                 Effect::Request(Request::LoadChannels),
                 Effect::Request(Request::LoadBots),
             ],
-            "project.linked" | "project.default_set" => vec![
+            kind if kind.starts_with("project.") => vec![
                 Effect::Request(Request::LoadProject),
                 Effect::Request(Request::LoadShellFolder),
             ],

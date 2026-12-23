@@ -265,7 +265,9 @@ impl Board {
         if e.kind == "factory.loaded" {
             return vec![BoardCall::Workflows];
         }
-        if e.kind == "project.default_set" {
+        let gone =
+            e.kind == "project.unlinked" && e.data["project"].as_str() == self.picked.as_deref();
+        if gone || e.kind == "project.default_set" {
             self.follow_default();
         }
         let shown = ["card.", "run.", "workflow.", "project."];

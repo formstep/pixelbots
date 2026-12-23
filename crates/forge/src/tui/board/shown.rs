@@ -1,6 +1,7 @@
 //! Which of the factory's boards the screen shows (spec §10.1): each linked
 //! project has one. It's the default project's until you step to another,
-//! which stays until you step on or make another project the default.
+//! which stays until you step on, unlink it or make another project the
+//! default.
 
 use super::{Board, BoardCall};
 use forge_proto::BoardInfo;
@@ -55,7 +56,8 @@ impl Board {
         self.reload()
     }
 
-    /// Another project is the default now: the board shows it.
+    /// Another project is the default now, or the one you stepped to is
+    /// unlinked: the board shows the default's.
     pub(super) fn follow_default(&mut self) {
         if self.picked.take().is_some() {
             self.leave_cards();
@@ -174,22 +176,39 @@ pub(crate) mod tests {
 
     #[test]
     fn another_default_project_is_shown_and_other_events_keep_your_pick() {
-        let event = |kind: &str| EventRecord {
+        let about = |kind: &str, data: serde_json::Value| EventRecord {
             seq: 1,
             factory: "acme".into(),
             ts_ms: 0,
             kind: kind.into(),
             subject: "factory".into(),
-            data: serde_json::Value::Null,
+            data,
+        };
+        let event = |kind: &str| about(kind, serde_json::Value::Null);
+        let unlinked = |project: &str| {
+            about(
+                "project.unlinked",
+                serde_json::json!({ "project": project }),
+            )
         };
         let mut b = on_shop();
         b.visit();
         b.step_board(1);
         let kept = [BoardCall::Load(Some("web".into())), BoardCall::Boards];
         assert_eq!(b.heard(&event("card.moved")), kept);
+        assert_eq!(b.heard(&unlinked("docs")), kept, "another board is gone");
         let followed = [BoardCall::Load(None), BoardCall::Boards];
         assert_eq!(b.heard(&event("project.default_set")), followed);
         b.take(BoardMsg::Loaded(of("docs")));
         assert_eq!(b.project(), Some("docs"));
+
+        b.step_board(1);
+        assert_eq!(b.project(), Some("shop"));
+        assert_eq!(
+            b.heard(&unlinked("shop")),
+            followed,
+            "the one shown is gone"
+        );
+        assert_eq!(b.heard(&unlinked("web")), followed);
     }
 }

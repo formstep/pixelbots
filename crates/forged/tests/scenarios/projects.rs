@@ -197,7 +197,7 @@ async fn the_default_is_only_ever_a_project_linked_here() {
         (
             "docs",
             code::NOT_FOUND,
-            "no project `docs` is linked on this Mac; link it with `forge project link`",
+            "no project `docs` is linked on this Mac; `forge project list` shows which are",
         ),
         ("Not A Slug", code::INVALID_PARAMS, "Not A Slug"),
         ("", code::INVALID_PARAMS, ""),

@@ -111,13 +111,14 @@ impl Commits {
     /// shares it (one checkout, or worktrees of one repository), or when
     /// one folder holds the other (a factory repo nested in a project, or
     /// a project in the factory folder): a bot working there can reach it.
-    /// It's any factory's project, not only this one's.
+    /// It's any factory's project, not only this one's, and one that was
+    /// linked before too: what bots committed there stays theirs.
     async fn of(daemon: &Daemon, host: &FactoryHost) -> Self {
         let base = login_env::for_command(&*daemon.login_env().await, &[]);
         let env = git::safe_env(&host.path, &base, forge_core::permissions::Hooks::Off).await;
         let factory = real(&host.path);
-        let projects: Vec<PathBuf> = match daemon.projects_beside(host) {
-            Ok(projects) => projects.iter().map(|p| real(&p.path)).collect(),
+        let projects: Vec<PathBuf> = match daemon.folders_beside(host) {
+            Ok(folders) => folders.iter().map(|at| real(at)).collect(),
             Err(e) => {
                 tracing::warn!(factory = %host.id, error = %e, "can't tell which projects are linked; no commit is trusted by itself");
                 return Self::BotsToo;

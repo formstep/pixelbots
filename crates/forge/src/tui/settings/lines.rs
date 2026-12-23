@@ -397,7 +397,7 @@ pub(crate) mod tests {
         );
         let effects = heard(&mut app, "automation.disabled");
         assert!(effects.contains(&App::load_automations()), "{effects:?}");
-        for kind in ["project.linked", "project.default_set"] {
+        for kind in ["project.linked", "project.default_set", "project.unlinked"] {
             let effects = heard(&mut app, kind);
             // The list here, the header, and the folder `!` runs in.
             for load in [

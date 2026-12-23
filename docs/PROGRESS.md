@@ -323,8 +323,8 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   - `forge status | head -1` ends with a "Broken pipe" panic: `println!` to a closed pipe.
   - `synchronous=NORMAL`: a power cut can cost the last few commits, never the database.
   - A factory added while forged runs gets its first daily copy within the hour.
-  - A linked project can't be unlinked: `forge project` lists, links and picks the default. Found by
-    Onur's install, whose test project stays linked.
+  - Done: a linked project can be unlinked, with `forge project unlink` (its words for the spec are
+    under "Needs you"). Found by Onur's install, whose test project stayed linked.
   - A registered factory can't be taken away again: `forge factory` has no command for it, nor has
     the protocol (the spec's list of methods has none either), so one you no longer use stays in
     `forge status`. Found by Onur's install, with a factory from 2026-12-14.
@@ -466,9 +466,11 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   guessed. A found value can still probe another (under "Needs you").
 - A snapshot's ref is saved before the command runs but its row only when the step finishes;
   after a crash in between, the ref is in the repo but `forge git snapshots` doesn't list it.
-- Factory-file trust (`trust::Commits::of`) treats the last commit as trusted again once the
-  project that could reach the factory's repository is unlinked; it should stay asked about
-  for changes made while it was linked (M1 re-review).
+- Done: factory-file trust (`trust::Commits::of`) treated the last commit as trusted again once the
+  project that could reach the factory's repository was unlinked or linked to another folder (M1
+  re-review). `local.toml` now keeps such a folder in `once_linked`, and commits stay asked about.
+  Left: once a folder that was a worktree of the factory's repository is deleted, linked or not,
+  Forge can't tell that it was one, and trusts the last commit again.
 - From the M1 re-review, git classifier: a typed option table instead of strings with
   `=`/`?`/`@`/`!` marks; each command's policy in one place instead of across `refusals`,
   `files` and `destructive`; `fetch`/`pull`/`push` should check only the repository word,
@@ -1809,6 +1811,15 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   that's shown. Proposed for §17.2's board item, at its end: "The title row names the linked
   projects' boards; `p` and `P` show the next and the one before. It opens on the default
   project's."
+- **Unlinking a project** (§14.2, §14.4; say yes or reword): `forge project unlink <project>`, asked for
+  by you on 2026-12-23, makes this Mac forget where a project is. Its folder, cards and runs stay.
+  Refused, each saying why: a project that isn't linked, one whose run or workflow run hasn't ended,
+  the default while others are linked, and a bot's session. A folder bots worked in is remembered in
+  `local.toml` (`once_linked`), so a bot's commit to the factory doesn't become trusted by unlinking.
+  A forged from before can't read a `local.toml` that has such a folder, so after `install.sh --back`
+  that factory doesn't open until the line is taken out; a folder that another project still
+  uses isn't written there. Proposed for §14.2's table: "project | list, link, default, unlink,
+  env.refresh".
 - **The `│` before a bot's words** (§17.2; say yes or reword): the chat draws a bot's bold, code and
   lists now, so a bot could write a line that looks like your name or an approval. Every row of a
   bot's message therefore starts with a muted `│`, with color and without. Designer asks whether the

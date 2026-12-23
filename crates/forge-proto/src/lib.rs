@@ -57,8 +57,9 @@ pub use methods::{
     BotInfo, ChannelInfo, Check, DaemonStatus, FactoryParams, FactorySummary, HelloParams,
     HelloResult, HistoryParams, InitParams, Issue, MessageInfo, MessageShareParams, PathParams,
     PingResult, PlannedRun, PostParams, PostPreview, PostResult, ProjectDefaultParams, ProjectInfo,
-    ProjectLinkParams, RestartParams, RunDelta, RunDetail, RunListParams, RunParams, RunSummary,
-    ShellRecordParams, StepInfo, SubscribeParams, SubscribeResult, ValidateResult,
+    ProjectLinkParams, ProjectUnlinkParams, RestartParams, RunDelta, RunDetail, RunListParams,
+    RunParams, RunSummary, ShellRecordParams, StepInfo, SubscribeParams, SubscribeResult,
+    ValidateResult,
 };
 pub use methods::{ChannelChange, ChannelCreateParams, ChannelUpdateParams, MeInfo, MeSetParams};
 pub use methods::{method, notify};

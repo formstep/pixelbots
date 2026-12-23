@@ -798,6 +798,13 @@ fn channels_bots_and_projects_are_listed_as_they_always_were() {
         },
         &json!({ "factory": null, "project": "shop" }),
     );
+    on_the_wire(
+        &ProjectUnlinkParams {
+            factory: None,
+            project: "shop".into(),
+        },
+        &json!({ "factory": null, "project": "shop" }),
+    );
     on_the_wire(&MeInfo { handle: None }, &json!({ "handle": null }));
     refused::<MeSetParams>(json!({ "handle": "onur", "trust": "you" }));
 }
