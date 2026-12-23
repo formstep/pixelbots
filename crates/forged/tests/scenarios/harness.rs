@@ -345,6 +345,40 @@ impl Daemon {
         PathBuf::from(linked.path)
     }
 
+    /// Another factory on this Mac, `zeta`, which `setup` may change first,
+    /// with `project` linked in it as `app`. Its folder must outlive the
+    /// daemon.
+    pub async fn another_factory(
+        &self,
+        project: &Path,
+        setup: impl FnOnce(&Path),
+    ) -> tempfile::TempDir {
+        let other = tempfile::tempdir().expect("a folder");
+        forge_testkit::write_factory(other.path());
+        let toml = forge_testkit::FORGE_TOML.replace("test-factory", "zeta");
+        forge_testkit::write(other.path(), "forge.toml", &toml);
+        setup(other.path());
+        let client = self.client().await;
+        let path = |at: &Path| at.display().to_string();
+        let folder = PathParams {
+            path: path(other.path()),
+        };
+        let _: serde_json::Value = client
+            .call(method::FACTORY_REGISTER, folder)
+            .await
+            .expect("register");
+        let link = ProjectLinkParams {
+            factory: Some("zeta".into()),
+            project: "app".into(),
+            path: path(project),
+        };
+        let _: ProjectInfo = client
+            .call(method::PROJECT_LINK, link)
+            .await
+            .expect("link the project");
+        other
+    }
+
     /// A new project with these files, linked as `app`; it's there as long
     /// as what's returned.
     pub async fn new_project(&self, files: &[(&str, &str)]) -> tempfile::TempDir {
@@ -378,6 +412,17 @@ impl Daemon {
     /// A client subscribed to every event from the start of the log.
     pub async fn watcher(&self) -> (Client, UnboundedReceiver<Notification>) {
         self.watcher_after(0).await
+    }
+
+    /// A client subscribed to the events of the factory `factory`, where
+    /// there's more than one.
+    pub async fn watcher_of(&self, factory: &str) -> (Client, UnboundedReceiver<Notification>) {
+        self.subscribed(SubscribeParams {
+            factory: Some(factory.into()),
+            since_seq: Some(0),
+            deltas: false,
+        })
+        .await
     }
 
     /// A client subscribed to the events after `seq`.

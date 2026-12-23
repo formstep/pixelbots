@@ -9,8 +9,7 @@ use crate::harness::{
 use forge_llm::FakeTurn;
 use forge_proto::{
     ApprovalInfo, ApprovalKind, ApprovalListParams, ApprovalNotice, ApprovalStatus, Ask, BotInfo,
-    DiffKind, FactoryParams, GrantScope, Notification, PathParams, ProjectInfo, ProjectLinkParams,
-    TrustAsk, TrustChange, code, method,
+    DiffKind, FactoryParams, GrantScope, Notification, TrustAsk, TrustChange, code, method,
 };
 use std::path::Path;
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -507,39 +506,6 @@ async fn a_commit_in_a_factory_holding_a_project_waits_for_you() {
     assert_eq!(name_of(&client, "developer").await, "Developer");
 }
 
-/// Another factory on this Mac, `zeta`, with `project` linked in it: forged
-/// opens it after the test's own as it starts. Its folder must outlive the
-/// daemon.
-async fn another_factory_with(d: &Daemon, project: &Path) -> tempfile::TempDir {
-    let other = tempfile::tempdir().expect("a folder");
-    forge_testkit::write_factory(other.path());
-    let toml = forge_testkit::FORGE_TOML.replace("test-factory", "zeta");
-    forge_testkit::write(other.path(), "forge.toml", &toml);
-    let client = d.client().await;
-    let path = |at: &Path| at.display().to_string();
-    let _: serde_json::Value = client
-        .call(
-            method::FACTORY_REGISTER,
-            PathParams {
-                path: path(other.path()),
-            },
-        )
-        .await
-        .expect("register");
-    let _: ProjectInfo = client
-        .call(
-            method::PROJECT_LINK,
-            ProjectLinkParams {
-                factory: Some("zeta".into()),
-                project: "app".into(),
-                path: path(project),
-            },
-        )
-        .await
-        .expect("link the project");
-    other
-}
-
 /// The name of the test factory's developer in force, and the files it asks
 /// about, where `zeta` is served beside it.
 async fn beside_another(client: &forge::Client) -> (String, Vec<String>) {
@@ -572,7 +538,7 @@ const HELD: &str = "bots/developer/bot.toml";
 async fn a_commit_where_another_factorys_bots_work_waits_for_you() {
     let mut d = Daemon::start_with([], commit_all).await;
     let f = d.factory_path().to_path_buf();
-    let _other = another_factory_with(&d, &f).await;
+    let _other = d.another_factory(&f, |_| {}).await;
     let client = d.client().await;
 
     rename(&f, "Dev two");
@@ -596,6 +562,32 @@ async fn a_commit_where_another_factorys_bots_work_waits_for_you() {
     git(&f, &["commit", "-qam", "another"]);
     d.boot().await;
     assert_eq!(beside_another(&d.client().await).await, held);
+}
+
+/// Which other factories there are is in Forge's own list of them: where
+/// that can't be read, their bots may work in this factory's repository.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_commit_waits_for_you_where_the_other_factories_cant_be_told() {
+    let d = Daemon::start_with([], commit_all).await;
+    let f = d.factory_path();
+    let client = d.client().await;
+    rename(f, "Dev two");
+    git(f, &["commit", "-qam", "yours"]);
+    reload(&client).await;
+    assert_eq!(changes(&client).await, []);
+    assert_eq!(name_of(&client, "developer").await, "Dev two");
+
+    let list = d.home.path().join("daemon.toml");
+    assert!(list.exists());
+    std::fs::write(&list, "not a list").expect("write the list");
+    rename(f, "Dev three");
+    git(f, &["commit", "-qam", "whose?"]);
+    reload(&client).await;
+    assert_eq!(
+        changes(&client).await,
+        [(HELD.into(), TrustChange::Changed)]
+    );
+    assert_eq!(name_of(&client, "developer").await, "Dev two");
 }
 
 /// A command in a project may write its `.git/HEAD`, and git finds no

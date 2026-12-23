@@ -8,7 +8,7 @@ use crate::harness::{
 };
 use crate::refs::kept;
 use forge_llm::FakeTurn;
-use forge_proto::{GrantScope, ProjectInfo, code, method};
+use forge_proto::{GrantScope, ProjectInfo, RestoreResult, code, method};
 use serde_json::json;
 use std::path::Path;
 
@@ -171,6 +171,46 @@ async fn a_restore_waits_for_a_run_in_the_same_repository() {
         restore(&client, snaps[0].id).await.unwrap();
         assert_eq!(read(&app.join("b.txt")), "an edit\n");
     }
+}
+
+/// Another factory's bots may work in the same repository: a restore waits
+/// for them too, and says whose run it is.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restore_waits_for_another_factorys_run() {
+    let open = |f: &Path| bot_toml(f, "developer", GIT_OPEN);
+    let turns = [
+        command("git reset --hard"),
+        FakeTurn::text("Done."),
+        command("echo waiting"),
+        FakeTurn::text("Waited."),
+    ];
+    let d = Daemon::start_with(turns, open).await;
+    let dir = tempfile::tempdir().unwrap();
+    repo(dir.path());
+    forge_testkit::write(dir.path(), "a.txt", "an edit\n");
+    let root = d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    run_to_end(&client, &mut notes, "@developer reset", "completed").await;
+    let id = snapshots(&client).await[0].id;
+
+    let _other = d.another_factory(dir.path(), open).await;
+    let (theirs, mut notes) = d.watcher_of("zeta").await;
+    let post = json!({ "factory": "zeta", "channel": "all", "text": "@developer wait" });
+    let _: serde_json::Value = theirs.call(method::CHANNEL_POST, post).await.unwrap();
+    let asked = next_ask(&mut notes).await;
+    let put_back = json!({ "factory": "test-factory", "id": id });
+    let restored = client.call::<_, RestoreResult>(method::GIT_RESTORE, &put_back);
+    let refused = restored.await.unwrap_err().to_string();
+    let said = "run 1 of `zeta` is working in this repository, in the project `app`; wait for it";
+    assert!(refused.contains(said), "{refused}");
+    assert_eq!(read(&root.join("a.txt")), "one\n", "untouched");
+
+    let deny = json!({ "factory": "zeta", "id": asked, "answer": GrantScope::Deny });
+    let _: serde_json::Value = theirs.call(method::APPROVAL_RESOLVE, deny).await.unwrap();
+    event(&mut notes, "run.completed", "run:1").await;
+    let restored = client.call::<_, RestoreResult>(method::GIT_RESTORE, &put_back);
+    restored.await.unwrap();
+    assert_eq!(read(&root.join("a.txt")), "an edit\n");
 }
 
 /// A repo whose `main` and `topic` each changed `a.txt` their own way,

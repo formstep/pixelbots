@@ -121,6 +121,25 @@ async fn an_added_repositorys_own_config_starts_no_program() {
     }
 }
 
+/// Most of an index may be in a file it shares with others: the
+/// repositories that one has count too.
+#[tokio::test]
+async fn a_repository_in_a_shared_index_starts_no_program() {
+    for git in gits() {
+        let repo = Repo::filtered();
+        run_git(&repo.top, &["clone", "-q", ".", "n"]);
+        run_git(
+            &repo.top,
+            &["-c", "advice.addEmbeddedRepo=false", "add", "n"],
+        );
+        run_git(&repo.top, &["update-index", "--split-index"]);
+        std::fs::write(repo.top.join("n/a.txt"), "two\n").unwrap();
+        repo.set_in("n/.git/config", &[CLEAN]);
+        let said = repo.bot(git, &["status", "--short"]).await.expect("status");
+        assert!(said.contains("Am n"), "still seen as changed: {said}");
+    }
+}
+
 /// git reads a worktree's own config as it removes or makes one.
 #[tokio::test]
 async fn another_worktrees_config_starts_no_program() {
