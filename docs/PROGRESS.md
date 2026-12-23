@@ -1024,10 +1024,9 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   nothing) can't be picked, and its section says where it's changed; every section opens with
   one plain sentence; one left edge and one value column; the sidebar's width is set with `⏎`
   and `←`/`→`. Proposed spec words:
-  - §17.2, settings: "…each with where to change it: projects and which is the default,
-    automations on this Mac, MCP servers and secrets. `⏎` acts on the selected line and the
-    footer says how; a line Settings can't change can't be selected, and its part says where
-    it's changed."
+  - §17.2, settings, after the sentence that ends "MCP servers and secrets." (which has card #74's
+    words since 2026-12-23): "`⏎` acts on the selected line and the footer says how; a line Settings
+    can't change can't be selected, and its part says where it's changed."
   - §17.1: after "You can drag the line between the sidebar and the chat with the mouse", add
     "or set it on Settings with `⏎` and `←`/`→`".
   - §17.3's table: "toggle, pin, pause | `space` (`⏎` on Settings)".
@@ -1040,21 +1039,15 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   in Forge (card #72, needs a new forged request). Changing the default project
   (you said yes) is card #74, below.
 
-- **The default project, built on card #74, for your review** (`68f8419`, with `30862d4` and
-  `e5f03d3`, on `draft/m6`; it changes `forge-proto`, so it isn't merged on its own). You said yes
-  to it on card #73. `⏎` on another project in Settings, or `forge project default <id>`, makes it
-  the default on this Mac: a new request, `project.default`, writes it to `local.toml` as linking
+- **The default project, built on card #74** (accepted by you on 2026-12-23 with ask 313; `68f8419`,
+  with `30862d4` and `e5f03d3`, in `main`). You said yes to it on card #73. `⏎` on another project in
+  Settings, or `forge project default <id>`, makes it the default on this Mac: a new request, `project.default`, writes it to `local.toml` as linking
   does. Refused, each saying why: a project that isn't linked here, a name that isn't valid, and a
   bot's session. A forged from before refuses it, and the CLI and Settings say to restart it. Runs
   already started and cards already made keep their project. Checks: `check.sh` on `e5f03d3`, 2183
   tests, 0 failed; each of its 8 refusals and guards, switched off, fails a test; designer: "looks
-  right; nothing to change". The spec's words are for you to accept or reword (developer's, in ask
-  313; designer would accept them):
-  - §17.2, settings: "projects, automations on this Mac (`space` switches one)" → "projects and
-    which is the default on this Mac (`⏎` on another makes it the default; runs already started and
-    cards already made keep their project), automations on this Mac (`⏎` switches one)", and "read
-    only" goes. This is the sentence card #73's words above change too, so take one of the two.
-  - §4 and §14.4, `local.toml`'s lists: add "which project is the default".
+  right; nothing to change". The spec has its words: developer's, with designer's `⏎` for `space`
+  (§4, §14.4 and §17.2).
 
 - **The board's `a`, `e` and `@` in a box, sketched by designer on card #80** (say yes or reword;
   built in 1e6512e and f1dbabc, and nothing in them starts work the prompts didn't start before):

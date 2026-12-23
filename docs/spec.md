@@ -87,7 +87,7 @@ my-factory/
 
 No secrets, no chats, no memories, no run history ever go into this repo. Paths in any file must resolve inside the factory root; anything else is rejected at load time. Bots never write to the factory checkout directly (§8.6): every change to it is a proposal you accept, or a form you fill in.
 
-Machine-specific settings live outside Git, in the daemon's `local.toml`: project paths, personal grants, which automations you switched off locally, and the trust records for factory files (§8.6).
+Machine-specific settings live outside Git, in the daemon's `local.toml`: project paths, which project is the default, personal grants, which automations you switched off locally, and the trust records for factory files (§8.6).
 
 ### 4.1 `forge.toml`
 
@@ -625,7 +625,7 @@ Main dependencies: tokio, serde, toml_edit (keeps formatting when Forge edits `b
 ├── forged.sock           socket (0600)
 ├── daemon.toml           registered factories, global limits
 └── factories/<id>/
-    ├── local.toml        project paths, personal grants, local automation switches, trust hashes
+    ├── local.toml        project paths, which one is the default, personal grants, local automation switches, trust hashes
     ├── forge.db          SQLite (WAL)
     ├── blobs/            content-addressed outputs, diffs, attachments
     ├── worktrees/        workflow worktrees
@@ -745,7 +745,7 @@ The layout follows the terminal's size, from 60×20 up. Text shares one left edg
 - **files:** collections (§10.2); the glossary lives here.
 - **git:** branches and worktrees, pull requests with their checks, commits with authors and runs, diffs.
 - **runs:** tabs `runs · automations · log`; the log tab shows with details on.
-- **settings:** this Mac's display (details per screen, colors, the mouse, the sidebar's width), kept by the TUI in a file of its own, with `NO_COLOR` still winning; and the factory's settings that forged reports, read only, each with where to change it: projects, automations on this Mac (`space` switches one), MCP servers and secrets. The default model, budgets and each bot's model and permissions name the file to open.
+- **settings:** this Mac's display (details per screen, colors, the mouse, the sidebar's width), kept by the TUI in a file of its own, with `NO_COLOR` still winning; and the factory's settings that forged reports, each with where to change it: projects and which is the default on this Mac (`⏎` on another makes it the default; runs already started and cards already made keep their project), automations on this Mac (`⏎` switches one), MCP servers and secrets. The default model, budgets and each bot's model and permissions name the file to open.
 - **waiting:** everything waiting on you, grouped by kind (permission, run start, gate, question, proposal, interrupted run), oldest first in each group; each item is also posted where it arose. It opens from the chat, `↑` above the sidebar's first channel, where **◆ waiting** heads the sidebar. `↑`/`↓` pick an item and the selected one shows in full under the list; an ask is answered with its card's keys, an interrupted run resumed (`r`) or discarded (`d`), `o` opens the channel it arose in (a permission ask's command is edited there) and `esc` goes back to the chat. The selection is held by item, so an item answered elsewhere never moves a key onto another, and an item that takes the selected one's place settles before it takes a key.
 
 A bot's own page has tabs `chat · instructions · permissions · skills · knowledge · memory`. `/new-bot` opens the same form empty.

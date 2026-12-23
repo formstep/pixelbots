@@ -74,7 +74,7 @@ async fn a_walled_git_isnt_found_in_the_runs_folder() {
 }
 
 pub(super) fn run_git(dir: &Path, args: &[&str]) {
-    let ok = std::process::Command::new("git")
+    let ok = forge_testkit::git::command()
         .args(["-c", "user.name=T", "-c", "user.email=t@example.com"])
         .args(args)
         .current_dir(dir)
