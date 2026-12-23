@@ -19,8 +19,11 @@ Runs already started and cards already made keep their project.
 
 When you no longer need a project here, `forge project unlink shop` takes its board off the
 Board screen. Its folder, cards and runs stay, and linking it again under the same name brings the
-board back. Forge refuses while one of its runs or workflow runs hasn't ended, and unlinks the
-default project only as the last one: make another the default first.
+board back. Its connection to GitHub goes: make it again with `forge github connect`. Automations
+don't start for what was committed while it was unlinked.
+
+Forge refuses while one of its runs or workflow runs hasn't ended, and unlinks the default project
+only as the last one: make another the default first.
 
 A bot asked in chat works in your checkout, in the files you have open: commit or stash your
 own work first if you want it kept apart. Each project has its own board. Don't link the

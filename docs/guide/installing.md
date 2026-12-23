@@ -77,6 +77,10 @@ mv backups/before-schema-38.db forge.db
 forge daemon start
 ```
 
+An older forged can also stop at `local.toml`, saying it has the unknown field `once_linked`: the
+newer one wrote there a folder you unlinked. Take that line out of the file it names, and start
+forged again. Without the line, it no longer asks about what bots committed from that folder.
+
 Your factory's own files, your code and your secrets aren't in the database, and stay as they are.
 
 ## Remove

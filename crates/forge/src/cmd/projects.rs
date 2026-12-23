@@ -127,7 +127,7 @@ fn line(p: &ProjectInfo) -> String {
 /// What unlinking `p` came to, and what it left.
 fn unlinked(p: &ProjectInfo) -> String {
     format!(
-        "{} is unlinked; its cards, its runs and {} stay",
+        "{} is unlinked; its cards, its runs and {} stay, but not a connection to GitHub",
         clean(&p.id),
         clean(&p.path)
     )
@@ -172,7 +172,8 @@ mod tests {
             .unwrap();
         assert_eq!(
             unlinked(&was),
-            "docs is unlinked; its cards, its runs and /code/docs stay"
+            "docs is unlinked; its cards, its runs and /code/docs stay, but not a connection to \
+             GitHub"
         );
         drop(client);
         let asked = forged.calls().await.pop().expect("a call");
@@ -194,7 +195,8 @@ mod tests {
         assert_eq!(line(&p), "docs (default) · /code/docs");
         assert_eq!(
             unlinked(&p),
-            "docs is unlinked; its cards, its runs and /code/docs stay"
+            "docs is unlinked; its cards, its runs and /code/docs stay, but not a connection to \
+             GitHub"
         );
     }
 

@@ -1828,8 +1828,8 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   `local.toml` (`once_linked`): a bot's commit to the factory doesn't become trusted by unlinking, and
   the folder's `.env` values stay hidden. Nothing takes a folder out of it again.
   A forged from before can't read a `local.toml` that has such a folder, so after `install.sh --back`
-  that factory doesn't open until the line is taken out; a folder that another project still
-  uses isn't written there. Proposed for §14.2's table: "project | list, link, default, unlink,
+  it doesn't start until the line is taken out (`docs/guide/installing.md`, "Go back"); a folder that
+  another project still uses isn't written there. Proposed for §14.2's table: "project | list, link, default, unlink,
   env.refresh".
 - **The `│` before a bot's words** (§17.2; say yes or reword): the chat draws a bot's bold, code and
   lists now, so a bot could write a line that looks like your name or an approval. Every row of a
