@@ -1,0 +1,308 @@
+//! States of a screen that only a person looking at the pages needs
+//! (`pages`): a chat full of runs, a day of runs with one's steps, what a
+//! bot remembers, the log, many channels and bots, and screens with
+//! nothing on them yet.
+
+use super::*;
+use crate::tui::activity::tests::called;
+use crate::tui::app::RunsTab;
+use crate::tui::automations::AutomationsMsg;
+use crate::tui::memory::tests::{listed, memory};
+use crate::tui::view::automations::results::{fifteen, fired, name};
+use crate::tui::view::tests::step;
+use forge_proto::{
+    BoardInfo, BotInfo, BotStatus, EventRecord, RunDetail, RunSummary, StepKind, StepStatus,
+    Visibility,
+};
+
+/// What `author` wrote in #all, a bot in run `run`.
+fn say(app: &mut App, seq: i64, (author, kind): (&str, &str), run: Option<&str>, text: &str) {
+    let mut said = message(seq, "all", author, kind, text);
+    said.run_id = run.map(Into::into);
+    app.update(posted(seq, &said));
+}
+
+/// developer's run, done in four messages with what it did between them,
+/// one step of it failed; a command of yours; and qa's run, at work.
+fn ran() -> App {
+    let mut app = app();
+    app.update(Msg::Board(BoardMsg::Loaded(board())));
+    let mut qas = run(2, "all", RunStatus::Running);
+    qas.bot = "qa".into();
+    app.update(Msg::Runs(vec![qas, run(1, "all", RunStatus::Completed)]));
+    let (you, developer) = (("you", "you"), ("developer", "bot"));
+    let (r1, r2) = (Some("r1"), Some("r2"));
+    say(
+        &mut app,
+        1,
+        you,
+        None,
+        "The checkout test is flaky, see #61.",
+    );
+    let told = [
+        (10, "I'll run the tests first to see what fails."),
+        (
+            20,
+            "The retry reads the clock twice. Fixing `retry` and its test.",
+        ),
+        (
+            30,
+            "One test still waits for the timer. I'll give it a fixed clock.",
+        ),
+        (
+            40,
+            "Fixed. `retry` takes the clock as an argument, and the test passes a hundred \
+             times in a row. It's in #61.",
+        ),
+    ];
+    for (seq, text) in told {
+        say(&mut app, seq, developer, r1, text);
+    }
+    let mut failed = call("r1", "run_command", "cargo test --workspace");
+    failed.status = StepStatus::Failed;
+    app.update(Msg::Activity(vec![
+        event(101, 11, &failed),
+        called(102, 12, "r1", "read_file", "src/checkout/retry.rs"),
+        called(103, 13, "r1", "read_file", "tests/checkout.rs"),
+        called(104, 21, "r1", "edit_file", "src/checkout/retry.rs"),
+        called(105, 22, "r1", "run_command", "cargo test checkout"),
+        called(106, 31, "r1", "edit_file", "tests/checkout.rs"),
+        called(107, 32, "r1", "run_command", "cargo test checkout"),
+        called(108, 33, "r1", "comment_on_card", "#61"),
+        called(109, 61, "r2", "run_command", "cargo test retry_late"),
+    ]));
+    let mut shell = message(
+        50,
+        "all",
+        "you",
+        "shell",
+        "$ git log --oneline -1\n1a2b3c4 fix(checkout): the retry takes a clock\n[exit code 0]",
+    );
+    shell.visibility = Visibility::Humans;
+    app.update(posted(50, &shell));
+    say(
+        &mut app,
+        55,
+        you,
+        None,
+        "Nice. @qa can you check it on the slow machine?",
+    );
+    say(&mut app, 60, ("qa", "bot"), r2, "On it.");
+    app
+}
+
+/// A day's runs in each state one can end in, the first one's steps loaded.
+fn day_of_runs() -> App {
+    let mut app = app();
+    let of = |number, bot: &str, channel: &str, status, error: Option<&str>| RunSummary {
+        bot: bot.into(),
+        project: Some("shop".into()),
+        error: error.map(Into::into),
+        tokens_in: 120_400,
+        tokens_out: 6_120,
+        ..run(number, channel, status)
+    };
+    let mut tainted = of(
+        41,
+        "developer",
+        "all",
+        RunStatus::Failed,
+        Some("cargo test exited 101"),
+    );
+    tainted.tainted = true;
+    tainted.taint_sources = vec!["a web page".into()];
+    tainted.card = Some(61);
+    app.update(Msg::Runs(vec![
+        tainted.clone(),
+        of(40, "qa", "all", RunStatus::Running, None),
+        of(39, "reviewer", "@reviewer", RunStatus::Interrupted, None),
+        of(38, "developer", "@developer", RunStatus::Waiting, None),
+        of(37, "developer", "all", RunStatus::Completed, None),
+        of(36, "lead", "all", RunStatus::Cancelled, None),
+    ]));
+    app.show(Screen::Runs, Focus::Within);
+    let does = [
+        ("run_command", "cargo test --workspace", StepStatus::Failed),
+        ("read_file", "src/checkout/retry.rs", StepStatus::Finished),
+        ("edit_file", "src/checkout/retry.rs", StepStatus::Finished),
+        (
+            "web_fetch",
+            "https://docs.rs/tokio/time",
+            StepStatus::Finished,
+        ),
+        (
+            "run_command",
+            "git push origin fix/retry",
+            StepStatus::Unknown,
+        ),
+        ("run_command", "cargo test checkout", StepStatus::Failed),
+    ];
+    let mut steps = vec![step(
+        1,
+        StepKind::ModelCall,
+        None,
+        "Claude Code (sonnet)",
+        StepStatus::Finished,
+    )];
+    steps.extend(does.iter().zip(2..).map(|((tool, on, status), n)| {
+        let what = format!("{tool} {on}");
+        step(n, StepKind::ToolCall, Some(tool), &what, *status)
+    }));
+    app.update(Msg::Run(Box::new(RunDetail {
+        run: tainted,
+        steps,
+        config_snapshot: "a1c4e02".into(),
+        workspace: Some("/code/shop".into()),
+    })));
+    app
+}
+
+/// The log tab with a run's events.
+fn logged() -> App {
+    let mut app = day_of_runs();
+    while app.runs_tab != RunsTab::Log {
+        press(&mut app, KeyCode::Tab);
+    }
+    let about = serde_json::json!({
+        "bot": "developer", "channel": "all", "author": "developer", "text": "On it.",
+        "requested_by": "developer", "kind": "permission", "status": "allowed",
+        "source": "a web page", "error": "cargo test exited 101", "path": "src/retry.rs",
+    });
+    let kinds = [
+        ("message.posted", "channel:all"),
+        ("run.queued", "run:41"),
+        ("run.started", "run:41"),
+        ("approval.requested", "approval:7"),
+        ("approval.allowed", "approval:7"),
+        ("file.written", "run:41"),
+        ("run.tainted", "run:41"),
+        ("run.failed", "run:41"),
+    ];
+    let events = kinds
+        .iter()
+        .zip(1..)
+        .map(|((kind, subject), seq)| EventRecord {
+            seq,
+            factory: "acme".into(),
+            ts_ms: seq,
+            kind: (*kind).into(),
+            subject: (*subject).into(),
+            data: about.clone(),
+        });
+    app.update(Msg::Log {
+        search: String::new(),
+        events: events.collect(),
+    });
+    press(&mut app, KeyCode::Up);
+    app
+}
+
+/// What developer remembers, the selected one saved after its run read
+/// something untrusted.
+fn remembered() -> App {
+    let mut app = app();
+    app.open_memory("developer");
+    app.update(listed(vec![
+        memory(1, "Seed the test database first.\nThe suite assumes it."),
+        memory(
+            2,
+            "Port 8080 is the staging proxy, so a local server needs another one.",
+        ),
+        memory(3, "The export endpoint streams rows; never collect them."),
+    ]));
+    press(&mut app, KeyCode::Down);
+    app
+}
+
+/// 12 channels and 30 bots, more than a sidebar holds, some at work.
+fn many() -> App {
+    let mut app = crowded();
+    let bot = |n: u64| BotInfo {
+        id: format!("bot-{n}"),
+        name: format!("bot-{n}"),
+        description: String::new(),
+        status: match n {
+            9 | 21 => BotStatus::Running,
+            22 => BotStatus::Queued,
+            _ => BotStatus::Idle,
+        },
+        run: matches!(n, 9 | 21 | 22).then_some(n),
+        notes: 0,
+    };
+    app.update(Msg::Bots((1..=30).map(bot).collect()));
+    say(
+        &mut app,
+        1,
+        ("you", "you"),
+        None,
+        "Who can take the export endpoint?",
+    );
+    app
+}
+
+/// The automations tab with one picked and what last happened to it.
+fn automated() -> App {
+    let mut app = fifteen((164, 44), 3);
+    let happened = AutomationsMsg::Happened(name(3), vec![fired()]);
+    app.update(Msg::Automations(happened));
+    app
+}
+
+/// More asks than Waiting has rows for.
+fn long_waiting() -> App {
+    let mut app = worked();
+    let asks = (1..=14).map(|id| {
+        let mut asked = if id % 3 == 0 {
+            file_ask()
+        } else {
+            command_ask()
+        };
+        asked.id = id;
+        asked
+    });
+    app.update(Msg::Asks(asks.collect()));
+    app.open_waiting();
+    settle(&mut app);
+    app
+}
+
+/// `screen` before there's anything on it.
+fn empty(screen: Screen, loaded: Msg) -> App {
+    let mut app = app();
+    app.update(Msg::Runs(Vec::new()));
+    app.show(screen, Focus::Within);
+    app.update(loaded);
+    app
+}
+
+/// Each of them by its page's name.
+pub(super) fn states() -> Vec<(&'static str, App)> {
+    let board = BoardInfo {
+        project: Some("shop".into()),
+        cards: Vec::new(),
+    };
+    let mut detailed = ran();
+    detailed.switch_details();
+    let mut nothing_waits = app();
+    nothing_waits.open_waiting();
+    vec![
+        ("chat-runs", ran()),
+        ("chat-runs-details", detailed),
+        ("chat-crowded", many()),
+        ("runs-day", day_of_runs()),
+        ("runs-automations", automated()),
+        ("runs-log", logged()),
+        ("memory", remembered()),
+        ("waiting-many", long_waiting()),
+        ("waiting-empty", nothing_waits),
+        (
+            "board-empty",
+            empty(Screen::Board, Msg::Board(BoardMsg::Loaded(board))),
+        ),
+        (
+            "files-empty",
+            empty(Screen::Files, Msg::Files(FilesMsg::Listed(Vec::new()))),
+        ),
+        ("runs-empty", empty(Screen::Runs, Msg::Runs(Vec::new()))),
+    ]
+}

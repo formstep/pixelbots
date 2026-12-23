@@ -36,6 +36,7 @@ mod mentions;
 mod pages;
 mod pointer;
 mod settings;
+mod states;
 mod words;
 
 const SAID: &str = "I found the cause. **Checks:**\n\
