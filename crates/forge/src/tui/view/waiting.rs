@@ -549,7 +549,7 @@ mod tests {
             "file knowledge/briefs/csv-export.md",
             "reason you asked for CSV export",
             "1 + # CSV export",
-            "A file has its name now: accepting is refused",
+            "! A file has its name now: accepting is refused",
             "accept writes it there, uncommitted",
             "y accept it",
             "e edit it",

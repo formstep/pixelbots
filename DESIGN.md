@@ -186,7 +186,8 @@ column, so nothing a bot wrote starts a row where a name does.
   as say it (`developer wants to run a command`: that it isn't allowed yet goes without saying), and
   a warning under it if there's one, after `!`; the box with the exact command alone, then `in` its
   folder and the bot's `reason`; the facts, each a muted name and its words (`as  you, on this Mac`,
-  a proposal's `file` and what `accept` does to it); the answers, each by its
+  a proposal's `file` and what `accept` does to it), and over them, after `!` too, what makes an
+  answer fail or what Forge can't show; the answers, each by its
   key, `e` too, only the recommended one's key in the accent. `↑/↓`
   pick an answer, marked `›` and lit across the card, and `⏎` gives it. None is picked at first, so
   a `⏎` meant for something else answers nothing.

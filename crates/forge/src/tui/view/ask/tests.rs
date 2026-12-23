@@ -186,7 +186,7 @@ fn a_skill_change_in_the_chat_shows_its_diff_with_spaces_kept() {
     let flat = super::super::tests::flat(&text);
     for said in [
         "! from a run that read content from outside",
-        "The file changed since: accepting is refused.",
+        "! The file changed since: accepting is refused.",
         "12 more changed lines: `forge approval text 6` prints the text whole",
     ] {
         assert!(flat.contains(said), "{said}:\n{text}");

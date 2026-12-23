@@ -130,7 +130,7 @@ pub(super) fn permission(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, p: &P
             write: None,
             ..
         } => {
-            let unsaid = "Forge can't show what it changes: read the file before you answer.";
+            let unsaid = "! Forge can't show what it changes: read the file before you answer.";
             card.text(&[(unsaid, t.bad)]);
         }
         _ => {}

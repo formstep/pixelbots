@@ -661,14 +661,14 @@ fn mcp_tools(card: &mut Card<'_>, id: u64, m: &forge_proto::McpToolsAsk) {
 /// since your OK puts it in force.
 fn trust(card: &mut Card<'_>, trust: &TrustAsk) {
     let (title, _, _) = trust_words(trust);
-    let unsaid = "Forge can't show what changed: read the file before you answer.";
+    let unsaid = "! Forge can't show what changed: read the file before you answer.";
     let unsaid = (trust.diff.is_empty() && !trust.stale).then_some(unsaid);
     about(card, &title, unsaid);
     card.diff(&trust.diff);
     card.more(trust.more, "read them in the file");
     card.gap();
     if trust.stale {
-        let stale = "It changed again since you were asked: trusting it is refused, and Forge \
+        let stale = "! It changed again since you were asked: trusting it is refused, and Forge \
                      asks about it as it is now.";
         card.text(&[(stale, card.t.bad)]);
     }
@@ -685,25 +685,25 @@ fn proposed(card: &mut Card<'_>, a: &ApprovalInfo, p: &Proposed<'_>) {
     let (stale, what) = match p.kind {
         ProposedKind::SkillChange => (
             format!(
-                "The file changed since: accepting is refused. Reject it, and {} can propose \
+                "! The file changed since: accepting is refused. Reject it, and {} can propose \
                  again from the file as it is.",
                 p.bot
             ),
             UNCOMMITTED,
         ),
         ProposedKind::Brief => (
-            "A file has its name now: accepting is refused, and Forge won't write over it. \
+            "! A file has its name now: accepting is refused, and Forge won't write over it. \
              Reject it."
                 .to_string(),
             UNCOMMITTED,
         ),
         ProposedKind::Term => (
-            "The glossary can't take its row now: accepting is refused. Reject it.".to_string(),
+            "! The glossary can't take its row now: accepting is refused. Reject it.".to_string(),
             "writes its row there, uncommitted, and the wording check blocks the words it \
              avoids",
         ),
         ProposedKind::Decision => (
-            "A decision has its name now: accepting is refused, and Forge won't make another. \
+            "! A decision has its name now: accepting is refused, and Forge won't make another. \
              Reject it."
                 .to_string(),
             "writes it there, numbered then, uncommitted: commit and push it to share it",
