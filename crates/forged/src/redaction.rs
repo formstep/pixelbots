@@ -46,13 +46,13 @@ async fn with_dotenv(daemon: &Daemon, roots: Vec<PathBuf>) -> Redactor {
     kept.extend(
         login
             .iter()
-            .filter(|(name, _)| looks_secret(name))
+            .filter(|(name, value)| holds_secret(name, value))
             .map(|(_, v)| v.clone()),
     );
     kept.extend(
         login_env::own_env()
             .into_iter()
-            .filter(|(name, _)| looks_secret(name))
+            .filter(|(name, value)| holds_secret(name, value))
             .map(|(_, v)| v),
     );
     let secrets = Redactor::new(kept);
@@ -114,6 +114,23 @@ fn cleared(
         }
         plain @ (Value::Null | Value::Bool(_)) => plain,
     }
+}
+
+/// Whether a variable holds a secret, as far as its name says.
+fn holds_secret(name: &str, value: &str) -> bool {
+    looks_secret(name) && !names_a_git_setting(name, value)
+}
+
+/// Whether a variable is one git takes a setting's name from
+/// (`GIT_CONFIG_KEY_0=core.fsmonitor`, as Forge gives a command, spec §8.6):
+/// `KEY` isn't a secret's there. A name with an address in it, which has a
+/// `/` or an `@`, may carry a password: `url.https://me:pw@host/.insteadOf`.
+fn names_a_git_setting(name: &str, value: &str) -> bool {
+    let numbered = name
+        .strip_prefix("GIT_CONFIG_KEY_")
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+    let plain = |b: u8| b.is_ascii_alphanumeric() || b".-:".contains(&b);
+    numbered && value.contains('.') && value.bytes().all(plain)
 }
 
 /// Whether a variable's name says it holds a secret.
@@ -249,6 +266,45 @@ mod tests {
             "GOOGLE_APPLICATION_CREDENTIALS_FILE",
         ] {
             assert!(!looks_secret(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_git_settings_name_is_no_secret() {
+        for (name, value) in [
+            ("GIT_CONFIG_KEY_0", "core.fsmonitor"),
+            ("GIT_CONFIG_KEY_12", "gpg.x509.program"),
+            ("GIT_CONFIG_KEY_3", "remote.my-fork.skipFetchAll"),
+            ("GIT_CONFIG_KEY_20", "url.refused-by-forge::.insteadOf"),
+        ] {
+            assert!(!holds_secret(name, value), "{name}={value}");
+        }
+    }
+
+    #[test]
+    fn what_only_resembles_a_git_settings_name_is_a_secret() {
+        for (name, value) in [
+            // An address may carry a password.
+            (
+                "GIT_CONFIG_KEY_0",
+                "url.https://me:pass.word@host/.insteadOf",
+            ),
+            ("GIT_CONFIG_KEY_0", "url.me:pw@host:.insteadOf"),
+            ("GIT_CONFIG_KEY_0", "url.https://host/t0ken/.insteadOf"),
+            ("GIT_CONFIG_KEY_0", "credential.my_token.helper"),
+            // No setting has a name without a dot.
+            ("GIT_CONFIG_KEY_0", "hunter2"),
+            // Not a variable git takes a setting's name from.
+            ("GIT_CONFIG_KEY", "core.fsmonitor"),
+            ("GIT_CONFIG_KEY_", "core.fsmonitor"),
+            ("GIT_CONFIG_KEY_1_TOKEN", "core.fsmonitor"),
+            ("GIT_CONFIG_KEY_x", "core.fsmonitor"),
+            ("git_config_key_1", "core.fsmonitor"),
+            ("MY_GIT_CONFIG_KEY_1", "core.fsmonitor"),
+            ("GIT_TOKEN", "core.fsmonitor"),
+            ("GITHUB_TOKEN", "core.fsmonitor"),
+        ] {
+            assert!(holds_secret(name, value), "{name}={value}");
         }
     }
 
