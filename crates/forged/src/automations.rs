@@ -197,7 +197,7 @@ async fn forget(daemon: &Daemon, host: &FactoryHost) -> Result<(), StoreError> {
 /// A project's branches as they are now, and what's new of them.
 #[derive(Debug)]
 struct Seen {
-    project: Slug,
+    project: Project,
     /// What was written down of the last look, if there was one.
     before: Option<Branches>,
     /// When they were listed.
@@ -247,7 +247,7 @@ async fn see_branches(
         };
         match seen.await {
             Ok((now, moved)) => all.push(Seen {
-                project: project.id,
+                project,
                 before,
                 now,
                 moved,
@@ -265,6 +265,7 @@ async fn see_branches(
 /// transaction it's written in.
 #[derive(Debug)]
 struct Look {
+    host: Arc<FactoryHost>,
     loaded: Arc<Loaded>,
     /// What starting a workflow run needs.
     starting: Starting,
@@ -284,8 +285,9 @@ struct Look {
 }
 
 impl Look {
-    fn new(daemon: &Daemon, host: &FactoryHost, loaded: Arc<Loaded>, seen: Vec<Seen>) -> Self {
+    fn new(daemon: &Daemon, host: &Arc<FactoryHost>, loaded: Arc<Loaded>, seen: Vec<Seen>) -> Self {
         Self {
+            host: Arc::clone(host),
             starting: Starting::with(daemon, host, Arc::clone(&loaded)),
             loaded,
             default: host.local.default_project(),
@@ -333,17 +335,19 @@ impl Look {
     fn happened(&self, tx: &mut Tx<'_>) -> Result<Vec<Happened<'_>>, StoreError> {
         let mut causes = self.logged(tx)?;
         for seen in self.seen.iter().filter(|s| s.is_news()) {
-            let project = seen.project.as_str();
-            // You linked it again since they were listed: the next look is
-            // the first there.
-            if automations::watched_refs(tx.conn(), project)? != seen.before {
+            let project = &seen.project.id;
+            // You unlinked it since they were listed, or linked it again, to
+            // another folder maybe: the next look is the first there.
+            if !self.host.local.projects().contains(&seen.project)
+                || automations::watched_refs(tx.conn(), project.as_str())? != seen.before
+            {
                 continue;
             }
             for moved in &seen.moved {
-                let by = self.movers.of_commit(tx, &seen.project, moved)?;
-                causes.push(commit(&seen.project, moved, by));
+                let by = self.movers.of_commit(tx, project, moved)?;
+                causes.push(commit(project, moved, by));
             }
-            automations::refs_looked_at(tx, project, &seen.now)?;
+            automations::refs_looked_at(tx, project.as_str(), &seen.now)?;
         }
         for pulls in &self.pulls {
             let project = pulls.project();
@@ -563,37 +567,81 @@ fn finished(tx: &Tx<'_>, run: Run) -> Result<Option<(Event, Cause)>, StoreError>
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::forged_with_factory;
+    use crate::testing::{FACTORY, forged};
+
+    const ON_COMMIT: &str = r#"[automation]
+name = "review"
+
+[trigger]
+on = "commit"
+
+[action]
+bot = "developer"
+instruction = "Review it."
+"#;
+
+    fn refs(sha: &str) -> Branches {
+        Branches::from([("main".into(), sha.into())])
+    }
+
+    /// A look at the project `app` in `/a`, where `main` had `before` and has
+    /// a new commit now: how many automations that's for.
+    async fn look_at_a(daemon: &Daemon, host: &Arc<FactoryHost>, before: Option<&str>) -> usize {
+        let seen = Seen {
+            project: Project {
+                id: Slug::new("app").unwrap(),
+                path: "/a".into(),
+            },
+            before: before.map(refs),
+            now: refs("new"),
+            moved: vec![branches::Moved {
+                branch: "main".into(),
+                sha: "new".into(),
+            }],
+        };
+        let look = Look::new(daemon, host, host.loaded().unwrap(), vec![seen]);
+        let happened = host.write(2, move |tx| Ok(look.happened(tx)?.len()));
+        happened.await.unwrap()
+    }
+
+    async fn known(host: &FactoryHost) -> Option<Branches> {
+        let read = |c: &forge_store::Connection| automations::watched_refs(c, "app");
+        host.store.read(read).await.unwrap()
+    }
 
     /// Linked again while a look was under way: what that look saw there
     /// starts nothing, and isn't what the next one compares with.
     #[tokio::test]
     async fn a_look_from_before_a_project_was_linked_again_is_dropped() {
-        let (_home, daemon, host) = forged_with_factory().await;
-        let refs = |sha: &str| Branches::from([("refs/heads/main".into(), sha.into())]);
-        let look = || {
-            let seen = Seen {
-                project: Slug::new("app").unwrap(),
-                before: Some(refs("old")),
-                now: refs("new"),
-                moved: Vec::new(),
-            };
-            Look::new(&daemon, &host, host.loaded().unwrap(), vec![seen])
+        let (home, daemon) = forged().await;
+        let factory = home.path().join(FACTORY);
+        forge_testkit::write_factory(&factory);
+        forge_testkit::write(&factory, "automations/review.toml", ON_COMMIT);
+        let host = daemon.register(FACTORY, &factory).await.unwrap();
+        let link = |to: &str| {
+            let app = Slug::new("app").unwrap();
+            host.local.link(app, to.into()).unwrap();
         };
-        let known = async || {
-            let read = |c: &forge_store::Connection| automations::watched_refs(c, "app");
-            host.store.read(read).await.unwrap()
-        };
+        link("/a");
         let old = refs("old");
         let written = host.write(1, move |tx| automations::refs_looked_at(tx, "app", &old));
         written.await.unwrap();
-        let take = |look: Look| host.write(2, move |tx| look.take(tx, &Redactor::default()));
-        take(look()).await.unwrap();
-        assert_eq!(known().await, Some(refs("new")));
+        assert_eq!(look_at_a(&daemon, &host, Some("old")).await, 1);
+        assert_eq!(known(&host).await, Some(refs("new")));
 
-        let forgotten = host.write(3, |tx| automations::forget_refs(tx, "app"));
-        forgotten.await.unwrap();
-        take(look()).await.unwrap();
-        assert_eq!(known().await, None);
+        // To the same folder.
+        let forget = || host.write(3, |tx| automations::forget_refs(tx, "app"));
+        forget().await.unwrap();
+        assert_eq!(look_at_a(&daemon, &host, Some("old")).await, 0);
+        assert_eq!(known(&host).await, None);
+        // To another one, during the first look: nothing was known before
+        // it, as now.
+        link("/b");
+        assert_eq!(look_at_a(&daemon, &host, None).await, 0);
+        assert_eq!(known(&host).await, None);
+        // To none.
+        host.local.unlink(&Slug::new("app").unwrap()).unwrap();
+        assert_eq!(look_at_a(&daemon, &host, None).await, 0);
+        assert_eq!(known(&host).await, None);
     }
 }

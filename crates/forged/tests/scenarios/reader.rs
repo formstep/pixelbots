@@ -27,6 +27,9 @@ commands = [
 secrets = [{ name = "STRIPE_TEST_KEY", commands = ["npm test"] }]
 "#;
 
+/// How long the developer's tools may take, after its rules.
+const ONE_SECOND: &str = "\n[budgets]\ntool_timeout = \"1s\"\n";
+
 /// The extension's end of `forged reader`'s stdin and stdout.
 struct Wire {
     to: std::io::PipeWriter,
@@ -71,6 +74,11 @@ fn heard(from: &mut std::io::PipeReader) -> std::io::Result<Value> {
     Ok(serde_json::from_slice(&message).expect("JSON"))
 }
 
+/// What an extension that may read two sites asks first.
+fn two_sites() -> Value {
+    json!({ "profile": "bots", "sites": ["example.com", "example.org"] })
+}
+
 /// An extension that may read example.com and example.org: every page there
 /// says `text`. Gives what it opened.
 async fn extension(d: &Daemon, text: &str) -> Arc<Mutex<Vec<String>>> {
@@ -83,8 +91,8 @@ async fn extension(d: &Daemon, text: &str) -> Arc<Mutex<Vec<String>>> {
     std::thread::spawn(move || {
         let mut done = Value::Null;
         loop {
-            let sites = json!(["example.com", "example.org"]);
-            let next = json!({ "profile": "bots", "sites": sites, "done": done });
+            let mut next = two_sites();
+            next["done"] = done;
             let Ok(answer) = wire.say(&next).and_then(|()| wire.hear()) else {
                 return;
             };
@@ -96,13 +104,17 @@ async fn extension(d: &Daemon, text: &str) -> Arc<Mutex<Vec<String>>> {
             }
         }
     });
+    connected(d).await;
+    opened
+}
+
+async fn connected(d: &Daemon) {
     let client = d.client().await;
     eventually("the extension is there", async || {
         let status: ReaderStatus = call(&client, method::READER_STATUS, Value::Null).await;
         status.connected.then_some(())
     })
     .await;
-    opened
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -190,21 +202,15 @@ async fn a_bot_without_a_rule_for_it_asks_before_anything_is_opened() {
 async fn a_run_that_stops_waiting_for_a_page_is_marked() {
     let read = "forge browser read https://example.com/a https://example.org/b";
     let d = Daemon::start_with([command(read), FakeTurn::text("Too slow.")], |f| {
-        let limit = "\n[budgets]\ntool_timeout = \"1s\"\n";
-        bot_toml(f, "developer", &format!("{READS}{limit}"));
+        bot_toml(f, "developer", &format!("{READS}{ONE_SECOND}"));
     })
     .await;
     let _project = d.new_project(&[]).await;
     let (client, mut notes) = d.watcher().await;
     // It takes a page and says nothing more.
     let mut wire = Wire::start(d.socket());
-    let here = json!({ "profile": "bots", "sites": ["example.com", "example.org"] });
-    wire.say(&here).expect("it's there");
-    eventually("the extension is there", async || {
-        let status: ReaderStatus = call(&client, method::READER_STATUS, Value::Null).await;
-        status.connected.then_some(())
-    })
-    .await;
+    wire.say(&two_sites()).expect("it's there");
+    connected(&d).await;
     post(&client, "all", "@developer read them").await;
     event(&mut notes, "run.completed", "run:1").await;
     let said = &last_results(&d)[0];
@@ -217,6 +223,38 @@ async fn a_run_that_stops_waiting_for_a_page_is_marked() {
         run.taint_sources,
         ["a page from example.com, in the browser"]
     );
+}
+
+/// One whose page never got its turn opened nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_that_only_waited_in_line_isnt_marked() {
+    let read = "forge browser read https://example.org/b";
+    let d = Daemon::start_with([command(read), FakeTurn::text("Too slow.")], |f| {
+        bot_toml(f, "developer", &format!("{READS}{ONE_SECOND}"));
+    })
+    .await;
+    let _project = d.new_project(&[]).await;
+    let (client, mut notes) = d.watcher().await;
+    // Chrome has a page of yours, and says nothing more.
+    let mut wire = Wire::start(d.socket());
+    wire.say(&two_sites()).expect("it's there");
+    connected(&d).await;
+    let yours = d.client().await;
+    let yours = tokio::spawn(async move {
+        let url = json!({ "url": "https://example.com/a" });
+        refusal(&yours, method::READER_READ, url).await
+    });
+    let given = tokio::task::spawn_blocking(move || (wire.hear(), wire));
+    let (given, _wire) = given.await.expect("it hears");
+    let given = given.expect("a page")["page"]["url"].clone();
+    assert_eq!(given, "https://example.com/a");
+
+    post(&client, "all", "@developer read it").await;
+    event(&mut notes, "run.completed", "run:1").await;
+    let said = &last_results(&d)[0];
+    assert!(said.starts_with("The rest weren't read"), "{said}");
+    assert!(!run_detail(&client, 1).await.run.tainted, "it opened none");
+    yours.abort();
 }
 
 /// What `forge reader read` does, for you and for a factory's own server.

@@ -85,9 +85,8 @@ async fn only_your_sites_are_opened_and_only_while_the_extension_is_there() {
         ("https://notexample.com/", "notexample.com"),
         ("https://example.com.bank.test/", "example.com.bank.test"),
     ] {
-        let refused = reader.read(&url(other)).await.unwrap_err();
+        let refused = reader.open(&url(other)).await.map(drop).unwrap_err();
         assert_eq!(refused, ReadError::NotAllowed(host.into()));
-        assert!(!refused.opened(), "nothing of it was read");
     }
     assert!(given.lock().unwrap().is_empty(), "nothing was opened");
 }
@@ -103,7 +102,7 @@ async fn a_site_taken_away_meanwhile_isnt_opened() {
     };
     assert_eq!(reader.next(asking("bots", None)).await, Ok(None));
     // The site was just visited: the page waits.
-    reader.state().visit(SITE, Some(200), Instant::now());
+    reader.state().opened(SITE, Instant::now());
     let (read, next) = tokio::join!(reader.read(&a), reader.next(without()));
     assert_eq!(read, Err(ReadError::NotAllowed("example.com".into())));
     assert_eq!(next, Ok(None));
@@ -114,9 +113,10 @@ async fn a_page_that_sends_chrome_to_another_site_isnt_told() {
     let reader = Arc::new(Reader::default());
     extension(&reader, |_| Ok(page("https://bank.test/account", 200)));
     connected(&reader).await;
-    let refused = reader.read(&url("https://example.com/out")).await;
+    let out = url("https://example.com/out");
+    let opened = reader.open(&out).await.expect("a page was opened for it");
+    let refused = opened.page().await;
     assert_eq!(refused, Err(ReadError::SentOn("bank.test".into())));
-    assert!(refused.unwrap_err().opened(), "a page was opened for it");
 }
 
 #[tokio::test(start_paused = true)]
@@ -267,21 +267,63 @@ async fn a_page_whose_run_was_stopped_takes_no_time_from_the_next() {
     assert_eq!(left, ReadError::NotThere);
 }
 
-/// Whatever Chrome may have opened marks the run that asked for it.
-#[test]
-fn a_page_counts_as_opened_unless_chrome_never_had_it() {
-    let site = || SITE.to_string();
-    let left = REST;
-    for (why, opened) in [
-        (ReadError::NotThere, false),
-        (ReadError::NotAllowed(site()), false),
-        (ReadError::Resting { site: site(), left }, false),
-        (ReadError::SentOn(site()), true),
-        (ReadError::Failed("why".into()), true),
-        (ReadError::NoAnswer, true),
-    ] {
-        assert_eq!(why.opened(), opened, "{why}");
-    }
+/// A run is marked by the pages opened for it, whatever became of them.
+#[tokio::test(start_paused = true)]
+async fn a_page_counts_as_opened_once_chrome_has_it() {
+    let reader = Arc::new(Reader::default());
+    let a = url("https://example.com/a");
+    let left = async |reader: &Reader| reader.open(&a).await.map(drop);
+    assert_eq!(left(&reader).await, Err(ReadError::NotThere));
+
+    extension(&reader, |url| {
+        if url.ends_with("/a") {
+            Err("the tab was closed".into())
+        } else {
+            Ok(page(url, 429))
+        }
+    });
+    connected(&reader).await;
+    let opened = reader.open(&a).await.expect("opened");
+    let failed = Err(ReadError::Failed("the tab was closed".into()));
+    assert_eq!(opened.page().await, failed);
+
+    reader.read(&url("https://example.com/b")).await.unwrap();
+    let resting = left(&reader).await.unwrap_err();
+    assert!(matches!(resting, ReadError::Resting { .. }), "{resting}");
+}
+
+/// What a site answered counts though the run that asked was stopped.
+#[tokio::test(start_paused = true)]
+async fn a_site_that_turned_a_stopped_runs_page_away_is_left_alone_too() {
+    let reader = Reader::default();
+    let a = url("https://example.com/a");
+    let (given, stopped) = tokio::join!(
+        reader.next(asking("bots", None)),
+        timeout(Duration::from_secs(1), reader.read(&a))
+    );
+    stopped.expect_err("it was stopped");
+    let ToRead { id, url } = given.unwrap().unwrap();
+    let much = Some((id, Ok(page(&url, 429))));
+    assert_eq!(reader.next(asking("bots", much)).await, Ok(None));
+    assert_eq!(reader.next(asking("bots", None)).await, Ok(None));
+    let refused = reader.read(&a).await.unwrap_err();
+    assert!(matches!(refused, ReadError::Resting { .. }), "{refused}");
+}
+
+/// forged counts its pages anew when it starts: one Chrome was given before
+/// that is no answer to a page it doesn't have yet.
+#[tokio::test(start_paused = true)]
+async fn what_is_said_of_a_page_not_given_yet_is_no_answer() {
+    let reader = Reader::default();
+    assert_eq!(reader.next(asking("bots", None)).await, Ok(None));
+    let (a, b) = ("https://example.com/a", url("https://example.com/b"));
+    let before = Some((1, Ok(page(a, 200))));
+    let (read, next) = tokio::join!(
+        timeout(Duration::from_secs(1), reader.read(&b)),
+        reader.next(asking("bots", before))
+    );
+    read.expect_err("nobody read it");
+    assert_eq!(next.unwrap().unwrap().url, b.as_str());
 }
 
 /// A run you stop gives its turn back, and the pause still holds.

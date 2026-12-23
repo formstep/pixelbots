@@ -207,6 +207,13 @@ impl Local {
         self.lock().projects.get(id)?.github.clone()
     }
 
+    /// Whether `repo` is a project's here.
+    pub fn is_connected(&self, repo: &Repo) -> bool {
+        let state = self.lock();
+        let mut repos = state.projects.values().map(|p| p.github.as_ref());
+        repos.any(|connected| connected == Some(repo))
+    }
+
     /// Project `id`'s repository on GitHub is `repo`.
     pub fn connect_github(&self, id: &Slug, repo: Repo) -> anyhow::Result<()> {
         self.update(|state| {

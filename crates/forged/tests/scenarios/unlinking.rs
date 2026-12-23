@@ -24,7 +24,7 @@ async fn link(client: &Client, project: &str, folder: &Path) -> ProjectInfo {
     call(client, method::PROJECT_LINK, link).await
 }
 
-async fn unlink(client: &Client, project: &str) -> ProjectInfo {
+pub async fn unlink(client: &Client, project: &str) -> ProjectInfo {
     call(
         client,
         method::PROJECT_UNLINK,
@@ -233,6 +233,33 @@ async fn a_project_linked_again_starts_no_automation_for_what_was_already_there(
     let sha = commit(dir.path(), "src/lib.rs", "fn after() {}\n");
     started(&client, &mut notes, "review-on-commit").await;
     assert_eq!(runs(&client).await.len(), 1);
+    assert!(chat_seen(&d).contains(&sha), "it reviewed another one");
+}
+
+/// Linked to another folder, what's there is as old: nothing of it starts
+/// an automation.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_project_linked_to_another_folder_starts_no_automation_for_what_is_there() {
+    let review = [("review-on-commit", REVIEW)];
+    let turns = [FakeTurn::text("Fine.")];
+    let d = Daemon::start_with(turns, automations::with(MAC, &review)).await;
+    let (first, second) = (project(), project());
+    let old = commit(second.path(), "src/other.rs", "fn other() {}\n");
+    d.link(first.path()).await;
+    seen(&d).await;
+    let (client, mut notes) = d.watcher().await;
+    link(&client, "app", second.path()).await;
+    let there = |c: &forge_store::Connection| forge_store::automations::watched_refs(c, "app");
+    eventually("it looks there", async || {
+        let seen = d.store().read(there).await.expect("read")?;
+        seen.values().any(|sha| *sha == old).then_some(())
+    })
+    .await;
+    tokio::time::sleep(MANY_LOOKS).await;
+    assert!(runs(&client).await.is_empty(), "an old commit started one");
+
+    let sha = commit(second.path(), "src/other.rs", "fn after() {}\n");
+    started(&client, &mut notes, "review-on-commit").await;
     assert!(chat_seen(&d).contains(&sha), "it reviewed another one");
 }
 

@@ -3,7 +3,7 @@
 //!
 //! The extension asks: each time it's free it says what the last page said
 //! and waits for the next address ([`Reader::next`]). Whoever wants a page
-//! read ([`Reader::read`]) waits for a turn, as Chrome reads one page at a
+//! read ([`Reader::open`]) waits for a turn, as Chrome reads one page at a
 //! time and leaves a site some seconds between two. Chrome itself keeps the
 //! extension's tab to your sites; the look here refuses the others before anything
 //! opens. Who may read, and what of it a bot sees, isn't decided here.
@@ -67,7 +67,7 @@ pub struct ToRead {
 )]
 pub struct Taken;
 
-/// Why a page wasn't read.
+/// Why a page wasn't opened, or wasn't read once it was.
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ReadError {
     #[error(
@@ -90,17 +90,6 @@ pub enum ReadError {
     NoAnswer,
 }
 
-impl ReadError {
-    /// Whether Chrome may have opened the page: what's said of it then can
-    /// hold the page's own words.
-    pub fn opened(&self) -> bool {
-        match self {
-            Self::NotThere | Self::NotAllowed(_) | Self::Resting { .. } => false,
-            Self::SentOn(_) | Self::Failed(_) | Self::NoAnswer => true,
-        }
-    }
-}
-
 fn minutes(left: &Duration) -> u64 {
     left.as_secs().div_ceil(60)
 }
@@ -118,6 +107,9 @@ pub struct Reader {
 struct State {
     chrome: Option<Chrome>,
     page: Option<Waiting>,
+    /// The page Chrome was given last, by its id, and the site it's on.
+    /// Whoever asked for it may be gone.
+    given: Option<(u64, String)>,
     visits: HashMap<String, Visits>,
     /// The last page's id.
     pages: u64,
@@ -186,22 +178,34 @@ impl State {
         self.chrome.as_ref().filter(|chrome| chrome.until > now)
     }
 
-    /// Note that a page of `site` is opened, or what the site answered.
-    fn visit(&mut self, site: &str, status: Option<u16>, now: Instant) {
-        let visits = self.visits.entry(site.into()).or_insert(Visits {
-            next: now,
-            refused: 0,
-        });
+    /// A page of `site` is opened.
+    fn opened(&mut self, site: &str, now: Instant) {
+        let visits = self.visits(site, now);
+        // It's opened again only once its rest is over.
+        if visits.refused >= TURNED_AWAY {
+            visits.refused = 0;
+        }
+        visits.next = now + PACE;
+    }
+
+    /// `site` answered with `status`, if that's known.
+    fn answered(&mut self, site: &str, status: Option<u16>, now: Instant) {
+        let visits = self.visits(site, now);
         visits.refused = match status {
             Some(429) => TURNED_AWAY,
             Some(403) => visits.refused + 1,
             Some(_) => 0,
-            // It's opened again only once its rest is over.
-            None if visits.refused >= TURNED_AWAY => 0,
             None => visits.refused,
         };
-        let turned_away = matches!(status, Some(403 | 429)) && visits.refused >= TURNED_AWAY;
+        let turned_away = visits.refused >= TURNED_AWAY;
         visits.next = now + if turned_away { REST } else { PACE };
+    }
+
+    fn visits(&mut self, site: &str, now: Instant) -> &mut Visits {
+        self.visits.entry(site.into()).or_insert(Visits {
+            next: now,
+            refused: 0,
+        })
     }
 }
 
@@ -264,10 +268,15 @@ impl Reader {
             until,
         });
         if let Some((id, said)) = asking.done
-            && let Some(page) = state.page.take_if(|page| page.id == id)
+            && let Some((_, site)) = state.given.take_if(|(given, _)| *given == id)
         {
-            // Whoever asked for it may have stopped waiting.
-            let _gone = page.reply.send(said);
+            if let Ok(page) = &said {
+                state.answered(&site, page.status, Instant::now());
+            }
+            if let Some(page) = state.page.take_if(|page| page.id == id) {
+                // Whoever asked for it may have stopped waiting.
+                let _gone = page.reply.send(said);
+            }
         }
         Ok(asked)
     }
@@ -290,42 +299,37 @@ impl Reader {
         let now = Instant::now();
         chrome.until = now + READ + AGAIN;
         let (id, url, site) = (page.id, page.url.clone(), page.site.clone());
-        state.visit(&site, None, now);
+        state.opened(&site, now);
+        state.given = Some((id, site));
         Answer::Page(ToRead { id, url })
     }
 
-    /// Read a page in your Chrome, when it's its turn. Dropped, it gives its
-    /// turn back.
+    /// Read a page in your Chrome, when it's its turn.
     pub async fn read(&self, url: &PageUrl) -> Result<Page, ReadError> {
-        let _turn = self.turn.lock().await;
+        self.open(url).await?.page().await
+    }
+
+    /// Have your Chrome open a page, when it's its turn: once this gives
+    /// one, Chrome has the address, and what's said of the page can hold its
+    /// own words. Dropped, it gives its turn back.
+    pub async fn open(&self, url: &PageUrl) -> Result<Opened<'_>, ReadError> {
+        let turn = self.turn.lock().await;
         let (_, when) = self.state().allowed(url, Instant::now())?;
         sleep_until(when).await;
         // You may have taken the site away meanwhile.
         let (site, _) = self.state().allowed(url, Instant::now())?;
-        let said = {
-            let (taken, opens) = oneshot::channel();
-            let (reply, said) = oneshot::channel();
-            let _waiting = self.wait_for(url, &site, taken, reply);
-            // Chrome may still read a page whose run was stopped.
-            if !matches!(timeout(READ + AGAIN, opens).await, Ok(Ok(()))) {
-                return Err(ReadError::NotThere);
-            }
-            timeout(READ, said).await
-        };
-        let page = match said {
-            Ok(Ok(Ok(page))) => page,
-            Ok(Ok(Err(why))) => return Err(ReadError::Failed(why)),
-            Ok(Err(_)) | Err(_) => return Err(ReadError::NoAnswer),
-        };
-        let mut state = self.state();
-        state.visit(&site, page.status, Instant::now());
-        let at = PageUrl::parse(&page.url).map_err(|e| ReadError::Failed(e.to_string()))?;
-        let chrome = state.chrome.as_ref();
-        if chrome.is_some_and(|chrome| chrome.site(&at).is_some()) {
-            Ok(page)
-        } else {
-            Err(ReadError::SentOn(at.host().into()))
+        let (taken, opens) = oneshot::channel();
+        let (reply, said) = oneshot::channel();
+        let waiting = self.wait_for(url, &site, taken, reply);
+        // Chrome may still read a page whose run was stopped.
+        if !matches!(timeout(READ + AGAIN, opens).await, Ok(Ok(()))) {
+            return Err(ReadError::NotThere);
         }
+        Ok(Opened {
+            waiting,
+            said,
+            _turn: turn,
+        })
     }
 
     /// Have the extension told of a page of `site`, until what's returned is
@@ -352,7 +356,35 @@ impl Reader {
     }
 }
 
+/// A page Chrome has the address of. Dropped, nobody waits for it.
+#[derive(Debug)]
+pub struct Opened<'a> {
+    waiting: StopsWaiting<'a>,
+    said: oneshot::Receiver<Result<Page, String>>,
+    _turn: tokio::sync::MutexGuard<'a, ()>,
+}
+
+impl Opened<'_> {
+    /// What Chrome says of it, on a site of yours.
+    pub async fn page(self) -> Result<Page, ReadError> {
+        let page = match timeout(READ, self.said).await {
+            Ok(Ok(Ok(page))) => page,
+            Ok(Ok(Err(why))) => return Err(ReadError::Failed(why)),
+            Ok(Err(_)) | Err(_) => return Err(ReadError::NoAnswer),
+        };
+        let at = PageUrl::parse(&page.url).map_err(|e| ReadError::Failed(e.to_string()))?;
+        let state = self.waiting.0.state();
+        let chrome = state.chrome.as_ref();
+        if chrome.is_some_and(|chrome| chrome.site(&at).is_some()) {
+            Ok(page)
+        } else {
+            Err(ReadError::SentOn(at.host().into()))
+        }
+    }
+}
+
 /// Takes the page back when nobody waits for it any more.
+#[derive(Debug)]
 struct StopsWaiting<'a>(&'a Reader);
 
 impl Drop for StopsWaiting<'_> {

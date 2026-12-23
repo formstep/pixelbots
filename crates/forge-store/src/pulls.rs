@@ -120,6 +120,14 @@ pub fn looked(
     Ok(())
 }
 
+/// Forget `repo`'s pull requests, so the next look at them starts anew.
+pub fn forget_repo(tx: &mut Tx<'_>, repo: &str) -> Result<()> {
+    let conn = tx.conn();
+    conn.execute("DELETE FROM watched_pulls WHERE repo = ?1", [repo])?;
+    conn.execute("DELETE FROM watched_repos WHERE repo = ?1", [repo])?;
+    Ok(())
+}
+
 /// Forget every repository's pull requests, so the next look starts anew.
 pub fn forget(tx: &mut Tx<'_>) -> Result<()> {
     tx.conn().execute("DELETE FROM watched_pulls", [])?;

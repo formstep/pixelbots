@@ -27,28 +27,33 @@ impl Agent {
         let mut parts = Vec::new();
         let mut any = false;
         for url in urls {
-            let read = tokio::select! {
-                read = self.daemon.reader.read(url) => read,
-                () = self.control.cancelled() => {
-                    // It may be open already.
-                    outside.insert(url.host().to_string());
-                    parts.push("Stopped.".to_string());
-                    break;
-                }
-                () = tokio::time::sleep_until(until) => {
-                    outside.insert(url.host().to_string());
-                    parts.push(format!(
-                        "The rest weren't read: the pages took longer than {} s.",
-                        limit.as_secs()
-                    ));
-                    break;
-                }
+            let mut opened = false;
+            let read = async {
+                let page = self.daemon.reader.open(url).await?;
+                opened = true;
+                page.page().await
             };
-            if read.as_ref().map_or_else(ReadError::opened, |_| true) {
+            let read = tokio::select! {
+                read = read => Ok(read),
+                () = self.control.cancelled() => Err("Stopped.".to_string()),
+                () = tokio::time::sleep_until(until) => Err(format!(
+                    "The rest weren't read: the pages took longer than {} s.",
+                    limit.as_secs()
+                )),
+            };
+            if opened {
                 outside.insert(url.host().to_string());
             }
-            any |= read.is_ok();
-            parts.push(told(url, read, &secrets, MAX_TEXT / urls.len()));
+            match read {
+                Ok(read) => {
+                    any |= read.is_ok();
+                    parts.push(told(url, read, &secrets, MAX_TEXT / urls.len()));
+                }
+                Err(stopped) => {
+                    parts.push(stopped);
+                    break;
+                }
+            }
         }
         let text = parts.join("\n\n");
         let mut outcome = if any {

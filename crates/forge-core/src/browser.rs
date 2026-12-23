@@ -350,6 +350,9 @@ impl PageUrl {
                 let (inside, after) = v6
                     .split_once(']')
                     .ok_or_else(|| UrlError::NoHost(text.into()))?;
+                if !after.is_empty() && !after.starts_with(':') {
+                    return Err(UrlError::Host(text.into()));
+                }
                 (inside, after.strip_prefix(':'))
             }
             None => match authority.split_once(':') {
@@ -589,6 +592,8 @@ mod tests {
             "http://a|b.example.com/",
             "http://[::1%en0]/",
             "http://[localhost]/",
+            "http://[::1]evil.com/",
+            "http://[::1].evil.com:80/",
             // Chrome opens these: without the slashes, and with a tab,
             // which it leaves out.
             "http:localhost",
