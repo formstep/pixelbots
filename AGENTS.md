@@ -51,7 +51,8 @@ scripts/          check.sh (every check, for what goes into main), drive_tui.py 
 cargo fmt --all
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
-bash scripts/check.sh            # all of these, the oldest Rust and cargo-deny; from a clean worktree
+bash scripts/check.sh            # all of these, Forge Reader in Google Chrome, the oldest Rust and
+                                 # cargo-deny; from a clean worktree
 
 # Try it without Claude Code (the fake `claude`), in a throwaway daemon:
 export FORGE_HOME=/tmp/forge-dev-home FORGE_NO_LAUNCHD=1

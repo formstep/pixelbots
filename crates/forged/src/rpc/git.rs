@@ -11,6 +11,7 @@ use crate::host::FactoryHost;
 use crate::platform::login_env;
 use crate::platform::sandbox::walled;
 use crate::rpc::{stored, wire};
+use forge_core::run::RunStatus;
 use forge_proto::{GitRestoreParams, GitSnapshotsParams, RestoreResult, SnapshotInfo, code};
 use forge_store::git_snapshots::{self, GitSnapshot};
 use forge_store::runs;
@@ -128,6 +129,9 @@ async fn working_there(
     for other in daemon.hosts() {
         let same = other.id == host.id;
         for run in other.store.read(runs::unfinished).await? {
+            if run.status == RunStatus::Proposed {
+                continue; // it hasn't worked anywhere yet
+            }
             let Some(project) = run.project.as_deref() else {
                 continue;
             };

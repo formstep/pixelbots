@@ -52,11 +52,7 @@ impl Wire {
     }
 
     fn hear(&mut self) -> std::io::Result<Value> {
-        let mut length = [0; 4];
-        self.from.read_exact(&mut length)?;
-        let mut message = vec![0; u32::from_ne_bytes(length) as usize];
-        self.from.read_exact(&mut message)?;
-        Ok(serde_json::from_slice(&message).expect("JSON"))
+        heard(&mut self.from)
     }
 
     /// Say `message`, and what's answered.
@@ -64,6 +60,15 @@ impl Wire {
         self.say(message).expect("it's there");
         self.hear().expect("an answer")
     }
+}
+
+/// The next message on `from`.
+fn heard(from: &mut std::io::PipeReader) -> std::io::Result<Value> {
+    let mut length = [0; 4];
+    from.read_exact(&mut length)?;
+    let mut message = vec![0; u32::from_ne_bytes(length) as usize];
+    from.read_exact(&mut message)?;
+    Ok(serde_json::from_slice(&message).expect("JSON"))
 }
 
 /// An extension that may read example.com and example.org: every page there
@@ -281,10 +286,11 @@ async fn the_extension_can_ask_for_its_next_page_and_nothing_else() {
             "{said}"
         );
     }
-    let mut long = Wire::start(d.socket());
+    let Wire { mut to, mut from } = Wire::start(d.socket());
     let length = 4 * 1024 * 1024 + 1_u32;
-    long.to.write_all(&length.to_ne_bytes()).expect("a length");
-    let said = long.hear().expect("it says why");
+    to.write_all(&length.to_ne_bytes()).expect("a length");
+    drop(to);
+    let said = heard(&mut from).expect("it says why");
     assert_eq!(said["error"], "the page is too long to pass on");
     let other = ask(json!({ "profile": "mine", "sites": ["bank.test"] }));
     assert!(

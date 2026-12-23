@@ -221,6 +221,9 @@ async fn a_project_linked_again_starts_no_automation_for_what_was_already_there(
     seen(&d).await;
     let (client, mut notes) = d.watcher().await;
     unlink(&client, "app").await;
+    let kept = |c: &forge_store::Connection| forge_store::automations::watched_refs(c, "app");
+    let kept = d.store().read(kept).await.expect("read");
+    assert_eq!(kept, None, "what was seen of it is forgotten");
     commit(dir.path(), "src/lib.rs", "fn while_unlinked() {}\n");
     link(&client, "app", dir.path()).await;
     seen(&d).await;

@@ -54,8 +54,8 @@ pub async fn link(daemon: &Daemon, p: ProjectLinkParams) -> Result<ProjectInfo, 
         json!({ "project": project.id.as_str(), "path": project.path.display().to_string() });
     let named = project.id.to_string();
     host.write(daemon.now_ms(), move |tx| {
-        // In another folder than before, the commits already there are none
-        // an automation starts for.
+        // Its automations start for what's committed from now on: this may be
+        // another folder than before.
         automations::forget_refs(tx, &named)?;
         tx.event("project.linked", "factory", data)?;
         Ok(())
