@@ -324,7 +324,7 @@ impl Agent {
     async fn execute(&self, go: Go, step: i64) -> Outcome {
         let mut outcome = match (go.ready, self.workspace.clone()) {
             // Written with its result (see `answer`).
-            (Ready::Board(call, starts), _) => return self.board_write(call, starts),
+            (Ready::Board(call, would), _) => return self.board_write(call, would),
             (Ready::Mcp(call), _) => return self.call_mcp(call).await,
             (Ready::Knowledge(proposed), _) => return self.propose(proposed).await,
             (_, None) => return Outcome::refused(NO_PROJECT),
@@ -480,7 +480,7 @@ impl Agent {
         let snapshots = outcome.snapshots.clone();
         let moves = outcome.moves.clone();
         let ids = Arc::clone(&self.daemon.ids);
-        // A card made in Ready starts in the same transaction (ADR 15).
+        // The cards it starts start in the same transaction (ADR 15).
         let cards = self.card_starter(write.as_ref()).await;
         let readies = cards.is_some();
         let ((result, ok, tainted), queued) = self

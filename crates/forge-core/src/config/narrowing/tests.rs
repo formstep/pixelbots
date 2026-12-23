@@ -129,6 +129,20 @@ fn a_board_action_the_template_left_out_stays_out() {
         r#"board = { comment = "always""#,
         r#"board = { comment = "always", ready_card = "never""#,
     );
+    for action in ["move_card", "edit_card"] {
+        allowed(
+            r#"board = { comment = "always""#,
+            &format!(r#"board = {{ {action} = "ask", comment = "always""#),
+        );
+        let why = refused(
+            r#"board = { comment = "always""#,
+            &format!(r#"board = {{ {action} = "always", comment = "always""#),
+        );
+        says(
+            &why,
+            &format!("board.{action} would be allowed, not asked about"),
+        );
+    }
 }
 
 #[test]

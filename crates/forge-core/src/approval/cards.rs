@@ -1,0 +1,301 @@
+//! A change a bot would make to a card that's there (spec §8.4, §10.1), as
+//! its ask shows it: a move, or an edit of what it says.
+//!
+//! What you OK is what the ask shows. Each of these holds all of it, with
+//! the version of the card it was read from, so a change that would do
+//! anything else by the time you answer is told by comparing the two.
+
+use super::AskedWrite;
+use crate::Slug;
+use crate::board::{BoardAction, Column, Priority, Who};
+use serde::{Deserialize, Serialize};
+
+/// A card as it is while a bot asks to change it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CardAsked {
+    pub number: i64,
+    /// The version it was read at: never shown to a bot, nor to you.
+    pub version: i64,
+    /// Its project's id; `None` on the factory's own board.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub description: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub labels: Vec<String>,
+    pub priority: Priority,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assignee: Option<Who>,
+    /// Written, at least in part, by a run that had read untrusted content
+    /// (spec §16.1): a run it starts counts as having read it too.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub tainted: bool,
+}
+
+/// A card a bot would move.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MoveAsk {
+    pub card: CardAsked,
+    pub from: Column,
+    pub to: Column,
+    /// The work it starts, now or once the cards it waits for are done, if
+    /// the move is one that `ready_card` decides: into Ready (even of a
+    /// card with no bot, which starts none), or to Done with cards in Ready
+    /// waiting for it. `None` for any other, which `move_card` decides.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub starts: Option<Vec<StartAsk>>,
+}
+
+impl MoveAsk {
+    /// The rule that decides it.
+    pub fn action(&self) -> BoardAction {
+        match self.starts {
+            Some(_) => BoardAction::ReadyCard,
+            None => BoardAction::MoveCard,
+        }
+    }
+}
+
+/// Work on a card that a bot's move would start.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StartAsk {
+    /// The card that starts: the one moved, or one that waits for it.
+    pub card: i64,
+    pub title: String,
+    /// The bot it's for.
+    pub bot: Slug,
+    /// What starts, in words: `workflow build-feature`, or `a run of
+    /// developer`.
+    pub starts: String,
+    /// The cards it still waits for; none, and it starts at once.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub after: Vec<i64>,
+}
+
+/// A card a bot would edit: only what it would change of it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EditAsk {
+    pub number: i64,
+    /// The version it was read at, as in [`CardAsked`].
+    pub version: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+    /// Its title as it is.
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new_title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<AskedWrite>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub labels: Option<Was<Vec<String>>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub priority: Option<Was<Priority>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assignee: Option<Was<Option<Who>>>,
+}
+
+impl EditAsk {
+    /// The fields it changes, in words; none, and it changes nothing: every
+    /// field it was given is so already.
+    pub fn fields(&self) -> Vec<&'static str> {
+        let all = [
+            ("title", self.new_title.is_some()),
+            ("description", self.description.is_some()),
+            ("labels", self.labels.is_some()),
+            ("priority", self.priority.is_some()),
+            ("assignee", self.assignee.is_some()),
+        ];
+        let changed = all.into_iter().filter(|(_, changed)| *changed);
+        changed.map(|(field, _)| field).collect()
+    }
+
+    /// Whether it changes what the card is about: what a card in Ready
+    /// starts (spec §9.3).
+    pub fn defines_work(&self) -> bool {
+        self.new_title.is_some() || self.description.is_some() || self.assignee.is_some()
+    }
+}
+
+/// A field's value as it is, and as it would be.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Was<T> {
+    pub was: T,
+    pub now: T,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::approval::{AskTarget, Keep, PermissionAsk};
+    use crate::diff::Change;
+    use crate::redact::Redactor;
+    use serde_json::{Value, json};
+
+    fn bot(id: &str) -> Slug {
+        Slug::new(id).expect("an id")
+    }
+
+    fn asked(tool: &str, target: AskTarget) -> PermissionAsk {
+        let action = target.board_action().expect("a board action");
+        PermissionAsk {
+            tool: tool.into(),
+            target,
+            reason: Some("you asked for it".into()),
+            keep: Keep::Rules(vec![format!("board.{action}")]),
+        }
+    }
+
+    fn card() -> CardAsked {
+        CardAsked {
+            number: 4,
+            version: 2,
+            project: Some("app".into()),
+            title: "Export CSV".into(),
+            description: "GET /orders.csv".into(),
+            labels: vec!["api".into()],
+            priority: Priority::High,
+            assignee: Some(Who::Bot(bot("developer"))),
+            tainted: false,
+        }
+    }
+
+    fn moving(to: Column, starts: Option<Vec<StartAsk>>) -> PermissionAsk {
+        let ask = MoveAsk {
+            card: card(),
+            from: Column::Backlog,
+            to,
+            starts,
+        };
+        asked("move_card", AskTarget::Move(Box::new(ask)))
+    }
+
+    fn editing() -> PermissionAsk {
+        let ask = EditAsk {
+            number: 4,
+            version: 2,
+            project: None,
+            title: "Export CSV".into(),
+            new_title: Some("Export orders as CSV".into()),
+            description: Some(AskedWrite {
+                new: true,
+                change: Change::between("", "GET /orders.csv", &Redactor::default()),
+                text: "GET /orders.csv".into(),
+            }),
+            labels: Some(Was {
+                was: Vec::new(),
+                now: vec!["api".into()],
+            }),
+            priority: Some(Was {
+                was: Priority::Normal,
+                now: Priority::High,
+            }),
+            assignee: Some(Was {
+                was: Some(Who::You),
+                now: None,
+            }),
+        };
+        asked("edit_card", AskTarget::Edit(Box::new(ask)))
+    }
+
+    fn reads(stored: &Value) -> Result<PermissionAsk, String> {
+        serde_json::from_value(stored.clone()).map_err(|e| e.to_string())
+    }
+
+    #[test]
+    fn a_cards_move_and_edit_are_stored_whole_under_the_rule_that_decides_them() {
+        let start = StartAsk {
+            card: 4,
+            title: "Export CSV".into(),
+            bot: bot("developer"),
+            starts: "a run of developer".into(),
+            after: vec![3],
+        };
+        for (ask, rule) in [
+            (moving(Column::Review, None), "move_card"),
+            (moving(Column::Ready, Some(vec![start])), "ready_card"),
+            // Into Ready with nobody to start: still `ready_card`'s.
+            (moving(Column::Ready, Some(Vec::new())), "ready_card"),
+            (editing(), "edit_card"),
+        ] {
+            let stored = serde_json::to_value(&ask).expect("stored");
+            assert_eq!(stored["board"], rule, "{stored}");
+            assert_eq!(reads(&stored).as_ref(), Ok(&ask), "{stored}");
+        }
+    }
+
+    /// Under another rule, half said, or beside what another ask has, it's
+    /// no ask at all.
+    #[test]
+    fn a_cards_stored_move_or_edit_reads_back_only_whole() {
+        let moved = serde_json::to_value(moving(Column::Review, None)).expect("stored");
+        let edited = serde_json::to_value(editing()).expect("stored");
+        let with = |stored: &Value, field: &str, value: Value| {
+            let mut stored = stored.clone();
+            stored[field] = value;
+            stored
+        };
+        let mut bad = vec![
+            with(&moved, "board", json!("ready_card")),
+            with(&moved, "board", json!("edit_card")),
+            with(&moved, "board", Value::Null),
+            with(&moved, "editing", edited["editing"].clone()),
+            with(&edited, "board", json!("move_card")),
+            json!({ "tool": "t", "board": "move_card", "rules": ["x"] }),
+            json!({ "tool": "t", "board": "move_card", "card": 4, "rules": ["x"] }),
+            json!({ "tool": "t", "board": "edit_card", "card": 4, "text": "x",
+                "rules": ["x"] }),
+        ];
+        // A move into Ready that doesn't say what it starts.
+        let mut unsaid = with(&moved, "tool", json!("move_card"));
+        unsaid["moving"]["to"] = json!("ready");
+        bad.push(unsaid);
+        let mut unknown = moved.clone();
+        unknown["moving"]["due"] = json!("2026-12-24");
+        bad.push(unknown);
+        for stored in [&moved, &edited] {
+            for (field, value) in [
+                ("command", json!("ls")),
+                ("path", json!("a")),
+                ("title", json!("a")),
+                ("description", json!("a")),
+                ("card", json!(4)),
+                ("text", json!("a")),
+                ("server", json!("github")),
+                ("cwd", json!("/p")),
+                ("only_once", json!("why")),
+            ] {
+                bad.push(with(stored, field, value));
+            }
+        }
+        for bad in bad {
+            reads(&bad).expect_err(&bad.to_string());
+        }
+    }
+
+    #[test]
+    fn only_a_title_a_description_or_an_assignee_changes_what_a_card_is_about() {
+        let AskTarget::Edit(whole) = editing().target else {
+            panic!("an edit");
+        };
+        assert!(whole.defines_work() && !whole.fields().is_empty());
+        let rest = EditAsk {
+            new_title: None,
+            description: None,
+            assignee: None,
+            ..*whole
+        };
+        assert!(!rest.defines_work() && !rest.fields().is_empty());
+        let nothing = EditAsk {
+            labels: None,
+            priority: None,
+            ..rest
+        };
+        assert!(!nothing.defines_work() && nothing.fields().is_empty());
+    }
+}

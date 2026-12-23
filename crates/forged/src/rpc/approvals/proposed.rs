@@ -209,7 +209,8 @@ pub(super) async fn answer(
 }
 
 /// `proposal.get`: the text a skill change or a brief would write, to edit
-/// it, or the one of a file a bot asks to write, to read it whole.
+/// it, or the one of a file or a card's description a bot asks to write, to
+/// read it whole.
 pub async fn text(
     daemon: &Daemon,
     p: forge_proto::ApprovalParams,
@@ -230,6 +231,12 @@ pub async fn text(
                 },
             ..
         }) => (path.clone(), write.text.clone()),
+        Ask::Permission(PermissionAsk {
+            target: AskTarget::Edit(asked),
+            ..
+        }) if let Some(write) = &asked.description => {
+            (format!("card #{}", asked.number), write.text.clone())
+        }
         _ => {
             return Err(Failure::new(
                 code::CONFLICT,

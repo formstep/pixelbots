@@ -417,7 +417,7 @@ fn column(c: CardColumn) -> Column {
     }
 }
 
-fn card_column(c: Column) -> CardColumn {
+pub(super) fn card_column(c: Column) -> CardColumn {
     match c {
         Column::Backlog => CardColumn::Backlog,
         Column::Ready => CardColumn::Ready,
@@ -445,7 +445,7 @@ pub(super) fn card_priority(p: Priority) -> CardPriority {
     }
 }
 
-fn actor(who: &Who) -> Actor {
+pub(super) fn actor(who: &Who) -> Actor {
     match who {
         Who::You => Actor::You,
         Who::Forge => Actor::Forge,

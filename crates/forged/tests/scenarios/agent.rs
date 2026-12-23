@@ -96,6 +96,8 @@ async fn a_bot_reads_and_changes_files_in_your_checkout() {
             "run_command",
             "create_card",
             "comment_on_card",
+            "move_card",
+            "edit_card",
             "save_memory",
             "leave_note",
             "ask_bot"
@@ -509,6 +511,8 @@ async fn without_a_project_no_file_or_command_tools_are_offered_or_run() {
         [
             "create_card",
             "comment_on_card",
+            "move_card",
+            "edit_card",
             "save_memory",
             "leave_note",
             "ask_bot"

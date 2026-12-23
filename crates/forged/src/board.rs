@@ -53,8 +53,8 @@ pub struct Starter {
     secrets: Redactor,
     /// What starts a card's workflow.
     flows: Starting,
-    /// The run whose bot made the card, for your request (ADR 15): what
-    /// the card starts is in its chain, one deeper.
+    /// The run whose bot starts the cards, for your request (ADR 15):
+    /// what they start is in its chain, one deeper.
     by: Option<Run>,
 }
 
@@ -73,8 +73,9 @@ impl Starter {
         })
     }
 
-    /// Starting a card the run `by`'s bot made in Ready, for your request:
-    /// what it starts carries that run's chain (ADR 15).
+    /// Starting cards for the run `by`'s bot, for your request: one it
+    /// makes in Ready or moves there, or ones its card's end lets start.
+    /// What they start carries that run's chain (ADR 15).
     pub fn for_run(self, by: Run) -> Self {
         Self {
             by: Some(by),
@@ -86,8 +87,29 @@ impl Starter {
     /// `None`), assigned to `bot`, would start, in words (a workflow, or a
     /// run of the bot); or why it can't start.
     pub fn starts(&self, project: Option<&str>, bot: &Slug) -> Result<String, String> {
+        self.start_said(None, project, bot)
+    }
+
+    /// What `card` would start for `bot` in Ready, in words, as
+    /// [`Starter::starts`]: the workflow named on it counts.
+    pub fn starts_card(&self, card: &Card, bot: &Slug) -> Result<String, String> {
+        self.start_said(card.workflow.as_deref(), card.project.as_deref(), bot)
+    }
+
+    /// The factory's bot with this id, if there is one.
+    pub fn bot(&self, id: &str) -> Option<Slug> {
+        let bots = &self.loaded.factory.bots;
+        bots.get_key_value(id).map(|(id, _)| id.clone())
+    }
+
+    fn start_said(
+        &self,
+        named: Option<&str>,
+        project: Option<&str>,
+        bot: &Slug,
+    ) -> Result<String, String> {
         self.place(project, bot)?;
-        Ok(match self.workflow(None, project)? {
+        Ok(match self.workflow(named, project)? {
             Some(workflow) => format!("workflow `{workflow}`"),
             None => format!("a run of {bot}"),
         })

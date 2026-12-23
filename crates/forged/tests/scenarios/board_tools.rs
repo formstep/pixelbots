@@ -266,6 +266,8 @@ async fn without_a_project_a_card_goes_on_the_factorys_board_and_comments_stay_o
         [
             "create_card",
             "comment_on_card",
+            "move_card",
+            "edit_card",
             "save_memory",
             "leave_note",
             "ask_bot"
@@ -286,7 +288,7 @@ async fn without_a_project_a_card_goes_on_the_factorys_board_and_comments_stay_o
     assert_eq!(
         last_results(&d),
         [
-            "Card #1 is on another board; you comment only on cards of project `app`'s board. \
+            "Card #1 is on another board; you work only on cards of project `app`'s board. \
              Nothing was written."
         ]
     );

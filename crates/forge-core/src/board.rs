@@ -53,18 +53,25 @@ str_enum!(
 
 str_enum!(
     /// What a bot may do on the board, each decided by its own rule
-    /// (spec §8.1): `[permissions.board]` in `bot.toml`. A bot can't move,
-    /// assign or edit a card; those are yours.
+    /// (spec §8.1): `[permissions.board]` in `bot.toml`. What starts work
+    /// is `ready_card`'s to decide, whichever tool would do it.
     BoardAction {
         /// Make a card, in Backlog of its run's board.
         CreateCard => "create_card",
         /// Write a comment on a card of its run's board.
         Comment => "comment",
-        /// Make a card in Ready of its run's board, assigned, so it starts
-        /// work, as only you otherwise can (ADR 15): only in a run you
-        /// started with your own message, untainted ([`YourRequest`]), and
-        /// never with no rule for it.
+        /// Start work on its run's board, as only you otherwise can (ADR
+        /// 15): make a card in Ready, move one there, or move one to Done
+        /// that cards in Ready wait for. Only in a run you started with
+        /// your own message, untainted ([`YourRequest`]), and never with
+        /// no rule for it.
         ReadyCard => "ready_card",
+        /// Move a card of its run's board to another column, where that
+        /// starts nothing.
+        MoveCard => "move_card",
+        /// Change a card of its run's board: its title, description,
+        /// labels, priority or assignee.
+        EditCard => "edit_card",
         /// Propose a new brief for `knowledge/briefs/`, which you accept
         /// or reject (ADR 19): never with no rule for it.
         ProposeBrief => "propose_brief",
