@@ -805,6 +805,8 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     takes for a program. Where a config does name one, the diff fails and says to add
     `--no-ext-diff`. `--submodule=diff` is refused, and `diff.submodule` is always `short`: git would
     show a submodule's changes by the programs that submodule's own config names.
+    One thing is weaker than before: a script's `git diff` inside a repository that Forge doesn't
+    find starts the program that one names. Such a script can start any program itself.
   - A bot's git reaches a server by `https`, `ssh`, `http` and `git` only, and merges by git's own
     strategies only.
   - A snapshot is saved before `--abort` and `--skip`, `mv -f`, any `clean` but a dry run, and a
