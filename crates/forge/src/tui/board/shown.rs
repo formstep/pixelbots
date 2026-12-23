@@ -6,7 +6,8 @@ use super::{Board, BoardCall};
 use forge_proto::BoardInfo;
 
 impl Board {
-    /// The boards to step through, in forged's order: the linked projects'.
+    /// The other linked projects' boards, in forged's order, and how many
+    /// cards each has.
     pub fn others(&self) -> impl Iterator<Item = (&str, u64)> {
         let shown = self.project();
         self.linked()
