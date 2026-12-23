@@ -724,6 +724,26 @@ fn an_asks_card_and_its_edited_command_keep_shift_tab() {
     assert!(app.prompt_shown());
 }
 
+/// A draft holds an ask's card back in the chat, hidden as well as shown, so
+/// that no letter of it answers. The header still counts the ask.
+#[test]
+fn a_hidden_draft_holds_an_asks_card_back_until_its_sent_or_cleared() {
+    use crate::tui::keys::asks::tests::{ask, show};
+    let mut app = with_bots();
+    type_text(&mut app, "look");
+    press(&mut app, KeyCode::BackTab);
+    show(&mut app, vec![ask(7, "all", "cargo test", &["cargo test"])]);
+    assert!(app.card().is_none() && !app.prompt_shown());
+    assert_eq!(app.waiting(), 1);
+    type_text(&mut app, "y");
+    assert_eq!(app.composer.text(), "looky", "yours to go on with");
+    assert!(app.prompt_shown());
+    for _ in 0.."looky".len() {
+        press(&mut app, KeyCode::Backspace);
+    }
+    assert_eq!(app.card().map(|ask| ask.id), Some(7));
+}
+
 /// The form that makes the first factory stands in the chat's place, prompt
 /// and all: there's nothing to hide, and `⇧tab` is the form's.
 #[test]
