@@ -80,7 +80,10 @@ impl App {
             }
             RunsTab::Log => Vec::new(),
             RunsTab::Runs => vec![Effect::Request(Request::LoadRuns)],
-            RunsTab::Automations => vec![Self::load_automations()],
+            RunsTab::Automations => {
+                self.automations.opened();
+                vec![Self::load_automations()]
+            }
         }
     }
 

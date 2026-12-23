@@ -16,7 +16,7 @@ use crate::tui::automations::Said;
 use crate::tui::details::Level;
 use crate::tui::settings::lines::Line;
 use crate::tui::view::Theme;
-use crate::tui::view::automations::switch_style;
+use crate::tui::view::automations::{came_of_it, switch_style};
 use crate::tui::view::text::tilde_home;
 use forge::automations::{none_start, none_start_briefly, starts, switch};
 use forge::text::clean;
@@ -84,10 +84,7 @@ pub(super) fn projects(page: &mut Page, app: &App, t: &Theme, line: &Line) {
 /// shows it: the last of that row's value.
 fn came_of(t: &Theme, said: Option<&(String, Said)>, name: &str) -> Option<Value> {
     let (_, said) = said.filter(|(on, _)| on == name)?;
-    Some(match said {
-        Said::Did(note) => (note.clone(), t.muted),
-        Said::Failed(why) => (format!("× {why}"), t.bad),
-    })
+    Some(came_of_it(said, t))
 }
 
 /// The automations, each as it's switched on this Mac; why none starts

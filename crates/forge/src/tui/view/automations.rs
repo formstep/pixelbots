@@ -5,69 +5,59 @@
 //! the Runs screen always shows its details (spec §17.1).
 
 use super::rows::Row;
+use super::runs::Listing;
 use super::text::{cell, tail_cut, wrap};
 use super::{MARGIN, PICKED, Theme};
 use crate::tui::app::App;
-use crate::tui::automations::{KINDS, Said};
+use crate::tui::automations::{AutomationsTab, KINDS, Said};
 use crate::tui::spots::Listed;
 use forge::automations::{came_of, near, none_start, starts, switch, times};
 use forge::columns::wide;
 use forge::text::{clean, one_line};
-use forge_proto::{AutomationAction, AutomationFire, AutomationInfo, AutomationSwitch};
+use forge_proto::{
+    AutomationAction, AutomationFire, AutomationInfo, AutomationList, AutomationSwitch,
+};
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::Span;
 
+#[cfg(test)]
+pub(super) mod results;
+
 /// The columns of an automation's line before its times.
 const NAME: usize = 22;
 const BOT: usize = 14;
+/// The column what came of a key on an automation starts in, under its
+/// line: the one after its name, as the ones after that can move.
+const RESULT: u16 = MARGIN + 22;
 /// The column a detail's values start in.
 const LABEL: usize = 9;
 
-/// The list's rows in a pane `width` wide, and the row the selected
-/// automation is on.
-pub(super) fn list_rows(app: &App, t: &Theme, width: u16) -> (Vec<Row>, usize) {
+/// The list in a pane `width` wide: what's about all the automations held
+/// above it, and what came of `space` or `r` under the line of the one it's
+/// about.
+pub(super) fn listing(app: &App, t: &Theme, width: u16) -> Listing {
     let tab = &app.automations;
     let inner = usize::from(width.saturating_sub(MARGIN * 2));
-    let said = |text: &str, style: Style| {
-        let lines = wrap(text, inner);
-        lines.into_iter().map(move |l| Row::text(MARGIN, l, style))
-    };
-    let mut rows: Vec<Row> = Vec::new();
-    // Why there's no list, and what forged said to what you asked here.
-    if let Some(why) = tab.unlisted() {
-        rows.extend(said(&clean(why), t.bad));
-    }
-    match tab.said() {
-        Some(Said::Did(note)) => rows.extend(said(&clean(note), t.muted)),
-        Some(Said::Failed(why)) => rows.extend(said(&clean(why), t.bad)),
-        None => {}
-    }
+    let held = about_all(tab, t, inner);
     let Some(list) = &tab.list else {
-        if rows.is_empty() {
-            rows.push(Row::text(MARGIN, "Loading the automations…", t.muted));
-        }
-        return (rows, 0);
+        let loading = Row::text(MARGIN, "Loading the automations…", t.muted);
+        let rows = if held.is_empty() {
+            vec![loading]
+        } else {
+            Vec::new()
+        };
+        return Listing::unpicked(held, rows);
     };
-    if !rows.is_empty() {
-        rows.push(Row::blank());
-    }
-    if let Some(why) = none_start(list) {
-        rows.extend(said(
-            &format!("None starts anything here: {}.", clean(&why)),
-            t.accent,
-        ));
-        rows.push(Row::blank());
-    }
     if list.automations.is_empty() {
         let empty = "No automations yet. Each is a file in the factory's automations/ that says \
                      what starts which bot.";
-        rows.extend(said(empty, t.muted));
-        return (rows, 0);
+        return Listing::unpicked(held, wrapped(MARGIN, empty, inner, t.muted));
     }
     let now = jiff::Timestamp::now().as_millisecond();
     let (shown, current) = (tab.shown(), tab.current());
-    let mut selected = 0;
+    let mut rows: Vec<Row> = Vec::new();
+    let mut picked = 0..0;
     for (i, (kind, heading)) in KINDS.iter().enumerate() {
         let mut of_kind = shown.iter().filter(|a| a.on == *kind).peekable();
         if of_kind.peek().is_none() {
@@ -78,17 +68,65 @@ pub(super) fn list_rows(app: &App, t: &Theme, width: u16) -> (Vec<Row>, usize) {
         }
         rows.push(Row::text(MARGIN, *heading, t.muted));
         for a in of_kind {
-            let row = line(a, t, inner, now).on(Listed::Automation(a.name.clone()));
-            if current.is_some_and(|c| c.name == a.name) {
-                selected = rows.len();
-                let row = row.marked(PICKED, t.accent);
-                rows.push(row.fill(0, width, t.picked));
-            } else {
-                rows.push(row);
+            let mut own = vec![line(a, t, inner, now)];
+            if let Some(said) = tab.said_of(&a.name) {
+                let (text, style) = came_of_it(said, t);
+                own.extend(wrapped(RESULT, &text, inner.saturating_sub(NAME), style));
             }
+            if current.is_some_and(|c| c.name == a.name) {
+                picked = rows.len()..rows.len() + own.len();
+                own[0] = own[0].clone().marked(PICKED, t.accent);
+                let filled = own.into_iter().map(|row| row.fill(0, width, t.picked));
+                own = filled.collect();
+            }
+            let on = Listed::Automation(a.name.clone());
+            rows.extend(own.into_iter().map(|row| row.on(on.clone())));
         }
     }
-    (rows, selected)
+    // The picked line whole, with the heading or the line above it.
+    let needs = 1 + picked.len();
+    Listing {
+        held,
+        rows,
+        picked,
+        needs,
+    }
+}
+
+/// `text` in rows `width` wide after `indent` blank columns.
+fn wrapped(indent: u16, text: &str, width: usize, style: Style) -> Vec<Row> {
+    let lines = wrap(text, width).into_iter();
+    lines.map(|l| Row::text(indent, l, style)).collect()
+}
+
+/// What came of what you asked, in words, and how they're lit.
+pub(super) fn came_of_it(said: &Said, t: &Theme) -> (String, Style) {
+    match said {
+        Said::Did(note) => (clean(note), t.muted),
+        Said::Failed(why) => failure(why, t),
+    }
+}
+
+/// Why something couldn't be done: told apart without color too.
+fn failure(why: &str, t: &Theme) -> (String, Style) {
+    (format!("× {}", clean(why)), t.bad)
+}
+
+/// What's about all the automations: why they can't be listed, what came
+/// of pausing them or letting them go on, and why none starts here, which
+/// a pause just made has said already.
+fn about_all(tab: &AutomationsTab, t: &Theme, inner: usize) -> Vec<Row> {
+    let unlisted = tab.unlisted().map(|why| failure(why, t));
+    let came = tab.said_of_all().map(|said| came_of_it(said, t));
+    let told = |list: &&AutomationList| list.paused_at_ms.is_some() && tab.says_paused();
+    let list = tab.list.as_ref().filter(|list| !told(list));
+    let none = list.and_then(none_start).map(|why| {
+        let text = format!("None starts anything here: {}.", clean(&why));
+        (text, t.accent)
+    });
+    let all = [unlisted, came, none].into_iter().flatten();
+    all.flat_map(|(text, style)| wrapped(MARGIN, &text, inner, style))
+        .collect()
 }
 
 /// How an automation's switch is lit: on, off, or off after failing.
@@ -246,7 +284,7 @@ mod tests {
     use crate::tui::app::{App, Effect, Focus, Msg, Request, RunsTab, Screen};
     use crate::tui::automations::{AutomationCall, AutomationsMsg};
     use crate::tui::keys::tests::hint_line;
-    use crate::tui::view::tests::{app, screen};
+    use crate::tui::view::tests::{app, flat, screen};
     use forge_proto::{
         AutomationAction, AutomationFire, AutomationInfo, AutomationList, AutomationSwitch,
         FireOutcome, FiredRun, RunStatus, TriggerKind,
@@ -527,15 +565,18 @@ mod tests {
         app.update(Msg::Automations(not_run));
         let text = screen(&app, 80, 24);
         assert!(
-            text.contains("isn't the factory's automation host"),
+            flat(&text).contains("× forge: this Mac isn't the factory's automation host"),
             "{text}"
         );
         assert!(text.contains("review"), "{text}");
-        // Listed again, it's still said; your next key ends it.
+        // Listed again or moved on from, it's still said; the next `space`
+        // or `r` ends it.
         app.update(Msg::Automations(AutomationsMsg::Listed(listed(None))));
-        assert!(screen(&app, 80, 24).contains("automation host"));
+        assert!(flat(&screen(&app, 80, 24)).contains("automation host"));
         press(&mut app, KeyCode::Down);
-        assert!(!screen(&app, 80, 24).contains("automation host"));
+        assert!(flat(&screen(&app, 80, 24)).contains("automation host"));
+        press(&mut app, KeyCode::Char('r'));
+        assert!(!flat(&screen(&app, 80, 24)).contains("automation host"));
     }
 
     /// Whatever its project, the event's or its own, an automation's run

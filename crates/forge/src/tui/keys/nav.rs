@@ -23,6 +23,7 @@ impl App {
         match screen {
             Screen::Board => board(self.board.visit()),
             Screen::Runs if self.runs_tab == RunsTab::Automations => {
+                self.automations.opened();
                 vec![Effect::Request(Request::LoadRuns), Self::load_automations()]
             }
             Screen::Runs => vec![Effect::Request(Request::LoadRuns)],

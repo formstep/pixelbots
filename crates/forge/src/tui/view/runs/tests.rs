@@ -285,6 +285,22 @@ fn a_short_terminal_gives_the_steps_more_rows() {
     assert!(lines[heading - 1].trim().is_empty(), "a blank: {text}");
 }
 
+/// The automations' list grows for a result; the runs' never does, however
+/// few rows a third of the body is.
+#[test]
+fn the_runs_list_keeps_to_its_third_in_a_tiny_window() {
+    let mut app = app();
+    app.show(Screen::Runs, Focus::Within);
+    let rule_at = |app: &_, height| {
+        let text = screen(app, 80, height);
+        text.lines().skip(4).position(|l| l.starts_with('─'))
+    };
+    assert_eq!(rule_at(&app, 8), Some(0), "none of 2 rows, with no runs");
+    app.update(Msg::Runs(vec![run(1, "all", RunStatus::Completed)]));
+    assert_eq!(rule_at(&app, 8), Some(0), "none of 2 rows");
+    assert_eq!(rule_at(&app, 9), Some(1), "one of 3");
+}
+
 #[test]
 fn a_window_cuts_a_side_with_a_line() {
     let all = Window::new(5, 5, None);

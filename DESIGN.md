@@ -191,9 +191,13 @@ panel, and its text is on the card's text edge. What Forge says about the box st
   its spark before its name. Where `1`–`9` pick, the digit is bold after the mark. A digit picks and
   never sends.
 - **Status:** a glyph and a word, the same pair everywhere.
-- **What came of `⏎` in Settings** stands on the line it's about, last in the value column: muted, or
-  `×` and why in coral. It wraps there, is never cut, and stays until the next `⏎` in that part or
-  until Settings opens again. The help under the list gives way to it.
+- **What came of a key on a line** (`⏎` in Settings, `space` or `r` on Runs' automations) stands on
+  the line it's about: in Settings last in the value column, on Runs under the line, from the column
+  after the name. It's muted, or `×` and why in coral, and lit with its line. It wraps there, is never
+  cut, and stays when you move, until the next such key in that part or until the screen or tab opens
+  again. The help under a list, and then the other lines, give way to it.
+- **What's about all the automations** on Runs (why they can't be listed, what came of pausing them or
+  letting them go on, why none starts) stands above their list and doesn't scroll with it.
 - **Spark:** made from the bot's id; spins while it works, still otherwise.
 
 ## Do's and Don'ts
