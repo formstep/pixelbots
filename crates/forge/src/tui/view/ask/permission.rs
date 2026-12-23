@@ -72,16 +72,16 @@ fn headline(bot: &str, target: &AskTarget) -> (String, Vec<(&'static str, String
     }
 }
 
-/// [`headline`] of a move. One that starts work says so first; where the
+/// [`headline`] of a move. One that starts a bot says so first; where the
 /// card goes and whom it starts are among the facts, the last to go but for
 /// the answers when an ask is cut.
 fn move_headline(bot: &str, m: &MoveAsk) -> (String, Vec<(&'static str, String)>) {
-    let starts = m.starts.as_ref().is_some_and(|starts| !starts.is_empty());
-    let title = format!(
-        "{bot} wants to move card #{}{}",
-        m.card,
-        if starts { ", which starts work" } else { "" }
-    );
+    let work = if m.starts.is_empty() {
+        ""
+    } else {
+        ", which starts work"
+    };
+    let title = format!("{bot} wants to move card #{}{work}", m.card);
     let way = format!("{} to {}", column_name(m.from), column_name(m.to));
     let mut facts = vec![("from", way), ("on", board(m.project.as_deref()))];
     facts.extend(starts_who(m).map(|who| ("starts", who)));
@@ -93,10 +93,10 @@ fn move_headline(bot: &str, m: &MoveAsk) -> (String, Vec<(&'static str, String)>
 /// your OK starts it as it is.
 fn moved(card: &mut Card<'_>, m: &MoveAsk) {
     card.named("card", &m.title);
-    for start in m.starts.iter().flatten() {
+    for start in &m.starts {
         card.named("starts", &start_words(start, m.card));
     }
-    if m.starts.is_none() {
+    if !m.starts_work() {
         return;
     }
     card.said("text", &m.description);

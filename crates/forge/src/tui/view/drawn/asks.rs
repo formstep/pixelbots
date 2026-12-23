@@ -58,13 +58,13 @@ fn about_a_card() -> Vec<(&'static str, ApprovalInfo)> {
         labels: vec!["api".into(), "orders".into()],
         priority: CardPriority::High,
         assignee: Some(Actor::Bot("developer".into())),
-        starts: Some(vec![StartAsk {
+        starts: vec![StartAsk {
             card: 61,
             title: title.into(),
             bot: "developer".into(),
             starts: "workflow feature".into(),
             after: vec![58],
-        }]),
+        }],
         tainted: true,
     };
     let edited = EditAsk {

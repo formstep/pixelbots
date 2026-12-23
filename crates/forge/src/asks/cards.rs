@@ -16,10 +16,12 @@ pub(super) fn move_words(m: &MoveAsk) -> String {
         column_name(m.from),
         column_name(m.to)
     );
-    match m.starts.as_deref() {
-        None => moved,
-        Some([]) => format!("{moved}, which starts nothing"),
-        Some(starts) => {
+    if !m.starts_work() {
+        return moved;
+    }
+    match m.starts.as_slice() {
+        [] => format!("{moved}, which starts nothing"),
+        starts => {
             let each: Vec<String> = starts.iter().map(|s| start_words(s, m.card)).collect();
             format!("{moved}, which starts {}", each.join("; "))
         }
@@ -58,11 +60,14 @@ pub fn start_words(s: &StartAsk, moved: u64) -> String {
 /// What a move starts, in Forge's words alone: `developer on #5; qa on #6`.
 /// `None` if it's a move that never starts work.
 pub fn starts_who(m: &MoveAsk) -> Option<String> {
-    let starts = m.starts.as_deref()?;
-    if starts.is_empty() {
+    if !m.starts_work() {
+        return None;
+    }
+    if m.starts.is_empty() {
         return Some("nothing: no bot is assigned to it".into());
     }
-    let each = starts
+    let each = m
+        .starts
         .iter()
         .map(|s| format!("{} on #{}{}", one_line(&s.bot), s.card, once(s)));
     Some(each.collect::<Vec<_>>().join("; "))
@@ -83,7 +88,7 @@ fn once(s: &StartAsk) -> String {
 pub fn if_kept(bot: &str, p: &PermissionAsk) -> Option<String> {
     let starts_work = match &p.target {
         AskTarget::Card { ready, .. } => ready.is_some(),
-        AskTarget::Move(m) => m.starts.is_some(),
+        AskTarget::Move(m) => m.starts_work(),
         _ => false,
     };
     (starts_work && p.keepable()).then(|| {
@@ -97,7 +102,7 @@ pub fn if_kept(bot: &str, p: &PermissionAsk) -> Option<String> {
 /// Whether what a move starts would count as having read untrusted
 /// content: a run that had read some wrote on the card.
 pub fn starts_tainted(m: &MoveAsk) -> bool {
-    m.tainted && m.starts.as_ref().is_some_and(|s| !s.is_empty())
+    m.tainted && !m.starts.is_empty()
 }
 
 /// Said of such a move.

@@ -4,8 +4,8 @@ use super::*;
 use crate::cmd::fake_forged::{self, ok};
 use crate::replies::tests::{piece, reply};
 use forge_proto::{
-    ApprovalStatus, BriefAsk, Budget, BudgetAsk, EventRecord, MessageInfo, Notification, Request,
-    RunStatus, RunSummary, SkillChangeAsk, encode, notify,
+    ApprovalStatus, BriefAsk, Budget, BudgetAsk, CardColumn, EventRecord, MessageInfo,
+    Notification, Request, RunStatus, RunSummary, SkillChangeAsk, encode, notify,
 };
 use serde_json::{Value, json};
 
@@ -265,12 +265,12 @@ fn a_move_is_shown_in_full_and_cleaned() {
         starts: "workflow feature".into(),
         after: after.to_vec(),
     };
-    let moved = |starts| {
+    let moved = |to, starts| {
         board_ask(AskTarget::Move(Box::new(MoveAsk {
             card: 4,
             project: Some("web".into()),
-            from: forge_proto::CardColumn::Review,
-            to: forge_proto::CardColumn::Done,
+            from: CardColumn::Review,
+            to,
             title: "Export\n\u{1b}[2JCSV".into(),
             description: "GET /orders.csv\n  starts:  nothing".into(),
             labels: vec!["a\u{1b}[8mpi".into()],
@@ -281,10 +281,13 @@ fn a_move_is_shown_in_full_and_cleaned() {
         })))
     };
     assert_eq!(
-        show(&moved(Some(vec![
-            start(4, "Export CSV", &[]),
-            start(5, "Import\nstarts: \u{1b}[8mnothing", &[4, 6]),
-        ]))),
+        show(&moved(
+            CardColumn::Done,
+            vec![
+                start(4, "Export CSV", &[]),
+                start(5, "Import\nstarts: \u{1b}[8mnothing", &[4, 6]),
+            ]
+        )),
         [
             "   9  pending   qa (run #3): ! move card #4 \"Export␊CSV\" from Review to Done, which \
              starts workflow feature for developer; workflow feature for developer once #4 and #6 \
@@ -306,11 +309,11 @@ fn a_move_is_shown_in_full_and_cleaned() {
             "  answers: once · run · mac · team · deny",
         ]
     );
-    let nothing = show(&moved(Some(Vec::new())));
+    let nothing = show(&moved(CardColumn::Ready, Vec::new()));
     assert!(nothing[0].ends_with("which starts nothing"), "{nothing:?}");
     let said = "  starts:  nothing: no bot is assigned to it".to_string();
     assert!(nothing.contains(&said), "{nothing:?}");
-    let ordinary = show(&moved(None)).join("\n");
+    let ordinary = show(&moved(CardColumn::Done, Vec::new())).join("\n");
     for unsaid in ["  starts:  d", "trust:", "if kept"] {
         assert!(!ordinary.contains(unsaid), "{ordinary}");
     }

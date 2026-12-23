@@ -32,10 +32,7 @@ pub(super) fn moved(asked: &MoveAsk, secrets: &Redactor) -> forge_proto::MoveAsk
         labels: card.labels.iter().map(|l| one(l)).collect(),
         priority: card_priority(card.priority),
         assignee: card.assignee.as_ref().map(actor),
-        starts: asked
-            .starts
-            .as_ref()
-            .map(|starts| starts.iter().map(start).collect()),
+        starts: asked.starts.iter().map(start).collect(),
         tainted: card.tainted,
     }
 }

@@ -575,13 +575,13 @@ mod tests {
                 },
                 from: forge_core::board::Column::Backlog,
                 to: forge_core::board::Column::Ready,
-                starts: Some(vec![forge_core::approval::StartAsk {
+                starts: vec![forge_core::approval::StartAsk {
                     card: 5,
                     title: text(),
                     bot: forge_core::Slug::new("qa").expect("an id"),
                     starts: text(),
                     after: Vec::new(),
-                }]),
+                }],
             })),
             AskTarget::Edit(Box::new(forge_core::approval::EditAsk {
                 number: 4,

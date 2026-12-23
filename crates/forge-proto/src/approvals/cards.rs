@@ -25,16 +25,23 @@ pub struct MoveAsk {
     pub priority: CardPriority,
     #[serde(default)]
     pub assignee: Option<Actor>,
-    /// The work it starts, if it's a move that starts work: into Ready
-    /// (even of a card with no bot, which starts none), or to Done with
-    /// cards in Ready waiting for it. An OK that's kept keeps `ready_card`
-    /// then. `None` for any other move.
-    #[serde(default)]
-    pub starts: Option<Vec<StartAsk>>,
+    /// The work it starts, now or once the cards it waits for are done.
+    /// Never left out, so a move that starts some never passes for one that
+    /// starts none.
+    pub starts: Vec<StartAsk>,
     /// Whether a run that had read untrusted content wrote some of the
     /// card: shown as `!`.
     #[serde(default)]
     pub tainted: bool,
+}
+
+impl MoveAsk {
+    /// Whether it's starting work: into Ready, even of a card with no bot,
+    /// which starts none yet, or to Done with cards in Ready waiting for it.
+    /// An OK that's kept keeps `ready_card` then, else `move_card`.
+    pub fn starts_work(&self) -> bool {
+        self.to == CardColumn::Ready || !self.starts.is_empty()
+    }
 }
 
 /// Work on a card that a bot's move would start.
@@ -108,13 +115,13 @@ mod tests {
             labels: vec!["api".into()],
             priority: CardPriority::High,
             assignee: Some(Actor::You),
-            starts: Some(vec![StartAsk {
+            starts: vec![StartAsk {
                 card: 62,
                 title: "Export CSV".into(),
                 bot: "developer".into(),
                 starts: "workflow build-feature".into(),
                 after: vec![61],
-            }]),
+            }],
             tainted: true,
         };
         let wire = json!({ "kind": "move",
@@ -129,9 +136,13 @@ mod tests {
         let mut more = wire.clone();
         more["blocks"] = json!([63]);
         refused::<AskTarget>(more);
-        let mut starts_more = wire;
+        let mut starts_more = wire.clone();
         starts_more["starts"][0]["merges"] = true.into();
         refused::<AskTarget>(starts_more);
+        let mut unsaid = wire;
+        let said = unsaid.as_object_mut().expect("a move");
+        said.remove("starts").expect("what it starts");
+        refused::<AskTarget>(unsaid);
     }
 
     #[test]

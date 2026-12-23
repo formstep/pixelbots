@@ -2,7 +2,7 @@
 //! your answer may keep.
 
 use super::cards::{EditAsk, MoveAsk};
-use crate::board::{BoardAction, Column, Priority};
+use crate::board::{BoardAction, Priority};
 use crate::diff::Change;
 use crate::run::FileOp;
 use crate::secret::SecretName;
@@ -299,9 +299,6 @@ impl StoredPermissionAsk {
     fn take_card_change(&mut self) -> Result<Option<AskTarget>, String> {
         let target = match (self.moving.take(), self.editing.take()) {
             (None, None) => return Ok(None),
-            (Some(moving), None) if moving.to == Column::Ready && moving.starts.is_none() => {
-                return Err("a move into Ready says what it starts".into());
-            }
             (Some(moving), None) => AskTarget::Move(moving),
             (None, Some(editing)) => AskTarget::Edit(editing),
             (Some(_), Some(_)) => {

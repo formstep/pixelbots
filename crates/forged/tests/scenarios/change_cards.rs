@@ -79,7 +79,7 @@ async fn a_move_asks_and_shows_where_the_card_goes() {
         labels: vec!["ui".into()],
         priority: CardPriority::Normal,
         assignee: None,
-        starts: None,
+        starts: Vec::new(),
         tainted: false,
     };
     assert_eq!(

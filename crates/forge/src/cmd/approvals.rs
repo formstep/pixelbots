@@ -377,7 +377,7 @@ fn moved(m: &MoveAsk, bot: &str) -> Vec<String> {
     out.push(format!("  priority: {}", m.priority));
     if let Some(who) = starts_who(m) {
         out.push(format!("  starts:  {who}"));
-        let each = m.starts.iter().flatten();
+        let each = m.starts.iter();
         out.extend(each.map(|s| format!("           {}", set_in(&start_words(s, m.card)))));
     }
     if starts_tainted(m) {

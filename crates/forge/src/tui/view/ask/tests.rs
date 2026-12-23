@@ -6,7 +6,7 @@ use crate::tui::keys::asks::tests::{ask, show, trust_ask};
 use crate::tui::keys::tests::{press, run};
 use crate::tui::view::rows::Row;
 use crate::tui::view::tests::{app, flat, screen};
-use forge_proto::{ApprovalInfo, Ask, AskTarget, Keep, RunStatus};
+use forge_proto::{ApprovalInfo, Ask, AskTarget, CardColumn, Keep, RunStatus};
 use ratatui::crossterm::event::KeyCode;
 
 /// A new file of `lines`.
@@ -38,16 +38,12 @@ fn board_ask(target: AskTarget) -> forge_proto::ApprovalInfo {
     asked
 }
 
-/// An ask to move card #4 to Ready, or to Review if it `starts` no work.
-fn moving(starts: Option<Vec<forge_proto::StartAsk>>) -> forge_proto::MoveAsk {
-    let to = match &starts {
-        Some(_) => forge_proto::CardColumn::Ready,
-        None => forge_proto::CardColumn::Review,
-    };
+/// An ask to move card #4 from Backlog, which `starts` this.
+fn moving(to: CardColumn, starts: Vec<forge_proto::StartAsk>) -> forge_proto::MoveAsk {
     forge_proto::MoveAsk {
         card: 4,
         project: Some("shop".into()),
-        from: forge_proto::CardColumn::Backlog,
+        from: CardColumn::Backlog,
         to,
         title: "Export CSV".into(),
         description: "GET /orders.csv\nUTF-8, with a header.".into(),
@@ -397,10 +393,10 @@ fn a_move_that_starts_work_shows_what_and_the_whole_card() {
         after: vec![6, 7],
         ..starting(5, "Import \u{1b}[2JCSV")
     };
-    let whole = said_of(AskTarget::Move(Box::new(moving(Some(vec![
-        starting(4, "Export CSV"),
-        released,
-    ])))));
+    let whole = said_of(AskTarget::Move(Box::new(moving(
+        CardColumn::Ready,
+        vec![starting(4, "Export CSV"), released],
+    ))));
     for said in [
         "qa wants to move card #4, which starts work",
         "from Backlog to Ready",
@@ -423,7 +419,7 @@ fn a_move_that_starts_work_shows_what_and_the_whole_card() {
 
     let nothing = said_of(AskTarget::Move(Box::new(forge_proto::MoveAsk {
         assignee: None,
-        ..moving(Some(Vec::new()))
+        ..moving(CardColumn::Ready, Vec::new())
     })));
     for said in [
         "qa wants to move card #4",
@@ -436,7 +432,10 @@ fn a_move_that_starts_work_shows_what_and_the_whole_card() {
     }
     assert!(!nothing.contains("which starts work"), "{nothing}");
 
-    let ordinary = said_of(AskTarget::Move(Box::new(moving(None))));
+    let ordinary = said_of(AskTarget::Move(Box::new(moving(
+        CardColumn::Review,
+        Vec::new(),
+    ))));
     assert!(ordinary.contains("from Backlog to Review"), "{ordinary}");
     assert!(ordinary.contains("card Export CSV"), "{ordinary}");
     for unsaid in ["starts", "if kept", "GET /orders.csv"] {
@@ -448,18 +447,19 @@ fn a_move_that_starts_work_shows_what_and_the_whole_card() {
 /// warns of it, and only if it starts something.
 #[test]
 fn a_move_of_a_card_from_outside_warns_when_it_starts_work() {
-    let marked = |starts| {
+    let marked = |to, starts| {
         let tainted = forge_proto::MoveAsk {
             tainted: true,
-            ..moving(starts)
+            ..moving(to, starts)
         };
         said_of(AskTarget::Move(Box::new(tainted)))
     };
     let warned = "! a run that read content from outside wrote on this card: what it starts \
                   counts as having read it too.";
-    let starts = marked(Some(vec![starting(4, "Export CSV")]));
+    let starts = marked(CardColumn::Ready, vec![starting(4, "Export CSV")]);
     assert!(starts.contains(warned), "{starts}");
-    for quiet in [marked(None), marked(Some(Vec::new()))] {
+    for to in [CardColumn::Review, CardColumn::Ready] {
+        let quiet = marked(to, Vec::new());
         assert!(!quiet.contains("from outside"), "{quiet}");
     }
 }

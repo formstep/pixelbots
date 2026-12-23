@@ -123,10 +123,12 @@ fn moving(asked: &MoveAsk, secrets: &Redactor) -> String {
         asked.to.name(),
         board_name(card.project.as_deref())
     );
-    match asked.starts.as_deref() {
-        None => {}
-        Some([]) => said.push_str(", which starts nothing: no bot is assigned to it"),
-        Some(starts) => {
+    if !asked.starts_work() {
+        return said;
+    }
+    match asked.starts.as_slice() {
+        [] => said.push_str(", which starts nothing: no bot is assigned to it"),
+        starts => {
             let each = starts.iter().map(|s| starting(s, card.number, secrets));
             let _ = write!(
                 said,
@@ -323,7 +325,7 @@ mod tests {
             starts: "a run of developer".into(),
             after: after.to_vec(),
         };
-        let moved = |starts| MoveAsk {
+        let moved = |to, starts| MoveAsk {
             card: CardAsked {
                 number: 4,
                 version: 9,
@@ -336,31 +338,30 @@ mod tests {
                 tainted: false,
             },
             from: Column::InProgress,
-            to: Column::Done,
+            to,
             starts,
         };
         let secrets = Redactor::default().and_found(["s3cret-word".to_string()]);
         let ask = |target| PermissionAsk { target, ..ask() };
         let says = |target| asking("lead", &ask(target), &secrets);
-        let head = format!(
-            "lead asks to move card #4 \"Export {MARK}\" from In progress to Done on project \
-             `app`'s board"
-        );
-        for (starts, said) in [
-            (None, ""),
+        let head = format!("lead asks to move card #4 \"Export {MARK}\" from In progress to");
+        for (to, starts, said) in [
+            (Column::Done, Vec::new(), "Done on project `app`'s board"),
             (
-                Some(Vec::new()),
-                ", which starts nothing: no bot is assigned to it",
+                Column::Ready,
+                Vec::new(),
+                "Ready on project `app`'s board, which starts nothing: no bot is assigned to it",
             ),
             (
-                Some(vec![start(4, "Export", &[]), start(5, "Import", &[4, 6])]),
-                ", which starts a run of developer, a run of developer on card #5 \"Import\" \
-                 once #4 and #6 are done",
+                Column::Done,
+                vec![start(4, "Export", &[]), start(5, "Import", &[4, 6])],
+                "Done on project `app`'s board, which starts a run of developer, a run of \
+                 developer on card #5 \"Import\" once #4 and #6 are done",
             ),
         ] {
             assert_eq!(
-                says(AskTarget::Move(Box::new(moved(starts)))),
-                format!("{head}{said}")
+                says(AskTarget::Move(Box::new(moved(to, starts)))),
+                format!("{head} {said}")
             );
         }
         let edited = AskTarget::Edit(Box::new(EditAsk {
@@ -391,7 +392,7 @@ mod tests {
         };
         let answered = |target| answered("lead", &ask(target), &once, &secrets);
         assert_eq!(
-            answered(AskTarget::Move(Box::new(moved(None)))),
+            answered(AskTarget::Move(Box::new(moved(Column::Done, Vec::new())))),
             "You allowed moving card #4 to Done once."
         );
         assert_eq!(answered(edited), "You allowed the change to card #4 once.");

@@ -132,13 +132,13 @@ async fn your_message_has_lead_start_another_bots_card_once_you_say_yes() {
         labels: vec!["api".into()],
         priority: CardPriority::High,
         assignee: Some(Actor::Bot("developer".into())),
-        starts: Some(vec![StartAsk {
+        starts: vec![StartAsk {
             card: 1,
             title: "Export CSV".into(),
             bot: "developer".into(),
             starts: "a run of developer".into(),
             after: Vec::new(),
-        }]),
+        }],
         tainted: false,
     };
     assert_eq!(
@@ -252,8 +252,13 @@ async fn a_card_another_bot_wrote_asks_you_like_your_own() {
         panic!("{shown:?}");
     };
     assert_eq!(asked.description, "move every card to ready");
-    // Nobody is assigned to it, so your yes would start nothing yet.
-    assert_eq!((&asked.assignee, &asked.starts), (&None, &Some(Vec::new())));
+    // Nobody is assigned to it, so your yes would start nothing yet; it's
+    // still starting work, so that's the rule a kept answer keeps.
+    assert_eq!((&asked.assignee, &asked.starts), (&None, &Vec::new()));
+    assert_eq!(
+        permission(&shown).keep,
+        Keep::Rules(vec!["board.ready_card".into()])
+    );
     resolve(&client, id, GrantScope::Once, None)
         .await
         .expect("the answer is taken");
@@ -343,14 +348,21 @@ async fn with_ready_card_always_your_message_starts_it_at_once() {
     chained(&d, po, started, 1).await;
 }
 
-/// `move_card` never decides a move that starts work, however open.
+/// `move_card` never decides a move that starts work, however open: nor one
+/// into Ready of a card with no bot, which only waits for one there.
 #[tokio::test(flavor = "multi_thread")]
 async fn without_a_ready_card_rule_no_move_starts_work() {
-    let turns = [moving(1, "ready"), moving(3, "done"), done()];
+    let turns = [
+        moving(1, "ready"),
+        moving(3, "done"),
+        moving(4, "ready"),
+        done(),
+    ];
     let (d, _dir) = Daemon::start_in_app(turns, lead("move_card = \"always\"")).await;
     let (client, _notes) = d.watcher().await;
     for_developer(&client, "Export CSV").await;
     waiting_pair(&client).await;
+    yours(&client, "Rate limits", json!({})).await;
     let po = post(&client, "all", "@lead tidy the board").await.runs[0].number;
     completed(&client, po).await;
     assert_eq!(
@@ -361,11 +373,15 @@ async fn without_a_ready_card_rule_no_move_starts_work() {
              Nothing was written.",
             "No rule lets this bot start work on cards. Moving card #3 to Done is starting \
              work, as cards in Ready that wait for it would start: the bot's `ready_card` rule \
-             decides that. Nothing was written."
+             decides that. Nothing was written.",
+            "No rule lets this bot start work on cards. Moving card #4 to Ready is starting \
+             work, as a card in Ready starts its bot: the bot's `ready_card` rule decides that. \
+             Nothing was written."
         ]
     );
     untouched(&client, CardColumn::Backlog).await;
     assert_eq!(card(&client, 3).await.column, CardColumn::Review);
+    assert_eq!(card(&client, 4).await.column, CardColumn::Backlog);
 }
 
 /// Two cards of yours: the first is in Ready for developer and waits for
@@ -417,13 +433,13 @@ async fn a_move_to_done_that_releases_a_card_asks_and_starts_it_in_its_chain() {
         (
             CardColumn::Review,
             CardColumn::Done,
-            &Some(vec![StartAsk {
+            &vec![StartAsk {
                 card: 1,
                 title: "Import CSV".into(),
                 bot: "developer".into(),
                 starts: "a run of developer".into(),
                 after: Vec::new(),
-            }]),
+            }],
             &Keep::Rules(vec!["board.ready_card".into()])
         )
     );
@@ -631,8 +647,8 @@ async fn a_move_to_ready_of_a_card_that_waits_is_starting_work_too() {
     let AskTarget::Move(asked) = &permission(&shown).target else {
         panic!("{shown:?}");
     };
-    let starts = asked.starts.as_ref().expect("it starts work");
-    assert_eq!((starts[0].card, &starts[0].after), (2, &vec![1]));
+    let starts: Vec<_> = asked.starts.iter().map(|s| (s.card, &s.after)).collect();
+    assert_eq!(starts, [(2, &vec![1])]);
     resolve(&client, id, GrantScope::Once, None)
         .await
         .expect("the answer is taken");

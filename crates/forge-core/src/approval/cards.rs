@@ -41,20 +41,26 @@ pub struct MoveAsk {
     pub card: CardAsked,
     pub from: Column,
     pub to: Column,
-    /// The work it starts, now or once the cards it waits for are done, if
-    /// the move is one that `ready_card` decides: into Ready (even of a
-    /// card with no bot, which starts none), or to Done with cards in Ready
-    /// waiting for it. `None` for any other, which `move_card` decides.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub starts: Option<Vec<StartAsk>>,
+    /// The work it starts, now or once the cards it waits for are done.
+    /// Always stored, also when it's none: a move that doesn't say isn't
+    /// taken for one that starts nothing.
+    pub starts: Vec<StartAsk>,
 }
 
 impl MoveAsk {
-    /// The rule that decides it.
+    /// Whether it's starting work: into Ready, even of a card with no bot,
+    /// which starts none yet, or to Done with cards in Ready waiting for it.
+    pub fn starts_work(&self) -> bool {
+        self.to == Column::Ready || !self.starts.is_empty()
+    }
+
+    /// The rule that decides it: `ready_card` if it starts work, else
+    /// `move_card`.
     pub fn action(&self) -> BoardAction {
-        match self.starts {
-            Some(_) => BoardAction::ReadyCard,
-            None => BoardAction::MoveCard,
+        if self.starts_work() {
+            BoardAction::ReadyCard
+        } else {
+            BoardAction::MoveCard
         }
     }
 }
@@ -178,7 +184,7 @@ mod tests {
         }
     }
 
-    fn moving(to: Column, starts: Option<Vec<StartAsk>>) -> PermissionAsk {
+    fn moving(to: Column, starts: Vec<StartAsk>) -> PermissionAsk {
         let ask = MoveAsk {
             card: card(),
             from: Column::Backlog,
@@ -230,10 +236,12 @@ mod tests {
             after: vec![3],
         };
         for (ask, rule) in [
-            (moving(Column::Review, None), "move_card"),
-            (moving(Column::Ready, Some(vec![start])), "ready_card"),
+            (moving(Column::Review, Vec::new()), "move_card"),
+            (moving(Column::Done, Vec::new()), "move_card"),
+            (moving(Column::Done, vec![start.clone()]), "ready_card"),
+            (moving(Column::Ready, vec![start]), "ready_card"),
             // Into Ready with nobody to start: still `ready_card`'s.
-            (moving(Column::Ready, Some(Vec::new())), "ready_card"),
+            (moving(Column::Ready, Vec::new()), "ready_card"),
             (editing(), "edit_card"),
         ] {
             let stored = serde_json::to_value(&ask).expect("stored");
@@ -246,7 +254,8 @@ mod tests {
     /// no ask at all.
     #[test]
     fn a_cards_stored_move_or_edit_reads_back_only_whole() {
-        let moved = serde_json::to_value(moving(Column::Review, None)).expect("stored");
+        let moved = serde_json::to_value(moving(Column::Review, Vec::new())).expect("stored");
+        let ready = serde_json::to_value(moving(Column::Ready, Vec::new())).expect("stored");
         let edited = serde_json::to_value(editing()).expect("stored");
         let with = |stored: &Value, field: &str, value: Value| {
             let mut stored = stored.clone();
@@ -264,10 +273,15 @@ mod tests {
             json!({ "tool": "t", "board": "edit_card", "card": 4, "text": "x",
                 "rules": ["x"] }),
         ];
-        // A move into Ready that doesn't say what it starts.
-        let mut unsaid = with(&moved, "tool", json!("move_card"));
-        unsaid["moving"]["to"] = json!("ready");
-        bad.push(unsaid);
+        // A move into Ready under the rule for one that starts no work.
+        bad.push(with(&ready, "board", json!("move_card")));
+        // A move that doesn't say what it starts, into Ready or not.
+        for stored in [&moved, &ready] {
+            let mut unsaid = stored.clone();
+            let moving = unsaid["moving"].as_object_mut().expect("a move");
+            moving.remove("starts").expect("what it starts");
+            bad.push(unsaid);
+        }
         let mut unknown = moved.clone();
         unknown["moving"]["due"] = json!("2026-12-24");
         bad.push(unknown);

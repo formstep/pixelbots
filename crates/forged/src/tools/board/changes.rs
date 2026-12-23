@@ -155,13 +155,9 @@ pub fn would_move(
         ))));
     }
     let starts = if a.column == Column::Ready {
-        let starts = into_ready(conn, &card, to)?;
-        starts.map(Some).map_err(|why| (Start::Ready, why))
+        into_ready(conn, &card, to)?.map_err(|why| (Start::Ready, why))
     } else {
-        let starts = released(conn, &card, a.column, to)?;
-        starts
-            .map(|starts| (!starts.is_empty()).then_some(starts))
-            .map_err(|why| (Start::Release, why))
+        released(conn, &card, a.column, to)?.map_err(|why| (Start::Release, why))
     };
     Ok(Ok(match starts {
         Err((start, why)) => Would::Stuck(start, why),
@@ -330,7 +326,7 @@ fn assignee(named: &str, to: &Against<'_>) -> Result<Option<Who>, String> {
 
 /// How a move would start work, if it's one that does or may.
 pub fn start_of(asked: &MoveAsk) -> Option<Start> {
-    asked.starts.as_ref().map(|_| match asked.to {
+    asked.starts_work().then_some(match asked.to {
         Column::Ready => Start::Ready,
         Column::Backlog | Column::InProgress | Column::Review | Column::Done => Start::Release,
     })
@@ -445,10 +441,12 @@ fn move_said(asked: &MoveAsk) -> String {
         asked.from.name(),
         asked.to.name()
     );
-    match asked.starts.as_deref() {
-        None => format!("{moved}."),
-        Some([]) => format!("{moved}: no bot is assigned to it, so it starts nothing."),
-        Some(starts) => {
+    if !asked.starts_work() {
+        return format!("{moved}.");
+    }
+    match asked.starts.as_slice() {
+        [] => format!("{moved}: no bot is assigned to it, so it starts nothing."),
+        starts => {
             let each: Vec<String> = starts
                 .iter()
                 .map(|s| format!("card #{} starts {}{}", s.card, s.starts, s.once()))

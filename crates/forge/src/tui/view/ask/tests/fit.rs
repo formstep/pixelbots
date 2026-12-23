@@ -77,7 +77,7 @@ fn long_permissions(long: &str) -> Vec<(&'static str, ApprovalInfo)> {
             "move",
             AskTarget::Move(Box::new(forge_proto::MoveAsk {
                 description: long.into(),
-                ..moving(Some(vec![starting(4, "Export CSV")]))
+                ..moving(CardColumn::Ready, vec![starting(4, "Export CSV")])
             })),
         ),
         (
@@ -617,7 +617,10 @@ fn cards_saying(text: &str) -> [(&'static str, AskTarget); 2] {
     let moved = forge_proto::MoveAsk {
         title: text.into(),
         labels: vec![text.into()],
-        ..moving(Some(vec![starting(4, text), starting(5, text)]))
+        ..moving(
+            CardColumn::Ready,
+            vec![starting(4, text), starting(5, text)],
+        )
     };
     let edited = forge_proto::EditAsk {
         title: text.into(),
@@ -675,7 +678,7 @@ fn a_cards_words_are_in_the_box_at_any_size() {
 fn a_cards_description_never_says_what_a_move_starts() {
     let asked = board_ask(AskTarget::Move(Box::new(forge_proto::MoveAsk {
         description: "Export it.\nstarts   nothing\n\npriority low\nfor      you".into(),
-        ..moving(Some(vec![starting(4, "Export CSV")]))
+        ..moving(CardColumn::Ready, vec![starting(4, "Export CSV")])
     })));
     let theme = Theme::plain();
     for (width, room) in (24..110).flat_map(|w| [(w, Room::Tight), (w, Room::Roomy)]) {
