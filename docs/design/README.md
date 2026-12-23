@@ -52,6 +52,23 @@ What the drawings decide beyond his answers, each open to a no:
   until `v`.
 - Connections (MCP servers) are a part of `factory`; Settings keeps only the secrets they need.
 - `on = "mail"` in the proposal isn't a trigger the spec has yet (§9.1).
+- On a page a letter is a key, so `tab` hands the keys to the prompt (`@`, `/` and `!` start one
+  too), and pause all is `^p`, not a bare letter.
+- What's picked rides along even when the message is about something else, as in
+  FactoryPrompt.html: the bot is told where you were, not what you meant.
+- Waiting has no prompt of its own: an ask has the keys there.
+- One `details` switch for every screen, where ADR 27 keeps one per screen.
+- Tokens show without `v` on the board's strip and on an automation, where ADR 27 folds them:
+  cost leads now.
+- The default project is still switched by `⏎` in Settings, though it isn't among the keys he
+  kept.
+
+Not drawn, and still open:
+
+- Where a bot's instructions, permissions, skills and memory are read, now that its page has
+  nothing to edit.
+- What gives way at 80×24. FactorySmall.html fits with 6 bots and no blank rows; the starter team
+  is 8 (spec §5.1), and `this week`, `v` and `^p` are left out there without a word.
 
 [channels.md](channels.md) proposes what channels should become (purpose, inbox, a tool limit,
 rituals); it's a written proposal, not a mockup.

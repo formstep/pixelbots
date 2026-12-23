@@ -321,7 +321,7 @@ def automation_detail(s):
     s.put(row, RIGHT + 9, "14 more", MUTED)
 
 
-FACTORY_KEYS = [("↑/↓", "pick"), ("space", "on/off"), ("p", "pause all"), ("v", "details"), ("esc", "screens")]
+FACTORY_KEYS = [("↑/↓", "pick"), ("space", "on/off"), ("^p", "pause all"), ("v", "details"), ("tab", "write"), ("esc", "screens")]
 ASK_LEAD = "Ask lead about {} · @ another bot · / commands"
 
 
@@ -359,7 +359,7 @@ def factory_sent():
 
 def usage():
     s = Screen(164, 40, "factory, usage")
-    keys = [("↑/↓", "pick"), ("v", "details"), ("esc", "screens")]
+    keys = [("↑/↓", "pick"), ("v", "details"), ("tab", "write"), ("esc", "screens")]
     chrome(s, "factory", 1, keys)
     factory_list(s, "today")
     row = 3
@@ -428,7 +428,7 @@ def usage():
 
 def small():
     s = Screen(80, 24, "factory, 80x24")
-    chrome(s, "factory", 1, [("↑/↓", "pick"), ("⏎", "open"), ("space", "on/off"), ("esc", "screens")], "● on")
+    chrome(s, "factory", 1, [("↑/↓", "pick"), ("⏎", "open"), ("space", "on/off"), ("tab", "write"), ("esc", "screens")], "● on")
     status = dict(STATUS)
     status["developer"] = [("● working", GOOD), (" · #61 Export endpoint", MUTED)]
     factory_list(s, "review-on-commit", status=status, wide=False)
@@ -438,7 +438,7 @@ def small():
 
 def proposal():
     s = Screen(164, 40, "waiting, a bot proposes an automation")
-    keys = [("↑/↓", "item"), ("y", "add it"), ("n", "don't"), ("o", "its message"), ("esc", "back to the chat")]
+    keys = [("↑/↓", "item"), ("y", "add it"), ("n", "don't"), ("e", "say what to change"), ("o", "its message"), ("esc", "back to the chat")]
     chrome(s, "chat", 3, keys, "◆ 3 waiting on you")
     # The sidebar, as the chat has it.
     side = 31
@@ -522,7 +522,7 @@ def proposal():
 
 def board():
     s = Screen(164, 40, "board, read-only")
-    keys = [("←/→", "column"), ("↑/↓", "card"), ("⏎", "open"), ("v", "details"), ("esc", "screens")]
+    keys = [("←/→", "column"), ("↑/↓", "card"), ("⏎", "open"), ("v", "details"), ("tab", "write"), ("esc", "screens")]
     chrome(s, "board", 1, keys)
     s.parts(3, MARGIN, ("shop", TEXT, True), (" · 5 cards", MUTED))
     cols = [MARGIN + 32 * i for i in range(5)]
@@ -568,7 +568,7 @@ def board():
 
 def settings():
     s = Screen(164, 40, "settings, read-only")
-    chrome(s, "settings", 1, [("↑/↓", "setting"), ("⏎", "switch on"), ("esc", "screens")])
+    chrome(s, "settings", 1, [("↑/↓", "setting"), ("⏎", "switch on"), ("tab", "write"), ("esc", "screens")])
     row = 3
     value = 30
 
