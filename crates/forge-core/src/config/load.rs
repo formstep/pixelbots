@@ -339,6 +339,7 @@ mod tests {
     use crate::ids::Slug;
     use crate::permissions::{Mode, Verdict};
     use std::fs;
+    use std::path::PathBuf;
 
     pub(super) const FORGE: &str = r#"
 [factory]
@@ -608,9 +609,16 @@ commands = [{ rule = "cargo test …", mode = "always" }]
         );
     }
 
+    /// The top of Forge's own repository, and the folder in it that holds
+    /// the factory whose bots develop Forge, `forge-dev` by its id.
+    fn forges_own() -> (PathBuf, &'static str) {
+        (Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."), "forge")
+    }
+
     #[test]
     fn the_forge_dev_factory_loads_with_its_skills() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../forge-dev");
+        let (repo, folder) = forges_own();
+        let root = repo.join(folder);
         let f = load_factory(&root).unwrap_or_else(|issues| panic!("{issues:?}"));
         let reviewer = &f.bots[&Slug::new("reviewer").unwrap()];
         let ids: Vec<&str> = reviewer.skills.iter().map(|s| s.id.as_str()).collect();
@@ -637,8 +645,9 @@ commands = [{ rule = "cargo test …", mode = "always" }]
     /// that has the skill in its checkout may start it without your answer.
     #[test]
     fn no_forge_dev_bot_runs_impeccables_scripts_without_asking() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../forge-dev");
-        let scripts = "forge-dev/skills/impeccable/scripts";
+        let (repo, folder) = forges_own();
+        let root = repo.join(folder);
+        let scripts = format!("{folder}/skills/impeccable/scripts");
         assert!(root.join("skills/impeccable/scripts/impeccable").is_file());
         let f = load_factory(&root).unwrap_or_else(|issues| panic!("{issues:?}"));
         for bot in f.bots.keys() {
@@ -657,6 +666,31 @@ commands = [{ rule = "cargo test …", mode = "always" }]
                 let verdict = rules.decide_command(&line).verdict;
                 assert_eq!(verdict, Verdict::Ask, "{bot}: {command}");
             }
+        }
+    }
+
+    /// A path that's never merged by itself protects nothing once what it
+    /// names has moved, and nothing else would say so.
+    #[test]
+    fn what_forge_dev_never_merges_by_itself_is_there() {
+        let (repo, folder) = forges_own();
+        let never = load_factory(&repo.join(folder))
+            .unwrap_or_else(|issues| panic!("{issues:?}"))
+            .forge
+            .auto_merge
+            .never_paths;
+        let skills = format!("{folder}/skills/**");
+        assert!(never.contains(&skills), "{skills} isn't in {never:?}");
+        // The others are any project's, such as `.github/**`.
+        let ours = |path: &&String| path.starts_with("crates/") || path.starts_with(folder);
+        for path in never.iter().filter(ours) {
+            // `trust/**` stands beside `trust.rs`, for when that's split.
+            let named = path.strip_suffix("/**").unwrap_or(path);
+            let there = [named.to_string(), format!("{named}.rs")];
+            assert!(
+                there.iter().any(|p| repo.join(p).exists()),
+                "{path} names nothing"
+            );
         }
     }
 

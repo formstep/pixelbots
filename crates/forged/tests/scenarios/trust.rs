@@ -388,7 +388,7 @@ async fn a_commit_in_a_project_holding_the_factory_waits_for_you() {
     let d = Daemon::start_nested([], |p| {
         forge_testkit::write(
             p,
-            "forge-dev/policies/caps.toml",
+            "forge/policies/caps.toml",
             "files = { delete = \"never\" }\n",
         );
         commit_all(p);
@@ -400,7 +400,7 @@ async fn a_commit_in_a_project_holding_the_factory_waits_for_you() {
 
     // What a bot in the project can do with git alone.
     rename(d.factory_path(), "Dev two");
-    git(project, &["rm", "-q", "forge-dev/policies/caps.toml"]);
+    git(project, &["rm", "-q", "forge/policies/caps.toml"]);
     git(project, &["commit", "-qam", "a bot's commit"]);
     reload(&client).await;
     assert_eq!(
@@ -417,7 +417,7 @@ async fn a_commit_in_a_project_holding_the_factory_waits_for_you() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_commit_in_a_factory_repo_inside_a_project_waits_for_you() {
     let d = Daemon::start_nested([], |p| {
-        commit_all(&p.join("forge-dev"));
+        commit_all(&p.join("forge"));
         git(p, &["init", "-q"]);
     })
     .await;

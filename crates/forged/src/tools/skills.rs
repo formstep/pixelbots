@@ -418,8 +418,7 @@ mod tests {
     /// what a proposed text may not.
     #[test]
     fn the_forge_dev_skills_pass_the_checks_a_proposal_gets() {
-        let skills =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../forge-dev/skills");
+        let skills = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../forge/skills");
         let none = Redactor::new(Vec::<String>::new());
         let mut seen = 0;
         for entry in std::fs::read_dir(&skills).unwrap() {

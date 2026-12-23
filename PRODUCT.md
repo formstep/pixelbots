@@ -2,7 +2,7 @@
 
 What Forge is and who it's for, for whoever designs its screens. A draft from the spec
 ([docs/spec.md](docs/spec.md) §1, §2 and §17) and
-[ADR 27](forge-dev/knowledge/adr/0027-every-page-shows-the-work-and-folds-the-machinery.md); where
+[ADR 27](forge/knowledge/adr/0027-every-page-shows-the-work-and-folds-the-machinery.md); where
 they differ, the spec decides. How it looks is in [DESIGN.md](DESIGN.md).
 
 ## Positioning

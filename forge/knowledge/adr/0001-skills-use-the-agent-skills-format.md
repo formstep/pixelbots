@@ -18,5 +18,5 @@ references on demand. Forge-specific settings go under `metadata`.
 ## Consequences
 
 Existing skills work in Forge unchanged, and Forge's skills work in other agents. In this
-repository `.claude/skills` links to `forge-dev/skills`, so people using Claude Code and Forge's
+repository `.claude/skills` links to `forge/skills`, so people using Claude Code and Forge's
 bots follow the same rules.

@@ -16,9 +16,9 @@ automations and workflows are files in a Git repository called a *factory*.
 
 1. [docs/spec.md](spec.md): the specification. If code and spec disagree, the spec wins unless
    Onur says otherwise; propose spec changes, don't make them silently.
-2. [forge-dev/knowledge/adr/](../forge-dev/knowledge/adr/): decisions made after the spec. Each
+2. [forge/knowledge/adr/](../forge/knowledge/adr/): decisions made after the spec. Each
    says whether it's accepted or proposed; a proposed one is built but waits for Onur.
-3. [AGENTS.md](../AGENTS.md) and the skills in [forge-dev/skills/](../forge-dev/skills/): how
+3. [AGENTS.md](../AGENTS.md) and the skills in [forge/skills/](../forge/skills/): how
    code is written and reviewed here.
 4. [docs/design/](design/): HTML mockups of the TUI's screens. The spec decides where they
    differ.
@@ -36,6 +36,10 @@ his.
   held the review and cleanup of the whole codebase, which went into `main` on 2026-12-23 by his yes
   and isn't pushed ("Needs you" in PROGRESS.md has its open questions). `draft/m7` will conflict
   with it.
+- `feat/forge-folder`: this factory's folder is `forge/`, no longer `forge-dev/` (ADR 36; its id
+  stays), in `.claude/worktrees/forge-folder`. It waits for Onur's yes to go into `main`. The first
+  dogfood build with it needs the folder's new path in `home/daemon.toml`, changed while `forged` is
+  stopped.
 - `cleanup/*`: the branches that work was done on, all in `main`; their worktrees are gone.
 - `draft/m7`: M7 so far (a Sentry error opens an incident), in `.claude/worktrees/m7`. It merges
   `draft/m6` now and then (last at 3ff1316) and keeps M7's entries in its own copies of this file
@@ -118,7 +122,7 @@ and the descriptor `forged` inherits.
 Read [AGENTS.md](../AGENTS.md) first; it's binding. In short:
 
 1. **Before writing code**, read the spec sections the work touches and
-   [forge-rust-style](../forge-dev/skills/forge-rust-style/SKILL.md). Open the
+   [forge-rust-style](../forge/skills/forge-rust-style/SKILL.md). Open the
    pragmatic-rust-guidelines and rust-best-practices references that matter for the change.
 2. **Work in vertical slices.** For each slice:
    1. Write or extend the test that shows the behavior. Scenario tests drive the real daemon
@@ -153,7 +157,7 @@ Read [AGENTS.md](../AGENTS.md) first; it's binding. In short:
    - Never push, force-push, amend or rewrite history unless Onur asks.
 6. **Review before closing a milestone:**
    - Run the
-     [thermo-nuclear-code-quality-review](../forge-dev/skills/thermo-nuclear-code-quality-review/SKILL.md)
+     [thermo-nuclear-code-quality-review](../forge/skills/thermo-nuclear-code-quality-review/SKILL.md)
      skill on the milestone's commits (`git diff <milestone-start>..HEAD`), with four
      reviewers, one per part.
    - Fix what they block, then have the fixes re-read.
@@ -166,7 +170,7 @@ Read [AGENTS.md](../AGENTS.md) first; it's binding. In short:
    found, move anything that needs Onur to *Needs you* with exactly what's needed, and take out
    what's fixed or answered.
 9. **Keep docs true:** README's "what works", this file's section 2, the glossary
-   ([forge-dev/knowledge/GLOSSARY.md](../forge-dev/knowledge/GLOSSARY.md)) for new terms, an ADR
+   ([forge/knowledge/GLOSSARY.md](../forge/knowledge/GLOSSARY.md)) for new terms, an ADR
    for any decision the spec doesn't already make.
 
 A flaky test is a finding. Before calling it fixed, loop it under load: 4 at once, 20 rounds,
