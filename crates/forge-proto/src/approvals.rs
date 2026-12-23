@@ -1,6 +1,10 @@
 //! Approvals (spec §3, §8.4): what waits on you, what it asks, and your
 //! answers (`approval.*`).
 
+mod cards;
+
+pub use cards::{EditAsk, MoveAsk, StartAsk, Was};
+
 use crate::methods::default_limit;
 use crate::status::{
     ApprovalKind, ApprovalStatus, Budget, CardPriority, FileOp, GrantScope, Trust, TrustChange,
@@ -241,13 +245,14 @@ pub enum DiffKind {
     Gap,
 }
 
-/// What a write a bot asks to do would change in its file.
+/// What a write a bot asks to do would change in its file, or in a card's
+/// description.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AskedWrite {
-    /// Whether there's no such file yet.
+    /// Whether there's no such file yet, or the card has no description.
     pub new: bool,
-    /// Whether the file would hold nothing.
+    /// Whether the file, or the description, would hold nothing.
     pub empty: bool,
     /// How many lines are new, and how many of the old go.
     pub added: u32,
@@ -259,14 +264,15 @@ pub struct AskedWrite {
     pub more: u32,
 }
 
-/// The text a skill change, or a file a bot asks to write, would have
-/// (`proposal.get`).
+/// The text a skill change, a file a bot asks to write, or a card's
+/// description it asks to change, would have (`proposal.get`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProposalText {
     /// The proposal's approval.
     pub id: u64,
-    /// The file it would write, from the factory folder or the run's.
+    /// The file it would write, from the factory folder or the run's; for a
+    /// description, the card, as in `card #12`.
     pub file: String,
     pub content: String,
 }
@@ -459,6 +465,10 @@ pub enum AskTarget {
     /// A comment the bot would write on card `card`, as the bot: the start
     /// of a long one, saying how long it is.
     Comment { card: u64, text: String },
+    /// A card of the run's board the bot would move, as the bot.
+    Move(Box<MoveAsk>),
+    /// A card of the run's board the bot would edit, as the bot.
+    Edit(Box<EditAsk>),
     /// A call of an MCP server's tool, with its arguments as JSON, whole:
     /// an OK covers all of them.
     Tool {

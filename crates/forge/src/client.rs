@@ -4,8 +4,8 @@
 //! Notifications (events and model deltas) arrive on a separate channel.
 
 use forge_proto::{
-    HelloParams, HelloResult, Incoming, MIN_PROTOCOL_VERSION, Notification, PROTOCOL_VERSION,
-    Request, Response, RpcError, code, decode, encode, method,
+    HelloParams, HelloResult, Incoming, Notification, OLDEST_FORGED, PROTOCOL_VERSION, Request,
+    Response, RpcError, code, decode, encode, method,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -86,7 +86,7 @@ impl Client {
     async fn hello(&self) -> Result<HelloResult, ClientError> {
         match self.hello_in(PROTOCOL_VERSION).await {
             Err(ClientError::Rpc(refused)) if refused.code == code::VERSION_MISMATCH => self
-                .hello_in(MIN_PROTOCOL_VERSION)
+                .hello_in(OLDEST_FORGED)
                 .await
                 .map_err(|_also_refused| ClientError::Rpc(refused)),
             answered => answered,
@@ -216,11 +216,8 @@ mod tests {
     /// The bots' own Forge may run a forged of before this build.
     #[tokio::test]
     async fn a_forged_one_protocol_back_is_spoken_to_in_its_own() {
-        let (asked, connected) = connected_to(MIN_PROTOCOL_VERSION).await;
-        assert_eq!(
-            asked,
-            [PROTOCOL_VERSION, MIN_PROTOCOL_VERSION].map(u64::from)
-        );
+        let (asked, connected) = connected_to(OLDEST_FORGED).await;
+        assert_eq!(asked, [PROTOCOL_VERSION, OLDEST_FORGED].map(u64::from));
         connected.expect("connected");
         let (asked, connected) = connected_to(PROTOCOL_VERSION).await;
         assert_eq!(asked, [u64::from(PROTOCOL_VERSION)], "asked once");
@@ -229,7 +226,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_forged_too_old_or_new_refuses_with_its_own_words() {
-        let (_, connected) = connected_to(MIN_PROTOCOL_VERSION - 1).await;
+        let (_, connected) = connected_to(OLDEST_FORGED - 1).await;
         let refused = connected.expect_err("refused");
         let first = format!("protocol {PROTOCOL_VERSION} isn't supported");
         assert_eq!(refused.to_string(), first);

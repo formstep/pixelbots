@@ -6,9 +6,23 @@
 use super::{Card, Rule};
 use crate::tui::app::App;
 use crate::tui::view::text::tilde_home;
-use forge::asks::{Act, given_words, whole_text, write_words};
+use forge::asks::{
+    Act, CARD_FROM_OUTSIDE, changes, description_words, given_words, if_kept, start_words,
+    starts_tainted, starts_who, whole_text, write_words,
+};
+use forge::cards::column_name;
 use forge::text::one_line;
-use forge_proto::{ApprovalInfo, AskTarget, FileOp, GrantScope, Keep, PermissionAsk};
+use forge_proto::{
+    Actor, ApprovalInfo, AskTarget, EditAsk, FileOp, GrantScope, Keep, MoveAsk, PermissionAsk,
+};
+
+/// A board as an ask names it.
+fn board(project: Option<&str>) -> String {
+    match project {
+        Some(project) => format!("project {project}'s board"),
+        None => "the factory's board".to_string(),
+    }
+}
 
 /// What a permission ask is about, in a line, and the facts of where it
 /// acts and as whom, each under its name. That it isn't allowed yet goes
@@ -22,10 +36,7 @@ fn headline(bot: &str, target: &AskTarget) -> (String, Vec<(&'static str, String
             (format!("{bot} wants to {op} a file"), facts)
         }
         AskTarget::Card { project, ready, .. } => {
-            let board = match project {
-                Some(project) => format!("project {project}'s board"),
-                None => "the factory's board".to_string(),
-            };
+            let board = board(project.as_deref());
             match ready {
                 None => (
                     format!("{bot} wants to create a card"),
@@ -46,10 +57,74 @@ fn headline(bot: &str, target: &AskTarget) -> (String, Vec<(&'static str, String
             format!("{bot} wants to comment on card #{card}"),
             vec![("as", bot.into())],
         ),
+        AskTarget::Move(m) => move_headline(bot, m),
+        AskTarget::Edit(e) => {
+            let mut facts = vec![("on", board(e.project.as_deref()))];
+            let text = e.description.as_ref();
+            facts.extend(text.map(|w| ("text", description_words(w))));
+            facts.push(("as", bot.into()));
+            (format!("{bot} wants to edit card #{}", e.card), facts)
+        }
         AskTarget::Tool { server, tool, .. } => (
             format!("{bot} wants to call the MCP tool {tool}"),
             vec![("on", format!("{server}, as you connected it"))],
         ),
+    }
+}
+
+/// [`headline`] of a move. One that starts work says so first; where the
+/// card goes and whom it starts are among the facts, which are never left
+/// out of an ask that's cut.
+fn move_headline(bot: &str, m: &MoveAsk) -> (String, Vec<(&'static str, String)>) {
+    let starts = m.starts.as_ref().is_some_and(|starts| !starts.is_empty());
+    let title = format!(
+        "{bot} wants to move card #{}{}",
+        m.card,
+        if starts { ", which starts work" } else { "" }
+    );
+    let way = format!("{} to {}", column_name(m.from), column_name(m.to));
+    let mut facts = vec![("from", way), ("on", board(m.project.as_deref()))];
+    facts.extend(starts_who(m).map(|who| ("starts", who)));
+    facts.push(("as", bot.into()));
+    (title, facts)
+}
+
+/// The card a bot would move, as it stands: whole if it starts work, since
+/// your OK starts it as it is.
+fn moved(card: &mut Card<'_>, m: &MoveAsk) {
+    card.named("card", &m.title);
+    for start in m.starts.iter().flatten() {
+        card.named("starts", &start_words(start, m.card));
+    }
+    if m.starts.is_none() {
+        return;
+    }
+    card.said("text", &m.description);
+    if !m.labels.is_empty() {
+        card.named("labels", &m.labels.join(", "));
+    }
+    card.named("priority", m.priority.as_str());
+    let whom = m.assignee.as_ref().map_or("nobody", Actor::name);
+    card.named("for", whom);
+}
+
+/// What a bot would change of a card: each field as it would be, over what
+/// it was, and the description as a diff.
+fn edited(card: &mut Card<'_>, e: &EditAsk) {
+    if e.new_title.is_none() {
+        card.named("card", &e.title);
+    }
+    for change in changes(e) {
+        // The names' column has room for eight letters and a space.
+        let name = match change.field {
+            "assignee" => "for",
+            field => field,
+        };
+        card.named(name, &change.now);
+        card.named("was", &change.was);
+    }
+    if let Some(write) = &e.description {
+        card.diff(&write.diff);
     }
 }
 
@@ -116,6 +191,8 @@ pub(super) fn permission(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, p: &P
         }
         AskTarget::Comment { text, .. } => card.quote(text),
         AskTarget::Tool { arguments, .. } => card.named("with", arguments),
+        AskTarget::Move(m) => moved(card, m),
+        AskTarget::Edit(e) => edited(card, e),
     }
     if let Some(reason) = p.reason.as_deref().filter(|r| !r.trim().is_empty()) {
         card.named("reason", reason.trim());
@@ -133,9 +210,17 @@ pub(super) fn permission(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, p: &P
             let unsaid = "! Forge can't show what it changes: read the file before you answer.";
             card.text(&[(unsaid, t.bad)]);
         }
+        AskTarget::Edit(e) => {
+            let more = e.description.as_ref().map_or(0, |w| w.more);
+            card.more(more, &whole_text(a.id));
+        }
         _ => {}
     }
     card.stay();
+    if matches!(&p.target, AskTarget::Move(m) if starts_tainted(m)) {
+        card.text(&[(&format!("! {CARD_FROM_OUTSIDE}."), t.bad)]);
+    }
+    facts.extend(if_kept(bot, p).map(|covers| ("if kept", covers)));
     card.gap();
     card.facts(&facts);
     card.gap();

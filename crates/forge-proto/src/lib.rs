@@ -26,9 +26,9 @@ mod workflows;
 
 pub use approvals::{
     ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, Ask, AskTarget,
-    AskedWrite, BriefAsk, BudgetAsk, DecisionAsk, DiffKind, DiffLine, GateAsk, GivenTo, Keep,
-    MentionAsk, PermissionAsk, ProposalAsk, ProposalEditParams, ProposalText, ReadyAsk,
-    RunStartAsk, SkillChangeAsk, TermAsk, TrustAsk, Written,
+    AskedWrite, BriefAsk, BudgetAsk, DecisionAsk, DiffKind, DiffLine, EditAsk, GateAsk, GivenTo,
+    Keep, MentionAsk, MoveAsk, PermissionAsk, ProposalAsk, ProposalEditParams, ProposalText,
+    ReadyAsk, RunStartAsk, SkillChangeAsk, StartAsk, TermAsk, TrustAsk, Was, Written,
 };
 pub use automations::{
     AutomationAction, AutomationFire, AutomationHistoryParams, AutomationInfo, AutomationList,
@@ -92,12 +92,20 @@ pub use workflows::{
 /// Bumped on any incompatible change to methods, params or notifications,
 /// and on an addition a client does without from an older forged.
 ///
-/// 18: a mention's ask says where its words stand (`written`). It's only
-/// added, so 17 is still spoken both ways: a client that forged refuses
-/// for its version says hello again as [`MIN_PROTOCOL_VERSION`].
-pub const PROTOCOL_VERSION: u32 = 18;
-/// The oldest protocol this build still speaks.
+/// A client that forged refuses for its version says hello again as
+/// [`OLDEST_FORGED`].
+pub const PROTOCOL_VERSION: u32 = 19;
+/// The protocol of the oldest forged a client of this build still speaks to.
 ///
+/// What 18 and 19 added is only in what forged tells, so a client does
+/// without it from one of before.
+pub const OLDEST_FORGED: u32 = 17;
+/// The protocol of the oldest client this build's forged still serves.
+///
+/// 19: a permission ask's target may be a card a bot would move or edit,
+/// which an older client can't read.
+/// 18: a mention's ask says where its words stand (`written`), which 17 did
+/// without.
 /// 17: a run may wait for Claude Code to start (wait reason `start`), which
 /// an older client can't read.
 /// 16: `workflow.*` and `template.*` are new, which an older forged doesn't
@@ -143,7 +151,7 @@ pub const PROTOCOL_VERSION: u32 = 18;
 /// write on the board, which an older client can't read.
 /// 4: bots run in Claude Code: `tool.*` for their sessions, and a factory
 /// or a planned run names a model, no provider.
-pub const MIN_PROTOCOL_VERSION: u32 = 17;
+pub const MIN_PROTOCOL_VERSION: u32 = 19;
 
 /// Error codes. Negative codes are JSON-RPC's own; positive ones are Forge's.
 pub mod code {

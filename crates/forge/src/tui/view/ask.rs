@@ -362,6 +362,19 @@ impl<'t> Card<'t> {
         }
     }
 
+    /// A text of several lines that isn't Forge's, under Forge's `name` for
+    /// it: every line stands beside the names' column, or set in where
+    /// there's none, so none starts a row as a name of Forge's does.
+    fn said(&mut self, name: &str, text: &str) {
+        for (i, line) in clean(text).trim().lines().enumerate() {
+            match i {
+                0 => self.named(name, line),
+                _ if self.names_beside() => self.named("", line),
+                _ => self.flowed(GOES_ON, line),
+            }
+        }
+    }
+
     /// One row of the box [`Card::inset`] draws: a column inside the panel
     /// on each side, its text on the card's edge of text.
     /// One that `goes_on` from the row above says how, and the columns

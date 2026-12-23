@@ -1,11 +1,12 @@
 //! One ask of every kind, as a bot or Forge would make it, for the pages a
-//! person looks at (`pages`): the three a permission ask has besides a
-//! command and a file, and each of the others.
+//! person looks at (`pages`): those a permission ask has besides a command
+//! and a file, and each of the others.
 
 use super::*;
 use forge_proto::{
-    ApprovalStatus, Budget, BudgetAsk, CardPriority, GateAsk, McpToolAsked, McpToolsAsk,
-    ProposalAsk, ReadyAsk, RunStartAsk, SkillChangeAsk, TermAsk, Trust, TrustAsk, TrustChange,
+    Actor, ApprovalStatus, Budget, BudgetAsk, CardColumn, CardPriority, EditAsk, GateAsk,
+    McpToolAsked, McpToolsAsk, MoveAsk, ProposalAsk, ReadyAsk, RunStartAsk, SkillChangeAsk,
+    StartAsk, TermAsk, Trust, TrustAsk, TrustChange, Was,
 };
 
 fn line(kind: DiffKind, line: u32, text: &str) -> DiffLine {
@@ -41,6 +42,86 @@ fn other(by: &str, ask: Ask) -> ApprovalInfo {
         answer: None,
         created_at_ms: 0,
     }
+}
+
+/// lead's asks about a card that's there: a move that starts another bot's
+/// work, as you asked it to, and an edit.
+fn about_a_card() -> Vec<(&'static str, ApprovalInfo)> {
+    let title = "Export orders as CSV";
+    let moved = MoveAsk {
+        card: 61,
+        project: Some("shop".into()),
+        from: CardColumn::Backlog,
+        to: CardColumn::Ready,
+        title: title.into(),
+        description: "GET /orders.csv, for the month that's picked.\nUTF-8, with a header.".into(),
+        labels: vec!["api".into(), "orders".into()],
+        priority: CardPriority::High,
+        assignee: Some(Actor::Bot("developer".into())),
+        starts: Some(vec![StartAsk {
+            card: 61,
+            title: title.into(),
+            bot: "developer".into(),
+            starts: "workflow feature".into(),
+            after: vec![58],
+        }]),
+        tainted: true,
+    };
+    let edited = EditAsk {
+        card: 61,
+        project: Some("shop".into()),
+        title: "Export CSV".into(),
+        new_title: Some(title.into()),
+        description: Some(AskedWrite {
+            new: false,
+            empty: false,
+            added: 1,
+            removed: 1,
+            diff: vec![
+                line(DiffKind::Kept, 1, "GET /orders.csv"),
+                line(DiffKind::Removed, 2, "and a button for it"),
+                line(DiffKind::Added, 2, "UTF-8, with a header."),
+            ],
+            more: 0,
+        }),
+        labels: Some(Was {
+            was: vec!["ui".into()],
+            now: vec!["api".into(), "orders".into()],
+        }),
+        priority: Some(Was {
+            was: CardPriority::Normal,
+            now: CardPriority::High,
+        }),
+        assignee: Some(Was {
+            was: None,
+            now: Some(Actor::Bot("developer".into())),
+        }),
+    };
+    let asked = |tool: &str, rule: &str, why: &str, target| {
+        let mut asked = permission(tool, rule, why, target);
+        asked.requested_by = "lead".into();
+        asked
+    };
+    vec![
+        (
+            "ask-move",
+            asked(
+                "move_card",
+                "board.ready_card",
+                "you asked me to start #61",
+                AskTarget::Move(Box::new(moved)),
+            ),
+        ),
+        (
+            "ask-edit",
+            asked(
+                "edit_card",
+                "board.edit_card",
+                "you said the button can wait",
+                AskTarget::Edit(Box::new(edited)),
+            ),
+        ),
+    ]
 }
 
 fn permissions() -> Vec<(&'static str, ApprovalInfo)> {
@@ -197,7 +278,7 @@ fn forges() -> Vec<(&'static str, ApprovalInfo)> {
 
 /// The chat with each of those asked in it, by the page's name.
 pub(super) fn asked() -> Vec<(&'static str, App)> {
-    let asks = [permissions(), proposals(), forges()].concat();
+    let asks = [permissions(), about_a_card(), proposals(), forges()].concat();
     let shown = |(name, asked)| {
         let mut app = worked();
         show(&mut app, vec![asked]);

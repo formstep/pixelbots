@@ -180,6 +180,17 @@ pub fn column(c: CardColumn) -> &'static str {
     }
 }
 
+/// A column as Forge names it in a sentence, as forged does: `In progress`.
+pub fn column_name(c: CardColumn) -> &'static str {
+    match c {
+        CardColumn::Backlog => "Backlog",
+        CardColumn::Ready => "Ready",
+        CardColumn::InProgress => "In progress",
+        CardColumn::Review => "Review",
+        CardColumn::Done => "Done",
+    }
+}
+
 /// A comma-separated list, as the CLI and the board's form take labels:
 /// `none` or nothing is an empty one.
 pub fn list(text: &str) -> Vec<String> {

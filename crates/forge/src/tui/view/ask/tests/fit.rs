@@ -73,6 +73,20 @@ fn long_permissions(long: &str) -> Vec<(&'static str, ApprovalInfo)> {
                 arguments: long.into(),
             },
         ),
+        (
+            "move",
+            AskTarget::Move(Box::new(forge_proto::MoveAsk {
+                description: long.into(),
+                ..moving(Some(vec![starting(4, "Export CSV")]))
+            })),
+        ),
+        (
+            "edit",
+            AskTarget::Edit(Box::new(forge_proto::EditAsk {
+                description: Some(write(&[long])),
+                ..editing()
+            })),
+        ),
     ];
     targets
         .map(|(kind, target)| (kind, board_ask(target)))
@@ -579,6 +593,7 @@ fn asks_saying(text: &str) -> Vec<(&'static str, ApprovalInfo)> {
         p.reason = Some(text.into());
     }
     asks.push(("reason", reason));
+    asks.extend(cards_saying(text).map(|(kind, target)| (kind, board_ask(target))));
     for (kind, mut ask) in long_yes_nos(text) {
         match &mut ask {
             // Forge's own words, and rules.
@@ -594,6 +609,85 @@ fn asks_saying(text: &str) -> Vec<(&'static str, ApprovalInfo)> {
         asks.push((kind, ApprovalInfo { ask, ..of }));
     }
     asks
+}
+
+/// A move and an edit of cards that say `text` everywhere but in their
+/// descriptions, which [`long_permissions`] has.
+fn cards_saying(text: &str) -> [(&'static str, AskTarget); 2] {
+    let moved = forge_proto::MoveAsk {
+        title: text.into(),
+        labels: vec![text.into()],
+        ..moving(Some(vec![starting(4, text), starting(5, text)]))
+    };
+    let edited = forge_proto::EditAsk {
+        title: text.into(),
+        new_title: Some(text.into()),
+        labels: Some(forge_proto::Was {
+            was: vec![text.into()],
+            now: vec![text.into()],
+        }),
+        ..editing()
+    };
+    [
+        ("a move's names", AskTarget::Move(Box::new(moved))),
+        ("an edit's fields", AskTarget::Edit(Box::new(edited))),
+    ]
+}
+
+/// What cards say stands in the box whatever the size of the ask that moves
+/// or edits them.
+#[test]
+fn a_cards_words_are_in_the_box_at_any_size() {
+    let (app, plain) = (app(), Theme::plain());
+    for times in [1, 60] {
+        let words = "zzq ".repeat(times);
+        let mut asks = cards_saying(&words).to_vec();
+        asks.extend(
+            long_permissions(&words)
+                .into_iter()
+                .filter(|(kind, _)| ["move", "edit"].contains(kind))
+                .filter_map(|(kind, asked)| match asked.ask {
+                    Ask::Permission(p) => Some((kind, p.target)),
+                    _ => None,
+                }),
+        );
+        assert_eq!(asks.len(), 4);
+        for (kind, target) in asks {
+            let asked = board_ask(target);
+            for (width, room) in (12..140).flat_map(|w| [(w, Room::Tight), (w, Room::Roomy)]) {
+                for most in [8, 20, 200] {
+                    for row in super::super::card(&app, &asked, &plain, width, room, most) {
+                        let said = row.line.to_string();
+                        assert!(
+                            !said.contains("zz") || said.trim_start().starts_with('│'),
+                            "{kind}, {width}x{most}, {room:?}: {said:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// No line of a card's description starts a row as Forge's names do, though
+/// it says the same words.
+#[test]
+fn a_cards_description_never_says_what_a_move_starts() {
+    let asked = board_ask(AskTarget::Move(Box::new(forge_proto::MoveAsk {
+        description: "Export it.\nstarts   nothing\n\npriority low\nfor      you".into(),
+        ..moving(Some(vec![starting(4, "Export CSV")]))
+    })));
+    let theme = Theme::plain();
+    for (width, room) in (24..110).flat_map(|w| [(w, Room::Tight), (w, Room::Roomy)]) {
+        let rows = super::super::card(&app(), &asked, &theme, width, room, usize::MAX);
+        let said: Vec<String> = rows.iter().map(|row| row.line.to_string()).collect();
+        for name in ["starts", "priority", "for"] {
+            // The first word on the box's edge of text.
+            let on_edge = said.iter().filter_map(|row| row.strip_prefix(theme.edge));
+            let named = on_edge.filter(|row| row.split(' ').next() == Some(name));
+            assert_eq!(named.count(), 1, "{name}, {width}: {said:#?}");
+        }
+    }
 }
 
 /// What you approve shows exactly as it is: the chat draws a bot's marks in

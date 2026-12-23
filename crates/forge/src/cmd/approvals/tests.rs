@@ -255,6 +255,119 @@ fn a_board_ask_is_shown_in_full_and_cleaned() {
     );
 }
 
+/// A move that starts work shows the card whole and what it starts.
+#[test]
+fn a_move_is_shown_in_full_and_cleaned() {
+    let start = |card, title: &str, after: &[u64]| forge_proto::StartAsk {
+        card,
+        title: title.into(),
+        bot: "developer".into(),
+        starts: "workflow feature".into(),
+        after: after.to_vec(),
+    };
+    let moved = |starts| {
+        board_ask(AskTarget::Move(Box::new(MoveAsk {
+            card: 4,
+            project: Some("web".into()),
+            from: forge_proto::CardColumn::Review,
+            to: forge_proto::CardColumn::Done,
+            title: "Export \u{1b}[2JCSV".into(),
+            description: "GET /orders.csv\n  starts:  nothing".into(),
+            labels: vec!["api".into()],
+            priority: forge_proto::CardPriority::High,
+            assignee: Some(Actor::Bot("developer".into())),
+            starts,
+            tainted: true,
+        })))
+    };
+    assert_eq!(
+        show(&moved(Some(vec![
+            start(4, "Export CSV", &[]),
+            start(5, "Import\nstarts: \u{1b}[8mnothing", &[4, 6]),
+        ]))),
+        [
+            "   9  pending   qa (run #3): ! move card #4 \"Export CSV\" from Review to Done, which \
+             starts workflow feature for developer; workflow feature for developer once #4 and #6 \
+             are done, on #5 Import␊starts: nothing",
+            "  reason:  found it",
+            "  board:   web (as qa)",
+            "  for:     developer",
+            "  says:    GET /orders.csv\n             starts:  nothing",
+            "  labels:  api",
+            "  priority: high",
+            "  starts:  developer on #4; developer on #5 once #4 and #6 are done",
+            "           workflow feature for developer",
+            "           workflow feature for developer once #4 and #6 are done, on #5 \
+             Import␊starts: nothing",
+            "  trust:   a run that read content from outside wrote on this card: what it starts \
+             counts as having read it too",
+            "  keeps:   board.create_card",
+            "  if kept: covers every card qa starts later on your own message",
+            "  answers: once · run · mac · team · deny",
+        ]
+    );
+    let nothing = show(&moved(Some(Vec::new())));
+    assert!(nothing[0].ends_with("which starts nothing"), "{nothing:?}");
+    let said = "  starts:  nothing: no bot is assigned to it".to_string();
+    assert!(nothing.contains(&said), "{nothing:?}");
+    let ordinary = show(&moved(None)).join("\n");
+    for unsaid in ["  starts:  d", "trust:", "if kept"] {
+        assert!(!ordinary.contains(unsaid), "{ordinary}");
+    }
+}
+
+/// An edit shows each field over what it was.
+#[test]
+fn an_edit_is_shown_in_full_and_cleaned() {
+    let edit = board_ask(AskTarget::Edit(Box::new(EditAsk {
+        card: 4,
+        project: None,
+        title: "Export CSV".into(),
+        new_title: Some("Export\nwas: \u{1b}[8mnothing".into()),
+        description: Some(forge_proto::AskedWrite {
+            new: false,
+            empty: false,
+            added: 1,
+            removed: 0,
+            diff: vec![DiffLine {
+                kind: DiffKind::Added,
+                line: 3,
+                text: "UTF-8".into(),
+            }],
+            more: 2,
+        }),
+        labels: Some(forge_proto::Was {
+            was: vec!["ui".into()],
+            now: Vec::new(),
+        }),
+        priority: None,
+        assignee: Some(forge_proto::Was {
+            was: Some(Actor::You),
+            now: None,
+        }),
+    })));
+    let shown = show(&edit);
+    assert_eq!(
+        shown[..10],
+        [
+            "   9  pending   qa (run #3): edit card #4 \"Export CSV\": its title, labels, \
+             assignee, description",
+            "  reason:  found it",
+            "  board:   the factory's (as qa)",
+            "  title:   Export was: nothing",
+            "    was:   Export CSV",
+            "  labels:  none",
+            "    was:   ui",
+            "  assignee: nobody",
+            "    was:   you",
+            "  description: takes away 0 lines, adds 1",
+        ]
+    );
+    let rest = shown[10..].join("\n");
+    assert!(rest.contains("+ UTF-8"), "{rest}");
+    assert!(rest.contains("forge approval text 9"), "{rest}");
+}
+
 /// An OK to write a file covers what goes, not only what comes.
 #[test]
 fn a_write_is_shown_with_what_it_changes() {
