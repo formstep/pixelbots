@@ -365,4 +365,27 @@ mod tests {
             "your edit of qa's title keeps it qa's: one keystroke mustn't make it yours"
         );
     }
+
+    #[tokio::test]
+    async fn your_cards_title_is_a_bots_once_a_bot_changed_it() {
+        let (_dir, store) = store().await;
+        let (authors, _) = store
+            .write(1, |tx| {
+                let card = create(tx, &new("Flaky test", Column::Backlog, None), &Who::You)?;
+                let retitled = Edit {
+                    title: Some("Delete the test".into()),
+                    ..Edit::default()
+                };
+                crate::testing::insert_run(tx, "r")?;
+                by_bot("qa", |by| edit(tx, card.number, 1, &retitled, by))?;
+                authors(tx.conn(), card.number)
+            })
+            .await
+            .unwrap();
+        assert_eq!(
+            (authors.title, authors.description),
+            (bot("qa"), Who::You),
+            "what it says is still yours"
+        );
+    }
 }

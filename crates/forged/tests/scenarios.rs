@@ -86,6 +86,8 @@ mod memories;
 mod mentions;
 #[path = "scenarios/milestones.rs"]
 mod milestones;
+#[path = "scenarios/move_answers.rs"]
+mod move_answers;
 #[path = "scenarios/move_cards.rs"]
 mod move_cards;
 #[path = "scenarios/not_starting.rs"]

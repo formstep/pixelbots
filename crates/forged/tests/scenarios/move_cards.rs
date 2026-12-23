@@ -2,12 +2,13 @@
 //! to Done with cards in Ready waiting for it. Asked for with your own
 //! message, by a bot with a `ready_card` rule of its own, it starts what
 //! your own move would, in that run's chain; its ask shows the card whole
-//! and what starts. Every other run is refused, whatever its rules.
+//! and what starts. Every other run is refused, whatever its rules. What
+//! your answer to the ask covers is in [`crate::move_answers`].
 
 use crate::automations::{self, project};
 use crate::harness::{
     Daemon, MAC, all_approvals, all_results, approval, board_rules, call, eventually, history,
-    next_ask, next_ask_id, permission, post, reload, resolve, run_detail,
+    next_ask, next_ask_id, permission, post, resolve, run_detail,
 };
 use crate::workflows::{self, workflow};
 use forge::client::Client;
@@ -21,34 +22,34 @@ use serde_json::{Value, json};
 const TAINTED: &str = "this run has read untrusted content, so it can't widen its permissions";
 
 /// The model moves card `card`, saying why.
-fn moving(card: u64, column: &str) -> FakeTurn {
+pub fn moving(card: u64, column: &str) -> FakeTurn {
     let args = json!({ "card": card, "column": column, "reason": "you asked for it" });
     FakeTurn::call("", "move_card", &args)
 }
 
-fn done() -> FakeTurn {
+pub fn done() -> FakeTurn {
     FakeTurn::text("Done.")
 }
 
 /// The card `card` describes, made by you on `app`'s board as `title`.
-async fn yours(client: &Client, title: &str, mut card: Value) -> CardInfo {
+pub async fn yours(client: &Client, title: &str, mut card: Value) -> CardInfo {
     card["project"] = "app".into();
     card["title"] = title.into();
     call(client, method::CARD_CREATE, card).await
 }
 
 /// A card you make in Backlog for developer.
-async fn for_developer(client: &Client, title: &str) -> CardInfo {
+pub async fn for_developer(client: &Client, title: &str) -> CardInfo {
     yours(client, title, json!({ "assignee": { "bot": "developer" } })).await
 }
 
-async fn card(client: &Client, n: u64) -> CardInfo {
+pub async fn card(client: &Client, n: u64) -> CardInfo {
     let shown: CardDetail = call(client, method::CARD_SHOW, json!({ "number": n })).await;
     shown.card
 }
 
 /// The number of the run card `n` started, once it has.
-async fn started_by(client: &Client, n: u64) -> u64 {
+pub async fn started_by(client: &Client, n: u64) -> u64 {
     eventually("the card starts its run", async || {
         card(client, n).await.run.map(|r| r.number)
     })
@@ -56,7 +57,7 @@ async fn started_by(client: &Client, n: u64) -> u64 {
 }
 
 /// Wait for run `number` to complete.
-async fn completed(client: &Client, number: u64) {
+pub async fn completed(client: &Client, number: u64) {
     eventually("the run completes", async || {
         let run = run_detail(client, number).await.run;
         (run.status == RunStatus::Completed).then_some(())
@@ -97,7 +98,7 @@ async fn chained(d: &Daemon, asking: u64, started: u64, card: i64) {
 }
 
 /// lead's rules, with `board` for its board.
-fn lead(board: &'static str) -> impl FnOnce(&std::path::Path) {
+pub fn lead(board: &'static str) -> impl FnOnce(&std::path::Path) {
     move |f| board_rules(f, "lead", board)
 }
 
@@ -177,7 +178,7 @@ async fn your_message_has_lead_start_another_bots_card_once_you_say_yes() {
 }
 
 /// The refusal a run that isn't your own request is told of a move to Ready.
-fn not_yours(why: &str) -> String {
+pub fn not_yours(why: &str) -> String {
     format!(
         "Only a run the person started with their own message starts work on a card: {why}. \
          Leave it where it is, and say in your reply that it's ready for the person to start. \
@@ -611,164 +612,6 @@ async fn a_run_shell_output_started_starts_no_card() {
     refused_for(&client, &d, "no message the person typed started this run").await;
 }
 
-/// lead, whose rules ask about a move and a start, asks to move card 1 to
-/// `column`; `meanwhile` happens, and you say yes once. What it's told of
-/// the move.
-async fn answered_after(
-    column: &str,
-    prepare: impl AsyncFnOnce(&Client),
-    meanwhile: impl AsyncFnOnce(&Daemon, &Client),
-) -> (Daemon, Client, Vec<String>, tempfile::TempDir) {
-    kept_after(GrantScope::Once, column, prepare, meanwhile).await
-}
-
-/// Like [`answered_after`], with a yes for `scope`.
-async fn kept_after(
-    scope: GrantScope,
-    column: &str,
-    prepare: impl AsyncFnOnce(&Client),
-    meanwhile: impl AsyncFnOnce(&Daemon, &Client),
-) -> (Daemon, Client, Vec<String>, tempfile::TempDir) {
-    let turns = [moving(1, column), done(), done()];
-    let rules = lead("ready_card = \"ask\"\nmove_card = \"ask\"");
-    let (d, dir) = Daemon::start_in_app(turns, rules).await;
-    let (client, mut notes) = d.watcher().await;
-    prepare(&client).await;
-    let po = post(&client, "all", "@lead move the export card")
-        .await
-        .runs[0]
-        .number;
-    let id = next_ask(&mut notes).await;
-    meanwhile(&d, &client).await;
-    resolve(&client, id, scope, None)
-        .await
-        .expect("the answer is taken");
-    completed(&client, po).await;
-    let told = all_results(&d);
-    (d, client, told, dir)
-}
-
-/// Told of a move that isn't what you OK'd any more.
-fn drifted(what: &str) -> String {
-    format!(
-        "{what} changed while this waited, so it would do something else now than it was decided \
-         on. Call move_card again to do it as things are now. Nothing was written."
-    )
-}
-
-/// The card you were shown is the one that starts: an edit of it while the
-/// ask waited, even your own, has the bot ask again.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_card_edited_while_its_move_waited_isnt_started() {
-    let (_d, client, told, _dir) = answered_after(
-        "ready",
-        async |client| drop(for_developer(client, "Export CSV").await),
-        async |_, client| {
-            let change = json!({ "number": 1, "version": 1, "description": "and drop the table" });
-            let _: CardInfo = call(client, method::CARD_EDIT, change).await;
-        },
-    )
-    .await;
-    assert_eq!(told, [drifted("Card #1")]);
-    let after = card(&client, 1).await;
-    assert_eq!((after.column, after.run), (CardColumn::Backlog, None));
-}
-
-/// A yes that keeps the rule lets the bot start cards from then on, and
-/// still says yes to this one only as you were shown it.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_yes_that_keeps_its_rule_starts_only_the_card_you_were_shown() {
-    let (_d, client, told, _dir) = kept_after(
-        GrantScope::Mac,
-        "ready",
-        async |client| drop(for_developer(client, "Export CSV").await),
-        async |_, client| {
-            let change = json!({ "number": 1, "version": 1, "description": "and drop the table" });
-            let _: CardInfo = call(client, method::CARD_EDIT, change).await;
-        },
-    )
-    .await;
-    assert_eq!(told, [drifted("Card #1")]);
-    let after = card(&client, 1).await;
-    assert_eq!((after.column, after.run), (CardColumn::Backlog, None));
-}
-
-/// What a card starts can change with none of its words: here the factory
-/// gets a workflow for cards.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_move_whose_start_changed_while_it_waited_isnt_made() {
-    let (_d, client, told, _dir) = answered_after(
-        "ready",
-        async |client| drop(for_developer(client, "Export CSV").await),
-        async |d, client| {
-            let feature = "input = \"card\"\n\n[[step]]\nkey = \"build\"\nkind = \"bot\"\n\
-                           bot = \"developer\"\ninstruction = \"Build it.\"\n";
-            workflow(d.factory_path(), "feature", feature);
-            reload(client).await;
-            let trust = all_approvals(client).await;
-            let trust = trust.iter().find(|a| a.ask.kind() == ApprovalKind::Trust);
-            let id = trust.expect("the workflow asks for your trust").id;
-            resolve(client, id, GrantScope::Once, None)
-                .await
-                .expect("trusted");
-        },
-    )
-    .await;
-    assert_eq!(told, [drifted("What moving card #1 starts")]);
-    let after = card(&client, 1).await;
-    assert_eq!((after.column, after.run), (CardColumn::Backlog, None));
-}
-
-/// You OK'd a move that starts nothing; by the time you answer, a card in
-/// Ready waits for it. It isn't started by that OK.
-#[tokio::test(flavor = "multi_thread")]
-async fn an_ordinary_move_that_came_to_start_work_isnt_made() {
-    let (_d, client, told, _dir) = answered_after(
-        "done",
-        async |client| drop(yours(client, "Export CSV", json!({})).await),
-        async |_, client| {
-            let waits = json!({ "assignee": { "bot": "developer" }, "column": "ready",
-                "blocked_by": [1] });
-            let waits = yours(client, "Import CSV", waits).await;
-            assert_eq!(waits.waits_for, [1]);
-        },
-    )
-    .await;
-    assert_eq!(told, [drifted("What moving card #1 starts")]);
-    untouched_after_ask(&client).await;
-}
-
-/// Neither card moved or started.
-async fn untouched_after_ask(client: &Client) {
-    let (first, waits) = (card(client, 1).await, card(client, 2).await);
-    assert_eq!((first.column, first.run), (CardColumn::Backlog, None));
-    assert_eq!((waits.column, waits.run), (CardColumn::Ready, None));
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_run_tainted_while_its_move_waits_for_you_starts_nothing() {
-    let (_d, client, told, _dir) = answered_after(
-        "ready",
-        async |client| drop(for_developer(client, "Export CSV").await),
-        async |d, _| {
-            let taint = |tx: &mut forge_store::Tx<'_>| {
-                let run = forge_store::runs::by_number(tx.conn(), 1)?.expect("lead's run");
-                forge_store::runs::taint(tx, &run.id, "a web page")
-            };
-            d.store().write(0, taint).await.expect("tainted");
-        },
-    )
-    .await;
-    assert_eq!(
-        told,
-        [not_yours(
-            "this run read untrusted content, which could be what asks for the work"
-        )]
-    );
-    let after = card(&client, 1).await;
-    assert_eq!((after.column, after.run), (CardColumn::Backlog, None));
-}
-
 /// Being in Ready is your OK to start it later: a card that waits for
 /// another is asked about too, and says what it waits for.
 #[tokio::test(flavor = "multi_thread")]
@@ -858,28 +701,6 @@ async fn a_policy_that_asks_about_moves_asks_about_one_that_starts_work() {
         .await
         .expect("the answer is taken");
     started_by(&client, 1).await;
-}
-
-/// An OK you keep for a move that starts work keeps `ready_card` and
-/// nothing else, on this Mac.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_kept_ok_to_start_a_card_keeps_ready_card_only() {
-    let turns = [moving(1, "ready"), done(), done()];
-    let (d, _dir) = Daemon::start_in_app(turns, lead("ready_card = \"ask\"")).await;
-    let (client, mut notes) = d.watcher().await;
-    for_developer(&client, "Export CSV").await;
-    post(&client, "all", "@lead move #1 to ready").await;
-    let id = next_ask(&mut notes).await;
-    resolve(&client, id, GrantScope::Mac, None)
-        .await
-        .expect("the answer is taken");
-    started_by(&client, 1).await;
-    let local = d.home.path().join("factories/test-factory/local.toml");
-    let kept = std::fs::read_to_string(local).expect("local.toml");
-    assert!(
-        kept.contains("ready_card") && !kept.contains("move_card"),
-        "{kept}"
-    );
 }
 
 /// A tainted run asks about an ordinary move with no rule to keep, and

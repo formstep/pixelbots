@@ -271,9 +271,9 @@ fn a_move_is_shown_in_full_and_cleaned() {
             project: Some("web".into()),
             from: forge_proto::CardColumn::Review,
             to: forge_proto::CardColumn::Done,
-            title: "Export \u{1b}[2JCSV".into(),
+            title: "Export\n\u{1b}[2JCSV".into(),
             description: "GET /orders.csv\n  starts:  nothing".into(),
-            labels: vec!["api".into()],
+            labels: vec!["a\u{1b}[8mpi".into()],
             priority: forge_proto::CardPriority::High,
             assignee: Some(Actor::Bot("developer".into())),
             starts,
@@ -286,7 +286,7 @@ fn a_move_is_shown_in_full_and_cleaned() {
             start(5, "Import\nstarts: \u{1b}[8mnothing", &[4, 6]),
         ]))),
         [
-            "   9  pending   qa (run #3): ! move card #4 \"Export CSV\" from Review to Done, which \
+            "   9  pending   qa (run #3): ! move card #4 \"Export␊CSV\" from Review to Done, which \
              starts workflow feature for developer; workflow feature for developer once #4 and #6 \
              are done, on #5 Import␊starts: nothing",
             "  reason:  found it",
@@ -322,7 +322,7 @@ fn an_edit_is_shown_in_full_and_cleaned() {
     let edit = board_ask(AskTarget::Edit(Box::new(EditAsk {
         card: 4,
         project: None,
-        title: "Export CSV".into(),
+        title: "Export\n\u{1b}[2JCSV".into(),
         new_title: Some("Export\nwas: \u{1b}[8mnothing".into()),
         description: Some(forge_proto::AskedWrite {
             new: false,
@@ -337,7 +337,7 @@ fn an_edit_is_shown_in_full_and_cleaned() {
             more: 2,
         }),
         labels: Some(forge_proto::Was {
-            was: vec!["ui".into()],
+            was: vec!["u\u{1b}[8mi".into()],
             now: Vec::new(),
         }),
         priority: None,
@@ -350,7 +350,7 @@ fn an_edit_is_shown_in_full_and_cleaned() {
     assert_eq!(
         shown[..10],
         [
-            "   9  pending   qa (run #3): edit card #4 \"Export CSV\": its title, labels, \
+            "   9  pending   qa (run #3): edit card #4 \"Export␊CSV\": its title, labels, \
              assignee, description",
             "  reason:  found it",
             "  board:   the factory's (as qa)",

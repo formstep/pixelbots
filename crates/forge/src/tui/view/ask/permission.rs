@@ -73,8 +73,8 @@ fn headline(bot: &str, target: &AskTarget) -> (String, Vec<(&'static str, String
 }
 
 /// [`headline`] of a move. One that starts work says so first; where the
-/// card goes and whom it starts are among the facts, which are never left
-/// out of an ask that's cut.
+/// card goes and whom it starts are among the facts, the last to go but for
+/// the answers when an ask is cut.
 fn move_headline(bot: &str, m: &MoveAsk) -> (String, Vec<(&'static str, String)>) {
     let starts = m.starts.as_ref().is_some_and(|starts| !starts.is_empty());
     let title = format!(

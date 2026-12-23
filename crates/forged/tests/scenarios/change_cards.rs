@@ -638,13 +638,16 @@ async fn a_tainted_runs_edit_taints_the_runs_that_read_the_card() {
     );
 }
 
-/// A bot that changes how a card is filed says nothing a bot reads, so it
-/// taints nothing.
+/// A bot that changes how a card is filed, or who it's for, says nothing a
+/// bot reads, so it taints nothing.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_tainted_runs_move_and_labels_taint_no_card() {
+async fn a_tainted_runs_move_labels_and_assignee_taint_no_card() {
     let turns = [
         moving(1, "in_progress"),
-        editing(1, json!({ "labels": ["api"], "priority": "high" })),
+        editing(
+            1,
+            json!({ "labels": ["api"], "priority": "high", "assignee": "you" }),
+        ),
         done(),
     ];
     let (d, _dir) = Daemon::start_in_app(turns, |f| board_rules(f, "lead", OPEN)).await;
@@ -656,6 +659,7 @@ async fn a_tainted_runs_move_and_labels_taint_no_card() {
     let stored = d.store().read(|c| forge_store::cards::get(c, 1)).await;
     let stored = stored.expect("read").expect("card 1");
     assert_eq!((stored.labels.len(), stored.tainted), (1, false));
+    assert_eq!(stored.assignee, Some(forge_core::board::Who::You));
 }
 
 /// An automation that has `bot` move a card to `to` when one comes into

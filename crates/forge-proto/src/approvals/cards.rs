@@ -157,8 +157,11 @@ mod tests {
             "description": null, "labels": { "was": [], "now": ["api"] }, "priority": null,
             "assignee": { "was": { "bot": "qa" }, "now": null } });
         on_the_wire(&AskTarget::Edit(Box::new(edited)), &wire);
-        let mut more = wire;
+        let mut more = wire.clone();
         more["due"] = "2027-01-01".into();
         refused::<AskTarget>(more);
+        let mut field_more = wire;
+        field_more["labels"]["next"] = json!(["ui"]);
+        refused::<AskTarget>(field_more);
     }
 }
