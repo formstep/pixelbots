@@ -85,9 +85,9 @@ cleanup, since 2026-12-23, when he asked for it; never touch it unless he asks.
 Now (2026-12-23): Onur asked to have the bots watched, with a word to him about every ten minutes, and
 what's found fixed without asking first. #85 and #82 (what came of `⏎` in Settings stands on its own
 line) are built, checked and Done; the bots run on Opus 5.6. Next is #88, the same fault on Runs'
-automations tab, designer first. In Backlog: #20 is Onur's; #83 has bots search with `search_files`,
-not `grep`; #89 is about cards a card's text names. Ask 256 (designer's #78, an easier-to-read chat)
-was only marked seen: which of its six screens become cards is Onur's to say.
+automations tab, designer first. In Backlog: #20 is Onur's; #89 is about cards a card's text names.
+Ask 256 (designer's #78, an easier-to-read chat) was only marked seen: which of its six screens
+become cards is Onur's to say.
 
 The TUI's look is the operator's, not the bots': Onur asked for it on 2026-12-21, after OpenCode, and
 it's on `draft/m6` from bb0d4ec on. `scripts/tui_pages.sh` draws every screen from the tests'
