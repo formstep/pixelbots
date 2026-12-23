@@ -12,11 +12,11 @@ use forge_proto::ProjectInfo;
 /// Which project is the default, as it's changed here.
 #[derive(Debug, Clone, Default)]
 pub struct DefaultProject {
-    /// Whether forged was asked and hasn't answered.
-    asked: bool,
-    /// What forged last said: until your next `⏎` on a project, or until
-    /// Settings opens again.
-    pub said: Option<Said>,
+    /// The project forged was asked for, until it answers.
+    asked: Option<String>,
+    /// The project whose row shows what forged last said, and that: until
+    /// your next `⏎` on a project, or until Settings opens again.
+    pub said: Option<(String, Said)>,
 }
 
 impl App {
@@ -29,11 +29,11 @@ impl App {
     /// `⏎` on project `id`: ask forged to make it the default.
     pub(super) fn ask_for_default(&mut self, id: &str) -> Vec<Effect> {
         let default = &mut self.settings.default_project;
-        if default.asked {
+        if default.asked.is_some() {
             return Vec::new();
         }
         *default = DefaultProject {
-            asked: true,
+            asked: Some(id.to_string()),
             said: None,
         };
         vec![Effect::Request(Request::MakeDefault(id.to_string()))]
@@ -44,24 +44,37 @@ impl App {
         &mut self,
         answer: Result<ProjectInfo, String>,
     ) -> Vec<Effect> {
-        let now = answer.as_ref().ok().map(|p| p.id.clone());
-        let said = match answer {
-            Ok(now) => Said::Did(format!("{} is the default on this Mac now.", now.id)),
-            Err(why) => Said::Failed(why),
-        };
-        let (Said::Did(note) | Said::Failed(note)) = &said;
-        self.note(note);
-        self.settings.default_project = DefaultProject {
-            asked: false,
-            said: Some(said),
-        };
-        let (Some(now), Some(Ok(mut listed))) = (now, self.settings.projects.clone()) else {
-            return Vec::new();
-        };
-        for p in &mut listed {
-            p.default = p.id == now;
+        self.keep_line_shown(|app| {
+            let asked = app.settings.default_project.asked.take();
+            let said = match answer {
+                Ok(now) => Some(app.default_changed(now.id)),
+                Err(why) => {
+                    app.note(&why);
+                    asked.map(|id| (id, Said::Failed(why)))
+                }
+            };
+            app.settings.default_project.said = said;
+        });
+        Vec::new()
+    }
+
+    /// `now` is the default: the list says so, and the keys go where that
+    /// takes them. What to say, and the project whose row says it: the one
+    /// the keys are on, or `now` if they're on none.
+    fn default_changed(&mut self, now: String) -> (String, Said) {
+        let note = format!("{now} is the default on this Mac now.");
+        self.note(&note);
+        if let Some(Ok(mut listed)) = self.settings.projects.clone() {
+            for p in &mut listed {
+                p.default = p.id == now;
+            }
+            self.projects_listed(Ok(listed));
         }
-        self.projects_listed(Ok(listed))
+        let on = match self.settings_line() {
+            Line::Project(on) => on,
+            _ => now,
+        };
+        (on, Said::Did(note))
     }
 
     /// The projects as they are now. If the one the keys are on became the
@@ -77,12 +90,14 @@ impl App {
             all.find(|p| p.default).map(|p| Line::Project(p.id.clone()))
         };
         let was = default(&self.settings.projects);
-        self.settings.projects = Some(listed);
-        if let Some(was) = was
-            && default(&self.settings.projects) == Some(on)
-        {
-            self.settings.selected = was;
-        }
+        self.keep_line_shown(|app| {
+            app.settings.projects = Some(listed);
+            if let Some(was) = was
+                && default(&app.settings.projects) == Some(on)
+            {
+                app.settings.selected = was;
+            }
+        });
         Vec::new()
     }
 }
@@ -137,7 +152,7 @@ mod tests {
         assert_eq!(app.settings_line(), project("shop"), "the one it was");
         let done = "docs is the default on this Mac now.";
         let said = &app.settings.default_project.said;
-        assert_eq!(*said, Some(Said::Did(done.into())));
+        assert_eq!(*said, Some(("shop".into(), Said::Did(done.into()))));
         let noted = &app.logs["all"].entries.last().expect("a note").text;
         assert_eq!(noted, done, "in the chat too");
 
@@ -171,7 +186,7 @@ mod tests {
     fn a_refusal_is_said_and_enter_tries_again() {
         let mut app = asking();
         app.update(Msg::DefaultProject(Err("no project `docs`".into())));
-        let failed = Said::Failed("no project `docs`".into());
+        let failed = ("docs".into(), Said::Failed("no project `docs`".into()));
         assert_eq!(app.settings.default_project.said, Some(failed.clone()));
         assert_eq!(app.settings_line(), project("docs"));
         assert_eq!(default_of(&app), ["shop"]);

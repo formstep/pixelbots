@@ -191,6 +191,9 @@ panel, and its text is on the card's text edge. What Forge says about the box st
   its spark before its name. Where `1`–`9` pick, the digit is bold after the mark. A digit picks and
   never sends.
 - **Status:** a glyph and a word, the same pair everywhere.
+- **What came of `⏎` in Settings** stands on the line it's about, last in the value column: muted, or
+  `×` and why in coral. It wraps there, is never cut, and stays until the next `⏎` in that part or
+  until Settings opens again. The help under the list gives way to it.
 - **Spark:** made from the bot's id; spins while it works, still otherwise.
 
 ## Do's and Don'ts

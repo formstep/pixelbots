@@ -203,6 +203,12 @@ pub fn settings_picked_shown(app: &App) -> bool {
     settings::picked_shown(app, body(app))
 }
 
+/// Whether every row of the Settings screen's selected line is on screen
+/// now, what came of `⏎` on it included.
+pub fn settings_picked_whole(app: &App) -> bool {
+    settings::picked_whole(app, body(app))
+}
+
 /// The screen's body in the terminal as it is now.
 fn body(app: &App) -> Rect {
     let all = Rect::new(0, 0, app.panes.width, app.panes.height);

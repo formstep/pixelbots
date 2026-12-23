@@ -3,7 +3,8 @@
 //! the rows the sketch leaves to words: a width at its end, a width you
 //! set, a long secret's name, a server that needs nothing and failed, the
 //! parts while they load or can't be listed, and no project linked; and
-//! the default project as it's changed (card #74).
+//! the default project as it's changed (card #74), and what came of `⏎` on
+//! the last line of a long list (card #82, designer's sketch for #87).
 
 use super::*;
 use crate::tui::secrets::SecretsMsg;
@@ -12,6 +13,9 @@ use crate::tui::settings::Setting;
 use crate::tui::settings::lines::Line;
 use crate::tui::settings::lines::tests::{on_factory, select};
 use crate::tui::settings::tests::on_settings;
+use crate::tui::view::settings::tests::results::{
+    OLDER, UNREACHED, answer, ask, automation_line, fifteen_of_each, project_line,
+};
 
 /// The factory the sketch shows: as `on_factory`, its secret not set here.
 fn sketched() -> App {
@@ -140,8 +144,150 @@ const SMALL: &str = "   colors                      on
    Given back, a drag selects text. /mouse switches it
    too.";
 
+/// A failure on a short list.
+const REFUSED: &str = "   shop                        default
+ › docs                        × this forged can't change the default project
+                               yet; restart it with `forge daemon restart`";
+
+const REFUSED_WIDE: &str = "   shop                        default
+ › docs                        × this forged can't change the default project yet; restart it with
+                               `forge daemon restart`";
+
+const PROJECT_HELP: &str = "
+   ⏎ makes it the default on this Mac: the board shows its cards, and new
+   work that names no project goes to it.
+   Runs already started and cards already made keep their project.";
+const PROJECT_HELP_60: &str = "
+   ⏎ makes it the default on this Mac: the board shows
+   its cards, and new work that names no project goes to
+   it.
+   Runs already started and cards already made keep their
+   project.";
+const AUTOMATION_HELP: &str = "
+   On a commit to main, it starts reviewer.
+   The Runs screen's automations tab shows what it did.";
+
+/// The rows of the lines `of` a list not picked, each with `value`.
+fn others(name: &str, of: std::ops::RangeInclusive<usize>, value: &str) -> String {
+    let row = |n| format!("   {:<28}{value}", format!("{name}-{n}"));
+    let rows: Vec<String> = of.map(|n| row(n).trim_end().to_string()).collect();
+    rows.join("\n")
+}
+
 mod the_settings_screens_as_drawn {
     use super::*;
+
+    /// The sketch's frames of a project, each a whole body: the last of 15
+    /// picked, and `⏎` failed or worked.
+    #[test]
+    fn what_came_of_enter_on_the_last_of_15_projects() {
+        let default = "   project-1                   default";
+        let failed = " › project-15                  × this forged can't change the default project
+                               yet; restart it with `forge daemon restart`";
+        let failed_60 = " › project-15                  × this forged can't change
+                               the default project yet;
+                               restart it with `forge
+                               daemon restart`";
+        let worked = "\n › project-1                   project-15 is the default on this Mac now.";
+        let worked_60 = " › project-1                   project-15 is the default
+                               on this Mac now.";
+        let new_default = "   project-15                  default";
+        let list = |of| others("project", of, "");
+        for (came, size, body) in [
+            (
+                Err(OLDER),
+                (80, 24),
+                [default, &list(2..=14), failed, PROJECT_HELP].join("\n"),
+            ),
+            (
+                Ok(()),
+                (80, 24),
+                [worked, &list(2..=14), new_default, PROJECT_HELP].join("\n"),
+            ),
+            (
+                Err(OLDER),
+                (60, 20),
+                [&list(9..=14), failed_60, PROJECT_HELP_60].join("\n"),
+            ),
+            (
+                Ok(()),
+                (60, 20),
+                [worked_60, &list(2..=14), new_default].join("\n"),
+            ),
+        ] {
+            came_on(&project_line(15), came, size, &body);
+        }
+        let mut app = fifteen_of_each();
+        ask(&mut app, &project_line(15));
+        answer(&mut app, &project_line(15), Err(OLDER));
+        print("the last of 15 projects, failed", &mut app, (130, 50));
+    }
+
+    /// The sketch's frames of an automation, as those of a project.
+    #[test]
+    fn what_came_of_enter_on_the_last_of_15_automations() {
+        let worked = " › automation-15               off
+                               automation-15 is off on this Mac";
+        let worked_60 = " › automation-15               off
+                               automation-15 is off on
+                               this Mac";
+        let failed = " › automation-15               on
+                               × forge: can't reach forged: No such file or
+                               directory (os error 2)";
+        let failed_60 = " › automation-15               on
+                               × forge: can't reach
+                               forged: No such file or
+                               directory (os error 2)";
+        let list = |of| others("automation", of, "on");
+        for (came, size, body) in [
+            (
+                Ok(()),
+                (80, 24),
+                ["", &list(1..=14), worked, AUTOMATION_HELP].join("\n"),
+            ),
+            (
+                Err(UNREACHED),
+                (80, 24),
+                [&list(1..=14), failed, AUTOMATION_HELP].join("\n"),
+            ),
+            (
+                Ok(()),
+                (60, 20),
+                [&list(5..=14), worked_60, AUTOMATION_HELP].join("\n"),
+            ),
+            (
+                Err(UNREACHED),
+                (60, 20),
+                [&list(6..=14), failed_60, AUTOMATION_HELP].join("\n"),
+            ),
+        ] {
+            came_on(&automation_line(15), came, size, &body);
+        }
+    }
+
+    /// `came` of `⏎` on `line`, drawn: the body's rows are `body`.
+    fn came_on(line: &Line, came: Result<(), &str>, size: (u16, u16), body: &str) {
+        let mut app = fifteen_of_each();
+        app.update(Msg::Resized {
+            width: size.0,
+            height: size.1,
+        });
+        ask(&mut app, line);
+        answer(&mut app, line, came);
+        if let (Line::Automation(name), Ok(())) = (line, came) {
+            // As the list forged's event has loaded again says.
+            let mut list = app.automations.list.clone().expect("listed");
+            for a in list.automations.iter_mut().filter(|a| a.name == *name) {
+                a.switch = forge_proto::AutomationSwitch::Off;
+            }
+            let listed = crate::tui::automations::AutomationsMsg::Listed(list);
+            app.update(Msg::Automations(listed));
+        }
+        let what = if came.is_ok() { "worked" } else { "failed" };
+        for drawn in print(&format!("⏎ on {line:?} {what}"), &mut app, size) {
+            assert_eq!(drawn[2..drawn.len() - 2].join("\n"), body, "{line:?}");
+        }
+    }
 
     #[test]
     fn the_top_shows_this_macs_rows_and_the_first_one_switches_on() {
@@ -209,8 +355,6 @@ mod the_settings_screens_as_drawn {
             path: "/code/docs".into(),
             default: true,
         };
-        let older = "this forged can't change the default project yet; restart it with \
-                     `forge daemon restart`";
         for size in [(80, 24), (130, 50)] {
             let mut app = picked();
             for drawn in print("a project picked", &mut app, size) {
@@ -235,20 +379,17 @@ mod the_settings_screens_as_drawn {
             press(&mut app, KeyCode::Enter);
             app.update(Msg::DefaultProject(Ok(docs.clone())));
             for drawn in print("the default just changed", &mut app, size) {
-                let rows = "   docs is the default on this Mac now.
- › shop
+                let rows = " › shop                        docs is the default on this Mac now.
    docs                        default";
                 assert_holds(&drawn, rows, "changed");
             }
 
             let mut app = picked();
             press(&mut app, KeyCode::Enter);
-            app.update(Msg::DefaultProject(Err(older.into())));
+            app.update(Msg::DefaultProject(Err(OLDER.into())));
             for drawn in print("the default not changed", &mut app, size) {
-                let words = drawn.join(" ");
-                let words: Vec<&str> = words.split_whitespace().collect();
-                let said = format!("moves it. × {older} shop default › docs");
-                assert!(words.join(" ").contains(&said), "{}", drawn.join("\n"));
+                let sketch = if size.0 == 80 { REFUSED } else { REFUSED_WIDE };
+                assert_holds(&drawn, sketch, "not changed");
             }
 
             let mut app = sketched();

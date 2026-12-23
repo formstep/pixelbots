@@ -332,10 +332,10 @@ impl App {
             }
             (KeyCode::Char('d'), Line::Mac(Setting::Sidebar)) => self.panes.wanted = None,
             (KeyCode::Enter | KeyCode::Char(' '), Line::Project(id)) => {
-                return self.ask_for_default(id);
+                return self.keep_line_shown(|app| app.ask_for_default(id));
             }
             (KeyCode::Enter | KeyCode::Char(' '), Line::Automation(name)) => {
-                return self.automations.switch(name);
+                return self.keep_line_shown(|app| app.automations.switch(name));
             }
             (KeyCode::Enter | KeyCode::Char('s'), Line::Secret(_) | Line::Server(_)) => {
                 return self.set_secret(&line);
@@ -344,6 +344,20 @@ impl App {
             _ => {}
         }
         Vec::new()
+    }
+
+    /// Do `change`, which may add rows to the page, take some off or move
+    /// the keys. Where a click or reading on placed the page it stays,
+    /// unless the line the keys are on was on screen before and isn't
+    /// whole there now, what came of `⏎` on it included: the page then
+    /// shows that line's view again.
+    pub(super) fn keep_line_shown<R>(&mut self, change: impl FnOnce(&mut Self) -> R) -> R {
+        let shown = self.settings.read.is_some() && view::settings_picked_shown(self);
+        let done = change(self);
+        if shown && !view::settings_picked_whole(self) {
+            self.settings.read = None;
+        }
+        done
     }
 
     /// `↓` (`down`) or `↑`: the next line or the one before, or on through

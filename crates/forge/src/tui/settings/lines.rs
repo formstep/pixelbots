@@ -124,11 +124,12 @@ impl App {
     }
 
     /// What the Settings screen shows, asked for again. A value half
-    /// typed is dropped: you left it. What was said of the default project
-    /// goes too.
+    /// typed is dropped: you left it. What came of `⏎` on a project or an
+    /// automation goes too.
     pub(in crate::tui) fn load_settings(&mut self) -> Vec<Effect> {
         self.secrets.entering = None;
         self.settings.default_project.said = None;
+        self.automations.switched = None;
         vec![
             Effect::Request(Request::LoadProjects),
             Self::load_automations(),
