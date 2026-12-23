@@ -27,8 +27,9 @@ automations and workflows are files in a Git repository called a *factory*.
 
 **Branches.** `main` is Forge as Onur accepted it on 2026-12-22 (his yes to `candidate/0.1`): M0 to
 M4, M5 up to the pull request, M6, and what forge-dev's bots built since 2026-12-19; and, since
-2026-12-23, the cleanup. He had it pushed to GitHub on the 22nd, without the cleanup; the other branches are only on his Mac. Pushing is his to ask for each
-time, and every merge into `main` stays his.
+2026-12-23, the cleanup. He had it pushed to GitHub on the 22nd, without the cleanup; the other
+branches are only on his Mac. Pushing is his to ask for each time, and every merge into `main` stays
+his.
 
 - `draft/m6`: **work goes on here**, in the worktree `.claude/worktrees/m4` (named before the branch
   moved). It started again from `main` on 2026-12-22, bots' search and edit tools included, and
@@ -74,8 +75,8 @@ Forge is ready for production and to let a Fable agent decide. The judge set the
 for Onur's daily use": built from source, forged as the login item, bots in the real Claude Code,
 and the user guide's "Where it stands" saying what that is and isn't for. It said ready once Onur
 had tried the installed Forge on his Mac; the first entry under "Needs you" in PROGRESS.md says
-what he tried and what nobody has seen yet. His installed Forge runs 3abee87, from `draft/m6`;
-never touch it.
+what he tried and what nobody has seen yet. His installed Forge runs a403bf8a, `main` with the
+cleanup, since 2026-12-23, when he asked for it; never touch it unless he asks.
 
 Now: no bot works, and the next cards wait for a word to Onur. The bots run on Opus 5.6. Ask 313
 (#74's spec words) waits for Onur. In Backlog: #19 and #20 are Onur's; #82 is a result above a long
@@ -91,8 +92,9 @@ all of it; its last two changes to the board's boxes are in.
 A new build for the dogfood: merge `draft/m6` into `dogfood-run` and build there, never from
 `draft/m6`, which lacks its model line. Then, with `env.sh` sourced (without it `forge` would talk
 to Onur's own Forge) and no run active, `operator-scripts/swap.sh <dogfood> <clone>/target/release
-<name>` copies `home/`, puts both files in `bin/` and restarts `forged`. Next to do: `dogfood-run`
-is built with the accepted code, and waits for that.
+<name>` copies `home/`, puts both files in `bin/` and restarts `forged`. It runs `dogfood-run` at
+90fb11a1, the cleanup included, since 2026-12-23. It's no login item: after the Mac restarts, start
+it as the first trap below says.
 
 Traps:
 
