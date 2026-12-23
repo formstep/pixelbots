@@ -259,7 +259,7 @@ fn looks(looking: Looking<'_>) -> String {
 /// How much the footer's state says.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Words {
-    /// `● Forge is on · 1 bot working · ◆ 2 waiting on you`
+    /// `× Forge stopped · waiting for it…`
     Full,
     /// `● Forge is on · 1 bot working`
     Short,
@@ -270,7 +270,8 @@ enum Words {
 }
 
 /// Forge's background service (`forged`) in plain words: whether it's
-/// running, how many bots are at work, and what waits on you.
+/// running and how many bots are at work. What waits on you is the
+/// header's to say.
 fn service(app: &App, t: &Theme, words: Words) -> Vec<Span<'static>> {
     let one = |text: &str, style| vec![Span::styled(text.to_string(), style)];
     let by = |full: &str, short: &str, least: &str, style| {
@@ -301,14 +302,6 @@ fn service(app: &App, t: &Theme, words: Words) -> Vec<Span<'static>> {
                 n => format!("{n} bots working"),
             };
             spans.push(Span::styled(format!(" · {work}"), t.muted));
-            // The header counts them too; here only where there's room.
-            if words == Words::Full && app.waiting() > 0 {
-                spans.push(Span::styled(" · ", t.muted));
-                spans.push(Span::styled(
-                    format!("◆ {} waiting on you", app.waiting()),
-                    t.accent,
-                ));
-            }
             spans
         }
         Connection::Connecting => by(
@@ -568,20 +561,31 @@ mod tests {
     fn a_lost_daemon_is_shown_in_the_footer() {
         let mut app = app();
         app.update(Msg::Disconnected);
-        let text = screen(&app, 80, 24);
+        for (width, says) in [
+            (164, "× Forge stopped · waiting for it…"),
+            (80, "× Forge stopped · waiting for it…"),
+            (60, "× off"),
+        ] {
+            let text = screen(&app, width, 24);
+            let footer = text.lines().last().unwrap();
+            assert!(footer.ends_with(says), "{footer}");
+            let keys = "   ⏎ send   esc screens, channels";
+            assert!(footer.starts_with(keys), "{footer}");
+        }
+    }
+
+    /// What waits on you is counted once above the page, where it's clicked.
+    #[test]
+    fn the_footer_leaves_what_waits_to_the_header() {
+        use crate::tui::keys::asks::tests::{ask, show};
+        let mut app = app();
+        show(&mut app, vec![ask(7, "all", "cargo test", &["cargo test"])]);
+        app.show(Screen::Runs, Focus::Within);
+        let text = screen(&app, 164, 40);
+        assert!(text.lines().next().unwrap().contains("◆ 1 waiting"));
         let footer = text.lines().last().unwrap();
         assert!(
-            footer.ends_with("× Forge is off · waiting for it…"),
-            "{footer}"
-        );
-        assert!(
-            footer.starts_with("   ⏎ send   esc screens, channels"),
-            "{footer}"
-        );
-        let wide = screen(&app, 164, 40);
-        let footer = wide.lines().last().unwrap();
-        assert!(
-            footer.ends_with("× Forge stopped · waiting for it…"),
+            footer.ends_with("● Forge is on · no bot working"),
             "{footer}"
         );
     }

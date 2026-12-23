@@ -14,12 +14,12 @@ use crate::tui::settings::Setting;
 use crate::tui::settings::lines::Line;
 use crate::tui::waiting::Item;
 use forge::asks::{Act, Answer};
-use forge_proto::{Ask, AutomationSwitch, GrantScope};
+use forge_proto::{Ask, AutomationSwitch, GrantScope, RunStatus};
 use std::borrow::Cow;
 
 /// The first hints a narrow footer leaves out, so how to move and what the
-/// service does stay: the keys the composer's placeholder names too, and
-/// those that only save you some typing.
+/// service does stay: the keys the empty composer names, and those that
+/// only save you some typing.
 const FIRST_TO_GO: [&str; 5] = ["@", "/", "!", "alt+⏎", "↑"];
 
 /// What `tab` does in a form. `↑/↓` get there too, so a narrow footer
@@ -215,13 +215,11 @@ fn typing(app: &App, mode: ComposerMode) -> Vec<Hint> {
                 Some(_) => "open the card",
                 None => "send",
             };
-            let mut keys = fixed(&[
-                ("⏎", enter),
-                ("esc", "screens, channels"),
-                ("@", "ask a bot"),
-                ("/", "commands"),
-                ("!", "shell"),
-            ]);
+            let mut keys = fixed(&[("⏎", enter), ("esc", "screens, channels")]);
+            // Empty, the composer says itself what you could write.
+            if mode != ComposerMode::Empty {
+                keys.extend(fixed(&[("@", "ask a bot")]));
+            }
             // Only while there is a run here for it to stop.
             if app.run_to_stop().is_some() {
                 keys.extend(fixed(&[("^c", "stop run")]));
@@ -510,13 +508,14 @@ fn runs(app: &App) -> Vec<Hint> {
             if crate::tui::view::steps_scroll(app) {
                 keys.push(("pgup/pgdn", "steps"));
             }
-            keys.extend([
-                ("r", "resume"),
-                ("d", "discard"),
-                ("^c", "stop"),
-                ("tab", "automations"),
-                ("esc", "screens"),
-            ]);
+            match app.runs.get(app.run_cursor).map(|run| run.status) {
+                Some(RunStatus::Interrupted) => {
+                    keys.extend([("r", "resume"), ("d", "discard")]);
+                }
+                Some(status) if status.is_active() => keys.push(("^c", "stop")),
+                _ => {}
+            }
+            keys.extend([("tab", "automations"), ("esc", "screens")]);
             return fixed(&keys);
         }
     })
@@ -631,6 +630,38 @@ mod tests {
         );
         app.update(Msg::Runs(vec![run(1, "all", RunStatus::Completed)]));
         assert!(!hint_line(&app).contains("^c"), "it ended");
+    }
+
+    /// Empty, the composer names `@`, `/` and `!` itself, and what you've
+    /// written can only take an `@` more.
+    #[test]
+    fn the_footer_doesnt_repeat_what_the_composer_says() {
+        use crate::tui::keys::tests::type_text;
+        let mut app = with_bots();
+        assert_eq!(hint_line(&app), "⏎ send · esc screens, channels");
+        type_text(&mut app, "look at this");
+        let keys = "⏎ send · esc screens, channels · @ ask a bot · alt+⏎ new line";
+        assert_eq!(hint_line(&app), keys);
+    }
+
+    #[test]
+    fn a_run_offers_only_the_keys_its_state_takes() {
+        use crate::tui::app::{Focus, Screen};
+        let mut app = with_bots();
+        app.show(Screen::Runs, Focus::Within);
+        let interrupted = "r resume · d discard · ";
+        for (status, keys) in [
+            (RunStatus::Interrupted, interrupted),
+            (RunStatus::Running, "^c stop · "),
+            (RunStatus::Waiting, "^c stop · "),
+            (RunStatus::Completed, ""),
+            (RunStatus::Failed, ""),
+        ] {
+            app.update(Msg::Runs(vec![run(1, "all", status)]));
+            let all =
+                format!("↑/↓ run · {keys}tab automations · esc screens · / commands · ! shell");
+            assert_eq!(hint_line(&app), all, "{status:?}");
+        }
     }
 
     #[test]

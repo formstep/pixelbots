@@ -515,13 +515,12 @@ pub(crate) mod tests {
             "{text}"
         );
         assert!(
-            rows[23].starts_with("   ⏎ send   esc screens, channels   @ ask a bot   ^c stop run  "),
+            rows[23].starts_with("   ⏎ send   esc screens, channels   ^c stop run  "),
             "a narrow footer has its keys, then the state: {}",
             rows[23]
         );
         let wide = screen(&app, 180, 40);
-        let all = "   ⏎ send   esc screens, channels   @ ask a bot   / commands   ! shell   \
-                   ^c stop run   ↑ your last message";
+        let all = "   ⏎ send   esc screens, channels   ^c stop run   ↑ your last message  ";
         let wide_footer = wide.lines().last().unwrap();
         assert!(wide_footer.starts_with(all), "{wide}");
         assert!(rows[23].ends_with("● Forge is on"), "{}", rows[23]);

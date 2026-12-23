@@ -149,7 +149,8 @@ column, so nothing a bot wrote starts a row where a name does.
 
 - **Header:** `forge`, the screens, **◆ N waiting**, the factory and project.
 - **Footer:** one row, the keys that work now, how to move first, then how Forge is doing: `● Forge is
-  on · 1 bot working`. Where they don't all fit, the hints you can do without go first (`o its message`,
+  on · 1 bot working`. It names no key that what's selected doesn't take, nor what the page says
+  already: an empty composer names `@`, `/` and `!`, and the header counts what waits. Where they don't all fit, the hints you can do without go first (`o its message`,
   or `tab pick` once an answer is picked), then the state gets shorter, then an ask's answers go, all
   at once, as its card has each by its key, then the other keys, from the end.
 - **Message:** the bot's spark and name, the time, then its words on the text edge, then what it did.
