@@ -196,6 +196,14 @@ fn steps_scroll_under_a_line_naming_each_failed_and_unknown_step() {
         "what went wrong under the cut: {first}"
     );
 
+    // A click on what's cut brings a page of it, as the wheel there does.
+    crate::tui::mouse::tests::click_on(&mut app, "later steps");
+    let on = app.steps_from.expect("not at the newest yet");
+    assert!(on > 0);
+    screen(&app, 80, 24);
+    crate::tui::mouse::tests::click_on(&mut app, "earlier steps");
+    assert_eq!(app.steps_from, Some(0));
+
     // Scrolled back, new steps don't move it.
     d.steps.push(step(
         41,

@@ -188,6 +188,12 @@ mod tests {
 
         app.open("all");
         assert!(screen(&app, 120, 24).contains("# all"));
+        // So does going to one with the keys.
+        turn(&mut app, (5, 10), 90);
+        press(&mut app, KeyCode::Esc);
+        press(&mut app, KeyCode::Down);
+        assert_eq!(app.current, "@bot-1");
+        assert!(screen(&app, 120, 24).contains("bot-1 "));
     }
 
     /// The files' list moves on, the file beside it is read on.
@@ -244,6 +250,41 @@ mod tests {
         assert_eq!((app.run_cursor, app.focus), (0, Focus::Within));
     }
 
+    /// In an open card its text moves, and a click on the row that counts
+    /// the lines below does too, to its end.
+    #[test]
+    fn in_an_open_card_it_reads_on_and_so_does_a_click_on_whats_below() {
+        let mut app = on_board();
+        press(&mut app, KeyCode::Enter);
+        let open = app.board.open.expect("the card");
+        let board = app.board.info.as_mut().expect("the board");
+        let card = board.cards.iter_mut().find(|c| c.number == open);
+        card.expect("it").description = "a line\n\n".repeat(60);
+        let mut app = sized(app, 80, 24);
+        turn(&mut app, (20, 12), 1);
+        assert_eq!(app.board.scroll, 3);
+        crate::tui::mouse::tests::click_on(&mut app, "more lines · ↓");
+        let down = app.board.scroll;
+        assert!(down > 9, "about a page: {down}");
+        assert_eq!(app.board.open, Some(open), "the card stays open");
+    }
+
+    /// Older messages load as the wheel comes to the oldest one here, and
+    /// with a click on the row that says there are some.
+    #[test]
+    fn a_click_on_what_is_said_of_older_messages_loads_them() {
+        let mut app = opened(201, (120, 40));
+        app.place = view::first_place(&app);
+        let shown = screen(&app, 120, 40);
+        assert!(shown.contains("⋯ older messages · pgup"), "{shown}");
+        let effects = crate::tui::mouse::tests::click_on(&mut app, "⋯ older messages");
+        assert_eq!(effects.len(), 1, "{effects:?}");
+        assert!(
+            screen(&app, 120, 40).contains("⋯ loading older messages…"),
+            "it's on its way"
+        );
+    }
+
     /// Over another column the wheel first takes the keys there, then moves
     /// down its cards.
     #[test]
@@ -292,6 +333,16 @@ mod tests {
             assert_eq!(list.items[list.selected].insert, name[1..]);
             assert_eq!(app.composer.text(), "/");
         }
+
+        // One on a count of those out of view picks further that way.
+        let mut app = sized(app, 80, 24);
+        let picked = |app: &App| app.completion().expect("the commands").selected;
+        let last = picked(&app);
+        crate::tui::mouse::tests::click_on(&mut app, "more lines");
+        let up = picked(&app);
+        assert!(up < last, "{up}");
+        crate::tui::mouse::tests::click_on(&mut app, "more lines · ↓ or type");
+        assert!(picked(&app) > up);
     }
 
     /// An ask reached with the wheel waits as one reached with a key does
