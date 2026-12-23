@@ -27,16 +27,16 @@ automations and workflows are files in a Git repository called a *factory*.
 
 **Branches.** `main` is Forge as Onur accepted it on 2026-12-22 (their yes to `candidate/0.1`): M0
 to M4, M5 up to the pull request, M6, and what forge-dev's bots built since 2026-12-19; and, since
-2026-12-23, the cleanup. Onur had it pushed to GitHub on the 22nd, without the cleanup; the other
-branches are only on Onur's Mac. Pushing, and every merge into `main`, stays Onur's to ask for each
-time.
+2026-12-23, the cleanup. GitHub has it as of 53645172, pushed on 2026-12-23 when Onur asked; the
+other branches are only on Onur's Mac. Pushing, and every merge into `main`, stays Onur's to ask for
+each time.
 
 - `draft/m6`: **work goes on here**, in the worktree `.claude/worktrees/m4` (named before the branch
   moved). It started again from `main` on 2026-12-22, bots' search and edit tools included, and held
   the review and cleanup of the whole codebase, which went into `main` on 2026-12-23 by Onur's yes
-  and isn't pushed ("Needs you" in PROGRESS.md has its open questions). What watching the bots found
-  went in the same day by another (725a6083), two changes to the code that limits bots with it
-  (1bf6c851, d200058e). `draft/m7` will conflict with it.
+  ("Needs you" in PROGRESS.md has its open questions). What watching the bots found went in the same
+  day by another (725a6083, then 53645172 with cards #88 and #91), two changes to the code that
+  limits bots with it (1bf6c851, d200058e). `draft/m7` will conflict with it.
 - `feat/forge-folder`: this factory's folder is `forge/`, no longer `forge-dev/` (ADR 36; its id
   stays). In `main` since 2026-12-23, and the dogfood follows it.
 - `cleanup/*`: the branches that work was done on, all in `main`; their worktrees are gone.

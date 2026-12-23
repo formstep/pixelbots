@@ -808,7 +808,7 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   read it", for you only and never for a bot? (Proposed: yes, for memories and cards; a note and a
   message are read once and gone.)
 - **The whole codebase reviewed and cleaned up** (your request of 2026-12-22; in `main` since
-  2026-12-23, by your yes, not on GitHub yet). What's below still waits for you. Fable agents and
+  2026-12-23, by your yes, and on GitHub since that day). What's below still waits for you. Fable agents and
   then Opus ones read it area by area, others that wrote none of it reviewed the result, and `git log
   8d53e2b..a403bf8a` says what was fixed and why.
   Each commit that touches the code that limits bots ends its subject in `[limits]`
