@@ -181,10 +181,10 @@ fn spawn_detached() -> anyhow::Result<()> {
 }
 
 /// What's said when [`forged_binary`] finds none.
-const NO_FORGED: &str = "can't find the forged binary next to forge or on PATH";
+pub const NO_FORGED: &str = "can't find the forged binary next to forge or on PATH";
 
 /// forged next to this forge binary, else the one on PATH.
-fn forged_binary() -> Option<PathBuf> {
+pub fn forged_binary() -> Option<PathBuf> {
     let beside = std::env::current_exe().ok()?.with_file_name("forged");
     if beside.exists() {
         return Some(beside);

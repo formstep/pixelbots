@@ -127,3 +127,31 @@ Each run gets its own headless Chrome with an empty profile, closed when the run
 Google Chrome first; `forge doctor` says whether Forge finds it. A page from outside your Mac
 marks the run: from then on it reaches only your Mac, and every ask it raises is answered once
 or denied.
+
+### Sites that need a sign-in
+
+Some sites show an empty browser nothing. Forge Reader, a Chrome extension of Forge's own, reads
+their pages for bots in a Chrome profile you set up for that. It opens a page, reads its words and
+closes it; it can't click, type or send. It reads only the sites you list in it.
+
+```sh
+forge reader install
+```
+
+This writes the extension and says how to load it. Make a new Chrome profile for it, and sign in
+there only to what bots may read: they see what that profile sees. Then click the extension's icon
+and add each site; Chrome asks you to allow it. Keep a window of that profile open.
+
+```sh
+forge reader status
+forge reader read https://example.com/
+```
+
+Bots use `forge browser read <address> …`, up to ten `https` addresses at once. It asks you each
+time, unless a rule in the bot's `commands` allows it:
+`{ rule = "forge browser read …", mode = "always" }`.
+
+A page read this way marks the run too, so its next `read` asks you. Forge opens one page at a
+time and waits eight seconds between two of a site. When a site turns it away, it leaves that site
+alone for half an hour. Whether a site allows programs to read it is for you to check: the account
+in that profile is the one at risk.

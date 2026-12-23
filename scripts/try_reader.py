@@ -1,0 +1,250 @@
+#!/usr/bin/env python3
+"""Try Forge Reader, the Chrome extension, in a throwaway Chrome and a throwaway Forge.
+
+    cargo build --bins && python3 scripts/try_reader.py [--shots <folder>] [--idle <seconds>]
+    python3 scripts/try_reader.py --page <saved.html>    # what a bot gets of a page you saved
+
+Starts a forged with a temporary home, lets `forge reader install` set the extension up for a
+headless Google Chrome with a temporary profile, serves a few pages on this Mac over HTTPS, and
+reads them with `forge reader read`. Checks what comes back, and that Chrome is left as it was: no
+tab, no file. Nothing goes to the network: every name leads to this Mac.
+
+Chrome shows a question before an extension may read a site, which nobody can answer here. So the
+copy that's loaded has its one site in its manifest; the rest is what you'd install. --shots
+writes pictures of the settings page. --idle waits before the last read, as Chrome stops an
+extension that does nothing.
+"""
+
+import argparse
+import base64
+import contextlib
+import http.server
+import json
+import os
+import pathlib
+import shutil
+import ssl
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+BIN = pathlib.Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")) / "debug"
+CHROME = os.environ.get("CHROME", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+SITE, OTHER = "reader.test", "other.test"
+
+ARTICLE = """<!doctype html><title>Which form tool?</title>
+<nav><a href="/">Home</a> <a href="#top">Top</a></nav>
+<h1>Which form tool?</h1><p>Asked by <a href="/user/ada">ada</a>
+<time datetime="2026-12-23T08:00:00Z">2 hours ago</time></p>
+<p>I need  one that <b>reminds</b> people.</p><ul><li>cheap</li><li>simple</li></ul>
+<table><tr><td>one</td><td>two</td></tr></table>
+<p style="display:none">hidden words</p><p style="visibility:hidden">unseen words</p>
+<input value="typed words"><textarea>typed area</textarea><script>var scripted = 1</script>
+<x-card></x-card><p id="late"></p>
+<script>
+customElements.define('x-card', class extends HTMLElement {
+  connectedCallback() { this.attachShadow({ mode: 'closed' }).innerHTML = '<p>words in a component</p>' }
+})
+setTimeout(() => { document.getElementById('late').textContent = 'words that came late' }, 1500)
+</script>"""
+
+
+class Pages(http.server.BaseHTTPRequestHandler):
+    asked = []
+
+    def note(self):
+        """Keep what the sites were asked; Chrome's own calls to Google end here too."""
+        host = self.headers.get("Host", "").split(":")[0]
+        if host.endswith((SITE, OTHER)):
+            self.asked.append((self.command, host, self.path))
+        return host
+
+    def do_GET(self):
+        host = self.note()
+        status, headers, body = 200, {"Content-Type": "text/html; charset=utf-8"}, ARTICLE
+        if self.path == "/out":
+            status, headers = 302, {"Location": f"https://{OTHER}/secret"}
+        elif self.path == "/file":
+            headers = {"Content-Type": "application/zip", "Content-Disposition": "attachment; filename=a.zip"}
+        elif self.path == "/much":
+            status, body = 429, "<title>Slow down</title>Too many requests"
+        elif self.path == "/saved":
+            body = self.saved.read_text()
+        elif host.endswith(OTHER):
+            body = "<title>Other</title>words of another site"
+        self.send_response(status)
+        for name, value in headers.items():
+            self.send_header(name, value)
+        self.end_headers()
+        self.wfile.write(body.encode())
+
+    do_POST = do_PUT = do_DELETE = note
+
+    def log_message(self, *_):
+        pass
+
+
+def serve(work):
+    """The pages, over HTTPS with a certificate made for now; their port."""
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", f"/CN={SITE}",
+                    "-keyout", work / "key.pem", "-out", work / "cert.pem"], check=True, capture_output=True)
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(work / "cert.pem", work / "key.pem")
+    server.socket = context.wrap_socket(server.socket, server_side=True)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server.server_address[1]
+
+
+class Chrome:
+    """A headless Chrome with a profile of its own, driven over a pipe."""
+
+    def __init__(self, profile, port):
+        to_read, self.to = os.pipe()
+        self.read, from_write = os.pipe()
+        command = [CHROME, "--headless=new", f"--user-data-dir={profile}", "--remote-debugging-pipe",
+                   "--enable-unsafe-extension-debugging", "--no-first-run", "--no-default-browser-check",
+                   "--use-mock-keychain", "--disable-background-networking", "--ignore-certificate-errors",
+                   f"--host-resolver-rules=MAP * 127.0.0.1:{port}", "about:blank"]
+        shell = f'exec "$@" 3<&{to_read} 4>&{from_write}'
+        self.process = subprocess.Popen(["/bin/bash", "-c", shell, "sh", *command], pass_fds=(to_read, from_write),
+                                        stderr=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+        os.close(to_read)
+        os.close(from_write)
+        self.calls, self.rest = 0, b""
+
+    def call(self, method, session=None, **params):
+        self.calls += 1
+        message = {"id": self.calls, "method": method, "params": params}
+        if session:
+            message["sessionId"] = session
+        os.write(self.to, json.dumps(message).encode() + b"\0")
+        while True:
+            while b"\0" not in self.rest:
+                self.rest += os.read(self.read, 1 << 20)
+            one, self.rest = self.rest.split(b"\0", 1)
+            reply = json.loads(one)
+            if reply.get("id") == self.calls:
+                if "error" in reply:
+                    raise RuntimeError(f"{method}: {reply['error']}")
+                return reply["result"]
+
+    def tabs(self):
+        return [t["url"] for t in self.call("Target.getTargets")["targetInfos"] if t["type"] == "page"]
+
+    def picture(self, url, file, dark):
+        target = self.call("Target.createTarget", url=url)["targetId"]
+        session = self.call("Target.attachToTarget", targetId=target, flatten=True)["sessionId"]
+        scheme = [{"name": "prefers-color-scheme", "value": "dark" if dark else "light"}]
+        self.call("Emulation.setEmulatedMedia", session, features=scheme)
+        self.call("Emulation.setDeviceMetricsOverride", session, width=900, height=640, deviceScaleFactor=1, mobile=False)
+        time.sleep(2)
+        shot = self.call("Page.captureScreenshot", session, format="png")["data"]
+        pathlib.Path(file).write_bytes(base64.b64decode(shot))
+        self.call("Target.closeTarget", targetId=target)
+
+
+def main():
+    options = argparse.ArgumentParser()
+    options.add_argument("--shots", type=pathlib.Path)
+    options.add_argument("--idle", type=int, default=0)
+    options.add_argument("--page", type=pathlib.Path)
+    options = options.parse_args()
+    with contextlib.ExitStack() as after:
+        work = pathlib.Path(tempfile.mkdtemp()).resolve()
+        after.callback(shutil.rmtree, work, ignore_errors=True)
+        (work / "home").mkdir()
+        env = {**os.environ, "HOME": str(work / "home"), "FORGE_HOME": str(work / "forge"), "FORGE_NO_LAUNCHD": "1",
+               "FORGE_CLAUDE": str(BIN / "forge-fake-claude")}
+
+        def forge(*words):
+            done = subprocess.run([BIN / "forge", *words], env=env, capture_output=True, text=True, timeout=300)
+            return done.stdout + done.stderr
+
+        def read(*paths):
+            said = forge("reader", "read", "--json", *(p if "://" in p else f"https://{SITE}{p}" for p in paths))
+            return [json.loads(line) for line in said.splitlines() if line.startswith("{")]
+
+        def until_there():
+            end = time.time() + 60
+            while "is there" not in (said := forge("reader", "status")):
+                assert time.time() < end, said
+                time.sleep(0.5)
+            return said
+
+        after.callback(forge, "daemon", "stop")
+        print(forge("reader", "install", "--chrome-data", str(work / "chrome")).splitlines()[0])
+        loaded = work / "extension"
+        shutil.copytree(work / "forge/reader/extension", loaded)
+        manifest = json.loads((loaded / "manifest.json").read_text())
+        manifest["host_permissions"] = [f"https://*.{SITE}/*"]
+        (loaded / "manifest.json").write_text(json.dumps(manifest))
+
+        forge("status")
+        chrome = Chrome(work / "chrome", serve(work))
+        after.callback(chrome.process.wait)
+        after.callback(chrome.process.terminate)
+        (work / "downloads").mkdir()
+        chrome.call("Browser.setDownloadBehavior", behavior="allow", downloadPath=str(work / "downloads"))
+        extension = chrome.call("Extensions.loadUnpacked", path=str(loaded))["id"]
+        assert SITE in until_there()
+        print("✓ it connects, and says its site")
+
+        if options.page:
+            Pages.saved = options.page
+            print(forge("reader", "read", f"https://{SITE}/saved"))
+            return
+
+        [page] = read("/article")
+        text = page["text"]
+        assert page["title"] == "Which form tool?" and page["status"] == 200, page
+        for words in ["# Which form tool?", f"[ada](https://{SITE}/user/ada)", "2 hours ago (2026-12-23T08:00:00Z)",
+                      "I need one that reminds people.", "- cheap\n- simple", "one two", "words in a component",
+                      "words that came late"]:
+            assert words in text, f"{words!r} isn't in:\n{text}"
+        for words in ["hidden words", "unseen words", "typed", "scripted", "#top"]:
+            assert words not in text, f"{words!r} is in:\n{text}"
+        print("✓ a page gives its words, links and times, not what's hidden or typed")
+
+        [out, other, plain] = read("/out", f"https://{OTHER}/", f"http://{SITE}/")
+        assert "wasn't read" not in out["error"] and "Cannot access" in out["error"], out
+        assert "isn't a site Forge Reader may read" in other["error"], other
+        assert "https" in plain["error"], plain
+        assert ("GET", OTHER, "/") not in Pages.asked, "the other site was opened"
+        print("✓ another site isn't read, whether named or sent to")
+
+        [file] = read("/file")
+        assert "error" in file and not any((work / "downloads").iterdir()), file
+        print("✓ a file isn't kept")
+
+        assert chrome.tabs() == ["about:blank"], chrome.tabs()
+        assert {method for method, *_ in Pages.asked} == {"GET"}, Pages.asked
+        print("✓ its tabs are closed, and nothing was sent")
+
+        if options.shots:
+            options.shots.mkdir(parents=True, exist_ok=True)
+            for dark in (False, True):
+                name = f"settings-{'dark' if dark else 'light'}.png"
+                chrome.picture(f"chrome-extension://{extension}/settings.html", options.shots / name, dark)
+            print(f"✓ pictures in {options.shots}")
+
+        forge("daemon", "stop")
+        forge("status")
+        until_there()
+        print("✓ it's back after Forge was restarted")
+
+        if options.idle:
+            time.sleep(options.idle)
+            until_there()
+            print(f"✓ it's still there after {options.idle} s")
+
+        [much, after_it] = read("/much", "/article")
+        assert much["status"] == 429 and "leaves it alone for 30 more min" in after_it["error"], (much, after_it)
+        print("✓ a site that turns Chrome away is left alone")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

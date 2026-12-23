@@ -1811,6 +1811,16 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   that's shown. Proposed for §17.2's board item, at its end: "The title row names the linked
   projects' boards; `p` and `P` show the next and the one before. It opens on the default
   project's."
+- **Forge Reader** (§11, §14.2; say yes or reword): the Chrome extension you asked for on 2026-12-23,
+  by which bots read sites that need a sign-in, Reddit included (ADR 37). You keep its list of sites
+  in Chrome, and it only reads. §11 now says bots use "never your Chrome profile, cookies or
+  sign-ins". Proposed instead, at the end of that paragraph: "Some sites need a sign-in or an
+  everyday browser. `forge browser read <url> …` has up to ten pages read at once by Forge Reader,
+  Forge's own Chrome extension, in a Chrome profile you set up for bots. It opens a page, reads its
+  words and closes it: it can't click, type or send. You list the sites it may read, in Chrome, which
+  refuses it every other. Such a page is external content like any other, so a run reads once and
+  asks before it reads again. A run's own browser never has your profile, cookies or sign-ins." And
+  for §14.2's table: "reader | next, read, status".
 - **Unlinking a project** (§14.2, §14.4; say yes or reword): `forge project unlink <project>`, asked for
   by you on 2026-12-23, makes this Mac forget where a project is. Its folder, cards and runs stay.
   Refused, each saying why: a project that isn't linked, one whose run or workflow run hasn't ended,

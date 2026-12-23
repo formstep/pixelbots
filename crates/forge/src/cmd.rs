@@ -13,6 +13,7 @@ pub mod github;
 pub mod mcp;
 pub mod memory;
 pub mod projects;
+pub mod reader;
 pub mod runs;
 pub mod setups;
 pub mod templates;

@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "Forge Reader",
+  "version": "1.0.0",
+  "description": "Lets your Forge bots read the sites you list here. It opens a page, reads its words and closes it. It can't click, type or send.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA0Yl/VbgozkqOzwC695TqrU6N+EOUfgck7DOqdo5AMVR/VinQzNlX/0F2Z32p1Yzb99OByaNX90Ux8kZKhZHHwsAdHJLS5Iq/UF2o8FNYr4B50qwK6Ma9Qjcf9jT3hQa2phA9XGFJN0dcMZ36o8FN0JHo2nDx6JDm3SfhsmafTIKapn3w/B9Ny7QSfDwE7x93E4JRG2LqhbQXfyUEnV0OZDPn268O1PztW7HGo+zIMfcsP4r2tliryEXnIVaIOZ5kBtF17BecjfFkU6FHhn2ur9zJt6WC8yJ+3HJEbmQHmf0uOExy0z26J2ppSENWQNCriuG8Elia+h9WZoquSYkirwIDAQAB",
+  "minimum_chrome_version": "120",
+  "permissions": ["alarms", "downloads", "nativeMessaging", "scripting", "storage"],
+  "optional_host_permissions": ["https://*/*"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "options_page": "settings.html",
+  "action": { "default_title": "Forge Reader: the sites your bots may read" }
+}

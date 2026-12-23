@@ -33,7 +33,7 @@ crates/
   forge-llm/      the fake model a fake `claude` runs in tests (Forge calls no model API)
   forge-mcp/      MCP client (M3)
   forged/         the daemon
-  forge/          the client: TUI and CLI
+  forge/          the client: TUI and CLI; extension/ is Forge Reader, the Chrome extension
   forge-testkit/  test fixtures
 forge/            the factory whose bots develop Forge, `forge-dev` by its id (spec §22): bots,
                   skills, glossary, ADRs. The client is crates/forge/
@@ -41,7 +41,8 @@ docs/             spec.md, HANDOFF.md, PROGRESS.md, design/ (TUI mockups)
 scripts/          check.sh (every check, for what goes into main), drive_tui.py (drive the TUI in a
                   pseudo-terminal), tui_shots.sh (screenshots of the TUI to put beside
                   docs/design), tui_pages.sh (every screen drawn from the tests' fixtures, in
-                  seconds), git_options.py (the git option table in forge-core)
+                  seconds), git_options.py (the git option table in forge-core), try_reader.py
+                  (Forge Reader in a throwaway Chrome)
 ```
 
 ## Commands

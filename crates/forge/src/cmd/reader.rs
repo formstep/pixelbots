@@ -1,0 +1,284 @@
+//! `forge reader`: Forge's own Chrome extension, which reads pages for bots
+//! on the sites you let it (ADR 37). It's set up here, looked at, and tried
+//! with a page of your own choice.
+
+use crate::launch;
+use anyhow::Context as _;
+use clap::Subcommand;
+use forge::Client;
+use forge::text::clean;
+use forge_proto::{ReaderPage, ReaderReadParams, ReaderStatus, method, paths};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde_json::json;
+use std::os::unix::fs::PermissionsExt as _;
+use std::path::{Path, PathBuf};
+
+/// What Chrome calls `forged reader`: `background.js` asks for it.
+const HOST: &str = "local.forge.reader";
+/// The extension's id, which Chrome makes from the `key` in its manifest.
+const EXTENSION: &str = "phbnjmaacmjkadhchjnnlepkakonpafm";
+const FILES: &[(&str, &str)] = &[
+    (
+        "manifest.json",
+        include_str!("../../extension/manifest.json"),
+    ),
+    (
+        "background.js",
+        include_str!("../../extension/background.js"),
+    ),
+    ("page.js", include_str!("../../extension/page.js")),
+    ("sites.js", include_str!("../../extension/sites.js")),
+    (
+        "settings.html",
+        include_str!("../../extension/settings.html"),
+    ),
+    ("settings.js", include_str!("../../extension/settings.js")),
+];
+
+#[derive(Subcommand)]
+pub enum ReaderCommand {
+    /// Write the extension, and tell Chrome where Forge is. You load the
+    /// extension in Chrome yourself.
+    Install {
+        /// Where the Chrome to use keeps its profiles, if it isn't yours.
+        #[arg(long)]
+        chrome_data: Option<PathBuf>,
+    },
+    /// Whether the extension is there, and the sites it may read.
+    Status,
+    /// Read pages as a bot would, one after another.
+    Read {
+        /// `https` addresses on the sites it may read.
+        #[arg(required = true)]
+        addresses: Vec<String>,
+        /// One line of JSON for each page.
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+/// Write the extension's files and Chrome's note of what to start for it.
+/// Asks nothing of forged, so it does for a Forge that isn't on.
+pub fn install(chrome_data: Option<PathBuf>) -> anyhow::Result<()> {
+    let chrome = match chrome_data {
+        Some(folder) => std::path::absolute(folder)?,
+        // A development Forge would take your Chrome from the installed one.
+        None if std::env::var_os("FORGE_HOME").is_some() => anyhow::bail!(
+            "with FORGE_HOME set, say which Chrome this is for: `forge reader install \
+             --chrome-data <folder>`"
+        ),
+        None => chrome_folder()?,
+    };
+    let forged = launch::forged_binary().context(launch::NO_FORGED)?;
+    let folder = write(&paths::data_dir(), &chrome, &forged)?;
+    println!("✓ Forge Reader is in {}", folder.display());
+    println!(
+        "\nIn Chrome:\n\
+         1. Make a profile for your bots, and sign in there only to what they may read.\n\
+         2. In that profile, open chrome://extensions and turn on Developer mode.\n\
+         3. Choose Load unpacked, and pick the folder above.\n\
+         4. Click Forge Reader's icon and add the sites bots may read.\n\n\
+         Keep a window of that profile open; `forge reader status` says whether it's there."
+    );
+    Ok(())
+}
+
+/// Where your Chrome keeps its profiles.
+fn chrome_folder() -> anyhow::Result<PathBuf> {
+    let home = PathBuf::from(std::env::var_os("HOME").context("HOME isn't set")?);
+    Ok(home.join(if cfg!(target_os = "macos") {
+        "Library/Application Support/Google/Chrome"
+    } else {
+        ".config/google-chrome"
+    }))
+}
+
+/// Write the extension to `data`, with a script that starts this Forge's
+/// `forged reader`, and name that script to the Chrome whose profiles are
+/// in `chrome`. Gives the extension's folder.
+fn write(data: &Path, chrome: &Path, forged: &Path) -> anyhow::Result<PathBuf> {
+    let extension = data.join("reader/extension");
+    for (name, text) in FILES {
+        put(&extension.join(name), text)?;
+    }
+    // Chrome starts a program by its path alone, so what it's told goes in
+    // a script.
+    let script = data.join("reader/forged-reader");
+    put(
+        &script,
+        &format!(
+            "#!/bin/sh\n# Chrome starts this for Forge Reader (`forge reader install`).\n\
+             exec {} --data-dir {} reader\n",
+            quoted(forged)?,
+            quoted(data)?
+        ),
+    )?;
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700))?;
+    let note = json!({
+        "name": HOST,
+        "description": "Forge, for Forge Reader",
+        "path": script,
+        "type": "stdio",
+        "allowed_origins": [format!("chrome-extension://{EXTENSION}/")],
+    });
+    put(
+        &chrome.join(format!("NativeMessagingHosts/{HOST}.json")),
+        &serde_json::to_string_pretty(&note)?,
+    )?;
+    Ok(extension)
+}
+
+fn put(file: &Path, text: &str) -> anyhow::Result<()> {
+    let folder = file.parent().context("a file has a folder")?;
+    std::fs::create_dir_all(folder).with_context(|| format!("can't make {}", folder.display()))?;
+    std::fs::write(file, text).with_context(|| format!("can't write {}", file.display()))
+}
+
+/// `path` as one word of a shell's line.
+fn quoted(path: &Path) -> anyhow::Result<String> {
+    let path = path
+        .to_str()
+        .with_context(|| format!("{} isn't UTF-8", path.display()))?;
+    Ok(format!("'{}'", path.replace('\'', r"'\''")))
+}
+
+pub async fn status(client: &Client) -> anyhow::Result<()> {
+    let status: ReaderStatus = call(client, method::READER_STATUS, ()).await?;
+    println!("{}", status_line(&status));
+    for site in &status.sites {
+        println!("  {}", clean(site));
+    }
+    Ok(())
+}
+
+fn status_line(status: &ReaderStatus) -> &'static str {
+    match (status.connected, status.sites.is_empty()) {
+        (false, _) => {
+            "Forge Reader isn't there: open Chrome with the profile it's in, or set it up with \
+             `forge reader install`"
+        }
+        (true, true) => "✓ Forge Reader is there; add the sites bots may read in its settings",
+        (true, false) => "✓ Forge Reader is there, and may read:",
+    }
+}
+
+/// Read each page and print it; an error once all were tried, if any
+/// wasn't read.
+pub async fn read(client: &Client, addresses: Vec<String>, json: bool) -> anyhow::Result<()> {
+    let all = addresses.len();
+    let mut unread = 0;
+    for url in addresses {
+        let params = ReaderReadParams { url: url.clone() };
+        let read: anyhow::Result<ReaderPage> = call(client, method::READER_READ, params).await;
+        unread += usize::from(read.is_err());
+        match (read, json) {
+            (Ok(page), true) => println!("{}", serde_json::to_string(&page)?),
+            (Ok(page), false) => println!("{}\n", clean(&shown(&page))),
+            (Err(e), true) => println!("{}", json!({ "url": url, "error": format!("{e:#}") })),
+            (Err(e), false) => println!("{}\n", clean(&format!("{url} wasn't read: {e:#}"))),
+        }
+    }
+    anyhow::ensure!(unread == 0, "{unread} of {all} pages weren't read");
+    Ok(())
+}
+
+fn shown(page: &ReaderPage) -> String {
+    let status = page
+        .status
+        .filter(|status| *status != 200)
+        .map(|status| format!(" · status {status}"))
+        .unwrap_or_default();
+    format!("{}{status}\n{}\n\n{}", page.url, page.title, page.text)
+}
+
+/// Ask forged about the reader; one from before it says how to replace it.
+async fn call<T: DeserializeOwned>(
+    client: &Client,
+    method: &str,
+    params: impl Serialize,
+) -> anyhow::Result<T> {
+    match client.call(method, params).await {
+        Err(forge::ClientError::Rpc(e)) if e.code == forge_proto::code::METHOD_NOT_FOUND => {
+            anyhow::bail!("this forged has no reader yet; restart it with `forge daemon restart`")
+        }
+        reply => Ok(reply?),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Chrome makes an extension's id from its key: the first 16 bytes of
+    /// its SHA-256, each half a letter from `a` on. `EXTENSION` was made so.
+    /// Here: the manifest still has that key, and asks for no more than it
+    /// did when it was read last.
+    #[test]
+    fn the_extension_can_read_what_you_allow_and_little_else() {
+        let manifest: serde_json::Value = serde_json::from_str(FILES[0].1).unwrap();
+        assert!(
+            manifest["key"]
+                .as_str()
+                .unwrap()
+                .ends_with("WZoquSYkirwIDAQAB")
+        );
+        assert_eq!(
+            manifest["permissions"],
+            json!([
+                "alarms",
+                "downloads",
+                "nativeMessaging",
+                "scripting",
+                "storage"
+            ])
+        );
+        assert_eq!(
+            manifest["optional_host_permissions"],
+            json!(["https://*/*"])
+        );
+        for none in [
+            "host_permissions",
+            "content_scripts",
+            "externally_connectable",
+        ] {
+            assert_eq!(manifest[none], serde_json::Value::Null, "{none}");
+        }
+    }
+
+    #[test]
+    fn chrome_is_told_to_start_this_forge_for_the_extension_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let (data, chrome) = (dir.path().join("it's data"), dir.path().join("chrome"));
+        // A `forged` that says what it was started with.
+        let forged = dir.path().join("forged");
+        put(&forged, "#!/bin/sh\nprintf '%s\\n' \"$@\"\n").unwrap();
+        std::fs::set_permissions(&forged, std::fs::Permissions::from_mode(0o700)).unwrap();
+
+        let extension = write(&data, &chrome, &forged).unwrap();
+        for (name, text) in FILES {
+            assert_eq!(
+                std::fs::read_to_string(extension.join(name)).unwrap(),
+                *text
+            );
+        }
+        let note = chrome.join("NativeMessagingHosts/local.forge.reader.json");
+        let note: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(note).unwrap()).unwrap();
+        assert_eq!(note["name"], HOST);
+        assert_eq!(
+            note["allowed_origins"],
+            json!([format!("chrome-extension://{EXTENSION}/")])
+        );
+        // As Chrome starts it: by its path, with the extension's address.
+        let said = std::process::Command::new(note["path"].as_str().unwrap())
+            .arg("chrome-extension://x/")
+            .output()
+            .unwrap();
+        assert_eq!(
+            String::from_utf8(said.stdout).unwrap(),
+            format!("--data-dir\n{}\nreader\n", data.display())
+        );
+        assert!(FILES[1].1.contains(&format!("const HOST = '{HOST}'")));
+    }
+}

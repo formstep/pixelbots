@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Forge Reader</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --canvas: light-dark(#fbfbfa, #101114);
+        --panel: light-dark(#f0f0ed, #1b1d22);
+        --rule: light-dark(#dcdcd6, #24272d);
+        --text: light-dark(#1c1d20, #d9dbe0);
+        --muted: light-dark(#5f636b, #8e929b);
+        --accent: light-dark(#8a5a12, #d9a55b);
+        --good: light-dark(#2d6e42, #86c79a);
+        --bad: light-dark(#a8392b, #e39187);
+      }
+      body { margin: 0; background: var(--canvas); color: var(--text); font: 15px/1.6 system-ui, sans-serif; }
+      main { max-width: 36rem; margin: 0 auto; padding: 4rem 1.5rem; }
+      h1 { margin: 0; font-size: 1.5rem; line-height: 1.3; }
+      h2 { margin: 2.5rem 0 0; font-size: 1rem; }
+      p { margin: 0.5rem 0 0; }
+      .muted { color: var(--muted); }
+      #state { color: var(--good); }
+      #state.off, #problem { color: var(--bad); }
+      ul { list-style: none; margin: 1rem 0 0; padding: 0; border-top: 1px solid var(--rule); }
+      li { display: flex; align-items: center; justify-content: space-between; padding: 0.5rem 0; border-bottom: 1px solid var(--rule); }
+      form { display: flex; gap: 0.5rem; margin-top: 1rem; }
+      input { flex: 1; min-width: 0; padding: 0.5rem 0.75rem; border: 1px solid var(--rule); border-radius: 6px; background: var(--panel); color: inherit; font: inherit; }
+      button { padding: 0.5rem 0.9rem; border: 1px solid var(--rule); border-radius: 6px; background: var(--panel); color: inherit; font: inherit; cursor: pointer; }
+      button:hover { border-color: var(--accent); }
+      :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+      li button { padding: 0.2rem 0.6rem; font-size: 0.85rem; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Forge Reader</h1>
+      <p>Your Forge bots can read the sites you list here, and no others. It opens a page, reads its words and closes it. It can’t click, type or send.</p>
+      <p id="state" role="status">Looking for Forge…</p>
+
+      <h2 id="sites-title">Sites bots may read</h2>
+      <p class="muted">Bots see what this Chrome profile sees. Use a profile of its own, signed in only to what they may read.</p>
+      <ul id="sites" aria-labelledby="sites-title"></ul>
+      <form id="add">
+        <input id="site" placeholder="example.com" aria-label="A site to add" autocomplete="off" spellcheck="false" />
+        <button>Add site</button>
+      </form>
+      <p id="problem" role="alert"></p>
+    </main>
+    <script type="module" src="settings.js"></script>
+  </body>
+</html>
