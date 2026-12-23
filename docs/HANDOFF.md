@@ -37,14 +37,17 @@ his.
   and isn't pushed ("Needs you" in PROGRESS.md has its open questions). `draft/m7` will conflict
   with it.
 - `feat/forge-folder`: this factory's folder is `forge/`, no longer `forge-dev/` (ADR 36; its id
-  stays), in `.claude/worktrees/forge-folder`. It waits for Onur's yes to go into `main`. To
-  bring the dogfood to it: stop its `forged`, merge into `dogfood-run`, change the folder's path in
-  `home/daemon.toml`, start it, and leave the ask about `forge.toml` to Onur. Tried on a copy: its
-  127 runs, 85 cards, memories and grants were all there.
+  stays). It goes into `main` when Onur says so; `git branch --contains 3796c0cc` tells whether it
+  has. To bring the dogfood to it, in this order: close its TUI, which starts `forged` again by
+  itself; stop `forged`; merge into `dogfood-run`; change the folder's path in `home/daemon.toml`;
+  only then start `forged` (the first trap below) or run `swap.sh`, whose first command starts it.
+  Leave the ask about `forge.toml` to Onur. Tried on a copy, with the fake `claude` and no run under
+  way: its 127 runs, 85 cards, memories and grants were all there.
 - `cleanup/*`: the branches that work was done on, all in `main`; their worktrees are gone.
 - `draft/m7`: M7 so far (a Sentry error opens an incident), in `.claude/worktrees/m7`. It merges
   `draft/m6` now and then (last at 3ff1316) and keeps M7's entries in its own copies of this file
-  and PROGRESS.md: in a conflict on them, take `draft/m6`'s and add M7's entries back.
+  and PROGRESS.md: in a conflict on them, take `draft/m6`'s and add M7's entries back. Its
+  ADR 32 is still in `forge-dev/`: a merge with `forge/` puts it there and asks you to confirm.
 - In `main` already, kept until Onur says to delete them: `draft/m4-3`, `draft/m5`, `candidate/0.1`,
   `feat/bot-search-edit`, `feat/budgets-skip-cached`, `fix/inherited-descriptors`. And
   `feat/unshared-descriptors`, whose change is in as 28e129e.
