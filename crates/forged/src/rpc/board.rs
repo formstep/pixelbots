@@ -135,9 +135,10 @@ pub async fn card(daemon: &Daemon, p: CardParams) -> Result<CardDetail, Failure>
     let (card, comments, activity) = host
         .store
         .read(move |c| {
-            let Some(card) = info(c, n)? else {
+            let Some(mut card) = info(c, n)? else {
                 return Ok((None, Vec::new(), Vec::new()));
             };
+            card.description_by = Some(actor(&cards::authors(c, n)?.description));
             let comments = cards::comments(c, n)?;
             Ok((Some(card), comments, activity(c, n)?))
         })
@@ -472,6 +473,7 @@ fn card_info(
         blocked_by: c.blocked_by.iter().copied().map(wire).collect(),
         version: wire(c.version),
         created_by: actor(&c.created_by),
+        description_by: None,
         created_at_ms: c.created_at,
         updated_at_ms: c.updated_at,
         run: run.map(|r| CardRun {

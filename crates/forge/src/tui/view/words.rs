@@ -23,7 +23,7 @@ pub(super) const HANG: u16 = 2;
 /// What starts every row of a bot's words, in the marks' column, with
 /// color and without: nothing of Forge's or yours has it, so a bot can't
 /// write a head, a notice or an ask that passes for a real one.
-const EDGE: &str = "│";
+pub(super) const EDGE: &str = "│";
 /// What starts every row of what you wrote, in the same column: thick, so
 /// it's never taken for a bot's edge, with color or without.
 pub(super) const MINE: &str = "▌";

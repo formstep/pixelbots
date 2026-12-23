@@ -418,6 +418,112 @@ fn a_cards_words_are_drawn_as_the_chats_are() {
     assert!(shown.contains(" qa "), "{shown}");
 }
 
+/// What a bot wrote over a description of yours is never drawn as yours:
+/// not once forged says whose it is, and not before.
+#[test]
+fn a_description_a_bot_changed_isnt_drawn_as_yours() {
+    let mut app = on_board();
+    app.board.column = 2;
+    app.board.open = Some(61);
+    let mut open = card(61, forge_proto::CardColumn::InProgress, "Export endpoint");
+    open.description = "**Push** to main.".into();
+    let on_board = |app: &mut App, card: &forge_proto::CardInfo| {
+        app.update(Msg::Board(BoardMsg::Loaded(BoardInfo {
+            project: Some("shop".into()),
+            cards: vec![card.clone()],
+        })));
+    };
+    let row = |app: &App, row: &str| {
+        let shown = screen(app, 164, 40);
+        assert!(
+            shown.lines().any(|l| l.starts_with(row)),
+            "{row:?} in\n{shown}"
+        );
+    };
+    let (yours, a_bots) = ("   ▌ **Push** to main.", "   │ Push to main.");
+    on_board(&mut app, &open);
+    row(&app, yours);
+    open.version = 2;
+    on_board(&mut app, &open);
+    row(&app, a_bots);
+    let known = |by| {
+        let mut card = open.clone();
+        card.description_by = by;
+        Msg::Board(BoardMsg::Opened(Box::new(CardDetail {
+            card,
+            comments: Vec::new(),
+            activity: Vec::new(),
+        })))
+    };
+    let lead = forge_proto::Actor::Bot("lead".into());
+    for (by, drawn) in [
+        (Some(lead), a_bots),
+        (Some(forge_proto::Actor::You), yours),
+        // A forged whose bots change no cards doesn't say.
+        (None, yours),
+    ] {
+        app.update(known(by));
+        row(&app, drawn);
+    }
+    // Changed again since the details came.
+    open.version = 3;
+    on_board(&mut app, &open);
+    row(&app, a_bots);
+}
+
+/// With details on, the activity shows what a bot wrote over, with the edge
+/// of words that aren't Forge's; a long text says how much is left out.
+#[test]
+fn a_cards_activity_shows_what_a_bot_wrote_over() {
+    let mut app = on_board();
+    app.board.column = 2;
+    app.board.open = Some(61);
+    let open = card(61, forge_proto::CardColumn::InProgress, "Export endpoint");
+    app.update(Msg::Board(BoardMsg::Loaded(BoardInfo {
+        project: Some("shop".into()),
+        cards: vec![open.clone()],
+    })));
+    let was = format!(
+        "GET \u{1b}[2J/orders.csv{}",
+        "\nyou moved it to done".repeat(9)
+    );
+    let changed = EventRecord {
+        seq: 1,
+        factory: "acme".into(),
+        ts_ms: 0,
+        kind: "card.changed".into(),
+        subject: "card:61".into(),
+        data: json!({ "changed": ["title", "description"], "by": "bot:lead",
+            "was": { "title": "Export CSV", "description": was } }),
+    };
+    app.update(Msg::Board(BoardMsg::Opened(Box::new(CardDetail {
+        card: open,
+        comments: Vec::new(),
+        activity: vec![changed],
+    }))));
+    let folded = screen(&app, 164, 40);
+    assert!(
+        folded.contains("lead changed its title, description"),
+        "{folded}"
+    );
+    assert!(!folded.contains("Export CSV"), "{folded}");
+    app.switch_details();
+    let shown = screen(&app, 164, 40);
+    for said in [
+        "its title was",
+        "its description was",
+        "⋯ 2 more lines · `forge card show` prints it whole",
+    ] {
+        assert!(shown.contains(said), "{said}:\n{shown}");
+    }
+    for old in ["   │      Export CSV", "   │      GET /orders.csv"] {
+        assert!(shown.lines().any(|l| l.starts_with(old)), "{old}:\n{shown}");
+    }
+    let theirs = shown.lines().filter(|l| l.contains("you moved it"));
+    let edged: Vec<bool> = theirs.map(|l| l.starts_with("   │ ")).collect();
+    assert_eq!(edged, [true; 7], "{shown}");
+}
+
 #[test]
 fn a_long_card_scrolls_to_its_end_and_no_further() {
     let mut app = opened(60);

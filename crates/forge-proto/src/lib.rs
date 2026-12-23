@@ -103,7 +103,9 @@ pub const OLDEST_FORGED: u32 = 17;
 /// The protocol of the oldest client this build's forged still serves.
 ///
 /// 19: a permission ask's target may be a card a bot would move or edit,
-/// which an older client can't read.
+/// which an older client can't read; `card.show` says who wrote the card's
+/// description (`description_by`), which an older client shows as its
+/// maker's.
 /// 18: a mention's ask says where its words stand (`written`), which 17 did
 /// without.
 /// 17: a run may wait for Claude Code to start (wait reason `start`), which

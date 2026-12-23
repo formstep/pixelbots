@@ -3,7 +3,8 @@
 //! in words. The description and the comments are drawn as messages in the
 //! chat are, so what a bot wrote never passes for what Forge says of the
 //! card. With the board's details off (§17.1) its version folds away and
-//! its activity folds to the newest line. Everything a card holds is
+//! its activity folds to the newest line; with them on, it shows what a bot
+//! wrote over. Everything a card holds is
 //! cleaned before it's drawn (§16.8).
 
 use super::Theme;
@@ -11,15 +12,15 @@ use super::avatar;
 use super::board::{facts, labeled};
 use super::links::{linked, note_links};
 use super::rows::{Row, paint, paint_targets};
-use super::text::{clock, tail_cut};
-use super::words::{HANG, Words, mine};
+use super::text::{clock, tail_cut, wrap_whole};
+use super::words::{EDGE, HANG, Words, bar, mine};
 use crate::tui::app::{App, Screen};
 use crate::tui::markup::Reply;
 use crate::tui::spots::Target;
 use crate::tui::wheel;
-use forge::cards::{activity, assignee, column};
+use forge::cards::{activity, assignee, column, replaced};
 use forge::text::clean;
-use forge_proto::{Actor, CardInfo, CardPriority, CommentInfo, EventRecord};
+use forge_proto::{Actor, CardDetail, CardInfo, CardPriority, CommentInfo, EventRecord};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Modifier;
@@ -27,6 +28,10 @@ use ratatui::text::Span;
 
 /// The widest the card's text runs, however wide the terminal.
 const READABLE: u16 = 100;
+
+/// The most rows of a text a bot wrote over that the activity shows;
+/// `forge card show` prints it whole.
+const REPLACED: usize = 8;
 
 pub(super) fn card(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     let b = &app.board;
@@ -108,6 +113,20 @@ fn comment(app: &App, c: &CommentInfo, t: &Theme, wide: usize) -> Vec<Row> {
     rows
 }
 
+/// Whose words a card's description is drawn as. A bot may have changed
+/// one you wrote: until forged has said so with its details, a card changed
+/// since you made it isn't drawn as yours.
+fn describer(card: &CardInfo, detail: Option<&CardDetail>) -> Actor {
+    match detail {
+        Some(CardDetail { card: known, .. }) if known.version >= card.version => {
+            let by = known.description_by.as_ref();
+            by.unwrap_or(&known.created_by).clone()
+        }
+        _ if card.version == 1 => card.created_by.clone(),
+        _ => Actor::Bot(String::new()),
+    }
+}
+
 fn rows(app: &App, card: &CardInfo, t: &Theme, width: u16) -> Vec<Row> {
     let room = usize::from(width).saturating_sub(12);
     let text = |s: String| vec![Span::styled(tail_cut(&s, room), t.text)];
@@ -143,16 +162,17 @@ fn rows(app: &App, card: &CardInfo, t: &Theme, width: u16) -> Vec<Row> {
     }
     rows.push(Row::blank());
     let wide = usize::from(width);
-    if card.description.trim().is_empty() {
-        rows.push(Row::text(0, "no description; e edits it", t.muted));
-    } else {
-        rows.extend(written(app, &card.created_by, &card.description, t, wide));
-    }
     let detail = app
         .board
         .detail
         .as_ref()
         .filter(|d| d.card.number == card.number);
+    if card.description.trim().is_empty() {
+        rows.push(Row::text(0, "no description; e edits it", t.muted));
+    } else {
+        let by = describer(card, detail);
+        rows.extend(written(app, &by, &card.description, t, wide));
+    }
     let Some(detail) = detail else {
         rows.push(Row::blank());
         rows.push(Row::text(0, "loading comments and activity…", t.muted));
@@ -179,6 +199,9 @@ fn rows(app: &App, card: &CardInfo, t: &Theme, width: u16) -> Vec<Row> {
     rows
 }
 
+/// Where an entry of the activity starts, after its time.
+const SET_IN: u16 = 7;
+
 /// A card's activity, oldest first, under its head; with the board's
 /// details off (spec §17.1), the newest line stands for the rest and the
 /// head says how many more `v` shows.
@@ -194,14 +217,46 @@ fn activity_rows(app: &App, all: &[EventRecord], t: &Theme, wide: usize) -> Vec<
         head.push(Span::styled(more, t.muted));
     }
     let mut rows = vec![Row::new(0, head)];
-    rows.extend(all[folded..].iter().map(|e| {
-        Row::new(
+    for e in &all[folded..] {
+        rows.push(Row::new(
             0,
             vec![
                 Span::styled(format!("{}  ", clock(e.ts_ms)), t.muted),
                 Span::styled(tail_cut(&activity(e), wide.saturating_sub(7)), t.text),
             ],
-        )
-    }));
+        ));
+        if app.details.shows(Screen::Board) {
+            rows.extend(written_over(e, t, wide));
+        }
+    }
+    rows
+}
+
+/// What an entry of the activity wrote over, as it was: under Forge's name
+/// for it, with the edge down its side that words not Forge's have.
+fn written_over(e: &EventRecord, t: &Theme, wide: usize) -> Vec<Row> {
+    let mut rows = Vec::new();
+    for (field, was) in replaced(e) {
+        rows.push(Row::text(SET_IN, format!("its {field} was"), t.muted));
+        let width = wide.saturating_sub(usize::from(SET_IN)).max(1);
+        let text = was.replace('\t', "    ");
+        let lines = text
+            .lines()
+            .flat_map(|line| wrap_whole(&[(line, t.muted)], width));
+        let mut old: Vec<Row> = lines
+            .map(|(line, broken)| {
+                let row = Row::new(SET_IN - HANG, line.spans).broken(broken);
+                row.after(bar(EDGE, t.theirs))
+            })
+            .collect();
+        let more = old.len().saturating_sub(REPLACED);
+        old.truncate(REPLACED);
+        rows.extend(old);
+        if more > 0 {
+            let whole = "`forge card show` prints it whole";
+            let more = format!("⋯ {more} more lines · {whole}");
+            rows.push(Row::text(SET_IN, more, t.muted));
+        }
+    }
     rows
 }

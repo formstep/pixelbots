@@ -313,6 +313,20 @@ pub fn activity(e: &EventRecord) -> String {
     clean(&text)
 }
 
+/// What an entry of a card's activity says it wrote over, as it was: the
+/// title, then the description, each by its name. Forge keeps it when a bot
+/// changes them, so nothing you wrote is lost.
+pub fn replaced(e: &EventRecord) -> Vec<(&'static str, String)> {
+    let was = |field: &'static str| {
+        let text = e.data["was"][field].as_str()?;
+        Some((field, clean(text)))
+    };
+    ["title", "description"]
+        .into_iter()
+        .filter_map(was)
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -344,6 +358,7 @@ mod tests {
             blocked_by: Vec::new(),
             version: 1,
             created_by: Actor::You,
+            description_by: None,
             created_at_ms: 0,
             updated_at_ms: 0,
             run: None,
@@ -474,6 +489,32 @@ mod tests {
         // A run of its own that goes, once the workflow run is over.
         let card = with_run(card, RunStatus::Running);
         assert_eq!(said(&card).as_deref(), Some("● run #152"));
+    }
+
+    #[test]
+    fn a_bots_edit_says_what_it_wrote_over() {
+        let changed = |data: serde_json::Value| EventRecord {
+            seq: 1,
+            factory: "acme".into(),
+            ts_ms: 0,
+            kind: "card.changed".into(),
+            subject: "card:61".into(),
+            data,
+        };
+        let edit = changed(
+            json!({ "changed": ["title", "description"], "by": "bot:lead",
+            "was": { "description": "GET\n\u{1b}[2J/orders", "title": "Export" } }),
+        );
+        assert_eq!(activity(&edit), "lead changed its title, description");
+        assert_eq!(
+            replaced(&edit),
+            [
+                ("title", "Export".to_string()),
+                ("description", "GET\n/orders".into())
+            ]
+        );
+        let yours = changed(json!({ "changed": ["title"], "by": "you" }));
+        assert_eq!(replaced(&yours), []);
     }
 
     #[test]

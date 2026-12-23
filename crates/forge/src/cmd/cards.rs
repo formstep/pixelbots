@@ -7,7 +7,7 @@
 
 use clap::{Args, Subcommand, ValueEnum};
 use forge::Client;
-use forge::cards::{activity, assignee, column, list, numbers, state};
+use forge::cards::{activity, assignee, column, list, numbers, replaced, state};
 use forge::text::clean;
 use forge_proto::{
     Actor, BoardInfo, BoardParams, BoardSummary, CardColumn, CardCommentParams, CardCreateParams,
@@ -458,7 +458,14 @@ fn detail_text(d: &CardDetail) -> String {
     }
     lines.push(String::new());
     lines.push("activity".into());
-    lines.extend(d.activity.iter().map(|e| format!("  {}", activity(e))));
+    for e in &d.activity {
+        lines.push(format!("  {}", activity(e)));
+        for (field, was) in replaced(e) {
+            // The edge keeps it from passing for a line of Forge's.
+            lines.push(format!("    its {field} was"));
+            lines.extend(was.lines().map(|l| format!("    │ {l}")));
+        }
+    }
     lines.join("\n") + "\n"
 }
 
@@ -524,6 +531,7 @@ mod tests {
             blocked_by: Vec::new(),
             version: 1,
             created_by: Actor::You,
+            description_by: None,
             created_at_ms: 0,
             updated_at_ms: 0,
             run: None,

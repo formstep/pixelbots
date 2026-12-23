@@ -79,6 +79,11 @@ pub struct CardInfo {
     /// Name it when changing the card; a card changed since is refused.
     pub version: u64,
     pub created_by: Actor,
+    /// Who wrote its description: the bot, if any of it may be a bot's.
+    /// Only `card.show` says it; `None` elsewhere, and from a forged whose
+    /// bots change no cards (before protocol 19).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description_by: Option<Actor>,
     pub created_at_ms: i64,
     pub updated_at_ms: i64,
     /// The newest run the card started, if any (spec §10.1): while it
