@@ -31,6 +31,49 @@ pub(crate) fn read(path: &Path) -> String {
     std::fs::read_to_string(path).unwrap_or_default()
 }
 
+/// The git of every day shows and does what it does for you: no setting
+/// Forge forces breaks one of these commands.
+#[tokio::test(flavor = "multi_thread")]
+async fn everyday_git_works_for_a_bot() {
+    let day = [
+        ("git status --short", " M a.txt"),
+        ("git diff", "-one\n+two"),
+        ("git diff --stat", "1 file changed"),
+        ("git switch -c topic", "topic"),
+        ("git add -A", ""),
+        ("git diff --cached", "-one\n+two"),
+        ("git commit -m second", "second"),
+        ("git log -p -1", "-one\n+two"),
+        ("git show HEAD", "-one\n+two"),
+        ("git diff main topic", "-one\n+two"),
+        ("git blame a.txt", "two"),
+        ("git switch main", "main"),
+        ("git merge topic", "Fast-forward"),
+        ("git revert --no-edit HEAD", "Revert"),
+        ("git cherry-pick topic", "second"),
+        ("git branch -d topic", "Deleted branch topic"),
+        ("git fetch --all", ""),
+        ("git log --oneline", "second"),
+    ];
+    let turns = day.iter().map(|(line, _)| command(line));
+    let turns = turns.chain([FakeTurn::text("Done.")]);
+    let d = Daemon::start_with(turns, |f| bot_toml(f, "developer", GIT_OPEN)).await;
+    let dir = tempfile::tempdir().unwrap();
+    repo(dir.path());
+    forge_testkit::write(dir.path(), "a.txt", "two\n");
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    run_to_end(&client, &mut notes, "@developer go on", "completed").await;
+    let results = last_results(&d);
+    assert_eq!(results.len(), day.len());
+    for ((line, shows), result) in day.iter().zip(&results) {
+        assert!(
+            result.contains(shows) && result.ends_with("[exit code 0]"),
+            "{line}: {result}"
+        );
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_bots_reset_hard_and_clean_can_be_restored() {
     let d = Daemon::start_with(
