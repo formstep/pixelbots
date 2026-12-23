@@ -9,8 +9,8 @@ headless Google Chrome with a temporary profile, serves a few pages on this Mac 
 reads them with `forge reader read`. Checks what comes back, and that Chrome is left as it was: no
 tab, no file. Nothing goes to the network: every name leads to this Mac.
 
-Chrome shows a question before an extension may read a site, which nobody can answer here. So the
-copy that's loaded has its one site in its manifest; the rest is what you'd install. --shots
+The sites are added in the extension's settings, as you do it. The question Chrome then shows is
+answered before it's asked, on Chrome's own page for extensions: nobody is here to click it. --shots
 writes pictures of the settings page. --hang also reads a page that never lets go, which takes a
 minute. --idle waits before the last read, as Chrome stops an extension that does nothing.
 """
@@ -142,16 +142,30 @@ class Chrome:
     def tabs(self):
         return [t["url"] for t in self.call("Target.getTargets")["targetInfos"] if t["type"] == "page"]
 
-    def picture(self, url, file, dark):
+    @contextlib.contextmanager
+    def page(self, url):
+        """A tab with `url`, by its session."""
         target = self.call("Target.createTarget", url=url)["targetId"]
-        session = self.call("Target.attachToTarget", targetId=target, flatten=True)["sessionId"]
+        yield self.call("Target.attachToTarget", targetId=target, flatten=True)["sessionId"]
+        self.call("Target.closeTarget", targetId=target)
+
+    def until(self, session, script):
+        """Run `script` in a page, as if you had clicked, until it gives something."""
+        end = time.time() + 15
+        while True:
+            said = self.call("Runtime.evaluate", session, expression=script, awaitPromise=True, userGesture=True)
+            if said["result"].get("value"):
+                return
+            assert time.time() < end, (script, said)
+            time.sleep(0.2)
+
+    def picture(self, session, file, dark):
         scheme = [{"name": "prefers-color-scheme", "value": "dark" if dark else "light"}]
         self.call("Emulation.setEmulatedMedia", session, features=scheme)
         self.call("Emulation.setDeviceMetricsOverride", session, width=900, height=640, deviceScaleFactor=1, mobile=False)
         time.sleep(2)
         shot = self.call("Page.captureScreenshot", session, format="png")["data"]
         pathlib.Path(file).write_bytes(base64.b64decode(shot))
-        self.call("Target.closeTarget", targetId=target)
 
 
 def main():
@@ -176,30 +190,45 @@ def main():
             said = forge("reader", "read", "--json", *(p if "://" in p else f"https://{SITE}{p}" for p in paths))
             return [json.loads(line) for line in said.splitlines() if line.startswith("{")]
 
-        def until_there():
+        def until_there(*sites):
             end = time.time() + 60
-            while "is there" not in (said := forge("reader", "status")):
+            while (said := forge("reader", "status").split()[-len(sites):]) != list(sites):
                 assert time.time() < end, said
                 time.sleep(0.5)
-            return said
 
         after.callback(forge, "daemon", "stop")
         print(forge("reader", "install", "--chrome-data", str(work / "chrome")).splitlines()[0])
-        loaded = work / "extension"
-        shutil.copytree(work / "forge/reader/extension", loaded)
-        manifest = json.loads((loaded / "manifest.json").read_text())
-        manifest["host_permissions"] = [f"https://*.{SITE}/*"]
-        (loaded / "manifest.json").write_text(json.dumps(manifest))
-
         forge("status")
         chrome = Chrome(work / "chrome", serve(work))
         after.callback(chrome.process.wait)
         after.callback(chrome.process.terminate)
         (work / "downloads").mkdir()
         chrome.call("Browser.setDownloadBehavior", behavior="allow", downloadPath=str(work / "downloads"))
-        extension = chrome.call("Extensions.loadUnpacked", path=str(loaded))["id"]
-        assert SITE in until_there()
-        print("✓ it connects, and says its site")
+        extension = chrome.call("Extensions.loadUnpacked", path=str(work / "forge/reader/extension"))["id"]
+        settings = f"chrome-extension://{extension}/settings.html"
+        with chrome.page("chrome://extensions") as page:
+            chrome.until(page, "Boolean(chrome.developerPrivate)")
+            chrome.until(page, "chrome.developerPrivate.updateExtensionConfiguration("
+                         f"{{ extensionId: '{extension}', hostAccess: 'ON_SPECIFIC_SITES' }}).then(() => true)")
+            for site in (SITE, OTHER):
+                chrome.until(page, f"chrome.developerPrivate.addHostPermission('{extension}', 'https://*.{site}/*').then(() => true)")
+        with chrome.page(settings) as page:
+            # Forge is told of them as Chrome asks it anew, each 25 seconds.
+            listed = "[...document.querySelectorAll('#sites li')].map((row) => row.firstChild.data).join()"
+            chrome.until(page, f"{listed}.startsWith('None yet')")
+            for typed in (f"https://www.{SITE}/some/page", OTHER):
+                chrome.until(page, f"document.getElementById('site').value = '{typed}'")
+                chrome.until(page, "document.querySelector('#add button').click() ?? true")
+                chrome.until(page, "document.getElementById('site').value === ''")
+            chrome.until(page, f"{listed} === '{OTHER},{SITE}'")
+            until_there(OTHER, SITE)
+            print("✓ it connects, and says the sites you add")
+            chrome.until(page, f"document.querySelector('[aria-label=\"Remove {OTHER}\"]').click() ?? true")
+            chrome.until(page, f"{listed} === '{SITE}'")
+        [gone] = read(f"https://{OTHER}/")
+        assert "error" in gone and not Pages.asked, (gone, Pages.asked)
+        # Forge hears of it with the next page, below.
+        print("✓ a site you take away isn't opened, from then on")
 
         if options.page:
             Pages.saved = options.page
@@ -245,19 +274,19 @@ def main():
 
         if options.shots:
             options.shots.mkdir(parents=True, exist_ok=True)
-            for dark in (False, True):
-                name = f"settings-{'dark' if dark else 'light'}.png"
-                chrome.picture(f"chrome-extension://{extension}/settings.html", options.shots / name, dark)
+            with chrome.page(settings) as page:
+                for dark in (False, True):
+                    chrome.picture(page, options.shots / f"settings-{'dark' if dark else 'light'}.png", dark)
             print(f"✓ pictures in {options.shots}")
 
         forge("daemon", "stop")
         forge("status")
-        until_there()
+        until_there(SITE)
         print("✓ it's back after Forge was restarted")
 
         if options.idle:
             time.sleep(options.idle)
-            until_there()
+            until_there(SITE)
             print(f"✓ it's still there after {options.idle} s")
 
         [much, after_it] = read("/much", "/article")

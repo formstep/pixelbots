@@ -147,9 +147,15 @@ function load(into, url) {
 function answered({ tabId, url, redirectUrl, statusCode }) {
   if (reading !== null && tabId === reading.tab) reading.answered = { url: redirectUrl ?? url, status: statusCode }
 }
-const PAGES = { urls: ['https://*/*'], types: ['main_frame'] }
-chrome.webRequest.onHeadersReceived.addListener(answered, PAGES)
-chrome.webRequest.onBeforeRedirect.addListener(answered, PAGES)
+/** Chrome takes no listener here while the list of sites is empty, so it's set again as one is added. */
+function hearAnswers() {
+  for (const event of [chrome.webRequest.onHeadersReceived, chrome.webRequest.onBeforeRedirect]) {
+    event.removeListener(answered)
+    event.addListener(answered, { urls: ['https://*/*'], types: ['main_frame'] })
+  }
+}
+hearAnswers()
+chrome.permissions.onAdded.addListener(hearAnswers)
 
 // A file, the address itself or one the page starts, would land in your
 // Downloads.
