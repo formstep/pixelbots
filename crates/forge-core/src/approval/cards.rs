@@ -76,6 +76,19 @@ pub struct StartAsk {
     pub after: Vec<i64>,
 }
 
+impl StartAsk {
+    /// ` once #3 is done`, to follow what starts; nothing if it starts at
+    /// once.
+    pub fn once(&self) -> String {
+        let after: Vec<String> = self.after.iter().map(|n| format!("#{n}")).collect();
+        match after.as_slice() {
+            [] => String::new(),
+            [one] => format!(" once {one} is done"),
+            all => format!(" once {} are done", all.join(" and ")),
+        }
+    }
+}
+
 /// A card a bot would edit: only what it would change of it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

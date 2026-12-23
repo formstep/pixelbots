@@ -286,7 +286,8 @@ pub fn on_board(conn: &Connection, project: Option<&str>) -> Result<Vec<Card>> {
 
 impl Card {
     /// The card as a move to `column` would leave it.
-    fn moved_to(&self, column: Column) -> Self {
+    #[must_use]
+    pub fn moved_to(&self, column: Column) -> Self {
         Self {
             column,
             ..self.clone()

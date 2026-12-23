@@ -213,11 +213,7 @@ fn released(
     column: Column,
     to: &Against<'_>,
 ) -> Result<Result<Vec<StartAsk>, String>, StoreError> {
-    let moved = Card {
-        column,
-        ..card.clone()
-    };
-    let starting = cards::starting(conn, Some(card), &moved)?;
+    let starting = cards::starting(conn, Some(card), &card.moved_to(column))?;
     let each = starting.iter();
     Ok(each
         .map(|(card, bot)| start(card, bot, Vec::new(), to))
@@ -453,20 +449,12 @@ fn move_said(asked: &MoveAsk) -> String {
         None => format!("{moved}."),
         Some([]) => format!("{moved}: no bot is assigned to it, so it starts nothing."),
         Some(starts) => {
-            let each: Vec<String> = starts.iter().map(start_said).collect();
+            let each: Vec<String> = starts
+                .iter()
+                .map(|s| format!("card #{} starts {}{}", s.card, s.starts, s.once()))
+                .collect();
             format!("{moved}: {}.", each.join("; "))
         }
-    }
-}
-
-/// `card #4 starts a run of developer once #3 is done`.
-fn start_said(start: &StartAsk) -> String {
-    let said = format!("card #{} starts {}", start.card, start.starts);
-    let after: Vec<String> = start.after.iter().map(|n| format!("#{n}")).collect();
-    match after.as_slice() {
-        [] => said,
-        [one] => format!("{said} once {one} is done"),
-        all => format!("{said} once {} are done", all.join(" and ")),
     }
 }
 

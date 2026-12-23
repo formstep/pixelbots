@@ -146,16 +146,7 @@ fn starting(start: &StartAsk, moved: i64, secrets: &Redactor) -> String {
         let title = quoted(&start.title, secrets);
         let _ = write!(said, " on card #{} {title}", start.card);
     }
-    let after: Vec<String> = start.after.iter().map(|n| format!("#{n}")).collect();
-    match after.as_slice() {
-        [] => {}
-        [one] => {
-            let _ = write!(said, " once {one} is done");
-        }
-        all => {
-            let _ = write!(said, " once {} are done", all.join(" and "));
-        }
-    }
+    said.push_str(&start.once());
     said
 }
 
