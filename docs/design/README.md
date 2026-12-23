@@ -92,5 +92,18 @@ Not drawn, and still open:
 - What gives way at 80×24. FactorySmall.html fits with 6 bots and no blank rows; the starter team
   is 8 (spec §5.1), and `this week`, `v` and `^p` are left out there without a word.
 
+## Proposed: a board's own columns
+
+Each project's board names its columns, and each says which of the five it acts as
+([ADR 39](../../forge/knowledge/adr/0039-each-board-names-its-own-columns.md)). Drawn with the parts
+above by [board-columns/draw.py](board-columns/draw.py)
+(`python3 docs/design/board-columns/draw.py docs/design/board-columns`); the cards are made up.
+
+| Screen | File |
+|---|---|
+| Board with seven columns, six of them in view | [Board.html](board-columns/Board.html) |
+| The same at 80×24 | [BoardSmall.html](board-columns/BoardSmall.html) |
+| Ask: a bot proposes other columns, as a change to `boards.toml` | [AskColumns.html](board-columns/AskColumns.html) |
+
 [channels.md](channels.md) proposes what channels should become (purpose, inbox, a tool limit,
 rituals); it's a written proposal, not a mockup.

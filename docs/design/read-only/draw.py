@@ -32,6 +32,8 @@ BOTS = {
     "ops": ("✧", ORCHID),
 }
 MARGIN = 3
+# The factory and the project the header names.
+WHERE = "acme / shop"
 
 
 class Screen:
@@ -125,7 +127,7 @@ def chrome(s, tab, waiting, keys, state="● Forge is on · 1 bot working"):
             s.put(1, col, "━" * len(name), ACCENT)
         col = end + 2
     # The factory's and the project's names go first where the tabs need the room.
-    where = [("acme / shop", MUTED)] if s.w >= 100 else []
+    where = [(WHERE, MUTED)] if s.w >= 100 else []
     if waiting:
         count = [("◆ ", ACCENT), (f"{waiting}", ACCENT), (" waiting", TEXT)]
     else:
