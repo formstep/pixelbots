@@ -51,6 +51,13 @@ use ratatui::style::Color;
 /// on the design canvas; a shorter terminal gets every line for content.
 const ROOMY: u16 = 30;
 
+/// Whether the parts of a screen that has `area` get blank lines around
+/// them. What you write in the prompt takes rows of the screen as it grows;
+/// those count here, so that nothing on it jumps as you write on.
+fn roomy(app: &App, area: Rect) -> bool {
+    area.height + page_prompt::grown(app) >= ROOMY
+}
+
 /// Blank columns left and right of a screen's text, the header's and the
 /// footer's too, so every screen has one left edge. The row a list is on is
 /// lit from the first of them, and its mark stands in the second: never
@@ -97,52 +104,46 @@ fn list_and_detail(area: Rect, body: Rect, pad: u16, width: u16) -> [Rect; 3] {
 
 /// Where scrolling the chat `by` rows ends up, as it's laid out now.
 pub fn scroll_chat(app: &App, by: isize) -> chat::Scrolled {
-    let all = Rect::new(0, 0, app.panes.width, app.panes.height);
-    let [_, _, body, _, _] = parts(all);
-    chat::scrolled(app, body, by)
+    chat::scrolled(app, page(app), by)
 }
 
 /// The chat's place now, by the message on top even at the newest, so that
 /// it stays there while more comes.
 pub fn held_place(app: &App) -> Place {
-    chat::held(app, body(app))
+    chat::held(app, page(app))
 }
 
 /// The place with `spot`'s message at the top of the chat, as it's laid out
 /// now.
 pub fn place_of(app: &App, spot: &Spot) -> Place {
-    chat::place_of(app, body(app), spot)
+    chat::place_of(app, page(app), spot)
 }
 
 /// The place with the first row of what's loaded at the top of the chat.
 pub fn first_place(app: &App) -> Place {
-    chat::first_place(app, body(app))
+    chat::first_place(app, page(app))
 }
 
 /// Whether the chat has more rows than it shows, so pgup/pgdn scroll them.
 pub fn chat_scrolls(app: &App) -> bool {
-    chat::scrolls(app, body(app))
+    chat::scrolls(app, page(app))
 }
 
 /// Whether the first row of message `id` is in view in the open chat.
 pub fn message_starts_in_view(app: &App, id: &str) -> bool {
-    chat::message_starts_in_view(app, body(app), id)
+    chat::message_starts_in_view(app, page(app), id)
 }
 
 /// The chat's place without blank rows above its first one, if it has any.
 pub fn without_blanks(app: &App) -> Option<Place> {
-    let all = Rect::new(0, 0, app.panes.width, app.panes.height);
-    let [_, _, body, _, _] = parts(all);
-    chat::without_blanks(app, body)
+    chat::without_blanks(app, page(app))
 }
 
 /// `/install`'s form as the chat shows it now: all its rows, and how many
 /// the chat has room for. The keys scroll it and know its end by it, so
 /// what's read is what was drawn.
 pub fn install_window(app: &App) -> (usize, usize) {
-    let all = Rect::new(0, 0, app.panes.width, app.panes.height);
-    let [_, _, body, _, _] = parts(all);
-    chat::install_window(app, body)
+    chat::install_window(app, page(app))
 }
 
 /// Whether the Runs tab shows the selected run's steps only in part, so
@@ -165,11 +166,7 @@ pub fn card_scroll_most(app: &App) -> usize {
 /// The columns your text has in the composer, as the screen is laid out
 /// now: `↑` and `↓` move by the rows it makes there.
 pub fn composer_width(app: &App) -> usize {
-    if app.has_page_prompt() {
-        page_prompt::columns(body(app))
-    } else {
-        chat::composer_width(app, body(app))
-    }
+    page_prompt::columns(body(app))
 }
 
 /// The columns your text has in a form's field, as it's laid out now: `↑`
@@ -347,6 +344,16 @@ pub(crate) mod tests {
             .join("\n")
     }
 
+    /// Where the cursor is in `app` drawn `width` by `height`, if it shows
+    /// one.
+    pub(crate) fn cursor(app: &App, width: u16, height: u16) -> Option<Position> {
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+        terminal.draw(|f| draw_in(f, app, &Theme::color())).unwrap();
+        // Hidden, it stays where it began, and nothing is written there.
+        let at = terminal.get_cursor_position().unwrap();
+        (at != Position::ORIGIN).then_some(at)
+    }
+
     /// Where the composer is in `app` drawn `width` by `height`, if it has
     /// one: the cells a click on goes to it.
     pub(crate) fn composer_area(app: &App, width: u16, height: u16) -> Option<Rect> {
@@ -367,14 +374,15 @@ pub(crate) mod tests {
         text.lines().nth(2)?.chars().position(|c| c == '│')
     }
 
-    /// The words right of the sidebar on one line, however they wrapped.
+    /// The words right of the sidebar on one line, however they wrapped,
+    /// and all of what's on the rows it doesn't reach.
     pub(crate) fn flat(text: &str) -> String {
         let side = sidebars_edge(text);
         let words: Vec<&str> = text
             .lines()
             .map(
                 |row| match (side, row.char_indices().nth(side.unwrap_or(0))) {
-                    (Some(_), Some((at, _))) => &row[at..],
+                    (Some(_), Some((at, '│'))) => &row[at..],
                     _ => row,
                 },
             )
@@ -462,10 +470,8 @@ pub(crate) mod tests {
             assert!(same == (width > 90), "`2` on the card does it: {footer}");
             let keys = "n deny   e edit command   esc later  ";
             assert!(footer.contains(keys), "{footer}");
-            assert!(
-                flat.contains("e edit the command first Answer developer's request above"),
-                "{text}"
-            );
+            let end = "e edit the command first Answer developer's request above";
+            assert!(flat.replace("▌ ", "").contains(end), "{text}");
         }
     }
 
@@ -524,7 +530,7 @@ pub(crate) mod tests {
         assert!(!text.contains("run #"), "run numbers are details: {text}");
         assert!(text.contains("On it, looking at▍"));
         assert!(
-            text.contains("  Ask for something · @ a bot · / commands"),
+            text.contains("\n   ▌ Ask for something · @ a bot · / commands · ! shell\n"),
             "{text}"
         );
         assert!(

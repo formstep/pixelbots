@@ -65,7 +65,7 @@ impl fmt::Display for About {
     }
 }
 
-/// What the row over the prompt says of the last `⏎` there.
+/// What the prompt's rule says of the last `⏎` there.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Said {
     /// It was posted in `channel`.
@@ -90,6 +90,12 @@ impl App {
     /// Whether the page you're on has a prompt under it.
     pub fn has_page_prompt(&self) -> bool {
         self.about_now().is_some()
+    }
+
+    /// Whether the prompt is drawn at the foot of the screen: in the chat,
+    /// and on every page that has one.
+    pub fn prompt_shown(&self) -> bool {
+        self.screen == Screen::Chat || self.has_page_prompt()
     }
 
     /// The page you're on, with what's picked on it now. None in the chat
@@ -123,7 +129,7 @@ impl App {
         Some(self.page_prompt.about.filter(|_| writing).unwrap_or(now))
     }
 
-    /// What the row over the prompt says of your last `⏎` there.
+    /// What the prompt's rule says of your last `⏎` there.
     pub fn page_said(&self) -> Option<&Said> {
         self.page_prompt.said.as_ref().map(|(said, _)| said)
     }
@@ -166,7 +172,7 @@ impl App {
         self.page_prompt.said = Some((said, self.composer.text().to_string()));
     }
 
-    /// Say in the row over the prompt why `⏎` sent nothing.
+    /// Say on the prompt's rule why `⏎` sent nothing.
     pub(super) fn refuse(&mut self, why: String) {
         self.say_on_page(Said::Refused(why));
     }

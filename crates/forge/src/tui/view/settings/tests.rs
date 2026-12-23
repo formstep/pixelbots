@@ -245,7 +245,8 @@ fn every_part_starts_at_the_text_edge_and_every_value_in_one_column() {
                 let drawn = screen(&app, width, height);
                 let rows: Vec<&str> = drawn.lines().collect();
                 // But for the prompt under it.
-                for r in &rows[2..rows.len() - 4] {
+                let page = crate::tui::view::page(&app);
+                for r in &rows[usize::from(page.y)..usize::from(page.bottom())] {
                     if let Err(why) = laid_out(r) {
                         wrong.push(format!("{width}×{height}, {line:?}: {why}: {r:?}"));
                     }

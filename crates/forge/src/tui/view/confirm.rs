@@ -166,7 +166,8 @@ mod tests {
             .lines()
             .find_map(|l| l.find("starts developer").map(|at| &l[at..]))
             .unwrap_or_else(|| panic!("no confirm line in\n{text}"));
-        line.trim_end().to_string()
+        // It's on the rule over the prompt, which goes on after it.
+        line.trim_end_matches('─').trim_end().to_string()
     }
 
     #[test]
@@ -192,6 +193,14 @@ mod tests {
         app.composer = "@developer @qa look".into();
         confirm(&mut app, &["developer", "qa"]);
         let text = screen(&app, 140, 24);
+        assert!(
+            text.contains(
+                "starts developer (sonnet; not in #reviews: reads only your message), \
+                 qa (sonnet) · ⏎ start · esc edit"
+            ),
+            "{text}"
+        );
+        let text = screen(&app, 100, 24);
         assert!(
             text.contains(
                 "starts developer (sonnet; not in #reviews), qa (sonnet) · ⏎ start · esc edit"
@@ -246,7 +255,7 @@ mod tests {
         }
         app.switch_details();
         assert_eq!(
-            line_of(&app, 140),
+            line_of(&app, 100),
             "starts developer (sonnet; not in #reviews), qa (sonnet) · ⏎ start · esc edit",
             "/details shows them"
         );

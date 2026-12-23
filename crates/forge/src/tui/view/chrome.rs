@@ -11,7 +11,7 @@ use crate::tui::spots::Target;
 use forge::columns::wide;
 use forge::text::{clean, place as channel_name};
 use ratatui::Frame;
-use ratatui::layout::{Constraint, Layout, Position, Rect};
+use ratatui::layout::{Position, Rect};
 use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
 
@@ -409,16 +409,6 @@ pub(super) fn edge(frame: &mut Frame<'_>, t: &Theme, area: Rect, grip: Grip) {
         if let Some(cell) = cell.filter(|c| c.symbol() == "─") {
             cell.set_symbol(joint);
         }
-    }
-}
-
-/// A rule from a pane's edge, in `area`'s first column, to its right edge.
-pub(super) fn branch(frame: &mut Frame<'_>, t: &Theme, area: Rect) {
-    let [joint, along] =
-        Layout::horizontal([Constraint::Length(1), Constraint::Min(0)]).areas(area);
-    hrule(frame, t, along);
-    if let Some(cell) = frame.buffer_mut().cell_mut(joint.as_position()) {
-        cell.set_symbol("├");
     }
 }
 

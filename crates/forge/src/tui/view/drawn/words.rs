@@ -153,8 +153,7 @@ fn assert_opens(said: &str, before: &[&str]) {
                 .map(|row| row.trim_end().to_string())
                 .collect()
         };
-        let plain = fielded(&chat(said, &[]), size, rows(&plain));
-        assert_eq!(words(rows(&color)), words(plain), "{size:?}");
+        assert_eq!(words(rows(&color)), words(rows(&plain)), "{size:?}");
         for before in before {
             let text = rows(&color);
             let y = text.iter().position(|row| row.contains(before)).unwrap();

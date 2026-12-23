@@ -117,7 +117,7 @@ fn asked(effects: &[Effect]) -> (&str, String) {
     }
 }
 
-/// What the row over the prompt says of the last `⏎`, if it was refused.
+/// What the prompt's rule says of the last `⏎`, if it was refused.
 fn refusal(app: &App) -> &str {
     match app.page_said() {
         Some(Said::Refused(why)) => why,

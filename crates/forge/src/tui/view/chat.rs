@@ -11,7 +11,6 @@ mod shell;
 mod steps;
 
 use super::ask::{Room, Start, card_in_chat};
-use super::chrome::{branch, hrule};
 use super::field::{At, Shown};
 use super::first_launch;
 use super::install;
@@ -20,8 +19,8 @@ use super::rows::{Row, paint_targets};
 use super::sidebar::sidebar;
 use super::text::{tail_cut, wrap};
 use super::words::HANG;
-use super::{MARGIN, Theme, compose, confirm, inside};
-use crate::tui::app::App;
+use super::{MARGIN, Theme, inside};
+use crate::tui::app::{App, Screen};
 use crate::tui::mentions::{Stands, mention};
 use crate::tui::messages::{Place, Spot};
 use crate::tui::panes::sidebar_width;
@@ -145,57 +144,47 @@ pub(in crate::tui) fn install_window(app: &App, area: Rect) -> (usize, usize) {
     (install::count(form, parts.body.width), parts.room)
 }
 
-/// The columns your text has in the composer of a chat screen whose body
-/// is `area`.
-pub(in crate::tui) fn composer_width(app: &App, area: Rect) -> usize {
-    let [_, _, main] = panes(app, area);
-    compose::columns(inside(main).width)
-}
-
 pub(super) fn chat(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     let [side, rule, main] = panes(app, area);
     if side.width > 0 {
         sidebar(frame, app, t, [side, rule]);
     }
-    let Channel { over, more_below } = channel(frame, app, t, main);
-    // The composer's field marks it. Without color a rule above it does,
-    // from the sidebar's to the edge.
-    let across = Rect {
-        x: rule.x,
-        width: area.right() - rule.x,
-        ..over
-    };
-    if !compose::is_field(t) {
-        if side.width > 0 {
-            branch(frame, t, across);
-        } else {
-            hrule(frame, t, across);
-        }
-    }
-    // Held still to select text in, the chat goes on after by itself.
-    if more_below && !app.chat_is_held() {
-        newer(frame, app, t, over);
+    channel(frame, app, t, main);
+    if let Some(words) = newer(app, t, area) {
+        // On the rule under the chat: the prompt's, or the footer's.
+        let under = Rect {
+            y: main.bottom(),
+            height: 1,
+            ..main
+        };
+        let width = u16::try_from(words.width()).unwrap_or(u16::MAX);
+        let at = Rect {
+            x: under.right().saturating_sub(MARGIN + width).max(under.x),
+            width,
+            ..under
+        };
+        let at = at.intersection(under).intersection(frame.area());
+        frame.render_widget(words, at);
+        app.spots.note(at, Target::Newest);
     }
 }
 
-/// On the row above the composer, that there's more below what you read,
-/// and the key that goes there.
-fn newer(frame: &mut Frame<'_>, app: &App, t: &Theme, over: Rect) {
-    let key = if app.end_is_newest() { "end" } else { "pgdn" };
-    let words = Line::from(vec![
-        Span::styled(" ↓ newer messages ", t.accent),
-        Span::styled(format!("{key} "), t.muted),
-    ]);
-    let width = u16::try_from(words.width()).unwrap_or(u16::MAX);
-    let at = Rect {
-        x: over.right().saturating_sub(MARGIN + width).max(over.x),
-        width,
-        height: 1,
-        ..over
+/// That there's more below what you read in a chat screen whose body is
+/// `area`, and the key that goes there, with a blank each side; none at the
+/// newest message.
+pub(super) fn newer(app: &App, t: &Theme, area: Rect) -> Option<Line<'static>> {
+    // Held still to select text in, the chat goes on after by itself.
+    if app.screen != Screen::Chat || app.chat_is_held() {
+        return None;
     }
-    .intersection(over);
-    frame.render_widget(words, at);
-    app.spots.note(at, Target::Newest);
+    let (flow, height) = flow_in(app, area);
+    let key = if app.end_is_newest() { "end" } else { "pgdn" };
+    flow.more_below(app.chat_place(), height).then(|| {
+        Line::from(vec![
+            Span::styled(" ↓ newer messages ", t.accent),
+            Span::styled(format!("{key} "), t.muted),
+        ])
+    })
 }
 
 /// Where each part of the open channel goes, and the parts whose height
@@ -208,17 +197,10 @@ struct Parts {
     purpose_area: Rect,
     messages: Rect,
     card_area: Rect,
-    confirm_area: Rect,
-    /// The row above the composer: blank over its field, a rule without
-    /// color.
-    over: Rect,
-    composer: Rect,
     purpose: Vec<Row>,
     asked: Vec<Row>,
     /// Where the cursor is in it, while you write there.
     cursor: Option<At>,
-    /// Whether there's room for blank rows around the parts.
-    blanks: Room,
     /// The rows a card or a form may take.
     room: usize,
 }
@@ -236,7 +218,7 @@ impl Parts {
     /// starts at `start`.
     fn with_note(app: &App, t: &Theme, main: Rect, start: Start) -> Self {
         // Blank lines around the parts where the terminal is tall enough.
-        let room = if main.height >= super::ROOMY {
+        let room = if super::roomy(app, main) {
             Room::Roomy
         } else {
             Room::Tight
@@ -249,11 +231,9 @@ impl Parts {
             width: (inner.width - hang).min(MEASURE),
             ..inner
         };
-        let confirm = u16::from(app.composer.runs().is_some());
         let purpose = purpose_of(app, t, usize::from(inner.width));
         let purpose_height = u16::try_from(purpose.len()).unwrap_or(0);
-        let writing = compose::height(app, inner.width, main.height, room);
-        let fixed = 1 + pad + purpose_height + confirm + 1 + writing;
+        let fixed = 1 + pad + purpose_height;
         // The rows a form may take leave one blank under the title. An ask's
         // words come before that: a card that needs it has all of them.
         let room_asked = usize::from(inner.height.saturating_sub(fixed));
@@ -288,18 +268,7 @@ impl Parts {
         // A form's text stands on the messages' edge; an ask's does inside
         // its panel.
         let column = if form { body } else { inner };
-        let [
-            title,
-            purpose_area,
-            _,
-            messages,
-            _,
-            card_area,
-            _,
-            confirm_area,
-            over,
-            composer,
-        ] = Layout::vertical([
+        let [title, purpose_area, _, messages, _, card_area, _] = Layout::vertical([
             Constraint::Length(1 + pad),
             Constraint::Length(purpose_height),
             Constraint::Length(under),
@@ -307,9 +276,6 @@ impl Parts {
             Constraint::Length(above),
             Constraint::Length(card_height),
             Constraint::Length(below),
-            Constraint::Length(confirm),
-            Constraint::Length(1),
-            Constraint::Length(writing),
         ])
         .areas(inner);
         // With nothing said yet, a form starts where the messages would.
@@ -327,29 +293,16 @@ impl Parts {
                 width: column.width,
                 ..card_area
             },
-            confirm_area,
-            over,
-            composer,
             purpose,
             asked,
             cursor,
-            blanks: room,
             room: most,
         }
     }
 }
 
-/// The open channel as it was drawn.
-struct Channel {
-    /// The row above the composer, for the caller to draw a rule across
-    /// where there's no color.
-    over: Rect,
-    /// Whether there are messages below those that show.
-    more_below: bool,
-}
-
 /// The open channel in `main`.
-fn channel(frame: &mut Frame<'_>, app: &App, t: &Theme, main: Rect) -> Channel {
+fn channel(frame: &mut Frame<'_>, app: &App, t: &Theme, main: Rect) {
     let Parts {
         inner,
         body,
@@ -357,13 +310,9 @@ fn channel(frame: &mut Frame<'_>, app: &App, t: &Theme, main: Rect) -> Channel {
         purpose_area,
         messages,
         card_area,
-        confirm_area,
-        over,
-        composer,
         purpose,
         asked,
         cursor,
-        blanks,
         ..
     } = Parts::of(app, t, main);
     let title_line = Rect {
@@ -382,27 +331,6 @@ fn channel(frame: &mut Frame<'_>, app: &App, t: &Theme, main: Rect) -> Channel {
     note_links(app, t, card_area, &asked);
     if let Some(at) = cursor {
         at.put(frame, card_area);
-    }
-    if let Some(list) = app.completion() {
-        // As wide as the composer it completes, on the same text edge.
-        let over_chat = Rect {
-            height: card_area.bottom() - messages.y,
-            ..messages
-        };
-        super::palette::palette(frame, app, &list, t, over_chat);
-    }
-    let confirm_area = Rect {
-        x: body.x,
-        width: body.width,
-        ..confirm_area
-    };
-    if let Some(line) = confirm::line(app, t, usize::from(confirm_area.width)) {
-        frame.render_widget(line, confirm_area);
-    }
-    compose::compose(frame, app, t, composer, blanks, None);
-    Channel {
-        over,
-        more_below: flow.more_below(app.chat_place(), usize::from(messages.height)),
     }
 }
 
@@ -460,10 +388,12 @@ fn purpose_of(app: &App, t: &Theme, width: usize) -> Vec<Row> {
 
 #[cfg(test)]
 mod tests {
+    use crate::tui::app::App;
     use crate::tui::app::tests::{delta, message, posted};
+    use crate::tui::messages::tests::opened;
     use crate::tui::theme::Theme;
     use crate::tui::view::avatar;
-    use crate::tui::view::tests::{app, buffer, screen, sidebars_edge};
+    use crate::tui::view::tests::{app, buffer, composer_area, screen, sidebars_edge};
     use ratatui::buffer::Buffer;
     use ratatui::style::Color;
 
@@ -644,10 +574,6 @@ mod tests {
                 );
                 let pad = u16::from(height >= 30);
                 assert_eq!(parts.title.height, 1 + pad, "{at}");
-                assert_eq!(parts.over.height, 1, "{at}");
-                assert_eq!(parts.composer.height, 1 + 2 * pad, "{at}");
-                assert_eq!(parts.composer.bottom(), height, "{at}");
-                assert_eq!(parts.composer.y, parts.over.bottom(), "{at}");
                 // Only the blank rows around the card give way to it, the
                 // one under the title last.
                 let spare = u16::try_from(parts.room - parts.asked.len()).unwrap();
@@ -656,7 +582,8 @@ mod tests {
                 let spare = spare - under;
                 let above = spare.min(1);
                 assert_eq!(parts.card_area.y, parts.messages.bottom() + above, "{at}");
-                let below = parts.over.y - parts.card_area.bottom();
+                // The prompt stands under the chat, not in it.
+                let below = height - parts.card_area.bottom();
                 assert_eq!(below, pad.min(spare - above), "{at}");
             }
         }
@@ -695,6 +622,33 @@ mod tests {
         );
     }
 
+    /// The step is counted in the rows the prompt leaves the chat.
+    #[test]
+    fn a_row_up_moves_the_chat_a_row_over_a_prompt_of_any_height() {
+        for (width, height) in [(80, 24), (108, 40)] {
+            for draft in ["", "one\ntwo\nthree\nfour"] {
+                let mut app = opened(100, (width, height));
+                app.paste(draft);
+                let over = |app: &App| -> Vec<String> {
+                    let end = composer_area(app, width, height).expect("a prompt").y - 1;
+                    let text = screen(app, width, height);
+                    let rows = text.lines().take(usize::from(end)).skip(6);
+                    rows.map(|row| row.chars().skip(28).collect()).collect()
+                };
+                let before = over(&app);
+                app.scroll_chat(-1);
+                let after = over(&app);
+                // The row over the rule is blank where there's room for it.
+                let last = before.len() - 1;
+                assert_eq!(
+                    after[1..last],
+                    before[..last - 1],
+                    "{width}×{height}, {draft:?}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn every_size_from_60_by_20_to_250_by_70_keeps_its_parts_inside_the_screen() {
         let mut app = app();
@@ -712,7 +666,7 @@ mod tests {
             assert!(text.contains("# all"), "{width}x{height}:\n{text}");
             assert!(text.contains("twice over."), "{width}x{height}:\n{text}");
             assert!(text.contains("thanks"), "{width}x{height}:\n{text}");
-            assert!(text.contains("  Ask for something"), "{text}");
+            assert!(text.contains("   ▌ Ask for something"), "{text}");
             assert!(
                 rows.last().unwrap().contains("⏎ send"),
                 "{width}x{height}: {text}"

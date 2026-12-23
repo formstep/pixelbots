@@ -1,132 +1,105 @@
-//! The composer: what you're writing, or what you could write, on a field
-//! that's lit while the keys are its own. Without color there's no field to
-//! light: a rule stands over it there, and your bar beside it, as your
-//! messages have. It's as tall as what's in it, up to a third of the pane,
-//! and then shows the rows around the cursor. Under a page it's one row
-//! until the keys are its own, and so is a draft you left there.
+//! The composer: what you're writing, or what you could write, in the
+//! prompt at the foot of every screen (`page_prompt` lays it out, between
+//! its rule and the footer's), with a blank row over it and under it where
+//! there's room. Your bar stands beside all of it, as it does beside your
+//! messages: in the accent's color while the keys are its own, where the
+//! cursor is too. Your text has as many rows as it needs, up to a third of
+//! the body, and then shows those around the cursor; while the keys are
+//! elsewhere it has one, and so has a draft you left there.
 
-use super::ask::Room;
 use super::first_launch;
 use super::page_prompt;
 use super::words::{HANG, MINE, bar};
 use crate::tui::app::{App, ComposerMode, Focus};
 use crate::tui::spots::Target;
 use crate::tui::view::Theme;
-use crate::tui::view::rows::{Row, paint};
+use crate::tui::view::rows::{Row, paint_targets};
 use crate::tui::view::text::{tail_cut, whole_parts};
 use forge::text::{clean, one_line};
 use forge_proto::Ask;
 use ratatui::Frame;
 use ratatui::layout::Rect;
-use ratatui::style::Style;
 use ratatui::text::Span;
 
 /// The most rows of your text it shows, however tall the terminal.
 const TALLEST: usize = 12;
 
 /// The columns your text has in a composer `width` columns wide: those
-/// after the field's edge, and one is left at the end for the cursor.
+/// after your bar, and one is left at the end for the cursor.
 pub(super) fn columns(width: u16) -> usize {
     usize::from(width.saturating_sub(HANG + 1)).max(1)
 }
 
-/// The composer's height in a channel `width` columns wide and `height`
+/// The rows your text takes in a body `width` columns wide and `height`
 /// rows tall.
-pub(super) fn height(app: &App, width: u16, height: u16, room: Room) -> u16 {
+pub(super) fn rows(app: &App, width: u16, height: u16) -> u16 {
     let most = if folded(app) {
         1
     } else {
         usize::from(height / 3).clamp(1, TALLEST)
     };
     let rows = app.composer.rows(columns(width)).len().min(most);
-    u16::try_from(rows).unwrap_or(1) + 2 * blank(room)
+    u16::try_from(rows).unwrap_or(1)
 }
 
-/// Whether it shows a draft's first row alone: under a page the keys are on.
+/// Whether it shows a draft's first row alone: the keys are elsewhere.
 fn folded(app: &App) -> bool {
-    app.has_page_prompt() && app.focus != Focus::Typing
+    app.focus != Focus::Typing
 }
 
-/// The blank rows over your text, inside the field, and as many under it.
-fn blank(room: Room) -> u16 {
-    u16::from(room == Room::Roomy)
-}
-
-/// Draw it in `area`, [`height`] rows tall. `head` stands in the blank row
-/// over your text, if there's one.
-pub(super) fn compose(
-    frame: &mut Frame<'_>,
-    app: &App,
-    t: &Theme,
-    area: Rect,
-    room: Room,
-    head: Option<Span<'static>>,
-) {
-    let blank = blank(room);
+/// Draw it in `area`: your text's [`rows`], and `pad` blank ones over them
+/// and under them.
+pub(super) fn compose(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect, pad: u16) {
     // Nothing written, the keys are a card's or a form's while one is open.
     let form = app.card().is_some() || app.launch_form().is_some();
     let typing = app.dialog.is_none()
         && app.focus == Focus::Typing
         && (!form || app.composer_mode() != ComposerMode::Empty);
-    let lit = if typing { t.panel } else { Style::new() };
-    let fielded = |spans: Vec<Span<'static>>| {
-        let row = Row::new(0, spans).after(edge(t));
-        row.fill(0, area.width, lit)
+    let mark = if typing { t.accent } else { t.muted };
+    let row = |spans: Vec<Span<'static>>| Row::new(0, spans).after(bar(MINE, mark));
+    let text_area = Rect {
+        x: area.x + HANG,
+        y: area.y + pad,
+        height: area.height.saturating_sub(2 * pad),
+        ..area
     };
-    let shown = usize::from(area.height.saturating_sub(2 * blank));
+    let shown = usize::from(text_area.height);
     let width = columns(area.width);
     let laid = app.composer.rows(width);
-    let (row, column) = app.composer.writing().place(&laid);
+    let (at, column) = app.composer.writing().place(&laid);
     let folded = folded(app);
     let first = if folded {
         0
     } else {
-        (row + 1).saturating_sub(shown)
+        (at + 1).saturating_sub(shown)
     };
     let text = app.composer.text();
-    let mut rows: Vec<Row> = Vec::new();
-    let mut head = head;
-    rows.extend((0..blank).map(|_| fielded(head.take().into_iter().collect())));
+    let blank = || (0..pad).map(|_| row(Vec::new()));
+    let mut rows: Vec<Row> = blank().collect();
     if app.composer.is_empty() {
         let says = whole_parts(&placeholder(app), width);
-        rows.push(fielded(vec![Span::styled(says, t.muted)]));
+        rows.push(row(vec![Span::styled(says, t.muted)]));
     } else {
         rows.extend(laid.iter().skip(first).take(shown).map(|bytes| {
             let mut written = one_line(&text[bytes.clone()]);
             if folded && laid.len() > 1 {
                 written = tail_cut(&format!("{written} …"), width);
             }
-            fielded(vec![Span::styled(written, t.text)])
+            row(vec![Span::styled(written, t.text)])
         }));
     }
-    rows.extend((0..blank).map(|_| fielded(Vec::new())));
-    paint(frame, area, &rows);
-    let text = Rect {
-        x: area.x + HANG,
-        y: area.y + blank,
-        ..area
+    rows.extend(blank());
+    paint_targets(frame, &app.spots, area, &rows);
+    let target = Target::Composer {
+        text: text_area,
+        first,
     };
-    app.spots.note(area, Target::Composer { text, first });
+    app.spots.note(area, target);
 
     if typing {
-        let right = |columns: usize| area.x + HANG + u16::try_from(columns).unwrap_or(u16::MAX / 2);
-        let down = area.y + blank + u16::try_from(row.saturating_sub(first)).unwrap_or(0);
-        frame.set_cursor_position((right(column.min(width)), down));
-    }
-}
-
-/// Whether a background draws the composer's field. Without color none
-/// can, and a rule over it and your bar beside it mark it instead.
-pub(super) fn is_field(t: &Theme) -> bool {
-    t.panel.bg.is_some()
-}
-
-/// The [`HANG`] columns before your text: the field's own, or your bar.
-fn edge(t: &Theme) -> [Span<'static>; 2] {
-    if is_field(t) {
-        [Span::raw(" "), Span::raw(" ")]
-    } else {
-        bar(MINE, t.text)
+        let right = u16::try_from(column.min(width)).unwrap_or(u16::MAX / 2);
+        let down = u16::try_from(at.saturating_sub(first)).unwrap_or(0);
+        frame.set_cursor_position((text_area.x + right, text_area.y + down));
     }
 }
 
@@ -151,48 +124,36 @@ fn placeholder(app: &App) -> String {
 
 #[cfg(test)]
 mod tests {
-    use crate::tui::app::{App, Focus};
+    use crate::tui::app::{App, Focus, Msg};
     use crate::tui::keys::asks::tests::{ask, show};
     use crate::tui::keys::tests::{press, type_text, with_bots};
+    use crate::tui::mouse::tests::click;
     use crate::tui::theme::Theme;
-    use crate::tui::view::tests::{buffer, composer_area};
-    use ratatui::buffer::Buffer;
+    use crate::tui::view::tests::{buffer, composer_area, cursor};
     use ratatui::crossterm::event::KeyCode;
-    use ratatui::layout::Rect;
+    use ratatui::layout::{Position, Rect};
+    use ratatui::style::Style;
 
     const SIZE: (u16, u16) = (100, 24);
+    /// Tall enough for a blank row over your text and under it.
+    const TALL: (u16, u16) = (100, 40);
 
     fn area(app: &App, (width, height): (u16, u16)) -> Rect {
         composer_area(app, width, height).expect("a composer")
     }
 
-    /// The composer's rows in `app` drawn `size`, in color.
+    /// What's written on each row of the composer in `app` drawn `size`,
+    /// after your bar, which every row has.
     fn composer(app: &App, size: (u16, u16)) -> Vec<String> {
-        written(
-            &buffer(app, &Theme::color(), size.0, size.1),
-            area(app, size),
-        )
-    }
-
-    /// What's written on each row of `area`.
-    fn written(drawn: &Buffer, area: Rect) -> Vec<String> {
-        let row = |y| {
-            area.columns()
-                .map(move |column| drawn[(column.x, y)].symbol())
-        };
-        let rows = area.rows().map(|at| row(at.y).collect::<String>());
-        rows.map(|row| row.trim().to_string()).collect()
-    }
-
-    /// Whether every cell of the composer is on the panel's background, or
-    /// none is.
-    fn lit(app: &App) -> Option<bool> {
-        let t = Theme::color();
-        let drawn = buffer(app, &t, SIZE.0, SIZE.1);
-        let cells = area(app, SIZE).positions();
-        let lit: Vec<bool> = cells.map(|at| Some(drawn[at].bg) == t.panel.bg).collect();
-        let all = lit.iter().all(|lit| *lit);
-        (all || !lit.contains(&true)).then_some(all)
+        let drawn = buffer(app, &Theme::color(), size.0, size.1);
+        let area = area(app, size);
+        let row = |at: Rect| -> String { at.positions().map(|at| drawn[at].symbol()).collect() };
+        let rows = area.rows().map(row);
+        rows.map(|row| {
+            let text = row.strip_prefix('▌').expect("your bar");
+            text.trim().to_string()
+        })
+        .collect()
     }
 
     #[test]
@@ -200,8 +161,9 @@ mod tests {
         let app = with_bots();
         let all = "Ask for something · @ a bot · / commands · ! shell";
         assert_eq!(composer(&app, SIZE), [all]);
+        assert_eq!(composer(&app, (60, 20)), [all]);
         let some = "Ask for something · @ a bot · / commands";
-        assert_eq!(composer(&app, (80, 24)), [some]);
+        assert_eq!(composer(&app, (50, 24)), [some]);
     }
 
     #[test]
@@ -211,15 +173,10 @@ mod tests {
         assert_eq!(composer(&app, SIZE), ["one"]);
         assert!(app.paste("\ntwo\nthree\n").is_empty());
         assert_eq!(composer(&app, SIZE), ["one", "two", "three"]);
-        assert_eq!(
-            composer(&app, (100, 40)),
-            ["", "one", "two", "three", ""],
-            "blank rows around it where there's room"
-        );
         app.paste(&"\nmore".repeat(20));
         app.paste("\nlast");
         let rows = composer(&app, SIZE);
-        assert!(rows.len() <= 7, "a third of the pane: {rows:?}");
+        assert!(rows.len() <= 7, "a third of the body: {rows:?}");
         assert_eq!(rows.last().map(String::as_str), Some("last"));
         for _ in 0..30 {
             press(&mut app, KeyCode::Up);
@@ -240,44 +197,115 @@ mod tests {
         );
     }
 
+    /// The blank rows are there while you write and while you don't, and
+    /// what you write doesn't take them.
     #[test]
-    fn its_field_is_lit_only_while_the_keys_are_its_own() {
+    fn your_text_has_a_blank_row_over_it_and_under_it_where_theres_room() {
         let mut app = with_bots();
-        assert_eq!(lit(&app), Some(true), "empty, the keys its own");
+        let empty = "Ask for something · @ a bot · / commands · ! shell";
+        assert_eq!(composer(&app, TALL), ["", empty, ""]);
+        assert_eq!(composer(&app, (100, 38)), ["", empty, ""]);
+        assert_eq!(composer(&app, (100, 37)), [empty], "a row fewer");
         type_text(&mut app, "one");
-        assert_eq!(lit(&app), Some(true), "written in");
-        app.focus = Focus::Navigating;
-        assert_eq!(lit(&app), Some(false), "the keys move between screens");
-
-        let mut asked = with_bots();
-        show(
-            &mut asked,
-            vec![ask(7, "all", "cargo test", &["cargo test"])],
-        );
-        assert_eq!(lit(&asked), Some(false), "the keys are the ask's");
-        press(&mut asked, KeyCode::Char('e'));
-        assert_eq!(lit(&asked), Some(true), "the ask's command, being edited");
+        assert_eq!(composer(&app, TALL), ["", "one", ""]);
+        app.paste("\ntwo\nthree");
+        assert_eq!(composer(&app, TALL), ["", "one", "two", "three", ""]);
+        assert_eq!(composer(&app, SIZE), ["one", "two", "three"]);
+        press(&mut app, KeyCode::Esc);
+        assert_eq!(composer(&app, TALL), ["", "one …", ""], "a draft you left");
     }
 
-    /// A field is a background. Where there's none, the composer is marked
-    /// as it was before it had one.
     #[test]
-    fn without_color_a_rule_and_your_bar_mark_it() {
+    fn the_cursor_and_a_click_are_in_your_text_and_not_in_the_blank_rows() {
+        for (size, over) in [(SIZE, 0), (TALL, 1)] {
+            let mut app = with_bots();
+            app.update(Msg::Resized {
+                width: size.0,
+                height: size.1,
+            });
+            type_text(&mut app, "one");
+            app.paste("\ntwo");
+            let area = area(&app, size);
+            assert_eq!(area.height, 2 + 2 * over, "{size:?}");
+            let text = Position::new(area.x + 2, area.y + over);
+            let at = cursor(&app, size.0, size.1);
+            assert_eq!(at, Some(Position::new(text.x + 3, text.y + 1)), "{size:?}");
+            // A blank row is the row of text it's beside.
+            for (y, row) in (area.y..area.bottom()).zip(match over {
+                0 => vec![0, 1],
+                _ => vec![0, 0, 1, 1],
+            }) {
+                click(&mut app, Position::new(text.x + 1, y));
+                let at = cursor(&app, size.0, size.1);
+                assert_eq!(at, Some(Position::new(text.x + 1, text.y + row)), "{y}");
+            }
+        }
+    }
+
+    /// The style of your bar beside the composer, the same on every row,
+    /// and whether the cursor is in it.
+    fn mark(app: &App, t: &Theme, size: (u16, u16)) -> (Style, bool) {
+        let area = area(app, size);
+        let drawn = buffer(app, t, size.0, size.1);
+        let mut bar = area.rows().map(|row| drawn[row.as_position()].style());
+        let first = bar.next().expect("a row");
+        assert!(bar.all(|style| style == first), "one block");
+        let within = cursor(app, size.0, size.1).is_some_and(|at| area.contains(at));
+        (first, within)
+    }
+
+    #[test]
+    fn your_bar_is_lit_and_the_cursor_there_only_while_the_keys_are_its_own() {
+        let t = Theme::color();
+        for size in [SIZE, TALL] {
+            let its_own = |app: &App| {
+                let (bar, cursor) = mark(app, &t, size);
+                let lit = bar.fg == t.accent.fg;
+                assert!(lit || bar.fg == t.muted.fg, "{bar:?}");
+                assert_eq!(lit, cursor, "both say whose keys they are");
+                lit
+            };
+            let mut app = with_bots();
+            assert!(its_own(&app), "empty, the keys its own");
+            type_text(&mut app, "one");
+            assert!(its_own(&app), "written in");
+            app.focus = Focus::Navigating;
+            assert!(!its_own(&app), "the keys move between screens");
+
+            let mut asked = with_bots();
+            show(
+                &mut asked,
+                vec![ask(7, "all", "cargo test", &["cargo test"])],
+            );
+            assert!(!its_own(&asked), "the keys are the ask's");
+            press(&mut asked, KeyCode::Char('e'));
+            assert!(its_own(&asked), "the ask's command, being edited");
+        }
+    }
+
+    /// It has no background of its own: the lines around it are what sets
+    /// it off, so it looks the same without color.
+    #[test]
+    fn it_stands_between_two_rules_from_edge_to_edge_in_color_and_without() {
         let app = with_bots();
-        let its = area(&app, SIZE);
-        let over = Rect::new(its.x, its.y - 1, its.width, 1);
-        let marks = |t: &Theme| {
-            let drawn = buffer(&app, t, SIZE.0, SIZE.1);
-            (written(&drawn, over).concat(), written(&drawn, its))
-        };
-        let (rule, rows) = marks(&Theme::plain());
-        assert_eq!(rule, "─".repeat(usize::from(its.width)));
-        assert_eq!(
-            rows,
-            ["▌ Ask for something · @ a bot · / commands · ! shell"]
-        );
-        let (rule, rows) = marks(&Theme::color());
-        assert_eq!(rule, "", "nothing over its field");
-        assert_eq!(rows, ["Ask for something · @ a bot · / commands · ! shell"]);
+        for size in [(60, 20), (80, 24), (108, 40), (164, 44)] {
+            let area = area(&app, size);
+            let [color, plain] = [Theme::color(), Theme::plain()].map(|t| {
+                let drawn = buffer(&app, &t, size.0, size.1);
+                let text = |y| (0..size.0).map(|x| drawn[(x, y)].symbol()).collect();
+                let rows: Vec<String> = (area.y - 1..size.1 - 1).map(text).collect();
+                let page = drawn[(area.x + 2, 2)].bg;
+                let mut beside = area.positions().filter(|at| at.x > area.x);
+                assert!(beside.all(|at| drawn[at].bg == page), "{size:?}");
+                rows
+            });
+            let rule = "─".repeat(usize::from(size.0));
+            assert_eq!(color[0], rule, "{size:?}");
+            assert_eq!(color.last(), Some(&rule), "flush on the footer's");
+            assert_eq!(color.len(), usize::from(area.height) + 2);
+            // Without color the sidebar's edge joins the rule it meets.
+            assert_eq!(plain[0].replace('┴', "─"), rule, "{size:?}");
+            assert_eq!(plain[1..], color[1..], "{size:?}");
+        }
     }
 }

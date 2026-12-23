@@ -30,7 +30,7 @@ const BOT: usize = 16;
 const STATUS: usize = 15;
 
 pub(super) fn runs(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
-    let (head, panes) = Panes::new(area);
+    let (head, panes) = Panes::new(app, area);
     tab_row(frame, app, t, inside(head));
     match app.runs_tab {
         RunsTab::Log => super::log::log(frame, app, t, panes.body),
@@ -139,8 +139,8 @@ struct Panes {
 impl Panes {
     /// The screen's `area` as the tabs' row and the panes under it, the
     /// list keeping up to half of them when the detail is under it.
-    fn new(area: Rect) -> (Rect, Self) {
-        let pad = u16::from(area.height >= super::ROOMY);
+    fn new(app: &App, area: Rect) -> (Rect, Self) {
+        let pad = u16::from(super::roomy(app, area));
         let [_, head, body] = Layout::vertical([
             Constraint::Length(pad),
             Constraint::Length(2 + pad),
@@ -392,7 +392,7 @@ pub(super) fn window(app: &App, area: Rect) -> Option<Window> {
         return None;
     }
     let t = Theme::plain();
-    let (_, panes) = Panes::new(area);
+    let (_, panes) = Panes::new(app, area);
     let panes = panes.for_steps();
     let [_, _, detail] = panes.areas(|width| listing(app, &t, width));
     Detail::of(app, &t, detail, panes.pad).map(|d| d.window(app.steps_from))
