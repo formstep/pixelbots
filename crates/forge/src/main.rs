@@ -1,11 +1,16 @@
 //! `forge`: the full-screen TUI (no arguments) and the command line. Both
 //! start forged when needed and talk to it over its socket.
 
+mod tui;
+
+// Its `println!` is the one of the modules below it.
+#[macro_use]
+mod out;
+
 mod cmd;
 mod launch;
 mod render;
 mod replies;
-mod tui;
 
 use clap::{Parser, Subcommand};
 
