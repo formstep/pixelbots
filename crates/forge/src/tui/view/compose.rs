@@ -2,15 +2,18 @@
 //! that's lit while the keys are its own. Without color there's no field to
 //! light: a rule stands over it there, and your bar beside it, as your
 //! messages have. It's as tall as what's in it, up to a third of the pane,
-//! and then shows the rows around the cursor.
+//! and then shows the rows around the cursor. Under a page it's one row
+//! until the keys are its own, and so is a draft you left there.
 
-use super::{HANG, Room, first_launch};
+use super::ask::Room;
+use super::first_launch;
+use super::page_prompt;
+use super::words::{HANG, MINE, bar};
 use crate::tui::app::{App, ComposerMode, Focus};
 use crate::tui::spots::Target;
 use crate::tui::view::Theme;
 use crate::tui::view::rows::{Row, paint};
-use crate::tui::view::text::whole_parts;
-use crate::tui::view::words::{MINE, bar};
+use crate::tui::view::text::{tail_cut, whole_parts};
 use forge::text::{clean, one_line};
 use forge_proto::Ask;
 use ratatui::Frame;
@@ -30,9 +33,18 @@ pub(super) fn columns(width: u16) -> usize {
 /// The composer's height in a channel `width` columns wide and `height`
 /// rows tall.
 pub(super) fn height(app: &App, width: u16, height: u16, room: Room) -> u16 {
-    let most = usize::from(height / 3).clamp(1, TALLEST);
+    let most = if folded(app) {
+        1
+    } else {
+        usize::from(height / 3).clamp(1, TALLEST)
+    };
     let rows = app.composer.rows(columns(width)).len().min(most);
     u16::try_from(rows).unwrap_or(1) + 2 * blank(room)
+}
+
+/// Whether it shows a draft's first row alone: under a page the keys are on.
+fn folded(app: &App) -> bool {
+    app.has_page_prompt() && app.focus != Focus::Typing
 }
 
 /// The blank rows over your text, inside the field, and as many under it.
@@ -40,8 +52,16 @@ fn blank(room: Room) -> u16 {
     u16::from(room == Room::Roomy)
 }
 
-/// Draw it in `area`, [`height`] rows tall.
-pub(super) fn compose(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect, room: Room) {
+/// Draw it in `area`, [`height`] rows tall. `head` stands in the blank row
+/// over your text, if there's one.
+pub(super) fn compose(
+    frame: &mut Frame<'_>,
+    app: &App,
+    t: &Theme,
+    area: Rect,
+    room: Room,
+    head: Option<Span<'static>>,
+) {
     let blank = blank(room);
     // Nothing written, the keys are a card's or a form's while one is open.
     let form = app.card().is_some() || app.launch_form().is_some();
@@ -57,16 +77,25 @@ pub(super) fn compose(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect, r
     let width = columns(area.width);
     let laid = app.composer.rows(width);
     let (row, column) = app.composer.writing().place(&laid);
-    let first = (row + 1).saturating_sub(shown);
+    let folded = folded(app);
+    let first = if folded {
+        0
+    } else {
+        (row + 1).saturating_sub(shown)
+    };
     let text = app.composer.text();
     let mut rows: Vec<Row> = Vec::new();
-    rows.extend((0..blank).map(|_| fielded(Vec::new())));
+    let mut head = head;
+    rows.extend((0..blank).map(|_| fielded(head.take().into_iter().collect())));
     if app.composer.is_empty() {
         let says = whole_parts(&placeholder(app), width);
         rows.push(fielded(vec![Span::styled(says, t.muted)]));
     } else {
         rows.extend(laid.iter().skip(first).take(shown).map(|bytes| {
-            let written = one_line(&text[bytes.clone()]);
+            let mut written = one_line(&text[bytes.clone()]);
+            if folded && laid.len() > 1 {
+                written = tail_cut(&format!("{written} …"), width);
+            }
             fielded(vec![Span::styled(written, t.text)])
         }));
     }
@@ -113,6 +142,9 @@ fn placeholder(app: &App) -> String {
             _ => "request",
         };
         return format!("Answer {whose}'s {what} above");
+    }
+    if let Some(about) = app.page_about() {
+        return page_prompt::placeholder(app, about);
     }
     "Ask for something · @ a bot · / commands · ! shell".to_string()
 }

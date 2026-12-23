@@ -28,8 +28,6 @@ const LEAST: usize = 3;
 /// where there's no room for those.
 const LINES: usize = 4;
 const FEW: usize = 2;
-/// The columns of the parts' names where they stand beside them.
-const NAMES: usize = 12;
 /// The most rows out of view that are counted.
 const COUNTED: usize = 99;
 /// The rows kept free for why it's refused, so that it stays where it is.
@@ -44,7 +42,6 @@ pub(super) fn form(app: &App, form: &Form, t: &Theme, [width, room]: [usize; 2])
         form,
         t,
         width,
-        names: names(form),
     };
     let why = page.why();
     let mut boxed = Boxed {
@@ -58,54 +55,27 @@ pub(super) fn form(app: &App, form: &Form, t: &Theme, [width, room]: [usize; 2])
     let parts: Vec<Part> = fields.map(|(at, field)| page.part(at, field)).collect();
     let holds = |lines| parts.iter().map(|part| part.holds(lines)).sum::<usize>();
     let wants: Vec<usize> = parts.iter().map(Part::wants).collect();
-    if form.has_names_beside() {
-        let all: usize = wants.iter().sum();
-        let lines = lines(|lines| holds(lines) + all <= room);
-        // It goes before any row of a field does.
-        if holds(LINES) + all < room {
+    // Each has its name above it.
+    let names = parts.len();
+    let lists = least(&wants, LEAST);
+    let whole = names + holds(LINES) + lists <= room;
+    let lines = if whole { LINES } else { FEW };
+    let left = room.saturating_sub(names + holds(lines));
+    let fit = if whole {
+        Fit::of(&wants, left)
+    } else {
+        Fit::close(&wants, left)
+    };
+    for ((at, part), rows) in parts.into_iter().enumerate().zip(fit.lists) {
+        if fit.apart {
             boxed.rows.push(Row::blank());
         }
-        for (at, part) in parts.into_iter().enumerate() {
-            let rows = wants[at];
-            page.put(&mut boxed, at, part, [lines, rows]);
-        }
-    } else {
-        // Each has its name above it.
-        let names = parts.len();
-        let lists = least(&wants, LEAST);
-        let lines = lines(|lines| names + holds(lines) + lists <= room);
-        let left = room.saturating_sub(names + holds(lines));
-        let fit = if lines == LINES {
-            Fit::of(&wants, left)
-        } else {
-            Fit::close(&wants, left)
-        };
-        for ((at, part), rows) in parts.into_iter().enumerate().zip(fit.lists) {
-            if fit.apart {
-                boxed.rows.push(Row::blank());
-            }
-            page.put(&mut boxed, at, part, [lines, rows]);
-        }
+        page.put(&mut boxed, at, part, [lines, rows]);
     }
     if form.at == Line::Send {
         boxed.keep = boxed.rows.len()..boxed.rows.len();
     }
     boxed
-}
-
-/// The columns of the parts' names, where they stand beside them.
-fn names(form: &Form) -> usize {
-    if form.has_names_beside() { NAMES } else { 0 }
-}
-
-/// The columns a field's text has in a box with room for `width`.
-pub(super) fn field_width(form: &Form, width: usize) -> usize {
-    field::room(width.saturating_sub(names(form)))
-}
-
-/// The most rows of a field that show: fewer where they don't all `fit`.
-fn lines(fit: impl Fn(usize) -> bool) -> usize {
-    if fit(LINES) { LINES } else { FEW }
 }
 
 /// A part, without its name.
@@ -191,8 +161,6 @@ struct Page<'a> {
     form: &'a Form,
     t: &'a Theme,
     width: usize,
-    /// The columns of the parts' names; 0 where they stand above.
-    names: usize,
 }
 
 impl Page<'_> {
@@ -206,19 +174,10 @@ impl Page<'_> {
         lines.map(move |line| Row::text(PAD, line, style))
     }
 
-    /// The title, and what comes of it. A card it's about is on the title's
-    /// row, cut if it's long.
+    /// The title, and what comes of it.
     fn head(&self) -> Vec<Row> {
         let head = self.form.head(self.app);
-        let mut rows: Vec<Row> = match head.about {
-            None => self.say(&head.title, self.t.strong).collect(),
-            Some(about) => {
-                let room = self.width.saturating_sub(wide(&head.title) + 3);
-                let about = format!(" “{}”", tail_cut(&clean(&about), room));
-                let title = Span::styled(head.title, self.t.strong);
-                vec![Row::new(PAD, vec![title, Span::styled(about, self.t.text)])]
-            }
-        };
+        let mut rows: Vec<Row> = self.say(&head.title, self.t.strong).collect();
         if !head.under.is_empty() {
             rows.extend(self.say(&head.under, self.t.muted));
         }
@@ -237,22 +196,10 @@ impl Page<'_> {
                 (format!("  × {}", clean(why)), self.t.bad)
             }
             _ if field.hint.is_empty() => (String::new(), self.t.muted),
-            _ => (format!(" · {}", clean(&field.hint)), self.t.muted),
+            _ => (format!(" · {}", clean(field.hint)), self.t.muted),
         };
         let beside = Span::styled(tail_cut(&beside, room), style);
         Row::new(PAD, vec![name, beside, Span::styled(cut, self.t.muted)])
-    }
-
-    /// What stands before `row` of the part `at` where the names do so: its
-    /// name, and under that which of its rows are out of view.
-    fn beside(&self, at: usize, row: usize, cut: Option<&str>) -> Span<'static> {
-        let (text, style) = match row {
-            0 => (self.form.fields[at].name, self.t.strong),
-            1 => (cut.unwrap_or_default(), self.t.muted),
-            _ => ("", self.t.muted),
-        };
-        let text = if self.names == 0 { "" } else { text };
-        Span::styled(format!("{text:<width$}", width = self.names), style)
     }
 
     fn part(&self, at: usize, field: &Field) -> Part {
@@ -261,11 +208,7 @@ impl Page<'_> {
             Filled::Picked(_) => return Part::Offers(self.form.offers(self.app, at)),
         };
         let such_as = match field.takes {
-            Takes::Word(text)
-            | Takes::Text(text)
-            | Takes::May(text)
-            | Takes::Lines(text)
-            | Takes::Purpose(text) => text,
+            Takes::Word(text) | Takes::Text(text) | Takes::Purpose(text) => text,
             Takes::One | Takes::Several | Takes::Written => "",
         };
         let keys = if self.on(&Line::Field(at)) {
@@ -273,23 +216,19 @@ impl Page<'_> {
         } else {
             Keys::Elsewhere
         };
-        let width = self.width.saturating_sub(self.names);
-        let (rows, cursor) = field::field(writing, such_as, keys, width, self.t);
+        let (rows, cursor) = field::field(writing, such_as, keys, self.width, self.t);
         Part::Written(rows, cursor)
     }
 
     /// Put the `part` with the number `at` at the end of the box, with at
     /// most `lines` rows of a field and `rows` of a list.
     fn put(&self, boxed: &mut Boxed, at: usize, part: Part, [lines, rows]: [usize; 2]) {
-        let above = self.names == 0;
         let name = boxed.rows.len();
         match part {
             Part::Written(written, cursor) => {
                 let here = self.on(&Line::Field(at));
                 let (written, cursor, cut) = self.window(at, written, cursor, lines);
-                if above {
-                    boxed.rows.push(self.name(at, cut.as_deref()));
-                }
+                boxed.rows.push(self.name(at, cut.as_deref()));
                 if here {
                     let row = cursor.row + boxed.rows.len();
                     boxed.cursor = Some(At { row, ..cursor });
@@ -298,9 +237,7 @@ impl Page<'_> {
                 boxed.rows.extend(written);
             }
             Part::Offers(offers) => {
-                if above {
-                    boxed.rows.push(self.name(at, None));
-                }
+                boxed.rows.push(self.name(at, None));
                 let (choices, lit) = self.choices(at, &offers, rows);
                 if let Some(lit) = lit {
                     let row = boxed.rows.len() + lit;
@@ -346,13 +283,12 @@ impl Page<'_> {
                 ""
             };
             let mark = format!("{mark:<width$}", width = usize::from(PAD));
-            let beside = self.beside(at, row - top, cut.as_deref());
-            let set_in = [Span::styled(mark, self.t.accent), beside];
+            let set_in = [Span::styled(mark, self.t.accent)];
             written.after(set_in).on(Target::Form(Line::Field(at)))
         });
         let shown = shown.collect();
         let cursor = At {
-            column: cursor.column + usize::from(PAD) + self.names,
+            column: cursor.column + usize::from(PAD),
             row: cursor.row.saturating_sub(top),
         };
         (shown, cursor, cut)
@@ -383,14 +319,9 @@ impl Page<'_> {
         let names = offers.iter().map(|item| wide(&clean(&item.label)));
         let names = names.max().unwrap_or(0);
         let sparks = offers.iter().any(|item| item.kind == Kind::Bot);
-        let digit = |row: usize| self.form.has_digits().then_some(row + 1);
-        let visible = offers.iter().enumerate().skip(top).take(shown);
+        let visible = offers.iter().skip(top).take(shown);
         let mut rows: Vec<Row> = visible
-            .map(|(row, item)| {
-                let mut spans = vec![self.beside(at, row - top, None)];
-                spans.extend(self.choice(field, item, digit(row), sparks, names));
-                self.line(&line(item), spans)
-            })
+            .map(|item| self.line(&line(item), self.choice(field, item, sparks, names)))
             .collect();
         if len > shown {
             let count = |mark, more: usize| (more > 0).then(|| format!("{mark} {more} more"));
@@ -401,17 +332,9 @@ impl Page<'_> {
         (rows, keys.map(|row| row.saturating_sub(top)))
     }
 
-    /// A word to pick: whether it is, the digit that picks it where they do,
-    /// its name in a column `names` wide, after a bot's spark in a list that
-    /// has `sparks`, and what it is.
-    fn choice(
-        &self,
-        field: &Field,
-        item: &Item,
-        digit: Option<usize>,
-        sparks: bool,
-        names: usize,
-    ) -> Vec<Span<'static>> {
+    /// A word to pick: whether it is, its name in a column `names` wide,
+    /// after a bot's spark in a list that has `sparks`, and what it is.
+    fn choice(&self, field: &Field, item: &Item, sparks: bool, names: usize) -> Vec<Span<'static>> {
         let t = self.t;
         let picked = field.has(offered(item));
         let tick = match (field.takes, picked) {
@@ -421,17 +344,7 @@ impl Page<'_> {
             (_, false) => "[ ] ",
         };
         let mut spans = vec![Span::styled(tick, if picked { t.accent } else { t.muted })];
-        let mut room = self.width.saturating_sub(self.names + wide(tick));
-        if let Some(digit) = digit {
-            // From the tenth on, there's no key for it.
-            let digit = if digit < 10 {
-                digit.to_string()
-            } else {
-                String::new()
-            };
-            spans.push(Span::styled(format!("{digit:<2}"), t.strong));
-            room = room.saturating_sub(2);
-        }
+        let mut room = self.width.saturating_sub(wide(tick));
         if sparks {
             spans.push(match item.kind {
                 Kind::Bot => avatar::mark(self.app, t, offered(item)),
@@ -454,10 +367,10 @@ impl Page<'_> {
 
     /// The last line, and a blank row above it.
     fn foot(&self) -> Vec<Row> {
-        let last = self.form.last(self.app);
+        let last = self.form.last();
         let style = match last {
             Last::Does(_) => self.t.strong,
-            Last::Needs(_) | Last::Same(_) | Last::Sent(_) => self.t.muted,
+            Last::Needs(_) | Last::Sent(_) => self.t.muted,
         };
         let enter = if self.on(&Line::Send) { "⏎" } else { "" };
         let act = self.hung(enter, self.t.accent, last.words(), style);
@@ -466,16 +379,12 @@ impl Page<'_> {
     }
 
     /// Why the form is refused, under its last line; what's wrong with a
-    /// part stands at its name where that's above it.
+    /// part stands at its name.
     fn why(&self) -> Vec<Row> {
-        let why = match &self.form.refused {
-            Some(Refused::All(why)) => why.clone(),
-            Some(Refused::Field(at, why)) if self.names > 0 => {
-                format!("{}: {why}", self.form.fields[*at].name)
-            }
-            _ => return Vec::new(),
+        let Some(Refused::All(why)) = &self.form.refused else {
+            return Vec::new();
         };
-        let why = self.hung("×", self.t.bad, &why, self.t.bad);
+        let why = self.hung("×", self.t.bad, why, self.t.bad);
         why.into_iter().map(|spans| Row::new(PAD, spans)).collect()
     }
 

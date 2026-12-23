@@ -160,16 +160,14 @@ fn rows(app: &App, card: &CardInfo, t: &Theme, width: u16) -> Vec<Row> {
     if app.details.shows(Screen::Board) {
         rows.push(labeled("version", text(card.version.to_string()), t));
     }
-    rows.push(Row::blank());
     let wide = usize::from(width);
     let detail = app
         .board
         .detail
         .as_ref()
         .filter(|d| d.card.number == card.number);
-    if card.description.trim().is_empty() {
-        rows.push(Row::text(0, "no description; e edits it", t.muted));
-    } else {
+    if !card.description.trim().is_empty() {
+        rows.push(Row::blank());
         let by = describer(card, detail);
         rows.extend(written(app, &by, &card.description, t, wide));
     }

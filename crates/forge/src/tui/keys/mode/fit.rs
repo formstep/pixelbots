@@ -68,6 +68,12 @@ const HIDDEN: &[(&str, Details, &str)] = &[
         "the rest of the settings stay out of view while the width is changed; ⏎ or esc \
          gives ↑/↓ back",
     ),
+    (
+        "under the settings, a message",
+        Details::Both,
+        "the rest of the settings stay out of view while you write under them; esc gives \
+         ↑/↓ back",
+    ),
 ];
 
 /// What a screen says when it holds more than it shows, besides a count
@@ -97,9 +103,10 @@ const MOVES: &[&str] = &["↑/↓", "←/→", "pgup/pgdn", "↓"];
 
 /// A drawing's body cut into its panes, and its footer: side by side at
 /// the dividers the header's rule marks, one above another at a rule
-/// across the pane. Each pane is its rows' text without the selection's
-/// marks. What's asked over the page is one pane, and all there is: the
-/// page under it comes back with the key that ends it.
+/// across the pane, whose words are the pane's under it. Each pane is its
+/// rows' text without the selection's marks. What's asked over the page is
+/// one pane, and all there is: the page under it comes back with the key
+/// that ends it. So is a list, over a page, of what you could write.
 fn panes(app: &App, height: u16) -> (Vec<Vec<String>>, String) {
     let drawn = buffer(app, &Theme::plain(), WIDTH, height);
     let rows: Vec<Vec<String>> = drawn
@@ -116,7 +123,7 @@ fn panes(app: &App, height: u16) -> (Vec<Vec<String>>, String) {
     // For each column, its panes from the top.
     let mut columns: Vec<Vec<Vec<String>>> = vec![vec![Vec::new()]; dividers.len() + 1];
     let footer = rows.last().map(|r| r.concat()).unwrap_or_default();
-    if app.dialog.is_some() {
+    if app.dialog.is_some() || app.has_page_prompt() && app.completion().is_some() {
         let over = app.spots.last_pane().expect("its box");
         let across = usize::from(over.left())..usize::from(over.right());
         let down = usize::from(over.top())..usize::from(over.bottom());
@@ -136,11 +143,10 @@ fn panes(app: &App, height: u16) -> (Vec<Vec<String>>, String) {
             let ends = [cells.first(), cells.last()];
             if ends.iter().all(|c| c.is_some_and(|c| c == "─")) {
                 panes.push(Vec::new());
-            } else {
-                let text = normal(&cells.concat());
-                if !text.is_empty() {
-                    panes.last_mut().expect("a pane").push(text);
-                }
+            }
+            let text = normal(&cells.concat());
+            if !text.is_empty() {
+                panes.last_mut().expect("a pane").push(text);
             }
             from = to + 1;
         }
@@ -148,10 +154,11 @@ fn panes(app: &App, height: u16) -> (Vec<Vec<String>>, String) {
     (columns.concat(), footer)
 }
 
-/// A row's words, without the selection's marks, the cursor or rules.
+/// A row's words, without the selection's marks, the cursor, your bar or
+/// rules.
 fn normal(row: &str) -> String {
     let words: Vec<&str> = row
-        .split(|c: char| c.is_whitespace() || "›‹▍│".contains(c))
+        .split(|c: char| c.is_whitespace() || "›‹▍▌│".contains(c))
         .filter(|w| !w.is_empty() && !w.chars().all(|c| "─━┄═".contains(c)))
         .collect();
     words.join(" ")

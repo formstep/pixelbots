@@ -43,7 +43,7 @@ impl Row {
 
     /// The row after `edge`, what's painted behind it moved with it.
     #[must_use]
-    pub fn after(mut self, edge: [Span<'static>; 2]) -> Self {
+    pub fn after<const N: usize>(mut self, edge: [Span<'static>; N]) -> Self {
         let wide = edge.iter().map(Span::width).sum::<usize>();
         let by = u16::try_from(wide).unwrap_or(u16::MAX);
         self.line.spans.splice(0..0, edge);

@@ -72,7 +72,7 @@ impl App {
             return Vec::new();
         }
         match self.screen {
-            Screen::Chat if pane == Some(Pane::Completions) => self.pick_completion(by),
+            _ if pane == Some(Pane::Completions) => self.pick_completion(by),
             Screen::Chat => return self.scroll_chat(by * NOTCH),
             Screen::Board if self.board.open.is_some() => self.scroll_card(by * NOTCH),
             Screen::Board => match pane {
@@ -303,7 +303,7 @@ mod tests {
     #[test]
     fn it_leaves_the_page_alone_while_you_write_on_it() {
         let mut app = on_board();
-        press(&mut app, KeyCode::Char('a'));
+        press(&mut app, KeyCode::Char('c'));
         let mut app = sized(app, 164, 40);
         let before = (app.board.column, app.board.selected);
         turn(&mut app, (5, 10), 3);
@@ -343,6 +343,21 @@ mod tests {
         assert!(up < last, "{up}");
         crate::tui::mouse::tests::click_on(&mut app, "more lines · ↓ or type");
         assert!(picked(&app) > up);
+    }
+
+    /// Under a page the list lies over it, and the page under it stays.
+    #[test]
+    fn it_picks_in_the_list_over_a_page_and_moves_the_page_elsewhere() {
+        let app = crate::tui::page_prompt::tests::written(on_board(), "@");
+        let mut app = sized(app, 80, 24);
+        let picked = |app: &App| app.completion().expect("the bots").selected;
+        let card = app.board.current().map(|card| card.number);
+        turn(&mut app, (20, 18), 1);
+        assert_eq!(picked(&app), 1);
+        assert_eq!(app.board.current().map(|card| card.number), card);
+        turn(&mut app, (10, 6), 1);
+        assert_eq!(picked(&app), 1);
+        assert_ne!(app.board.current().map(|card| card.number), card);
     }
 
     /// An ask reached with the wheel waits as one reached with a key does

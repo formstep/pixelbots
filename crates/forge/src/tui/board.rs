@@ -3,26 +3,20 @@
 //! activity, and what you are writing. No terminal, no socket: the keys
 //! change it and ask for calls, forged's answers come back as [`BoardMsg`].
 //!
-//! The selection is a card, not a place: when a card moves (you moved it,
+//! The selection is a card, not a place: when a card moves (a bot moved it,
 //! or Ready started it and forged moved it on) the keys go with it.
 
-mod boxes;
-mod commands;
 mod shown;
 mod workflows;
 
-pub use boxes::CardForm;
-#[cfg(test)]
-pub(crate) use boxes::tests as form_tests;
-pub use commands::{STARTS, assign_words, assigning, has_it, move_words};
 #[cfg(test)]
 pub(crate) use shown::tests as shown_tests;
 pub use workflows::{Hold, words as workflow_words};
 
 use forge::text::clean;
 use forge_proto::{
-    Actor, BoardInfo, BoardSummary, CardColumn, CardDetail, CardEditParams, CardInfo, EventRecord,
-    PlannedRun, PostPreview, Set, WorkflowInfo, WorkflowStatus,
+    BoardInfo, BoardSummary, CardColumn, CardDetail, CardEditParams, CardInfo, EventRecord,
+    PlannedRun, PostPreview, WorkflowInfo, WorkflowStatus,
 };
 
 /// A comment made: on which card, the runs its `@bot`s started, by bot,
@@ -54,19 +48,8 @@ pub enum BoardCall {
     Boards,
     /// Load a card with its comments and activity.
     Open(u64),
-    Create {
-        /// The project whose board it goes on, as in `Load`.
-        project: Option<String>,
-        column: CardColumn,
-        title: String,
-    },
     /// A change to a card's fields; the runtime names the factory.
     Edit(CardEditParams),
-    Move {
-        number: u64,
-        version: u64,
-        column: CardColumn,
-    },
     /// Which runs a comment's `@bot`s would start, to confirm them.
     CommentPreview {
         number: u64,
@@ -120,45 +103,15 @@ pub struct Prompt {
     pub confirm: Option<Confirm>,
 }
 
-/// Who a card can be assigned to.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Choice {
-    Bot(String),
-    You,
-    Nobody,
-}
-
-impl From<&str> for Choice {
-    /// The word that picks it.
-    fn from(who: &str) -> Self {
-        match who {
-            "you" => Self::You,
-            "nobody" => Self::Nobody,
-            bot => Self::Bot(bot.to_string()),
-        }
-    }
-}
-
-impl Choice {
-    pub fn name(&self) -> &str {
-        match self {
-            Self::Bot(id) => id,
-            Self::You => "you",
-            Self::Nobody => "nobody",
-        }
-    }
-}
-
-/// What was sent to forged and waits for its answer. A prompt or a form
-/// stays open until then, so a refusal loses nothing you wrote; after a move, the
-/// keys that change a card wait, so none acts on a card about to move.
+/// What was sent to forged and waits for its answer: one thing at a time,
+/// so no answer is taken for another's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Awaiting {
+    /// The comment you're writing, which stays open until then, so a
+    /// refusal loses nothing you wrote.
     Prompt,
-    Move,
-    /// A change a slash command sent from the chat: the chat says the answer
-    /// too.
-    Chat,
+    /// `space` or `/workflow`.
+    Change,
 }
 
 /// The last thing a change said, shown on the board's title line.
@@ -410,44 +363,22 @@ impl Board {
             .unwrap_or(0)
     }
 
-    /// The change that gives a card to `choice`.
-    pub fn assign(number: u64, version: u64, choice: &Choice) -> CardEditParams {
-        let assignee = match choice {
-            Choice::Bot(id) => Set::To(Actor::Bot(id.clone())),
-            Choice::You => Set::To(Actor::You),
-            Choice::Nobody => Set::Clear,
-        };
-        CardEditParams {
-            assignee: Some(assignee),
-            ..boxes::unchanged(number, version)
-        }
-    }
-
     /// forged's answer to a change: the keys follow the card, and what came
-    /// of it is said; a refusal leaves your prompt open to try again.
+    /// of it is said.
     pub fn changed(&mut self, reply: Result<Box<CardInfo>, String>) {
-        let awaited = self.awaiting.take();
+        self.awaiting = None;
         match reply {
             Ok(card) => {
-                if awaited == Some(Awaiting::Prompt) {
-                    self.prompt = None;
-                }
                 self.selected = Some(card.number);
                 self.column = index(card.column);
                 self.notice = Some(Notice::news(said(&card)));
                 // Shown at once; the events that follow load the rest.
-                if let Some(info) = &mut self.info {
-                    match info.cards.iter_mut().find(|c| c.number == card.number) {
-                        Some(shown) => *shown = *card,
-                        None => info.cards.push(*card),
-                    }
+                let mut cards = self.info.iter_mut().flat_map(|b| &mut b.cards);
+                if let Some(shown) = cards.find(|c| c.number == card.number) {
+                    *shown = *card;
                 }
             }
             Err(why) => {
-                // A refused move leaves the card where it was; the keys go back to it.
-                if let Some(column) = self.selected.and_then(|n| self.card(n)).map(|c| c.column) {
-                    self.column = index(column);
-                }
                 self.notice = Some(Notice::refusal(clean(&why)));
             }
         }
@@ -543,7 +474,19 @@ fn said(card: &CardInfo) -> String {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use forge_proto::{CardPriority, CardRun, RunStatus};
+    use forge_proto::{Actor, CardPriority, CardRun, RunStatus};
+
+    /// A workflow for cards, and one that isn't.
+    pub fn workflows() -> Vec<WorkflowInfo> {
+        let workflow = |id: &str, input: &str| WorkflowInfo {
+            id: id.into(),
+            version: 1,
+            input: input.into(),
+            workspace: "branch".into(),
+            steps: vec!["build".into()],
+        };
+        vec![workflow("feature", "card"), workflow("heal", "incident")]
+    }
 
     pub fn card(number: u64, column: CardColumn, title: &str) -> CardInfo {
         CardInfo {
@@ -718,22 +661,5 @@ pub(crate) mod tests {
         assert_eq!(b.heard(&event("factory.loaded")), [BoardCall::Workflows]);
         let again = [both.as_slice(), &[BoardCall::Workflows]].concat();
         assert_eq!(b.visit(), again, "and when forged comes back");
-    }
-
-    #[test]
-    fn assigning_names_a_bot_you_or_nobody() {
-        for name in ["developer", "you", "nobody"] {
-            assert_eq!(Choice::from(name).name(), name);
-        }
-        let edit = Board::assign(61, 3, &Choice::from("developer"));
-        assert_eq!(
-            (edit.number, edit.version, edit.assignee),
-            (61, 3, Some(Set::To(Actor::Bot("developer".into()))))
-        );
-        assert_eq!(
-            Board::assign(61, 3, &Choice::Nobody).assignee,
-            Some(Set::Clear)
-        );
-        assert_eq!(edit.title, None, "nothing else changes");
     }
 }

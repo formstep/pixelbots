@@ -9,6 +9,8 @@ mod board;
 mod card;
 mod chat;
 mod chrome;
+mod compose;
+mod confirm;
 mod dialog;
 #[cfg(test)]
 mod drawn;
@@ -20,6 +22,7 @@ mod links;
 mod log;
 mod memory;
 mod new_factory;
+mod page_prompt;
 mod palette;
 mod rows;
 mod runs;
@@ -35,7 +38,6 @@ pub use settings::Walk as SettingsWalk;
 pub(in crate::tui) use self::chat::Laid;
 use self::rows::Row;
 use super::app::{App, Screen};
-use super::dialog::form::Form;
 use super::messages::{Place, Spot};
 use super::selection::Taken;
 use super::settings::lines::Line;
@@ -146,68 +148,72 @@ pub fn install_window(app: &App) -> (usize, usize) {
 /// Whether the Runs tab shows the selected run's steps only in part, so
 /// pgup/pgdn scroll them.
 pub fn steps_scroll(app: &App) -> bool {
-    runs::window(app, body(app)).is_some_and(|w| !w.fits())
+    runs::window(app, page(app)).is_some_and(|w| !w.fits())
 }
 
 /// The most rows of the selected file you can have read past on the Files
 /// screen, as it's laid out now.
 pub fn file_read_most(app: &App) -> usize {
-    files::read_most(app, body(app))
+    files::read_most(app, page(app))
 }
 
 /// The most rows an open card can be scrolled, as it's laid out now.
 pub fn card_scroll_most(app: &App) -> usize {
-    board::card_scroll_most(app, body(app))
+    board::card_scroll_most(app, page(app))
 }
 
-/// The columns your text has in the composer, as the chat is laid out now:
-/// `↑` and `↓` move by the rows it makes there.
+/// The columns your text has in the composer, as the screen is laid out
+/// now: `↑` and `↓` move by the rows it makes there.
 pub fn composer_width(app: &App) -> usize {
-    chat::composer_width(app, body(app))
+    if app.has_page_prompt() {
+        page_prompt::columns(body(app))
+    } else {
+        chat::composer_width(app, body(app))
+    }
 }
 
-/// The columns your text has in a field of `form`, as it's laid out now:
-/// `↑` and `↓` move by the rows it makes there.
-pub fn form_width(app: &App, form: &Form) -> usize {
-    dialog::form_width(app, form, body(app))
+/// The columns your text has in a form's field, as it's laid out now: `↑`
+/// and `↓` move by the rows it makes there.
+pub fn form_width(app: &App) -> usize {
+    dialog::form_width(app, body(app))
 }
 
 /// The first of the selected run's steps shown a page on (`down`) or
 /// back, as the Runs tab is laid out now; `None` for the newest at the
 /// bottom, which then follows new steps.
 pub fn steps_paged(app: &App, down: bool) -> Option<usize> {
-    runs::window(app, body(app)).and_then(|w| w.paged(down))
+    runs::window(app, page(app)).and_then(|w| w.paged(down))
 }
 
 /// The first of the selected run's steps shown `by` steps on, or back when
 /// it's less than 0, as the Runs tab is laid out now; `None` as in
 /// [`steps_paged`].
 pub fn steps_moved(app: &App, by: isize) -> Option<usize> {
-    runs::window(app, body(app)).and_then(|w| w.moved(by))
+    runs::window(app, page(app)).and_then(|w| w.moved(by))
 }
 
 /// What `↓` (`down`) or `↑` does on the Settings screen as it's laid out
 /// now: move to the next line, or read on past rows no line stands on.
 pub fn settings_walk(app: &App, down: bool) -> SettingsWalk {
-    settings::walk(app, body(app), down)
+    settings::walk(app, page(app), down)
 }
 
 /// The Settings page's row on top once `line`, clicked on row `y`, is
 /// selected, so that it stays under the pointer.
 pub fn settings_top_for(app: &App, line: &Line, y: u16) -> usize {
-    settings::top_for(app, body(app), line, y)
+    settings::top_for(app, page(app), line, y)
 }
 
 /// Whether the Settings screen's selected line is on screen now, so that
 /// keys can act on it.
 pub fn settings_picked_shown(app: &App) -> bool {
-    settings::picked_shown(app, body(app))
+    settings::picked_shown(app, page(app))
 }
 
 /// Whether every row of the Settings screen's selected line is on screen
 /// now, what came of `⏎` on it included.
 pub fn settings_picked_whole(app: &App) -> bool {
-    settings::picked_whole(app, body(app))
+    settings::picked_whole(app, page(app))
 }
 
 /// The screen's body in the terminal as it is now.
@@ -215,6 +221,12 @@ fn body(app: &App) -> Rect {
     let all = Rect::new(0, 0, app.panes.width, app.panes.height);
     let [_, _, body, _, _] = parts(all);
     body
+}
+
+/// The body without the prompt under it: what a page has of the terminal
+/// as it is now.
+fn page(app: &App) -> Rect {
+    page_prompt::page(app, body(app))
 }
 
 /// The header and its rule, the screen's body, the footer's rule and the
@@ -286,15 +298,15 @@ fn draw_page(frame: &mut Frame<'_>, app: &App, t: &Theme) {
     if let Some(form) = app.new_factory_form() {
         return new_factory::new_factory(frame, app, form, t, body);
     }
-    match app.screen {
-        Screen::Chat => chat::chat(frame, app, t, body),
-        Screen::Board => board::board(frame, app, t, body),
-        Screen::Runs => runs::runs(frame, app, t, body),
-        Screen::Files => files::files(frame, app, t, body),
-        Screen::Waiting => waiting::waiting(frame, app, t, body),
-        Screen::Memory => memory::memory(frame, app, t, body),
-        Screen::Settings => settings::settings(frame, app, t, body),
-    }
+    page_prompt::over(frame, app, t, body, |frame, page| match app.screen {
+        Screen::Chat => chat::chat(frame, app, t, page),
+        Screen::Board => board::board(frame, app, t, page),
+        Screen::Runs => runs::runs(frame, app, t, page),
+        Screen::Files => files::files(frame, app, t, page),
+        Screen::Waiting => waiting::waiting(frame, app, t, page),
+        Screen::Memory => memory::memory(frame, app, t, page),
+        Screen::Settings => settings::settings(frame, app, t, page),
+    });
 }
 
 #[cfg(test)]
@@ -544,7 +556,7 @@ pub(crate) mod tests {
             vec![ask(7, "all", "cargo test", &["cargo test"])],
         );
         let mut runs = app();
-        runs.screen = Screen::Runs;
+        runs.show(Screen::Runs, Focus::Within);
         runs.update(Msg::Runs(vec![run(1, "all", RunStatus::Interrupted)]));
         let board = board::tests::on_board();
         for app in [&chat, &runs, &board] {
@@ -772,7 +784,7 @@ pub(crate) mod tests {
     #[test]
     fn the_log_tab_shows_events_in_words() {
         let mut app = app();
-        app.screen = Screen::Runs;
+        app.show(Screen::Runs, Focus::Within);
         app.runs_tab = RunsTab::Log;
         assert!(screen(&app, 80, 24).contains("Loading the log"));
         let failed = forge_proto::ToolCalled {

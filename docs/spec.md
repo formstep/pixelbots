@@ -266,7 +266,7 @@ When a bot is added, it runs its setup skill once. Bots set up one after another
 Every action on every screen is also a command. The palette (`/`) groups them:
 
 - **bots:** `/new-bot`, `/edit-bot`, `/bots`, `/remember`, `/setup`
-- **board:** `/new-card`, `/move`, `/assign`, `/workflow`
+- **board:** `/workflow`
 - **runs and automations:** `/runs`, `/approve`, `/reject`, `/resume`, `/cancel`, `/schedule`, `/automate`
 - **git:** `/diff`, `/commit`, `/push`, `/pull`, `/revert`
 - **files and mail:** `/open`, `/reply`, `/send`
@@ -743,7 +743,7 @@ The layout follows the terminal's size, from 60×20 up. Text shares one left edg
 `chat · board · files · git · runs · settings`, plus **◆ waiting** in the header on every screen. The `git` tab shows once Git is built.
 
 - **chat:** sidebar with ◆ waiting, channels (`# all`, `# incidents`, `# retro`, custom ones), **inbox** when a mail connection exists, then bots in a fixed order with a one-line avatar and, unless idle, what they're doing in words. Bot statuses: idle (a still spark and no words), `working` (`run #N` with details on, §17.1), `asking you`, `interrupted`, `queued` (`run #N queued` with details on), `× failed`, `watching`, `! needs <connection>`, optional ` · 1 note`. In the sidebar a status's glyph is the avatar's own shape (§17.4), so the words beside it don't repeat one; a card on the board has no badge on its spark when the card's words say the same. Scrolling up to the oldest loaded message loads the ones before it, up to the channel's first. What you're reading stays where it is when messages arrive above or below it.
-- **board:** columns backlog · ready (starts the assigned bot) · in progress · review · done. Each card is two lines: its number and title, then its assignee's avatar and its run's status or why it hasn't started. `<` / `>` move a card a column (no other key does, since a move into Ready starts a bot), `@` assigns it.
+- **board:** columns backlog · ready (starts the assigned bot) · in progress · review · done. Each card is two lines: its number and title, then its assignee's avatar and its run's status or why it hasn't started. No key moves, adds, edits or assigns a card, and the one command that changes one is `/workflow`, which names the workflow it starts in ready: for the rest you ask a bot, in the prompt under the board (§17.3). What stays yours by key is a comment (`c`), the stops (`^c` for its run, `space` for its workflow run) and looking: `⏎` opens a card, `o` its run, `p` the next project's board. A board with no card says how to ask for one.
 - **files:** collections (§10.2); the glossary lives here.
 - **git:** branches and worktrees, pull requests with their checks, commits with authors and runs, diffs.
 - **runs:** tabs `runs · automations · log`; the log tab shows with details on.
@@ -754,7 +754,15 @@ A bot's own page has tabs `chat · instructions · permissions · skills · know
 
 ### 17.3 Focus and keys
 
-The TUI has four focus states: **typing** in a composer (letters type text; only `⏎`, `esc`, `^` combinations act), **navigating** (`esc` from anywhere: `←`/`→` change the screen in the header's order, and in the chat `↑`/`↓` change the channel or bot; `⏎` or typing writes again, and no letter is a command), **in a list** (`↓` or `⏎` from navigating on a screen with a list of its own, such as the board's cards or the runs: arrows move in it and letters act on what is selected; `esc`, or `↑` from its top, steps back out), and a **focused card** (a question, permission ask or approval takes the keys until answered or dismissed; arrows while navigating and `/` pass it by, since neither answers). Arrows alone move everywhere; `hjkl` work in lists as unlisted aliases. The header marks the screen the arrows move (`‹board›`), and the footer always shows the keys for the current focus, how to move first.
+The TUI has four focus states: **typing** in a composer, the chat's or the prompt under a page (letters type text; only `⏎`, `esc`, `^` combinations act), **navigating** (`esc` from anywhere: `←`/`→` change the screen in the header's order, and in the chat `↑`/`↓` change the channel or bot; `⏎` or typing writes again, and no letter is a command), **in a list** (`↓` or `⏎` from navigating on a screen with a list of its own, such as the board's cards or the runs: arrows move in it and letters act on what is selected, and on Runs `←`/`→` change the tab; `esc`, or `↑` from its top, steps back out), and a **focused card** (a question, permission ask or approval takes the keys until answered or dismissed; arrows while navigating and `/` pass it by, since neither answers). Arrows alone move everywhere; `hjkl` work in lists as unlisted aliases. The header marks the screen the arrows move (`‹board›`), and the footer always shows the keys for the current focus, how to move first.
+
+**The prompt under a page.** Under the board (its columns and an open card), the files, the runs (each tab) and the settings stands the chat's composer, so that you can ask a bot from there. `tab` hands it the keys, from the page's list and from the header, as a click on it does; `esc` gives them back to the list. There's one composer: a draft follows you between the screens.
+- **Where it goes:** to the chat of the one bot it names with `@`; to lead's if it names none; to `#all` if it names several, or `@all`. In a factory with no `lead` a message that names nobody isn't sent, and neither is one whose only name is nobody's: the page says why and the text stays.
+- **What's attached:** its last line says where it's from, with the number of what's picked: `from board · #61`, `from runs · run #152`, and else the screen alone (`from files`, `from runs · automations`, `from runs · log`, `from settings`). It holds no title, name or path, since those are somebody else's words and yours would vouch for them. You see it while you write.
+- **What it starts:** what the same message would start written in that chat (§6.2), its last line included, and you confirm it the same way: the row above the prompt names the bots, and the card where a run would be the card's own. Such a run moves the card to In progress, and the page, not you, wrote its number: so it's confirmed even in a message that names no bot.
+- **After it:** that row says who is on it and where the answer comes (`lead is on it · its answer is in lead's chat`) until you write again or leave the screen; a message that wasn't posted says why there, and its text comes back.
+
+A `/` command or a `!` line written there opens the chat, where what comes of it is said.
 
 **The completion list.** While what you type in the composer can be completed, one list shows above it: commands after `/` and then a command's arguments (§6.4), bots and people after `@` and channels and cards after `#` (§6.2), and what a `!` line could become (§6.5). `↑`/`↓` pick an item, `tab` fills it in, `esc` closes it (a `/` command you started is dropped; a message or a `!` line stays, and the list is closed until you type). `⏎` runs a command, fills in a mention or a card unless it is already written out, and runs a `!` line as typed unless you picked an item.
 
@@ -772,6 +780,7 @@ The TUI has four focus states: **typing** in a composer (letters type text; only
 | back, cancel, later | `esc` | comment | `c` |
 | help / quit | `/help` / `^q` | approve, allow, accept | `y` |
 | complete | `tab` (`↑` / `↓` choose) | resize the sidebar | drag its edge |
+| write under a page | `tab` | another tab of Runs | `←` / `→` |
 | pick an option | `1`–`9` | reject, deny | `n` |
 | run, resume | `r` | bot permissions | `p` |
 | commit / push / revert | `C` / `P` / `R` (confirm) | send | `s` |

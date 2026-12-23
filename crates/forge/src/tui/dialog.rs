@@ -254,7 +254,7 @@ impl App {
 
 /// A line a bot may have written, to stand between `“` and `”`: nothing in
 /// it ends the quote or stands apart from it.
-pub fn quotable(line: &str) -> String {
+fn quotable(line: &str) -> String {
     closed_up(&one_line(line)).replace(['“', '”'], "\"")
 }
 

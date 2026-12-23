@@ -75,7 +75,10 @@ impl App {
                 // An ask or a form over it has the keys.
                 if matches!(
                     mode,
-                    KeyMode::Typing(_) | KeyMode::Completing(_) | KeyMode::Navigating(_)
+                    KeyMode::Typing(_)
+                        | KeyMode::Completing(_)
+                        | KeyMode::Navigating(_)
+                        | KeyMode::Within(_)
                 ) {
                     self.write_at(at, text, first);
                 }
@@ -126,7 +129,11 @@ impl App {
     /// Write on from where you clicked, in the composer whose text stands
     /// at `text`, from its row `first` on.
     fn write_at(&mut self, at: Position, text: Rect, first: usize) {
-        self.focus = Focus::Typing;
+        if self.focus != Focus::Typing {
+            // Under a page, it's about what's picked there now.
+            self.write_here();
+            self.focus = Focus::Typing;
+        }
         let row = first + usize::from(at.y.saturating_sub(text.y));
         let column = usize::from(at.x.saturating_sub(text.x));
         let width = view::composer_width(self);
@@ -251,7 +258,7 @@ pub(crate) mod tests {
         assert!(app.panes.dragging, "a column beside it is near enough");
         app.mouse(at(UP, 31, 10));
 
-        app.screen = Screen::Board;
+        app.show(Screen::Board, Focus::Within);
         let mut app = drawn(app, 120, 40);
         app.mouse(at(DOWN, 30, 10));
         app.mouse(at(DRAG, 40, 10));
@@ -405,22 +412,19 @@ pub(crate) mod tests {
         assert_eq!(app.focus, Focus::Navigating);
     }
 
-    /// A comment or a title half written isn't lost to a stray click.
+    /// A comment half written isn't lost to a stray click.
     #[test]
     fn no_click_leaves_what_you_write_on_the_board() {
-        for (opens, elsewhere) in [('c', "done"), ('a', "#64")] {
-            let mut app = crate::tui::keys::board::tests::on_board();
-            press(&mut app, KeyCode::Char(opens));
-            type_text(&mut app, "Export");
-            let mut app = drawn(app, 164, 40);
-            let written = |app: &App| format!("{:?} {:?}", app.board.prompt, app.dialog);
-            let before = written(&app);
-            assert!(before.contains("Export"), "{before}");
-            click_target(&mut app, Target::Screen(Screen::Chat));
-            click_on(&mut app, elsewhere);
-            assert_eq!(app.screen, Screen::Board, "{opens}");
-            assert_eq!(written(&app), before);
-        }
+        let mut app = crate::tui::keys::board::tests::on_board();
+        press(&mut app, KeyCode::Char('c'));
+        type_text(&mut app, "Export");
+        let mut app = drawn(app, 164, 40);
+        let before = app.board.prompt.clone();
+        assert!(before.as_ref().is_some_and(|p| p.text == "Export"));
+        click_target(&mut app, Target::Screen(Screen::Chat));
+        click_on(&mut app, "done");
+        assert_eq!(app.screen, Screen::Board);
+        assert_eq!(app.board.prompt, before);
     }
 
     /// Dragged over, text is copied once, from the chat alone, and what's

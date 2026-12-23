@@ -123,7 +123,8 @@ fn cells(drawn: &Buffer, y: u16, from: u16) -> String {
 /// The rows on screen of the line named `name`: its first, and those
 /// under it that hold only a value.
 fn rows_of(drawn: &Buffer, name: &str) -> Vec<u16> {
-    let body = 2..drawn.area.height - 2;
+    // Under the page is its prompt.
+    let body = 2..drawn.area.height - 4;
     let named = |y: &u16| {
         let row = cells(drawn, *y, 3);
         row == name || row.starts_with(&format!("{name}  "))
@@ -230,7 +231,7 @@ fn a_result_adds_only_the_rows_that_dont_fit_beside_the_name() {
     }
 }
 
-/// `line` clicked where it stood on the body's last row, at 80×24.
+/// `line` clicked where it stood on the page's last row, at 80×24.
 fn clicked_at_the_bottom(line: &Line) -> App {
     let mut app = fifteen_of_each();
     sized(&mut app, (80, 24));
@@ -240,7 +241,8 @@ fn clicked_at_the_bottom(line: &Line) -> App {
         let row = r.trim_start();
         row == name(line) || row.starts_with(&format!("{}  ", name(line)))
     });
-    app.settings.read = at.map(|at| at - 19);
+    let last = usize::from(crate::tui::view::page(&app).height) - 1;
+    app.settings.read = at.map(|at| at - last);
     click_on(&mut app, name(line));
     assert_eq!(app.settings_line(), *line);
     assert!(app.settings.read.is_some(), "the click placed the page");

@@ -3,9 +3,10 @@
 ## Cards
 
 Each project has a board of cards in five columns: Backlog, Ready, In progress, Review, Done.
-Open it with the Board tab in the TUI (`/board`): `<` and `>` move the selected card, `@`
-assigns it. It opens on the default project's board; `p` shows the next project's and `P` the
-one before. Or from a shell:
+Open it with the Board tab in the TUI (`/board`). To add, move, assign or edit a card, ask a
+bot: press `tab` and write under the board what you want done with the card you're on. The Board
+tab opens on the default project's board; `p` shows the next project's and `P` the one before.
+Or from a shell:
 
 ```sh
 forge card create Export orders as CSV --description "GET /orders.csv with a header row" --assignee developer --priority high

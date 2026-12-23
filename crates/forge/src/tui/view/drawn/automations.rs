@@ -66,7 +66,10 @@ mod the_automations_tab_as_drawn {
 
     #[test]
     fn a_switch_that_worked() {
-        for (size, of) in [(SIZES[0], 8..=14), (SIZES[1], 10..=14)] {
+        let told = "   automation-15 · off\n   defined in automations/automation-15.toml";
+        // What last happened comes before where it's defined.
+        let told_60 = "   automation-15 · off\n   …\n";
+        for (size, of, detail) in [(SIZES[0], 9..=14, told), (SIZES[1], 11..=14, told_60)] {
             let mut app = last_picked(size);
             let call = AutomationCall::SwitchOff(name(15));
             did(&mut app, call, "automation-15 is off on this Mac");
@@ -77,7 +80,6 @@ mod the_automations_tab_as_drawn {
             let sketch = format!("{}\n{said}", lines(of, "off"));
             assert_drawn("a switch that worked", &app, &sketch);
             for drawn in print("its detail", &app) {
-                let detail = "   automation-15 · off\n   defined in automations/automation-15.toml";
                 assert_holds(&drawn, detail, "the detail");
                 let recent = "   recent\n   11:17           commit c41e7a2 · run #17 completed";
                 assert_holds(&drawn, recent, "what last happened");
@@ -94,7 +96,7 @@ mod the_automations_tab_as_drawn {
                          × forge: can't reach forged: No
                          such file or directory (os error
                          2)";
-        for (size, of, said) in [(SIZES[0], 9..=14, wide), (SIZES[1], 12..=14, narrow)] {
+        for (size, of, said) in [(SIZES[0], 10..=14, wide), (SIZES[1], 13..=14, narrow)] {
             let mut app = last_picked(size);
             failed(&mut app, AutomationCall::SwitchOff(name(15)), UNREACHED);
             let sketch = lines(of, "on") + said;
@@ -104,7 +106,7 @@ mod the_automations_tab_as_drawn {
 
     #[test]
     fn a_run_started_by_hand() {
-        for (size, of) in [(SIZES[0], 8..=14), (SIZES[1], 10..=14)] {
+        for (size, of) in [(SIZES[0], 9..=14), (SIZES[1], 11..=14)] {
             let mut app = last_picked(size);
             let call = AutomationCall::RunNow(name(15));
             did(&mut app, call, "reviewer started as run #212");
@@ -124,8 +126,8 @@ mod the_automations_tab_as_drawn {
         let none_narrow = "   None starts anything here: paused, all of them, until
    you let them start again.\n\n";
         for (size, told, of, then, of_then) in [
-            (SIZES[0], wide, 9..=14, none, 10..=14),
-            (SIZES[1], narrow, 12..=14, none_narrow, 12..=14),
+            (SIZES[0], wide, 10..=14, none, 11..=14),
+            (SIZES[1], narrow, 13..=14, none_narrow, 13..=14),
         ] {
             let mut app = last_picked(size);
             pause(&mut app);

@@ -1,11 +1,12 @@
 //! The line that confirms the runs a message with @mentions would start
 //! (spec §6.2): `starts developer · ⏎ start · esc edit`. With the chat's
 //! details on (spec §17.1) it also gives each bot's model and marks a bot
-//! that isn't in the open channel. It doesn't decide which runs start:
-//! forged's preview does.
+//! that isn't in the open channel. Under a page it says when a run would be
+//! the card's own, as the page, and not you, named the card. It doesn't
+//! decide which runs start: forged's preview does.
 
 use super::Theme;
-use crate::tui::app::{App, Screen};
+use crate::tui::app::App;
 use crate::tui::view::text::tail_cut;
 use forge::columns::wide;
 use forge::text::clean;
@@ -19,7 +20,7 @@ enum Detail {
     Full,
     NoWhy,
     NoModels,
-    /// The ids and the outsiders' marks, without the keys.
+    /// The ids, the outsiders' marks and the cards, without the keys.
     Marked,
     /// The ids and the keys: the line with the chat's details off.
     Folded,
@@ -40,6 +41,10 @@ const SHOWN: [Detail; 4] = [
 /// With details off: each bot's id and the keys, then the ids alone.
 const FOLDED: [Detail; 2] = [Detail::Folded, Detail::Ids];
 
+/// Under a page with details off. The keys go before the card does: the
+/// footer has them too, and a run that's the card's own moves the card.
+const UNDER_A_PAGE: [Detail; 3] = [Detail::NoModels, Detail::Marked, Detail::Ids];
+
 impl Detail {
     fn why(self) -> bool {
         self == Self::Full
@@ -49,8 +54,9 @@ impl Detail {
         matches!(self, Self::Full | Self::NoWhy)
     }
 
-    /// Marks a bot that isn't in the open channel.
-    fn outside(self) -> bool {
+    /// Marks a bot that isn't in the open channel, and names the card a run
+    /// would be the own run of.
+    fn marks(self) -> bool {
         matches!(
             self,
             Self::Full | Self::NoWhy | Self::NoModels | Self::Marked
@@ -74,6 +80,7 @@ pub(super) fn line(app: &App, t: &Theme, width: usize) -> Option<Line<'static>> 
         Some(bot) => format!("your chat with {}", clean(bot)),
         None => format!("#{}", clean(&app.current)),
     };
+    let from_page = app.has_page_prompt();
     let who = |d: Detail| -> String {
         let named: Vec<String> = runs
             .iter()
@@ -82,16 +89,20 @@ pub(super) fn line(app: &App, t: &Theme, width: usize) -> Option<Line<'static>> 
                 if d.models() {
                     notes.extend(r.model.iter().cloned());
                 }
-                if d.outside() && outside(&r.bot) {
+                if d.marks() && outside(&r.bot) {
                     notes.push(if d.why() {
                         format!("not in {place}: reads only your message")
                     } else {
                         format!("not in {place}")
                     });
                 }
-                match notes.as_slice() {
-                    [] => r.bot.clone(),
-                    _ => format!("{} ({})", r.bot, notes.join("; ")),
+                let mut who = r.bot.clone();
+                if !notes.is_empty() {
+                    who = format!("{who} ({})", notes.join("; "));
+                }
+                match r.card.filter(|_| from_page && d.marks()) {
+                    Some(card) => format!("{who} on #{card} as its run"),
+                    None => who,
                 }
             })
             .collect();
@@ -110,8 +121,10 @@ pub(super) fn line(app: &App, t: &Theme, width: usize) -> Option<Line<'static>> 
         let keys = if d.keys() { keys_wide } else { 0 };
         width.saturating_sub(wide(&starts.content) + keys)
     };
-    let ladder: &[Detail] = if app.details.shows(Screen::Chat) {
+    let ladder: &[Detail] = if app.details.shows(app.screen) {
         &SHOWN
+    } else if from_page {
+        &UNDER_A_PAGE
     } else {
         &FOLDED
     };
@@ -133,7 +146,7 @@ pub(super) fn line(app: &App, t: &Theme, width: usize) -> Option<Line<'static>> 
 #[cfg(test)]
 mod tests {
     use crate::tui::app::{App, Msg};
-    use crate::tui::keys::tests::planned;
+    use crate::tui::keys::tests::confirm;
     use crate::tui::view::tests::{app, screen};
     use forge_proto::ChannelInfo;
 
@@ -147,7 +160,7 @@ mod tests {
     }
 
     /// The drawn confirm line, from its `starts` on.
-    fn confirm(app: &App, width: u16) -> String {
+    fn line_of(app: &App, width: u16) -> String {
         let text = screen(app, width, 24);
         let line = text
             .lines()
@@ -166,7 +179,7 @@ mod tests {
         app.switch_details();
         app.open("reviews");
         app.composer = "@developer look".into();
-        app.composer.confirm(vec![planned("developer")]);
+        confirm(&mut app, &["developer"]);
         let text = screen(&app, 140, 24);
         assert!(
             text.contains(
@@ -177,8 +190,7 @@ mod tests {
         );
 
         app.composer = "@developer @qa look".into();
-        app.composer
-            .confirm(vec![planned("developer"), planned("qa")]);
+        confirm(&mut app, &["developer", "qa"]);
         let text = screen(&app, 140, 24);
         assert!(
             text.contains(
@@ -189,7 +201,7 @@ mod tests {
 
         app.open("all");
         app.composer = "@developer look".into();
-        app.composer.confirm(vec![planned("developer")]);
+        confirm(&mut app, &["developer"]);
         let text = screen(&app, 140, 24);
         assert!(
             text.contains("starts developer (sonnet) · ⏎ start"),
@@ -205,9 +217,8 @@ mod tests {
         app.switch_details();
         app.open("reviews");
         app.composer = "@developer @qa look".into();
-        app.composer
-            .confirm(vec![planned("developer"), planned("qa")]);
-        let line = confirm(&app, 80);
+        confirm(&mut app, &["developer", "qa"]);
+        let line = line_of(&app, 80);
         assert!(
             line.contains("starts developer (not in #reviews), qa"),
             "both ids and developer's mark show: {line}"
@@ -225,18 +236,17 @@ mod tests {
         app.update(Msg::Channels(vec![channel("reviews", &["qa"])]));
         app.open("reviews");
         app.composer = "@developer @qa look".into();
-        app.composer
-            .confirm(vec![planned("developer"), planned("qa")]);
+        confirm(&mut app, &["developer", "qa"]);
         for width in [80, 140] {
             assert_eq!(
-                confirm(&app, width),
+                line_of(&app, width),
                 "starts developer, qa · ⏎ start · esc edit",
                 "no model, no channel note at {width}"
             );
         }
         app.switch_details();
         assert_eq!(
-            confirm(&app, 140),
+            line_of(&app, 140),
             "starts developer (sonnet; not in #reviews), qa (sonnet) · ⏎ start · esc edit",
             "/details shows them"
         );

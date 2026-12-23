@@ -1,0 +1,241 @@
+//! The prompt under a page (spec §17.3): the composer the chat has, under
+//! the board, the files, the runs and the settings, so that you can ask a
+//! bot from wherever you are. Here is where such a message goes, what it
+//! says it's about, and what came of it. Its keys are the composer's
+//! (`keys`), and it's drawn by `view::page_prompt`.
+
+use super::app::{App, Connection, Focus, RunsTab, Screen};
+use super::composer::{ComposerMode, Outgoing, Posted};
+use forge::mentions::mentions;
+use std::fmt;
+
+/// The bot a message that names none is for.
+const LEAD: &str = "lead";
+/// Everyone's channel, by its name; `@all` in a message names them too.
+const ALL: &str = "all";
+
+/// What a message written under a page is about: the page, and what's
+/// picked on it if that has a number. Its last line says so. It holds
+/// numbers and no words: a title, a name or a path is somebody else's, and
+/// in your message it would read as yours.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum About {
+    /// The card that's open or picked.
+    Board(Option<u64>),
+    Files,
+    /// The picked run.
+    Runs(Option<u64>),
+    Automations,
+    Log,
+    Settings,
+}
+
+impl About {
+    /// What's picked, by its number.
+    pub fn picked(self) -> Option<String> {
+        match self {
+            Self::Board(card) => card.map(|n| format!("#{n}")),
+            // `run` before it: `#152` alone would be a card's number.
+            Self::Runs(run) => run.map(|n| format!("run #{n}")),
+            Self::Files | Self::Automations | Self::Log | Self::Settings => None,
+        }
+    }
+
+    fn screen(self) -> Screen {
+        match self {
+            Self::Board(_) => Screen::Board,
+            Self::Files => Screen::Files,
+            Self::Runs(_) | Self::Automations | Self::Log => Screen::Runs,
+            Self::Settings => Screen::Settings,
+        }
+    }
+}
+
+impl fmt::Display for About {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "from {}", self.screen().name())?;
+        match self {
+            Self::Automations => f.write_str(" · automations"),
+            Self::Log => f.write_str(" · log"),
+            _ => match self.picked() {
+                Some(picked) => write!(f, " · {picked}"),
+                None => Ok(()),
+            },
+        }
+    }
+}
+
+/// What the row over the prompt says of the last `⏎` there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Said {
+    /// It was posted in `channel`.
+    Sent { channel: String, posted: Posted },
+    /// Why it wasn't; what you wrote is still in the prompt.
+    Refused(String),
+}
+
+/// What the prompt under a page keeps besides what you write, which is the
+/// composer's.
+#[derive(Debug, Default)]
+pub struct PagePrompt {
+    /// What you're writing about, from when the keys came to the prompt: a
+    /// card or a run that comes meanwhile doesn't change it.
+    about: Option<About>,
+    /// What came of the last `⏎`, and what the composer held then: it's
+    /// said until you write.
+    said: Option<(Said, String)>,
+}
+
+impl App {
+    /// Whether the page you're on has a prompt under it.
+    pub fn has_page_prompt(&self) -> bool {
+        self.about_now().is_some()
+    }
+
+    /// The page you're on, with what's picked on it now. None in the chat
+    /// and on what opens from it, and while there's no factory to ask.
+    fn about_now(&self) -> Option<About> {
+        if self.connection == Connection::NoFactory {
+            return None;
+        }
+        match (self.screen, self.runs_tab) {
+            (Screen::Chat | Screen::Waiting | Screen::Memory, _) => None,
+            (Screen::Board, _) => {
+                let card = self.board.current().map(|card| card.number);
+                Some(About::Board(self.board.open.or(card)))
+            }
+            (Screen::Files, _) => Some(About::Files),
+            (Screen::Runs, RunsTab::Runs) => {
+                let run = self.runs.get(self.run_cursor);
+                Some(About::Runs(run.map(|run| run.number)))
+            }
+            (Screen::Runs, RunsTab::Automations) => Some(About::Automations),
+            (Screen::Runs, RunsTab::Log) => Some(About::Log),
+            (Screen::Settings, _) => Some(About::Settings),
+        }
+    }
+
+    /// What a message written under this page is about; none where the page
+    /// has no prompt.
+    pub fn page_about(&self) -> Option<About> {
+        let now = self.about_now()?;
+        let writing = self.focus == Focus::Typing;
+        Some(self.page_prompt.about.filter(|_| writing).unwrap_or(now))
+    }
+
+    /// What the row over the prompt says of your last `⏎` there.
+    pub fn page_said(&self) -> Option<&Said> {
+        self.page_prompt.said.as_ref().map(|(said, _)| said)
+    }
+
+    /// Hand the keys to the prompt under the page, if it has one.
+    pub(super) fn write_here(&mut self) {
+        let Some(about) = self.about_now() else {
+            return;
+        };
+        // Who a message starts depends on where it's written.
+        self.composer.unconfirm();
+        self.page_prompt = PagePrompt {
+            about: Some(about),
+            said: None,
+        };
+        self.focus = Focus::Typing;
+    }
+
+    /// Another screen shows: what was said on the last one goes, and a
+    /// message being confirmed there is a draft again.
+    pub(super) fn left_page(&mut self) {
+        self.page_prompt = PagePrompt::default();
+        self.composer.unconfirm();
+    }
+
+    /// What was said of the last `⏎` goes once you write.
+    pub(super) fn wrote_on(&mut self) {
+        let text = self.composer.text();
+        if self
+            .page_prompt
+            .said
+            .as_ref()
+            .is_some_and(|(_, over)| over != text)
+        {
+            self.page_prompt.said = None;
+        }
+    }
+
+    fn say_on_page(&mut self, said: Said) {
+        self.page_prompt.said = Some((said, self.composer.text().to_string()));
+    }
+
+    /// Say in the row over the prompt why `⏎` sent nothing.
+    pub(super) fn refuse(&mut self, why: String) {
+        self.say_on_page(Said::Refused(why));
+    }
+
+    /// Where `text`, written under a page, goes: to the chat of the one bot
+    /// it names, to the lead's if it names none, and to `#all` for several.
+    pub(super) fn page_channel(&self, text: &str) -> Result<String, String> {
+        let named: Vec<&str> = mentions(text).into_iter().map(|(_, name)| name).collect();
+        let is_you = |name: &str| name == "you" || self.handle.as_deref() == Some(name);
+        // Until forged has listed the bots, it's the one to refuse a name.
+        let connected = matches!(self.connection, Connection::Connected { .. });
+        let unlisted = self.bots.is_empty() && !connected;
+        let is_bot = |name: &str| {
+            let listed = self.bots.iter().any(|bot| bot.id == name);
+            listed || unlisted && !is_you(name)
+        };
+        if named.contains(&ALL) {
+            return Ok(ALL.into());
+        }
+        let mut bots: Vec<&str> = named.iter().copied().filter(|name| is_bot(name)).collect();
+        bots.sort_unstable();
+        bots.dedup();
+        match bots.as_slice() {
+            [bot] => Ok(format!("@{bot}")),
+            [_, _, ..] => Ok(ALL.into()),
+            // A name nobody has is a slip: the lead isn't who you meant.
+            [] => match named.iter().find(|name| !is_you(name)) {
+                Some(nobody) => Err(format!("No bot is called @{nobody}.")),
+                None if is_bot(LEAD) => Ok(format!("@{LEAD}")),
+                None => Err("Name a bot with @: this factory has no lead.".into()),
+            },
+        }
+    }
+
+    /// Whether a message that names no bot has the lead to go to.
+    pub fn has_lead(&self) -> bool {
+        self.bots.iter().any(|bot| bot.id == LEAD)
+    }
+
+    /// What came of a message sent from a page: said over the prompt, or in
+    /// the chat where there's none. One that wasn't posted is yours to send
+    /// again.
+    pub(super) fn posted_from_page(
+        &mut self,
+        about: About,
+        sent: Outgoing,
+        answer: Result<Posted, String>,
+    ) {
+        // Else you've gone on to something else, or write already.
+        let waits = self.screen == about.screen() && self.focus != Focus::Typing;
+        match answer {
+            Ok(posted) if waits => {
+                let channel = sent.channel;
+                self.say_on_page(Said::Sent { channel, posted });
+            }
+            Ok(posted) => self.note_unknown(&posted),
+            Err(why) => {
+                if self.composer_mode() == ComposerMode::Empty {
+                    self.composer = sent.text.as_str().into();
+                }
+                if self.has_page_prompt() {
+                    self.refuse(why);
+                } else {
+                    self.note(&format!("forge: {why}"));
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests;
