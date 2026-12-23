@@ -79,5 +79,5 @@ export async function readPage(most) {
     text = now
   }
   const [opened] = performance.getEntriesByType('navigation')
-  return { url: location.href, title: document.title.slice(0, 300), status: opened?.responseStatus || null, text }
+  return { url: location.href, title: document.title.slice(0, 300), status: opened?.responseStatus || null, text, leaves }
 }

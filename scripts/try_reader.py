@@ -23,6 +23,7 @@ import json
 import os
 import pathlib
 import shutil
+import signal
 import ssl
 import subprocess
 import sys
@@ -33,7 +34,8 @@ import time
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 BIN = pathlib.Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")) / "debug"
 CHROME = os.environ.get("CHROME", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
-SITE, OTHER = "reader.test", "other.test"
+# Forge leaves eight seconds between two pages of a site, so three take turns.
+SITE, SECOND, THIRD, OTHER = "reader.test", "second.test", "third.test", "other.test"
 
 ARTICLE = """<!doctype html><title>Which form tool?</title>
 <nav><a href="/">Home</a> <a href="#top">Top</a></nav>
@@ -58,7 +60,7 @@ class Pages(http.server.BaseHTTPRequestHandler):
     def note(self):
         """Keep what the sites were asked; Chrome's own calls to Google end here too."""
         host = self.headers.get("Host", "").split(":")[0]
-        if host.endswith((SITE, OTHER)):
+        if host.endswith((SITE, SECOND, THIRD, OTHER)):
             self.asked.append((self.command, host, self.path))
         return host
 
@@ -71,6 +73,19 @@ class Pages(http.server.BaseHTTPRequestHandler):
             headers = {"Content-Type": "application/zip", "Content-Disposition": "attachment; filename=a.zip"}
         elif self.path == "/starts-file":
             body = "<title>Starts one</title>its words<script>location = '/file'</script>"
+        elif self.path == "/makes-files":
+            # One with a name, which another address gives, and one made in the page, again and again.
+            body = """<title>Makes files</title>its words<a id="named" download href="/named"></a><a id="made" download="b.txt"></a>
+<script>made.href = URL.createObjectURL(new Blob(['x'])); onload = () => { named.click(); setInterval(() => made.click(), 40) }</script>"""
+        elif self.path == "/moment":
+            body = "<title>One moment</title>wait<script>setTimeout(() => location = '/arrived', 300)</script>"
+        elif self.path == "/moment-much":
+            body = "<title>One moment</title>wait<script>setTimeout(() => location = '/much', 300)</script>"
+        elif self.path == "/arrived":
+            body = "<title>Arrived</title>the page itself"
+        elif self.path == "/slow":
+            time.sleep(15)
+            body = "<title>Slow</title>slow words"
         elif self.path == "/leaves":
             body = f"<title>Leaves</title>its words<script>setTimeout(() => location = 'https://{OTHER}/left', 500)</script>"
         elif self.path == "/hangs":
@@ -186,14 +201,20 @@ def main():
             done = subprocess.run([BIN / "forge", *words], env=env, capture_output=True, text=True, timeout=300)
             return done.stdout + done.stderr
 
-        def read(*paths):
-            said = forge("reader", "read", "--json", *(p if "://" in p else f"https://{SITE}{p}" for p in paths))
+        def read(*pages):
+            said = forge("reader", "read", "--json", *(p if "://" in p else f"https://{p}" for p in pages))
             return [json.loads(line) for line in said.splitlines() if line.startswith("{")]
 
         def until_there(*sites):
             end = time.time() + 60
             while (said := forge("reader", "status").split()[-len(sites):]) != list(sites):
                 assert time.time() < end, said
+                time.sleep(0.5)
+
+        def until_closed():
+            end = time.time() + 10
+            while chrome.tabs() != ["about:blank"]:
+                assert time.time() < end, chrome.tabs()
                 time.sleep(0.5)
 
         after.callback(forge, "daemon", "stop")
@@ -210,22 +231,22 @@ def main():
             chrome.until(page, "Boolean(chrome.developerPrivate)")
             chrome.until(page, "chrome.developerPrivate.updateExtensionConfiguration("
                          f"{{ extensionId: '{extension}', hostAccess: 'ON_SPECIFIC_SITES' }}).then(() => true)")
-            for site in (SITE, OTHER):
+            for site in (SITE, SECOND, THIRD, OTHER):
                 chrome.until(page, f"chrome.developerPrivate.addHostPermission('{extension}', 'https://*.{site}/*').then(() => true)")
         with chrome.page(settings) as page:
             # Forge is told of them as Chrome asks it anew, each 25 seconds.
             listed = "[...document.querySelectorAll('#sites li')].map((row) => row.firstChild.data).join()"
             chrome.until(page, f"{listed}.startsWith('None yet')")
-            for typed in (f"https://www.{SITE}/some/page", OTHER):
+            for typed in (f"https://www.{SITE}/some/page", SECOND, THIRD, OTHER):
                 chrome.until(page, f"document.getElementById('site').value = '{typed}'")
                 chrome.until(page, "document.querySelector('#add button').click() ?? true")
                 chrome.until(page, "document.getElementById('site').value === ''")
-            chrome.until(page, f"{listed} === '{OTHER},{SITE}'")
-            until_there(OTHER, SITE)
+            chrome.until(page, f"{listed} === '{OTHER},{SITE},{SECOND},{THIRD}'")
+            until_there(OTHER, SITE, SECOND, THIRD)
             print("✓ it connects, and says the sites you add")
             chrome.until(page, f"document.querySelector('[aria-label=\"Remove {OTHER}\"]').click() ?? true")
-            chrome.until(page, f"{listed} === '{SITE}'")
-        [gone] = read(f"https://{OTHER}/")
+            chrome.until(page, f"{listed} === '{SITE},{SECOND},{THIRD}'")
+        [gone] = read(f"{OTHER}/")
         assert "error" in gone and not Pages.asked, (gone, Pages.asked)
         # Forge hears of it with the next page, below.
         print("✓ a site you take away isn't opened, from then on")
@@ -235,7 +256,7 @@ def main():
             print(forge("reader", "read", f"https://{SITE}/saved"))
             return
 
-        [page] = read("/article")
+        [page] = read(f"{SITE}/article")
         text = page["text"]
         assert page["title"] == "Which form tool?" and page["status"] == 200, page
         for words in ["# Which form tool?", f"[ada](https://{SITE}/user/ada)", "2 hours ago (2026-12-23T08:00:00Z)",
@@ -246,29 +267,30 @@ def main():
             assert words not in text, f"{words!r} is in:\n{text}"
         print("✓ a page gives its words, links and times, not what's hidden or typed")
 
-        [out, leaves, other, plain] = read("/out", "/leaves", f"https://{OTHER}/", f"http://{SITE}/")
+        [out, leaves, other, plain] = read(f"{SECOND}/out", f"{THIRD}/leaves", f"{OTHER}/", f"http://{SITE}/")
         assert f"sent Chrome on to `{OTHER}`" in out["error"], out
-        assert leaves["text"] == "its words", leaves
+        assert leaves.get("text") == "its words", leaves
         assert "isn't a site Forge Reader may read" in other["error"], other
         assert "https" in plain["error"], plain
         assert OTHER not in {host for _, host, _ in Pages.asked}, "the other site was opened"
         print("✓ another site isn't opened, whether named or sent to")
 
-        [file, starts] = read("/file", "/starts-file")
-        assert "It’s a file" in file["error"] and starts["text"] == "its words", (file, starts)
-        assert Pages.asked.count(("GET", SITE, "/file")) == 2, Pages.asked
+        [file, makes, starts, moment] = read(f"{SITE}/file", f"{SECOND}/makes-files", f"{THIRD}/starts-file", f"{SITE}/moment")
+        assert "it’s a file" in file.get("error", ""), file
+        assert starts.get("text") == makes.get("text") == "its words", (starts, makes)
+        asked = [path for _, _, path in Pages.asked]
+        assert asked.count("/file") == 2 and "/named" not in asked, asked
         assert not any((work / "downloads").iterdir()), list((work / "downloads").iterdir())
         print("✓ a file isn't kept, whether named or started by a page")
+        assert (moment["url"], moment.get("text")) == (f"https://{SITE}/arrived", "the page itself"), moment
+        print("✓ a page that goes on to another by itself gives that one")
 
         if options.hang:
-            [hangs, after_it] = read("/hangs", "/article")
+            [hangs, after_it] = read(f"{SECOND}/hangs", f"{THIRD}/article")
             assert "It took over 50 seconds" in hangs["error"] and after_it["status"] == 200, (hangs, after_it)
             print("✓ a page that never lets go is given up, and the next one is read")
 
-        end = time.time() + 10
-        while chrome.tabs() != ["about:blank"]:
-            assert time.time() < end, chrome.tabs()
-            time.sleep(0.5)
+        until_closed()
         assert {method for method, *_ in Pages.asked} == {"GET"}, Pages.asked
         print("✓ its tabs are closed, and nothing was sent")
 
@@ -281,17 +303,48 @@ def main():
 
         forge("daemon", "stop")
         forge("status")
-        until_there(SITE)
+        until_there(SITE, SECOND, THIRD)
         print("✓ it's back after Forge was restarted")
+
+        # The page is still being read when Forge is back. The open settings have the extension connect at
+        # once, and forged counts its pages from 1 again.
+        with chrome.page(settings):
+            slow = subprocess.Popen([BIN / "forge", "reader", "read", f"https://{SECOND}/slow"], env=env,
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            while ("GET", SECOND, "/slow") not in Pages.asked:
+                time.sleep(0.1)
+            listed = subprocess.run(["ps", "-axwwo", "pid=,command="], capture_output=True, text=True).stdout.splitlines()
+            [host] = [line.split()[0] for line in listed if line.endswith(f"--data-dir {work / 'forge'} reader")]
+            os.kill(int(host), signal.SIGTERM)
+            forge("daemon", "stop")
+            slow.wait()
+            forge("status")
+            until_there(SITE, SECOND, THIRD)
+            [third] = read(f"{THIRD}/arrived")
+        assert third.get("text") == "the page itself", third
+        until_closed()
+        print("✓ a page Forge went away from isn't taken for the next one")
 
         if options.idle:
             time.sleep(options.idle)
-            until_there(SITE)
+            until_there(SITE, SECOND, THIRD)
             print(f"✓ it's still there after {options.idle} s")
 
-        [much, after_it] = read("/much", "/article")
-        assert much["status"] == 429 and "leaves it alone for 30 more min" in after_it["error"], (much, after_it)
+        [much, later, after_it, after_later] = read(f"{SITE}/much", f"{SECOND}/moment-much", f"{SITE}/article", f"{SECOND}/article")
+        assert much.get("status") == later.get("status") == 429, (much, later)
+        for refused in (after_it, after_later):
+            assert "leaves it alone for 30 more min" in refused["error"], refused
         print("✓ a site that turns Chrome away is left alone")
+
+        with chrome.page(settings) as page:
+            for site in (SITE, SECOND, THIRD):
+                chrome.until(page, f"document.querySelector('[aria-label=\"Remove {site}\"]').click() ?? true")
+            chrome.until(page, "document.getElementById('sites').innerText.startsWith('None yet')")
+        Pages.asked.clear()
+        [none] = read(f"{THIRD}/article")
+        assert "no site on Forge Reader’s list" in none["error"] or "isn't a site" in none["error"], none
+        assert not Pages.asked, Pages.asked
+        print("✓ without a site on your list, nothing is opened")
 
 
 if __name__ == "__main__":

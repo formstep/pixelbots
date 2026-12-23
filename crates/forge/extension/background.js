@@ -14,6 +14,11 @@ const HOST = 'local.forge.reader'
 const LOAD_MS = 30_000
 /** How long a page may take in all; Forge waits ten seconds more. */
 const READ_MS = 50_000
+/** How many pages may lead to one another by themselves, as one that says "One moment" does. */
+const MOST_PAGES = 4
+/** How long after a page is closed a file may still come of it. */
+const AFTER_MS = 5_000
+const NO_PAGE = 'There’s no page to read: it’s a file, it’s empty, or it goes on to a site that isn’t on your list.'
 /** The most characters read of a page. */
 const MOST = 300_000
 
@@ -21,10 +26,13 @@ let forge = null
 /** Why Forge isn't there, while it isn't. */
 let trouble = null
 /**
- * The page being read: its tab, what its site answered last, whether a file
- * came of it, and what ends the wait for it to load.
+ * The page being read: its tab, what its site answered last, how many pages
+ * the tab has loaded and whether no more will come (it's gone, or the last is
+ * a file), what the last one said, and who's told of a change.
  */
 let reading = null
+/** When the last page was closed. */
+let closed = 0
 
 function connect() {
   // A page that an earlier connection asked for is read to its end first.
@@ -43,7 +51,11 @@ function connect() {
 async function hear(port, { error, page }) {
   if (error !== undefined) trouble = error
   else if (page === null) await ask(port)
-  else await ask(port, { id: page.id, outcome: await read(page.url) })
+  else {
+    await ask(port, { id: page.id, outcome: await read(page.url) })
+    // Forge went meanwhile, and may be back.
+    if (forge === null) connect()
+  }
 }
 
 /** Say what the last page said, to the connection that asked for it, and that the next one may come. */
@@ -64,36 +76,52 @@ async function profile() {
 
 /** The page at `url`, or why there's none. Whatever happens, it's said: Forge waits for it. */
 async function read(url) {
-  reading = { tab: null, answered: null, file: false, loaded: () => undefined }
+  const into = { tab: null, answered: null, ended: false, loading: false, loads: 0, page: null, changed: () => undefined }
+  reading = into
   let timer
   const late = new Promise((_, fail) => {
     timer = setTimeout(() => fail(new Error(`It took over ${READ_MS / 1000} seconds.`)), READ_MS)
   })
   try {
-    return { page: await Promise.race([words(url, reading), late]) }
+    await Promise.race([words(url, into), late])
+    return { page: into.page }
   } catch (error) {
-    const { answered, file } = reading
-    if (file) return { failed: 'It’s a file, and Forge Reader keeps none.' }
+    const { answered, page } = into
     // Chrome shows a page of its own for an error without words, and for a
-    // site that isn't on the list.
-    if (answered !== null && answered.status >= 300) return { page: { ...answered, title: '', text: '' } }
+    // site that isn't on the list. A 304 is a page Chrome had already.
+    const wordless = answered !== null && answered.status >= 300 && ![304, page?.status].includes(answered.status)
+    if (wordless) return { page: { ...answered, title: '', text: '' } }
+    if (page !== null) return { page }
     return { failed: error.message }
   } finally {
     clearTimeout(timer)
     // Not waited for: a page that hangs may not let go at once, and you may
     // have closed it.
-    if (reading.tab !== null) chrome.tabs.remove(reading.tab).catch(() => undefined)
+    if (into.tab !== null) chrome.tabs.remove(into.tab).catch(() => undefined)
+    closed = Date.now()
     reading = null
   }
 }
 
+/** Read the page at `url`, and the ones it goes on to by itself: the last one counts. */
 async function words(url, into) {
   into.tab = await blankTab()
   await keepToSites(into.tab)
-  await load(into, url)
-  const [read] = await chrome.scripting.executeScript({ target: { tabId: into.tab }, func: readPage, args: [MOST] })
-  if (!read?.result) throw new Error('The page went before it was read.')
-  return read.result
+  // The blank page loads too, and doesn't count.
+  while ((await chrome.tabs.get(into.tab)).status !== 'complete') await new Promise((go) => setTimeout(go, 50))
+  Object.assign(into, { loading: false, loads: 0 })
+  await chrome.tabs.update(into.tab, { url })
+  for (let pages = 1; pages <= MOST_PAGES; pages += 1) {
+    await loaded(into, pages)
+    // Chrome tells the address of a page on your sites, and of no other.
+    const { url: at } = await chrome.tabs.get(into.tab)
+    if (at === undefined && into.answered?.status < 300) throw new Error(NO_PAGE)
+    const [read] = await chrome.scripting.executeScript({ target: { tabId: into.tab }, func: readPage, args: [MOST] })
+    if (!read?.result) throw new Error('The page went before it was read.')
+    const { leaves, ...page } = read.result
+    into.page = page
+    if (!leaves) return
+  }
 }
 
 /** A new tab behind the others. */
@@ -106,44 +134,42 @@ async function blankTab() {
 
 /** Have Chrome open nothing in `tab` but your sites, wherever a page sends it. */
 async function keepToSites(tab) {
+  const requestDomains = await sites()
+  if (requestDomains.length === 0) throw new Error('There’s no site on Forge Reader’s list.')
   const pages = { tabIds: [tab], resourceTypes: ['main_frame'] }
   await chrome.declarativeNetRequest.updateSessionRules({
-    removeRuleIds: [1, 2],
+    removeRuleIds: [1, 2, 3],
     addRules: [
       { id: 1, priority: 1, action: { type: 'block' }, condition: pages },
-      { id: 2, priority: 2, action: { type: 'allow' }, condition: { ...pages, urlFilter: '|https://', requestDomains: await sites() } },
+      { id: 2, priority: 2, action: { type: 'allow' }, condition: { ...pages, urlFilter: '|https://', requestDomains } },
+      { id: 3, priority: 1, action: { type: 'block' }, condition: { tabIds: [tab], resourceTypes: ['other'] } },
     ],
   })
 }
 
-/** Open `url` in the tab, until it has loaded, has taken `LOAD_MS`, is a file, or the tab is gone. */
-function load(into, url) {
-  const { tab } = into
-  return new Promise((resolve, reject) => {
-    let started = false
-    const done = () => {
+/** Wait until the tab has loaded `pages` pages, one took `LOAD_MS`, or there's none to wait for. */
+function loaded(into, pages) {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, LOAD_MS)
+    into.changed = () => {
+      if (into.loads < pages && !into.ended) return
       clearTimeout(timer)
-      chrome.tabs.onUpdated.removeListener(updated)
-      chrome.tabs.onRemoved.removeListener(removed)
       resolve()
     }
-    const updated = (id, { status }) => {
-      if (id !== tab) return
-      // The blank page may say only now that it has loaded.
-      if (status === 'loading') started = true
-      if (status === 'complete' && started) done()
-    }
-    const removed = (id) => id === tab && done()
-    const timer = setTimeout(done, LOAD_MS)
-    into.loaded = done
-    chrome.tabs.onUpdated.addListener(updated)
-    chrome.tabs.onRemoved.addListener(removed)
-    chrome.tabs.update(tab, { url }).catch((error) => {
-      done()
-      reject(error)
-    })
+    into.changed()
   })
 }
+chrome.tabs.onUpdated.addListener((tab, { status }) => {
+  if (reading === null || tab !== reading.tab) return
+  if (status === 'complete' && reading.loading) reading.loads += 1
+  if (status !== undefined) reading.loading = status === 'loading'
+  reading.changed()
+})
+chrome.tabs.onRemoved.addListener((tab) => {
+  if (reading === null || tab !== reading.tab) return
+  reading.ended = true
+  reading.changed()
+})
 
 /** Note what the site answered, and where it sent Chrome on to. */
 function answered({ tabId, url, redirectUrl, statusCode }) {
@@ -161,10 +187,12 @@ chrome.permissions.onAdded.addListener(hearAnswers)
 
 // A file, the address itself or one the page starts, would land in your
 // Downloads.
-chrome.downloads.onCreated.addListener(async ({ id }) => {
-  if (reading === null) return
-  reading.file = true
-  reading.loaded()
+chrome.downloads.onCreated.addListener(async ({ id, finalUrl }) => {
+  if (reading === null && Date.now() > closed + AFTER_MS) return
+  if (reading !== null && finalUrl === reading.answered?.url) {
+    reading.ended = true
+    reading.changed()
+  }
   await chrome.downloads.cancel(id)
   // A small one may be there already.
   await chrome.downloads.removeFile(id).catch(() => undefined)
