@@ -1,11 +1,13 @@
 //! The board (spec §10.1): cards in five columns, each with the one
 //! responsible for it, comments and an activity trail.
 //!
-//! A card in Ready starts its bot. Only you put a card there (§9.3), so a
-//! bot can never start work for another bot: [`check_change`] is that rule,
-//! [`arrives`] and [`finishes`] say which changes may start a card, and
-//! [`starts`] says whether a card in Ready starts. Only you write what is
-//! trusted as yours ([`check_comment`]).
+//! A card in Ready starts its bot. Only you put a card there or let one
+//! there start (§9.3), so a bot can never start work for another bot:
+//! [`check_change`] is that rule, [`arrives`] and [`finishes`] say which
+//! changes may start a card, and [`starts`] says whether a card in Ready
+//! starts. The one way a bot does is for your own request
+//! ([`YourRequest`]). Only you write what is trusted as yours
+//! ([`check_comment`]).
 //!
 //! What a card says fits the same limits whoever writes it, you or a bot:
 //! [`title`], [`check_text`], [`labels`] and [`comment`].
@@ -13,6 +15,7 @@
 use crate::Slug;
 use crate::chat::Trust;
 use crate::text::{Lines, unseen};
+use serde::{Deserialize, Serialize};
 
 str_enum!(
     /// A board's columns, left to right.
@@ -24,6 +27,19 @@ str_enum!(
         Done => "done",
     }
 );
+
+impl Column {
+    /// As Forge names it in a sentence: `In progress`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Backlog => "Backlog",
+            Self::Ready => "Ready",
+            Self::InProgress => "In progress",
+            Self::Review => "Review",
+            Self::Done => "Done",
+        }
+    }
+}
 
 str_enum!(
     /// How soon a card matters.
@@ -81,7 +97,8 @@ pub fn parse_due(text: &str) -> Option<Due> {
 }
 
 /// Who did something on the board, or is responsible for a card.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
 pub enum Who {
     You,
     Bot(Slug),
@@ -122,6 +139,20 @@ impl Who {
             Self::Bot(id) => Some(id),
             Self::You | Self::Forge => None,
         }
+    }
+}
+
+impl From<Who> for String {
+    fn from(who: Who) -> Self {
+        who.to_text()
+    }
+}
+
+impl TryFrom<String> for Who {
+    type Error = String;
+
+    fn try_from(text: String) -> Result<Self, String> {
+        Self::parse(&text).ok_or_else(|| format!("not who does something on the board: {text:?}"))
     }
 }
 
@@ -220,8 +251,13 @@ pub fn comment(text: &str) -> Result<String, Unfit> {
 pub enum Change {
     /// A new card, made in this column.
     Create(Column),
-    /// The card moves from one column to another.
-    Move { from: Column, to: Column },
+    /// The card moves from one column to another. `releases`: cards in
+    /// Ready wait only for this one to be done, so the move starts them.
+    Move {
+        from: Column,
+        to: Column,
+        releases: bool,
+    },
     /// The card's fields change while it's in `column`. `defines_work`:
     /// its title, description, assignee, blockers or workflow change, which
     /// is what a card in Ready starts.
@@ -233,6 +269,8 @@ pub enum Change {
 pub enum Refusal {
     #[error("only you put a card in Ready: a card there starts its bot")]
     OnlyYouStartCards,
+    #[error("only you move a card to Done while cards in Ready wait for it: that starts them")]
+    OnlyYouReleaseCards,
     #[error("only you change what a card in Ready is about: it starts its bot as it is")]
     OnlyYouChangeReadyCards,
 }
@@ -240,8 +278,8 @@ pub enum Refusal {
 /// Whether `by` may make `change` (spec §9.3).
 ///
 /// A card in Ready starts its bot with your authorization, so a bot may
-/// neither put a card there nor change what one waiting there is about; it
-/// may still move it out.
+/// neither put a card there, nor let one waiting there start, nor change
+/// what one there is about; it may still move it out.
 pub fn check_change(by: &Who, change: Change) -> Result<(), Refusal> {
     if matches!(by, Who::You) {
         return Ok(());
@@ -251,6 +289,7 @@ pub fn check_change(by: &Who, change: Change) -> Result<(), Refusal> {
         | Change::Move {
             to: Column::Ready, ..
         } => Err(Refusal::OnlyYouStartCards),
+        Change::Move { releases: true, .. } => Err(Refusal::OnlyYouReleaseCards),
         Change::Edit {
             column: Column::Ready,
             defines_work: true,
@@ -259,7 +298,7 @@ pub fn check_change(by: &Who, change: Change) -> Result<(), Refusal> {
     }
 }
 
-/// How a run came to be, as far as its bot making a card in Ready goes,
+/// How a run came to be, as far as its bot starting work on a card goes,
 /// from the first that holds: an automation, a workflow, another run, a
 /// card, then the message that started it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -279,7 +318,7 @@ pub enum Cause {
     NotYourMessage,
 }
 
-/// What about a run decides whether its bot may make a card in Ready
+/// What about a run decides whether its bot may start work on a card
 /// (ADR 15): read from the stored run, never from what the bot says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Requester {
@@ -290,7 +329,35 @@ pub struct Requester {
     pub tainted: bool,
 }
 
-/// Your own request: the only run whose bot may make a card in Ready.
+/// How a bot's call would start work, so a refusal says what it can do
+/// instead.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Start {
+    /// It makes a card in Ready.
+    NewCard,
+    /// It moves a card into Ready.
+    Ready,
+    /// It moves a card to Done that cards in Ready wait for.
+    Release,
+}
+
+impl Start {
+    fn instead(self) -> &'static str {
+        match self {
+            Self::NewCard => "Make it in Backlog with create_card.",
+            Self::Ready => {
+                "Leave it where it is, and say in your reply that it's ready for the person to \
+                 start."
+            }
+            Self::Release => {
+                "Cards in Ready wait for this one and would start: move it to Review instead, or \
+                 say in your reply that it's done."
+            }
+        }
+    }
+}
+
+/// Your own request: the only run whose bot may start work on a card.
 ///
 /// A run a message you typed started, that read nothing untrusted, whose
 /// card starts work with your authorization (spec §9.3, ADR 15). Made
@@ -299,9 +366,9 @@ pub struct Requester {
 pub struct YourRequest(());
 
 impl YourRequest {
-    /// The run `r`, if it's your own request; else why not, as the bot is
-    /// told.
-    pub fn of(r: &Requester) -> Result<Self, String> {
+    /// The run `r`, if it's your own request; else why not, as the bot
+    /// that would `start` work is told.
+    pub fn of(r: &Requester, start: Start) -> Result<Self, String> {
         use crate::authz::Authorization;
         use crate::run::RunMode;
         let why = match r.cause {
@@ -309,12 +376,12 @@ impl YourRequest {
             Cause::WorkflowStep => "this run is a step of a workflow",
             Cause::Run => "another run led to this one",
             Cause::Card => "this run works on a card",
-            Cause::NotYourMessage => "no message you typed started this run",
+            Cause::NotYourMessage => "no message the person typed started this run",
             Cause::YourMessage if r.authorization != Authorization::YouConfirmed => {
-                "you didn't start this run with your own message"
+                "the person didn't start this run with their own message"
             }
             Cause::YourMessage if r.mode != RunMode::Interactive => {
-                "this run isn't one you talk to"
+                "this run isn't one the person talks to"
             }
             Cause::YourMessage if r.tainted => {
                 "this run read untrusted content, which could be what asks for the work"
@@ -322,8 +389,9 @@ impl YourRequest {
             Cause::YourMessage => return Ok(Self(())),
         };
         Err(format!(
-            "Only a run you started with your own message makes a card in Ready, which starts \
-             work: {why}. Make it in Backlog with create_card. Nothing was written."
+            "Only a run the person started with their own message starts work on a card: {why}. \
+             {} Nothing was written.",
+            start.instead()
         ))
     }
 }
@@ -394,7 +462,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_your_own_untainted_request_makes_a_card_in_ready() {
+    fn only_your_own_untainted_request_starts_work_on_a_card() {
         use crate::authz::Authorization;
         use crate::run::RunMode;
         let yours = Requester {
@@ -403,7 +471,14 @@ mod tests {
             cause: Cause::YourMessage,
             tainted: false,
         };
-        YourRequest::of(&yours).expect("your own request");
+        let starts = [
+            (Start::NewCard, "Make it in Backlog with create_card."),
+            (Start::Ready, "ready for the person to start."),
+            (Start::Release, "move it to Review instead"),
+        ];
+        for (start, _) in starts {
+            YourRequest::of(&yours, start).expect("your own request");
+        }
         let refused = [
             (
                 Requester {
@@ -442,28 +517,28 @@ mod tests {
                     cause: Cause::NotYourMessage,
                     ..yours
                 },
-                "no message you typed started this run",
+                "no message the person typed started this run",
             ),
             (
                 Requester {
                     authorization: Authorization::YouApproved,
                     ..yours
                 },
-                "you didn't start this run with your own message",
+                "the person didn't start this run with their own message",
             ),
             (
                 Requester {
                     authorization: Authorization::Question,
                     ..yours
                 },
-                "you didn't start this run with your own message",
+                "the person didn't start this run with their own message",
             ),
             (
                 Requester {
                     mode: RunMode::Question,
                     ..yours
                 },
-                "this run isn't one you talk to",
+                "this run isn't one the person talks to",
             ),
             (
                 Requester {
@@ -474,9 +549,12 @@ mod tests {
             ),
         ];
         for (requester, why) in refused {
-            let told = YourRequest::of(&requester).expect_err(why);
-            assert!(told.contains(why), "{why}: {told}");
-            assert!(told.ends_with("Nothing was written."), "{told}");
+            for (start, instead) in starts {
+                let told = YourRequest::of(&requester, start).expect_err(why);
+                assert!(told.contains(why), "{why}: {told}");
+                assert!(told.contains(instead), "{start:?}: {told}");
+                assert!(told.ends_with("Nothing was written."), "{told}");
+            }
         }
     }
 
@@ -601,10 +679,12 @@ mod tests {
             Change::Move {
                 from: Column::Backlog,
                 to: Column::Ready,
+                releases: false,
             },
             Change::Move {
                 from: Column::Done,
                 to: Column::Ready,
+                releases: false,
             },
         ];
         for change in into_ready {
@@ -616,6 +696,23 @@ mod tests {
                     "{by:?} {change:?}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn only_you_move_a_card_to_done_that_others_wait_for() {
+        let change = Change::Move {
+            from: Column::Review,
+            to: Column::Done,
+            releases: true,
+        };
+        assert_eq!(check_change(&Who::You, change), Ok(()));
+        for by in [bot("lead"), Who::Forge] {
+            assert_eq!(
+                check_change(&by, change),
+                Err(Refusal::OnlyYouReleaseCards),
+                "{by:?}"
+            );
         }
     }
 
@@ -644,10 +741,12 @@ mod tests {
             Change::Move {
                 from: Column::Ready,
                 to: Column::Backlog,
+                releases: false,
             },
             Change::Move {
                 from: Column::InProgress,
                 to: Column::Done,
+                releases: false,
             },
             Change::Edit {
                 column: Column::Ready,

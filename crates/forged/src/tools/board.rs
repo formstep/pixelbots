@@ -16,7 +16,7 @@ use crate::board::Starter;
 use crate::requests::{self, Said};
 use forge_core::Slug;
 use forge_core::board::{
-    self, BoardAction, Cause, Column, Priority, Requester, Unfit, Who, YourRequest,
+    self, BoardAction, Cause, Column, Priority, Requester, Start, Unfit, Who, YourRequest,
 };
 use forge_core::chat::Asked;
 use forge_core::ids::IdGen;
@@ -316,7 +316,7 @@ pub fn your_request(
     let Some(run) = runs::get(conn, run_id)? else {
         return Err(StoreError::NotFound(format!("there's no run {run_id}")));
     };
-    Ok(YourRequest::of(&requester(conn, &run)?))
+    Ok(YourRequest::of(&requester(conn, &run)?, Start::NewCard))
 }
 
 /// What about `run` decides whether its bot makes a card in Ready, as it
@@ -641,8 +641,8 @@ mod tests {
     async fn a_card_in_ready_is_written_only_for_your_request_as_it_is_now() {
         let refusal = |why: &str| {
             format!(
-                "Only a run you started with your own message makes a card in Ready, which \
-                 starts work: {why}. Make it in Backlog with create_card. Nothing was written."
+                "Only a run the person started with their own message starts work on a card: \
+                 {why}. Make it in Backlog with create_card. Nothing was written."
             )
         };
         let changes: [(&str, &str, String); 3] = [
@@ -654,7 +654,7 @@ mod tests {
             (
                 "UPDATE runs SET trigger_message = 's' WHERE id = 'r'",
                 "shell output",
-                refusal("no message you typed started this run"),
+                refusal("no message the person typed started this run"),
             ),
             (
                 "SELECT 1",

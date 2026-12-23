@@ -4,7 +4,7 @@
 //!
 //! Changing a card is the parent module's; starting a run is the daemon's.
 
-use super::{COLUMNS, Card, found, from_row, get, move_to, subject};
+use super::{By, COLUMNS, Card, found, from_row, get, move_to, subject};
 use crate::{Result, StoreError, Tx, runs, workflow_runs};
 use forge_core::Slug;
 use forge_core::board::{self, Column, Who};
@@ -13,9 +13,20 @@ use serde_json::json;
 
 /// The cards a card waits for that aren't done yet, in the order named.
 pub fn waiting_for(conn: &Connection, card: &Card) -> Result<Vec<i64>> {
+    waiting(conn, card, card)
+}
+
+/// [`waiting_for`], with the card `changed` as it is there, whatever the
+/// store has of it: a change can be looked at before it's written.
+fn waiting(conn: &Connection, card: &Card, changed: &Card) -> Result<Vec<i64>> {
     let mut waiting = Vec::new();
     for &other in &card.blocked_by {
-        if !get(conn, other)?.is_some_and(|c| c.column == Column::Done) {
+        let column = if other == changed.number {
+            Some(changed.column)
+        } else {
+            get(conn, other)?.map(|c| c.column)
+        };
+        if column != Some(Column::Done) {
             waiting.push(other);
         }
     }
@@ -38,7 +49,7 @@ fn waiting_on(conn: &Connection, number: i64) -> Result<Vec<Card>> {
 
 /// What a card started that is still going, if anything: its newest run,
 /// or its newest workflow run.
-fn going(conn: &Connection, card: &Card) -> Result<Option<String>> {
+pub fn going(conn: &Connection, card: &Card) -> Result<Option<String>> {
     let runs = runs::of_card(conn, card.number)?;
     if let Some(run) = runs.last().filter(|r| !r.status.is_terminal()) {
         return Ok(Some(format!("its run #{} is still going", run.number)));
@@ -54,10 +65,15 @@ fn going(conn: &Connection, card: &Card) -> Result<Option<String>> {
 /// done, and nothing it started (a run, a workflow run) is still going, so
 /// moving it back and forth never starts a second one beside it.
 pub fn starts(conn: &Connection, card: &Card) -> Result<Option<Slug>> {
+    starts_after(conn, card, card)
+}
+
+/// [`starts`], after the card `changed` became as it is there.
+fn starts_after(conn: &Connection, card: &Card, changed: &Card) -> Result<Option<Slug>> {
     if going(conn, card)?.is_some() {
         return Ok(None);
     }
-    let done = waiting_for(conn, card)?.is_empty();
+    let done = waiting(conn, card, changed)?.is_empty();
     Ok(board::starts(card.column, card.assignee.as_ref(), done).cloned())
 }
 
@@ -86,6 +102,9 @@ pub fn not_workable(conn: &Connection, card: &Card) -> Result<Option<String>> {
 /// ([`board::arrives`]), and the cards in Ready waiting for it if it
 /// reached Done ([`board::finishes`]); each only if it [`starts`] now.
 /// `before` is the card as it was, `None` for a new one.
+///
+/// It says the same before the change is written as after it, so what a
+/// change would start can be asked about first.
 pub fn starting(
     conn: &Connection,
     before: Option<&Card>,
@@ -100,7 +119,7 @@ pub fn starting(
     }
     let mut starting = Vec::new();
     for card in candidates {
-        if let Some(bot) = starts(conn, &card)? {
+        if let Some(bot) = starts_after(conn, &card, after)? {
             starting.push((card, bot));
         }
     }
@@ -119,13 +138,7 @@ pub enum Started<'a> {
 /// forged started what works on a card: it moves to In progress, and its
 /// activity says what that is.
 pub fn started(tx: &mut Tx<'_>, card: &Card, what: Started<'_>) -> Result<Card> {
-    let moved = move_to(
-        tx,
-        card.number,
-        card.version,
-        Column::InProgress,
-        &Who::Forge,
-    )?;
+    let moved = move_to(tx, card.number, card.version, Column::InProgress, By::Forge)?;
     let data = match what {
         Started::Run { number, bot } => json!({
             "number": card.number,
@@ -208,7 +221,7 @@ fn after(was: &Who, by: &Who) -> Who {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cards::testing::{bot, new};
+    use crate::cards::testing::{bot, by_bot, new};
     use crate::cards::{Edit, NewCard, create, edit};
     use crate::testing::store;
     use forge_core::board::Priority;
@@ -246,15 +259,15 @@ mod tests {
                 let yours = create(tx, &new("Yours", Column::Ready, Some(&Who::You)), &Who::You)?;
                 seen.push(started_by(tx, None, &yours)?);
                 // #1 reaches Done: #2, which waited for it, starts.
-                let card = move_to(tx, first.number, 1, Column::InProgress, &Who::Forge)?;
-                let done = move_to(tx, first.number, card.version, Column::Done, &Who::You)?;
+                let card = move_to(tx, first.number, 1, Column::InProgress, By::Forge)?;
+                let done = move_to(tx, first.number, card.version, Column::Done, By::You)?;
                 seen.push(started_by(tx, Some(&card), &done)?);
                 // A title changed in Ready starts nothing.
                 let renamed = Edit {
                     title: Some("Document the CSV".into()),
                     ..Edit::default()
                 };
-                let after = edit(tx, second.number, 1, &renamed, &Who::You)?;
+                let after = edit(tx, second.number, 1, &renamed, By::You)?;
                 seen.push(started_by(tx, Some(&second), &after)?);
                 Ok(seen)
             })
@@ -282,12 +295,12 @@ mod tests {
                 let card = started(tx, &card, what)?;
                 assert_eq!(card.column, Column::InProgress);
                 // You move it back to Ready while its run goes on.
-                let back = move_to(tx, card.number, card.version, Column::Ready, &Who::You)?;
+                let back = move_to(tx, card.number, card.version, Column::Ready, By::You)?;
                 let while_live = started_by(tx, Some(&card), &back)?;
                 runs::set_status(tx, "r1", forge_core::run::RunStatus::Cancelled, None, None)?;
                 // Moving it out and back once the run ended starts it again.
-                let out = move_to(tx, back.number, back.version, Column::Backlog, &Who::You)?;
-                let again = move_to(tx, out.number, out.version, Column::Ready, &Who::You)?;
+                let out = move_to(tx, back.number, back.version, Column::Backlog, By::You)?;
+                let again = move_to(tx, out.number, out.version, Column::Ready, By::You)?;
                 Ok((while_live, started_by(tx, Some(&out), &again)?))
             })
             .await
@@ -324,13 +337,16 @@ mod tests {
                     priority: Some(Priority::High),
                     ..Edit::default()
                 };
-                let card = edit(tx, card.number, 1, &retitled, &Who::You)?;
+                let card = edit(tx, card.number, 1, &retitled, By::You)?;
                 seen.push(authors(tx.conn(), card.number)?);
                 let described = Edit {
                     description: Some("It fails on Mondays.".into()),
                     ..Edit::default()
                 };
-                edit(tx, card.number, card.version, &described, &bot("developer"))?;
+                crate::testing::insert_run(tx, "r")?;
+                by_bot("developer", |by| {
+                    edit(tx, card.number, card.version, &described, by)
+                })?;
                 seen.push(authors(tx.conn(), card.number)?);
                 Ok(seen)
             })

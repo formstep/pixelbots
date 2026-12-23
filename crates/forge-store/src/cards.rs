@@ -7,7 +7,11 @@
 //! A change names the version it was made from: a card changed since is
 //! refused, so two edits never silently overwrite each other. Every change
 //! also passes [`board::check_change`] here, the one place cards are
-//! written, so no caller can put a card in Ready for a bot.
+//! written, so no caller can put a card in Ready for a bot, or let one
+//! there start. A bot does so only with your own request ([`create_ready`],
+//! [`move_starting`]).
+//!
+//! Who makes a change, and a bot's in its run, is in `bots`.
 //!
 //! Which cards a change starts, and who wrote what a started card asks,
 //! are in `ready` ([`starting`], [`authors`]); starting them is the
@@ -15,14 +19,19 @@
 //! in `boards`, and what is said under a card in `comments`.
 
 mod boards;
+mod bots;
 mod comments;
 mod ready;
 
 pub use boards::{Count, Scope, counts, search};
+pub use bots::{By, InRun, move_starting};
 pub use comments::{Comment, comment, comments};
-pub use ready::{Authors, Started, authors, not_workable, started, starting, starts, waiting_for};
+pub use ready::{
+    Authors, Started, authors, going, not_workable, started, starting, starts, waiting_for,
+};
 
-use crate::{Result, StoreError, Tx, counters, named, named_if_any, unknown};
+use crate::{Result, StoreError, Tx, counters, named, named_if_any, runs, unknown};
+use forge_core::Slug;
 use forge_core::board::{self, Change, Column, Due, Priority, Readiness, Who};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::json;
@@ -48,7 +57,8 @@ pub struct Card {
     pub created_at: i64,
     pub updated_at: i64,
     /// Made by a run that had read untrusted content by then (spec
-    /// §16.1): a run that reads it is tainted too.
+    /// §16.1), or its title or description written by one since: a run that
+    /// reads it is tainted too.
     pub tainted: bool,
     /// The workflow it starts in Ready, if you named one (spec §10.1).
     pub workflow: Option<String>,
@@ -188,7 +198,7 @@ pub fn create(tx: &mut Tx<'_>, c: &NewCard<'_>, by: &Who) -> Result<Card> {
 pub fn create_ready(
     tx: &mut Tx<'_>,
     c: &NewCard<'_>,
-    by: &forge_core::Slug,
+    by: &Slug,
     _: board::YourRequest,
 ) -> Result<Card> {
     let shaped = c.column == Column::Ready
@@ -209,7 +219,7 @@ fn insert(tx: &mut Tx<'_>, c: &NewCard<'_>, by: &Who) -> Result<Card> {
     let number = counters::next(tx, "card")?;
     let rank = end_of(tx.conn(), c.project, c.column)?;
     let tainted = match c.run {
-        Some(run) => crate::runs::tainted(tx.conn(), run)?,
+        Some(run) => runs::tainted(tx.conn(), run)?,
         None => false,
     };
     let now = tx.now_ms();
@@ -275,6 +285,14 @@ pub fn on_board(conn: &Connection, project: Option<&str>) -> Result<Vec<Card>> {
 }
 
 impl Card {
+    /// The card as a move to `column` would leave it.
+    fn moved_to(&self, column: Column) -> Self {
+        Self {
+            column,
+            ..self.clone()
+        }
+    }
+
     fn readiness(&self) -> Readiness<'_> {
         Readiness {
             column: self.column,
@@ -290,7 +308,12 @@ fn differs<T: PartialEq>(new: Option<&T>, old: &T) -> bool {
 }
 
 /// Change a card's fields, if it's still at `version`.
-pub fn edit(tx: &mut Tx<'_>, number: i64, version: i64, e: &Edit, by: &Who) -> Result<Card> {
+///
+/// A title or a description a bot replaces is kept in the change's event,
+/// so nothing you wrote is lost to a bot. Written by a run that has read
+/// untrusted content, it marks the card so (spec §16.1), and no later
+/// change takes the mark away.
+pub fn edit(tx: &mut Tx<'_>, number: i64, version: i64, e: &Edit, by: By<'_>) -> Result<Card> {
     let card = current(tx.conn(), number, version)?;
     let assignee = Set::applied(e.assignee.as_ref(), card.assignee.as_ref());
     let due = Set::applied(e.due.as_ref(), card.due.as_ref());
@@ -320,7 +343,7 @@ pub fn edit(tx: &mut Tx<'_>, number: i64, version: i64, e: &Edit, by: &Who) -> R
         || assignee != card.assignee
         || workflow != card.workflow;
     check(
-        by,
+        &by.who(),
         Change::Edit {
             column: card.column,
             defines_work,
@@ -329,10 +352,14 @@ pub fn edit(tx: &mut Tx<'_>, number: i64, version: i64, e: &Edit, by: &Who) -> R
     if let Some(blocked_by) = &e.blocked_by {
         check_blockers(tx.conn(), Some(number), card.project.as_deref(), blocked_by)?;
     }
+    let tainted = match by {
+        By::Bot(b) if title || description => runs::tainted(tx.conn(), b.run)?,
+        By::You | By::Forge | By::Bot(_) => false,
+    };
     tx.conn().execute(
         "UPDATE cards SET title = ?2, description = ?3, priority = ?4, labels = ?5,
-             assignee = ?6, blocked_by = ?7, due = ?8, workflow = ?10, version = version + 1,
-             updated_at = ?9
+             assignee = ?6, blocked_by = ?7, due = ?8, workflow = ?10, tainted = tainted OR ?11,
+             version = version + 1, updated_at = ?9
          WHERE number = ?1",
         params![
             number,
@@ -345,18 +372,25 @@ pub fn edit(tx: &mut Tx<'_>, number: i64, version: i64, e: &Edit, by: &Who) -> R
             due.map(|d| d.to_string()),
             tx.now_ms(),
             workflow,
+            tainted,
         ],
     )?;
-    tx.event(
-        "card.changed",
-        &subject(number),
-        json!({
-            "number": number,
-            "changed": changed,
-            "assignee": assignee.as_ref().map(Who::to_text),
-            "by": by.to_text(),
-        }),
-    )?;
+    let mut data = json!({
+        "number": number,
+        "changed": changed,
+        "assignee": assignee.as_ref().map(Who::to_text),
+    });
+    if let By::Bot(b) = by {
+        for (field, replaced, was) in [
+            ("title", title, &card.title),
+            ("description", description, &card.description),
+        ] {
+            if replaced {
+                data["was"][field] = b.secrets.redact(was).into();
+            }
+        }
+    }
+    tx.event("card.changed", &subject(number), by.event(data))?;
     found(tx.conn(), number)
 }
 
@@ -366,19 +400,28 @@ pub fn move_to(
     number: i64,
     version: i64,
     column: Column,
-    by: &Who,
+    by: By<'_>,
 ) -> Result<Card> {
     let card = current(tx.conn(), number, version)?;
+    let releases = board::finishes(Some(card.column), column)
+        && !starting(tx.conn(), Some(&card), &card.moved_to(column))?.is_empty();
+    let change = Change::Move {
+        from: card.column,
+        to: column,
+        releases,
+    };
+    if card.column != column {
+        check(&by.who(), change)?;
+    }
+    moved(tx, card, column, by)
+}
+
+/// A checked move, written.
+fn moved(tx: &mut Tx<'_>, card: Card, column: Column, by: By<'_>) -> Result<Card> {
     if card.column == column {
         return Ok(card);
     }
-    check(
-        by,
-        Change::Move {
-            from: card.column,
-            to: column,
-        },
-    )?;
+    let number = card.number;
     let rank = end_of(tx.conn(), card.project.as_deref(), column)?;
     tx.conn().execute(
         "UPDATE cards SET column_key = ?2, rank = ?3, version = version + 1, updated_at = ?4
@@ -388,12 +431,11 @@ pub fn move_to(
     tx.event(
         "card.moved",
         &subject(number),
-        json!({
+        by.event(json!({
             "number": number,
             "from": card.column.as_str(),
             "to": column.as_str(),
-            "by": by.to_text(),
-        }),
+        })),
     )?;
     found(tx.conn(), number)
 }
@@ -423,12 +465,29 @@ fn current(conn: &Connection, number: i64, version: i64) -> Result<Card> {
 /// The cards the tests of this module and its parts start from.
 #[cfg(test)]
 pub(crate) mod testing {
-    use super::{Column, NewCard, Priority, Who, create};
+    use super::{By, Column, InRun, NewCard, Priority, Who, create};
     use crate::{Result, Tx};
     use forge_core::Slug;
+    use forge_core::redact::Redactor;
 
     pub fn bot(id: &str) -> Who {
         Who::Bot(Slug::new(id).unwrap())
+    }
+
+    /// A change by the bot `id` in the run `r`, which
+    /// [`crate::testing::insert_run`] makes.
+    pub fn as_bot<T>(id: &str, change: impl FnOnce(InRun<'_>) -> T) -> T {
+        let (bot, secrets) = (Slug::new(id).unwrap(), Redactor::default());
+        change(InRun {
+            bot: &bot,
+            run: "r",
+            secrets: &secrets,
+        })
+    }
+
+    /// [`as_bot`], for a change you could make too.
+    pub fn by_bot<T>(id: &str, change: impl FnOnce(By<'_>) -> T) -> T {
+        as_bot(id, |bot| change(By::Bot(bot)))
     }
 
     pub fn new<'a>(title: &'a str, column: Column, assignee: Option<&'a Who>) -> NewCard<'a> {
@@ -453,10 +512,9 @@ pub(crate) mod testing {
 
 #[cfg(test)]
 mod tests {
-    use super::testing::{bot, make, new};
+    use super::testing::{bot, by_bot, make, new};
     use super::*;
     use crate::testing::store;
-    use forge_core::Slug;
 
     #[tokio::test]
     async fn cards_are_numbered_and_kept_in_column_order() {
@@ -504,7 +562,7 @@ mod tests {
                     due: Some(Set::To(board::parse_due("2026-12-24").unwrap())),
                     ..Edit::default()
                 };
-                edit(tx, n, 1, &change, &Who::You)
+                edit(tx, n, 1, &change, By::You)
             })
             .await
             .unwrap();
@@ -520,11 +578,11 @@ mod tests {
         );
         // Made from version 1, which is gone: refused, nothing changes.
         let stale = store
-            .write(3, move |tx| move_to(tx, n, 1, Column::Ready, &Who::You))
+            .write(3, move |tx| move_to(tx, n, 1, Column::Ready, By::You))
             .await;
         assert!(matches!(stale, Err(StoreError::Conflict(_))), "{stale:?}");
         let (moved, events) = store
-            .write(4, move |tx| move_to(tx, n, 2, Column::Ready, &Who::You))
+            .write(4, move |tx| move_to(tx, n, 2, Column::Ready, By::You))
             .await
             .unwrap();
         assert_eq!((moved.column, moved.version), (Column::Ready, 3));
@@ -543,12 +601,15 @@ mod tests {
     #[tokio::test]
     async fn your_request_s_bot_makes_a_card_in_ready_only_whole() {
         let (_dir, store) = store().await;
-        let yours = board::YourRequest::of(&board::Requester {
-            authorization: forge_core::authz::Authorization::YouConfirmed,
-            mode: forge_core::run::RunMode::Interactive,
-            cause: board::Cause::YourMessage,
-            tainted: false,
-        })
+        let yours = board::YourRequest::of(
+            &board::Requester {
+                authorization: forge_core::authz::Authorization::YouConfirmed,
+                mode: forge_core::run::RunMode::Interactive,
+                cause: board::Cause::YourMessage,
+                tainted: false,
+            },
+            board::Start::NewCard,
+        )
         .expect("your request");
         let po = Slug::new("lead").unwrap();
         let making = po.clone();
@@ -639,12 +700,12 @@ mod tests {
                 .await,
             store
                 .write(2, move |tx| {
-                    move_to(tx, backlog, 1, Column::Ready, &bot("qa")).map(|_| ())
+                    by_bot("qa", |by| move_to(tx, backlog, 1, Column::Ready, by)).map(|_| ())
                 })
                 .await,
             store
                 .write(2, move |tx| {
-                    move_to(tx, backlog, 1, Column::Ready, &Who::Forge).map(|_| ())
+                    move_to(tx, backlog, 1, Column::Ready, By::Forge).map(|_| ())
                 })
                 .await,
         ];
@@ -679,7 +740,9 @@ mod tests {
         for change in work {
             let shown = format!("{change:?}");
             let refused = store
-                .write(3, move |tx| edit(tx, ready, 1, &change, &bot("qa")))
+                .write(3, move |tx| {
+                    by_bot("qa", |by| edit(tx, ready, 1, &change, by))
+                })
                 .await;
             assert!(
                 matches!(refused, Err(StoreError::Conflict(_))),
@@ -694,8 +757,10 @@ mod tests {
                     labels: Some(vec!["security".into()]),
                     ..Edit::default()
                 };
-                let card = edit(tx, ready, 1, &change, &bot("qa"))?;
-                move_to(tx, ready, card.version, Column::Backlog, &bot("qa"))
+                let card = by_bot("qa", |by| edit(tx, ready, 1, &change, by))?;
+                by_bot("qa", |by| {
+                    move_to(tx, ready, card.version, Column::Backlog, by)
+                })
             })
             .await
             .unwrap();
@@ -748,7 +813,7 @@ mod tests {
                         blocked_by: Some(blocked_by),
                         ..Edit::default()
                     };
-                    edit(tx, a, 1, &change, &Who::You)
+                    edit(tx, a, 1, &change, By::You)
                 })
                 .await;
             assert!(refused.is_err(), "{shown}: {refused:?}");

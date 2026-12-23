@@ -46,8 +46,8 @@ async fn board(client: &Client) -> Vec<(u64, CardColumn)> {
 /// The refusal a run that isn't your own request is told.
 fn not_yours(why: &str) -> String {
     format!(
-        "Only a run you started with your own message makes a card in Ready, which starts work: \
-         {why}. Make it in Backlog with create_card. Nothing was written."
+        "Only a run the person started with their own message starts work on a card: {why}. Make \
+         it in Backlog with create_card. Nothing was written."
     )
 }
 
@@ -432,7 +432,7 @@ async fn a_run_shell_output_started_makes_no_card_in_ready() {
 
     assert_eq!(
         all_results(&d),
-        [not_yours("no message you typed started this run")]
+        [not_yours("no message the person typed started this run")]
     );
     assert!(all_approvals(&client).await.is_empty());
     assert!(board(&client).await.is_empty());

@@ -21,7 +21,7 @@ use forge_proto::{
     CardEditParams, CardInfo, CardMoveParams, CardParams, CardPriority, CardRun, CardSearchParams,
     CardWorkflowRun, ColumnCounts, CommentInfo, FactoryParams, Set,
 };
-use forge_store::cards::{self, Card, Comment, Edit, NewCard, Scope};
+use forge_store::cards::{self, By, Card, Comment, Edit, NewCard, Scope};
 use forge_store::runs::Run;
 use forge_store::workflow_runs::{self, WorkflowRun};
 use forge_store::{Connection, StoreError, Tx, events, runs};
@@ -229,7 +229,7 @@ pub async fn edit(daemon: &Arc<Daemon>, p: CardEditParams) -> Result<CardInfo, F
     let (n, version) = (stored(p.number), stored(p.version));
     started_by(daemon, &host, move |tx| {
         let before = cards::get(tx.conn(), n)?;
-        Ok((before, cards::edit(tx, n, version, &change, &Who::You)?))
+        Ok((before, cards::edit(tx, n, version, &change, By::You)?))
     })
     .await
 }
@@ -240,7 +240,7 @@ pub async fn move_card(daemon: &Arc<Daemon>, p: CardMoveParams) -> Result<CardIn
     let (n, version, to) = (stored(p.number), stored(p.version), column(p.column));
     started_by(daemon, &host, move |tx| {
         let before = cards::get(tx.conn(), n)?;
-        Ok((before, cards::move_to(tx, n, version, to, &Who::You)?))
+        Ok((before, cards::move_to(tx, n, version, to, By::You)?))
     })
     .await
 }

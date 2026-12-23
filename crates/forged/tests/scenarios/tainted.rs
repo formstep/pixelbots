@@ -257,7 +257,7 @@ async fn a_card_a_tainted_run_made_taints_the_run_it_starts() {
     let two = run_detail(&client, 2).await.run;
     assert_eq!(
         two.taint_sources,
-        ["card #1, made after reading untrusted content"]
+        ["card #1, written after reading untrusted content"]
     );
 }
 
@@ -290,6 +290,6 @@ async fn a_card_a_tainted_run_made_taints_the_run_your_message_names_it_to() {
     let two = run_detail(&client, 2).await.run;
     assert_eq!(
         two.taint_sources,
-        ["card #1, made after reading untrusted content"]
+        ["card #1, written after reading untrusted content"]
     );
 }

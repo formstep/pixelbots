@@ -3,7 +3,7 @@
 //! untrusted (spec §16.1), and the fence can't be closed from inside.
 
 use super::untrusted;
-use forge_core::board::{Column, Who};
+use forge_core::board::Who;
 use forge_store::cards::{Authors, Card};
 use std::fmt::Write as _;
 
@@ -49,13 +49,7 @@ pub fn cards_named(named: &[(Card, Authors)], worked: Option<i64>) -> Option<Str
     }
     let mut out = String::from("forge: Your message names these cards on the board.");
     for (card, authors) in named {
-        let column = match card.column {
-            Column::Backlog => "Backlog",
-            Column::Ready => "Ready",
-            Column::InProgress => "In progress",
-            Column::Review => "Review",
-            Column::Done => "Done",
-        };
+        let column = card.column.name();
         let bot = match &card.assignee {
             Some(Who::Bot(bot)) => format!("its bot is {bot}"),
             Some(Who::You) => "it's yours, the person's".into(),
@@ -107,6 +101,7 @@ fn field(name: &str, text: &str, by: &Who) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use forge_core::board::Column;
 
     fn card(title: &str, description: &str) -> Card {
         Card {
