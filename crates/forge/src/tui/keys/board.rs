@@ -767,7 +767,7 @@ pub(crate) mod tests {
         );
 
         // A run that ended isn't stopped.
-        app.screen = Screen::Board;
+        app.show(Screen::Board, Focus::Within);
         let mut ended = cards();
         ended.cards[3] = running(
             card(61, CardColumn::InProgress, "Export"),

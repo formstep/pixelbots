@@ -299,7 +299,7 @@ fn the_runs_screen_loads_the_selected_runs_steps_and_drops_another_runs() {
     let mut app = App::default();
     let listed = Msg::Runs(vec![first.clone(), second.clone()]);
     assert!(app.update(listed.clone()).is_empty(), "not while in chat");
-    app.screen = Screen::Runs;
+    app.show(Screen::Runs, Focus::Within);
     let load = |n| vec![Effect::Request(Request::LoadRun(n))];
     assert_eq!(app.update(listed), load(2));
     app.update(detail(&second));
@@ -429,7 +429,7 @@ fn the_screen_on_show_loads_again_what_an_event_changes() {
     assert_eq!(heard(&mut app, "factory.loaded"), listed);
     assert_eq!(heard(&mut app, "memory.saved"), []);
 
-    app.screen = Screen::Files;
+    app.show(Screen::Files, Focus::Within);
     assert_eq!(
         heard(&mut app, "artifact.pinned"),
         std::slice::from_ref(&files)

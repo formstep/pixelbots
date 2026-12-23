@@ -329,8 +329,7 @@ mod tests {
 
     fn on_automations(list: AutomationList) -> App {
         let mut app = app();
-        app.screen = Screen::Runs;
-        app.focus = Focus::Within;
+        app.show(Screen::Runs, Focus::Within);
         app.runs_tab = RunsTab::Automations;
         app.update(Msg::Automations(AutomationsMsg::Listed(list)));
         app
@@ -509,8 +508,7 @@ mod tests {
     #[test]
     fn what_forged_says_is_on_the_tab() {
         let mut app = app();
-        app.screen = Screen::Runs;
-        app.focus = Focus::Within;
+        app.show(Screen::Runs, Focus::Within);
         app.runs_tab = RunsTab::Automations;
         let failed = "forge: this factory can't be used: forge.toml is broken";
         let unlisted = || AutomationsMsg::Failed(AutomationCall::Load, failed.into());

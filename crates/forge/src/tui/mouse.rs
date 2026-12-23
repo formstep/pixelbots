@@ -251,7 +251,7 @@ pub(crate) mod tests {
         assert!(app.panes.dragging, "a column beside it is near enough");
         app.mouse(at(UP, 31, 10));
 
-        app.screen = Screen::Board;
+        app.show(Screen::Board, Focus::Within);
         let mut app = drawn(app, 120, 40);
         app.mouse(at(DOWN, 30, 10));
         app.mouse(at(DRAG, 40, 10));

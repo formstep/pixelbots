@@ -433,7 +433,7 @@ fn a_switch_in_settings_ends_a_result_here() {
     app.show(Screen::Settings, Focus::Within);
     app.settings.selected = Line::Automation(name(3));
     assert_eq!(press(&mut app, KeyCode::Enter).len(), 1, "it asks");
-    app.screen = Screen::Runs;
+    app.show(Screen::Runs, Focus::Within);
     assert_eq!(result(&app, 8).as_deref(), Some(""));
 }
 

@@ -625,7 +625,7 @@ mod tests {
                 "assign" => &["7", "you"],
                 _ => &[],
             };
-            app.screen = Screen::Files;
+            app.show(Screen::Files, Focus::Within);
             let effects = command.run(&mut app, args);
             let note = app.entries().last().map(|e| e.text.clone());
             let did = !effects.is_empty()

@@ -143,7 +143,7 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use crate::tui::app::{Msg, Screen};
+    use crate::tui::app::{Focus, Msg, Screen};
     use crate::tui::files::FilesMsg;
     use crate::tui::files::tests::knowledge;
     use crate::tui::keys::tests::press;
@@ -164,14 +164,14 @@ mod tests {
         press(&mut app, KeyCode::PageDown);
         assert_eq!(app.place, Place::Newest, "never past the newest message");
 
-        app.screen = Screen::Board;
+        app.show(Screen::Board, Focus::Within);
         press(&mut app, KeyCode::PageUp);
         assert_eq!(
             app.place, up,
             "a screen with no text of its own pages the chat"
         );
 
-        app.screen = Screen::Files;
+        app.show(Screen::Files, Focus::Within);
         app.update(Msg::Files(FilesMsg::Listed(knowledge())));
         app.update(Msg::Files(FilesMsg::Shown {
             id: 1,

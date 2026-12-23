@@ -1,6 +1,6 @@
 use super::super::tests::{app, buffer, screen};
 use super::*;
-use crate::tui::app::Msg;
+use crate::tui::app::{Focus, Msg};
 use crate::tui::board::BoardMsg;
 use crate::tui::board::tests::{board as cards, card};
 use crate::tui::board::{Notice, shown_tests};
@@ -18,8 +18,7 @@ pub(in crate::tui::view) fn on_board() -> App {
             bot.run = Some(152);
         }
     }
-    app.screen = Screen::Board;
-    app.board.visit();
+    app.show(Screen::Board, Focus::Within);
     app.update(Msg::Board(BoardMsg::Loaded(cards())));
     app
 }
@@ -336,7 +335,7 @@ fn a_prompt_shows_under_the_columns_where_you_type() {
 #[test]
 fn the_board_says_when_its_loading_empty_or_forged_is_down() {
     let mut app = app();
-    app.screen = Screen::Board;
+    app.show(Screen::Board, Focus::Within);
     assert!(screen(&app, 90, 26).contains("loading the board…"));
     app.update(Msg::Disconnected);
     assert!(screen(&app, 90, 26).contains("Forge stopped, and is starting again."));

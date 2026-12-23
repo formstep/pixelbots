@@ -544,7 +544,7 @@ pub(crate) mod tests {
             vec![ask(7, "all", "cargo test", &["cargo test"])],
         );
         let mut runs = app();
-        runs.screen = Screen::Runs;
+        runs.show(Screen::Runs, Focus::Within);
         runs.update(Msg::Runs(vec![run(1, "all", RunStatus::Interrupted)]));
         let board = board::tests::on_board();
         for app in [&chat, &runs, &board] {
@@ -772,7 +772,7 @@ pub(crate) mod tests {
     #[test]
     fn the_log_tab_shows_events_in_words() {
         let mut app = app();
-        app.screen = Screen::Runs;
+        app.show(Screen::Runs, Focus::Within);
         app.runs_tab = RunsTab::Log;
         assert!(screen(&app, 80, 24).contains("Loading the log"));
         let failed = forge_proto::ToolCalled {

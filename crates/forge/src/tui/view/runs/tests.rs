@@ -8,7 +8,7 @@ use ratatui::crossterm::event::KeyCode;
 #[test]
 fn runs_screen_lists_runs_by_day_with_the_selected_runs_steps() {
     let mut app = app();
-    app.screen = Screen::Runs;
+    app.show(Screen::Runs, Focus::Within);
     let mut interrupted = run(7, "@developer", RunStatus::Interrupted);
     interrupted.tokens_in = 2_449;
     interrupted.project = Some("shop".into());
@@ -117,7 +117,7 @@ fn steps(wrong: &[(u32, StepStatus)]) -> Vec<forge_proto::StepInfo> {
 #[test]
 fn an_unknown_outcome_is_shown_among_steps_that_dont_fit() {
     let mut app = app();
-    app.screen = Screen::Runs;
+    app.show(Screen::Runs, Focus::Within);
     let resumed = run(7, "@developer", RunStatus::Completed);
     app.update(Msg::Runs(vec![resumed.clone()]));
     let mut d = detail(&resumed);
@@ -425,7 +425,7 @@ fn the_number_column_fits_the_largest_step_number() {
 fn what_a_run_names_is_drawn_clean() {
     let odd = |word: &str| format!("{word}\u{1b}[2J");
     let mut app = app();
-    app.screen = Screen::Runs;
+    app.show(Screen::Runs, Focus::Within);
     let mut named = run(7, &odd("all"), RunStatus::Completed);
     named.bot = odd("dev");
     named.project = Some(odd("shop"));
