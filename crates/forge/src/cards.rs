@@ -127,12 +127,6 @@ fn live(card: &CardInfo) -> [bool; 2] {
     ]
 }
 
-/// Whether work the card started still goes: until it ends, the card
-/// starts no other.
-pub fn at_work(card: &CardInfo) -> bool {
-    live(card).contains(&true)
-}
-
 /// A card's workflow run as the board says it.
 pub fn workflow_state(run: &forge_proto::CardWorkflowRun) -> State {
     State::Workflow {
