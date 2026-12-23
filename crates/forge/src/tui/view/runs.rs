@@ -63,6 +63,9 @@ pub(super) struct Listing {
     /// How many of the list's rows the pane makes room for under what's
     /// held, though that's more than the tab gives it otherwise.
     pub needs: usize,
+    /// What the pane ends in where the picked line alone is taller than it;
+    /// none if that needs no saying.
+    pub cut: Option<Row>,
 }
 
 impl Listing {
@@ -74,6 +77,7 @@ impl Listing {
             rows,
             picked: 0..0,
             needs,
+            cut: None,
         }
     }
 
@@ -104,6 +108,19 @@ impl Listing {
         let Range { start, end } = self.picked;
         let end = end.max(start + 2);
         start.saturating_sub(usize::from(room > end - start))..end
+    }
+
+    /// The list from row `start` on, in `room` rows.
+    fn rows_in(&self, start: usize, room: usize) -> Vec<Row> {
+        let mut rows = self.rows[start..].to_vec();
+        // In a single row the line itself says more than that it's cut.
+        if let Some(cut) = self.cut.as_ref()
+            && (2..self.picked.len()).contains(&room)
+        {
+            rows.truncate(room - 1);
+            rows.push(cut.clone());
+        }
+        rows
     }
 }
 
@@ -204,7 +221,7 @@ impl Panes {
         let room = height.saturating_sub(rows.len());
         let keep = list.keep(room);
         let start = app.spots.top(kind, keep, list.rows.len(), room);
-        rows.extend_from_slice(&list.rows[start..]);
+        rows.extend(list.rows_in(start, room));
         paint_targets(frame, &app.spots, list_area, &rows);
         if self.side_by_side() {
             edge(frame, t, rule, Grip::Free);
@@ -301,6 +318,7 @@ fn listing(app: &App, t: &Theme, width: u16) -> Listing {
         picked: selected..selected + 2,
         // The steps need the room more: the list never grows for a run.
         needs: 0,
+        cut: None,
     }
 }
 

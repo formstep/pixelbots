@@ -58,6 +58,7 @@ pub(super) fn listing(app: &App, t: &Theme, width: u16) -> Listing {
     let (shown, current) = (tab.shown(), tab.current());
     let mut rows: Vec<Row> = Vec::new();
     let mut picked = 0..0;
+    let mut cut = None;
     for (i, (kind, heading)) in KINDS.iter().enumerate() {
         let mut of_kind = shown.iter().filter(|a| a.on == *kind).peekable();
         if of_kind.peek().is_none() {
@@ -73,13 +74,14 @@ pub(super) fn listing(app: &App, t: &Theme, width: u16) -> Listing {
                 let (text, style) = came_of_it(said, t);
                 own.extend(wrapped(RESULT, &text, inner.saturating_sub(NAME), style));
             }
+            let on = Listed::Automation(a.name.clone());
             if current.is_some_and(|c| c.name == a.name) {
                 picked = rows.len()..rows.len() + own.len();
                 own[0] = own[0].clone().marked(PICKED, t.accent);
-                let filled = own.into_iter().map(|row| row.fill(0, width, t.picked));
-                own = filled.collect();
+                let fill = |row: Row| row.fill(0, width, t.picked);
+                own = own.into_iter().map(fill).collect();
+                cut = Some(fill(Row::text(RESULT, "…", t.muted)).on(on.clone()));
             }
-            let on = Listed::Automation(a.name.clone());
             rows.extend(own.into_iter().map(|row| row.on(on.clone())));
         }
     }
@@ -90,6 +92,7 @@ pub(super) fn listing(app: &App, t: &Theme, width: u16) -> Listing {
         rows,
         picked,
         needs,
+        cut,
     }
 }
 

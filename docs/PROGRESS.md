@@ -333,19 +333,22 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 - `forge project link` with a wrong folder prints the system's words, `No such file or directory (os
   error 2)`: they're forged's (`rpc/projects.rs`, and a folder that can't be read there too).
   `/link-project` says it in words since 707fafa, as it looks at the folder before it asks forged.
-- Flaky once, cause unknown: `browser::a_clean_answer_leaves_the_askers_browser_open`
-  (2026-12-20, card #57; then 1,078 passes) and forge-mcp's
+- Flaky once, cause unknown: `browser::a_clean_answer_leaves_the_askers_browser_open` (2026-12-20,
+  card #57; then 1,078 passes) and forge-mcp's
   `remote::talking::a_server_that_asks_without_end_is_hung_up_on` (gate 84). Since b43b061 a wait
-  that runs out lists the events that came instead, and since 4939e00 a call to Chrome ends at
-  its time and names the call that got no reply: read those if either fails again. Also once:
-  Chrome not starting within 30 s in `what_a_page_reached_is_in_the_result_that_could_carry_it`
-  under gate 27's load (3 of 3 alone; the last browser "flake" was a real bug), and
-  `browser::proxy::tests::only_a_socks5_connect_of_a_name_or_an_address_is_taken` waiting 5 s
-  for a hang-up on `main`, most likely the accept race ADR 34's lock closes. And card #77:
+  that runs out lists the events that came instead, and since 4939e00 a call to Chrome ends at its
+  time and names the call that got no reply: read those if either fails again. Also once: Chrome not
+  starting within 30 s in `what_a_page_reached_is_in_the_result_that_could_carry_it` under gate 27's
+  load (3 of 3 alone; the last browser "flake" was a real bug), and again on 2026-12-23 in
+  `a_browser_belongs_to_its_run_and_ends_with_it`, as it started a second one (then 40 of 40, 36 of
+  them six at once): `Browser.getVersion`, the first call, got no reply; its profile and pipe are
+  its own, so the next step is what Chrome itself is doing by then (`sample <pid>`); and
+  `browser::proxy::tests::only_a_socks5_connect_of_a_name_or_an_address_is_taken` waiting 5 s for a
+  hang-up on `main`, most likely the accept race ADR 34's lock closes. And card #77:
   `sessions::a_session_token_reaches_its_own_tools_and_nothing_else` calls a tool just after
-  `run.completed`, before forged drops the session, and gets one of two "session has ended"
-  refusals worded differently (failed 3 in a row in run #110, then passed 3). Both refuse, so
-  nothing gets through; the test should wait for the session to be gone, or the two be one.
+  `run.completed`, before forged drops the session, and gets one of two "session has ended" refusals
+  worded differently (failed 3 in a row in run #110, then passed 3). Both refuse, so nothing gets
+  through; the test should wait for the session to be gone, or the two be one.
 - A proposal accepted and rejected at once (2026-12-19): writing a skill, a rule for the team or
   a brief checks again, under the factory-file lock, that the approval still waits
   (`factory_edit::pending`), so a reject that wins the lock leaves nothing written for an
@@ -795,18 +798,15 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   these three, and `forge/**` in place of `forge/skills/**`? (Proposed: yes, before auto-merge is
   built.)
 - **One web page marks every run after it** (spec §16.1; seen in the dogfood on 2026-12-23). A run
-  that has read a page is marked, so is what it writes (memories, notes, messages), and so is each run
-  that reads one of those. Designer read two pages in run #114, and 14 of the 18 runs since were
-  marked, though none had opened a page. A marked run can't use `ask_bot`, so developer's question to
-  designer became an ask to you. The marks do what the spec says; what's missing is a way to take one
-  off once you've read the text. Today that's saving the memory again as yours and deleting the
-  marked one, as the operator did for the dogfood's on 2026-12-23, when you left the fix to it. Give the Memory tab a key and the
-  command line a `forge memory trust N` that say "I've read it", for you only and never for a bot?
-  (Proposed: yes, for memories; a note and a message are read once and gone.)
-- **Two changes to the code that limits bots**, both on `draft/m6`, by your word of 2026-12-23 to
-  fix what's found: `1bf6c851` shows the names of git settings that were `[redacted]` (card #19, what
-  stays hidden is in its tests), and `d200058e` changes what doctor says when it can't read
-  `claude auth status`. They go into `main` when you say so.
+  that has read a page is marked, so is what it writes (memories, notes, messages, cards), and so is
+  each run that reads one of those. Designer read two pages in run #114, and 14 of the 18 runs since
+  were marked, though none had opened a page. A marked run can't use `ask_bot`, so developer's
+  question to designer became an ask to you. The marks do what the spec says; what's missing is a
+  way to take one off once you've read the text. Today that's saving the memory again as yours and
+  deleting the marked one, as the operator did for the dogfood's on 2026-12-23, when you left the
+  fix to it. Give the Memory tab a key and the command line a `forge memory trust N` that say "I've
+  read it", for you only and never for a bot? (Proposed: yes, for memories and cards; a note and a
+  message are read once and gone.)
 - **The whole codebase reviewed and cleaned up** (your request of 2026-12-22; in `main` since
   2026-12-23, by your yes, not on GitHub yet). What's below still waits for you. Fable agents and
   then Opus ones read it area by area, others that wrote none of it reviewed the result, and `git log
