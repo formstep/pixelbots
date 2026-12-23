@@ -147,6 +147,7 @@ fn drawn(name: &str, app: &App, size: (u16, u16)) -> Vec<String> {
     // Without color the sidebar's edge joins the rules it meets.
     let joined = |row: &String| row.replace(['┬', '┴'], "─");
     let [color, plain] = drawn.map(|rows| rows.iter().map(joined).collect::<Vec<_>>());
+    let plain = fielded(app, size, plain);
     assert_eq!(color, plain, "{name}: the same characters");
     color
 }
@@ -188,7 +189,7 @@ fn in_a_small_chat_then_its_message() {
 │
 │     ◆ developer mentioned you in #all";
     assert_holds(&newest, end, "the message's end above its card");
-    assert!(newest[21].contains("▌ Answer developer's mention above"));
+    assert!(newest[21].contains("    Answer developer's mention above"));
     let keys = "   ↑/↓ pick   pgup/pgdn scroll   y seen   n dismiss it   esc later  ";
     assert!(footer(&app, SMALL_SIZE).starts_with(keys));
     assert!(footer(&app, SMALL_SIZE).trim_end().ends_with("  ● on"));

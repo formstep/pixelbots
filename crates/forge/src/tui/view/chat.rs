@@ -159,16 +159,19 @@ pub(super) fn chat(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
         sidebar(frame, app, t, [side, rule]);
     }
     let Channel { over, more_below } = channel(frame, app, t, main);
-    // The rule above the composer runs from the sidebar's to the edge.
+    // The composer's field marks it. Without color a rule above it does,
+    // from the sidebar's to the edge.
     let across = Rect {
         x: rule.x,
         width: area.right() - rule.x,
         ..over
     };
-    if side.width > 0 {
-        branch(frame, t, across);
-    } else {
-        hrule(frame, t, across);
+    if !compose::is_field(t) {
+        if side.width > 0 {
+            branch(frame, t, across);
+        } else {
+            hrule(frame, t, across);
+        }
     }
     // Held still to select text in, the chat goes on after by itself.
     if more_below && !app.chat_is_held() {
@@ -176,7 +179,7 @@ pub(super) fn chat(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     }
 }
 
-/// On the rule above the composer, that there's more below what you read,
+/// On the row above the composer, that there's more below what you read,
 /// and the key that goes there.
 fn newer(frame: &mut Frame<'_>, app: &App, t: &Theme, over: Rect) {
     let key = if app.end_is_newest() { "end" } else { "pgdn" };
@@ -207,7 +210,8 @@ struct Parts {
     messages: Rect,
     card_area: Rect,
     confirm_area: Rect,
-    /// The line of the rule above the composer.
+    /// The row above the composer: blank over its field, a rule without
+    /// color.
     over: Rect,
     composer: Rect,
     purpose: Vec<Row>,
@@ -266,7 +270,7 @@ impl Parts {
         };
         // The card is never cut short for messages: they give way, and so
         // do the blank rows above and below it. Without one, a blank row
-        // keeps the newest message off the composer's rule.
+        // keeps the newest message off the row above the composer.
         let card_height = u16::try_from(asked.len()).unwrap_or(u16::MAX);
         let spare = match card_height {
             0 => 0,
@@ -335,8 +339,8 @@ impl Parts {
 
 /// The open channel as it was drawn.
 struct Channel {
-    /// The line of the rule above the composer, for the caller to draw
-    /// across.
+    /// The row above the composer, for the caller to draw a rule across
+    /// where there's no color.
     over: Rect,
     /// Whether there are messages below those that show.
     more_below: bool,
@@ -722,7 +726,7 @@ mod tests {
             assert!(text.contains("# all"), "{width}x{height}:\n{text}");
             assert!(text.contains("twice over."), "{width}x{height}:\n{text}");
             assert!(text.contains("thanks"), "{width}x{height}:\n{text}");
-            assert!(text.contains("▌ Ask for something"), "{text}");
+            assert!(text.contains("  Ask for something"), "{text}");
             assert!(
                 rows.last().unwrap().contains("⏎ send"),
                 "{width}x{height}: {text}"

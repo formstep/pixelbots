@@ -304,12 +304,14 @@ pub(crate) mod tests {
     use crate::tui::app::{Focus, Msg, RunsTab};
     use crate::tui::keys::asks::tests::{ask, budget_ask, show, trust_ask};
     use crate::tui::keys::tests::run;
+    use crate::tui::spots::Target;
     use forge_proto::{
         Ask, BotInfo, BotStatus, ChannelInfo, Keep, RunDetail, RunStatus, StepInfo, StepKind,
         StepStatus,
     };
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
+    use ratatui::layout::Position;
 
     pub(crate) fn buffer(app: &App, t: &Theme, width: u16, height: u16) -> Buffer {
         let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
@@ -330,6 +332,20 @@ pub(crate) mod tests {
             })
             .collect::<Vec<_>>()
             .join("\n")
+    }
+
+    /// Where the composer is in `app` drawn `width` by `height`, if it has
+    /// one: the cells a click on goes to it.
+    pub(crate) fn composer_area(app: &App, width: u16, height: u16) -> Option<Rect> {
+        buffer(app, &Theme::color(), width, height);
+        let its = |at: &Position| matches!(app.spots.at(*at), Some(Target::Composer { .. }));
+        let cells: Vec<Position> = Rect::new(0, 0, width, height)
+            .positions()
+            .filter(its)
+            .collect();
+        let (first, last) = (cells.first()?, cells.last()?);
+        let (wide, tall) = (last.x - first.x + 1, last.y - first.y + 1);
+        Some(Rect::new(first.x, first.y, wide, tall))
     }
 
     /// The column of the sidebar's edge in a drawn screen, if it has one:
@@ -436,7 +452,7 @@ pub(crate) mod tests {
                 "{text}"
             );
             assert!(
-                flat.contains("▌ Answer developer's request above"),
+                flat.contains("e edit the command first Answer developer's request above"),
                 "{text}"
             );
         }
@@ -497,7 +513,7 @@ pub(crate) mod tests {
         assert!(!text.contains("run #"), "run numbers are details: {text}");
         assert!(text.contains("On it, looking at▍"));
         assert!(
-            text.contains("▌ Ask for something · @ a bot · / commands"),
+            text.contains("  Ask for something · @ a bot · / commands"),
             "{text}"
         );
         assert!(

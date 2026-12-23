@@ -52,8 +52,8 @@ then here.
 Forge is read in glances. Most of a screen is plain text on a dark canvas; what asks for the person
 is in the one accent; a bot is told by its spark and its hue. Space does the work that boxes and
 lines do elsewhere. A gray background is rare, and means "this needs you": what's picked, an ask,
-and a list or a box open over the page. Nothing else has one: not a side pane, a message, code or a
-field.
+a list or a box open over the page, and the composer while the keys are its own. Nothing else has
+one: not a side pane, a message, code or a form's field.
 
 ## Colors
 
@@ -69,8 +69,8 @@ field.
   block that names its language; a block that names none is in the color of code. They're cool
   colors, none near the accent, green or coral, so nothing a bot writes looks like a status or like
   yours. An added or removed line of a `diff` block is green or coral: it's a diff.
-- **Canvas, panel, rule** are the screen, an ask or an open list, and what's picked. The thin
-  dividers and a bot's bar have the last one's color too.
+- **Canvas, panel, rule** are the screen, an ask, an open list or the composer's field, and what's
+  picked. The thin dividers and a bot's bar have the last one's color too.
 
 Every row of a bot's words starts with a muted `│` in the marks' column, with color and without;
 nothing of Forge's or the person's has one there. Every row of what the person wrote starts with a
@@ -78,7 +78,7 @@ thick `▌` there, in the accent; nothing else has that. What a `!` command prin
 bar of its own under theirs, set in by 2 cells: they didn't write it, and it can say anything. With `NO_COLOR` there is no color at all, backgrounds
 included. Every difference must survive that: bold, a glyph, a word, a `│` edge or reversed video
 carries it. There, a code block and an ask's box, told apart by colors otherwise, get a `│` edge of
-their own.
+their own, and the composer, a field otherwise, a rule over it and the person's `▌` beside it.
 
 ## Typography
 
@@ -126,7 +126,7 @@ Space is counted in cells across and rows down.
   wide. Its parts are the head, the box, the facts and the answers. An answer's key has a column of
   3 cells, and what the answer does wraps beside it, not under the key.
 - **Blank rows around a screen's parts,** and between a card's, appear from 30 rows up. Below that,
-  words come before space. The composer's rule has a blank row above it, the board's detail one on
+  words come before space. The composer has a second blank row above it, the board's detail one on
   each side of its rule, and the tabs on Runs one under them.
 - **The terminal's size decides:** from 60×20 up, every screen at 80×24. The sidebar is 30 cells in
   a terminal of 110 or more, 26 from 80, narrower from 64, hidden below.
@@ -153,8 +153,11 @@ panel, and its text is on the card's text edge. What Forge says about the box st
   `call     github create_issue`. Folded, one muted line under the words, edits first:
   `· 2 edits · 3 commands · 4 reads · 1 failed`, or `· 9 steps · 1 failed` where that doesn't fit.
 - **A cut line of short facts** (`a · b · c`) loses whole facts from its end, not half of one.
-- **Composer:** your bar in the accent, as your messages have, muted while the keys are elsewhere.
-  It grows with what you write, up to a third of the pane, then shows the rows around the cursor.
+- **Composer:** a field in the panel's color while the keys are its own, from the marks' column to
+  the right margin, with your text 2 cells in. While the keys are elsewhere, or an ask's, it has no
+  background. One blank row always stands over it and no rule. It grows with what you write, up to
+  a third of the pane, then shows the rows around the cursor. Without color a rule stands on that
+  row and your bar beside your text, as your messages have.
 - **Ask card:** the head, in bold after `◆`, the sign of what waits; the box with the exact command
   and folder; the facts (`runs as you on this Mac`); the answers, each by its key, `e` too. `↑/↓`
   pick an answer, marked `›` and lit across the card, and `⏎` gives it. None is picked at first, so

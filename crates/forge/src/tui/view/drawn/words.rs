@@ -146,14 +146,15 @@ fn assert_opens(said: &str, before: &[&str]) {
     for size in [(108, 50), (80, 40)] {
         let drawn = |t: &Theme| buffer(&chat(said, &[]), t, size.0, size.1);
         let (color, plain) = (drawn(&Theme::color()), drawn(&Theme::plain()));
-        let words = |b: &Buffer| -> Vec<String> {
-            let rows = rows(b).into_iter();
+        let words = |rows: Vec<String>| -> Vec<String> {
+            let rows = rows.into_iter();
             // Without color, the sidebar's edge joins the rules it meets.
             rows.map(|row| row.replace(['│', '`'], " ").replace(['┬', '┴'], "─"))
                 .map(|row| row.trim_end().to_string())
                 .collect()
         };
-        assert_eq!(words(&color), words(&plain), "{size:?}");
+        let plain = fielded(&chat(said, &[]), size, rows(&plain));
+        assert_eq!(words(rows(&color)), words(plain), "{size:?}");
         for before in before {
             let text = rows(&color);
             let y = text.iter().position(|row| row.contains(before)).unwrap();

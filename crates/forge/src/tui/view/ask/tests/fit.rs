@@ -482,7 +482,10 @@ fn a_command_shows_its_line_breaks_and_tabs_and_is_edited_as_it_is() {
         "the edit starts from the command"
     );
     let text = screen(&app, 100, 30);
-    assert!(text.contains(&format!("▌ {shown}")), "{text}");
+    assert!(
+        text.contains(&format!("    {shown}")),
+        "in the composer: {text}"
+    );
     press(&mut app, KeyCode::Enter);
     assert_eq!(app.edit_for(3), None, "left as it was, it's no edit");
     press(&mut app, KeyCode::Char('e'));

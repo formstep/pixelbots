@@ -357,7 +357,7 @@ mod tests {
     use crate::tui::app::tests::{delta, message, posted};
     use crate::tui::app::{App, Msg};
     use crate::tui::keys::tests::run;
-    use crate::tui::view::tests::{app, screen};
+    use crate::tui::view::tests::{app, composer_area, screen};
     use forge_proto::RunStatus;
 
     /// developer says `text` in run `run_id`, `ts_ms` after the start.
@@ -371,7 +371,8 @@ mod tests {
     /// The chat's own rows, from under the channel's name to the composer.
     fn drawn(app: &App) -> Vec<String> {
         let text = screen(app, 120, 32);
-        let above = text.lines().take_while(|row| !row.contains('├'));
+        let composer = composer_area(app, 120, 32).expect("a composer");
+        let above = text.lines().take(usize::from(composer.y));
         let rows = above.filter_map(|row| row.split_once('│'));
         let rows = rows.map(|(_, chat)| chat.trim_end().to_string());
         let mut rows: Vec<String> = rows.skip(2).collect();
