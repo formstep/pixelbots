@@ -24,11 +24,28 @@ pub(crate) fn written(mut page: App, text: &str) -> App {
     page
 }
 
+/// `⏎` in the prompt. Where forged is asked first who the message starts,
+/// it says the lead, and on no card of its own: what comes of that.
+pub(crate) fn send(app: &mut App) -> Vec<Effect> {
+    let effects = press(app, KeyCode::Enter);
+    let [Effect::Request(Request::Preview(message))] = &*effects else {
+        return effects;
+    };
+    app.update(Msg::Preview {
+        message: message.clone(),
+        answer: Ok(PostPreview {
+            mentioned: false,
+            runs: vec![planned("lead")],
+            unknown_mentions: Vec::new(),
+        }),
+    })
+}
+
 /// A message from the board on its way to its bot, and what came of it.
 fn answered(answer: Result<Posted, String>) -> App {
     let mut app = written(on_board(), "split it");
     let message = app.outgoing().expect("the lead's");
-    press(&mut app, KeyCode::Enter);
+    send(&mut app);
     app.update(Msg::Posted { message, answer });
     app
 }
@@ -283,6 +300,58 @@ fn a_message_is_about_what_was_picked_when_you_began_to_write() {
     assert_eq!(app.page_about(), Some(About::Board(Some(61))));
 }
 
+/// The board names the picked card in a message for you. A run that would
+/// take it as its own moves it to In progress, so you confirm that, though
+/// you named no bot; a run that only reads it starts at once.
+#[test]
+fn a_run_that_would_work_the_picked_card_is_confirmed_first() {
+    let preview = |card: Option<u64>| {
+        let mut run = planned("lead");
+        run.card = card;
+        PostPreview {
+            mentioned: false,
+            runs: vec![run],
+            unknown_mentions: Vec::new(),
+        }
+    };
+    // Asked from the board with #64 picked; forged says the lead would
+    // work `card` as its own.
+    let asked = |card: Option<u64>| {
+        let mut app = written(on_board(), "what's left?");
+        let effects = press(&mut app, KeyCode::Enter);
+        let [Effect::Request(Request::Preview(message))] = &*effects else {
+            panic!("forged isn't asked first: {effects:?}");
+        };
+        assert_eq!(message.whole(), "what's left?\nfrom board · #64");
+        let message = message.clone();
+        let then = app.update(Msg::Preview {
+            message: message.clone(),
+            answer: Ok(preview(card)),
+        });
+        (app, message, then)
+    };
+    let (_, message, then) = asked(None);
+    assert_eq!(then, [Effect::Request(Request::Post(message))]);
+    // Another card of the bot's is one you named yourself.
+    let (_, message, then) = asked(Some(61));
+    assert_eq!(then, [Effect::Request(Request::Post(message))]);
+
+    let (mut app, message, then) = asked(Some(64));
+    assert_eq!(then, [], "nothing is posted yet");
+    assert_eq!(app.composer.confirming(), Some(&message));
+    assert_eq!(
+        press(&mut app, KeyCode::Enter),
+        [Effect::Request(Request::Post(message))]
+    );
+
+    // A page that names no card asks forged nothing.
+    let mut app = written(on_files(), "what's left?");
+    assert!(matches!(
+        press(&mut app, KeyCode::Enter)[..],
+        [Effect::Request(Request::Post(_))]
+    ));
+}
+
 /// Forged is asked who the whole message starts in the chat it goes to,
 /// not in the one that's open behind the page, and that message is posted.
 #[test]
@@ -375,7 +444,7 @@ fn a_message_that_is_not_posted_says_why_and_gives_its_text_back() {
     // What you've written meanwhile is not written over.
     let mut app = written(on_board(), "split it");
     let message = app.outgoing().expect("the lead's");
-    press(&mut app, KeyCode::Enter);
+    send(&mut app);
     let mut app = written(app, "and");
     let answer = Err(why.to_string());
     app.update(Msg::Posted {

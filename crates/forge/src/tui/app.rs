@@ -486,8 +486,9 @@ impl App {
     }
 
     /// The daemon said what `message` would start: confirm @mentions first,
-    /// send anything else now. Ignored if you edited it or went to another
-    /// chat or page meanwhile.
+    /// and a run that would work the card a page named as its own, which
+    /// moves the card; send anything else now. Ignored if you edited it or
+    /// went to another chat or page meanwhile.
     fn previewed(&mut self, message: Outgoing, answer: Result<PostPreview, String>) -> Vec<Effect> {
         let writing = message.about.is_none() || self.focus == Focus::Typing;
         let still = writing && self.outgoing().as_ref() == Ok(&message);
@@ -495,7 +496,10 @@ impl App {
             Err(why) if message.about.is_none() => self.note(&format!("forge: {why}")),
             Err(why) if still => self.refuse(why),
             Ok(preview) if still => {
-                if !preview.mentioned || preview.runs.is_empty() {
+                let mentions = preview.mentioned && !preview.runs.is_empty();
+                let card = message.page_card();
+                let works = card.is_some() && preview.runs.iter().any(|run| run.card == card);
+                if !mentions && !works {
                     return self.post(message);
                 }
                 self.composer.confirm(message, preview.runs);

@@ -32,6 +32,15 @@ impl Outgoing {
         }
     }
 
+    /// The card the page it's from names in it, and not you: the one
+    /// picked or open on the board.
+    pub fn page_card(&self) -> Option<u64> {
+        match self.about {
+            Some(About::Board(card)) => card,
+            _ => None,
+        }
+    }
+
     /// What's posted: what you wrote and, as its last line, the page it's
     /// from.
     pub fn whole(&self) -> String {

@@ -6,7 +6,7 @@ use crate::tui::app::{Msg, Screen};
 use crate::tui::composer::Posted;
 use crate::tui::keys::board::tests::on_board;
 use crate::tui::keys::tests::{confirm, hint_line, planned, press, type_text};
-use crate::tui::page_prompt::tests::{self as pages, PAGES, started, written};
+use crate::tui::page_prompt::tests::{self as pages, PAGES, send, started, written};
 use crate::tui::view::tests::{buffer, composer_area, screen};
 use ratatui::buffer::Buffer;
 use ratatui::crossterm::event::KeyCode;
@@ -168,7 +168,7 @@ fn the_runs_a_message_starts_are_named_where_you_confirm_it() {
 fn said_of(answer: Result<Posted, String>, size: (u16, u16)) -> String {
     let mut app = written(on_board(), "split it");
     let message = app.outgoing().expect("the lead's");
-    press(&mut app, KeyCode::Enter);
+    send(&mut app);
     app.update(Msg::Posted { message, answer });
     let app = sized(app, size);
     let [over, _] = prompt(&app, &Theme::color(), size);

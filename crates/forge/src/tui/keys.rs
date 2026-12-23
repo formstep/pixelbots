@@ -330,11 +330,13 @@ impl App {
                 return Vec::new();
             }
         };
-        if self.composer.confirming() == Some(&message) || !message.text.contains('@') {
+        // It may @mention bots, or the page names a card for you that a run
+        // would take as its own: let the daemon say which runs it starts.
+        let asks = message.text.contains('@') || message.page_card().is_some();
+        if self.composer.confirming() == Some(&message) || !asks {
             return self.post(message);
         }
-        // It may @mention bots: let the daemon say which runs it starts. A
-        // message confirmed for another chat is asked about anew.
+        // A message confirmed for another chat is asked about anew.
         self.composer.unconfirm();
         vec![Effect::Request(Request::Preview(message))]
     }
