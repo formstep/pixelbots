@@ -276,6 +276,21 @@ mod tests {
     }
 
     #[test]
+    fn new_card_goes_on_the_board_you_stepped_to() {
+        let mut app = in_chat();
+        app.board.picked = Some("web".into());
+        let made = enter(&mut app, "/new-card Fix the header");
+        assert_eq!(
+            sent(&made),
+            Some(&BoardCall::Create {
+                project: Some("web".into()),
+                column: CardColumn::Backlog,
+                title: "Fix the header".into()
+            })
+        );
+    }
+
+    #[test]
     fn new_card_makes_one_in_backlog_and_the_chat_says_what_came_of_it() {
         let mut app = in_chat();
         let made = enter(&mut app, "/new-card Rotate the  API keys");
