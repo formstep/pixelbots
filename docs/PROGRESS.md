@@ -803,10 +803,6 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   marked one, as the operator did for the dogfood's on 2026-12-23, when you left the fix to it. Give the Memory tab a key and the
   command line a `forge memory trust N` that say "I've read it", for you only and never for a bot?
   (Proposed: yes, for memories; a note and a message are read once and gone.)
-- **Two changes to the code that limits bots**, both on `draft/m6`, by your word of 2026-12-23 to
-  fix what's found: `1bf6c851` shows the names of git settings that were `[redacted]` (card #19, what
-  stays hidden is in its tests), and `d200058e` changes what doctor says when it can't read
-  `claude auth status`. They go into `main` when you say so.
 - **The whole codebase reviewed and cleaned up** (your request of 2026-12-22; in `main` since
   2026-12-23, by your yes, not on GitHub yet). What's below still waits for you. Fable agents and
   then Opus ones read it area by area, others that wrote none of it reviewed the result, and `git log

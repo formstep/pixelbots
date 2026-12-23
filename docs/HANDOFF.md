@@ -34,8 +34,9 @@ his.
 - `draft/m6`: **work goes on here**, in the worktree `.claude/worktrees/m4` (named before the branch
   moved). It started again from `main` on 2026-12-22, bots' search and edit tools included, and
   held the review and cleanup of the whole codebase, which went into `main` on 2026-12-23 by his yes
-  and isn't pushed ("Needs you" in PROGRESS.md has its open questions). `draft/m7` will conflict
-  with it.
+  and isn't pushed ("Needs you" in PROGRESS.md has its open questions). What watching the bots found
+  went in the same day by his yes (725a6083), two changes to the code that limits bots with it
+  (1bf6c851, d200058e). `draft/m7` will conflict with it.
 - `feat/forge-folder`: this factory's folder is `forge/`, no longer `forge-dev/` (ADR 36; its id
   stays). In `main` since 2026-12-23, and the dogfood follows it.
 - `cleanup/*`: the branches that work was done on, all in `main`; their worktrees are gone.
