@@ -17,6 +17,7 @@ minute. --idle waits before the last read, as Chrome stops an extension that doe
 
 import argparse
 import base64
+import concurrent.futures
 import contextlib
 import http.server
 import json
@@ -83,8 +84,8 @@ class Pages(http.server.BaseHTTPRequestHandler):
             body = "<title>One moment</title>wait<script>setTimeout(() => location = '/much', 300)</script>"
         elif self.path == "/arrived":
             body = "<title>Arrived</title>the page itself"
-        elif self.path == "/slow":
-            time.sleep(15)
+        elif self.path.startswith("/slow"):
+            time.sleep(15 if self.path == "/slow" else 4)
             body = "<title>Slow</title>slow words"
         elif self.path == "/leaves":
             body = f"<title>Leaves</title>its words<script>setTimeout(() => location = 'https://{OTHER}/left', 500)</script>"
@@ -284,6 +285,24 @@ def main():
         print("✓ a file isn't kept, whether named or started by a page")
         assert (moment["url"], moment.get("text")) == (f"https://{SITE}/arrived", "the page itself"), moment
         print("✓ a page that goes on to another by itself gives that one")
+
+        def downloads_in_another_tab():
+            with chrome.page("about:blank") as page:
+                chrome.call("Page.navigate", page, url=f"https://{THIRD}/file")
+                time.sleep(1.5)
+            return [file.unlink() for file in (work / "downloads").iterdir()] != []
+
+        with concurrent.futures.ThreadPoolExecutor() as also:
+            reading = also.submit(read, f"{SECOND}/slow-one")
+            while ("GET", SECOND, "/slow-one") not in Pages.asked:
+                time.sleep(0.1)
+            assert not downloads_in_another_tab()
+            [slow] = reading.result()
+        assert slow.get("text") == "slow words", slow
+        assert not downloads_in_another_tab()
+        time.sleep(5)
+        assert downloads_in_another_tab()
+        print("✓ a file of another tab is kept, but not during a read or just after, and ends no read")
 
         if options.hang:
             [hangs, after_it] = read(f"{SECOND}/hangs", f"{THIRD}/article")
