@@ -160,7 +160,9 @@ column, so nothing a bot wrote starts a row where a name does.
 - **Header:** `forge`, the screens, **◆ N waiting**, the factory and project.
 - **Footer:** one row, the keys that work now, how to move first, then how Forge is doing: `● Forge is
   on · 1 bot working`. It names no key that what's selected doesn't take, nor what the page says
-  already: an empty composer names `@`, `/` and `!`, and the header counts what waits. Where they don't all fit, the hints you can do without go first (`o its message`,
+  already: an empty composer names `@`, `/` and `!`, and the header counts what waits. On a page
+  with a prompt under it `tab write` comes right after the keys that move, so 80 columns keep it.
+  Where they don't all fit, the hints you can do without go first (`o its message`,
   or `tab pick` once an answer is picked), then the state gets shorter, then an ask's answers go, all
   at once, as its card has each by its key, then the other keys, from the end.
 - **Message:** the bot's spark and name, the time, then its words on the text edge, then what it did.
@@ -183,6 +185,15 @@ column, so nothing a bot wrote starts a row where a name does.
   background. One blank row always stands over it and no rule. It grows with what you write, up to
   a third of the pane, then shows the rows around the cursor. Without color a rule stands on that
   row and your bar beside your text, as your messages have.
+- **Page prompt:** the same composer under the board, the files, the runs and the settings, over the
+  footer's rule. Its rows come off the page. With the keys elsewhere it's one row, which says whom
+  you'd ask and about what (`Ask lead about #61 · @ another bot`), or a draft's first row, ending in
+  `…` if there's more. What you write about is one muted line on the text edge (`from board · #61`):
+  in the field's own blank row where the page keeps 30 rows, else on the row over it. That row also says who a
+  message starts while you confirm it, and what came of the last one: the bot's spark and name and
+  `is on it · its answer is in lead's chat`, or `×` and why it wasn't sent. What you write about then
+  goes to the row's right end, if there's room. The completion list lies over the page, and its rows
+  are blank to each side.
 - **Ask card:** the head, in bold after `◆`, the sign of what waits, who wants what in as few words
   as say it (`developer wants to run a command`: that it isn't allowed yet goes without saying), and
   a warning under it if there's one, after `!`; the box with the exact command alone, then `in` its
