@@ -54,7 +54,8 @@ pub async fn link(daemon: &Daemon, p: ProjectLinkParams) -> Result<ProjectInfo, 
         json!({ "project": project.id.as_str(), "path": project.path.display().to_string() });
     let named = project.id.to_string();
     host.write(daemon.now_ms(), move |tx| {
-        // The commits already there are none an automation starts for.
+        // In another folder than before, the commits already there are none
+        // an automation starts for.
         automations::forget_refs(tx, &named)?;
         tx.event("project.linked", "factory", data)?;
         Ok(())
@@ -95,7 +96,10 @@ pub async fn unlink(daemon: &Daemon, p: ProjectUnlinkParams) -> Result<ProjectIn
     let default = host.local.default_project().map(|d| d.id);
     let project = host.local.unlink(&id)?;
     let data = json!({ "project": project.id.as_str() });
+    let named = project.id.to_string();
     host.write(daemon.now_ms(), move |tx| {
+        // Nor, once it's linked again, those made until then.
+        automations::forget_refs(tx, &named)?;
         tx.event("project.unlinked", "factory", data)?;
         Ok(())
     })

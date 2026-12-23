@@ -198,11 +198,18 @@ async fn forget(daemon: &Daemon, host: &FactoryHost) -> Result<(), StoreError> {
 #[derive(Debug)]
 struct Seen {
     project: Slug,
+    /// What was written down of the last look, if there was one.
+    before: Option<Branches>,
     /// When they were listed.
     now: Branches,
-    /// Whether that differs from what was written down.
-    changed: bool,
     moved: Vec<branches::Moved>,
+}
+
+impl Seen {
+    /// Whether they differ from what was written down.
+    fn is_news(&self) -> bool {
+        self.before.as_ref() != Some(&self.now)
+    }
 }
 
 /// The branches of each linked project an automation watches for commits.
@@ -241,7 +248,7 @@ async fn see_branches(
         match seen.await {
             Ok((now, moved)) => all.push(Seen {
                 project: project.id,
-                changed: before.as_ref() != Some(&now),
+                before,
                 now,
                 moved,
             }),
@@ -296,7 +303,7 @@ impl Look {
 
     /// Whether nothing happened; `last` is the newest event.
     fn is_idle(&self, conn: &forge_store::Connection, last: i64) -> Result<bool, StoreError> {
-        let news = self.seen.iter().any(|s| s.changed)
+        let news = self.seen.iter().any(Seen::is_news)
             || self.pulls.iter().any(pulls::Pulls::is_news)
             || self.movers.settles();
         if events::offset(conn, CONSUMER)? != last || news {
@@ -325,14 +332,18 @@ impl Look {
     /// What happened since the last look, for each automation it's for.
     fn happened(&self, tx: &mut Tx<'_>) -> Result<Vec<Happened<'_>>, StoreError> {
         let mut causes = self.logged(tx)?;
-        for seen in &self.seen {
+        for seen in self.seen.iter().filter(|s| s.is_news()) {
+            let project = seen.project.as_str();
+            // You linked it again since they were listed: the next look is
+            // the first there.
+            if automations::watched_refs(tx.conn(), project)? != seen.before {
+                continue;
+            }
             for moved in &seen.moved {
                 let by = self.movers.of_commit(tx, &seen.project, moved)?;
                 causes.push(commit(&seen.project, moved, by));
             }
-            if seen.changed {
-                automations::refs_looked_at(tx, seen.project.as_str(), &seen.now)?;
-            }
+            automations::refs_looked_at(tx, project, &seen.now)?;
         }
         for pulls in &self.pulls {
             let project = pulls.project();
@@ -547,4 +558,42 @@ fn finished(tx: &Tx<'_>, run: Run) -> Result<Option<(Event, Cause)>, StoreError>
     };
     let said = runs::last_words(tx.conn(), &run.id)?;
     Ok(Some((event, Cause::finished(run, said.as_deref()))))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::forged_with_factory;
+
+    /// Linked again while a look was under way: what that look saw there
+    /// starts nothing, and isn't what the next one compares with.
+    #[tokio::test]
+    async fn a_look_from_before_a_project_was_linked_again_is_dropped() {
+        let (_home, daemon, host) = forged_with_factory().await;
+        let refs = |sha: &str| Branches::from([("refs/heads/main".into(), sha.into())]);
+        let look = || {
+            let seen = Seen {
+                project: Slug::new("app").unwrap(),
+                before: Some(refs("old")),
+                now: refs("new"),
+                moved: Vec::new(),
+            };
+            Look::new(&daemon, &host, host.loaded().unwrap(), vec![seen])
+        };
+        let known = async || {
+            let read = |c: &forge_store::Connection| automations::watched_refs(c, "app");
+            host.store.read(read).await.unwrap()
+        };
+        let old = refs("old");
+        let written = host.write(1, move |tx| automations::refs_looked_at(tx, "app", &old));
+        written.await.unwrap();
+        let take = |look: Look| host.write(2, move |tx| look.take(tx, &Redactor::default()));
+        take(look()).await.unwrap();
+        assert_eq!(known().await, Some(refs("new")));
+
+        let forgotten = host.write(3, |tx| automations::forget_refs(tx, "app"));
+        forgotten.await.unwrap();
+        take(look()).await.unwrap();
+        assert_eq!(known().await, None);
+    }
 }
