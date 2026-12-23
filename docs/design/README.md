@@ -23,5 +23,35 @@ The spec (§17) decides behavior where a mockup differs; screens arrive with the
 | First launch | First launch: suggested team | [Launch.html](Launch.html) |
 | First launch | Setup: one question at a time | [Setup.html](Setup.html) |
 
+## Proposed: read-only Forge
+
+What Onur decided on 2026-12-23, drawn before the spec says it: Forge's screens show, and bots
+change things when asked. He keeps the stops (an automation's on/off, pause all, cancel), secrets
+and his answers. `factory` takes the place of `runs`, and a prompt stands under every page. These
+are drawn on the TUI's own grid of cells by [read-only/draw.py](read-only/draw.py)
+(`python3 docs/design/read-only/draw.py docs/design/read-only`), so nothing in them is anything a
+terminal can't show. The screens above still show what's built.
+
+| Screen | File |
+|---|---|
+| Factory: bots, automations with their firings, connections, usage | [Factory.html](read-only/Factory.html) |
+| Factory › usage: what it cost, by bot, by what started it, by card | [FactoryUsage.html](read-only/FactoryUsage.html) |
+| The prompt under a page, while you write to a bot | [FactoryPrompt.html](read-only/FactoryPrompt.html) |
+| The page after you asked: one line, and the bot is working | [FactorySent.html](read-only/FactorySent.html) |
+| Factory at 80×24 | [FactorySmall.html](read-only/FactorySmall.html) |
+| Waiting: a bot proposes an automation, with its file | [Proposal.html](read-only/Proposal.html) |
+| Board, with nothing to edit | [Board.html](read-only/Board.html) |
+| Settings: this Mac, the default project, secrets | [Settings.html](read-only/Settings.html) |
+
+What the drawings decide beyond his answers, each open to a no:
+
+- A message written under a page with no `@` goes to lead.
+- What's picked on the page rides along as one muted line, `from factory · review-on-commit`.
+- The board has no key that changes a card: no add, move, edit, assign or comment.
+- A firing that failed or read outside content says so on its line; nothing else of a run shows
+  until `v`.
+- Connections (MCP servers) are a part of `factory`; Settings keeps only the secrets they need.
+- `on = "mail"` in the proposal isn't a trigger the spec has yet (§9.1).
+
 [channels.md](channels.md) proposes what channels should become (purpose, inbox, a tool limit,
 rituals); it's a written proposal, not a mockup.
