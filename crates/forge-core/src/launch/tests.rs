@@ -170,6 +170,6 @@ fn a_bots_permissions_are_said_in_words() {
     assert_eq!(said("ops"), "reads files only, asks before commands");
     assert_eq!(
         said("lead"),
-        "asks before it edits files, makes cards, asks before commands"
+        "asks before it edits files, makes and changes cards, asks before commands"
     );
 }

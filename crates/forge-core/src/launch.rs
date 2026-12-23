@@ -474,8 +474,13 @@ pub fn summary(p: &PermissionsSection) -> String {
         Mode::Ask if commit != Mode::Never => out.push("asks before it pushes"),
         _ => {}
     }
-    if p.board.create_card == Some(Mode::Always) {
-        out.push("makes cards");
+    let always = |mode| mode == Some(Mode::Always);
+    if always(p.board.create_card) {
+        out.push(if always(p.board.move_card) && always(p.board.edit_card) {
+            "makes and changes cards"
+        } else {
+            "makes cards"
+        });
     }
     if p.commands.is_empty() {
         out.push("asks before commands");
