@@ -142,7 +142,9 @@ panel, and its text is on the card's text edge. What Forge says about the box st
 
 - **Header:** `forge`, the screens, **◆ N waiting**, the factory and project.
 - **Footer:** one row, the keys that work now, how to move first, then how Forge is doing: `● Forge is
-  on · 1 bot working`, and less of it before a key has to go.
+  on · 1 bot working`. Where they don't all fit, the hints you can do without go first (`o its message`,
+  or `tab pick` once an answer is picked), then the state gets shorter, then the other keys go, from
+  the end.
 - **Message:** the bot's spark and name, the time, then its words on the text edge, then what it did.
 - **Table in a message:** no borders. The head is bold over a muted rule, with 2 cells between
   columns. Cells wrap in their column. Where the columns can't fit, each row is stacked: a muted
