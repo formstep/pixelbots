@@ -752,7 +752,15 @@ A bot's own page has tabs `chat · instructions · permissions · skills · know
 
 ### 17.3 Focus and keys
 
-The TUI has four focus states: **typing** in a composer (letters type text; only `⏎`, `esc`, `^` combinations act), **navigating** (`esc` from anywhere: `←`/`→` change the screen in the header's order, and in the chat `↑`/`↓` change the channel or bot; `⏎` or typing writes again, and no letter is a command), **in a list** (`↓` or `⏎` from navigating on a screen with a list of its own, such as the board's cards or the runs: arrows move in it and letters act on what is selected; `esc`, or `↑` from its top, steps back out), and a **focused card** (a question, permission ask or approval takes the keys until answered or dismissed; arrows while navigating and `/` pass it by, since neither answers). Arrows alone move everywhere; `hjkl` work in lists as unlisted aliases. The header marks the screen the arrows move (`‹board›`), and the footer always shows the keys for the current focus, how to move first.
+The TUI has four focus states: **typing** in a composer, the chat's or the prompt under a page (letters type text; only `⏎`, `esc`, `^` combinations act), **navigating** (`esc` from anywhere: `←`/`→` change the screen in the header's order, and in the chat `↑`/`↓` change the channel or bot; `⏎` or typing writes again, and no letter is a command), **in a list** (`↓` or `⏎` from navigating on a screen with a list of its own, such as the board's cards or the runs: arrows move in it and letters act on what is selected, and on Runs `←`/`→` change the tab; `esc`, or `↑` from its top, steps back out), and a **focused card** (a question, permission ask or approval takes the keys until answered or dismissed; arrows while navigating and `/` pass it by, since neither answers). Arrows alone move everywhere; `hjkl` work in lists as unlisted aliases. The header marks the screen the arrows move (`‹board›`), and the footer always shows the keys for the current focus, how to move first.
+
+**The prompt under a page.** Under the board (its columns and an open card), the files, the runs (each tab) and the settings stands the chat's composer, so that you can ask a bot from there. `tab` hands it the keys, from the page's list and from the header, as a click on it does; `esc` gives them back to the list. There's one composer: a draft follows you between the screens.
+- **Where it goes:** to the chat of the one bot it names with `@`; to lead's if it names none; to `#all` if it names several, or `@all`. In a factory with no `lead` a message that names nobody isn't sent, and neither is one whose only name is nobody's: the page says why and the text stays.
+- **What's attached:** its last line says where it's from, with the number of what's picked: `from board · #61`, `from runs · run #152`, and else the screen alone (`from files`, `from runs · automations`, `from runs · log`, `from settings`). It holds no title, name or path, since those are somebody else's words and yours would vouch for them. You see it while you write.
+- **What it starts:** what the same message would start written in that chat (§6.2), its last line included, and you confirm it the same way: the row above the prompt names the bots, and the card where a run would be the card's own.
+- **After it:** that row says who is on it and where the answer comes (`lead is on it · its answer is in lead's chat`) until you write again or leave the screen; a message that wasn't posted says why there, and its text comes back.
+
+A `/` command or a `!` line written there opens the chat, where what comes of it is said.
 
 **The completion list.** While what you type in the composer can be completed, one list shows above it: commands after `/` and then a command's arguments (§6.4), bots and people after `@` and channels and cards after `#` (§6.2), and what a `!` line could become (§6.5). `↑`/`↓` pick an item, `tab` fills it in, `esc` closes it (a `/` command you started is dropped; a message or a `!` line stays, and the list is closed until you type). `⏎` runs a command, fills in a mention or a card unless it is already written out, and runs a `!` line as typed unless you picked an item.
 
@@ -770,6 +778,7 @@ The TUI has four focus states: **typing** in a composer (letters type text; only
 | back, cancel, later | `esc` | comment | `c` |
 | help / quit | `/help` / `^q` | approve, allow, accept | `y` |
 | complete | `tab` (`↑` / `↓` choose) | resize the sidebar | drag its edge |
+| write under a page | `tab` | another tab of Runs | `←` / `→` |
 | pick an option | `1`–`9` | reject, deny | `n` |
 | run, resume | `r` | bot permissions | `p` |
 | commit / push / revert | `C` / `P` / `R` (confirm) | send | `s` |
