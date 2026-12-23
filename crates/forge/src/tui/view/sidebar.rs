@@ -11,7 +11,8 @@ use super::rows::{Row, paint_targets};
 use super::text::tail_cut;
 use super::{MARGIN, PICKED, Theme};
 use crate::tui::app::{App, Focus, Screen};
-use crate::tui::spots::{Pane, Target};
+use crate::tui::spots::{self, Pane, Target};
+use crate::tui::wheel;
 use forge::columns::wide;
 use forge_proto::{BotInfo, BotStatus};
 use ratatui::Frame;
@@ -56,7 +57,7 @@ fn listed(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     let mut rows = vec![Row::blank(); top];
     rows.extend([waiting(app, t, width), Row::blank()]);
     let room = usize::from(area.height).saturating_sub(rows.len());
-    rows.extend(list(app, t, area.width, roomy).fitted(room, t));
+    rows.extend(list(app, t, area.width, roomy).fitted(app, room, t));
     paint_targets(frame, &app.spots, area, &rows);
     app.spots.pane(area, Pane::Sidebar);
 }
@@ -74,19 +75,43 @@ struct List {
 
 impl List {
     /// The rows that show in `room` lines: all when they fit, else those
-    /// that keep the current chat in view, between lines that say how many
-    /// channels and bots are above and below.
-    fn fitted(self, room: usize, t: &Theme) -> Vec<Row> {
-        let window = self.window(room);
-        let more = |way: &str, hidden: Range<usize>| {
+    /// you turned the wheel to or that keep the current chat in view,
+    /// between lines that say how many channels and bots are above and
+    /// below.
+    fn fitted(self, app: &App, room: usize, t: &Theme) -> Vec<Row> {
+        let window = match app.sidebar_from {
+            Some(from) => self.window_from(from, room),
+            None => self.window(room),
+        };
+        app.spots.scrolled(spots::List::Sidebar, window.start);
+        let more = |way: &str, hidden: Range<usize>, page: isize| {
             let n = self.starts.iter().filter(|s| hidden.contains(s)).count();
             let said = n > 0 && room >= COUNTED;
-            said.then(|| Row::text(MARGIN, format!("{way} {n} more"), t.muted))
+            said.then(|| {
+                let more = Row::text(MARGIN, format!("{way} {n} more"), t.muted);
+                more.on(Target::More(page))
+            })
         };
-        let above = more("↑", 0..window.start);
-        let below = more("↓", window.end..self.rows.len());
+        let page = wheel::page(window.len());
+        let above = more("↑", 0..window.start, -page);
+        let below = more("↓", window.end..self.rows.len(), page);
         let kept = self.rows.into_iter().skip(window.start).take(window.len());
         above.into_iter().chain(kept).chain(below).collect()
+    }
+
+    /// Which rows show in `room` lines from row `from` on, less a line for
+    /// each end that is cut, and to the end at the most.
+    fn window_from(&self, from: usize, room: usize) -> Range<usize> {
+        let len = self.rows.len();
+        if len <= room || room < COUNTED {
+            self.window(room)
+        } else if from == 0 {
+            0..room - 1
+        } else if from + room > len {
+            len + 1 - room..len
+        } else {
+            from..from + room - 2
+        }
     }
 
     /// Which rows show in `room` lines, less a line for each end that is

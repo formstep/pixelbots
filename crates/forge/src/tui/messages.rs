@@ -317,6 +317,7 @@ impl App {
     /// history the first time.
     pub fn open(&mut self, channel: &str) -> Vec<Effect> {
         self.current = channel.to_string();
+        self.sidebar_from = None;
         self.show_newest();
         self.composer.unconfirm();
         if self.logs.get(channel).is_some_and(|l| l.loaded) {

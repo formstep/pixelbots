@@ -11,7 +11,8 @@ use super::text::{clock, day, day_label, short_count, tail_cut, tilde_home, wrap
 use super::{BESIDE, MARGIN, PICKED, Theme, inside, list_and_detail};
 use crate::tui::activity::words;
 use crate::tui::app::{App, RunsTab};
-use crate::tui::spots::{List, Listed, Pane};
+use crate::tui::spots::{List, Listed, Pane, Target};
+use crate::tui::wheel;
 use forge::columns::wide;
 use forge::text::clean;
 use forge_proto::{RunDetail, RunStatus, RunSummary, StepInfo, StepKind, StepStatus};
@@ -486,9 +487,10 @@ impl<'a> Detail<'a> {
 
     fn rows(self, t: &Theme, at: Option<usize>) -> Vec<Row> {
         let Window { from, to, .. } = self.window(at);
+        let page = wheel::page(to - from);
         let mut rows = self.top;
         if from > 0 {
-            rows.push(cut(&self.steps[..from], "earlier", t));
+            rows.push(cut(&self.steps[..from], "earlier", t).on(Target::More(-page)));
         }
         let width = self.width;
         let number = number_width(self.steps);
@@ -498,7 +500,7 @@ impl<'a> Detail<'a> {
                 .map(|s| step(s, t, number, width)),
         );
         if to < self.steps.len() {
-            rows.push(cut(&self.steps[to..], "later", t));
+            rows.push(cut(&self.steps[to..], "later", t).on(Target::More(page)));
         }
         rows.extend(self.bottom);
         rows

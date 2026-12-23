@@ -81,6 +81,9 @@ pub struct App {
     pub focus: Focus,
     /// Which screens show their details (spec §17.1).
     pub details: Details,
+    /// The first of the sidebar's channels' and bots' rows in view, once you
+    /// turned the wheel over them; until then they follow the open chat.
+    pub(super) sidebar_from: Option<usize>,
     /// The runs whose steps you opened in the chat.
     pub(super) opened: HashSet<String>,
     pub connection: Connection,
@@ -172,6 +175,7 @@ impl Default for App {
             screen: Screen::Chat,
             focus: Focus::Typing,
             details: Details::default(),
+            sidebar_from: None,
             opened: HashSet::new(),
             connection: Connection::Connecting,
             channels: vec!["all".into()],

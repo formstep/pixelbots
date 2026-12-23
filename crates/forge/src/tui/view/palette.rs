@@ -6,7 +6,7 @@
 
 use super::Theme;
 use super::avatar;
-use super::rows::{Row, paint};
+use super::rows::{Row, note_targets, paint};
 use super::text::{cell, tail_cut};
 use crate::tui::app::App;
 use crate::tui::commands::{self, Command, Group};
@@ -83,6 +83,7 @@ pub(super) fn palette(frame: &mut Frame<'_>, app: &App, list: &Completion, t: &T
     paint(frame, panel, &rows);
     app.spots.pane(panel, Pane::Completions);
     app.spots.note(panel, Target::Covered);
+    note_targets(&app.spots, panel, &rows);
 }
 
 /// A plain list in at most `height` lines, scrolled so the picked item
@@ -100,9 +101,11 @@ fn plain(app: &App, list: &Completion, t: &Theme, width: u16, height: usize) -> 
     let label = (widest.unwrap_or(0) + 3).min(inner * 3 / 5).max(4);
     let window = shown(list.items.len(), list.selected, height);
     let (above, below) = window.hidden(list.items.len(), height);
+    let page = (window.end - window.start).cast_signed();
     let mut rows = Vec::new();
     if above > 0 {
-        rows.push(Row::text(PAD, format!("↑ {above} more"), t.muted));
+        let more = Row::text(PAD, format!("↑ {above} more"), t.muted);
+        rows.push(more.on(Target::More(-page)));
     }
     rows.extend(
         list.items
@@ -124,7 +127,7 @@ fn plain(app: &App, list: &Completion, t: &Theme, width: u16, height: usize) -> 
                         if picked { t.text } else { t.muted },
                     ),
                 ]);
-                let row = Row::new(PAD, spans);
+                let row = Row::new(PAD, spans).on(Target::Offer(item.insert.clone()));
                 if picked {
                     row.fill(0, width, t.picked)
                 } else {
@@ -133,7 +136,8 @@ fn plain(app: &App, list: &Completion, t: &Theme, width: u16, height: usize) -> 
             }),
     );
     if below > 0 {
-        rows.push(Row::text(PAD, format!("↓ {below} more"), t.muted));
+        let more = Row::text(PAD, format!("↓ {below} more"), t.muted);
+        rows.push(more.on(Target::More(page)));
     }
     rows
 }
@@ -168,8 +172,10 @@ fn fitted(mut rows: Vec<Row>, picked: Option<usize>, height: usize, t: &Theme) -
     let room = height - head - foot;
     let window = shown(body.len(), at, room);
     let (above, below) = window.hidden(body.len(), room);
+    let page = (window.end - window.start).cast_signed();
     if above > 0 {
-        rows.push(Row::text(PAD, format!("↑ {above} more lines"), t.muted));
+        let more = Row::text(PAD, format!("↑ {above} more lines"), t.muted);
+        rows.push(more.on(Target::More(-page)));
     }
     rows.extend(
         body.into_iter()
@@ -178,7 +184,7 @@ fn fitted(mut rows: Vec<Row>, picked: Option<usize>, height: usize, t: &Theme) -
     );
     if below > 0 {
         let more = format!("↓ {below} more lines · ↓ or type to see them");
-        rows.push(Row::text(PAD, more, t.muted));
+        rows.push(Row::text(PAD, more, t.muted).on(Target::More(page)));
     }
     if foot > 0 {
         rows.push(Row::blank());
@@ -288,9 +294,14 @@ fn rows(p: &Palette, t: &Theme, width: u16) -> (Vec<Row>, Option<usize>) {
             let to = usize::from(at).saturating_sub(used);
             row.line.spans.push(Span::raw(" ".repeat(to)));
             row.line.spans.extend(line.spans.clone());
+            // Across its column and the space beside it.
+            let (from, across) = (at - PAD, column + PAD * 2);
+            if let Some(command) = line.command {
+                let offer = Target::Offer(command.name.to_string());
+                row = row.on_part(from, across, offer);
+            }
             if line.picked {
-                // Across its column and the space beside it.
-                row = row.fill(at - PAD, column + PAD * 2, t.picked);
+                row = row.fill(from, across, t.picked);
                 picked = Some(rows.len());
             }
         }
@@ -304,6 +315,7 @@ fn rows(p: &Palette, t: &Theme, width: u16) -> (Vec<Row>, Option<usize>) {
 #[derive(Debug, Clone, Default)]
 struct Slot {
     spans: Vec<Span<'static>>,
+    command: Option<&'static Command>,
     picked: bool,
 }
 
@@ -342,7 +354,7 @@ fn lines(groups: &Groups, p: &Palette, t: &Theme, width: u16) -> Vec<Slot> {
         }
         out.push(Slot {
             spans: vec![Span::styled(group.title(), t.muted)],
-            picked: false,
+            ..Slot::default()
         });
         for &(i, command) in list {
             out.push(command_line(command, i == p.selected, t, width));
@@ -352,7 +364,7 @@ fn lines(groups: &Groups, p: &Palette, t: &Theme, width: u16) -> Vec<Slot> {
 }
 
 /// `/name args   what it does`, the args and words muted unless picked.
-fn command_line(c: &Command, picked: bool, t: &Theme, width: u16) -> Slot {
+fn command_line(c: &'static Command, picked: bool, t: &Theme, width: u16) -> Slot {
     let name = format!("/{}", c.name);
     let args = c.args.shown();
     let head = if args.is_empty() {
@@ -375,6 +387,7 @@ fn command_line(c: &Command, picked: bool, t: &Theme, width: u16) -> Slot {
             Span::styled(args_part.to_string(), t.muted),
             Span::styled(about, words),
         ],
+        command: Some(c),
         picked,
     }
 }

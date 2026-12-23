@@ -167,7 +167,9 @@ column, so nothing a bot wrote starts a row where a name does.
   label, then its value.
 - **Mouse:** a click goes where a key goes and does nothing a key would be needed to confirm: a tab, a
   row, a board's name, a card's number, a card's run, a folded line. A card's number that opens is
-  underlined in the accent, in a message and on a card alike. The wheel turns what's under it.
+  underlined in the accent, in a message and on a card alike. The wheel turns what's under it,
+  and a click on a row that counts what's out of view (`↓ 8 more`) brings it in. A click in a list of
+  commands picks one; `⏎` runs it.
 - **Tool call:** a muted verb in a column of 9 cells, then what it acted on: `propose  term Order`,
   `call     github create_issue`. Folded, one muted line under the last of a bot's messages in a
   row, for all it did there, edits first: `· 2 edits · 3 commands · 4 reads · 1 failed`, or

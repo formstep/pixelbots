@@ -5,6 +5,7 @@
 //! Files screen's details (spec §17.1).
 
 use super::chrome::{Grip, edge, hrule};
+use super::links::note_links;
 use super::rows::{Row, paint, paint_targets};
 use super::text::{day, day_label, tail_cut, wrap, wrap_whole};
 use super::words::Words;
@@ -12,7 +13,8 @@ use super::{BESIDE, MARGIN, PICKED, Theme, inside, list_and_detail};
 use crate::tui::app::{App, Screen};
 use crate::tui::details::Level;
 use crate::tui::files::{Collection, FilesTab, kind_name};
-use crate::tui::spots::{List, Listed, Pane};
+use crate::tui::spots::{List, Listed, Pane, Target};
+use crate::tui::wheel;
 use forge::columns::wide;
 use forge::text::clean;
 use forge_proto::{ArtifactInfo, ArtifactKind};
@@ -44,12 +46,9 @@ pub(super) fn files(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
         paint(frame, inside(list), &[loading]);
     } else {
         paint_targets(frame, &app.spots, list, &shown_rows(app, t, list, level));
-        paint_targets(
-            frame,
-            &app.spots,
-            detail,
-            &detail_rows(tab, t, detail, level),
-        );
+        let read = detail_rows(app, t, detail, level);
+        paint_targets(frame, &app.spots, detail, &read);
+        note_links(app, t, detail, &read);
         app.spots.pane(list, Pane::List);
         app.spots.pane(detail, Pane::Text);
     }
@@ -97,7 +96,7 @@ pub(super) fn read_most(app: &App, area: Rect) -> usize {
     let head = head_rows(a, &t, usize::from(detail.width), level).len();
     // One row says what's above.
     let room = usize::from(detail.height).saturating_sub(head + 1);
-    let all = text_rows(a, text, &t, usize::from(detail.width)).len();
+    let all = text_rows(app, a, text, &t, usize::from(detail.width)).len();
     if all <= room + 1 { 0 } else { all - room }
 }
 
@@ -285,7 +284,8 @@ fn made(a: &ArtifactInfo, said: Said, level: Level) -> String {
 
 /// The selected file: its title, what it is, who made it, and its text
 /// from where you've read to; with details, where it is too.
-fn detail_rows(tab: &FilesTab, t: &Theme, area: Rect, level: Level) -> Vec<Row> {
+fn detail_rows(app: &App, t: &Theme, area: Rect, level: Level) -> Vec<Row> {
+    let tab = &app.files;
     let width = usize::from(area.width);
     let height = usize::from(area.height);
     let Some(a) = tab.current() else {
@@ -306,20 +306,22 @@ fn detail_rows(tab: &FilesTab, t: &Theme, area: Rect, level: Level) -> Vec<Row> 
                 .map(|l| Row::text(0, l, t.muted)),
         ),
         Some(Ok(text)) => {
-            let lines = text_rows(a, text, t, width);
+            let lines = text_rows(app, a, text, t, width);
             let room = height.saturating_sub(rows.len()).max(1);
+            let page = wheel::page(room);
             let from = tab.scroll.min(lines.len().saturating_sub(1));
             let more = lines.len().saturating_sub(from + room);
             let take = if more > 0 { room - 1 } else { room };
             if from > 0 {
                 let above = format!("… {from} lines above · pgup");
-                rows.push(Row::text(0, above, t.muted));
+                rows.push(Row::text(0, above, t.muted).on(Target::More(-page)));
             }
             let take = take.saturating_sub(usize::from(from > 0));
             let more = lines.len().saturating_sub(from + take);
             rows.extend(lines.into_iter().skip(from).take(take));
             if more > 0 {
-                rows.push(Row::text(0, format!("… {more} more lines · pgdn"), t.muted));
+                let below = format!("… {more} more lines · pgdn");
+                rows.push(Row::text(0, below, t.muted).on(Target::More(page)));
             }
         }
     }
@@ -329,7 +331,7 @@ fn detail_rows(tab: &FilesTab, t: &Theme, area: Rect, level: Level) -> Vec<Row> 
 
 /// A file's text in rows: what it marks up drawn as in the chat, or as it
 /// is when it isn't Markdown.
-fn text_rows(a: &ArtifactInfo, text: &str, t: &Theme, width: usize) -> Vec<Row> {
+fn text_rows(app: &App, a: &ArtifactInfo, text: &str, t: &Theme, width: usize) -> Vec<Row> {
     let text = clean(text);
     let marked = |path: &str| Path::new(path).extension().is_some_and(|e| e == "md");
     // What a run made and Forge keeps has no file: it's a bot's text.
@@ -341,7 +343,7 @@ fn text_rows(a: &ArtifactInfo, text: &str, t: &Theme, width: usize) -> Vec<Row> 
     }
     let words = Words {
         text: &text,
-        links: Vec::new(),
+        links: app.links(&text),
         you: Vec::new(),
         t,
         width: width.clamp(1, READABLE),
@@ -374,6 +376,7 @@ mod tests {
     use crate::tui::files::FilesMsg;
     use crate::tui::files::tests::knowledge;
     use crate::tui::keys::tests::{press, with_bots};
+    use crate::tui::spots::Target;
     use ratatui::crossterm::event::KeyCode;
 
     fn on_files() -> crate::tui::app::App {
@@ -593,6 +596,22 @@ mod tests {
         let shown = screen(&app, 164, 40);
         assert!(shown.contains("An order is `paid`."), "{shown}");
         assert!(!shown.contains("# Orders"), "{shown}");
+        // A card it names opens, as one in a message does.
+        app.update(Msg::Board(crate::tui::board::BoardMsg::Loaded(
+            crate::tui::board::tests::board(),
+        )));
+        app.update(Msg::Files(FilesMsg::Shown {
+            id: 1,
+            text: Ok("See #61.".into()),
+        }));
+        let shown = screen(&app, 164, 40);
+        let y = shown.lines().position(|row| row.contains("See #61."));
+        let at = (72, u16::try_from(y.expect("its text")).expect("a row"));
+        assert_eq!(app.spots.at(at.into()), Some(Target::Link(61)), "{shown}");
+        app.update(Msg::Files(FilesMsg::Shown {
+            id: 1,
+            text: Ok(text.into()),
+        }));
         for a in app.files.list.iter_mut().flatten() {
             a.path = Some("knowledge/orders.toml".into());
         }

@@ -12,6 +12,7 @@ use super::panes::{SIDEBAR_MAX, SIDEBAR_MIN};
 use super::selection::Click;
 use super::spots::{Listed, Target};
 use super::view;
+use super::wheel::Turn;
 use ratatui::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::{Position, Rect};
 
@@ -61,6 +62,8 @@ impl App {
             Target::Board(project) => return self.go_to_board(&project),
             Target::Steps(run) => self.open_steps(run),
             Target::Newest => self.show_newest(),
+            Target::More(notches) => return self.wheel(Turn { at, notches }),
+            Target::Offer(insert) => self.completing.picked = Some(insert),
             Target::Edge | Target::Covered => {}
             // An open card is over the board you clicked.
             Target::Screen(Screen::Board) if self.screen == Screen::Board && self.close_card() => {}

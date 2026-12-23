@@ -5,13 +5,18 @@
 
 use super::app::{App, Effect, RunsTab, Screen};
 use super::keys::KeyMode;
-use super::spots::Pane;
+use super::spots::{List, Pane};
 use super::view::{self, SettingsWalk};
 use ratatui::crossterm::event::{MouseEvent, MouseEventKind};
 use ratatui::layout::Position;
 
 /// Rows of text one notch scrolls.
 const NOTCH: isize = 3;
+
+/// The notches that scroll a pane `rows` tall by a page, or less.
+pub fn page(rows: usize) -> isize {
+    (rows.cast_signed() / NOTCH).max(1)
+}
 
 /// The wheel turned at a place on the screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,6 +65,12 @@ impl App {
             _ => {}
         }
         let pane = self.spots.pane_at(turn.at).map(|(_, pane)| pane);
+        if pane == Some(Pane::Sidebar) {
+            // The chat that's open stays open.
+            let top = self.spots.last_top(List::Sidebar);
+            self.sidebar_from = Some(top.saturating_add_signed(by * NOTCH));
+            return Vec::new();
+        }
         match self.screen {
             Screen::Chat if pane == Some(Pane::Completions) => self.pick_completion(by),
             Screen::Chat => return self.scroll_chat(by * NOTCH),
@@ -114,7 +125,7 @@ mod tests {
     use crate::tui::keys::tests::{press, run, type_text, with_bots};
     use crate::tui::messages::{Place, tests::opened};
     use crate::tui::view::tests::screen;
-    use forge_proto::RunStatus;
+    use forge_proto::{BotInfo, BotStatus, RunStatus};
     use ratatui::crossterm::event::KeyCode;
 
     /// `app` on a screen this big, drawn.
@@ -142,6 +153,43 @@ mod tests {
         assert_eq!(app.place, Place::Newest);
     }
 
+    /// Over the sidebar it's the channels and the bots that move, and the
+    /// chat stays: the one that's open, and where you read in it. A click on
+    /// a count of those out of view goes on to them, and opening one goes
+    /// back to following it.
+    #[test]
+    fn over_the_sidebar_it_brings_more_bots_and_leaves_the_chat() {
+        use crate::tui::mouse::tests::click_on;
+        let mut app = opened(100, (120, 24));
+        let bots = (1..=40).map(|n| BotInfo {
+            id: format!("bot-{n}"),
+            name: format!("bot-{n}"),
+            description: String::new(),
+            status: BotStatus::Idle,
+            run: None,
+            notes: 0,
+        });
+        app.update(Msg::Bots(bots.collect()));
+        let here = (app.current.clone(), app.place.clone());
+        let mut app = sized(app, 120, 24);
+        assert!(turn(&mut app, (5, 10), 4).is_empty());
+        let shown = screen(&app, 120, 24);
+        assert!(shown.contains("↑ 9 more"), "{shown}");
+        assert!(!shown.contains("# all "), "{shown}");
+        click_on(&mut app, "↓ ");
+        let on = screen(&app, 120, 24);
+        assert!(!on.contains("↑ 9 more") && on.contains("↑ "), "{on}");
+        turn(&mut app, (5, 10), 90);
+        let shown = screen(&app, 120, 24);
+        assert!(shown.contains("bot-40") && !shown.contains('↓'), "{shown}");
+        turn(&mut app, (5, 10), -1);
+        assert!(screen(&app, 120, 24).contains("↓ "), "back from the end");
+        assert_eq!((app.current.clone(), app.place.clone()), here);
+
+        app.open("all");
+        assert!(screen(&app, 120, 24).contains("# all"));
+    }
+
     /// The files' list moves on, the file beside it is read on.
     #[test]
     fn it_turns_what_the_pointer_is_on() {
@@ -158,6 +206,12 @@ mod tests {
 
         assert!(turn(&mut app, (100, 20), 2).is_empty());
         assert_eq!(app.files.current().map(|a| a.id), first);
+        assert_eq!(app.files.scroll, 6);
+        // A click on the row that counts what's out of view turns it too.
+        crate::tui::mouse::tests::click_on(&mut app, "more lines · pgdn");
+        let down = app.files.scroll;
+        assert!(down > 20, "about a page: {down}");
+        crate::tui::mouse::tests::click_on(&mut app, "lines above · pgup");
         assert_eq!(app.files.scroll, 6);
 
         // Two notches in one turn: one file is asked for, not two.
@@ -228,6 +282,16 @@ mod tests {
         assert_eq!(app.completion().expect("the commands").selected, first);
         turn(&mut app, (60, 30), 2);
         assert_eq!(app.completion().expect("the commands").selected, first + 2);
+
+        // A click picks the one it's on, in either column, and runs none.
+        let mut app = sized(app, 164, 44);
+        for name in ["/quit", "/board", "/help"] {
+            let effects = crate::tui::mouse::tests::click_on(&mut app, name);
+            assert_eq!(effects, [], "{name}");
+            let list = app.completion().expect("the commands");
+            assert_eq!(list.items[list.selected].insert, name[1..]);
+            assert_eq!(app.composer.text(), "/");
+        }
     }
 
     /// An ask reached with the wheel waits as one reached with a key does

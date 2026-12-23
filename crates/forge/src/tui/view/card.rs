@@ -15,6 +15,8 @@ use super::text::{clock, tail_cut};
 use super::words::{HANG, Words, mine};
 use crate::tui::app::{App, Screen};
 use crate::tui::markup::Reply;
+use crate::tui::spots::Target;
+use crate::tui::wheel;
 use forge::cards::{activity, assignee, column};
 use forge::text::clean;
 use forge_proto::{Actor, CardInfo, CardPriority, CommentInfo, EventRecord};
@@ -46,7 +48,8 @@ pub(super) fn card(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
         && let Some(end) = shown.last_mut()
     {
         let below = last - from + 1;
-        *end = Row::text(0, format!("… {below} more lines · ↓"), t.muted);
+        let more = Row::text(0, format!("… {below} more lines · ↓"), t.muted);
+        *end = more.on(Target::More(wheel::page(height)));
     }
     paint_targets(frame, &app.spots, area, &shown);
     note_links(app, t, area, &shown);

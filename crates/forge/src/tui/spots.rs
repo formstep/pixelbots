@@ -34,6 +34,11 @@ pub enum Target {
     Steps(String),
     /// The chat's newest message, from above it.
     Newest,
+    /// What's out of view here: the wheel turned this many notches brings
+    /// it in.
+    More(isize),
+    /// A line of the list of what you could write, by what it writes.
+    Offer(String),
     /// The sidebar's edge, which you can drag.
     Edge,
     /// What you write: where its text stands and the first of its rows
@@ -101,6 +106,7 @@ pub enum List {
     Log,
     Memories,
     Runs,
+    Sidebar,
     Waiting,
 }
 
