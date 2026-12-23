@@ -26,15 +26,16 @@ automations and workflows are files in a Git repository called a *factory*.
 ## 2. Pick up here (2026-12-22)
 
 **Branches.** `main` is Forge as Onur accepted it on 2026-12-22 (his yes to `candidate/0.1`): M0 to
-M4, M5 up to the pull request, M6, and what forge-dev's bots built since 2026-12-19. He had it
-pushed to GitHub that day; the other branches are only on his Mac. Pushing is his to ask for each
+M4, M5 up to the pull request, M6, and what forge-dev's bots built since 2026-12-19; and, since
+2026-12-23, the cleanup. He had it pushed to GitHub on the 22nd, without the cleanup; the other branches are only on his Mac. Pushing is his to ask for each
 time, and every merge into `main` stays his.
 
 - `draft/m6`: **work goes on here**, in the worktree `.claude/worktrees/m4` (named before the branch
   moved). It started again from `main` on 2026-12-22, bots' search and edit tools included, and
-  holds the review and cleanup of the whole codebase, which waits for his yes to go into `main`
-  ("Needs you" in PROGRESS.md). `draft/m7` will conflict with it.
-- `cleanup/*`: the branches that work was done on, all in `draft/m6`.
+  held the review and cleanup of the whole codebase, which went into `main` on 2026-12-23 by his yes
+  and isn't pushed ("Needs you" in PROGRESS.md has its open questions). `draft/m7` will conflict
+  with it.
+- `cleanup/*`: the branches that work was done on, all in `main`; their worktrees are gone.
 - `draft/m7`: M7 so far (a Sentry error opens an incident), in `.claude/worktrees/m7`. It merges
   `draft/m6` now and then (last at 3ff1316) and keeps M7's entries in its own copies of this file
   and PROGRESS.md: in a conflict on them, take `draft/m6`'s and add M7's entries back.

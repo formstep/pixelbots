@@ -786,11 +786,11 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   and 33 to 35 are "accepted for 0.x, may change". The entries stay for the questions in them, and
   say what to look at if you want one changed. What isn't built, and words for the spec, still wait
   for you.
-- **The whole codebase reviewed and cleaned up, for your review** (your request of 2026-12-22; on
-  `draft/m6`, not in `main`). Fable agents and then Opus ones read it area by area, others that
-  wrote none of it reviewed the result, and `git log 8d53e2b..draft/m6` says what was fixed and why.
+- **The whole codebase reviewed and cleaned up** (your request of 2026-12-22; in `main` since
+  2026-12-23, by your yes, not on GitHub yet). What's below still waits for you. Fable agents and then Opus ones read it area by area, others that
+  wrote none of it reviewed the result, and `git log 8d53e2b..a403bf8a` says what was fixed and why.
   Each commit that touches the code that limits bots ends its subject in `[limits]`
-  (`git log --grep='\[limits\]' 8d53e2b..draft/m6`), and four more say how a factory's files are
+  (`git log --grep='\[limits\]' 8d53e2b..a403bf8a`), and four more say how a factory's files are
   written and trusted: `50596de7`, `49437add`, `17f02233` and `5e56fcdd`. A reviewer who wrote none
   of it ran 8.2 million git commands through the old and the new rules: all that was refused and is
   allowed now is a `git bisect` with `run`, `view` or `visualize` as a later word, which starts
