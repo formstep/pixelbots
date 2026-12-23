@@ -109,6 +109,14 @@ fn unsent(request: &Request, why: String) -> Msg {
             channel: channel.clone(),
             answer: Err(why),
         },
+        Request::Post(message) if message.about.is_some() => Msg::Posted {
+            message: message.clone(),
+            answer: Err(why),
+        },
+        Request::Preview(message) if message.about.is_some() => Msg::Preview {
+            message: message.clone(),
+            answer: Err(why),
+        },
         _ => Msg::Note(why),
     }
 }
@@ -123,7 +131,7 @@ async fn call(
         run,
     };
     Ok(Some(match request {
-        Request::Post(message) => posts::post(client, factory, &message).await,
+        Request::Post(message) => posts::post(client, factory, message).await,
         Request::Preview(message) => posts::preview(client, factory, message).await,
         Request::LoadHistory(channel) => history(client, factory, channel).await?,
         Request::LoadOlder { channel, before } => older(client, factory, channel, before).await,
@@ -748,10 +756,12 @@ fn changed(run: &RunSummary) -> Msg {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tui::composer::Outgoing;
+    use crate::tui::page_prompt::About;
     use forge_proto::GrantScope;
 
     #[test]
-    fn an_answer_that_never_left_gives_its_card_back() {
+    fn what_never_left_says_so_where_it_was_asked() {
         let answer = Request::Resolve {
             id: 7,
             answer: GrantScope::Run,
@@ -763,6 +773,19 @@ mod tests {
                 id: 7,
                 reply: Err(_)
             }
+        ));
+        let message = Outgoing {
+            channel: "@lead".into(),
+            text: "split it".into(),
+            about: Some(About::Files),
+        };
+        assert!(matches!(
+            unsent(&Request::Post(message.clone()), String::new()),
+            Msg::Posted { answer: Err(_), .. }
+        ));
+        assert!(matches!(
+            unsent(&Request::Preview(message), String::new()),
+            Msg::Preview { answer: Err(_), .. }
         ));
         assert!(matches!(
             unsent(&Request::LoadAsks, String::new()),

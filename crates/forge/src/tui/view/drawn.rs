@@ -35,6 +35,7 @@ mod boxes;
 mod mentions;
 mod pages;
 mod pointer;
+mod prompts;
 mod settings;
 mod states;
 mod words;
@@ -593,7 +594,8 @@ mod the_chat_screens_as_drawn {
     }
 
     /// Card #70: with 8 runs, the selected one tainted, the list under
-    /// 30 rows keeps a third of the body, so the steps keep their rows.
+    /// 30 rows keeps a third of the page, so the steps keep their rows. A
+    /// page back at 80×24 there are two: what is cut above, and one step.
     #[test]
     fn runs_eight_runs_and_a_tainted_one() {
         let mut app = app();
@@ -617,6 +619,9 @@ mod the_chat_screens_as_drawn {
         }
         press(&mut app, KeyCode::PageUp);
         for drawn in print_whole("runs, 8 runs, a tainted one a page back", &app, size) {
+            assert_in_order(&drawn, &["earlier steps", "106 run"]);
+        }
+        for drawn in print_whole("runs, two rows more", &app, (80, 26)) {
             let words = ["earlier steps", "106 run", "… 1 later step"];
             assert_in_order(&drawn, &words);
         }

@@ -22,6 +22,7 @@ use super::log::EventLog;
 use super::memory::MemoryTab;
 use super::messages::{ChannelLog, Place};
 use super::new_factory::NewFactory;
+use super::page_prompt::PagePrompt;
 use super::panes::Panes;
 pub use super::screens::{Focus, RunsTab, Screen};
 use super::secrets::SecretsPage;
@@ -115,6 +116,8 @@ pub struct App {
     /// The log tab: every event, searchable.
     pub log: EventLog,
     pub composer: Composer,
+    /// What the prompt under a page keeps besides what you write.
+    pub(super) page_prompt: PagePrompt,
     /// The message of yours `↑` brought back into the composer, by its
     /// number; it counts while the composer holds it unchanged.
     pub(super) recalled: Option<i64>,
@@ -195,6 +198,7 @@ impl Default for App {
             automations: AutomationsTab::default(),
             log: EventLog::default(),
             composer: Composer::default(),
+            page_prompt: PagePrompt::default(),
             recalled: None,
             place: Place::default(),
             sought: None,
@@ -320,7 +324,7 @@ impl App {
             Msg::Setup(msg) => self.setup_msg(msg),
             Msg::Doctor(checks) => self.doctored(&checks),
             Msg::Preview { message, answer } => self.previewed(message, answer),
-            Msg::Posted(answer) => self.posted(answer),
+            Msg::Posted { message, answer } => self.posted(message, answer),
             Msg::Note(text) => {
                 self.note(&text);
                 Vec::new()
@@ -470,48 +474,69 @@ impl App {
         self.asks.settled(id, CARD_SETTLE).then_some(id)
     }
 
-    /// What Enter sends now: the composer's text, to the open channel.
-    pub fn outgoing(&self) -> Outgoing {
-        Outgoing::in_chat(&self.current, self.composer.text().trim())
+    /// What Enter sends now: the composer's text, to the open channel or,
+    /// under a page, where it says (`page_prompt`); or why it can't be sent.
+    pub fn outgoing(&self) -> Result<Outgoing, String> {
+        let text = self.composer.text().trim();
+        let Some(about) = self.page_about() else {
+            return Ok(Outgoing::in_chat(&self.current, text));
+        };
+        Ok(Outgoing {
+            channel: self.page_channel(text)?,
+            text: text.into(),
+            about: Some(about),
+        })
     }
 
     /// The daemon said what `message` would start: confirm @mentions first,
     /// send anything else now. Ignored if you edited it or went to another
-    /// chat meanwhile.
+    /// chat or page meanwhile.
     fn previewed(&mut self, message: Outgoing, answer: Result<PostPreview, String>) -> Vec<Effect> {
-        let preview = match answer {
-            Ok(preview) => preview,
-            Err(why) => {
-                self.note(&format!("forge: {why}"));
-                return Vec::new();
+        let writing = message.about.is_none() || self.focus == Focus::Typing;
+        let still = writing && self.outgoing().as_ref() == Ok(&message);
+        match answer {
+            Err(why) if message.about.is_none() => self.note(&format!("forge: {why}")),
+            Err(why) if still => self.refuse(why),
+            Ok(preview) if still => {
+                if !preview.mentioned || preview.runs.is_empty() {
+                    return self.post(message);
+                }
+                self.composer.confirm(message, preview.runs);
             }
-        };
-        if self.outgoing() != message {
-            return Vec::new();
+            Ok(_) | Err(_) => {}
         }
-        if preview.mentioned && !preview.runs.is_empty() {
-            self.composer.confirm(message, preview.runs);
-            return Vec::new();
-        }
-        self.post(message)
+        Vec::new()
     }
 
-    /// Post `message`, which is what the composer holds.
+    /// Post `message`, which is what the composer holds. Under a page the
+    /// keys are the page's again.
     pub fn post(&mut self, message: Outgoing) -> Vec<Effect> {
         self.composer.take();
-        self.show_newest();
+        if message.about.is_some() {
+            self.focus = Focus::Within;
+        }
+        if message.channel == self.current {
+            self.show_newest();
+        }
         vec![Effect::Request(Request::Post(message))]
     }
 
-    /// What came of a message you posted, in the chat if it's to be said
-    /// there: the chat shows the message itself.
-    fn posted(&mut self, answer: Result<Posted, String>) -> Vec<Effect> {
-        match answer {
-            Ok(posted) if posted.unknown.is_empty() => {}
-            Ok(posted) => self.note(&posted.unknown_names()),
-            Err(why) => self.note(&format!("forge: {why}")),
+    /// What came of a message you posted. One from the chat shows there
+    /// itself, so only what's wrong is said.
+    fn posted(&mut self, message: Outgoing, answer: Result<Posted, String>) -> Vec<Effect> {
+        match (message.about, answer) {
+            (Some(about), answer) => self.posted_from_page(about, message, answer),
+            (None, Ok(posted)) => self.note_unknown(&posted),
+            (None, Err(why)) => self.note(&format!("forge: {why}")),
         }
         Vec::new()
+    }
+
+    /// Say in the chat whom a message named that isn't there.
+    pub(super) fn note_unknown(&mut self, posted: &Posted) {
+        if !posted.unknown.is_empty() {
+            self.note(&posted.unknown_names());
+        }
     }
 
     fn event(&mut self, e: EventRecord) -> Vec<Effect> {

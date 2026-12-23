@@ -4,6 +4,7 @@
 //! prompt is open, letters are text.
 
 use super::Hint;
+use super::hints::WRITE;
 use crate::tui::app::{self, App, Effect, Focus, Request, Screen};
 use crate::tui::board::{Awaiting, BoardCall, COLUMNS, Prompt};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -231,6 +232,7 @@ pub fn hints(app: &App) -> Vec<Hint> {
         Some(prompt) if prompt.confirm.is_some() => &[("⏎", "comment and start"), ("esc", "edit")],
         Some(_) => &[("⏎", "comment"), ("esc", "cancel"), ("^u", "clear")],
         None if app.board.open.is_some() => &[
+            WRITE,
             ("c", "comment"),
             ("e", "edit"),
             ("@", "assign"),
@@ -238,13 +240,17 @@ pub fn hints(app: &App) -> Vec<Hint> {
             ("o", "open run"),
             ("esc", "board"),
         ],
-        None if app.board.current().is_none() => {
-            &[("←/→", "column"), ("a", "add card"), ("esc", "screens")]
-        }
+        None if app.board.current().is_none() => &[
+            ("←/→", "column"),
+            WRITE,
+            ("a", "add card"),
+            ("esc", "screens"),
+        ],
         None => &[
             ("←/→", "column"),
             ("↑/↓", "card"),
             ("⏎", "open"),
+            WRITE,
             ("</>", "move"),
             ("a", "add card"),
             ("e", "edit"),
@@ -326,7 +332,7 @@ pub(crate) mod tests {
         app.board.selected = None;
         assert_eq!(
             hint_line(&app),
-            "←/→ column · a add card · esc screens · / commands · ! shell"
+            "←/→ column · tab write · a add card · esc screens · / commands · ! shell"
         );
     }
 
@@ -348,7 +354,7 @@ pub(crate) mod tests {
         );
         assert_eq!(
             hint_line(&app),
-            "←/→ screens · ↓ cards · / commands · ! shell · ^q quit"
+            "←/→ screens · ↓ cards · tab write · / commands · ! shell · ^q quit"
         );
         app.update(Msg::Board(BoardMsg::Loaded(cards())));
         for letter in ['a', 'e', '>', 'q'] {
@@ -358,7 +364,9 @@ pub(crate) mod tests {
         assert_eq!(app.dialog, None);
         press(&mut app, KeyCode::Down);
         assert_eq!(app.focus, Focus::Within);
-        assert!(hint_line(&app).starts_with("←/→ column · ↑/↓ card · ⏎ open · </> move"));
+        assert!(
+            hint_line(&app).starts_with("←/→ column · ↑/↓ card · ⏎ open · tab write · </> move")
+        );
         assert!(hint_line(&app).ends_with("esc screens · / commands · ! shell"));
         press(&mut app, KeyCode::Right);
         assert_eq!(
@@ -463,7 +471,6 @@ pub(crate) mod tests {
             [],
             "nothing right of done"
         );
-        assert_eq!(press(&mut app, KeyCode::Tab), [], "tab moves nothing");
         assert!(call(&press(&mut app, KeyCode::Char('<'))).is_some());
     }
 
@@ -474,7 +481,7 @@ pub(crate) mod tests {
             call(&press(&mut app, KeyCode::Enter)),
             Some(&BoardCall::Open(64))
         );
-        assert!(hint_line(&app).starts_with("c comment"));
+        assert!(hint_line(&app).starts_with("tab write · c comment"));
         press(&mut app, KeyCode::Char('c'));
         assert_eq!(
             press(&mut app, KeyCode::Enter),

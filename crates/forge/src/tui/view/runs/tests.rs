@@ -22,7 +22,7 @@ fn runs_screen_lists_runs_by_day_with_the_selected_runs_steps() {
         asking,
     ]));
     assert_eq!(effects.len(), 1, "the selected run's steps are asked for");
-    for (width, height) in [(164, 40), (90, 26)] {
+    for (width, height) in [(164, 40), (90, 28)] {
         let text = screen(&app, width, height);
         assert!(
             text.lines().next().unwrap().contains("◆ 1 waiting"),
@@ -63,7 +63,7 @@ fn runs_screen_lists_runs_by_day_with_the_selected_runs_steps() {
         assert!(text.contains("loading its steps…"), "{text}");
     }
     app.update(Msg::Run(Box::new(detail(&interrupted))));
-    for (width, height) in [(164, 40), (90, 26)] {
+    for (width, height) in [(164, 40), (90, 28)] {
         let text = screen(&app, width, height);
         assert!(text.contains("developer · started "), "{text}");
         assert!(
@@ -195,7 +195,7 @@ fn steps_scroll_under_a_line_naming_each_failed_and_unknown_step() {
     assert!(first.contains("1   read     a"), "{first}");
     assert!(!first.contains("earlier steps"), "{first}");
     assert!(
-        first.contains("… 32 later steps · 2 outcome unknown"),
+        first.contains("… 34 later steps · 3 outcome unknown"),
         "what went wrong under the cut: {first}"
     );
 
@@ -203,9 +203,12 @@ fn steps_scroll_under_a_line_naming_each_failed_and_unknown_step() {
     crate::tui::mouse::tests::click_on(&mut app, "later steps");
     let on = app.steps_from.expect("not at the newest yet");
     assert!(on > 0);
-    screen(&app, 80, 24);
-    crate::tui::mouse::tests::click_on(&mut app, "earlier steps");
-    assert_eq!(app.steps_from, Some(0));
+    // Cut on both sides a page is a row shorter, so it takes two back.
+    for back_to in [3, 0] {
+        screen(&app, 80, 24);
+        crate::tui::mouse::tests::click_on(&mut app, "earlier steps");
+        assert_eq!(app.steps_from, Some(back_to));
+    }
 
     // Scrolled back, new steps don't move it.
     d.steps.push(step(
@@ -272,15 +275,15 @@ fn a_short_terminal_gives_the_steps_more_rows() {
         .skip(4)
         .position(|l| l.starts_with('─'))
         .unwrap();
-    assert_eq!(rule, 6, "a third of the body's 18 rows: {text}");
+    assert_eq!(rule, 5, "a third of the page's 16 rows: {text}");
     let heading = lines
         .iter()
         .position(|l| l.contains("40 steps, saved as they ran"))
         .unwrap();
     assert!(!lines[heading - 1].trim().is_empty(), "no blank: {text}");
     let shown = lines.iter().filter(|l| l.contains("read     a")).count();
-    // 11 rows: the run's 3 lines, the heading, a cut line and 6 steps.
-    assert_eq!(shown, 6, "{text}");
+    // 10 rows: the run's 3 lines, the heading, a cut line and 5 steps.
+    assert_eq!(shown, 5, "{text}");
 
     let (text, lines) = lines_of(80, 40);
     let rule = lines
@@ -288,7 +291,7 @@ fn a_short_terminal_gives_the_steps_more_rows() {
         .skip(5)
         .position(|l| l.starts_with('─'))
         .unwrap();
-    assert_eq!(rule, 17, "half of the body's 32 rows: {text}");
+    assert_eq!(rule, 15, "half of the page's 28 rows: {text}");
     let heading = lines
         .iter()
         .position(|l| l.contains("40 steps, saved as they ran"))
@@ -306,10 +309,10 @@ fn the_runs_list_keeps_to_its_third_in_a_tiny_window() {
         let text = screen(app, 80, height);
         text.lines().skip(4).position(|l| l.starts_with('─'))
     };
-    assert_eq!(rule_at(&app, 8), Some(0), "none of 2 rows, with no runs");
+    assert_eq!(rule_at(&app, 10), Some(0), "none of 2 rows, with no runs");
     app.update(Msg::Runs(vec![run(1, "all", RunStatus::Completed)]));
-    assert_eq!(rule_at(&app, 8), Some(0), "none of 2 rows");
-    assert_eq!(rule_at(&app, 9), Some(1), "one of 3");
+    assert_eq!(rule_at(&app, 10), Some(0), "none of 2 rows");
+    assert_eq!(rule_at(&app, 11), Some(1), "one of 3");
 }
 
 #[test]
@@ -436,7 +439,7 @@ fn what_a_run_names_is_drawn_clean() {
     let mut d = detail(&named);
     d.workspace = Some(odd("/work/shop"));
     app.update(Msg::Run(Box::new(d)));
-    for (width, height) in [(164, 40), (90, 26)] {
+    for (width, height) in [(164, 40), (90, 28)] {
         let text = screen(&app, width, height);
         assert!(text.contains("run #7    dev "), "{text}");
         assert!(text.contains("from #all · shop"), "{text}");

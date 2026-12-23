@@ -4,6 +4,7 @@
 
 mod writing;
 
+use super::page_prompt::About;
 use forge_proto::PlannedRun;
 use std::ops::Range;
 pub use writing::{Breaks, Edit, Step, Writing};
@@ -16,6 +17,9 @@ pub struct Outgoing {
     pub channel: String,
     /// What you wrote.
     pub text: String,
+    /// The page you wrote it under and what's picked there; none in the
+    /// chat.
+    pub about: Option<About>,
 }
 
 impl Outgoing {
@@ -24,6 +28,16 @@ impl Outgoing {
         Self {
             channel: channel.into(),
             text: text.into(),
+            about: None,
+        }
+    }
+
+    /// What's posted: what you wrote and, as its last line, the page it's
+    /// from.
+    pub fn whole(&self) -> String {
+        match self.about {
+            Some(about) => format!("{}\n{about}", self.text),
+            None => self.text.clone(),
         }
     }
 }

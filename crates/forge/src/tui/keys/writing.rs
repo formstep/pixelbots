@@ -2,7 +2,7 @@
 //! in it, taking letters away, new lines, and `↑` for a message you sent
 //! before. `composer` says what each does to the text.
 
-use crate::tui::app::App;
+use crate::tui::app::{App, Screen};
 use crate::tui::composer::{Composer, Edit, Step};
 use crate::tui::messages::Author;
 use crate::tui::view;
@@ -130,9 +130,11 @@ impl App {
     }
 
     /// Your messages in the open channel, oldest first, as far back as
-    /// they're loaded.
+    /// they're loaded; none under a page, where you don't see them.
     fn yours(&self) -> impl DoubleEndedIterator<Item = (i64, &str)> {
-        self.entries()
+        let in_chat = self.screen == Screen::Chat;
+        let entries = if in_chat { self.entries() } else { &[] };
+        entries
             .iter()
             .filter(|e| e.kind == Author::You)
             .filter_map(|e| Some((e.seq?, e.text.as_str())))

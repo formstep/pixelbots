@@ -111,7 +111,7 @@ pub(super) fn came_of_it(said: &Said, t: &Theme) -> (String, Style) {
 }
 
 /// Why something couldn't be done: told apart without color too.
-fn failure(why: &str, t: &Theme) -> (String, Style) {
+pub(super) fn failure(why: &str, t: &Theme) -> (String, Style) {
     (format!("× {}", clean(why)), t.bad)
 }
 
@@ -240,12 +240,13 @@ pub(super) fn detail_rows(app: &App, t: &Theme, area: Rect) -> Vec<Row> {
 }
 
 /// `top` and then `recent` in `height` rows: what last happened gets what
-/// `top` leaves, and at least its heading and the newest; `top` is cut
-/// short with `…` if it doesn't fit.
+/// `top` leaves, and at least its heading and the newest where `top` keeps
+/// two rows over them; `top` is cut short with `…` if it doesn't fit.
 fn fitted(mut top: Vec<Row>, recent: Vec<Row>, height: usize, t: &Theme) -> Vec<Row> {
     const LEAST: usize = 3;
     let left = height.saturating_sub(top.len());
-    let recent_room = recent.len().min(left.max(LEAST.min(height / 2)));
+    let least = if height >= LEAST + 2 { LEAST } else { 0 };
+    let recent_room = recent.len().min(left.max(least));
     let top_room = height.saturating_sub(recent_room);
     if top.len() > top_room {
         top.truncate(top_room.saturating_sub(1));
@@ -486,7 +487,7 @@ mod tests {
             "review".into(),
             fires,
         )));
-        let text = screen(&app, 80, 24);
+        let text = screen(&app, 80, 26);
         assert!(text.contains("when     on a commit to main"), "{text}");
         assert!(text.contains("recent"), "{text}");
         assert!(

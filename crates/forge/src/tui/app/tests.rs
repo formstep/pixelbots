@@ -501,18 +501,22 @@ fn what_came_of_a_post_is_said_in_the_chat_only_when_something_is_wrong() {
         let entries = app.entries().iter();
         entries.map(|e| e.text.clone()).collect()
     };
-    app.update(Msg::Posted(Ok(Posted {
+    let mut came = |answer| {
+        let message = Outgoing::in_chat("all", "@lead hi");
+        app.update(Msg::Posted { message, answer });
+        notes(&app)
+    };
+    let started = Posted {
         bots: vec!["lead".into()],
         unknown: Vec::new(),
-    })));
-    assert!(notes(&app).is_empty());
-    app.update(Msg::Posted(Ok(Posted {
+    };
+    assert!(came(Ok(started)).is_empty());
+    came(Ok(Posted {
         bots: Vec::new(),
         unknown: vec!["ghost".into(), "qa2".into()],
-    })));
-    app.update(Msg::Posted(Err("the message is too long".into())));
+    }));
     assert_eq!(
-        notes(&app),
+        came(Err("the message is too long".into())),
         [
             "no bot called @ghost, @qa2",
             "forge: the message is too long"

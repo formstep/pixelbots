@@ -102,7 +102,10 @@ pub enum Msg {
         answer: Result<PostPreview, String>,
     },
     /// What came of posting a message, or why it wasn't posted.
-    Posted(Result<Posted, String>),
+    Posted {
+        message: Outgoing,
+        answer: Result<Posted, String>,
+    },
     /// A line from the client itself, shown in the current channel.
     Note(String),
     /// Why the folder you named isn't linked.

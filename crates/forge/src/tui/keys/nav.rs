@@ -3,7 +3,9 @@
 //! the screen in the header's order and, in the chat, ↑/↓ change the
 //! channel or bot; Enter or typing goes back to the composer, and ↓ or
 //! Enter steps into the list of a screen that has one. Arrows alone do it
-//! all: no letter is needed to move.
+//! all: no letter is needed to move. From a page's list or its header, tab
+//! writes in the prompt under it (`page_prompt`), and esc there goes back
+//! to the list.
 
 use crate::tui::app::{App, Effect, Focus, Request, RunsTab, Screen, board};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -18,6 +20,9 @@ impl App {
         self.settings.read = None;
         // A chat you left isn't moved behind your back.
         self.sought = None;
+        if self.screen != screen {
+            self.left_page();
+        }
         self.screen = screen;
         self.focus = screen.focus(focus);
         match screen {

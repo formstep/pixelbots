@@ -1,6 +1,6 @@
 //! The completion list (spec §6.4, §17.3, mockup `Palette`): a panel over
-//! the bottom of the chat, above the composer, with what you're typing
-//! could become, the picked one lit. Commands show in their groups under
+//! the bottom of the chat or of a page, above the composer, with what
+//! you're typing could become, the picked one lit. Commands show in their groups under
 //! what you typed; a command's arguments, the bots an `@` could ask and
 //! what a `!` could run are a plain list, a line each.
 
@@ -44,8 +44,14 @@ const LIST_LINES: usize = 8;
 /// with fewer, words come before space.
 const ROOMY: u16 = 14;
 
-/// Draw the list at the bottom of `area`.
-pub(super) fn palette(frame: &mut Frame<'_>, app: &App, list: &Completion, t: &Theme, area: Rect) {
+/// Draw the list at the bottom of `area`; the rows of it that it takes.
+pub(super) fn palette(
+    frame: &mut Frame<'_>,
+    app: &App,
+    list: &Completion,
+    t: &Theme,
+    area: Rect,
+) -> Rect {
     let rows = match list.what {
         What::Commands => {
             let p = Palette {
@@ -84,6 +90,7 @@ pub(super) fn palette(frame: &mut Frame<'_>, app: &App, list: &Completion, t: &T
     app.spots.pane(panel, Pane::Completions);
     app.spots.note(panel, Target::Covered);
     note_targets(&app.spots, panel, &rows);
+    panel
 }
 
 /// A plain list in at most `height` lines, scrolled so the picked item

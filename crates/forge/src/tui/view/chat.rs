@@ -399,7 +399,7 @@ fn channel(frame: &mut Frame<'_>, app: &App, t: &Theme, main: Rect) -> Channel {
     if let Some(line) = confirm::line(app, t, usize::from(confirm_area.width)) {
         frame.render_widget(line, confirm_area);
     }
-    compose::compose(frame, app, t, composer, blanks);
+    compose::compose(frame, app, t, composer, blanks, None);
     Channel {
         over,
         more_below: flow.more_below(app.chat_place(), usize::from(messages.height)),

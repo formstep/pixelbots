@@ -4,7 +4,7 @@
 pub(crate) mod asks;
 pub(super) mod board;
 mod hints;
-mod mode;
+pub(super) mod mode;
 mod nav;
 pub(crate) mod palette;
 mod runs;
@@ -105,6 +105,7 @@ impl App {
         if self.completing.closed.as_deref() != Some(self.composer.text()) {
             self.completing.closed = None;
         }
+        self.wrote_on();
         // What a `!` line could become is worked out off the key path.
         if let Some(line) = self.shell_line_to_complete() {
             effects.push(Effect::Complete {
@@ -160,6 +161,13 @@ impl App {
             && super::details::switched_by_v(screen)
         {
             self.switch_details();
+            return Vec::new();
+        }
+        if matches!(mode, KeyMode::Within(_) | KeyMode::Navigating(_))
+            && key.code == KeyCode::Tab
+            && self.has_page_prompt()
+        {
+            self.write_here();
             return Vec::new();
         }
         match mode {
@@ -235,7 +243,8 @@ impl App {
             KeyCode::Esc if self.composer_mode() == ComposerMode::Confirm => {
                 self.composer.unconfirm();
             }
-            KeyCode::Esc => self.focus = Focus::Navigating,
+            // Out of the chat's composer; back to the list of a page.
+            KeyCode::Esc => self.focus = self.screen.focus(Focus::Within),
             KeyCode::Enter if self.starts_a_line(key) => self.new_line(),
             KeyCode::Enter => return self.submit(),
             KeyCode::Up => self.up(),
@@ -290,18 +299,19 @@ impl App {
             return Vec::new();
         }
         if self.composer_mode() == ComposerMode::Shell {
+            let mut effects = self.go_to_the_chat();
             let command = text.trim_start_matches('!').trim().to_string();
             if command.is_empty() {
-                return Vec::new();
+                return effects;
             }
             // A message of several lines that `!` was put before: a line
             // you didn't mean to run may be among them.
             if command.contains('\n') {
                 self.note("a `!` command is one line; this has several, and none of it ran");
-                return Vec::new();
+                return effects;
             }
             self.composer.clear();
-            let mut effects = self.open_shell_channel();
+            effects.extend(self.open_shell_channel());
             effects.push(Effect::Shell {
                 channel: self.current.clone(),
                 command,
@@ -310,7 +320,9 @@ impl App {
         }
         if let Some(command) = text.strip_prefix('/') {
             self.composer.clear();
-            return commands::run(self, command);
+            let mut effects = self.go_to_the_chat();
+            effects.extend(commands::run(self, command));
+            return effects;
         }
         // A card's number and nothing else: you're going to it, not
         // telling the channel its number.
@@ -318,15 +330,29 @@ impl App {
             self.composer.clear();
             return self.open_card(card);
         }
-        if let Some(message) = self.composer.confirming().cloned() {
+        let message = match self.outgoing() {
+            Ok(message) => message,
+            Err(why) => {
+                self.refuse(why);
+                return Vec::new();
+            }
+        };
+        if self.composer.confirming() == Some(&message) || !message.text.contains('@') {
             return self.post(message);
         }
-        let message = self.outgoing();
-        if !message.text.contains('@') {
-            return self.post(message);
-        }
-        // It may @mention bots: let the daemon say which runs it starts.
+        // It may @mention bots: let the daemon say which runs it starts. A
+        // message confirmed for another chat is asked about anew.
+        self.composer.unconfirm();
         vec![Effect::Request(Request::Preview(message))]
+    }
+
+    /// The chat, where a command says what came of it, from a prompt under
+    /// a page.
+    pub(super) fn go_to_the_chat(&mut self) -> Vec<Effect> {
+        if self.screen == Screen::Chat {
+            return Vec::new();
+        }
+        self.show(Screen::Chat, Focus::Typing)
     }
 
     /// ^c: stop the run [`App::run_to_stop`] names.
@@ -341,7 +367,10 @@ impl App {
     /// card's on the board, else the newest live run in the open channel.
     pub(super) fn run_to_stop(&self) -> Option<u64> {
         let run = match self.screen {
-            Screen::Runs => self.runs.get(self.run_cursor),
+            Screen::Runs => {
+                let selected = self.runs.get(self.run_cursor);
+                selected.filter(|run| run.status.is_active())
+            }
             Screen::Board => return self.board.live_run(),
             Screen::Chat => self
                 .runs
@@ -464,7 +493,7 @@ pub(crate) mod tests {
 
     /// `app` with what it would send previewed: it starts `bots`.
     pub(crate) fn confirm(app: &mut App, bots: &[&str]) {
-        let message = app.outgoing();
+        let message = app.outgoing().expect("a message to send");
         let runs = bots.iter().copied().map(planned).collect();
         app.composer.confirm(message, runs);
     }

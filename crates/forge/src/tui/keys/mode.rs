@@ -82,7 +82,14 @@ impl App {
     /// The mode the focus gives, as if no card were shown. A focus the
     /// screen doesn't have is read as the nearest it has.
     pub fn focus_mode(&self) -> KeyMode {
-        match self.screen.focus(self.focus) {
+        let focus = match self.screen.focus(self.focus) {
+            // There's no prompt under a page until there's a factory.
+            Focus::Typing if self.screen != Screen::Chat && !self.has_page_prompt() => {
+                Focus::Within
+            }
+            focus => focus,
+        };
+        match focus {
             Focus::Typing => match self.completion() {
                 Some(list) => KeyMode::Completing(list.what),
                 None => KeyMode::Typing(self.composer_mode()),
@@ -111,7 +118,7 @@ mod fit;
 mod held;
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     //! The footer never names a key that does nothing: for an app in each
     //! mode, every key a hint names is pressed on a fresh copy, and it
     //! must ask forged for something or change what the app holds. The same
@@ -132,6 +139,7 @@ mod tests {
     use crate::tui::keys::tests::{press, run, type_text, with_bots};
     use crate::tui::memory::tests::{listed, memory};
     use crate::tui::new_factory::tests::{asked, naming};
+    use crate::tui::page_prompt::tests as prompts;
     use crate::tui::secrets::tests::on_secrets;
     use crate::tui::settings::Setting;
     use crate::tui::settings::lines::Line;
@@ -208,7 +216,7 @@ mod tests {
         app
     }
 
-    pub(super) fn runs(tab: RunsTab) -> App {
+    pub(crate) fn runs(tab: RunsTab) -> App {
         let mut app = with_bots();
         let mut running = run(1, "all", RunStatus::Running);
         running.tainted = true;
@@ -279,7 +287,7 @@ mod tests {
 
     /// The chat with a bot at work and one queued, and a message of its
     /// run with what it did, one call failed: what the chat's details fold.
-    fn worked() -> App {
+    pub(crate) fn worked() -> App {
         use crate::tui::activity::tests::{call, event};
         use crate::tui::app::tests::{message, posted};
         use forge_proto::{BotInfo, BotStatus, StepStatus};
@@ -427,6 +435,39 @@ mod tests {
             let mut app = with_bots();
             type_text(&mut app, "/");
             app
+        }),
+        ("under the board, empty", || {
+            prompts::written(on_board(), "")
+        }),
+        ("under the board, a message", || {
+            prompts::written(on_board(), "split it")
+        }),
+        ("under the board, a shell line", || {
+            prompts::written(on_board(), " !ls")
+        }),
+        ("under the board, confirming", prompts::confirming),
+        ("under the board, completing a name", || {
+            prompts::written(on_board(), "@")
+        }),
+        ("under the board, after a message", prompts::sent),
+        ("under the board, refused", prompts::refused),
+        ("under an open card, a message", || {
+            prompts::written(prompts::on_an_open_card(), "split it")
+        }),
+        ("under files, a message", || {
+            prompts::written(files(Focus::Within), "split it")
+        }),
+        ("under the runs, a message", || {
+            prompts::written(runs(RunsTab::Runs), "again")
+        }),
+        ("under the automations, a message", || {
+            prompts::written(runs(RunsTab::Automations), "again")
+        }),
+        ("under the log, a message", || {
+            prompts::written(runs(RunsTab::Log), "again")
+        }),
+        ("under the settings, a message", || {
+            prompts::written(on_settings(), "again")
         }),
         ("navigating the chat", || {
             on(Screen::Chat, Focus::Navigating)
@@ -667,10 +708,13 @@ mod tests {
     }
 
     /// Hints that name a key which, in that state, does nothing yet: `⏎`
-    /// says what it will do once you've written something, and a card just
-    /// drawn what its arrows do a moment later, so the footer doesn't jump.
+    /// says what it will do once you've written something, or a name that
+    /// is somebody's, and a card just drawn what its arrows do a moment
+    /// later, so the footer doesn't jump.
     const SAID_AHEAD: &[(&str, &str)] = &[
         ("typing, empty", "⏎"),
+        ("under the board, empty", "⏎"),
+        ("under the board, refused", "⏎"),
         ("a permission ask not yet seen", "↑/↓"),
     ];
 

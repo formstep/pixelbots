@@ -75,7 +75,10 @@ impl App {
                 // An ask or a form over it has the keys.
                 if matches!(
                     mode,
-                    KeyMode::Typing(_) | KeyMode::Completing(_) | KeyMode::Navigating(_)
+                    KeyMode::Typing(_)
+                        | KeyMode::Completing(_)
+                        | KeyMode::Navigating(_)
+                        | KeyMode::Within(_)
                 ) {
                     self.write_at(at, text, first);
                 }
@@ -126,7 +129,11 @@ impl App {
     /// Write on from where you clicked, in the composer whose text stands
     /// at `text`, from its row `first` on.
     fn write_at(&mut self, at: Position, text: Rect, first: usize) {
-        self.focus = Focus::Typing;
+        if self.focus != Focus::Typing {
+            // Under a page, it's about what's picked there now.
+            self.write_here();
+            self.focus = Focus::Typing;
+        }
         let row = first + usize::from(at.y.saturating_sub(text.y));
         let column = usize::from(at.x.saturating_sub(text.x));
         let width = view::composer_width(self);

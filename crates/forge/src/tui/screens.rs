@@ -62,16 +62,12 @@ impl Screen {
         !matches!(self, Self::Chat | Self::Settings)
     }
 
-    /// The focus this screen can have that is nearest to `wanted`: only the
-    /// chat has a composer to type in, only the board, files, runs and
-    /// settings a list of their own, and Waiting and Memory are only lists.
+    /// The focus this screen can have that is nearest to `wanted`: the
+    /// chat has no list of its own, and Waiting and Memory are only lists.
     pub fn focus(self, wanted: Focus) -> Focus {
         match (self, wanted) {
             (Self::Chat, Focus::Within) => Focus::Navigating,
-            (Self::Waiting | Self::Memory, _)
-            | (Self::Board | Self::Files | Self::Runs | Self::Settings, Focus::Typing) => {
-                Focus::Within
-            }
+            (Self::Waiting | Self::Memory, _) => Focus::Within,
             (_, wanted) => wanted,
         }
     }
@@ -108,7 +104,8 @@ impl RunsTab {
 /// What the keys act on (spec §17.3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Focus {
-    /// Writing in the chat's composer: letters are text.
+    /// Writing in the composer, the chat's or under a page: letters are
+    /// text.
     Typing,
     /// Moving around: ←/→ change the screen, ↑/↓ the channel or bot.
     Navigating,

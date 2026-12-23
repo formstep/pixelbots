@@ -100,20 +100,26 @@ pub(super) fn screens() -> Vec<(&'static str, App)> {
     let mut commands = app();
     crate::tui::keys::tests::type_text(&mut commands, "/");
     let on = |screen: Screen| {
-        let mut app = talked();
+        let mut app = prompts::with_lead(talked());
         app.show(screen, Focus::Within);
         app
     };
-    let mut files = on(Screen::Files);
-    files.update(Msg::Files(FilesMsg::Listed(
-        crate::tui::files::tests::knowledge(),
-    )));
-    files.update(Msg::Files(FilesMsg::Shown {
-        id: 1,
-        text: Ok(REPORT.into()),
-    }));
-    let mut on_board = on(Screen::Board);
-    on_board.board.column = 2;
+    let files = || {
+        let mut files = on(Screen::Files);
+        files.update(Msg::Files(FilesMsg::Listed(
+            crate::tui::files::tests::knowledge(),
+        )));
+        files.update(Msg::Files(FilesMsg::Shown {
+            id: 1,
+            text: Ok(REPORT.into()),
+        }));
+        files
+    };
+    let on_board = || {
+        let mut board = on(Screen::Board);
+        board.board.column = 2;
+        board
+    };
     let mut card = on(Screen::Board);
     card.board.column = 2;
     crate::tui::view::board::tests::open_with(&mut card, REPORT);
@@ -138,11 +144,11 @@ pub(super) fn screens() -> Vec<(&'static str, App)> {
         ("ask-command", asking()),
         ("ask-file", file_asking()),
         ("waiting", waiting()),
-        ("board", on_board),
+        ("board", on_board()),
         ("card", card),
-        ("files", files),
+        ("files", files()),
         ("runs", on(Screen::Runs)),
-        ("settings", on_factory()),
+        ("settings", prompts::with_lead(on_factory())),
         ("warning", crate::tui::dialog::tests::removing()),
         ("warning-run", crate::tui::dialog::tests::discarding()),
         ("warning-memory", crate::tui::dialog::tests::forgetting()),
@@ -174,6 +180,7 @@ pub(super) fn screens() -> Vec<(&'static str, App)> {
     ];
     screens.extend(states::states());
     screens.extend(asks::asked());
+    screens.extend(prompts::prompts(on_board, files(), on(Screen::Runs)));
     screens
 }
 
