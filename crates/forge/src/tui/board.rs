@@ -284,7 +284,7 @@ impl Board {
         match msg {
             BoardMsg::Loaded(info) if self.wants(&info) => self.loaded(info),
             BoardMsg::Loaded(_) => {}
-            BoardMsg::Boards(boards) => self.listed(boards),
+            BoardMsg::Boards(boards) => self.boards = boards,
             BoardMsg::Opened(detail) => self.opened(*detail),
             BoardMsg::Changed(reply) => self.changed(reply),
             BoardMsg::Commented(reply) => self.commented(reply),

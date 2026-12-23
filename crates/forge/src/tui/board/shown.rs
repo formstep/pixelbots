@@ -3,13 +3,13 @@
 //! which stays until you step on or make another project the default.
 
 use super::{Board, BoardCall};
-use forge_proto::{BoardInfo, BoardSummary};
+use forge_proto::BoardInfo;
 
 impl Board {
     /// The boards to step through, in forged's order: the linked projects'.
     pub fn others(&self) -> impl Iterator<Item = (&str, u64)> {
         let shown = self.project();
-        self.boards()
+        self.linked()
             .filter(move |(project, _)| Some(*project) != shown)
     }
 
@@ -18,7 +18,8 @@ impl Board {
         self.others().next().is_some()
     }
 
-    fn boards(&self) -> impl Iterator<Item = (&str, u64)> {
+    /// Each linked project's board, and how many cards it has.
+    fn linked(&self) -> impl Iterator<Item = (&str, u64)> {
         self.boards.iter().filter(|b| b.linked).filter_map(|b| {
             let c = b.cards;
             let cards = c.backlog + c.ready + c.in_progress + c.review + c.done;
@@ -35,25 +36,20 @@ impl Board {
 
     /// Where the shown board is among them, from one, and how many there are.
     pub fn place(&self) -> Option<(usize, usize)> {
-        let at = self.boards().position(|(p, _)| Some(p) == self.project())?;
-        Some((at + 1, self.boards().count()))
+        let at = self.linked().position(|(p, _)| Some(p) == self.project())?;
+        Some((at + 1, self.linked().count()))
     }
 
     /// Show the next board (`1`) or the one before (`-1`), around the ends.
     /// A change on its way keeps the board it was made on.
     pub fn step_board(&mut self, by: isize) -> Vec<BoardCall> {
-        let boards: Vec<String> = self.boards().map(|(p, _)| p.to_string()).collect();
+        let boards: Vec<String> = self.linked().map(|(p, _)| p.to_string()).collect();
         if self.awaiting.is_some() || !self.has_others() {
             return Vec::new();
         }
         let at = self.place().map_or(0, |(at, _)| at - 1);
-        let last = boards.len() - 1;
-        let to = match by {
-            1 if at == last => 0,
-            -1 if at == 0 => last,
-            _ => at.saturating_add_signed(by).min(last),
-        };
-        self.picked = Some(boards[to].clone());
+        let to = (at.cast_signed() + by).rem_euclid(boards.len().cast_signed());
+        self.picked = Some(boards[to.cast_unsigned()].clone());
         self.leave_cards();
         self.reload()
     }
@@ -69,10 +65,6 @@ impl Board {
     /// before it came.
     pub(super) fn wants(&self, info: &BoardInfo) -> bool {
         self.picked.is_none() || self.picked == info.project
-    }
-
-    pub(super) fn listed(&mut self, boards: Vec<BoardSummary>) {
-        self.boards = boards;
     }
 
     /// Nothing of the board before stays on screen or under the keys.
@@ -91,7 +83,7 @@ pub(crate) mod tests {
     use super::*;
     use crate::tui::board::tests::board;
     use crate::tui::board::{Awaiting, BoardMsg};
-    use forge_proto::{ColumnCounts, EventRecord};
+    use forge_proto::{BoardSummary, ColumnCounts, EventRecord};
 
     fn summary(project: Option<&str>, linked: bool, backlog: u64, done: u64) -> BoardSummary {
         BoardSummary {
