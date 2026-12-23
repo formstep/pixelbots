@@ -298,7 +298,7 @@ async fn in_config(cwd: &Path, env: &[(String, String)]) -> Result<Config, Strin
             config.included.push(included(cwd, origin, value));
         } else if key.starts_with("submodule.") && key.ends_with(".gitdir") {
             config.git_dirs.push(value.into());
-        } else if let Some(remote) = remote_of(key).filter(|_| key.ends_with(".url")) {
+        } else if let Some((remote, "url")) = remote_setting(key) {
             config.remotes.push(remote.to_string());
         } else {
             config.set.push((key.to_string(), value.to_string()));
@@ -307,18 +307,22 @@ async fn in_config(cwd: &Path, env: &[(String, String)]) -> Result<Config, Strin
     Ok(config)
 }
 
-/// The remote whose setting `key` is.
-fn remote_of(key: &str) -> Option<&str> {
-    let (remote, _) = key.strip_prefix("remote.")?.rsplit_once('.')?;
-    Some(remote)
+/// The remote and which of its settings `key` is, if it's a remote's.
+fn remote_setting(key: &str) -> Option<(&str, &str)> {
+    key.strip_prefix("remote.")?.rsplit_once('.')
+}
+
+/// The remotes `set` has a setting of.
+fn remotes(set: &[(String, String)]) -> impl Iterator<Item = &str> {
+    set.iter()
+        .filter_map(|(key, _)| Some(remote_setting(key)?.0))
 }
 
 /// The remotes `others` set something for that `own` says nothing of.
 fn remotes_elsewhere(own: &Config, others: &[(String, String)]) -> Vec<String> {
-    let mut known: HashSet<&str> = own.set.iter().filter_map(|(k, _)| remote_of(k)).collect();
-    known.extend(own.remotes.iter().map(String::as_str));
-    let named = others.iter().filter_map(|(key, _)| remote_of(key));
-    let unknown = named.filter(|remote| known.insert(remote));
+    let addressed = own.remotes.iter().map(String::as_str);
+    let mut known: HashSet<&str> = remotes(&own.set).chain(addressed).collect();
+    let unknown = remotes(others).filter(|remote| known.insert(remote));
     unknown.map(str::to_string).collect()
 }
 
