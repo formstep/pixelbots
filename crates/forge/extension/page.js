@@ -59,15 +59,25 @@ export async function readPage(most) {
     return out.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, most)
   }
 
+  // A page that goes on to another one is read as it leaves.
+  let leaves = false
+  const leaving = new Promise((go) => {
+    navigation.addEventListener('navigate', ({ destination, downloadRequest }) => {
+      if (destination.sameDocument || downloadRequest !== null) return
+      leaves = true
+      go()
+    })
+  })
+
   // Some pages write their words once they've loaded: they're read when they
   // have stayed the same for two seconds, or after ten.
   let text = words()
-  for (let same = 0, waited = 0; same < 2 && waited < 10; waited += 1) {
-    await new Promise((go) => setTimeout(go, 1000))
+  for (let same = 0, waited = 0; !leaves && same < 2 && waited < 10; waited += 1) {
+    await Promise.race([leaving, new Promise((go) => setTimeout(go, 1000))])
     const now = words()
     same = now === text ? same + 1 : 0
     text = now
   }
-  const [navigation] = performance.getEntriesByType('navigation')
-  return { url: location.href, title: document.title, status: navigation?.responseStatus || null, text }
+  const [opened] = performance.getEntriesByType('navigation')
+  return { url: location.href, title: document.title.slice(0, 300), status: opened?.responseStatus || null, text }
 }

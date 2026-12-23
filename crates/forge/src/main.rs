@@ -13,7 +13,6 @@ mod render;
 mod replies;
 
 use clap::{Parser, Subcommand};
-use cmd::reader::ReaderCommand;
 
 #[derive(Parser)]
 #[command(
@@ -162,9 +161,7 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
     match cli.command {
         None => tui::run(factory).await,
         Some(Command::Daemon(c)) => cmd::admin::daemon(c).await,
-        Some(Command::Reader(ReaderCommand::Install { chrome_data })) => {
-            cmd::reader::install(chrome_data)
-        }
+        Some(Command::Reader(c)) => cmd::reader::reader(c).await,
         Some(command) => {
             let client = launch::connect().await?;
             match command {
@@ -186,10 +183,6 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
                 Command::Project(c) => cmd::projects::project(&client, factory, c).await,
                 Command::Secret(c) => cmd::admin::secret(&client, factory, c).await,
                 Command::Mcp(c) => cmd::mcp::mcp(&client, factory, c).await,
-                Command::Reader(ReaderCommand::Status) => cmd::reader::status(&client).await,
-                Command::Reader(ReaderCommand::Read { addresses, json }) => {
-                    cmd::reader::read(&client, addresses, json).await
-                }
                 Command::Github(c) => cmd::github::github(&client, factory, c).await,
                 Command::Automation(c) => cmd::automations::automation(&client, factory, c).await,
                 Command::Workflow(c) => cmd::workflows::workflow(&client, factory, c).await,
@@ -197,9 +190,7 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
                 Command::Setup { bot, when } => {
                     cmd::setups::setup(&client, factory, bot, when).await
                 }
-                Command::Daemon(_) | Command::Reader(ReaderCommand::Install { .. }) => {
-                    unreachable!("handled above")
-                }
+                Command::Daemon(_) | Command::Reader(_) => unreachable!("handled above"),
             }
         }
     }

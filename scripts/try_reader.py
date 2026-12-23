@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Try Forge Reader, the Chrome extension, in a throwaway Chrome and a throwaway Forge.
 
-    cargo build --bins && python3 scripts/try_reader.py [--shots <folder>] [--idle <seconds>]
+    cargo build --bins && python3 scripts/try_reader.py [--shots <folder>] [--hang] [--idle <seconds>]
     python3 scripts/try_reader.py --page <saved.html>    # what a bot gets of a page you saved
 
 Starts a forged with a temporary home, lets `forge reader install` set the extension up for a
@@ -11,8 +11,8 @@ tab, no file. Nothing goes to the network: every name leads to this Mac.
 
 Chrome shows a question before an extension may read a site, which nobody can answer here. So the
 copy that's loaded has its one site in its manifest; the rest is what you'd install. --shots
-writes pictures of the settings page. --idle waits before the last read, as Chrome stops an
-extension that does nothing.
+writes pictures of the settings page. --hang also reads a page that never lets go, which takes a
+minute. --idle waits before the last read, as Chrome stops an extension that does nothing.
 """
 
 import argparse
@@ -69,8 +69,15 @@ class Pages(http.server.BaseHTTPRequestHandler):
             status, headers = 302, {"Location": f"https://{OTHER}/secret"}
         elif self.path == "/file":
             headers = {"Content-Type": "application/zip", "Content-Disposition": "attachment; filename=a.zip"}
+        elif self.path == "/starts-file":
+            body = "<title>Starts one</title>its words<script>location = '/file'</script>"
+        elif self.path == "/leaves":
+            body = f"<title>Leaves</title>its words<script>setTimeout(() => location = 'https://{OTHER}/left', 500)</script>"
+        elif self.path == "/hangs":
+            body = "<title>Hangs</title>its words<script>onload = () => setTimeout(() => { for (;;); }, 100)</script>"
         elif self.path == "/much":
-            status, body = 429, "<title>Slow down</title>Too many requests"
+            # Without words, Chrome shows a page of its own.
+            status, body = 429, ""
         elif self.path == "/saved":
             body = self.saved.read_text()
         elif host.endswith(OTHER):
@@ -150,6 +157,7 @@ class Chrome:
 def main():
     options = argparse.ArgumentParser()
     options.add_argument("--shots", type=pathlib.Path)
+    options.add_argument("--hang", action="store_true")
     options.add_argument("--idle", type=int, default=0)
     options.add_argument("--page", type=pathlib.Path)
     options = options.parse_args()
@@ -209,18 +217,29 @@ def main():
             assert words not in text, f"{words!r} is in:\n{text}"
         print("✓ a page gives its words, links and times, not what's hidden or typed")
 
-        [out, other, plain] = read("/out", f"https://{OTHER}/", f"http://{SITE}/")
-        assert "wasn't read" not in out["error"] and "Cannot access" in out["error"], out
+        [out, leaves, other, plain] = read("/out", "/leaves", f"https://{OTHER}/", f"http://{SITE}/")
+        assert f"sent Chrome on to `{OTHER}`" in out["error"], out
+        assert leaves["text"] == "its words", leaves
         assert "isn't a site Forge Reader may read" in other["error"], other
         assert "https" in plain["error"], plain
-        assert ("GET", OTHER, "/") not in Pages.asked, "the other site was opened"
-        print("✓ another site isn't read, whether named or sent to")
+        assert OTHER not in {host for _, host, _ in Pages.asked}, "the other site was opened"
+        print("✓ another site isn't opened, whether named or sent to")
 
-        [file] = read("/file")
-        assert "error" in file and not any((work / "downloads").iterdir()), file
-        print("✓ a file isn't kept")
+        [file, starts] = read("/file", "/starts-file")
+        assert "It’s a file" in file["error"] and starts["text"] == "its words", (file, starts)
+        assert Pages.asked.count(("GET", SITE, "/file")) == 2, Pages.asked
+        assert not any((work / "downloads").iterdir()), list((work / "downloads").iterdir())
+        print("✓ a file isn't kept, whether named or started by a page")
 
-        assert chrome.tabs() == ["about:blank"], chrome.tabs()
+        if options.hang:
+            [hangs, after_it] = read("/hangs", "/article")
+            assert "It took over 50 seconds" in hangs["error"] and after_it["status"] == 200, (hangs, after_it)
+            print("✓ a page that never lets go is given up, and the next one is read")
+
+        end = time.time() + 10
+        while chrome.tabs() != ["about:blank"]:
+            assert time.time() < end, chrome.tabs()
+            time.sleep(0.5)
         assert {method for method, *_ in Pages.asked} == {"GET"}, Pages.asked
         print("✓ its tabs are closed, and nothing was sent")
 
