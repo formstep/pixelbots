@@ -317,6 +317,34 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 
 ## Follow-ups found along the way
 
+- **The read-only board's code, from its review** (2026-12-23, `feat/bots-change-you-ask`; a
+  strict maintainability read by a second agent, which found nothing wrong in what it does). Four
+  findings are fixed on the branch: a move's ask lists what it starts without a third state, only
+  `card.show` says who described a card, the store refuses a starting move to a column where
+  nothing starts, and `at_work` is gone. Left, none changing behaviour:
+  - `tools/board.rs` has two models side by side: `Write` and `checked` for create, ready and
+    comment, `Would` and `changes::apply` for move and edit, with arms that can't happen.
+  - "What you were shown has changed" is checked in three places (`changes.rs`, `tools/board.rs`,
+    `runs/agent/gate.rs`) with three wordings; send the ready-card case through `drifted`.
+  - `Against.starter` is optional because `needs_starter` guesses whether it's needed, and nothing
+    checks the two agree.
+  - Which fields define a card's work is listed in both `forge-core` (`approval/cards.rs`) and
+    `forge-store` (`cards.rs`).
+  - The chat draws `↓ newer messages` on the prompt's rule and the prompt asks the chat how wide
+    that is: one of them should own the row.
+  - `keys.rs` has five checks before its mode match, and `tab`'s place is spelled out where
+    `⇧tab`'s is a `KeyMode` method; hints are found by their text.
+  - Whose request a run is (`your_request`, `Requester`, `Cause`) sits among tool specs and card
+    rules: a `request` module in each crate.
+  - `view/ask/permission.rs` matches on the ask's target in five places.
+  - Tests copy setup: `card` and `chain` in three scenario files, a run your message started in
+    two unit-test modules.
+  - Near the 1000-line limit: `view/ask/tests/fit.rs` (997), `keys/mode.rs` (971, of which about
+    125 aren't tests).
+  - An approval stored by a build of this branch from before 1ef1bafe, for a move that starts
+    nothing, no longer reads, and one such row fails the whole list. Only throwaway test
+    factories ran those builds.
+
 - **Forge changing hands** (found 2026-12-22, making it ready for daily use):
   - `/update` in the TUI: its words are on `feat/update-form`, a work in progress; the CLI's
     `forge template update` does it today.
