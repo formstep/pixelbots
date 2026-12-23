@@ -16,6 +16,7 @@ mod page;
 mod proxy;
 
 pub use chrome::find as find_chrome;
+pub(crate) use page::shown;
 pub use proxy::Resolve;
 
 use crate::platform::process::signal_group;

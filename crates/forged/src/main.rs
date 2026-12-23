@@ -32,6 +32,10 @@ enum Command {
     /// Claude Code starts it; it isn't for running by hand.
     #[command(hide = true)]
     Mcp,
+    /// Joins Forge's extension in Chrome to forged. Chrome starts it; it
+    /// isn't for running by hand.
+    #[command(hide = true)]
+    Reader,
 }
 
 fn main() -> anyhow::Result<()> {
@@ -41,6 +45,11 @@ fn main() -> anyhow::Result<()> {
             .enable_all()
             .build()?
             .block_on(forged::bridge::serve());
+    }
+    if let Some(Command::Reader) = args.command {
+        let data_dir = args.data_dir.unwrap_or_else(forge_proto::paths::data_dir);
+        let socket = data_dir.join(forge_proto::paths::SOCKET_FILE);
+        return forged::reader::host::serve(&socket, std::io::stdin(), std::io::stdout());
     }
     // Before anything is opened, or a program started.
     forged::close_inherited()?;

@@ -1,5 +1,5 @@
-//! `forge browser` (spec §11, ADR 7): the commands a bot browses with,
-//! read from the words of its command line, and which pages are the
+//! `forge browser` (spec §11, ADRs 7 and 37): the commands a bot browses
+//! with, read from the words of its command line, and which pages are the
 //! project's own.
 //!
 //! A bot's line that runs `forge browser …` runs nothing else: forged runs
@@ -26,7 +26,69 @@ pub const MAX_TEXT: usize = 64 * 1024;
 /// The smallest and largest a viewport's side may be, in pixels.
 pub const VIEWPORT: std::ops::RangeInclusive<u32> = 100..=4096;
 
-/// One `forge browser` command.
+/// The most pages one `read` names.
+pub const MAX_READ: usize = 10;
+
+/// What a `forge browser` line asks for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BrowserLine {
+    /// Something in the run's own browser.
+    Own(BrowserCommand),
+    /// Pages of sites you let the reader open, read in a Chrome of yours
+    /// (ADR 37).
+    Read(Vec<PageUrl>),
+}
+
+impl BrowserLine {
+    /// What `words`, the ones after `forge browser`, ask for.
+    pub fn parse(words: &[String]) -> Result<Self, BrowserError> {
+        match words {
+            [read, urls @ ..] if read == "read" => pages_to_read(urls).map(Self::Read),
+            _ => BrowserCommand::parse(words).map(Self::Own),
+        }
+    }
+
+    /// Whether it opens a page outside this Mac. The reader's Chrome has
+    /// your sign-ins, so whatever it opens counts as outside.
+    pub fn opens_outside(&self) -> bool {
+        match self {
+            Self::Own(BrowserCommand::Goto(url)) => !url.is_local(),
+            Self::Own(_) => false,
+            Self::Read(_) => true,
+        }
+    }
+
+    /// The workspace file it writes, if it writes one.
+    pub fn writes(&self) -> Option<&str> {
+        match self {
+            Self::Own(command) => command.writes(),
+            Self::Read(_) => None,
+        }
+    }
+}
+
+/// The addresses a `read` names. The reader opens `https` ones only.
+fn pages_to_read(words: &[String]) -> Result<Vec<PageUrl>, BrowserError> {
+    if words.is_empty() || words.len() > MAX_READ {
+        return Err(BrowserError::Usage {
+            command: "read",
+            wants: "one to 10 addresses",
+        });
+    }
+    words
+        .iter()
+        .map(|word| {
+            let url = PageUrl::parse(word)?;
+            if url.is_https() {
+                Ok(url)
+            } else {
+                Err(BrowserError::NotHttps(word.clone()))
+            }
+        })
+        .collect()
+}
+
+/// One command for the run's own browser.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BrowserCommand {
     /// Open a page.
@@ -57,12 +119,12 @@ pub enum BrowserCommand {
 pub enum BrowserError {
     #[error(
         "`forge browser` needs a command: goto, snapshot, click, fill, press, viewport, \
-         screenshot, console or eval"
+         screenshot, console, eval or read"
     )]
     Missing,
     #[error(
         "`forge browser {0}` isn't a command; they are goto, snapshot, click, fill, press, \
-         viewport, screenshot, console and eval"
+         viewport, screenshot, console, eval and read"
     )]
     Unknown(String),
     #[error("`forge browser {command}` takes {wants}")]
@@ -81,6 +143,8 @@ pub enum BrowserError {
     BadViewport(String),
     #[error("a screenshot is a PNG: give a path that ends in `.png`")]
     NotPng,
+    #[error("`{0}` isn't an `https` address, and `read` opens no other")]
+    NotHttps(String),
     #[error("the text is over {MAX_TEXT} bytes")]
     TooLong,
     #[error("{0}")]
@@ -154,14 +218,6 @@ impl BrowserCommand {
             "eval" => Self::Eval(bounded(rest.join(" "))?),
             other => return Err(BrowserError::Unknown(other.into())),
         })
-    }
-
-    /// The page it opens, if it opens one.
-    pub fn opens(&self) -> Option<&PageUrl> {
-        match self {
-            Self::Goto(url) => Some(url),
-            _ => None,
-        }
     }
 
     /// The workspace file it writes, if it writes one.
@@ -332,6 +388,19 @@ impl PageUrl {
         &self.host
     }
 
+    /// Whether it's on `site`, a host's name, or on a host under it.
+    pub fn is_on(&self, site: &str) -> bool {
+        self.host
+            .strip_suffix(site)
+            .is_some_and(|under| under.is_empty() || under.ends_with('.'))
+    }
+
+    pub fn is_https(&self) -> bool {
+        self.text
+            .get(..8)
+            .is_some_and(|scheme| scheme.eq_ignore_ascii_case("https://"))
+    }
+
     /// Whether it's plainly the project's own page: its host is
     /// `localhost` or a loopback address, written the usual way. Anything
     /// else counts as outside, even what Chrome would read as loopback.
@@ -401,7 +470,7 @@ mod tests {
         assert_eq!(parse("press Enter").unwrap(), parse("press Enter").unwrap());
         parse("press a").unwrap();
         let goto = parse("goto http://localhost:3000/a").unwrap();
-        assert_eq!(goto.opens().map(PageUrl::host), Some("localhost"));
+        assert!(matches!(goto, BrowserCommand::Goto(url) if url.host() == "localhost"));
         assert_eq!(parse("screenshot a.png").unwrap().writes(), Some("a.png"));
     }
 
@@ -438,6 +507,48 @@ mod tests {
         }
         let long = format!("fill @e1 {}", "x".repeat(MAX_TEXT + 1));
         assert_eq!(parse(&long), Err(BrowserError::TooLong));
+    }
+
+    #[test]
+    fn read_names_one_to_ten_https_addresses() {
+        let read = |line: &str| BrowserLine::parse(&words(line));
+        let page = |url: &str| PageUrl::parse(url).unwrap();
+        assert_eq!(
+            read("read https://example.com/a HTTPS://example.com/b"),
+            Ok(BrowserLine::Read(vec![
+                page("https://example.com/a"),
+                page("HTTPS://example.com/b")
+            ]))
+        );
+        let many = |n| format!("read{}", " https://example.com/".repeat(n));
+        assert!(matches!(read(&many(MAX_READ)), Ok(BrowserLine::Read(urls)) if urls.len() == 10));
+        for refused in ["read", &many(MAX_READ + 1)] {
+            assert_eq!(
+                read(refused).unwrap_err().to_string(),
+                "`forge browser read` takes one to 10 addresses"
+            );
+        }
+        assert_eq!(
+            read("read https://example.com/ http://example.com/"),
+            Err(BrowserError::NotHttps("http://example.com/".into()))
+        );
+        read("read https://me@example.com/").expect_err("a name before the host");
+        read("read file:///etc/passwd").expect_err("no web address");
+    }
+
+    #[test]
+    fn a_page_is_on_a_site_by_its_whole_name() {
+        let on = |url: &str| PageUrl::parse(url).unwrap().is_on("example.com");
+        assert!(on("https://example.com/") && on("https://Old.Example.com:443/a"));
+        for other in [
+            "https://notexample.com/",
+            "https://example.com.evil.test/",
+            "https://evil.test/example.com",
+            "https://example.org/",
+            "https://com/",
+        ] {
+            assert!(!on(other), "{other}");
+        }
     }
 
     #[test]

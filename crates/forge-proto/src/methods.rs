@@ -40,6 +40,13 @@ pub mod method {
     /// Forget where a project is on this Mac; its cards and runs stay.
     pub const PROJECT_UNLINK: &str = "project.unlink";
 
+    /// The Chrome extension's one request (ADR 37): what the last page
+    /// said, and which is next.
+    pub const READER_NEXT: &str = "reader.next";
+    /// Read one page in the Chrome the extension is in.
+    pub const READER_READ: &str = "reader.read";
+    pub const READER_STATUS: &str = "reader.status";
+
     pub const RUN_LIST: &str = "run.list";
     pub const RUN_GET: &str = "run.get";
     pub const RUN_CANCEL: &str = "run.cancel";

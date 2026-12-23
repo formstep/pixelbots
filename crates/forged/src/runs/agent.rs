@@ -13,6 +13,7 @@ mod board;
 mod gate;
 mod mcp;
 mod questions;
+mod reading;
 pub(super) use questions::last_reply;
 
 use super::{RunControl, StopKind, journal};
@@ -28,7 +29,7 @@ use crate::rpc;
 use crate::tools::command::{Prepared, given};
 use crate::tools::{self, Access, Call, FileMemory, Outcome, OwnCall, SkillCall, Tool, Write};
 use crate::workspace::Workspace;
-use forge_core::browser::BrowserCommand;
+use forge_core::browser::{BrowserCommand, BrowserLine};
 use forge_core::budget::RunBudget;
 use forge_core::config::Bot;
 use forge_core::permissions::Action;
@@ -328,7 +329,10 @@ impl Agent {
             (Ready::Mcp(call), _) => return self.call_mcp(call).await,
             (Ready::Knowledge(proposed), _) => return self.propose(proposed).await,
             (_, None) => return Outcome::refused(NO_PROJECT),
-            (Ready::Browser(call), Some(ws)) => self.browse(&call.command, ws).await,
+            (Ready::Browser(call), Some(ws)) => match &call.asked {
+                BrowserLine::Own(command) => self.browse(command, ws).await,
+                BrowserLine::Read(urls) => self.read_pages(urls).await,
+            },
             (Ready::Command(prepared), Some(ws)) => {
                 let bot = match self.bot() {
                     Ok(bot) => bot,

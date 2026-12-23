@@ -96,6 +96,8 @@ mod projects;
 mod proposals;
 #[path = "scenarios/questions.rs"]
 mod questions;
+#[path = "scenarios/reader.rs"]
+mod reader;
 #[path = "scenarios/ready.rs"]
 mod ready;
 #[path = "scenarios/ready_cards.rs"]

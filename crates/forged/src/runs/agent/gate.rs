@@ -636,7 +636,7 @@ fn decide_command(cmd: &CommandIn<'_>, rules: &RuleSet, tainted: bool) -> Result
         rule: deciding.and_then(|s| s.rule.clone()),
         source: deciding.and_then(|s| s.source),
         ready: match browser {
-            Some(command) => Ready::Browser(BrowserCall { command, prepared }),
+            Some(asked) => Ready::Browser(BrowserCall { asked, prepared }),
             None => Ready::Command(prepared),
         },
     })

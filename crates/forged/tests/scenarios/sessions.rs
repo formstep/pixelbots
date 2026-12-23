@@ -200,8 +200,8 @@ fn not_tools(ask: u64) -> Vec<(&'static str, Value)> {
 }
 
 /// More a bot's session is refused: what starts bots without you,
-/// templates, whose preview fetches from a URL it names, and the starter,
-/// which reads a folder it names and adds bots.
+/// templates, whose preview fetches from a URL it names, the starter,
+/// which reads a folder it names and adds bots, and your Chrome.
 fn starting_and_installing() -> Vec<(&'static str, Value)> {
     vec![
         // What starts bots without you.
@@ -231,6 +231,16 @@ fn starting_and_installing() -> Vec<(&'static str, Value)> {
         (method::SETUP_LIST, Value::Null),
         (method::SETUP_START, json!({ "bot": "developer" })),
         (method::SETUP_LATER, json!({ "bot": "developer" })),
+        // Its pages are read under its rules, not as you.
+        (
+            method::READER_READ,
+            json!({ "url": "https://example.com/" }),
+        ),
+        (
+            method::READER_NEXT,
+            json!({ "profile": "mine", "sites": ["example.com"] }),
+        ),
+        (method::READER_STATUS, Value::Null),
     ]
 }
 

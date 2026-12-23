@@ -24,6 +24,7 @@ mod moving;
 mod notifier;
 mod permits;
 mod platform;
+pub mod reader;
 mod redaction;
 mod requests;
 mod rpc;

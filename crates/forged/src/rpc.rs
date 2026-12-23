@@ -19,6 +19,7 @@ mod mcp;
 mod me;
 mod memory;
 mod projects;
+mod reader;
 mod runs;
 mod secrets;
 mod setup;
@@ -120,6 +121,10 @@ pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value) -> Rep
         method::FACTORY_REGISTER => ok(factory::register(daemon, params(p)?).await?),
         method::FACTORY_INIT => ok(factory::init(daemon, params(p)?).await?),
         method::FACTORY_RELOAD => ok(factory::reload(daemon, params(p)?).await?),
+
+        method::READER_NEXT => ok(reader::next(daemon, params(p)?).await?),
+        method::READER_READ => ok(reader::read(daemon, params(p)?).await?),
+        method::READER_STATUS => ok(reader::status(daemon)),
 
         method::CHANNEL_LIST => ok(chat::channels(daemon, &params(p)?)?),
         method::CHANNEL_HISTORY => ok(chat::history(daemon, params(p)?).await?),

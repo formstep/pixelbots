@@ -16,6 +16,7 @@ mod methods;
 mod notices;
 pub mod paths;
 mod program;
+mod reader;
 mod secrets;
 mod setups;
 mod status;
@@ -65,6 +66,10 @@ pub use methods::{ChannelChange, ChannelCreateParams, ChannelUpdateParams, MeInf
 pub use methods::{method, notify};
 pub use notices::ApprovalNotice;
 pub use program::ProgramFile;
+pub use reader::{
+    ReaderAsked, ReaderDone, ReaderNext, ReaderNextParams, ReaderOutcome, ReaderPage,
+    ReaderReadParams, ReaderStatus,
+};
 pub use secrets::{SecretInfo, SecretNameParams, SecretSetParams, SecretUse};
 pub use setups::{
     SetupInfo, SetupLaterParams, SetupList, SetupListParams, SetupStartParams, SetupStarted,

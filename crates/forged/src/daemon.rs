@@ -115,6 +115,8 @@ pub struct Daemon {
     pub sessions: Arc<crate::sessions::Sessions>,
     /// Runs' browsers (`forge browser`).
     pub browsers: crate::browser::Browsers,
+    /// Your Chrome with Forge's extension in it (`forge browser read`).
+    pub reader: crate::reader::Reader,
     /// The runs with a command under way (ADR 13).
     pub moving: Arc<crate::moving::Moving>,
     /// The factories' MCP servers that are running (spec §11).
@@ -169,6 +171,7 @@ impl Daemon {
             login_env: tokio::sync::Mutex::new(None),
             sessions: Arc::default(),
             browsers: crate::browser::Browsers::default(),
+            reader: crate::reader::Reader::default(),
             moving: Arc::default(),
             mcp: forge_mcp::Supervisor::clearing(clear),
             sign_ins: crate::mcp::SignIns::default(),

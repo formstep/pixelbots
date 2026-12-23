@@ -196,7 +196,7 @@ impl Agent {
         // Your answers to what this session asks go to it, from before it
         // can ask until it's gone.
         self.control.take_answers();
-        let end = self.follow(&mut session, &mut calls, &mut seen).await;
+        let end = Box::pin(self.follow(&mut session, &mut calls, &mut seen)).await;
         if let Some(starting) = &seen.starting {
             self.never_ran(starting);
         }
