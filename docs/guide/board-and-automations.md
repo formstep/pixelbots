@@ -33,7 +33,15 @@ labels, priority and assignee, on the board of the project it works on. Each is 
 own in the bot's `bot.toml`, and asks you where the rule is left out:
 
 ```toml
+# bots/lead/bot.toml
+[bot]
+id = "lead"
+name = "Lead"
+description = "Turns requests into specs and cards"
+
 [permissions]
+files = { read = "always", write = "ask", delete = "never" }
+git = { read = "always", write = "never", push = "never" }
 board = { create_card = "always", comment = "always", move_card = "always", edit_card = "always", ready_card = "ask" }
 ```
 
