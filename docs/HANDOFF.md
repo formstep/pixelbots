@@ -288,7 +288,8 @@ Patterns to keep:
 - Git, what those settings keep a bot from without need: a file an `includeIf` names for other
   folders counts as if its condition held, so a `push` or a `pull.twohead` in it can have a bare
   `git push`, or a pull and a rebase, refused here, and a remote only it sets something for shows in
-  `git remote`; and `url.https:.insteadOf` turns `https` off (`url.https://.insteadOf` doesn't).
+  `git remote`; a script's `git fetch --all` inside a submodule passes by a remote that only the
+  submodule has and sets a `prune` or the like for; and `url.https:.insteadOf` turns `https` off (`url.https://.insteadOf` doesn't).
 - Redaction hides each line of eight characters or more of a quoted `.env` value of several lines, so
   a sentence in one is hidden too, and after a quote that's never closed, whole lines up to the next.
 - What the forced settings cost a command line, in ms: 9 in a plain repository (7 before the
