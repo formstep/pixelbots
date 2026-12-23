@@ -4,6 +4,92 @@
 use super::super::*;
 use super::{Repo, gits, run_git, value};
 
+/// A diff is git's own where no config names a program for it.
+#[tokio::test]
+async fn a_diff_is_shown_where_no_config_names_a_program() {
+    for git in gits() {
+        let repo = Repo::new();
+        std::fs::write(repo.top.join("a.txt"), "two\n").unwrap();
+        let diff = repo.bot(git, &["diff"]).await.expect("a diff");
+        assert!(diff.ends_with("-one\n+two"), "{diff}");
+    }
+}
+
+/// A program a config shows diffs by, all of them or a driver's, isn't
+/// started, whichever config names it: the diff fails and says how to have
+/// git's own.
+#[tokio::test]
+async fn a_program_that_shows_diffs_is_never_started() {
+    for git in gits() {
+        for config in ["repo/.git/config", ".gitconfig"] {
+            for key in ["diff.external", "diff.x.command", "diff..command"] {
+                let repo = Repo::new();
+                let driver = if key == "diff.x.command" { "x" } else { "" };
+                let attributes = format!("* diff={driver}\n");
+                std::fs::write(repo.top.join(".gitattributes"), attributes).unwrap();
+                std::fs::write(repo.top.join("a.txt"), "two\n").unwrap();
+                let config = repo.top.with_file_name(config);
+                let config = ["config", "--file", config.to_str().unwrap()];
+                run_git(&repo.top, &[&config[..], &[key, &repo.program]].concat());
+                repo.starts(git, &["diff"]);
+                let said = repo.bot(git, &["diff"]).await.expect_err("no diff");
+                assert!(said.contains("add --no-ext-diff"), "{key}: {said}");
+                let diff = repo.bot(git, &["diff", "--no-ext-diff"]).await;
+                assert!(diff.expect("git's own").ends_with("-one\n+two"), "{key}");
+            }
+        }
+    }
+}
+
+/// A repository whose files go through the drivers `name`, with a change to
+/// `a.txt`, and branches to merge (`theirs`) and to go to (`other`).
+fn with_drivers(name: &str) -> Repo {
+    let repo = Repo::new();
+    let attributes = format!("* diff={name} filter={name} merge={name}\n");
+    std::fs::write(repo.top.join(".git/info/attributes"), attributes).unwrap();
+    repo.branch("other");
+    run_git(&repo.top, &["checkout", "-q", "-b", "theirs"]);
+    for text in ["theirs\n", "ours\n"] {
+        std::fs::write(repo.top.join("a.txt"), text).unwrap();
+        run_git(&repo.top, &["commit", "-q", "-a", "-m", text]);
+        run_git(&repo.top, &["checkout", "-q", "main"]);
+    }
+    std::fs::write(repo.top.join("b.txt"), "new\n").unwrap();
+    repo
+}
+
+/// A driver's other programs and a hook's aren't started either, nor are
+/// those of one whose name is empty.
+#[tokio::test]
+async fn a_drivers_programs_are_never_started() {
+    let commit: &[&str] = &["commit", "--allow-empty", "-m", "x"];
+    let cases: [(&str, &[&str], bool); 6] = [
+        ("diff.NAME.textconv", &["diff", "theirs"], true),
+        ("filter.NAME.clean", &["add", "b.txt"], true),
+        ("filter.NAME.process", &["add", "b.txt"], true),
+        ("filter.NAME.smudge", &["checkout", "other"], true),
+        ("merge.NAME.driver", &["merge", "theirs"], false),
+        ("hook.NAME.command", commit, true),
+    ];
+    for git in gits() {
+        for (key, command, works) in cases {
+            for name in ["x", ""] {
+                let made = || {
+                    let repo = with_drivers(name);
+                    if key.starts_with("hook.") {
+                        repo.set(&format!("hook.{name}.event"), "pre-commit");
+                    }
+                    repo.set(&key.replace("NAME", name), &repo.program);
+                    repo
+                };
+                made().starts(git, command);
+                let said = made().bot(git, command).await;
+                assert_eq!(said.is_ok(), works, "{git} {key} `{name}`: {said:?}");
+            }
+        }
+    }
+}
+
 /// git starts `core.gitProxy` for a `git://` address, for every host or
 /// for the one it names; for a bot it goes to the server itself.
 #[tokio::test]

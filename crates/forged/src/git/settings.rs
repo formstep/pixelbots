@@ -11,6 +11,7 @@ use super::git_raw;
 use crate::platform::sandbox::walled;
 use forge_core::git::{Unforced, merge_options_fit, only_gits, publishes_snapshots};
 use forge_core::permissions::Hooks;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 mod elsewhere;
@@ -38,7 +39,6 @@ pub(super) const FORCED: &[(&str, &str)] = &[
     ("credential.helper", ""),
     ("core.askPass", ""),
     ("core.sshCommand", "ssh"),
-    ("diff.external", ""),
     ("protocol.ext.allow", "never"),
     ("core.pager", "cat"),
     ("commit.gpgSign", "false"),
@@ -67,36 +67,39 @@ pub(super) const FORCED: &[(&str, &str)] = &[
 const REFUSED: &str = "refused-by-forge";
 
 /// The config keys Forge makes harmless when a config sets them
-/// ([`disarm`]). git lists a key with its first and last parts in lowercase.
+/// ([`disarm`]). git lists a key with its first and last parts in lowercase;
+/// the name between them may be empty (`[filter ""]`).
 const DISARMED: &[&str] = &[
     // The programs of a diff, filter or merge driver.
-    r"(diff|filter|merge)\..+\.(command|textconv|clean|smudge|process|driver)",
+    r"(diff|filter|merge)\..*\.(command|textconv|clean|smudge|process|driver)",
+    // The program every diff is shown by.
+    r"diff\.external",
     // The programs of the other end of a fetch or push, the one a remote
     // names in place of a transport, and a remote's pruning.
-    r"remote\..+\.(uploadpack|receivepack|prune|prunetags|vcs)",
+    r"remote\..*\.(uploadpack|receivepack|prune|prunetags|vcs)",
     // What a push that names no ref sends, which can be every one.
-    r"remote\..+\.(mirror|push)",
+    r"remote\..*\.(mirror|push)",
     // How soon reflog entries expire, for all refs or those a pattern matches.
-    r"gc\.(.+\.)?(reflogexpire|reflogexpireunreachable)",
+    r"gc\.(.*\.)?(reflogexpire|reflogexpireunreachable)",
     // Programs that tell which objects `gc` keeps: git starts every one.
     r"gc\.recentobjectshook",
-    r"hook\..+\.command",
+    r"hook\..*\.command",
     // How a submodule is updated, which may be a command.
-    r"submodule\..+\.update",
+    r"submodule\..*\.update",
     // The merge strategies: for one that isn't its own git starts a program.
     r"pull\.(twohead|octopus)",
-    r"branch\..+\.mergeoptions",
+    r"branch\..*\.mergeoptions",
     // The programs a hunk is shown through, an archive is compressed with, a
     // trailer's value or a key to sign with comes from, and one that lists
     // the refs of a repository objects are borrowed from.
     r"interactive\.difffilter",
-    r"tar\..+\.command",
-    r"trailer\..+\.(command|cmd)",
+    r"tar\..*\.command",
+    r"trailer\..*\.(command|cmd)",
     r"gpg\.ssh\.defaultkeycommand",
     r"core\.alternaterefscommand",
     // What shows a page of git's manual.
     r"help\.format",
-    r"man\..+\.(cmd|path)",
+    r"man\..*\.(cmd|path)",
     // An alias stands before a command git is to lose, and this is the one
     // of those a bot may run. It may be named in a section of its own.
     r"alias\.(\.?whatchanged|whatchanged\.command)",
@@ -126,7 +129,15 @@ const REWRITE_KEYS: &str = r"^url\..*\.(insteadof|pushinsteadof)$";
 /// The config keys that lead to configs [`elsewhere`]: a file git reads
 /// where a condition holds, and where a submodule's repository is (with
 /// `extensions.submodulePathConfig`).
-const ELSEWHERE_KEYS: &str = r"^(includeif\..+\.path|submodule\..+\.gitdir)$";
+const ELSEWHERE_KEYS: &str = r"^(includeif\..*\.path|submodule\..*\.gitdir)$";
+
+/// The config keys that give a remote its address.
+const REMOTE_KEYS: &str = r"^remote\..*\.url$";
+
+/// What is forced for a program that shows a diff. git has no value for
+/// "none", and an empty one fails every diff without saying why.
+const NO_DIFF_PROGRAM: &str =
+    "echo 'Forge starts no diff program a git config names: add --no-ext-diff' >&2; exit 1 #";
 
 /// The environment for a bot's command: `env` without any `GIT_` variable
 /// it had, plus the forced settings (spec §8.6).
@@ -142,6 +153,8 @@ pub struct Configs {
     env: Vec<(String, String)>,
     /// What the config in the folder sets, then those elsewhere.
     set: Vec<(String, String)>,
+    /// The remotes that only configs elsewhere have.
+    remotes_elsewhere: Vec<String>,
     /// `GIT_ALLOW_PROTOCOL`.
     transports: String,
 }
@@ -187,11 +200,14 @@ impl Configs {
                 String::new()
             }
         };
-        let mut set = own.unwrap_or_default().set;
+        let own = own.unwrap_or_default();
+        let remotes_elsewhere = remotes_elsewhere(&own, &others);
+        let mut set = own.set;
         set.extend(others);
         Self {
             env,
             set,
+            remotes_elsewhere,
             transports,
         }
     }
@@ -219,6 +235,11 @@ impl Configs {
                     config.push(forced);
                 }
             }
+        }
+        // A setting forced for a remote makes it one here, with its name for
+        // an address: `fetch --all` would fail on it.
+        for remote in &self.remotes_elsewhere {
+            config.push((format!("remote.{remote}.skipFetchAll"), "true".into()));
         }
         let mut out = self.env.clone();
         out.push(("GIT_CONFIG_COUNT".into(), config.len().to_string()));
@@ -256,12 +277,15 @@ struct Config {
     included: Vec<String>,
     /// Where it says a submodule's repository is.
     git_dirs: Vec<PathBuf>,
+    /// The remotes it gives an address.
+    remotes: Vec<String>,
 }
 
 /// What the config git would read in `cwd` says, or why it can't be read.
 async fn in_config(cwd: &Path, env: &[(String, String)]) -> Result<Config, String> {
     let disarmed = DISARMED.join("|");
-    let keys = format!("^({disarmed})$|{TRANSPORT_KEYS}|{REWRITE_KEYS}|{ELSEWHERE_KEYS}");
+    let keys =
+        format!("^({disarmed})$|{TRANSPORT_KEYS}|{REWRITE_KEYS}|{ELSEWHERE_KEYS}|{REMOTE_KEYS}");
     let args = ["config", "--null", "--show-origin", "--get-regexp", &keys];
     let listed = git_raw(cwd, env, &args).await?;
     let listed = String::from_utf8_lossy(&listed);
@@ -274,11 +298,28 @@ async fn in_config(cwd: &Path, env: &[(String, String)]) -> Result<Config, Strin
             config.included.push(included(cwd, origin, value));
         } else if key.starts_with("submodule.") && key.ends_with(".gitdir") {
             config.git_dirs.push(value.into());
+        } else if let Some(remote) = remote_of(key).filter(|_| key.ends_with(".url")) {
+            config.remotes.push(remote.to_string());
         } else {
             config.set.push((key.to_string(), value.to_string()));
         }
     }
     Ok(config)
+}
+
+/// The remote whose setting `key` is.
+fn remote_of(key: &str) -> Option<&str> {
+    let (remote, _) = key.strip_prefix("remote.")?.rsplit_once('.')?;
+    Some(remote)
+}
+
+/// The remotes `others` set something for that `own` says nothing of.
+fn remotes_elsewhere(own: &Config, others: &[(String, String)]) -> Vec<String> {
+    let mut known: HashSet<&str> = own.set.iter().filter_map(|(k, _)| remote_of(k)).collect();
+    known.extend(own.remotes.iter().map(String::as_str));
+    let named = others.iter().filter_map(|(key, _)| remote_of(key));
+    let unknown = named.filter(|remote| known.insert(remote));
+    unknown.map(str::to_string).collect()
 }
 
 /// The file `path` names in the config `origin` that git read in `cwd`:
@@ -332,8 +373,8 @@ fn rewritten_into<'a>(set: &'a [(String, String)], name: &str) -> Option<&'a str
     })
 }
 
-/// What makes one key, set to `value`, harmless: filters and external
-/// diffs do nothing, a textconv shows the file as it is, a merge driver
+/// What makes one key, set to `value`, harmless: filters do nothing, a diff
+/// a program would show fails and says how to have git's own, a textconv shows the file as it is, a merge driver
 /// always conflicts, a remote's other end is git's own and its program one
 /// git refuses, a remote prunes only when told to and is no mirror (`push
 /// --mirror` is refused too), a submodule a command would update is left as
@@ -380,6 +421,7 @@ fn disarm(key: &str, value: &str) -> Vec<(String, String)> {
         // git's own way for its two formats.
         ("tar", _) if matches!(named, "tar.tgz" | "tar.tar.gz") => "git archive gzip",
         ("core", _) => "true",
+        ("diff", _) => NO_DIFF_PROGRAM,
         ("man", "path") if named == "man.woman" => "emacsclient",
         ("man", "path") if named == "man.konqueror" => "kfmclient",
         ("man" | "help", _) => "man",

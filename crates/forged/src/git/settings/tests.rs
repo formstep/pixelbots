@@ -83,14 +83,33 @@ impl Repo {
         run_git(&self.top, &["checkout", "-q", "main"]);
     }
 
+    /// An environment of yours, whose home, with the program in it, is the
+    /// folder the repository is in.
+    fn yours(&self) -> Vec<(String, String)> {
+        let home = self.top.parent().unwrap().display().to_string();
+        let path = format!("{home}:/usr/bin:/bin");
+        [
+            ("PATH", path),
+            ("HOME", home),
+            ("EMAIL", "bot@example.com".into()),
+        ]
+        .map(|(k, v)| (k.to_string(), v))
+        .to_vec()
+    }
+
+    /// That `git` run as you do starts the program: what a bot's is kept
+    /// from.
+    fn starts(&self, git: &str, args: &[&str]) {
+        let said = run_as_a_bot(git, &self.top, &self.yours(), args);
+        let shown = args.join(" ");
+        assert!(self.ran.exists(), "`{git} {shown}` starts it: {said:?}");
+        std::fs::remove_file(&self.ran).unwrap();
+    }
+
     /// What `git` says run as a bot's command does, or how it fails; and
     /// that the program wasn't started.
     async fn bot(&self, git: &str, args: &[&str]) -> Result<String, String> {
-        let bin = Path::new(&self.program).parent().unwrap();
-        let path = format!("{}:/usr/bin:/bin", bin.display());
-        let env = [("PATH", path.as_str()), ("EMAIL", "bot@example.com")];
-        let env = env.map(|(k, v)| (k.to_string(), v.to_string()));
-        let env = safe_env(&self.top, &env, Hooks::Off).await;
+        let env = safe_env(&self.top, &self.yours(), Hooks::Off).await;
         let said = run_as_a_bot(git, &self.top, &env, args);
         let shown = args.join(" ");
         assert!(!self.ran.exists(), "`{git} {shown}` started it: {said:?}");
@@ -294,6 +313,41 @@ async fn an_old_reflog_entry_outlives_gc() {
     assert!(ok.success(), "{old} is gone");
 }
 
+/// A remote that only a config elsewhere sets something for, one for other
+/// folders say, isn't one here, though its pruning is off: `fetch --all`
+/// doesn't fail on it, and goes to the remotes there are.
+#[tokio::test]
+async fn a_remote_only_a_config_elsewhere_has_fails_no_fetch() {
+    for git in gits() {
+        let repo = Repo::new();
+        let there = repo.top.with_file_name("there");
+        let url = there.to_str().unwrap();
+        run_git(&repo.top, &["init", "-q", "--bare", url]);
+        run_git(&repo.top, &["push", "-q", url, "main:theirs"]);
+        repo.set("remote.r.url", url);
+        repo.set("remote.r.fetch", "+refs/heads/*:refs/remotes/r/*");
+        repo.set("includeIf.onbranch:other.path", "elsewhere");
+        let elsewhere = repo.top.join(".git/elsewhere");
+        let elsewhere = elsewhere.to_str().unwrap();
+        for remote in ["r", "my.work"] {
+            let prune = format!("remote.{remote}.prune");
+            run_git(&repo.top, &["config", "--file", elsewhere, &prune, "true"]);
+        }
+        let path = [("PATH".to_string(), "/usr/bin:/bin".to_string())];
+        let mut env = safe_env(&repo.top, &path, Hooks::Off).await;
+        assert_eq!(value(&env, "remote.my.work.prune"), Some("false"));
+        assert_eq!(value(&env, "remote.r.prune"), Some("false"));
+        // The other end is a folder here, which no bot's may be.
+        env.push(("GIT_ALLOW_PROTOCOL".into(), "file".into()));
+        for all in [&["fetch", "--all"][..], &["remote", "update"]] {
+            run_git(&repo.top, &["update-ref", "-d", "refs/remotes/r/theirs"]);
+            run_as_a_bot(git, &repo.top, &env, all).unwrap();
+            let fetched = &["rev-parse", "--verify", "refs/remotes/r/theirs"];
+            run_as_a_bot(git, &repo.top, &path, fetched).unwrap();
+        }
+    }
+}
+
 /// A push that names no ref goes by the config, and a snapshot can hold
 /// files no one committed. A mirror sends every ref and deletes the
 /// remote's others: for a bot none is one. Refspecs can't be taken back,
@@ -352,7 +406,7 @@ fn drivers_are_made_harmless() {
     );
     assert_eq!(
         disarm("diff.x.command", "a program"),
-        [("diff.x.command".to_string(), String::new())]
+        [("diff.x.command".to_string(), NO_DIFF_PROGRAM.to_string())]
     );
     assert_eq!(
         disarm("hook.lint.command", "a program"),

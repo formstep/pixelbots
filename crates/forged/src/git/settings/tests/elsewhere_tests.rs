@@ -215,7 +215,7 @@ async fn a_broken_config_elsewhere_hides_no_other() {
     }
     std::fs::write(repo.top.join(".git/modules/c/config"), "[broken\n").unwrap();
     let env = repo.env("").await;
-    assert_eq!(value(&env, "diff.x.command"), Some(""));
+    assert_eq!(value(&env, "diff.x.command"), Some(NO_DIFF_PROGRAM));
     for name in ["a", "b", "d", "e"] {
         let key = format!("filter.{name}.clean");
         assert_eq!(value(&env, &key), Some(""), "{key}");
