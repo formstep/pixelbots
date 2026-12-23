@@ -463,10 +463,12 @@ pub const COMMANDS: &[Command] = &[
 ];
 
 /// What `/help` says: the few keys everything else is reached with.
-const HELP: [&str; 6] = [
+const HELP: [&str; 7] = [
     "esc, then ←/→ change the screen (chat, board, files, runs, settings) and ↑/↓ the \
      channel or bot; \
      ⏎ or typing writes again",
+    "tab asks a bot from the board, files, runs or settings · ⇧tab hides the prompt on every \
+     screen, or shows it again",
     "v in a screen's list shows or hides its details: each step, numbers, paths, tokens · \
      /details does it for the chat",
     "@bot asks a bot · a message without @ goes to the channel's bot · ! runs a command in your \

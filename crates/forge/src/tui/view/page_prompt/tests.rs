@@ -6,6 +6,7 @@ use crate::tui::app::{Msg, Screen};
 use crate::tui::composer::Posted;
 use crate::tui::keys::board::tests::on_board;
 use crate::tui::keys::tests::{confirm, hint_line, planned, press, type_text};
+use crate::tui::mouse::tests::click;
 use crate::tui::page_prompt::tests::{self as pages, PAGES, send, started, written};
 use crate::tui::view::tests::{buffer, composer_area, screen};
 use ratatui::buffer::Buffer;
@@ -274,6 +275,34 @@ fn what_you_confirm_and_the_newer_messages_stand_side_by_side_on_the_rule() {
         let clicks: Vec<u16> = (0..size.0).filter(|x| newest(*x)).collect();
         let from = rule.chars().position(|c| c == '↓').expect("the arrow");
         assert_eq!(usize::from(clicks[0]), from - 1, "{rule}");
+    }
+}
+
+/// Hidden, the chat goes on to the footer's rule, and the newer messages
+/// are said there.
+#[test]
+fn hidden_the_newer_messages_are_on_the_footers_rule_and_a_click_goes_to_them() {
+    let mut app = crate::tui::messages::tests::opened(60, SMALL);
+    app.focus = Focus::Navigating;
+    press(&mut app, KeyCode::BackTab);
+    for size in [(60, 20), SMALL, (108, 40)] {
+        app.update(Msg::Resized {
+            width: size.0,
+            height: size.1,
+        });
+        app.scroll_chat(-20);
+        for t in [Theme::color(), Theme::plain()] {
+            let drawn = buffer(&app, &t, size.0, size.1);
+            let y = size.1 - 2;
+            let rule = row(&drawn, y);
+            let from = rule.chars().position(|c| c == '↓').expect("the arrow");
+            assert!(rule.starts_with('─') && rule.ends_with('─'), "{rule}");
+            assert!(crate::tui::view::chat_scrolls(&app));
+            click(&mut app, Position::new(u16::try_from(from).unwrap(), y));
+            assert!(!row(&buffer(&app, &t, size.0, size.1), y).contains('↓'));
+            assert!(!app.prompt_shown() && app.focus == Focus::Navigating);
+            app.scroll_chat(-20);
+        }
     }
 }
 

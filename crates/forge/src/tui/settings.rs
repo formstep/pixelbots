@@ -608,6 +608,23 @@ pub(crate) mod tests {
         }
     }
 
+    /// Hidden, the prompt still says what came of a message: this line goes
+    /// by what's kept, and `⇧tab` by what you see.
+    #[test]
+    fn settings_shows_a_prompt_thats_hidden_and_there_for_what_it_says() {
+        use crate::tui::page_prompt::tests::sent_from;
+        let mut app = on_settings();
+        press(&mut app, KeyCode::BackTab);
+        let mut app = sent_from(app);
+        select(&mut app, Setting::Prompt);
+        assert!(app.prompt_shown() && app.prompt_off);
+        let keys = crate::tui::keys::tests::hint_line(&app);
+        assert!(keys.contains("⏎ show it"), "{keys}");
+        assert!(keys.contains("⇧tab hide"), "{keys}");
+        press(&mut app, KeyCode::Enter);
+        assert!(app.prompt_shown() && app.display().prompt, "it stays");
+    }
+
     #[test]
     fn the_app_shows_the_display_it_is_given_and_no_color_wins() {
         let app = App::with_display(changed(), false, "/t/tui.toml".into());
