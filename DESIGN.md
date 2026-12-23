@@ -114,9 +114,10 @@ Space is counted in cells across and rows down.
   Without color the characters are all there is, and they stay.
 - **The board's columns** share every cell of the width, the first ones taking what an even split
   leaves over. A card's text ends 1 cell before its column does: inside its own lit card, and clear
-  of one lit in the next column. An empty column is its name and `0`. The rows under the columns
-  and on an open card name only what the card has: no priority while it's normal, no missing
-  description.
+  of one lit in the next column. An empty column is its name and `0`, and while the keys are on it
+  that row is marked and lit as a card is. A board with no card has one muted line under the names:
+  `tab asks lead for a card`. The rows under the columns and on an open card name only what the card
+  has: no priority while it's normal, no missing description.
 - **Waiting's list** is as wide as the card under it. The first item of a kind names it for those
   below, and a list too long for its place counts the rest in its last row, as a form's does.
 - **Files** names only the groups that hold something. A file's head is its title and one muted line of
@@ -212,28 +213,22 @@ column, so nothing a bot wrote starts a row where a name does.
   cells before that.
 - **Warning:** `!` in coral and the question in bold, then `goes` and `stays`, muted, each with its
   words beside it, then `y` in coral and `any other key`. Nothing in it is lit and it has no `⏎`.
-- **Form:** a title that says the whole action and names the channel or the card it changes, at most a
-  line or two on what comes of it, then its parts: a name in bold, with a muted hint after `·` if it
-  may stay empty or takes more than one, and a field or a list under it. The line the keys are on is
-  marked `›`; a choice is lit too, a field isn't. A card's own title is quoted, not bold: a bot may
-  have written it. With more than three parts, the names stand in a column of 12 cells with each part
-  beside its name, no hints and no blank rows between, as on an open card. What's wrong with a part is
-  then said under the last line.
+- **Form:** a title that says the whole action and names the channel it changes, at most a line or two
+  on what comes of it, then its parts: a name in bold, with a muted hint after `·` if it may stay
+  empty or takes more than one, and a field or a list under it. The line the keys are on is marked
+  `›`; a choice is lit too, a field isn't.
 - **A field in a form** shows up to 4 rows, 2 where the box wouldn't fit. One that's cut counts the
-  rows out of view, muted: `↑ 8 ↓ 3`, under its name where that's beside it, else after the name.
-  `↑/↓` move by its rows before they leave it.
+  rows out of view after its name, muted: `↑ 8 ↓ 3`. `↑/↓` move by its rows before they leave it.
 - **A form's last line** says what it does with what you've filled in (`make #releases`) and is always
-  in view. If that can start work it says so, after `·`. While nothing would change it's muted and
-  says that, and `⏎` closes the form. Until it can be sent it's muted and names what it needs. Its
-  words stand after a column of 3 cells, which has `⏎` while the keys are on it. Under it, `×` and
-  Forge's reason in coral if it was refused; a part that's missing says so beside its name instead,
-  where that's above it. Neither moves another row.
+  in view. What else comes of it stands after `·`. Until it can be sent it's muted and names what it
+  needs. Its words stand after a column of 3 cells, which has `⏎` while the keys are on it. Under it,
+  `×` and Forge's reason in coral if it was refused; a part that's missing says so beside its name
+  instead. Neither moves another row.
 - **A list in a form** has at most 12 rows, and fewer before the last line would go out of view. Its
   last row then counts the rest: `↑ 2 more · ↓ 3 more`. Blank rows stay while each list has 5 rows;
   after that they go, but for the one above the last line.
 - **Choice:** `[ ]` and `[x]` where you may pick several, `( )` and `(x)` where you pick one. A bot has
-  its spark before its name. Where `1`–`9` pick, the digit is bold after the mark. A digit picks and
-  never sends.
+  its spark before its name.
 - **Status:** a glyph and a word, the same pair everywhere.
 - **What came of a key on a line** (`⏎` in Settings, `space` or `r` on Runs' automations) stands on
   the line it's about: in Settings last in the value column, on Runs under the line, from the column
