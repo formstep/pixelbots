@@ -791,13 +791,19 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   wrote none of it reviewed the result, and `git log 8d53e2b..draft/m6` says what was fixed and why.
   Each commit that touches the code that limits bots ends its subject in `[limits]`
   (`git log --grep='\[limits\]' 8d53e2b..draft/m6`), and four more say how a factory's files are
-  written and trusted: `50596de7`, `49437add`, `17f02233` and `5e56fcdd`. Nothing that was refused
-  is allowed now.
+  written and trusted: `50596de7`, `49437add`, `17f02233` and `5e56fcdd`. A reviewer who wrote none
+  of it ran 8.2 million git commands through the old and the new rules: all that was refused and is
+  allowed now is a `git bisect` with `run`, `view` or `visualize` as a later word, which starts
+  nothing.
   What's new there, and the spec doesn't say yet:
-  - No config of a repository, a submodule or a worktree has git start a program for a bot. Where
+  - No config of a repository, a submodule or a worktree has git start a program for a bot, but
+    for the cases in [HANDOFF](HANDOFF.md) §5. Where
     git goes by such a key whatever Forge sets, the command is refused: a rebase, cherry-pick,
     revert, pull or submodule where `pull.twohead` isn't git's own, and `gc`, `prune` and
     `maintenance` where `gc.recentObjectsHook` is set.
+  - A bot's `git diff` works. It always failed, as Forge set `diff.external` to nothing, which git
+    takes for a program. Where a config does name one, the diff fails and says to add
+    `--no-ext-diff`.
   - A bot's git reaches a server by `https`, `ssh`, `http` and `git` only, and merges by git's own
     strategies only.
   - A snapshot is saved before `--abort` and `--skip`, `mv -f`, any `clean` but a dry run, and a
@@ -808,6 +814,15 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 
   Say yes to these as words for spec §8.6, or reword them. What the agents left for you
   to decide:
+  - **Git kept from starting any program but its own.** Forge finds what a config would start by
+    reading the configs beforehand, and can't see a repository the command itself brings in: one that
+    only the branch a bot switches to lists, or that `git add -A` adds before a `git status`. macOS's
+    sandbox could hold every bot's git to git's own programs and `ssh`; the reviewer tried it on git
+    alone, at 6 to 7 ms a command. `git submodule` needs a shell and would stay as it is. Build it?
+    (Proposed: yes, as its own change.)
+  - **Files kept in Git LFS**: a bot's `git add` of one stores the whole file in the repository, and
+    says nothing, as Forge starts no filter. It did so before. Let bots' git start `git-lfs`, or
+    refuse to add such a file? (Proposed: refuse, until you have a repository that uses it.)
   - **`git submodule deinit -f` and `submodule update --force`** can lose work inside a submodule, and
     Forge's snapshots can't keep it. Refuse them? (Proposed: yes.)
   - **`protocol.allow = user` in your git config** now keeps bots' git and Forge's own from that way of

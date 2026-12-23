@@ -279,10 +279,20 @@ Patterns to keep:
   after a git upgrade and review the diff.
 - Git, holes the cleanup of 2026-12-22 found and left, each small: the settings forced on git are
   made once per command line, so a config changed or a repository added within that line isn't
-  covered; a config's `man.viewer` still starts `emacsclient` or `kfmclient`; `git worktree remove`
+  covered, nor is a repository in the folder that only another branch lists (`git switch` to it),
+  one whose `.git` is a link, a driver whose name isn't UTF-8, or a config git can read and Forge
+  can't (ten includes deep), which is only logged; a config's `man.viewer` still starts `emacsclient` or `kfmclient`; `git worktree remove`
   of a clean worktree on no branch loses the commits only its `HEAD` had (read, not tried); a run
   started while a restore is under way isn't seen; and `automations/movers.rs` looks for who moved
   a branch among its own factory's runs only.
+- Git, what those settings keep a bot from without need: a file an `includeIf` names for other
+  folders counts as if its condition held, so a `push` or a `pull.twohead` in it can have a bare
+  `git push`, or a pull and a rebase, refused here, and a remote only it sets something for shows in
+  `git remote`; and `url.https:.insteadOf` turns `https` off (`url.https://.insteadOf` doesn't).
+- Redaction hides each line of eight characters or more of a quoted `.env` value of several lines, so
+  a sentence in one is hidden too, and after a quote that's never closed, whole lines up to the next.
+- What the forced settings cost a command line, in ms: 9 in a plain repository (7 before the
+  cleanup), 19 to 21 in this one, 27 with five submodules, 41 with thirty worktrees of those.
 - Not read in that cleanup: `forged/src/browser/{cdp,tests}.rs`, forge-core `git/saved.rs`,
   `forge/src/tui/view/drawn/*`, and most scenario files but for what changed in them.
 - The browser: Chrome may add features that dial out from every context. The idle test
