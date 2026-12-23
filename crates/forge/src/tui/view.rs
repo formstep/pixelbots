@@ -418,10 +418,7 @@ pub(crate) mod tests {
         for (width, height) in [(80, 24), (90, 26), (164, 40)] {
             let text = screen(&app, width, height);
             let flat = flat(&text);
-            assert!(
-                flat.contains("developer wants to run a command it isn't allowed yet"),
-                "{text}"
-            );
+            assert!(flat.contains("developer wants to run a command"), "{text}");
             assert!(
                 !text.contains('\u{1b}'),
                 "escapes from a bot never reach the terminal"
@@ -447,10 +444,11 @@ pub(crate) mod tests {
                     "{answer} missing at {width}x{height}:\n{text}"
                 );
             }
-            assert!(
-                text.contains("  1–4 allow   y allow for this run"),
-                "{text}"
-            );
+            let footer = text.lines().last().expect("a footer");
+            let same = footer.contains("y allow for this run");
+            assert!(same == (width > 90), "`2` on the card does it: {footer}");
+            let keys = "n deny   e edit command   esc later  ";
+            assert!(footer.contains(keys), "{footer}");
             assert!(
                 flat.contains("e edit the command first Answer developer's request above"),
                 "{text}"

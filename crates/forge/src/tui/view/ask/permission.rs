@@ -11,20 +11,15 @@ use forge::text::one_line;
 use forge_proto::{ApprovalInfo, AskTarget, FileOp, GrantScope, Keep, PermissionAsk};
 
 /// What a permission ask is about, in a line, and the facts of where it
-/// acts and as whom, each under its name.
+/// acts and as whom, each under its name. That it isn't allowed yet goes
+/// without saying: why else would Forge ask, and the answers allow it.
 fn headline(bot: &str, target: &AskTarget) -> (String, Vec<(&'static str, String)>) {
     match target {
-        AskTarget::Command { .. } => (
-            format!("{bot} wants to run a command it isn't allowed yet"),
-            Vec::new(),
-        ),
+        AskTarget::Command { .. } => (format!("{bot} wants to run a command"), Vec::new()),
         AskTarget::File { op, write, .. } => {
             let mut facts = vec![("in", "the project".to_string())];
             facts.extend(write.as_ref().map(|write| ("write", write_words(write))));
-            (
-                format!("{bot} wants to {op} a file it isn't allowed to yet"),
-                facts,
-            )
+            (format!("{bot} wants to {op} a file"), facts)
         }
         AskTarget::Card { project, ready, .. } => {
             let board = match project {
@@ -33,12 +28,12 @@ fn headline(bot: &str, target: &AskTarget) -> (String, Vec<(&'static str, String
             };
             match ready {
                 None => (
-                    format!("{bot} wants to create a card it isn't allowed to yet"),
+                    format!("{bot} wants to create a card"),
                     vec![("in", format!("Backlog of {board}")), ("as", bot.into())],
                 ),
                 // It starts work: say so first.
                 Some(ready) => (
-                    format!("{bot} wants to create a card in Ready, which starts work"),
+                    format!("{bot} wants to create a card, which starts work"),
                     vec![
                         ("in", format!("Ready of {board}")),
                         ("for", ready.assignee.clone()),
@@ -48,11 +43,11 @@ fn headline(bot: &str, target: &AskTarget) -> (String, Vec<(&'static str, String
             }
         }
         AskTarget::Comment { card, .. } => (
-            format!("{bot} wants to comment on card #{card}, which it isn't allowed to yet"),
+            format!("{bot} wants to comment on card #{card}"),
             vec![("as", bot.into())],
         ),
         AskTarget::Tool { server, tool, .. } => (
-            format!("{bot} wants to call {tool} of the MCP server {server}"),
+            format!("{bot} wants to call the MCP tool {tool}"),
             vec![("on", format!("{server}, as you connected it"))],
         ),
     }

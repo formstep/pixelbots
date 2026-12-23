@@ -216,7 +216,7 @@ const PLAIN: &str = r#"│   │ • `cargo test` fails in `checkout::retry` one
 │     forge 01:00 · run #1 ended
 │
 │
-│     ◆ developer wants to run a command it isn't allowed yet
+│     ◆ developer wants to run a command
 │
 │   │
 │   │ $ cargo test --workspace --locked
@@ -238,7 +238,7 @@ const PLAIN: &str = r#"│   │ • `cargo test` fails in `checkout::retry` one
 │
 ├─────────────────────────────────────────────────────────────────────────────────
 │   ▌
-│   ▌ Answer developer's request above · esc to answer later"#;
+│   ▌ Answer developer's request above"#;
 
 /// The same in color, where a background marks the code and the box.
 const COLOR: &str = r"│   │ • see #61 and #61
@@ -251,7 +251,7 @@ const COLOR: &str = r"│   │ • see #61 and #61
 const COLOR_ASK: &str = r"│     forge 01:00 · run #1 ended
 │
 │
-│     ◆ developer wants to run a command it isn't allowed yet
+│     ◆ developer wants to run a command
 │
 │
 │     $ cargo test --workspace --locked
@@ -279,16 +279,15 @@ const FOLD: &str = r"│   │ │ }
 │
 │
 │
-│     ◆ developer wants to run a command it isn't allowed yet";
+│     ◆ developer wants to run a command";
 
 const SMALL: &str = r"│     forge 01:00 · run #1 ended
 │
-│     ◆ developer wants to run a command it isn't
-│       allowed yet
+│     ◆ developer wants to run a command
 │     $ cargo test --workspace --locked
 │     in       /code/shop
 │     reason   check the fix
-│     as you, on this Mac
+│     as       you, on this Mac
 │       1  allow once
 │       2  allow for this run · recommended
 │       3  always allow `cargo test …` for
@@ -316,7 +315,7 @@ const SMALL_FOLDED: &str = r"│   ▌ Fix the flaky checkout test, see #61
 │
 │     forge 01:00 · run #1 ended";
 
-const FILE: &str = r"│     ◆ developer wants to write a file it isn't allowed to yet
+const FILE: &str = r"│     ◆ developer wants to write a file
 │
 │   │
 │   │ src/checkout/retry.rs
@@ -344,15 +343,15 @@ const FILE: &str = r"│     ◆ developer wants to write a file it isn't allowe
 │";
 
 const SMALL_FILE: &str = r"│
-│     ◆ developer wants to write a file it isn't
-│       allowed to yet
+│     ◆ developer wants to write a file
 │     src/checkout/retry.rs
 │       12   fn retry() {
 │       13 -     sleep(1);
 │       13 +     clock.advance(RETRY);
 │       14   }
-│     ⋯ 3 more lines of this request: `forge
-│     approval show 8` shows them
+│          ⋯ 40 unchanged lines
+│       55 +     // the timer fires once
+│     reason   the test reads the clock twice
 │     in the project · write changes the file:
 │     takes away 1 line, adds 2 · as you
 │       1  allow once

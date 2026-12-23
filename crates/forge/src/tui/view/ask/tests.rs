@@ -258,7 +258,7 @@ fn a_board_ask_shows_what_the_bot_would_write_as_itself() {
         (
             ready,
             vec![
-                "qa wants to create a card in Ready, which starts work",
+                "qa wants to create a card, which starts work",
                 "in Ready of project shop's board for developer as qa",
                 "card Export CSV",
                 "starts workflow feature",
@@ -267,7 +267,7 @@ fn a_board_ask_shows_what_the_bot_would_write_as_itself() {
         (
             card,
             vec![
-                "qa wants to create a card it isn't allowed to yet",
+                "qa wants to create a card",
                 "in Backlog of the factory's board as qa",
                 "card Flaky checkout test",
                 "It fails:",
@@ -280,7 +280,7 @@ fn a_board_ask_shows_what_the_bot_would_write_as_itself() {
         (
             comment,
             vec![
-                "qa wants to comment on card #4, which it isn't allowed to yet",
+                "qa wants to comment on card #4",
                 "Fixed in abc123:",
                 "the retry was racing",
                 "as qa",
@@ -326,7 +326,7 @@ fn an_mcp_tool_ask_shows_the_call_with_its_arguments_without_escapes() {
     let text = screen(&app, 100, 30);
     let flat = flat(&text);
     for said in [
-        "qa wants to call create_issue of the MCP server github",
+        "qa wants to call the MCP tool create_issue",
         r#"with {"title":"Flaky test"}"#,
         "on github, as you connected it",
         "3 always allow `github.create_issue` for qa",
@@ -461,7 +461,28 @@ fn an_asks_title_has_the_sign_of_what_waits() {
     show(&mut app, vec![ask(7, "all", "cargo test", &["cargo test"])]);
     let text = screen(&app, 100, 40);
     assert!(
-        text.contains("◆ developer wants to run a command it isn't allowed yet"),
+        text.contains("◆ developer wants to run a command"),
         "{text}"
     );
+}
+
+/// In the smallest window the exact command shows whole, with its folder,
+/// its reason and as whom it runs, and the footer still says how to leave
+/// the ask for later: the card has its answers.
+#[test]
+fn a_commands_ask_shows_whole_in_the_smallest_window() {
+    let mut app = app();
+    app.update(Msg::Runs(vec![run(1, "all", RunStatus::Waiting)]));
+    let command = "cargo test --workspace --locked";
+    show(&mut app, vec![ask(7, "all", command, &["cargo test …"])]);
+    for size in [(60, 20), (80, 24)] {
+        let text = screen(&app, size.0, size.1);
+        let words = flat(&text);
+        let whole = "$ cargo test --workspace --locked in /code/shop reason check the fix \
+                     as you, on this Mac 1 allow once";
+        assert!(words.contains(whole), "{size:?}:\n{text}");
+        assert!(words.contains("e edit the command first"), "{text}");
+        let footer = text.lines().last().expect("a footer");
+        assert!(footer.contains("esc later"), "{footer}");
+    }
 }

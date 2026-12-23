@@ -189,11 +189,12 @@ impl<'t> Card<'t> {
 
     /// Forge's facts about the ask, each a name and its words: one to a
     /// row, the words beside the names' column, where the card has the
-    /// rows and the columns for that. Else they follow one another in a
-    /// line, so what the box shows keeps its rows.
+    /// rows and the columns for that. Else two or more follow one another
+    /// in a line, so what the box shows keeps its rows.
     fn facts(&mut self, facts: &[(&str, String)]) {
         let t = self.t;
-        if self.room == Room::Roomy && self.names_beside() {
+        let a_row_each = self.room == Room::Roomy || facts.len() == 1;
+        if a_row_each && self.names_beside() {
             for (name, what) in facts {
                 let name = Span::styled(format!("{name:<NAME$}"), t.muted);
                 self.wrapped(vec![name], &[(what, t.text)]);

@@ -129,8 +129,9 @@ Space is counted in cells across and rows down.
   a card with less than 24 cells left for them, a name is followed by its words.
 - **Blank rows around a screen's parts,** and between a card's, appear from 30 rows up. A card's box
   then has one inside its top and its bottom, and one between what it holds of different kinds: the
-  command or file, a file's change, the named rows. Below that, words come before space, and a
-  card's facts follow one another in a line (`in the project · as you`). The composer has a second blank row above it, the board's detail one on
+  command or file, a file's change, the named rows. Below that, words come before space: two or
+  more of a card's facts follow one another in a line (`in the project · as you`), and in the chat
+  an ask that needs it has the blank row under the channel's name too. The composer has a second blank row above it, the board's detail one on
   each side of its rule, and the tabs on Runs one under them.
 - **The terminal's size decides:** from 60×20 up, every screen at 80×24. The sidebar is 30 cells in
   a terminal of 110 or more, 26 from 80, narrower from 64, hidden below.
@@ -149,8 +150,8 @@ column, so nothing a bot wrote starts a row where a name does.
 - **Header:** `forge`, the screens, **◆ N waiting**, the factory and project.
 - **Footer:** one row, the keys that work now, how to move first, then how Forge is doing: `● Forge is
   on · 1 bot working`. Where they don't all fit, the hints you can do without go first (`o its message`,
-  or `tab pick` once an answer is picked), then the state gets shorter, then the other keys go, from
-  the end.
+  or `tab pick` once an answer is picked), then the state gets shorter, then an ask's answers go, all
+  at once, as its card has each by its key, then the other keys, from the end.
 - **Message:** the bot's spark and name, the time, then its words on the text edge, then what it did.
 - **Table in a message:** no borders. The head is bold over a muted rule, with 2 cells between
   columns. Cells wrap in their column. Where the columns can't fit, each row is stacked: a muted
@@ -164,8 +165,9 @@ column, so nothing a bot wrote starts a row where a name does.
   background. One blank row always stands over it and no rule. It grows with what you write, up to
   a third of the pane, then shows the rows around the cursor. Without color a rule stands on that
   row and your bar beside your text, as your messages have.
-- **Ask card:** the head, in bold after `◆`, the sign of what waits, and a warning under it if
-  there's one; the box with the exact command alone, then `in` its folder and the bot's `reason`;
+- **Ask card:** the head, in bold after `◆`, the sign of what waits, who wants what in as few words
+  as say it (`developer wants to run a command`: that it isn't allowed yet goes without saying), and
+  a warning under it if there's one; the box with the exact command alone, then `in` its folder and the bot's `reason`;
   the facts, each a muted name and its words (`as  you, on this Mac`); the answers, each by its
   key, `e` too, only the recommended one's key in the accent. `↑/↓`
   pick an answer, marked `›` and lit across the card, and `⏎` gives it. None is picked at first, so

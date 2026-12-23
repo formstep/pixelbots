@@ -43,19 +43,32 @@ pub enum Goes {
     First,
     /// Once the state has.
     Next,
+    /// After those, all of these at once: an ask's card says each of its
+    /// answers by its key, and some of them alone would read as all.
+    OnTheCard,
     /// After those, from the footer's end.
     Last,
 }
 
 /// When a narrow footer leaves the hint out.
-pub fn goes(app: &App, (key, does): &Hint) -> Goes {
+pub fn goes(app: &App, hint: &Hint) -> Goes {
+    let (key, does) = hint;
     match (key.as_ref(), does.as_ref()) {
         // Nothing else in a form names it, as the composer's does.
         ("alt+⏎", _) if matches!(app.dialog, Some(Dialog::Form(_))) => Goes::Next,
         ("tab", NEXT | TOP) | ("o", ITS_MESSAGE | ITS_CARD) => Goes::First,
         ("tab", PICK) if app.card().is_some_and(|c| app.asks.picked(c.id).is_some()) => Goes::First,
+        // The card's own key for it is a digit.
+        ("y", _)
+            if app
+                .card()
+                .is_some_and(|c| matches!(c.ask, Ask::Permission(_))) =>
+        {
+            Goes::First
+        }
         ("pgup/pgdn", SCROLL) => Goes::Next,
         (key, _) if FIRST_TO_GO.contains(&key) => Goes::First,
+        _ if answers_on_card(app).contains(hint) => Goes::OnTheCard,
         _ => Goes::Last,
     }
 }
@@ -561,6 +574,13 @@ fn giving(app: &App, id: u64) -> Vec<Hint> {
         Some(_) => fixed(&[("⏎", "give it")]),
         None => Vec::new(),
     }
+}
+
+/// The answers the ask on screen shows by their keys.
+fn answers_on_card(app: &App) -> Vec<Hint> {
+    app.card()
+        .map(|card| answers(&card.ask))
+        .unwrap_or_default()
 }
 
 /// The answers an ask takes (see [`forge::asks::answers`]), each by its

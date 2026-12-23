@@ -112,7 +112,7 @@ fn placeholder(app: &App) -> String {
             Ask::Mention(_) => "mention",
             _ => "request",
         };
-        return format!("Answer {whose}'s {what} above · esc to answer later");
+        return format!("Answer {whose}'s {what} above");
     }
     "Ask for something · @ a bot · / commands · ! shell".to_string()
 }

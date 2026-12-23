@@ -313,9 +313,10 @@ fn in_waiting_a_picked_answer_leaves_out_tab_before_esc() {
         "\n== in Waiting, an answer picked, 60×20, NO_COLOR\n{}",
         shown.join("\n")
     );
-    let keys = "   ↑/↓ item   ⏎ give it   y seen   n dismiss it  ";
+    // The card has its answers by their keys; nothing else says how to
+    // leave.
+    let keys = "   ↑/↓ item   ⏎ give it   esc back to the chat   ";
     assert!(footer(&app, size).starts_with(keys));
-    assert!(!footer(&app, size).contains("esc"));
 
     // Where every key fits, every key is said.
     let mut app = in_waiting(mention(SAYS), (140, 50));

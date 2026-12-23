@@ -90,7 +90,7 @@ fn a_bots_words_never_pass_for_yours_or_forges() {
             "✢ developer 01:00",
             "run      cargo test",
             "forge 01:00 · run #1",
-            "developer wants to run a command it",
+            "◆ developer wants to run a command",
             "you, on this Mac",
             "1  allow once",
             "n  deny",
@@ -110,7 +110,7 @@ fn a_bots_words_never_pass_for_yours_or_forges() {
             assert_eq!(fake.fg, t.text.fg.unwrap());
             // The gray is a real ask's only: nothing a bot writes has it.
             let panel = t.panel.bg.unwrap();
-            let title = row_of("developer wants to run a command it");
+            let title = row_of("◆ developer wants to run a command");
             assert_eq!(drawn[(mark, title)].bg, panel);
             for y in first..=end {
                 assert_ne!(drawn[(mark + 2, y)].bg, panel, "{}", text[usize::from(y)]);

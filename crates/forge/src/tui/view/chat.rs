@@ -254,8 +254,12 @@ impl Parts {
         let purpose = purpose_of(app, t, usize::from(inner.width));
         let purpose_height = u16::try_from(purpose.len()).unwrap_or(0);
         let writing = compose::height(app, inner.width, main.height, room);
-        let fixed = 2 + pad + purpose_height + confirm + 1 + writing;
-        let most = usize::from(inner.height.saturating_sub(fixed));
+        let fixed = 1 + pad + purpose_height + confirm + 1 + writing;
+        // The rows a form may take leave one blank under the title. An ask's
+        // words come before that: a card that needs it has all of them.
+        let room_asked = usize::from(inner.height.saturating_sub(fixed));
+        let form = app.install_form().is_some() || app.launch_form().is_some();
+        let most = room_asked.saturating_sub(usize::from(form));
         let Shown {
             rows: asked,
             cursor,
@@ -269,22 +273,21 @@ impl Parts {
                 .into(),
         };
         // The card is never cut short for messages: they give way, and so
-        // do the blank rows above and below it. Without one, a blank row
-        // keeps the newest message off the row above the composer.
+        // do the blank rows below it, above it and under the title. Without
+        // one, a blank row keeps the newest message off the row above the
+        // composer.
         let card_height = u16::try_from(asked.len()).unwrap_or(u16::MAX);
-        let spare = match card_height {
-            0 => 0,
-            _ => u16::try_from(most - asked.len().min(most)).unwrap_or(u16::MAX),
-        };
-        let above = spare.min(1);
-        let below = if card_height == 0 {
-            pad
+        let spare = room_asked.saturating_sub(asked.len());
+        let spare = u16::try_from(spare).unwrap_or(u16::MAX);
+        let under = spare.min(1);
+        let (above, below) = if card_height == 0 {
+            (0, pad)
         } else {
-            pad.min(spare - above)
+            let above = (spare - under).min(1);
+            (above, pad.min(spare - under - above))
         };
         // A form's text stands on the messages' edge; an ask's does inside
         // its panel.
-        let form = app.install_form().is_some() || app.launch_form().is_some();
         let column = if form { body } else { inner };
         let [
             title,
@@ -300,7 +303,7 @@ impl Parts {
         ] = Layout::vertical([
             Constraint::Length(1 + pad),
             Constraint::Length(purpose_height),
-            Constraint::Length(1),
+            Constraint::Length(under),
             Constraint::Min(0),
             Constraint::Length(above),
             Constraint::Length(card_height),
@@ -665,9 +668,12 @@ mod tests {
                 assert_eq!(parts.composer.height, 1 + 2 * pad, "{at}");
                 assert_eq!(parts.composer.bottom(), height, "{at}");
                 assert_eq!(parts.composer.y, parts.over.bottom(), "{at}");
-                assert_eq!(parts.messages.y, parts.title.bottom() + 1, "{at}");
-                // Only the blank rows around the card give way to it.
+                // Only the blank rows around the card give way to it, the
+                // one under the title last.
                 let spare = u16::try_from(parts.room - parts.asked.len()).unwrap();
+                let under = spare.min(1);
+                assert_eq!(parts.messages.y, parts.title.bottom() + under, "{at}");
+                let spare = spare - under;
                 let above = spare.min(1);
                 assert_eq!(parts.card_area.y, parts.messages.bottom() + above, "{at}");
                 let below = parts.over.y - parts.card_area.bottom();
