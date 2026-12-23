@@ -78,9 +78,9 @@ pub(super) fn listing(app: &App, t: &Theme, width: u16) -> Listing {
             if current.is_some_and(|c| c.name == a.name) {
                 picked = rows.len()..rows.len() + own.len();
                 own[0] = own[0].clone().marked(PICKED, t.accent);
-                let lit = |row: Row| row.fill(0, width, t.picked);
-                own = own.into_iter().map(lit).collect();
-                cut = Some(lit(Row::text(RESULT, "…", t.muted)).on(on.clone()));
+                let fill = |row: Row| row.fill(0, width, t.picked);
+                own = own.into_iter().map(fill).collect();
+                cut = Some(fill(Row::text(RESULT, "…", t.muted)).on(on.clone()));
             }
             rows.extend(own.into_iter().map(|row| row.on(on.clone())));
         }
