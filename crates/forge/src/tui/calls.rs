@@ -521,7 +521,8 @@ async fn automation_call(
     let all = FactoryParams {
         factory: factory.clone(),
     };
-    Ok(AutomationsMsg::Did(match call {
+    let asked = call.clone();
+    let note = match call {
         AutomationCall::Load => {
             let list = client.call(method::AUTOMATION_LIST, all).await?;
             return Ok(AutomationsMsg::Listed(list));
@@ -555,7 +556,8 @@ async fn automation_call(
             let () = client.call(method::AUTOMATION_RESUME_ALL, all).await?;
             forge::automations::RESUMED.into()
         }
-    }))
+    };
+    Ok(AutomationsMsg::Did(asked, note))
 }
 
 /// Make a channel (`/new-channel`): the factory, its name, its bots and

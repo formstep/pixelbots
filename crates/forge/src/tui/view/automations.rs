@@ -489,7 +489,10 @@ mod tests {
         }
         // Nor does what you did next: it's said beside it.
         app.update(Msg::Automations(unlisted()));
-        app.update(Msg::Automations(AutomationsMsg::Did("all paused".into())));
+        app.update(Msg::Automations(AutomationsMsg::Did(
+            AutomationCall::PauseAll,
+            "all paused".into(),
+        )));
         let text = screen(&app, 80, 24);
         assert!(text.contains("forge.toml is broken"), "{text}");
         assert!(text.contains("all paused"), "{text}");

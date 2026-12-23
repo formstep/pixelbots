@@ -34,9 +34,13 @@ pub struct AutomationsTab {
     unlisted: Option<String>,
     /// What forged last said to what you asked here: until your next key.
     said: Option<Said>,
+    /// The automation last switched and what forged said to that, which
+    /// Settings shows on its line: until you switch another, or until
+    /// Settings opens again.
+    pub switched: Option<(String, Said)>,
 }
 
-/// What forged said to what you asked on the tab, shown on it.
+/// What forged said to what you asked, shown where you asked it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Said {
     Did(String),
@@ -50,7 +54,7 @@ pub enum AutomationsMsg {
     /// What last happened to the one named.
     Happened(String, Vec<AutomationFire>),
     /// It did what you asked, as this note says.
-    Did(String),
+    Did(AutomationCall, String),
     /// What was asked wasn't done, as this says.
     Failed(AutomationCall, String),
 }
@@ -139,6 +143,7 @@ impl AutomationsTab {
     /// on, else on. What forged said before is forgotten.
     pub fn switch(&mut self, name: &str) -> Vec<Effect> {
         self.said = None;
+        self.switched = None;
         let shown = self.shown();
         let Some(found) = shown.iter().find(|a| a.name == name) else {
             return Vec::new();
@@ -182,20 +187,30 @@ impl App {
                 return self.automations.load_happened();
             }
             AutomationsMsg::Happened(of, fires) => self.happened(of, Ok(fires)),
-            AutomationsMsg::Did(note) => {
+            AutomationsMsg::Did(call, note) => {
                 self.note(&note);
-                self.automations.said = Some(Said::Did(note));
+                self.automations_answered(call, Said::Did(note));
             }
             AutomationsMsg::Failed(call, why) => {
                 self.note(&why);
                 match call {
                     AutomationCall::Load => self.automations.unlisted = Some(why),
                     AutomationCall::LoadHappened(of) => self.happened(of, Err(why)),
-                    _ => self.automations.said = Some(Said::Failed(why)),
+                    call => self.automations_answered(call, Said::Failed(why)),
                 }
             }
         }
         Vec::new()
+    }
+
+    /// What forged said to `call`: the tab shows it whatever you asked,
+    /// Settings only what came of a switch.
+    fn automations_answered(&mut self, call: AutomationCall, said: Said) {
+        if let AutomationCall::SwitchOn(name) | AutomationCall::SwitchOff(name) = call {
+            let switched = Some((name, said.clone()));
+            self.keep_line_shown(|app| app.automations.switched = switched);
+        }
+        self.automations.said = Some(said);
     }
 
     /// What happened to `of`, if it's still the one selected: a late answer

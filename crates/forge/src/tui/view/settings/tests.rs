@@ -1,3 +1,5 @@
+pub(in crate::tui::view) mod results;
+
 use crate::tui::app::{App, Focus, Msg, Screen};
 use crate::tui::automations::{AutomationCall, AutomationsMsg};
 use crate::tui::keys::tests::press;
@@ -103,6 +105,7 @@ fn walking_down_and_back_up_shows_every_row_at_any_height() {
         ("nothing to change but This Mac's", fresh),
         ("12 projects", twelve_projects),
         ("40 idle servers", idle_servers),
+        ("results taller than the screen", results::tall),
     ] {
         for width in [60, 80, 130] {
             for height in 10..=60 {

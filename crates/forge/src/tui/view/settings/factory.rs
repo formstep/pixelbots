@@ -5,8 +5,10 @@
 //! and what it doesn't show (the default model, budgets, each bot's model
 //! and permissions) with the file that holds it. With details on, a
 //! project's folder, an automation's file and the keys inside each file
-//! show; an automation switched off after failing says so either way. The
-//! secrets and servers are `view::secrets`'.
+//! show; an automation switched off after failing says so either way. What
+//! came of `⏎` on a project or an automation stands last in its row's
+//! value, so scrolling to the row shows it. The secrets and servers are
+//! `view::secrets`'.
 
 use super::{Page, Value};
 use crate::tui::app::{App, Screen};
@@ -38,7 +40,6 @@ pub(super) fn projects(page: &mut Page, app: &App, t: &Theme, line: &Line) {
              <folder>` in a terminal moves it.",
         ],
     );
-    answered(page, t, app.settings.default_project.said.as_ref());
     let list = match &app.settings.projects {
         None => return page.say("Loading the projects…", t.muted),
         Some(Err(why)) => return page.say(&format!("× can't list them: {}", clean(why)), t.bad),
@@ -50,11 +51,18 @@ pub(super) fn projects(page: &mut Page, app: &App, t: &Theme, line: &Line) {
     let details = app.details.level(Screen::Settings) == Level::Details;
     for p in list {
         let folder = details.then(|| tilde_home(&p.path));
+        let state = match folder {
+            Some(folder) if p.default => format!("default · {folder}"),
+            None if p.default => "default".into(),
+            folder => folder.unwrap_or_default(),
+        };
+        let said = app.settings.default_project.said.as_ref();
+        let value: Vec<Value> = std::iter::once((state, t.muted))
+            .chain(came_of(t, said, &p.id))
+            .collect();
         if p.default {
-            let state = folder.map_or("default".into(), |f| format!("default · {f}"));
-            page.fixed(t, &p.id, &[(state, t.muted)]);
+            page.fixed(t, &p.id, &value);
         } else {
-            let value = [(folder.unwrap_or_default(), t.muted)];
             page.line(t, &Line::Project(p.id.clone()), &p.id, &value);
         }
     }
@@ -72,13 +80,14 @@ pub(super) fn projects(page: &mut Page, app: &App, t: &Theme, line: &Line) {
     }
 }
 
-/// What forged last said to what you asked in a part, above its rows.
-fn answered(page: &mut Page, t: &Theme, said: Option<&Said>) {
-    match said {
-        Some(Said::Did(note)) => page.say(&clean(note), t.muted),
-        Some(Said::Failed(why)) => page.say(&format!("× {}", clean(why)), t.bad),
-        None => {}
-    }
+/// What came of `⏎` in a part, if the row named `name` is the one that
+/// shows it: the last of that row's value.
+fn came_of(t: &Theme, said: Option<&(String, Said)>, name: &str) -> Option<Value> {
+    let (_, said) = said.filter(|(on, _)| on == name)?;
+    Some(match said {
+        Said::Did(note) => (note.clone(), t.muted),
+        Said::Failed(why) => (format!("× {why}"), t.bad),
+    })
 }
 
 /// The automations, each as it's switched on this Mac; why none starts
@@ -97,7 +106,6 @@ pub(super) fn automations(page: &mut Page, app: &App, t: &Theme, line: &Line) {
     if let Some(why) = tab.unlisted() {
         page.say(&format!("× can't list them: {}", clean(why)), t.bad);
     }
-    answered(page, t, tab.said());
     let Some(list) = &tab.list else {
         if tab.unlisted().is_none() {
             page.say("Loading the automations…", t.muted);
@@ -121,7 +129,10 @@ pub(super) fn automations(page: &mut Page, app: &App, t: &Theme, line: &Line) {
     for a in tab.shown() {
         let style = switch_style(a.switch, t);
         let line = Line::Automation(a.name.clone());
-        page.line(t, &line, &a.name, &[(switch(a).to_string(), style)]);
+        let value: Vec<Value> = std::iter::once((switch(a).to_string(), style))
+            .chain(came_of(t, tab.switched.as_ref(), &a.name))
+            .collect();
+        page.line(t, &line, &a.name, &value);
     }
     let Some(a) = tab
         .shown()
