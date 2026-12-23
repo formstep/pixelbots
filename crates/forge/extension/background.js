@@ -27,28 +27,30 @@ let trouble = null
 let reading = null
 
 function connect() {
-  if (forge !== null) return
+  // A page that an earlier connection asked for is read to its end first.
+  if (forge !== null || reading !== null) return
   trouble = null
-  forge = chrome.runtime.connectNative(HOST)
-  forge.onMessage.addListener(hear)
-  forge.onDisconnect.addListener(() => {
+  const port = chrome.runtime.connectNative(HOST)
+  forge = port
+  port.onMessage.addListener((message) => hear(port, message))
+  port.onDisconnect.addListener(() => {
     trouble ??= chrome.runtime.lastError?.message ?? 'Forge stopped.'
     forge = null
   })
-  void ask()
+  void ask(port)
 }
 
-async function hear({ error, page }) {
+async function hear(port, { error, page }) {
   if (error !== undefined) trouble = error
-  else if (page === null) await ask()
-  else await ask({ id: page.id, outcome: await read(page.url) })
+  else if (page === null) await ask(port)
+  else await ask(port, { id: page.id, outcome: await read(page.url) })
 }
 
-/** Say what the last page said, and that the next one may come. */
-async function ask(done) {
+/** Say what the last page said, to the connection that asked for it, and that the next one may come. */
+async function ask(port, done) {
   const message = { profile: await profile(), sites: await sites(), done }
-  // Forge may have gone meanwhile; `onDisconnect` said so.
-  forge?.postMessage(message)
+  // It may have gone meanwhile; `onDisconnect` said so.
+  if (forge === port) port.postMessage(message)
 }
 
 /** This Chrome profile's name to Forge, made up once. */
