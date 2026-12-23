@@ -4,6 +4,7 @@
 pub(crate) mod asks;
 pub(super) mod board;
 mod hints;
+pub(super) use hints::WRITE;
 pub(super) mod mode;
 mod nav;
 pub(crate) mod palette;
@@ -23,11 +24,6 @@ pub(super) fn held(key: KeyEvent) -> bool {
         .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
 }
 
-/// Whether `alt` was held with it: `alt+⏎` starts a line.
-pub(super) fn alt(key: KeyEvent) -> bool {
-    key.modifiers.contains(KeyModifiers::ALT)
-}
-
 impl App {
     /// Text pasted in one go: it's text where you're writing, and never
     /// keys, which could answer an ask, delete something or run a command.
@@ -44,10 +40,7 @@ impl App {
         let text = forge::text::clean(&text.replace("\r\n", "\n").replace('\r', "\n"));
         let blanked = |c: char| if c.is_whitespace() { ' ' } else { c };
         let line: String = text.chars().map(blanked).collect();
-        if self.form_pasted(&line, &text)
-            || self.new_factory_pasted(&line)
-            || self.launch_pasted(&line)
-        {
+        if self.form_pasted(&line) || self.new_factory_pasted(&line) || self.launch_pasted(&line) {
             return Vec::new();
         }
         // A card or a form that hasn't settled doesn't take keys yet.

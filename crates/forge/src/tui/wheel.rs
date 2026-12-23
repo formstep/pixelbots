@@ -303,7 +303,7 @@ mod tests {
     #[test]
     fn it_leaves_the_page_alone_while_you_write_on_it() {
         let mut app = on_board();
-        press(&mut app, KeyCode::Char('a'));
+        press(&mut app, KeyCode::Char('c'));
         let mut app = sized(app, 164, 40);
         let before = (app.board.column, app.board.selected);
         turn(&mut app, (5, 10), 3);

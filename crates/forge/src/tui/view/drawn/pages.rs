@@ -120,6 +120,8 @@ pub(super) fn screens() -> Vec<(&'static str, App)> {
         board.board.column = 2;
         board
     };
+    let mut review = on_board();
+    review.board.step_column(1);
     let mut card = on(Screen::Board);
     card.board.column = 2;
     crate::tui::view::board::tests::open_with(&mut card, REPORT);
@@ -145,6 +147,7 @@ pub(super) fn screens() -> Vec<(&'static str, App)> {
         ("ask-file", file_asking()),
         ("waiting", waiting()),
         ("board", on_board()),
+        ("board-empty-column", review),
         ("card", card),
         ("files", files()),
         ("runs", on(Screen::Runs)),
@@ -165,9 +168,6 @@ pub(super) fn screens() -> Vec<(&'static str, App)> {
             crate::tui::dialog::form::tests::with_nine_bots(),
         ),
         ("form-missing", crate::tui::dialog::form::tests::missing()),
-        ("form-new", crate::tui::board::form_tests::adding()),
-        ("form-assign", crate::tui::board::form_tests::assigning()),
-        ("form-edit", crate::tui::board::form_tests::editing()),
         (
             "form-cards",
             crate::tui::dialog::form::tests::with_forty_cards(),

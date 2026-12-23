@@ -11,7 +11,7 @@ mod says;
 
 pub use args::{Arg, Args, Takes};
 #[cfg(test)]
-pub use says::ADD_BOT;
+pub use says::{ADD_BOT, WORKFLOW};
 pub use says::{Says, Title};
 
 use super::app::{App, Effect, Focus, Request, Screen};
@@ -153,36 +153,6 @@ pub const COMMANDS: &[Command] = &[
         group: Group::Board,
         offers: None,
         run: |app, _| Ok(app.show(Screen::Board, Focus::Within)),
-    },
-    Command {
-        name: "new-card",
-        also: &[],
-        args: Args::Needs(
-            &[text("title", "e.g. Export orders as CSV")],
-            &says::NEW_CARD,
-        ),
-        about: "add one to Backlog",
-        group: Group::Board,
-        offers: None,
-        run: App::new_card,
-    },
-    Command {
-        name: "move",
-        also: &[],
-        args: Args::Needs(&[one("card"), one("column")], &says::MOVE),
-        about: "move a card; Ready starts its bot",
-        group: Group::Board,
-        offers: Some(crate::tui::board::move_words),
-        run: App::move_card_to,
-    },
-    Command {
-        name: "assign",
-        also: &[],
-        args: Args::Needs(&[one("card"), one("who")], &says::ASSIGN),
-        about: "give it to a bot, you or nobody",
-        group: Group::Board,
-        offers: Some(crate::tui::board::assign_words),
-        run: App::assign_card,
     },
     Command {
         name: "workflow",
@@ -620,9 +590,6 @@ mod tests {
                 "install" => &["/repo"],
                 "git" => &["restore", "4"],
                 "workflow" => &["7", "feature"],
-                "new-card" => &["Fix", "it"],
-                "move" => &["7", "ready"],
-                "assign" => &["7", "you"],
                 _ => &[],
             };
             app.show(Screen::Files, Focus::Within);
@@ -644,6 +611,10 @@ mod tests {
     #[test]
     fn what_isnt_listed_doesnt_run() {
         let mut app = App::default();
+        // Cards change when you ask a bot (ADR 38).
+        for typed in ["new-card Fix it", "move 7 ready", "assign 7 you"] {
+            assert!(run(&mut app, typed).is_empty(), "{typed}");
+        }
         for typed in ["new-bot qa", "status", "approve 3", "Quit", "x"] {
             assert!(run(&mut app, typed).is_empty(), "{typed}");
         }
@@ -651,6 +622,24 @@ mod tests {
             app.entries().last().unwrap().text,
             "there's no /x; type / to see the commands"
         );
+    }
+
+    #[test]
+    fn a_bots_text_that_reads_as_a_command_changes_nothing() {
+        use crate::tui::app::tests::{message, posted};
+        let mut app = crate::tui::keys::board::tests::on_board();
+        let bots = [
+            "/workflow 64 none",
+            "/new-channel ops lead",
+            "/remove-channel ops",
+        ];
+        for (seq, text) in (1..).zip(bots) {
+            let said = message(seq, "all", "developer", "bot", text);
+            assert_eq!(app.update(posted(seq, &said)), [], "{text}");
+            let shown = app.entries().last().map(|e| e.text.as_str());
+            assert_eq!(shown, Some(text), "shown as it was said");
+        }
+        assert_eq!((&app.dialog, app.board.awaiting), (&None, None));
     }
 
     #[test]
@@ -673,7 +662,7 @@ mod tests {
         };
         for (name, shown, usage) in [
             ("new-channel", "name bots…", "/new-channel <name> <bots…>"),
-            ("move", "card column", "/move <card> <column>"),
+            ("workflow", "card workflow", "/workflow <card> <workflow>"),
             ("git", "[restore snapshot]", "/git [restore snapshot]"),
             (
                 "install",
@@ -696,8 +685,8 @@ mod tests {
         );
         assert_eq!(names("h"), ["help"]);
         assert_eq!(names("q"), ["quit"], "by another name too");
-        assert_eq!(names("new"), ["new-card", "new-channel"]);
-        assert_eq!(names("m"), ["move", "memory", "mouse"]);
+        assert_eq!(names("new"), ["new-channel"]);
+        assert_eq!(names("m"), ["memory", "mouse"]);
         assert!(names("z").is_empty());
     }
 }

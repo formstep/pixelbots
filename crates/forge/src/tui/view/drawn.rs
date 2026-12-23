@@ -31,7 +31,7 @@ use ratatui::style::Modifier;
 
 mod asks;
 mod automations;
-mod boxes;
+mod forms;
 mod mentions;
 mod pages;
 mod pointer;

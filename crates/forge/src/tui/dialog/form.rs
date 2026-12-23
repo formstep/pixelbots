@@ -1,8 +1,8 @@
 //! The form a slash command opens when words it needs are missing (spec
-//! §6.4), and the ones over the board: a field to write in for each word
-//! that's yours, and a list to pick from for each it offers. Sent, a
-//! command gets its words as if you had typed them. The form stays open
-//! until forged answers, so a refusal loses nothing you wrote.
+//! §6.4): a field to write in for each word that's yours, and a list to
+//! pick from for each it offers. Sent, the command gets its words as if
+//! you had typed them. The form stays open until forged answers, so a
+//! refusal loses nothing you wrote.
 //!
 //! One rule for its keys: `⏎` acts on the line you're on. It leaves a
 //! field for the next, picks a choice, and on the last line sends, once
@@ -11,19 +11,20 @@
 mod keys;
 
 use crate::tui::app::{App, CARD_SETTLE, Msg, Request};
-use crate::tui::board::CardForm;
-use crate::tui::commands::{Arg, Command, Says, Takes};
+use crate::tui::commands::{Arg, Command, Takes};
 use crate::tui::completion::Item;
 use crate::tui::composer::{Breaks, Writing};
 use crate::tui::view;
 use forge::text::all_of;
-use std::borrow::Cow;
 use std::time::Instant;
 
-/// What you're asked for, being filled in.
+/// The words of a command, being filled in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Form {
-    pub fills: Fills,
+    command: &'static Command,
+    /// The channel that was open when it was: what it says and does is
+    /// about that one.
+    channel: String,
     pub fields: Vec<Field>,
     /// The line the keys are on.
     pub at: Line,
@@ -35,26 +36,11 @@ pub struct Form {
     entered: Option<Instant>,
 }
 
-/// What a form is filled in for.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Fills {
-    /// A command's words. What it says and does is about the channel that
-    /// was open when it was.
-    Command {
-        command: &'static Command,
-        channel: String,
-    },
-    /// A card, over the board.
-    Card(CardForm),
-}
-
 /// What a form says above its parts.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Head {
     /// The whole action.
     pub title: String,
-    /// The card it's about by its own title, which a bot may have written.
-    pub about: Option<String>,
     /// What comes of it, in a sentence; empty when the title says it all.
     pub under: String,
 }
@@ -72,7 +58,7 @@ pub enum Refused {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Field {
     pub name: &'static str,
-    pub hint: Cow<'static, str>,
+    pub hint: &'static str,
     pub takes: Takes,
     pub filled: Filled,
 }
@@ -120,8 +106,6 @@ pub enum Stage {
 pub enum Last {
     /// Something it needs is missing: it goes to that.
     Needs(String),
-    /// Nothing would change: it closes the form.
-    Same(String),
     /// It's sent, to do what the words say.
     Does(String),
     /// It's sent already.
@@ -131,7 +115,7 @@ pub enum Last {
 impl Last {
     pub fn words(&self) -> &str {
         match self {
-            Self::Needs(words) | Self::Same(words) | Self::Does(words) | Self::Sent(words) => words,
+            Self::Needs(words) | Self::Does(words) | Self::Sent(words) => words,
         }
     }
 }
@@ -146,62 +130,27 @@ pub struct Answered {
     pub refused: Option<String>,
 }
 
-/// The mark a line break shows as in a field that takes several lines, and
-/// what one is in its text: a row of its own would push the other fields
-/// out of view.
-pub const BREAK: char = '↵';
-
-/// The most parts a form has with their names above them. With more, they
-/// stand beside.
-const FEW: usize = 3;
-
 /// The word an offer stands for.
 pub fn offered(item: &Item) -> &str {
     item.insert.trim()
 }
 
 impl Field {
-    /// One that's empty, or has nothing picked.
-    pub fn new(name: &'static str, takes: Takes) -> Self {
-        let filled = match takes {
-            Takes::One | Takes::Several => Filled::Picked(Vec::new()),
-            Takes::Word(_)
-            | Takes::Text(_)
-            | Takes::May(_)
-            | Takes::Lines(_)
-            | Takes::Purpose(_)
-            | Takes::Written => Filled::Written(Writing::default()),
-        };
-        Self {
-            name,
-            hint: "".into(),
-            takes,
-            filled,
-        }
-    }
-
+    /// What asks for `arg`: empty, or with nothing picked.
     fn of(arg: &Arg) -> Option<Self> {
-        let hint = arg.hint.into();
-        let field = Self::new(arg.name, arg.takes);
-        (arg.takes != Takes::Written).then_some(Self { hint, ..field })
-    }
-
-    /// The field with `text` written in it, or picked.
-    #[must_use]
-    pub fn holding(mut self, text: &str) -> Self {
-        match &mut self.filled {
-            Filled::Written(writing) => *writing = text.into(),
-            Filled::Picked(words) => *words = vec![text.to_string()],
-        }
-        self
-    }
-
-    /// What's written in it, or picked.
-    pub fn text(&self) -> String {
-        match &self.filled {
-            Filled::Written(writing) => writing.text().trim().to_string(),
-            Filled::Picked(words) => words.concat(),
-        }
+        let filled = match arg.takes {
+            Takes::One | Takes::Several => Filled::Picked(Vec::new()),
+            Takes::Word(_) | Takes::Text(_) | Takes::Purpose(_) => {
+                Filled::Written(Writing::default())
+            }
+            Takes::Written => return None,
+        };
+        Some(Self {
+            name: arg.name,
+            hint: arg.hint,
+            takes: arg.takes,
+            filled,
+        })
     }
 
     pub fn has(&self, word: &str) -> bool {
@@ -217,11 +166,7 @@ impl Field {
 
     /// Whether it has to be filled in and isn't.
     fn is_missing(&self) -> bool {
-        let may_be = matches!(
-            self.takes,
-            Takes::Purpose(_) | Takes::May(_) | Takes::Lines(_)
-        );
-        !may_be && self.is_empty()
+        !matches!(self.takes, Takes::Purpose(_)) && self.is_empty()
     }
 
     /// Pick `word`, or put it back; of those that take one, only it.
@@ -257,45 +202,28 @@ impl Field {
 }
 
 impl Form {
-    /// One that's just open, the keys on its first line.
-    pub fn new(fills: Fills, fields: Vec<Field>) -> Self {
+    /// The words `needs` names, asked for in the open channel, `channel`.
+    fn new(command: &'static Command, needs: &[Arg], channel: String) -> Self {
         Self {
-            fills,
-            fields,
+            command,
+            channel,
+            fields: needs.iter().filter_map(Field::of).collect(),
             at: Line::Send,
             stage: Stage::Asking,
             refused: None,
-            entered: None,
+            // The `⏎` that opens it is one of those it settles after.
+            entered: Some(Instant::now()),
         }
     }
 
     pub fn head(&self, app: &App) -> Head {
-        match &self.fills {
-            Fills::Command { command, channel } => {
-                let says = command.says();
-                says.map_or_else(Head::default, |says| says.head(app, channel))
-            }
-            Fills::Card(card) => card.head(app),
-        }
+        let says = self.command.says();
+        says.map_or_else(Head::default, |says| says.head(app, &self.channel))
     }
 
     /// What `⏎` does on the last line, for the footer.
     pub fn key(&self) -> &'static str {
-        match &self.fills {
-            Fills::Command { command, .. } => command.says().map_or("", |says| says.key),
-            Fills::Card(card) => card.key(),
-        }
-    }
-
-    /// Whether the names of its parts stand beside them. What's wrong with
-    /// one is then said under the last line.
-    pub fn has_names_beside(&self) -> bool {
-        self.fields.len() > FEW
-    }
-
-    /// Whether `1`–`9` pick from its list.
-    pub fn has_digits(&self) -> bool {
-        matches!(&self.fills, Fills::Card(card) if card.has_digits())
+        self.command.says().map_or("", |says| says.key)
     }
 
     /// The words it gives the command.
@@ -309,11 +237,7 @@ impl Form {
         let Some(Takes::One | Takes::Several) = takes else {
             return Vec::new();
         };
-        let offers = match &self.fills {
-            Fills::Command { command, .. } => command.offers,
-            Fills::Card(card) => return card.offers(app),
-        };
-        let Some(offers) = offers else {
+        let Some(offers) = self.command.offers else {
             return Vec::new();
         };
         // One still empty holds its place.
@@ -359,7 +283,7 @@ impl Form {
     /// you're in first.
     fn step(&mut self, app: &App, by: isize) {
         if let Line::Field(at) = self.at {
-            let width = view::form_width(app, self);
+            let width = view::form_width(app);
             if let Filled::Written(writing) = &mut self.fields[at].filled
                 && writing.step_row(by, width, Breaks::Marked)
             {
@@ -405,14 +329,6 @@ impl Form {
         Some((at, why))
     }
 
-    /// Say why it isn't sent, with the keys on the field that's about.
-    fn refuse(&mut self, app: &App, why: Refused) {
-        if let Refused::Field(at, _) = &why {
-            self.at = self.line_of(app, *at);
-        }
-        self.refused = Some(why);
-    }
-
     /// Put back what you picked that isn't offered any more. The first
     /// field that had some, and what it lost.
     fn drop_gone(&mut self, app: &App) -> Option<(usize, String)> {
@@ -435,42 +351,28 @@ impl Form {
         first
     }
 
-    /// The last line, as what you filled in and the app have it now.
-    pub fn last(&self, app: &App) -> Last {
-        let needs = self.needs();
-        let last = match &self.fills {
-            _ if !needs.is_empty() => {
-                Last::Needs(format!("{} · needs {}", self.act(), all_of(&needs)))
-            }
-            Fills::Command { command, channel } => {
-                let words = self.words();
-                let words: Vec<&str> = words.iter().map(String::as_str).collect();
-                let last = |says: &Says| says.last(app, &words, channel);
-                command.says().map_or(Last::Does(String::new()), last)
-            }
-            Fills::Card(card) => card.last(app, &self.fields),
+    /// The last line, as what you filled in has it now.
+    pub fn last(&self) -> Last {
+        let Some(says) = self.command.says() else {
+            return Last::Does(String::new());
         };
-        match (&self.stage, self.doing()) {
-            (Stage::Sent(_), Some(doing)) => Last::Sent(under_way(last.words(), doing)),
-            _ => last,
+        let needs = self.needs();
+        if !needs.is_empty() {
+            return Last::Needs(format!("{} · needs {}", says.act, all_of(&needs)));
         }
-    }
-
-    /// What it does, until it's known what with.
-    fn act(&self) -> Cow<'static, str> {
-        match &self.fills {
-            Fills::Command { command, .. } => command.says().map_or("", |says| says.act).into(),
-            Fills::Card(card) => card.act().into(),
+        let words = self.words();
+        let words: Vec<&str> = words.iter().map(String::as_str).collect();
+        let does = (says.ready)(&words, &self.channel);
+        match (&self.stage, says.doing) {
+            (Stage::Sent(_), Some(doing)) => Last::Sent(under_way(&does, doing)),
+            _ => Last::Does(does),
         }
     }
 
     /// What it's `making` while forged hasn't answered. `None` where the
     /// form closes at once.
     fn doing(&self) -> Option<&'static str> {
-        match &self.fills {
-            Fills::Command { command, .. } => command.says()?.doing,
-            Fills::Card(card) => Some(card.doing()),
-        }
+        self.command.says()?.doing
     }
 
     /// Fill in what you typed after the command's name, as far as it fits;
@@ -500,9 +402,7 @@ impl Form {
                     word.map(String::from).into_iter().collect()
                 }
                 Takes::Word(_) => typed.next().map(String::from).into_iter().collect(),
-                Takes::Text(_) | Takes::May(_) | Takes::Lines(_) => {
-                    vec![typed.by_ref().collect::<Vec<_>>().join(" ")]
-                }
+                Takes::Text(_) => vec![typed.by_ref().collect::<Vec<_>>().join(" ")],
                 Takes::Purpose(_) => vec![about.clone()],
                 Takes::Written => Vec::new(),
             };
@@ -526,15 +426,6 @@ impl Form {
             *writing = now.into();
         }
         starts
-    }
-
-    /// The text of the field you're in, if it takes several lines.
-    fn lines_here(&mut self) -> Option<&mut Writing> {
-        let field = self.fields.get_mut(self.at.field()?)?;
-        match (&mut field.filled, field.takes) {
-            (Filled::Written(writing), Takes::Lines(_)) => Some(writing),
-            _ => None,
-        }
     }
 
     /// Whether `⏎` comes soon after the one before it, that opened the

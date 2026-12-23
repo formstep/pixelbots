@@ -141,11 +141,9 @@ fn rows(app: &App, card: &CardInfo, t: &Theme, width: u16) -> Vec<Row> {
     if app.details.shows(Screen::Board) {
         rows.push(labeled("version", text(card.version.to_string()), t));
     }
-    rows.push(Row::blank());
     let wide = usize::from(width);
-    if card.description.trim().is_empty() {
-        rows.push(Row::text(0, "no description; e edits it", t.muted));
-    } else {
+    if !card.description.trim().is_empty() {
+        rows.push(Row::blank());
         rows.extend(written(app, &card.created_by, &card.description, t, wide));
     }
     let detail = app

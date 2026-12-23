@@ -266,7 +266,7 @@ fn long_waiting() -> App {
 
 /// `screen` before there's anything on it.
 fn empty(screen: Screen, loaded: Msg) -> App {
-    let mut app = app();
+    let mut app = super::prompts::with_lead(app());
     app.update(Msg::Runs(Vec::new()));
     app.show(screen, Focus::Within);
     app.update(loaded);

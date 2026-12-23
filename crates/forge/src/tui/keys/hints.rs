@@ -54,8 +54,6 @@ pub enum Goes {
 pub fn goes(app: &App, hint: &Hint) -> Goes {
     let (key, does) = hint;
     match (key.as_ref(), does.as_ref()) {
-        // Nothing else in a form names it, as the composer's does.
-        ("alt+⏎", _) if matches!(app.dialog, Some(Dialog::Form(_))) => Goes::Next,
         ("tab", NEXT | TOP) | ("o", ITS_MESSAGE | ITS_CARD) => Goes::First,
         ("tab", PICK) if app.card().is_some_and(|c| app.asks.picked(c.id).is_some()) => Goes::First,
         // The card's own key for it is a digit.
@@ -85,7 +83,7 @@ fn fixed(pairs: &[(&'static str, &'static str)]) -> Vec<Hint> {
 
 /// What hands the keys to the prompt under a page. It stands before what
 /// acts on the page's selected line, so a narrow footer keeps it.
-pub(super) const WRITE: (&str, &str) = ("tab", "write");
+pub(in crate::tui) const WRITE: (&str, &str) = ("tab", "write");
 
 /// The keys valid right now, for the footer.
 pub fn hints(app: &App) -> Vec<Hint> {
@@ -165,21 +163,12 @@ fn form(app: &App) -> Vec<Hint> {
         form::Line::Choice(at, _) if form.fields[*at].takes == Takes::One => ("pick", Some(NEXT)),
         form::Line::Choice(at, word) if form.fields[*at].has(word) => ("untick", Some(NEXT)),
         form::Line::Choice(..) => ("tick", Some(NEXT)),
-        form::Line::Send => match form.last(app) {
+        form::Line::Send => match form.last() {
             form::Last::Does(_) => (form.key(), Some(TOP)),
-            form::Last::Same(_) => ("close", Some(TOP)),
             form::Last::Needs(_) | form::Last::Sent(_) => ("what's missing", None),
         },
     };
     let mut keys = fixed(&[("↑/↓", "move"), ("⏎", enter)]);
-    if form.has_digits() {
-        keys.extend(fixed(&[("1–9", "pick")]));
-    }
-    if let form::Line::Field(at) = form.at
-        && let Takes::Lines(_) = form.fields[at].takes
-    {
-        keys.extend(fixed(&[("alt+⏎", "new line")]));
-    }
     if let Some(to) = tab {
         keys.extend(fixed(&[("tab", to)]));
     }

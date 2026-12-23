@@ -158,7 +158,6 @@ pub(crate) mod tests {
             "↑/↓" => either(KeyCode::Up, KeyCode::Down),
             "←/→" => either(KeyCode::Left, KeyCode::Right),
             "pgup/pgdn" => either(KeyCode::PageUp, KeyCode::PageDown),
-            "</>" => either(KeyCode::Char('<'), KeyCode::Char('>')),
             "↓" => (vec![plain(KeyCode::Down)], true),
             "⏎" => (vec![plain(KeyCode::Enter)], true),
             "esc" => (vec![plain(KeyCode::Esc)], true),
@@ -510,12 +509,6 @@ pub(crate) mod tests {
             }));
             app
         }),
-        ("adding a card", || {
-            let mut app = on_board();
-            press(&mut app, KeyCode::Char('a'));
-            type_text(&mut app, "x");
-            app
-        }),
         ("in files", || files(Focus::Within)),
         ("in the runs", || runs(RunsTab::Runs)),
         ("in the runs, a run of 40 steps", || {
@@ -839,7 +832,7 @@ pub(crate) mod tests {
     #[test]
     fn where_letters_are_text_or_an_answer_slash_and_bang_are_too() {
         let fixtures = [
-            "adding a card",
+            "a form, writing",
             "searching the log",
             "deleting a memory",
             "typing a secret's value",

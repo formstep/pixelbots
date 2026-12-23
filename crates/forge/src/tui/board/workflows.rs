@@ -1,10 +1,12 @@
 //! A card's workflow on the board (spec §9.3, §10.1): `space` pauses the
 //! workflow run a card started and lets one you paused go on; `/workflow`
-//! names the workflow a card starts in Ready. Nothing here starts work: a
-//! card starts its workflow when it comes into Ready, and a workflow run a
-//! step paused, which asks you, goes on only when you say so in words.
+//! names the workflow a card starts in Ready. It takes the card from the
+//! board the TUI has, with the version it saw there, so a card changed
+//! since is refused. Nothing here starts work: a card starts its workflow
+//! when it comes into Ready, and a workflow run a step paused, which asks
+//! you, goes on only when you say so in words.
 
-use super::{Awaiting, Board, BoardCall, Notice, boxes};
+use super::{Awaiting, Board, BoardCall, Notice};
 use crate::tui::app::{App, Effect, Request};
 use crate::tui::commands::{Ran, Refusal};
 use crate::tui::completion::{Item, Kind};
@@ -101,7 +103,7 @@ impl App {
     pub(crate) fn hold_card(&mut self) -> Vec<Effect> {
         match self.board.hold() {
             Ok(call) => {
-                self.board.awaiting = Some(Awaiting::Move);
+                self.board.awaiting = Some(Awaiting::Change);
                 vec![Effect::Request(Request::Board(call))]
             }
             Err(why) => {
@@ -125,14 +127,26 @@ impl App {
         };
         let call = self.board.seen(number).map(|card| {
             BoardCall::Edit(CardEditParams {
+                factory: None,
+                number,
+                version: card.version,
+                title: None,
+                description: None,
+                priority: None,
+                labels: None,
+                assignee: None,
+                due: None,
+                blocked_by: None,
                 workflow: Some(to),
-                ..boxes::unchanged(number, card.version)
             })
-        });
-        // Said on the board it opens, as its keys' answers are.
-        let send = self.ask_board(call?, Awaiting::Move)?;
+        })?;
+        if self.board.awaiting.is_some() {
+            let waits = "the board waits for forged's answer to a change; try again once it's in";
+            return Err(Refusal::Why(waits.into()));
+        }
+        self.board.awaiting = Some(Awaiting::Change);
         let mut effects = self.open_card(number);
-        effects.push(send);
+        effects.push(Effect::Request(Request::Board(call)));
         Ok(effects)
     }
 }
@@ -141,7 +155,20 @@ impl App {
 /// or `none`.
 pub fn words(app: &App, before: &[&str]) -> Vec<Item> {
     match before {
-        [] => super::commands::cards(app, |c| c.column != CardColumn::Done),
+        [] => app
+            .board
+            .info
+            .iter()
+            .flat_map(|b| &b.cards)
+            .filter(|c| c.column != CardColumn::Done)
+            .map(|c| Item {
+                from: 0,
+                insert: format!("{} ", c.number),
+                label: format!("#{}", c.number),
+                about: clean(&c.title),
+                kind: Kind::Word,
+            })
+            .collect(),
         [_] => app
             .board
             .workflows
@@ -163,5 +190,33 @@ pub fn words(app: &App, before: &[&str]) -> Vec<Item> {
             }))
             .collect(),
         _ => Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tui::app::Msg;
+    use crate::tui::board::BoardMsg;
+    use crate::tui::board::tests::{board, workflows};
+    use crate::tui::keys::tests::{press, type_text, with_bots};
+    use ratatui::crossterm::event::KeyCode;
+
+    #[test]
+    fn what_slash_workflow_takes_completes_from_the_board() {
+        let mut app = with_bots();
+        app.update(Msg::Board(BoardMsg::Loaded(board())));
+        app.update(Msg::Board(BoardMsg::Workflows(workflows())));
+        let labels = |app: &App| -> Vec<String> {
+            let list = app.completion().expect("a list");
+            list.items.into_iter().map(|item| item.label).collect()
+        };
+        type_text(&mut app, "/workflow ");
+        assert_eq!(labels(&app), ["#64", "#65", "#63", "#61"], "#58 is done");
+        type_text(&mut app, "#61 ");
+        assert_eq!(labels(&app), ["feature", "none"], "those for cards");
+        type_text(&mut app, "f");
+        press(&mut app, KeyCode::Tab);
+        assert_eq!(app.composer.text(), "/workflow #61 feature");
     }
 }

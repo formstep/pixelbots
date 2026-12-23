@@ -10,7 +10,7 @@ pub use self::msg::Msg;
 use super::activity::Activity;
 use super::asks::Asks;
 use super::automations::AutomationsTab;
-use super::board::{Awaiting, Board, BoardCall, BoardMsg};
+use super::board::{Board, BoardCall};
 use super::completion::Completing;
 pub use super::composer::{Composer, ComposerMode};
 use super::composer::{Outgoing, Posted};
@@ -231,13 +231,6 @@ impl Default for App {
 impl App {
     pub fn update(&mut self, msg: Msg) -> Vec<Effect> {
         self.selection_met(&msg);
-        let read = self.reads();
-        let effects = self.told(msg);
-        self.reread(read.as_ref());
-        effects
-    }
-
-    fn told(&mut self, msg: Msg) -> Vec<Effect> {
         match msg {
             Msg::Connected { daemon, factory } => self.connected(daemon, factory),
             Msg::Disconnected => {
@@ -254,13 +247,8 @@ impl App {
                 let text = format!("forge: {why}");
                 self.unserved(Connection::Refused(why), &text)
             }
-            Msg::Event(e) => {
-                let mut effects = board(self.board.heard(&e));
-                effects.extend(self.screen_heard(&e));
-                effects.extend(self.event(e));
-                effects
-            }
-            Msg::Board(m) => self.board_answered(m),
+            Msg::Event(e) => self.heard(e),
+            Msg::Board(m) => board(self.board.take(m)),
             Msg::Delta(d) => {
                 // Its reply is drawn whole, not by what the piece added.
                 self.replies.piece(d);
@@ -341,6 +329,15 @@ impl App {
             Msg::Resized { width, height } => self.resized(width, height),
             Msg::Answered { id, reply } => self.answer_replied(id, reply),
         }
+    }
+
+    /// An event of the factory: for the board, the screen you're on and
+    /// the rest of the app.
+    fn heard(&mut self, e: EventRecord) -> Vec<Effect> {
+        let mut effects = board(self.board.heard(&e));
+        effects.extend(self.screen_heard(&e));
+        effects.extend(self.event(e));
+        effects
     }
 
     /// The terminal's size now. Another one wraps the chat anew, so blank
@@ -746,18 +743,6 @@ impl App {
     /// Your edit of the card's command, if you made one.
     pub fn edit_for(&self, id: u64) -> Option<&str> {
         self.asks.edit_for(id)
-    }
-
-    /// forged's answer to a board call: on the board, and in the chat too
-    /// when a command there asked for the change.
-    fn board_answered(&mut self, msg: BoardMsg) -> Vec<Effect> {
-        let asked_here =
-            self.board.awaiting == Some(Awaiting::Chat) && matches!(msg, BoardMsg::Changed(_));
-        let calls = self.board.take(msg);
-        if asked_here && let Some(said) = self.board.notice.as_ref().map(|n| n.text.clone()) {
-            self.note(&said);
-        }
-        board(calls)
     }
 }
 

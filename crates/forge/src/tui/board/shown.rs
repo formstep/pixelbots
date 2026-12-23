@@ -178,7 +178,7 @@ pub(crate) mod tests {
         b.take(BoardMsg::Boards(vec![summary(Some("shop"), true, 5, 0)]));
         assert_eq!(b.step_board(1), [], "the only one");
         let mut b = on_shop();
-        b.awaiting = Some(Awaiting::Move);
+        b.awaiting = Some(Awaiting::Change);
         assert_eq!(b.step_board(1), []);
         assert_eq!(b.project(), Some("shop"));
     }

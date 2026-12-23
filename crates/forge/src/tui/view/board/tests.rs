@@ -344,14 +344,50 @@ fn the_board_says_when_its_loading_empty_or_forged_is_down() {
         cards: Vec::new(),
     })));
     let shown = screen(&app, 164, 40);
+    assert!(shown.contains("\n › backlog 0"), "{shown}");
     assert!(
-        shown.contains("backlog 0") && shown.contains("› a adds a card here"),
+        shown.contains("\n   tab asks a bot for a card\n"),
         "{shown}"
     );
     app.update(Msg::Board(BoardMsg::Failed(
         "there's no project `x`".into(),
     )));
     assert!(screen(&app, 164, 40).contains("there's no project `x`"));
+}
+
+/// The keys stand on the name of a column with no card, whichever it is;
+/// what fills the board is said only when it has none at all.
+#[test]
+fn a_column_with_no_card_has_the_keys_on_its_name() {
+    let mut app = on_board();
+    app.board.step_column(3);
+    let shown = screen(&app, 164, 40);
+    assert!(shown.contains("› review 0"), "{shown}");
+    assert!(!shown.contains("for a card"), "{shown}");
+    app.update(Msg::Board(BoardMsg::Loaded(BoardInfo {
+        project: Some("shop".into()),
+        cards: Vec::new(),
+    })));
+    let lead = super::super::tests::bot("lead", BotStatus::Idle, None);
+    app.update(Msg::Bots(vec![lead]));
+    for (width, height) in [(164, 40), (80, 24), (60, 20)] {
+        let shown = screen(&app, width, height);
+        assert!(shown.contains("› review 0"), "{shown}");
+        assert!(shown.contains("tab asks lead for a card"), "{shown}");
+    }
+}
+
+/// What an open card doesn't have isn't named (DESIGN.md).
+#[test]
+fn an_open_card_without_a_description_goes_on_to_its_comments() {
+    let mut app = on_board();
+    open_with(&mut app, " ");
+    let shown = screen(&app, 108, 40);
+    assert!(!shown.contains("description"), "{shown}");
+    let rows: Vec<&str> = shown.lines().map(str::trim).collect();
+    let comments = rows.iter().position(|row| *row == "comments 2");
+    let comments = comments.expect("its comments");
+    assert!(rows[comments - 1].is_empty() && !rows[comments - 2].is_empty());
 }
 
 /// #61 open, with a description as long as `lines` and two comments.

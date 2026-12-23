@@ -30,10 +30,6 @@ pub enum Takes {
     Word(&'static str),
     /// All you write, to the end, such as this.
     Text(&'static str),
-    /// The same, or nothing: only a card's form asks for it.
-    May(&'static str),
-    /// As `May`, in as many lines as you like.
-    Lines(&'static str),
     /// One of the words the command offers.
     One,
     /// One or more of them.
@@ -107,7 +103,7 @@ impl Args {
         let words = args.iter().filter_map(|arg| match arg.takes {
             Takes::Word(_) | Takes::Text(_) | Takes::One => Some(write(arg.name)),
             Takes::Several => Some(write(&format!("{}…", arg.name))),
-            Takes::Purpose(_) | Takes::May(_) | Takes::Lines(_) => None,
+            Takes::Purpose(_) => None,
             Takes::Written => Some(arg.name.to_string()),
         });
         words.collect::<Vec<_>>().join(" ")
