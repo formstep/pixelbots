@@ -17,10 +17,11 @@ use super::chrome::{branch, hrule};
 use super::field::{At, Shown};
 use super::first_launch;
 use super::install;
+use super::links::note_links;
 use super::rows::{Row, paint_targets};
 use super::sidebar::sidebar;
 use super::text::{tail_cut, wrap};
-use super::words::{HANG, link};
+use super::words::HANG;
 use super::{MARGIN, Theme, inside};
 use crate::tui::app::App;
 use crate::tui::mentions::{Stands, mention};
@@ -404,25 +405,6 @@ fn channel(frame: &mut Frame<'_>, app: &App, t: &Theme, main: Rect) -> Channel {
     Channel {
         over,
         more_below: flow.more_below(app.chat_place(), usize::from(messages.height)),
-    }
-}
-
-/// Note where the links to cards are in the rows `shown` in `area`: a click
-/// on one opens its card.
-pub(super) fn note_links(app: &App, t: &Theme, area: Rect, shown: &[Row]) {
-    for (y, row) in (area.y..area.bottom()).zip(shown) {
-        let mut x = area.x;
-        for span in &row.line.spans {
-            let width = u16::try_from(span.width()).unwrap_or(u16::MAX);
-            let card = span.content.strip_prefix('#').map(str::parse);
-            if let Some(Ok(card)) = card
-                && span.style == link(t)
-            {
-                app.spots
-                    .note(Rect::new(x, y, width, 1), Target::Link(card));
-            }
-            x = x.saturating_add(width);
-        }
     }
 }
 

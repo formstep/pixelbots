@@ -20,8 +20,7 @@ impl App {
         if self.board.open.is_some() {
             match key.code {
                 KeyCode::Esc => {
-                    self.board.open = None;
-                    self.board.detail = None;
+                    self.close_card();
                 }
                 KeyCode::Char('j') | KeyCode::Down => self.scroll_card(1),
                 KeyCode::Char('k') | KeyCode::Up => self.scroll_card(-1),
@@ -55,6 +54,23 @@ impl App {
         self.board.detail = None;
         self.board.scroll = 0;
         board(BoardCall::Open(n))
+    }
+
+    /// Go back from the open card to the board, the keys on the card there;
+    /// whether one was open.
+    pub(in crate::tui) fn close_card(&mut self) -> bool {
+        self.board.detail = None;
+        let was_open = self.board.open.take().is_some();
+        if was_open {
+            self.focus = Focus::Within;
+        }
+        was_open
+    }
+
+    /// The board of `project`, the keys in it.
+    pub(in crate::tui) fn go_to_board(&mut self, project: &str) -> Vec<Effect> {
+        self.focus = Focus::Within;
+        app::board(self.board.show_project(project))
     }
 
     /// Scroll the open card `by` rows, no further than its last.
@@ -135,6 +151,11 @@ impl App {
             ));
             return Vec::new();
         };
+        self.go_to_run(n)
+    }
+
+    /// The Runs screen, on run `n`.
+    pub(in crate::tui) fn go_to_run(&mut self, n: u64) -> Vec<Effect> {
         let mut effects = self.show(Screen::Runs, Focus::Within);
         self.runs_tab = crate::tui::app::RunsTab::Runs;
         if let Some(at) = self.runs.iter().position(|r| r.number == n) {

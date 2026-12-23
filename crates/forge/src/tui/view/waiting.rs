@@ -8,7 +8,8 @@
 mod mentioned;
 
 use super::ask::{Room, card};
-use super::chat::{note_links, panes};
+use super::chat::panes;
+use super::links::note_links;
 use super::rows::{Row, paint, paint_targets};
 use super::sidebar::sidebar;
 use super::text::{cell, clock, tail_cut, wrap};

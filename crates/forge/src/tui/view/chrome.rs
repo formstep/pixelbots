@@ -123,7 +123,7 @@ pub(super) fn note_tabs<const N: usize>(
 }
 
 /// The columns of `area` from `from` on, `width` of them.
-fn part(area: Rect, from: usize, width: usize) -> Rect {
+pub(super) fn part(area: Rect, from: usize, width: usize) -> Rect {
     let columns = |n: usize| u16::try_from(n).unwrap_or(u16::MAX);
     let x = area.x.saturating_add(columns(from));
     Rect::new(x, area.y, columns(width), area.height).intersection(area)

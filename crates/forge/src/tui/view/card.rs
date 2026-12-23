@@ -9,6 +9,7 @@
 use super::Theme;
 use super::avatar;
 use super::board::{facts, labeled};
+use super::links::{linked, note_links};
 use super::rows::{Row, paint, paint_targets};
 use super::text::{clock, tail_cut};
 use super::words::{HANG, Words, mine};
@@ -48,6 +49,7 @@ pub(super) fn card(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
         *end = Row::text(0, format!("… {below} more lines · ↓"), t.muted);
     }
     paint_targets(frame, &app.spots, area, &shown);
+    note_links(app, t, area, &shown);
 }
 
 /// The most rows the open card can be scrolled in `area`.
@@ -62,11 +64,11 @@ pub(super) fn scroll_most(app: &App, area: Rect) -> usize {
 
 /// What `who` wrote in a card, as it is in the chat: yours on your panel
 /// and as you wrote it, a bot's with what it marks up.
-fn written(who: &Actor, text: &str, t: &Theme, wide: usize) -> Vec<Row> {
+fn written(app: &App, who: &Actor, text: &str, t: &Theme, wide: usize) -> Vec<Row> {
     let text = clean(text.trim_end());
     let words = Words {
         text: &text,
-        links: Vec::new(),
+        links: app.links(&text),
         you: Vec::new(),
         t,
         width: wide.saturating_sub(usize::from(HANG)).max(1),
@@ -99,7 +101,7 @@ fn comment(app: &App, c: &CommentInfo, t: &Theme, wide: usize) -> Vec<Row> {
         }
     };
     let mut rows = vec![head];
-    rows.extend(written(&c.author, &c.text, t, wide));
+    rows.extend(written(app, &c.author, &c.text, t, wide));
     rows
 }
 
@@ -129,11 +131,10 @@ fn rows(app: &App, card: &CardInfo, t: &Theme, width: u16) -> Vec<Row> {
     }
     if !card.blocked_by.is_empty() {
         let numbers: Vec<String> = card.blocked_by.iter().map(|n| format!("#{n}")).collect();
-        rows.push(labeled("blocked by", text(numbers.join(", ")), t));
+        let numbers = linked(app, &numbers.join(", "), t, room);
+        rows.push(labeled("blocked by", numbers, t));
     }
-    for (label, spans) in facts(app, card, t, room) {
-        rows.push(labeled(label, spans, t));
-    }
+    rows.extend(facts(app, card, t, room));
     if app.details.shows(Screen::Board) {
         rows.push(labeled("version", text(card.version.to_string()), t));
     }
@@ -142,7 +143,7 @@ fn rows(app: &App, card: &CardInfo, t: &Theme, width: u16) -> Vec<Row> {
     if card.description.trim().is_empty() {
         rows.push(Row::text(0, "no description; e edits it", t.muted));
     } else {
-        rows.extend(written(&card.created_by, &card.description, t, wide));
+        rows.extend(written(app, &card.created_by, &card.description, t, wide));
     }
     let detail = app
         .board

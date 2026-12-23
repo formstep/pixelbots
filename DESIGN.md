@@ -161,6 +161,9 @@ column, so nothing a bot wrote starts a row where a name does.
 - **Table in a message:** no borders. The head is bold over a muted rule, with 2 cells between
   columns. Cells wrap in their column. Where the columns can't fit, each row is stacked: a muted
   label, then its value.
+- **Mouse:** a click goes where a key goes and does nothing a key would be needed to confirm: a tab, a
+  row, a board's name, a card's number, a card's run, a folded line. A card's number that opens is
+  underlined in the accent, in a message and on a card alike. The wheel turns what's under it.
 - **Tool call:** a muted verb in a column of 9 cells, then what it acted on: `propose  term Order`,
   `call     github create_issue`. Folded, one muted line under the last of a bot's messages in a
   row, for all it did there, edits first: `· 2 edits · 3 commands · 4 reads · 1 failed`, or

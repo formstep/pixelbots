@@ -24,8 +24,12 @@ pub enum Target {
     Waiting,
     /// A channel or a bot's chat in the sidebar.
     Channel(String),
-    /// A link to a card in a message.
+    /// A card named somewhere, by its number: it opens.
     Link(u64),
+    /// The run a card started, by its number, on the Runs screen.
+    Run(u64),
+    /// Another project's board, by the project's name.
+    Board(String),
     /// The line a run's steps are folded in, by the run's id.
     Steps(String),
     /// The chat's newest message, from above it.

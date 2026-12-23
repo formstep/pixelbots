@@ -7,6 +7,7 @@
 mod table;
 
 use super::Theme;
+use super::links::link;
 use crate::tui::markup::{self, Block, Fence, Line, Look, Part, Piece, Reply, Rule, Syntax, Voice};
 use crate::tui::spots::Broken;
 use crate::tui::view::rows::Row;
@@ -38,11 +39,6 @@ const QUOTE: &str = "▎";
 const BULLET: &str = "•";
 /// What a rule is drawn with, a column each.
 const RULE: &str = "─";
-
-/// How a card's number is drawn where it can be opened.
-pub(super) fn link(t: &Theme) -> Style {
-    t.accent.add_modifier(Modifier::UNDERLINED)
-}
 
 /// How your name is drawn where a bot mentions you, as in your own head.
 fn your_name(t: &Theme) -> Style {

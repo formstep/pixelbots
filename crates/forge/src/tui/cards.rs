@@ -19,6 +19,12 @@ pub fn named(text: &str) -> Vec<(Range<usize>, u64)> {
 }
 
 impl App {
+    /// Where `text` names a card the board has, which a click opens.
+    pub fn links(&self, text: &str) -> Vec<Range<usize>> {
+        let known = |(at, number)| self.board.card(number).map(|_| at);
+        named(text).into_iter().filter_map(known).collect()
+    }
+
     /// The card `text` names and nothing else, if the board has it: what
     /// Enter opens instead of sending.
     pub fn card_alone(&self, text: &str) -> Option<u64> {

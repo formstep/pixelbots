@@ -10,7 +10,6 @@ use super::laid::Said;
 use super::{HANG, Theme, shell, steps};
 use crate::replies::Stream;
 use crate::tui::app::{App, Screen};
-use crate::tui::cards;
 use crate::tui::markup::Reply;
 use crate::tui::messages::{Author, Entry, Older, Spot};
 use crate::tui::spots::Target;
@@ -202,11 +201,7 @@ impl Page<'_> {
     fn said(&self, text: &str, by: Said) -> Rc<[Row]> {
         // Cards are named by the message as written: where the wrap cuts
         // a long word or parts `run` from its number, no card appears.
-        let links = cards::named(text)
-            .into_iter()
-            .filter(|(_, number)| self.app.board.card(*number).is_some())
-            .map(|(at, _)| at)
-            .collect();
+        let links = self.app.links(text);
         let you = match by {
             Said::ByBot(_) => self.app.you_in(text),
             Said::ByYou => Vec::new(),

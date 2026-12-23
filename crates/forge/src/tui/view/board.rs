@@ -7,12 +7,14 @@
 
 mod columns;
 
-use super::chrome::hrule;
+use super::chrome::{hrule, part};
+use super::links::{linked, note_links};
 use super::rows::{Row, paint, paint_targets};
 use super::text::{tail, tail_cut};
 use super::{Theme, inside};
 use crate::tui::app::{App, Connection, Screen};
 use crate::tui::board::{Board, Confirm, Prompt};
+use crate::tui::spots::Target;
 use forge::cards::{State, state, workflow_state};
 use forge::columns::wide;
 use forge::glyphs::StatusTone;
@@ -98,6 +100,7 @@ pub(super) fn board(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
             if let Some(card) = b.current() {
                 let rows = summary(app, card, t, under.width);
                 paint_targets(frame, &app.spots, under, &rows);
+                note_links(app, t, under, &rows);
             }
         }
     }
@@ -123,8 +126,13 @@ fn title_line(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
         let cards = if count == 1 { "card" } else { "cards" };
         shown.push(Span::styled(format!(" · {count} {cards}"), t.muted));
     }
-    let mut spans = among_others(b, t, &shown);
-    if b.notice.is_some() || Line::from(spans.clone()).width() > usize::from(area.width) {
+    let boards = among_others(b, t, &shown);
+    let mut spans = if b.notice.is_none() {
+        in_a_row(app, boards, area)
+    } else {
+        Vec::new()
+    };
+    if spans.is_empty() {
         spans = shown;
         if let Some((at, of)) = b.place().filter(|_| b.has_others()) {
             spans.push(Span::styled(format!(" · {at} of {of}"), t.muted));
@@ -140,18 +148,43 @@ fn title_line(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     frame.render_widget(Line::from(spans), area);
 }
 
+/// A board's name and what a click on it goes to.
+type Named = (Target, Vec<Span<'static>>);
+
 /// The boards in their order, the one that's `shown` in full and the others
 /// as a name and how many cards.
-fn among_others(b: &Board, t: &Theme, shown: &[Span<'static>]) -> Vec<Span<'static>> {
+fn among_others(b: &Board, t: &Theme, shown: &[Span<'static>]) -> Vec<Named> {
     let before = b.place().map_or(0, |(at, _)| at - 1);
-    let mut others = b
+    let mut boards: Vec<Named> = b
         .others()
-        .map(|(project, cards)| Span::styled(format!("{} {cards}", clean(project)), t.muted));
-    let mut boards: Vec<Vec<Span<'static>>> =
-        others.by_ref().take(before).map(|b| vec![b]).collect();
-    boards.push(shown.to_vec());
-    boards.extend(others.map(|b| vec![b]));
-    boards.join(&Span::raw("   "))
+        .map(|(project, cards)| {
+            let name = Span::styled(format!("{} {cards}", clean(project)), t.muted);
+            (Target::Board(project.into()), vec![name])
+        })
+        .collect();
+    boards.insert(before, (Target::Screen(Screen::Board), shown.to_vec()));
+    boards
+}
+
+/// `boards` side by side in `area`, noted for the mouse; none of them where
+/// they don't all fit.
+fn in_a_row(app: &App, boards: Vec<Named>, area: Rect) -> Vec<Span<'static>> {
+    const GAP: &str = "   ";
+    let width = |spans: &[Span<'_>]| spans.iter().map(Span::width).sum::<usize>();
+    let all = boards.iter().map(|(_, name)| width(name) + GAP.len());
+    if all.sum::<usize>() > usize::from(area.width) + GAP.len() {
+        return Vec::new();
+    }
+    let mut spans = Vec::new();
+    for (target, name) in boards {
+        if !spans.is_empty() {
+            spans.push(Span::raw(GAP));
+        }
+        app.spots
+            .note(part(area, width(&spans), width(&name)), target);
+        spans.extend(name);
+    }
+    spans
 }
 
 /// A card's state as the board says it: in words alone with the board's
@@ -183,32 +216,28 @@ pub(super) fn state_style(state: &State, t: &Theme) -> Style {
 /// run, and what happens when it's done.
 fn summary(app: &App, card: &CardInfo, t: &Theme, width: u16) -> Vec<Row> {
     let room = usize::from(width).saturating_sub(LABEL);
-    let mut rows = vec![Row::new(
-        0,
-        vec![
-            Span::styled(format!("#{} ", card.number), t.strong),
-            Span::styled(tail_cut(&clean(&card.title), room), t.strong),
-        ],
-    )];
+    let mut rows = vec![
+        Row::new(
+            0,
+            vec![
+                Span::styled(format!("#{} ", card.number), t.strong),
+                Span::styled(tail_cut(&clean(&card.title), room), t.strong),
+            ],
+        )
+        .on(Target::Link(card.number)),
+    ];
     let about = clean(&card.description);
     if let Some(about) = about.lines().find(|l| !l.trim().is_empty()) {
         let about = Span::styled(tail_cut(about, room), t.text);
         rows.push(labeled("about", vec![about], t));
     }
-    for (label, spans) in facts(app, card, t, room) {
-        rows.push(labeled(label, spans, t));
-    }
+    rows.extend(facts(app, card, t, room));
     rows
 }
 
-/// What the summary and the open card say about a card's run and what
-/// comes after it.
-pub(super) fn facts(
-    app: &App,
-    card: &CardInfo,
-    t: &Theme,
-    room: usize,
-) -> Vec<(&'static str, Vec<Span<'static>>)> {
+/// What the summary and the open card say about a card's run, which a click
+/// goes to, and what comes after it.
+pub(super) fn facts(app: &App, card: &CardInfo, t: &Theme, room: usize) -> Vec<Row> {
     // The state in its tone, and whose it is as plain words.
     let state_of = |state: &State, whose: &str| {
         let words = tail_cut(&said(app, state), room);
@@ -225,28 +254,24 @@ pub(super) fn facts(
             number: run.number,
             status: run.status,
         };
-        rows.push(("run", state_of(&status, &run.bot)));
+        let row = labeled("run", state_of(&status, &run.bot), t);
+        rows.push(row.on(Target::Run(run.number)));
     } else if let Some(s) = state(card).filter(|s| !matches!(s, State::Workflow { .. })) {
-        rows.push((
-            "run",
-            vec![Span::styled(
-                tail_cut(&said(app, &s), room),
-                state_style(&s, t),
-            )],
-        ));
+        let words = tail_cut(&said(app, &s), room);
+        let words = Span::styled(words, state_style(&s, t));
+        rows.push(labeled("run", vec![words], t));
     }
     if let Some(w) = &card.workflow_run {
-        rows.push(("workflow", state_of(&workflow_state(w), &w.workflow)));
+        let state = state_of(&workflow_state(w), &w.workflow);
+        rows.push(labeled("workflow", state, t));
     } else if let Some(name) = &card.workflow {
         let words = format!("{}, when it comes into Ready", clean(name));
-        rows.push((
-            "workflow",
-            vec![Span::styled(tail_cut(&words, room), t.text)],
-        ));
+        let words = Span::styled(tail_cut(&words, room), t.text);
+        rows.push(labeled("workflow", vec![words], t));
     }
     let then = then(&app.board, card);
     if !then.is_empty() {
-        rows.push(("then", vec![Span::styled(tail_cut(&then, room), t.text)]));
+        rows.push(labeled("then", linked(app, &then, t, room), t));
     }
     rows
 }

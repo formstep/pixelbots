@@ -57,9 +57,13 @@ impl App {
             Target::Form(line) => self.click_form(line),
             _ if mode == KeyMode::Form => {}
             Target::Link(card) => return self.open_card(card),
+            Target::Run(run) => return self.go_to_run(run),
+            Target::Board(project) => return self.go_to_board(&project),
             Target::Steps(run) => self.open_steps(run),
             Target::Newest => self.show_newest(),
             Target::Edge | Target::Covered => {}
+            // An open card is over the board you clicked.
+            Target::Screen(Screen::Board) if self.screen == Screen::Board && self.close_card() => {}
             Target::Screen(Screen::Chat) => return self.show(Screen::Chat, Focus::Typing),
             Target::Screen(screen) => return self.show(screen, Focus::Navigating),
             Target::Waiting => return self.open_waiting(),
@@ -317,6 +321,44 @@ pub(crate) mod tests {
         assert_eq!(app.board.open, None);
         click_target(&mut app, Listed::Card(card));
         assert_eq!(app.board.open, Some(card));
+    }
+
+    /// What the card under the keys is about is a click away: the cards it
+    /// names, its run, and the board again from an open card.
+    #[test]
+    fn a_click_goes_from_a_card_to_what_it_names_and_back_to_the_board() {
+        let mut app = drawn(crate::tui::keys::board::tests::on_board(), 164, 40);
+        click_target(&mut app, Listed::Card(61));
+        click_on(&mut app, "#63 starts when");
+        assert_eq!(app.board.open, Some(63));
+        for on in ["board  files", "shop ·"] {
+            app.board.open = Some(63);
+            assert!(click_on(&mut app, on).is_empty(), "{on}");
+            assert_eq!(app.board.open, None, "{on}");
+            let at = app.board.current().map(|c| c.number);
+            assert_eq!((at, app.focus), (Some(63), Focus::Within), "{on}");
+        }
+        click_target(&mut app, Listed::Card(61));
+        click_on(&mut app, "#61 Export endpoint GET /orders.csv");
+        assert_eq!(app.board.open, Some(61), "its title under the columns");
+
+        app.update(Msg::Runs(vec![run(152, "all", RunStatus::Running)]));
+        let effects = click_on(&mut app, "● working");
+        assert_eq!((app.screen, app.runs_tab), (Screen::Runs, RunsTab::Runs));
+        let loads = [Request::LoadRuns, Request::LoadRun(152)].map(Effect::Request);
+        assert_eq!(effects, loads);
+    }
+
+    #[test]
+    fn a_click_on_another_projects_name_shows_its_board() {
+        use crate::tui::board::{BoardMsg, shown_tests::boards};
+        let mut app = crate::tui::keys::board::tests::on_board();
+        app.update(Msg::Board(BoardMsg::Boards(boards())));
+        app.focus = Focus::Navigating;
+        let mut app = drawn(app, 164, 40);
+        assert!(!click_on(&mut app, "web 3").is_empty(), "it loads");
+        assert_eq!(app.board.project(), Some("web"));
+        assert_eq!(app.focus, Focus::Within);
     }
 
     /// A click selects an ask; only a key answers it, once it has been

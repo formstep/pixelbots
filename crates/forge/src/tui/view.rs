@@ -16,6 +16,7 @@ mod field;
 mod files;
 mod first_launch;
 mod install;
+mod links;
 mod log;
 mod memory;
 mod new_factory;
