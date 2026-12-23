@@ -107,7 +107,8 @@ fn connecting_loads_everything_and_drops_stale_streams() {
             Effect::Request(Request::LoadMe),
             Effect::Request(Request::LoadShellFolder),
             Effect::Request(Request::LoadActivity),
-            Effect::Request(Request::Board(BoardCall::Load)),
+            Effect::Request(Request::Board(BoardCall::Load(None))),
+            Effect::Request(Request::Board(BoardCall::Boards)),
             Effect::Request(Request::Board(BoardCall::Workflows))
         ]
     );

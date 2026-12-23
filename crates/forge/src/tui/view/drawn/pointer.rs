@@ -25,7 +25,12 @@ fn reads(effect: &Effect) -> bool {
                 | Request::LoadProjects
                 | Request::LoadRun(_)
                 | Request::LoadRuns
-                | Request::Board(BoardCall::Load | BoardCall::Open(_) | BoardCall::Workflows)
+                | Request::Board(
+                    BoardCall::Load(_)
+                        | BoardCall::Boards
+                        | BoardCall::Open(_)
+                        | BoardCall::Workflows
+                )
                 | Request::Files(FilesCall::Get(_) | FilesCall::List)
                 | Request::Automations(AutomationCall::Load | AutomationCall::LoadHappened(_))
                 | Request::Secrets(SecretCall::Load)

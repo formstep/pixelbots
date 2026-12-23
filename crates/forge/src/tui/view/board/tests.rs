@@ -3,6 +3,7 @@ use super::*;
 use crate::tui::app::Msg;
 use crate::tui::board::BoardMsg;
 use crate::tui::board::tests::{board as cards, card};
+use crate::tui::board::{Notice, shown_tests};
 use crate::tui::keys::tests::press;
 use forge_proto::{BoardInfo, BotStatus, CardDetail, CommentInfo, EventRecord, RunStatus, Trust};
 use ratatui::crossterm::event::KeyCode;
@@ -27,6 +28,24 @@ fn line_with<'a>(text: &'a str, needle: &str) -> &'a str {
     text.lines()
         .find(|l| l.contains(needle))
         .unwrap_or_else(|| panic!("no line with {needle:?} in\n{text}"))
+}
+
+#[test]
+fn the_other_projects_boards_are_named_around_the_one_shown() {
+    let mut app = on_board();
+    app.update(Msg::Board(BoardMsg::Boards(shown_tests::boards())));
+    let title = |app: &App, width| {
+        let shown = screen(app, width, 40);
+        line_with(&shown, "shop · 5 cards").trim().to_string()
+    };
+    assert_eq!(title(&app, 164), "docs 0   shop · 5 cards   web 3");
+    assert_eq!(title(&app, 30), "shop · 5 cards · 2 of 3", "no room");
+    app.board.notice = Some(Notice::news("#64 · ready".into()));
+    assert_eq!(title(&app, 164), "shop · 5 cards · 2 of 3   #64 · ready");
+    app.board.step_board(1);
+    let loading = screen(&app, 164, 40);
+    let title = line_with(&loading, "docs 0").trim();
+    assert_eq!(title, "docs 0   shop 5   web", "its count once it's here");
 }
 
 #[test]

@@ -103,7 +103,9 @@ pub(super) fn board(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     }
 }
 
-/// `shop · 17 cards`, and what the last change came to.
+/// `shop · 17 cards` between the other projects' boards, or with where it
+/// is among them (`2 of 5`) when what the last change came to needs the
+/// room.
 fn title_line(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     let b = &app.board;
     let name = match (
@@ -111,17 +113,23 @@ fn title_line(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
         &app.connection,
     ) {
         (Some(project), _) => clean(project),
+        (None, _) if b.picked.is_some() => clean(b.project().unwrap_or_default()),
         (None, Connection::Connected { factory, .. }) => clean(factory),
         (None, _) => "board".into(),
     };
-    let count = b.info.as_ref().map_or(0, |i| i.cards.len());
-    let mut spans = vec![
-        Span::styled(name, t.strong),
-        Span::styled(
-            format!(" · {count} {}", if count == 1 { "card" } else { "cards" }),
-            t.muted,
-        ),
-    ];
+    let mut shown = vec![Span::styled(name, t.strong)];
+    if let Some(info) = &b.info {
+        let count = info.cards.len();
+        let cards = if count == 1 { "card" } else { "cards" };
+        shown.push(Span::styled(format!(" · {count} {cards}"), t.muted));
+    }
+    let mut spans = among_others(b, t, &shown);
+    if b.notice.is_some() || Line::from(spans.clone()).width() > usize::from(area.width) {
+        spans = shown;
+        if let Some((at, of)) = b.place().filter(|_| b.has_others()) {
+            spans.push(Span::styled(format!(" · {at} of {of}"), t.muted));
+        }
+    }
     if let Some(notice) = &b.notice {
         let used: usize = spans.iter().map(Span::width).sum();
         let room = usize::from(area.width).saturating_sub(used + 3);
@@ -130,6 +138,20 @@ fn title_line(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
         spans.push(Span::styled(tail_cut(&notice.text, room), style));
     }
     frame.render_widget(Line::from(spans), area);
+}
+
+/// The boards in their order, the one that's `shown` in full and the others
+/// as a name and how many cards.
+fn among_others(b: &Board, t: &Theme, shown: &[Span<'static>]) -> Vec<Span<'static>> {
+    let before = b.place().map_or(0, |(at, _)| at - 1);
+    let mut others = b
+        .others()
+        .map(|(project, cards)| Span::styled(format!("{} {cards}", clean(project)), t.muted));
+    let mut boards: Vec<Vec<Span<'static>>> =
+        others.by_ref().take(before).map(|b| vec![b]).collect();
+    boards.push(shown.to_vec());
+    boards.extend(others.map(|b| vec![b]));
+    boards.join(&Span::raw("   "))
 }
 
 /// A card's state as the board says it: in words alone with the board's

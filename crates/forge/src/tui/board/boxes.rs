@@ -25,8 +25,8 @@ use forge_proto::{CardColumn, CardInfo};
 /// What a form over the board is for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CardForm {
-    /// A new card in this column.
-    New(CardColumn),
+    /// A new card in this column, on the board of the project you stepped to.
+    New(CardColumn, Option<String>),
     Assign(Assign),
     Edit(Edit),
 }
@@ -44,7 +44,7 @@ pub struct Assign {
 impl App {
     /// `a`: ask for the title of a card in the column the keys are on.
     pub(in crate::tui) fn ask_new_card(&mut self) {
-        let new = CardForm::New(self.board.current_column());
+        let new = CardForm::New(self.board.current_column(), self.board.picked.clone());
         let title = Field::new("title", Takes::Text("e.g. Export orders as CSV"));
         self.open_form(Form::new(Fills::Card(new), vec![title]));
     }
@@ -91,7 +91,7 @@ fn going_to(to: CardColumn) -> String {
 impl CardForm {
     pub fn head(&self, app: &App) -> Head {
         match self {
-            Self::New(to) => Head {
+            Self::New(to, _) => Head {
                 title: format!("New card{}", going_to(*to)),
                 under: match to {
                     CardColumn::Ready => "It starts once you give it to a bot.",
@@ -115,7 +115,7 @@ impl CardForm {
     /// What it does, until it's known what with.
     pub fn act(&self) -> String {
         match self {
-            Self::New(_) => "make the card".into(),
+            Self::New(..) => "make the card".into(),
             Self::Assign(card) => format!("assign #{}", card.number),
             Self::Edit(card) => format!("save #{}", card.number),
         }
@@ -124,7 +124,7 @@ impl CardForm {
     /// The same while forged hasn't answered.
     pub fn doing(&self) -> &'static str {
         match self {
-            Self::New(_) => "making",
+            Self::New(..) => "making",
             Self::Assign(_) => "assigning",
             Self::Edit(_) => "saving",
         }
@@ -133,7 +133,7 @@ impl CardForm {
     /// The same for the footer.
     pub fn key(&self) -> &'static str {
         match self {
-            Self::New(_) => "make it",
+            Self::New(..) => "make it",
             Self::Assign(_) => "assign it",
             Self::Edit(_) => "save it",
         }
@@ -147,7 +147,7 @@ impl CardForm {
     /// The words its list offers.
     pub fn offers(&self, app: &App) -> Vec<Item> {
         match self {
-            Self::New(_) => Vec::new(),
+            Self::New(..) => Vec::new(),
             Self::Assign(card) => assign_words(app, &[&card.number.to_string()]),
             Self::Edit(_) => edit::priorities(),
         }
@@ -156,7 +156,7 @@ impl CardForm {
     /// Its last line, with nothing missing in `fields`.
     pub fn last(&self, app: &App, fields: &[Field]) -> Last {
         match self {
-            Self::New(to) => Last::Does(format!("make the card{}", going_to(*to))),
+            Self::New(to, _) => Last::Does(format!("make the card{}", going_to(*to))),
             Self::Assign(card) => {
                 let (number, who) = (card.number.to_string(), text(fields, 0));
                 match keeps(&number, &card.had, &who) {
@@ -172,7 +172,8 @@ impl CardForm {
     /// why.
     pub fn call(&self, fields: &[Field]) -> Result<BoardCall, (usize, String)> {
         Ok(match self {
-            Self::New(to) => BoardCall::Create {
+            Self::New(to, project) => BoardCall::Create {
+                project: project.clone(),
                 column: *to,
                 title: text(fields, 0),
             },

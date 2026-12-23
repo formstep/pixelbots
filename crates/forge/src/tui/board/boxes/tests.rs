@@ -99,6 +99,7 @@ fn a_makes_a_card_in_the_column_the_keys_are_on() {
     settle(&mut app);
     let sent = press(&mut app, KeyCode::Enter);
     let made = BoardCall::Create {
+        project: None,
         column: CardColumn::Ready,
         title: "quick go".into(),
     };

@@ -4,7 +4,7 @@
 //! prompt is open, letters are text.
 
 use super::Hint;
-use crate::tui::app::{App, Effect, Focus, Request, Screen};
+use crate::tui::app::{self, App, Effect, Focus, Request, Screen};
 use crate::tui::board::{Awaiting, BoardCall, COLUMNS, Prompt};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
@@ -39,6 +39,8 @@ impl App {
             KeyCode::Char('k') | KeyCode::Up => self.board.step_card(-1),
             KeyCode::Enter => return self.open_current_card(),
             KeyCode::Char('a') => self.ask_new_card(),
+            KeyCode::Char('p') => return app::board(self.board.step_board(1)),
+            KeyCode::Char('P') => return app::board(self.board.step_board(-1)),
             _ => {}
         }
         Vec::new()
@@ -239,6 +241,10 @@ pub fn hints(app: &App) -> Vec<Hint> {
     {
         hints.insert(0, ("↑/↓".into(), "scroll".into()));
     }
+    if app.board.prompt.is_none() && app.board.open.is_none() && app.board.has_others() {
+        // After the arrows, which move on the one that's shown.
+        hints.insert(2, ("p".into(), "next board".into()));
+    }
     if app.board.prompt.is_none()
         && let Some(hold) = app.board.hold_hint()
     {
@@ -257,7 +263,8 @@ pub(crate) mod tests {
     use super::*;
     use crate::tui::app::{Msg, RunsTab};
     use crate::tui::board::tests::{board as cards, card, running};
-    use crate::tui::board::{BoardMsg, Commented, Hold};
+    use crate::tui::board::{BoardMsg, Commented, Hold, shown_tests};
+    use crate::tui::dialog::form::tests::settle;
     use crate::tui::keys::tests::{ctrl, hint_line, planned, press, run, type_text, with_bots};
     use forge_proto::{
         CardColumn, CardWorkflowRun, PostPreview, RunStatus, Set, WorkflowInfo, WorkflowStatus,
@@ -286,8 +293,12 @@ pub(crate) mod tests {
         press(&mut app, KeyCode::Esc);
         let loads = press(&mut app, KeyCode::Right);
         assert_eq!((app.screen, app.focus), (Screen::Board, Focus::Navigating));
-        let wanted =
-            [BoardCall::Load, BoardCall::Workflows].map(|c| Effect::Request(Request::Board(c)));
+        let wanted = [
+            BoardCall::Load(None),
+            BoardCall::Boards,
+            BoardCall::Workflows,
+        ]
+        .map(|c| Effect::Request(Request::Board(c)));
         assert_eq!(
             loads, wanted,
             "the board, and the workflows `/workflow` offers"
@@ -321,6 +332,33 @@ pub(crate) mod tests {
         assert_eq!(app.focus, Focus::Navigating, "up from the top card too");
         press(&mut app, KeyCode::Left);
         assert_eq!(app.screen, Screen::Chat);
+    }
+
+    #[test]
+    fn p_shows_the_next_projects_board_and_a_card_added_there_goes_on_it() {
+        let mut app = on_board();
+        assert!(!hint_line(&app).contains("next board"), "there's one");
+        assert_eq!(press(&mut app, KeyCode::Char('p')), []);
+        app.update(Msg::Board(BoardMsg::Boards(shown_tests::boards())));
+        assert!(hint_line(&app).starts_with("←/→ column · ↑/↓ card · p next board"));
+        let load = |project: &str| {
+            [BoardCall::Load(Some(project.into())), BoardCall::Boards]
+                .map(|c| Effect::Request(Request::Board(c)))
+        };
+        assert_eq!(press(&mut app, KeyCode::Char('p')), load("web"));
+        assert_eq!(press(&mut app, KeyCode::Char('P')), load("shop"));
+        press(&mut app, KeyCode::Char('p'));
+        press(&mut app, KeyCode::Char('a'));
+        type_text(&mut app, "Fix the header");
+        press(&mut app, KeyCode::Down);
+        settle(&mut app);
+        let made = BoardCall::Create {
+            project: Some("web".into()),
+            column: CardColumn::Backlog,
+            title: "Fix the header".into(),
+        };
+        let sent = Request::Filled(Box::new(Request::Board(made)));
+        assert_eq!(press(&mut app, KeyCode::Enter), [Effect::Request(sent)]);
     }
 
     #[test]

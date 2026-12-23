@@ -1802,6 +1802,13 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   launcher downloads a program and runs it, and no bot has a rule for that, so Forge asks you
   first. Designer has since changed both files with the chat's polish (card #51).
 
+- **Every project's board on the Board screen** (§17.2; say yes or reword): the screen showed only the
+  default project's board, and another one took a change in Settings. `p` now shows the next linked
+  project's board and `P` the one before; the title row names them all with their cards. A pick
+  stays until you step on or make another project the default, and a card you add goes on the board
+  that's shown. Proposed for §17.2's board item, at its end: "The title row names the linked
+  projects' boards; `p` and `P` show the next and the one before. It opens on the default
+  project's."
 - **The `│` before a bot's words** (§17.2; say yes or reword): the chat draws a bot's bold, code and
   lists now, so a bot could write a line that looks like your name or an approval. Every row of a
   bot's message therefore starts with a muted `│`, with color and without. Designer asks whether the

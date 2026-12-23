@@ -13,7 +13,7 @@ use forge_proto::{
 /// prompt you sent stays open.
 pub(super) fn refused(call: &BoardCall, why: String) -> BoardMsg {
     match call {
-        BoardCall::Load | BoardCall::Open(_) => BoardMsg::Failed(why),
+        BoardCall::Load(_) | BoardCall::Open(_) => BoardMsg::Failed(why),
         BoardCall::Comment { .. } | BoardCall::CommentPreview { .. } => {
             BoardMsg::Commented(Err(why))
         }
@@ -23,30 +23,33 @@ pub(super) fn refused(call: &BoardCall, why: String) -> BoardMsg {
         BoardCall::Hold { .. } => BoardMsg::Held(Err(why)),
         // Offers only: none to offer until it's there.
         BoardCall::Workflows => BoardMsg::Workflows(Vec::new()),
+        BoardCall::Boards => BoardMsg::Boards(Vec::new()),
     }
 }
 
 /// Make a board call; whatever forged says comes back as a [`BoardMsg`].
 pub(super) async fn make(client: &Client, factory: Option<String>, call: BoardCall) -> BoardMsg {
     let reply = match call.clone() {
-        BoardCall::Load => client
-            .call(
-                method::BOARD_SHOW,
-                BoardParams {
-                    factory,
-                    project: None,
-                },
-            )
+        BoardCall::Load(project) => client
+            .call(method::BOARD_SHOW, BoardParams { factory, project })
             .await
             .map(BoardMsg::Loaded),
+        BoardCall::Boards => client
+            .call(method::BOARD_LIST, FactoryParams { factory })
+            .await
+            .map(BoardMsg::Boards),
         BoardCall::Open(number) => client
             .call(method::CARD_SHOW, CardParams { factory, number })
             .await
             .map(|d| BoardMsg::Opened(Box::new(d))),
-        BoardCall::Create { column, title } => {
+        BoardCall::Create {
+            project,
+            column,
+            title,
+        } => {
             let params = CardCreateParams {
                 factory,
-                project: None,
+                project,
                 column,
                 title,
                 description: String::new(),

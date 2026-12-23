@@ -8,18 +8,21 @@
 
 mod boxes;
 mod commands;
+mod shown;
 mod workflows;
 
 pub use boxes::CardForm;
 #[cfg(test)]
 pub(crate) use boxes::tests as form_tests;
 pub use commands::{STARTS, assign_words, assigning, has_it, move_words};
+#[cfg(test)]
+pub(crate) use shown::tests as shown_tests;
 pub use workflows::{Hold, words as workflow_words};
 
 use forge::text::clean;
 use forge_proto::{
-    Actor, BoardInfo, CardColumn, CardDetail, CardEditParams, CardInfo, EventRecord, PlannedRun,
-    PostPreview, Set, WorkflowInfo, WorkflowStatus,
+    Actor, BoardInfo, BoardSummary, CardColumn, CardDetail, CardEditParams, CardInfo, EventRecord,
+    PlannedRun, PostPreview, Set, WorkflowInfo, WorkflowStatus,
 };
 
 /// A comment made: on which card, the runs its `@bot`s started, by bot,
@@ -45,10 +48,15 @@ pub const COLUMNS: &[CardColumn] = CardColumn::ALL;
 /// A call to forged for the board.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BoardCall {
-    Load,
+    /// A project's board; without one, the default project's.
+    Load(Option<String>),
+    /// The factory's boards, to step through.
+    Boards,
     /// Load a card with its comments and activity.
     Open(u64),
     Create {
+        /// The project whose board it goes on, as in `Load`.
+        project: Option<String>,
         column: CardColumn,
         title: String,
     },
@@ -81,6 +89,8 @@ pub enum BoardCall {
 #[derive(Debug, Clone)]
 pub enum BoardMsg {
     Loaded(BoardInfo),
+    /// The factory's boards.
+    Boards(Vec<BoardSummary>),
     Opened(Box<CardDetail>),
     /// A change was made, and the card is now as given; or why not.
     Changed(Result<Box<CardInfo>, String>),
@@ -181,6 +191,10 @@ impl Notice {
 pub struct Board {
     /// The board as last loaded; `None` until it is.
     pub info: Option<BoardInfo>,
+    /// The project whose board you stepped to; else it's the default's.
+    pub picked: Option<String>,
+    /// The factory's boards, as loaded with the board.
+    pub boards: Vec<BoardSummary>,
     /// The column the keys are on, an index into [`COLUMNS`].
     pub column: usize,
     /// The card the keys are on.
@@ -236,7 +250,7 @@ impl Board {
     }
 
     fn reload(&self) -> Vec<BoardCall> {
-        let mut calls = vec![BoardCall::Load];
+        let mut calls = vec![BoardCall::Load(self.picked.clone()), BoardCall::Boards];
         calls.extend(self.open.map(BoardCall::Open));
         calls
     }
@@ -244,14 +258,16 @@ impl Board {
     /// An event, if it changes what the board shows: a card's, a run's,
     /// which may be a card's run, or a workflow run's, which may be a
     /// card's work. A new version of the factory may change its workflows.
-    pub fn heard(&self, e: &EventRecord) -> Vec<BoardCall> {
+    pub fn heard(&mut self, e: &EventRecord) -> Vec<BoardCall> {
         if !self.visited {
             return Vec::new();
         }
         if e.kind == "factory.loaded" {
             return vec![BoardCall::Workflows];
         }
-        // The board is the default project's, which `project.` may change.
+        if e.kind == "project.default_set" {
+            self.follow_default();
+        }
         let shown = ["card.", "run.", "workflow.", "project."];
         if !shown.iter().any(|k| e.kind.starts_with(k)) {
             return Vec::new();
@@ -266,7 +282,9 @@ impl Board {
     /// An answer from forged; what to load because of it.
     pub fn take(&mut self, msg: BoardMsg) -> Vec<BoardCall> {
         match msg {
-            BoardMsg::Loaded(info) => self.loaded(info),
+            BoardMsg::Loaded(info) if self.wants(&info) => self.loaded(info),
+            BoardMsg::Loaded(_) => {}
+            BoardMsg::Boards(boards) => self.listed(boards),
             BoardMsg::Opened(detail) => self.opened(*detail),
             BoardMsg::Changed(reply) => self.changed(reply),
             BoardMsg::Commented(reply) => self.commented(reply),
@@ -673,9 +691,11 @@ pub(crate) mod tests {
         };
         let mut b = Board::default();
         assert_eq!(b.heard(&event("card.moved")), [], "never visited");
-        assert_eq!(b.visit(), [BoardCall::Load, BoardCall::Workflows]);
+        let load = || BoardCall::Load(None);
+        let first = [load(), BoardCall::Boards, BoardCall::Workflows];
+        assert_eq!(b.visit(), first);
         b.open = Some(61);
-        let both = [BoardCall::Load, BoardCall::Open(61)];
+        let both = [load(), BoardCall::Boards, BoardCall::Open(61)];
         assert_eq!(b.heard(&event("card.commented")), both);
         assert_eq!(b.heard(&event("run.completed")), both, "a card's run ended");
         assert_eq!(b.heard(&event("run.running")), both, "queued no more");
@@ -693,7 +713,7 @@ pub(crate) mod tests {
         assert_eq!(b.heard(&event("run.queued")), []);
         assert_eq!(b.heard(&event("message.posted")), []);
         assert_eq!(b.heard(&event("factory.loaded")), [BoardCall::Workflows]);
-        let again = [BoardCall::Load, BoardCall::Open(61), BoardCall::Workflows];
+        let again = [both.as_slice(), &[BoardCall::Workflows]].concat();
         assert_eq!(b.visit(), again, "and when forged comes back");
     }
 

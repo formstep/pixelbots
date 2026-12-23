@@ -48,6 +48,7 @@ impl App {
             return Err(Refusal::Words);
         }
         let call = BoardCall::Create {
+            project: self.board.picked.clone(),
             column: CardColumn::Backlog,
             title: args.join(" "),
         };
@@ -281,6 +282,7 @@ mod tests {
         assert_eq!(
             sent(&made),
             Some(&BoardCall::Create {
+                project: None,
                 column: CardColumn::Backlog,
                 title: "Rotate the API keys".into()
             })
