@@ -175,8 +175,14 @@ pub async fn auth_status(
         .await
         .map_err(|_elapsed| "`claude auth status` didn't answer".to_string())?
         .map_err(|e| format!("can't run {}: {e}", program.display()))?;
-    let v: Value = serde_json::from_slice(&out.stdout)
-        .map_err(|_bad| "`claude auth status` said something Forge can't read".to_string())?;
+    // What it said instead isn't passed on: it may name your account.
+    let v: Value = serde_json::from_slice(&out.stdout).map_err(|_bad| {
+        format!(
+            "`claude auth status` gave no answer Forge can read ({}); run it in a terminal to \
+             see what it says",
+            out.status
+        )
+    })?;
     if v["loggedIn"] != true {
         return Err("not logged in: run `claude` once and log in".into());
     }
@@ -658,6 +664,39 @@ mod tests {
         .collect();
         let names: Vec<String> = env(&login).into_iter().map(|(k, _)| k).collect();
         assert_eq!(names, ["HOME", "PATH"]);
+    }
+
+    /// A stand-in for `claude` that runs `script`.
+    async fn says(script: &str) -> Result<String, String> {
+        let dir = tempfile::tempdir().expect("a folder");
+        forge_testkit::write(dir.path(), "claude", &format!("#!/bin/sh\n{script}\n"));
+        let program = dir.path().join("claude");
+        let runs = std::fs::Permissions::from_mode(0o755);
+        std::fs::set_permissions(&program, runs).expect("made to run");
+        auth_status(&program, &BTreeMap::new()).await
+    }
+
+    #[tokio::test]
+    async fn your_login_is_told_by_how_and_never_by_whose() {
+        let account = r#""email":"me@example.com","orgName":"Acme""#;
+        let max = format!(
+            r#"echo '{{"loggedIn":true,"authMethod":"claude.ai","subscriptionType":"max",{account}}}'"#
+        );
+        assert_eq!(says(&max).await, Ok("logged in (claude.ai, max)".into()));
+        let out = format!(r#"echo '{{"loggedIn":false,{account}}}'; exit 1"#);
+        let why = says(&out).await.expect_err("not logged in");
+        assert_eq!(why, "not logged in: run `claude` once and log in");
+        for unread in [
+            "echo 'me@example.com is logged in'; echo me@example.com >&2; exit 3",
+            "echo 'me@example.com: no such folder' >&2; exit 3",
+        ] {
+            let why = says(unread).await.expect_err("no answer");
+            assert_eq!(
+                why,
+                "`claude auth status` gave no answer Forge can read (exit status: 3); run it in \
+                 a terminal to see what it says"
+            );
+        }
     }
 
     #[test]
