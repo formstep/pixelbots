@@ -795,14 +795,15 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   these three, and `forge/**` in place of `forge/skills/**`? (Proposed: yes, before auto-merge is
   built.)
 - **One web page marks every run after it** (spec §16.1; seen in the dogfood on 2026-12-23). A run
-  that has read a page is marked, so is what it writes (memories, notes, messages), and so is each run
-  that reads one of those. Designer read two pages in run #114, and 14 of the 18 runs since were
-  marked, though none had opened a page. A marked run can't use `ask_bot`, so developer's question to
-  designer became an ask to you. The marks do what the spec says; what's missing is a way to take one
-  off once you've read the text. Today that's saving the memory again as yours and deleting the
-  marked one, as the operator did for the dogfood's on 2026-12-23, when you left the fix to it. Give the Memory tab a key and the
-  command line a `forge memory trust N` that say "I've read it", for you only and never for a bot?
-  (Proposed: yes, for memories; a note and a message are read once and gone.)
+  that has read a page is marked, so is what it writes (memories, notes, messages, cards), and so is
+  each run that reads one of those. Designer read two pages in run #114, and 14 of the 18 runs since
+  were marked, though none had opened a page. A marked run can't use `ask_bot`, so developer's
+  question to designer became an ask to you. The marks do what the spec says; what's missing is a
+  way to take one off once you've read the text. Today that's saving the memory again as yours and
+  deleting the marked one, as the operator did for the dogfood's on 2026-12-23, when you left the
+  fix to it. Give the Memory tab a key and the command line a `forge memory trust N` that say "I've
+  read it", for you only and never for a bot? (Proposed: yes, for memories and cards; a note and a
+  message are read once and gone.)
 - **The whole codebase reviewed and cleaned up** (your request of 2026-12-22; in `main` since
   2026-12-23, by your yes, not on GitHub yet). What's below still waits for you. Fable agents and
   then Opus ones read it area by area, others that wrote none of it reviewed the result, and `git log

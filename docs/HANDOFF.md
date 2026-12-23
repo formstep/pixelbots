@@ -114,7 +114,8 @@ Traps:
 - One web page a bot reads marks what it writes after as untrusted, and that marks the next runs: a
   marked run can't use `ask_bot`, so bots stop asking each other. After such a run, read its memories
   whole, save each again as Onur's words (`forge memory add`) and delete the marked one
-  (`operator-scripts/vouch.py`). Onur left that to the operator on 2026-12-23.
+  (`operator-scripts/vouch.py`). Onur left that to the operator on 2026-12-23. A card such a run made
+  is marked for good, its text replaced or not: make a new one from it before a bot starts on it.
 - `forge factory reload` back to a config the store had announces nothing (card #75): reopen
   the TUI.
 
