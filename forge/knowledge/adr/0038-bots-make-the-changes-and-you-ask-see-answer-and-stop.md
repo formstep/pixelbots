@@ -1,14 +1,14 @@
 # 38. Bots make the changes; you ask, see, answer and stop
 
-Date: 2026-12-23 · Status: accepted as a principle (Onur, 2026-12-23). What it changes in the spec
-and the code is still to do, in the order under "Order of work"; the points under "To settle" are
-open.
+Date: 2026-12-23 · Status: the principle is Onur's, in his words below (2026-12-23); this text of it
+waits for his yes. What it changes in the spec and the code is still to do, in the order under
+"Order of work"; the points under "To settle" are open.
 
 ## Context
 
 Onur, 2026-12-23, first in a round of questions about simplifying Forge and then looking at the
 board's footer (`</> move · a add card · e edit · @ assign · c comment`): "There should not be
-need for me to edit, move etc. Comment is good. Our goal is to make forge autonomous. Less input
+need for me to edit, move etc. Comment is good. Our goal is to make forge autonomous. […] Less input
 from humans, more bots work is what we want to achieve. Any changes should be done through chatting
 and we should make it available from any screen, so we can easily ask bots to e.g. move cards and
 do changes." He asked for it to be written down "so bots or we don't forget this principle".
@@ -46,9 +46,9 @@ The slash commands that configure (`/new-bot`, `/edit-bot`, `/instructions`, `/i
 `/connect`, `/automate`, `/schedule`, `/workflow`, `/new-channel`, `/add-bot`, `/remove-bot`,
 `/link-project`, `/new-card`, `/move`, `/assign`) and their forms go.
 
-**A prompt under every page.** Any screen takes a message. It goes to the bot it names, or to lead
-when it names none, in that bot's own chat, with what's picked on the page attached. The page
-shows one muted line and changes when the work lands. The mockups are in
+**A prompt under every page.** Any screen takes a message. It goes to the bot it names, in that
+bot's own chat, with what's picked on the page attached. The page shows one muted line and changes
+when the work lands. The mockups are in
 [docs/design/read-only](../../../docs/design/read-only/).
 
 **Who changes what.** A bot may change its own area: its instructions, skills and memory. lead does
@@ -57,7 +57,8 @@ the rest.
 **Asking a bot doesn't widen what bots may do.** This moves who types a change, not who allows it.
 
 - Made at once, with a notice where it happened: channels and their members, cards, memory, a bot's
-  own instructions and skills.
+  own instructions and skills. Not a card's move into Ready or Done, which starts work (the first
+  point to settle).
 - Waits for the person's yes, with the change shown whole: automations, workflows, permissions, MCP
   servers and other connections. A run that read outside content can't propose any of these.
 - What starts a bot, spends, reaches outside this Mac or changes what bots may do needs the
@@ -72,8 +73,7 @@ the rest.
   code that decides what bots may do: it gets a test for every case it refuses and Onur's review,
   and isn't auto-merged (AGENTS.md).
 - ADR 29 is taken further: its keys don't move behind `v`, they go, and so do `/move` and
-  `/assign`. Its archive key is a change like any other and becomes something you ask for. Its
-  questions about Ready and Done are still open, below.
+  `/assign`. Its questions about Ready and Done are still open, below, and so is its archive key.
 - Spec §6.4, §7.5, §9.3, §10.1, §17.2 and §17.3 change. `PRODUCT.md` says the principle for whoever
   designs a screen.
 - A person who knows Forge's keys loses the quick way to move a card. That's the price, and the
@@ -89,10 +89,14 @@ the rest.
 
 ## To settle
 
-1. **Ready.** A card coming into Ready starts a bot, and only the person or lead acting on their
-   request may put it there (spec §9.3). When Onur writes "move #63 to ready" under the board, lead
-   acts on his message, which fits that rule. May lead also do it when another bot asks? ADR 29
-   asked the same of Done. *Recommended:* no, a bot's request to start a card waits in **◆ waiting**.
+1. **Ready and Done.** A card coming into Ready starts a bot, and only the person or lead acting on
+   their request may put it there (spec §9.3). A card coming into Done starts the cards that waited
+   for it (§10.1). When Onur writes "move #63 to ready" under the board, lead acts on his message,
+   which fits that rule. May a bot move a card into either when Onur didn't ask? ADR 29 asked the
+   same of Done. *Recommended:* no, a bot's request to start a card waits in **◆ waiting**.
 2. Where a bot's instructions, permissions and memory are read, now that no form edits them.
 3. The `runs` screen becoming `factory`, and the Git screen, are drawn with the same mockups but
    are their own decisions.
+4. **Who gets a message that names no bot.** The mockups send it to lead. Onur hasn't said.
+5. **Archiving.** ADR 29 records Onur asking for a key that takes a card in Done off the board.
+   Does that key stay with the stops and the comment, or is archiving something you ask a bot for?
