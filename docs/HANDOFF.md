@@ -44,8 +44,10 @@ each time.
   holds `feat/tui-polish` (the footer and the mouse), `design/read-only-forge` (ADR 38,
   `PRODUCT.md`, the mockups) and `feat/page-prompt`, so those three need no merge of their own.
   It changes the code that limits bots, so it goes into `main` only by Onur's yes: "Needs you" in
-  PROGRESS.md has what to decide. A factory made before it needs `ready_card = "ask"` in lead's
-  `bot.toml`, or lead is refused when it starts a card.
+  PROGRESS.md has what to decide. A factory made before it has none of the three rules in lead's
+  `bot.toml`: without `move_card` and `edit_card` each move or edit asks, and without `ready_card`
+  a move that starts work is refused, not asked (both driven with the fake `claude`). This
+  factory's own lead (`forge/bots/lead/bot.toml`) has none of them and wasn't changed.
 - `feat/forge-folder`: this factory's folder is `forge/`, no longer `forge-dev/` (ADR 36; its id
   stays). In `main` since 2026-12-23, and the dogfood follows it.
 - `cleanup/*`: the branches that work was done on, all in `main`; their worktrees are gone.

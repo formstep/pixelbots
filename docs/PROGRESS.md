@@ -771,12 +771,14 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   shell does all of it). It changes the code that limits bots: each of its refusals has a test,
   and five of them, switched off one at a time, each failed one. Yours to decide:
   - **The starter lead's rules**: `move_card` and `edit_card` always, `ready_card = "ask"`. A
-    factory made before needs that last line in lead's `bot.toml`; without it lead is refused, not
-    asked.
+    factory made before has none of them: each move or edit asks, and a move that starts work is
+    refused, not asked, until lead's `bot.toml` has `ready_card`. forge-dev's own lead has none,
+    and wasn't changed: say whether it gets the starter's line.
   - **A bot starts work only in a run your own typed message started.** Unasked, a move into
     Ready, or into Done when that releases a waiting card, is refused. ADR 38's first open point.
   - **A message that names no bot goes to lead.** ADR 38's fourth open point.
-  - **What a kept answer lets through**: with `ready_card` kept as always, a clean run of lead
+  - **What a kept answer lets through** (found by the agent that built it, reading its own code;
+    not driven): with `ready_card` kept as always, a clean run of lead
     moves a card a tainted run wrote into Ready on your message without asking; while it asks,
     the ask warns. Lead moves a card to Done unasked when nothing waits for it. A tainted run's
     change of labels, priority or assignee doesn't taint the card (title and description do).
