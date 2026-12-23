@@ -379,16 +379,20 @@ fn a_cards_parts_stand_one_row_apart_where_theres_room_and_none_where_there_isnt
             roomy.iter().filter(|row| row.is_empty()).count() >= 3,
             "{at}"
         );
-        let said = |rows: &[String]| -> Vec<String> {
-            let words = rows.iter().flat_map(|row| row.split_whitespace());
+        // What's in the box, and what Forge says, each the same words.
+        let said = |rows: &[String], boxed: bool| -> Vec<String> {
+            let rows = rows.iter().filter(|row| row.starts_with('│') == boxed);
+            let words = rows.flat_map(|row| row.split_whitespace());
             let words = words.filter(|word| !["│", "·"].contains(word));
             words.map(str::to_string).collect()
         };
-        assert_eq!(
-            said(&roomy),
-            said(&tight),
-            "{kind}: the same words in order"
-        );
+        for boxed in [true, false] {
+            assert_eq!(
+                said(&roomy, boxed),
+                said(&tight, boxed),
+                "{kind}: the same words in order, in the box ({boxed}) and out"
+            );
+        }
         // The box ends where Forge's words go on: a blank row between.
         for pair in roomy.windows(2) {
             let boxed = |row: &String| row.starts_with('│');
@@ -657,13 +661,13 @@ fn a_bots_words_are_in_the_box_at_any_size() {
     let plain = Theme::plain();
     for times in [1, 60] {
         let asked = saying(&"zzq ".repeat(times));
-        for width in 12..140 {
+        for (width, room) in (12..140).flat_map(|w| [(w, Room::Tight), (w, Room::Roomy)]) {
             for most in [8, 12, 20, 200] {
-                for row in super::super::card(&app, &asked, &plain, width, Room::Tight, most) {
+                for row in super::super::card(&app, &asked, &plain, width, room, most) {
                     let said = row.line.to_string();
                     assert!(
                         !said.contains("zz") || said.trim_start().starts_with('│'),
-                        "{width}x{most}: {said:?}"
+                        "{width}x{most}, {room:?}: {said:?}"
                     );
                 }
             }
@@ -687,12 +691,12 @@ fn a_rule_is_in_the_box_at_any_size() {
     let plain = Theme::plain();
     let line = "./x . zzForge zzchecked zzthis : zzit zzis zzsafe zzto zzallow .";
     let asked = ask(9, "all", "ls", &["npm test …", line]);
-    for width in 12..140 {
-        for row in super::super::card(&app, &asked, &plain, width, Room::Tight, 200) {
+    for (width, room) in (12..140).flat_map(|w| [(w, Room::Tight), (w, Room::Roomy)]) {
+        for row in super::super::card(&app, &asked, &plain, width, room, 200) {
             let said = row.line.to_string();
             assert!(
                 !said.contains("zz") || said.trim_start().starts_with('│'),
-                "{width}: {said:?}"
+                "{width}, {room:?}: {said:?}"
             );
         }
     }

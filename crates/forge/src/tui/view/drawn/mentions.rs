@@ -488,7 +488,7 @@ fn a_mentions_card_has_its_colors_and_says_them_without() {
     };
     assert_eq!(look(&t, "Its message", 0), (t.muted.fg, false));
     assert_eq!(look(&t, "· o shows it", 2), (t.muted.fg, true));
-    assert_eq!(look(&t, "y  seen", 0), (t.accent.fg, false));
+    assert_eq!(look(&t, "y  seen", 0), (t.muted.fg, false));
     assert_eq!(look(&t, "n  dismiss it", 0), (t.muted.fg, false));
     assert_eq!(look(&t, "n  dismiss it", 3), (t.text.fg, false));
     assert_eq!(look(&t, "@you which", 0), (t.accent.fg, true));

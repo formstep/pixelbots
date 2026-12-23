@@ -227,14 +227,13 @@ impl<'t> Card<'t> {
         self.wrapped(Vec::new(), parts);
     }
 
-    /// The answers it takes, each by its key, the first marked as the one
-    /// you'd most likely give.
+    /// The answers it takes, each by its key. None is marked: Forge
+    /// recommends no answer to an ask that isn't a permission's.
     fn answers(&mut self) {
         self.answers = Some(self.rows.len());
         let t = self.t;
-        for (i, a) in std::mem::take(&mut self.takes).iter().enumerate() {
-            let style = if i == 0 { t.accent } else { t.muted };
-            self.answer(a, style, &[(&a.label, t.text)]);
+        for a in &std::mem::take(&mut self.takes) {
+            self.answer(a, t.muted, &[(&a.label, t.text)]);
         }
     }
 
