@@ -113,14 +113,14 @@ FORGE_TUI_SIZE=164x40 FORGE_TUI_SHOTS="$out" "$python" "$root/scripts/drive_tui.
   "$esc" "wait:1" "show:16-navigating" "$down" "\r" "wait:1" "show:6-bot-chat" \
   "$esc" "$right" "$right" "$down" "wait:1" "show:17-files" \
   "$esc" "$right" "$down" "wait:1" "show:7-runs" \
-  "v" "wait:1" "show:7-runs-details" "\t" "\t" "wait:1" "show:8-log" "v" \
+  "v" "wait:1" "show:7-runs-details" "$right" "$right" "wait:1" "show:8-log" "v" \
   "$esc" "$right" "$down" "wait:1" "show:19-settings" >"$out/screens.txt"
 FORGE_TUI_SIZE=90x26 FORGE_TUI_SHOTS="$out" "$python" "$root/scripts/drive_tui.py" "$forge" \
   "wait:1" "show:5-done-90x26" \
   "$esc" "wait:1" "show:16-navigating-90x26" \
   "$right" "$right" "$down" "wait:1" "show:17-files-90x26" \
   "$esc" "$right" "$down" "wait:1" "show:7-runs-90x26" \
-  "v" "\t" "\t" "wait:1" "show:8-log-90x26" "v" \
+  "v" "$right" "$right" "wait:1" "show:8-log-90x26" "v" \
   "$esc" "$right" "$down" "wait:1" "show:19-settings-90x26" >>"$out/screens.txt"
 
 # The board: five cards; moving the export card to Ready starts the developer,

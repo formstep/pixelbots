@@ -98,11 +98,10 @@ impl RunsTab {
         }
     }
 
-    /// The tab `by` places after this one, around the end.
-    #[must_use]
-    pub fn step(self, by: usize) -> Self {
-        let at = Self::ALL.iter().position(|tab| *tab == self).unwrap_or(0);
-        Self::ALL[(at + by) % Self::ALL.len()]
+    /// The tab left (`-1`) or right (`1`) of this one; none past the ends.
+    pub fn beside(self, by: isize) -> Option<Self> {
+        let at = Self::ALL.iter().position(|tab| *tab == self)?;
+        Self::ALL.get(at.checked_add_signed(by)?).copied()
     }
 }
 

@@ -177,7 +177,10 @@ fn steps_scroll_under_a_line_naming_each_failed_and_unknown_step() {
 
     // The app's terminal is 80×24, as drawn.
     let hints = hint_line(&app);
-    assert!(hints.starts_with("↑/↓ run · pgup/pgdn steps · "), "{hints}");
+    assert!(
+        hints.starts_with("←/→ tabs · ↑/↓ run · pgup/pgdn steps · "),
+        "{hints}"
+    );
     press(&mut app, KeyCode::PageUp);
     let back = screen(&app, 80, 24);
     assert!(flat(&back).contains(named), "it stays: {back}");

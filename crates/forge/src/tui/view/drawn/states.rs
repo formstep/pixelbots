@@ -160,9 +160,7 @@ fn day_of_runs() -> App {
 /// The log tab with a run's events.
 fn logged() -> App {
     let mut app = day_of_runs();
-    while app.runs_tab != RunsTab::Log {
-        press(&mut app, KeyCode::Tab);
-    }
+    app.show_runs_tab(RunsTab::Log);
     let about = serde_json::json!({
         "bot": "developer", "channel": "all", "author": "developer", "text": "On it.",
         "requested_by": "developer", "kind": "permission", "status": "allowed",

@@ -188,14 +188,14 @@ mod tests {
             );
         }
         app.runs_tab = RunsTab::Runs;
-        press(&mut app, KeyCode::Tab);
+        press(&mut app, KeyCode::Right);
         assert_eq!(app.runs_tab, RunsTab::Automations);
-        press(&mut app, KeyCode::Tab);
+        press(&mut app, KeyCode::Right);
         assert_eq!(app.runs_tab, RunsTab::Log, "with no details to switch on");
-        press(&mut app, KeyCode::Tab);
-        assert_eq!(app.runs_tab, RunsTab::Runs, "around the end");
-        press(&mut app, KeyCode::BackTab);
-        assert_eq!(app.runs_tab, RunsTab::Log);
+        press(&mut app, KeyCode::Right);
+        assert_eq!(app.runs_tab, RunsTab::Log, "none past the end");
+        press(&mut app, KeyCode::Left);
+        assert_eq!(app.runs_tab, RunsTab::Automations);
     }
 
     #[test]

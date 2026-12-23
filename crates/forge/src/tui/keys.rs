@@ -744,7 +744,7 @@ pub(crate) mod tests {
             (2, &[]),
             (4, &[]),
             (4, &[KeyCode::Down]),
-            (4, &[KeyCode::Down, KeyCode::Tab]),
+            (3, &[KeyCode::Down, KeyCode::Right]),
         ];
         for (right, then) in reach {
             let mut app = with_bots();

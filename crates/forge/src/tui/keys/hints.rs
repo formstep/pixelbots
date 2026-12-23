@@ -476,7 +476,7 @@ fn files(app: &App) -> Vec<Hint> {
 
 /// On the Runs screen's automations.
 fn automations(app: &App) -> Vec<Hint> {
-    let mut keys = vec![("↑/↓", "automation")];
+    let mut keys = vec![TABS, ("↑/↓", "automation")];
     if let Some(current) = app.automations.current() {
         keys.push(match current.switch {
             AutomationSwitch::On => ("space", "switch off"),
@@ -484,29 +484,28 @@ fn automations(app: &App) -> Vec<Hint> {
         });
         keys.push(("r", "run now"));
     }
-    keys.extend([("tab", "log"), ("esc", "screens")]);
+    keys.push(("esc", "screens"));
     fixed(&keys)
 }
+
+/// What moves from one of the Runs screen's tabs to another.
+const TABS: (&str, &str) = ("←/→", "tabs");
 
 /// On one of the Runs screen's tabs.
 fn runs(app: &App) -> Vec<Hint> {
     fixed(match app.runs_tab {
         RunsTab::Automations => return automations(app),
         RunsTab::Log if app.log.typing.is_some() => &[("⏎", "search"), ("esc", "cancel")],
-        RunsTab::Log if app.log.search.is_empty() => &[
-            ("↑/↓", "move"),
-            ("f", "find"),
-            ("tab", "runs"),
-            ("esc", "screens"),
-        ],
-        RunsTab::Log => &[
-            ("↑/↓", "move"),
-            ("f", "find"),
-            ("esc", "clear search"),
-            ("tab", "runs"),
-        ],
+        RunsTab::Log => {
+            let esc = if app.log.search.is_empty() {
+                "screens"
+            } else {
+                "clear search"
+            };
+            return fixed(&[TABS, ("↑/↓", "move"), ("f", "find"), ("esc", esc)]);
+        }
         RunsTab::Runs => {
-            let mut keys = vec![("↑/↓", "run")];
+            let mut keys = vec![TABS, ("↑/↓", "run")];
             // Where the move keys stay in a narrow footer.
             if crate::tui::view::steps_scroll(app) {
                 keys.push(("pgup/pgdn", "steps"));
@@ -518,7 +517,7 @@ fn runs(app: &App) -> Vec<Hint> {
                 Some(status) if status.is_active() => keys.push(("^c", "stop")),
                 _ => {}
             }
-            keys.extend([("tab", "automations"), ("esc", "screens")]);
+            keys.push(("esc", "screens"));
             return fixed(&keys);
         }
     })
@@ -664,8 +663,7 @@ mod tests {
             (RunStatus::Failed, ""),
         ] {
             app.update(Msg::Runs(vec![run(1, "all", status)]));
-            let all =
-                format!("↑/↓ run · {keys}tab automations · esc screens · / commands · ! shell");
+            let all = format!("←/→ tabs · ↑/↓ run · {keys}esc screens · / commands · ! shell");
             assert_eq!(hint_line(&app), all, "{status:?}");
         }
     }

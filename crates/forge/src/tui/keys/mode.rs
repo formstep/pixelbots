@@ -220,9 +220,7 @@ mod tests {
         // Its steps, a failed one and one whose outcome is unknown too.
         let detail = crate::tui::view::tests::detail(&running);
         app.update(Msg::Run(Box::new(detail)));
-        while app.runs_tab != tab {
-            press(&mut app, KeyCode::Tab);
-        }
+        app.show_runs_tab(tab);
         if tab == RunsTab::Automations {
             // One with its file, rules and guards, and no Mac to run it.
             use crate::tui::automations::AutomationsMsg;
