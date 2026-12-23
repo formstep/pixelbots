@@ -279,8 +279,8 @@ Patterns to keep:
   after a git upgrade and review the diff.
 - Git, holes the cleanup of 2026-12-22 found and left, each small: the settings forced on git are
   made once per command line, so a config changed or a repository added within that line isn't
-  covered, nor is a repository in the folder that only another branch lists (`git switch` to it),
-  one whose `.git` is a link, a driver whose name isn't UTF-8, or a config git can read and Forge
+  covered, nor is a repository in the folder that only another branch lists (`git switch` to it
+  starts its filters; its diffs are never shown), one whose `.git` is a link, a driver whose name isn't UTF-8, or a config git can read and Forge
   can't (ten includes deep), which is only logged; a config's `man.viewer` still starts `emacsclient` or `kfmclient`; `git worktree remove`
   of a clean worktree on no branch loses the commits only its `HEAD` had (read, not tried); a run
   started while a restore is under way isn't seen; and `automations/movers.rs` looks for who moved
