@@ -4,8 +4,8 @@
 mod cards;
 
 pub use cards::{
-    CARD_FROM_OUTSIDE, Changed, changes, description_words, if_kept, start_words, starts_tainted,
-    starts_who,
+    CARD_FROM_OUTSIDE, Changed, changes, description_words, if_kept, start_words, starts_nothing,
+    starts_tainted, starts_who,
 };
 
 use crate::text::{clean, one_line, place};

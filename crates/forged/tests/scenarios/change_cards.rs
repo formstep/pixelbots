@@ -83,6 +83,7 @@ async fn a_move_asks_and_shows_where_the_card_goes() {
         priority: CardPriority::Normal,
         assignee: None,
         starts: Vec::new(),
+        sets_off: Vec::new(),
         tainted: false,
     };
     assert_eq!(

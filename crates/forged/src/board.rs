@@ -16,14 +16,16 @@
 //! run of its bot. The spec says only "the workflow for its assigned bot"
 //! (§9.3), so this is a choice, under "Needs you" in PROGRESS.md.
 
+use crate::automations::watching;
 use crate::context::{self, Place};
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, Loaded, post_notice};
 use crate::local::Project;
 use crate::runs::{self, opening::Opening};
 use crate::workflows::{Begin, StartError, Starting};
+use forge_core::approval::SetsOff;
 use forge_core::authz::Authorization;
-use forge_core::board::columns::Columns;
+use forge_core::board::columns::{BoardColumn, Columns};
 use forge_core::chat::bot_chat;
 use forge_core::config::Bot;
 use forge_core::redact::Redactor;
@@ -33,7 +35,7 @@ use forge_core::{IdGen, Slug};
 use forge_llm::ChatMessage;
 use forge_store::cards::{self, Card};
 use forge_store::runs::{NewRun, Run};
-use forge_store::{StoreError, Tx};
+use forge_store::{Connection, StoreError, Tx};
 use std::sync::Arc;
 
 /// `#all`, which always exists: where a ready card that can't start says
@@ -54,6 +56,8 @@ pub struct Starter {
     secrets: Redactor,
     /// What starts a card's workflow.
     flows: Starting,
+    /// Whether this Mac runs the factory's automations.
+    runs_automations: bool,
     /// The run whose bot starts the cards, for your request (ADR 15):
     /// what they start is in its chain, one deeper.
     by: Option<Run>,
@@ -63,8 +67,10 @@ impl Starter {
     /// Ready to start cards with the factory's current config, or why the
     /// factory can't be used.
     pub fn new(daemon: &Daemon, host: &FactoryHost, secrets: Redactor) -> Result<Self, String> {
+        let loaded = host.loaded()?;
         Ok(Self {
-            loaded: host.loaded()?,
+            runs_automations: watching::run_here(daemon, &loaded.factory),
+            loaded,
             projects: host.local.projects(),
             ids: Arc::clone(&daemon.ids),
             you: daemon.me.handle(),
@@ -100,6 +106,28 @@ impl Starter {
     /// The columns of `project`'s board, or of the factory's own if none.
     pub fn columns(&self, project: Option<&str>) -> &Columns {
         self.loaded.factory.columns(project)
+    }
+
+    /// The automations that `by` moving `card` to `column` sets off, each
+    /// with what it starts.
+    pub fn sets_off(
+        &self,
+        conn: &Connection,
+        card: &Card,
+        column: &BoardColumn,
+        by: &Slug,
+    ) -> Result<Vec<SetsOff>, StoreError> {
+        if !self.runs_automations {
+            return Ok(Vec::new());
+        }
+        let all = watching::set_off(conn, &self.loaded.factory, card, column, by)?;
+        Ok(all
+            .into_iter()
+            .map(|a| SetsOff {
+                automation: a.name.clone(),
+                starts: a.action.words(),
+            })
+            .collect())
     }
 
     /// The factory's bot with this id, if there is one.

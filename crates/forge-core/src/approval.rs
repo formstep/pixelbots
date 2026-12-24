@@ -7,7 +7,7 @@
 mod cards;
 mod permission;
 
-pub use cards::{CardAsked, EditAsk, MoveAsk, StartAsk, Was};
+pub use cards::{CardAsked, EditAsk, MoveAsk, SetsOff, StartAsk, Was};
 pub use permission::{AskTarget, AskedWrite, Keep, PermissionAsk, ReadyAsk};
 
 use crate::budget::Exhausted;

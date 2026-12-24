@@ -139,6 +139,7 @@ async fn your_message_has_lead_start_another_bots_card_once_you_say_yes() {
             starts: "a run of developer".into(),
             after: Vec::new(),
         }],
+        sets_off: Vec::new(),
         tainted: false,
     };
     assert_eq!(
@@ -395,7 +396,7 @@ async fn a_tainted_run_releases_no_waiting_card() {
 }
 
 /// Card 1 as if a tainted run had written on it.
-async fn mark_tainted(d: &Daemon) {
+pub async fn mark_tainted(d: &Daemon) {
     d.store()
         .write(0, |tx| {
             let sql = "UPDATE cards SET tainted = 1 WHERE number = 1";

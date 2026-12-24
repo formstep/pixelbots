@@ -17,6 +17,7 @@ mod here;
 mod movers;
 mod pulls;
 mod story;
+pub mod watching;
 
 use crate::daemon::Daemon;
 use crate::git::branches::{self, Branches};
@@ -106,8 +107,7 @@ pub async fn look(
         // Nothing is seen either, so nothing is missed.
         return Ok(());
     };
-    let named = loaded.factory.forge.automations.host.as_deref();
-    if !daemon.cfg.here.is(named) {
+    if !watching::run_here(daemon, &loaded.factory) {
         return forget(daemon, host).await;
     }
     let (seen, branched) = see_branches(daemon, host, &loaded).await?;

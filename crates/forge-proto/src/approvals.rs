@@ -3,7 +3,7 @@
 
 mod cards;
 
-pub use cards::{EditAsk, MoveAsk, StartAsk, Was};
+pub use cards::{EditAsk, MoveAsk, SetsOff, StartAsk, Was};
 
 use crate::methods::default_limit;
 use crate::status::{

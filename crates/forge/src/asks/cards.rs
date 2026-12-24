@@ -3,7 +3,9 @@
 //! changes with what it was.
 
 use crate::text::one_line;
-use forge_proto::{Actor, AskTarget, AskedWrite, EditAsk, MoveAsk, PermissionAsk, StartAsk};
+use forge_proto::{
+    Actor, AskTarget, AskedWrite, EditAsk, MoveAsk, PermissionAsk, SetsOff, StartAsk,
+};
 
 /// `move card #4 "Export CSV" from Backlog to Ready, which starts a run of
 /// developer`.
@@ -18,13 +20,12 @@ pub(super) fn move_words(m: &MoveAsk) -> String {
     if !m.starts_work() {
         return moved;
     }
-    match m.starts.as_slice() {
-        [] => format!("{moved}, which starts nothing"),
-        starts => {
-            let each: Vec<String> = starts.iter().map(|s| start_words(s, m.card)).collect();
-            format!("{moved}, which starts {}", each.join("; "))
-        }
+    let mut each: Vec<String> = m.starts.iter().map(|s| start_words(s, m.card)).collect();
+    each.extend(m.sets_off.iter().map(set_off_words));
+    if each.is_empty() {
+        return format!("{moved}, which starts nothing");
     }
+    format!("{moved}, which starts {}", each.join("; "))
 }
 
 /// `edit card #4 "Export CSV": its title, labels`.
@@ -62,14 +63,26 @@ pub fn starts_who(m: &MoveAsk) -> Option<String> {
     if !m.starts_work() {
         return None;
     }
-    if m.starts.is_empty() {
+    if starts_nothing(m) {
         return Some("nothing: no bot is assigned to it".into());
     }
-    let each = m
-        .starts
-        .iter()
-        .map(|s| format!("{} on #{}{}", one_line(&s.bot), s.card, once(s)));
-    Some(each.collect::<Vec<_>>().join("; "))
+    let cards = m.starts.iter();
+    let mut each: Vec<String> = cards
+        .map(|s| format!("{} on #{}{}", one_line(&s.bot), s.card, once(s)))
+        .collect();
+    each.extend(m.sets_off.iter().map(set_off_words));
+    Some(each.join("; "))
+}
+
+/// ``writer by the automation `draft` ``.
+fn set_off_words(s: &SetsOff) -> String {
+    let (starts, automation) = (one_line(&s.starts), one_line(&s.automation));
+    format!("{starts} by the automation `{automation}`")
+}
+
+/// Whether a move starts no work: neither a card's bot nor an automation.
+pub fn starts_nothing(m: &MoveAsk) -> bool {
+    m.starts.is_empty() && m.sets_off.is_empty()
 }
 
 /// ` once #3 is done`, for a card that waits for others.
@@ -101,7 +114,7 @@ pub fn if_kept(bot: &str, p: &PermissionAsk) -> Option<String> {
 /// Whether what a move starts would count as having read untrusted
 /// content: a run that had read some wrote on the card.
 pub fn starts_tainted(m: &MoveAsk) -> bool {
-    m.tainted && !m.starts.is_empty()
+    m.tainted && !starts_nothing(m)
 }
 
 /// Said of such a move.

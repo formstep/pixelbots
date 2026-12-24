@@ -180,10 +180,11 @@ pub fn would_move(
         Ok(card) => card,
         Err(why) => return Ok(Err(why)),
     };
-    let columns = match to.starter() {
-        Ok(starter) => starter.columns(to.board),
+    let starter = match to.starter() {
+        Ok(starter) => starter,
         Err(why) => return Ok(Err(why)),
     };
+    let columns = starter.columns(to.board);
     let Some(column) = columns.get(&a.column) else {
         return Ok(Err(format!(
             "There's no column `{}` on {}: name one of {}. Nothing was written.",
@@ -201,10 +202,12 @@ pub fn would_move(
             card.number, column.name
         ))));
     }
-    let starts = if column.acts_as == Column::Ready {
-        into_ready(conn, &card, to)?.map_err(|why| (Start::Ready, why))
+    let (starts, sets_off) = if column.acts_as == Column::Ready {
+        let starts = into_ready(conn, &card, to)?.map_err(|why| (Start::Ready, why));
+        (starts, starter.sets_off(conn, &card, column, to.by)?)
     } else {
-        released(conn, &card, column, to)?.map_err(|why| (Start::Release, why))
+        let starts = released(conn, &card, column, to)?;
+        (starts.map_err(|why| (Start::Release, why)), Vec::new())
     };
     Ok(Ok(match starts {
         Err((start, why)) => Would::Stuck(start, why),
@@ -212,6 +215,7 @@ pub fn would_move(
             from: from.clone(),
             to: column.clone(),
             starts,
+            sets_off,
             card: CardAsked {
                 number: card.number,
                 version: card.version,
@@ -499,16 +503,20 @@ fn move_said(asked: &MoveAsk) -> String {
     if !asked.starts_work() {
         return format!("{moved}.");
     }
-    match asked.starts.as_slice() {
-        [] => format!("{moved}: no bot is assigned to it, so it starts nothing."),
-        starts => {
-            let each: Vec<String> = starts
-                .iter()
-                .map(|s| format!("card #{} starts {}{}", s.card, s.starts, s.once()))
-                .collect();
-            format!("{moved}: {}.", each.join("; "))
-        }
+    let starts = asked.starts.iter();
+    let mut each: Vec<String> = starts
+        .map(|s| format!("card #{} starts {}{}", s.card, s.starts, s.once()))
+        .collect();
+    each.extend(
+        asked
+            .sets_off
+            .iter()
+            .map(|s| format!("the automation `{}` starts {}", s.automation, s.starts)),
+    );
+    if each.is_empty() {
+        return format!("{moved}: no bot is assigned to it, so it starts nothing.");
     }
+    format!("{moved}: {}.", each.join("; "))
 }
 
 /// What the model is told of an edit: which fields changed.

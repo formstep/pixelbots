@@ -92,6 +92,8 @@ mod milestones;
 mod move_answers;
 #[path = "scenarios/move_cards.rs"]
 mod move_cards;
+#[path = "scenarios/move_sets_off.rs"]
+mod move_sets_off;
 #[path = "scenarios/not_starting.rs"]
 mod not_starting;
 #[path = "scenarios/notes.rs"]

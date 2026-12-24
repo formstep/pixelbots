@@ -31,7 +31,7 @@ columns = [
 "#;
 
 /// `app`'s board with columns of its own, and lead's rules for boards.
-fn own_columns(rules: &'static str) -> impl FnOnce(&Path) {
+pub fn own_columns(rules: &'static str) -> impl FnOnce(&Path) {
     move |factory| {
         forge_testkit::write(factory, "boards.toml", BOARDS);
         board_rules(factory, "lead", rules);
@@ -40,7 +40,7 @@ fn own_columns(rules: &'static str) -> impl FnOnce(&Path) {
 
 /// An automation that starts `bot` on a card that comes into `column` of
 /// `app`'s board.
-fn into(bot: &str, column: &str) -> String {
+pub fn into(bot: &str, column: &str) -> String {
     format!(
         "[trigger]\non = \"card\"\nproject = \"app\"\nevents = [\"moved\"]\ncolumn = \
          \"{column}\"\n\n[action]\nbot = \"{bot}\"\ninstruction = \"Take it from here.\"\n"
