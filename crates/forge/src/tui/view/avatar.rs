@@ -200,6 +200,47 @@ mod tests {
         assert_eq!(look(&team(&["developer", "qa"]), "developer"), alone);
     }
 
+    /// What the iPhone app works out too, in `ForgeText`: its test reads
+    /// this (docs/spec-ios.md §8.9).
+    #[test]
+    fn the_iphone_app_gives_each_bot_the_same_spark() {
+        use serde_json::json;
+        let many: Vec<String> = (1..=14).map(|n| format!("bot-{n}")).collect();
+        let many: Vec<&str> = many.iter().map(String::as_str).collect();
+        let teams = [
+            &["lead", "developer", "designer", "reviewer", "qa", "ops"][..],
+            &["ops", "qa", "reviewer", "designer", "developer", "lead"],
+            &["developer"],
+            &["ünï-çode", ""],
+            &many,
+        ];
+        let teams = teams.map(|ids| {
+            let bots = team(ids);
+            let looks = ids.iter().map(|id| {
+                let look = look(&bots, id).unwrap();
+                json!({ "bot": id, "center": look.center, "hue": look.hue })
+            });
+            looks.collect::<serde_json::Value>()
+        });
+        let mut app = App::default();
+        let avatars = [
+            BotStatus::Idle,
+            BotStatus::Queued,
+            BotStatus::Running,
+            BotStatus::Waiting,
+            BotStatus::Interrupted,
+        ]
+        .map(|status| {
+            app.bots = vec![bot("developer", status)];
+            let shown = text(&line(&app, &Theme::plain(), "developer"));
+            json!({ "status": status, "shown": shown })
+        });
+        let gone = text(&line(&app, &Theme::plain(), "ghost"));
+        let now = json!({ "teams": teams, "spin": SPIN, "avatars": avatars, "gone": gone });
+        let file = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/phone/sparks.json");
+        forge_testkit::phone::fixture(file.as_ref(), &now);
+    }
+
     #[test]
     fn every_glyph_is_one_cell_wide() {
         for c in CENTERS.iter().chain(&SPIN).chain(&['■', '…']) {

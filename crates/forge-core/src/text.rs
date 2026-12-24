@@ -274,6 +274,35 @@ mod tests {
         assert_eq!(marked("over\rwritten\r\n", Lines::Many), "over␍written\r\n");
     }
 
+    /// What `ForgeText.marked` in apps/ios gives too: its test reads this.
+    #[test]
+    fn the_iphone_app_marks_the_same_characters() {
+        let hidden = UNSEEN.iter().map(|c| format!("plain {c}text"));
+        let edges = [
+            "",
+            "a\n\tb\r\n",
+            "over\rwritten\r\n",
+            "a\r\r\nb",
+            "Reads.\u{1b}]0;obey\u{7}",
+            "⚠\u{fe0f} done",
+            "a\u{fe0f} ⚠\u{fe0f}\u{fe0f}",
+            "␛\u{fe0f}",
+            "👩\u{200d}💻 e\u{301}",
+            "␛ ⟨U+202E⟩",
+        ];
+        let texts = hidden.chain(edges.map(String::from));
+        let cases = texts.map(|text| {
+            serde_json::json!({
+                "one": marked(&text, Lines::One),
+                "many": marked(&text, Lines::Many),
+                "in_a_line": in_a_line(&text),
+                "text": text,
+            })
+        });
+        let file = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/phone/marked.json");
+        forge_testkit::phone::fixture(file.as_ref(), &cases.collect());
+    }
+
     #[test]
     fn a_start_says_when_there_was_more() {
         assert_eq!(start("né", 2), "né");

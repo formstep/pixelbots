@@ -1,0 +1,296 @@
+[
+  {
+    "in_a_line": "plain ⟨U+00AD⟩text",
+    "many": "plain ⟨U+00AD⟩text",
+    "one": "plain ⟨U+00AD⟩text",
+    "text": "plain ­text"
+  },
+  {
+    "in_a_line": "plain ⟨U+034F⟩text",
+    "many": "plain ⟨U+034F⟩text",
+    "one": "plain ⟨U+034F⟩text",
+    "text": "plain ͏text"
+  },
+  {
+    "in_a_line": "plain ⟨U+061C⟩text",
+    "many": "plain ⟨U+061C⟩text",
+    "one": "plain ⟨U+061C⟩text",
+    "text": "plain ؜text"
+  },
+  {
+    "in_a_line": "plain ⟨U+115F⟩text",
+    "many": "plain ⟨U+115F⟩text",
+    "one": "plain ⟨U+115F⟩text",
+    "text": "plain ᅟtext"
+  },
+  {
+    "in_a_line": "plain ⟨U+1160⟩text",
+    "many": "plain ⟨U+1160⟩text",
+    "one": "plain ⟨U+1160⟩text",
+    "text": "plain ᅠtext"
+  },
+  {
+    "in_a_line": "plain ⟨U+17B4⟩text",
+    "many": "plain ⟨U+17B4⟩text",
+    "one": "plain ⟨U+17B4⟩text",
+    "text": "plain ឴text"
+  },
+  {
+    "in_a_line": "plain ⟨U+180B⟩text",
+    "many": "plain ⟨U+180B⟩text",
+    "one": "plain ⟨U+180B⟩text",
+    "text": "plain ᠋text"
+  },
+  {
+    "in_a_line": "plain ⟨U+180E⟩text",
+    "many": "plain ⟨U+180E⟩text",
+    "one": "plain ⟨U+180E⟩text",
+    "text": "plain ᠎text"
+  },
+  {
+    "in_a_line": "plain ⟨U+200B⟩text",
+    "many": "plain ⟨U+200B⟩text",
+    "one": "plain ⟨U+200B⟩text",
+    "text": "plain ​text"
+  },
+  {
+    "in_a_line": "plain ⟨U+200F⟩text",
+    "many": "plain ⟨U+200F⟩text",
+    "one": "plain ⟨U+200F⟩text",
+    "text": "plain ‏text"
+  },
+  {
+    "in_a_line": "plain ⟨U+2028⟩text",
+    "many": "plain ⟨U+2028⟩text",
+    "one": "plain ⟨U+2028⟩text",
+    "text": "plain  text"
+  },
+  {
+    "in_a_line": "plain ⟨U+202E⟩text",
+    "many": "plain ⟨U+202E⟩text",
+    "one": "plain ⟨U+202E⟩text",
+    "text": "plain ‮text"
+  },
+  {
+    "in_a_line": "plain ⟨U+2060⟩text",
+    "many": "plain ⟨U+2060⟩text",
+    "one": "plain ⟨U+2060⟩text",
+    "text": "plain ⁠text"
+  },
+  {
+    "in_a_line": "plain ⟨U+2066⟩text",
+    "many": "plain ⟨U+2066⟩text",
+    "one": "plain ⟨U+2066⟩text",
+    "text": "plain ⁦text"
+  },
+  {
+    "in_a_line": "plain ⟨U+206F⟩text",
+    "many": "plain ⟨U+206F⟩text",
+    "one": "plain ⟨U+206F⟩text",
+    "text": "plain ⁯text"
+  },
+  {
+    "in_a_line": "plain ⟨U+3164⟩text",
+    "many": "plain ⟨U+3164⟩text",
+    "one": "plain ⟨U+3164⟩text",
+    "text": "plain ㅤtext"
+  },
+  {
+    "in_a_line": "plain ⟨U+FE00⟩text",
+    "many": "plain ⟨U+FE00⟩text",
+    "one": "plain ⟨U+FE00⟩text",
+    "text": "plain ︀text"
+  },
+  {
+    "in_a_line": "plain ⟨U+FE0F⟩text",
+    "many": "plain ⟨U+FE0F⟩text",
+    "one": "plain ⟨U+FE0F⟩text",
+    "text": "plain ️text"
+  },
+  {
+    "in_a_line": "plain ⟨U+FEFF⟩text",
+    "many": "plain ⟨U+FEFF⟩text",
+    "one": "plain ⟨U+FEFF⟩text",
+    "text": "plain ﻿text"
+  },
+  {
+    "in_a_line": "plain ⟨U+FFA0⟩text",
+    "many": "plain ⟨U+FFA0⟩text",
+    "one": "plain ⟨U+FFA0⟩text",
+    "text": "plain ﾠtext"
+  },
+  {
+    "in_a_line": "plain ⟨U+FFF0⟩text",
+    "many": "plain ⟨U+FFF0⟩text",
+    "one": "plain ⟨U+FFF0⟩text",
+    "text": "plain ￰text"
+  },
+  {
+    "in_a_line": "plain ⟨U+FFF9⟩text",
+    "many": "plain ⟨U+FFF9⟩text",
+    "one": "plain ⟨U+FFF9⟩text",
+    "text": "plain ￹text"
+  },
+  {
+    "in_a_line": "plain ⟨U+FFFB⟩text",
+    "many": "plain ⟨U+FFFB⟩text",
+    "one": "plain ⟨U+FFFB⟩text",
+    "text": "plain ￻text"
+  },
+  {
+    "in_a_line": "plain ⟨U+13430⟩text",
+    "many": "plain ⟨U+13430⟩text",
+    "one": "plain ⟨U+13430⟩text",
+    "text": "plain 𓐰text"
+  },
+  {
+    "in_a_line": "plain ⟨U+16FE4⟩text",
+    "many": "plain ⟨U+16FE4⟩text",
+    "one": "plain ⟨U+16FE4⟩text",
+    "text": "plain 𖿤text"
+  },
+  {
+    "in_a_line": "plain ⟨U+1BCA0⟩text",
+    "many": "plain ⟨U+1BCA0⟩text",
+    "one": "plain ⟨U+1BCA0⟩text",
+    "text": "plain 𛲠text"
+  },
+  {
+    "in_a_line": "plain ⟨U+1D159⟩text",
+    "many": "plain ⟨U+1D159⟩text",
+    "one": "plain ⟨U+1D159⟩text",
+    "text": "plain 𝅙text"
+  },
+  {
+    "in_a_line": "plain ⟨U+1D173⟩text",
+    "many": "plain ⟨U+1D173⟩text",
+    "one": "plain ⟨U+1D173⟩text",
+    "text": "plain 𝅳text"
+  },
+  {
+    "in_a_line": "plain ⟨U+E0001⟩text",
+    "many": "plain ⟨U+E0001⟩text",
+    "one": "plain ⟨U+E0001⟩text",
+    "text": "plain 󠀁text"
+  },
+  {
+    "in_a_line": "plain ⟨U+E0041⟩text",
+    "many": "plain ⟨U+E0041⟩text",
+    "one": "plain ⟨U+E0041⟩text",
+    "text": "plain 󠁁text"
+  },
+  {
+    "in_a_line": "plain ⟨U+E007F⟩text",
+    "many": "plain ⟨U+E007F⟩text",
+    "one": "plain ⟨U+E007F⟩text",
+    "text": "plain 󠁿text"
+  },
+  {
+    "in_a_line": "plain ⟨U+E0100⟩text",
+    "many": "plain ⟨U+E0100⟩text",
+    "one": "plain ⟨U+E0100⟩text",
+    "text": "plain 󠄀text"
+  },
+  {
+    "in_a_line": "plain ⟨U+E01EF⟩text",
+    "many": "plain ⟨U+E01EF⟩text",
+    "one": "plain ⟨U+E01EF⟩text",
+    "text": "plain 󠇯text"
+  },
+  {
+    "in_a_line": "plain ⟨U+E0FFF⟩text",
+    "many": "plain ⟨U+E0FFF⟩text",
+    "one": "plain ⟨U+E0FFF⟩text",
+    "text": "plain 󠿿text"
+  },
+  {
+    "in_a_line": "plain ␛text",
+    "many": "plain ␛text",
+    "one": "plain ␛text",
+    "text": "plain \u001btext"
+  },
+  {
+    "in_a_line": "plain ␍text",
+    "many": "plain ␍text",
+    "one": "plain ␍text",
+    "text": "plain \rtext"
+  },
+  {
+    "in_a_line": "plain ␡text",
+    "many": "plain ␡text",
+    "one": "plain ␡text",
+    "text": "plain text"
+  },
+  {
+    "in_a_line": "plain ⟨U+0085⟩text",
+    "many": "plain ⟨U+0085⟩text",
+    "one": "plain ⟨U+0085⟩text",
+    "text": "plain text"
+  },
+  {
+    "in_a_line": "plain ␀text",
+    "many": "plain ␀text",
+    "one": "plain ␀text",
+    "text": "plain \u0000text"
+  },
+  {
+    "in_a_line": "",
+    "many": "",
+    "one": "",
+    "text": ""
+  },
+  {
+    "in_a_line": "a␊␉b␍␊",
+    "many": "a\n\tb\r\n",
+    "one": "a␊␉b␍␊",
+    "text": "a\n\tb\r\n"
+  },
+  {
+    "in_a_line": "over␍written␍␊",
+    "many": "over␍written\r\n",
+    "one": "over␍written␍␊",
+    "text": "over\rwritten\r\n"
+  },
+  {
+    "in_a_line": "a␍␍␊b",
+    "many": "a␍\r\nb",
+    "one": "a␍␍␊b",
+    "text": "a\r\r\nb"
+  },
+  {
+    "in_a_line": "Reads.␛]0;obey␇",
+    "many": "Reads.␛]0;obey␇",
+    "one": "Reads.␛]0;obey␇",
+    "text": "Reads.\u001b]0;obey\u0007"
+  },
+  {
+    "in_a_line": "⚠️ done",
+    "many": "⚠️ done",
+    "one": "⚠️ done",
+    "text": "⚠️ done"
+  },
+  {
+    "in_a_line": "a⟨U+FE0F⟩ ⚠️⟨U+FE0F⟩",
+    "many": "a⟨U+FE0F⟩ ⚠️⟨U+FE0F⟩",
+    "one": "a⟨U+FE0F⟩ ⚠️⟨U+FE0F⟩",
+    "text": "a️ ⚠️️"
+  },
+  {
+    "in_a_line": "␛⟨U+FE0F⟩",
+    "many": "␛⟨U+FE0F⟩",
+    "one": "␛⟨U+FE0F⟩",
+    "text": "␛️"
+  },
+  {
+    "in_a_line": "👩⟨U+200D⟩💻 é",
+    "many": "👩⟨U+200D⟩💻 é",
+    "one": "👩⟨U+200D⟩💻 é",
+    "text": "👩‍💻 é"
+  },
+  {
+    "in_a_line": "␛ ⟨U+202E⟩",
+    "many": "␛ ⟨U+202E⟩",
+    "one": "␛ ⟨U+202E⟩",
+    "text": "␛ ⟨U+202E⟩"
+  }
+]

@@ -2,13 +2,14 @@
 //!
 //! Today: factory fixtures, a fake GitHub ([`github`]), git as a test
 //! runs it ([`git`]), the user guide's examples ([`guide`]), numbers for
-//! tests that try many texts ([`random`]) and Forge Relay in Rust
-//! ([`relay`]). Next: git fixtures and a Sentry fake. (The fake `claude`
+//! tests that try many texts ([`random`]), Forge Relay in Rust
+//! ([`relay`]) and the fixtures the iPhone app reads ([`phone`]). Next: git fixtures and a Sentry fake. (The fake `claude`
 //! runs are forged's: `forge-fake-claude`.)
 
 pub mod git;
 pub mod github;
 pub mod guide;
+pub mod phone;
 pub mod random;
 pub mod relay;
 
