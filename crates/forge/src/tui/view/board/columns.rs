@@ -385,16 +385,14 @@ mod tests {
             (5, 60, 3),
             (5, 59, 2),
             (5, 47, 1),
-            (7, 164, 6),
-            (7, 168, 7),
-            (7, 80, 3),
-            (3, 200, 3),
+            (4, 200, 4),
+            (4, 80, 3),
         ] {
             assert_eq!(shown_columns(0, all, width), 0..shown, "{all} in {width}");
             let last = shown_columns(all - 1, all, width);
             assert_eq!(last, all - shown..all, "{all} in {width}");
         }
-        assert_eq!(shown_columns(3, 7, 80), 2..5, "in the middle");
+        assert_eq!(shown_columns(2, 5, 80), 1..4, "in the middle");
     }
 
     #[test]

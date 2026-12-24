@@ -3,7 +3,7 @@
 //! has one, so your yes is to them too.
 
 use crate::automations;
-use crate::board_columns::{into, own_columns};
+use crate::board_columns::{SENT, into, own_columns};
 use crate::harness::{
     Daemon, MAC, all_results, approval, call, eventually, next_ask, permission, post, resolve,
     run_detail, runs,
@@ -25,7 +25,7 @@ async fn found(host: &str, turns: Vec<FakeTurn>) -> (Daemon, Client, tempfile::T
         ("off", theirs.as_str()),
     ];
     let d = Daemon::start_with(turns, |f| {
-        own_columns("ready_card = \"ask\"")(f);
+        own_columns(SENT, "ready_card = \"ask\"")(f);
         automations::with(host, &files)(f);
     })
     .await;

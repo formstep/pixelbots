@@ -45,12 +45,10 @@ COLUMNS = [
         ("#35", "Woodgrove Advisors", "you"),
         ("#33", "Lucerne Clinics", "you"),
     ]),
-    ("Follow up", "starts writer", 1, False, [("#29", "Trey Research", "unassigned")]),
-    ("Customer", "", 2, True, [
+    ("Closed", "", 12, True, [
         ("#24", "Alpine Ski House", "you"),
         ("#17", "Margie's Travel", "you"),
     ]),
-    ("Declined", "", 9, True, []),
 ]
 KEYS = [("←/→", "column"), ("↑/↓", "card"), ("⏎", "open"), ("c", "comment"), ("v", "details"), ("tab", "write")]
 
@@ -134,16 +132,14 @@ def ask():
         draw.changed(15, "", '  { name = "Found", as = "backlog" },'),
         draw.changed(16, "", '  { name = "Draft it", as = "ready" },'),
         draw.changed(17, "", '  { name = "To send", as = "in_progress" },'),
-        draw.changed(18, "", '  { name = "Sent", as = "review" },'),
-        draw.changed(19, "+", '  { name = "Follow up", as = "review" },'),
-        draw.changed(20, "-", '  { name = "Closed", as = "done" },'),
-        draw.changed(20, "+", '  { name = "Customer", as = "done" },'),
-        draw.changed(21, "+", '  { name = "Declined", as = "done", id = "closed" },'),
-        draw.changed(22, "", "]"),
+        draw.changed(18, "+", '  { name = "Sent", as = "review" },'),
+        draw.changed(18, "-", '  { name = "Closed", as = "done" },'),
+        draw.changed(19, "+", '  { name = "Answered", as = "done", id = "closed" },'),
+        draw.changed(20, "", "]"),
     ]
     facts = [
-        ("adds", draw.plain("Follow up, a column of its own, and Customer, which counts as done")),
-        ("renames", draw.plain("Closed to Declined, with its 11 cards")),
+        ("adds", draw.plain("Sent, which counts as review")),
+        ("renames", draw.plain("Closed to Answered, with its 12 cards")),
         ("starts", draw.plain("nothing: only Draft it starts a bot, as now")),
     ]
     answers = [("y", "change them", "", False), ("n", "don't", "", False), ("e", "say what to change", "", False)]

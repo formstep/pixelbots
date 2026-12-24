@@ -50,15 +50,13 @@ fn the_other_projects_boards_are_named_around_the_one_shown() {
     assert_eq!(title, "docs 0   shop 5   web", "its count once it's here");
 }
 
-/// The board of prospects of the mockup `board-columns/Board`.
+/// A board of prospects like the mockup's, `board-columns/Board`.
 pub(in crate::tui::view) fn prospects() -> BoardInfo {
     let columns = [
         ("found", "Found", CardColumn::Backlog, vec![]),
         ("draft-it", "Draft it", CardColumn::Ready, vec!["writer"]),
         ("to-send", "To send", CardColumn::InProgress, vec![]),
-        ("sent", "Sent", CardColumn::Review, vec![]),
         ("follow-up", "Follow up", CardColumn::Review, vec!["writer"]),
-        ("customer", "Customer", CardColumn::Done, vec![]),
         ("closed", "Declined", CardColumn::Done, vec![]),
     ];
     let columns: Vec<BoardColumn> = columns
@@ -84,10 +82,8 @@ pub(in crate::tui::view) fn prospects() -> BoardInfo {
             on(47, 0, "Northwind Accounting"),
             on(42, 1, "Wingtip Onboarding"),
             on(41, 2, "Litware Agency"),
-            on(36, 3, "Proseware Studio"),
-            on(29, 4, "Trey Research"),
-            on(24, 5, "Alpine Ski House"),
-            on(17, 6, "Margie's Travel"),
+            on(29, 3, "Trey Research"),
+            on(24, 4, "Alpine Ski House"),
         ],
         columns,
     }
@@ -101,16 +97,16 @@ fn a_board_shows_the_columns_it_names_itself() {
     app.update(Msg::Board(BoardMsg::Loaded(prospects())));
     let shown = screen(&app, 164, 45);
     let heads = line_with(&shown, "Found 1");
-    let six = [
+    let five = [
         "Found 1",
         "Draft it 1",
         "To send 1",
-        "Sent 1",
         "Follow up 1",
+        "Declined 1",
     ];
-    let at: Vec<Option<usize>> = six.iter().map(|h| heads.find(h)).collect();
+    let at: Vec<Option<usize>> = five.iter().map(|h| heads.find(h)).collect();
     assert!(at.iter().all(Option::is_some) && at.is_sorted(), "{heads}");
-    assert!(heads.trim_end().ends_with("Customer 1 ›"), "{heads}");
+    assert!(!heads.contains('›'), "{heads}");
     let under = shown.lines().skip_while(|l| *l != heads).nth(1);
     let under = under.expect("a row under the names");
     assert_eq!(under.matches("starts writer").count(), 2, "{under}");
@@ -118,25 +114,24 @@ fn a_board_shows_the_columns_it_names_itself() {
     // Its automation starts a card with no bot.
     assert!(!shown.contains("assign a bot"), "{shown}");
 
-    for _ in 0..6 {
+    let four = screen(&app, 108, 40);
+    let heads = line_with(&four, "Found 1");
+    assert!(heads.trim_end().ends_with("Follow up 1 ›"), "{heads}");
+    for _ in 0..4 {
         press(&mut app, KeyCode::Right);
     }
-    let shown = screen(&app, 164, 45);
-    let heads = line_with(&shown, "Declined 1");
-    assert!(heads.trim_start().starts_with("‹ Draft it 1"), "{heads}");
-    assert!(!heads.contains('›'), "{heads}");
-    assert_eq!(app.board.current().map(|c| c.number), Some(17));
-
+    assert_eq!(app.board.current().map(|c| c.number), Some(24));
     let small = screen(&app, 80, 24);
     let heads = line_with(&small, "Declined 1");
-    assert!(heads.trim_start().starts_with("‹ Follow up 1"), "{heads}");
+    assert!(heads.trim_start().starts_with("‹ To send 1"), "{heads}");
+    assert!(!heads.contains('›'), "{heads}");
 
     // A column that's gone: the keys stay on the board.
     let mut fewer = prospects();
     fewer.columns.pop();
     fewer.cards.pop();
     app.update(Msg::Board(BoardMsg::Loaded(fewer)));
-    assert_eq!(app.board.current().map(|c| c.number), Some(24));
+    assert_eq!(app.board.current().map(|c| c.number), Some(29));
 }
 
 #[test]

@@ -22,13 +22,11 @@ So what a column is called and what it does have to come apart before a board ca
 [[board]]
 project = "prospects"          # left out: the factory's own board
 columns = [
-  { name = "Found",     as = "backlog" },
-  { name = "Draft it",  as = "ready" },
-  { name = "To send",   as = "in_progress" },
-  { name = "Sent",      as = "review" },
-  { name = "Follow up", as = "review" },
-  { name = "Customer",  as = "done" },
-  { name = "Declined",  as = "done", id = "closed" },
+  { name = "Found",    as = "backlog" },
+  { name = "Draft it", as = "ready" },
+  { name = "To send",  as = "in_progress" },
+  { name = "Customer", as = "done" },
+  { name = "Declined", as = "done", id = "closed" },
 ]
 ```
 
@@ -36,7 +34,8 @@ columns = [
    starts, what is released, which permission a bot's move needs. A name decides nothing.
 2. **A board that isn't listed keeps the five.** Nothing changes for a factory without the file.
 3. **What a board must have:** one or more columns as `backlog`, `in_progress` and `done`, exactly
-   one as `ready`, and any number as `review`; at most 8, names of at most 16 characters. Forge
+   one as `ready`, and `review` only if it wants one; at most 5 (Onur, 2026-12-24; 8 when this was
+   accepted), so they all show from 120 cells. Names have at most 16 characters. Forge
    itself writes to three of them: a bot's new card goes to the first `backlog` column, and a card
    whose bot starts goes to the first `in_progress` one.
 4. **A column's `id` is its name as a slug unless given.** Renaming a column and keeping its `id`
@@ -54,8 +53,8 @@ columns = [
    from Customer to Declined isn't reaching Done again. `column = "ready"` works as it does now.
 8. **`move_card` takes the ids of its run's board.** An unknown one is refused before anything is
    asked, with the board's columns named.
-9. **The screen** shows as many columns as fit at 24 cells each (five from 120, as now; six at 164),
-   and `‹` and `›` say there are more. Under a column's name stands what coming into it starts:
+9. **The screen** shows as many columns as fit at 24 cells each (all five from 120, as now), and `‹`
+   and `›` say there are more. Under a column's name stands what coming into it starts:
    `starts its bot`, or the bot of an automation that is on, `starts writer`.
 
 Mockups: [docs/design/board-columns](../../../docs/design/board-columns/).

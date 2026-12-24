@@ -85,6 +85,13 @@ fn talked() -> App {
     app
 }
 
+/// `app` on a board that names its own columns.
+fn with_own_columns(mut app: App) -> App {
+    let prospects = crate::tui::view::board::tests::prospects();
+    app.update(Msg::Board(BoardMsg::Loaded(prospects)));
+    app
+}
+
 /// Each screen by its name.
 pub(super) fn screens() -> Vec<(&'static str, App)> {
     let mut empty = app();
@@ -120,10 +127,6 @@ pub(super) fn screens() -> Vec<(&'static str, App)> {
         board.board.column = 2;
         board
     };
-    let mut own_columns = on_board();
-    own_columns.update(Msg::Board(BoardMsg::Loaded(
-        crate::tui::view::board::tests::prospects(),
-    )));
     let mut review = on_board();
     review.board.step_column(1);
     let mut card = on(Screen::Board);
@@ -151,7 +154,7 @@ pub(super) fn screens() -> Vec<(&'static str, App)> {
         ("ask-file", file_asking()),
         ("waiting", waiting()),
         ("board", on_board()),
-        ("board-own-columns", own_columns),
+        ("board-own-columns", with_own_columns(on_board())),
         ("board-empty-column", review),
         ("card", card),
         ("files", files()),

@@ -12,8 +12,9 @@ use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::sync::LazyLock;
 
-/// The most columns a board has.
-pub const MOST_COLUMNS: usize = 8;
+/// The most columns a board has: as many as show side by side on a common
+/// terminal, 120 cells wide.
+pub const MOST_COLUMNS: usize = 5;
 
 /// The longest name of a column, in characters.
 pub const LONGEST_NAME: usize = 16;
@@ -383,17 +384,19 @@ mod tests {
         ColumnId::new(id).expect(id)
     }
 
-    /// Birddog's board of prospects, as ADR 39 has it.
-    fn prospects() -> Vec<BoardColumn> {
+    /// A board of prospects, `fourth` the one it can choose the kind of.
+    fn prospects(fourth: BoardColumn) -> Vec<BoardColumn> {
         vec![
             column("Found", Column::Backlog),
             column("Draft it", Column::Ready),
             column("To send", Column::InProgress),
-            column("Sent", Column::Review),
-            column("Follow up", Column::Review),
-            column("Customer", Column::Done),
+            fourth,
             BoardColumn::new("Declined", Some(id("closed")), Column::Done).expect("a column"),
         ]
+    }
+
+    fn sent() -> BoardColumn {
+        column("Sent", Column::Review)
     }
 
     #[test]
@@ -469,18 +472,15 @@ mod tests {
 
     #[test]
     fn a_board_misses_nothing_forge_writes_to_and_has_one_way_to_start_a_bot() {
-        let board = Columns::new(prospects()).expect("a board");
-        assert_eq!(
-            board.ids(),
-            "found, draft-it, to-send, sent, follow-up, customer, closed"
-        );
+        let board = Columns::new(prospects(sent())).expect("a board");
+        assert_eq!(board.ids(), "found, draft-it, to-send, sent, closed");
         let without = |gone: Column| {
-            let mut columns = prospects();
+            let mut columns = prospects(sent());
             columns.retain(|c| c.acts_as != gone);
             columns
         };
         let with = |more: &[(&str, Column)]| {
-            let mut columns = prospects();
+            let mut columns = prospects(sent());
             columns.extend(more.iter().map(|(name, acts_as)| column(name, *acts_as)));
             columns
         };
@@ -498,8 +498,8 @@ mod tests {
             (without(Column::Ready), "`as = \"ready\"`, not 0"),
             (with(&[("Again", Column::Ready)]), "`as = \"ready\"`, not 2"),
             (
-                with(&[("One", Column::Review), ("Two", Column::Review)]),
-                "has 9 columns; the most is 8",
+                with(&[("Follow up", Column::Review)]),
+                "has 6 columns; the most is 5",
             ),
             (
                 with(&[("sent", Column::Review)]),
@@ -523,16 +523,18 @@ mod tests {
 
     #[test]
     fn a_card_is_shown_in_its_column_or_the_first_that_acts_the_same() {
-        let columns = Columns::new(prospects()).expect("a board");
+        let customer = column("Customer", Column::Done);
+        let columns = Columns::new(prospects(customer)).expect("a board");
         let shown = |acts_as, id: Option<&str>| {
             let place = Place::new(acts_as, id.map(|id| ColumnId::new(id).expect(id)));
             columns.shown(&place).id.as_str().to_string()
         };
-        assert_eq!(shown(Column::Review, Some("follow-up")), "follow-up");
         assert_eq!(shown(Column::Done, Some("closed")), "closed");
         // Its column is gone, or was one of the five.
-        assert_eq!(shown(Column::Review, Some("called")), "sent");
+        assert_eq!(shown(Column::Done, Some("won")), "customer");
         assert_eq!(shown(Column::Done, None), "customer");
+        // None acts as review, which is the most like being worked on.
+        assert_eq!(shown(Column::Review, Some("sent")), "to-send");
         // Its column now acts as something else: the card doesn't.
         assert_eq!(shown(Column::InProgress, Some("draft-it")), "to-send");
         assert_eq!(shown(Column::Backlog, Some("draft-it")), "found");
@@ -550,9 +552,8 @@ mod tests {
     /// would start its bot, or where it would be done, unless it's there.
     #[test]
     fn no_change_to_the_columns_shows_a_card_as_ready_or_done_that_isnt() {
-        let mut no_review = prospects();
-        no_review.retain(|c| c.acts_as != Column::Review);
-        for columns in [prospects(), no_review] {
+        let customer = column("Customer", Column::Done);
+        for columns in [prospects(sent()), prospects(customer)] {
             let columns = Columns::new(columns).expect("a board");
             for &acts_as in Column::ALL {
                 for id in ["draft-it", "customer", "sent", "gone", "ready", "done"] {
