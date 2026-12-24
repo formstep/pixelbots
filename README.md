@@ -14,7 +14,7 @@ From a checkout of this repository:
 
 ```sh
 scripts/install.sh
-export PATH="$HOME/.local/bin:$PATH"      # put this line in your ~/.zshrc too
+export PATH="$HOME/.local/bin:$PATH"      # put this line in your ~/.zprofile too
 forge doctor
 ```
 

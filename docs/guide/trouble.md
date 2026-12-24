@@ -66,6 +66,10 @@ update of Claude Code: look for its window, also behind others and on other desk
 goes on by itself once Claude Code starts, and the time it stood still doesn't count towards its
 budget. If there's no window, run `claude` in a terminal to see what it says.
 
+**A bot says it has no tools of an MCP server.** Forge couldn't list them, or you haven't OK'd
+them. `forge mcp test <server>` starts the server and says what went wrong, and `forge approval
+list` shows an ask about it that waits ([MCP servers](connections.md#mcp-servers)).
+
 **A run failed.** `forge run show 12` says why. Ask the bot again, in its chat or by moving its
 card back into Ready.
 

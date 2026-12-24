@@ -9,13 +9,18 @@ From the repository:
 
 ```sh
 scripts/install.sh
-export PATH="$HOME/.local/bin:$PATH"      # in your ~/.zshrc too
+export PATH="$HOME/.local/bin:$PATH"      # in your ~/.zprofile too
 forge
 ```
 
 The script builds `forge` and `forged`, puts both in `~/.local/bin` (`FORGE_BIN` names another
 folder), and installs forged as a login item that runs from there. What you build later in
 `target/` changes nothing about the Forge you use until you run the script again.
+
+**Your PATH.** Forge finds programs, for bots' commands and MCP servers alike, on the PATH a login
+shell of yours has. zsh reads `~/.zprofile` for one, and `~/.zshrc` only in a terminal, so a folder
+added there alone is one Forge doesn't look in: some installers (pnpm's, nvm's) write there. After a
+change, `forge doctor` reads your PATH again.
 
 To try Forge apart from the one you use, give it a home and a folder of its own, and no login
 item:
