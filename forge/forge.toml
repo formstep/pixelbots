@@ -45,6 +45,7 @@ never_paths = [
   "crates/forged/src/server.rs", "crates/forged/src/sessions.rs",
   "crates/forged/src/bridge.rs", "crates/forged/src/runs/claude.rs",
   "crates/forge-proto/**",
+  "relay/**",                     # who may pass bytes to a Mac
   # The rules the bots are reviewed against.
   "forge/skills/**",
 ]
