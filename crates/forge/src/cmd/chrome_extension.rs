@@ -1,6 +1,6 @@
-//! `forge reader`: Forge's own Chrome extension, which reads pages for bots
-//! on the sites you let it (ADR 37), and acts on the ones you switched on
-//! (ADR 43). It's set up here, looked at, and tried by hand.
+//! `forge chrome-extension`: Forge's own Chrome extension, which reads pages
+//! for bots on the sites you let it (ADR 37), and acts on the ones you
+//! switched on (ADR 43). It's set up here, looked at, and tried by hand.
 
 use crate::launch;
 use anyhow::Context as _;
@@ -44,7 +44,7 @@ const FILES: &[(&str, &str)] = &[
 ];
 
 #[derive(Subcommand)]
-pub enum ReaderCommand {
+pub enum ChromeExtensionCommand {
     /// Write the extension, and tell Chrome where Forge is. You load the
     /// extension in Chrome yourself.
     Install {
@@ -81,17 +81,17 @@ pub enum ReaderCommand {
     },
 }
 
-pub async fn reader(command: ReaderCommand) -> anyhow::Result<()> {
+pub async fn run(command: ChromeExtensionCommand) -> anyhow::Result<()> {
     match command {
         // Asks nothing of forged, so it does for a Forge that isn't on.
-        ReaderCommand::Install { chrome_data } => install(chrome_data),
-        ReaderCommand::Status => status(&launch::connect().await?).await,
-        ReaderCommand::Read {
+        ChromeExtensionCommand::Install { chrome_data } => install(chrome_data),
+        ChromeExtensionCommand::Status => status(&launch::connect().await?).await,
+        ChromeExtensionCommand::Read {
             addresses,
             json,
             settle,
         } => read(&launch::connect().await?, addresses, json, settle).await,
-        ReaderCommand::Steer { json, switched_on } => {
+        ChromeExtensionCommand::Steer { json, switched_on } => {
             let reach = if switched_on {
                 ReaderReach::SwitchedOn
             } else {
@@ -107,16 +107,17 @@ fn install(chrome_data: Option<PathBuf>) -> anyhow::Result<()> {
     let chrome = chrome_for(chrome_data, std::env::var_os("FORGE_HOME").is_some())?;
     let forged = launch::forged_binary().context(launch::NO_FORGED)?;
     let folder = write(&paths::data_dir(), &chrome, &forged)?;
-    println!("✓ Forge Reader is in {}", folder.display());
+    println!("✓ The Forge extension is in {}", folder.display());
     println!(
         "\nIn Chrome:\n\
          1. Make a profile for your bots, and sign in there only to what they may read.\n\
          2. In that profile, open chrome://extensions and turn on Developer mode.\n\
          3. Choose Load unpacked, and pick the folder above.\n\
-         4. Click Forge Reader's icon and add the sites bots may read. Switch on the ones where \
-         they may click and type, if any: there, they act without asking you.\n\n\
+         4. Click its icon and add the sites bots may read. Switch on the ones where they may \
+         click and type, if any: there, they act without asking you.\n\n\
          If it's there already, click its reload button on chrome://extensions instead.\n\
-         Keep a window of that profile open; `forge reader status` says whether it's there."
+         Keep a window of that profile open; `forge chrome-extension status` says whether it's \
+         there."
     );
     Ok(())
 }
@@ -129,8 +130,8 @@ fn chrome_for(named: Option<PathBuf>, development: bool) -> anyhow::Result<PathB
     }
     anyhow::ensure!(
         !development,
-        "with FORGE_HOME set, say which Chrome this is for: `forge reader install --chrome-data \
-         <folder>`"
+        "with FORGE_HOME set, say which Chrome this is for: `forge chrome-extension install \
+         --chrome-data <folder>`"
     );
     let home = PathBuf::from(std::env::var_os("HOME").context("HOME isn't set")?);
     Ok(home.join(if cfg!(target_os = "macos") {
@@ -156,7 +157,8 @@ fn write(data: &Path, chrome: &Path, forged: &Path) -> anyhow::Result<PathBuf> {
     put(
         &script,
         &format!(
-            "#!/bin/sh\n# Chrome starts this for Forge Reader (`forge reader install`).\n\
+            "#!/bin/sh\n\
+             # Chrome starts this for the Forge extension (`forge chrome-extension install`).\n\
              exec {} --data-dir {} reader\n",
             quoted(&forged)?,
             quoted(&data)?
@@ -165,7 +167,7 @@ fn write(data: &Path, chrome: &Path, forged: &Path) -> anyhow::Result<PathBuf> {
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700))?;
     let note = json!({
         "name": HOST,
-        "description": "Forge, for Forge Reader",
+        "description": "Forge, for the Forge extension",
         "path": script,
         "type": "stdio",
         "allowed_origins": [format!("chrome-extension://{EXTENSION}/")],
@@ -208,11 +210,13 @@ async fn status(client: &Client) -> anyhow::Result<()> {
 fn status_line(status: &ReaderStatus) -> &'static str {
     match (status.connected, status.sites.is_empty()) {
         (false, _) => {
-            "Forge Reader isn't there: open Chrome with the profile it's in, or set it up with \
-             `forge reader install`"
+            "the Forge extension isn't there: open Chrome with the profile it's in, or set it up \
+             with `forge chrome-extension install`"
         }
-        (true, true) => "✓ Forge Reader is there; add the sites bots may read in its settings",
-        (true, false) => "✓ Forge Reader is there, and may read:",
+        (true, true) => {
+            "✓ The Forge extension is there; add the sites bots may read in its settings"
+        }
+        (true, false) => "✓ The Forge extension is there, and may read:",
     }
 }
 
@@ -260,7 +264,7 @@ fn unread_line(url: &str, why: &anyhow::Error) -> serde_json::Value {
 /// Take each line of the input as a step in one tab, and close it; an error
 /// once all were tried, if any wasn't taken.
 async fn steer(client: &Client, json: bool, reach: ReaderReach) -> anyhow::Result<()> {
-    // Another `forge reader steer` has a tab of its own.
+    // Another `forge chrome-extension steer` has a tab of its own.
     let tab = std::process::id().to_string();
     let step = async |words: Vec<String>| {
         let params = ReaderStepParams {

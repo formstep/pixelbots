@@ -33,7 +33,7 @@ crates/
   forge-llm/      the fake model a fake `claude` runs in tests (Forge calls no model API)
   forge-mcp/      MCP client (M3)
   forged/         the daemon
-  forge/          the client: TUI and CLI; extension/ is Forge Reader, the Chrome extension
+  forge/          the client: TUI and CLI; extension/ is the Forge extension for Chrome
   forge-testkit/  test fixtures
 forge/            the factory whose bots develop Forge, `forge-dev` by its id (spec §22): bots,
                   skills, glossary, ADRs. The client is crates/forge/
@@ -42,7 +42,7 @@ scripts/          check.sh (every check, for what goes into main), drive_tui.py 
                   pseudo-terminal), tui_shots.sh (screenshots of the TUI to put beside
                   docs/design), tui_pages.sh (every screen drawn from the tests' fixtures, in
                   seconds), git_options.py (the git option table in forge-core), try_reader.py
-                  (Forge Reader in a throwaway Chrome)
+                  (the Forge extension in a throwaway Chrome)
 ```
 
 ## Commands
@@ -51,7 +51,7 @@ scripts/          check.sh (every check, for what goes into main), drive_tui.py 
 cargo fmt --all
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
-bash scripts/check.sh            # all of these, Forge Reader in Google Chrome, the oldest Rust and
+bash scripts/check.sh            # all of these, the Forge extension in Google Chrome, the oldest Rust and
                                  # cargo-deny; from a clean worktree
 
 # Try it without Claude Code (the fake `claude`), in a throwaway daemon:

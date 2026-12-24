@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use std::fmt::Write as _;
 use std::time::Duration;
 
-/// The script that reads the page for `snapshot`, which Forge Reader runs in
+/// The script that reads the page for `snapshot`, which the Forge extension runs in
 /// your Chrome too: a ref means the same in both. What's typed in a field is
 /// said here, as nobody but the bot types in the run's own browser.
 const SNAPSHOT: &str = concat!(

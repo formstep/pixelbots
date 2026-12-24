@@ -1,6 +1,6 @@
 /**
  * What a bot does to a page: click an element, type into it, or press a key.
- * With `page.js` and `snapshot.js` this is all the code that Forge Reader
+ * With `page.js` and `snapshot.js` this is all the code that the Forge extension
  * runs in a page.
  *
  * Chrome sends this function's source alone into the tab
@@ -19,7 +19,7 @@ export async function act(what, host) {
   const { forPeople, refs } = globalThis.__forge
 
   const [[kind, { element, text, key }]] = Object.entries(what)
-  const NOT_FOR_BOTS = 'it’s a field for a password or a payment card, which Forge Reader never fills in'
+  const NOT_FOR_BOTS = 'it’s a field for a password or a payment card, which the Forge extension never fills in'
   const takesText = (el) => el.isContentEditable || el.localName === 'textarea' || (el.localName === 'input' && ['email', 'number', 'search', 'tel', 'text', 'url'].includes(el.type))
   /** One that's set, never typed into: Chrome would put the words where the cursor was before. */
   const takesValue = (el) => el.localName === 'input' && ['color', 'date', 'datetime-local', 'month', 'range', 'time', 'week'].includes(el.type)
@@ -98,7 +98,7 @@ export async function act(what, host) {
   const { width, height } = el.getBoundingClientRect()
   if (width === 0 || height === 0) return no(`${ref} takes no room on the page`)
   if (el.disabled) return no(`${ref} is disabled`)
-  if (el.type === 'file') return no(`${ref} picks a file, which Forge Reader never does`)
+  if (el.type === 'file') return no(`${ref} picks a file, which the Forge extension never does`)
 
   if (kind === 'click') {
     click(el)

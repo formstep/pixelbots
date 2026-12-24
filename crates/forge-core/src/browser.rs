@@ -171,7 +171,7 @@ pub enum UrlError {
     Port(String),
     #[error("`{0}`'s host has a character no host has")]
     Host(String),
-    #[error("`{0}` isn't an `https` address, and Forge Reader opens no other")]
+    #[error("`{0}` isn't an `https` address, and the Forge extension opens no other")]
     NotHttps(String),
 }
 
@@ -389,7 +389,7 @@ impl PageUrl {
         })
     }
 
-    /// An address Forge Reader may be given: an `https` one.
+    /// An address the Forge extension may be given: an `https` one.
     pub fn parse_https(text: &str) -> Result<Self, UrlError> {
         let url = Self::parse(text)?;
         let scheme = text.get(..8).unwrap_or_default();

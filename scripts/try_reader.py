@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Try Forge Reader, the Chrome extension, in a throwaway Chrome and a throwaway Forge.
+"""Try the Forge extension in a throwaway Chrome and a throwaway Forge.
 
     cargo build --bins && python3 scripts/try_reader.py [--shots <folder>] [--hang] [--idle <seconds>]
     python3 scripts/try_reader.py --page <saved.html>    # what a bot gets of a page you saved
     python3 scripts/try_reader.py --steer                # what bots do on a site you switched on, in a minute
 
-Starts a forged with a temporary home, lets `forge reader install` set the extension up for a
+Starts a forged with a temporary home, lets `forge chrome-extension install` set the extension up for a
 headless Google Chrome with a temporary profile, serves a few pages on this Mac over HTTPS, and
-reads them with `forge reader read`. Checks what comes back, and that Chrome is left as it was: no
+reads them with `forge chrome-extension read`. Checks what comes back, and that Chrome is left as it was: no
 tab, no file. Nothing goes to the network: every name leads to this Mac.
 
 The sites are added in the extension's settings, as you do it. The question Chrome then shows is
@@ -263,10 +263,10 @@ class Chrome:
 
 
 class Steering:
-    """`forge reader steer`, a line at a time."""
+    """`forge chrome-extension steer`, a line at a time."""
 
     def __init__(self, env, *options):
-        self.process = subprocess.Popen([BIN / "forge", "reader", "steer", "--json", *options], env=env, text=True,
+        self.process = subprocess.Popen([BIN / "forge", "chrome-extension", "steer", "--json", *options], env=env, text=True,
                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
 
     def do(self, line):
@@ -344,7 +344,7 @@ def steering(chrome, env, settings, read, add):
     own.refused("click @e9999", "isn’t on the page anymore")
     own.refused("press Tab", "Tab moves nothing here")
     own.refused("eval document.cookie", "isn't a command")
-    own.refused(f"goto https://{OTHER}/", "isn't a site Forge Reader may read")
+    own.refused(f"goto https://{OTHER}/", "isn't a site the Forge extension may read")
     own.refused(f"goto http://{SITE}/", "isn't an `https` address")
     assert own.do("snapshot")["text"] == before, "something was changed"
     print("✓ what it never does is refused, and nothing changes")
@@ -455,7 +455,7 @@ def steering(chrome, env, settings, read, add):
         chrome.until(page, f"!{switch}")
     other.refused("press a", "The tab shows no page")
     time.sleep(0.5)
-    other.refused("press a", "isn't a site Forge Reader may read")
+    other.refused("press a", "isn't a site the Forge extension may read")
     other.end()
     print("✓ a tab is closed with its run, and a site you take away is left at once")
 
@@ -501,12 +501,12 @@ def main():
             return done.stdout + done.stderr
 
         def read(*pages):
-            said = forge("reader", "read", "--json", *(p if "://" in p or "/" not in p else f"https://{p}" for p in pages))
+            said = forge("chrome-extension", "read", "--json", *(p if "://" in p or "/" not in p else f"https://{p}" for p in pages))
             return [json.loads(line) for line in said.splitlines() if line.startswith("{")]
 
         def until_there(*sites):
             end = time.time() + 60
-            while (said := forge("reader", "status").replace(" (and click and type there)", "").split()[-len(sites):]) != list(sites):
+            while (said := forge("chrome-extension", "status").replace(" (and click and type there)", "").split()[-len(sites):]) != list(sites):
                 assert time.time() < end, said
                 time.sleep(0.5)
 
@@ -522,7 +522,7 @@ def main():
                 time.sleep(0.5)
 
         after.callback(forge, "daemon", "stop")
-        print(forge("reader", "install", "--chrome-data", str(work / "chrome")).splitlines()[0])
+        print(forge("chrome-extension", "install", "--chrome-data", str(work / "chrome")).splitlines()[0])
         forge("status")
         chrome = Chrome(work / "chrome", serve(work))
         after.callback(chrome.process.wait)
@@ -560,7 +560,7 @@ def main():
 
         if options.page:
             Pages.saved = options.page
-            print(forge("reader", "read", f"https://{SITE}/saved"))
+            print(forge("chrome-extension", "read", f"https://{SITE}/saved"))
             return
 
         [page, fetches] = read(f"{SITE}/article", f"{SECOND}/fetches")
@@ -578,7 +578,7 @@ def main():
         [leaves, out, other, plain] = read(f"{THIRD}/leaves", f"{SECOND}/out", f"{OTHER}/", f"http://{SITE}/")
         assert f"sent Chrome on to `{OTHER}`" in out["error"], out
         assert leaves.get("text") == "its words", leaves
-        assert "isn't a site Forge Reader may read" in other["error"], other
+        assert "isn't a site the Forge extension may read" in other["error"], other
         assert "https" in plain["error"], plain
         assert OTHER not in {host for _, host, _ in Pages.asked}, "the other site was opened"
         print("✓ another site isn't opened, whether named or sent to")
@@ -637,7 +637,7 @@ def main():
         # The page is still being read when Forge is back. The open settings have the extension connect at
         # once, and forged counts its pages from 1 again.
         with chrome.page(settings):
-            slow = subprocess.Popen([BIN / "forge", "reader", "read", f"https://{SECOND}/slow"], env=env,
+            slow = subprocess.Popen([BIN / "forge", "chrome-extension", "read", f"https://{SECOND}/slow"], env=env,
                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             while ("GET", SECOND, "/slow") not in Pages.asked:
                 time.sleep(0.1)
@@ -670,7 +670,7 @@ def main():
             chrome.until(page, "document.getElementById('sites').innerText.startsWith('None yet')")
         Pages.asked.clear()
         [none] = read(f"{THIRD}/article")
-        assert "no site on Forge Reader’s list" in none["error"] or "isn't a site" in none["error"], none
+        assert "no site on the Forge extension’s list" in none["error"] or "isn't a site" in none["error"], none
         assert not Pages.asked, Pages.asked
         until_closed()
         print("✓ without a site on your list, nothing is opened, and no tab is left")

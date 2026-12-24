@@ -1,4 +1,4 @@
-//! What bots do in a Chrome of yours through Forge Reader (ADR 43): on the
+//! What bots do in a Chrome of yours through the Forge extension (ADR 43): on the
 //! sites you switched on they act without asking, on the ones you only
 //! listed they read, and nothing else is opened. The test is the extension
 //! here, as in `reader.rs`.
@@ -181,7 +181,7 @@ async fn a_bot_acts_without_asking_where_you_switched_it_on_and_asks_elsewhere()
         // Your yes opens no site that isn't on your list.
         (
             5,
-            "Not done: `bank.test` isn't a site Forge Reader may read",
+            "Not done: `bank.test` isn't a site the Forge extension may read",
         ),
         (6, "Opened https://example.org/c (A page)."),
         (
@@ -234,7 +234,7 @@ async fn a_click_that_leads_where_a_bot_must_ask_first_says_so() {
                open it with `forge browser chrome goto`, which asks first.";
     assert!(results[1].contains(why), "{}", results[1]);
     // An address that's no page's may hold a sign-in: it isn't told.
-    let why = "Not done: the page sent Chrome on to an address Forge Reader doesn't open.";
+    let why = "Not done: the page sent Chrome on to an address the Forge extension doesn't open.";
     assert!(results[3].contains(why), "{}", results[3]);
     assert!(!d.stored().contains("signed-in"), "the journal has it");
 }
@@ -319,7 +319,7 @@ async fn a_run_that_stops_waiting_for_a_step_is_marked_and_leaves_no_tab() {
     assert_eq!(next.await.expect("it hears")["close"], json!([step["tab"]]));
 }
 
-/// What `forge reader steer` and `forge reader read` do, for you and for a
+/// What `forge chrome-extension steer` and `forge chrome-extension read` do, for you and for a
 /// factory's own server.
 #[tokio::test(flavor = "multi_thread")]
 async fn you_act_where_you_switched_it_on_and_nowhere_else() {

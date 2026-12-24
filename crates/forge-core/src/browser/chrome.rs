@@ -1,5 +1,5 @@
 //! `forge browser chrome …` (ADR 43): what a bot does in a tab of its own in
-//! your Chrome, through Forge Reader. The commands are spelled as for the
+//! your Chrome, through the Forge extension. The commands are spelled as for the
 //! run's own browser; fewer are there, as you're signed in.
 
 use super::{BrowserError, PageUrl, Step};
@@ -33,7 +33,7 @@ impl ChromeCommand {
             };
         }
         match Step::parse("chrome ", command, rest) {
-            // Forge Reader opens no other address.
+            // The extension opens no other address.
             Some(Ok(Step::Goto(url))) => {
                 Ok(Self::Step(Step::Goto(PageUrl::parse_https(url.as_str())?)))
             }

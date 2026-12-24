@@ -140,13 +140,13 @@ or denied.
 
 ### Sites that need a sign-in
 
-Some sites show an empty browser nothing. Forge Reader, a Chrome extension of Forge's own, reads
-their pages for bots in a Chrome profile you set up for that. It opens a page, reads its words and
-closes it. It reads only the sites you list in it, and clicks and types only on the ones among them
-where you switch that on.
+Some sites show an empty browser nothing. The Forge extension, a Chrome extension of Forge's own,
+reads their pages for bots in a Chrome profile you set up for that. It opens a page, reads its words
+and closes it. It reads only the sites you list in it, and clicks and types only on the ones among
+them where you switch that on.
 
 ```sh
-forge reader install
+forge chrome-extension install
 ```
 
 This writes the extension and says how to load it. Make a new Chrome profile for it, and sign in
@@ -156,8 +156,8 @@ one for your own browsing: a download that starts there while a bot's page is re
 minute after, is cancelled.
 
 ```sh
-forge reader status
-forge reader read https://example.com/
+forge chrome-extension status
+forge chrome-extension read https://example.com/
 ```
 
 Bots use `forge browser read <address> …`, up to ten `https` addresses at once. It asks you each
@@ -183,7 +183,7 @@ open -na "Google Chrome" --args --user-data-dir="$HOME/Library/Application Suppo
 Set the extension up for that Chrome by naming its folder:
 
 ```sh
-forge reader install --chrome-data "$HOME/Library/Application Support/Forge Reader Chrome"
+forge chrome-extension install --chrome-data "$HOME/Library/Application Support/Forge Reader Chrome"
 ```
 
 #### Let bots click and type on a site
@@ -203,7 +203,7 @@ Bots use `forge browser chrome <command>`, with the commands of their own browse
 `commands`: `{ rule = "forge browser chrome …", mode = "always" }`. The tab they use is closed with
 the run, or ten minutes after its last step.
 
-Whatever you switch on, Forge Reader:
+Whatever you switch on, the Forge extension:
 
 - never fills in a password, a one-time code or a payment card, and picks no file. It knows such a
   field by its type or its name, so it can miss one that a site names oddly.
@@ -215,8 +215,8 @@ Whatever you switch on, Forge Reader:
 Try it yourself, a line for each step:
 
 ```sh
-forge reader steer
+forge chrome-extension steer
 ```
 
-After an update of Forge, run `forge reader install` again and click the extension's reload button
-on `chrome://extensions`. An older extension goes on reading, but can't click or type.
+After an update of Forge, run `forge chrome-extension install` again and click the extension's
+reload button on `chrome://extensions`. An older extension goes on reading, but can't click or type.

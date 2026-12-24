@@ -1,4 +1,4 @@
-# 43. Bots act on the sites you switch on, through Forge Reader
+# 43. Bots act on the sites you switch on, through the Forge extension
 
 Date: 2026-12-24 · Status: accepted (Onur, 2026-12-24), the spec's words still to come
 
@@ -63,12 +63,19 @@ So Birddog needs no acting; it needs a read that waits longer, and to be told wh
   the extension anew.
 - **Only opening an address waits** for the eight seconds that Forge leaves between two pages of a
   site. A click doesn't, also one that loads a page: a bot takes its time between two by itself.
+- **It's called Forge in Chrome, "the Forge extension" elsewhere, and `forge chrome-extension` on
+  the command line**, as Onur chose on 2026-12-24: it was Forge Reader (ADR 37), and doesn't only
+  read any more. `forge reader` still works, unlisted, for the factories whose servers call it.
+  Its key stays, and with it its id and your list of sites, and so do the folder it's installed to
+  and the names inside Forge: `forged reader` is what Chrome starts, and one from before looks for
+  it as `local.forge.reader`.
 - **No `eval`, `console`, `viewport` or `screenshot` there.** The first runs a bot's code where you're
   signed in; the others need `chrome.debugger`.
-- **`forge reader steer`** takes the same commands from you, or from a factory's own server, a line
-  each, under the same switch. `forge reader read` gets `--settle <seconds>`, how long a page's words
-  must stay the same before it's read, and with `--json` says where a page sent Chrome on to
-  (`sent_on`). A bot is told only that site's name, as an address may carry a sign-in.
+- **`forge chrome-extension steer`** takes the same commands from you, or from a factory's own
+  server, a line each, under the same switch. `forge chrome-extension read` gets `--settle
+  <seconds>`, how long a page's words must stay the same before it's read, and with `--json` says
+  where a page sent Chrome on to (`sent_on`). A bot is told only that site's name, as an address may
+  carry a sign-in.
 
 ## Consequences
 

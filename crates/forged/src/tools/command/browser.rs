@@ -157,6 +157,8 @@ mod tests {
             "forge browser goto http://localhost:3000 && ls",
             "forge browser read https://example.com/ | cat",
             "forge browser read https://example.com/ > page.txt",
+            "forge chrome-extension read https://example.com/",
+            "forge chrome-extension steer",
             "forge reader read https://example.com/",
             "forge reader steer",
             "forge browser chrome snapshot | cat",

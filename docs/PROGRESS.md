@@ -100,12 +100,12 @@ Closed by the thermo-nuclear review of 80603a1..244afff and its re-read; what it
   (`scenarios/mcp_trust.rs`, `scenarios/mcp_calls.rs`)
 - [x] `forge browser`: a headless Chrome per run behind the gate's proxies; a page outside this
   Mac taints its run (ADR 7; `browser/tests.rs`, `scenarios/browser.rs`)
-- [x] Forge Reader: sites that need a sign-in, read by Forge's own Chrome extension in a profile you
-  set up, `forge browser read` for bots and `forge reader` for you (ADR 37; `reader/tests.rs`,
-  `scenarios/reader.rs`, `scripts/try_reader.py`)
-- [x] Bots click and type on the sites you switch on in Forge Reader: `forge browser chrome` for
-  bots, `forge reader steer` for you (ADR 43; `reader/steps/tests.rs`, `scenarios/steering.rs`,
-  `scripts/try_reader.py --steer`)
+- [x] The Forge extension: sites that need a sign-in, read by Forge's own Chrome extension in a
+  profile you set up, `forge browser read` for bots and `forge chrome-extension` for you (ADR 37;
+  `reader/tests.rs`, `scenarios/reader.rs`, `scripts/try_reader.py`)
+- [x] Bots click and type on the sites you switch on in the Forge extension: `forge browser chrome`
+  for bots, `forge chrome-extension steer` for you (ADR 43; `reader/steps/tests.rs`,
+  `scenarios/steering.rs`, `scripts/try_reader.py --steer`)
 - [x] Secrets for bots' commands (ADR 8): granted to command rules, never to the bot; the
   Secrets page (2d3ac17, 7e1eb8d, `scenarios/secrets.rs`)
 - [x] Usable when: qa screenshots a page at two widths with `forge browser` and reads them,
@@ -797,7 +797,7 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   in Forge's data is never emptied. A folder stopped for a plant is unlocked only by deleting the
   file Forge names; no command or TUI page says it yet. Seatbelt matched `.git` names in any case
   on this Mac even without the rules' own case classes, so the tests don't show those are needed.
-- From the reviews of Forge Reader and of unlinking a project (not blocking):
+- From the reviews of the Forge extension and of unlinking a project (not blocking):
   - A look at GitHub that began before `forge github disconnect` and ends after you connected again
     writes down the time of the older first look. An old pull request that changes next then counts
     as opened. It takes a few seconds' coincidence: skip a look whose cursor isn't the stored one.
@@ -807,7 +807,7 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 
 ## Needs you
 
-- **Bots click and type on the sites you switch on in Forge Reader** (what you asked for on
+- **Bots click and type on the sites you switch on in the Forge extension** (what you asked for on
   2026-12-24, with your answer "Act without asking"; ADR 43, from `feat/reader-acts`). Built and
   tried in a throwaway Chrome, not merged. It loosens code that limits bots: a run that has read
   untrusted content opens pages, clicks and types without asking on a site you switched on. With it
@@ -815,15 +815,16 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   `/usr/bin/git` sometimes starts `xcodebuild` to find git, which the wall refuses, so a workflow
   step's commit failed now and then on a busy Mac. Forge starts the git behind it now, which the
   wall allowed already; it allows nothing more. Yours:
-  - **The merge, then the install.** After it, run `forge reader install` and click Forge Reader's
-    reload button on `chrome://extensions` in the bots' Chrome. Until then the old one goes on
-    reading. No site is switched on until you do it.
+  - **The merge, then the install.** After it, run `forge chrome-extension install` and click the
+    reload button of "Forge Reader" on `chrome://extensions` in the bots' Chrome; it's called
+    "Forge" from then on, as you chose on 2026-12-24. Until then the old one goes on reading. No
+    site is switched on until you do it.
   - **The spec's words**, a proposal. §11, after "…a tainted run asks before it opens one": "In a
-    Chrome profile you set up for bots, Forge Reader reads pages of the sites you list there
-    (`forge browser read`), and bots click and type on the ones you switch on
-    (`forge browser chrome`)." §16.1, after "…it can't send anything outside (email, comments on
-    other repos) without asking": "except on a site you switched on in Forge Reader, where you gave
-    that permission beforehand".
+    Chrome profile you set up for bots, the Forge extension reads pages of the sites you list there
+    (`forge browser read`), and bots click and type on the ones you switch on (`forge browser
+    chrome`)." §16.1, after "…it can't send anything outside (email, comments on other repos)
+    without asking": "except on a site you switched on in the Forge extension, where you gave that
+    permission beforehand".
 - **A card from outside goes into Ready by your yes, for your review** (your "Allow it" of
   2026-12-24; ADR 15, "Changed on 2026-12-24"; from `feat/ready-by-your-yes`). lead moves a find
   into Ready when you ask, and Forge asks you each time, also with `ready_card = "always"`. A run
@@ -1965,16 +1966,16 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   that's shown. Proposed for §17.2's board item, at its end: "The title row names the linked
   projects' boards; `p` and `P` show the next and the one before. It opens on the default
   project's."
-- **Forge Reader** (§11, §14.2; say yes or reword): the Chrome extension you asked for on 2026-12-23,
-  by which bots read sites that need a sign-in, Reddit included (ADR 37). You keep its list of sites
-  in Chrome, and it only reads. §11 now says bots use "never your Chrome profile, cookies or
-  sign-ins". Proposed instead, at the end of that paragraph: "Some sites need a sign-in or an
-  everyday browser. `forge browser read <url> …` has up to ten pages read at once by Forge Reader,
-  Forge's own Chrome extension, in a Chrome profile you set up for bots. It opens a page, reads its
-  words and closes it: it can't click, type or send. You list the sites it may read, in Chrome, which
-  refuses it every other. Such a page is external content like any other, so a run reads once and
-  asks before it reads again. A run's own browser never has your profile, cookies or sign-ins." And
-  for §14.2's table: "reader | next, read, status".
+- **The Forge extension** (§11, §14.2; say yes or reword): the Chrome extension you asked for on
+  2026-12-23, by which bots read sites that need a sign-in, Reddit included (ADR 37). You keep its
+  list of sites in Chrome, and it only reads. §11 now says bots use "never your Chrome profile,
+  cookies or sign-ins". Proposed instead, at the end of that paragraph: "Some sites need a sign-in
+  or an everyday browser. `forge browser read <url> …` has up to ten pages read at once by the Forge
+  extension, Forge's own Chrome extension, in a Chrome profile you set up for bots. It opens a page,
+  reads its words and closes it: it can't click, type or send. You list the sites it may read, in
+  Chrome, which refuses it every other. Such a page is external content like any other, so a run
+  reads once and asks before it reads again. A run's own browser never has your profile, cookies or
+  sign-ins." And for §14.2's table: "reader | next, read, status".
 - **Unlinking a project** (§14.2, §14.4; say yes or reword): `forge project unlink <project>`, asked for
   by you on 2026-12-23, makes this Mac forget where a project is. Its folder, cards and runs stay.
   Refused, each saying why: a project that isn't linked, one whose run or workflow run hasn't ended,

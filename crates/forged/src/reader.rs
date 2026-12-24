@@ -101,7 +101,8 @@ impl Work {
 /// Another Chrome profile is the reader.
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 #[error(
-    "another Chrome profile is the reader now; remove Forge Reader from the one that shouldn't be"
+    "another Chrome profile is the reader now; remove the Forge extension from the one that \
+     shouldn't be"
 )]
 pub struct Taken;
 
@@ -109,25 +110,27 @@ pub struct Taken;
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ReadError {
     #[error(
-        "Forge Reader isn't connected: Chrome must be open with the profile it's in \
-         (`forge reader status`; `forge reader install` sets it up)"
+        "the Forge extension isn't connected: Chrome must be open with the profile it's in \
+         (`forge chrome-extension status`; `forge chrome-extension install` sets it up)"
     )]
     NotThere,
     #[error(
-        "`{0}` isn't a site Forge Reader may read; only the person using Forge adds one, in the \
-         extension's settings in Chrome"
+        "`{0}` isn't a site the Forge extension may read; only the person using Forge adds one, in \
+         the extension's settings in Chrome"
     )]
     NotAllowed(String),
     #[error(
         "bots may read `{0}` but not click or type there; only the person using Forge switches \
-         that on, in Forge Reader's settings in Chrome"
+         that on, in the Forge extension's settings in Chrome"
     )]
     NotSwitchedOn(String),
-    #[error("`{0}` isn't switched on in Forge Reader's settings; run it again to ask about it")]
+    #[error(
+        "`{0}` isn't switched on in the Forge extension's settings; run it again to ask about it"
+    )]
     SwitchedOff(String),
     #[error(
-        "the Forge Reader in Chrome is an older one that can't do that: run `forge reader \
-         install`, then reload it on chrome://extensions"
+        "the Forge extension in Chrome is an older one that can't do that: run `forge \
+         chrome-extension install`, then reload it on chrome://extensions"
     )]
     TooOld,
     #[error("there's no page open in Chrome; open one with `forge browser chrome goto <address>`")]
@@ -135,7 +138,7 @@ pub enum ReadError {
     #[error("`{site}` turned Chrome away, so Forge leaves it alone for {} more min", minutes(.left))]
     Resting { site: String, left: Duration },
     /// Only its site is said: the address may carry a sign-in.
-    #[error("the page sent Chrome on to `{}`, which Forge Reader may not read", .0.host())]
+    #[error("the page sent Chrome on to `{}`, which the Forge extension may not read", .0.host())]
     SentOn(PageUrl),
     /// It led on by itself, or a click did.
     #[error(

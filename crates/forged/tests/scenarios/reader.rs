@@ -1,4 +1,4 @@
-//! Forge Reader (ADR 37): a bot has pages read in a Chrome of yours with
+//! The Forge extension (ADR 37): a bot has pages read in a Chrome of yours with
 //! `forge browser read`, on the sites you let its extension open, under the
 //! bot's rules. Here the test is the extension: it talks to `forged reader`
 //! as Chrome does, and `scripts/try_reader.py` tries the real one.
@@ -159,7 +159,7 @@ async fn a_bot_reads_the_pages_it_names_at_once_and_asks_before_it_reads_more() 
     let said = &results[0];
     for part in [
         "Page: https://example.com/a\nTitle: A thread\n\nUse [redacted].\\u{200B}xxx",
-        "https://bank.test/ wasn't read: `bank.test` isn't a site Forge Reader may read",
+        "https://bank.test/ wasn't read: `bank.test` isn't a site the Forge extension may read",
         "Page: https://example.org/b\n",
         "… (cut: the rest is over 33333 characters)",
     ] {
@@ -257,7 +257,7 @@ async fn a_run_that_only_waited_in_line_isnt_marked() {
     yours.abort();
 }
 
-/// What `forge reader read` does, for you and for a factory's own server.
+/// What `forge chrome-extension read` does, for you and for a factory's own server.
 #[tokio::test(flavor = "multi_thread")]
 async fn you_read_a_page_of_your_sites_and_no_other() {
     let d = Daemon::start([]).await;
@@ -271,7 +271,10 @@ async fn you_read_a_page_of_your_sites_and_no_other() {
         why
     };
     let away = refused("https://example.com/").await;
-    assert!(away.starts_with("Forge Reader isn't connected"), "{away}");
+    assert!(
+        away.starts_with("the Forge extension isn't connected"),
+        "{away}"
+    );
 
     let opened = extension(&d, "words").await;
     let page: ReaderPage = call(
@@ -320,7 +323,7 @@ async fn the_extension_can_ask_for_its_next_page_and_nothing_else() {
     ] {
         let said = ask(message);
         assert!(
-            said.starts_with("Forge Reader is another version"),
+            said.starts_with("the Forge extension is another version"),
             "{said}"
         );
     }

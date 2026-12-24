@@ -1,5 +1,5 @@
 //! `forge browser read` (ADR 37): pages a bot has read in a Chrome of yours,
-//! on the sites you let Forge Reader open.
+//! on the sites you let the Forge extension open.
 
 use super::Agent;
 use crate::browser::shown;

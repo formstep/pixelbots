@@ -132,7 +132,7 @@ async function setRules() {
   })
   if (listed.length > 0) return
   await closeAll()
-  throw new Error('There’s no site on Forge Reader’s list.')
+  throw new Error('There’s no site on the Forge extension’s list.')
 }
 
 /**
@@ -159,7 +159,7 @@ export async function takeStep({ tab: name, reach, what }, into) {
     await inPage(tab, { func: showFields, args: [acts ? hostname : null] })
     return where(into, await inPage(tab, { files: ['snapshot.js'] }))
   }
-  if (!acts) throw new Error(`bots may not click or type on ${hostname}; only the person using Forge switches that on, in Forge Reader’s settings in Chrome`)
+  if (!acts) throw new Error(`bots may not click or type on ${hostname}; only the person using Forge switches that on, in the Forge extension’s settings in Chrome`)
   const { did, refused } = await acted(tab, what, hostname)
   if (refused !== undefined) throw new Error(refused)
   await settled(tab)
