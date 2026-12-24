@@ -1,0 +1,31 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "forge-relay",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-08-22",
+  "workers_dev": true,
+  "preview_urls": false,
+  "logpush": false,
+  "send_metrics": false,
+  "observability": {
+    "enabled": false,
+    "logs": { "enabled": false, "invocation_logs": false },
+    "traces": { "enabled": false }
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "PLACE", "class_name": "Place" }],
+    "code_update_strategy": { "mode": "deferred", "max_delay": 86400 }
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Place"] }],
+  "ratelimits": [
+    { "name": "EACH_ADDRESS", "namespace_id": "4201", "simple": { "limit": 30, "period": 60 } },
+    { "name": "EACH_TOKEN", "namespace_id": "4202", "simple": { "limit": 6, "period": 60 } }
+  ],
+  "vars": {
+    "JURISDICTION": "eu",
+    "APNS_TOPIC": "",
+    "APNS_TEAM_ID": "",
+    "APNS_KEY_ID": "",
+    "APNS_SANDBOX_KEY_ID": ""
+  }
+}

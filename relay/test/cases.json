@@ -1,0 +1,678 @@
+{
+  "about": [
+    "The wire of docs/spec-relay.md as data: relay/test/cases.test.ts runs it against the relay in workerd, crates/forge-testkit/tests/relay_cases.rs against forge_testkit::relay.",
+    "`only` names the one relay that can take a case ('workerd' or 'testkit'), and `why`. `passes: none` starts a relay that knows no pass.",
+    "In a string, {pass} is a pass the relay knows, {key:x} a place key, {id:x} that place's id and {door:x} a door, each the same for the same name in a case and new in the next case. {space:n} is n spaces, {wide:n} n characters of 2 bytes each.",
+    "Steps. ask: a request and its answer, `upgrade` for a WebSocket's. mac, phone: connect that side under this name, to place `home` unless `place` says another. from: that end sends `say` (JSON), `text`, `bytes` or `size` bytes (on the channel `ch`, for a Mac), or `raw` (hex), `times` times. at: that end gets exactly this next. closed: that end is closed with this next. leave: that end closes its socket.",
+    "settle: that Mac sends bytes to a channel nobody was given, and hears `closed` for it next. So the relay has taken all it sent before, and nothing else was on its way to it."
+  ],
+  "vector": {
+    "key": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    "id": "f734665fef96bd3891c3385fe3f4545a"
+  },
+  "cases": [
+    {
+      "name": "health says it's a relay",
+      "steps": [{ "ask": "/v1/health", "status": 200, "body": { "relay": 1 } }]
+    },
+    {
+      "name": "a path that isn't there is not_found, the gateway's too until it's built",
+      "steps": [
+        { "ask": "/", "status": 404, "body": { "error": "not_found" } },
+        { "ask": "/v1/nothing", "status": 404, "body": { "error": "not_found" } },
+        { "ask": "/v1/mac/", "upgrade": true, "status": 404, "body": { "error": "not_found" } },
+        { "ask": "/v2/mac", "upgrade": true, "status": 404, "body": { "error": "not_found" } },
+        { "ask": "/v1/push", "method": "POST", "status": 404, "body": { "error": "not_found" } },
+        { "ask": "/v1/push", "status": 404, "body": { "error": "not_found" } }
+      ]
+    },
+    {
+      "name": "a side without an upgrade is told to",
+      "steps": [
+        {
+          "ask": "/v1/mac",
+          "headers": { "Authorization": "Bearer {pass}", "Forge-Place-Key": "{key:home}" },
+          "status": 426,
+          "body": { "error": "upgrade" }
+        },
+        {
+          "ask": "/v1/phone",
+          "headers": { "Forge-Place": "{id:home}", "Forge-Door": "{door:a}" },
+          "status": 426,
+          "body": { "error": "upgrade" }
+        },
+        {
+          "ask": "/v1/phone",
+          "method": "POST",
+          "upgrade": true,
+          "headers": { "Forge-Place": "{id:home}", "Forge-Door": "{door:a}" },
+          "status": 426,
+          "body": { "error": "upgrade" }
+        }
+      ]
+    },
+    {
+      "name": "a Mac's place key is 64 lowercase hex characters",
+      "steps": [
+        {
+          "ask": "/v1/mac",
+          "upgrade": true,
+          "headers": { "Authorization": "Bearer {pass}" },
+          "status": 400,
+          "body": { "error": "bad_request" }
+        },
+        {
+          "ask": "/v1/mac",
+          "upgrade": true,
+          "headers": { "Authorization": "Bearer {pass}", "Forge-Place-Key": "{id:home}" },
+          "status": 400,
+          "body": { "error": "bad_request" }
+        },
+        {
+          "ask": "/v1/mac",
+          "upgrade": true,
+          "headers": { "Authorization": "Bearer {pass}", "Forge-Place-Key": "{key:home}00" },
+          "status": 400,
+          "body": { "error": "bad_request" }
+        },
+        {
+          "ask": "/v1/mac",
+          "upgrade": true,
+          "headers": {
+            "Authorization": "Bearer {pass}",
+            "Forge-Place-Key": "000102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F"
+          },
+          "status": 400,
+          "body": { "error": "bad_request" }
+        },
+        {
+          "ask": "/v1/mac",
+          "upgrade": true,
+          "headers": {
+            "Authorization": "Bearer {pass}",
+            "Forge-Place-Key": "xx0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+          },
+          "status": 400,
+          "body": { "error": "bad_request" }
+        }
+      ]
+    },
+    {
+      "name": "a phone's place and door are 32 lowercase hex characters each",
+      "steps": [
+        {
+          "ask": "/v1/phone",
+          "upgrade": true,
+          "headers": { "Forge-Door": "{door:a}" },
+          "status": 400,
+          "body": { "error": "bad_request" }
+        },
+        {
+          "ask": "/v1/phone",
+          "upgrade": true,
+          "headers": { "Forge-Place": "{id:home}" },
+          "status": 400,
+          "body": { "error": "bad_request" }
+        },
+        {
+          "ask": "/v1/phone",
+          "upgrade": true,
+          "headers": { "Forge-Place": "{key:home}", "Forge-Door": "{door:a}" },
+          "status": 400,
+          "body": { "error": "bad_request" }
+        },
+        {
+          "ask": "/v1/phone",
+          "upgrade": true,
+          "headers": { "Forge-Place": "{id:home}", "Forge-Door": "{door:a}0" },
+          "status": 400,
+          "body": { "error": "bad_request" }
+        },
+        {
+          "ask": "/v1/phone",
+          "upgrade": true,
+          "headers": { "Forge-Place": "{id:home}", "Forge-Door": "F734665FEF96BD3891C3385FE3F4545A" },
+          "status": 400,
+          "body": { "error": "bad_request" }
+        }
+      ]
+    },
+    {
+      "name": "a Mac without a pass the relay knows is refused",
+      "steps": [
+        {
+          "ask": "/v1/mac",
+          "upgrade": true,
+          "headers": { "Forge-Place-Key": "{key:home}" },
+          "status": 401,
+          "body": { "error": "pass" }
+        },
+        {
+          "ask": "/v1/mac",
+          "upgrade": true,
+          "headers": { "Authorization": "Bearer {key:wrong}", "Forge-Place-Key": "{key:home}" },
+          "status": 401,
+          "body": { "error": "pass" }
+        },
+        {
+          "ask": "/v1/mac",
+          "upgrade": true,
+          "headers": { "Authorization": "{pass}", "Forge-Place-Key": "{key:home}" },
+          "status": 401,
+          "body": { "error": "pass" }
+        },
+        {
+          "ask": "/v1/mac",
+          "upgrade": true,
+          "headers": { "Authorization": "Bearer {pass}0", "Forge-Place-Key": "{key:home}" },
+          "status": 401,
+          "body": { "error": "pass" }
+        },
+        {
+          "ask": "/v1/mac",
+          "upgrade": true,
+          "headers": { "Authorization": "Bearer", "Forge-Place-Key": "{key:home}" },
+          "status": 401,
+          "body": { "error": "pass" }
+        }
+      ]
+    },
+    {
+      "name": "a wrong pass is all a Mac hears of, whatever its key",
+      "steps": [
+        {
+          "ask": "/v1/mac",
+          "upgrade": true,
+          "headers": { "Authorization": "Bearer {key:wrong}", "Forge-Place-Key": "no key" },
+          "status": 401,
+          "body": { "error": "pass" }
+        }
+      ]
+    },
+    {
+      "name": "a relay nobody set up lets no Mac in",
+      "passes": "none",
+      "steps": [
+        {
+          "ask": "/v1/mac",
+          "upgrade": true,
+          "headers": { "Authorization": "Bearer {pass}", "Forge-Place-Key": "{key:home}" },
+          "status": 401,
+          "body": { "error": "pass" }
+        },
+        {
+          "ask": "/v1/mac",
+          "upgrade": true,
+          "headers": { "Authorization": "Bearer", "Forge-Place-Key": "{key:home}" },
+          "status": 401,
+          "body": { "error": "pass" }
+        }
+      ]
+    },
+    {
+      "name": "the 31st upgrade in a minute from one address is slowed down, whoever's",
+      "only": "workerd",
+      "why": "the limit is Cloudflare's rate limit binding; forge_testkit::relay has only 127.0.0.1 to count",
+      "steps": [
+        {
+          "ask": "/v1/phone",
+          "upgrade": true,
+          "headers": { "CF-Connecting-IP": "203.0.113.1" },
+          "times": 30,
+          "status": 400,
+          "body": { "error": "bad_request" }
+        },
+        {
+          "ask": "/v1/phone",
+          "upgrade": true,
+          "headers": {
+            "CF-Connecting-IP": "203.0.113.1",
+            "Forge-Place": "{id:home}",
+            "Forge-Door": "{door:a}"
+          },
+          "status": 429,
+          "body": { "error": "slow_down" }
+        },
+        {
+          "ask": "/v1/mac",
+          "upgrade": true,
+          "headers": {
+            "CF-Connecting-IP": "203.0.113.1",
+            "Authorization": "Bearer {pass}",
+            "Forge-Place-Key": "{key:home}"
+          },
+          "status": 429,
+          "body": { "error": "slow_down" }
+        },
+        {
+          "ask": "/v1/phone",
+          "upgrade": true,
+          "headers": { "CF-Connecting-IP": "203.0.113.2" },
+          "status": 400,
+          "body": { "error": "bad_request" }
+        }
+      ]
+    },
+    {
+      "name": "bytes pass both ways, in order and as they were cut",
+      "steps": [
+        { "mac": "mac" },
+        { "from": "mac", "say": { "t": "doors", "doors": ["{door:a}"] } },
+        { "settle": "mac" },
+        { "phone": "phone", "door": "a" },
+        { "at": "mac", "say": { "t": "open", "ch": 1, "door": "{door:a}" } },
+        { "from": "phone", "bytes": "one" },
+        { "from": "phone", "bytes": "two" },
+        { "at": "mac", "ch": 1, "bytes": "one" },
+        { "at": "mac", "ch": 1, "bytes": "two" },
+        { "from": "mac", "ch": 1, "bytes": "three" },
+        { "from": "mac", "ch": 1, "bytes": "four" },
+        { "at": "phone", "bytes": "three" },
+        { "at": "phone", "bytes": "four" }
+      ]
+    },
+    {
+      "name": "a piece may be 65,536 bytes, and none",
+      "steps": [
+        { "mac": "mac" },
+        { "from": "mac", "say": { "t": "doors", "doors": ["{door:a}"] } },
+        { "settle": "mac" },
+        { "phone": "phone", "door": "a" },
+        { "at": "mac", "say": { "t": "open", "ch": 1, "door": "{door:a}" } },
+        { "from": "phone", "size": 65536 },
+        { "at": "mac", "ch": 1, "size": 65536 },
+        { "from": "mac", "ch": 1, "size": 65536 },
+        { "at": "phone", "size": 65536 },
+        { "from": "phone", "size": 0 },
+        { "at": "mac", "ch": 1, "size": 0 },
+        { "from": "mac", "ch": 1, "size": 0 },
+        { "at": "phone", "size": 0 }
+      ]
+    },
+    {
+      "name": "each phone has its channel, and hears nothing of another's",
+      "steps": [
+        { "mac": "mac" },
+        { "from": "mac", "say": { "t": "doors", "doors": ["{door:a}", "{door:b}"] } },
+        { "settle": "mac" },
+        { "phone": "one", "door": "a" },
+        { "at": "mac", "say": { "t": "open", "ch": 1, "door": "{door:a}" } },
+        { "phone": "two", "door": "b" },
+        { "at": "mac", "say": { "t": "open", "ch": 2, "door": "{door:b}" } },
+        { "from": "two", "bytes": "from two" },
+        { "at": "mac", "ch": 2, "bytes": "from two" },
+        { "from": "one", "bytes": "from one" },
+        { "at": "mac", "ch": 1, "bytes": "from one" },
+        { "from": "mac", "ch": 1, "bytes": "to one" },
+        { "from": "mac", "ch": 2, "bytes": "to two" },
+        { "at": "one", "bytes": "to one" },
+        { "at": "two", "bytes": "to two" }
+      ]
+    },
+    {
+      "name": "a phone finds no Mac before there's one, and before it says its doors",
+      "steps": [
+        { "phone": "early", "door": "a" },
+        { "closed": "early", "code": 4404, "word": "no_mac" },
+        { "mac": "mac" },
+        { "settle": "mac" },
+        { "phone": "soon", "door": "a" },
+        { "closed": "soon", "code": 4404, "word": "no_mac" },
+        { "settle": "mac" }
+      ]
+    },
+    {
+      "name": "a door the Mac didn't name is shut, and the Mac doesn't hear of it",
+      "steps": [
+        { "mac": "mac" },
+        { "from": "mac", "say": { "t": "doors", "doors": [] } },
+        { "settle": "mac" },
+        { "phone": "none", "door": "a" },
+        { "closed": "none", "code": 4403, "word": "door" },
+        { "from": "mac", "say": { "t": "doors", "doors": ["{door:a}"] } },
+        { "settle": "mac" },
+        { "phone": "stranger", "door": "b" },
+        { "closed": "stranger", "code": 4403, "word": "door" },
+        { "settle": "mac" }
+      ]
+    },
+    {
+      "name": "a door taken off the list shuts on the phone that came by it, and on no other",
+      "steps": [
+        { "mac": "mac" },
+        { "from": "mac", "say": { "t": "doors", "doors": ["{door:a}", "{door:b}"] } },
+        { "settle": "mac" },
+        { "phone": "removed", "door": "a" },
+        { "at": "mac", "say": { "t": "open", "ch": 1, "door": "{door:a}" } },
+        { "phone": "kept", "door": "b" },
+        { "at": "mac", "say": { "t": "open", "ch": 2, "door": "{door:b}" } },
+        { "from": "mac", "say": { "t": "doors", "doors": ["{door:b}"] } },
+        { "closed": "removed", "code": 4403, "word": "door" },
+        { "at": "mac", "say": { "t": "closed", "ch": 1 } },
+        { "phone": "again", "door": "a" },
+        { "closed": "again", "code": 4403, "word": "door" },
+        { "from": "kept", "bytes": "still here" },
+        { "at": "mac", "ch": 2, "bytes": "still here" },
+        { "settle": "mac" }
+      ]
+    },
+    {
+      "name": "a door opens one place and no other",
+      "steps": [
+        { "mac": "mine" },
+        { "from": "mine", "say": { "t": "doors", "doors": ["{door:a}"] } },
+        { "settle": "mine" },
+        { "mac": "theirs", "place": "away" },
+        { "from": "theirs", "say": { "t": "doors", "doors": ["{door:b}"] } },
+        { "settle": "theirs" },
+        { "phone": "lost", "door": "a", "place": "away" },
+        { "closed": "lost", "code": 4403, "word": "door" },
+        { "settle": "mine" },
+        { "settle": "theirs" }
+      ]
+    },
+    {
+      "name": "nine doors open, and nine phones come in",
+      "steps": [
+        { "mac": "mac" },
+        {
+          "from": "mac",
+          "say": {
+            "t": "doors",
+            "doors": [
+              "{door:a}", "{door:b}", "{door:c}", "{door:d}", "{door:e}",
+              "{door:f}", "{door:g}", "{door:h}", "{door:i}"
+            ]
+          }
+        },
+        { "settle": "mac" },
+        { "phone": "a", "door": "a" },
+        { "at": "mac", "say": { "t": "open", "ch": 1, "door": "{door:a}" } },
+        { "phone": "i", "door": "i" },
+        { "at": "mac", "say": { "t": "open", "ch": 2, "door": "{door:i}" } }
+      ]
+    },
+    {
+      "name": "a tenth door is refused, and the phones find no Mac",
+      "steps": [
+        { "mac": "mac" },
+        { "from": "mac", "say": { "t": "doors", "doors": ["{door:a}"] } },
+        { "settle": "mac" },
+        { "phone": "phone", "door": "a" },
+        { "at": "mac", "say": { "t": "open", "ch": 1, "door": "{door:a}" } },
+        {
+          "from": "mac",
+          "say": {
+            "t": "doors",
+            "doors": [
+              "{door:a}", "{door:b}", "{door:c}", "{door:d}", "{door:e}",
+              "{door:f}", "{door:g}", "{door:h}", "{door:i}", "{door:j}"
+            ]
+          }
+        },
+        { "closed": "mac", "code": 4400, "word": "bad_frame" },
+        { "closed": "phone", "code": 4404, "word": "no_mac" }
+      ]
+    },
+    {
+      "name": "a control message that doesn't parse is a bad frame",
+      "steps": [
+        { "mac": "no json" },
+        { "from": "no json", "text": "doors" },
+        { "closed": "no json", "code": 4400, "word": "bad_frame" },
+        { "mac": "null" },
+        { "from": "null", "text": "null" },
+        { "closed": "null", "code": 4400, "word": "bad_frame" },
+        { "mac": "a list" },
+        { "from": "a list", "say": ["doors"] },
+        { "closed": "a list", "code": 4400, "word": "bad_frame" },
+        { "mac": "unknown" },
+        { "from": "unknown", "say": { "t": "open", "ch": 1, "door": "{door:a}" } },
+        { "closed": "unknown", "code": 4400, "word": "bad_frame" },
+        { "mac": "no doors" },
+        { "from": "no doors", "say": { "t": "doors" } },
+        { "closed": "no doors", "code": 4400, "word": "bad_frame" },
+        { "mac": "short door" },
+        { "from": "short door", "say": { "t": "doors", "doors": ["{door:a}", "00"] } },
+        { "closed": "short door", "code": 4400, "word": "bad_frame" },
+        { "mac": "upper case" },
+        { "from": "upper case", "say": { "t": "doors", "doors": ["F734665FEF96BD3891C3385FE3F4545A"] } },
+        { "closed": "upper case", "code": 4400, "word": "bad_frame" },
+        { "mac": "no number" },
+        { "from": "no number", "say": { "t": "close", "ch": "1" } },
+        { "closed": "no number", "code": 4400, "word": "bad_frame" },
+        { "mac": "below" },
+        { "from": "below", "say": { "t": "close", "ch": -1 } },
+        { "closed": "below", "code": 4400, "word": "bad_frame" },
+        { "mac": "beyond" },
+        { "from": "beyond", "say": { "t": "close", "ch": 4294967296 } },
+        { "closed": "beyond", "code": 4400, "word": "bad_frame" }
+      ]
+    },
+    {
+      "name": "a control message is 4,096 bytes at most, counted in bytes",
+      "steps": [
+        { "mac": "full" },
+        { "from": "full", "text": "{\"t\":\"close\",\"ch\":9}{space:4076}" },
+        { "settle": "full" },
+        { "from": "full", "text": "{\"t\":\"close\",\"ch\":9}{space:4077}" },
+        { "closed": "full", "code": 4400, "word": "bad_frame" },
+        { "mac": "wide" },
+        { "from": "wide", "text": "{\"t\":\"close\",\"ch\":9,\"x\":\"{wide:2000}\"}" },
+        { "settle": "wide" },
+        { "from": "wide", "text": "{\"t\":\"close\",\"ch\":9,\"x\":\"{wide:2100}\"}" },
+        { "closed": "wide", "code": 4400, "word": "bad_frame" }
+      ]
+    },
+    {
+      "name": "a phone sends no text",
+      "steps": [
+        { "mac": "mac" },
+        { "from": "mac", "say": { "t": "doors", "doors": ["{door:a}"] } },
+        { "settle": "mac" },
+        { "phone": "phone", "door": "a" },
+        { "at": "mac", "say": { "t": "open", "ch": 1, "door": "{door:a}" } },
+        { "from": "phone", "say": { "t": "doors", "doors": ["{door:b}"] } },
+        { "closed": "phone", "code": 4400, "word": "bad_frame" },
+        { "at": "mac", "say": { "t": "closed", "ch": 1 } },
+        { "settle": "mac" }
+      ]
+    },
+    {
+      "name": "bytes without a channel are a bad frame",
+      "steps": [
+        { "mac": "short" },
+        { "from": "short", "raw": "000001" },
+        { "closed": "short", "code": 4400, "word": "bad_frame" },
+        { "mac": "empty" },
+        { "from": "empty", "raw": "" },
+        { "closed": "empty", "code": 4400, "word": "bad_frame" }
+      ]
+    },
+    {
+      "name": "a phone's piece over 65,536 bytes is too large, and goes nowhere",
+      "steps": [
+        { "mac": "mac" },
+        { "from": "mac", "say": { "t": "doors", "doors": ["{door:a}"] } },
+        { "settle": "mac" },
+        { "phone": "phone", "door": "a" },
+        { "at": "mac", "say": { "t": "open", "ch": 1, "door": "{door:a}" } },
+        { "from": "phone", "size": 65537 },
+        { "closed": "phone", "code": 4413, "word": "too_large" },
+        { "at": "mac", "say": { "t": "closed", "ch": 1 } },
+        { "settle": "mac" }
+      ]
+    },
+    {
+      "name": "a Mac's piece over 65,536 bytes is too large, and goes nowhere",
+      "steps": [
+        { "mac": "mac" },
+        { "from": "mac", "say": { "t": "doors", "doors": ["{door:a}"] } },
+        { "settle": "mac" },
+        { "phone": "phone", "door": "a" },
+        { "at": "mac", "say": { "t": "open", "ch": 1, "door": "{door:a}" } },
+        { "from": "mac", "ch": 1, "size": 65537 },
+        { "closed": "mac", "code": 4413, "word": "too_large" },
+        { "closed": "phone", "code": 4404, "word": "no_mac" }
+      ]
+    },
+    {
+      "name": "the Mac closes one channel, and what it still sends there is dropped",
+      "steps": [
+        { "mac": "mac" },
+        { "from": "mac", "say": { "t": "doors", "doors": ["{door:a}", "{door:b}"] } },
+        { "settle": "mac" },
+        { "phone": "ended", "door": "a" },
+        { "at": "mac", "say": { "t": "open", "ch": 1, "door": "{door:a}" } },
+        { "phone": "kept", "door": "b" },
+        { "at": "mac", "say": { "t": "open", "ch": 2, "door": "{door:b}" } },
+        { "from": "mac", "say": { "t": "close", "ch": 1 } },
+        { "closed": "ended", "code": 4408, "word": "closed" },
+        { "at": "mac", "say": { "t": "closed", "ch": 1 } },
+        { "from": "mac", "ch": 1, "bytes": "too late" },
+        { "from": "mac", "say": { "t": "close", "ch": 1 } },
+        { "settle": "mac" },
+        { "from": "mac", "ch": 2, "bytes": "hello" },
+        { "at": "kept", "bytes": "hello" },
+        { "phone": "back", "door": "a" },
+        { "at": "mac", "say": { "t": "open", "ch": 3, "door": "{door:a}" } },
+        { "from": "back", "bytes": "back" },
+        { "at": "mac", "ch": 3, "bytes": "back" }
+      ]
+    },
+    {
+      "name": "bytes for a channel that never was are dropped, and the Mac is told once",
+      "steps": [
+        { "mac": "mac" },
+        { "from": "mac", "ch": 7, "bytes": "anyone?", "times": 3 },
+        { "at": "mac", "say": { "t": "closed", "ch": 7 } },
+        { "from": "mac", "ch": 0, "bytes": "anyone?" },
+        { "at": "mac", "say": { "t": "closed", "ch": 0 } },
+        { "settle": "mac" }
+      ]
+    },
+    {
+      "name": "a phone that leaves is told of once, and what's sent after it is dropped",
+      "steps": [
+        { "mac": "mac" },
+        { "from": "mac", "say": { "t": "doors", "doors": ["{door:a}"] } },
+        { "settle": "mac" },
+        { "phone": "phone", "door": "a" },
+        { "at": "mac", "say": { "t": "open", "ch": 1, "door": "{door:a}" } },
+        { "leave": "phone" },
+        { "at": "mac", "say": { "t": "closed", "ch": 1 } },
+        { "from": "mac", "ch": 1, "bytes": "too late" },
+        { "settle": "mac" }
+      ]
+    },
+    {
+      "name": "when the Mac leaves, its phones find no Mac, and its doors are forgotten",
+      "steps": [
+        { "mac": "mac" },
+        { "from": "mac", "say": { "t": "doors", "doors": ["{door:a}"] } },
+        { "settle": "mac" },
+        { "phone": "phone", "door": "a" },
+        { "at": "mac", "say": { "t": "open", "ch": 1, "door": "{door:a}" } },
+        { "leave": "mac" },
+        { "closed": "phone", "code": 4404, "word": "no_mac" },
+        { "phone": "later", "door": "a" },
+        { "closed": "later", "code": 4404, "word": "no_mac" },
+        { "mac": "back" },
+        { "settle": "back" },
+        { "phone": "soon", "door": "a" },
+        { "closed": "soon", "code": 4404, "word": "no_mac" }
+      ]
+    },
+    {
+      "name": "a newer Mac takes the place, and the phones come again",
+      "steps": [
+        { "mac": "old" },
+        { "from": "old", "say": { "t": "doors", "doors": ["{door:a}"] } },
+        { "settle": "old" },
+        { "phone": "phone", "door": "a" },
+        { "at": "old", "say": { "t": "open", "ch": 1, "door": "{door:a}" } },
+        { "mac": "new" },
+        { "closed": "old", "code": 4409, "word": "replaced" },
+        { "closed": "phone", "code": 4410, "word": "again" },
+        { "settle": "new" },
+        { "phone": "early", "door": "a" },
+        { "closed": "early", "code": 4404, "word": "no_mac" },
+        { "from": "new", "say": { "t": "doors", "doors": ["{door:a}"] } },
+        { "settle": "new" },
+        { "phone": "back", "door": "a" },
+        { "at": "new", "say": { "t": "open", "ch": 1, "door": "{door:a}" } },
+        { "from": "back", "bytes": "hello" },
+        { "at": "new", "ch": 1, "bytes": "hello" }
+      ]
+    },
+    {
+      "name": "a newer phone by the same door takes the older one's place",
+      "steps": [
+        { "mac": "mac" },
+        { "from": "mac", "say": { "t": "doors", "doors": ["{door:a}"] } },
+        { "settle": "mac" },
+        { "phone": "old", "door": "a" },
+        { "at": "mac", "say": { "t": "open", "ch": 1, "door": "{door:a}" } },
+        { "phone": "new", "door": "a" },
+        { "closed": "old", "code": 4409, "word": "replaced" },
+        { "at": "mac", "say": { "t": "closed", "ch": 1 } },
+        { "at": "mac", "say": { "t": "open", "ch": 2, "door": "{door:a}" } },
+        { "from": "new", "bytes": "hello" },
+        { "at": "mac", "ch": 2, "bytes": "hello" },
+        { "settle": "mac" }
+      ]
+    },
+    {
+      "name": "a phone's 12,001st message in a minute ends its channel and no other",
+      "steps": [
+        { "mac": "mac" },
+        { "from": "mac", "say": { "t": "doors", "doors": ["{door:a}", "{door:b}"] } },
+        { "settle": "mac" },
+        { "phone": "flood", "door": "a" },
+        { "at": "mac", "say": { "t": "open", "ch": 1, "door": "{door:a}" } },
+        { "phone": "kept", "door": "b" },
+        { "at": "mac", "say": { "t": "open", "ch": 2, "door": "{door:b}" } },
+        { "from": "flood", "bytes": "x", "times": 12000 },
+        { "at": "mac", "ch": 1, "bytes": "x", "times": 12000 },
+        { "from": "flood", "bytes": "one more" },
+        { "closed": "flood", "code": 4429, "word": "too_many" },
+        { "at": "mac", "say": { "t": "closed", "ch": 1 } },
+        { "from": "kept", "bytes": "still here" },
+        { "at": "mac", "ch": 2, "bytes": "still here" },
+        { "settle": "mac" }
+      ]
+    },
+    {
+      "name": "the Mac's 12,001st message to a phone in a minute ends that channel, not the Mac",
+      "steps": [
+        { "mac": "mac" },
+        { "from": "mac", "say": { "t": "doors", "doors": ["{door:a}", "{door:b}"] } },
+        { "settle": "mac" },
+        { "phone": "flooded", "door": "a" },
+        { "at": "mac", "say": { "t": "open", "ch": 1, "door": "{door:a}" } },
+        { "phone": "kept", "door": "b" },
+        { "at": "mac", "say": { "t": "open", "ch": 2, "door": "{door:b}" } },
+        { "from": "mac", "ch": 1, "bytes": "x", "times": 12000 },
+        { "at": "flooded", "bytes": "x", "times": 12000 },
+        { "from": "mac", "ch": 1, "bytes": "one more" },
+        { "closed": "flooded", "code": 4429, "word": "too_many" },
+        { "at": "mac", "say": { "t": "closed", "ch": 1 } },
+        { "from": "mac", "ch": 2, "bytes": "still here" },
+        { "at": "kept", "bytes": "still here" }
+      ]
+    },
+    {
+      "name": "a Mac's 601st control message in a minute ends its connection",
+      "steps": [
+        { "mac": "mac" },
+        { "from": "mac", "say": { "t": "doors", "doors": ["{door:a}"] }, "times": 600 },
+        { "settle": "mac" },
+        { "phone": "phone", "door": "a" },
+        { "at": "mac", "say": { "t": "open", "ch": 1, "door": "{door:a}" } },
+        { "from": "mac", "say": { "t": "doors", "doors": ["{door:a}"] } },
+        { "closed": "mac", "code": 4429, "word": "too_many" },
+        { "closed": "phone", "code": 4404, "word": "no_mac" }
+      ]
+    }
+  ]
+}

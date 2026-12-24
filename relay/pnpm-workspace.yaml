@@ -1,0 +1,9 @@
+# The relay is a package of its own, whatever stands above this folder.
+packages:
+  - "."
+
+# No package runs a program of its own when it's installed: each works without.
+allowBuilds:
+  esbuild: false
+  sharp: false
+  workerd: false

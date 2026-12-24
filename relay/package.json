@@ -1,0 +1,18 @@
+{
+  "name": "forge-relay",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "types": "WRANGLER_SEND_METRICS=false CLOUDFLARE_CF_FETCH_ENABLED=false wrangler types --include-runtime",
+    "check": "pnpm run types && tsc --noEmit && vitest run test/files.test.ts",
+    "test": "vitest run",
+    "pass": "node scripts/pass.ts",
+    "try": "node scripts/try.mjs"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-pool-workers": "0.23.0",
+    "typescript": "7.1.2",
+    "vitest": "4.1.12",
+    "wrangler": "4.177.0"
+  }
+}
