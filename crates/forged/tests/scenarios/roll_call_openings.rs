@@ -143,10 +143,10 @@ async fn a_roll_call_is_told_when_to_speak() {
         "the person asked every bot in #all at once",
         "The bots don't see each other's answers",
         "about your own work",
-        "a result they don't know of, a problem, or an answer to what they asked that only you",
+        "work of yours that was finished or went wrong lately, a problem that holds you up, or \
+         an answer to what they asked that's yours to give",
         "Not worth a message: that you aren't working on anything, that nothing has changed",
         "what already waits for them, which Forge shows them in a list",
-        "When in doubt, stay silent",
         "one or two sentences, at most 40 words, without headings and without @",
         "reply with exactly [nothing to add]",
     ] {

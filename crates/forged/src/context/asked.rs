@@ -172,14 +172,14 @@ pub fn roll_call(channel: &str, known: &str) -> String {
     format!(
         "forge: With the message above the person asked every bot in #{channel} at once. The \
          bots don't see each other's answers, so speak only for yourself, about your own work, \
-         and only if the person would miss something without it: a result they don't know of, a \
-         problem, or an answer to what they asked that only you can give. Not worth a message: \
-         that you aren't working on anything, that nothing has changed, what you said here \
-         before, and what already waits for them, which Forge shows them in a list. When in \
-         doubt, stay silent.\n\
-         If there is, reply with it in one or two sentences, at most 40 words, without headings \
+         and only if you have one of these to tell: work of yours that was finished or went wrong \
+         lately, a problem that holds you up, or an answer to what they asked that's yours to \
+         give. Not worth a message: that you aren't working on anything, that nothing has \
+         changed, what you said here before, and what already waits for them, which Forge shows \
+         them in a list.\n\
+         If you have, reply with it in one or two sentences, at most 40 words, without headings \
          and without @: here it asks nobody and reaches nobody, whatever was said of it before. \
-         Only your last reply is posted. If there isn't, reply with exactly {SILENT}, which is \
+         Only your last reply is posted. If you have none, reply with exactly {SILENT}, which is \
          never posted.\n\
          This run only reads. It changes nothing, starts no work and asks the person for \
          nothing.\n\n\
