@@ -253,6 +253,9 @@ column, so nothing a bot wrote starts a row where a name does.
   of whose it is, and why the line is there. Times stand in one column within a group. Coral says
   that something went wrong, the accent that it asks for you, was interrupted or is tainted; all
   else is in the text's own colors, so a quiet page has neither.
+- **What's cut of a text you read** (a file, what's picked on the factory page) is said on a muted row
+  where it's cut: `… 24 more lines · pgdn` below, `… 12 lines above · pgup` above. A click on the row
+  goes there.
 - **What's about all the routines** (why they can't be listed, what came of pausing them or
   letting them go on, why none starts) stands above the factory page's list and above the routines'
   own, and doesn't scroll with it. Where it and the picked line don't both fit, the picked line and its result keep their rows,

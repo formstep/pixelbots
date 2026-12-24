@@ -25,7 +25,7 @@ A run's line said that it was `completed`, never what came of it. That stood in 
 3. **What came of a run is its bot's own first sentence.** forged sends the beginning of the last
    thing the bot wrote with each listed run, and what the run was asked. Nothing is summed up by a
    model and nothing new is stored. A first sentence can say little ("Hi!" is passed over), and the
-   whole reply stands beside it.
+   whole reply stands beside it, to be read to its end there.
 4. **What needs a look clears itself.** A failed run is there until its bot takes up the same work
    again (the same card, the same routine, or anything in the same channel) and for three days at
    most. A routine that switched itself off stands for the runs that made it. There is no key to
