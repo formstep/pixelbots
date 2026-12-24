@@ -12,7 +12,7 @@ fn factory(ids: &[&str]) -> tempfile::TempDir {
     };
     write(
         "forge.toml",
-        "[factory]\nid = \"acme\"\nname = \"ACME\"\nschema_version = 2\n",
+        "[factory]\nid = \"acme\"\nname = \"ACME\"\nschema_version = 3\n",
     );
     let mut channels = "[[channel]]\nname = \"all\"\n".to_string();
     if ids.contains(&RETRO_BOT) {

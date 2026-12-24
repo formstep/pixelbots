@@ -107,7 +107,7 @@ fn unused_by_automations(factory: &Factory, name: &str) -> Result<(), Failure> {
     let posting = |a: &&Automation| a.channel.as_ref().is_some_and(|c| c.as_str() == name);
     match factory.automations.values().find(posting) {
         Some(a) => Err(Failure::conflict(format!(
-            "the automation `{}` posts in #{name}; change its channel in {}automations/{}.toml \
+            "the automation `{}` posts in #{name}; change its channel in {}routines/{}.toml \
                  first",
             a.name,
             forge_core::template::top(a.template.as_ref()),

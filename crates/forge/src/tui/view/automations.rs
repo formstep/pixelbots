@@ -137,7 +137,7 @@ pub(super) fn detail_rows(app: &App, a: &AutomationInfo, t: &Theme, area: Rect) 
     let mut rows = vec![Row::text(0, format!("{name} · {}", switch(a)), t.strong)];
     rows.push(Row::text(
         0,
-        tail_cut(&format!("defined in automations/{name}.toml"), width),
+        tail_cut(&format!("defined in routines/{name}.toml"), width),
         t.muted,
     ));
     rows.push(Row::blank());
@@ -336,7 +336,7 @@ mod tests {
             let text = opened(&mut app, width, height);
             for said in [
                 "review · on",
-                "defined in automations/review.toml",
+                "defined in routines/review.toml",
                 "on a commit to main",
                 "once for each event",
                 "commit c41e7a2 · run #17 completed",
@@ -354,10 +354,7 @@ mod tests {
         list.automations[1].name = "re\u{1b}[2Jview".into();
         let text = screen(&on_automations(list), 164, 40);
         assert!(text.contains("review "), "{text}");
-        assert!(
-            text.contains("defined in automations/review.toml"),
-            "{text}"
-        );
+        assert!(text.contains("defined in routines/review.toml"), "{text}");
         assert!(!text.contains("[2J"), "{text}");
     }
 
@@ -591,10 +588,10 @@ mod tests {
             "None starts anything here: no Mac runs them yet",
         ];
         let machinery = [
-            "defined in automations/review.toml",
+            "defined in routines/review.toml",
             "commit or push; anything else it asks you for",
             "once for each event",
-            "`[automations]`",
+            "`[routines]`",
         ];
         let text = screen(&app, 164, 40);
         for said in stays.iter().chain(&machinery) {

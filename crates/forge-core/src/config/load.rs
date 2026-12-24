@@ -351,7 +351,7 @@ mod tests {
 [factory]
 id = "acme"
 name = "ACME"
-schema_version = 2
+schema_version = 3
 
 [chat]
 default_bot = "lead"
@@ -705,7 +705,7 @@ commands = [{ rule = "cargo test …", mode = "always" }]
         let dir = factory(&[
             (
                 "forge.toml",
-                &FORGE.replace("schema_version = 2", "schema_version = 2\ncolour = 1"),
+                &FORGE.replace("schema_version = 3", "schema_version = 3\ncolour = 1"),
             ),
             (
                 "bots/qa/bot.toml",
@@ -814,17 +814,17 @@ commands = [{ rule = "npm test && rm -rf x", mode = "always" }]
     fn newer_schema_asks_for_an_upgrade() {
         let dir = factory(&[(
             "forge.toml",
-            &FORGE.replace("schema_version = 2", "schema_version = 3"),
+            &FORGE.replace("schema_version = 3", "schema_version = 4"),
         )]);
         assert!(messages(&dir)[0].contains("newer than this Forge understands"));
     }
 
     #[test]
     fn older_schema_says_which_to_set() {
-        let forge = FORGE.replace("schema_version = 2", "schema_version = 1");
+        let forge = FORGE.replace("schema_version = 3", "schema_version = 1");
         let dir = factory(&[("forge.toml", &forge)]);
         let said = &messages(&dir)[0];
-        assert!(said.contains("set it to 2"), "{said}");
+        assert!(said.contains("set it to 3"), "{said}");
     }
 
     #[cfg(unix)]

@@ -36,7 +36,7 @@ pub fn write(dir: &Path, id: &str, name: &str, model: Option<&str>) -> anyhow::R
         dir,
         "forge.toml",
         &format!(
-            "[factory]\nid = \"{id}\"\nname = {name_toml}\nschema_version = 2\n\n\
+            "[factory]\nid = \"{id}\"\nname = {name_toml}\nschema_version = 3\n\n\
              [defaults]\n{defaults}"
         ),
     )?;

@@ -2,15 +2,15 @@ use super::*;
 use crate::board::Column;
 use crate::config::{Issue, load_factory};
 
-/// The factory with `automations/watch.toml`: `[trigger]` and, after it,
+/// The factory with `routines/watch.toml`: `[trigger]` and, after it,
 /// `rest`.
 fn loaded(trigger: &str, rest: &str) -> Result<Automation, Vec<String>> {
     let dir = forge_testkit::temp_factory();
     let text = format!(
-        "[automation]\nname = \"watch\"\n[trigger]\n{trigger}\n{}",
+        "[routine]\nname = \"watch\"\n[trigger]\n{trigger}\n{}",
         if rest.is_empty() { ACTION } else { rest }
     );
-    forge_testkit::write(dir.path(), "automations/watch.toml", &text);
+    forge_testkit::write(dir.path(), "routines/watch.toml", &text);
     match load_factory(dir.path()) {
         Ok(mut factory) => Ok(factory.automations.remove("watch").expect("it's there")),
         Err(issues) => Err(issues.into_iter().map(|i: Issue| i.message).collect()),
@@ -27,43 +27,92 @@ fn automations_are_only_the_verified_versions() {
     let dir = forge_testkit::temp_factory();
     let file = |name: &str, instruction: &str| {
         format!(
-            "[automation]\nname = \"{name}\"\n[trigger]\non = \"commit\"\n\
+            "[routine]\nname = \"{name}\"\n[trigger]\non = \"commit\"\n\
              [action]\nbot = \"developer\"\ninstruction = \"{instruction}\"\n"
         )
     };
     forge_testkit::write(
         dir.path(),
-        "automations/kept.toml",
+        "routines/kept.toml",
         &file("kept", "As trusted."),
     );
-    forge_testkit::write(dir.path(), "automations/gone.toml", &file("gone", "Gone."));
+    forge_testkit::write(dir.path(), "routines/gone.toml", &file("gone", "Gone."));
     let mut verified: Verified = guarded_files(dir.path())
         .keys()
         .filter_map(|rel| Some((rel.clone(), std::fs::read(dir.path().join(rel)).ok()?)))
         .collect();
-    assert!(verified.contains_key("automations/kept.toml"));
-    forge_testkit::write(
-        dir.path(),
-        "automations/kept.toml",
-        &file("kept", "Edited."),
-    );
-    forge_testkit::write(
-        dir.path(),
-        "automations/added.toml",
-        &file("added", "Added."),
-    );
-    std::fs::remove_file(dir.path().join("automations/gone.toml")).expect("deleted");
+    assert!(verified.contains_key("routines/kept.toml"));
+    forge_testkit::write(dir.path(), "routines/kept.toml", &file("kept", "Edited."));
+    forge_testkit::write(dir.path(), "routines/added.toml", &file("added", "Added."));
+    std::fs::remove_file(dir.path().join("routines/gone.toml")).expect("deleted");
     let factory = load_factory_with(dir.path(), &verified).expect("it loads");
     let names: Vec<&str> = factory.automations.keys().map(Slug::as_str).collect();
     assert_eq!(names, ["gone", "kept"]);
     assert_eq!(factory.automations["kept"].instruction, "As trusted.");
 
-    verified.remove("automations/kept.toml");
+    verified.remove("routines/kept.toml");
     let factory = load_factory_with(dir.path(), &verified).expect("it loads");
     assert!(
         !factory.automations.contains_key("kept"),
         "on disk isn't enough"
     );
+}
+
+/// The folder's name before schema 3: what's left in it is said, whether
+/// it's read from disk or from the versions in force, which never hold it.
+#[test]
+fn a_file_left_in_the_old_folder_is_refused_and_never_applies() {
+    use crate::config::{guarded_files, is_guarded, load_factory_with};
+    let text = format!("[routine]\nname = \"watch\"\n[trigger]\non = \"commit\"\n{ACTION}");
+    for old in ["automations", "templates/retro/automations"] {
+        let dir = forge_testkit::temp_factory();
+        forge_testkit::write(
+            dir.path(),
+            "templates/retro/template.toml",
+            "[template]\nname = \"retro\"\nauthor = \"Forge\"\nversion = \"1.0.0\"\n\
+             description = \"Retros.\"\n",
+        );
+        let verified = guarded_files(dir.path())
+            .keys()
+            .filter_map(|rel| Some((rel.clone(), std::fs::read(dir.path().join(rel)).ok()?)))
+            .collect();
+        load_factory(dir.path()).expect("it loads without the old folder");
+        let rel = format!("{old}/watch.toml");
+        forge_testkit::write(dir.path(), &rel, &text);
+        assert!(!is_guarded(&rel), "{rel} can't be trusted into force");
+        assert!(!guarded_files(dir.path()).contains_key(&rel), "{rel}");
+        for loaded in [
+            load_factory(dir.path()),
+            load_factory_with(dir.path(), &verified),
+        ] {
+            let issues = loaded.expect_err("refused");
+            let said: Vec<String> = issues.iter().map(ToString::to_string).collect();
+            assert_eq!(said.len(), 1, "{said:?}");
+            assert!(said[0].starts_with(&format!("{old}/: ")), "{said:?}");
+            assert!(said[0].contains("since schema_version 3"), "{said:?}");
+        }
+    }
+}
+
+/// The tables' names before schema 3.
+#[test]
+fn a_table_named_as_before_is_refused_with_the_name_it_has_now() {
+    let dir = forge_testkit::temp_factory();
+    let text = format!("[automation]\nname = \"watch\"\n[trigger]\non = \"commit\"\n{ACTION}");
+    forge_testkit::write(dir.path(), "routines/watch.toml", &text);
+    let forge = dir.path().join("forge.toml");
+    let before = std::fs::read_to_string(&forge).expect("forge.toml");
+    std::fs::write(&forge, format!("{before}\n[automations]\nhost = \"m\"\n")).expect("written");
+    let issues = load_factory(dir.path()).expect_err("refused");
+    for (file, old, new) in [
+        ("forge.toml", "`automations`", "`routines`"),
+        ("routines/watch.toml", "`automation`", "`routine`"),
+    ] {
+        let said = issues.iter().find(|i| i.file == file).expect(file);
+        let unknown = format!("unknown field {old}");
+        assert!(said.message.contains(&unknown), "{said}");
+        assert!(said.message.contains(new), "{said}");
+    }
 }
 
 fn refused(trigger: &str, rest: &str, why: &str) {
@@ -230,10 +279,10 @@ columns = [
         let dir = forge_testkit::temp_factory();
         forge_testkit::write(dir.path(), "boards.toml", BOARDS);
         let text = format!(
-            "[automation]\nname = \"watch\"\n[trigger]\non = \"card\"\n{project}\n\
+            "[routine]\nname = \"watch\"\n[trigger]\non = \"card\"\n{project}\n\
              column = \"{column}\"\n{ACTION}"
         );
-        forge_testkit::write(dir.path(), "automations/watch.toml", &text);
+        forge_testkit::write(dir.path(), "routines/watch.toml", &text);
         match load_factory(dir.path()) {
             Ok(factory) => Ok(factory.automations["watch"].trigger.clone()),
             Err(issues) => Err(issues.into_iter().map(|i| i.message).collect::<Vec<_>>()),
@@ -281,7 +330,7 @@ columns = [
 }
 
 /// The factory with `workflows/heal.toml`, which starts from `input`,
-/// and `automations/watch.toml` on `trigger` starting it with `rest`.
+/// and `routines/watch.toml` on `trigger` starting it with `rest`.
 fn starting(input: &str, trigger: &str, rest: &str) -> Result<Automation, Vec<String>> {
     let look = "[[step]]\nkey = \"look\"\nkind = \"bot\"\nbot = \"developer\"\n\
                 instruction = \"Look.\"\n";
@@ -302,10 +351,10 @@ fn starting_with(
     );
     forge_testkit::write(dir.path(), "workflows/heal.toml", &heal);
     let text = format!(
-        "[automation]\nname = \"watch\"\n[trigger]\n{trigger}\n[action]\n\
+        "[routine]\nname = \"watch\"\n[trigger]\n{trigger}\n[action]\n\
          workflow = \"heal\"\n{rest}"
     );
-    forge_testkit::write(dir.path(), "automations/watch.toml", &text);
+    forge_testkit::write(dir.path(), "routines/watch.toml", &text);
     match load_factory(dir.path()) {
         Ok(mut factory) => Ok(factory.automations.remove("watch").expect("it's there")),
         Err(issues) => Err(issues.into_iter().map(|i: Issue| i.message).collect()),
@@ -479,8 +528,8 @@ fn a_bot_s_runs_answer_in_a_channel_it_is_in() {
 #[test]
 fn its_name_is_its_files() {
     let dir = forge_testkit::temp_factory();
-    let text = format!("[automation]\nname = \"other\"\n[trigger]\non = \"commit\"\n{ACTION}");
-    forge_testkit::write(dir.path(), "automations/watch.toml", &text);
+    let text = format!("[routine]\nname = \"other\"\n[trigger]\non = \"commit\"\n{ACTION}");
+    forge_testkit::write(dir.path(), "routines/watch.toml", &text);
     let issues = load_factory(dir.path()).expect_err("a name of its own");
     assert!(
         issues[0].message.contains("must match its file name"),

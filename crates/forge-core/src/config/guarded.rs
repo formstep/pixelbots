@@ -31,10 +31,10 @@ pub fn is_guarded(rel: &str) -> bool {
         ["forge.toml" | "channels.toml" | "boards.toml"]
         | ["mcp", "servers.toml"]
         | ["bots", _, "bot.toml"]
-        | ["automations" | "workflows", _, ..]
+        | ["routines" | "workflows", _, ..]
         | ["templates", _, "bots", _, "bot.toml"]
         | ["templates", _, "channels.toml"]
-        | ["templates", _, "automations", _, ..] => true,
+        | ["templates", _, "routines", _, ..] => true,
         ["policies", name] => is_toml(name),
         _ => false,
     }
@@ -56,7 +56,7 @@ pub fn guarded_files(root: &Path) -> BTreeMap<String, Found> {
             .filter(|n| is_toml(n))
             .map(|n| format!("policies/{n}")),
     );
-    for top in ["automations", "workflows"] {
+    for top in ["routines", "workflows"] {
         paths.extend(files_under(root, top));
     }
     for template in names(&root.join("templates")) {
@@ -64,7 +64,7 @@ pub fn guarded_files(root: &Path) -> BTreeMap<String, Found> {
         paths.push(format!("{top}/channels.toml"));
         let bots: Vec<String> = names(&root.join(&top).join("bots")).collect();
         paths.extend(bots.iter().map(|b| format!("{top}/bots/{b}/bot.toml")));
-        paths.extend(files_under(root, &format!("{top}/automations")));
+        paths.extend(files_under(root, &format!("{top}/routines")));
     }
     paths
         .into_iter()
@@ -153,7 +153,7 @@ mod tests {
             "policies/caps.toml",
             "policies/Upper.TOML",
             "policies/README.md",
-            "automations/review.toml",
+            "routines/review.toml",
             "workflows/heal/workflow.toml",
             "mcp/servers.toml",
             "skills/grill-me/SKILL.md",
@@ -165,7 +165,6 @@ mod tests {
         assert_eq!(
             paths,
             [
-                "automations/review.toml",
                 "boards.toml",
                 "bots/developer/bot.toml",
                 "channels.toml",
@@ -173,6 +172,7 @@ mod tests {
                 "mcp/servers.toml",
                 "policies/Upper.TOML",
                 "policies/caps.toml",
+                "routines/review.toml",
                 "workflows/heal/workflow.toml",
             ]
         );
@@ -183,7 +183,7 @@ mod tests {
             "policies/README.md",
             "skills/grill-me/SKILL.md",
             "mcp",
-            "automations",
+            "routines",
             "bots/developer/nested/bot.toml",
         ] {
             assert!(!is_guarded(unguarded), "{unguarded}");

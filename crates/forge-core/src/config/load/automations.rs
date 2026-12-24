@@ -1,4 +1,4 @@
-//! `automations/<name>.toml`: what starts a bot without you typing (spec
+//! `routines/<name>.toml`: what starts a bot without you typing (spec
 //! §9.1). A trusted file is checked whole when the factory loads, so an
 //! automation that's there can fire.
 
@@ -20,6 +20,7 @@ use std::path::Path;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AutomationToml {
+    #[serde(rename = "routine")]
     pub automation: AutomationSection,
     pub trigger: TriggerToml,
     pub action: ActionToml,
@@ -123,7 +124,9 @@ pub(super) fn load(
 ) -> BTreeMap<Slug, Automation> {
     let mut all = BTreeMap::<Slug, (String, Automation)>::new();
     for template in std::iter::once(None).chain(templates.iter().map(Some)) {
-        let dir = format!("{}automations", crate::template::top(template));
+        let top = crate::template::top(template);
+        refuse_old_folder(root, &top, issues);
+        let dir = format!("{top}routines");
         for (rel, mut automation) in in_folder(root, files, &dir, named, issues) {
             let name = automation.name.clone();
             if let Some((first, _)) = all.get(&name) {
@@ -139,6 +142,23 @@ pub(super) fn load(
         }
     }
     all.into_iter().map(|(name, (_, a))| (name, a)).collect()
+}
+
+/// Routines were automations until schema 3. A file left in the old folder
+/// is in no version in force, so it would start nothing and nobody would
+/// be told: it's an issue instead.
+fn refuse_old_folder(root: &Path, top: &str, issues: &mut Issues) {
+    let old = format!("{top}automations");
+    if !Files::Disk.tomls_in(root, &old).is_empty() {
+        issues.push(
+            format!("{old}/"),
+            format!(
+                "is called {top}routines/ since schema_version 3: move its files there, with \
+                 `[routine]` for `[automation]` in each and `[routines]` for `[automations]` \
+                 in forge.toml"
+            ),
+        );
+    }
 }
 
 /// What an automation may name: the factory's bots, channels, workflows,
@@ -169,7 +189,7 @@ fn in_folder(
                 issues.push(
                     &rel,
                     format!(
-                        "automation.name `{}` must match its file name",
+                        "routine.name `{}` must match its file name",
                         file.automation.name
                     ),
                 );

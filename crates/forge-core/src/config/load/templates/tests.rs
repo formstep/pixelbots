@@ -30,8 +30,8 @@ fn install(root: &Path) {
             "[[channel]]\nname = \"retro\"\nmembers = [\"retro-bot\"]\n",
         ),
         (
-            "automations/weekly.toml",
-            "[automation]\nname = \"weekly\"\n[trigger]\non = \"schedule\"\ncron = \"0 9 * * 1\"\n\
+            "routines/weekly.toml",
+            "[routine]\nname = \"weekly\"\n[trigger]\non = \"schedule\"\ncron = \"0 9 * * 1\"\n\
              [action]\nbot = \"retro-bot\"\ninstruction = \"Run the week's retro.\"\n",
         ),
     ];
@@ -111,8 +111,8 @@ fn a_template_s_name_that_clashes_is_refused_with_a_rename() {
     );
     write(
         root,
-        "automations/weekly.toml",
-        "[automation]\nname = \"weekly\"\n[trigger]\non = \"schedule\"\ncron = \"0 9 * * 1\"\n\
+        "routines/weekly.toml",
+        "[routine]\nname = \"weekly\"\n[trigger]\non = \"schedule\"\ncron = \"0 9 * * 1\"\n\
          [action]\nbot = \"developer\"\ninstruction = \"Tidy up.\"\n",
     );
     // The factory's `#all` is there whether or not its channels.toml says.
@@ -131,8 +131,8 @@ fn a_template_s_name_that_clashes_is_refused_with_a_rename() {
         "templates/retro/channels.toml: channel `incidents` is also in channels.toml: rename \
          this one",
         "templates/retro/channels.toml: #all is the factory's",
-        "templates/retro/automations/weekly.toml: automation `weekly` is also \
-         automations/weekly.toml: rename this one (`retro-weekly`)",
+        "templates/retro/routines/weekly.toml: automation `weekly` is also \
+         routines/weekly.toml: rename this one (`retro-weekly`)",
         "templates/retro/skills/retro: skill `retro` is also skills/retro: rename this one \
          (`retro-retro`)",
     ] {
@@ -189,7 +189,7 @@ fn a_templates_files_that_decide_what_bots_may_do_are_guarded() {
     for rel in [
         "templates/retro/bots/retro-bot/bot.toml",
         "templates/retro/channels.toml",
-        "templates/retro/automations/weekly.toml",
+        "templates/retro/routines/weekly.toml",
     ] {
         assert!(is_guarded(rel), "{rel}");
     }
@@ -206,7 +206,7 @@ fn a_templates_files_that_decide_what_bots_may_do_are_guarded() {
     for rel in [
         "templates/retro/bots/retro-bot/bot.toml",
         "templates/retro/channels.toml",
-        "templates/retro/automations/weekly.toml",
+        "templates/retro/routines/weekly.toml",
     ] {
         assert!(found.contains_key(rel), "{rel}: {:?}", found.keys());
     }

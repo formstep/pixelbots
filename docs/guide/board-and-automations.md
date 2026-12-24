@@ -113,11 +113,11 @@ Waiting before it takes a change to `boards.toml` that you didn't commit.
 ## Automations
 
 An automation starts a bot, or a workflow, when something happens. It's a file in
-`automations/`, named after the file:
+`routines/`, named after the file:
 
 ```toml
-# automations/review.toml
-[automation]
+# routines/review.toml
+[routine]
 name = "review"
 
 [trigger]
@@ -153,8 +153,8 @@ A pull request trigger needs the project connected to GitHub (see
 [connections.md](connections.md)). A card that comes into Done, looked back on once:
 
 ```toml
-# automations/retro.toml
-[automation]
+# routines/retro.toml
+[routine]
 name = "retro"
 
 [trigger]
@@ -182,9 +182,9 @@ Automations run on one Mac, the host, so your teammates' Macs don't start the sa
 [factory]
 id = "acme"
 name = "ACME"
-schema_version = 2
+schema_version = 3
 
-[automations]
+[routines]
 host = "my-mac"
 ```
 

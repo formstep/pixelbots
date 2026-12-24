@@ -56,7 +56,7 @@ pub struct Daemon {
     /// Run bots in the real Claude Code with your login environment, from
     /// the next (re)start: only for tests you opt in to.
     pub real_claude: bool,
-    /// The Mac's name, for `[automations] host`, from the next (re)start.
+    /// The Mac's name, for `[routines] host`, from the next (re)start.
     pub mac: String,
     /// The Mac's clock.
     pub clock: Arc<Ahead>,

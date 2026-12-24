@@ -273,7 +273,7 @@ fn changed_automations(plan: &Plan, after: &Factory) -> Vec<String> {
         .automations
         .values()
         .filter(|a| {
-            let own = ours(&a.template) && written(format!("automations/{}.toml", a.name));
+            let own = ours(&a.template) && written(format!("routines/{}.toml", a.name));
             let bot = match &a.action {
                 Action::Bot(bot) => {
                     after.bots.get(bot).is_some_and(|b| ours(&b.template))

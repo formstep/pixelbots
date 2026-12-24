@@ -366,7 +366,7 @@ mod tests {
         };
         write(
             "forge.toml",
-            "[factory]\nid = \"acme\"\nname = \"ACME\"\nschema_version = 2\n",
+            "[factory]\nid = \"acme\"\nname = \"ACME\"\nschema_version = 3\n",
         );
         write(
             "bots/developer/bot.toml",

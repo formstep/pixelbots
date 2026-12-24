@@ -18,7 +18,7 @@ use std::path::Path;
 const SYSTEM: &str = "bots/retro-bot/system.md";
 const SKILL: &str = "skills/retro/SKILL.md";
 const OLD: &str = "skills/retro/old.md";
-const LOOK_BACK: &str = "automations/look-back.toml";
+const LOOK_BACK: &str = "routines/look-back.toml";
 const BOT: &str = "bots/retro-bot/bot.toml";
 
 /// A factory with the `retro` template installed from `repo`, which holds
@@ -115,7 +115,7 @@ async fn an_update_takes_the_templates_changes_and_keeps_yours() {
         &format!("templates/retro/{SYSTEM}"),
         "Mine.",
     );
-    let look_back = "[automation]\nname = \"look-back\"\n[trigger]\non = \"commit\"\n\
+    let look_back = "[routine]\nname = \"look-back\"\n[trigger]\non = \"commit\"\n\
                      [action]\nbot = \"retro-bot\"\ninstruction = \"Look back further.\"\n";
     let skill =
         "---\nname: retro\ndescription: How a retro goes.\n---\n# Retro\n\nWhat slowed us.\n";
@@ -380,9 +380,9 @@ async fn a_guarded_file_changed_outside_forge_refuses_the_update() {
 #[tokio::test(flavor = "multi_thread")]
 async fn an_update_the_factory_wouldnt_load_with_is_refused() {
     let repo = tempfile::tempdir().unwrap();
-    let answers = "[automation]\nname = \"answers\"\n[trigger]\non = \"commit\"\n\
+    let answers = "[routine]\nname = \"answers\"\n[trigger]\non = \"commit\"\n\
                    [action]\nbot = \"retro-bot\"\nchannel = \"retro\"\ninstruction = \"Say.\"\n";
-    let (d, client) = installed(repo.path(), &[("automations/answers.toml", answers)]).await;
+    let (d, client) = installed(repo.path(), &[("routines/answers.toml", answers)]).await;
     // Its channels gone while an automation still answers in #retro: a
     // guarded file removed isn't in force any more.
     commit(repo.path(), &[], &["channels.toml"]);
@@ -537,9 +537,9 @@ async fn an_automation_whose_bot_the_update_changes_is_switched_off() {
         d.watcher().await
     };
     std::fs::create_dir_all(d.factory_path().join("automations")).expect("made");
-    let mine = "[automation]\nname = \"mine\"\n[trigger]\non = \"commit\"\n\
+    let mine = "[routine]\nname = \"mine\"\n[trigger]\non = \"commit\"\n\
                 [action]\nbot = \"retro-bot\"\ninstruction = \"Look.\"\n";
-    let path = d.factory_path().join("automations/mine.toml");
+    let path = d.factory_path().join("routines/mine.toml");
     crate::secrets::trusted(&client, &mut notes, &path, mine).await;
     let _: AutomationInfo = client
         .call(method::AUTOMATION_ENABLE, json!({ "name": "look-back" }))

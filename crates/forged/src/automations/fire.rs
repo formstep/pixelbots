@@ -413,7 +413,7 @@ impl Look {
                     FireOutcome::OverBudget,
                     format!(
                         "it used {used} tokens today, and may use {most} (`daily_tokens` in \
-                         automations/{name}.toml). It goes on tomorrow"
+                         routines/{name}.toml). It goes on tomorrow"
                     ),
                 );
             }

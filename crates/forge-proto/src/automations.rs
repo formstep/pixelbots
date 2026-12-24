@@ -31,7 +31,7 @@ pub struct AutomationHistoryParams {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AutomationList {
-    /// The Mac the factory says runs them (`[automations] host`).
+    /// The Mac the factory says runs them (`[routines] host`).
     pub host: Option<String>,
     /// Whether that's this one.
     pub here: bool,
@@ -42,7 +42,7 @@ pub struct AutomationList {
     pub automations: Vec<AutomationInfo>,
 }
 
-/// An `automations/<name>.toml`, and how it is on this Mac.
+/// An `routines/<name>.toml`, and how it is on this Mac.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AutomationInfo {

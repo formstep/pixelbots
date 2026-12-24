@@ -27,7 +27,7 @@ const LOADED: &[&str] = &[
     "skills",
     "policies",
     "mcp",
-    "automations",
+    "routines",
     "workflows",
     template::FOLDER,
 ];

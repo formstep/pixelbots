@@ -94,6 +94,8 @@ mod move_answers;
 mod move_cards;
 #[path = "scenarios/move_sets_off.rs"]
 mod move_sets_off;
+#[path = "scenarios/moved_routines.rs"]
+mod moved_routines;
 #[path = "scenarios/not_starting.rs"]
 mod not_starting;
 #[path = "scenarios/notes.rs"]

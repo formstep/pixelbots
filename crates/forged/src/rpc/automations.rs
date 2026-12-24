@@ -118,7 +118,7 @@ pub async fn run_now(
             Some(other) => format!("the factory's automations run on {other}, not on this Mac"),
             None => format!(
                 "no Mac runs the factory's automations. Name one in forge.toml, with \
-                 `[automations]` and `host = \"{}\"` for this one",
+                 `[routines]` and `host = \"{}\"` for this one",
                 here.name.as_deref().unwrap_or("its name")
             ),
         };

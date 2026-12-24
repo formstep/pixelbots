@@ -38,8 +38,8 @@ pub const RETRO: &[(&str, &str)] = &[
         "[[channel]]\nname = \"retro\"\nmembers = [\"retro-bot\"]\n",
     ),
     (
-        "automations/look-back.toml",
-        "[automation]\nname = \"look-back\"\n[trigger]\non = \"commit\"\n\
+        "routines/look-back.toml",
+        "[routine]\nname = \"look-back\"\n[trigger]\non = \"commit\"\n\
              [action]\nbot = \"retro-bot\"\ninstruction = \"Look back at the commit.\"\n",
     ),
 ];
@@ -169,12 +169,12 @@ async fn what_you_accept_for_a_templates_bot_goes_in_the_templates_files() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_templates_schedule_starts_nothing_until_you_switch_it_on() {
-    let hourly = "[automation]\nname = \"hourly\"\n[trigger]\non = \"schedule\"\n\
+    let hourly = "[routine]\nname = \"hourly\"\n[trigger]\non = \"schedule\"\n\
                   cron = \"30 * * * *\"\n[action]\nbot = \"retro-bot\"\ninstruction = \"Look.\"\n";
     let mut d = Daemon::start_with([FakeTurn::text("Looked.")], |f| {
         with(MAC, &[])(f);
         install(f);
-        forge_testkit::write(f, "templates/retro/automations/hourly.toml", hourly);
+        forge_testkit::write(f, "templates/retro/routines/hourly.toml", hourly);
     })
     .await;
     let client = d.client().await;

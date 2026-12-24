@@ -4,7 +4,7 @@
 [factory]
 id = "forge-dev"
 name = "Forge development"
-schema_version = 2
+schema_version = 3
 minimum_forge_version = "0.1.0"
 
 [defaults]
@@ -33,7 +33,7 @@ max_files = 5
 max_lines = 200
 max_per_day = 1
 never_paths = [
-  "bots/**", "policies/**", "automations/**", "workflows/**", "mcp/**", ".github/**",
+  "bots/**", "policies/**", "routines/**", "workflows/**", "mcp/**", ".github/**",
   "**/migrations/**", "Cargo.lock",
   # The code that decides what bots may do.
   "crates/forge-core/src/permissions.rs", "crates/forge-core/src/permissions/**",

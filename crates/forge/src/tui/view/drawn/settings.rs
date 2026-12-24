@@ -82,7 +82,7 @@ const AUTOMATION: &str =
 
    Automations on this Mac
    Work that starts on its own when something happens, such as a commit to
-   main. Each is a file in the factory's automations/; switching one here
+   main. Each is a file in the factory's routines/; switching one here
    changes this Mac only.
 
    review-on-commit            on
@@ -126,7 +126,7 @@ const LAST: &str = "   MCP servers
 
 const WIDE: &str = "   Automations on this Mac
    Work that starts on its own when something happens, such as a commit to main. Each is a file in the
-   factory's automations/; switching one here changes this Mac only.
+   factory's routines/; switching one here changes this Mac only.
 
    review-on-commit            on
  › heal-incident               off after failing";

@@ -12,7 +12,7 @@ const LOOKS_EVERY: Duration = Duration::from_secs(5);
 #[derive(Debug, Clone)]
 pub struct Here {
     /// This Mac's name, by which a factory says it runs its automations
-    /// (`[automations] host` in `forge.toml`).
+    /// (`[routines] host` in `forge.toml`).
     pub name: Option<String>,
     pub clock: Arc<dyn Clock>,
     /// Schedules are in this zone's wall-clock time.

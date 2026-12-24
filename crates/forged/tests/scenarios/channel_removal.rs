@@ -169,7 +169,7 @@ async fn a_channel_an_automation_posts_in_stays_and_names_its_file() {
     assert_eq!(
         refused.message,
         "the automation `watch` posts in #incidents; change its channel in \
-         automations/watch.toml first"
+         routines/watch.toml first"
     );
     assert_eq!(channels_toml(d.factory_path()), before, "nothing written");
     assert!(names(&client).await.contains(&"incidents".to_string()));

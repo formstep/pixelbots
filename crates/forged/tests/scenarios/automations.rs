@@ -16,20 +16,20 @@ use tokio::sync::mpsc::UnboundedReceiver;
 pub const MANY_LOOKS: Duration = Duration::from_millis(600);
 
 /// A setup that names `host` the factory's automation host and adds the
-/// automations in `files`, each a name and its file after `[automation]`.
+/// automations in `files`, each a name and its file after `[routine]`.
 pub fn with<'a>(host: &'a str, files: &'a [(&'a str, &'a str)]) -> impl FnOnce(&Path) + 'a {
     move |factory| {
         name_host(factory, host);
         for (name, rest) in files {
-            let text = format!("[automation]\nname = \"{name}\"\n\n{rest}");
-            forge_testkit::write(factory, &format!("automations/{name}.toml"), &text);
+            let text = format!("[routine]\nname = \"{name}\"\n\n{rest}");
+            forge_testkit::write(factory, &format!("routines/{name}.toml"), &text);
         }
     }
 }
 
 pub fn name_host(factory: &Path, host: &str) {
     let toml = format!(
-        "{}\n[automations]\nhost = \"{host}\"\n",
+        "{}\n[routines]\nhost = \"{host}\"\n",
         forge_testkit::FORGE_TOML
     );
     forge_testkit::write(factory, "forge.toml", &toml);

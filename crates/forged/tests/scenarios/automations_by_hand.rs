@@ -128,8 +128,8 @@ async fn a_mac_that_isnt_the_host_starts_none_by_hand_either() {
             if !host.is_empty() {
                 name_host(factory, host);
             }
-            let text = format!("[automation]\nname = \"review\"\n\n{REVIEW}");
-            forge_testkit::write(factory, "automations/review.toml", &text);
+            let text = format!("[routine]\nname = \"review\"\n\n{REVIEW}");
+            forge_testkit::write(factory, "routines/review.toml", &text);
         })
         .await;
         let client = d.client().await;
@@ -150,12 +150,12 @@ async fn automations_stop_when_the_factory_used_its_tokens_of_the_day() {
         [FakeTurn::text("Hi."), FakeTurn::text("Fine.")],
         |factory| {
             let toml = format!(
-                "{}\n[budgets]\ndaily_tokens = 1\n\n[automations]\nhost = \"{MAC}\"\n",
+                "{}\n[budgets]\ndaily_tokens = 1\n\n[routines]\nhost = \"{MAC}\"\n",
                 forge_testkit::FORGE_TOML
             );
             forge_testkit::write(factory, "forge.toml", &toml);
-            let text = format!("[automation]\nname = \"review\"\n\n{REVIEW}");
-            forge_testkit::write(factory, "automations/review.toml", &text);
+            let text = format!("[routine]\nname = \"review\"\n\n{REVIEW}");
+            forge_testkit::write(factory, "routines/review.toml", &text);
         },
     )
     .await;

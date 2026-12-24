@@ -95,7 +95,7 @@ pub(super) fn automations(page: &mut Page, app: &App, t: &Theme, line: &Line) {
         "Automations on this Mac",
         &[
             "Work that starts on its own when something happens, such as a commit to main. \
-           Each is a file in the factory's automations/; switching one here changes this Mac \
+           Each is a file in the factory's routines/; switching one here changes this Mac \
            only.",
         ],
     );
@@ -141,7 +141,7 @@ pub(super) fn automations(page: &mut Page, app: &App, t: &Theme, line: &Line) {
     let what = format!("{}, it starts {}.", clean(&a.when), clean(&starts(a)));
     let mut rows = page.said(&capitalized(&what), t.muted);
     if level == Level::Details {
-        let file = format!("automations/{}.toml", clean(&a.name));
+        let file = format!("routines/{}.toml", clean(&a.name));
         rows.extend(page.said(&file, t.muted));
     }
     rows.extend(page.said("The factory page shows what it did.", t.muted));

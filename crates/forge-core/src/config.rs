@@ -81,7 +81,7 @@ pub fn is_credential_name(name: &str) -> bool {
 }
 
 /// The newest factory schema this build understands.
-pub const SCHEMA_VERSION: u32 = 2;
+pub const SCHEMA_VERSION: u32 = 3;
 
 /// The channel every bot is in (spec §6.1); a factory has it whether its
 /// `channels.toml` lists it or not, and it lists no members.
@@ -106,7 +106,7 @@ pub struct Factory {
     pub policies: BTreeMap<String, PolicyToml>,
     /// `mcp/servers.toml`'s servers, by id.
     pub mcp: BTreeMap<Slug, McpServer>,
-    /// `automations/<name>.toml`, by name.
+    /// `routines/<name>.toml`, by name.
     pub automations: BTreeMap<Slug, Automation>,
     /// `workflows/<id>.toml`, by id.
     pub workflows: BTreeMap<Slug, crate::workflow::Workflow>,
@@ -332,7 +332,7 @@ mod tests {
         };
         write(
             "forge.toml",
-            "[factory]\nid = \"acme\"\nname = \"ACME\"\nschema_version = 2\n",
+            "[factory]\nid = \"acme\"\nname = \"ACME\"\nschema_version = 3\n",
         );
         for bot in ["ops", "qa"] {
             write(

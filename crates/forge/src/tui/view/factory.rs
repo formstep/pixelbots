@@ -315,7 +315,7 @@ fn automations(lines: &mut Lines<'_>, app: &App) {
         lines.say("Loading the automations…");
     } else if tab.list.is_some() && shown.is_empty() {
         lines.say(
-            "No automations yet. Each is a file in the factory's automations/ that says what \
+            "No automations yet. Each is a file in the factory's routines/ that says what \
              starts which bot.",
         );
     }

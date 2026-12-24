@@ -1,6 +1,6 @@
 //! Automations (spec §9.1): what starts a bot without you typing.
 //!
-//! An [`Automation`] is a checked `automations/<name>.toml`. Forge tells it
+//! An [`Automation`] is a checked `routines/<name>.toml`. Forge tells it
 //! what happened (an [`Event`]), and [`Automation::key`] says whether that
 //! starts it and which event it counts as: the same key never starts it
 //! twice. A schedule has no event; it's due by the clock.

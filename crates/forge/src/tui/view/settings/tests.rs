@@ -579,7 +579,7 @@ fn with_details_on_settings_shows_folders_files_and_how_servers_run() {
     assert!(text.contains("default · /code/shop"), "{text}");
     assert!(text.contains("/code/docs"), "{text}");
     assert!(
-        flat(&text).contains("automations/heal-incident.toml"),
+        flat(&text).contains("routines/heal-incident.toml"),
         "{text}"
     );
 

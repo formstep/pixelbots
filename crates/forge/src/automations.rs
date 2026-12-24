@@ -71,7 +71,7 @@ fn why_none_start(list: &AutomationList) -> Option<(String, Option<String>)> {
         None => (
             "no Mac runs them yet: name one in forge.toml".into(),
             Some(format!(
-                "with `[automations]` and `host = \"{this}\"` for this one"
+                "with `[routines]` and `host = \"{this}\"` for this one"
             )),
         ),
     })
@@ -300,7 +300,7 @@ mod tests {
         assert_eq!(
             none_start(&list).as_deref(),
             Some(
-                "no Mac runs them yet: name one in forge.toml, with `[automations]` and \
+                "no Mac runs them yet: name one in forge.toml, with `[routines]` and \
                  `host = \"erik-mbp\"` for this one"
             )
         );

@@ -14,7 +14,7 @@ use forge_proto::{
 
 #[derive(Subcommand)]
 pub enum AutomationCommand {
-    /// The automations in `automations/`, and how each is on this Mac.
+    /// The automations in `routines/`, and how each is on this Mac.
     List,
     /// One automation: when it starts its bot, what holds it back, and what
     /// last happened to it.
@@ -80,7 +80,7 @@ async fn list(client: &Client, factory: Option<String>) -> anyhow::Result<()> {
         .call(method::AUTOMATION_LIST, FactoryParams { factory })
         .await?;
     if list.automations.is_empty() {
-        println!("No automations: each is a file in automations/.");
+        println!("No automations: each is a file in routines/.");
         return Ok(());
     }
     let now = jiff::Timestamp::now().as_millisecond();

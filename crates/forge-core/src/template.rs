@@ -123,7 +123,7 @@ pub enum Part {
     Instructions(Slug),
     /// A file in `skills/<id>/`.
     Skill(Slug),
-    /// `automations/<name>.toml`.
+    /// `routines/<name>.toml`.
     Automation(Slug),
 }
 
@@ -142,13 +142,13 @@ impl Part {
             ["bots", id, "bot.toml"] => slug(id).map(Self::Bot),
             ["bots", id, "system.md"] => slug(id).map(Self::Instructions),
             ["skills", id, _, ..] => slug(id).map(Self::Skill),
-            ["automations", file] => match file.strip_suffix(".toml") {
+            ["routines", file] => match file.strip_suffix(".toml") {
                 Some(name) => slug(name).map(Self::Automation),
-                None => Err(format!("`{path}`: an automation is a `.toml` file")),
+                None => Err(format!("`{path}`: a routine is a `.toml` file")),
             },
             _ => Err(format!(
                 "`{path}` isn't part of a template: it holds template.toml, channels.toml, \
-                 bots/<id>/bot.toml and system.md, skills/<id>/ and automations/<name>.toml"
+                 bots/<id>/bot.toml and system.md, skills/<id>/ and routines/<name>.toml"
             )),
         }
     }

@@ -575,7 +575,7 @@ mod tests {
     use super::*;
     use crate::testing::{FACTORY, forged};
 
-    const ON_COMMIT: &str = r#"[automation]
+    const ON_COMMIT: &str = r#"[routine]
 name = "review"
 
 [trigger]
@@ -622,7 +622,7 @@ instruction = "Review it."
         let (home, daemon) = forged().await;
         let factory = home.path().join(FACTORY);
         forge_testkit::write_factory(&factory);
-        forge_testkit::write(&factory, "automations/review.toml", ON_COMMIT);
+        forge_testkit::write(&factory, "routines/review.toml", ON_COMMIT);
         let host = daemon.register(FACTORY, &factory).await.unwrap();
         let link = |to: &str| {
             let app = Slug::new("app").unwrap();
