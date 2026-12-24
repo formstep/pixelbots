@@ -6,9 +6,10 @@
 //! returns is made from numbers, names and statuses only, cleaned too.
 
 use crate::glyphs;
-use crate::text::clean;
+use crate::text::{clean, one_line};
 use forge_proto::{
-    Actor, CardColumn, CardInfo, EventRecord, RunStatus, WaitReason, WorkflowStatus,
+    Actor, BoardColumn, CardColumn, CardInfo, ColumnInfo, EventRecord, RunStatus, Starts,
+    WaitReason, WorkflowStatus,
 };
 use std::ops::Range;
 
@@ -21,7 +22,8 @@ pub enum State {
     Workflow { number: u64, status: RunStatus },
     /// It waits for these cards to be done before it starts.
     WaitsFor(Vec<u64>),
-    /// In Ready with nobody or you responsible: there's no bot to start.
+    /// Where a card starts its bot, with nobody or you responsible: there's
+    /// no bot to start.
     NoBot,
 }
 
@@ -89,9 +91,11 @@ pub fn shown(status: RunStatus, wait: Option<WaitReason>) -> RunStatus {
     }
 }
 
-/// What shows under a card, if anything: in Ready, a run that still goes,
-/// else what it waits for, else that it has no bot; elsewhere its newest
-/// run, and what a card not yet started waits for.
+/// What shows under a card, if anything.
+///
+/// In Ready it's a run that still goes, else what it waits for, else that
+/// it has no bot, unless an automation starts one there; elsewhere its
+/// newest run, and what a card not yet started waits for.
 pub fn state(card: &CardInfo) -> Option<State> {
     let run = card.run.as_ref().map(|r| State::Run {
         number: r.number,
@@ -111,7 +115,12 @@ pub fn state(card: &CardInfo) -> Option<State> {
         CardColumn::Ready if run_live || flow_live => run,
         CardColumn::Ready => waits.or_else(|| {
             let bot = matches!(card.assignee, Some(Actor::Bot(_)));
-            if bot { run } else { Some(State::NoBot) }
+            let starts_its_bot = || card.place().starts.contains(&Starts::ItsBot);
+            if !bot && starts_its_bot() {
+                Some(State::NoBot)
+            } else {
+                run
+            }
         }),
         CardColumn::Backlog => waits.or(run),
         CardColumn::InProgress | CardColumn::Review | CardColumn::Done => run,
@@ -163,26 +172,26 @@ pub fn assignee(card: &CardInfo) -> String {
         .map_or_else(|| "unassigned".into(), |a| clean(a.name()))
 }
 
-/// A column as the board names it: `in progress`.
-pub fn column(c: CardColumn) -> &'static str {
-    match c {
-        CardColumn::Backlog => "backlog",
-        CardColumn::Ready => "ready",
-        CardColumn::InProgress => "in progress",
-        CardColumn::Review => "review",
-        CardColumn::Done => "done",
+/// A column as its board heads it: one of the five in small letters (`in
+/// progress`), one that the board names itself as it's written there.
+pub fn column(c: &ColumnInfo) -> String {
+    let name = one_line(&c.name);
+    if *c == ColumnInfo::from(c.acts_as) {
+        return name.to_lowercase();
     }
+    name
 }
 
-/// A column as Forge names it in a sentence, as forged does: `In progress`.
-pub fn column_name(c: CardColumn) -> &'static str {
-    match c {
-        CardColumn::Backlog => "Backlog",
-        CardColumn::Ready => "Ready",
-        CardColumn::InProgress => "In progress",
-        CardColumn::Review => "Review",
-        CardColumn::Done => "Done",
-    }
+/// What a card that comes into a column starts, if anything: `starts its
+/// bot`, `starts writer, workflow feature`.
+pub fn starts(c: &BoardColumn) -> Option<String> {
+    let each = c.starts.iter().map(|starts| match starts {
+        Starts::ItsBot => "its bot".to_string(),
+        Starts::Bot(bot) => one_line(bot),
+        Starts::Workflow(workflow) => format!("workflow {}", one_line(workflow)),
+    });
+    let each: Vec<String> = each.collect();
+    (!each.is_empty()).then(|| format!("starts {}", each.join(", ")))
 }
 
 /// A comma-separated list, as the CLI and the board's form take labels:
@@ -263,16 +272,21 @@ pub fn before_a_run_number(text: &str) -> bool {
         && word.is_some_and(|w| w.eq_ignore_ascii_case("run") || w.eq_ignore_ascii_case("runs"))
 }
 
-/// One entry of a card's activity in words, e.g. `you moved it to ready`.
-pub fn activity(e: &EventRecord) -> String {
+/// One entry of a card's activity in words, e.g. `you moved it to ready`;
+/// `columns` are its board's.
+pub fn activity(e: &EventRecord, columns: &[ColumnInfo]) -> String {
     let by = e.data["by"]
         .as_str()
         .map_or("someone", |b| b.strip_prefix("bot:").unwrap_or(b));
+    // By its board's name for it, or by its id once the board has it no
+    // more; without an id it's one of the five.
     let named = |key: &str| {
-        e.data[key]
-            .as_str()
-            .and_then(|c| serde_json::from_value::<CardColumn>(c.into()).ok())
-            .map_or("?", column)
+        if let Some(id) = e.data[format!("{key}_id")].as_str() {
+            let own = columns.iter().find(|c| c.id == id);
+            return own.map_or_else(|| id.to_string(), column);
+        }
+        serde_json::from_value::<CardColumn>(e.data[key].clone())
+            .map_or_else(|_| "?".into(), |c| column(&c.into()))
     };
     let run = e.data["run"].as_u64().unwrap_or_default();
     let text = match e.kind.as_str() {
@@ -345,6 +359,7 @@ mod tests {
             number: 61,
             project: Some("shop".into()),
             column,
+            place: None,
             title: "Export endpoint".into(),
             description: String::new(),
             priority: CardPriority::Normal,
@@ -361,6 +376,57 @@ mod tests {
             workflow: None,
             workflow_run: None,
         }
+    }
+
+    fn draft_it() -> ColumnInfo {
+        ColumnInfo {
+            id: "draft-it".into(),
+            name: "Draft it".into(),
+            acts_as: CardColumn::Ready,
+        }
+    }
+
+    /// Where an automation starts a bot, a card needs none of its own.
+    #[test]
+    fn a_card_with_no_bot_says_so_only_where_its_bot_would_start() {
+        let mut nobodys = card(CardColumn::Ready, None);
+        assert_eq!(state(&nobodys), Some(State::NoBot));
+        let starting = |starts| BoardColumn {
+            column: draft_it(),
+            starts,
+        };
+        nobodys.place = Some(starting(vec![Starts::ItsBot]));
+        assert_eq!(state(&nobodys), Some(State::NoBot));
+        nobodys.place = Some(starting(vec![Starts::Bot("writer".into())]));
+        assert_eq!(state(&nobodys), None);
+        nobodys.waits_for = vec![62];
+        assert_eq!(state(&nobodys), Some(State::WaitsFor(vec![62])));
+    }
+
+    #[test]
+    fn activity_names_a_boards_own_columns_and_one_that_is_gone_by_its_id() {
+        let moved = |data| EventRecord {
+            seq: 1,
+            factory: "acme".into(),
+            ts_ms: 0,
+            kind: "card.moved".into(),
+            subject: "card:61".into(),
+            data,
+        };
+        let e = moved(json!({
+            "by": "bot:writer", "from": "ready", "from_id": "draft-it",
+            "to": "in_progress", "to_id": "to-send",
+        }));
+        assert_eq!(
+            activity(&e, &[draft_it()]),
+            "writer moved it from Draft it to to-send"
+        );
+        // From before the board named them.
+        let e = moved(json!({ "by": "you", "from": "backlog", "to": "in_progress" }));
+        assert_eq!(
+            activity(&e, &[draft_it()]),
+            "you moved it from backlog to in progress"
+        );
     }
 
     fn with_run(mut card: CardInfo, status: RunStatus) -> CardInfo {
@@ -500,7 +566,7 @@ mod tests {
             json!({ "changed": ["title", "description"], "by": "bot:lead",
             "was": { "description": "GET\n\u{1b}[2J/orders", "title": "Export" } }),
         );
-        assert_eq!(activity(&edit), "lead changed its title, description");
+        assert_eq!(activity(&edit, &[]), "lead changed its title, description");
         assert_eq!(
             replaced(&edit),
             [
@@ -552,7 +618,7 @@ mod tests {
             ),
         ]
         .iter()
-        .map(activity)
+        .map(|e| activity(e, &[]))
         .collect();
         assert_eq!(
             said,

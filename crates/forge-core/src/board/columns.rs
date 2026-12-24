@@ -95,7 +95,12 @@ impl fmt::Display for ColumnId {
 }
 
 /// One column of a board.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+///
+/// Written down, one of the five that a board has without columns of its
+/// own is its word, `"ready"`, as an ask from before boards named theirs
+/// has it; any other is all of it, `{"id", "name", "as"}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "Written", into = "Written")]
 pub struct BoardColumn {
     /// What a card, `move_card` and an automation name it by.
     pub id: ColumnId,
@@ -139,6 +144,55 @@ impl BoardColumn {
             name: name.into(),
             acts_as,
         })
+    }
+}
+
+impl From<Column> for BoardColumn {
+    fn from(column: Column) -> Self {
+        Self {
+            id: column.into(),
+            name: column.name().into(),
+            acts_as: column,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+enum Written {
+    Word(Column),
+    Own(Own),
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Own {
+    id: ColumnId,
+    name: String,
+    #[serde(rename = "as")]
+    acts_as: Column,
+}
+
+impl From<BoardColumn> for Written {
+    fn from(column: BoardColumn) -> Self {
+        if column == BoardColumn::from(column.acts_as) {
+            return Self::Word(column.acts_as);
+        }
+        Self::Own(Own {
+            id: column.id,
+            name: column.name,
+            acts_as: column.acts_as,
+        })
+    }
+}
+
+impl TryFrom<Written> for BoardColumn {
+    type Error = String;
+    fn try_from(column: Written) -> Result<Self, Self::Error> {
+        match column {
+            Written::Word(word) => Ok(word.into()),
+            Written::Own(own) => Self::new(&own.name, Some(own.id), own.acts_as),
+        }
     }
 }
 
@@ -195,18 +249,8 @@ impl From<&BoardColumn> for Place {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Columns(Vec<BoardColumn>);
 
-static FIVE: LazyLock<Columns> = LazyLock::new(|| {
-    Columns(
-        Column::ALL
-            .iter()
-            .map(|&column| BoardColumn {
-                id: column.into(),
-                name: column.name().into(),
-                acts_as: column,
-            })
-            .collect(),
-    )
-});
+static FIVE: LazyLock<Columns> =
+    LazyLock::new(|| Columns(Column::ALL.iter().map(|&column| column.into()).collect()));
 
 impl Columns {
     /// The columns of a board that doesn't name its own.
@@ -297,6 +341,39 @@ impl<'a> IntoIterator for &'a Columns {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn one_of_the_five_is_written_as_its_word_and_any_other_whole() {
+        let ready = BoardColumn::from(Column::Ready);
+        let own = BoardColumn::new("Draft it", None, Column::Ready).expect("a column");
+        let renamed = BoardColumn::new("Draft it", Some(Column::Ready.into()), Column::Ready);
+        for (column, written) in [
+            (ready, json!("ready")),
+            (
+                own,
+                json!({ "id": "draft-it", "name": "Draft it", "as": "ready" }),
+            ),
+            (
+                renamed.expect("a column"),
+                json!({ "id": "ready", "name": "Draft it", "as": "ready" }),
+            ),
+        ] {
+            assert_eq!(serde_json::to_value(&column).expect("written"), written);
+            let read: BoardColumn = serde_json::from_value(written).expect("read");
+            assert_eq!(read, column);
+        }
+        for bad in [
+            json!("draft-it"),
+            json!({ "id": "draft-it", "name": "Draft it" }),
+            json!({ "id": "draft-it", "name": "Draft it", "as": "ready", "starts": [] }),
+            json!({ "id": "draft-it", "name": "Draft\nit", "as": "ready" }),
+            // A word always acts as itself.
+            json!({ "id": "done", "name": "Draft it", "as": "ready" }),
+        ] {
+            serde_json::from_value::<BoardColumn>(bad.clone()).expect_err(&bad.to_string());
+        }
+    }
 
     fn column(name: &str, acts_as: Column) -> BoardColumn {
         BoardColumn::new(name, None, acts_as).expect(name)

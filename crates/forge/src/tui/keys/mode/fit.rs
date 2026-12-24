@@ -504,6 +504,7 @@ fn full_board() -> App {
     let mut app = on_board();
     app.update(Msg::Board(BoardMsg::Loaded(forge_proto::BoardInfo {
         project: Some("shop".into()),
+        columns: crate::tui::board::tests::five(),
         cards: cards(40),
     })));
     app
@@ -532,6 +533,7 @@ fn long_card() -> App {
         data: serde_json::json!({ "column": "ready", "by": "you" }),
     };
     app.update(Msg::Board(BoardMsg::Opened(Box::new(CardDetail {
+        columns: Vec::new(),
         card: card.clone(),
         description_by: Some(card.created_by.clone()),
         comments: (1..=30).map(comment).collect(),

@@ -4,7 +4,7 @@
 //! default.
 
 use super::{Board, BoardCall};
-use forge_proto::BoardInfo;
+use forge_proto::{BoardInfo, BoardSummary};
 
 impl Board {
     /// The other linked projects' boards, in forged's order, and how many
@@ -22,11 +22,10 @@ impl Board {
 
     /// Each linked project's board, and how many cards it has.
     fn linked(&self) -> impl Iterator<Item = (&str, u64)> {
-        self.boards.iter().filter(|b| b.linked).filter_map(|b| {
-            let c = b.cards;
-            let cards = c.backlog + c.ready + c.in_progress + c.review + c.done;
-            Some((b.project.as_deref()?, cards))
-        })
+        self.boards
+            .iter()
+            .filter(|b| b.linked)
+            .filter_map(|b| Some((b.project.as_deref()?, b.total())))
     }
 
     /// The project whose board is shown, or loading.
@@ -65,6 +64,19 @@ impl Board {
         self.reload()
     }
 
+    /// The project whose board has card `number`, if that's one to step to
+    /// and not the one shown.
+    pub fn elsewhere(&self, number: u64) -> Option<&str> {
+        if self.card(number).is_some() {
+            return None;
+        }
+        let shown = self.project();
+        let other = |b: &&BoardSummary| {
+            b.linked && b.numbers.contains(&number) && b.project.as_deref() != shown
+        };
+        self.boards.iter().find(other)?.project.as_deref()
+    }
+
     /// Another project is the default now, or the one you stepped to is
     /// unlinked: the board shows the default's.
     pub(super) fn follow_default(&mut self) {
@@ -95,17 +107,21 @@ pub(crate) mod tests {
     use super::*;
     use crate::tui::board::tests::board;
     use crate::tui::board::{Awaiting, BoardMsg};
-    use forge_proto::{BoardSummary, ColumnCounts, EventRecord};
+    use forge_proto::{CardColumn, ColumnCount, EventRecord};
 
     fn summary(project: Option<&str>, linked: bool, backlog: u64, done: u64) -> BoardSummary {
         BoardSummary {
             project: project.map(Into::into),
             linked,
-            cards: ColumnCounts {
-                backlog,
-                done,
-                ..ColumnCounts::default()
-            },
+            cards: [backlog, 0, 0, 0, done]
+                .into_iter()
+                .zip(CardColumn::ALL)
+                .map(|(cards, column)| ColumnCount {
+                    column: (*column).into(),
+                    cards,
+                })
+                .collect(),
+            numbers: Vec::new(),
         }
     }
 

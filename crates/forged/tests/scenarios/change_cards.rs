@@ -75,8 +75,8 @@ async fn a_move_asks_and_shows_where_the_card_goes() {
     let whole = MoveAsk {
         card: 1,
         project: Some("app".into()),
-        from: CardColumn::Backlog,
-        to: CardColumn::Review,
+        from: CardColumn::Backlog.into(),
+        to: CardColumn::Review.into(),
         title: "Export CSV".into(),
         description: "GET /orders.csv".into(),
         labels: vec!["ui".into()],
@@ -321,8 +321,15 @@ fn undoable() -> Vec<(FakeTurn, String)> {
         ]
         .map(|fields| (edit(fields), invalid("edit_card"))),
     );
+    // Named by the board's own columns, exactly.
+    calls.extend(["archive", "Review", "in-progress", ""].map(|column| {
+        let told = format!(
+            "There's no column `{column}` on project `app`'s board: name one of backlog, ready, \
+             in_progress, review, done. Nothing was written."
+        );
+        (moving(1, column), told)
+    }));
     let moves = [
-        json!({ "card": 1, "column": "archive" }),
         json!({ "card": 1 }),
         json!({ "card": 1, "column": "review", "version": 1 }),
         json!({ "card": 1, "column": "review", "by": "you" }),

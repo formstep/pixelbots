@@ -344,6 +344,7 @@ pub(crate) mod tests {
         };
         app.update(Msg::Board(BoardMsg::Opened(Box::new(
             forge_proto::CardDetail {
+                columns: Vec::new(),
                 card: card.clone(),
                 description_by: Some(card.created_by.clone()),
                 comments: Vec::new(),

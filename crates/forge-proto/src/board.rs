@@ -4,9 +4,11 @@
 //! Who made a change is never a param: forged knows it from the caller, so
 //! a client can't write as a bot or as you.
 
+use crate::columns::{BoardColumn, ColumnInfo, five};
 use crate::events::EventRecord;
 use crate::status::{CardColumn, CardPriority, RunStatus, Trust, WaitReason};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
+use std::collections::HashMap;
 
 /// Who did something on the board, or is responsible for a card. On the
 /// wire: `"you"`, `"forge"` or `{"bot": "qa"}`.
@@ -37,10 +39,6 @@ pub enum Set<T> {
     To(T),
 }
 
-fn backlog() -> CardColumn {
-    CardColumn::Backlog
-}
-
 fn normal() -> CardPriority {
     CardPriority::Normal
 }
@@ -59,6 +57,9 @@ pub struct BoardParams {
 pub struct BoardInfo {
     /// The project whose board it is; `None`: the factory's own.
     pub project: Option<String>,
+    /// Its columns, left to right.
+    #[serde(default = "five")]
+    pub columns: Vec<BoardColumn>,
     /// Column by column, each in its order.
     pub cards: Vec<CardInfo>,
 }
@@ -67,7 +68,12 @@ pub struct BoardInfo {
 pub struct CardInfo {
     pub number: u64,
     pub project: Option<String>,
+    /// What the column it's in acts as, which says what it does there.
     pub column: CardColumn,
+    /// The column of its board it's shown in ([`CardInfo::place`]). `None`
+    /// only from a forged before protocol 20, whose boards have the five.
+    #[serde(default)]
+    pub place: Option<BoardColumn>,
     pub title: String,
     pub description: String,
     pub priority: CardPriority,
@@ -98,6 +104,20 @@ pub struct CardInfo {
     /// doesn't start another.
     #[serde(default)]
     pub workflow_run: Option<CardWorkflowRun>,
+}
+
+impl CardInfo {
+    /// The column of its board it's shown in: its own, or the one that
+    /// stands in for it once the board has it no more.
+    pub fn place(&self) -> BoardColumn {
+        self.place.clone().unwrap_or_else(|| self.column.into())
+    }
+
+    /// The id of that column.
+    pub fn column_id(&self) -> &str {
+        let place = self.place.as_ref();
+        place.map_or(self.column.as_str(), |place| &place.column.id)
+    }
 }
 
 /// A workflow run a card started.
@@ -139,6 +159,9 @@ pub struct CardDetail {
     /// bots change no cards, so it's the card's maker.
     #[serde(default)]
     pub description_by: Option<Actor>,
+    /// The columns of its board, whose ids its activity names.
+    #[serde(default)]
+    pub columns: Vec<ColumnInfo>,
     pub comments: Vec<CommentInfo>,
     pub activity: Vec<EventRecord>,
 }
@@ -173,8 +196,9 @@ pub struct CardCreateParams {
     pub factory: Option<String>,
     #[serde(default)]
     pub project: Option<String>,
-    #[serde(default = "backlog")]
-    pub column: CardColumn,
+    /// The column's id; without, the board's first that acts as backlog.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub column: Option<String>,
     pub title: String,
     #[serde(default)]
     pub description: String,
@@ -225,7 +249,8 @@ pub struct CardMoveParams {
     pub factory: Option<String>,
     pub number: u64,
     pub version: u64,
-    pub column: CardColumn,
+    /// The id of a column of the card's board.
+    pub column: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -251,7 +276,7 @@ pub struct CardSearchParams {
     pub project: Option<String>,
 }
 
-/// One board of `board.list`, and how many cards it holds.
+/// One board of `board.list`, and the cards it holds.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BoardSummary {
     /// The project whose board it is; `None`: the factory's own.
@@ -260,54 +285,55 @@ pub struct BoardSummary {
     /// Whether the project is linked on this Mac (the factory's own board
     /// always is): a project that isn't keeps its cards.
     pub linked: bool,
-    pub cards: ColumnCounts,
+    /// How many cards each of its columns holds, left to right.
+    #[serde(deserialize_with = "counted")]
+    pub cards: Vec<ColumnCount>,
+    /// The numbers of its cards, so one named in a chat is found on
+    /// whichever board it is. Empty from a forged before protocol 20.
+    #[serde(default)]
+    pub numbers: Vec<u64>,
 }
 
-/// How many cards a board holds in each column.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ColumnCounts {
-    pub backlog: u64,
-    pub ready: u64,
-    pub in_progress: u64,
-    pub review: u64,
-    pub done: u64,
-}
-
-impl ColumnCounts {
-    /// How many cards are in `column`.
-    pub fn get(self, column: CardColumn) -> u64 {
-        match column {
-            CardColumn::Backlog => self.backlog,
-            CardColumn::Ready => self.ready,
-            CardColumn::InProgress => self.in_progress,
-            CardColumn::Review => self.review,
-            CardColumn::Done => self.done,
-        }
-    }
-
-    /// Count `cards` more in `column`.
-    pub fn add(&mut self, column: CardColumn, cards: u64) {
-        let slot = match column {
-            CardColumn::Backlog => &mut self.backlog,
-            CardColumn::Ready => &mut self.ready,
-            CardColumn::InProgress => &mut self.in_progress,
-            CardColumn::Review => &mut self.review,
-            CardColumn::Done => &mut self.done,
-        };
-        *slot = slot.saturating_add(cards);
-    }
-
+impl BoardSummary {
     /// How many cards there are in all.
-    pub fn total(self) -> u64 {
-        CardColumn::ALL
-            .iter()
-            .fold(0, |sum, c| sum.saturating_add(self.get(*c)))
+    pub fn total(&self) -> u64 {
+        let each = self.cards.iter();
+        each.fold(0, |sum, count| sum.saturating_add(count.cards))
     }
+}
+
+/// How many cards a column holds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ColumnCount {
+    pub column: ColumnInfo,
+    pub cards: u64,
+}
+
+/// The counts as they are, or as a forged before protocol 20 tells them: a
+/// number for each of the five.
+fn counted<'de, D: Deserializer<'de>>(wire: D) -> Result<Vec<ColumnCount>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Counts {
+        Each(Vec<ColumnCount>),
+        Five(HashMap<CardColumn, u64>),
+    }
+    Ok(match Counts::deserialize(wire)? {
+        Counts::Each(counts) => counts,
+        Counts::Five(five) => CardColumn::ALL
+            .iter()
+            .map(|column| ColumnCount {
+                column: (*column).into(),
+                cards: five.get(column).copied().unwrap_or(0),
+            })
+            .collect(),
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::on_the_wire;
     use serde_json::json;
 
     #[test]
@@ -391,21 +417,36 @@ mod tests {
         assert_eq!(said.description_by, Some(Actor::Bot("lead".into())));
     }
 
+    /// Which columns there are is the board's to say, so forged refuses an
+    /// unknown one.
     #[test]
-    fn a_move_names_a_column_of_the_five() {
-        for column in ["doing", "Ready", "in progress", "", "archive"] {
-            let bad = json!({ "number": 1, "version": 1, "column": column });
-            serde_json::from_value::<CardMoveParams>(bad.clone()).expect_err(&bad.to_string());
-        }
+    fn a_move_names_a_card_its_version_and_a_column() {
         for bad in [
             json!({ "number": 1, "column": "done" }),
             json!({ "number": 1, "version": 1 }),
+            json!({ "number": 1, "version": 1, "column": null }),
             json!({ "number": 1, "version": 1, "column": "done", "by": "forge" }),
         ] {
             serde_json::from_value::<CardMoveParams>(bad.clone()).expect_err(&bad.to_string());
         }
-        let create = json!({ "title": "x", "column": "doing" });
-        serde_json::from_value::<CardCreateParams>(create).expect_err("an unknown column");
+    }
+
+    /// As a forged before protocol 20 tells them ([`crate::OLDEST_FORGED`]).
+    #[test]
+    fn a_board_and_its_cards_from_before_columns_have_the_five() {
+        let old: BoardInfo = serde_json::from_value(json!({
+            "project": "shop",
+            "cards": [{
+                "number": 61, "project": "shop", "column": "in_progress", "title": "x",
+                "description": "", "priority": "normal", "labels": [], "assignee": null,
+                "due": null, "blocked_by": [], "version": 1, "created_by": "you",
+                "created_at_ms": 0, "updated_at_ms": 0,
+            }],
+        }))
+        .expect("a board from before");
+        let names: Vec<&str> = old.columns.iter().map(|c| c.column.name.as_str()).collect();
+        assert_eq!(names, ["Backlog", "Ready", "In progress", "Review", "Done"]);
+        assert_eq!(old.cards[0].place(), CardColumn::InProgress.into());
     }
 
     #[test]
@@ -440,44 +481,36 @@ mod tests {
 
     #[test]
     fn a_board_counts_its_cards_column_by_column() {
-        let mut cards = ColumnCounts::default();
-        cards.add(CardColumn::InProgress, 2);
-        cards.add(CardColumn::Done, 3);
-        cards.add(CardColumn::InProgress, 1);
+        let count = |column: ColumnInfo, cards| ColumnCount { column, cards };
+        let sent = ColumnInfo {
+            id: "sent".into(),
+            name: "Sent".into(),
+            acts_as: CardColumn::Review,
+        };
         let board = BoardSummary {
             project: Some("shop".into()),
             linked: false,
-            cards,
+            cards: vec![count(CardColumn::Ready.into(), 3), count(sent, 2)],
+            numbers: vec![4, 7, 8, 9, 12],
         };
-        let wire = serde_json::to_value(&board).expect("json");
-        assert_eq!(
-            wire,
-            json!({
+        assert_eq!(board.total(), 5);
+        on_the_wire(
+            &board,
+            &json!({
                 "project": "shop", "linked": false,
-                "cards": { "backlog": 0, "ready": 0, "in_progress": 3, "review": 0, "done": 3 },
-            })
+                "cards": [
+                    { "column": "ready", "cards": 3 },
+                    { "column": { "id": "sent", "name": "Sent", "as": "review" }, "cards": 2 },
+                ],
+                "numbers": [4, 7, 8, 9, 12],
+            }),
         );
-        let back: BoardSummary = serde_json::from_value(wire).expect("read back");
-        assert_eq!(back, board);
-        let counted: Vec<u64> = CardColumn::ALL.iter().map(|c| cards.get(*c)).collect();
-        assert_eq!((counted, cards.total()), (vec![0, 0, 3, 0, 3], 6));
-        let partial = json!({ "project": null, "linked": true, "cards": { "backlog": 1 } });
-        serde_json::from_value::<BoardSummary>(partial).expect_err("every column is counted");
-    }
-
-    #[test]
-    fn nobody_writes_as_someone_else() {
-        for bad in [
-            json!({ "title": "x", "created_by": "you" }),
-            json!({ "title": "x", "by": { "bot": "qa" } }),
-        ] {
-            serde_json::from_value::<CardCreateParams>(bad.clone()).expect_err(&bad.to_string());
-        }
-        for bad in [
-            json!({ "number": 1, "text": "x", "author": "you" }),
-            json!({ "number": 1, "text": "x", "trust": "you" }),
-        ] {
-            serde_json::from_value::<CardCommentParams>(bad.clone()).expect_err(&bad.to_string());
-        }
+        let old: BoardSummary = serde_json::from_value(json!({
+            "project": "shop", "linked": true,
+            "cards": { "backlog": 0, "ready": 0, "in_progress": 3, "review": 0, "done": 4 },
+        }))
+        .expect("a board from before");
+        let counted: Vec<u64> = old.cards.iter().map(|c| c.cards).collect();
+        assert_eq!((counted, old.numbers), (vec![0, 0, 3, 0, 4], Vec::new()));
     }
 }

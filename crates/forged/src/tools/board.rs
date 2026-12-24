@@ -21,6 +21,7 @@ use crate::requests::{self, Said};
 use changes::{Against, EditArgs, MoveArgs};
 use forge_core::Slug;
 use forge_core::approval::{EditAsk, MoveAsk};
+use forge_core::board::columns::Columns;
 use forge_core::board::{
     self, BoardAction, Cause, Column, Priority, Requester, Start, Unfit, Who, YourRequest,
 };
@@ -32,6 +33,7 @@ use forge_store::runs::Run;
 use forge_store::{Connection, StoreError, Tx, messages, runs};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use std::borrow::Cow;
 
 /// `create_card`: a card, as the bot would make it.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -99,13 +101,12 @@ impl BoardCall {
         }
     }
 
-    /// Whether it may start cards, or name a bot: what it would do then
-    /// takes a [`Starter`] to say.
+    /// Whether it may start cards, or name a bot or a column: what it would
+    /// do then takes a [`Starter`] to say.
     pub fn needs_starter(&self) -> bool {
         match self {
             Self::CreateCard(_) | Self::Comment(_) => false,
-            Self::ReadyCard(_) => true,
-            Self::Move(a) => matches!(a.column, Column::Ready | Column::Done),
+            Self::ReadyCard(_) | Self::Move(_) => true,
             Self::Edit(a) => a.assignee.is_some(),
         }
     }
@@ -122,13 +123,14 @@ impl BoardCall {
     }
 
     /// What it acts on, in a few words: the card's title, `#12`, or `#12 to
-    /// Review`.
+    /// Review`, the column as the call names it ([`Would::target`] says its
+    /// name).
     pub fn target(&self) -> String {
         match self {
             Self::CreateCard(a) => a.title.trim().to_string(),
             Self::ReadyCard(a) => a.title.trim().to_string(),
             Self::Comment(a) => format!("#{}", a.card),
-            Self::Move(a) => format!("#{} to {}", a.card, a.column.name()),
+            Self::Move(a) => format!("#{} to {}", a.card, a.named()),
             Self::Edit(a) => format!("#{}", a.card),
         }
     }
@@ -161,6 +163,15 @@ impl Would {
             Self::Move(asked) => asked.action(),
             Self::Stuck(..) => BoardAction::ReadyCard,
             Self::Write | Self::Start(_) | Self::Edit(_) | Self::Nothing(_) => call.action(),
+        }
+    }
+
+    /// What the call acts on, as [`BoardCall::target`], with the column a
+    /// move takes the card to called what its board calls it.
+    pub fn target(&self, call: &BoardCall) -> String {
+        match self {
+            Self::Move(asked) => format!("#{} to {}", asked.card.number, asked.to.name),
+            _ => call.target(),
         }
     }
 
@@ -233,10 +244,15 @@ enum Write {
     },
 }
 
-/// What the model is told about the tool for `action`, and its arguments.
-pub fn spec(action: BoardAction) -> (&'static str, Value) {
+/// What the model is told about the tool for `action`, on a board with
+/// `columns`, and its arguments.
+pub fn spec(action: BoardAction, columns: &Columns) -> (Cow<'static, str>, Value) {
     let reason = json!({ "type": "string", "description": "Why, shown to the person if it needs permission" });
-    match action {
+    let (description, arguments) = match action {
+        BoardAction::MoveCard => {
+            let (description, arguments) = changes::move_spec(columns, &reason);
+            return (description.into(), arguments);
+        }
         BoardAction::ProposeBrief => super::briefs::spec(),
         BoardAction::ProposeGlossaryTerm => super::knowledge::terms::spec(),
         BoardAction::ProposeAdr => super::knowledge::decisions::spec(),
@@ -275,7 +291,6 @@ pub fn spec(action: BoardAction) -> (&'static str, Value) {
                 "additionalProperties": false
             }),
         ),
-        BoardAction::MoveCard => changes::move_spec(&reason),
         BoardAction::EditCard => changes::edit_spec(&reason),
         BoardAction::Comment => (
             "Write a comment, as you, on a card of this run's board: card 12 is `#12`.",
@@ -290,7 +305,8 @@ pub fn spec(action: BoardAction) -> (&'static str, Value) {
                 "additionalProperties": false
             }),
         ),
-    }
+    };
+    (description.into(), arguments)
 }
 
 /// What a call would do on the board it works `to`, changing nothing: what
@@ -516,10 +532,13 @@ pub fn apply(
             ready: None,
         } => {
             // Backlog and nobody's: no card start to check (spec §10.1).
+            // A factory that can't be read says no column's own name: the
+            // card is shown in the first that acts as Backlog.
+            let own = starter.and_then(|s| s.columns(board).first(Column::Backlog));
             let new = NewCard {
                 project: board,
                 column: Column::Backlog,
-                column_id: None,
+                column_id: own.map(|column| &column.id),
                 title: &title,
                 description: &description,
                 priority,
@@ -532,9 +551,10 @@ pub fn apply(
             let made = refused(cards::create(tx, &new, &by))?;
             made.map(|card| {
                 format!(
-                    "Made card #{} \"{}\" in Backlog of {}.",
+                    "Made card #{} \"{}\" in {} of {}.",
                     card.number,
                     card.title,
+                    own.map_or(Column::Backlog.name(), |column| &column.name),
                     board_name(board)
                 )
             })
@@ -593,10 +613,11 @@ fn ready(
         Err(why) => return nothing(format!("The card can't start: {why}.")),
     };
     let assignee = Who::Bot(card.assignee.clone());
+    let own = starter.columns(board).first(Column::Ready);
     let new = NewCard {
         project: board,
         column: Column::Ready,
-        column_id: None,
+        column_id: own.map(|column| &column.id),
         title: card.title,
         description: card.description,
         priority: card.priority,
@@ -616,9 +637,10 @@ fn ready(
     Ok(match made {
         Ok((made, runs)) => Applied {
             said: format!(
-                "Made card #{} \"{}\" in Ready of {}, for {}: it starts {starts}.",
+                "Made card #{} \"{}\" in {} of {}, for {}: it starts {starts}.",
                 made.number,
                 made.title,
+                own.map_or(Column::Ready.name(), |column| &column.name),
                 board_name(board),
                 card.assignee
             ),

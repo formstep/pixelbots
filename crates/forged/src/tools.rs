@@ -28,6 +28,7 @@ pub use skills::SkillCall;
 
 use crate::git::Snapshot;
 use forge_core::board::BoardAction;
+use forge_core::board::columns::Columns;
 use forge_core::redact::Redactor;
 use forge_core::run::FileOp;
 use forge_llm::ToolSpec;
@@ -185,19 +186,28 @@ impl Tool {
         }
     }
 
-    /// What the model is told about the tool.
-    pub fn spec(self) -> ToolSpec {
+    /// What the model is told about the tool, in a run whose board has
+    /// `columns`.
+    pub fn spec(self, columns: &Columns) -> ToolSpec {
+        let on_the_board = |action| {
+            let (description, parameters) = board::spec(action, columns);
+            ToolSpec {
+                name: self.name().to_string(),
+                description: description.into_owned(),
+                parameters,
+            }
+        };
         let (description, parameters) = match self {
-            Self::CreateCard => board::spec(BoardAction::CreateCard),
-            Self::CreateReadyCard => board::spec(BoardAction::ReadyCard),
-            Self::CommentOnCard => board::spec(BoardAction::Comment),
-            Self::MoveCard => board::spec(BoardAction::MoveCard),
-            Self::EditCard => board::spec(BoardAction::EditCard),
+            Self::CreateCard => return on_the_board(BoardAction::CreateCard),
+            Self::CreateReadyCard => return on_the_board(BoardAction::ReadyCard),
+            Self::CommentOnCard => return on_the_board(BoardAction::Comment),
+            Self::MoveCard => return on_the_board(BoardAction::MoveCard),
+            Self::EditCard => return on_the_board(BoardAction::EditCard),
             Self::ReadSkill => skills::spec(),
             Self::ProposeSkillChange => skills::propose_spec(),
-            Self::ProposeBrief => board::spec(BoardAction::ProposeBrief),
-            Self::ProposeGlossaryTerm => board::spec(BoardAction::ProposeGlossaryTerm),
-            Self::ProposeAdr => board::spec(BoardAction::ProposeAdr),
+            Self::ProposeBrief => return on_the_board(BoardAction::ProposeBrief),
+            Self::ProposeGlossaryTerm => return on_the_board(BoardAction::ProposeGlossaryTerm),
+            Self::ProposeAdr => return on_the_board(BoardAction::ProposeAdr),
             Self::SaveMemory => memory::spec(),
             Self::LeaveNote => notes::spec(),
             Self::AskBot => questions::spec(),
@@ -501,14 +511,14 @@ mod tests {
     fn names_round_trip_and_specs_match() {
         for tool in Tool::ALL {
             assert_eq!(Tool::from_name(tool.name()), Some(tool));
-            let spec = tool.spec();
+            let spec = tool.spec(Columns::five());
             assert_eq!(spec.name, tool.name());
             assert_eq!(spec.parameters["type"], "object");
         }
         assert_eq!(Tool::from_name("Read_File"), None);
         // A bot that runs `cat` or `grep` is asked each time: the command
         // tool names every tool that reads or writes files instead.
-        let command = Tool::RunCommand.spec().description;
+        let command = Tool::RunCommand.spec(Columns::five()).description;
         for tool in Tool::ALL {
             if let Access::Files(FileOp::Read | FileOp::Write) = tool.access() {
                 assert!(command.contains(tool.name()), "{}", tool.name());
@@ -591,6 +601,19 @@ mod tests {
             summary("move_card", r#"{"card":3,"column":"in_progress"}"#),
             "move_card #3 to In progress"
         );
+        // Which columns there are is the board's to say (its refusal is in
+        // the scenarios); what can't be a column's id isn't repeated.
+        for (column, said) in [
+            ("draft-it", "draft-it"),
+            ("Draft\\nit", "another column"),
+            ("", "another column"),
+        ] {
+            let args = format!(r#"{{"card":3,"column":"{column}"}}"#);
+            assert_eq!(
+                summary("move_card", &args),
+                format!("move_card #3 to {said}")
+            );
+        }
         assert_eq!(
             summary("edit_card", r#"{"card":3,"title":"x"}"#),
             "edit_card #3"
@@ -622,7 +645,8 @@ mod tests {
             ("comment_on_card", r#"{"text":"hi"}"#),
             ("archive_card", r#"{"card":3}"#),
             ("move_card", r#"{"card":3}"#),
-            ("move_card", r#"{"card":3,"column":"archive"}"#),
+            ("move_card", r#"{"card":3,"column":null}"#),
+            ("move_card", r#"{"card":3,"column":["done"]}"#),
             ("move_card", r#"{"card":3,"column":"done","by":"you"}"#),
             ("move_card", r#"{"card":3,"column":"done","version":2}"#),
             ("edit_card", r#"{"title":"x"}"#),

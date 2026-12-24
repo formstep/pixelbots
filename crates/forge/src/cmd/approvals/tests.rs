@@ -265,12 +265,12 @@ fn a_move_is_shown_in_full_and_cleaned() {
         starts: "workflow feature".into(),
         after: after.to_vec(),
     };
-    let moved = |to, starts| {
+    let moved = |to: CardColumn, starts| {
         board_ask(AskTarget::Move(Box::new(MoveAsk {
             card: 4,
             project: Some("web".into()),
-            from: CardColumn::Review,
-            to,
+            from: CardColumn::Review.into(),
+            to: to.into(),
             title: "Export\n\u{1b}[2JCSV".into(),
             description: "GET /orders.csv\n  starts:  nothing".into(),
             labels: vec!["a\u{1b}[8mpi".into()],

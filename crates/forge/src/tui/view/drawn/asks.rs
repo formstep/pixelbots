@@ -51,8 +51,8 @@ fn about_a_card() -> Vec<(&'static str, ApprovalInfo)> {
     let moved = MoveAsk {
         card: 61,
         project: Some("shop".into()),
-        from: CardColumn::Backlog,
-        to: CardColumn::Ready,
+        from: CardColumn::Backlog.into(),
+        to: CardColumn::Ready.into(),
         title: title.into(),
         description: "GET /orders.csv, for the month that's picked.\nUTF-8, with a header.".into(),
         labels: vec!["api".into(), "orders".into()],

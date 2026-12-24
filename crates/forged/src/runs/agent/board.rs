@@ -17,7 +17,7 @@ use crate::tools::knowledge;
 use crate::tools::{Outcome, Write};
 use forge_core::Slug;
 use forge_core::approval::{AskTarget, ReadyAsk};
-use forge_core::board::{BoardAction, Column};
+use forge_core::board::{BoardAction, Start};
 use forge_core::chat::Asked;
 use forge_core::ids::InvalidSlug;
 use forge_core::permissions::{Action, Capability, RuleSet, RuleSource, Verdict};
@@ -36,17 +36,17 @@ impl Agent {
         rules: &RuleSet,
     ) -> Result<Result<Decided, String>, StoreError> {
         let own = rules.decide(Action::Board(call.action()));
-        let decided = |check, action, source, would| Decided {
+        let decided = |check, action, source, would: Would| Decided {
             stops: None,
             check,
             capability: Capability::Board(action),
-            target: call.target(),
+            target: would.target(call),
             rule: None,
             source,
             ready: Ready::Board(call.clone(), would),
         };
         if own.verdict == Verdict::Deny {
-            let check = Check::Deny(refused(call, call.action(), own.source));
+            let check = Check::Deny(refused(call, &Would::Write, call.action(), own.source));
             return Ok(Ok(decided(check, call.action(), own.source, Would::Write)));
         }
         let would = match self.would(call).await? {
@@ -56,7 +56,7 @@ impl Agent {
         let action = would.action(call);
         let decision = rules.decide(Action::Board(action));
         if decision.verdict == Verdict::Deny {
-            let check = Check::Deny(refused(call, action, decision.source));
+            let check = Check::Deny(refused(call, &would, action, decision.source));
             return Ok(Ok(decided(check, action, decision.source, would)));
         }
         if let Some(start) = would.start() {
@@ -74,7 +74,7 @@ impl Agent {
         let check = match decision.verdict {
             _ if matches!(would, Would::Nothing(_)) => Check::Allow,
             Verdict::Allow if !capped => Check::Allow,
-            _ => Check::Ask(vec![call.target()]),
+            _ => Check::Ask(vec![would.target(call)]),
         };
         Ok(Ok(decided(check, action, decision.source, would)))
     }
@@ -136,11 +136,16 @@ impl Agent {
         })
     }
 
-    /// What starts the cards `write` may start; with none, it starts none
-    /// and isn't written if it would.
+    /// What starts the cards `write` may start, and knows the columns of
+    /// the board it writes on; with none, it starts none and isn't written
+    /// if it would.
     pub(super) async fn card_starter(&self, write: Option<&Write>) -> Option<Starter> {
         match write {
-            Some(Write::Board(w)) if w.call.needs_starter() => self.starter().await.ok(),
+            Some(Write::Board(w))
+                if w.call.needs_starter() || matches!(w.call, BoardCall::CreateCard(_)) =>
+            {
+                self.starter().await.ok()
+            }
             _ => None,
         }
     }
@@ -231,23 +236,25 @@ pub(super) fn ask_target(
 }
 
 /// Why the rule for `action` refuses a board call: as [`ruled_out`] says,
-/// and for one that would change a card, that a move is starting work, if
+/// and for one that `would` change a card, that a move is starting work, if
 /// that's what is refused, and that nothing was written.
-fn refused(call: &BoardCall, action: BoardAction, source: Option<RuleSource>) -> String {
+fn refused(
+    call: &BoardCall,
+    would: &Would,
+    action: BoardAction,
+    source: Option<RuleSource>,
+) -> String {
     let why = ruled_out(action, source);
     match call {
-        BoardCall::Move(a) if action == BoardAction::ReadyCard => {
-            let does = match a.column {
-                Column::Ready => "a card in Ready starts its bot",
-                Column::Backlog | Column::InProgress | Column::Review | Column::Done => {
-                    "cards in Ready that wait for it would start"
-                }
+        BoardCall::Move(_) if action == BoardAction::ReadyCard => {
+            let does = match would.start() {
+                Some(Start::Release) => "cards in Ready that wait for it would start",
+                Some(Start::Ready | Start::NewCard) | None => "a card in Ready starts its bot",
             };
             format!(
-                "{why} Moving card #{} to {} is starting work, as {does}: the bot's \
-                 `ready_card` rule decides that. Nothing was written.",
-                a.card,
-                a.column.name()
+                "{why} Moving card {} is starting work, as {does}: the bot's `ready_card` rule \
+                 decides that. Nothing was written.",
+                would.target(call)
             )
         }
         BoardCall::Move(_) | BoardCall::Edit(_) => format!("{why} Nothing was written."),

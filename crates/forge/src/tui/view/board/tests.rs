@@ -5,7 +5,10 @@ use crate::tui::board::BoardMsg;
 use crate::tui::board::tests::{board as cards, card};
 use crate::tui::board::{Notice, shown_tests};
 use crate::tui::keys::tests::press;
-use forge_proto::{BoardInfo, BotStatus, CardDetail, CommentInfo, EventRecord, RunStatus, Trust};
+use forge_proto::{
+    BoardColumn, BoardInfo, BotStatus, CardColumn, CardDetail, ColumnInfo, CommentInfo,
+    EventRecord, RunStatus, Starts, Trust,
+};
 use ratatui::crossterm::event::KeyCode;
 use serde_json::json;
 
@@ -45,6 +48,95 @@ fn the_other_projects_boards_are_named_around_the_one_shown() {
     let loading = screen(&app, 164, 40);
     let title = line_with(&loading, "docs 0").trim();
     assert_eq!(title, "docs 0   shop 5   web", "its count once it's here");
+}
+
+/// The board of prospects of the mockup `board-columns/Board`.
+fn prospects() -> BoardInfo {
+    let columns = [
+        ("found", "Found", CardColumn::Backlog, vec![]),
+        ("draft-it", "Draft it", CardColumn::Ready, vec!["writer"]),
+        ("to-send", "To send", CardColumn::InProgress, vec![]),
+        ("sent", "Sent", CardColumn::Review, vec![]),
+        ("follow-up", "Follow up", CardColumn::Review, vec!["writer"]),
+        ("customer", "Customer", CardColumn::Done, vec![]),
+        ("closed", "Declined", CardColumn::Done, vec![]),
+    ];
+    let columns: Vec<BoardColumn> = columns
+        .into_iter()
+        .map(|(id, name, acts_as, starts)| BoardColumn {
+            column: ColumnInfo {
+                id: id.into(),
+                name: name.into(),
+                acts_as,
+            },
+            starts: starts.into_iter().map(|b| Starts::Bot(b.into())).collect(),
+        })
+        .collect();
+    let on = |number, at: usize, title: &str| {
+        let mut card = card(number, columns[at].column.acts_as, title);
+        card.place = Some(columns[at].clone());
+        card.assignee = None;
+        card
+    };
+    BoardInfo {
+        project: Some("prospects".into()),
+        cards: vec![
+            on(47, 0, "Northwind Accounting"),
+            on(42, 1, "Wingtip Onboarding"),
+            on(41, 2, "Litware Agency"),
+            on(36, 3, "Proseware Studio"),
+            on(29, 4, "Trey Research"),
+            on(24, 5, "Alpine Ski House"),
+            on(17, 6, "Margie's Travel"),
+        ],
+        columns,
+    }
+}
+
+/// As many as fit, with what each starts, and `›` where there are more
+/// (spec §17.2, ADR 39).
+#[test]
+fn a_board_shows_the_columns_it_names_itself() {
+    let mut app = on_board();
+    app.update(Msg::Board(BoardMsg::Loaded(prospects())));
+    let shown = screen(&app, 164, 45);
+    let heads = line_with(&shown, "Found 1");
+    let six = [
+        "Found 1",
+        "Draft it 1",
+        "To send 1",
+        "Sent 1",
+        "Follow up 1",
+    ];
+    let at: Vec<Option<usize>> = six.iter().map(|h| heads.find(h)).collect();
+    assert!(at.iter().all(Option::is_some) && at.is_sorted(), "{heads}");
+    assert!(heads.trim_end().ends_with("Customer 1 ›"), "{heads}");
+    let under = shown.lines().skip_while(|l| *l != heads).nth(1);
+    let under = under.expect("a row under the names");
+    assert_eq!(under.matches("starts writer").count(), 2, "{under}");
+    assert_eq!(under.find("starts writer"), heads.find("Draft it"));
+    // Its automation starts a card with no bot.
+    assert!(!shown.contains("assign a bot"), "{shown}");
+
+    for _ in 0..6 {
+        press(&mut app, KeyCode::Right);
+    }
+    let shown = screen(&app, 164, 45);
+    let heads = line_with(&shown, "Declined 1");
+    assert!(heads.trim_start().starts_with("‹ Draft it 1"), "{heads}");
+    assert!(!heads.contains('›'), "{heads}");
+    assert_eq!(app.board.current().map(|c| c.number), Some(17));
+
+    let small = screen(&app, 80, 24);
+    let heads = line_with(&small, "Declined 1");
+    assert!(heads.trim_start().starts_with("‹ Follow up 1"), "{heads}");
+
+    // A column that's gone: the keys stay on the board.
+    let mut fewer = prospects();
+    fewer.columns.pop();
+    fewer.cards.pop();
+    app.update(Msg::Board(BoardMsg::Loaded(fewer)));
+    assert_eq!(app.board.current().map(|c| c.number), Some(24));
 }
 
 #[test]
@@ -265,9 +357,11 @@ fn an_open_card_shows_its_comments_and_activity_in_words() {
     };
     app.update(Msg::Board(BoardMsg::Loaded(BoardInfo {
         project: Some("shop".into()),
+        columns: crate::tui::board::tests::five(),
         cards: vec![open.clone()],
     })));
     app.update(Msg::Board(BoardMsg::Opened(Box::new(CardDetail {
+        columns: Vec::new(),
         description_by: Some(open.created_by.clone()),
         card: open,
         comments: vec![CommentInfo {
@@ -342,6 +436,7 @@ fn the_board_says_when_its_loading_empty_or_forged_is_down() {
     assert!(screen(&app, 90, 26).contains("Forge stopped, and is starting again."));
     app.update(Msg::Board(BoardMsg::Loaded(BoardInfo {
         project: None,
+        columns: crate::tui::board::tests::five(),
         cards: Vec::new(),
     })));
     let shown = screen(&app, 164, 40);
@@ -367,6 +462,7 @@ fn a_column_with_no_card_has_the_keys_on_its_name() {
     assert!(!shown.contains("for a card"), "{shown}");
     app.update(Msg::Board(BoardMsg::Loaded(BoardInfo {
         project: Some("shop".into()),
+        columns: crate::tui::board::tests::five(),
         cards: Vec::new(),
     })));
     let lead = super::super::tests::bot("lead", BotStatus::Idle, None);
@@ -409,6 +505,7 @@ pub(in crate::tui::view) fn open_with(app: &mut App, description: &str) {
     open.description = description.into();
     app.update(Msg::Board(BoardMsg::Loaded(BoardInfo {
         project: Some("shop".into()),
+        columns: crate::tui::board::tests::five(),
         cards: vec![open.clone()],
     })));
     let said = |id, author, text: &str| CommentInfo {
@@ -419,6 +516,7 @@ pub(in crate::tui::view) fn open_with(app: &mut App, description: &str) {
         created_at_ms: 0,
     };
     app.update(Msg::Board(BoardMsg::Opened(Box::new(CardDetail {
+        columns: Vec::new(),
         description_by: Some(open.created_by.clone()),
         card: open,
         comments: vec![
@@ -467,6 +565,7 @@ fn a_description_a_bot_changed_isnt_drawn_as_yours() {
     let on_board = |app: &mut App, card: &forge_proto::CardInfo| {
         app.update(Msg::Board(BoardMsg::Loaded(BoardInfo {
             project: Some("shop".into()),
+            columns: crate::tui::board::tests::five(),
             cards: vec![card.clone()],
         })));
     };
@@ -485,6 +584,7 @@ fn a_description_a_bot_changed_isnt_drawn_as_yours() {
     row(&app, a_bots);
     let known = |by| {
         Msg::Board(BoardMsg::Opened(Box::new(CardDetail {
+            columns: Vec::new(),
             card: open.clone(),
             description_by: by,
             comments: Vec::new(),
@@ -517,6 +617,7 @@ fn a_cards_activity_shows_what_a_bot_wrote_over() {
     let open = card(61, forge_proto::CardColumn::InProgress, "Export endpoint");
     app.update(Msg::Board(BoardMsg::Loaded(BoardInfo {
         project: Some("shop".into()),
+        columns: crate::tui::board::tests::five(),
         cards: vec![open.clone()],
     })));
     let was = format!(
@@ -533,6 +634,7 @@ fn a_cards_activity_shows_what_a_bot_wrote_over() {
             "was": { "title": "Export CSV", "description": was } }),
     };
     app.update(Msg::Board(BoardMsg::Opened(Box::new(CardDetail {
+        columns: Vec::new(),
         description_by: Some(open.created_by.clone()),
         card: open,
         comments: Vec::new(),

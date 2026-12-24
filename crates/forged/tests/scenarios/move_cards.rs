@@ -125,8 +125,8 @@ async fn your_message_has_lead_start_another_bots_card_once_you_say_yes() {
     let whole = MoveAsk {
         card: 1,
         project: Some("app".into()),
-        from: CardColumn::Backlog,
-        to: CardColumn::Ready,
+        from: CardColumn::Backlog.into(),
+        to: CardColumn::Ready.into(),
         title: "Export CSV".into(),
         description: "GET /orders.csv\nwith a header".into(),
         labels: vec!["api".into()],
@@ -429,10 +429,10 @@ async fn a_move_to_done_that_releases_a_card_asks_and_starts_it_in_its_chain() {
         panic!("{shown:?}");
     };
     assert_eq!(
-        (asked.from, asked.to, &asked.starts, &ask.keep),
+        (&asked.from, &asked.to, &asked.starts, &ask.keep),
         (
-            CardColumn::Review,
-            CardColumn::Done,
+            &CardColumn::Review.into(),
+            &CardColumn::Done.into(),
             &vec![StartAsk {
                 card: 1,
                 title: "Import CSV".into(),

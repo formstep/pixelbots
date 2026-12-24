@@ -3,7 +3,7 @@
 //! for each character you wouldn't see. The card's version isn't told: it's
 //! for the check that what you OK is still so.
 
-use super::super::board::{actor, card_column, card_priority};
+use super::super::board::{actor, card_priority, columns};
 use super::{as_shown, asked_write, name_shown};
 use crate::rpc::wire;
 use forge_core::approval::{EditAsk, MoveAsk, Was};
@@ -25,8 +25,8 @@ pub(super) fn moved(asked: &MoveAsk, secrets: &Redactor) -> forge_proto::MoveAsk
     forge_proto::MoveAsk {
         card: wire(card.number),
         project: project(card.project.as_deref(), secrets),
-        from: card_column(asked.from),
-        to: card_column(asked.to),
+        from: columns::asked(&asked.from, secrets),
+        to: columns::asked(&asked.to, secrets),
         title: one(&card.title),
         description: as_shown(&card.description, Lines::Many, secrets),
         labels: card.labels.iter().map(|l| one(l)).collect(),

@@ -2,7 +2,6 @@
 //! in the TUI and the CLI: what a move starts, and each field an edit
 //! changes with what it was.
 
-use crate::cards::column_name;
 use crate::text::one_line;
 use forge_proto::{Actor, AskTarget, AskedWrite, EditAsk, MoveAsk, PermissionAsk, StartAsk};
 
@@ -13,8 +12,8 @@ pub(super) fn move_words(m: &MoveAsk) -> String {
         "move card #{} \"{}\" from {} to {}",
         m.card,
         one_line(&m.title),
-        column_name(m.from),
-        column_name(m.to)
+        one_line(&m.from.name),
+        one_line(&m.to.name)
     );
     if !m.starts_work() {
         return moved;

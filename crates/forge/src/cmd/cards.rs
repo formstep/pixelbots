@@ -7,12 +7,12 @@
 
 use clap::{Args, Subcommand, ValueEnum};
 use forge::Client;
-use forge::cards::{activity, assignee, column, list, numbers, replaced, state};
+use forge::cards::{activity, assignee, column, list, numbers, replaced, starts, state};
 use forge::text::clean;
 use forge_proto::{
-    Actor, BoardInfo, BoardParams, BoardSummary, CardColumn, CardCommentParams, CardCreateParams,
-    CardDetail, CardEditParams, CardInfo, CardMoveParams, CardParams, CardPriority,
-    CardSearchParams, CommentResult, FactoryParams, Set, method,
+    Actor, BoardInfo, BoardParams, BoardSummary, CardCommentParams, CardCreateParams, CardDetail,
+    CardEditParams, CardInfo, CardMoveParams, CardParams, CardPriority, CardSearchParams,
+    ColumnCount, CommentResult, FactoryParams, Set, method,
 };
 
 #[derive(Subcommand)]
@@ -32,7 +32,9 @@ pub enum CardCommand {
     /// Move a card to a column; Ready starts its bot.
     Move {
         number: u64,
-        column: ColumnArg,
+        /// `backlog`, `ready`, `in-progress`, `review`, `done`, or the id of
+        /// a column the board names itself (`forge card list` shows them).
+        column: String,
         /// The version you saw; a card changed since is refused.
         #[arg(long)]
         version: Option<u64>,
@@ -65,8 +67,9 @@ pub struct CreateArgs {
     title: Vec<String>,
     #[arg(long, default_value = "")]
     description: String,
-    #[arg(long, value_enum, default_value = "backlog")]
-    column: ColumnArg,
+    /// The column's id, as for `forge card move`; the backlog without.
+    #[arg(long)]
+    column: Option<String>,
     #[arg(long, value_enum, default_value = "normal")]
     priority: PriorityArg,
     /// Comma-separated, e.g. `export,api`.
@@ -112,28 +115,6 @@ pub struct EditArgs {
     /// The version you saw; a card changed since is refused.
     #[arg(long)]
     version: Option<u64>,
-}
-
-#[derive(Debug, Clone, Copy, ValueEnum)]
-pub enum ColumnArg {
-    Backlog,
-    Ready,
-    #[value(name = "in-progress", alias = "in_progress")]
-    InProgress,
-    Review,
-    Done,
-}
-
-impl From<ColumnArg> for CardColumn {
-    fn from(c: ColumnArg) -> Self {
-        match c {
-            ColumnArg::Backlog => Self::Backlog,
-            ColumnArg::Ready => Self::Ready,
-            ColumnArg::InProgress => Self::InProgress,
-            ColumnArg::Review => Self::Review,
-            ColumnArg::Done => Self::Done,
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -220,7 +201,7 @@ pub async fn card(
                 factory,
                 number,
                 version,
-                column: column.into(),
+                column,
             };
             client.call(method::CARD_MOVE, params).await?
         }
@@ -259,7 +240,7 @@ fn create(factory: Option<String>, a: CreateArgs) -> anyhow::Result<CardCreatePa
     Ok(CardCreateParams {
         factory,
         project: a.project,
-        column: a.column.into(),
+        column: a.column,
         title: a.title.join(" "),
         description: a.description,
         priority: a.priority.into(),
@@ -317,7 +298,7 @@ fn line(c: &CardInfo) -> String {
         "card #{} {} · {} · {}",
         c.number,
         clean(&c.title),
-        column(c.column),
+        column(&c.place().column),
         about(c)
     )
 }
@@ -350,15 +331,17 @@ fn row(c: &CardInfo, rest: &str) -> String {
 fn board_text(board: &BoardInfo) -> String {
     let name = board_name(board.project.as_deref());
     let mut lines = vec![format!("{name} · {} cards", board.cards.len())];
-    for col in CardColumn::ALL {
-        let cards: Vec<&CardInfo> = board.cards.iter().filter(|c| c.column == *col).collect();
-        let note = if *col == CardColumn::Ready {
-            " · starts the assigned bot"
-        } else {
-            ""
-        };
+    for col in &board.columns {
+        let id = &col.column.id;
+        let cards: Vec<&CardInfo> = board.cards.iter().filter(|c| c.column_id() == id).collect();
+        let mut head = vec![format!("{} {}", column(&col.column), cards.len())];
+        if col.column != col.column.acts_as.into() {
+            // What `card move` takes for it.
+            head.push(clean(id));
+        }
+        head.extend(starts(col));
         lines.push(String::new());
-        lines.push(format!("{} {}{note}", column(*col), cards.len()));
+        lines.push(head.join(" · "));
         lines.extend(cards.into_iter().map(|c| row(c, &about(c))));
     }
     lines.join("\n") + "\n"
@@ -399,7 +382,8 @@ fn found_text(found: &[CardInfo]) -> String {
     }
     let rows = found.iter().map(|c| {
         let board = board_name(c.project.as_deref());
-        row(c, &format!("{board} · {} · {}", column(c.column), about(c)))
+        let column = column(&c.place().column);
+        row(c, &format!("{board} · {column} · {}", about(c)))
     });
     rows.collect::<Vec<_>>().join("\n") + "\n"
 }
@@ -407,12 +391,9 @@ fn found_text(found: &[CardInfo]) -> String {
 /// Each board on a line, with how many cards it has in each column.
 fn boards_text(boards: &[BoardSummary]) -> String {
     let lines = boards.iter().map(|b| {
-        let mut facts = vec![format!("{} cards", b.cards.total())];
-        facts.extend(
-            CardColumn::ALL
-                .iter()
-                .map(|col| format!("{} {}", column(*col), b.cards.get(*col))),
-        );
+        let mut facts = vec![format!("{} cards", b.total())];
+        let count = |c: &ColumnCount| format!("{} {}", column(&c.column), c.cards);
+        facts.extend(b.cards.iter().map(count));
         if !b.linked {
             facts.push("not linked on this Mac".into());
         }
@@ -425,7 +406,7 @@ fn boards_text(boards: &[BoardSummary]) -> String {
 fn detail_text(d: &CardDetail) -> String {
     let c = &d.card;
     let mut facts = vec![
-        column(c.column).to_string(),
+        column(&c.place().column),
         assignee(c),
         c.priority.to_string(),
     ];
@@ -459,7 +440,7 @@ fn detail_text(d: &CardDetail) -> String {
     lines.push(String::new());
     lines.push("activity".into());
     for e in &d.activity {
-        lines.push(format!("  {}", activity(e)));
+        lines.push(format!("  {}", activity(e, &d.columns)));
         for (field, was) in replaced(e) {
             // The edge keeps it from passing for a line of Forge's.
             lines.push(format!("    its {field} was"));
@@ -472,7 +453,7 @@ fn detail_text(d: &CardDetail) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use forge_proto::{CardRun, ColumnCounts, RunStatus};
+    use forge_proto::{BoardColumn, CardColumn, CardRun, ColumnInfo, RunStatus, Starts};
 
     fn edit_args(assignee: &str, due: &str, blocked_by: &str) -> EditArgs {
         EditArgs {
@@ -522,6 +503,7 @@ mod tests {
             number,
             project: Some("shop".into()),
             column,
+            place: None,
             title: title.into(),
             description: String::new(),
             priority: CardPriority::Normal,
@@ -557,15 +539,46 @@ mod tests {
         waiting.waits_for = vec![61];
         let text = board_text(&BoardInfo {
             project: Some("shop".into()),
+            columns: CardColumn::ALL.iter().map(|c| (*c).into()).collect(),
             cards: vec![waiting, started],
         });
         assert!(text.starts_with("shop · 2 cards\n\nbacklog 0\n"), "{text}");
-        assert!(text.contains("ready 1 · starts the assigned bot"), "{text}");
+        assert!(text.contains("ready 1 · starts its bot\n"), "{text}");
         assert!(text.contains("#63   Document the CSV columns"), "{text}");
         assert!(text.contains("developer · waits for #61"), "{text}");
         assert!(text.contains("#61   Export endpoint"), "{text}");
         assert!(text.contains("developer · ● run #152"), "{text}");
         assert!(!text.contains('\u{1b}'), "{text}");
+    }
+
+    /// A board's own columns as it names them, with the id `card move`
+    /// takes, and a card in one that an automation starts isn't told to
+    /// have a bot.
+    #[test]
+    fn a_board_prints_its_own_columns() {
+        let draft = BoardColumn {
+            column: ColumnInfo {
+                id: "draft-it".into(),
+                name: "Draft it".into(),
+                acts_as: CardColumn::Ready,
+            },
+            starts: vec![
+                Starts::Bot("writer".into()),
+                Starts::Workflow("feature".into()),
+            ],
+        };
+        let mut nobodys = card(61, CardColumn::Ready, "Ask Ada");
+        nobodys.place = Some(draft.clone());
+        nobodys.assignee = None;
+        let text = board_text(&BoardInfo {
+            project: Some("shop".into()),
+            columns: vec![CardColumn::Backlog.into(), draft],
+            cards: vec![nobodys.clone()],
+        });
+        let head = "backlog 0\n\nDraft it 1 · draft-it · starts writer, workflow feature\n";
+        assert!(text.contains(head), "{text}");
+        assert!(text.ends_with(" unassigned\n"), "{text}");
+        assert_eq!(line(&nobodys), "card #61 Ask Ada · Draft it · unassigned");
     }
 
     #[test]
@@ -613,18 +626,23 @@ mod tests {
 
     #[test]
     fn the_boards_print_their_counts_and_which_project_isnt_linked() {
-        let mut shop = ColumnCounts::default();
-        shop.add(CardColumn::Ready, 2);
-        shop.add(CardColumn::Done, 1);
-        let board = |project: Option<&str>, linked, cards| BoardSummary {
+        let board = |project: Option<&str>, linked, ready, done| BoardSummary {
             project: project.map(String::from),
             linked,
-            cards,
+            cards: [0, ready, 0, 0, done]
+                .into_iter()
+                .zip(CardColumn::ALL)
+                .map(|(cards, column)| ColumnCount {
+                    column: (*column).into(),
+                    cards,
+                })
+                .collect(),
+            numbers: Vec::new(),
         };
         let text = boards_text(&[
-            board(None, true, ColumnCounts::default()),
-            board(Some("shop"), true, shop),
-            board(Some("old\u{1b}[2Japp"), false, ColumnCounts::default()),
+            board(None, true, 0, 0),
+            board(Some("shop"), true, 2, 1),
+            board(Some("old\u{1b}[2Japp"), false, 0, 0),
         ]);
         let rows: Vec<&str> = text.lines().collect();
         assert_eq!(

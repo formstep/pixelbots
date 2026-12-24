@@ -20,6 +20,8 @@ mod automations_by_hand;
 mod backstop;
 #[path = "scenarios/board.rs"]
 mod board;
+#[path = "scenarios/board_columns.rs"]
+mod board_columns;
 #[path = "scenarios/board_tools.rs"]
 mod board_tools;
 #[path = "scenarios/brief_proposals.rs"]
