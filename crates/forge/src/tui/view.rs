@@ -87,6 +87,17 @@ pub fn beside(app: &App) -> bool {
     page(app).width >= BESIDE
 }
 
+/// The columns a line has in a page's list, `list` wide beside the detail,
+/// for a detail whose own lines have `detail`: as many where it stands under
+/// the list.
+fn list_line(app: &App, list: u16, detail: usize) -> usize {
+    if beside(app) {
+        usize::from(list.saturating_sub(MARGIN * 2))
+    } else {
+        detail
+    }
+}
+
 /// A list `width` columns wide, the rule after it and the detail beside
 /// them, in a screen's `area`. The list starts where the screen's `body`
 /// does, under its name; the detail higher, under the `pad` on top.

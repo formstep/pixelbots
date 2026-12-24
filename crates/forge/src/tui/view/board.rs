@@ -105,7 +105,7 @@ pub(super) fn board(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     if let Some(prompt) = &b.prompt {
         draw_prompt(frame, app, t, prompt, text);
     } else if let Some(card) = b.current() {
-        let whole = columns::whole(app, card, body.width, pad);
+        let whole = columns::whole(app, card, body, pad);
         let rows = summary(app, card, &whole, t, text);
         // Of a card that has no more to say they stay empty: closing them
         // would move the columns as you go from card to card.
@@ -115,9 +115,9 @@ pub(super) fn board(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
 }
 
 /// The shown board's name between the other projects' boards, or with where
-/// it is among them (`2 of 5`) when what the last change came to needs the
-/// room; that alone where there's no other board. How many cards it has, its
-/// columns say.
+/// it is among them (`2 of 5`) where they don't fit, or while what the last
+/// change came to needs the room; that alone where there's no other board.
+/// How many cards it has, its columns say.
 fn title_line(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     let b = &app.board;
     let mut spans = Vec::new();

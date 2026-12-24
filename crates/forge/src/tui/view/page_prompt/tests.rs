@@ -116,11 +116,12 @@ fn it_is_flush_on_the_footers_rule_under_every_screen_and_leaves_the_rest_to_it(
 #[test]
 fn it_takes_two_rows_at_80_by_24_and_the_board_keeps_its_strip() {
     for app in [on_board(), written(on_board(), "split it")] {
-        let app = sized(app, SMALL);
+        let mut app = sized(app, SMALL);
+        app.board.column = 2;
         let whole = crate::tui::view::body(&app);
         assert_eq!(whole.height - page(&app, whole).height, 2);
         let text = screen(&app, 80, 24);
-        let strip = "\n   #64 Rotate JWT signing keys\n";
+        let strip = "\n   then        #63 starts when #61 is done\n";
         assert!(text.contains(strip), "{text}");
     }
     let mut tall = written(on_board(), "split it");

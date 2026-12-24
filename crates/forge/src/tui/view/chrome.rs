@@ -56,10 +56,15 @@ pub(super) fn header(frame: &mut Frame<'_>, app: &App, t: &Theme, line: Rect, ru
         Screen::ALL.map(|s| (s.name(), Target::Screen(s))),
     );
     let left: usize = spans.iter().map(Span::width).sum();
-    // The factory shows only if there's room.
-    let place = place(app);
+    // The factory shows only if there's room, else the project alone, cut
+    // where even that doesn't fit.
     let used = |right: &[Span<'_>]| left + right.iter().map(Span::width).sum::<usize>() + MARGIN;
-    if !place.is_empty() && used(&right) + 3 + wide(&place) + 3 <= width {
+    let room = width.saturating_sub(used(&right) + 6);
+    let places = places(app);
+    let fits = places.iter().find(|place| wide(place) <= room);
+    let cut = || places.last().filter(|_| room >= PLACE);
+    if let Some(place) = fits.or_else(cut) {
+        let place = tail_cut(place, room);
         right.push(Span::styled(format!("   {place}"), t.muted));
     }
     let gap = width.saturating_sub(used(&right)).max(2);
@@ -179,23 +184,27 @@ fn waiting(app: &App, t: &Theme) -> Vec<Span<'static>> {
     }
 }
 
-/// The factory, and the project runs work on if there is one; on the board
-/// the project it shows, which may be another, unless the board has its name
-/// among the others'.
-fn place(app: &App) -> String {
+/// The factory, and the project runs work on if there is one, then that
+/// project alone; on the board the project it shows, which may be another,
+/// unless the board has its name among the others'.
+fn places(app: &App) -> Vec<String> {
+    let Connection::Connected { factory, .. } = &app.connection else {
+        return Vec::new();
+    };
     let shown = app.board.info.as_ref().map(|board| board.project.clone());
     let project = match shown {
         _ if app.screen == Screen::Board && app.board.has_others() => None,
         Some(project) if app.screen == Screen::Board => project,
         _ => app.project.clone(),
     };
-    match (&app.connection, &project) {
-        (Connection::Connected { factory, .. }, Some(project)) => format!("{factory} / {project}"),
-        (Connection::Connected { factory, .. }, None) => factory.clone(),
-        _ => String::new(),
+    match project {
+        Some(project) => vec![format!("{factory} / {project}"), project],
+        None => vec![factory.clone()],
     }
 }
 
+/// The fewest columns that still tell one project's name from another's.
+const PLACE: usize = 8;
 /// Blank columns kept between the footer's keys and its state.
 const BETWEEN: usize = 2;
 
@@ -499,6 +508,16 @@ mod tests {
         assert!(header(&app).ends_with("acme / web"), "{}", header(&app));
         app.screen = Screen::Files;
         assert!(header(&app).ends_with("acme / shop"), "{}", header(&app));
+        // The project alone where both don't fit, and cut where it doesn't.
+        app.screen = Screen::Board;
+        let mut long = board();
+        long.project = Some("reddit-signals".into());
+        app.update(Msg::Board(BoardMsg::Loaded(long)));
+        for (width, place) in [(85, "reddit-signals"), (80, "reddit-sign…")] {
+            let shown = screen(&app, width, 24);
+            let header = shown.lines().next().expect("a header");
+            assert!(header.ends_with(&format!("waiting   {place}")), "{header}");
+        }
     }
 
     /// Spec §17.2: the git tab shows once Git is built; until then `/git`

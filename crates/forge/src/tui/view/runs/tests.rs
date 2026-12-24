@@ -437,3 +437,29 @@ fn what_a_run_names_is_drawn_clean() {
         assert!(!text.contains("[2J"), "{text}");
     }
 }
+
+/// The detail leaves out what the run's lines in the list say, but not what
+/// they cut.
+#[test]
+fn what_the_list_cuts_of_a_run_its_detail_says() {
+    let mut app = app();
+    app.open_part(Part::Runs);
+    let mut short = run(5, "all", RunStatus::Waiting);
+    short.wait_reason = Some(WaitReason::Question);
+    let mut long = run(6, "release-notes-for-customers", RunStatus::Waiting);
+    long.bot = "documentation-writer".into();
+    long.project = Some("storefront".into());
+    long.wait_reason = Some(WaitReason::Question);
+    app.update(Msg::Runs(vec![long, short]));
+    app.update(Msg::Resized {
+        width: 164,
+        height: 40,
+    });
+    let whole = "documentation-writer · from #release-notes-for-customers · storefront · waits: \
+                 question · waiting since ";
+    let text = screen(&app, 164, 40);
+    assert!(flat(&text).contains(whole), "{text}");
+    press(&mut app, KeyCode::Down);
+    let text = screen(&app, 164, 40);
+    assert_eq!(text.matches("waits: question").count(), 1, "{text}");
+}

@@ -95,14 +95,19 @@ impl Listing {
         Row::text(MARGIN, said.join(" · "), t.muted).on(Target::More(page))
     }
 
+    /// Whether what's out of view is counted in a pane with `room` rows for
+    /// the list. The picked line's own rows go first.
+    pub fn counts(&self, room: usize) -> bool {
+        let spare = room.saturating_sub(self.picked.len());
+        !self.starts.is_empty() && self.rows.len() > room && spare >= COUNTED
+    }
+
     /// Draw it in `area`, its picked line in view under what's held.
     pub fn draw(&self, frame: &mut Frame<'_>, app: &App, t: &Theme, kind: List, area: Rect) {
         let height = usize::from(area.height);
         let mut rows = self.held_in(height, t);
         let room = height.saturating_sub(rows.len());
-        // The picked line's own rows go first.
-        let spare = room.saturating_sub(self.picked.len());
-        let counted = !self.starts.is_empty() && self.rows.len() > room && spare >= COUNTED;
+        let counted = self.counts(room);
         let room = room - usize::from(counted);
         let start = app.spots.top(kind, self.keep(room), self.rows.len(), room);
         rows.extend(self.rows_in(start, room).into_iter().take(room));

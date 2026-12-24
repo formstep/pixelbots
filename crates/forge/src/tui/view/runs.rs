@@ -91,15 +91,21 @@ fn listing(app: &App, t: &Theme, width: u16) -> Listing {
     }
 }
 
+/// The columns for the bot in a run's line `width` wide, a blank one after
+/// its name.
+fn bot_room(time: &str, width: usize) -> usize {
+    if width >= NUMBER + BOT + STATUS + wide(time) {
+        BOT
+    } else {
+        10
+    }
+}
+
 /// `run #153  qa  ● running  11:10`, the time at the right edge.
 fn run_line(r: &RunSummary, selected: bool, t: &Theme, width: usize) -> Row {
     let look = forge::glyphs::run(forge::cards::shown(r.status, r.wait_reason));
     let time = clock(r.created_at_ms);
-    let bot = if width >= NUMBER + BOT + STATUS + wide(&time) {
-        BOT
-    } else {
-        10
-    };
+    let bot = bot_room(&time, width);
     let mut spans = vec![
         Span::styled(
             format!("{:<NUMBER$}", format!("run #{}", r.number)),
@@ -120,13 +126,17 @@ fn run_line(r: &RunSummary, selected: bool, t: &Theme, width: usize) -> Row {
     Row::new(MARGIN, spans)
 }
 
-/// A run's second line: where it came from and what holds it up.
-fn about(r: &RunSummary, width: usize) -> String {
+/// Where a run came from and what it waits for.
+fn came(r: &RunSummary) -> String {
     let mut parts = vec![format!("from {}", place(&r.channel))];
     parts.extend(r.project.as_deref().map(clean));
-    if let Some(why) = r.wait_reason {
-        parts.push(format!("waits: {why}"));
-    }
+    parts.extend(r.wait_reason.map(|why| format!("waits: {why}")));
+    parts.join(" · ")
+}
+
+/// A run's second line: where it came from and what holds it up.
+fn about(r: &RunSummary, width: usize) -> String {
+    let mut parts = vec![came(r)];
     if r.tainted {
         parts.push("! tainted".into());
     }
@@ -138,6 +148,15 @@ fn about(r: &RunSummary, width: usize) -> String {
         "{indent}{}",
         tail_cut(&parts.join(" · "), width.saturating_sub(NUMBER))
     )
+}
+
+/// What a run's lines in the list, `width` wide, cut of whose it is, where
+/// it came from and what it waits for.
+fn cut_of(r: &RunSummary, width: usize) -> impl Iterator<Item = String> {
+    let bot = Some(clean(&r.bot));
+    let bot = bot.filter(|bot| wide(bot) >= bot_room(&clock(r.created_at_ms), width));
+    let came = Some(came(r)).filter(|came| wide(came) > width.saturating_sub(NUMBER));
+    bot.into_iter().chain(came)
 }
 
 fn place(channel: &str) -> String {
@@ -199,8 +218,10 @@ impl<'a> Detail<'a> {
                     .map(|l| Row::text(0, l, style)),
             );
         };
-        if let Some(facts) = facts(r, detail) {
-            said(&mut top, &facts, t.muted);
+        let cut = cut_of(r, super::list_line(app, LIST, width));
+        let facts: Vec<String> = cut.chain(facts(r, detail)).collect();
+        if !facts.is_empty() {
+            said(&mut top, &facts.join(" · "), t.muted);
         }
         if let Some(error) = &r.error {
             said(&mut top, &clean(error), t.bad);
@@ -391,9 +412,9 @@ fn became(status: RunStatus) -> &'static str {
 }
 
 /// When the run ended or since when it waits, where it works, and what it
-/// has used once it has used any: `stopped 23:41 · in ~/code/shop`. Whose it
-/// is, when it started and from where, its line in the list says.
-fn facts(r: &RunSummary, detail: Option<&RunDetail>) -> Option<String> {
+/// has used once it has used any: `stopped 23:41`, `in ~/code/shop`. Whose
+/// it is, when it started and from where, its lines in the list say.
+fn facts(r: &RunSummary, detail: Option<&RunDetail>) -> Vec<String> {
     let ended = match r.status {
         RunStatus::Completed => Some("finished"),
         RunStatus::Failed
@@ -416,7 +437,7 @@ fn facts(r: &RunSummary, detail: Option<&RunDetail>) -> Option<String> {
             short_count(r.tokens_out)
         ));
     }
-    (!parts.is_empty()).then(|| parts.join(" · "))
+    parts
 }
 
 /// What went wrong in a step, in the words the detail names it with.

@@ -6,6 +6,7 @@
 
 use super::chrome::{Grip, edge, hrule};
 use super::links::note_links;
+use super::panes::Listing;
 use super::rows::{Row, paint, paint_targets};
 use super::text::{day, day_label, tail_cut, wrap, wrap_whole};
 use super::words::Words;
@@ -39,11 +40,10 @@ pub(super) fn files(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
         let loading = Row::text(0, "Loading the files…", t.muted);
         paint(frame, inside(list), &[loading]);
     } else {
-        paint_targets(frame, &app.spots, list, &shown_rows(app, t, list, level));
+        listing(tab, t, list.width, level).draw(frame, app, t, List::Files, list);
         let read = detail_rows(app, t, detail, level);
         paint_targets(frame, &app.spots, detail, &read);
         note_links(app, t, detail, &read);
-        app.spots.pane(list, Pane::List);
         app.spots.pane(detail, Pane::Text);
     }
     if beside {
@@ -65,7 +65,7 @@ fn panes(app: &App, t: &Theme, area: Rect, level: Level) -> [Rect; 3] {
         [body, Rect::ZERO, Rect::ZERO]
     } else {
         // The list keeps what it needs, up to half; the file goes below.
-        let listed = list_rows(tab, t, body.width, level).0.len();
+        let listed = listing(tab, t, body.width, level).rows.len();
         let wanted = u16::try_from(listed).unwrap_or(u16::MAX);
         Layout::vertical([
             Constraint::Length(wanted.min(body.height / 2)),
@@ -88,39 +88,25 @@ pub(super) fn read_most(app: &App, area: Rect) -> usize {
     let t = Theme::plain();
     let level = app.details.level(Screen::Files);
     let [_, _, detail] = panes(app, &t, area, level);
-    let head = head_rows(a, &t, usize::from(detail.width), level).len();
+    let head = head_rows(app, a, &t, usize::from(detail.width), level).len();
     // One row says what's above.
     let room = usize::from(detail.height).saturating_sub(head + 1);
     let all = text_rows(app, a, text, &t, usize::from(detail.width)).len();
     if all <= room + 1 { 0 } else { all - room }
 }
 
-/// The list's rows that fit `area`, keeping the selected file in sight.
-fn shown_rows(app: &App, t: &Theme, area: Rect, level: Level) -> Vec<Row> {
-    let tab = &app.files;
-    let (rows, at) = list_rows(tab, t, area.width, level);
-    let height = usize::from(area.height);
-    let start = at.map_or(0, |at| {
-        // With the row under it and, for the first in a group, the
-        // group's name.
-        let below = (at + 2).min(rows.len());
-        let keep = at.saturating_sub(usize::from(height > 2))..below;
-        app.spots.top(List::Files, keep, rows.len(), height)
-    });
-    rows.into_iter().skip(start).take(height).collect()
-}
-
-/// The list's rows, and which one is the selected file's.
-fn list_rows(tab: &FilesTab, t: &Theme, width: u16, level: Level) -> (Vec<Row>, Option<usize>) {
+/// The list, in a pane `width` wide.
+fn listing(tab: &FilesTab, t: &Theme, width: u16, level: Level) -> Listing {
     let across = width;
     let width = usize::from(width.saturating_sub(MARGIN * 2));
     let selected = tab.current().map(|a| a.id);
     let mut rows = Vec::new();
-    let mut at = None;
+    let (mut picked, mut starts) = (0..0, Vec::new());
     let mut item = |rows: &mut Vec<Row>, a: &ArtifactInfo, name: &str| {
         let made = made(a, level);
+        starts.push(rows.len());
         if Some(a.id) == selected {
-            at = Some(rows.len());
+            picked = rows.len()..rows.len() + 1;
             let row = line(name, &made, t.strong, t.muted, width);
             let row = row.marked(PICKED, t.accent).on(Listed::File(a.id));
             rows.push(row.fill(0, across, t.picked));
@@ -132,7 +118,7 @@ fn list_rows(tab: &FilesTab, t: &Theme, width: u16, level: Level) -> (Vec<Row>, 
     let ordered = tab.ordered();
     if tab.folders {
         let mut folder = None;
-        for a in ordered {
+        for a in &ordered {
             let (dir, name) = match a.path.as_deref() {
                 Some(path) => path
                     .rsplit_once('/')
@@ -149,34 +135,43 @@ fn list_rows(tab: &FilesTab, t: &Theme, width: u16, level: Level) -> (Vec<Row>, 
             }
             item(&mut rows, a, name);
         }
-        return (rows, at);
+    } else {
+        // No Code group until Git is built: its tab is hidden till then.
+        for collection in Collection::ALL {
+            let mut mine = ordered
+                .iter()
+                .filter(|a| Collection::of(a) == collection)
+                .peekable();
+            // Nothing in it: no heading for it.
+            if mine.peek().is_none() {
+                continue;
+            }
+            if !rows.is_empty() {
+                rows.push(Row::blank());
+            }
+            rows.push(Row::text(MARGIN, collection.name(), t.strong));
+            for a in mine {
+                item(&mut rows, a, &a.title);
+            }
+        }
     }
-    for collection in Collection::ALL {
-        let mine: Vec<&ArtifactInfo> = ordered
-            .iter()
-            .copied()
-            .filter(|a| Collection::of(a) == collection)
-            .collect();
-        // Nothing in it: no heading for it.
-        if mine.is_empty() {
-            continue;
-        }
-        if !rows.is_empty() {
-            rows.push(Row::blank());
-        }
-        rows.push(Row::text(MARGIN, collection.name(), t.strong));
-        for a in mine {
-            item(&mut rows, a, &a.title);
-        }
+    Listing {
+        rows,
+        picked,
+        starts,
+        ..Listing::unpicked(Vec::new())
     }
-    // No Code group until Git is built: its tab is hidden till then.
-    (rows, at)
+}
+
+/// The columns of a line `width` wide that who made a file and when may take.
+fn made_room(width: usize) -> usize {
+    width / 2
 }
 
 /// One file in the list: its `name`, and `made`, who made it and when, at
 /// the right edge.
 fn line(name: &str, made: &str, style: Style, about: Style, width: usize) -> Row {
-    let made = tail_cut(made, width / 2);
+    let made = tail_cut(made, made_room(width));
     let name = tail_cut(&clean(name), width.saturating_sub(wide(&made) + 2));
     let gap = width.saturating_sub(wide(&name) + wide(&made));
     Row::new(
@@ -209,7 +204,8 @@ fn made(a: &ArtifactInfo, level: Level) -> String {
     parts.join(" · ")
 }
 
-/// The selected file: its title, what it is, and its text from where you've read to; with details, where it is too.
+/// The selected file: its title, what it is, and its text from where you've
+/// read to; with details, where it is too.
 fn detail_rows(app: &App, t: &Theme, area: Rect, level: Level) -> Vec<Row> {
     let tab = &app.files;
     let width = usize::from(area.width);
@@ -223,7 +219,7 @@ fn detail_rows(app: &App, t: &Theme, area: Rect, level: Level) -> Vec<Row> {
             .map(|line| Row::text(0, line, t.muted))
             .collect();
     };
-    let mut rows = head_rows(a, t, width, level);
+    let mut rows = head_rows(app, a, t, width, level);
     match tab.text() {
         None => rows.push(Row::text(0, "Loading…", t.muted)),
         Some(Err(why)) => rows.extend(
@@ -279,14 +275,17 @@ fn text_rows(app: &App, a: &ArtifactInfo, text: &str, t: &Theme, width: usize) -
 
 /// What the selected file is, over its text: its title, then its kind where
 /// the title doesn't name it; with details, where it is too. Who made it, its
-/// line in the list says.
-fn head_rows(a: &ArtifactInfo, t: &Theme, width: usize, level: Level) -> Vec<Row> {
+/// line in the list says, but where that's cut.
+fn head_rows(app: &App, a: &ArtifactInfo, t: &Theme, width: usize, level: Level) -> Vec<Row> {
     let mut rows: Vec<Row> = wrap(&clean(&a.title), width)
         .into_iter()
         .map(|l| Row::text(0, l, t.strong))
         .collect();
     let kind = Some(kind_name(a.kind)).filter(|kind| !a.title.eq_ignore_ascii_case(kind));
-    let facts = kind.into_iter().chain(a.pinned.then_some("pinned"));
+    let room = made_room(super::list_line(app, LIST, width));
+    let made = Some(made(a, level)).filter(|made| wide(made) > room);
+    let facts = kind.into_iter().chain(made.as_deref());
+    let facts = facts.chain(a.pinned.then_some("pinned"));
     let facts = facts.collect::<Vec<_>>().join(" · ");
     let place = a.path.as_deref().filter(|_| level == Level::Details);
     let lines = [Some(facts), place.map(clean)];
@@ -430,6 +429,21 @@ mod tests {
             "t by what",
         ] {
             assert!(shot.contains(said), "{said}:\n{shot}");
+        }
+    }
+
+    /// Files out of view are counted under those in it, and only then.
+    #[test]
+    fn a_file_out_of_view_is_counted() {
+        let mut app = on_files();
+        app.update(Msg::Files(FilesMsg::Listed(knowledge())));
+        assert!(!screen(&app, 80, 24).contains(" more"));
+        let one = knowledge().remove(1);
+        let many = (10..50).map(|id| forge_proto::ArtifactInfo { id, ..one.clone() });
+        app.update(Msg::Files(FilesMsg::Listed(many.collect())));
+        for (width, height) in [(80, 24), (164, 40)] {
+            let shot = screen(&app, width, height);
+            assert!(shot.contains("↓ ") && shot.contains(" more"), "{shot}");
         }
     }
 

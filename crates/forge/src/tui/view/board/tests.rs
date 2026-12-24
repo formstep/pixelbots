@@ -331,7 +331,11 @@ fn a_narrow_board_shows_the_current_column_and_its_neighbors() {
         "{heads}"
     );
     let small = screen(&app, 80, 24);
-    assert!(small.contains("#58 Paginate GET /orders"), "{small}");
+    let title = small
+        .lines()
+        .skip_while(|l| !l.contains("#58 Paginate GET"));
+    let under = title.map(str::trim_end).nth(1);
+    assert!(under.is_some_and(|l| l.ends_with("  /orders")), "{small}");
 }
 
 /// A title longer than the page goes on in the next row, whole.
@@ -436,11 +440,16 @@ fn what_its_column_cuts_of_a_card_is_said_under_them() {
         "{small}"
     );
     let title = "#61 Export endpoint GET /orders.csv";
-    assert!(small.contains(&format!("\n   {title}\n")), "{small}");
-    let tall = screen(&app, 80, 40);
+    assert!(!small.contains(title), "its card has two rows: {small}");
+    let mut full = cards();
+    let more = (70..78).map(|n| card(n, forge_proto::CardColumn::InProgress, "One of many"));
+    full.cards.extend(more);
+    app.update(Msg::Board(BoardMsg::Loaded(full)));
+    app.board.column = 2;
+    let small = screen(&app, 80, 24);
     assert!(
-        !tall.contains(title),
-        "its card has two rows for it: {tall}"
+        small.contains(&format!("\n   {title}\n")),
+        "among many it has one: {small}"
     );
     let long = ["word"; 24].join(" ");
     let mut named = cards();

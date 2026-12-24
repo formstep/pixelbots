@@ -277,7 +277,13 @@ fn a_picked_bot_shows_its_work_and_its_newest_runs() {
             &["routines review-on-commit (on)"],
         );
         says(&detail(&bot_named("lead"), size), &["nothing yet"]);
-        says(&detail(&bot_named("qa"), size), &["notes 2 waiting"]);
+        let notes = flat(&detail(&bot_named("qa"), size));
+        let beside = "its line in the list says how many wait";
+        assert_eq!(
+            notes.contains("notes 2 waiting"),
+            size == NARROW,
+            "{beside}"
+        );
     }
 }
 

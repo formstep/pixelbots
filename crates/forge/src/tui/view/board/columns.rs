@@ -37,19 +37,24 @@ const STARTS_SMALL: usize = 2;
 /// its own lit card and a cell before the next column's.
 const ASIDE: u16 = 1;
 
-/// The columns side by side, the current card highlighted: all of them where
-/// there's room, else the current one with its neighbors. `pad` blank rows
-/// go between a column's parts. The cells an even split leaves over go to
-/// the first columns, one each, so none is lost at the right edge.
+/// The columns side by side, the current card highlighted, `pad` blank rows
+/// between a column's parts.
 pub(super) fn columns(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect, pad: u16) {
+    for (at, rect, place) in places(app, area, pad) {
+        app.spots.note(rect, Listed::Column(at));
+        paint_targets(frame, &app.spots, rect, &column(app, t, at, &place));
+        app.spots.pane(rect, Pane::Column(at));
+    }
+}
+
+/// Which columns show in a board `area` large, and where: all of them where
+/// there's room, else the current one with its neighbors. The cells an even
+/// split leaves over go to the first columns, one each, so none is lost at
+/// the right edge.
+fn places(app: &App, area: Rect, pad: u16) -> Vec<(usize, Rect, Place)> {
     let all = app.board.columns();
     let shown = shown_columns(app.board.column, all.len(), area.width);
-    let Ok(count) = u16::try_from(shown.len()) else {
-        return;
-    };
-    if count == 0 {
-        return;
-    }
+    let count = u16::try_from(shown.len()).unwrap_or(u16::MAX).max(1);
     let (even, spare) = (area.width / count, area.width % count);
     // As many under every name, so the cards of all start on one row.
     let narrowest = text(even);
@@ -59,7 +64,7 @@ pub(super) fn columns(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect, p
         .map(|at| does(&all[at], narrowest, most).len());
     let starts = each.max().unwrap_or(1).max(1);
     let mut x = area.x;
-    for (i, at) in (0..count).zip(shown.clone()) {
+    let place = |(i, at): (u16, usize)| {
         let width = even + u16::from(i < spare);
         let rect = Rect { x, width, ..area };
         x += width;
@@ -74,10 +79,9 @@ pub(super) fn columns(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect, p
             pad: usize::from(pad),
             starts,
         };
-        app.spots.note(rect, Listed::Column(at));
-        paint_targets(frame, &app.spots, rect, &column(app, t, at, &place));
-        app.spots.pane(rect, Pane::Column(at));
-    }
+        (at, rect, place)
+    };
+    (0..count).zip(shown.clone()).map(place).collect()
 }
 
 /// Which of `all` columns show in `width` cells: as many as fit, keeping the
@@ -126,24 +130,41 @@ pub(super) struct Whole {
     pub state: bool,
 }
 
-/// What `card` says whole of itself in a board `width` wide, `pad` blank rows
-/// between its parts. Where there are none a title may have one row, so one
-/// that needs two counts as cut.
-pub(super) fn whole(app: &App, card: &CardInfo, width: u16, pad: u16) -> Whole {
-    let all = app.board.columns();
-    let shown = shown_columns(app.board.column, all.len(), width);
-    let count = u16::try_from(shown.len()).unwrap_or(u16::MAX).max(1);
-    let room = text(width / count);
-    let most = if pad > 0 { TITLE } else { 1 };
+/// What `card`, in the column the keys are on, says whole of itself in a
+/// board `area` large, `pad` blank rows between a column's parts.
+pub(super) fn whole(app: &App, card: &CardInfo, area: Rect, pad: u16) -> Whole {
+    let places = places(app, area, pad);
+    let Some((at, _, place)) = places.iter().find(|(_, _, place)| place.here) else {
+        return Whole {
+            title: false,
+            state: false,
+        };
+    };
+    let room = place.text();
     let title = wrap(&clean(&card.title), title_room(card, room));
     let state = state(card);
     let runs = matches!(state, Some(State::Workflow { .. })) && card.run.is_some();
     let words = state.map(|state| said(app, &state));
     let (name, room) = name_and_room(card, room);
     Whole {
-        title: title.len() <= most,
+        title: title.len() <= title_rows(&app.board.cards_in(*at), place),
         // A workflow's state stands where its run's would.
         state: !runs && words.is_none_or(|words| fits(&name, &words, room)),
+    }
+}
+
+/// The most rows of a title in the column at `place`, whose cards are
+/// `cards`: fewer on a short terminal where more of them then show.
+fn title_rows(cards: &[&CardInfo], place: &Place) -> usize {
+    let rows = |card: &&CardInfo| {
+        let title = wrap(&clean(&card.title), title_room(card, place.text()));
+        title.len().min(TITLE) + 1
+    };
+    let room = usize::from(place.height).saturating_sub(1 + place.starts);
+    if place.pad == 0 && cards.iter().map(rows).sum::<usize>() > room {
+        1
+    } else {
+        TITLE
     }
 }
 
@@ -210,21 +231,15 @@ fn column(app: &App, t: &Theme, at: usize, place: &Place) -> Vec<Row> {
         .then(|| app.board.current().map(|c| c.number))
         .flatten();
     let at = cards.iter().position(|c| Some(c.number) == chosen);
-    let draw = |most: usize| -> Vec<Vec<Row>> {
-        let rows = |c: &&CardInfo| card_rows(app, c, t, place, chosen == Some(c.number), most);
-        cards.iter().map(rows).collect()
-    };
-    let heights =
-        |drawn: &[Vec<Row>]| -> Vec<usize> { drawn.iter().map(|c| c.len() + place.pad).collect() };
+    let most = title_rows(&cards, place);
+    let draw = |c: &&CardInfo| card_rows(app, c, t, place, chosen == Some(c.number), most);
+    let drawn: Vec<Vec<Row>> = cards.iter().map(draw).collect();
+    let heights: Vec<usize> = drawn.iter().map(|c| c.len() + place.pad).collect();
     // No blank row is needed under the last one.
     let room = (usize::from(place.height) + place.pad).saturating_sub(rows.len());
-    let mut drawn = draw(TITLE);
-    if place.pad == 0 && heights(&drawn).iter().sum::<usize>() > room {
-        drawn = draw(1);
-    }
     let was = app.spots.last_top(list);
     // A column the keys aren't on stays where it was.
-    let shown = window(&heights(&drawn), at.unwrap_or(was), was, room);
+    let shown = window(&heights, at.unwrap_or(was), was, room);
     app.spots.scrolled(list, shown.start);
     let more = cards.len() - shown.len();
     for (i, card) in drawn

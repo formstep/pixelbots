@@ -6,6 +6,7 @@
 
 use super::chat::panes;
 use super::chrome::{TAB_GAP, note_tabs, tabs};
+use super::panes::Listing;
 use super::rows::{Row, paint, paint_targets};
 use super::sidebar::sidebar;
 use super::text::{clock, tail_cut, wrap};
@@ -17,7 +18,7 @@ use forge::columns::wide;
 use forge::text::clean;
 use forge_proto::MemoryInfo;
 use ratatui::Frame;
-use ratatui::layout::Rect;
+use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::text::Span;
 
 /// The most rows the selected memory's text takes.
@@ -77,44 +78,68 @@ pub(super) fn memory(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
         "newest first"
     };
     let level = app.details.level(Screen::Memory);
-    // Whose they are, the sidebar says where it shows.
+    let all = &list.memories;
+    let at = all.iter().position(|m| m.id == selected.id).unwrap_or(0);
+    let lines = all.iter();
+    let lines = lines.map(|m| line(t, m, m.id == selected.id, page.width, level));
+    let listing = Listing {
+        rows: lines.collect(),
+        picked: at..at + 1,
+        starts: (0..all.len()).collect(),
+        ..Listing::unpicked(Vec::new())
+    };
+    let mut full = detail(t, selected, width, level);
+    if !full.is_empty() {
+        full.insert(0, Row::blank());
+    }
+    // Two rows are still to come over the list.
+    let height = usize::from(page.height).saturating_sub(rows.len() + 2);
+    let shown = height.saturating_sub(full.len()).max(1).min(all.len());
+    // Whose they are, the sidebar says where it shows, and how many there
+    // are, the list, unless too few of its rows show to count the others.
     let whose = (side.width == 0).then(|| bot.clone());
-    let count = (level == Level::Details)
-        .then(|| format!("{} of at most {} memories", list.count, list.max));
+    let count = match level {
+        Level::Details => Some(format!("{} of at most {} memories", list.count, list.max)),
+        Level::Overview if shown < all.len() && !listing.counts(shown) => {
+            Some(format!("{} memories", list.count))
+        }
+        Level::Overview => None,
+    };
     let about = whose.into_iter().chain(count).chain([order.into()]);
     let about = tail_cut(&about.collect::<Vec<_>>().join(" · "), width);
     rows.push(Row::text(MARGIN, about, t.muted));
     rows.push(Row::blank());
-    let full = detail(t, selected, width, level);
-    let height = usize::from(page.height);
-    let under = full.len() + usize::from(!full.is_empty());
-    let left = height.saturating_sub(rows.len() + under).max(1);
-    let all = &list.memories;
-    let at = all.iter().position(|m| m.id == selected.id).unwrap_or(0);
-    let shown = all.len().min(left);
-    let start = app.spots.top(List::Memories, at..at + 1, all.len(), shown);
-    rows.extend(
-        all.iter()
-            .skip(start)
-            .take(shown)
-            .map(|m| line(t, m, m.id == selected.id, page.width, level)),
-    );
-    if !full.is_empty() {
-        rows.push(Row::blank());
-        rows.extend(full);
+    let rows_of = |n: usize| u16::try_from(n).unwrap_or(u16::MAX);
+    let head = rows_of(rows.len()).min(page.height);
+    let [head, lines, under] = Layout::vertical([
+        Constraint::Length(head),
+        Constraint::Length(rows_of(shown).min(page.height - head)),
+        Constraint::Min(0),
+    ])
+    .areas(page);
+    paint_targets(frame, &app.spots, head, &rows);
+    listing.draw(frame, app, t, List::Memories, lines);
+    paint(frame, under, &full);
+}
+
+/// Where a memory came from, for the right edge of its line: whether it's
+/// yours, and with details its run and how often it was used.
+fn source(m: &MemoryInfo, level: Level) -> String {
+    match level {
+        Level::Details => format!("{} · used {}×", from(m), m.use_count),
+        Level::Overview => yours(m).unwrap_or_default().to_string(),
     }
-    rows.truncate(height);
-    paint_targets(frame, &app.spots, page, &rows);
+}
+
+/// The columns of a line `width` wide that a memory's source may take.
+fn source_room(width: usize) -> usize {
+    width / 3
 }
 
 /// A memory's mark, its first line and where it came from, for a line
 /// `width` wide, and the columns its words have there.
 fn said(m: &MemoryInfo, width: usize, level: Level) -> (&'static str, String, String, usize) {
-    let source = match level {
-        Level::Details => format!("{} · used {}×", from(m), m.use_count),
-        Level::Overview => yours(m).unwrap_or_default().to_string(),
-    };
-    let source = tail_cut(&source, width / 3);
+    let source = tail_cut(&source(m, level), source_room(width));
     let flag = if m.tainted { "! " } else { "" };
     let room = width.saturating_sub(wide(flag) + wide(&source) + 2);
     let first = clean(m.text.lines().next().unwrap_or_default());
@@ -122,8 +147,7 @@ fn said(m: &MemoryInfo, width: usize, level: Level) -> (&'static str, String, St
 }
 
 /// One memory in the list, in a page `across` columns wide: `!` if it's
-/// marked, its first line, and where it came from at the right edge: whether
-/// it's yours, and with details its run and how often it was used.
+/// marked, its first line, and where it came from at the right edge.
 fn line(t: &Theme, m: &MemoryInfo, picked: bool, across: u16, level: Level) -> Row {
     let width = usize::from(across.saturating_sub(MARGIN * 2));
     let (flag, first, source, room) = said(m, width, level);
@@ -165,8 +189,8 @@ fn yours(m: &MemoryInfo) -> Option<&'static str> {
 }
 
 /// What the selected memory's line doesn't say: its text in full if that's
-/// longer, and what its `!` means; with details, its id, its tags and when
-/// it was last used too.
+/// longer, where it came from if that's cut there, and what its `!` means;
+/// with details, its id, its tags and when it was last used too.
 fn detail(t: &Theme, m: &MemoryInfo, width: usize, level: Level) -> Vec<Row> {
     let mut rows: Vec<Row> = Vec::new();
     let mut text = Vec::new();
@@ -183,15 +207,17 @@ fn detail(t: &Theme, m: &MemoryInfo, width: usize, level: Level) -> Vec<Row> {
         }
     }
     rows.extend(text.into_iter().map(|l| Row::text(MARGIN, l, t.text)));
-    if level == Level::Details {
-        let mut about = vec![format!("memory {}", m.id)];
-        if !m.tags.is_empty() {
-            about.push(clean(&m.tags.join(", ")));
-        }
+    let details = level == Level::Details;
+    let mut about = Vec::from_iter(details.then(|| format!("memory {}", m.id)));
+    about.extend(Some(source(m, level)).filter(|source| wide(source) > source_room(width)));
+    if details {
+        about.extend((!m.tags.is_empty()).then(|| clean(&m.tags.join(", "))));
         about.push(match m.last_used_at_ms {
             Some(at) => format!("last used at {}", clock(at)),
             None => "never used yet".into(),
         });
+    }
+    if !about.is_empty() {
         let about = tail_cut(&about.join(" · "), width);
         rows.push(Row::text(MARGIN, about, t.muted));
     }
@@ -328,6 +354,48 @@ mod tests {
             "run #12, edited by",
         ] {
             assert!(shot.contains(said), "{said}:\n{shot}");
+        }
+    }
+
+    /// Memories out of view are counted, by the list where it has the rows
+    /// and over it where it hasn't; a list that shows them all isn't.
+    #[test]
+    fn a_memory_out_of_view_is_never_unsaid() {
+        let mut app = with_bots();
+        app.open_memory("developer");
+        let mut many: Vec<MemoryInfo> = (1..=40)
+            .map(|id| memory(id, &format!("Note number {id}.")))
+            .collect();
+        app.update(listed(many[..2].to_vec()));
+        let few = screen(&app, 80, 24);
+        assert!(
+            !few.contains("2 memories") && !few.contains(" more"),
+            "{few}"
+        );
+        app.update(listed(many.clone()));
+        let long = screen(&app, 80, 24);
+        assert!(long.contains("↓ ") && long.contains(" more"), "{long}");
+        assert!(!long.contains("40 memories"), "{long}");
+        many[0].text = ["A line of it."; 12].join("\n");
+        app.update(listed(many));
+        let cut = screen(&app, 80, 24);
+        assert!(cut.contains("40 memories · newest first"), "{cut}");
+        assert!(!cut.contains(" more"), "{cut}");
+    }
+
+    /// Where a memory's line cuts where it came from, its detail says it.
+    #[test]
+    fn where_a_memory_came_from_is_said_whole_somewhere() {
+        let mut app = with_bots();
+        app.open_memory("developer");
+        let mut edited = memory(3, "Port 8080 is the staging proxy.");
+        edited.by_you = true;
+        app.update(listed(vec![edited]));
+        app.switch_details();
+        let whole = "run #12, edited by you · used 3×";
+        for width in [80, 100, 164] {
+            let shot = screen(&app, width, 24);
+            assert_eq!(shot.matches(whole).count(), 1, "{width}: {shot}");
         }
     }
 }

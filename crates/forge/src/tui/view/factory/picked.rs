@@ -98,8 +98,9 @@ fn about_bot(app: &App, bot: &BotInfo, t: &Theme, width: usize) -> Vec<Row> {
     let mut rows = vec![Row::new(0, title)];
     rows.extend(said(&clean(&bot.description), width, t.muted));
     rows.push(Row::blank());
-    // What it's doing, the newest of its runs says.
-    if bot.notes > 0 {
+    // What it's doing, the newest of its runs says, and how many notes wait
+    // for it, its line in the list.
+    if bot.notes > 0 && !super::super::beside(app) {
         rows.extend(labelled(
             t,
             width,
