@@ -1,7 +1,7 @@
 [bot]
 id = "designer"
 name = "Designer"
-description = "Decides how Forge's screens look and work: sketches them, and checks what developer builds"
+description = "Decides how Forge's terminal screens look and work: sketches them, and checks what developer builds"
 
 [context]
 skills = ["impeccable"]

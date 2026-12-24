@@ -1,0 +1,26 @@
+[bot]
+id = "ios-developer"
+name = "iOS developer"
+description = "Builds Forge's iPhone app in apps/ios"
+
+[context]
+skills = ["forge-rust-style"]
+knowledge = ["glossary", "adr"]
+
+# Xcode, the Simulator and anything that reaches a phone, signs or uploads
+# have no rule, so Forge asks before one runs.
+[permissions]
+env = ["PATH", "HOME", "CARGO_HOME", "RUSTUP_HOME", "RUSTUP_TOOLCHAIN"]
+sandbox = "automated"
+commands = [
+  { rule = "cargo fmt …", mode = "always" },
+  { rule = "cargo check …", mode = "always" },
+  { rule = "cargo clippy …", mode = "always" },
+  { rule = "cargo test …", mode = "always" },
+  { rule = "cargo build …", mode = "always" },
+  { rule = "git status", mode = "always" },
+  { rule = "git diff …", mode = "always" },
+  { rule = "git log …", mode = "always" },
+]
+files = { read = "always", write = "always", delete = "ask" }
+git = { read = "always", write = "always", push = "ask", hooks = "never" }

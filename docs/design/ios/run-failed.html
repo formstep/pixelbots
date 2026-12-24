@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Forge for iPhone: a run that failed, after reading content from outside</title>
+<link rel="stylesheet" href="ios.css">
+<script src="ios.js"></script>
+</head>
+<body>
+<div class="screen">
+  <div class="statusbar"><span class="time">10:44</span><span class="island"></span><span class="right"><span class="cell"><i></i><i></i><i></i><i></i></span><span class="battery"></span></span></div>
+  <div class="bar"><span class="bar-button round" aria-label="Back"><i class="sym sym-chevron-left"></i></span><span class="bar-button waiting-mark" aria-label="4 wait for you"><i class="sym sym-diamond-fill"></i>4</span></div>
+  <div class="content">
+    <div class="page-head">
+      <h1 class="title2"><span class="spark bot-teal" aria-hidden="true">✺</span> qa <span class="light">run #149</span></h1>
+      <p class="meta"><span><span class="status failed"><i class="sym sym-xmark"></i>failed</span> · yesterday 16:02</span></p>
+    </div>
+    <div class="block"><dl class="facts"><dt>asked</dt><dd>Check the export in Safari</dd><dt>in</dt><dd>#csv-export</dd><dt>card</dt><dd>#62 Export button</dd><dt>tokens</dt><dd>41k in, 3k out</dd><dt>error</dt><dd>playwright exited 1</dd></dl></div>
+    <div class="warning block"><i class="sym sym-exclamationmark"></i><span>It has read content from outside: a web page.</span></div>
+    <p class="section-label">Steps</p>
+    <div class="step"><span class="n">4</span><span class="k"><span class="bad"><i class="sym sym-xmark"></i></span> run</span><span class="what mono">npx playwright test export</span></div>
+    <div class="step"><span class="n">3</span><span class="k">fetch</span><span class="what mono">https://example.com/export-help</span></div>
+    <div class="step"><span class="n">2</span><span class="k">read</span><span class="what mono">tests/export.spec.ts</span></div>
+    <div class="step"><span class="n">1</span><span class="k">model</span><span class="what">Claude Code</span></div>
+  </div>
+  <div class="home"></div>
+</div>
+</body>
+</html>

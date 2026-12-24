@@ -64,6 +64,10 @@ each time.
   yet: `docs/design/board-columns/AskColumns.html` draws how it would.
 - `feat/forge-folder`: this factory's folder is `forge/`, no longer `forge-dev/` (ADR 36; its id
   stays). In `main` since 2026-12-23, and the dogfood follows it.
+- `docs/relay-and-ios-spec`: **the iPhone app and Forge Relay** (ADR 42, accepted 2026-12-24): both
+  specs, the design and its 73 mockups, and two bots, `ios-designer` and `ios-developer`. In `main`
+  by Onur's yes of that day. What's built and what comes next is in PROGRESS.md, "Forge on the
+  iPhone". The factory that serves this folder asks to trust the changed bots.
 - `cleanup/*`: the branches that work was done on, all in `main`; their worktrees are gone.
 - `draft/m7`: M7 so far (a Sentry error opens an incident), in `.claude/worktrees/m7`. It merges
   `draft/m6` now and then (last at 3ff1316) and keeps M7's entries in its own copies of this file

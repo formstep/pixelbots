@@ -74,6 +74,18 @@ pub async fn seen_in(d: &Daemon, project: &'static str) {
     .await;
 }
 
+/// Wait until a look has written down commit `sha` on a branch of the
+/// linked project, and with it which routines it started.
+pub async fn seen_commit(d: &Daemon, sha: &str) {
+    let store = d.store();
+    let refs = |c: &forge_store::Connection| forge_store::routines::watched_refs(c, "app");
+    eventually("it sees the commit", async || {
+        let refs = store.read(refs).await.expect("read")?;
+        refs.values().any(|at| at == sha).then_some(())
+    })
+    .await;
+}
+
 /// Wait until forged's routines have looked at the event log once: the
 /// first look takes none of what is already there (a card made before it
 /// starts nothing), and each look after it takes what is new.

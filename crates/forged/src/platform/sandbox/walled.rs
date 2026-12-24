@@ -118,13 +118,10 @@ pub fn written(marked: &str) -> Vec<PathBuf> {
     written.map(|(_, path)| PathBuf::from(path)).collect()
 }
 
-/// `sandbox-exec`'s arguments to start `git` (found on `PATH`) walled as
-/// `marked` says; the git command's own arguments go after them. A mark
-/// that can't be read lets git write nothing.
-///
-/// Behind a shim like `/usr/bin/git`, git itself is started: the shim asks
-/// `xcodebuild` where that is whenever its cache, which every program on
-/// the Mac shares, doesn't say, and the wall lets it start nothing else.
+/// `sandbox-exec`'s arguments to start `git` (found on `PATH`), or the one
+/// it stands for ([`Programs::git`]), walled as `marked` says; the git
+/// command's own arguments go after them. A mark that can't be read lets
+/// git write nothing.
 pub fn args(marked: &str, git: &Path) -> Vec<OsString> {
     let mut made = Made::default();
     let mut places: Vec<(PathBuf, char)> = marked
@@ -138,8 +135,9 @@ pub fn args(marked: &str, git: &Path) -> Vec<OsString> {
     // The last rule that names a file holds: a folder inside another after it.
     places.sort_by_key(|(at, _)| at.components().count());
     let mut policy = POLICY.to_string();
-    let Programs { git, may_start } = programs(git);
-    let exec: Vec<String> = may_start
+    let programs = programs(git);
+    let exec: Vec<String> = programs
+        .may_start
         .iter()
         .map(|(at, folder)| {
             let param = made.param(at);
@@ -158,7 +156,7 @@ pub fn args(marked: &str, git: &Path) -> Vec<OsString> {
     }
     keep_git(&mut policy, &mut made, &places);
     let mut args = made.params;
-    args.extend(["-p".into(), policy.into(), git.into()]);
+    args.extend(["-p".into(), policy.into(), programs.git.into()]);
     args
 }
 
@@ -241,18 +239,21 @@ impl Made {
     }
 }
 
-/// The git to start, and what it may start.
-#[derive(Debug, Clone)]
+/// The programs of one git on `PATH`.
+#[derive(Clone)]
 struct Programs {
-    /// Git itself, not a shim that looks for it.
+    /// The one to start: the `git` beside its exec path, which a shim like
+    /// `/usr/bin/git` stands for. The shim itself looks for it with
+    /// `xcodebuild` now and then where Xcode is the one chosen, which the
+    /// wall refuses.
     git: PathBuf,
-    /// Each is a path, and whether it's a folder.
+    /// What git may start: each a path, and whether it's a folder.
     may_start: Vec<(PathBuf, bool)>,
 }
 
-/// What `git` leads to: itself as `PATH` names it and as it really is, the
-/// programs in its exec path (`git --exec-path`), and the `git` beside them,
-/// which a shim like `/usr/bin/git` starts.
+/// The programs of `git`. It may start itself, as `PATH` names it and as
+/// it really is, and the programs in its exec path (`git --exec-path`),
+/// with the `git` beside them.
 fn programs(git: &Path) -> Programs {
     static FOUND: OnceLock<Mutex<HashMap<PathBuf, Programs>>> = OnceLock::new();
     let found = FOUND.get_or_init(Mutex::default);
