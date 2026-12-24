@@ -56,8 +56,9 @@ pnpm, Rust, `gh` and Chrome are there.
 
 - [ ] **The app's id**, such as `com.example.forge`, from a domain you own. It can't change once the
       app is on the App Store.
-- [ ] **What a phone may answer** ([ADR 42](../forge/knowledge/adr/0042-a-phone-reaches-forge-through-a-relay-that-cant-read-it.md),
-      "To settle").
+- [x] **What a phone may answer:** commands too, with Face ID
+      ([ADR 42](../forge/knowledge/adr/0042-a-phone-reaches-forge-through-a-relay-that-cant-read-it.md),
+      "Settled").
 
 ## Not needed now
 

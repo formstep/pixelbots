@@ -130,10 +130,12 @@ app's spec: the app, its design, what it keeps, how it's built, tested and worke
   forbid "a virtual private network or other similar proxy services", 2.2.1(j)), a signed Forge to
   download, and a check of the name Forge.
 
+## Settled
+
+A phone may answer a permission, a budget, a run's start and a gate, with `once` or `deny` and Face
+ID, and a switch on the Mac turns it off (Onur, 2026-12-24). Else a bot that waits for a yes would
+wait until they're home.
+
 ## To settle
 
-1. May a phone answer a permission, a budget, a run's start and a gate at all? Proposed: yes, `once`
-   or `deny` with Face ID, and a switch on the Mac to turn it off. Onur asked for questions and
-   notifications; this goes one step further, as a bot that waits for a yes would else wait until
-   they're home.
-2. A picture may show a secret (above). Proposed: accept it, as it goes only to a phone you paired.
+A picture may show a secret (above). Proposed: accept it, as it goes only to a phone you paired.
