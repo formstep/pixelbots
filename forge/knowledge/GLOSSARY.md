@@ -122,7 +122,7 @@ The spec (docs/spec.md §3) is where these terms were first defined.
 Accepted with ADR 46 and [docs/design/projects.md](../../docs/design/projects.md), built step by step. Until a
 word's step is built, the table above says what the code does. The step that builds one moves it there.
 
-| Term | Will mean | Step |
+| Word | Will mean | Step |
 |---|---|---|
 | Place | Where something is written: `#all`, a project, a card (`#80`) or a bot's page (`@qa`). An answer comes where the question was asked. | 2 |
 | Note (on a card) | Your message on a card whose work hasn't begun, or that's done. It starts nobody; the card's bot reads it when the card starts. Not a run's notes. | 2 |
