@@ -479,7 +479,7 @@ pub fn your_request(
 
 /// What about `run` decides whether its bot starts work on a card, as it
 /// is now.
-fn requester(conn: &Connection, run: &Run) -> Result<Requester, StoreError> {
+pub fn requester(conn: &Connection, run: &Run) -> Result<Requester, StoreError> {
     let trigger = match run.trigger_message.as_deref() {
         Some(id) => messages::get(conn, id)?,
         None => None,

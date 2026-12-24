@@ -1,6 +1,8 @@
 //! A run's place among those running at once (spec §14.1): one of forged's,
 //! across every factory, and one of its factory's
 //! (`budgets.max_concurrent_runs`). A run that waits for you holds neither.
+//! The lead's answer to you takes neither: it has one place of its own in
+//! each factory ([`Line::Lead`]), so other bots' runs never keep it waiting.
 //!
 //! The factory's number follows its config: a reload that changes it holds
 //! for the runs that take a place from then on, and those running keep
@@ -9,6 +11,12 @@
 use super::RunControl;
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
+use crate::tools::board;
+use forge_core::authz::Authorization;
+use forge_core::board::request::{Cause, Requester};
+use forge_core::run::RunMode;
+use forge_store::runs::{self, Run};
+use forge_store::{Connection, StoreError};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
@@ -17,6 +25,8 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 pub struct FactorySlots {
     free: Arc<Semaphore>,
     limit: Mutex<Limit>,
+    /// The lead's one place, which the limit has no say in.
+    lead: Arc<Semaphore>,
 }
 
 #[derive(Debug)]
@@ -33,6 +43,7 @@ impl FactorySlots {
         Self {
             free: Arc::new(Semaphore::new(runs)),
             limit: Mutex::new(Limit { runs, owed: 0 }),
+            lead: Arc::new(Semaphore::new(1)),
         }
     }
 
@@ -67,7 +78,7 @@ impl FactorySlots {
 
 /// A factory's place, held by a run.
 #[derive(Debug)]
-struct FactorySlot {
+pub struct FactorySlot {
     permit: Option<OwnedSemaphorePermit>,
     of: Arc<FactorySlots>,
 }
@@ -90,33 +101,110 @@ impl Drop for FactorySlot {
     }
 }
 
-/// A run's places: forged's and its factory's.
-#[derive(Debug)]
-pub struct Slots {
-    _forged: OwnedSemaphorePermit,
-    _factory: FactorySlot,
+/// Where a run waits for its place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Line {
+    /// For one of forged's and one of the factory's.
+    Ordinary,
+    /// For the place the lead's answers to you have, one at a time.
+    Lead,
 }
 
-/// Wait for a place in forged and one in the factory, unless the run is
-/// stopped first.
-pub async fn acquire(daemon: &Daemon, host: &FactoryHost, control: &RunControl) -> Option<Slots> {
-    let both = async {
-        let forged = Arc::clone(&daemon.run_slots).acquire_owned().await.ok()?;
-        let factory = host.slots.take().await?;
-        Some(Slots {
-            _forged: forged,
-            _factory: factory,
+impl Line {
+    /// Where `run` waits: the lead's answer to a message you typed has the
+    /// lead's place, and so has a question's run that such an answer waits
+    /// for, however many questions are between. A card's run of the lead, a
+    /// roll call and what no message of yours started wait with the rest.
+    pub async fn of(host: &FactoryHost, run: &Run) -> Result<Self, StoreError> {
+        // A factory that can't be loaded has no lead to know, and its runs
+        // fail as they start.
+        let Ok(loaded) = host.loaded() else {
+            return Ok(Self::Ordinary);
+        };
+        let Some(lead) = loaded.factory.team().lead.cloned() else {
+            return Ok(Self::Ordinary);
+        };
+        let run = run.clone();
+        host.store
+            .read(move |c| {
+                let first = first_asker(c, run)?;
+                let answers_you = first.bot == lead.as_str()
+                    && matches!(
+                        board::requester(c, &first)?,
+                        Requester {
+                            authorization: Authorization::YouConfirmed,
+                            mode: RunMode::Interactive,
+                            cause: Cause::YourMessage,
+                            ..
+                        }
+                    );
+                Ok(if answers_you {
+                    Self::Lead
+                } else {
+                    Self::Ordinary
+                })
+            })
+            .await
+    }
+}
+
+/// The run that waits for what `run` answers, through every question
+/// between them; `run` itself, if it answers none.
+fn first_asker(conn: &Connection, run: Run) -> Result<Run, StoreError> {
+    let mut first = run;
+    while first.mode == RunMode::Question
+        && let Some(asker) = first.parent_id.as_deref()
+    {
+        first = runs::get(conn, asker)?
+            .ok_or_else(|| StoreError::NotFound(format!("there's no run {asker}")))?;
+    }
+    Ok(first)
+}
+
+/// What a run holds while it runs.
+#[derive(Debug)]
+pub enum Slots {
+    Ordinary {
+        _forged: OwnedSemaphorePermit,
+        _factory: FactorySlot,
+    },
+    Lead {
+        _place: OwnedSemaphorePermit,
+    },
+}
+
+/// Wait in `line` for a place, unless the run is stopped first.
+pub async fn acquire(
+    daemon: &Daemon,
+    host: &FactoryHost,
+    line: Line,
+    control: &RunControl,
+) -> Option<Slots> {
+    let place = async {
+        Some(match line {
+            Line::Ordinary => Slots::Ordinary {
+                _forged: Arc::clone(&daemon.run_slots).acquire_owned().await.ok()?,
+                _factory: host.slots.take().await?,
+            },
+            Line::Lead => Slots::Lead {
+                _place: Arc::clone(&host.slots.lead).acquire_owned().await.ok()?,
+            },
         })
     };
     tokio::select! {
         () = control.cancelled() => None,
-        slots = both => slots,
+        slots = place => slots,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::{FACTORY, forged, forged_with_factory, new_run};
+    use forge_store::messages::{self, NewMessage};
+    use forge_store::runs::NewRun;
+    use forge_store::{Tx, channels, snapshots};
+    use std::path::Path;
     use std::pin::pin;
     use std::task::{Context, Poll, Waker};
 
@@ -188,5 +276,157 @@ mod tests {
         slots.set_limit(2);
         slots.set_limit(5);
         assert_eq!(free(&slots), 5);
+    }
+
+    /// Runs, each by its id, and what the chat needs for them: `typed` is a
+    /// message of yours, `shell` what a command of yours printed.
+    fn made(tx: &mut Tx<'_>) -> Result<Vec<Run>, StoreError> {
+        snapshots::put(tx, "snap", "{}")?;
+        channels::ensure(tx, "all", "factory")?;
+        for (id, kind, trust) in [("typed", "you", "you"), ("shell", "shell", "external")] {
+            let message = NewMessage {
+                id,
+                channel: "all",
+                author: "you",
+                author_kind: kind,
+                trust,
+                text: "how's it going?",
+                run_id: None,
+                reply: None,
+                visibility: forge_core::chat::Visibility::All,
+                approval: None,
+            };
+            messages::insert(tx, message)?;
+        }
+        let answer = |id, bot| NewRun {
+            authorization: Authorization::YouConfirmed,
+            trigger_message: Some("typed"),
+            ..new_run(id, bot, "all")
+        };
+        let lead = |id| answer(id, "lead");
+        let mut all = Vec::new();
+        for new in [
+            lead("answer"),
+            answer("another bot", "developer"),
+            NewRun {
+                trigger_message: Some("shell"),
+                ..lead("shell output")
+            },
+            NewRun {
+                trigger_message: None,
+                ..lead("no message")
+            },
+            NewRun {
+                authorization: Authorization::YouApproved,
+                ..lead("approved")
+            },
+            NewRun {
+                mode: RunMode::RollCall,
+                ..lead("roll call")
+            },
+            NewRun {
+                card: Some(3),
+                ..lead("card")
+            },
+            NewRun {
+                routine: Some("nightly"),
+                ..lead("routine")
+            },
+        ] {
+            all.push(runs::insert(tx, new)?);
+        }
+        // Each asked a question, and the bot it asked asked another.
+        for asker in all.clone() {
+            let mut asker = asker;
+            for deep in ["asked", "deeper"] {
+                let id = format!("{} {deep}", asker.id);
+                let question = NewRun {
+                    authorization: Authorization::Question,
+                    mode: RunMode::Question,
+                    parent: Some(&asker),
+                    ..new_run(&id, "lead", "all")
+                };
+                asker = runs::insert(tx, question)?;
+                all.push(asker.clone());
+            }
+        }
+        // A card its answer to you started: it led to it, and waits for
+        // nothing from it.
+        let started = NewRun {
+            parent: Some(&all[0]),
+            ..lead("started by the answer")
+        };
+        all.push(runs::insert(tx, started)?);
+        Ok(all)
+    }
+
+    /// The ids of the runs [`made`] in the testkit's factory, changed by
+    /// `setup` first, that wait for the lead's place.
+    async fn in_the_leads(setup: impl FnOnce(&Path)) -> Vec<String> {
+        let (home, daemon) = forged().await;
+        let factory = home.path().join(FACTORY);
+        forge_testkit::write_factory(&factory);
+        setup(&factory);
+        let host = daemon.register(FACTORY, &factory).await.expect("a factory");
+        host.loaded().expect("it loads");
+        let runs = host.write(1, made).await.expect("the runs are made");
+        let mut ids = Vec::new();
+        for run in runs {
+            if Line::of(&host, &run).await.expect("read") == Line::Lead {
+                ids.push(run.id);
+            }
+        }
+        ids.sort();
+        ids
+    }
+
+    /// The factory's lead is whom `forge.toml` names, not who has its id.
+    #[tokio::test]
+    async fn only_the_leads_answer_to_you_and_its_questions_have_the_leads_place() {
+        let leads_are = |of: &str| ["", " asked", " asked deeper"].map(|q| format!("{of}{q}"));
+        assert_eq!(in_the_leads(|_| {}).await, leads_are("answer"));
+        let developer_leads = |factory: &Path| {
+            let toml = forge_testkit::FORGE_TOML.replace("\"lead\"", "\"developer\"");
+            forge_testkit::write(factory, "forge.toml", &toml);
+        };
+        assert_eq!(
+            in_the_leads(developer_leads).await,
+            leads_are("another bot")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_factory_without_a_lead_has_no_place_for_one() {
+        let no_lead = |factory: &Path| {
+            std::fs::remove_dir_all(factory.join("bots/lead")).expect("no lead");
+            for (file, text) in [
+                ("forge.toml", forge_testkit::FORGE_TOML),
+                ("channels.toml", forge_testkit::CHANNELS_TOML),
+            ] {
+                let without = text.replace("default_bot = \"lead\"\n", "");
+                forge_testkit::write(factory, file, &without);
+            }
+        };
+        assert_eq!(in_the_leads(no_lead).await, [] as [&str; 0]);
+    }
+
+    /// `max_concurrent_runs` has no say in it.
+    #[tokio::test]
+    async fn the_leads_place_is_one_whatever_the_limit() {
+        let (_home, daemon, host) = forged_with_factory().await;
+        let control = RunControl::default();
+        for limit in [1, 9, 2] {
+            host.slots.set_limit(limit);
+            let mut places = Vec::new();
+            for _ in 0..2 {
+                places.push(tokio::select! {
+                    biased;
+                    slots = acquire(&daemon, &host, Line::Lead, &control) => slots,
+                    () = std::future::ready(()) => None,
+                });
+            }
+            let taken = places.iter().flatten().count();
+            assert_eq!(taken, 1, "with a limit of {limit}");
+        }
     }
 }

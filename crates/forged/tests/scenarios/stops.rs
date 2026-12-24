@@ -187,7 +187,8 @@ async fn a_queued_run_never_starts_after_a_stop() {
     let client = d.client().await;
     let first = post(&client, "all", "@developer look").await;
     held(&d, &first).await;
-    let second = number(&post(&client, "all", "@lead look").await);
+    // Not the lead's, which has a place of its own (`leads_place.rs`).
+    let second = number(&post(&client, "all", "@developer look here too").await);
     assert_eq!(status(&client, second).await, RunStatus::Queued);
 
     post(&client, "all", "stop").await;

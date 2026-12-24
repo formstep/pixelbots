@@ -204,11 +204,10 @@ Everything else you get by asking him. A weekly summary is a routine, if you wan
   card. That starts nobody. A bot already at work there reads it when its run ends, and works on.
 - **He is never kept waiting by the others.**
 
-**A place of his own.** A factory runs a few bots at once: 4 unless you change it, 3 in the dogfood, and 6
-on the whole Mac. The spec says that runs you ask for go first (§14.1). The code doesn't do that: all
-wait in one line, so Travis could answer an hour late. His answers to you get one place outside both
-limits, and a bot he asks something answers in that place too. Several messages to him wait for each
-other there. Nothing else changes, and the spec's sentence goes.
+**A place of his own.** Built (card #108, spec §14.1). A factory runs a few bots at once: 4 unless you
+change it, 3 in the dogfood, and 6 on the whole Mac. All waited in one line, so Travis could answer an
+hour late. His answers to you have one place outside both limits, and a bot he asks something answers in
+that place too. Several messages to him wait for each other there. Nothing else changes.
 
 What only Travis may do hangs on rules in his `bot.toml`, as every bot's powers do, and not on his name.
 

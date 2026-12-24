@@ -37,7 +37,7 @@ use forge_core::run::{RunMode, RunStatus, StepKind, StepStatus, WorkspaceKind};
 use forge_llm::ChatMessage;
 use forge_store::runs::{NewRun, Run};
 use forge_store::{StoreError, Tx, approvals, cards, file_changes, messages, runs, steps};
-use slots::Slots;
+use slots::{Line, Slots};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -462,7 +462,8 @@ async fn drive(
     run: Run,
     control: Arc<RunControl>,
 ) -> Result<(), StoreError> {
-    let Some(slots) = slots::acquire(&daemon, &host, &control).await else {
+    let line = Line::of(&host, &run).await?;
+    let Some(slots) = slots::acquire(&daemon, &host, line, &control).await else {
         return stop_before_start(&daemon, &host, &run, control.stop_kind()).await;
     };
     // Read again: a run handed over by your answer may have been cancelled
@@ -474,7 +475,7 @@ async fn drive(
     if run.status.is_terminal() {
         return Ok(());
     }
-    let agent = match prepare(&daemon, &host, &run, &control, slots).await? {
+    let agent = match prepare(&daemon, &host, &run, &control, (line, slots)).await? {
         Ok(agent) => agent,
         Err(why) => return fail(&daemon, &host, &run, None, &why).await,
     };
@@ -519,7 +520,7 @@ async fn prepare(
     host: &Arc<FactoryHost>,
     run: &Run,
     control: &Arc<RunControl>,
-    slots: Slots,
+    (line, slots): (Line, Slots),
 ) -> Result<Result<Agent, String>, StoreError> {
     let loaded = match host.loaded() {
         Ok(l) => l,
@@ -582,6 +583,7 @@ async fn prepare(
         tokens_used: u64::try_from(run.tokens_in + run.tokens_out).unwrap_or_default(),
         asked_tokens: u64::try_from(asked_tokens).unwrap_or_default(),
         asking: false,
+        line,
         slots: Some(slots),
         held: std::time::Duration::ZERO,
         running_before_ms: run.running_ms,

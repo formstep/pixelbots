@@ -66,6 +66,8 @@ mod installing;
 mod knowledge_proposals;
 #[path = "scenarios/lead.rs"]
 mod lead;
+#[path = "scenarios/leads_place.rs"]
+mod leads_place;
 #[path = "scenarios/log.rs"]
 mod log;
 #[path = "scenarios/mcp.rs"]
