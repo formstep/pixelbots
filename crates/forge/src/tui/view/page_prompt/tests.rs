@@ -31,7 +31,7 @@ fn prompt(app: &App, t: &Theme, size: (u16, u16)) -> [String; 2] {
     let area = composer_area(app, size.0, size.1).expect("a prompt");
     let drawn = buffer(app, t, size.0, size.1);
     let mut rows = area.rows().map(|at| row(&drawn, at.y));
-    let text = rows.find(|row| row != "   ▌").expect("its text");
+    let text = rows.find(|row| !row.is_empty()).expect("its text");
     [row(&drawn, area.y - 1), text]
 }
 
@@ -51,8 +51,8 @@ fn number(about: &str) -> Option<String> {
     Some(about[at - if run { 4 } else { 0 }..].to_string())
 }
 
-/// What a row of the prompt starts with: your bar, and a blank after it.
-const BAR: &str = "   ▌ ";
+/// What a row of the prompt starts with: the margin, and no mark.
+const EDGE: &str = "   ";
 
 #[test]
 fn it_says_whom_you_would_ask_and_about_what() {
@@ -69,13 +69,13 @@ fn it_says_whom_you_would_ask_and_about_what() {
             // Without color the edge between two panes joins the rule.
             let rule = rows[0].replace('┴', "─");
             assert_eq!(rule, "─".repeat(80), "{name}");
-            assert_eq!(rows[1], format!("{BAR}{says}"), "{name}");
+            assert_eq!(rows[1], format!("{EDGE}{says}"), "{name}");
         }
     }
     let mut app = sized(on_board(), SMALL);
     app.bots.retain(|bot| bot.id != "lead");
     let [_, says] = prompt(&app, &Theme::color(), SMALL);
-    assert_eq!(says, format!("{BAR}@ a bot to ask it"));
+    assert_eq!(says, format!("{EDGE}@ a bot to ask it"));
 }
 
 /// The rule, your text and the footer's rule, and a blank row over your
@@ -146,7 +146,7 @@ fn while_you_write_its_rule_names_what_it_is_about_and_not_where_you_are() {
                 let [rule, text] = prompt(&app, &t, size);
                 let said = words(&rule.replace('┴', "─"));
                 assert_eq!(said, Vec::from_iter(number(about)), "{name}: {rule}");
-                assert_eq!(text, format!("{BAR}look at it"), "{name}");
+                assert_eq!(text, format!("{EDGE}look at it"), "{name}");
             }
             let whole = screen(&app, size.0, size.1);
             assert!(!whole.contains(about), "{name}: {whole}");
@@ -198,10 +198,10 @@ fn a_draft_is_one_row_until_you_write_on() {
     assert_eq!(area.height, 1);
     let [_, text] = prompt(&app, &Theme::color(), SMALL);
     assert!(
-        text.starts_with(&format!("{BAR}split it and say")),
+        text.starts_with(&format!("{EDGE}split it and say")),
         "{text}"
     );
-    assert!(text.ends_with(" …"), "it says there's more: {text}");
+    assert!(text.ends_with('…'), "it says there's more: {text}");
 }
 
 #[test]
@@ -355,10 +355,10 @@ fn a_message_that_is_refused_says_why_as_a_failure() {
     let app = sized(pages::refused(), SMALL);
     let area = composer_area(&app, 80, 24).expect("a prompt");
     let drawn = buffer(&app, &t, 80, 24);
-    assert_eq!(drawn[(5, area.y - 1)].symbol(), "×");
-    assert_eq!(Some(drawn[(5, area.y - 1)].fg), t.bad.fg);
+    assert_eq!(drawn[(area.x, area.y - 1)].symbol(), "×");
+    assert_eq!(Some(drawn[(area.x, area.y - 1)].fg), t.bad.fg);
     let long = said_of(Err("the disk is full ".repeat(12)), SMALL);
-    assert!(long.ends_with('…') && long.chars().count() <= 72, "{long}");
+    assert!(long.ends_with('…') && long.chars().count() <= 74, "{long}");
 }
 
 /// Under the list of what you could write, neither the ends of a rule nor

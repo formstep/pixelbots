@@ -666,7 +666,7 @@ mod tests {
             assert!(text.contains("# all"), "{width}x{height}:\n{text}");
             assert!(text.contains("twice over."), "{width}x{height}:\n{text}");
             assert!(text.contains("thanks"), "{width}x{height}:\n{text}");
-            assert!(text.contains("   ▌ Ask for something"), "{text}");
+            assert!(text.contains("\n   Ask for something"), "{text}");
             assert!(
                 rows.last().unwrap().contains("⏎ send"),
                 "{width}x{height}: {text}"

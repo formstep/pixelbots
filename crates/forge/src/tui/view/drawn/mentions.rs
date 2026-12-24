@@ -189,7 +189,7 @@ fn in_a_small_chat_then_its_message() {
 │     ◆ developer mentioned you in #all";
     assert_holds(&newest, end, "the message's end above its card");
     let whole = rows(&buffer(&app, &Theme::color(), 80, 24));
-    assert_eq!(whole[21], "   ▌ Answer developer's mention above");
+    assert_eq!(whole[21], "   Answer developer's mention above");
     let keys = "   ↑/↓ pick   pgup/pgdn scroll   y seen   n dismiss it   esc later  ";
     assert!(footer(&app, SMALL_SIZE).starts_with(keys));
     assert!(footer(&app, SMALL_SIZE).trim_end().ends_with("  ● on"));

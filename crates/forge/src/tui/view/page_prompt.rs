@@ -9,7 +9,6 @@
 use super::automations::failure;
 use super::chrome::hrule;
 use super::text::tail_cut;
-use super::words::HANG;
 use super::{Theme, avatar, chat, compose, confirm, inside, palette};
 use crate::tui::app::{App, Focus};
 use crate::tui::page_prompt::{About, Said};
@@ -153,7 +152,7 @@ fn beside(frame: &mut Frame<'_>, page: Rect, listed: Rect) {
 /// The columns the prompt's rule has for words: those the composer's text
 /// has.
 fn columns_of(rule: Rect) -> u16 {
-    inside(rule).width.saturating_sub(HANG)
+    inside(rule).width
 }
 
 /// What the prompt's rule says of the message you confirm, or of the last
@@ -169,9 +168,7 @@ fn say(frame: &mut Frame<'_>, rule: Rect, from: usize, mut words: Line<'static>)
     let from = u16::try_from(from).unwrap_or(u16::MAX);
     words.spans.insert(0, Span::raw(" "));
     words.spans.push(Span::raw(" "));
-    let x = (inside(rule).x + HANG)
-        .saturating_add(from)
-        .saturating_sub(1);
+    let x = inside(rule).x.saturating_add(from).saturating_sub(1);
     let at = Rect {
         x,
         width: u16::try_from(words.width()).unwrap_or(u16::MAX),

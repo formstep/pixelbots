@@ -585,7 +585,7 @@ mod tests {
             assert!(rows[at("✢ @developer")].contains("writes and fixes the code"));
             assert_eq!(at("❋ @qa"), at("✢ @developer") + 1, "a line each");
             assert_eq!(at("@you"), at("every bot in this channel") + 1);
-            assert!(at("@you") < at("▌ ask @"), "over the composer: {text}");
+            assert!(at("@you") < at("\u{20}ask @"), "over the composer: {text}");
             assert!(text.contains("tab fill in"), "{text}");
         }
         let t = Theme::color();

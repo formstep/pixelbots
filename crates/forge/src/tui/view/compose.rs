@@ -1,15 +1,13 @@
 //! The composer: what you're writing, or what you could write, in the
 //! prompt at the foot of every screen (`page_prompt` lays it out, between
 //! its rule and the footer's), with a blank row over it and under it where
-//! there's room. Your bar stands beside all of it, as it does beside your
-//! messages: in the accent's color while the keys are its own, where the
-//! cursor is too. Your text has as many rows as it needs, up to a third of
-//! the body, and then shows those around the cursor; while the keys are
+//! there's room. Nothing stands beside it: the cursor is in it while the
+//! keys are its own. Your text has as many rows as it needs, up to a third
+//! of the body, and then shows those around the cursor; while the keys are
 //! elsewhere it has one, and so has a draft you left there.
 
 use super::first_launch;
 use super::page_prompt;
-use super::words::{HANG, MINE, bar};
 use crate::tui::app::{App, ComposerMode, Focus};
 use crate::tui::spots::Target;
 use crate::tui::view::Theme;
@@ -24,10 +22,10 @@ use ratatui::text::Span;
 /// The most rows of your text it shows, however tall the terminal.
 const TALLEST: usize = 12;
 
-/// The columns your text has in a composer `width` columns wide: those
-/// after your bar, and one is left at the end for the cursor.
+/// The columns your text has in a composer `width` columns wide: one is
+/// left at the end for the cursor.
 pub(super) fn columns(width: u16) -> usize {
-    usize::from(width.saturating_sub(HANG + 1)).max(1)
+    usize::from(width.saturating_sub(1)).max(1)
 }
 
 /// The rows your text takes in a body `width` columns wide and `height`
@@ -55,10 +53,8 @@ pub(super) fn compose(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect, p
     let typing = app.dialog.is_none()
         && app.focus == Focus::Typing
         && (!form || app.composer_mode() != ComposerMode::Empty);
-    let mark = if typing { t.accent } else { t.muted };
-    let row = |spans: Vec<Span<'static>>| Row::new(0, spans).after(bar(MINE, mark));
+    let row = |written: Span<'static>| Row::new(0, vec![written]);
     let text_area = Rect {
-        x: area.x + HANG,
         y: area.y + pad,
         height: area.height.saturating_sub(2 * pad),
         ..area
@@ -74,18 +70,18 @@ pub(super) fn compose(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect, p
         (at + 1).saturating_sub(shown)
     };
     let text = app.composer.text();
-    let blank = || (0..pad).map(|_| row(Vec::new()));
+    let blank = || (0..pad).map(|_| Row::blank());
     let mut rows: Vec<Row> = blank().collect();
     if app.composer.is_empty() {
         let says = whole_parts(&placeholder(app), width);
-        rows.push(row(vec![Span::styled(says, t.muted)]));
+        rows.push(row(Span::styled(says, t.muted)));
     } else {
         rows.extend(laid.iter().skip(first).take(shown).map(|bytes| {
             let mut written = one_line(&text[bytes.clone()]);
             if folded && laid.len() > 1 {
                 written = tail_cut(&format!("{written} …"), width);
             }
-            row(vec![Span::styled(written, t.text)])
+            row(Span::styled(written, t.text))
         }));
     }
     rows.extend(blank());
@@ -132,7 +128,6 @@ mod tests {
     use crate::tui::view::tests::{buffer, composer_area, cursor};
     use ratatui::crossterm::event::KeyCode;
     use ratatui::layout::{Position, Rect};
-    use ratatui::style::Style;
 
     const SIZE: (u16, u16) = (100, 24);
     /// Tall enough for a blank row over your text and under it.
@@ -143,15 +138,15 @@ mod tests {
     }
 
     /// What's written on each row of the composer in `app` drawn `size`,
-    /// after your bar, which every row has.
+    /// from its first column.
     fn composer(app: &App, size: (u16, u16)) -> Vec<String> {
         let drawn = buffer(app, &Theme::color(), size.0, size.1);
         let area = area(app, size);
         let row = |at: Rect| -> String { at.positions().map(|at| drawn[at].symbol()).collect() };
         let rows = area.rows().map(row);
         rows.map(|row| {
-            let text = row.strip_prefix('▌').expect("your bar");
-            text.trim().to_string()
+            assert!(!row.starts_with(' ') || row.trim().is_empty(), "{row:?}");
+            row.trim().to_string()
         })
         .collect()
     }
@@ -227,7 +222,7 @@ mod tests {
             app.paste("\ntwo");
             let area = area(&app, size);
             assert_eq!(area.height, 2 + 2 * over, "{size:?}");
-            let text = Position::new(area.x + 2, area.y + over);
+            let text = Position::new(area.x, area.y + over);
             let at = cursor(&app, size.0, size.1);
             assert_eq!(at, Some(Position::new(text.x + 3, text.y + 1)), "{size:?}");
             // A blank row is the row of text it's beside.
@@ -242,28 +237,12 @@ mod tests {
         }
     }
 
-    /// The style of your bar beside the composer, the same on every row,
-    /// and whether the cursor is in it.
-    fn mark(app: &App, t: &Theme, size: (u16, u16)) -> (Style, bool) {
-        let area = area(app, size);
-        let drawn = buffer(app, t, size.0, size.1);
-        let mut bar = area.rows().map(|row| drawn[row.as_position()].style());
-        let first = bar.next().expect("a row");
-        assert!(bar.all(|style| style == first), "one block");
-        let within = cursor(app, size.0, size.1).is_some_and(|at| area.contains(at));
-        (first, within)
-    }
-
     #[test]
-    fn your_bar_is_lit_and_the_cursor_there_only_while_the_keys_are_its_own() {
-        let t = Theme::color();
+    fn the_cursor_is_in_it_only_while_the_keys_are_its_own() {
         for size in [SIZE, TALL] {
             let its_own = |app: &App| {
-                let (bar, cursor) = mark(app, &t, size);
-                let lit = bar.fg == t.accent.fg;
-                assert!(lit || bar.fg == t.muted.fg, "{bar:?}");
-                assert_eq!(lit, cursor, "both say whose keys they are");
-                lit
+                let area = area(app, size);
+                cursor(app, size.0, size.1).is_some_and(|at| area.contains(at))
             };
             let mut app = with_bots();
             assert!(its_own(&app), "empty, the keys its own");
@@ -294,9 +273,9 @@ mod tests {
                 let drawn = buffer(&app, &t, size.0, size.1);
                 let text = |y| (0..size.0).map(|x| drawn[(x, y)].symbol()).collect();
                 let rows: Vec<String> = (area.y - 1..size.1 - 1).map(text).collect();
-                let page = drawn[(area.x + 2, 2)].bg;
-                let mut beside = area.positions().filter(|at| at.x > area.x);
-                assert!(beside.all(|at| drawn[at].bg == page), "{size:?}");
+                let page = drawn[(area.x, 2)].bg;
+                let mut within = area.positions();
+                assert!(within.all(|at| drawn[at].bg == page), "{size:?}");
                 rows
             });
             let rule = "─".repeat(usize::from(size.0));

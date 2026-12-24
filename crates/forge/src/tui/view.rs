@@ -530,7 +530,7 @@ pub(crate) mod tests {
         assert!(!text.contains("run #"), "run numbers are details: {text}");
         assert!(text.contains("On it, looking at▍"));
         assert!(
-            text.contains("\n   ▌ Ask for something · @ a bot · / commands · ! shell\n"),
+            text.contains("\n   Ask for something · @ a bot · / commands · ! shell\n"),
             "{text}"
         );
         assert!(
