@@ -390,6 +390,7 @@ impl App {
     }
 }
 
+pub(super) use hints::ASK;
 pub use hints::{Goes, Hint, goes, hints};
 
 #[cfg(test)]

@@ -63,6 +63,12 @@ pub(super) fn rows(app: &App, t: &Theme, width: usize) -> Vec<Row> {
     rows
 }
 
+/// `412k of 2M tokens`: what the day used of its budget.
+pub(super) fn total(usage: &UsageSummary) -> String {
+    let budget = short_count(usage.daily_tokens);
+    format!("{} of {budget} tokens", short_count(usage.today.tokens))
+}
+
 /// `part` of `whole` in percent, rounded; none of nothing.
 fn percent(part: u64, whole: u64) -> Option<String> {
     if whole == 0 {

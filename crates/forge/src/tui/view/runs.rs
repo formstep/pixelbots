@@ -5,7 +5,7 @@
 //! those, scroll under a line that names each one that went wrong.
 
 use super::factory;
-use super::panes::{Listing, Panes};
+use super::panes::{Listing, Panes, Shown};
 use super::rows::Row;
 use super::text::{clock, day, day_label, short_count, tail_cut, tilde_home, wrap};
 use super::{MARGIN, PICKED, Theme};
@@ -37,7 +37,7 @@ pub(super) fn runs(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
         t,
         List::Runs,
         |width| listing(app, t, width),
-        |area| detail_rows(app, t, area, panes.pad),
+        |area, shown| detail_rows(app, t, area, panes.pad, shown),
     );
 }
 
@@ -91,21 +91,15 @@ fn listing(app: &App, t: &Theme, width: u16) -> Listing {
     }
 }
 
-/// The columns for the bot in a run's line `width` wide, a blank one after
-/// its name.
-fn bot_room(time: &str, width: usize) -> usize {
-    if width >= NUMBER + BOT + STATUS + wide(time) {
-        BOT
-    } else {
-        10
-    }
-}
-
 /// `run #153  qa  ● running  11:10`, the time at the right edge.
 fn run_line(r: &RunSummary, selected: bool, t: &Theme, width: usize) -> Row {
     let look = forge::glyphs::run(forge::cards::shown(r.status, r.wait_reason));
     let time = clock(r.created_at_ms);
-    let bot = bot_room(&time, width);
+    let bot = if width >= NUMBER + BOT + STATUS + wide(&time) {
+        BOT
+    } else {
+        10
+    };
     let mut spans = vec![
         Span::styled(
             format!("{:<NUMBER$}", format!("run #{}", r.number)),
@@ -140,9 +134,7 @@ fn about(r: &RunSummary, width: usize) -> String {
     if r.tainted {
         parts.push("! tainted".into());
     }
-    if let Some(error) = &r.error {
-        parts.push(clean(error).replace('\n', " "));
-    }
+    parts.extend(r.error.as_deref().map(on_a_line));
     let indent = " ".repeat(NUMBER);
     format!(
         "{indent}{}",
@@ -150,13 +142,9 @@ fn about(r: &RunSummary, width: usize) -> String {
     )
 }
 
-/// What a run's lines in the list, `width` wide, cut of whose it is, where
-/// it came from and what it waits for.
-fn cut_of(r: &RunSummary, width: usize) -> impl Iterator<Item = String> {
-    let bot = Some(clean(&r.bot));
-    let bot = bot.filter(|bot| wide(bot) >= bot_room(&clock(r.created_at_ms), width));
-    let came = Some(came(r)).filter(|came| wide(came) > width.saturating_sub(NUMBER));
-    bot.into_iter().chain(came)
+/// Why a run failed, on one line.
+fn on_a_line(error: &str) -> String {
+    clean(error).replace('\n', " ")
 }
 
 fn place(channel: &str) -> String {
@@ -167,9 +155,10 @@ fn place(channel: &str) -> String {
 }
 
 /// The selected run: what became of it and when, its steps, and what
-/// you can do with it.
-fn detail_rows(app: &App, t: &Theme, area: Rect, pad: u16) -> Vec<Row> {
-    Detail::of(app, t, area, pad).map_or_else(Vec::new, |d| d.rows(t, app.steps_from))
+/// you can do with it, but for what its line in the list has `shown`.
+fn detail_rows(app: &App, t: &Theme, area: Rect, pad: u16, shown: &Shown) -> Vec<Row> {
+    let detail = Detail::of(app, t, area, pad, shown);
+    detail.map_or_else(Vec::new, |d| d.rows(t, app.steps_from))
 }
 
 /// Which of the selected run's steps the runs' page shows in a screen body
@@ -180,8 +169,10 @@ pub(super) fn window(app: &App, area: Rect) -> Option<Window> {
     }
     let t = Theme::plain();
     let (_, panes) = Panes::new(app, area, 1, LIST);
-    let [_, _, detail] = panes.areas(|width| listing(app, &t, width));
-    Detail::of(app, &t, detail, panes.pad).map(|d| d.window(app.steps_from))
+    let [list, _, detail] = panes.areas(|width| listing(app, &t, width));
+    let shown = listing(app, &t, list.width).shown(list.height);
+    let detail = Detail::of(app, &t, detail, panes.pad, &shown);
+    detail.map(|d| d.window(app.steps_from))
 }
 
 /// The selected run's detail, before its steps are fitted in.
@@ -197,10 +188,11 @@ struct Detail<'a> {
 }
 
 impl<'a> Detail<'a> {
-    /// The selected run's detail in `area`, if a run is selected, with
-    /// `pad` blank rows between the run's facts and its steps: none on a
-    /// short terminal, where words come before space.
-    fn of(app: &'a App, t: &Theme, area: Rect, pad: u16) -> Option<Self> {
+    /// The selected run's detail in `area`, if a run is selected, but for
+    /// what its line in the list has `shown`, with `pad` blank rows between
+    /// the run's facts and its steps: none on a short terminal, where words
+    /// come before space.
+    fn of(app: &'a App, t: &Theme, area: Rect, pad: u16, shown: &Shown) -> Option<Self> {
         let r = app.selected_run()?;
         let width = usize::from(area.width).max(10);
         let detail = app.detail.as_ref().filter(|d| d.run.number == r.number);
@@ -215,12 +207,14 @@ impl<'a> Detail<'a> {
                     .map(|l| Row::text(0, l, style)),
             );
         };
-        let cut = cut_of(r, super::list_line(app, LIST, width));
+        let cut = [clean(&r.bot), came(r)].into_iter();
+        let cut = cut.filter(|words| !shown.says(words));
         let facts: Vec<String> = cut.chain(facts(r, detail)).collect();
         if !facts.is_empty() {
             said(&mut top, &facts.join(" · "), t.muted);
         }
-        if let Some(error) = &r.error {
+        let error = r.error.as_deref();
+        if let Some(error) = error.filter(|error| !shown.says(&on_a_line(error))) {
             said(&mut top, &clean(error), t.bad);
         }
         if r.tainted {

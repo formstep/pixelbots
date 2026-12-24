@@ -6,9 +6,10 @@
 
 use super::{Theme, said, state_style};
 use crate::tui::app::App;
+use crate::tui::keys::ASK;
 use crate::tui::spots::{List, Listed, Pane};
 use crate::tui::view::avatar;
-use crate::tui::view::rows::{Row, paint_targets};
+use crate::tui::view::rows::{Row, paint, paint_targets};
 use crate::tui::view::text::{tail_cut, wrap};
 use crate::tui::view::{MARGIN, PICKED};
 use forge::cards::{State, column as column_name, off, starts, state};
@@ -37,24 +38,21 @@ const STARTS_SMALL: usize = 2;
 /// its own lit card and a cell before the next column's.
 const ASIDE: u16 = 1;
 
-/// The columns side by side, the current card highlighted, `pad` blank rows
-/// between a column's parts.
-pub(super) fn columns(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect, pad: u16) {
-    for (at, rect, place) in places(app, area, pad) {
-        app.spots.note(rect, Listed::Column(at));
-        paint_targets(frame, &app.spots, rect, &column(app, t, at, &place));
-        app.spots.pane(rect, Pane::Column(at));
-    }
-}
-
-/// Which columns show in a board `area` large, and where: all of them where
-/// there's room, else the current one with its neighbors. The cells an even
-/// split leaves over go to the first columns, one each, so none is lost at
-/// the right edge.
-fn places(app: &App, area: Rect, pad: u16) -> Vec<(usize, Rect, Place)> {
+/// The columns side by side, the current card highlighted: all of them where
+/// there's room, else the current one with its neighbors. `pad` blank rows
+/// go between a column's parts. The cells an even split leaves over go to
+/// the first columns, one each, so none is lost at the right edge. Says what
+/// the current card's lines have whole, if there is one.
+pub(super) fn columns(
+    frame: &mut Frame<'_>,
+    app: &App,
+    t: &Theme,
+    area: Rect,
+    pad: u16,
+) -> Option<Whole> {
     let all = app.board.columns();
     let shown = shown_columns(app.board.column, all.len(), area.width);
-    let count = u16::try_from(shown.len()).unwrap_or(u16::MAX).max(1);
+    let count = u16::try_from(shown.len()).ok().filter(|n| *n > 0)?;
     let (even, spare) = (area.width / count, area.width % count);
     // As many under every name, so the cards of all start on one row.
     let narrowest = text(even);
@@ -64,7 +62,8 @@ fn places(app: &App, area: Rect, pad: u16) -> Vec<(usize, Rect, Place)> {
         .map(|at| does(&all[at], narrowest, most).len());
     let starts = each.max().unwrap_or(1).max(1);
     let mut x = area.x;
-    let place = |(i, at): (u16, usize)| {
+    let mut current = None;
+    for (i, at) in (0..count).zip(shown.clone()) {
         let width = even + u16::from(i < spare);
         let rect = Rect { x, width, ..area };
         x += width;
@@ -79,9 +78,32 @@ fn places(app: &App, area: Rect, pad: u16) -> Vec<(usize, Rect, Place)> {
             pad: usize::from(pad),
             starts,
         };
-        (at, rect, place)
-    };
-    (0..count).zip(shown.clone()).map(place).collect()
+        app.spots.note(rect, Listed::Column(at));
+        let (rows, whole) = column(app, t, at, &place);
+        paint_targets(frame, &app.spots, rect, &rows);
+        app.spots.pane(rect, Pane::Column(at));
+        current = current.or(whole);
+    }
+    if app.board.current().is_none() && !app.prompt_shown() {
+        let down = 1 + u16::try_from(starts).unwrap_or(1) + pad;
+        let under = Rect {
+            y: area.y.saturating_add(down),
+            height: area.height.saturating_sub(down),
+            ..area
+        };
+        paint(frame, under, &fills(app, t));
+    }
+    current
+}
+
+/// What fills a board that has no card while the prompt that says it is
+/// hidden: a bot you ask.
+fn fills(app: &App, t: &Theme) -> Vec<Row> {
+    let bare = app.board.info.as_ref().is_some_and(|b| b.cards.is_empty());
+    let who = if app.has_lead() { "lead" } else { "a bot" };
+    let asks = Span::styled(format!(" asks {who} for a card"), t.muted);
+    let row = Row::new(MARGIN, vec![Span::styled(ASK.0, t.strong), asks]);
+    Vec::from_iter(bare.then_some(row))
 }
 
 /// Which of `all` columns show in `width` cells: as many as fit, keeping the
@@ -123,70 +145,13 @@ fn text(width: u16) -> usize {
     usize::from(width.saturating_sub(MARGIN + ASIDE))
 }
 
-/// Whether a card's own lines in its column say its title, and its state
-/// and whose it is, uncut.
+/// What a card's own lines in its column say uncut.
+#[derive(Clone, Copy)]
 pub(super) struct Whole {
     pub title: bool,
-    pub state: bool,
-}
-
-/// What `card`, in the column the keys are on, says whole of itself in a
-/// board `area` large, `pad` blank rows between a column's parts.
-pub(super) fn whole(app: &App, card: &CardInfo, area: Rect, pad: u16) -> Whole {
-    let places = places(app, area, pad);
-    let Some((at, _, place)) = places.iter().find(|(_, _, place)| place.here) else {
-        return Whole {
-            title: false,
-            state: false,
-        };
-    };
-    let room = place.text();
-    let title = wrap(&clean(&card.title), title_room(card, room));
-    let state = state(card);
-    let runs = matches!(state, Some(State::Workflow { .. })) && card.run.is_some();
-    let words = state.map(|state| said(app, &state));
-    let (name, room) = name_and_room(card, room);
-    Whole {
-        title: title.len() <= title_rows(&app.board.cards_in(*at), place),
-        // A workflow's state stands where its run's would.
-        state: !runs && words.is_none_or(|words| fits(&name, &words, room)),
-    }
-}
-
-/// The most rows of a title in the column at `place`, whose cards are
-/// `cards`: fewer on a short terminal where more of them then show.
-fn title_rows(cards: &[&CardInfo], place: &Place) -> usize {
-    let rows = |card: &&CardInfo| {
-        let title = wrap(&clean(&card.title), title_room(card, place.text()));
-        title.len().min(TITLE) + 1
-    };
-    let room = usize::from(place.height).saturating_sub(1 + place.starts);
-    if place.pad == 0 && cards.iter().map(rows).sum::<usize>() > room {
-        1
-    } else {
-        TITLE
-    }
-}
-
-/// The columns a card's title has after its number, of `room`.
-fn title_room(card: &CardInfo, room: usize) -> usize {
-    let number = format!("#{} ", card.number);
-    room.saturating_sub(wide(&number)).max(1)
-}
-
-/// Who a card is for, and the columns of `room` that a bot's spark leaves.
-fn name_and_room(card: &CardInfo, room: usize) -> (String, usize) {
-    match &card.assignee {
-        Some(Actor::Bot(id)) => (clean(id), room.saturating_sub(avatar::WIDTH)),
-        Some(Actor::You) => ("you".into(), room),
-        Some(Actor::Forge) => ("forge".into(), room),
-        None => ("unassigned".into(), room),
-    }
-}
-
-/// Whether a card's line has room for who it's for and its state.
-fn fits(name: &str, state: &str, room: usize) -> bool {
-    wide(name) + 3 + wide(state) <= room
+    /// Its newest run and the bot it's by, or why it has none; whose card it
+    /// is, if none is to be said.
+    pub run: bool,
 }
 
 /// What coming into `col` starts, and what's off that would start more, in
@@ -212,8 +177,8 @@ fn cut(mut rows: Vec<String>, most: usize, width: usize) -> Vec<String> {
 
 /// The rows of the column that stands at `at`: its name and count, then its
 /// cards from the one that keeps the current card in view, then how many
-/// more there are.
-fn column(app: &App, t: &Theme, at: usize, place: &Place) -> Vec<Row> {
+/// more there are; and what the current card's lines say whole, if it's here.
+fn column(app: &App, t: &Theme, at: usize, place: &Place) -> (Vec<Row>, Option<Whole>) {
     let cards = app.board.cards_in(at);
     let list = List::Cards(at);
     let mut rows = heading(&app.board.columns()[at], cards.len(), t, place);
@@ -224,25 +189,33 @@ fn column(app: &App, t: &Theme, at: usize, place: &Place) -> Vec<Row> {
             let name = std::mem::take(&mut rows[0]);
             rows[0] = place.lit(name.marked(PICKED, t.accent), t);
         }
-        return rows;
+        return (rows, None);
     }
     let chosen = place
         .here
         .then(|| app.board.current().map(|c| c.number))
         .flatten();
     let at = cards.iter().position(|c| Some(c.number) == chosen);
-    let most = title_rows(&cards, place);
-    let draw = |c: &&CardInfo| card_rows(app, c, t, place, chosen == Some(c.number), most);
-    let drawn: Vec<Vec<Row>> = cards.iter().map(draw).collect();
-    let heights: Vec<usize> = drawn.iter().map(|c| c.len() + place.pad).collect();
+    let draw = |most: usize| -> Vec<(Vec<Row>, Whole)> {
+        let drawn = |c: &&CardInfo| card_rows(app, c, t, place, chosen == Some(c.number), most);
+        cards.iter().map(drawn).collect()
+    };
+    let heights = |drawn: &[(Vec<Row>, Whole)]| -> Vec<usize> {
+        drawn.iter().map(|(c, _)| c.len() + place.pad).collect()
+    };
     // No blank row is needed under the last one.
     let room = (usize::from(place.height) + place.pad).saturating_sub(rows.len());
+    let mut drawn = draw(TITLE);
+    if place.pad == 0 && heights(&drawn).iter().sum::<usize>() > room {
+        drawn = draw(1);
+    }
+    let whole = at.map(|at| drawn[at].1);
     let was = app.spots.last_top(list);
     // A column the keys aren't on stays where it was.
-    let shown = window(&heights, at.unwrap_or(was), was, room);
+    let shown = window(&heights(&drawn), at.unwrap_or(was), was, room);
     app.spots.scrolled(list, shown.start);
     let more = cards.len() - shown.len();
-    for (i, card) in drawn
+    for (i, (card, _)) in drawn
         .into_iter()
         .skip(shown.start)
         .take(shown.len())
@@ -256,7 +229,7 @@ fn column(app: &App, t: &Theme, at: usize, place: &Place) -> Vec<Row> {
     if more > 0 {
         rows.push(Row::text(MARGIN, format!("{more} more"), t.muted));
     }
-    rows
+    (rows, whole)
 }
 
 /// Which cards show in `room` rows, by their `heights`: all, or those from
@@ -302,7 +275,7 @@ fn heading(col: &BoardColumn, cards: usize, t: &Theme, place: &Place) -> Vec<Row
 }
 
 /// A card: its number and title, on up to `most` rows, then who it's for
-/// and what it's doing.
+/// and what it's doing; and what of that is whole.
 fn card_rows(
     app: &App,
     card: &CardInfo,
@@ -310,10 +283,10 @@ fn card_rows(
     place: &Place,
     chosen: bool,
     most: usize,
-) -> Vec<Row> {
+) -> (Vec<Row>, Whole) {
     let text = place.text();
     let number = format!("#{} ", card.number);
-    let room = title_room(card, text);
+    let room = text.saturating_sub(wide(&number)).max(1);
     // What's done steps back behind what isn't.
     let style = match card.column {
         CardColumn::Done => t.muted,
@@ -321,10 +294,9 @@ fn card_rows(
     };
     let under = " ".repeat(wide(&number));
     let mut rows = Vec::new();
-    for (i, line) in title(&clean(&card.title), room, most)
-        .into_iter()
-        .enumerate()
-    {
+    let lines = wrap(&clean(&card.title), room);
+    let title = lines.len() <= most;
+    for (i, line) in cut(lines, most, room).into_iter().enumerate() {
         let before = if i == 0 {
             number.clone()
         } else {
@@ -333,7 +305,8 @@ fn card_rows(
         let before = Span::styled(before, number_style(card, t));
         rows.push(Row::new(MARGIN, vec![before, Span::styled(line, style)]));
     }
-    rows.push(Row::new(MARGIN, who_and_state(app, card, t, text)));
+    let (doing, run) = who_and_state(app, card, t, text);
+    rows.push(Row::new(MARGIN, doing));
     rows = rows
         .into_iter()
         .map(|row| row.on(Listed::Card(card.number)))
@@ -342,12 +315,7 @@ fn card_rows(
         rows[0] = std::mem::take(&mut rows[0]).marked(PICKED, t.accent);
         rows = rows.into_iter().map(|row| place.lit(row, t)).collect();
     }
-    rows
-}
-
-/// `title` in at most `most` rows of `room` columns, cut in the last.
-fn title(title: &str, room: usize, most: usize) -> Vec<String> {
-    cut(wrap(title, room), most, room)
+    (rows, Whole { title, run })
 }
 
 /// A card's number in the tone of what holds it up, when that's for you to
@@ -371,23 +339,38 @@ fn number_style(card: &CardInfo, t: &Theme) -> Style {
 }
 
 /// `·✢· developer · ● run #152`: the name goes first when there's no
-/// room for both.
-fn who_and_state(app: &App, card: &CardInfo, t: &Theme, room: usize) -> Vec<Span<'static>> {
+/// room for both. Also whether that says all of its run ([`Whole::run`]).
+fn who_and_state(app: &App, card: &CardInfo, t: &Theme, room: usize) -> (Vec<Span<'static>>, bool) {
     let mut spans = Vec::new();
-    if let Some(Actor::Bot(id)) = &card.assignee {
-        spans.extend(spark(app, t, id, card));
-    }
-    let (name, room) = name_and_room(card, room);
-    let Some(state) = state(card) else {
+    let mut room = room;
+    let name = match &card.assignee {
+        Some(Actor::Bot(id)) => {
+            spans.extend(spark(app, t, id, card));
+            room = room.saturating_sub(avatar::WIDTH);
+            clean(id)
+        }
+        Some(Actor::You) => "you".into(),
+        Some(Actor::Forge) => "forge".into(),
+        None => "unassigned".into(),
+    };
+    let state = state(card);
+    // The line is about a run only where nothing else comes before it, and
+    // names a bot only as the one the card is for.
+    let of_its_run = card.run.as_ref().is_none_or(|run| {
+        matches!(state, Some(State::Run { .. }))
+            && card.assignee == Some(Actor::Bot(run.bot.clone()))
+    });
+    let Some(state) = state else {
         spans.push(Span::styled(tail_cut(&name, room), t.muted));
-        return spans;
+        return (spans, of_its_run);
     };
     let words = said(app, &state);
-    if fits(&name, &words, room) {
+    let fits = wide(&name) + 3 + wide(&words) <= room;
+    if fits {
         spans.push(Span::styled(format!("{name} · "), t.muted));
     }
     spans.push(Span::styled(tail_cut(&words, room), state_style(&state, t)));
-    spans
+    (spans, fits && of_its_run)
 }
 
 /// A bot's one-line avatar and a space. It shows what the bot is doing
@@ -471,10 +454,10 @@ mod tests {
     fn a_long_title_goes_on_to_a_second_row_and_is_cut_there() {
         let long = "Export endpoint GET /orders.csv for every shop";
         assert_eq!(
-            title(long, 20, 2),
+            cut(wrap(long, 20), 2, 20),
             ["Export endpoint GET", "/orders.csv for eve…"]
         );
-        assert_eq!(title(long, 20, 1), ["Export endpoint GET…"]);
-        assert_eq!(title("Short", 20, 2), ["Short"]);
+        assert_eq!(cut(wrap(long, 20), 1, 20), ["Export endpoint GET…"]);
+        assert_eq!(cut(wrap("Short", 20), 2, 20), ["Short"]);
     }
 }

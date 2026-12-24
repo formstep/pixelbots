@@ -274,7 +274,9 @@ fn a_pane_of_a_few_rows_shows_the_picked_line() {
 /// What's about all of them is in view, and the picked line too.
 fn assert_held(app: &App, said: &str, at: &str) {
     let shown = words(app);
-    assert!(shown.starts_with(said), "{at}: {shown}");
+    // Under the factory's name, where the header has no room for that.
+    let held = shown.strip_prefix("acme ").unwrap_or(&shown);
+    assert!(held.starts_with(said), "{at}: {shown}");
     assert!(own(&pane(app), 15).is_some(), "{at}: {shown}");
 }
 

@@ -253,6 +253,38 @@ fn the_list_has_the_whole_factory_each_with_what_it_is_doing() {
     }
 }
 
+/// The parts of the list have their names alone, and its lines say the rest.
+/// The factory's own name stands over it only where the header can't say it.
+#[test]
+fn the_list_sums_nothing_up_and_names_the_factory_if_the_header_cant() {
+    let app = on(&bot_named("lead"), NARROW);
+    let named = |width| {
+        let text = screen(&app, width, 40);
+        let mut lines = text.lines().map(str::trim);
+        for part in ["bots", "routines", "history", "connections", "usage"] {
+            assert!(lines.any(|line| line == part), "{part}: {text}");
+        }
+        let header = text.lines().next().expect("a header").contains("acme");
+        (header, text.lines().any(|line| line.trim() == "acme"))
+    };
+    assert_eq!(named(62), (false, true));
+    assert_eq!(named(80), (true, false));
+}
+
+/// What the day used in all is said where the table that ends in it is cut,
+/// and only if the list isn't there to say it.
+#[test]
+fn the_days_total_is_said_once_however_small_the_terminal() {
+    let total = "412k of 2M tokens";
+    for (size, times) in [(NARROW, 0), ((80, 24), 1), ((60, 20), 1), (WIDE, 1)] {
+        let mut app = on(&Item::Usage, size);
+        app.factory.open = size != WIDE;
+        let text = screen(&app, size.0, size.1);
+        assert_eq!(text.matches(total).count(), times, "{size:?}: {text}");
+        assert!(times > 0 || text.contains("of 2M a day"), "{text}");
+    }
+}
+
 /// What a bot's day took, what starts it, and its runs, the newest of
 /// which says what it does now.
 #[test]
@@ -323,11 +355,11 @@ fn a_paused_routine_isnt_said_to_be_on() {
         }
         text
     };
-    shows(&app, &["nightly-e2e · on", "on · last", "next "]);
+    shows(&app, &["on · last", "next "]);
     let mut list = app.routines.list.clone().expect("listed");
     list.paused_at_ms = Some(5);
     app.update(Msg::Routines(RoutinesMsg::Listed(list)));
-    let paused = ["nightly-e2e · paused", "off after failing"];
+    let paused = ["every night at 02:00  paused", "off after failing"];
     let text = shows(&app, &paused);
     for gone in ["on · last", "next "] {
         assert!(!text.contains(gone), "{gone}: {text}");

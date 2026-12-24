@@ -464,3 +464,39 @@ fn what_the_list_cuts_of_a_run_its_detail_says() {
     assert_eq!(text.matches("waits: question").count(), 1, "{text}");
     assert!(text.contains("run #5 is waiting since "), "{text}");
 }
+
+/// However long a run's second line is, what it waits for is said whole, and
+/// so is why it failed, each once.
+#[test]
+fn a_run_says_what_it_waits_for_and_why_it_failed_whole_and_once() {
+    // The words of the list and of the detail beside it, however they wrap.
+    let words = |text: &str| {
+        let rows = text
+            .lines()
+            .map(|row| row.split_once('│').unwrap_or((row, "")));
+        let (list, detail): (Vec<&str>, Vec<&str>) = rows.unzip();
+        let words = [list, detail].concat().join(" ");
+        words.split_whitespace().collect::<Vec<_>>().join(" ")
+    };
+    let mut app = app();
+    app.open_part(Part::Runs);
+    for (width, height) in [(164, 40), (80, 30), (60, 24)] {
+        app.update(Msg::Resized { width, height });
+        for length in 1..60 {
+            let mut waits = run(5, &"c".repeat(length), RunStatus::Waiting);
+            waits.wait_reason = Some(WaitReason::Question);
+            waits.tainted = true;
+            waits.taint_sources = vec!["a web page".into()];
+            app.update(Msg::Runs(vec![waits]));
+            let text = words(&screen(&app, width, height));
+            let times = text.matches("waits: question").count();
+            assert_eq!(times, 1, "{length} at {width}: {text}");
+            let mut failed = run(6, &"c".repeat(length), RunStatus::Failed);
+            failed.error = Some("cargo test exited 101".into());
+            app.update(Msg::Runs(vec![failed]));
+            let text = words(&screen(&app, width, height));
+            let times = text.matches("cargo test exited 101").count();
+            assert_eq!(times, 1, "{length} at {width}: {text}");
+        }
+    }
+}

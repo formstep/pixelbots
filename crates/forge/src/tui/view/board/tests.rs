@@ -461,6 +461,84 @@ fn what_its_column_cuts_of_a_card_is_said_under_them() {
     assert!(wide.contains(&format!("\n   #61 {long}\n")), "{wide}");
 }
 
+/// A card's line names the bot it's for and says one thing of it. What that
+/// leaves out of its run stands under the columns: that another bot does it,
+/// or that it failed while the card waits for another.
+#[test]
+fn a_run_the_cards_line_doesnt_tell_of_is_said_under_the_columns() {
+    use crate::tui::board::tests::running;
+    use forge_proto::{Actor, CardColumn, CardWorkflowRun};
+    let shows = |change: fn(&mut forge_proto::CardInfo), row: Option<&str>| {
+        let failed = card(70, CardColumn::InProgress, "Short");
+        let mut failed = running(failed, 9, RunStatus::Failed);
+        failed.assignee = Some(Actor::Bot("developer".into()));
+        change(&mut failed);
+        let mut app = on_board();
+        let mut only = cards();
+        only.cards = vec![failed];
+        app.update(Msg::Board(BoardMsg::Loaded(only)));
+        app.board.pick(70);
+        let shown = screen(&app, 164, 40);
+        let run = shown.lines().find(|line| line.starts_with("   run  "));
+        assert_eq!(run.map(str::trim), row, "{shown}");
+    };
+    shows(|_| {}, None);
+    let whose = Some("run         × failed · developer");
+    shows(|card| card.assignee = None, whose);
+    shows(
+        |card| card.assignee = Some(Actor::Bot("reviewer".into())),
+        whose,
+    );
+    shows(
+        |card| {
+            card.column = CardColumn::Ready;
+            card.waits_for = vec![61];
+        },
+        whose,
+    );
+    // A workflow's own run is one of the card's too.
+    let flow = |card: &mut forge_proto::CardInfo| {
+        card.workflow_run = Some(CardWorkflowRun {
+            number: 3,
+            workflow: "ship".into(),
+            status: forge_proto::WorkflowStatus::Running,
+            you_paused: false,
+        });
+    };
+    shows(flow, whose);
+}
+
+/// With the prompt hidden, nothing else says what brings an empty board a
+/// card.
+#[test]
+fn an_empty_board_says_what_brings_it_a_card_with_the_prompt_hidden_too() {
+    let mut app = on_board();
+    let mut none = cards();
+    none.cards.clear();
+    app.update(Msg::Board(BoardMsg::Loaded(none)));
+    let fills = "tab asks a bot for a card";
+    let shown = screen(&app, 80, 24);
+    assert!(
+        shown.contains("for a card") && !shown.contains(fills),
+        "{shown}"
+    );
+    crate::tui::keys::tests::press(&mut app, KeyCode::BackTab);
+    let hidden = screen(&app, 80, 24);
+    assert_eq!(hidden.matches("for a card").count(), 1, "{hidden}");
+    assert!(hidden.contains(fills), "{hidden}");
+}
+
+/// With one board there's no name over the columns, nor rows for one.
+#[test]
+fn the_columns_of_the_only_board_start_under_one_blank_row() {
+    let shown = screen(&on_board(), 164, 40);
+    let rows: Vec<&str> = shown.lines().take(4).collect();
+    assert!(
+        rows[2].is_empty() && rows[3].contains("backlog 2"),
+        "{shown}"
+    );
+}
+
 /// What a card is about has the rows under the columns that nothing else
 /// needs.
 #[test]

@@ -9,7 +9,7 @@
 
 mod columns;
 
-use super::chrome::{hrule, part};
+use super::chrome::{hrule, part, place};
 use super::links::{linked, note_links};
 use super::rows::{Row, paint, paint_targets};
 use super::text::{tail, tail_cut, wrap};
@@ -72,7 +72,8 @@ pub(super) fn board(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     let b = &app.board;
     let pad = blank(app, area);
     let [_, title, _, body, under] = parts(app, area);
-    title_line(frame, app, t, inside(title));
+    title_line(frame, app, t, title);
+    let mut whole = None;
     match (&b.info, &app.connection) {
         (None, Connection::Lost) => {
             let text = "Forge stopped, and is starting again. The board comes back with it.";
@@ -91,7 +92,7 @@ pub(super) fn board(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
             &[Row::text(0, "loading the board…", t.muted)],
         ),
         (Some(_), _) if b.open.is_some() => super::card::card(frame, app, t, inside(body)),
-        (Some(_), _) => columns::columns(frame, app, t, body, pad),
+        (Some(_), _) => whole = columns::columns(frame, app, t, body, pad),
     }
     if under.height == 0 {
         return;
@@ -104,9 +105,8 @@ pub(super) fn board(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     hrule(frame, t, under);
     if let Some(prompt) = &b.prompt {
         draw_prompt(frame, app, t, prompt, text);
-    } else if let Some(card) = b.current() {
-        let whole = columns::whole(app, card, body, pad);
-        let rows = summary(app, card, &whole, t, text);
+    } else if let (Some(card), Some(whole)) = (b.current(), whole) {
+        let rows = summary(app, card, whole, t, text);
         // Of a card that has no more to say they stay empty: closing them
         // would move the columns as you go from card to card.
         paint_targets(frame, &app.spots, text, &rows);
@@ -116,12 +116,12 @@ pub(super) fn board(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
 
 /// The shown board's name between the other projects' boards, or with where
 /// it is among them (`2 of 5`) where they don't fit, or while what the last
-/// change came to needs the room; that alone where there's no other board.
-/// How many cards it has, its columns say.
-fn title_line(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
-    let b = &app.board;
+/// change came to needs the room. Where there's no other board, its name if
+/// the header has no room for that. How many cards it has, its columns say.
+fn title_line(frame: &mut Frame<'_>, app: &App, t: &Theme, title: Rect) {
+    let (b, area) = (&app.board, inside(title));
     let mut spans = Vec::new();
-    if b.has_others() {
+    if b.has_others() || (b.info.is_some() && place(app, title.width).is_none()) {
         // The factory's own board has the factory's name.
         let name = match (b.project(), &app.connection) {
             (Some(project), _) => clean(project),
@@ -133,7 +133,8 @@ fn title_line(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
             spans = in_a_row(app, among_others(b, t, &name), area);
         }
         if spans.is_empty() {
-            let place = b.place().map(|(at, of)| format!(" · {at} of {of}"));
+            let place = b.place().filter(|_| b.has_others());
+            let place = place.map(|(at, of)| format!(" · {at} of {of}"));
             spans.push(name);
             spans.extend(place.map(|place| Span::styled(place, t.muted)));
         }
@@ -217,7 +218,7 @@ pub(super) fn state_style(state: &State, t: &Theme) -> Style {
 /// the columns: its title and its run where they're cut there, what it's
 /// about, in the rows that the rest leaves of `area`, and what happens when
 /// it's done.
-fn summary(app: &App, card: &CardInfo, whole: &columns::Whole, t: &Theme, area: Rect) -> Vec<Row> {
+fn summary(app: &App, card: &CardInfo, whole: columns::Whole, t: &Theme, area: Rect) -> Vec<Row> {
     let room = usize::from(area.width).saturating_sub(LABEL);
     let mut rows = Vec::new();
     if !whole.title {
@@ -226,7 +227,7 @@ fn summary(app: &App, card: &CardInfo, whole: &columns::Whole, t: &Theme, area: 
         rows.push(Row::text(0, title, t.strong).on(Target::Link(card.number)));
     }
     let mut facts = Vec::new();
-    if !whole.state {
+    if !whole.run {
         facts.extend(run_row(app, card, t, room, None));
     }
     facts.extend(comes_of_it(app, card, t, room));
@@ -265,8 +266,8 @@ fn state_of(app: &App, state: &State, whose: Option<&str>, t: &Theme, room: usiz
     spans
 }
 
-/// A card's run, which a click goes to, or why it has none yet, with the
-/// bot's name unless that's who is `named` beside it.
+/// A card's run, which a click goes to, or why it has none yet, and whose
+/// that is, unless it's the bot `named` beside it.
 fn run_row(
     app: &App,
     card: &CardInfo,
@@ -274,25 +275,26 @@ fn run_row(
     room: usize,
     named: Option<&Actor>,
 ) -> Option<Row> {
-    let bot = |actor: Option<&Actor>| match actor {
-        Some(Actor::Bot(id)) => Some(id.clone()),
+    let (state, whose) = match (&card.run, &card.assignee) {
+        (Some(run), _) => {
+            let (number, status) = (run.number, run.status);
+            let whose = Actor::Bot(run.bot.clone());
+            (State::Run { number, status }, Some(whose))
+        }
+        (None, whose) => (state(card)?, whose.clone()),
+    };
+    if matches!(state, State::Workflow { .. }) {
+        return None;
+    }
+    let whose = match &whose {
+        Some(Actor::Bot(bot)) if whose.as_ref() != named => Some(bot.as_str()),
         _ => None,
     };
-    let named = bot(named);
-    let other = |whose: &String| named.as_ref() != Some(whose);
-    if let Some(run) = &card.run {
-        let status = State::Run {
-            number: run.number,
-            status: run.status,
-        };
-        let whose = Some(&run.bot).filter(|whose| other(whose));
-        let row = state_of(app, &status, whose.map(String::as_str), t, room);
-        return Some(labeled("run", row, t).on(Target::Run(run.number)));
-    }
-    let state = state(card).filter(|s| !matches!(s, State::Workflow { .. }))?;
-    let whose = bot(card.assignee.as_ref()).filter(other);
-    let row = state_of(app, &state, whose.as_deref(), t, room);
-    Some(labeled("run", row, t))
+    let row = labeled("run", state_of(app, &state, whose, t, room), t);
+    Some(match &card.run {
+        Some(run) => row.on(Target::Run(run.number)),
+        None => row,
+    })
 }
 
 /// A card's workflow, and which cards start when it's done.

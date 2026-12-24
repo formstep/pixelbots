@@ -7,6 +7,7 @@ use crate::tui::app::App;
 use crate::tui::factory::Item;
 use crate::tui::log::describe;
 use crate::tui::spots::Target;
+use crate::tui::view::panes::Shown;
 use crate::tui::view::rows::Row;
 use crate::tui::view::text::{cell, clock_seconds, short_count, tail_cut, wrap};
 use crate::tui::view::{Theme, avatar, routines};
@@ -22,20 +23,24 @@ const LABEL: usize = 9;
 /// The columns a run's or an event's time takes.
 const WHEN: usize = 16;
 
-pub(super) fn rows(app: &App, t: &Theme, area: Rect) -> Vec<Row> {
+/// What's picked in `area`, but for what its line in the list has `shown`.
+pub(super) fn rows(app: &App, t: &Theme, area: Rect, shown: &Shown) -> Vec<Row> {
     let width = usize::from(area.width).max(LABEL + 10);
     let height = usize::from(area.height);
     let (top, recent) = match app.factory_item() {
         Item::Routine(name) => {
-            let shown = app.routines.shown();
-            return match shown.into_iter().find(|a| a.name == name) {
-                Some(a) => routines::detail_rows(app, a, t, area),
+            let listed = app.routines.shown();
+            return match listed.into_iter().find(|a| a.name == name) {
+                Some(a) => routines::detail_rows(app, a, t, area, shown),
                 None => Vec::new(),
             };
         }
-        Item::Usage => return cut(usage::rows(app, t, width), height, t),
+        Item::Usage => return used(app, t, width, height, shown),
         Item::Bot(id) => match app.bots.iter().find(|b| b.id == id) {
-            Some(bot) => (about_bot(app, bot, t, width), runs_of(app, bot, t, width)),
+            Some(bot) => (
+                about_bot(app, bot, t, width, shown),
+                runs_of(app, bot, t, width),
+            ),
             None => return Vec::new(),
         },
         Item::Runs => (
@@ -57,6 +62,17 @@ pub(super) fn rows(app: &App, t: &Theme, area: Rect) -> Vec<Row> {
         },
     };
     routines::fitted(top, recent, height, t)
+}
+
+/// What the day's work used in `height` rows. Its total stands in the last
+/// table, so where that's cut it goes on top.
+fn used(app: &App, t: &Theme, width: usize, height: usize, shown: &Shown) -> Vec<Row> {
+    let mut rows = usage::rows(app, t, width);
+    let total = app.factory.used().map(usage::total);
+    if let Some(total) = total.filter(|total| rows.len() > height && !shown.says(total)) {
+        rows.insert(1, Row::text(0, tail_cut(&total, width), t.text));
+    }
+    cut(rows, height, t)
 }
 
 /// `rows` in `height` rows, `…` in the last where they don't fit.
@@ -91,22 +107,17 @@ fn labelled(t: &Theme, width: usize, label: &str, text: &str) -> Vec<Row> {
     lines.into_iter().enumerate().map(row).collect()
 }
 
-fn about_bot(app: &App, bot: &BotInfo, t: &Theme, width: usize) -> Vec<Row> {
+fn about_bot(app: &App, bot: &BotInfo, t: &Theme, width: usize, shown: &Shown) -> Vec<Row> {
     let mut title = avatar::line(app, t, &bot.id);
     title.push(Span::raw(" "));
     title.push(Span::styled(clean(&bot.id), t.strong));
     let mut rows = vec![Row::new(0, title)];
     rows.extend(said(&clean(&bot.description), width, t.muted));
     rows.push(Row::blank());
-    // What it's doing, the newest of its runs says, and how many notes wait
-    // for it, its line in the list.
-    if bot.notes > 0 && !super::super::beside(app) {
-        rows.extend(labelled(
-            t,
-            width,
-            "notes",
-            &format!("{} waiting", bot.notes),
-        ));
+    // What it's doing, the newest of its runs says.
+    let notes = usize::try_from(bot.notes).unwrap_or(usize::MAX);
+    if notes > 0 && !shown.says(&counted(notes, "note")) {
+        rows.extend(labelled(t, width, "notes", &format!("{notes} waiting")));
     }
     let used = app.factory.used();
     if let Some(used) = used {

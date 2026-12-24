@@ -10,7 +10,7 @@ use super::factory;
 use super::settings::lines::Line;
 use super::waiting::Item;
 use ratatui::layout::{Position, Rect};
-use std::cell::RefCell;
+use std::cell::{Ref, RefCell};
 use std::ops::Range;
 
 /// What a click on a part of the screen goes to. It names the thing and
@@ -139,6 +139,8 @@ pub struct Spots {
     clicks: RefCell<Vec<(Rect, Target)>>,
     panes: RefCell<Vec<(Rect, Pane)>>,
     texts: RefCell<Vec<Text>>,
+    /// The bots of which the screen says what they do, by id.
+    bots: RefCell<Vec<String>>,
     /// The first row each list showed.
     tops: RefCell<Vec<(List, usize)>>,
 }
@@ -149,6 +151,17 @@ impl Spots {
         self.clicks.borrow_mut().clear();
         self.panes.borrow_mut().clear();
         self.texts.borrow_mut().clear();
+        self.bots.borrow_mut().clear();
+    }
+
+    /// The screen says what `bot` does.
+    pub fn note_bot(&self, bot: &str) {
+        self.bots.borrow_mut().push(bot.into());
+    }
+
+    /// The bots of which what's drawn so far says what they do.
+    pub fn bots(&self) -> Ref<'_, [String]> {
+        Ref::map(self.bots.borrow(), Vec::as_slice)
     }
 
     pub fn note(&self, area: Rect, target: impl Into<Target>) {

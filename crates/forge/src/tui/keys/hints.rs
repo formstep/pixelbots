@@ -93,7 +93,7 @@ fn fixed(pairs: &[(&'static str, &'static str)]) -> Vec<Hint> {
 
 /// What hands the keys to the prompt under a page. It stands before what
 /// acts on the page's selected line, so a narrow footer keeps it.
-pub(super) const ASK: (&str, &str) = ("tab", "ask");
+pub(in crate::tui) const ASK: (&str, &str) = ("tab", "ask");
 
 /// The keys valid right now, for the footer.
 pub fn hints(app: &App) -> Vec<Hint> {

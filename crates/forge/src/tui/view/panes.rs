@@ -33,6 +33,24 @@ pub(super) struct Listing {
     pub starts: Vec<usize>,
 }
 
+/// The words of what's picked in a list, as its line shows them. Its detail
+/// leaves out those it finds there whole; of a list that isn't shown there
+/// are none.
+#[derive(Default)]
+pub(super) struct Shown(String);
+
+impl Shown {
+    /// Whether the line has all of `words`, with nothing cut off.
+    pub fn says(&self, words: &str) -> bool {
+        self.0.contains(words)
+    }
+
+    /// Whether there's no such line on the screen.
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
 impl Listing {
     /// `rows` with none to pick.
     pub fn unpicked(rows: Vec<Row>) -> Self {
@@ -43,6 +61,14 @@ impl Listing {
             cut: None,
             starts: Vec::new(),
         }
+    }
+
+    /// What the picked line says in a pane `height` tall.
+    pub fn shown(&self, height: u16) -> Shown {
+        let rows = self.rows.get(self.picked.clone()).unwrap_or_default();
+        let rows = rows.iter().take(usize::from(height));
+        let words: Vec<String> = rows.map(|row| row.line.to_string()).collect();
+        Shown(words.join("\n"))
     }
 
     /// What's held, in a pane `height` tall: the picked line keeps its
@@ -181,7 +207,8 @@ impl Panes {
         [list, rule, inside(detail)]
     }
 
-    /// The list and the detail, each in its place.
+    /// The list and the detail, each in its place. The detail is given what
+    /// the picked line shows.
     pub fn draw(
         &self,
         frame: &mut Frame<'_>,
@@ -189,16 +216,18 @@ impl Panes {
         t: &Theme,
         kind: List,
         list: impl Fn(u16) -> Listing,
-        detail: impl Fn(Rect) -> Vec<Row>,
+        detail: impl Fn(Rect, &Shown) -> Vec<Row>,
     ) {
         let [list_area, rule, detail_area] = self.areas(&list);
-        list(list_area.width).draw(frame, app, t, kind, list_area);
+        let list = list(list_area.width);
+        list.draw(frame, app, t, kind, list_area);
         if self.side_by_side() {
             edge(frame, t, rule, Grip::Free);
         } else {
             hrule(frame, t, rule);
         }
-        draw_detail(frame, app, detail_area, &detail(detail_area));
+        let rows = detail(detail_area, &list.shown(list_area.height));
+        draw_detail(frame, app, detail_area, &rows);
     }
 }
 

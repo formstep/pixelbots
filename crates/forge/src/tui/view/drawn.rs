@@ -604,10 +604,10 @@ mod the_chat_screens_as_drawn {
         }
         press(&mut app, KeyCode::PageUp);
         for drawn in print_whole("runs, 8 runs, a tainted one a page back", &app, size) {
-            assert_in_order(&drawn, &["earlier steps", "105 run", "… 2 later steps"]);
+            assert_in_order(&drawn, &["earlier steps", "104 run", "… 3 later steps"]);
         }
         for drawn in print_whole("runs, two rows more", &app, (80, 26)) {
-            let words = ["earlier steps", "106 run", "… 1 later step"];
+            let words = ["earlier steps", "105 run", "… 2 later steps"];
             assert_in_order(&drawn, &words);
         }
     }

@@ -3,6 +3,7 @@
 //! of them, and the picked one's trigger and recent events, with its file,
 //! what its run may do and its guards.
 
+use super::panes::Shown;
 use super::rows::Row;
 use super::text::{cell, tail_cut, wrap};
 use super::{MARGIN, Theme};
@@ -150,15 +151,23 @@ fn when(a: &RoutineInfo) -> String {
 
 /// The selected routine: its file, when it starts its bot and to do
 /// what, what its run may do, what holds it back and what last happened
-/// to it.
-pub(super) fn detail_rows(app: &App, a: &RoutineInfo, t: &Theme, area: Rect) -> Vec<Row> {
+/// to it, but for what its line in the list has `shown`: how it is now, that
+/// always says.
+pub(super) fn detail_rows(
+    app: &App,
+    a: &RoutineInfo,
+    t: &Theme,
+    area: Rect,
+    shown: &Shown,
+) -> Vec<Row> {
     let width = usize::from(area.width).max(LABEL + 10);
     let name = clean(&a.name);
-    let mut rows = vec![Row::text(
-        0,
-        format!("{name} · {}", app.routines.switch_word(a)),
-        t.strong,
-    )];
+    let title = if shown.is_empty() {
+        format!("{name} · {}", app.routines.switch_word(a))
+    } else {
+        name.clone()
+    };
+    let mut rows = vec![Row::text(0, title, t.strong)];
     rows.push(Row::text(
         0,
         tail_cut(&format!("defined in routines/{name}.toml"), width),
@@ -177,7 +186,9 @@ pub(super) fn detail_rows(app: &App, a: &RoutineInfo, t: &Theme, area: Rect) -> 
             ));
         }
     };
-    say("when", &a.when);
+    if !shown.says(&when(a)) {
+        say("when", &a.when);
+    }
     if let Some(project) = &a.project {
         say("project", project);
     }
@@ -353,8 +364,11 @@ mod tests {
         assert!(!text.contains("None starts"), "{text}");
         for (width, height) in [(164, 40), (90, 34)] {
             let text = opened(&mut app, width, height);
+            // The list beside it says that it's on, and when it starts.
+            let beside = width == 164;
+            assert_eq!(text.contains("review · on"), !beside, "{text}");
+            assert_eq!(text.contains("when     on a commit"), !beside, "{text}");
             for said in [
-                "review · on",
                 "defined in routines/review.toml",
                 "on a commit to main",
                 "once for each event",
@@ -591,8 +605,7 @@ mod tests {
             }],
         )));
         let stays = [
-            "review · on",
-            "on a commit to main",
+            "on a commit to main  on",
             "reviewer",
             "Review the diff.",
             "off after failing",

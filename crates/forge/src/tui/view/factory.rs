@@ -6,11 +6,12 @@
 //! `runs` and `log`.
 
 use super::avatar;
-use super::panes::{Listing, Panes, draw_detail};
+use super::chrome::place;
+use super::panes::{Listing, Panes, Shown, draw_detail};
 use super::rows::{Row, paint_targets};
 use super::text::{cell, clock, short_count, tail_cut, wrap};
 use super::{MARGIN, PICKED, Theme, inside};
-use crate::tui::app::{App, Part};
+use crate::tui::app::{App, Connection, Part};
 use crate::tui::factory::Item;
 use crate::tui::spots::{List, Listed};
 use forge::columns::wide;
@@ -55,15 +56,31 @@ fn overview(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
             t,
             List::Factory,
             |width| listing(app, t, width, gap),
-            |area| picked::rows(app, t, area),
+            |area, shown| picked::rows(app, t, area, shown),
         );
     } else if app.factory.open {
         let area = inside(panes.body);
-        draw_detail(frame, app, area, &picked::rows(app, t, area));
+        let rows = picked::rows(app, t, area, &Shown::default());
+        draw_detail(frame, app, area, &rows);
     } else {
-        let list = listing(app, t, panes.body.width, gap);
+        let mut list = listing(app, t, panes.body.width, gap);
+        list.held.splice(0..0, named(app, t, area.width, gap));
         list.draw(frame, app, t, List::Factory, panes.body);
     }
+}
+
+/// The factory's name over its list, a blank row under it if there's a `gap`:
+/// where the header of a terminal `width` wide has no room for it.
+fn named(app: &App, t: &Theme, width: u16, gap: bool) -> Vec<Row> {
+    let Connection::Connected { factory, .. } = &app.connection else {
+        return Vec::new();
+    };
+    if place(app, width).is_some() {
+        return Vec::new();
+    }
+    let mut rows = vec![Row::text(MARGIN, clean(factory), t.strong)];
+    rows.extend(gap.then(Row::blank));
+    rows
 }
 
 /// `factory · runs` over a page the factory's list opens, a click on
@@ -155,6 +172,9 @@ impl Lines<'_> {
         spans.push(Span::styled(cell(&clean(name(item)), self.names), t.strong));
         spans.extend(said);
         let mut own = vec![Row::new(MARGIN, spans)];
+        if let Item::Bot(bot) = item {
+            own[0] = std::mem::take(&mut own[0]).saying_work_of(bot);
+        }
         let under = u16::try_from(MARK + self.names).unwrap_or(u16::MAX);
         let under = MARGIN.saturating_add(under);
         for (text, style) in more {
@@ -347,9 +367,10 @@ fn used(lines: &mut Lines<'_>, app: &App) {
         Some(Ok(usage)) => {
             let week = usage.week.iter().map(|day| day.used.tokens).sum();
             let week = format!("{} this week", short_count(week));
-            let budget = short_count(usage.daily_tokens);
-            let today = format!("{} of {budget} tokens", short_count(usage.today.tokens));
-            (Span::styled(today, t.text), Some((week, t.muted)))
+            (
+                Span::styled(usage::total(usage), t.text),
+                Some((week, t.muted)),
+            )
         }
     };
     lines.line(&Item::Usage, Vec::new(), vec![said], week.as_slice());

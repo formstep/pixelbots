@@ -169,8 +169,15 @@ fn list(app: &App, t: &Theme, across: u16, roomy: bool) -> List {
                 Span::styled(tail_cut(name, usize::from(width).saturating_sub(2)), t.text),
             ]],
         };
+        // An idle bot's name alone says so.
+        let work = bot.map(|bot| doing(app, bot, t).map_or(bot.id.clone(), |(words, _)| words));
         for (n, spans) in lines.into_iter().enumerate() {
             let mut row = Row::new(MARGIN, spans).on(Target::Channel(name.clone()));
+            if let (Some(bot), Some(work)) = (bot, &work)
+                && row.line.to_string().contains(work)
+            {
+                row = row.saying_work_of(&bot.id);
+            }
             // The row ↑/↓ move from, while you navigate.
             if cursor && n == 0 {
                 row = row.marked(PICKED, t.accent);

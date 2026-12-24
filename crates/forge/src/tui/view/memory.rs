@@ -6,7 +6,7 @@
 
 use super::chat::panes;
 use super::chrome::{TAB_GAP, note_tabs, tabs};
-use super::panes::Listing;
+use super::panes::{Listing, Shown};
 use super::rows::{Row, paint, paint_targets};
 use super::sidebar::sidebar;
 use super::text::{clock, tail_cut, wrap};
@@ -88,7 +88,8 @@ pub(super) fn memory(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
         starts: (0..all.len()).collect(),
         ..Listing::unpicked(Vec::new())
     };
-    let mut full = detail(t, selected, width, level);
+    // The page always has a row for the picked line.
+    let mut full = detail(t, selected, width, level, &listing.shown(1));
     if !full.is_empty() {
         full.insert(0, Row::blank());
     }
@@ -131,27 +132,14 @@ fn source(m: &MemoryInfo, level: Level) -> String {
     }
 }
 
-/// The columns of a line `width` wide that a memory's source may take.
-fn source_room(width: usize) -> usize {
-    width / 3
-}
-
-/// A memory's mark, its first line and where it came from, for a line
-/// `width` wide, and the columns its words have there.
-fn said(m: &MemoryInfo, width: usize, level: Level) -> (&'static str, String, String, usize) {
-    let source = tail_cut(&source(m, level), source_room(width));
-    let flag = if m.tainted { "! " } else { "" };
-    let room = width.saturating_sub(wide(flag) + wide(&source) + 2);
-    let first = clean(m.text.lines().next().unwrap_or_default());
-    (flag, first, source, room)
-}
-
 /// One memory in the list, in a page `across` columns wide: `!` if it's
 /// marked, its first line, and where it came from at the right edge.
 fn line(t: &Theme, m: &MemoryInfo, picked: bool, across: u16, level: Level) -> Row {
     let width = usize::from(across.saturating_sub(MARGIN * 2));
-    let (flag, first, source, room) = said(m, width, level);
-    let text = tail_cut(&first, room);
+    let source = tail_cut(&source(m, level), width / 3);
+    let flag = if m.tainted { "! " } else { "" };
+    let room = width.saturating_sub(wide(flag) + wide(&source) + 2);
+    let text = tail_cut(&first_line(m), room);
     let gap = width.saturating_sub(wide(flag) + wide(&text) + wide(&source));
     let row = Row::new(
         MARGIN,
@@ -168,6 +156,10 @@ fn line(t: &Theme, m: &MemoryInfo, picked: bool, across: u16, level: Level) -> R
     } else {
         row
     }
+}
+
+fn first_line(m: &MemoryInfo) -> String {
+    clean(m.text.lines().next().unwrap_or_default())
 }
 
 /// Where a memory came from, in a few words.
@@ -188,14 +180,13 @@ fn yours(m: &MemoryInfo) -> Option<&'static str> {
     }
 }
 
-/// What the selected memory's line doesn't say: its text in full if that's
-/// longer, where it came from if that's cut there, and what its `!` means;
-/// with details, its id, its tags and when it was last used too.
-fn detail(t: &Theme, m: &MemoryInfo, width: usize, level: Level) -> Vec<Row> {
+/// What the selected memory's line hasn't `shown` whole: its text, where it
+/// came from, and what its `!` means; with details, its id, its tags and when
+/// it was last used too.
+fn detail(t: &Theme, m: &MemoryInfo, width: usize, level: Level, shown: &Shown) -> Vec<Row> {
     let mut rows: Vec<Row> = Vec::new();
     let mut text = Vec::new();
-    let (_, first, _, room) = said(m, width, level);
-    if m.text.lines().count() > 1 || wide(&first) > room {
+    if m.text.lines().count() > 1 || !shown.says(&first_line(m)) {
         for line in m.text.lines() {
             text.extend(wrap(&clean(line), width));
         }
@@ -209,7 +200,7 @@ fn detail(t: &Theme, m: &MemoryInfo, width: usize, level: Level) -> Vec<Row> {
     rows.extend(text.into_iter().map(|l| Row::text(MARGIN, l, t.text)));
     let details = level == Level::Details;
     let mut about = Vec::from_iter(details.then(|| format!("memory {}", m.id)));
-    about.extend(Some(source(m, level)).filter(|source| wide(source) > source_room(width)));
+    about.extend(Some(source(m, level)).filter(|source| !shown.says(source)));
     if details {
         about.extend((!m.tags.is_empty()).then(|| clean(&m.tags.join(", "))));
         about.push(match m.last_used_at_ms {
@@ -218,8 +209,8 @@ fn detail(t: &Theme, m: &MemoryInfo, width: usize, level: Level) -> Vec<Row> {
         });
     }
     if !about.is_empty() {
-        let about = tail_cut(&about.join(" · "), width);
-        rows.push(Row::text(MARGIN, about, t.muted));
+        let about = wrap(&about.join(" · "), width).into_iter();
+        rows.extend(about.map(|line| Row::text(MARGIN, line, t.muted)));
     }
     if m.tainted {
         rows.extend(
@@ -258,6 +249,12 @@ mod tests {
             memory(2, "Port 8080 is the staging proxy."),
         ]));
         assert_eq!(app.screen, Screen::Memory);
+        // Whose it is, the sidebar says where there is one.
+        for (width, named) in [(100, false), (62, true)] {
+            let shot = screen(&app, width, 24);
+            let over = shot.contains("developer · newest first");
+            assert_eq!(over, named, "{width}: {shot}");
+        }
         let shot = screen(&app, 100, 24);
         for said in [
             "chat  memory",

@@ -87,17 +87,6 @@ pub fn beside(app: &App) -> bool {
     page(app).width >= BESIDE
 }
 
-/// The columns a line has in a page's list, `list` wide beside the detail,
-/// for a detail whose own lines have `detail`: as many where it stands under
-/// the list.
-fn list_line(app: &App, list: u16, detail: usize) -> usize {
-    if beside(app) {
-        usize::from(list.saturating_sub(MARGIN * 2))
-    } else {
-        detail
-    }
-}
-
 /// A list `width` columns wide, the rule after it and the detail beside
 /// them, in a screen's `area`. The list starts where the screen's `body`
 /// does, under its name; the detail higher, under the `pad` on top.
@@ -298,7 +287,13 @@ fn draw_page(frame: &mut Frame<'_>, app: &App, t: &Theme) {
     frame.buffer_mut().set_style(area, t.canvas);
     let [header, under, body, over, footer] = parts(area);
     chrome::header(frame, app, t, header, under);
-    chrome::footer(frame, app, t, over, footer);
+    chrome::hrule(frame, t, over);
+    draw_body(frame, app, t, body);
+    // Last, as it says of the bots what the page doesn't.
+    chrome::footer(frame, app, t, footer);
+}
+
+fn draw_body(frame: &mut Frame<'_>, app: &App, t: &Theme, body: Rect) {
     if app.nothing_to_show() {
         let pad = u16::from(body.height >= ROOMY);
         let mut rows = vec![Row::blank(); usize::from(pad)];

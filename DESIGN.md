@@ -163,9 +163,10 @@ column, so nothing a bot wrote starts a row where a name does.
 ## Components
 
 - **Header:** `forge`, the screens, **◆ N waiting**, the factory and project. Where both don't fit,
-  the board names its project and every other screen the factory.
+  the board names its project and every other screen the factory; where that doesn't either, the
+  name stands over the board's columns and over the factory's list. A name is never cut there.
 - **Footer:** one row, the keys that work now, how to move first, then how Forge is doing: `● Forge
-  is on · 1 bot working`, without the count where the page lists the bots. It names no key that
+  is on · 1 bot working`, without the count where the page shows the line of each bot that works. It names no key that
   what's selected doesn't take, nor what the page says already: an empty composer names `@`, `/` and
   `!`, and the header counts what waits. On a page with a prompt under it `tab ask` comes right
   after the keys that move, so 80 columns keep it. Where they don't all fit, `⇧tab hide` goes before
@@ -259,7 +260,7 @@ column, so nothing a bot wrote starts a row where a name does.
 
 - Say a thing once on a screen. A list says what's in it: no line over it sums it up, and its name has
   no count, but for a board's column, whose cards scroll. The detail of what's picked starts where its
-  line stops. One of two that say the same goes, unless a small window can hide the other.
+  line stops: it leaves out what the line shows whole, as drawn. One of two that say the same goes, unless a small window can hide the other.
 - Show what a person approves whole, and say when a row is left out and what shows it.
 - Keep a bot's words in the box or under its name, so they can't pass for Forge's.
 - Give things of one kind the same space around them on every screen.

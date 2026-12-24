@@ -19,6 +19,8 @@ pub(super) struct Row {
     /// The stretches a click goes somewhere from, and where to: the column
     /// each starts at and its width.
     targets: Vec<(u16, u16, Target)>,
+    /// The bot it says the work of, by its id, if it does.
+    bot: Option<String>,
     /// The columns before its own text: marks, and what it's set in by.
     edge: u16,
     /// How it came of the row above, if that one was too long.
@@ -113,6 +115,13 @@ impl Row {
         self
     }
 
+    /// The row as the one that says what `bot` does.
+    #[must_use]
+    pub fn saying_work_of(mut self, bot: &str) -> Self {
+        self.bot = Some(bot.into());
+        self
+    }
+
     /// Whether part of the row is filled with `style`.
     #[cfg(test)]
     pub fn filled(&self, style: Style) -> bool {
@@ -120,8 +129,8 @@ impl Row {
     }
 }
 
-/// [`paint`], and note in `spots` what a click on each row goes to and
-/// which of its columns are its own text.
+/// [`paint`], and note in `spots` what a click on each row goes to, which of
+/// its columns are its own text and which bot it says the work of.
 pub(super) fn paint_targets(frame: &mut Frame<'_>, spots: &Spots, area: Rect, rows: &[Row]) {
     paint(frame, area, rows);
     note_targets(spots, area, rows);
@@ -132,6 +141,9 @@ pub(super) fn paint_targets(frame: &mut Frame<'_>, spots: &Spots, area: Rect, ro
         };
         let own = column(usize::from(row.edge))..column(row.line.width());
         spots.note_text(y, own, row.broken);
+        if let Some(bot) = &row.bot {
+            spots.note_bot(bot);
+        }
     }
 }
 

@@ -6,7 +6,7 @@
 
 use super::chrome::{Grip, edge, hrule};
 use super::links::note_links;
-use super::panes::Listing;
+use super::panes::{Listing, Shown};
 use super::rows::{Row, paint, paint_targets};
 use super::text::{day, day_label, tail_cut, wrap, wrap_whole};
 use super::words::Words;
@@ -40,8 +40,9 @@ pub(super) fn files(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
         let loading = Row::text(0, "Loading the files…", t.muted);
         paint(frame, inside(list), &[loading]);
     } else {
-        listing(tab, t, list.width, level).draw(frame, app, t, List::Files, list);
-        let read = detail_rows(app, t, detail, level);
+        let listing = listing(tab, t, list.width, level);
+        listing.draw(frame, app, t, List::Files, list);
+        let read = detail_rows(app, t, detail, level, &listing.shown(list.height));
         paint_targets(frame, &app.spots, detail, &read);
         note_links(app, t, detail, &read);
         app.spots.pane(detail, Pane::Text);
@@ -87,8 +88,9 @@ pub(super) fn read_most(app: &App, area: Rect) -> usize {
     // Where things are doesn't depend on their colours.
     let t = Theme::plain();
     let level = app.details.level(Screen::Files);
-    let [_, _, detail] = panes(app, &t, area, level);
-    let head = head_rows(app, a, &t, usize::from(detail.width), level).len();
+    let [list, _, detail] = panes(app, &t, area, level);
+    let shown = listing(tab, &t, list.width, level).shown(list.height);
+    let head = head_rows(a, &t, usize::from(detail.width), level, &shown).len();
     // One row says what's above.
     let room = usize::from(detail.height).saturating_sub(head + 1);
     let all = text_rows(app, a, text, &t, usize::from(detail.width)).len();
@@ -163,15 +165,10 @@ fn listing(tab: &FilesTab, t: &Theme, width: u16, level: Level) -> Listing {
     }
 }
 
-/// The columns of a line `width` wide that who made a file and when may take.
-fn made_room(width: usize) -> usize {
-    width / 2
-}
-
 /// One file in the list: its `name`, and `made`, who made it and when, at
 /// the right edge.
 fn line(name: &str, made: &str, style: Style, about: Style, width: usize) -> Row {
-    let made = tail_cut(made, made_room(width));
+    let made = tail_cut(made, width / 2);
     let name = tail_cut(&clean(name), width.saturating_sub(wide(&made) + 2));
     let gap = width.saturating_sub(wide(&name) + wide(&made));
     Row::new(
@@ -205,8 +202,9 @@ fn made(a: &ArtifactInfo, level: Level) -> String {
 }
 
 /// The selected file: its title, what it is, and its text from where you've
-/// read to; with details, where it is too.
-fn detail_rows(app: &App, t: &Theme, area: Rect, level: Level) -> Vec<Row> {
+/// read to; with details, where it is too. What its line in the list has
+/// `shown` isn't said again.
+fn detail_rows(app: &App, t: &Theme, area: Rect, level: Level, shown: &Shown) -> Vec<Row> {
     let tab = &app.files;
     let width = usize::from(area.width);
     let height = usize::from(area.height);
@@ -219,7 +217,7 @@ fn detail_rows(app: &App, t: &Theme, area: Rect, level: Level) -> Vec<Row> {
             .map(|line| Row::text(0, line, t.muted))
             .collect();
     };
-    let mut rows = head_rows(app, a, t, width, level);
+    let mut rows = head_rows(a, t, width, level, shown);
     match tab.text() {
         None => rows.push(Row::text(0, "Loading…", t.muted)),
         Some(Err(why)) => rows.extend(
@@ -274,23 +272,23 @@ fn text_rows(app: &App, a: &ArtifactInfo, text: &str, t: &Theme, width: usize) -
 }
 
 /// What the selected file is, over its text: its title, then its kind where
-/// the title doesn't name it; with details, where it is too. Who made it, its
-/// line in the list says, but where that's cut.
-fn head_rows(app: &App, a: &ArtifactInfo, t: &Theme, width: usize, level: Level) -> Vec<Row> {
+/// the title doesn't name it, and who made it and when, unless its line in the
+/// list has `shown` that whole; with details, where it is too.
+fn head_rows(a: &ArtifactInfo, t: &Theme, width: usize, level: Level, shown: &Shown) -> Vec<Row> {
     let mut rows: Vec<Row> = wrap(&clean(&a.title), width)
         .into_iter()
         .map(|l| Row::text(0, l, t.strong))
         .collect();
     let kind = Some(kind_name(a.kind)).filter(|kind| !a.title.eq_ignore_ascii_case(kind));
-    let room = made_room(super::list_line(app, LIST, width));
-    let made = Some(made(a, level)).filter(|made| wide(made) > room);
+    let made = Some(made(a, level)).filter(|made| !shown.says(made));
     let facts = kind.into_iter().chain(made.as_deref());
     let facts = facts.chain(a.pinned.then_some("pinned"));
     let facts = facts.collect::<Vec<_>>().join(" · ");
     let place = a.path.as_deref().filter(|_| level == Level::Details);
     let lines = [Some(facts), place.map(clean)];
     let lines = lines.into_iter().flatten().filter(|line| !line.is_empty());
-    rows.extend(lines.map(|line| Row::text(0, tail_cut(&line, width), t.muted)));
+    let lines = lines.flat_map(|line| wrap(&line, width));
+    rows.extend(lines.map(|line| Row::text(0, line, t.muted)));
     rows.push(Row::blank());
     rows
 }
@@ -429,6 +427,21 @@ mod tests {
             "t by what",
         ] {
             assert!(shot.contains(said), "{said}:\n{shot}");
+        }
+    }
+
+    /// Who made a file and when, its line says, and its head where that's
+    /// cut there.
+    #[test]
+    fn who_made_a_file_is_said_whole_once() {
+        let mut app = on_files();
+        let mut listed = knowledge();
+        listed[0].by = Some("documentation-writer-of-shop".into());
+        app.update(Msg::Files(FilesMsg::Listed(listed)));
+        let whole = "documentation-writer-of-shop · dec 6";
+        for (width, height) in [(110, 30), (164, 40), (80, 24)] {
+            let shot = screen(&app, width, height);
+            assert_eq!(shot.matches(whole).count(), 1, "{width}: {shot}");
         }
     }
 
