@@ -305,7 +305,8 @@ specs' milestones; two tracks, side by side until I6.
 
 The relay and Forge's side (`developer`):
 
-- [ ] R1: the relay alone, in `relay/`, with the cases both sides pass
+- [x] R1: the relay alone, in `relay/`, with the cases both sides pass (deployed nowhere; `relay/**`
+  in `forge/forge.toml`'s `never_paths` is Onur's to add, no bot may)
 - [ ] R2: `forge-phone`, the keys and TLS, and a fake phone
 - [ ] R3: pairing and reading: `forge phone pair`, `list`, `remove`
 - [ ] R4: the hosted relay, deployed by Onur
