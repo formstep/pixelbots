@@ -31,16 +31,25 @@ So Birddog needs no acting; it needs a read that waits longer, and to be told wh
 - **`forge browser chrome <command>`** steers a tab of the run's own in that Chrome: `goto`,
   `snapshot`, `click`, `fill`, `press` and `close`, spelled as for a run's own browser (ADR 7). Its
   refs come from the same script. `goto` and `snapshot` read, so they work on every listed site.
-  In a tainted run, a `goto` to one that isn't switched on asks first, as `read` does.
+  In a tainted run, a `goto` to one that isn't switched on asks first, as `read` does. "Always"
+  for one of these commands is for that one only: a yes to snapshots is none to clicks.
+- **A page can't lead a tainted run where the run would have to ask.** Without your yes to that very
+  step, Chrome keeps its tab to the sites you switched on, whatever a click or a page's own script
+  opens, and the bot is told to `goto` the other one, which asks.
+- **A form is sent only to a site you switched on.** On the ones you only listed, Chrome opens
+  addresses in a steered tab and posts nothing.
 - **The site is checked where the act happens.** The function that clicks or types looks at the
   address of the very page it runs in, in one go with the act, so a page can't move on to another
-  site between the check and the click. forged refuses such a step too, before it's sent.
+  site between the check and the click. forged refuses such a step too, before it's sent. As you
+  change a switch or the list, Chrome's rules for the open tabs change with it.
 - **It asks Chrome for nothing more.** Steps are done by a script in the page
   (`chrome.scripting`), so Chrome itself still refuses the extension every site you didn't list.
   The other way, `chrome.debugger`, sends real input, but works on every page of every tab: what
   you listed would then be kept by Forge's code alone.
-- **It never types into a password or payment card field, and picks no file.** It shows no password
-  a field holds, as before.
+- **It never fills in a password, a one-time code or a payment card, and picks no file.** A field
+  counts as one by its type, by what it tells the browser to fill in (`autocomplete`), or by its
+  name; one that says none of these can't be told apart. What fields hold is shown only on a site you
+  switched on, and never of these: elsewhere someone may have typed it there.
 - **One tab.** A link or form that would open another one opens in the same tab, which Chrome keeps
   to your sites. One that a page opens anyway is closed.
 - **It's shown in its window while it's used**, and so is a page read with `--settle`: some pages
@@ -48,7 +57,10 @@ So Birddog needs no acting; it needs a read that waits longer, and to be told wh
   brought forward. Chrome counts one that other windows cover as out of view unless it was started
   with `--disable-backgrounding-occluded-windows`, and a minimized one always. No page is told that
   it's in view when it isn't.
-- **A tab ends with its run**, after ten minutes without a step, and when forged goes.
+- **A tab ends with its run**, after ten minutes without a step, when forged goes, and when you load
+  the extension anew.
+- **Only opening an address waits** for the eight seconds that Forge leaves between two pages of a
+  site. A click doesn't, also one that loads a page: a bot takes its time between two by itself.
 - **No `eval`, `console`, `viewport` or `screenshot` there.** The first runs a bot's code where you're
   signed in; the others need `chrome.debugger`.
 - **`forge reader steer`** takes the same commands from you, or from a factory's own server, a line

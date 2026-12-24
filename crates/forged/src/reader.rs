@@ -10,14 +10,12 @@
 //! opens. Who may read, and what of it a bot sees, isn't decided here.
 
 pub mod host;
-mod sites;
 mod steps;
 
-pub use sites::Sites;
 pub use steps::{Reach, Stepped};
 
-use forge_core::browser::{PageUrl, Step};
-use std::collections::HashMap;
+use forge_core::browser::{PageUrl, Sites, Step};
+use std::collections::{BTreeSet, HashMap};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use tokio::sync::{oneshot, watch};
@@ -42,7 +40,7 @@ const TURNED_AWAY: u32 = 2;
 /// the step has to say.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Page {
-    pub url: String,
+    pub url: PageUrl,
     pub title: String,
     pub status: Option<u16>,
     pub text: String,
@@ -55,6 +53,9 @@ pub struct Asking {
     pub profile: String,
     /// The sites you let it read there, and act on.
     pub sites: Sites,
+    /// Whether it takes steps, and waits longer for a page's words when
+    /// it's told to: an older one doesn't, and wouldn't say so.
+    pub steers: bool,
     /// What became of the page it was given: its id, and the page or why
     /// Chrome didn't read it.
     pub done: Option<(u64, Result<Page, String>)>,
@@ -63,17 +64,38 @@ pub struct Asking {
 /// What the extension does next.
 #[derive(Debug, PartialEq, Eq)]
 pub enum ToDo {
+    /// Answered with its `id` ([`Asking::done`]).
+    Do { id: u64, work: Work },
+    /// Close the tabs of those names. It isn't answered.
+    Close(Vec<String>),
+}
+
+/// What Chrome is asked for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Work {
     /// Read a page in a tab of its own.
     Read {
-        id: u64,
-        url: String,
+        url: PageUrl,
         /// How many seconds its words must stay the same first.
         settle: Option<u8>,
     },
     /// Take a step in the tab of that name.
-    Step { id: u64, tab: String, what: Step },
-    /// Close the tabs of those names. It isn't answered.
-    Close(Vec<String>),
+    Step {
+        tab: String,
+        what: Step,
+        reach: Reach,
+    },
+}
+
+impl Work {
+    /// Whether it opens an address: a site is left alone for a while
+    /// between two.
+    fn opens(&self) -> bool {
+        match self {
+            Self::Read { .. } => true,
+            Self::Step { what, .. } => matches!(what, Step::Goto(_)),
+        }
+    }
 }
 
 /// Another Chrome profile is the reader.
@@ -117,11 +139,15 @@ pub enum ReadError {
     /// Only its site is said: the address may carry a sign-in.
     #[error("the page sent Chrome on to `{}`, which Forge Reader may not read", .0.host())]
     SentOn(PageUrl),
-    #[error("Chrome didn't read it: {0}")]
-    Failed(String),
-    /// A step the extension, or the page, wouldn't take.
+    /// It led on by itself, or a click did.
+    #[error(
+        "that leads to `{0}`, where bots may read but not click or type; open it with `forge \
+         browser chrome goto`, which asks first"
+    )]
+    AsksFirst(String),
+    /// What the extension, or the page, wouldn't do.
     #[error("{0}")]
-    NotDone(String),
+    Failed(String),
     #[error("Chrome didn't answer within {} s", READ.as_secs())]
     NoAnswer,
 }
@@ -146,8 +172,9 @@ struct State {
     /// What Chrome was given last. Whoever asked for it may be gone.
     given: Option<Given>,
     visits: HashMap<String, Visits>,
-    /// The tabs that stay open, by name, and the page each is on.
-    tabs: HashMap<String, PageUrl>,
+    /// The tabs the extension was told of and not yet to close, by name,
+    /// and the page each is on, once there's one of your sites.
+    tabs: HashMap<String, Option<PageUrl>>,
     /// The ones to close.
     closing: Vec<String>,
     /// The last page's id.
@@ -159,33 +186,12 @@ struct State {
 struct Chrome {
     profile: String,
     sites: Sites,
+    steers: bool,
     /// Which of its requests is the last: an older one is answered with
     /// nothing.
     asked: u64,
     /// It's taken to be there until then.
     until: Instant,
-}
-
-/// What Chrome is asked for.
-#[derive(Debug, Clone)]
-enum Work {
-    Read { url: PageUrl, settle: Option<u8> },
-    Step { tab: String, what: Step },
-}
-
-impl Work {
-    /// Whether it opens an address: a site is left alone for a while
-    /// between two.
-    fn opens(&self) -> bool {
-        matches!(
-            self,
-            Self::Read { .. }
-                | Self::Step {
-                    what: Step::Goto(_),
-                    ..
-                }
-        )
-    }
 }
 
 /// What Chrome was given.
@@ -194,7 +200,9 @@ struct Given {
     id: u64,
     /// The site it's on.
     site: String,
-    /// The tab it's a step in, unless that was closed meanwhile.
+    /// See [`Work::opens`].
+    opens: bool,
+    /// The tab it's a step in, unless its run left that meanwhile.
     tab: Option<String>,
 }
 
@@ -228,6 +236,21 @@ struct Visits {
 }
 
 impl State {
+    /// The site `work` is on, and when it may be done.
+    fn may(&self, work: &Work, now: Instant) -> Result<(String, Instant), ReadError> {
+        match work {
+            Work::Read { url, settle } => {
+                let allowed = self.allowed(url, now)?;
+                let steers = self.here(now).is_some_and(|chrome| chrome.steers);
+                if settle.is_some() && !steers {
+                    return Err(ReadError::TooOld);
+                }
+                Ok(allowed)
+            }
+            Work::Step { tab, what, reach } => self.may_step(tab, what, *reach, now),
+        }
+    }
+
     /// The site `url` is on, and when it may be opened.
     fn allowed(&self, url: &PageUrl, now: Instant) -> Result<(String, Instant), ReadError> {
         let chrome = self.here(now).ok_or(ReadError::NotThere)?;
@@ -328,6 +351,7 @@ impl Reader {
         state.chrome = Some(Chrome {
             profile: asking.profile,
             sites: asking.sites,
+            steers: asking.steers,
             asked,
             until,
         });
@@ -336,16 +360,18 @@ impl Reader {
         {
             if let Ok(page) = &said {
                 // One site may have sent Chrome on to another, which answered.
-                let at = PageUrl::parse(&page.url).ok();
-                let chrome = state.chrome.as_ref();
-                let landed = at.and_then(|at| Some((chrome?.sites.of(&at)?.to_string(), at)));
-                let (site, at) = landed.map_or((given.site, None), |(site, at)| (site, Some(at)));
-                // A step that loaded no page says nothing of its site.
-                if given.tab.is_none() || page.status.is_some() {
-                    state.answered(&site, page.status, Instant::now());
-                }
+                let sites = state.chrome.as_ref().map(|chrome| &chrome.sites);
+                let landed = sites
+                    .and_then(|sites| sites.of(&page.url))
+                    .map(String::from);
                 if let Some(tab) = given.tab {
-                    state.tab_is_on(tab, at);
+                    let at = landed.is_some().then(|| page.url.clone());
+                    state.tabs.insert(tab, at);
+                }
+                // A step that loaded no page says nothing of its site.
+                if given.opens || page.status.is_some() {
+                    let site = landed.unwrap_or(given.site);
+                    state.answered(&site, page.status, Instant::now());
                 }
             }
             if let Some(page) = state.page.take_if(|page| page.id == id) {
@@ -378,68 +404,58 @@ impl Reader {
         let Some(taken) = page.taken.take() else {
             return Answer::NoneYet;
         };
-        let on = match &page.work {
-            Work::Read { .. } => None,
-            Work::Step { tab, .. } => tabs.get(tab).cloned(),
+        let (tab, on) = match &page.work {
+            Work::Read { .. } => (None, None),
+            Work::Step { tab, .. } => {
+                let on = tabs.entry(tab.clone()).or_default().clone();
+                (Some(tab.clone()), on)
+            }
         };
         // Whoever asked for it may have stopped waiting.
         let _gone = taken.send(on);
         let now = Instant::now();
         chrome.until = now + READ + AGAIN;
         let (id, work, site) = (page.id, page.work.clone(), page.site.clone());
-        if work.opens() {
+        let opens = work.opens();
+        if opens {
             state.opened(&site, now);
         }
-        let (tab, next) = match work {
-            Work::Read { url, settle } => {
-                let url = url.to_string();
-                (None, ToDo::Read { id, url, settle })
-            }
-            Work::Step { tab, what } => (Some(tab.clone()), ToDo::Step { id, tab, what }),
-        };
-        state.given = Some(Given { id, site, tab });
-        Answer::Do(next)
+        state.given = Some(Given {
+            id,
+            site,
+            opens,
+            tab,
+        });
+        Answer::Do(ToDo::Do { id, work })
     }
 
     /// Read a page in your Chrome, when it's its turn, once its words have
-    /// stayed the same for `settle` seconds.
-    pub async fn read(&self, url: &PageUrl, settle: Option<u8>) -> Result<Page, ReadError> {
-        self.open(url, settle).await?.page().await
-    }
-
-    /// Have your Chrome open a page, when it's its turn: once this gives
-    /// one, Chrome has the address, and what's said of the page can hold its
-    /// own words. Dropped, it gives its turn back.
-    pub async fn open(&self, url: &PageUrl, settle: Option<u8>) -> Result<Opened<'_>, ReadError> {
-        let work = Work::Read {
-            url: url.clone(),
-            settle,
-        };
-        let may = |state: &State, now| {
-            let allowed = state.allowed(url, now)?;
-            // One from before would read it too early, and not say so.
-            let waits = settle.is_none() || state.here(now).is_some_and(|c| c.sites.can_act());
-            if waits {
-                Ok(allowed)
-            } else {
-                Err(ReadError::TooOld)
-            }
-        };
-        self.give(work, may).await
-    }
-
-    /// Give Chrome some `work` when it's its turn, if it `may` be done: on
-    /// which site, and when.
-    async fn give(
+    /// stayed the same for `settle` seconds. Each host it opened is put in
+    /// `outside` as soon as it's known: whoever stops waiting has read it
+    /// too, and what's said of a page that failed can hold its own words.
+    pub async fn read(
         &self,
-        work: Work,
-        may: impl Fn(&State, Instant) -> Result<(String, Instant), ReadError>,
-    ) -> Result<Opened<'_>, ReadError> {
+        url: &PageUrl,
+        settle: Option<u8>,
+        outside: &mut BTreeSet<String>,
+    ) -> Result<Page, ReadError> {
+        let url = url.clone();
+        let host = url.host().to_string();
+        let opened = self.give(Work::Read { url, settle }).await?;
+        outside.insert(host);
+        let page = opened.page().await?;
+        outside.insert(page.url.host().into());
+        Ok(page)
+    }
+
+    /// Give Chrome some `work` when it's its turn, if it may be done: once
+    /// this gives it back, Chrome has it. Dropped, it gives its turn back.
+    async fn give(&self, work: Work) -> Result<Opened<'_>, ReadError> {
         let turn = self.turn.lock().await;
-        let (_, when) = may(&self.state(), Instant::now())?;
+        let (_, when) = self.state().may(&work, Instant::now())?;
         sleep_until(when).await;
         // You may have taken the site away meanwhile.
-        let (site, _) = may(&self.state(), Instant::now())?;
+        let (site, _) = self.state().may(&work, Instant::now())?;
         let (taken, opens) = oneshot::channel();
         let (reply, said) = oneshot::channel();
         let waiting = self.wait_for(work, site, taken, reply);
@@ -479,9 +495,9 @@ impl Reader {
     }
 }
 
-/// A page Chrome has the address of. Dropped, nobody waits for it.
+/// Work that Chrome has. Dropped, nobody waits for it.
 #[derive(Debug)]
-pub struct Opened<'a> {
+struct Opened<'a> {
     /// The page its tab was on as Chrome took it, if it's a step in one.
     on: Option<PageUrl>,
     waiting: StopsWaiting<'a>,
@@ -490,20 +506,19 @@ pub struct Opened<'a> {
 }
 
 impl Opened<'_> {
-    /// What Chrome says of it, on a site of yours.
-    pub async fn page(self) -> Result<Page, ReadError> {
+    /// The page it led to, on a site of yours.
+    async fn page(self) -> Result<Page, ReadError> {
         let page = match timeout(READ, self.said).await {
             Ok(Ok(Ok(page))) => page,
             Ok(Ok(Err(why))) => return Err(ReadError::Failed(why)),
             Ok(Err(_)) | Err(_) => return Err(ReadError::NoAnswer),
         };
-        let at = PageUrl::parse(&page.url).map_err(|e| ReadError::Failed(e.to_string()))?;
         let state = self.waiting.0.state();
         let chrome = state.chrome.as_ref();
-        if chrome.is_some_and(|chrome| chrome.sites.of(&at).is_some()) {
+        if chrome.is_some_and(|chrome| chrome.sites.of(&page.url).is_some()) {
             Ok(page)
         } else {
-            Err(ReadError::SentOn(at))
+            Err(ReadError::SentOn(page.url))
         }
     }
 }

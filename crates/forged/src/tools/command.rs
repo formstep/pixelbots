@@ -11,10 +11,9 @@ pub use given::Given;
 use super::files::FileMemory;
 use super::{CommandArgs, Outcome};
 use crate::platform::sandbox::{Sandbox, walled};
-use crate::reader::Sites;
 use crate::runner::{self, Ending, Job, RunError};
 use crate::workspace::Workspace;
-use forge_core::browser::BrowserLine;
+use forge_core::browser::{BrowserLine, Sites};
 use forge_core::command::{CommandLine, RedirectKind, hides_program, parse, sets_variable};
 use forge_core::permissions::{
     CommandDecision, Hooks, RedirectDecision, RuleSet, RuleSource, Verdict,

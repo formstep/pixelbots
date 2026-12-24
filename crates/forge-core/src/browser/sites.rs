@@ -1,17 +1,16 @@
-//! The sites you listed in the extension, and the ones among them where you
+//! The sites you listed in Forge Reader, and the ones among them where you
 //! let bots click and type (ADR 43). It's you who keeps both, in Chrome.
 
-use forge_core::browser::PageUrl;
+use super::PageUrl;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Sites {
     listed: Vec<String>,
-    /// None from an extension that can't act.
-    switched_on: Option<Vec<String>>,
+    switched_on: Vec<String>,
 }
 
 impl Sites {
-    pub fn new(listed: Vec<String>, switched_on: Option<Vec<String>>) -> Self {
+    pub fn new(listed: Vec<String>, switched_on: Vec<String>) -> Self {
         Self {
             listed,
             switched_on,
@@ -28,14 +27,9 @@ impl Sites {
         self.listed.iter().filter(on).cloned().collect()
     }
 
-    /// Whether the extension can take steps at all.
-    pub(super) fn can_act(&self) -> bool {
-        self.switched_on.is_some()
-    }
-
     /// The listed site `url` is on. Of two, the nearer one: what you said of
     /// `mail.example.com` counts there, not what you said of `example.com`.
-    pub(super) fn of(&self, url: &PageUrl) -> Option<&str> {
+    pub fn of(&self, url: &PageUrl) -> Option<&str> {
         let on = self.listed.iter().filter(|site| url.is_on(site));
         on.max_by_key(|site| site.len()).map(String::as_str)
     }
@@ -46,8 +40,7 @@ impl Sites {
     }
 
     fn is_switched_on(&self, site: &str) -> bool {
-        let mut on = self.switched_on.iter().flatten();
-        on.any(|switched| switched == site)
+        self.switched_on.iter().any(|switched| switched == site)
     }
 }
 
@@ -57,7 +50,7 @@ mod tests {
 
     fn sites(listed: &[&str], on: &[&str]) -> Sites {
         let owned = |names: &[&str]| names.iter().map(ToString::to_string).collect();
-        Sites::new(owned(listed), Some(owned(on)))
+        Sites::new(owned(listed), owned(on))
     }
 
     fn may_act(sites: &Sites, url: &str) -> bool {
@@ -95,7 +88,5 @@ mod tests {
         let sites = sites(&["example.org"], &["example.com"]);
         assert!(!may_act(&sites, "https://example.com/"));
         assert!(sites.switched_on().is_empty());
-        let before = Sites::new(vec!["example.com".into()], None);
-        assert!(!may_act(&before, "https://example.com/") && !before.can_act());
     }
 }

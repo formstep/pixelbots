@@ -4,12 +4,12 @@
 
 use super::Failure;
 use crate::daemon::Daemon;
-use crate::reader::{Asking, Page, Reach, ReadError, Sites, ToDo};
-use forge_core::browser::{Act, ChromeCommand, PageUrl, Step};
+use crate::reader::{Asking, Page, Reach, ReadError, ToDo, Work};
+use forge_core::browser::{Act, ChromeCommand, PageUrl, Sites, Step};
 use forge_proto::{
-    ReaderAsked, ReaderNext, ReaderNextParams, ReaderOutcome, ReaderPage, ReaderReadParams,
-    ReaderSentOn, ReaderStatus, ReaderStep, ReaderStepParams, ReaderStepped, ReaderWhat, RpcError,
-    code,
+    ReaderAsked, ReaderNext, ReaderNextParams, ReaderOutcome, ReaderPage, ReaderReach,
+    ReaderReadParams, ReaderSentOn, ReaderStatus, ReaderStep, ReaderStepParams, ReaderStepped,
+    ReaderWhat, RpcError, code,
 };
 use std::collections::BTreeSet;
 
@@ -21,19 +21,16 @@ const MAX_TAB: usize = 100;
 pub async fn next(daemon: &Daemon, p: ReaderNextParams) -> Result<ReaderNext, Failure> {
     let done = p.done.map(|done| {
         let outcome = match done.outcome {
-            ReaderOutcome::Page(page) => Ok(Page {
-                url: page.url,
-                title: page.title,
-                status: page.status,
-                text: page.text,
-            }),
-            ReaderOutcome::Failed(why) => Err(why),
+            ReaderOutcome::Page(page) => shown(page),
+            // Whoever is told ends the sentence.
+            ReaderOutcome::Failed(why) => Err(why.trim_end_matches('.').into()),
         };
         (done.id, outcome)
     });
     let asking = Asking {
         profile: p.profile,
-        sites: Sites::new(p.sites, p.acts),
+        steers: p.acts.is_some(),
+        sites: Sites::new(p.sites, p.acts.unwrap_or_default()),
         done,
     };
     let next = daemon.reader.next(asking).await;
@@ -41,16 +38,44 @@ pub async fn next(daemon: &Daemon, p: ReaderNextParams) -> Result<ReaderNext, Fa
     let mut said = ReaderNext::default();
     match next {
         None => {}
-        Some(ToDo::Read { id, url, settle }) => {
+        Some(ToDo::Do {
+            id,
+            work: Work::Read { url, settle },
+        }) => {
+            let url = url.to_string();
             said.page = Some(ReaderAsked { id, url, settle });
         }
-        Some(ToDo::Step { id, tab, what }) => {
-            let what = on_the_wire(what);
-            said.step = Some(ReaderStep { id, tab, what });
+        Some(ToDo::Do {
+            id,
+            work: Work::Step { tab, what, reach },
+        }) => {
+            said.step = Some(ReaderStep {
+                id,
+                tab,
+                reach: match reach {
+                    Reach::Listed => ReaderReach::Listed,
+                    Reach::SwitchedOn => ReaderReach::SwitchedOn,
+                },
+                what: on_the_wire(what),
+            });
         }
         Some(ToDo::Close(tabs)) => said.close = tabs,
     }
     Ok(said)
+}
+
+/// The page Chrome showed, or was sent on to.
+fn shown(page: ReaderPage) -> Result<Page, String> {
+    let Ok(url) = PageUrl::parse(&page.url) else {
+        // It isn't said, as it may carry a sign-in: an app's own address does.
+        return Err("the page sent Chrome on to an address Forge Reader doesn't open".into());
+    };
+    Ok(Page {
+        url,
+        title: page.title,
+        status: page.status,
+        text: page.text,
+    })
 }
 
 /// A step as the extension reads it.
@@ -80,13 +105,12 @@ pub async fn read(daemon: &Daemon, p: ReaderReadParams) -> Result<ReaderPage, Fa
             "a page settles for 1 to {MAX_SETTLE} seconds"
         )));
     }
-    let page = daemon
-        .reader
-        .read(&url, p.settle)
-        .await
-        .map_err(|why| wasnt(&why))?;
+    // Whom it reads for is outside Forge: no run to mark.
+    let mut outside = BTreeSet::new();
+    let read = daemon.reader.read(&url, p.settle, &mut outside).await;
+    let page = read.map_err(|why| wasnt(&why))?;
     Ok(ReaderPage {
-        url: page.url,
+        url: page.url.to_string(),
         title: page.title,
         status: page.status,
         text: page.text,
@@ -126,13 +150,13 @@ pub async fn step(daemon: &Daemon, p: ReaderStepParams) -> Result<ReaderStepped,
             text: "Closed.".into(),
         });
     };
-    // Whom it reads for is outside Forge: no run to mark.
+    // As for `read`.
     let mut outside = BTreeSet::new();
     let step = daemon.reader.step(&tab, &what, Reach::Listed, &mut outside);
     let stepped = step.await.map_err(|why| wasnt(&why))?;
     Ok(ReaderStepped {
         text: stepped.said(&what),
-        url: Some(stepped.page.url),
+        url: Some(stepped.page.url.to_string()),
     })
 }
 

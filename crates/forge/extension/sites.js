@@ -33,10 +33,16 @@ export async function switchOn(site, on) {
   await chrome.storage.local.set({ acts: on ? [...others, site].sort() : others })
 }
 
-/** Keep the switch on for none but `listed`. */
-export async function keepSwitched(listed) {
-  const { acts = [] } = await chrome.storage.local.get('acts')
-  await chrome.storage.local.set({ acts: acts.filter((site) => listed.includes(site)) })
+/** One you take away and add again starts as one bots only read. */
+export async function forgetSwitches() {
+  await chrome.storage.local.set({ acts: await switchedOn() })
+}
+
+/** Whether bots may click and type on `host`: of two sites it's under, the nearer one says. */
+export async function mayAct(host) {
+  const [listed, acts] = await Promise.all([sites(), switchedOn()])
+  const [nearest] = listed.filter((site) => host === site || host.endsWith(`.${site}`)).sort((a, b) => b.length - a.length)
+  return acts.includes(nearest)
 }
 
 /** The sites on your list, by name. */

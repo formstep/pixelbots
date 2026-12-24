@@ -2,7 +2,7 @@
 //! your Chrome, through Forge Reader. The commands are spelled as for the
 //! run's own browser; fewer are there, as you're signed in.
 
-use super::{BrowserCommand, BrowserError, ElementRef, Key, PageUrl};
+use super::{BrowserError, PageUrl, Step};
 
 /// One command for a tab in your Chrome.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -12,68 +12,40 @@ pub enum ChromeCommand {
     Close,
 }
 
-/// What's done in the tab, which stays open.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Step {
-    /// Open a page: an `https` one, as the reader opens no other.
-    Goto(PageUrl),
-    /// The page's text, with the elements a bot can act on as refs.
-    Snapshot,
-    Act(Act),
-}
-
-/// What changes something in a page: only on a site you switched on.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Act {
-    Click(ElementRef),
-    /// Type `text` into an element, replacing what it holds.
-    Fill {
-        target: ElementRef,
-        text: String,
-    },
-    Press(Key),
-}
-
 impl ChromeCommand {
     /// The command in `words`, the ones after `forge browser chrome`.
     pub fn parse(words: &[String]) -> Result<Self, BrowserError> {
-        let Some((command, rest)) = words.split_first() else {
-            return Err(BrowserError::Usage {
-                command: "chrome",
-                wants: "a command: goto, snapshot, click, fill, press or close",
-            });
+        let usage = |command: &str, wants| BrowserError::Usage {
+            command: command.into(),
+            wants,
         };
-        let refused = || BrowserError::NotInChrome(command.clone());
+        let Some((command, rest)) = words.split_first() else {
+            return Err(usage(
+                "chrome",
+                "a command: goto, snapshot, click, fill, press or close",
+            ));
+        };
         if command == "close" {
             return if rest.is_empty() {
                 Ok(Self::Close)
             } else {
-                Err(BrowserError::Usage {
-                    command: "chrome close",
-                    wants: "nothing more",
-                })
+                Err(usage("chrome close", "nothing more"))
             };
         }
-        if !["goto", "snapshot", "click", "fill", "press"].contains(&command.as_str()) {
-            return Err(refused());
+        match Step::parse("chrome ", command, rest) {
+            // Forge Reader opens no other address.
+            Some(Ok(Step::Goto(url))) => {
+                Ok(Self::Step(Step::Goto(PageUrl::parse_https(url.as_str())?)))
+            }
+            Some(step) => step.map(Self::Step),
+            None => Err(BrowserError::NotInChrome(command.clone())),
         }
-        let step = match BrowserCommand::parse(words)? {
-            BrowserCommand::Goto(url) => Step::Goto(PageUrl::parse_https(url.as_str())?),
-            BrowserCommand::Snapshot => Step::Snapshot,
-            BrowserCommand::Click(target) => Step::Act(Act::Click(target)),
-            BrowserCommand::Fill { target, text } => Step::Act(Act::Fill { target, text }),
-            BrowserCommand::Press(key) => Step::Act(Act::Press(key)),
-            BrowserCommand::Viewport { .. }
-            | BrowserCommand::Screenshot(_)
-            | BrowserCommand::Console
-            | BrowserCommand::Eval(_) => return Err(refused()),
-        };
-        Ok(Self::Step(step))
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::{Act, ElementRef, Key};
     use super::*;
 
     fn parse(line: &str) -> Result<ChromeCommand, BrowserError> {
@@ -131,13 +103,13 @@ mod tests {
             ("goto https://me:pw@example.com/", "a name or password"),
             ("goto file:///etc/passwd", "isn't a web address"),
             ("goto chrome://settings", "isn't a web address"),
-            ("goto", "takes one address"),
+            ("goto", "`forge browser chrome goto` takes one address"),
             ("goto https://a.test/ https://b.test/", "takes one address"),
-            ("snapshot now", "takes nothing more"),
+            ("snapshot now", "chrome snapshot` takes nothing more"),
             ("close now", "takes nothing more"),
             ("click e3", "isn't an element"),
             ("click", "takes one element"),
-            ("fill @e1", "takes an element and the text"),
+            ("fill @e1", "chrome fill` takes an element and the text"),
             ("press F13", "isn't a key"),
         ] {
             let refused = parse(line).unwrap_err().to_string();

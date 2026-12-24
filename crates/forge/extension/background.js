@@ -8,12 +8,10 @@
  * messaging): there's no open port, and no page can talk to this extension.
  */
 import { readPage } from './page.js'
-import { keepSwitched, sites, switchedOn } from './sites.js'
-import { closeAll, closeIdle, closeTabs, steeredTabs, takeStep } from './tabs.js'
+import { forgetSwitches, sites, switchedOn } from './sites.js'
+import { closeAll, closeIdle, closeTabs, keepToSites, LOAD_MS, steeredTabs, tabToRead, takeStep } from './tabs.js'
 
 const HOST = 'local.forge.reader'
-/** How long a page may take to load before it's read as it is. */
-const LOAD_MS = 30_000
 /** How long a page may take in all; Forge waits ten seconds more. */
 const READ_MS = 50_000
 /** How many pages may lead to one another by themselves, as one that says "One moment" does. */
@@ -90,11 +88,15 @@ function watched() {
   return reading
 }
 
+class TookTooLong extends Error {
+  message = `It took over ${READ_MS / 1000} seconds.`
+}
+
 /** What `work` gives; an error when it takes too long. */
 async function inTime(work) {
   let timer
   const late = new Promise((_, fail) => {
-    timer = setTimeout(() => fail(new Error(`It took over ${READ_MS / 1000} seconds.`)), READ_MS)
+    timer = setTimeout(() => fail(new TookTooLong()), READ_MS)
   })
   try {
     return await Promise.race([work, late])
@@ -107,14 +109,9 @@ async function inTime(work) {
 async function stepped(step) {
   const into = watched()
   try {
-    const page = await inTime(takeStep(step, into, async () => {
-      const tab = await blankTab(true)
-      await keepToSites(tab)
-      return tab
-    }))
-    return { page }
+    return { page: await inTime(takeStep(step, into)) }
   } catch (error) {
-    if (error.message.startsWith('It took over')) await closeTabs([step.tab])
+    if (error instanceof TookTooLong) await closeTabs([step.tab])
     return { failed: error.message }
   } finally {
     reading = null
@@ -148,8 +145,7 @@ async function read(url, settle) {
 
 /** Read the page at `url`, and the ones it goes on to by itself: the last one counts. */
 async function words(url, settle, into) {
-  into.tab = await blankTab(settle !== null)
-  await keepToSites(into.tab)
+  into.tab = await tabToRead(settle !== null)
   // The blank page loads too, and doesn't count.
   while ((await chrome.tabs.get(into.tab)).status !== 'complete') await new Promise((go) => setTimeout(go, 50))
   Object.assign(into, { loading: false, loads: 0 })
@@ -178,37 +174,6 @@ async function said(tab, settle) {
   } catch (error) {
     if (!/^Frame with ID \d+ was removed/.test(error.message)) throw error
   }
-}
-
-/**
- * A new tab: behind the others, or `shown` in its window, for a page that
- * writes its words only while it's in view. Neither brings the window forward.
- */
-async function blankTab(shown) {
-  const blank = { url: 'about:blank' }
-  const windows = await chrome.windows.getAll({ windowTypes: ['normal'] })
-  const window = windows.find(({ state }) => !shown || state !== 'minimized')
-  if (window !== undefined) return (await chrome.tabs.create({ ...blank, windowId: window.id, active: shown })).id
-  return (await chrome.windows.create({ ...blank, ...(shown ? { focused: false } : { state: 'minimized' }) })).tabs[0].id
-}
-
-/** Have Chrome open nothing in `tab`, nor in the ones bots steer, but your sites, wherever a page sends it. */
-async function keepToSites(...tab) {
-  const requestDomains = await sites()
-  const tabIds = [...new Set([...tab, ...steeredTabs()])]
-  if (requestDomains.length === 0) {
-    await closeAll()
-    throw new Error('There’s no site on Forge Reader’s list.')
-  }
-  if (tabIds.length === 0) return
-  const pages = { tabIds, resourceTypes: ['main_frame'] }
-  await chrome.declarativeNetRequest.updateSessionRules({
-    removeRuleIds: [1, 2],
-    addRules: [
-      { id: 1, priority: 1, action: { type: 'block' }, condition: pages },
-      { id: 2, priority: 2, action: { type: 'allow' }, condition: { ...pages, urlFilter: '|https://', requestDomains } },
-    ],
-  })
 }
 
 /** Wait until the tab has loaded `pages` pages, one took `LOAD_MS`, or there's none to wait for. */
@@ -247,11 +212,18 @@ function hearAnswers() {
   }
 }
 hearAnswers()
-chrome.permissions.onAdded.addListener(hearAnswers)
-// One you take away and add again starts as one bots only read.
+/** Whoever needs a site then says that there's none. */
+const keepToThem = () => keepToSites().catch(() => undefined)
+chrome.permissions.onAdded.addListener(() => {
+  hearAnswers()
+  void keepToThem()
+})
 chrome.permissions.onRemoved.addListener(async () => {
-  await keepSwitched(await sites())
-  await keepToSites().catch(() => undefined)
+  await forgetSwitches()
+  await keepToThem()
+})
+chrome.storage.onChanged.addListener(({ acts }) => {
+  if (acts !== undefined) void keepToThem()
 })
 
 // A file, the address itself or one the page starts, would land in your

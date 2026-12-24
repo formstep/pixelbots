@@ -25,6 +25,7 @@ use crate::host::{FactoryHost, Loaded};
 use crate::permits;
 use crate::platform::login_env;
 use crate::platform::sandbox::Sandbox;
+use crate::reader::Reach;
 use crate::redaction;
 use crate::rpc;
 use crate::tools::command::{Prepared, given};
@@ -33,7 +34,7 @@ use crate::workspace::Workspace;
 use forge_core::browser::{BrowserCommand, BrowserLine};
 use forge_core::budget::RunBudget;
 use forge_core::config::Bot;
-use forge_core::permissions::Action;
+use forge_core::permissions::{Action, DecidedBy};
 use forge_core::redact::Redactor;
 use forge_core::run::{RunMode, StepKind, StepStatus, WorkspaceKind};
 use forge_llm::{ChatMessage, ToolCall, ToolSpec};
@@ -336,7 +337,13 @@ impl Agent {
                 BrowserLine::Own(command) => self.browse(command, ws).await,
                 BrowserLine::Read(urls) => self.read_pages(urls).await,
                 BrowserLine::Chrome(command) => {
-                    self.steer(command, go.decision.approval_id.is_some()).await
+                    let yours = go.decision.source == Some(DecidedBy::You);
+                    let reach = if yours {
+                        Reach::Listed
+                    } else {
+                        Reach::SwitchedOn
+                    };
+                    self.steer(command, reach).await
                 }
             },
             (Ready::Command(prepared), Some(ws)) => {

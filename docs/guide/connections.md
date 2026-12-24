@@ -199,8 +199,15 @@ refuses.
 Bots use `forge browser chrome <command>`, with the commands of their own browser: `goto`,
 `snapshot`, `click`, `fill`, `press` and `close`. To allow them all, add this to the bot's
 `commands`: `{ rule = "forge browser chrome …", mode = "always" }`. The tab they use is closed with
-the run, or ten minutes after its last step. Forge Reader never fills in a password or a payment
-card, and picks no file.
+the run, or ten minutes after its last step.
+
+Whatever you switch on, Forge Reader:
+
+- never fills in a password, a one-time code or a payment card, and picks no file. It knows such a
+  field by its type or its name, so it can miss one that a site names oddly.
+- sends a form only to a site you switched on, and says what's typed in a field only there.
+- keeps a bot that has read pages from outside to the sites you switched on, wherever a page or a
+  link leads. To open another one of your list, the bot asks you.
 
 Try it yourself, a line for each step:
 

@@ -82,9 +82,18 @@ dependencies() {
   cargo deny check
 }
 
-# The extension, in a Chrome of its own: no test of Rust runs its code.
+# The extension, in a Chrome of its own: no test of Rust runs its code. Its
+# two parts mostly wait, each in a Forge and a Chrome of its own, so they do it
+# at the same time.
 reader() {
-  cargo build --workspace --bins --locked && python3 scripts/try_reader.py && python3 scripts/try_reader.py --steer
+  cargo build --workspace --bins --locked || return 1
+  local steers="$made/steers.log" pid ok=0
+  python3 scripts/try_reader.py --steer >"$steers" 2>&1 &
+  pid=$!
+  python3 scripts/try_reader.py || ok=1
+  wait "$pid" || ok=1
+  cat "$steers"
+  return "$ok"
 }
 
 step "format" cargo fmt --all --check

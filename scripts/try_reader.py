@@ -38,6 +38,8 @@ BIN = pathlib.Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")) / "debug
 CHROME = os.environ.get("CHROME", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 # Forge leaves eight seconds between two pages of a site, so three take turns.
 SITE, SECOND, THIRD, OTHER = "reader.test", "second.test", "third.test", "other.test"
+# With --steer: one under SITE that's listed by itself, and one that's added late.
+UNDER, LATE = f"mail.{SITE}", "late.test"
 
 ARTICLE = """<!doctype html><title>Which form tool?</title>
 <nav><a href="/">Home</a> <a href="#top">Top</a></nav>
@@ -64,7 +66,8 @@ FORM = f"""<!doctype html><title>A form</title><h1>A form</h1>
 <select name="size" aria-label="Size"><option>Small</option><option>Large</option></select>
 <label><input type="checkbox" name="news"> News</label>
 <label>Secret <input name="secret" type="password"></label>
-<label>Card <input name="card" autocomplete="section-pay cc-number"></label>
+<label>Card <input name="card" autocomplete="section-pay CC-number" value="4111"></label>
+<label>Code <input id="otp-field"></label>
 <label>File <input name="file" type="file"></label>
 <button>Send it</button></form>
 <label>Search <input id="search"></label>
@@ -73,6 +76,7 @@ FORM = f"""<!doctype html><title>A form</title><h1>A form</h1>
 <button id="count">Count</button><button id="off" disabled>Off</button><button id="opens">Opens a window</button>
 <button id="away">Goes away</button><button id="talks">Talks</button>
 <a href="/arrived" target="_blank">Next page</a> <a href="https://{SECOND}/form">Second site</a> <a href="https://{OTHER}/secret">Other site</a>
+<form action="https://{SECOND}/sent" method="post"><button>Send it to the second</button></form>
 <p id="said">nothing yet</p>
 <script>
 const say = (words) => {{ said.textContent = words }}
@@ -139,6 +143,10 @@ class Pages(http.server.BaseHTTPRequestHandler):
             body = "<title>Slow</title>slow words"
         elif self.path == "/leaves":
             body = f"<title>Leaves</title>its words<script>setTimeout(() => location = 'https://{OTHER}/left', 500)</script>"
+        elif self.path in ("/goes-second", "/goes-under"):
+            # It goes on by itself, once whoever opened it takes it for loaded.
+            to = SECOND if self.path == "/goes-second" else UNDER
+            body = f"<title>Goes on</title>its words<script>setTimeout(() => location = 'https://{to}/form', 2500)</script>"
         elif self.path == "/hangs":
             body = "<title>Hangs</title>its words<script>onload = () => setTimeout(() => { for (;;); }, 100)</script>"
         elif self.path == "/much":
@@ -268,15 +276,15 @@ class Steering:
 
     def refused(self, line, why):
         said = self.do(line)
-        assert why in said.get("error", ""), (line, said)
+        assert why and why in said.get("error", ""), (line, said)
 
     def end(self):
         self.process.stdin.close()
         self.process.wait()
 
 
-def steering(chrome, env, settings, read):
-    """What bots do in a tab that stays open: on SITE, which is switched on, and not on SECOND."""
+def steering(chrome, env, settings, read, add):
+    """What bots do in a tab that stays open: on SITE, which is switched on, and not on SECOND or UNDER."""
     [thinks] = read(f"{THIRD}/thinks", "--settle", "8")
     assert thinks["text"] == "the answer", thinks
     [out] = read(f"{THIRD}/out")
@@ -288,10 +296,16 @@ def steering(chrome, env, settings, read):
     assert own.do(f"goto https://{SITE}/form")["text"] == f"Opened https://{SITE}/form (A form)."
     own.refused("click " + own.ref("Count"), "bots may read `reader.test` but not click or type there")
     own.refused("press a", "not click or type there")
-    with chrome.page(settings) as page:
-        switch = f"document.querySelector('[aria-label=\"Bots may click and type on {SITE}\"]')"
-        chrome.until(page, f"{switch} && !{switch}.checked")
-        chrome.until(page, f"{switch}.checked || ({switch}.click(), false)")
+    [name] = [line for line in own.do("snapshot")["text"].splitlines() if 'textbox "Name"' in line]
+    assert "value=(hidden)" in name and "old" not in name, name
+    switch = f"document.querySelector('[aria-label=\"Bots may click and type on {SITE}\"]')"
+
+    def turn(on):
+        with chrome.page(settings) as page:
+            chrome.until(page, f"{switch} && {switch}.checked === {json.dumps(not on)}")
+            chrome.until(page, f"{switch}.checked === {json.dumps(on)} || ({switch}.click(), false)")
+
+    turn(True)
     # Forge hears of it with the next thing Chrome says.
     own.do("snapshot")
     print("✓ a site you list is read only, until you switch it on")
@@ -312,8 +326,13 @@ def steering(chrome, env, settings, read):
     print("✓ it clicks, types and presses keys, and the page hears it as from a person")
 
     before = own.do("snapshot")["text"]
+    assert 'textbox "Name" value="old"' in before and 'textbox "Card" value=(hidden)' in before and "4111" not in before, before
     own.refused("fill " + own.ref("Secret") + " hunter2", "a password or a payment card")
     own.refused("fill " + own.ref("Card") + " 4242", "a password or a payment card")
+    own.do("click " + own.ref("Secret"))
+    own.refused("press a", "a password or a payment card")
+    own.refused("press Backspace", "a password or a payment card")
+    own.refused("fill " + own.ref("Code") + " 123456", "a password or a payment card")
     own.refused("click " + own.ref("File"), "picks a file")
     own.refused("fill " + own.ref("Count") + " x", "doesn’t take text")
     own.refused("fill " + own.ref("Size") + " Huge", "has no option")
@@ -335,7 +354,7 @@ def steering(chrome, env, settings, read):
     own.do("click " + own.ref("News"))
     sent = own.do("click " + own.ref("Send it"))
     assert sent["text"].endswith(f"The page is now https://{SITE}/sent (Arrived)."), sent
-    assert Pages.sent == ["name=Ada+%26+co&about=a+line%0D%0Ab&when=2026-12-24&size=Large&news=on&secret=&card=&file="], Pages.sent
+    assert Pages.sent == ["name=Ada+%26+co&about=a+line%0D%0Ab&when=2026-12-24&size=Large&news=on&secret=&card=4111&file="], Pages.sent
     own.do(f"goto https://{SITE}/form")
     assert own.do("click " + own.ref("Next page"))["url"] == f"https://{SITE}/arrived"
     assert len(chrome.tabs()) == 2, chrome.tabs()
@@ -347,18 +366,46 @@ def steering(chrome, env, settings, read):
     own.do(f"goto https://{SITE}/form")
     own.refused("click " + old, "no snapshot yet")
     away = own.do("click " + own.ref("Other site"))
-    assert "on no page of your sites" in away["error"], away
-    own.refused("snapshot", "on no page of your sites")
+    assert "The tab shows no page" in away["error"], away
+    own.refused("snapshot", "The tab shows no page")
     time.sleep(1)
     assert len(chrome.tabs()) == 2, chrome.tabs()
     assert OTHER not in {host for _, host, _ in Pages.asked}, "the other site was opened"
     print("✓ neither a window nor a link leads to a site that isn't yours")
 
     own.do(f"goto https://{SITE}/form")
+    own.refused("press Enter", "no snapshot yet")
+    own.refused("click " + own.ref("Send it to the second"), "The tab shows no page")
+    assert ("POST", SECOND, "/sent") not in Pages.asked and len(Pages.sent) == 1, Pages.sent
+    print("✓ no form is sent to a site you only listed")
+
+    own.do(f"goto https://{SITE}/form")
     second = own.do("click " + own.ref("Second site"))
     assert second["url"] == f"https://{SECOND}/form", second
     own.refused("click " + own.ref("Count"), "bots may read `second.test` but not click or type there")
     print("✓ where a link leads to a site you only listed, it reads and does nothing")
+
+    # Forge takes the tab for where the last step left it, and may not have heard of a switch: the extension looks again.
+    for path, there in (("/goes-second", SECOND), ("/goes-under", UNDER)):
+        own.do(f"goto https://{SITE}{path}")
+        time.sleep(4)
+        own.refused("press a", f"bots may not click or type on {there}")
+    own.do(f"goto https://{SITE}/form")
+    count = own.ref("Count")
+    turn(False)
+    own.refused(f"click {count}", f"bots may not click or type on {SITE}")
+    turn(True)
+    own.do("snapshot")
+    assert own.do(f"click {count}")["text"] == f"Clicked {count}." and said() == 'text: "counted 1"', said()
+    print("✓ the page a step would act on is looked at as it acts, whatever Forge took it for")
+
+    with chrome.page(settings) as page:
+        add(page, LATE)
+    own.do("snapshot")
+    late = own.do(f"goto https://{LATE}/form")
+    assert late.get("url") == f"https://{LATE}/form", late
+    assert "A form" in own.do("snapshot")["text"], "Chrome didn't open it"
+    print("✓ a site you add while a tab is open can be opened in it")
 
     # Its run ends as the input does: Chrome closes the tab, and another's steps have a tab of their own.
     other = Steering(env)
@@ -373,11 +420,25 @@ def steering(chrome, env, settings, read):
     with chrome.page(settings) as page:
         chrome.until(page, f"document.querySelector('[aria-label=\"Remove {SITE}\"]').click() ?? true")
         chrome.until(page, f"!{switch}")
-    other.refused("press a", "")
+    other.refused("press a", "The tab shows no page")
     time.sleep(0.5)
     other.refused("press a", "isn't a site Forge Reader may read")
     other.end()
     print("✓ a tab is closed with its run, and a site you take away is left at once")
+
+    third = Steering(env)
+    third.do(f"goto https://{SECOND}/arrived")
+    assert len(chrome.tabs()) == 2, chrome.tabs()
+    with chrome.page("chrome://extensions") as page:
+        chrome.until(page, f"chrome.developerPrivate.reload('{settings.split('/')[2]}').then(() => true)")
+    # Its settings, as you open them, have it connect at once.
+    with chrome.page(settings):
+        end = time.time() + 10
+        while len(chrome.tabs()) != 2:
+            assert time.time() < end, chrome.tabs()
+            time.sleep(0.2)
+    third.end()
+    print("✓ a tab is closed too when you load the extension anew")
 
 
 def main():
@@ -409,6 +470,11 @@ def main():
                 assert time.time() < end, said
                 time.sleep(0.5)
 
+        def add(page, typed):
+            chrome.until(page, f"document.getElementById('site').value = '{typed}'")
+            chrome.until(page, "document.querySelector('#add button').click() ?? true")
+            chrome.until(page, "document.getElementById('site').value === ''")
+
         def until_closed():
             end = time.time() + 10
             while chrome.tabs() != ["about:blank"]:
@@ -429,28 +495,27 @@ def main():
             chrome.until(page, "Boolean(chrome.developerPrivate)")
             chrome.until(page, "chrome.developerPrivate.updateExtensionConfiguration("
                          f"{{ extensionId: '{extension}', hostAccess: 'ON_SPECIFIC_SITES' }}).then(() => true)")
-            for site in (SITE, SECOND, THIRD, OTHER):
+            for site in (SITE, SECOND, THIRD, OTHER, LATE):
                 chrome.until(page, f"chrome.developerPrivate.addHostPermission('{extension}', 'https://*.{site}/*').then(() => true)")
         with chrome.page(settings) as page:
             # Forge is told of them as Chrome asks it anew, each 25 seconds.
             listed = "[...document.querySelectorAll('#sites li')].map((row) => row.firstChild.textContent).join()"
             chrome.until(page, f"{listed}.startsWith('None yet')")
-            for typed in (f"https://www.{SITE}/some/page", SECOND, THIRD, OTHER):
-                chrome.until(page, f"document.getElementById('site').value = '{typed}'")
-                chrome.until(page, "document.querySelector('#add button').click() ?? true")
-                chrome.until(page, "document.getElementById('site').value === ''")
-            chrome.until(page, f"{listed} === '{OTHER},{SITE},{SECOND},{THIRD}'")
-            until_there(OTHER, SITE, SECOND, THIRD)
+            under = [UNDER] if options.steer else []
+            for typed in (*under, f"https://www.{SITE}/some/page", SECOND, THIRD, OTHER):
+                add(page, typed)
+            chrome.until(page, f"{listed} === '{','.join([*under, OTHER, SITE, SECOND, THIRD])}'")
+            until_there(*under, OTHER, SITE, SECOND, THIRD)
             print("✓ it connects, and says the sites you add")
             chrome.until(page, f"document.querySelector('[aria-label=\"Remove {OTHER}\"]').click() ?? true")
-            chrome.until(page, f"{listed} === '{SITE},{SECOND},{THIRD}'")
+            chrome.until(page, f"{listed} === '{','.join([*under, SITE, SECOND, THIRD])}'")
         [gone] = read(f"{OTHER}/")
         assert "error" in gone and not Pages.asked, (gone, Pages.asked)
         # Forge hears of it with the next page, below.
         print("✓ a site you take away isn't opened, from then on")
 
         if options.steer:
-            steering(chrome, env, settings, read)
+            steering(chrome, env, settings, read, add)
             return
 
         if options.page:

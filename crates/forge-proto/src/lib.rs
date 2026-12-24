@@ -66,7 +66,7 @@ pub use methods::{method, notify};
 pub use notices::ApprovalNotice;
 pub use program::ProgramFile;
 pub use reader::{
-    ReaderAsked, ReaderDone, ReaderNext, ReaderNextParams, ReaderOutcome, ReaderPage,
+    ReaderAsked, ReaderDone, ReaderNext, ReaderNextParams, ReaderOutcome, ReaderPage, ReaderReach,
     ReaderReadParams, ReaderSentOn, ReaderStatus, ReaderStep, ReaderStepParams, ReaderStepped,
     ReaderWhat,
 };

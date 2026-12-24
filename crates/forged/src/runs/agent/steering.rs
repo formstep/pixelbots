@@ -17,16 +17,16 @@ const MAX_TEXT: usize = 40_000;
 impl Agent {
     /// Take one step, for at most the run's tool time. Every page it reached
     /// taints the run with the result, one it didn't wait for to the end too.
-    pub(super) async fn steer(&self, command: &ChromeCommand, answered: bool) -> Outcome {
+    /// Without your yes to this very step (`Reach::SwitchedOn`), a run that
+    /// has read untrusted content gets nowhere but to sites you switched on.
+    pub(super) async fn steer(&self, command: &ChromeCommand, reach: Reach) -> Outcome {
         let ChromeCommand::Step(step) = command else {
             self.daemon.reader.leave(&self.run.id);
             return Outcome::done("Closed.", None);
         };
         let reach = match self.tainted().await {
-            // It wasn't asked about, as the site was switched on. You may
-            // switch it off before the step's turn comes.
-            Ok(true) if !answered => Reach::SwitchedOn,
-            Ok(_) => Reach::Listed,
+            Ok(true) => reach,
+            Ok(false) => Reach::Listed,
             Err(e) => return Outcome::refused(format!("Forge can't tell what this run read: {e}")),
         };
         let secrets = self.secrets().await;

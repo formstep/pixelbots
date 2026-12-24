@@ -21,7 +21,7 @@ pub use proxy::Resolve;
 
 use crate::platform::process::signal_group;
 use cdp::{Cdp, Event};
-use forge_core::browser::BrowserCommand;
+use forge_core::browser::{BrowserCommand, Step};
 use nix::sys::signal::Signal;
 use serde_json::json;
 use std::collections::{BTreeSet, HashMap, VecDeque};
@@ -375,12 +375,14 @@ impl Browser {
         self.gate.settled().await;
         let reads_page = !matches!(
             order.command,
-            BrowserCommand::Goto(_) | BrowserCommand::Viewport { .. } | BrowserCommand::Console
+            BrowserCommand::Step(Step::Goto(_))
+                | BrowserCommand::Viewport { .. }
+                | BrowserCommand::Console
         );
         if reads_page && !self.has_page {
             return Done::said(false, NO_PAGE);
         }
-        self.has_page |= matches!(order.command, BrowserCommand::Goto(_));
+        self.has_page |= matches!(order.command, BrowserCommand::Step(Step::Goto(_)));
         let mut done = page::run(self, order).await;
         // Whatever the page reached before now could be in what the bot is
         // told; the run reads it, and from now on the page reaches only

@@ -1,8 +1,7 @@
 //! `forge browser` lines (spec §11): forged runs them itself, so a line
 //! that runs Forge's programs must be exactly one `forge browser` command.
 
-use crate::reader::Sites;
-use forge_core::browser::{BrowserLine, browser_words, is_forge};
+use forge_core::browser::{BrowserLine, Sites, browser_words, is_forge};
 use forge_core::command::{CommandLine, Redirect, RedirectKind};
 use forge_core::redact::Redactor;
 
@@ -58,7 +57,7 @@ pub(super) fn opens_outside(
     sites: &Sites,
     line: &CommandLine,
 ) -> Option<String> {
-    if !asked.opens_outside(|url| sites.may_act(url)) {
+    if !asked.opens_outside(sites) {
         return None;
     }
     line.segments.first().map(|s| s.words.join(" "))
@@ -80,12 +79,11 @@ pub fn taints<'a>(
 mod tests {
     use super::super::{Check, check, check_redirect_writes, prepare, tainted_check};
     use super::taints;
-    use crate::reader::Sites;
     use crate::tools::CommandArgs;
     use crate::tools::command::given::Given;
     use crate::tools::files::FileMemory;
     use crate::workspace::Workspace;
-    use forge_core::browser::{BrowserCommand, BrowserLine, PageUrl};
+    use forge_core::browser::{BrowserCommand, BrowserLine, PageUrl, Sites, Step};
     use forge_core::permissions::{CommandRule, FileRule, Mode, RuleSet, RuleSource};
     use forge_core::redact::Redactor;
     use forge_core::run::FileOp;
@@ -226,7 +224,10 @@ mod tests {
             assert!(got.starts_with(why), "{line}: {got}");
         }
         let (_, browser) = prepared(&ws, "forge browser snapshot").unwrap();
-        assert_eq!(browser, Some(BrowserLine::Own(BrowserCommand::Snapshot)));
+        assert_eq!(
+            browser,
+            Some(BrowserLine::Own(BrowserCommand::Step(Step::Snapshot)))
+        );
         let (_, browser) = prepared(&ws, "ls").unwrap();
         assert_eq!(browser, None, "a line without Forge is any line");
     }
@@ -277,7 +278,7 @@ mod tests {
         let (_dir, ws) = fixture();
         let rules = rules(Mode::Always);
         let listed = vec!["example.com".into(), "acts.example.com".into()];
-        let sites = Sites::new(listed, Some(vec!["acts.example.com".into()]));
+        let sites = Sites::new(listed, vec!["acts.example.com".into()]);
         let tainted = |line: &str| {
             let (p, browser) = prepared(&ws, line).unwrap();
             tainted_check(
@@ -321,6 +322,17 @@ mod tests {
         ] {
             assert_eq!(tainted(switched_on), Check::Allow, "{switched_on}");
         }
+        // While the extension isn't there, nothing is known to be switched on.
+        let unknown = "forge browser chrome goto https://acts.example.com/a";
+        let (p, browser) = prepared(&ws, unknown).unwrap();
+        let nowhere = Sites::default();
+        let asked = tainted_check(
+            check(&p.line, &rules).0,
+            &p.line,
+            &Given::default(),
+            browser.as_ref().map(|asked| (asked, &nowhere)),
+        );
+        assert_eq!(asked, Check::Ask(vec![unknown.into()]));
         assert!(matches!(
             tainted("forge browser chrome press Enter"),
             Check::Deny(_)
@@ -339,7 +351,7 @@ mod tests {
         );
         assert!(matches!(
             browser,
-            Some(BrowserLine::Own(BrowserCommand::Goto(ref u)))
+            Some(BrowserLine::Own(BrowserCommand::Step(Step::Goto(ref u))))
                 if *u == PageUrl::parse("https://example.com/a").unwrap()
         ));
     }

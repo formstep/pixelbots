@@ -85,7 +85,18 @@ pub struct ReaderStep {
     pub id: u64,
     /// The tab's name: the first `goto` that names it opens it.
     pub tab: String,
+    pub reach: ReaderReach,
     pub what: ReaderWhat,
+}
+
+/// Which of your sites a step may lead its tab to: Chrome keeps it from the
+/// others, wherever a page sends it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReaderReach {
+    Listed,
+    /// The ones where you let bots click and type.
+    SwitchedOn,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -253,9 +264,10 @@ mod tests {
                 &ReaderStep {
                     id: 6,
                     tab: "r1".into(),
+                    reach: ReaderReach::SwitchedOn,
                     what,
                 },
-                &json!({ "id": 6, "tab": "r1", "what": said }),
+                &json!({ "id": 6, "tab": "r1", "reach": "switched_on", "what": said }),
             );
         }
     }
@@ -266,7 +278,20 @@ mod tests {
         refused::<ReaderNextParams>(json!({ "sites": [] }));
         refused::<ReaderDone>(json!({ "id": 1, "outcome": { "run": "it" } }));
         refused::<ReaderReadParams>(json!({ "url": "https://example.com/", "script": "1" }));
-        refused::<ReaderStep>(json!({ "id": 1, "tab": "r1", "what": { "eval": { "js": "1" } } }));
+        let step =
+            |reach: &str, what| json!({ "id": 1, "tab": "r1", "reach": reach, "what": what });
+        on_the_wire(
+            &ReaderStep {
+                id: 1,
+                tab: "r1".into(),
+                reach: ReaderReach::Listed,
+                what: ReaderWhat::Snapshot,
+            },
+            &step("listed", json!("snapshot")),
+        );
+        refused::<ReaderStep>(step("listed", json!({ "eval": { "js": "1" } })));
+        refused::<ReaderStep>(step("all", json!("snapshot")));
+        refused::<ReaderStep>(json!({ "id": 1, "tab": "r1", "what": "snapshot" }));
         refused::<ReaderStepParams>(json!({ "tab": "r1", "words": ["snapshot"], "acts": ["*"] }));
     }
 }

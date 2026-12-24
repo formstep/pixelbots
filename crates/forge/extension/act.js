@@ -6,22 +6,19 @@
  * Chrome sends this function's source alone into the tab
  * (`chrome.scripting.executeScript`), so it uses nothing from outside itself.
  * It looks at the page's own address first, in one go with the act: a page
- * can't move on to another site in between. The elements are the ones the last
- * `snapshot.js` named here; a page loaded since has none of them.
+ * can't move on from `host`, where bots may act, in between. The elements are
+ * the ones the last `snapshot.js` named here, which also says what's for
+ * people to fill in; a page loaded since has none of them.
  *
  * Gives `did`, or `refused` with why.
  */
-export async function act(what, listed, switchedOn) {
+export async function act(what, host) {
   const no = (refused) => ({ refused })
-  const host = location.hostname
-  const [site] = listed.filter((name) => host === name || host.endsWith(`.${name}`)).sort((a, b) => b.length - a.length)
-  if (location.protocol !== 'https:' || site === undefined || !switchedOn.includes(site)) {
-    return no(`bots may not click or type on ${host}; only the person using Forge switches that on, in Forge Reader’s settings in Chrome`)
-  }
+  if (location.protocol !== 'https:' || location.hostname !== host) return no('the page went on to another site: take a new snapshot')
+  if (globalThis.__forge === undefined) return no('this page has no snapshot yet: run `forge browser chrome snapshot` for its refs')
+  const { forPeople, refs } = globalThis.__forge
 
   const [[kind, { element, text, key }]] = Object.entries(what)
-  /** A field for a password or a payment card: those are for a person to fill in. */
-  const forPeople = (el) => el.type === 'password' || /(?:^|\s)(?:cc-|current-password|new-password|one-time-code)/.test(el.getAttribute('autocomplete') ?? '')
   const NOT_FOR_BOTS = 'it’s a field for a password or a payment card, which Forge Reader never fills in'
   const takesText = (el) => el.isContentEditable || el.localName === 'textarea' || (el.localName === 'input' && ['email', 'number', 'search', 'tel', 'text', 'url'].includes(el.type))
   /** One that's set, never typed into: Chrome would put the words where the cursor was before. */
@@ -60,7 +57,7 @@ export async function act(what, listed, switchedOn) {
     let on = document.activeElement ?? document.body
     while (on.shadowRoot?.activeElement) on = on.shadowRoot.activeElement
     const types = key.length === 1 || key === 'Space'
-    if (types && forPeople(on)) return no(NOT_FOR_BOTS)
+    if ((types || key === 'Backspace' || key === 'Delete') && forPeople(on)) return no(NOT_FOR_BOTS)
     const char = key === 'Space' ? ' ' : key
     const code = key.length > 1 ? key : /[a-z]/i.test(key) ? `Key${key.toUpperCase()}` : /\d/.test(key) ? `Digit${key}` : ''
     const keyCode = { Enter: 13, Escape: 27, Backspace: 8, Delete: 46, Space: 32, ArrowUp: 38, ArrowDown: 40, ArrowLeft: 37, ArrowRight: 39, Home: 36, End: 35, PageUp: 33, PageDown: 34 }[key] ?? key.toUpperCase().charCodeAt(0)
@@ -95,8 +92,7 @@ export async function act(what, listed, switchedOn) {
   }
 
   const ref = `@e${element}`
-  if (globalThis.__forge === undefined) return no('this page has no snapshot yet: run `forge browser chrome snapshot` for its refs')
-  const el = globalThis.__forge.refs.get(element)?.deref()
+  const el = refs.get(element)?.deref()
   if (el === undefined || !el.isConnected) return no(`${ref} isn’t on the page anymore: take a new snapshot`)
   el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' })
   const { width, height } = el.getBoundingClientRect()

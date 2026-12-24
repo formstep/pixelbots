@@ -1,27 +1,40 @@
 /**
- * The tabs that bots steer: each stays open under the name its run gave it,
- * until the run ends, nobody has used it for a while, or Forge goes.
+ * The tabs that bots have in Chrome, and what Chrome opens in them. One to
+ * read a page in is closed once it's read. One that bots steer stays open
+ * under the name its run gave it, until the run ends, nobody has used it for a
+ * while, or Forge goes.
  */
 import { act } from './act.js'
-import { sites, switchedOn } from './sites.js'
+import { mayAct, sites, switchedOn } from './sites.js'
 
 /** How long a tab nobody uses stays open. */
 const IDLE_MS = 10 * 60_000
-/** How long a step waits for the page to load. */
-const LOAD_MS = 30_000
+/** How long a page may take to load before it's used as it is. */
+export const LOAD_MS = 30_000
+/** How long after a click a page may still open a tab because of it. */
+const OPENS_MS = 1_000
 
-/** Each open tab's id and when it was last used, by its name. */
+/** The tabs to read a page in that aren't closed yet. */
+const reads = new Set()
+/**
+ * Each steered tab's id, which sites its last step may lead it to (`listed`,
+ * or `switched_on`: only the ones where bots may act), and when that was, by
+ * its name.
+ */
 const open = new Map()
-/** The tab a step is taken in now. */
-let stepping = null
+/** The act under way, or just done, with the tab it's in. */
+let acting = null
 
 export function steeredTabs() {
   return [...open.values()].map(({ tab }) => tab)
 }
 
-/** Chrome may stop this extension and start it again, which forgets `open`: their ids are kept until it's closed. */
+/**
+ * Chrome may stop this extension, or you may load it anew, which forgets
+ * `open`: the ids are kept until the tabs are closed. Chrome gives none twice.
+ */
 function keepNote() {
-  return chrome.storage.session.set({ steered: steeredTabs() })
+  return chrome.storage.local.set({ steered: steeredTabs() })
 }
 
 export async function closeTabs(names) {
@@ -32,9 +45,9 @@ export async function closeTabs(names) {
   await Promise.all(closing.map((tab) => chrome.tabs.remove(tab).catch(() => undefined)))
 }
 
-/** Close every tab, the ones of before Chrome stopped this extension too. */
+/** Close every steered tab, the ones of before this extension was stopped too. */
 export async function closeAll() {
-  const { steered = [] } = await chrome.storage.session.get('steered')
+  const { steered = [] } = await chrome.storage.local.get('steered')
   await Promise.all(steered.filter((tab) => !steeredTabs().includes(tab)).map((tab) => chrome.tabs.remove(tab).catch(() => undefined)))
   await closeTabs([...open.keys()])
 }
@@ -45,39 +58,111 @@ export function closeIdle() {
 }
 
 /**
- * Take a step in the tab `name` and say what page it's on then, and what came
- * of it. `into` hears what the tab's sites answer meanwhile; `newTab` opens a
- * blank tab that Chrome keeps to your sites.
+ * A new tab: behind the others, or `shown` in its window, for a page that
+ * writes its words only while it's in view. Neither brings the window forward.
  */
-export async function takeStep(step, into, newTab) {
-  try {
-    return await take(step, into, newTab)
-  } finally {
-    stepping = null
-  }
+async function blankTab(shown) {
+  const blank = { url: 'about:blank' }
+  const windows = await chrome.windows.getAll({ windowTypes: ['normal'] })
+  const window = windows.find(({ state }) => !shown || state !== 'minimized')
+  if (window !== undefined) return (await chrome.tabs.create({ ...blank, windowId: window.id, active: shown })).id
+  return (await chrome.windows.create({ ...blank, ...(shown ? { focused: false } : { state: 'minimized' }) })).tabs[0].id
 }
 
-async function take({ tab: name, what }, into, newTab) {
+/** A blank tab to read a page in, which Chrome keeps to your sites. */
+export async function tabToRead(shown) {
+  const tab = await blankTab(shown)
+  reads.add(tab)
+  await keepToSites()
+  return tab
+}
+
+let keeping = Promise.resolve()
+/**
+ * Have Chrome open nothing in these tabs but your sites, wherever a page sends
+ * them, as the sites, your switches and the tabs are now.
+ */
+export function keepToSites() {
+  // One after another, so that the last one holds.
+  keeping = keeping.catch(() => undefined).then(setRules)
+  return keeping
+}
+
+async function setRules() {
+  const [listed, acts, before] = await Promise.all([sites(), switchedOn(), chrome.declarativeNetRequest.getSessionRules()])
+  const steered = steeredTabs()
+  const anyListed = [...open.values()].filter(({ reach }) => reach === 'listed').map(({ tab }) => tab)
+  const all = [...reads, ...steered]
+  const rule = (type, priority, tabIds, there = {}) =>
+    tabIds.length === 0 ? [] : [{ action: { type }, priority, condition: { tabIds, resourceTypes: ['main_frame'], ...there } }]
+  const rules = listed.flatMap((site) => {
+    const there = { urlFilter: '|https://', requestDomains: [site] }
+    // The longer name is the nearer of two that an address is under.
+    const priority = 1 + site.length
+    if (acts.includes(site)) return rule('allow', priority, all, there)
+    // Of two with one priority, `allow` holds. A form's words are sent only to where bots may type.
+    return [
+      ...rule('allow', priority, [...reads], there),
+      ...rule('block', priority, steered, there),
+      ...rule('allow', priority, anyListed, { ...there, requestMethods: ['get'] }),
+    ]
+  })
+  await chrome.declarativeNetRequest.updateSessionRules({
+    removeRuleIds: before.map(({ id }) => id),
+    addRules: [...rule('block', 1, all), ...rules].map((one, i) => ({ id: i + 1, ...one })),
+  })
+  if (listed.length > 0) return
+  await closeAll()
+  throw new Error('There’s no site on Forge Reader’s list.')
+}
+
+/**
+ * Take a step in the tab of that name and say what page it's on then, and what
+ * came of it. `into` hears what the tab's sites answer meanwhile.
+ */
+export async function takeStep({ tab: name, reach, what }, into) {
   const own = open.get(name)
+  if (own === undefined && what.goto === undefined) throw new Error('There’s no page open in Chrome any more: `goto` one.')
+  const tab = own?.tab ?? (await blankTab(true))
+  into.tab = tab
+  open.set(name, { tab, reach, used: Date.now() })
+  await keepNote()
+  await keepToSites()
   if (what.goto !== undefined) {
-    into.tab = own?.tab ?? (await newTab())
-    open.set(name, { tab: into.tab, used: Date.now() })
-    await keepNote()
-    await chrome.tabs.update(into.tab, { url: what.goto.url, active: true })
-    await loaded(into.tab)
+    await chrome.tabs.update(tab, { url: what.goto.url, active: true })
+    await settled(tab)
     return where(into, '')
   }
-  if (own === undefined) throw new Error('There’s no page open in Chrome any more: `goto` one.')
-  own.used = Date.now()
-  into.tab = stepping = own.tab
-  await chrome.tabs.update(into.tab, { active: true })
-  // On another site Chrome runs none of this extension's code.
-  await where(into, '')
-  if (what === 'snapshot') return where(into, await inPage(into.tab, { files: ['snapshot.js'] }))
-  const { did, refused } = await inPage(into.tab, { func: act, args: [what, await sites(), await switchedOn()] })
-  if (refused !== undefined) throw new Error(`${refused}.`)
-  await loaded(into.tab)
+  await chrome.tabs.update(tab, { active: true })
+  const { hostname } = new URL((await where(into, '')).url)
+  const acts = await mayAct(hostname)
+  if (what === 'snapshot') {
+    await inPage(tab, { func: showFields, args: [acts ? hostname : null] })
+    return where(into, await inPage(tab, { files: ['snapshot.js'] }))
+  }
+  if (!acts) throw new Error(`bots may not click or type on ${hostname}; only the person using Forge switches that on, in Forge Reader’s settings in Chrome`)
+  const { did, refused } = await acted(tab, what, hostname)
+  if (refused !== undefined) throw new Error(refused)
+  await settled(tab)
   return where(into, did)
+}
+
+/** Have `snapshot.js` say what fields hold, if the page is still on `host`. */
+function showFields(host) {
+  globalThis.forgeShows = location.hostname === host
+  return true
+}
+
+async function acted(tab, what, host) {
+  const own = { tab }
+  acting = own
+  try {
+    return await inPage(tab, { func: act, args: [what, host] })
+  } finally {
+    setTimeout(() => {
+      if (acting === own) acting = null
+    }, OPENS_MS)
+  }
 }
 
 async function inPage(tab, script) {
@@ -86,17 +171,19 @@ async function inPage(tab, script) {
   return result
 }
 
-/** The page the tab is on; where its site sent it, if that isn't one of yours. */
+/** The page the tab is on; where its site sent it, if Chrome opened none there. */
 async function where({ tab, answered }, text) {
+  // Chrome runs nothing in a page that isn't on your sites, nor in its own that says it kept the tab from one.
+  const page = { target: { tabId: tab }, func: () => location.protocol, injectImmediately: true }
+  const [there] = await chrome.scripting.executeScript(page).catch(() => [])
   const { url, title = '' } = await chrome.tabs.get(tab)
-  // Chrome tells the address of a page on your sites, and of no other.
-  if (url !== undefined && url.startsWith('https:')) return { url, title, status: answered?.status ?? null, text }
+  if (there?.result === 'https:' && url !== undefined) return { url, title, status: answered?.status ?? null, text }
   if (answered?.status >= 300) return { ...answered, title: '', text: '' }
-  throw new Error('The tab is on no page of your sites: Chrome kept it from one that isn’t on your list, or there’s none to show.')
+  throw new Error('The tab shows no page: Chrome kept it from a site that bots may not open from there, or there’s none to show.')
 }
 
 /** Wait until the tab has loaded what was just set off, and for a moment more. */
-async function loaded(tab) {
+async function settled(tab) {
   const end = Date.now() + LOAD_MS
   for (let still = 0; still < 3 && Date.now() < end; ) {
     await new Promise((go) => setTimeout(go, 200))
@@ -106,6 +193,7 @@ async function loaded(tab) {
 }
 
 chrome.tabs.onRemoved.addListener((tab) => {
+  reads.delete(tab)
   for (const [name, one] of open) if (one.tab === tab) open.delete(name)
   void keepNote()
 })
@@ -113,5 +201,5 @@ chrome.tabs.onRemoved.addListener((tab) => {
 // closed. One you open yourself names the tab in front as its opener too, so
 // that's all that counts; what a page opens by itself, Chrome blocks.
 chrome.tabs.onCreated.addListener(({ id, openerTabId }) => {
-  if (stepping !== null && openerTabId === stepping) chrome.tabs.remove(id).catch(() => undefined)
+  if (acting !== null && openerTabId === acting.tab) chrome.tabs.remove(id).catch(() => undefined)
 })

@@ -30,7 +30,9 @@ fn sites() -> Value {
 }
 
 /// An extension that takes each step it's given, and says `text` of a
-/// snapshot. Gives its log: every step with its tab, and the tabs it closed.
+/// snapshot. A click on `@e4` leads to `example.org`, and one on `@e5` to an
+/// app. Gives its log: every step with its tab and which sites it may lead
+/// to, and the tabs it closed.
 async fn extension(d: &Daemon, text: &str) -> Arc<Mutex<Vec<Value>>> {
     let log = Arc::new(Mutex::new(Vec::new()));
     let (given, text, mut wire) = (Arc::clone(&log), text.to_string(), Wire::start(d.socket()));
@@ -49,11 +51,16 @@ async fn extension(d: &Daemon, text: &str) -> Arc<Mutex<Vec<Value>>> {
             }
             let (id, outcome) = if let Some(step) = answer.get("step") {
                 let what = &step["what"];
-                let logged = json!({ "tab": step["tab"], "what": what });
+                let logged = json!({ "tab": step["tab"], "reach": step["reach"], "what": what });
                 given.lock().expect("its log").push(logged);
                 let mut status = Value::Null;
                 if let Some(url) = what["goto"].get("url") {
                     (at, status) = (url.clone(), json!(200));
+                }
+                match what["click"]["element"].as_u64() {
+                    Some(4) => (at, status) = (json!("https://example.org/led"), json!(302)),
+                    Some(5) => (at, status) = (json!("app:signed-in?code=1"), json!(302)),
+                    _ => {}
                 }
                 let text = if what == "snapshot" {
                     &text
@@ -81,6 +88,14 @@ fn whats(log: &Mutex<Vec<Value>>) -> Vec<Value> {
     let log = log.lock().expect("its log");
     log.iter()
         .filter_map(|it| it.get("what").cloned())
+        .collect()
+}
+
+/// Which sites each step might lead to.
+fn reaches(log: &Mutex<Vec<Value>>) -> Vec<Value> {
+    let log = log.lock().expect("its log");
+    log.iter()
+        .filter_map(|it| it.get("reach").cloned())
         .collect()
 }
 
@@ -145,6 +160,18 @@ async fn a_bot_acts_without_asking_where_you_switched_it_on_and_asks_elsewhere()
             goto("https://example.org/c"),
         ]
     );
+    // Your yes to the last one is what lets it lead to any site you listed;
+    // so did having read nothing yet, for the first.
+    assert_eq!(
+        reaches(&log),
+        [
+            "listed",
+            "switched_on",
+            "switched_on",
+            "switched_on",
+            "listed"
+        ]
+    );
     let results = last_results(&d);
     let said = [
         (0, "Opened https://example.com/a (A page)."),
@@ -181,6 +208,57 @@ async fn a_bot_acts_without_asking_where_you_switched_it_on_and_asks_elsewhere()
         (last == Some(json!({ "close": [tab] }))).then_some(())
     })
     .await;
+}
+
+/// A page can't lead a run that has read it where the run would have to ask.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_click_that_leads_where_a_bot_must_ask_first_says_so() {
+    let d = Daemon::start_with(
+        [
+            command("forge browser chrome goto https://example.com/a"),
+            command("forge browser chrome click @e4"),
+            command("forge browser chrome goto https://example.com/b"),
+            command("forge browser chrome click @e5"),
+            FakeTurn::text("Done."),
+        ],
+        |f| bot_toml(f, "developer", STEERS),
+    )
+    .await;
+    let _project = d.new_project(&[]).await;
+    let _log = extension(&d, "words").await;
+    let (client, mut notes) = d.watcher().await;
+    post(&client, "all", "@developer do it").await;
+    event(&mut notes, "run.completed", "run:1").await;
+    let results = last_results(&d);
+    let why = "Not done: that leads to `example.org`, where bots may read but not click or type; \
+               open it with `forge browser chrome goto`, which asks first.";
+    assert!(results[1].contains(why), "{}", results[1]);
+    // An address that's no page's may hold a sign-in: it isn't told.
+    let why = "Not done: the page sent Chrome on to an address Forge Reader doesn't open.";
+    assert!(results[3].contains(why), "{}", results[3]);
+    assert!(!d.stored().contains("signed-in"), "the journal has it");
+}
+
+/// A run you stop leaves its step, and its tab, at once.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_you_stop_in_the_middle_of_a_step_leaves_its_tab() {
+    let first = "forge browser chrome goto https://example.com/a";
+    let d = Daemon::start_with([command(first)], |f| bot_toml(f, "developer", STEERS)).await;
+    let _project = d.new_project(&[]).await;
+    let (client, mut notes) = d.watcher().await;
+    let mut wire = Wire::start(d.socket());
+    wire.say(&sites()).expect("it's there");
+    connected(&d).await;
+    post(&client, "all", "@developer do it").await;
+    let (step, mut wire) = tokio::task::spawn_blocking(move || (wire.hear(), wire))
+        .await
+        .expect("it hears");
+    let step = step.expect("a step")["step"].clone();
+    let run = json!({ "run": 1 });
+    let _: Value = call(&client, method::RUN_CANCEL, run).await;
+    event(&mut notes, "run.cancelled", "run:1").await;
+    let next = tokio::task::spawn_blocking(move || wire.ask(&sites()));
+    assert_eq!(next.await.expect("it hears")["close"], json!([step["tab"]]));
 }
 
 /// Without a rule for it, a bot asks first, on a site you switched on too:

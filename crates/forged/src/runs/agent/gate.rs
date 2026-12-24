@@ -8,7 +8,6 @@ use crate::asks::{self, Asking, Gives, Told};
 use crate::host::post_approval_notice;
 use crate::permits::{self, RunSecrets};
 use crate::platform::secrets::Store;
-use crate::reader::Sites;
 use crate::runner;
 use crate::tools::board::{Would, changes};
 use crate::tools::command::browser::BrowserCall;
@@ -19,6 +18,7 @@ use crate::workspace::Workspace;
 use forge_core::approval::{
     ApprovalStatus, Ask, AskTarget, AskedWrite, Keep, Notice, PermissionAsk,
 };
+use forge_core::browser::Sites;
 use forge_core::ids::Slug;
 use forge_core::permissions::{Action, Capability, DecidedBy, Hooks, RuleSet, RuleSource, Verdict};
 use forge_core::redact::Redactor;
