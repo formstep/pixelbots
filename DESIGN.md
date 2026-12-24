@@ -166,13 +166,13 @@ column, so nothing a bot wrote starts a row where a name does.
   the board names its project and every other screen the factory; where that doesn't either, the
   name stands over the board's columns and over the factory's list. A name is never cut there.
 - **Footer:** one row, the keys that work now, how to move first, then how Forge is doing: `● Forge
-  is on · 1 bot working`, without the count where the page shows the line of each bot that works. It names no key that
-  what's selected doesn't take, nor what the page says already: an empty composer names `@`, `/` and
-  `!`, and the header counts what waits. On a page with a prompt under it `tab ask` comes right
-  after the keys that move, so 80 columns keep it. Where they don't all fit, `⇧tab hide` goes before
-  anything else, as Settings has a line for it. Then the hints you can do without go (`o its
-  message`, or `tab pick` once an answer is picked), then the state gets shorter, then an ask's
-  answers go, all at once, as its card has each by its key, then the other keys, from the end.
+  is on · 1 bot working`, without the count where the page shows the line of each bot that works. It
+  names no key that what's selected doesn't take, nor what the page says already: an empty composer
+  names `@`, `/` and `!`, and the header counts what waits. On a page with a prompt under it `tab
+  ask` comes right after the keys that move, so 80 columns keep it. Where they don't all fit, `⇧tab
+  hide` goes before anything else, as Settings has a line for it. Then the hints you can do without
+  go (`o its message`, or `tab pick` once an answer is picked), then the state gets shorter, then an
+  ask's answers go, all at once, as its card has each by its key, then the other keys, from the end.
 - **Message:** the bot's spark and name, the time, then its words on the text edge, then what it did.
 - **Table in a message:** no borders. The head is bold over a muted rule, with 2 cells between
   columns. Cells wrap in their column. Where the columns can't fit, each row is stacked: a muted
