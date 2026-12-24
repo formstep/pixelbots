@@ -17,7 +17,7 @@ read the page when the rule is in doubt, not from memory.
 You don't edit files. Your answer holds the exact text of every file that changes, and
 ios-developer writes it and renders it.
 
-## 1. Read, in this order
+## 1. Read, and look, in this order
 
 1. The card, and what it links.
 2. [apps/ios/PRODUCT.md](../../../apps/ios/PRODUCT.md): who holds the phone and why.
@@ -27,7 +27,11 @@ ios-developer writes it and renders it.
    change and why. Never edit a spec.
 4. [apps/ios/DESIGN.md](../../../apps/ios/DESIGN.md), whole the first time on a card.
 5. The mockups nearest to yours in [docs/design/ios/](../../../docs/design/ios/README.md), as
-   HTML, and their pictures if the card has them.
+   HTML.
+6. **The pictures.** `read_file` shows a PNG or a JPEG as a picture. Before you write a line, open
+   the screen as it is now, from the Simulator or a render, and whatever the card gives to compare
+   it with. If there's no picture, ask for one first. Pictures of a person's own sessions are
+   never copied, committed or described beyond what the design needs.
 
 ## 2. Say what the screen answers
 
@@ -37,7 +41,7 @@ Before any layout, write three lines. They go at the top of your answer.
   bot needs me?" "May it run this?"
 - **First:** what the eye lands on first. There's exactly one.
 - **Must not go wrong:** the mistake that would cost the person something: a cut command, an
-  answer that's too easy, a state read wrong.
+  answer that's too easy, a message to the wrong bot, a state read wrong.
 
 If you can't write them, ask the lead what the card is for. A screen that answers two questions is
 two screens, or one question and a row that opens the other.
@@ -60,24 +64,26 @@ Take the system's part without changing it:
 
 | For | Use | Apple's page |
 |---|---|---|
-| Moving between the three areas | The tab bar | [Tab bars](https://developer.apple.com/design/human-interface-guidelines/tab-bars) |
 | Going into a thing and back | The navigation stack, its back button and swipe | [Toolbars](https://developer.apple.com/design/human-interface-guidelines/toolbars) |
 | A task over the screen: Waiting, an ask, pasting the code | A sheet, large or medium | [Sheets](https://developer.apple.com/design/human-interface-guidelines/sheets) |
 | A short list of choices from a button | A menu | [Menus](https://developer.apple.com/design/human-interface-guidelines/menus) |
 | "Are you sure" before something that can't be undone | A confirmation dialog | [Action sheets](https://developer.apple.com/design/human-interface-guidelines/action-sheets) |
 | Every size of text | The text styles and Dynamic Type | [Typography](https://developer.apple.com/design/human-interface-guidelines/typography) |
 | Every icon | SF Symbols | [SF Symbols](https://developer.apple.com/design/human-interface-guidelines/sf-symbols) |
-| Glass, blur, what floats | The system's materials, on bars and controls only | [Materials](https://developer.apple.com/design/human-interface-guidelines/materials) |
+| Glass, blur, what floats | The system's materials, on the top bar's buttons, sheets and menus only | [Materials](https://developer.apple.com/design/human-interface-guidelines/materials) |
 | Light and dark, contrast | Color roles in both appearances | [Color](https://developer.apple.com/design/human-interface-guidelines/color), [Accessibility](https://developer.apple.com/design/human-interface-guidelines/accessibility) |
 
-**Where the app leaves iOS, and may:** DESIGN.md names each place and why (the tab bar hidden on
-pushed screens, no large titles, the message field's shape, an ask's answers stacked and alike,
-errors in place and never in an alert, lower case for the Mac's own words). **Leave it anywhere
+**Where the app leaves iOS, and may:** DESIGN.md names each place and why: the dock (a prompt over
+three tabs of our own), a page's name in the page in Title 2, an ask's answers stacked and alike,
+errors in place and never in an alert, lower case for the Mac's own words. **Leave it anywhere
 else only** when you can finish the sentence "the person gains … and loses nothing iOS gave
-them", and write that sentence in DESIGN.md.
+them", and write that sentence in DESIGN.md. What Apple's control gave is then built too: for the
+tabs that's [a name for VoiceOver, the large label on a long press, 44 to tap, and a tap on the
+chosen one that goes to its top](https://developer.apple.com/design/human-interface-guidelines/tab-bars).
 
-**Never draw your own** tab bar, back button, sheet, switch, menu, alert, progress ring or
-keyboard bar. In a mockup they're stand-ins from the stylesheet.
+**Never draw your own** back button, sheet, switch, menu, alert, progress ring or keyboard. In a
+mockup they're stand-ins from the stylesheet. The dock is drawn: it's ours, and its look is in
+DESIGN.md.
 
 ## 5. Lay it out
 
@@ -85,18 +91,22 @@ keyboard bar. In a mockup they're stand-ins from the stylesheet.
 2. Order the rest as the person reads it. In an ask the order is fixed: head, warning, box,
    facts, answers, what's under them.
 3. Give every line a text style and a color role from DESIGN.md, and every gap a named space.
-4. Keep one left edge. Keep each list's rows the same shape.
-5. Strike what's said twice. Read the screen aloud: a word heard twice goes, unless it's the
+4. Keep one left edge. Keep each list's rows the same shape, and the three tabs' rows the same as
+   each other.
+5. At the foot of every screen but a sheet, first run, the lock and a whole picture stands the
+   dock. Check what the page shows just above it.
+6. Strike what's said twice. Read the screen aloud: a word heard twice goes, unless it's the
    Mac's own line.
-6. Check each thing that's tapped is 44 by 44, and that two of them have 8 between.
-7. Give amber to what waits for the person or what they're about to send, and to nothing else.
+7. Check each thing that's tapped is 44 by 44, and that two of them have 8 between.
+8. Give amber to the mark of what waits for the person and to the send button when it's ready,
+   and to nothing else.
 
 ## 6. Draw every state
 
 A screen isn't designed until each of these is drawn or ruled out in a sentence: **first load,
 empty, long, failed, Mac away, not known, gone.** DESIGN.md's "States every screen has" says
 what each shows. An ask also has: answers off, changed while open, answered elsewhere, refused,
-answered on the Mac only.
+answered on the Mac only. A screen with a prompt also has: writing, and what's said after sending.
 
 Then say what **VoiceOver** reads for each row and control, and what the screen does at the
 **largest text size** and with **Reduce Motion**.
@@ -119,7 +129,8 @@ How the pages and the stylesheet work, with a page to copy from:
 ## 8. Look at it
 
 A mockup that wasn't looked at isn't done. Ask ios-developer to run
-`docs/design/ios/render.sh` and name the pictures, then open each one:
+`docs/design/ios/render.sh` and name the pictures, then open each one yourself with `read_file`,
+the picture you started from first:
 
 | Pass | Command's arguments | Look for |
 |---|---|---|
@@ -129,9 +140,10 @@ A mockup that wasn't looked at isn't done. Ask ios-developer to run
 | 4 | `393 dark ax3`, and `xxxl` for a dense screen | Rows stack, nothing is cut, buttons grow, an ask is still whole |
 
 For each picture, check in this order: the first thing the eye lands on is **First**; the left
-edges; the gaps between parts; text that touches, overlaps or is cut; each state's mark and word;
-amber. Fix and render again until a pass finds nothing. Say in your answer which passes you
-looked at.
+edges; the gaps between parts; text that touches, overlaps or is cut; what shows through at the
+top bar and over the dock; each state's mark and word; amber. Fix and render again until a pass
+finds nothing. Say in your answer which pictures you looked at, and call a page that nobody has
+rendered yet "not rendered".
 
 Measure the pages: `python3 forge/skills/ios-design/references/measure.py docs/design/ios 402
 large`, and again at 375, 440 and `ax5`. It must find nothing.
@@ -153,18 +165,25 @@ Your answer, in this order:
 
 ## Mistakes this app has made or nearly made
 
+- **Designing unseen.** The first look was drawn without opening one picture, and Onur called it
+  awful.
+- **A bar louder than the page.** Three filled symbols with three words on glass outweighed
+  everything they led to.
+- **Too much bold or colored at once:** semibold names, amber words in several rows, two amber
+  diamonds in one bar. The color is in the mark, and the word is grey or near white.
 - **Amber on "Allow once".** No answer of an ask has the accent, ever.
 - **Face ID's symbol on one of two signed answers.** Both are signed, so both carry it.
-- **A summary over a list** ("4 waiting" above four rows), or a title that names the tab.
+- **A summary over a list** ("4 waiting" above four rows).
 - **A bot's sentence outside an ask's box,** or Forge's inside.
 - **A command cut with "…", folded, or scrolled sideways.**
 - **Rows boxed into cards,** which makes a list read as a web page.
 - **A spark with a hue that doesn't match the terminal.** The hue comes from the bot's id.
-- **A spark drawn as an icon,** in a symbol face at regular weight. It's a bold character in a
-  monospaced cell, and in a list it's the three-cell avatar whose shape says what the bot does.
-- **A heading smaller than the rows under it.** A board's column is Title 3 over Body rows.
+- **A spark drawn as an icon,** in a symbol face at regular weight. It's a bold character in one
+  monospaced cell.
 - **A state as a colored dot alone.**
 - **"Connected" said anywhere.** Only being away is said.
+- **Half a line showing at the prompt's edge or behind a bar's title.**
 - **A layout checked only at 393, dark, default text.**
 - **A size, a color value or a safe-area number copied from a mockup into the app.**
-- **A stand-in mistaken for a design:** the mockup's tab bar, glass and sheet are imitations.
+- **A stand-in mistaken for a design:** the mockup's glass, sheet, menu and keyboard are
+  imitations.
