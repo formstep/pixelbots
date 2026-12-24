@@ -5,7 +5,7 @@ use crate::tui::mouse::tests::click_on;
 use crate::tui::routines::{RoutineCall, RoutinesMsg};
 use crate::tui::secrets::{SecretCall, SecretsMsg};
 use crate::tui::view::factory::tests::{acme, on};
-use crate::tui::view::tests::screen;
+use crate::tui::view::tests::{detail, screen};
 use forge_proto::{RoutineList, RunStatus};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
@@ -345,6 +345,17 @@ fn a_line_picked_by_a_change_is_read_too() {
     let heal = "heal-incident".to_string();
     assert_eq!(app.factory_item(), Some(Item::Routine(heal.clone())));
     assert_eq!(effects, [asked(RoutineCall::LoadHappened(heal))]);
+}
+
+/// What else the page lists doesn't make it read a run's steps again.
+#[test]
+fn a_run_that_has_been_read_isnt_read_for_each_list() {
+    let mut app = on(&Item::Run(150), WIDE);
+    let run = app.run_numbered(150).expect("listed").clone();
+    app.update(Msg::Run(Box::new(detail(&run))));
+    let usage = app.factory.used().expect("used").clone();
+    assert_eq!(app.update(Msg::Usage(Ok(usage))), []);
+    assert_eq!(app.detail.map(|d| d.run.number), Some(150));
 }
 
 /// A line of the list shown beside `bots` is a way into it.

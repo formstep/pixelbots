@@ -339,7 +339,7 @@ GOES_ON = [
     ]),
     ("now", [
         ("◆", ACCENT, "designer", None, [("#62 Export button", TEXT), (" · ", MUTED), ("asks you", ACCENT)]),
-        ("●", GOOD, "developer", None, [("#61 Export endpoint GET /orders.csv", TEXT), (" · 9 min", MUTED)]),
+        ("●", GOOD, "developer", None, [("#61 Export endpoint", TEXT), (" · 12 min", MUTED)]),
     ]),
     ("next", [
         (None, None, "board-summary", "17:45", [("lead", MUTED)]),

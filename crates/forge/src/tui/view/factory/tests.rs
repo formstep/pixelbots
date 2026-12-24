@@ -547,6 +547,20 @@ fn an_empty_factory_says_what_goes_where() {
     }
 }
 
+/// With a single row for a list, that's the picked line, not where it is.
+#[test]
+fn the_picked_line_is_the_last_to_go() {
+    let mut app = on(&bot_named("designer"), NARROW);
+    let rows = |app: &mut App, height| {
+        app.update(Msg::Resized { width: 80, height });
+        let text = screen(app, 80, height);
+        (text.contains("factory · bots"), text.contains("designer"))
+    };
+    let shown: Vec<_> = (5..12).map(|height| rows(&mut app, height)).collect();
+    assert!(shown.contains(&(false, true)), "{shown:?}");
+    assert!(!shown.contains(&(true, false)), "{shown:?}");
+}
+
 #[test]
 fn the_page_is_drawn_in_a_window_of_a_few_cells() {
     let items = acme().factory_items().into_iter();

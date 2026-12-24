@@ -124,6 +124,14 @@ fn a_failed_run_is_looked_at_until_the_same_work_is_tried_again() {
             by(1, RunStatus::Failed, "scan"),
             true,
         ),
+        (
+            RunSummary {
+                card: Some(61),
+                ..by(2, RunStatus::Completed, "scan")
+            },
+            by(1, RunStatus::Failed, "scan"),
+            true,
+        ),
     ] {
         let case = format!("{newer:?} after {older:?}");
         let runs = vec![newer, older];
