@@ -292,5 +292,23 @@
     "many": "␛ ⟨U+202E⟩",
     "one": "␛ ⟨U+202E⟩",
     "text": "␛ ⟨U+202E⟩"
+  },
+  {
+    "in_a_line": " far out ",
+    "many": "  far   out  ",
+    "one": "  far   out  ",
+    "text": "  far   out  "
+  },
+  {
+    "in_a_line": "a b",
+    "many": "a⠀⠀b",
+    "one": "a⠀⠀b",
+    "text": "a⠀⠀b"
+  },
+  {
+    "in_a_line": "a b",
+    "many": "a 　  b",
+    "one": "a 　  b",
+    "text": "a 　  b"
   }
 ]

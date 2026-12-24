@@ -297,6 +297,9 @@ mod tests {
             "␛\u{fe0f}",
             "👩\u{200d}💻 e\u{301}",
             "␛ ⟨U+202E⟩",
+            "  far   out  ",
+            "a\u{2800}\u{2800}b",
+            "a\u{a0}\u{3000} \u{2003}b",
         ];
         let texts = hidden.chain(edges.map(String::from));
         let cases = texts.map(|text| {
