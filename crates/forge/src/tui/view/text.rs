@@ -113,8 +113,17 @@ pub(super) fn tail(text: &str, width: usize) -> String {
     out.into_iter().rev().collect()
 }
 
+/// A length of time in its biggest unit: `40 s`, `4 min`, `3 h`.
+pub(super) fn lasted(ms: i64) -> String {
+    match ms / 1_000 {
+        s @ ..60 => format!("{} s", s.max(0)),
+        s @ 60..3_600 => format!("{} min", s / 60),
+        s => format!("{} h", s / 3_600),
+    }
+}
+
 /// The day `ts_ms` falls on, on this Mac's clock.
-pub(super) fn day(ts_ms: i64) -> Option<jiff::civil::Date> {
+pub(in crate::tui) fn day(ts_ms: i64) -> Option<jiff::civil::Date> {
     let at = jiff::Timestamp::from_millisecond(ts_ms).ok()?;
     Some(at.to_zoned(jiff::tz::TimeZone::system()).date())
 }

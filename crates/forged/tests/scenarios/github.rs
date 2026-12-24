@@ -1,8 +1,9 @@
 //! GitHub (spec §9.1, §16.2): a project connected to its repository with
-//! your token, and the pull requests that start automations.
+//! your token, and the pull requests that start routines.
 
-use crate::automations::{MANY_LOOKS, commit, project, started, with};
 use crate::harness::{self, Daemon, MAC, eventually, git, runs};
+use crate::routines::{MANY_LOOKS, commit, project, started, with};
+use crate::unlinking::unlink;
 use forge_llm::FakeTurn;
 use forge_proto::{GithubConnectParams, GithubConnected, GithubDisconnectParams, method};
 use forge_testkit::github::FakeGithub;
@@ -145,9 +146,60 @@ async fn a_pull_request_starts_a_review_once_for_each_change_even_after_a_restar
     assert_eq!(runs(&client).await.len(), 3);
 }
 
+/// What was opened while nobody looked is old once the repository is
+/// connected again, after `forge github disconnect` and after its project
+/// was unlinked. Giving the token again misses nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_repository_connected_again_starts_no_routine_for_what_was_opened_meanwhile() {
+    let fake = FakeGithub::start("acme/shop", TOKEN).await;
+    let dir = project();
+    let turns = ["One.", "Two."].map(FakeTurn::text);
+    let mut d = Daemon::start_with(turns, with(MAC, &[("review-pr", REVIEW_PR)])).await;
+    d.github = Some(fake.api.clone());
+    d.restart().await;
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    let connects = async || {
+        let connected: GithubConnected = client
+            .call(method::GITHUB_CONNECT, connect(Some("acme/shop"), TOKEN))
+            .await
+            .expect("connected");
+        connected
+    };
+    connects().await;
+    seen(&d).await;
+    let sha = git(dir.path(), &["rev-parse", "HEAD"]);
+
+    let () = client
+        .call(
+            method::GITHUB_DISCONNECT,
+            GithubDisconnectParams { factory: None },
+        )
+        .await
+        .expect("disconnected");
+    tokio::time::sleep(MANY_LOOKS).await;
+    fake.add_pull("one", &sha, "lee", "While disconnected");
+    connects().await;
+    seen(&d).await;
+
+    unlink(&client, "app").await;
+    tokio::time::sleep(MANY_LOOKS).await;
+    fake.add_pull("two", &sha, "lee", "While unlinked");
+    d.link(dir.path()).await;
+    connects().await;
+    seen(&d).await;
+    tokio::time::sleep(MANY_LOOKS).await;
+    assert!(runs(&client).await.is_empty(), "an old one started a run");
+
+    fake.add_pull("three", &sha, "lee", "Now");
+    connects().await;
+    started(&client, &mut notes, "review-pr").await;
+    assert_eq!(runs(&client).await.len(), 1);
+}
+
 /// Who pushed to a pull request isn't known: a commit's `Forge-Run`
 /// trailer is anyone's to write, so a push naming the bot's own run still
-/// starts it (spec §16.1), and no one can silence an automation with it.
+/// starts it (spec §16.1), and no one can silence a routine with it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_push_naming_the_bots_run_still_starts_it() {
     let fake = FakeGithub::start("acme/shop", TOKEN).await;
@@ -180,7 +232,7 @@ async fn a_push_naming_the_bots_run_still_starts_it() {
 }
 
 /// A pull request whose head a run's command line committed is that run's
-/// (ADR 13): its own bot's automation skips it. A review of it, and your
+/// (ADR 13): its own bot's routine skips it. A review of it, and your
 /// push to it, start it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_pull_request_a_runs_commit_heads_is_its_runs() {

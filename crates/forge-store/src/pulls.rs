@@ -1,4 +1,4 @@
-//! The pull requests forged watches for automations (spec §9.1): what it saw of
+//! The pull requests forged watches for routines (spec §9.1): what it saw of
 //! each when it last looked at its repository, and where that look left off.
 //!
 //! A repository never looked at has no cursor: its first look only writes down
@@ -120,6 +120,14 @@ pub fn looked(
     Ok(())
 }
 
+/// Forget `repo`'s pull requests, so the next look at them starts anew.
+pub fn forget_repo(tx: &mut Tx<'_>, repo: &str) -> Result<()> {
+    let conn = tx.conn();
+    conn.execute("DELETE FROM watched_pulls WHERE repo = ?1", [repo])?;
+    conn.execute("DELETE FROM watched_repos WHERE repo = ?1", [repo])?;
+    Ok(())
+}
+
 /// Forget every repository's pull requests, so the next look starts anew.
 pub fn forget(tx: &mut Tx<'_>) -> Result<()> {
     tx.conn().execute("DELETE FROM watched_pulls", [])?;
@@ -163,7 +171,7 @@ mod tests {
                 id: 3,
                 at: "2026-12-18T00:00:01Z".parse().expect("a time"),
             },
-            ..open
+            ..open.clone()
         };
         let pulls = vec![(7, merged.clone())];
         store
@@ -183,7 +191,21 @@ mod tests {
         let other = store.read(|c| watched(c, "acme/other", 7)).await.unwrap();
         assert_eq!(other, None);
 
-        store.write(3, forget).await.unwrap();
+        let seven = |c: &Connection| watched(c, "acme/shop", 7);
+        let forget_other = store.write(3, |tx| forget_repo(tx, "acme/other"));
+        forget_other.await.unwrap();
+        assert!(store.read(seven).await.unwrap().is_some());
+        let forget_shop = store.write(3, |tx| forget_repo(tx, "acme/shop"));
+        forget_shop.await.unwrap();
+        assert_eq!(store.read(shop).await.unwrap(), None);
+        assert_eq!(store.read(seven).await.unwrap(), None);
+
+        let again = vec![(7, open.clone())];
+        let look = store.write(4, move |tx| {
+            looked(tx, "acme/shop", &Cursor::default(), &again)
+        });
+        look.await.unwrap();
+        store.write(5, forget).await.unwrap();
         assert_eq!(store.read(shop).await.unwrap(), None);
         let seven = store.read(|c| watched(c, "acme/shop", 7)).await.unwrap();
         assert_eq!(seven, None);

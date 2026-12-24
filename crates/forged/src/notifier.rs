@@ -39,7 +39,7 @@ pub async fn keep_telling(daemon: Arc<Daemon>) {
 #[derive(Debug)]
 struct Waits {
     bot: String,
-    /// The automation, or the workflow run, that started its run.
+    /// The routine, or the workflow run, that started its run.
     started_by: String,
 }
 
@@ -92,7 +92,7 @@ fn asks(c: &forge_store::Connection, from: i64, last: i64) -> Result<Vec<Waits>,
 }
 
 /// The ask `event` logged, if it waits for you still and the run that asks
-/// was started by an automation or a workflow run.
+/// was started by a routine or a workflow run.
 fn open_ask(
     conn: &forge_store::Connection,
     event: &events::Event,
@@ -112,8 +112,8 @@ fn open_ask(
     let Some(run) = runs::get(conn, &run)? else {
         return Ok(None);
     };
-    let started_by = match (run.automation, run.workflow_run) {
-        (Some(automation), _) => automation,
+    let started_by = match (run.routine, run.workflow_run) {
+        (Some(routine), _) => routine,
         (None, Some(id)) => match workflow_runs::get(conn, &id)? {
             Some(w) => format!("{} #{}", w.workflow, w.number),
             None => return Ok(None),

@@ -9,21 +9,48 @@ use forge_proto::{
     EventQueryParams, EventRecord, RunDetail, RunListParams, RunParams, RunSummary, StepInfo,
 };
 use forge_store::runs::Run;
-use forge_store::{events, runs, steps};
+use forge_store::{events, messages, runs, steps};
 use std::sync::Arc;
 
+/// The newest runs, and the older ones that haven't ended: what a bot is
+/// still at, or left for you, isn't lost behind what's newer.
 pub async fn list(daemon: &Daemon, p: RunListParams) -> Result<Vec<RunSummary>, Failure> {
+    /// What's enough of a message for a line about it.
+    const BEGINNING: u32 = 400;
     let host = host(daemon, p.factory.as_deref())?;
     let limit = p.limit.min(500);
-    let found = host.store.read(move |c| runs::list(c, limit)).await?;
-    Ok(found.iter().map(run_summary).collect())
+    let (found, mut said, asked) = host
+        .store
+        .read(move |c| {
+            let mut found = runs::list(c, limit)?;
+            let oldest = found.last().map_or(i64::MAX, |r| r.number);
+            let unfinished = runs::unfinished(c)?.into_iter().rev();
+            found.extend(unfinished.filter(|r| r.number < oldest));
+            let ids: Vec<&str> = found.iter().map(|r| r.id.as_str()).collect();
+            let asks = found.iter().filter_map(|r| r.trigger_message.as_deref());
+            let said = messages::last_said_by(c, &ids, BEGINNING)?;
+            let asked = messages::beginnings_of(c, &asks.collect::<Vec<_>>(), BEGINNING)?;
+            Ok((found, said, asked))
+        })
+        .await?;
+    let listed = found.iter().map(|run| RunSummary {
+        // One message may ask several bots.
+        asked: run
+            .trigger_message
+            .as_ref()
+            .and_then(|id| asked.get(id).cloned()),
+        said: said.remove(&run.id),
+        ..run_summary(run)
+    });
+    Ok(listed.collect())
 }
 
 pub async fn get(daemon: &Daemon, p: RunParams) -> Result<RunDetail, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
     let run = find(&host, p.run).await?;
     let id = run.id.clone();
-    let journal = host.store.read(move |c| steps::list(c, &id)).await?;
+    let read = move |c: &_| Ok((steps::list(c, &id)?, messages::last_said(c, &id)?));
+    let (journal, said) = host.store.read(read).await?;
     Ok(RunDetail {
         run: run_summary(&run),
         steps: journal
@@ -41,6 +68,7 @@ pub async fn get(daemon: &Daemon, p: RunParams) -> Result<RunDetail, Failure> {
             .collect(),
         config_snapshot: run.config_snapshot,
         workspace: run.workspace_path,
+        said,
     })
 }
 

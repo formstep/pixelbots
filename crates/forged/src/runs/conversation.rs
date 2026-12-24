@@ -131,7 +131,7 @@ impl Read {
         // now, journaled with the rest, so a resumed run reads what it
         // started from.
         let mut after = Vec::new();
-        if let Some(text) = context::cards_named(&named, run.card) {
+        if let Some(text) = context::cards_named(&named, run.card, |p| factory.columns(p)) {
             after.push(ChatMessage::user(text));
         }
         // What it reads that taints it (spec §16.1), marked as it's given.

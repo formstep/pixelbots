@@ -5,8 +5,9 @@
 //! a board is the daemon's to say, since it knows which are linked.
 
 use super::{COLUMNS, Card, from_row};
-use crate::{Result, named};
+use crate::{Result, named, named_if_any};
 use forge_core::board::Column;
+use forge_core::board::columns::{ColumnId, Place};
 use rusqlite::{Connection, Statement, params};
 
 /// The boards a search looks through.
@@ -23,8 +24,16 @@ pub enum Scope<'a> {
 pub struct Count {
     /// The project's id; `None` for the factory's own board.
     pub project: Option<String>,
-    pub column: Column,
+    pub place: Place,
     pub cards: i64,
+}
+
+/// The number of every card, lowest first, with its board's project;
+/// `None` for the factory's own.
+pub fn numbers(conn: &Connection) -> Result<Vec<(Option<String>, i64)>> {
+    let mut st = conn.prepare("SELECT project, number FROM cards ORDER BY number")?;
+    let all = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    Ok(all.collect::<std::result::Result<_, _>>()?)
 }
 
 /// The cards whose title, description, a label or one of whose comments
@@ -80,18 +89,21 @@ fn commented(comments: &mut Statement<'_>, card: i64, needle: &str) -> Result<bo
     Ok(false)
 }
 
-/// How many cards each board holds in each column that has any, the
-/// factory's own board first, then project by project.
+/// How many cards each board holds in each place that has any, the
+/// factory's own board first, then project by project. Two places may be
+/// shown as one column, where a board has one of them no more.
 pub fn counts(conn: &Connection) -> Result<Vec<Count>> {
     let mut stmt = conn.prepare(
-        "SELECT project, column_key, COUNT(*) FROM cards
-         GROUP BY project, column_key ORDER BY project, column_key",
+        "SELECT project, column_key, column_id, COUNT(*) FROM cards
+         GROUP BY project, column_key, column_id ORDER BY project, column_key, column_id",
     )?;
     let rows = stmt.query_map([], |r| {
+        let acts_as = named(r, 1, "column", Column::parse)?;
+        let id = named_if_any(r, 2, "column", |id| ColumnId::new(id).ok())?;
         Ok(Count {
             project: r.get(0)?,
-            column: named(r, 1, "column", Column::parse)?,
-            cards: r.get(2)?,
+            place: Place::new(acts_as, id),
+            cards: r.get(3)?,
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
@@ -110,6 +122,7 @@ mod tests {
         NewCard {
             project,
             column: Column::Backlog,
+            column_id: None,
             title,
             description: "",
             priority: Priority::Normal,
@@ -242,9 +255,16 @@ mod tests {
         let (counted, _) = store
             .write(1, |tx| {
                 make(tx, &card(None, "Ours", &[]))?;
-                for column in [Column::Backlog, Column::Done, Column::Done] {
+                let closed = ColumnId::new("closed").unwrap();
+                for (column, column_id) in [
+                    (Column::Backlog, None),
+                    (Column::Done, None),
+                    (Column::Done, None),
+                    (Column::Done, Some(&closed)),
+                ] {
                     let new = NewCard {
                         column,
+                        column_id,
                         ..card(Some("shop"), "Theirs", &[])
                     };
                     make(tx, &new)?;
@@ -253,17 +273,19 @@ mod tests {
             })
             .await
             .unwrap();
-        let count = |project: Option<&str>, column, cards| Count {
+        let count = |project: Option<&str>, place, cards| Count {
             project: project.map(String::from),
-            column,
+            place,
             cards,
         };
+        let closed = ColumnId::new("closed").ok();
         assert_eq!(
             counted,
             [
-                count(None, Column::Backlog, 1),
-                count(Some("shop"), Column::Backlog, 1),
-                count(Some("shop"), Column::Done, 2),
+                count(None, Column::Backlog.into(), 1),
+                count(Some("shop"), Column::Backlog.into(), 1),
+                count(Some("shop"), Column::Done.into(), 2),
+                count(Some("shop"), Place::new(Column::Done, closed), 1),
             ]
         );
     }

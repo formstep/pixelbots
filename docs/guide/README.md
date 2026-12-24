@@ -7,7 +7,7 @@ have a factory, a project linked to it, and `forge` open. Read the pages in this
    work, and what a run may spend.
 2. [Asks](asks.md): what a bot may do without you, how to answer when it asks, and how to undo
    a bot's git command.
-3. [The board and automations](board-and-automations.md): cards that start bots, automations
+3. [The board and routines](board-and-routines.md): cards that start bots, routines
    that start them without you typing, and workflows that take a card through steps.
 4. [Connections](connections.md): projects, GitHub, MCP servers, secrets and the browser.
 5. [Installing, upgrading and going back](installing.md): where Forge's programs live, what an
@@ -44,11 +44,11 @@ Still missing:
 
 ## Words used here
 
-- **factory**: a Git folder with your bots, their skills and rules, channels, automations and
+- **factory**: a Git folder with your bots, their skills and rules, channels, routines and
   workflows. One Forge serves several.
 - **project**: the code bots work on, in a checkout on your Mac.
 - **forged**: Forge's background service. `forge` (the TUI and the commands) talks to it.
-- **run**: one bot doing one piece of work, from your message, a card or an automation.
+- **run**: one bot doing one piece of work, from your message, a card or a routine.
 - **ask**: a run waiting for your answer before it does something its rules don't allow.
 - **Waiting**: the TUI's list of everything that waits on you (`forge approval list` shows its
   asks and interrupted runs).

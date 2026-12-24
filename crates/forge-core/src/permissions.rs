@@ -56,6 +56,8 @@ impl Capability {
             Self::Board(BoardAction::CreateCard) => "board.create_card",
             Self::Board(BoardAction::Comment) => "board.comment",
             Self::Board(BoardAction::ReadyCard) => "board.ready_card",
+            Self::Board(BoardAction::MoveCard) => "board.move_card",
+            Self::Board(BoardAction::EditCard) => "board.edit_card",
             Self::Board(BoardAction::ProposeBrief) => "board.propose_brief",
             Self::Board(BoardAction::ProposeGlossaryTerm) => "board.propose_glossary_term",
             Self::Board(BoardAction::ProposeAdr) => "board.propose_adr",
@@ -227,8 +229,8 @@ impl RuleSet {
     /// `[permissions.board]`).
     pub fn decide(&self, action: Action) -> ActionDecision {
         let modes = self.modes(action);
-        // A card in Ready starts work (ADR 15), and a brief, a glossary
-        // term or a decision writes in the factory folder (ADR 19, ADR 24):
+        // Starting work on a card (ADR 15), and a brief, a glossary term or
+        // a decision, which write in the factory folder (ADR 19, ADR 24):
         // with no rule of the bot's or a grant of yours for it, never. A
         // policy only caps: its `ask` opens nothing.
         let ruled = modes.iter().any(|(_, s)| *s != RuleSource::FactoryPolicy);
@@ -361,7 +363,7 @@ impl RuleSet {
         self.mcp.extend(other.mcp);
     }
 
-    /// What every run an automation started may do without asking (spec
+    /// What every run a routine started may do without asking (spec
     /// §9.1): read and comment. In a snapshot it may change no file, nor
     /// the repository, which the copy shares with your checkout: such a
     /// change would go nowhere, or where nobody asked for it.

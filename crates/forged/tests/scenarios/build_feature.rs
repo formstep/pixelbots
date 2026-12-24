@@ -6,8 +6,8 @@
 //! in the middle of a step goes on at that step's same attempt, and your
 //! checkout never changes.
 
-use crate::automations::project;
 use crate::harness::{self, Daemon, approvals, eventually, git, writes};
+use crate::routines::project;
 use crate::workflows::{get, tried, until, workflow};
 use forge::Client;
 use forge_llm::FakeTurn;

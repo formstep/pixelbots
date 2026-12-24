@@ -1,13 +1,14 @@
 //! What the app asks of the runtime: calls to forged, and what only a
 //! terminal, an editor or a browser can do.
 
-use crate::tui::automations::AutomationCall;
 use crate::tui::board::BoardCall;
+use crate::tui::composer::Outgoing;
 use crate::tui::files::FilesCall;
 use crate::tui::first_launch::StarterCall;
 use crate::tui::install::TemplateCall;
 use crate::tui::memory::{MemoryCall, MemoryEdit};
 use crate::tui::new_factory::Plan;
+use crate::tui::routines::RoutineCall;
 use crate::tui::secrets::SecretCall;
 use crate::tui::setups::SetupCall;
 use forge_proto::{ChannelChange, GrantScope};
@@ -63,15 +64,9 @@ pub enum Editing {
 /// A call to forged.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Request {
-    Post {
-        channel: String,
-        text: String,
-    },
+    Post(Outgoing),
     /// Ask which runs a message would start, before posting it.
-    Preview {
-        channel: String,
-        text: String,
-    },
+    Preview(Outgoing),
     LoadHistory(String),
     /// Load the page of a channel's messages before the one numbered
     /// `before`.
@@ -82,7 +77,9 @@ pub enum Request {
     LoadChannels,
     LoadBots,
     LoadRuns,
-    /// Load one run with its steps, for the Runs screen's detail.
+    /// Load what the factory's runs used, for its page.
+    LoadUsage,
+    /// Load one run with its steps, for the runs' page.
     LoadRun(u64),
     /// Load the project interactive runs work on, for the header.
     LoadProject,
@@ -146,8 +143,8 @@ pub enum Request {
     /// The Files screen's list, a file's text, or a pin.
     Files(FilesCall),
     Board(BoardCall),
-    /// The Runs screen's automations: listed, switched, started, paused.
-    Automations(AutomationCall),
+    /// The factory's routines: listed, switched, started, paused.
+    Routines(RoutineCall),
     /// `/install`'s form: a template previewed, or installed.
     Template(TemplateCall),
     /// First launch's form: starter bots suggested, checked or added.

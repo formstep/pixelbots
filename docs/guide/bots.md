@@ -13,8 +13,8 @@ bots/<id>/system.md     what the bot is for, in your words
 skills/<id>/SKILL.md    instructions a bot reads when the work fits them
 knowledge/GLOSSARY.md   your words for things, which bots may be given
 policies/*.toml         limits for every bot (see asks.md)
-automations/*.toml      what starts bots without you typing
-workflows/*.toml        steps a card or an automation runs through
+routines/*.toml      what starts bots without you typing
+workflows/*.toml        steps a card or a routine runs through
 mcp/servers.toml        MCP servers bots may use
 ```
 
@@ -146,7 +146,7 @@ time limit for each tool call. The factory's, here with Forge's defaults:
 [factory]
 id = "acme"
 name = "ACME"
-schema_version = 2
+schema_version = 3
 
 [defaults]
 model = "sonnet"

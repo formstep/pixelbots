@@ -6,22 +6,18 @@
 //! pass for what Forge says; a mention's message isn't on its card at all.
 
 mod mention;
+mod permission;
 
 use super::Theme;
 use super::rows::Row;
-use super::text::{tail_cut, tilde_home, wrap_styled, wrap_whole};
+use super::text::{tail_cut, wrap_styled, wrap_whole};
 use crate::tui::app::{App, Screen};
 use crate::tui::mentions::Stands;
 use crate::tui::spots::Broken;
-use forge::asks::{
-    Act, Answer, Proposed, ProposedKind, given_words, trust_words, whole_text, write_words,
-};
+use forge::asks::{Act, Answer, Proposed, ProposedKind, trust_words, whole_text};
 use forge::columns::{cut, wide};
-use forge::text::{clean, closed_up, one_line, place};
-use forge_proto::{
-    ApprovalInfo, Ask, AskTarget, BudgetAsk, DiffKind, DiffLine, FileOp, GrantScope, Keep,
-    PermissionAsk, ProposalAsk, TrustAsk,
-};
+use forge::text::{clean, closed_up, place};
+use forge_proto::{ApprovalInfo, Ask, BudgetAsk, DiffKind, DiffLine, ProposalAsk, TrustAsk};
 use ratatui::style::Style;
 use ratatui::text::Span;
 use std::ops::Range;
@@ -30,7 +26,7 @@ use std::ops::Range;
 const PAD: u16 = 2;
 /// The widest a card gets, so it reads in one sweep on a wide terminal: a
 /// message's widest line and the marks' columns before it.
-const WIDEST: u16 = 102;
+pub(super) const WIDEST: u16 = 102;
 /// The column of an answer's key, and the gap before what it does.
 const KEY: usize = 3;
 /// Before an answer's key: the mark of the one you've picked, or the room
@@ -39,6 +35,16 @@ pub(super) const PICKED: &str = "› ";
 pub(super) const UNPICKED: &str = "  ";
 /// Before what an ask wants: what waits on you has this sign everywhere.
 const WAITS: &str = "◆ ";
+/// The column of a name: `in` or `reason` in the box, a fact's under it.
+/// What's named stands beside it, on every row it takes.
+const NAME: usize = 9;
+/// The least room for words beside a name's column. In a narrower card a
+/// name is followed by its words, as in a sentence.
+const BESIDE: usize = 24;
+/// Before a row of the box that goes on from the one above: no part of a
+/// bot's words, however they wrap, starts a row as a label of Forge's
+/// (`rule`, `in`) does.
+const GOES_ON: &str = "  ";
 
 /// How much room the card has: with blank lines around its parts, or none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -79,8 +85,11 @@ enum Last {
     Forges,
     /// The blank row between two parts.
     Gap,
-    /// Words in the box.
+    /// What the ask is about, in the box: the command, the file, a bot's
+    /// words.
     Boxed,
+    /// A row of the box with Forge's name for it.
+    Named,
     /// A file's change in the box.
     Diff,
 }
@@ -99,8 +108,10 @@ struct Cut {
 
 /// A card being put together: a panel `width` wide, its text inside `PAD`.
 /// Its parts are the head, the box with words that aren't Forge's, the
-/// facts and the answers, with one blank row between two where there's
-/// room. A part that's missing takes its blank row with it.
+/// facts and the answers. Where there's room one blank row stands between
+/// two parts, inside the box at its top and bottom, and between what the
+/// box holds of different kinds. A part that's missing takes its blank row
+/// with it.
 struct Card<'t> {
     t: &'t Theme,
     width: u16,
@@ -148,8 +159,70 @@ impl<'t> Card<'t> {
     }
 
     fn push(&mut self, row: Row) {
+        self.close();
         self.rows.push(row.fill(0, self.width, self.t.panel));
         self.last = Last::Forges;
+    }
+
+    /// Whether the last row is in the box.
+    fn in_box(&self) -> bool {
+        matches!(self.last, Last::Boxed | Last::Named | Last::Diff)
+    }
+
+    /// Ends the box, if the last row is in it: a blank row of its own under
+    /// its words, where there's room.
+    fn close(&mut self) {
+        if !self.in_box() {
+            return;
+        }
+        if self.room == Room::Roomy {
+            self.inset_row(Vec::new(), None);
+        }
+        self.last = Last::Forges;
+    }
+
+    /// Whether a name has its column: the card is wide enough for words
+    /// beside it.
+    fn names_beside(&self) -> bool {
+        self.inner() >= NAME + BESIDE
+    }
+
+    /// Forge's facts about the ask, each a name and its words: one to a
+    /// row, the words beside the names' column, where the card has the
+    /// rows and the columns for that. Else they follow one another in a
+    /// line if that takes fewer rows, so what the box shows keeps its own.
+    fn facts(&mut self, facts: &[(&str, String)]) {
+        let mut line = self.part();
+        line.facts_in_a_line(facts);
+        let mut column = self.part();
+        for (name, what) in facts {
+            let name = Span::styled(format!("{name:<NAME$}"), self.t.muted);
+            column.wrapped(vec![name], &[(what, self.t.text)]);
+        }
+        let has_rows = self.room == Room::Roomy || column.rows.len() <= line.rows.len();
+        let part = if has_rows && self.names_beside() {
+            column
+        } else {
+            line
+        };
+        for row in part.rows {
+            self.push(row);
+        }
+    }
+
+    /// [`Card::facts`], one after another.
+    fn facts_in_a_line(&mut self, facts: &[(&str, String)]) {
+        let t = self.t;
+        let mut parts = Vec::new();
+        for (name, what) in facts {
+            if !parts.is_empty() {
+                parts.push((" · ", t.muted));
+            }
+            parts.extend([(*name, t.muted), (" ", t.muted), (what.as_str(), t.text)]);
+        }
+        if !parts.is_empty() {
+            self.text(&parts);
+        }
     }
 
     /// Ends a part: a blank row, where there's room for one, and never two.
@@ -167,14 +240,13 @@ impl<'t> Card<'t> {
         self.wrapped(Vec::new(), parts);
     }
 
-    /// The answers it takes, each by its key, the first marked as the one
-    /// you'd most likely give.
+    /// The answers it takes, each by its key. None is marked: Forge
+    /// recommends no answer to an ask that isn't a permission's.
     fn answers(&mut self) {
         self.answers = Some(self.rows.len());
         let t = self.t;
-        for (i, a) in std::mem::take(&mut self.takes).iter().enumerate() {
-            let style = if i == 0 { t.accent } else { t.muted };
-            self.answer(a, style, &[(&a.label, t.text)]);
+        for a in &std::mem::take(&mut self.takes) {
+            self.answer(a, t.muted, &[(&a.label, t.text)]);
         }
     }
 
@@ -224,12 +296,43 @@ impl<'t> Card<'t> {
         }
     }
 
-    /// The exact command or file action, or words that aren't Forge's, in a
-    /// box of their own, after Forge's `lead`. A row it goes on to is
-    /// indented under the first ([`GOES_ON`]).
+    /// The exact command or file, or words that aren't Forge's, in a box
+    /// of their own, after Forge's `lead`. A row it goes on to is indented
+    /// under the first ([`GOES_ON`]).
     fn inset(&mut self, lead: &str, what: &str) {
-        let t = self.t;
         self.apart(Last::Boxed);
+        self.flowed(lead, what);
+        self.last = Last::Boxed;
+    }
+
+    /// A row of the box with Forge's `name` for it: `in`, `reason`, `rule`.
+    /// The name has a column, and the words stand beside it on every row
+    /// they take, so no row of a bot's words starts where a name does.
+    fn named(&mut self, name: &str, what: &str) {
+        self.apart(Last::Named);
+        if self.names_beside() {
+            let t = self.t;
+            let what = clean(what).replace(['\n', '\t'], " ");
+            let mut lines = wrap_whole(&[(&what, t.text)], self.inner() - NAME);
+            if lines.is_empty() {
+                lines.push((ratatui::text::Line::default(), None));
+            }
+            let mut before = format!("{name:<NAME$}");
+            for (line, broken) in lines {
+                let before = std::mem::replace(&mut before, " ".repeat(NAME));
+                let mut spans = line.spans;
+                spans.insert(0, Span::styled(before, t.muted));
+                self.inset_row(spans, broken.map(|how| (how, NAME)));
+            }
+        } else {
+            self.flowed(&format!("{name} "), what);
+        }
+        self.last = Last::Named;
+    }
+
+    /// Rows of the box: Forge's `lead`, then `what`, which isn't Forge's.
+    fn flowed(&mut self, lead: &str, what: &str) {
+        let t = self.t;
         let inner = self.inner().saturating_sub(GOES_ON.len());
         let what = clean(what).replace(['\n', '\t'], " ");
         let lines = wrap_whole(&[(lead, t.muted), (&what, t.text)], inner);
@@ -240,17 +343,13 @@ impl<'t> Card<'t> {
             }
             self.inset_row(spans, broken.map(|how| (how, GOES_ON.len())));
         }
-        self.last = Last::Boxed;
     }
 
-    /// A blank row in the box between a file's change and other words in
-    /// it, where there's room, before `next` goes in.
+    /// A blank row in the box, where there's room, before a row of kind
+    /// `next` goes in: the box's first, or one of another kind than the
+    /// last (the command, a named row, a file's change).
     fn apart(&mut self, next: Last) {
-        let beside = matches!(
-            (self.last, next),
-            (Last::Boxed, Last::Diff) | (Last::Diff, Last::Boxed)
-        );
-        if beside && self.room == Room::Roomy {
+        if self.last != next && self.room == Room::Roomy {
             self.inset_row(Vec::new(), None);
         }
     }
@@ -260,6 +359,19 @@ impl<'t> Card<'t> {
     fn quote(&mut self, text: &str) {
         for line in clean(text).trim().lines() {
             self.inset("", line);
+        }
+    }
+
+    /// A text of several lines that isn't Forge's, under Forge's `name` for
+    /// it: every line stands beside the names' column, or set in where
+    /// there's none, so none starts a row as a name of Forge's does.
+    fn said(&mut self, name: &str, text: &str) {
+        for (i, line) in clean(text).trim().lines().enumerate() {
+            match i {
+                0 => self.named(name, line),
+                _ if self.names_beside() => self.named("", line),
+                _ => self.flowed(GOES_ON, line),
+            }
         }
     }
 
@@ -305,10 +417,8 @@ impl<'t> Card<'t> {
         }
     }
 
-    /// What changes in a file, then, on the panel since Forge says it, how
-    /// many more changed lines there are, if it's long, and `where_` they
-    /// are.
-    fn diff(&mut self, lines: &[DiffLine], more: u32, where_: &str) {
+    /// What changes in a file, in the box.
+    fn diff(&mut self, lines: &[DiffLine]) {
         if !lines.is_empty() {
             self.apart(Last::Diff);
             for line in lines {
@@ -316,6 +426,12 @@ impl<'t> Card<'t> {
             }
             self.last = Last::Diff;
         }
+    }
+
+    /// Under the box, on the panel since Forge says it: how many `more`
+    /// changed lines a long change has than the box shows, and `where_`
+    /// they are.
+    fn more(&mut self, more: u32, where_: &str) {
         if more > 0 {
             let s = if more == 1 { "" } else { "s" };
             self.text(&[(
@@ -332,6 +448,7 @@ impl<'t> Card<'t> {
 
     /// What's put on the card from here on stays on screen.
     fn stay(&mut self) {
+        self.close();
         self.stays = self.rows.len();
     }
 
@@ -448,7 +565,7 @@ fn built<'t>(
     card.takes = app.answers_shown(&a.ask);
     card.gap();
     match &a.ask {
-        Ask::Permission(p) => permission(&mut card, app, a, p),
+        Ask::Permission(p) => permission::permission(&mut card, app, a, p),
         Ask::Budget(b) => budget(&mut card, a, b),
         Ask::Trust(ask) => trust(&mut card, ask),
         Ask::Mention(m) => {
@@ -464,28 +581,26 @@ fn built<'t>(
             let (bot, by) = (clean(&r.bot), clean(&r.by));
             let title = format!("{by} asks {bot} for work in {}", place(&r.channel));
             let channel = place(&r.channel);
+            let on = match r.model.as_deref() {
+                Some(model) => format!(" on {}", clean(model)),
+                None => String::new(),
+            };
             let folder = match r.project.as_deref() {
-                Some(project) => format!("in your checkout of {}", clean(project)),
-                None => "with no project folder".to_string(),
+                Some(project) => format!("your checkout of {}", clean(project)),
+                None => "no project's folder".to_string(),
             };
-            let would = match r.model.as_deref() {
-                Some(model) => format!(
-                    "would start {bot} on {} in {channel}, {folder}",
-                    clean(model)
-                ),
-                None => format!("would start {bot} in {channel}, {folder}"),
-            };
-            let what = format!(
-                "A bot can't start another bot: starting {bot} is yours to approve. It would \
-                 read {by}'s message as {by}'s words, not yours."
-            );
+            let facts = [
+                ("starts", format!("{bot}{on} in {channel}")),
+                ("in", folder),
+                ("reads it", format!("as {by}'s words, not yours")),
+            ];
             let why = format!(
                 "! {by} had read content from outside: {bot} would count as having read it too"
             );
             let why = r.tainted.then_some(why.as_str());
             about(&mut card, &title, why);
             card.quote(&r.text);
-            yes_no(&mut card, &[&would, &what]);
+            yes_no(&mut card, &facts);
         }
         Ask::Proposal(p) => proposal(&mut card, p),
         Ask::SkillChange(s) => proposed(&mut card, a, &s.into()),
@@ -495,9 +610,9 @@ fn built<'t>(
         Ask::McpTools(m) => mcp_tools(&mut card, a.id, m),
         Ask::Gate(_) => {
             about(&mut card, &forge::asks::what(a), None);
-            let what = "Yes passes the step and the workflow run goes on. No stops it there: \
-                        the run waits for you, and resuming it asks again.";
-            yes_no(&mut card, &[what]);
+            card.stay();
+            let stopped = "Stopped there, it waits for you, and resuming it asks again.";
+            decided(&mut card, stopped);
         }
     }
     card.gap();
@@ -523,7 +638,7 @@ fn mcp_tools(card: &mut Card<'_>, id: u64, m: &forge_proto::McpToolsAsk) {
     };
     about(card, &forge::asks::mcp_tools_words(m), Some(warn));
     if !m.settings.is_empty() {
-        card.inset("Its entry: ", &m.settings.join(" · "));
+        card.named("entry", &m.settings.join(" · "));
     }
     for tool in &m.tools {
         let state = if tool.changed { "changed" } else { "new" };
@@ -538,7 +653,9 @@ fn mcp_tools(card: &mut Card<'_>, id: u64, m: &forge_proto::McpToolsAsk) {
     if m.server_only() {
         let what = "It's new, or its entry in mcp/servers.toml changed. Forge starts it for bots \
                     only once you OK it, and then asks about its tools.";
-        yes_no(card, &[what]);
+        card.stay();
+        card.gap();
+        decided(card, what);
         return;
     }
     let schemas = format!(
@@ -550,26 +667,27 @@ fn mcp_tools(card: &mut Card<'_>, id: u64, m: &forge_proto::McpToolsAsk) {
     let what = "Bots are offered only these versions; each call is still ruled by their \
                 permissions.";
     card.stay();
-    decided(card, &[what]);
+    decided(card, what);
 }
 
 /// A factory file that changed outside Forge (spec §8.6): what changed,
 /// since your OK puts it in force.
 fn trust(card: &mut Card<'_>, trust: &TrustAsk) {
     let (title, _, _) = trust_words(trust);
-    let unsaid = "Forge can't show what changed: read the file before you answer.";
+    let unsaid = "! Forge can't show what changed: read the file before you answer.";
     let unsaid = (trust.diff.is_empty() && !trust.stale).then_some(unsaid);
     about(card, &title, unsaid);
-    card.diff(&trust.diff, trust.more, "read them in the file");
+    card.diff(&trust.diff);
+    card.more(trust.more, "read them in the file");
     card.gap();
     if trust.stale {
-        let stale = "It changed again since you were asked: trusting it is refused, and Forge \
+        let stale = "! It changed again since you were asked: trusting it is refused, and Forge \
                      asks about it as it is now.";
         card.text(&[(stale, card.t.bad)]);
     }
     let why = "It decides what bots may do; the change isn't in the factory's last commit.";
     card.stay();
-    decided(card, &[why]);
+    decided(card, why);
 }
 
 /// A text a bot proposes for a factory file, a change to one of its skills
@@ -580,277 +698,68 @@ fn proposed(card: &mut Card<'_>, a: &ApprovalInfo, p: &Proposed<'_>) {
     let (stale, what) = match p.kind {
         ProposedKind::SkillChange => (
             format!(
-                "The file changed since: accepting is refused. Reject it, and {} can propose \
+                "! The file changed since: accepting is refused. Reject it, and {} can propose \
                  again from the file as it is.",
                 p.bot
             ),
-            "Skills are shared with the team: accepting writes it into the file, uncommitted; \
-             commit and push it to share it. Rejecting changes nothing.",
+            UNCOMMITTED,
         ),
         ProposedKind::Brief => (
-            "A file has its name now: accepting is refused, and Forge won't write over it. \
+            "! A file has its name now: accepting is refused, and Forge won't write over it. \
              Reject it."
                 .to_string(),
-            "Accepting makes the file in the factory's knowledge, uncommitted; commit and push \
-             it to share it. Rejecting writes nothing.",
+            UNCOMMITTED,
         ),
         ProposedKind::Term => (
-            "The glossary can't take its row now: accepting is refused. Reject it.".to_string(),
-            "Accepting writes the row into the glossary as it is then, uncommitted, and the \
-             wording check blocks the words it avoids; commit and push it to share it. \
-             Rejecting writes nothing.",
+            "! The glossary can't take its row now: accepting is refused. Reject it.".to_string(),
+            "writes its row there, uncommitted, and the wording check blocks the words it \
+             avoids",
         ),
         ProposedKind::Decision => (
-            "A decision has its name now: accepting is refused, and Forge won't make another. \
+            "! A decision has its name now: accepting is refused, and Forge won't make another. \
              Reject it."
                 .to_string(),
-            "Accepting makes the decision in the factory's knowledge, numbered then, \
-             uncommitted; commit and push it to share it. Rejecting writes nothing.",
+            "writes it there, numbered then, uncommitted: commit and push it to share it",
         ),
     };
     let t = card.t;
-    card.title(&p.title());
-    if p.tainted {
-        card.text(&[
-            (p.file, t.muted),
-            (" · from a run that read content from outside", t.bad),
-        ]);
-    } else {
-        card.text(&[(p.file, t.muted)]);
-    }
-    card.gap();
-    card.inset("why: ", p.reason);
-    card.diff(p.diff, p.more, &whole_text(a.id));
+    let from = "! from a run that read content from outside";
+    about(card, &p.title(), p.tainted.then_some(from));
+    card.named("reason", p.reason);
+    card.diff(p.diff);
+    card.more(p.more, &whole_text(a.id));
     card.stay();
     card.gap();
     if p.stale {
         card.text(&[(&stale, t.bad)]);
+        card.gap();
     }
-    decided(card, &[what]);
+    accepting(card, p.file, what);
 }
 
-/// What a permission ask is about, in a line, and where it acts.
-fn headline(bot: &str, target: &AskTarget) -> (String, String) {
-    match target {
-        AskTarget::Command { .. } => (
-            format!("{bot} wants to run a command it isn't allowed yet"),
-            String::new(),
-        ),
-        AskTarget::File { op, write, .. } => (
-            format!("{bot} wants to {op} a file it isn't allowed to yet"),
-            match write {
-                Some(write) => format!("in the project · {}", write_words(write)),
-                None => "in the project".to_string(),
-            },
-        ),
-        AskTarget::Card { project, ready, .. } => {
-            let board = match project {
-                Some(project) => format!("project {project}'s board"),
-                None => "the factory's board".to_string(),
-            };
-            match ready {
-                None => (
-                    format!("{bot} wants to create a card it isn't allowed to yet"),
-                    format!("in Backlog of {board} · as {bot}"),
-                ),
-                // It starts work: say so first.
-                Some(ready) => (
-                    format!("{bot} wants to create a card in Ready, which starts work"),
-                    format!("in Ready of {board} · for {} · as {bot}", ready.assignee),
-                ),
-            }
-        }
-        AskTarget::Comment { card, .. } => (
-            format!("{bot} wants to comment on card #{card}, which it isn't allowed to yet"),
-            format!("as {bot}"),
-        ),
-        AskTarget::Tool { server, tool, .. } => (
-            format!("{bot} wants to call {tool} of the MCP server {server}"),
-            format!("on {server}, as you connected it"),
-        ),
-    }
-}
+/// What accepting most proposals does.
+const UNCOMMITTED: &str = "writes it there, uncommitted: commit and push it to share it";
 
-/// A permission ask (spec §8.4): what the bot wants, the exact command,
-/// where and why, and the answers with what each keeps.
-fn permission(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, p: &PermissionAsk) {
-    let t = card.t;
-    let bot = a.requested_by.as_str();
-    let (title, where_) = headline(bot, &p.target);
-    // An interactive run's commands and files are worked as you, not in a
-    // sandbox (spec §8.6); a bot writes on the board as itself.
-    let run = a.run.and_then(|n| app.runs.iter().find(|r| r.number == n));
-    let as_you = run.is_some_and(|r| r.mode == "interactive") && p.works_as_the_run();
-    let edited = app.edit_for(a.id).is_some();
-    let as_whom = match &p.target {
-        AskTarget::Command { .. } => "runs as you on this Mac",
-        _ => "as you",
-    };
-    let context = [
-        (!where_.is_empty()).then_some(where_.as_str()),
-        as_you.then_some(as_whom),
-        edited.then_some("edited by you"),
-    ];
-    let context = context
-        .into_iter()
-        .flatten()
-        .collect::<Vec<_>>()
-        .join(" · ");
-    card.title(&title);
+/// A proposal's facts, the file it's for and what `accept` does there, then
+/// its answers.
+fn accepting(card: &mut Card<'_>, file: &str, accept: &str) {
+    card.facts(&[("file", file.into()), ("accept", accept.into())]);
     card.gap();
-    match &p.target {
-        // The folder may be one a bot named, and a secret's command is in
-        // its words: they're in the box too.
-        AskTarget::Command {
-            line, cwd, given, ..
-        } => {
-            card.inset("$ ", &one_line(app.edit_for(a.id).unwrap_or(line)));
-            card.inset("in ", &tilde_home(cwd));
-            if !given.is_empty() {
-                card.inset("given ", &given_words(line, given));
-            }
-        }
-        AskTarget::File { op, path, write } => {
-            card.inset(&format!("{op} "), path);
-            match write {
-                Some(write) => card.diff(&write.diff, write.more, &whole_text(a.id)),
-                None if *op == FileOp::Write => {
-                    let unsaid = "Forge can't show what it changes: read the file before you \
-                                  answer.";
-                    card.text(&[(unsaid, t.bad)]);
-                }
-                None => {}
-            }
-        }
-        AskTarget::Card {
-            title,
-            description,
-            labels,
-            priority,
-            ready,
-            ..
-        } => {
-            card.inset("card ", title);
-            if let Some(ready) = ready {
-                card.inset("starts ", &ready.starts);
-            }
-            if !description.is_empty() {
-                card.quote(description);
-            }
-            if !labels.is_empty() {
-                card.inset("labels: ", &labels.join(", "));
-            }
-            if let Some(priority) = priority {
-                card.inset("priority: ", priority.as_str());
-            }
-        }
-        AskTarget::Comment { text, .. } => card.quote(text),
-        AskTarget::Tool { arguments, .. } => card.inset("with ", arguments),
-    }
-    if let Some(reason) = p.reason.as_deref().filter(|r| !r.trim().is_empty()) {
-        card.inset("reason: ", reason.trim());
-    }
-    card.stay();
-    card.gap();
-    if !context.is_empty() {
-        card.text(&[(&context, t.muted)]);
-    }
-    card.gap();
-    permission_answers(card, a, p);
-}
-
-/// The longest rules an answer says in its own line.
-const SHORT: usize = 40;
-
-/// Before a row of the box that goes on from the one above: no part of a
-/// bot's words, however they wrap, starts a row as a label of Forge's
-/// (`rule: `, `in `) does.
-const GOES_ON: &str = "  ";
-
-/// The rules an answer would keep, in quotes they can't close. `None` if
-/// they're long: a rule may be a bot's whole command, and where that goes
-/// on in a line of Forge's it would read as Forge's.
-fn in_quotes(rules: &[String]) -> Option<String> {
-    let quoted: Vec<String> = rules.iter().map(|rule| format!("`{rule}`")).collect();
-    let said = quoted.join(", ");
-    let closed = rules.iter().any(|rule| rule.contains('`'));
-    (!closed && said.chars().count() <= SHORT).then_some(said)
-}
-
-/// The answers to a permission ask, each with what it keeps.
-fn permission_answers(card: &mut Card<'_>, a: &ApprovalInfo, p: &PermissionAsk) {
-    let t = card.t;
-    let bot = a.requested_by.as_str();
-    let keeps = match &p.keep {
-        Keep::Rules(rules) => in_quotes(rules).unwrap_or_else(|| {
-            for rule in rules {
-                card.inset("rule: ", rule);
-            }
-            match card.rule {
-                Rule::InSight => "the rule above".into(),
-                Rule::LeftOut => format!("its rule (`forge approval show {}` shows it)", a.id),
-            }
-        }),
-        Keep::OnlyOnce(_) => String::new(),
-    };
-    card.gap();
-    card.answers = Some(card.rows.len());
-    for answer in std::mem::take(&mut card.takes) {
-        let label = answer.label.as_ref();
-        match answer.act {
-            Act::Answer(GrantScope::Run) => {
-                card.answer(
-                    &answer,
-                    t.accent,
-                    &[(label, t.text), (" · recommended", t.accent)],
-                );
-            }
-            Act::Answer(GrantScope::Mac) => card.answer(
-                &answer,
-                t.muted,
-                &[
-                    ("always allow ", t.text),
-                    (&keeps, t.strong),
-                    (&format!(" for {bot}, on this Mac"), t.text),
-                ],
-            ),
-            Act::Answer(GrantScope::Team) => card.answer(
-                &answer,
-                t.muted,
-                &[
-                    (label, t.text),
-                    (&format!(" · proposes {bot}'s bot.toml"), t.muted),
-                ],
-            ),
-            Act::Edit => {
-                card.extra = Some(card.rows.len());
-                card.answer(&answer, t.muted, &[("edit the command first", t.text)]);
-            }
-            Act::Answer(_) => card.answer(&answer, t.muted, &[(label, t.text)]),
-        }
-        if answer.act == Act::Answer(GrantScope::Once)
-            && let Keep::OnlyOnce(why) = &p.keep
-        {
-            let why = format!("only once or deny: {why}");
-            card.beside(&[(&why, t.muted)]);
-        }
-    }
+    card.answers();
 }
 
 /// Rules proposed for the team (spec §8.4): what would be added to the
 /// bot's `bot.toml`, as a diff, and what accepting does.
 fn proposal(card: &mut Card<'_>, p: &ProposalAsk) {
-    let t = card.t;
     let title = format!("{} proposes a rule for the team", p.bot);
-    card.title(&title);
-    card.text(&[(&p.file, t.muted)]);
-    card.gap();
+    about(card, &title, None);
     for rule in &p.rules {
         card.inset("+ ", &format!("{rule} = always"));
     }
-    let what = "Accepting writes it into the file as yours, uncommitted: commit and push it to \
-                share it. Rejecting changes nothing.";
-    yes_no(card, &[what]);
+    card.stay();
+    card.gap();
+    let accept = "writes it there as yours, uncommitted: commit and push it to share it";
+    accepting(card, &p.file, accept);
 }
 
 /// A run that reached a budget, asking whether to go on (spec §7.3).
@@ -871,19 +780,19 @@ fn about(card: &mut Card<'_>, title: &str, warn: Option<&str>) {
     card.gap();
 }
 
-/// The part of a yes-or-no ask that stays on screen: what a yes does, then
-/// the answers.
-fn yes_no(card: &mut Card<'_>, what: &[&str]) {
+/// The part of a yes-or-no ask that stays on screen: its `facts`, then the
+/// answers.
+fn yes_no(card: &mut Card<'_>, facts: &[(&str, String)]) {
     card.stay();
     card.gap();
-    decided(card, what);
+    card.facts(facts);
+    card.gap();
+    card.answers();
 }
 
-/// What a yes does, going on from the facts before it, then the answers.
-fn decided(card: &mut Card<'_>, what: &[&str]) {
-    for part in what {
-        card.text(&[(part, card.t.muted)]);
-    }
+/// What a yes does, in a sentence, then the answers.
+fn decided(card: &mut Card<'_>, what: &str) {
+    card.text(&[(what, card.t.muted)]);
     card.gap();
     card.answers();
 }

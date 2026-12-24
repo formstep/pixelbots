@@ -1,14 +1,14 @@
 use crate::Slug;
-use crate::automation::Switch;
 use crate::config::{guarded_files, is_guarded, load_factory, load_factory_with};
+use crate::routine::Switch;
 use forge_testkit::{temp_factory, write};
 use std::collections::BTreeMap;
 use std::path::Path;
 
 const T: &str = "templates/retro";
 
-/// The `retro` template, installed: a bot with its skill, a channel and an
-/// automation.
+/// The `retro` template, installed: a bot with its skill, a channel and a
+/// routine.
 fn install(root: &Path) {
     let files = [
         (
@@ -30,8 +30,8 @@ fn install(root: &Path) {
             "[[channel]]\nname = \"retro\"\nmembers = [\"retro-bot\"]\n",
         ),
         (
-            "automations/weekly.toml",
-            "[automation]\nname = \"weekly\"\n[trigger]\non = \"schedule\"\ncron = \"0 9 * * 1\"\n\
+            "routines/weekly.toml",
+            "[routine]\nname = \"weekly\"\n[trigger]\non = \"schedule\"\ncron = \"0 9 * * 1\"\n\
              [action]\nbot = \"retro-bot\"\ninstruction = \"Run the week's retro.\"\n",
         ),
     ];
@@ -50,7 +50,7 @@ fn issues(root: &Path) -> String {
 }
 
 #[test]
-fn a_templates_bots_skills_channels_and_automations_load() {
+fn a_templates_bots_skills_channels_and_routines_load() {
     let dir = temp_factory();
     install(dir.path());
     let f = load_factory(dir.path()).expect("it loads");
@@ -62,13 +62,13 @@ fn a_templates_bots_skills_channels_and_automations_load() {
     assert_eq!(bot.skills[0].dir(), "templates/retro/skills/retro");
     assert_eq!(f.bots["developer"].dir(), "bots/developer");
     assert!(f.channel("retro").is_some_and(|c| c.members.len() == 1));
-    let weekly = &f.automations["weekly"];
+    let weekly = &f.routines["weekly"];
     assert_eq!(
         weekly.first_switch(),
         Switch::Off,
         "a template's starts off"
     );
-    assert!(f.automations.values().all(|a| a.template.is_some()));
+    assert!(f.routines.values().all(|a| a.template.is_some()));
 }
 
 #[test]
@@ -111,8 +111,8 @@ fn a_template_s_name_that_clashes_is_refused_with_a_rename() {
     );
     write(
         root,
-        "automations/weekly.toml",
-        "[automation]\nname = \"weekly\"\n[trigger]\non = \"schedule\"\ncron = \"0 9 * * 1\"\n\
+        "routines/weekly.toml",
+        "[routine]\nname = \"weekly\"\n[trigger]\non = \"schedule\"\ncron = \"0 9 * * 1\"\n\
          [action]\nbot = \"developer\"\ninstruction = \"Tidy up.\"\n",
     );
     // The factory's `#all` is there whether or not its channels.toml says.
@@ -131,8 +131,8 @@ fn a_template_s_name_that_clashes_is_refused_with_a_rename() {
         "templates/retro/channels.toml: channel `incidents` is also in channels.toml: rename \
          this one",
         "templates/retro/channels.toml: #all is the factory's",
-        "templates/retro/automations/weekly.toml: automation `weekly` is also \
-         automations/weekly.toml: rename this one (`retro-weekly`)",
+        "templates/retro/routines/weekly.toml: routine `weekly` is also \
+         routines/weekly.toml: rename this one (`retro-weekly`)",
         "templates/retro/skills/retro: skill `retro` is also skills/retro: rename this one \
          (`retro-retro`)",
     ] {
@@ -189,7 +189,7 @@ fn a_templates_files_that_decide_what_bots_may_do_are_guarded() {
     for rel in [
         "templates/retro/bots/retro-bot/bot.toml",
         "templates/retro/channels.toml",
-        "templates/retro/automations/weekly.toml",
+        "templates/retro/routines/weekly.toml",
     ] {
         assert!(is_guarded(rel), "{rel}");
     }
@@ -206,7 +206,7 @@ fn a_templates_files_that_decide_what_bots_may_do_are_guarded() {
     for rel in [
         "templates/retro/bots/retro-bot/bot.toml",
         "templates/retro/channels.toml",
-        "templates/retro/automations/weekly.toml",
+        "templates/retro/routines/weekly.toml",
     ] {
         assert!(found.contains_key(rel), "{rel}: {:?}", found.keys());
     }
@@ -227,5 +227,5 @@ fn a_templates_bot_on_disk_but_untrusted_isnt_one() {
     let f = load_factory_with(dir.path(), &verified).expect("it loads without them");
     assert!(!f.bots.contains_key("retro-bot"));
     assert!(f.channel("retro").is_none());
-    assert!(!f.automations.contains_key("weekly"));
+    assert!(!f.routines.contains_key("weekly"));
 }

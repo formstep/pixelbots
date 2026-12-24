@@ -20,9 +20,14 @@ use crate::context::{self, Place};
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, Loaded, post_notice};
 use crate::local::Project;
+use crate::routines;
+use crate::routines::watching::{self, Coming};
 use crate::runs::{self, opening::Opening};
 use crate::workflows::{Begin, StartError, Starting};
+use forge_core::approval::{SetsOff, StartAsk};
 use forge_core::authz::Authorization;
+use forge_core::board::columns::{BoardColumn, Columns};
+use forge_core::board::{Column, Who};
 use forge_core::chat::bot_chat;
 use forge_core::config::Bot;
 use forge_core::redact::Redactor;
@@ -32,7 +37,7 @@ use forge_core::{IdGen, Slug};
 use forge_llm::ChatMessage;
 use forge_store::cards::{self, Card};
 use forge_store::runs::{NewRun, Run};
-use forge_store::{StoreError, Tx};
+use forge_store::{Connection, StoreError, Tx};
 use std::sync::Arc;
 
 /// `#all`, which always exists: where a ready card that can't start says
@@ -53,8 +58,10 @@ pub struct Starter {
     secrets: Redactor,
     /// What starts a card's workflow.
     flows: Starting,
-    /// The run whose bot made the card, for your request (ADR 15): what
-    /// the card starts is in its chain, one deeper.
+    /// Whether this Mac runs the factory's routines.
+    runs_routines: bool,
+    /// The run whose bot starts the cards, for your request (ADR 15):
+    /// what they start is in its chain, one deeper.
     by: Option<Run>,
 }
 
@@ -62,8 +69,10 @@ impl Starter {
     /// Ready to start cards with the factory's current config, or why the
     /// factory can't be used.
     pub fn new(daemon: &Daemon, host: &FactoryHost, secrets: Redactor) -> Result<Self, String> {
+        let loaded = host.loaded()?;
         Ok(Self {
-            loaded: host.loaded()?,
+            runs_routines: watching::run_here(daemon, &loaded.factory),
+            loaded,
             projects: host.local.projects(),
             ids: Arc::clone(&daemon.ids),
             you: daemon.me.handle(),
@@ -73,8 +82,9 @@ impl Starter {
         })
     }
 
-    /// Starting a card the run `by`'s bot made in Ready, for your request:
-    /// what it starts carries that run's chain (ADR 15).
+    /// Starting cards for the run `by`'s bot, for your request: one it
+    /// makes in Ready or moves there, or ones its card's end lets start.
+    /// What they start carries that run's chain (ADR 15).
     pub fn for_run(self, by: Run) -> Self {
         Self {
             by: Some(by),
@@ -86,8 +96,84 @@ impl Starter {
     /// `None`), assigned to `bot`, would start, in words (a workflow, or a
     /// run of the bot); or why it can't start.
     pub fn starts(&self, project: Option<&str>, bot: &Slug) -> Result<String, String> {
+        self.start_said(None, project, bot)
+    }
+
+    /// What `card` would start for `bot` in Ready, in words, as
+    /// [`Starter::starts`]: the workflow named on it counts.
+    pub fn starts_card(&self, card: &Card, bot: &Slug) -> Result<String, String> {
+        self.start_said(card.workflow.as_deref(), card.project.as_deref(), bot)
+    }
+
+    /// The columns of `project`'s board, or of the factory's own if none.
+    pub fn columns(&self, project: Option<&str>) -> &Columns {
+        self.loaded.factory.columns(project)
+    }
+
+    /// The routines that `by` moving `card` to `column` sets off, each
+    /// once, with what it starts: by the move, and by what it `starts` now,
+    /// since Forge moves a card it starts to In progress.
+    pub fn sets_off(
+        &self,
+        conn: &Connection,
+        card: &Card,
+        column: &BoardColumn,
+        by: &Slug,
+        starts: &[StartAsk],
+    ) -> Result<Vec<SetsOff>, StoreError> {
+        if !self.runs_routines {
+            return Ok(Vec::new());
+        }
+        let factory = &self.loaded.factory;
+        let moved = Coming {
+            card,
+            from: card.place().acts_as(),
+            to: column,
+            by: Who::Bot(by.clone()),
+            workflow_of: routines::workflow_of(conn, self.by.as_ref())?,
+        };
+        let mut all = watching::set_off(conn, factory, moved)?;
+        for start in starts.iter().filter(|s| s.after.is_empty()) {
+            let started = cards::get(conn, start.card)?;
+            let project = card.project.as_deref();
+            let working = self.columns(project).first(Column::InProgress);
+            if let (Some(started), Some(working)) = (started, working) {
+                let moved = Coming {
+                    card: &started,
+                    from: Column::Ready,
+                    to: working,
+                    by: Who::Forge,
+                    workflow_of: None,
+                };
+                all.extend(watching::set_off(conn, factory, moved)?);
+            }
+        }
+        let mut said: Vec<SetsOff> = Vec::new();
+        for a in all {
+            if said.iter().all(|s| s.routine != a.name) {
+                said.push(SetsOff {
+                    routine: a.name.clone(),
+                    starts: a.action.words(),
+                });
+            }
+        }
+        Ok(said)
+    }
+
+    /// The factory's bot with this id, if there is one.
+    pub fn bot(&self, id: &str) -> Option<Slug> {
+        let bots = &self.loaded.factory.bots;
+        bots.get_key_value(id).map(|(id, _)| id.clone())
+    }
+
+    fn start_said(
+        &self,
+        named: Option<&str>,
+        project: Option<&str>,
+        bot: &Slug,
+    ) -> Result<String, String> {
         self.place(project, bot)?;
-        Ok(match self.workflow(None, project)? {
+        Ok(match self.workflow(named, project)? {
             Some(workflow) => format!("workflow `{workflow}`"),
             None => format!("a run of {bot}"),
         })
@@ -204,15 +290,23 @@ impl Starter {
             number: run.number,
             workflow: workflow.as_str(),
         };
-        cards::started(tx, card, what)?;
+        cards::started(tx, card, self.columns(card.project.as_deref()), what)?;
         let text = format!(
-            "card #{} came into Ready: workflow `{workflow}` works on it as workflow run #{}.",
-            card.number, run.number
+            "card #{} came into {}: workflow `{workflow}` works on it as workflow run #{}.",
+            card.number,
+            self.ready_name(card),
+            run.number
         );
         let id = self.ids.new_uuid().to_string();
         post_notice(tx, &id, ALL, &text, None)?;
         tracing::info!(card = card.number, workflow_run = run.number, %workflow, "a card started its workflow");
         Ok(Ok(()))
+    }
+
+    /// What `card`'s board calls the column that acts as Ready.
+    fn ready_name(&self, card: &Card) -> &str {
+        let ready = self.columns(card.project.as_deref()).first(Column::Ready);
+        ready.map_or(Column::Ready.name(), |column| &column.name)
     }
 
     /// The bot a card starts and the linked project it works in (`None`
@@ -284,7 +378,7 @@ impl Starter {
             project: project.map(|p| p.id.as_str()),
             workspace_path: project.and_then(|p| p.path.to_str()),
             card: Some(card.number),
-            automation: None,
+            routine: None,
             at_commit: None,
             workflow: None,
         };
@@ -294,10 +388,12 @@ impl Starter {
             number: run.number,
             bot: &bot.config.bot.id,
         };
-        cards::started(tx, card, what)?;
+        cards::started(tx, card, self.columns(card.project.as_deref()), what)?;
         let text = format!(
-            "card #{} came into Ready: {id} works on it as run #{}.",
-            card.number, run.number
+            "card #{} came into {}: {id} works on it as run #{}.",
+            card.number,
+            self.ready_name(card),
+            run.number
         );
         post_notice(tx, &notice_id, &channel, &text, Some(&run.id))?;
         tracing::info!(

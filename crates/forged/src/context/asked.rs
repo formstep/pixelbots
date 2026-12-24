@@ -1,31 +1,31 @@
-//! What a run is asked, in Forge's words: an automation's instruction, a
+//! What a run is asked, in Forge's words: a routine's instruction, a
 //! workflow's step, a bot's setup, another bot's question or request. What
 //! others wrote is fenced in it as data (spec §16.1).
 
 use super::{fenced, untrusted};
-use forge_core::automation::Automation;
+use forge_core::routine::Routine;
 use std::fmt::Write as _;
 
-/// What a run an automation started is asked (spec §9.1): what happened,
+/// What a run a routine started is asked (spec §9.1): what happened,
 /// in Forge's words (`told`), what others wrote of it (`given`, fenced by
 /// whoever made it), and the file's instruction, which is trusted as the
 /// file is.
-pub fn automated(automation: &Automation, told: &str, given: Option<&str>) -> String {
-    let place = automation
+pub fn automated(routine: &Routine, told: &str, given: Option<&str>) -> String {
+    let place = routine
         .channel
         .as_ref()
         .map_or_else(|| "your chat".to_string(), |c| format!("#{c}"));
     let mut text = format!(
-        "forge: The automation `{}` started you: {told}. Nobody is at the keyboard: what you \
+        "forge: The routine `{}` started you: {told}. Nobody is at the keyboard: what you \
          say is read later, in {place}.",
-        automation.name
+        routine.name
     );
     if let Some(given) = given {
         text.push_str("\n\n");
         text.push_str(given);
     }
-    text.push_str("\n\nWhat to do, as the automation says:\n");
-    text.push_str(&automation.instruction);
+    text.push_str("\n\nWhat to do, as the routine says:\n");
+    text.push_str(&routine.instruction);
     text
 }
 
@@ -63,7 +63,7 @@ pub struct Step<'a> {
     pub key: &'a str,
     pub attempt: u32,
     pub channel: &'a str,
-    /// What the automation that started the workflow run was told.
+    /// What the routine that started the workflow run was told.
     pub started: Option<&'a crate::workflows::Told>,
     /// The card it works on, and its title and description as
     /// [`card_given`] says them.
@@ -103,8 +103,8 @@ impl Step<'_> {
         if let Some(started) = self.started {
             let _ = write!(
                 text,
-                "\n\nThe automation `{}` started this workflow run: {}.",
-                started.automation, started.what
+                "\n\nThe routine `{}` started this workflow run: {}.",
+                started.routine, started.what
             );
             if let Some(given) = &started.given {
                 let _ = write!(text, "\n\n{given}");

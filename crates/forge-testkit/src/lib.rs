@@ -16,7 +16,7 @@ use std::path::Path;
 pub const FORGE_TOML: &str = r#"[factory]
 id = "test-factory"
 name = "Test factory"
-schema_version = 2
+schema_version = 3
 
 [defaults]
 model = "fake"

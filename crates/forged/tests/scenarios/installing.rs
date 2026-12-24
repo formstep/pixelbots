@@ -1,13 +1,13 @@
 //! Installing a template (spec §13.2, ADR 21): a commit of a repository is
 //! read and shown in full, nothing written; then installed as you saw it,
-//! uncommitted, its guarded files trusted and its automations off.
+//! uncommitted, its guarded files trusted and its routines off.
 
 use crate::harness::{Daemon, approvals, git, rpc};
 use crate::templates::{RETRO, switched};
-use forge_core::automation::Switch;
+use forge_core::routine::Switch;
 use forge_core::template::ForgeLock;
 use forge_proto::{
-    Ask, AutomationSwitch, BotInfo, FactoryParams, TemplateInfo, TemplateInstallParams,
+    Ask, BotInfo, FactoryParams, RoutineSwitch, TemplateInfo, TemplateInstallParams,
     TemplateInstalled, TemplateListParams, TemplatePreview, TemplatePreviewParams, code, method,
 };
 use std::collections::BTreeMap;
@@ -89,7 +89,7 @@ async fn a_template_is_shown_in_full_then_installed_as_you_saw_it() {
     );
     assert_eq!(shown.channels, ["retro"]);
     assert_eq!(shown.skills, ["retro"]);
-    assert_eq!(shown.automations, ["look-back"]);
+    assert_eq!(shown.routines, ["look-back"]);
     assert_eq!(shown.files.len(), RETRO.len());
     let system = shown
         .files
@@ -123,14 +123,14 @@ async fn a_template_is_shown_in_full_then_installed_as_you_saw_it() {
     );
     assert_eq!(pinned.files.len(), RETRO.len());
 
-    // In force at once: the bot is there, its automation off, and nothing
+    // In force at once: the bot is there, its routine off, and nothing
     // it wrote waits for you to trust it.
     let bots: Vec<BotInfo> = client
         .call(method::BOT_LIST, FactoryParams { factory: None })
         .await
         .expect("bot.list");
     assert!(bots.iter().any(|b| b.id == "retro-bot"), "{bots:?}");
-    assert_eq!(switched(&client, "look-back").await, AutomationSwitch::Off);
+    assert_eq!(switched(&client, "look-back").await, RoutineSwitch::Off);
     let asks = approvals(&client).await;
     assert!(
         !asks.iter().any(|a| matches!(a.ask, Ask::Trust(_))),
@@ -296,7 +296,7 @@ async fn a_factory_that_doesnt_load_gets_no_template() {
     none_written(d.factory_path());
 }
 
-/// A switch this Mac kept for an automation of the same name (one the
+/// A switch this Mac kept for a routine of the same name (one the
 /// factory had once) doesn't start the template's: installing switches it
 /// off.
 #[tokio::test(flavor = "multi_thread")]
@@ -307,7 +307,7 @@ async fn a_switch_left_on_under_its_name_is_switched_off() {
     d.stop().await;
     d.store()
         .write(0, |tx| {
-            forge_store::automations::switch(tx, "look-back", Switch::On)
+            forge_store::routines::switch(tx, "look-back", Switch::On)
         })
         .await
         .expect("a switch left on");
@@ -318,7 +318,7 @@ async fn a_switch_left_on_under_its_name_is_switched_off() {
         .call(method::TEMPLATE_INSTALL, install(repo.path(), &shown))
         .await
         .expect("installed");
-    assert_eq!(switched(&client, "look-back").await, AutomationSwitch::Off);
+    assert_eq!(switched(&client, "look-back").await, RoutineSwitch::Off);
 }
 
 /// What isn't a template, or names what a template can't hold, is refused

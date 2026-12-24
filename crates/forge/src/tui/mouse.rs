@@ -6,12 +6,13 @@
 //! bot, so a stray one never does anything you'd regret. What's where is
 //! what the views noted as they drew it (`spots`).
 
-use super::app::{App, Effect, Focus, Screen};
+use super::app::{App, Effect, Focus, Part, Screen};
 use super::keys::KeyMode;
 use super::panes::{SIDEBAR_MAX, SIDEBAR_MIN};
 use super::selection::Click;
 use super::spots::{Listed, Target};
 use super::view;
+use super::wheel::Turn;
 use ratatui::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::{Position, Rect};
 
@@ -57,17 +58,32 @@ impl App {
             Target::Form(line) => self.click_form(line),
             _ if mode == KeyMode::Form => {}
             Target::Link(card) => return self.open_card(card),
+            Target::Run(run) => return self.go_to_run(run),
+            Target::Board(project) => return self.go_to_board(&project),
+            Target::Steps(run) => self.open_steps(run),
             Target::Newest => self.show_newest(),
+            Target::More(notches) => return self.wheel(Turn { at, notches }),
+            Target::Offer(insert) => self.completing.picked = Some(insert),
             Target::Edge | Target::Covered => {}
+            // An open card is over the board you clicked.
+            Target::Screen(Screen::Board) if self.screen == Screen::Board && self.close_card() => {}
+            // Its name leads back to its list from the pages that opens.
+            Target::Screen(Screen::Factory) if self.screen == Screen::Factory => {
+                self.focus = Focus::Navigating;
+                return self.back_to_overview();
+            }
             Target::Screen(Screen::Chat) => return self.show(Screen::Chat, Focus::Typing),
             Target::Screen(screen) => return self.show(screen, Focus::Navigating),
-            Target::Waiting => return self.open_waiting(),
+            Target::Waiting => return self.go_to_waiting(),
             Target::Channel(name) => return self.go_to_channel(&name),
             Target::Composer { text, first } => {
                 // An ask or a form over it has the keys.
                 if matches!(
                     mode,
-                    KeyMode::Typing(_) | KeyMode::Completing(_) | KeyMode::Navigating(_)
+                    KeyMode::Typing(_)
+                        | KeyMode::Completing(_)
+                        | KeyMode::Navigating(_)
+                        | KeyMode::Within(_)
                 ) {
                     self.write_at(at, text, first);
                 }
@@ -82,7 +98,15 @@ impl App {
     fn click_listed(&mut self, listed: Listed, y: u16) -> Vec<Effect> {
         let was = std::mem::replace(&mut self.focus, Focus::Within);
         match listed {
-            Listed::RunsTab(tab) => return self.show_runs_tab(tab),
+            Listed::Part(Part::Overview) => return self.back_to_overview(),
+            Listed::Part(part) => return self.show_part(part),
+            Listed::Factory(item) => {
+                // Clicked again, it opens, as `⏎` opens it.
+                if was == Focus::Within && self.factory_item().as_ref() == Some(&item) {
+                    return self.open_factory_item();
+                }
+                return self.pick_item_of_factory(item);
+            }
             Listed::Item(item) => self.pick_item(item),
             Listed::Column(column) => self.board.step_in(column, 0),
             Listed::Card(card) => {
@@ -95,7 +119,6 @@ impl App {
             }
             Listed::File(file) => return self.pick_file(file),
             Listed::Run(run) => return self.pick_run(run),
-            Listed::Automation(name) => return self.automations.pick(&name),
             Listed::Event(seq) => self.log.pick(seq),
             Listed::Memory(id) => self.memory.selected = Some(id),
             Listed::Setting(line) => {
@@ -118,8 +141,14 @@ impl App {
     /// Write on from where you clicked, in the composer whose text stands
     /// at `text`, from its row `first` on.
     fn write_at(&mut self, at: Position, text: Rect, first: usize) {
-        self.focus = Focus::Typing;
-        let row = first + usize::from(at.y.saturating_sub(text.y));
+        if self.focus != Focus::Typing {
+            // Under a page, it's about what's picked there now.
+            self.write_here();
+            self.focus = Focus::Typing;
+        }
+        // A blank row over your text or under it is the row it's beside.
+        let down = at.y.saturating_sub(text.y);
+        let row = first + usize::from(down.min(text.height.saturating_sub(1)));
         let column = usize::from(at.x.saturating_sub(text.x));
         let width = view::composer_width(self);
         self.composer.go_to(width, row, column);
@@ -129,7 +158,8 @@ impl App {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::tui::app::{Msg, Request, RunsTab};
+    use crate::tui::app::{Msg, Request};
+    use crate::tui::factory;
     use crate::tui::files::{FilesCall, FilesMsg, tests::knowledge};
     use crate::tui::keys::asks::tests::{ask, settle, show};
     use crate::tui::keys::tests::{press, run, type_text, with_bots};
@@ -243,7 +273,7 @@ pub(crate) mod tests {
         assert!(app.panes.dragging, "a column beside it is near enough");
         app.mouse(at(UP, 31, 10));
 
-        app.screen = Screen::Board;
+        app.show(Screen::Board, Focus::Within);
         let mut app = drawn(app, 120, 40);
         app.mouse(at(DOWN, 30, 10));
         app.mouse(at(DRAG, 40, 10));
@@ -272,7 +302,10 @@ pub(crate) mod tests {
             [Effect::Request(Request::LoadHistory("@developer".into()))]
         );
         click_on(&mut app, "0 waiting");
-        assert_eq!((app.screen, app.focus), (Screen::Waiting, Focus::Within));
+        assert_eq!(
+            (app.screen, app.focus),
+            (Screen::Waiting, Focus::Navigating)
+        );
         // Waiting covers the chat; its row in the sidebar goes back to it.
         click_target(&mut app, Target::Channel("@developer".into()));
         assert_eq!(
@@ -300,11 +333,18 @@ pub(crate) mod tests {
                 .map(|n| run(n, "all", RunStatus::Completed))
                 .collect(),
         ));
-        click_target(&mut app, Target::Screen(Screen::Runs));
+        click_target(&mut app, Target::Screen(Screen::Factory));
+        click_target(&mut app, Listed::Factory(factory::Item::Page(Part::Runs)));
+        assert_eq!(app.factory.part, Part::Overview, "it's only picked");
+        click_target(&mut app, Listed::Factory(factory::Item::Page(Part::Runs)));
+        assert_eq!(app.factory.part, Part::Runs);
         click_on(&mut app, "run #3");
         assert_eq!(app.runs[app.run_cursor].number, 3);
-        click_target(&mut app, Listed::RunsTab(RunsTab::Log));
-        assert_eq!(app.runs_tab, RunsTab::Log);
+        click_target(&mut app, Target::Screen(Screen::Factory));
+        assert_eq!(app.factory.part, Part::Overview, "the header goes back");
+        click_target(&mut app, Listed::Factory(factory::Item::Page(Part::Log)));
+        click_target(&mut app, Listed::Factory(factory::Item::Page(Part::Log)));
+        assert_eq!(app.factory.part, Part::Log);
 
         let mut app = drawn(crate::tui::keys::board::tests::on_board(), 164, 40);
         let cards = app.board.info.as_ref().expect("a board").cards.clone();
@@ -316,6 +356,47 @@ pub(crate) mod tests {
         assert_eq!(app.board.open, None);
         click_target(&mut app, Listed::Card(card));
         assert_eq!(app.board.open, Some(card));
+    }
+
+    /// What the card under the keys is about is a click away: the cards it
+    /// names, its run, and the board again from an open card.
+    #[test]
+    fn a_click_goes_from_a_card_to_what_it_names_and_back_to_the_board() {
+        let mut app = drawn(crate::tui::keys::board::tests::on_board(), 164, 40);
+        click_target(&mut app, Listed::Card(61));
+        click_on(&mut app, "#63 starts when");
+        assert_eq!(app.board.open, Some(63));
+        assert!(click_on(&mut app, "board  files").is_empty());
+        assert_eq!(app.board.open, None);
+        let at = app.board.current().map(|c| c.number);
+        assert_eq!((at, app.focus), (Some(63), Focus::Within));
+        click_target(&mut app, Listed::Card(61));
+        click_target(&mut app, Listed::Card(61));
+        assert_eq!(app.board.open, Some(61), "the one it has picked");
+
+        app.update(Msg::Runs(vec![run(152, "all", RunStatus::Running)]));
+        let effects = click_on(&mut app, "● working");
+        assert_eq!(
+            (app.screen, app.factory.part),
+            (Screen::Factory, Part::Runs)
+        );
+        let loads = [Request::LoadRuns, Request::LoadRun(152)].map(Effect::Request);
+        assert_eq!(effects, loads);
+    }
+
+    #[test]
+    fn a_click_on_another_projects_name_shows_its_board() {
+        use crate::tui::board::{BoardMsg, shown_tests::boards};
+        let mut app = crate::tui::keys::board::tests::on_board();
+        app.update(Msg::Board(BoardMsg::Boards(boards())));
+        app.focus = Focus::Navigating;
+        let mut app = drawn(app, 164, 40);
+        app.board.open = Some(63);
+        assert!(click_on(&mut app, "shop   web").is_empty());
+        assert_eq!(app.board.open, None, "from a card back to the columns");
+        assert!(!click_on(&mut app, "web 3").is_empty(), "it loads");
+        assert_eq!(app.board.project(), Some("web"));
+        assert_eq!(app.focus, Focus::Within);
     }
 
     /// A click selects an ask; only a key answers it, once it has been
@@ -359,22 +440,19 @@ pub(crate) mod tests {
         assert_eq!(app.focus, Focus::Navigating);
     }
 
-    /// A comment or a title half written isn't lost to a stray click.
+    /// A comment half written isn't lost to a stray click.
     #[test]
     fn no_click_leaves_what_you_write_on_the_board() {
-        for (opens, elsewhere) in [('c', "done"), ('a', "#64")] {
-            let mut app = crate::tui::keys::board::tests::on_board();
-            press(&mut app, KeyCode::Char(opens));
-            type_text(&mut app, "Export");
-            let mut app = drawn(app, 164, 40);
-            let written = |app: &App| format!("{:?} {:?}", app.board.prompt, app.dialog);
-            let before = written(&app);
-            assert!(before.contains("Export"), "{before}");
-            click_target(&mut app, Target::Screen(Screen::Chat));
-            click_on(&mut app, elsewhere);
-            assert_eq!(app.screen, Screen::Board, "{opens}");
-            assert_eq!(written(&app), before);
-        }
+        let mut app = crate::tui::keys::board::tests::on_board();
+        press(&mut app, KeyCode::Char('c'));
+        type_text(&mut app, "Export");
+        let mut app = drawn(app, 164, 40);
+        let before = app.board.prompt.clone();
+        assert!(before.as_ref().is_some_and(|p| p.text == "Export"));
+        click_target(&mut app, Target::Screen(Screen::Chat));
+        click_on(&mut app, "done");
+        assert_eq!(app.screen, Screen::Board);
+        assert_eq!(app.board.prompt, before);
     }
 
     /// Dragged over, text is copied once, from the chat alone, and what's

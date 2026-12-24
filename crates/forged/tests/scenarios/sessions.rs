@@ -192,6 +192,7 @@ fn not_tools(ask: u64) -> Vec<(&'static str, Value)> {
         (method::GITHUB_DISCONNECT, Value::Null),
         // Where work that names no project goes: one linked, so yours works.
         (method::PROJECT_DEFAULT, json!({ "project": "app" })),
+        (method::PROJECT_UNLINK, json!({ "project": "app" })),
     ]
     .into_iter()
     .chain(starting_and_installing())
@@ -199,22 +200,24 @@ fn not_tools(ask: u64) -> Vec<(&'static str, Value)> {
 }
 
 /// More a bot's session is refused: what starts bots without you,
-/// templates, whose preview fetches from a URL it names, and the starter,
-/// which reads a folder it names and adds bots.
+/// templates, whose preview fetches from a URL it names, the starter,
+/// which reads a folder it names and adds bots, and your Chrome.
 fn starting_and_installing() -> Vec<(&'static str, Value)> {
     vec![
         // What starts bots without you.
-        (method::AUTOMATION_LIST, Value::Null),
-        (method::AUTOMATION_GET, json!({ "name": "review" })),
+        (method::ROUTINE_LIST, Value::Null),
+        (method::ROUTINE_GET, json!({ "name": "review" })),
         (
-            method::AUTOMATION_HISTORY,
+            method::ROUTINE_HISTORY,
             json!({ "name": "review", "limit": 5 }),
         ),
-        (method::AUTOMATION_ENABLE, json!({ "name": "review" })),
-        (method::AUTOMATION_DISABLE, json!({ "name": "review" })),
-        (method::AUTOMATION_RUN_NOW, json!({ "name": "review" })),
-        (method::AUTOMATION_PAUSE_ALL, Value::Null),
-        (method::AUTOMATION_RESUME_ALL, Value::Null),
+        (method::ROUTINE_ENABLE, json!({ "name": "review" })),
+        (method::ROUTINE_DISABLE, json!({ "name": "review" })),
+        (method::ROUTINE_RUN_NOW, json!({ "name": "review" })),
+        (method::ROUTINE_PAUSE_ALL, Value::Null),
+        (method::ROUTINE_RESUME_ALL, Value::Null),
+        // What your day's work used, and on which cards.
+        (method::USAGE_SUMMARY, Value::Null),
         (
             method::TEMPLATE_PREVIEW,
             json!({ "url": "https://example.com/t.git" }),
@@ -230,6 +233,16 @@ fn starting_and_installing() -> Vec<(&'static str, Value)> {
         (method::SETUP_LIST, Value::Null),
         (method::SETUP_START, json!({ "bot": "developer" })),
         (method::SETUP_LATER, json!({ "bot": "developer" })),
+        // Its pages are read under its rules, not as you.
+        (
+            method::READER_READ,
+            json!({ "url": "https://example.com/" }),
+        ),
+        (
+            method::READER_NEXT,
+            json!({ "profile": "mine", "sites": ["example.com"] }),
+        ),
+        (method::READER_STATUS, Value::Null),
     ]
 }
 

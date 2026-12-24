@@ -5,10 +5,10 @@
 use super::pages::screens;
 use super::*;
 use crate::tui::app::{Effect, Request};
-use crate::tui::automations::AutomationCall;
 use crate::tui::board::BoardCall;
 use crate::tui::files::FilesCall;
 use crate::tui::mouse::tests::click;
+use crate::tui::routines::RoutineCall;
 use crate::tui::secrets::SecretCall;
 use crate::tui::view::tests::screen;
 use crate::tui::wheel::Turn;
@@ -25,9 +25,15 @@ fn reads(effect: &Effect) -> bool {
                 | Request::LoadProjects
                 | Request::LoadRun(_)
                 | Request::LoadRuns
-                | Request::Board(BoardCall::Load | BoardCall::Open(_) | BoardCall::Workflows)
+                | Request::LoadUsage
+                | Request::Board(
+                    BoardCall::Load(_)
+                        | BoardCall::Boards
+                        | BoardCall::Open(_)
+                        | BoardCall::Workflows
+                )
                 | Request::Files(FilesCall::Get(_) | FilesCall::List)
-                | Request::Automations(AutomationCall::Load | AutomationCall::LoadHappened(_))
+                | Request::Routines(RoutineCall::Load | RoutineCall::LoadHappened(_))
                 | Request::Secrets(SecretCall::Load)
         )
     )
@@ -49,8 +55,8 @@ fn kept(app: &App) -> String {
 
 /// Where the keys are.
 fn keys_at(app: &App) -> String {
-    let place = (app.screen, app.focus, app.runs_tab, &app.current);
-    format!("{place:?} {:?}", app.board.open)
+    let place = (app.screen, app.focus, app.factory.part, &app.current);
+    format!("{place:?} {:?} {:?}", app.board.open, app.factory.open)
 }
 
 fn cells(width: u16, height: u16) -> impl Iterator<Item = Position> {

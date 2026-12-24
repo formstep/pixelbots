@@ -27,7 +27,7 @@ pub enum ChannelCommand {
     },
     /// Take a channel out of channels.toml, to commit with the factory.
     /// Its messages stay; a channel made later under its name shows them.
-    /// `#all`, a bot's chat and a channel an automation posts in stay.
+    /// `#all`, a bot's chat and a channel a routine posts in stay.
     Remove {
         /// The channel (`#ops` is fine too).
         name: String,

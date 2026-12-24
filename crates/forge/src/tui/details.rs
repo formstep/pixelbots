@@ -3,13 +3,14 @@
 //! (each step, run and step numbers, paths, tokens) or folds it away.
 //! Every such screen starts with its details off; `v` in a screen's list
 //! switches that screen's, `/details` the chat's, where keys type, and the
-//! Settings screen any one's. The Runs screen has no switch: it is where
+//! Settings screen any one's. The factory page has no switch: it is where
 //! you go for the machinery, so it always shows it, and Waiting never
 //! folds what waits on you. What a screen folds is its view's to decide,
 //! not this module's; keeping the switches on this Mac is `settings`'.
 
 use super::app::{App, Screen};
 use super::commands::{Ran, Refusal};
+use super::view;
 use std::collections::HashSet;
 
 /// Which screens show their details now.
@@ -35,8 +36,8 @@ pub enum Level {
 
 impl Details {
     /// The screens whose details switch, in the header's order: the ones
-    /// the Settings screen lists and `tui.toml` keeps. Runs isn't one: it
-    /// always shows its details; nor is Waiting: what waits on you never
+    /// the Settings screen lists and `tui.toml` keeps. The factory isn't one:
+    /// it always shows its details; nor is Waiting: what waits on you never
     /// folds.
     pub const SCREENS: [Screen; 5] = [
         Screen::Chat,
@@ -70,12 +71,12 @@ impl Details {
 
 /// Whether `v` in `screen`'s list switches its details: the screens whose
 /// list takes letters (spec §17.3) and that have a switch. The chat's
-/// composer types `v`, so `/details` does it there; Runs and Waiting have
+/// composer types `v`, so `/details` does it there; the factory and Waiting have
 /// none.
 pub fn switched_by_v(screen: Screen) -> bool {
     match screen {
         Screen::Board | Screen::Settings | Screen::Files | Screen::Memory => true,
-        Screen::Chat | Screen::Runs | Screen::Waiting => false,
+        Screen::Chat | Screen::Factory | Screen::Waiting => false,
     }
 }
 
@@ -83,6 +84,17 @@ impl App {
     /// `v`: show or hide the details of the screen on show.
     pub(in crate::tui) fn switch_details(&mut self) {
         self.switch_details_of(self.screen);
+    }
+
+    /// Show the steps of run `run` under the line that counts them in the
+    /// chat, or fold them away again: the details of that run alone. The
+    /// line stays where it is on screen.
+    pub(in crate::tui) fn open_steps(&mut self, run: String) {
+        self.place = view::held_place(self);
+        if !self.opened.remove(&run) {
+            self.opened.insert(run);
+        }
+        self.place = view::scroll_chat(self, 0).place;
     }
 
     /// Show or hide `screen`'s details.
@@ -108,7 +120,7 @@ pub fn command(app: &mut App, args: &[&str]) -> Ran {
 #[cfg(test)]
 mod tests {
     use super::Details;
-    use crate::tui::app::{Focus, Msg, RunsTab, Screen};
+    use crate::tui::app::{Focus, Msg, Part, Screen};
     use crate::tui::keys::tests::{press, run, type_text, with_bots};
     use forge_proto::RunStatus;
     use ratatui::crossterm::event::KeyCode;
@@ -141,7 +153,7 @@ mod tests {
             "what waits on you never folds"
         );
         assert!(
-            !Details::SCREENS.contains(&Screen::Runs),
+            !Details::SCREENS.contains(&Screen::Factory),
             "the runs always show theirs"
         );
         let mut app = with_bots();
@@ -161,29 +173,20 @@ mod tests {
     }
 
     #[test]
-    fn v_changes_nothing_on_the_runs_screen_whose_tabs_all_show() {
+    fn v_changes_nothing_on_the_factory_page_which_always_shows_them() {
         let mut app = with_bots();
         app.update(Msg::Runs(vec![run(1, "all", RunStatus::Completed)]));
-        app.show(Screen::Runs, Focus::Within);
-        for tab in RunsTab::ALL {
-            app.runs_tab = tab;
-            let before = (app.details.clone(), app.runs_tab, app.run_cursor);
-            assert_eq!(press(&mut app, KeyCode::Char('v')), [], "{tab:?}");
+        app.open_part(Part::Runs);
+        for part in [Part::Overview, Part::Runs, Part::Log] {
+            app.factory.part = part;
+            let before = (app.details.clone(), app.factory.part, app.run_cursor);
+            assert_eq!(press(&mut app, KeyCode::Char('v')), [], "{part:?}");
             assert_eq!(
-                (app.details.clone(), app.runs_tab, app.run_cursor),
+                (app.details.clone(), app.factory.part, app.run_cursor),
                 before,
-                "{tab:?}"
+                "{part:?}"
             );
         }
-        app.runs_tab = RunsTab::Runs;
-        press(&mut app, KeyCode::Tab);
-        assert_eq!(app.runs_tab, RunsTab::Automations);
-        press(&mut app, KeyCode::Tab);
-        assert_eq!(app.runs_tab, RunsTab::Log, "with no details to switch on");
-        press(&mut app, KeyCode::Tab);
-        assert_eq!(app.runs_tab, RunsTab::Runs, "around the end");
-        press(&mut app, KeyCode::BackTab);
-        assert_eq!(app.runs_tab, RunsTab::Log);
     }
 
     #[test]

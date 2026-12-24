@@ -14,7 +14,7 @@ From a checkout of this repository:
 
 ```sh
 scripts/install.sh
-export PATH="$HOME/.local/bin:$PATH"      # put this line in your ~/.zshrc too
+export PATH="$HOME/.local/bin:$PATH"      # put this line in your ~/.zprofile too
 forge doctor
 ```
 
@@ -52,7 +52,7 @@ bots keep working.
 
 ## Next steps
 
-- [User guide](docs/guide/README.md): bots, asks, the board, automations and connections.
+- [User guide](docs/guide/README.md): bots, asks, the board, routines and connections.
 - [Upgrading, going back and removing Forge](docs/guide/installing.md)
 - [When something goes wrong](docs/guide/trouble.md)
 - [Where it stands](docs/guide/README.md#where-it-stands): what 0.x is for, and what's missing.

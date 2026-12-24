@@ -8,20 +8,24 @@
 //! each change starts, in its own transaction, the cards it brings into
 //! Ready ([`crate::board`]).
 
+pub(super) mod columns;
+
 use super::{Failure, admitting, host, run_status};
 use crate::board::{self as starting, Starter};
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
 use crate::redaction;
 use crate::rpc::{stored, wire};
+use columns::Boards;
+use forge_core::board::columns::Place;
 use forge_core::board::{self, Column, Due, Priority, Who};
 use forge_core::{Slug, config::Factory};
 use forge_proto::{
-    Actor, BoardInfo, BoardParams, BoardSummary, CardColumn, CardCreateParams, CardDetail,
-    CardEditParams, CardInfo, CardMoveParams, CardParams, CardPriority, CardRun, CardSearchParams,
-    CardWorkflowRun, ColumnCounts, CommentInfo, FactoryParams, Set,
+    Actor, BoardColumn, BoardInfo, BoardParams, BoardSummary, CardColumn, CardCreateParams,
+    CardDetail, CardEditParams, CardInfo, CardMoveParams, CardParams, CardPriority, CardRun,
+    CardSearchParams, CardWorkflowRun, CommentInfo, FactoryParams, Set,
 };
-use forge_store::cards::{self, Card, Comment, Edit, NewCard, Scope};
+use forge_store::cards::{self, By, Card, Comment, Edit, NewCard, Scope};
 use forge_store::runs::Run;
 use forge_store::workflow_runs::{self, WorkflowRun};
 use forge_store::{Connection, StoreError, Tx, events, runs};
@@ -48,14 +52,19 @@ const RUN_ENDINGS: [&str; 5] = [
 pub async fn show(daemon: &Daemon, p: BoardParams) -> Result<BoardInfo, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
     let project = project(&host, p.project.as_deref())?;
-    let on = project.clone();
-    let shown = host
+    let (on, boards) = (project.clone(), Boards::of(daemon, &host));
+    let (columns, cards) = host
         .store
-        .read(move |c| infos(c, &cards::on_board(c, on.as_deref())?))
+        .read(move |c| {
+            let on = on.as_deref();
+            let shown = infos(c, &boards, &cards::on_board(c, on)?)?;
+            Ok((boards.starting(c, on)?.0, shown))
+        })
         .await?;
     Ok(BoardInfo {
         project,
-        cards: shown,
+        columns,
+        cards,
     })
 }
 
@@ -64,29 +73,29 @@ pub async fn show(daemon: &Daemon, p: BoardParams) -> Result<BoardInfo, Failure>
 /// not; with how many cards each holds per column.
 pub async fn list(daemon: &Daemon, p: FactoryParams) -> Result<Vec<BoardSummary>, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
-    let counts = host.store.read(cards::counts).await?;
+    let read = |c: &Connection| Ok((cards::counts(c)?, cards::numbers(c)?));
+    let (counts, numbers) = host.store.read(read).await?;
     let linked: Vec<String> = host
         .local
         .projects()
         .into_iter()
         .map(|p| p.id.to_string())
         .collect();
-    let mut boards: BTreeMap<Option<String>, ColumnCounts> = std::iter::once(None)
+    let mut boards: BTreeMap<Option<String>, Vec<u64>> = std::iter::once(None)
         .chain(linked.iter().cloned().map(Some))
-        .map(|project| (project, ColumnCounts::default()))
+        .map(|project| (project, Vec::new()))
         .collect();
-    for n in counts {
-        boards
-            .entry(n.project)
-            .or_default()
-            .add(card_column(n.column), wire(n.cards));
+    for (project, number) in numbers {
+        boards.entry(project).or_default().push(wire(number));
     }
+    let named = Boards::of(daemon, &host);
     Ok(boards
         .into_iter()
-        .map(|(project, cards)| BoardSummary {
+        .map(|(project, numbers)| BoardSummary {
             linked: project.as_ref().is_none_or(|id| linked.contains(id)),
+            cards: named.counts(project.as_deref(), &counts),
             project,
-            cards,
+            numbers,
         })
         .collect())
 }
@@ -108,6 +117,7 @@ pub async fn search(daemon: &Daemon, p: CardSearchParams) -> Result<Vec<CardInfo
     let linked = named
         .as_deref()
         .is_none_or(|id| host.local.projects().iter().any(|l| l.id.as_str() == id));
+    let boards = Boards::of(daemon, &host);
     let found = host
         .store
         .read(move |c| {
@@ -116,7 +126,7 @@ pub async fn search(daemon: &Daemon, p: CardSearchParams) -> Result<Vec<CardInfo
                 Some(id) if linked || holds_cards(c, id)? => Scope::Project(id),
                 Some(_) => return Ok(None),
             };
-            infos(c, &cards::search(c, &words, scope, FOUND)?).map(Some)
+            infos(c, &boards, &cards::search(c, &words, scope, FOUND)?).map(Some)
         })
         .await?;
     found.ok_or_else(|| no_project(p.project.as_deref().unwrap_or_default()))
@@ -132,19 +142,25 @@ fn holds_cards(c: &Connection, project: &str) -> Result<bool, StoreError> {
 pub async fn card(daemon: &Daemon, p: CardParams) -> Result<CardDetail, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
     let n = stored(p.number);
-    let (card, comments, activity) = host
+    let boards = Boards::of(daemon, &host);
+    let named = boards.clone();
+    let found = host
         .store
         .read(move |c| {
-            let Some(card) = info(c, n)? else {
-                return Ok((None, Vec::new(), Vec::new()));
+            let Some(card) = info(c, &named, n)? else {
+                return Ok(None);
             };
+            let authors = cards::authors(c, n)?;
             let comments = cards::comments(c, n)?;
-            Ok((Some(card), comments, activity(c, n)?))
+            Ok(Some((card, authors, comments, activity(c, n)?)))
         })
         .await?;
-    let card = card.ok_or_else(|| missing(p.number))?;
+    let (card, authors, comments, activity) = found.ok_or_else(|| missing(p.number))?;
+    let columns = boards.columns(card.project.as_deref());
     Ok(CardDetail {
+        columns: columns.iter().map(columns::info).collect(),
         card,
+        description_by: actor(&authors.description),
         comments: comments.iter().map(comment_info).collect(),
         activity: activity
             .into_iter()
@@ -183,12 +199,22 @@ pub async fn create(daemon: &Arc<Daemon>, p: CardCreateParams) -> Result<CardInf
     let assignee = p.assignee.map(|a| assignee(&factory, a)).transpose()?;
     let due = p.due.as_deref().map(due).transpose()?;
     let blocked_by = blockers(&p.blocked_by)?;
-    let (column, priority) = (column(p.column), priority(p.priority));
+    let column = match &p.column {
+        Some(id) => Some(columns::named(&factory.factory, project.as_deref(), id)?),
+        // Where Forge puts a card that's for later.
+        None => factory
+            .factory
+            .columns(project.as_deref())
+            .first(Column::Backlog),
+    };
+    let column = column.map_or(Column::Backlog.into(), Place::from);
+    let priority = priority(p.priority);
     let description = p.description;
     started_by(daemon, &host, move |tx| {
         let new = NewCard {
             project: project.as_deref(),
-            column,
+            column: column.acts_as(),
+            column_id: column.id(),
             title: &title,
             description: &description,
             priority,
@@ -229,7 +255,7 @@ pub async fn edit(daemon: &Arc<Daemon>, p: CardEditParams) -> Result<CardInfo, F
     let (n, version) = (stored(p.number), stored(p.version));
     started_by(daemon, &host, move |tx| {
         let before = cards::get(tx.conn(), n)?;
-        Ok((before, cards::edit(tx, n, version, &change, &Who::You)?))
+        Ok((before, cards::edit(tx, n, version, &change, By::You)?))
     })
     .await
 }
@@ -237,29 +263,41 @@ pub async fn edit(daemon: &Arc<Daemon>, p: CardEditParams) -> Result<CardInfo, F
 pub async fn move_card(daemon: &Arc<Daemon>, p: CardMoveParams) -> Result<CardInfo, Failure> {
     admitting(daemon)?;
     let host = host(daemon, p.factory.as_deref())?;
-    let (n, version, to) = (stored(p.number), stored(p.version), column(p.column));
+    let factory = crate::rpc::loaded(&host)?;
+    let (n, version) = (stored(p.number), stored(p.version));
+    // A card never changes boards, so it's this one's columns it moves by.
+    let card = host.store.read(move |c| cards::get(c, n)).await?;
+    let project = card.ok_or_else(|| missing(p.number))?.project;
+    let to = Place::from(columns::named(
+        &factory.factory,
+        project.as_deref(),
+        &p.column,
+    )?);
     started_by(daemon, &host, move |tx| {
         let before = cards::get(tx.conn(), n)?;
-        Ok((before, cards::move_to(tx, n, version, to, &Who::You)?))
+        Ok((before, cards::move_to(tx, n, version, to, By::You)?))
     })
     .await
 }
 
 /// A card as it is now, with its newest run and what it waits for.
-async fn shown(host: &FactoryHost, n: i64) -> Result<CardInfo, Failure> {
-    let found = host.store.read(move |c| info(c, n)).await?;
+async fn shown(daemon: &Daemon, host: &FactoryHost, n: i64) -> Result<CardInfo, Failure> {
+    let boards = Boards::of(daemon, host);
+    let found = host.store.read(move |c| info(c, &boards, n)).await?;
     found.ok_or_else(|| missing(wire(n)))
 }
 
-fn info(c: &Connection, n: i64) -> Result<Option<CardInfo>, StoreError> {
+fn info(c: &Connection, boards: &Boards, n: i64) -> Result<Option<CardInfo>, StoreError> {
     let Some(card) = cards::get(c, n)? else {
         return Ok(None);
     };
     let newest = runs::of_card(c, n)?.pop();
     let workflow = workflow_runs::of_card(c, n)?.pop();
     let waits = waits(c, &card)?;
+    let place = boards.place(c, &card)?;
     Ok(Some(card_info(
         &card,
+        place,
         newest.as_ref(),
         workflow.as_ref(),
         &waits,
@@ -267,14 +305,15 @@ fn info(c: &Connection, n: i64) -> Result<Option<CardInfo>, StoreError> {
 }
 
 /// Cards as shown, each with its newest run and what it waits for.
-fn infos(c: &Connection, found: &[Card]) -> Result<Vec<CardInfo>, StoreError> {
+fn infos(c: &Connection, boards: &Boards, found: &[Card]) -> Result<Vec<CardInfo>, StoreError> {
     let newest = runs::newest_by_card(c)?;
     let workflows = workflow_runs::newest_by_card(c)?;
-    let info = |card: &Card| {
+    let places = boards.places(c, found)?;
+    let info = |(card, place): (&Card, BoardColumn)| {
         let (run, workflow) = (newest.get(&card.number), workflows.get(&card.number));
-        Ok(card_info(card, run, workflow, &waits(c, card)?))
+        Ok(card_info(card, place, run, workflow, &waits(c, card)?))
     };
-    found.iter().map(info).collect()
+    found.iter().zip(places).map(info).collect()
 }
 
 fn waits(c: &Connection, card: &Card) -> Result<Vec<u64>, StoreError> {
@@ -300,7 +339,7 @@ async fn started_by(
         })
         .await?;
     starting::drive(daemon, host, queued);
-    shown(host, n).await
+    shown(daemon, host, n).await
 }
 
 /// The board a request is about: the project named, else the default
@@ -407,16 +446,6 @@ fn set_to<T, U>(
     })
 }
 
-fn column(c: CardColumn) -> Column {
-    match c {
-        CardColumn::Backlog => Column::Backlog,
-        CardColumn::Ready => Column::Ready,
-        CardColumn::InProgress => Column::InProgress,
-        CardColumn::Review => Column::Review,
-        CardColumn::Done => Column::Done,
-    }
-}
-
 fn card_column(c: Column) -> CardColumn {
     match c {
         Column::Backlog => CardColumn::Backlog,
@@ -445,7 +474,7 @@ pub(super) fn card_priority(p: Priority) -> CardPriority {
     }
 }
 
-fn actor(who: &Who) -> Actor {
+pub(super) fn actor(who: &Who) -> Actor {
     match who {
         Who::You => Actor::You,
         Who::Forge => Actor::Forge,
@@ -455,6 +484,7 @@ fn actor(who: &Who) -> Actor {
 
 fn card_info(
     c: &Card,
+    place: BoardColumn,
     run: Option<&Run>,
     workflow_run: Option<&WorkflowRun>,
     waits_for: &[u64],
@@ -463,6 +493,7 @@ fn card_info(
         number: wire(c.number),
         project: c.project.clone(),
         column: card_column(c.column),
+        place: Some(place),
         title: c.title.clone(),
         description: c.description.clone(),
         priority: card_priority(c.priority),

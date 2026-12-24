@@ -186,6 +186,7 @@ fn capabilities_and_deciders_read_back_as_written_and_nothing_else_reads() {
         "board",
         "board.",
         "board.move",
+        "board.edit",
         "board.Comment",
         "files.comment",
         "board.read",
@@ -500,14 +501,22 @@ fn board(rules: &[(BoardAction, Mode, RuleSource)]) -> RuleSet {
 /// beats it.
 #[test]
 fn knowledge_needs_a_rule_of_its_own() {
-    use BoardAction::{CreateCard, ProposeAdr, ProposeBrief, ProposeGlossaryTerm, ReadyCard};
+    use BoardAction::{
+        CreateCard, EditCard, MoveCard, ProposeAdr, ProposeBrief, ProposeGlossaryTerm, ReadyCard,
+    };
     let knowledge = [ProposeBrief, ProposeGlossaryTerm, ProposeAdr];
     for kind in knowledge {
         let proposed = Action::Board(kind);
         assert_eq!(RuleSet::default().decide(proposed).verdict, Verdict::Deny);
-        let others = [CreateCard, ReadyCard, BoardAction::Comment]
-            .into_iter()
-            .chain(knowledge.into_iter().filter(|&k| k != kind));
+        let others = [
+            CreateCard,
+            ReadyCard,
+            MoveCard,
+            EditCard,
+            BoardAction::Comment,
+        ]
+        .into_iter()
+        .chain(knowledge.into_iter().filter(|&k| k != kind));
         for other in others {
             let rules = board(&[(other, Mode::Always, RuleSource::Bot)]);
             let verdict = rules.decide(proposed).verdict;
@@ -535,7 +544,7 @@ fn knowledge_needs_a_rule_of_its_own() {
 /// other, and a `never` from anywhere beats it (ADR 15).
 #[test]
 fn a_card_in_ready_needs_a_rule_of_its_own() {
-    use BoardAction::{CreateCard, ReadyCard};
+    use BoardAction::{CreateCard, EditCard, MoveCard, ReadyCard};
     let none = RuleSet::default().decide(Action::Board(ReadyCard));
     assert_eq!((none.verdict, none.source), (Verdict::Deny, None));
     // A policy that asks caps a rule; alone it opens nothing.
@@ -556,8 +565,11 @@ fn a_card_in_ready_needs_a_rule_of_its_own() {
             Verdict::Allow
         );
     }
-    let card = board(&[(CreateCard, Mode::Always, RuleSource::Bot)]);
-    assert_eq!(card.decide(Action::Board(ReadyCard)).verdict, Verdict::Deny);
+    for other in [CreateCard, MoveCard, EditCard] {
+        let rules = board(&[(other, Mode::Always, RuleSource::Bot)]);
+        let verdict = rules.decide(Action::Board(ReadyCard)).verdict;
+        assert_eq!(verdict, Verdict::Deny, "by {other:?}");
+    }
     let asks = board(&[(ReadyCard, Mode::Ask, RuleSource::Bot)]);
     assert_eq!(asks.decide(Action::Board(ReadyCard)).verdict, Verdict::Ask);
     let always = board(&[(ReadyCard, Mode::Always, RuleSource::Bot)]);
@@ -573,6 +585,56 @@ fn a_card_in_ready_needs_a_rule_of_its_own() {
         assert_eq!(
             rules.decide(Action::Board(ReadyCard)).verdict,
             Verdict::Deny
+        );
+    }
+}
+
+/// Moving and editing cards are asked about with no rule, each by a rule
+/// of its own: one for starting work allows neither, nor does one for the
+/// other.
+#[test]
+fn moving_and_editing_a_card_each_have_their_own_rule() {
+    use BoardAction::{EditCard, MoveCard, ReadyCard};
+    for (action, others) in [
+        (MoveCard, [EditCard, ReadyCard]),
+        (EditCard, [MoveCard, ReadyCard]),
+    ] {
+        let decide = |rules: &RuleSet| rules.decide(Action::Board(action)).verdict;
+        assert_eq!(decide(&RuleSet::default()), Verdict::Ask, "{action:?}");
+        for other in others {
+            let rules = board(&[(other, Mode::Always, RuleSource::Bot)]);
+            assert_eq!(decide(&rules), Verdict::Ask, "{action:?} by {other:?}");
+        }
+        let always = board(&[(action, Mode::Always, RuleSource::Bot)]);
+        assert_eq!(decide(&always), Verdict::Allow, "{action:?}");
+        for &never in RuleSource::ALL {
+            let rules = board(&[
+                (action, Mode::Always, RuleSource::Bot),
+                (action, Mode::Never, never),
+            ]);
+            assert_eq!(decide(&rules), Verdict::Deny, "{action:?} {never:?}");
+        }
+    }
+}
+
+/// What a run nobody typed for may do is read and comment: it's given no
+/// rule to move, edit or start a card (spec §9.1).
+#[test]
+fn an_automated_run_is_given_no_rule_to_change_a_card() {
+    use BoardAction::{EditCard, MoveCard, ReadyCard};
+    for workspace in [
+        WorkspaceKind::None,
+        WorkspaceKind::Checkout,
+        WorkspaceKind::Branch,
+        WorkspaceKind::Snapshot,
+    ] {
+        let rules = RuleSet::automated(workspace);
+        let verdicts =
+            [MoveCard, EditCard, ReadyCard].map(|a| rules.decide(Action::Board(a)).verdict);
+        assert_eq!(
+            verdicts,
+            [Verdict::Ask, Verdict::Ask, Verdict::Deny],
+            "{workspace:?}"
         );
     }
 }

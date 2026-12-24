@@ -9,6 +9,7 @@ use crate::host::post_approval_notice;
 use crate::permits::{self, RunSecrets};
 use crate::platform::secrets::Store;
 use crate::runner;
+use crate::tools::board::{Would, changes};
 use crate::tools::command::browser::BrowserCall;
 use crate::tools::command::{Check, Prepared};
 use crate::tools::files;
@@ -121,10 +122,10 @@ pub(super) enum Ready {
     /// A `forge browser` command, which forged runs itself, checked as its
     /// line.
     Browser(BrowserCall),
-    /// A board call, checked against the run's board; it's checked there
-    /// again as it's written. Of a card in Ready, what it starts, as
-    /// decided and asked.
-    Board(BoardCall, Option<String>),
+    /// A board call, checked against the run's board, and what it would do
+    /// there, as decided and asked; it's worked out there again as it's
+    /// written.
+    Board(BoardCall, Would),
     /// A call of an MCP server's tool, of the version offered.
     Mcp(tools::mcp::McpCall),
     /// Knowledge, checked, to propose: never asked about, as the proposal
@@ -211,6 +212,9 @@ impl Agent {
                 secrets: secrets.clone(),
             }))))
         };
+        let uncovered = self
+            .uncovered(approval.as_ref(), &decided, edited, &secrets)
+            .await;
         // A `never` refuses even after an answer, and your denial of this
         // call stands even if the rules came to allow it while it waited.
         match (
@@ -233,6 +237,10 @@ impl Agent {
                 }))
             }
             _ if decided.stops.is_some() => Ok(cant_run(decided.stops.clone().unwrap_or_default())),
+            _ if uncovered.is_some() => Ok(Gate::now(Settle::Refuse {
+                text: uncovered.unwrap_or_default(),
+                decision: None,
+            })),
             (Check::Allow, _) => go(decision),
             (Check::Ask(asking), None) => {
                 let asked = Asked {
@@ -247,15 +255,7 @@ impl Agent {
                 Ok(Gate::Wait)
             }
             (Check::Ask(_), Some((ApprovalStatus::Pending, _))) => Ok(Gate::Wait),
-            (Check::Ask(_), Some((ApprovalStatus::Approved, ask))) => {
-                let unnamed = gives_unnamed(ask, &decided.ready, edited, &secrets);
-                let elsewhere = self.acts_elsewhere(ask, &decided, &secrets).await;
-                if let Some(text) = unnamed.or(elsewhere) {
-                    return Ok(Gate::now(Settle::Refuse {
-                        text,
-                        decision: None,
-                    }));
-                }
+            (Check::Ask(_), Some((ApprovalStatus::Approved, _))) => {
                 decision.outcome = Verdict::Allow;
                 decision.source = Some(DecidedBy::You);
                 decision.matched_rule = None;
@@ -267,6 +267,33 @@ impl Agent {
                     decision: None,
                 }))
             }
+        }
+    }
+
+    /// Why your OK to this call, if you gave one, doesn't cover what it
+    /// would do now. What a rule allows needs no OK, but a change on the
+    /// board is held to what its ask showed all the same: your OK may be
+    /// what keeps that rule.
+    async fn uncovered(
+        &self,
+        approval: Option<&approvals::Approval>,
+        decided: &Decided,
+        edited: bool,
+        secrets: &Redactor,
+    ) -> Option<String> {
+        let approved = approval.filter(|a| a.status == ApprovalStatus::Approved);
+        let ask = &approved?.ask;
+        let held = match decided.check {
+            Check::Ask(_) => true,
+            Check::Allow => matches!(decided.ready, Ready::Board(..)),
+            Check::Deny(_) => false,
+        };
+        if !held {
+            return None;
+        }
+        match gives_unnamed(ask, &decided.ready, edited, secrets) {
+            Some(unnamed) => Some(unnamed),
+            None => self.acts_elsewhere(ask, decided, secrets).await,
         }
     }
 
@@ -480,14 +507,24 @@ impl Agent {
                 AskTarget::Command { cwd, .. },
                 Ready::Command(p) | Ready::Browser(BrowserCall { prepared: p, .. }),
             ) => (cwd.clone(), p.cwd.display().to_string()),
+            // A card moves, starts and says what you OK'd, or stays as it is.
+            (AskTarget::Move(asked), Ready::Board(_, now)) => {
+                return changes::drifted(&Would::Move(asked.clone()), now);
+            }
+            (AskTarget::Edit(asked), Ready::Board(_, now)) => {
+                return changes::drifted(&Would::Edit(asked.clone()), now);
+            }
             // A card in Ready starts what you OK'd, or isn't made (ADR 15).
             (
                 AskTarget::Card {
                     ready: Some(asked), ..
                 },
-                Ready::Board(_, starts),
+                Ready::Board(_, would),
             ) => {
-                let now = starts.as_deref().map(|s| secrets.redact(s.trim()));
+                let now = match would {
+                    Would::Start(work) => Some(secrets.redact(work.trim())),
+                    _ => None,
+                };
                 return (now.as_deref() != Some(asked.starts.as_str())).then(|| {
                     format!(
                         "Nothing was written: the card would start {} now, and the person was \
@@ -547,10 +584,20 @@ impl Agent {
                 };
                 (target, keep)
             }
-            Ready::Board(b, starts) => (
-                board::ask_target(b, self.run.project.as_deref(), starts.as_deref(), secrets),
-                asks::keepable(Asking::Action(Action::Board(b.action())), rules, secrets),
-            ),
+            Ready::Board(b, would) => {
+                // A policy that asks about every use of the tool asks each
+                // time, whichever rule decides this one.
+                let own = Action::Board(b.action());
+                let action = if rules.capped(own) {
+                    own
+                } else {
+                    Action::Board(would.action(b))
+                };
+                (
+                    board::ask_target(b, self.run.project.as_deref(), would, secrets)?,
+                    asks::keepable(Asking::Action(action), rules, secrets),
+                )
+            }
             Ready::Mcp(call) => super::mcp::asked(call, rules, secrets),
             // Never asked (see `decide_knowledge`); were it, it's the file
             // it would write.
@@ -636,7 +683,7 @@ fn decide_command(cmd: &CommandIn<'_>, rules: &RuleSet, tainted: bool) -> Result
         rule: deciding.and_then(|s| s.rule.clone()),
         source: deciding.and_then(|s| s.source),
         ready: match browser {
-            Some(command) => Ready::Browser(BrowserCall { command, prepared }),
+            Some(asked) => Ready::Browser(BrowserCall { asked, prepared }),
             None => Ready::Command(prepared),
         },
     })

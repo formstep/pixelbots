@@ -25,6 +25,7 @@ ends. It has a profile of its own, empty at the start: none of anyone's cookies 
 | `forge browser screenshot <path>` | Save a PNG of what's in view to a file in the workspace, like `shots/home.png`. |
 | `forge browser console` | What the page logged since you last asked, its errors, and dialogs Forge dismissed. |
 | `forge browser eval <javascript>` | Run JavaScript in the page and get its value. It usually asks first. |
+| `forge browser read <url> [<url> …]` | Read up to 10 `https` pages in a Chrome that belongs to the person you work for. See below. |
 
 ## How to work
 
@@ -35,6 +36,16 @@ ends. It has a profile of its own, empty at the start: none of anyone's cookies 
 3. Check `console` for errors after loading a page and after anything you click.
 4. Prefer `snapshot`, `click`, `fill` and `press` to `eval`: they don't need an answer
    from anyone.
+
+## Pages your own browser can't show
+
+Some sites show an empty browser nothing. `forge browser read` has their pages read in a Chrome
+that's set up for bots, and gives you each page's words, with links as `[words](address)`. It
+reads only the sites the person listed there, and it can't click or type.
+
+Name every address you need in one command: once you've read a page, the next `read` asks first.
+Pages of one site are opened some seconds apart, so ten take a minute or two. When a site turns
+the reader away, leave it: Forge says when it may be tried again.
 
 ## What the browser may reach
 

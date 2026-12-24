@@ -7,8 +7,8 @@ use crate::harness::{
 };
 use forge_llm::FakeTurn;
 use forge_proto::{
-    ApprovalKind, ApprovalNotice, ApprovalStatus, GrantScope, Keep, RunParams, RunStatus,
-    RunSummary, code, method,
+    ApprovalKind, ApprovalNotice, ApprovalStatus, GrantScope, Keep, RunListParams, RunParams,
+    RunStatus, RunSummary, code, method,
 };
 use serde_json::json;
 
@@ -561,6 +561,26 @@ async fn an_answer_for_a_run_that_stopped_waiting_is_refused() {
         RunStatus::Suspended,
         "and nothing ran"
     );
+}
+
+/// What waits for you is listed however many runs are newer.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_that_waits_is_listed_after_the_newest() {
+    let d = Daemon::start([command("echo hi"), FakeTurn::text("Hello.")]).await;
+    let _dir = d.new_project(&[]).await;
+    let (client, mut notes) = d.watcher().await;
+    let waits = post(&client, "all", "@developer one").await.runs[0].number;
+    next_ask(&mut notes).await;
+    let done = post(&client, "all", "@developer two").await.runs[0].number;
+    event(&mut notes, "run.completed", &format!("run:{done}")).await;
+    let params = RunListParams {
+        factory: None,
+        limit: 1,
+    };
+    let listed: Vec<RunSummary> = client.call(method::RUN_LIST, params).await.unwrap();
+    let listed: Vec<_> = listed.iter().map(|r| (r.number, r.status)).collect();
+    let expected = [(done, RunStatus::Completed), (waits, RunStatus::Waiting)];
+    assert_eq!(listed, expected);
 }
 
 #[tokio::test(flavor = "multi_thread")]

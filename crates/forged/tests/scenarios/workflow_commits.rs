@@ -3,9 +3,9 @@
 //! that run's (ADR 13), and the branch takes the commit before the run
 //! goes on. What can't be committed or put on the branch asks you.
 
-use crate::automation_lineage::lineage;
-use crate::automations::{self, project};
 use crate::harness::{self, Daemon, git, may_write, worktree, writes};
+use crate::routine_lineage::lineage;
+use crate::routines::{self, project};
 use crate::workflows::{ONE, begin, start, tried, until, workflow};
 use forge_llm::FakeTurn;
 use forge_proto::{AttemptStatus, GrantScope, WorkflowStatus};
@@ -66,9 +66,9 @@ async fn forged_commits_a_step_s_work_on_its_branch() {
     assert_eq!(git(dir.path(), &["status", "--porcelain"]), "");
 }
 
-/// A commit forged makes for a step is the step's run's (ADR 13): a run an
-/// automation starts on it is that run's child, one deeper, so the cap on
-/// automations starting each other counts a workflow's commits too.
+/// A commit forged makes for a step is the step's run's (ADR 13): a run a
+/// routine starts on it is that run's child, one deeper, so the cap on
+/// routines starting each other counts a workflow's commits too.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_step_s_commit_leads_on_from_its_run() {
     let on_commit = "[trigger]\non = \"commit\"\n\n[action]\nbot = \"lead\"\n\
@@ -79,20 +79,20 @@ async fn a_step_s_commit_leads_on_from_its_run() {
         FakeTurn::text("Reviewed."),
     ];
     let d = Daemon::start_with(turns, |f| {
-        automations::with(harness::MAC, &[("po-review", on_commit)])(f);
+        routines::with(harness::MAC, &[("po-review", on_commit)])(f);
         workflow(f, "one", ONE);
         may_write(f);
     })
     .await;
     let dir = project();
     d.link(dir.path()).await;
-    automations::seen(&d).await;
+    routines::seen(&d).await;
     let (client, mut notes) = d.watcher().await;
 
     start(&client, begin("one", Some("app")))
         .await
         .expect("it starts");
-    let review = automations::started(&client, &mut notes, "po-review").await;
+    let review = routines::started(&client, &mut notes, "po-review").await;
     let all = crate::harness::runs(&client).await;
     let step = all
         .iter()

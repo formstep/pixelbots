@@ -33,8 +33,11 @@ pub(super) async fn run(b: &Browser, order: &Order<'_>) -> Done {
         BrowserCommand::Eval(js) => eval(b, js).await,
     };
     match result {
-        Ok(text) => Done::said(true, shown(&text, order.secrets)),
-        Err(failed) => Done::said(false, shown(&failed.told(order.limit), order.secrets)),
+        Ok(text) => Done::said(true, shown(&text, order.secrets, MAX_TEXT)),
+        Err(failed) => Done::said(
+            false,
+            shown(&failed.told(order.limit), order.secrets, MAX_TEXT),
+        ),
     }
 }
 
@@ -410,18 +413,18 @@ async fn eval(b: &Browser, js: &str) -> Said {
 
 /// A page's text as the bot may see it, without secrets: they go before
 /// it's cut, or one the cut goes through would leave its start.
-fn shown(text: &str, secrets: &forge_core::redact::Redactor) -> String {
-    visible(&secrets.redact(text))
+pub(crate) fn shown(text: &str, secrets: &forge_core::redact::Redactor, most: usize) -> String {
+    visible(&secrets.redact(text), most)
 }
 
-/// A page's text as the bot may see it: at most [`MAX_TEXT`] characters,
+/// A page's text as the bot may see it: at most `most` characters,
 /// and every character drawn as nothing, or a control character but a line
 /// end or a tab, written out as its code (spec §16.1).
-fn visible(text: &str) -> String {
+fn visible(text: &str, most: usize) -> String {
     let mut out = String::new();
     for (i, c) in text.chars().enumerate() {
-        if i == MAX_TEXT {
-            out.push_str("\n… (cut: the rest is over 40000 characters)");
+        if i == most {
+            let _ = write!(out, "\n… (cut: the rest is over {most} characters)");
             break;
         }
         if hides(c) || (c.is_control() && c != '\n' && c != '\t') {
@@ -440,17 +443,17 @@ mod tests {
     #[test]
     fn what_the_page_hides_is_written_out_and_long_text_is_cut() {
         assert_eq!(
-            visible("ok\u{200B}go\u{1b}[2J\n\tend"),
+            visible("ok\u{200B}go\u{1b}[2J\n\tend", MAX_TEXT),
             "ok\\u{200B}go\\u{001B}[2J\n\tend"
         );
         let long = "x".repeat(MAX_TEXT + 10);
-        let cut = visible(&long);
+        let cut = visible(&long, MAX_TEXT);
         assert!(cut.starts_with(&"x".repeat(MAX_TEXT)) && cut.ends_with("over 40000 characters)"));
         let secret = "s3cr3t-value-of-forge";
         let across = format!("{}{secret}", "x".repeat(MAX_TEXT - 5));
         let secrets = forge_core::redact::Redactor::new([secret.to_string()]);
         assert!(
-            !shown(&across, &secrets).contains("s3cr3"),
+            !shown(&across, &secrets, MAX_TEXT).contains("s3cr3"),
             "its start is left"
         );
     }

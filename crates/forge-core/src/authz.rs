@@ -2,7 +2,7 @@
 //!
 //! Every run records exactly one authorization. Bots can never create one:
 //! the daemon creates them from your input, your approvals, trusted
-//! automation files, workflow steps, questions and its own system steps.
+//! routine files, workflow steps, questions and its own system steps.
 
 use serde::{Deserialize, Serialize};
 
@@ -13,13 +13,13 @@ pub enum Authorization {
     YouConfirmed,
     /// You approved a waiting item, e.g. a mention written by a bot.
     YouApproved,
-    /// A trusted automation file on the automation host.
+    /// A trusted routine file on the routine host.
     StandingPolicy,
     /// A step of a workflow run that has its own authorization.
     Workflow,
     /// Another bot's question; the run may only read and answer.
     Question,
-    /// The daemon itself: setup routines, merge and revert steps.
+    /// The daemon itself: bots' setups, merge and revert steps.
     System,
 }
 

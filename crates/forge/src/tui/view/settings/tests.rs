@@ -1,8 +1,8 @@
 pub(in crate::tui::view) mod results;
 
 use crate::tui::app::{App, Focus, Msg, Screen};
-use crate::tui::automations::{AutomationCall, AutomationsMsg};
 use crate::tui::keys::tests::press;
+use crate::tui::routines::{RoutineCall, RoutinesMsg};
 use crate::tui::secrets::SecretsMsg;
 use crate::tui::settings::lines::Line;
 use crate::tui::settings::lines::tests::{on_factory, projects, select as select_line};
@@ -10,7 +10,7 @@ use crate::tui::settings::tests::{on_settings, select};
 use crate::tui::settings::{Display, Setting};
 use crate::tui::theme::Theme;
 use crate::tui::view::tests::{flat, screen};
-use forge_proto::{AutomationList, ProjectInfo};
+use forge_proto::{ProjectInfo, RoutineList};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::crossterm::event::KeyCode;
@@ -38,12 +38,12 @@ fn has_row(drawn: &str, wanted: &str) -> bool {
 pub(in crate::tui::view) fn fresh() -> App {
     let mut app = on_settings();
     app.update(Msg::Projects(Ok(projects()[..1].to_vec())));
-    app.update(Msg::Automations(AutomationsMsg::Listed(AutomationList {
+    app.update(Msg::Routines(RoutinesMsg::Listed(RoutineList {
         host: Some("erik-mbp".into()),
         here: true,
         this_mac: Some("erik-mbp".into()),
         paused_at_ms: None,
-        automations: Vec::new(),
+        routines: Vec::new(),
     })));
     app.update(Msg::Secrets(SecretsMsg::Listed(Vec::new(), Vec::new())));
     app
@@ -78,7 +78,7 @@ pub(in crate::tui::view) fn idle_servers() -> App {
 /// The page `app` shows, row by row as text without the selection's mark,
 /// and the rows of it on screen.
 fn page_text(app: &App) -> (Vec<String>, std::ops::Range<usize>) {
-    let room = crate::tui::view::body(app);
+    let room = crate::tui::view::page(app);
     let (page, top) = super::shown(app, &Theme::plain(), super::size(room));
     let rows = page.rows.iter().map(|row| {
         let text = row.line.to_string().replace('›', " ");
@@ -96,7 +96,7 @@ fn seen(app: &App, seen: &mut std::collections::HashSet<String>) {
 
 /// Spec §17.2: ↓ from the first line to the page's end shows every row of
 /// it, and ↑ from there back to the header does too, at heights from 10
-/// rows, where only rows no line stands on lie between some lines.
+/// rows over the prompt, where only rows no line stands on lie between some lines.
 #[test]
 fn walking_down_and_back_up_shows_every_row_at_any_height() {
     for (name, fixture) in [
@@ -108,7 +108,7 @@ fn walking_down_and_back_up_shows_every_row_at_any_height() {
         ("results taller than the screen", results::tall),
     ] {
         for width in [60, 80, 130] {
-            for height in 10..=60 {
+            for height in 12..=62 {
                 let mut app = fixture();
                 app.update(Msg::Resized {
                     width,
@@ -199,7 +199,7 @@ fn nothing_acts_on_a_line_read_past_and_the_footer_says_only_how_to_move() {
     assert!(!crate::tui::view::settings_picked_shown(&app));
     assert_eq!(
         hint_line(&app),
-        "↑/↓ setting · esc screens · / commands · ! shell"
+        "↑/↓ setting · tab ask · ⇧tab hide · esc screens · / commands · ! shell"
     );
     for key in [
         KeyCode::Enter,
@@ -244,7 +244,9 @@ fn every_part_starts_at_the_text_edge_and_every_value_in_one_column() {
                 app.settings.selected = line.clone();
                 let drawn = screen(&app, width, height);
                 let rows: Vec<&str> = drawn.lines().collect();
-                for r in &rows[2..rows.len() - 2] {
+                // But for the prompt under it.
+                let page = crate::tui::view::page(&app);
+                for r in &rows[usize::from(page.y)..usize::from(page.bottom())] {
                     if let Err(why) = laid_out(r) {
                         wrong.push(format!("{width}×{height}, {line:?}: {why}: {r:?}"));
                     }
@@ -288,8 +290,8 @@ fn the_settings_screen_lists_this_macs_display() {
     let mut app = on_settings();
     let text = screen(&app, 80, 24);
     assert!(
-        text.starts_with("   forge   chat  board  files  runs  settings"),
-        "a tab after runs: {text}"
+        text.starts_with("   forge   chat  board  files  factory  settings"),
+        "a tab after the factory: {text}"
     );
     assert!(has_row(&text, "  This Mac"), "{text}");
     for (mark, name, value) in [
@@ -311,28 +313,28 @@ fn the_settings_screen_lists_this_macs_display() {
         "the runs always show them"
     );
     assert!(!text.contains("tui.toml"), "where it's kept is a detail");
-    // At 62 columns the five tabs fit 2 apart beside what waits on
+    // At 65 columns the five tabs fit 2 apart beside what waits on
     // you; narrower, they close up so that it still fits.
     for (focus, width, tabs) in [
         (
             Focus::Within,
-            62,
-            "   forge   chat  board  files  runs  settings   ◆ 0 waiting",
+            65,
+            "   forge   chat  board  files  factory  settings   ◆ 0 waiting",
         ),
         (
             Focus::Navigating,
-            62,
-            "   forge   chat  board  files  runs ‹settings›  ◆ 0 waiting",
+            65,
+            "   forge   chat  board  files  factory ‹settings›  ◆ 0 waiting",
         ),
         (
             Focus::Within,
             60,
-            "   forge   chat board files runs settings     ◆ 0 waiting",
+            "   forge   chat board files factory settings  ◆ 0 waiting",
         ),
         (
             Focus::Navigating,
             60,
-            "   forge   chat board files runs‹settings›    ◆ 0 waiting",
+            "   forge   chat board files factory‹settings›  ◆ 0 waiting",
         ),
     ] {
         app.focus = focus;
@@ -481,7 +483,7 @@ fn drawn_on(app: &mut App, on: &Line) -> String {
 #[test]
 fn settings_shows_the_factorys_settings_in_words_and_where_they_are_changed() {
     let mut app = on_factory();
-    let text = drawn_on(&mut app, &Line::Automation("review-on-commit".into()));
+    let text = drawn_on(&mut app, &Line::Project("docs".into()));
     let words = flat(&text);
     assert!(has_row(&text, "  Projects"), "{text}");
     assert!(
@@ -496,12 +498,12 @@ fn settings_shows_the_factorys_settings_in_words_and_where_they_are_changed() {
         "{text}"
     );
     assert!(has_row(&text, &row(" ", "shop", "default")), "{text}");
-    assert!(has_row(&text, "  docs"), "{text}");
+    assert!(has_row(&text, "› docs"), "{text}");
     assert!(!text.contains("/code/"), "a folder is a detail: {text}");
 
-    let text = drawn_on(&mut app, &Line::Automation("heal-incident".into()));
+    let text = drawn_on(&mut app, &Line::Routine("heal-incident".into()));
     let words = flat(&text);
-    assert!(has_row(&text, "  Automations on this Mac"), "{text}");
+    assert!(has_row(&text, "  Routines on this Mac"), "{text}");
     assert!(
         words.contains("switching one here changes this Mac only."),
         "{text}"
@@ -515,7 +517,7 @@ fn settings_shows_the_factorys_settings_in_words_and_where_they_are_changed() {
         "what went wrong never folds: {text}"
     );
     assert!(
-        words.contains("On a commit to main, it starts reviewer. The Runs screen's"),
+        words.contains("On a commit to main, it starts reviewer. The factory page"),
         "{text}"
     );
     assert!(!text.contains(".toml"), "its file is a detail: {text}");
@@ -573,11 +575,11 @@ fn with_details_on_settings_shows_folders_files_and_how_servers_run() {
     press(&mut app, KeyCode::Char('v'));
     assert!(app.details.shows(Screen::Settings));
 
-    let text = drawn_on(&mut app, &Line::Automation("heal-incident".into()));
+    let text = drawn_on(&mut app, &Line::Routine("heal-incident".into()));
     assert!(text.contains("default · /code/shop"), "{text}");
     assert!(text.contains("/code/docs"), "{text}");
     assert!(
-        flat(&text).contains("automations/heal-incident.toml"),
+        flat(&text).contains("routines/heal-incident.toml"),
         "{text}"
     );
 
@@ -655,11 +657,11 @@ fn a_long_name_takes_its_own_row_and_its_value_the_next() {
 fn a_part_that_cant_be_listed_says_why() {
     let mut app = on_factory();
     app.update(Msg::Projects(Err("no factory `acme`".into())));
-    app.update(Msg::Automations(AutomationsMsg::Failed(
-        AutomationCall::Load,
+    app.update(Msg::Routines(RoutinesMsg::Failed(
+        RoutineCall::Load,
         "forge: refused".into(),
     )));
-    app.automations.list = None;
+    app.routines.list = None;
     let text = drawn_on(&mut app, &Line::Secret("STRIPE_TEST_KEY".into()));
     let words = flat(&text);
     assert!(

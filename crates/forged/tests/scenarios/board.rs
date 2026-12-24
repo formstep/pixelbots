@@ -306,6 +306,7 @@ async fn three_boards() -> (Daemon, Client, [TempDir; 2]) {
             let new = forge_store::cards::NewCard {
                 project: Some("legacy"),
                 column: Column::Done,
+                column_id: None,
                 title: "Old CSV export",
                 description: "",
                 priority: Priority::Normal,
@@ -398,7 +399,7 @@ async fn every_board_is_listed_with_its_counts_linked_or_not() {
     let shown: Vec<(Option<&str>, bool, Vec<u64>)> = boards
         .iter()
         .map(|b| {
-            let counts = CardColumn::ALL.iter().map(|c| b.cards.get(*c)).collect();
+            let counts = b.cards.iter().map(|c| c.cards).collect();
             (b.project.as_deref(), b.linked, counts)
         })
         .collect();

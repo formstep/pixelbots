@@ -50,7 +50,7 @@ wire_enum!(
 );
 
 wire_enum!(
-    /// What starts an automation's bot (spec §9.1).
+    /// What starts a routine's bot (spec §9.1).
     TriggerKind {
         Commit => "commit",
         PullRequest => "pull_request",
@@ -62,8 +62,8 @@ wire_enum!(
 );
 
 wire_enum!(
-    /// Whether an automation runs on this Mac.
-    AutomationSwitch {
+    /// Whether a routine runs on this Mac.
+    RoutineSwitch {
         On => "on",
         /// You switched it off.
         Off => "off",
@@ -73,7 +73,7 @@ wire_enum!(
 );
 
 wire_enum!(
-    /// What an event did to an automation it was for.
+    /// What an event did to a routine it was for.
     FireOutcome {
         /// It started a run.
         Started => "started",
@@ -354,7 +354,7 @@ mod tests {
     }
 
     #[test]
-    fn automations_wire_strings_are_pinned() {
+    fn routines_wire_strings_are_pinned() {
         assert_eq!(
             wire_strings(TriggerKind::ALL),
             [
@@ -366,10 +366,7 @@ mod tests {
                 "run_finished"
             ]
         );
-        assert_eq!(
-            wire_strings(AutomationSwitch::ALL),
-            ["on", "off", "tripped"]
-        );
+        assert_eq!(wire_strings(RoutineSwitch::ALL), ["on", "off", "tripped"]);
         assert_eq!(
             wire_strings(FireOutcome::ALL),
             [

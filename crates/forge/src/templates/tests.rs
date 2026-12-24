@@ -21,7 +21,7 @@ fn preview() -> TemplatePreview {
         }],
         channels: vec!["retro".into()],
         skills: vec!["retro".into()],
-        automations: vec!["look-back".into()],
+        routines: vec!["look-back".into()],
         mcp: vec![TemplateMcp {
             server: "tracker".into(),
             in_factory: false,
@@ -54,7 +54,7 @@ fn a_preview_says_everything_installing_writes() {
         "rule = \"git push\"",
         "Channels: #retro",
         "Skills: retro",
-        "Automations: look-back (installed switched off",
+        "Routines: look-back (installed switched off",
         "MCP server tracker: not in this factory",
         "── bots/retro-bot/system.md",
         "  Run retros.",
@@ -106,7 +106,7 @@ fn what_installing_wrote_is_named() {
     assert_eq!(
         installed(&done, "/setup"),
         "Installed template retro at cccccccccccc, writing templates/retro/template.toml, \
-         forge.lock. Its automations are off on this Mac until you switch them on: look-back."
+         forge.lock. Its routines are off on this Mac until you switch them on: look-back."
     );
     // Its bots' setups wait, and it says how to start the first.
     let done = TemplateInstalled {
@@ -253,7 +253,7 @@ fn an_update_says_what_it_does_with_each_file_and_each_bot() {
         "Update template retro from aaaaaaaaaaaa to cccccccccccc",
         "retro-bot's permissions change (− now, + after):",
         "+ commands = [\"cargo test\"]",
-        "Automations it adds or changes, switched off on this Mac: look-back",
+        "Routines it adds or changes, switched off on this Mac: look-back",
         "── bots/retro-bot/system.md: you both changed it: yours stays",
         "+ Mine.",
         "+ Theirs.",

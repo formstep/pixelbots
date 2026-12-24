@@ -16,8 +16,11 @@ pub(super) struct Row {
     /// Column where a stretch starts, its width and its style, in order:
     /// a later one paints over an earlier one.
     fills: Vec<(u16, u16, Style)>,
-    /// What a click on it goes to, where it's drawn with [`paint_targets`].
-    target: Option<Target>,
+    /// The stretches a click goes somewhere from, and where to: the column
+    /// each starts at and its width.
+    targets: Vec<(u16, u16, Target)>,
+    /// The bot it says the work of, by its id, if it does.
+    bot: Option<String>,
     /// The columns before its own text: marks, and what it's set in by.
     edge: u16,
     /// How it came of the row above, if that one was too long.
@@ -42,7 +45,7 @@ impl Row {
 
     /// The row after `edge`, what's painted behind it moved with it.
     #[must_use]
-    pub fn after(mut self, edge: [Span<'static>; 2]) -> Self {
+    pub fn after<const N: usize>(mut self, edge: [Span<'static>; N]) -> Self {
         let wide = edge.iter().map(Span::width).sum::<usize>();
         let by = u16::try_from(wide).unwrap_or(u16::MAX);
         self.line.spans.splice(0..0, edge);
@@ -101,8 +104,21 @@ impl Row {
 
     /// The row as part of `target`, which a click on it goes to.
     #[must_use]
-    pub fn on(mut self, target: impl Into<Target>) -> Self {
-        self.target = Some(target.into());
+    pub fn on(self, target: impl Into<Target>) -> Self {
+        self.on_part(0, u16::MAX, target)
+    }
+
+    /// The row's `width` columns from `from` on as part of `target`.
+    #[must_use]
+    pub fn on_part(mut self, from: u16, width: u16, target: impl Into<Target>) -> Self {
+        self.targets.push((from, width, target.into()));
+        self
+    }
+
+    /// The row as the one that says what `bot` does.
+    #[must_use]
+    pub fn saying_work_of(mut self, bot: &str) -> Self {
+        self.bot = Some(bot.into());
         self
     }
 
@@ -113,20 +129,32 @@ impl Row {
     }
 }
 
-/// [`paint`], and note in `spots` what a click on each row goes to and
-/// which of its columns are its own text.
+/// [`paint`], and note in `spots` what a click on each row goes to, which of
+/// its columns are its own text and which bot it says the work of.
 pub(super) fn paint_targets(frame: &mut Frame<'_>, spots: &Spots, area: Rect, rows: &[Row]) {
     paint(frame, area, rows);
+    note_targets(spots, area, rows);
     for (y, row) in (area.y..area.bottom()).zip(rows) {
-        if let Some(target) = &row.target {
-            spots.note(Rect::new(area.x, y, area.width, 1), target.clone());
-        }
         let column = |cells: usize| {
             let cells = u16::try_from(cells).unwrap_or(u16::MAX);
             area.x.saturating_add(cells).min(area.right())
         };
         let own = column(usize::from(row.edge))..column(row.line.width());
         spots.note_text(y, own, row.broken);
+        if let Some(bot) = &row.bot {
+            spots.note_bot(bot);
+        }
+    }
+}
+
+/// Note in `spots` what a click on each of `rows` goes to.
+pub(super) fn note_targets(spots: &Spots, area: Rect, rows: &[Row]) {
+    for (y, row) in (area.y..area.bottom()).zip(rows) {
+        for (from, width, target) in &row.targets {
+            let x = area.x.saturating_add(*from).min(area.right());
+            let width = (*width).min(area.right() - x);
+            spots.note(Rect::new(x, y, width, 1), target.clone());
+        }
     }
 }
 

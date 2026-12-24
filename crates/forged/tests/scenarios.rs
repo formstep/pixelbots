@@ -8,18 +8,12 @@ mod agent;
 mod ask_names;
 #[path = "scenarios/asks.rs"]
 mod asks;
-#[path = "scenarios/automation_lineage.rs"]
-mod automation_lineage;
-#[path = "scenarios/automation_workflows.rs"]
-mod automation_workflows;
-#[path = "scenarios/automations.rs"]
-mod automations;
-#[path = "scenarios/automations_by_hand.rs"]
-mod automations_by_hand;
 #[path = "scenarios/backstop.rs"]
 mod backstop;
 #[path = "scenarios/board.rs"]
 mod board;
+#[path = "scenarios/board_columns.rs"]
+mod board_columns;
 #[path = "scenarios/board_tools.rs"]
 mod board_tools;
 #[path = "scenarios/brief_proposals.rs"]
@@ -34,6 +28,8 @@ mod build_feature;
 mod card_refs;
 #[path = "scenarios/card_workflows.rs"]
 mod card_workflows;
+#[path = "scenarios/change_cards.rs"]
+mod change_cards;
 #[path = "scenarios/channel_changes.rs"]
 mod channel_changes;
 #[path = "scenarios/channel_removal.rs"]
@@ -84,6 +80,14 @@ mod memories;
 mod mentions;
 #[path = "scenarios/milestones.rs"]
 mod milestones;
+#[path = "scenarios/move_answers.rs"]
+mod move_answers;
+#[path = "scenarios/move_cards.rs"]
+mod move_cards;
+#[path = "scenarios/move_sets_off.rs"]
+mod move_sets_off;
+#[path = "scenarios/moved_routines.rs"]
+mod moved_routines;
 #[path = "scenarios/not_starting.rs"]
 mod not_starting;
 #[path = "scenarios/notes.rs"]
@@ -96,6 +100,8 @@ mod projects;
 mod proposals;
 #[path = "scenarios/questions.rs"]
 mod questions;
+#[path = "scenarios/reader.rs"]
+mod reader;
 #[path = "scenarios/ready.rs"]
 mod ready;
 #[path = "scenarios/ready_cards.rs"]
@@ -118,6 +124,14 @@ mod restore;
 mod retros;
 #[path = "scenarios/review7.rs"]
 mod review7;
+#[path = "scenarios/routine_lineage.rs"]
+mod routine_lineage;
+#[path = "scenarios/routine_workflows.rs"]
+mod routine_workflows;
+#[path = "scenarios/routines.rs"]
+mod routines;
+#[path = "scenarios/routines_by_hand.rs"]
+mod routines_by_hand;
 #[path = "scenarios/runtime_data.rs"]
 mod runtime_data;
 #[path = "scenarios/secret_asks.rs"]
@@ -144,6 +158,8 @@ mod tainted;
 mod templates;
 #[path = "scenarios/trust.rs"]
 mod trust;
+#[path = "scenarios/unlinking.rs"]
+mod unlinking;
 #[path = "scenarios/updating.rs"]
 mod updating;
 #[path = "scenarios/upkeep.rs"]

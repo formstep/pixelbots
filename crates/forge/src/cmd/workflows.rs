@@ -3,7 +3,7 @@
 
 use clap::Subcommand;
 use forge::Client;
-use forge::automations::near;
+use forge::routines::near;
 use forge::text::{clean, short};
 use forge_proto::{
     FactoryParams, WorkflowAttempt, WorkflowInfo, WorkflowRunInfo, WorkflowRunParams,
@@ -237,7 +237,7 @@ mod tests {
                     "created_by": "you", "created_at_ms": 0, "updated_at_ms": 0 });
                 ok(
                     call,
-                    json!({ "card": card, "comments": [], "activity": [] }),
+                    json!({ "card": card, "description_by": "you", "comments": [], "activity": [] }),
                 )
             }
             method::WORKFLOW_START => ok(call, run()),

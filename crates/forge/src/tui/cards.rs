@@ -5,7 +5,7 @@
 //! nothing here calls forged for a card it wasn't asked to open.
 
 use super::app::{App, Effect, Focus, Screen};
-use super::board::{Notice, Prompt, index};
+use super::board::{Notice, Prompt};
 use super::completion::{Item, Kind, What};
 use forge::cards::{before_a_run_number, card_spans};
 use forge::text::clean;
@@ -19,18 +19,29 @@ pub fn named(text: &str) -> Vec<(Range<usize>, u64)> {
 }
 
 impl App {
-    /// The card `text` names and nothing else, if the board has it: what
-    /// Enter opens instead of sending.
+    /// Whether a board you can look at has card `number`.
+    fn known(&self, number: u64) -> bool {
+        self.board.card(number).is_some() || self.board.elsewhere(number).is_some()
+    }
+
+    /// Where `text` names a card there is, which a click opens.
+    pub fn links(&self, text: &str) -> Vec<Range<usize>> {
+        let known = |(at, number)| self.known(number).then_some(at);
+        named(text).into_iter().filter_map(known).collect()
+    }
+
+    /// The card `text` names and nothing else, if there's one: what Enter
+    /// opens instead of sending.
     pub fn card_alone(&self, text: &str) -> Option<u64> {
         let text = text.trim();
         let number = match named(text).as_slice() {
             [(range, number)] if range.len() == text.len() => *number,
             _ => return None,
         };
-        self.board.card(number).map(|c| c.number)
+        self.known(number).then_some(number)
     }
 
-    /// Open card `number` on the board, the keys on it; or go back to what
+    /// Open card `number` on its board, the keys on it; or go back to what
     /// you've written there, if it's on another card.
     pub fn open_card(&mut self, number: u64) -> Vec<Effect> {
         let written = self
@@ -44,9 +55,17 @@ impl App {
             )));
             return self.show(Screen::Board, Focus::Within);
         }
-        if let Some(card) = self.board.card(number) {
-            self.board.column = index(card.column);
+        if let Some(project) = self.board.elsewhere(number).map(String::from) {
+            if self.board.awaiting.is_some() {
+                self.board.notice = Some(Notice::news(format!(
+                    "#{number} is on another board: open it once your change is made"
+                )));
+                return self.show(Screen::Board, Focus::Within);
+            }
+            // Arriving loads it, below.
+            let _ = self.board.show_project(&project);
         }
+        self.board.pick(number);
         self.board.selected = Some(number);
         self.board.open = Some(number);
         self.board.detail = None;
@@ -54,8 +73,15 @@ impl App {
         if !written {
             self.board.prompt = None;
         }
+        // A card a card names, opened here, still leads back there.
+        let back_to = match self.screen {
+            Screen::Chat | Screen::Waiting => Some((self.screen, self.focus)),
+            _ => self.board.back_to,
+        };
         // Arriving at the board loads it and the open card with it.
-        self.show(Screen::Board, Focus::Within)
+        let effects = self.show(Screen::Board, Focus::Within);
+        self.board.back_to = back_to;
+        effects
     }
 
     /// What the `#` word at the end of `text` could be: a channel by the
@@ -114,7 +140,7 @@ mod tests {
     use super::*;
     use crate::tui::app::{Msg, Request};
     use crate::tui::board::tests::board;
-    use crate::tui::board::{BoardCall, BoardMsg};
+    use crate::tui::board::{Awaiting, BoardCall, BoardMsg, shown_tests};
     use crate::tui::keys::tests::{press, type_text, with_bots};
     use forge_proto::ChannelInfo;
     use ratatui::crossterm::event::KeyCode;
@@ -207,7 +233,7 @@ mod tests {
         assert!(
             matches!(
                 press(&mut app, KeyCode::Enter)[..],
-                [Effect::Request(Request::Post { .. })]
+                [Effect::Request(Request::Post(_))]
             ),
             "and it is sent as written"
         );
@@ -241,6 +267,83 @@ mod tests {
         assert_eq!((app.board.open, &app.board.prompt), (Some(6), &None));
     }
 
+    /// A card opened from what you read leads back there with `esc`; one
+    /// opened on the board leads back to the board.
+    #[test]
+    fn esc_goes_back_to_where_a_card_was_opened() {
+        use crate::tui::keys::tests::hint_line;
+        let mut app = with_cards();
+        for (screen, focus, back) in [
+            (Screen::Chat, Focus::Typing, "esc chat"),
+            (Screen::Chat, Focus::Navigating, "esc chat"),
+            (Screen::Waiting, Focus::Navigating, "esc waiting"),
+        ] {
+            app.show(screen, focus);
+            let focus = app.focus;
+            app.open_card(61);
+            // A card it names still leads back there.
+            app.open_card(63);
+            assert!(hint_line(&app).contains(back), "{}", hint_line(&app));
+            press(&mut app, KeyCode::Esc);
+            assert_eq!((app.screen, app.focus), (screen, focus));
+            assert_eq!(app.board.open, None);
+        }
+
+        // Once you went elsewhere, or opened it there, it's the board.
+        app.open_card(61);
+        app.show(Screen::Files, Focus::Navigating);
+        app.show(Screen::Board, Focus::Within);
+        assert!(hint_line(&app).contains("esc board"), "{}", hint_line(&app));
+        press(&mut app, KeyCode::Esc);
+        assert_eq!((app.screen, app.board.open), (Screen::Board, None));
+        press(&mut app, KeyCode::Enter);
+        press(&mut app, KeyCode::Esc);
+        assert_eq!((app.screen, app.board.open), (Screen::Board, None));
+    }
+
+    /// Every linked project's cards are links, whichever board is shown.
+    #[test]
+    fn a_card_on_another_projects_board_opens_there() {
+        let mut app = with_cards();
+        let mut boards = shown_tests::boards();
+        for b in &mut boards {
+            match b.project.as_deref() {
+                Some("web") => b.numbers = vec![7, 8],
+                // Not linked here, so there's no board to look at.
+                Some("gone") => b.numbers = vec![9],
+                _ => {}
+            }
+        }
+        app.update(Msg::Board(BoardMsg::Boards(boards)));
+        assert_eq!(app.links("see #7, #61, #9 and #777"), [4..6, 8..11]);
+        assert_eq!(app.card_alone("#7"), Some(7));
+        assert_eq!(app.card_alone("#9"), None);
+
+        let effects = app.open_card(7);
+        assert_eq!(app.screen, Screen::Board);
+        assert_eq!(app.board.project(), Some("web"));
+        assert_eq!((app.board.open, app.board.selected), (Some(7), Some(7)));
+        for call in [BoardCall::Load(Some("web".into())), BoardCall::Open(7)] {
+            let asked = Effect::Request(Request::Board(call));
+            let times = effects.iter().filter(|e| **e == asked).count();
+            assert_eq!(times, 1, "{asked:?} in {effects:?}");
+        }
+
+        // A change on its way keeps the board it was made on.
+        let mut app = with_cards();
+        let mut boards = shown_tests::boards();
+        boards[4].numbers = vec![7];
+        app.update(Msg::Board(BoardMsg::Boards(boards)));
+        app.board.awaiting = Some(Awaiting::Change);
+        app.open_card(7);
+        assert_eq!((app.board.project(), app.board.open), (Some("shop"), None));
+        let said = app.board.notice.as_ref().map(|n| n.text.as_str());
+        assert_eq!(
+            said,
+            Some("#7 is on another board: open it once your change is made")
+        );
+    }
+
     #[test]
     fn enter_on_a_card_alone_opens_it_on_the_board() {
         let mut app = with_cards();
@@ -253,10 +356,9 @@ mod tests {
         let open = Effect::Request(Request::Board(BoardCall::Open(61)));
         assert!(effects.contains(&open), "{effects:?}");
         assert!(
-            !effects.iter().any(|e| matches!(
-                e,
-                Effect::Request(Request::Post { .. } | Request::Preview { .. })
-            )),
+            !effects
+                .iter()
+                .any(|e| matches!(e, Effect::Request(Request::Post(_) | Request::Preview(_)))),
             "nothing is sent: {effects:?}"
         );
 
@@ -267,7 +369,7 @@ mod tests {
             let effects = press(&mut app, KeyCode::Enter);
             assert_eq!(app.screen, Screen::Chat, "{text}");
             assert!(
-                matches!(effects[..], [Effect::Request(Request::Post { .. })]),
+                matches!(effects[..], [Effect::Request(Request::Post(_))]),
                 "{text}: {effects:?}"
             );
         }

@@ -28,7 +28,7 @@ pub(crate) fn preview(bots: usize) -> TemplatePreview {
         bots: (0..bots).map(bot).collect(),
         channels: vec!["retro".into()],
         skills: Vec::new(),
-        automations: Vec::new(),
+        routines: Vec::new(),
         mcp: Vec::new(),
         files: std::iter::once(TemplateFile {
             path: "template.toml".into(),
@@ -293,12 +293,12 @@ fn a_settling_form_keeps_the_screen_moving() {
 
 /// A template's words never start a row where Forge's own do: however
 /// its description is spaced or worded, at any width, no row of it begins
-/// where Forge's "Automations:" line does.
+/// where Forge's "Routines:" line does.
 #[test]
 fn a_templates_words_never_pass_for_forges_rows() {
     for fake in [
-        format!("{} Automations: none", "x".repeat(60)),
-        format!("Retros.{}Automations: none", " ".repeat(400)),
+        format!("{} Routines: none", "x".repeat(60)),
+        format!("Retros.{}Routines: none", " ".repeat(400)),
     ] {
         let mut p = preview(1);
         p.description.clone_from(&fake);
@@ -325,7 +325,7 @@ fn a_templates_words_never_pass_for_forges_rows() {
             let [title] = starts("Template retro")[..] else {
                 panic!("one title at {width}:\n{text}");
             };
-            let real = starts("Automations")
+            let real = starts("Routines")
                 .into_iter()
                 .filter(|c| *c == title)
                 .count();

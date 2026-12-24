@@ -713,7 +713,7 @@ mod tests {
                     authorization: forge_core::authz::Authorization::StandingPolicy,
                     chain: None,
                     budget_tokens: 1000,
-                    automation: None,
+                    routine: None,
                 };
                 crate::workflow_runs::insert(tx, new)?;
                 insert_run(tx, "r")?;

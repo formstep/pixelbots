@@ -55,8 +55,8 @@ pub struct Run {
     pub running_ms: i64,
     /// The card it works on: the one whose Ready started it (spec §10.1).
     pub card: Option<i64>,
-    /// The automation that started it, or the run that led to it.
-    pub automation: Option<String>,
+    /// The routine that started it, or the run that led to it.
+    pub routine: Option<String>,
     /// The commit its snapshot is of; none for the project's newest when
     /// it starts (spec §7.1).
     pub at_commit: Option<String>,
@@ -66,11 +66,11 @@ pub struct Run {
 
 impl Run {
     /// Whether nobody at the keyboard started it, or the run it answers:
-    /// an automation did, or a workflow run. Such a run is held to what
+    /// a routine did, or a workflow run. Such a run is held to what
     /// the team's files let automated runs do, not to what you let yours
     /// do on this Mac (spec §9.1).
     pub fn unattended(&self) -> bool {
-        self.automation.is_some() || self.workflow_run.is_some()
+        self.routine.is_some() || self.workflow_run.is_some()
     }
 }
 
@@ -93,9 +93,9 @@ pub struct NewRun<'a> {
     pub budget: Option<&'a RunBudget>,
     /// The card it works on, when a card in Ready starts it.
     pub card: Option<i64>,
-    /// The automation that starts it; a run another run leads to has its
+    /// The routine that starts it; a run another run leads to has its
     /// parent's.
-    pub automation: Option<&'a str>,
+    pub routine: Option<&'a str>,
     /// The commit its snapshot is of: see [`Run::at_commit`].
     pub at_commit: Option<&'a str>,
     /// The workflow run it's a step of, whose chain it's in, at its depth:
@@ -108,7 +108,7 @@ const COLUMNS: &str = "id, number, bot, channel, status, wait_reason, authorizat
     workspace, root_id, parent_id, depth, tainted, trigger_message, config_snapshot, \
     budget_tokens, tokens_in, tokens_out, error, created_at, updated_at, finished_at, \
     project, workspace_path, tokens_cached, budget, running_ms, card, taint_sources, \
-    automation, at_commit, workflow_run";
+    routine, at_commit, workflow_run";
 
 fn from_row(r: &Row<'_>) -> rusqlite::Result<Run> {
     Ok(Run {
@@ -141,7 +141,7 @@ fn from_row(r: &Row<'_>) -> rusqlite::Result<Run> {
         running_ms: r.get(26)?,
         card: r.get(27)?,
         taint_sources: crate::json(r, 28)?,
-        automation: r.get(29)?,
+        routine: r.get(29)?,
         at_commit: r.get(30)?,
         workflow_run: r.get(31)?,
     })
@@ -159,7 +159,7 @@ fn event_data(run: &Run) -> Value {
         "authorization": run.authorization.as_str(),
         "error": run.error,
         "card": run.card,
-        "automation": run.automation,
+        "routine": run.routine,
     })
 }
 
@@ -208,8 +208,8 @@ pub fn insert(tx: &mut Tx<'_>, new: NewRun<'_>) -> Result<Run> {
             new.workspace_path,
             new.budget.map(budget_json).transpose()?,
             new.card,
-            new.automation
-                .or(new.parent.and_then(|p| p.automation.as_deref())),
+            new.routine
+                .or(new.parent.and_then(|p| p.routine.as_deref())),
             new.at_commit,
             workflow_run,
         ],
@@ -277,6 +277,13 @@ pub fn newest_by_card(conn: &Connection) -> Result<HashMap<i64, Run>> {
     rows.map(|r| r.map(|run| (run.card.unwrap_or_default(), run)))
         .collect::<rusqlite::Result<_>>()
         .map_err(Into::into)
+}
+
+/// The runs that haven't ended, and so may still work in their project,
+/// oldest first.
+pub fn unfinished(conn: &Connection) -> Result<Vec<Run>> {
+    let going = RunStatus::ALL.iter().copied().filter(|s| !s.is_terminal());
+    with_status(conn, &going.collect::<Vec<_>>())
 }
 
 /// Runs in any of `statuses`, oldest first.
@@ -452,7 +459,7 @@ mod tests {
             workspace_path: None,
             budget: None,
             card: None,
-            automation: None,
+            routine: None,
             at_commit: None,
             workflow: None,
         }

@@ -9,11 +9,12 @@ pub use self::effect::{Editing, Effect, Request};
 pub use self::msg::Msg;
 use super::activity::Activity;
 use super::asks::Asks;
-use super::automations::AutomationsTab;
-use super::board::{Awaiting, Board, BoardCall, BoardMsg};
+use super::board::{Board, BoardCall};
 use super::completion::Completing;
 pub use super::composer::{Composer, ComposerMode};
+use super::composer::{Outgoing, Posted};
 use super::details::Details;
+use super::factory::{self, FactoryPage};
 use super::files::FilesTab;
 use super::first_launch::LaunchForm;
 use super::install::InstallForm;
@@ -21,8 +22,10 @@ use super::log::EventLog;
 use super::memory::MemoryTab;
 use super::messages::{ChannelLog, Place};
 use super::new_factory::NewFactory;
+use super::page_prompt::PagePrompt;
 use super::panes::Panes;
-pub use super::screens::{Focus, RunsTab, Screen};
+use super::routines::RoutinesTab;
+pub use super::screens::{Focus, Part, Screen};
 use super::secrets::SecretsPage;
 use super::selection::Selection;
 use super::settings::Settings;
@@ -34,7 +37,7 @@ use forge_proto::{
     RunDetail, RunStatus, RunSummary, ToolCalled,
 };
 use serde::Deserialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -81,6 +84,11 @@ pub struct App {
     pub focus: Focus,
     /// Which screens show their details (spec §17.1).
     pub details: Details,
+    /// The first of the sidebar's channels' and bots' rows in view, once you
+    /// turned the wheel over them; until then they follow the open chat.
+    pub(super) sidebar_from: Option<usize>,
+    /// The runs whose steps you opened in the chat.
+    pub(super) opened: HashSet<String>,
     pub connection: Connection,
     /// Shared channels in sidebar order (`all` first).
     pub channels: Vec<String>,
@@ -98,17 +106,24 @@ pub struct App {
     pub run_cursor: usize,
     /// The run last loaded with its steps; shown while it's the selected one.
     pub detail: Option<RunDetail>,
+    /// The run whose steps couldn't be read, and why.
+    unread: Option<(u64, String)>,
     /// The first of the selected run's steps shown, once pgup scrolled
     /// them; `None` follows the newest.
     pub steps_from: Option<usize>,
     /// What bots did with their tools, by run.
     pub activity: Activity,
-    pub runs_tab: RunsTab,
-    /// The Runs screen's automations tab.
-    pub automations: AutomationsTab,
-    /// The log tab: every event, searchable.
+    /// The factory page, and the routines on it.
+    pub factory: FactoryPage,
+    pub routines: RoutinesTab,
+    /// The log: every event, searchable.
     pub log: EventLog,
     pub composer: Composer,
+    /// What the prompt under a page keeps besides what you write.
+    pub(super) page_prompt: PagePrompt,
+    /// Whether you've hidden the prompt: then it's drawn only while you
+    /// write in it or it has something to say.
+    pub prompt_off: bool,
     /// The message of yours `↑` brought back into the composer, by its
     /// number; it counts while the composer holds it unchanged.
     pub(super) recalled: Option<i64>,
@@ -170,6 +185,8 @@ impl Default for App {
             screen: Screen::Chat,
             focus: Focus::Typing,
             details: Details::default(),
+            sidebar_from: None,
+            opened: HashSet::new(),
             connection: Connection::Connecting,
             channels: vec!["all".into()],
             about: HashMap::new(),
@@ -181,12 +198,15 @@ impl Default for App {
             runs: Vec::new(),
             run_cursor: 0,
             detail: None,
+            unread: None,
             steps_from: None,
             activity: Activity::default(),
-            runs_tab: RunsTab::default(),
-            automations: AutomationsTab::default(),
+            factory: FactoryPage::default(),
+            routines: RoutinesTab::default(),
             log: EventLog::default(),
             composer: Composer::default(),
+            page_prompt: PagePrompt::default(),
+            prompt_off: false,
             recalled: None,
             place: Place::default(),
             sought: None,
@@ -219,13 +239,6 @@ impl Default for App {
 impl App {
     pub fn update(&mut self, msg: Msg) -> Vec<Effect> {
         self.selection_met(&msg);
-        let read = self.reads();
-        let effects = self.told(msg);
-        self.reread(read.as_ref());
-        effects
-    }
-
-    fn told(&mut self, msg: Msg) -> Vec<Effect> {
         match msg {
             Msg::Connected { daemon, factory } => self.connected(daemon, factory),
             Msg::Disconnected => {
@@ -242,13 +255,8 @@ impl App {
                 let text = format!("forge: {why}");
                 self.unserved(Connection::Refused(why), &text)
             }
-            Msg::Event(e) => {
-                let mut effects = board(self.board.heard(&e));
-                effects.extend(self.screen_heard(&e));
-                effects.extend(self.event(e));
-                effects
-            }
-            Msg::Board(m) => self.board_answered(m),
+            Msg::Event(e) => self.heard(e),
+            Msg::Board(m) => board(self.board.take(m)),
             Msg::Delta(d) => {
                 // Its reply is drawn whole, not by what the piece added.
                 self.replies.piece(d);
@@ -261,14 +269,13 @@ impl App {
             Msg::ChannelChanged { now, change } => self.channel_changed(now, &change),
             Msg::Bots(bots) => self.bots_loaded(bots),
             Msg::Runs(runs) => self.runs_listed(runs),
-            Msg::Run(detail) => {
-                // You may have moved on while it loaded.
-                if self
-                    .selected_run()
-                    .is_some_and(|r| r.number == detail.run.number)
-                {
-                    self.detail = Some(*detail);
-                }
+            Msg::Usage(usage) => {
+                self.factory.usage = Some(usage);
+                self.relisted()
+            }
+            Msg::Run(detail) => self.run_read(*detail),
+            Msg::RunUnread { run, why } => {
+                self.unread = Some((run, why));
                 Vec::new()
             }
             Msg::Project(project) => {
@@ -306,12 +313,13 @@ impl App {
             Msg::Memories { bot, list } => self.memories_listed(&bot, list),
             Msg::Secrets(msg) => self.secrets_msg(msg),
             Msg::Files(msg) => self.files_msg(msg),
-            Msg::Automations(msg) => self.automations_msg(msg),
+            Msg::Routines(msg) => self.routines_msg(msg),
             Msg::Template(msg) => self.template_msg(msg),
             Msg::Starter(msg) => self.starter_msg(msg),
             Msg::Setup(msg) => self.setup_msg(msg),
             Msg::Doctor(checks) => self.doctored(&checks),
-            Msg::Preview { text, preview } => self.previewed(&text, preview),
+            Msg::Preview { message, answer } => self.previewed(message, answer),
+            Msg::Posted { message, answer } => self.posted(message, answer),
             Msg::Note(text) => {
                 self.note(&text);
                 Vec::new()
@@ -328,6 +336,15 @@ impl App {
             Msg::Resized { width, height } => self.resized(width, height),
             Msg::Answered { id, reply } => self.answer_replied(id, reply),
         }
+    }
+
+    /// An event of the factory: for the board, the screen you're on and
+    /// the rest of the app.
+    fn heard(&mut self, e: EventRecord) -> Vec<Effect> {
+        let mut effects = board(self.board.heard(&e));
+        effects.extend(self.screen_heard(&e));
+        effects.extend(self.event(e));
+        effects
     }
 
     /// The terminal's size now. Another one wraps the chat anew, so blank
@@ -421,6 +438,7 @@ impl App {
         // The chat names cards (`#62`) and completes them, so the board
         // is loaded with everything else and kept current from then on.
         effects.extend(board(self.board.visit()));
+        effects.extend(self.factory_reconnected());
         effects
     }
 
@@ -461,27 +479,73 @@ impl App {
         self.asks.settled(id, CARD_SETTLE).then_some(id)
     }
 
-    /// The daemon said what a message would start: confirm @mentions first,
-    /// send anything else now. Ignored if you edited the text meanwhile.
-    fn previewed(&mut self, text: &str, preview: PostPreview) -> Vec<Effect> {
-        if self.composer.text().trim() != text {
-            return Vec::new();
-        }
-        if preview.mentioned && !preview.runs.is_empty() {
-            self.composer.confirm(preview.runs);
-            return Vec::new();
-        }
-        self.send()
+    /// What Enter sends now: the composer's text, to the open channel or,
+    /// under a page, where it says (`page_prompt`); or why it can't be sent.
+    pub fn outgoing(&self) -> Result<Outgoing, String> {
+        let text = self.composer.text().trim();
+        let Some(about) = self.page_about() else {
+            return Ok(Outgoing::in_chat(&self.current, text));
+        };
+        Ok(Outgoing {
+            channel: self.page_channel(text)?,
+            text: text.into(),
+            about: Some(about),
+        })
     }
 
-    /// Post the composer's text to the open channel.
-    pub fn send(&mut self) -> Vec<Effect> {
-        let text = self.composer.take().trim().to_string();
-        self.show_newest();
-        vec![Effect::Request(Request::Post {
-            channel: self.current.clone(),
-            text,
-        })]
+    /// The daemon said what `message` would start: confirm @mentions first,
+    /// and a run that would work the card a page named as its own, which
+    /// moves the card; send anything else now. Ignored if you edited it or
+    /// went to another chat or page meanwhile.
+    fn previewed(&mut self, message: Outgoing, answer: Result<PostPreview, String>) -> Vec<Effect> {
+        let writing = message.about.is_none() || self.focus == Focus::Typing;
+        let still = writing && self.outgoing().as_ref() == Ok(&message);
+        match answer {
+            Err(why) if message.about.is_none() => self.note(&format!("forge: {why}")),
+            Err(why) if still => self.refuse(why),
+            Ok(preview) if still => {
+                let mentions = preview.mentioned && !preview.runs.is_empty();
+                let card = message.page_card();
+                let works = card.is_some() && preview.runs.iter().any(|run| run.card == card);
+                if !mentions && !works {
+                    return self.post(message);
+                }
+                self.composer.confirm(message, preview.runs);
+            }
+            Ok(_) | Err(_) => {}
+        }
+        Vec::new()
+    }
+
+    /// Post `message`, which is what the composer holds. Under a page the
+    /// keys are the page's again.
+    pub fn post(&mut self, message: Outgoing) -> Vec<Effect> {
+        self.composer.take();
+        if message.about.is_some() {
+            self.focus = Focus::Within;
+        }
+        if message.channel == self.current {
+            self.show_newest();
+        }
+        vec![Effect::Request(Request::Post(message))]
+    }
+
+    /// What came of a message you posted. One from the chat shows there
+    /// itself, so only what's wrong is said.
+    fn posted(&mut self, message: Outgoing, answer: Result<Posted, String>) -> Vec<Effect> {
+        match (message.about, answer) {
+            (Some(about), answer) => self.posted_from_page(about, message, answer),
+            (None, Ok(posted)) => self.note_unknown(&posted),
+            (None, Err(why)) => self.note(&format!("forge: {why}")),
+        }
+        Vec::new()
+    }
+
+    /// Say in the chat whom a message named that isn't there.
+    pub(super) fn note_unknown(&mut self, posted: &Posted) {
+        if !posted.unknown.is_empty() {
+            self.note(&posted.unknown_names());
+        }
     }
 
     fn event(&mut self, e: EventRecord) -> Vec<Effect> {
@@ -489,7 +553,7 @@ impl App {
         self.log.take(&e);
         match e.kind.as_str() {
             ToolCalled::KIND => match self.activity.take(&e) {
-                // A step of the run the Runs screen shows.
+                // A step of the run the runs' page shows.
                 Some(called) if self.showing_run(called.run) => self.load_detail(),
                 _ => Vec::new(),
             },
@@ -522,7 +586,7 @@ impl App {
                 Effect::Request(Request::LoadChannels),
                 Effect::Request(Request::LoadBots),
             ],
-            "project.linked" | "project.default_set" => vec![
+            kind if kind.starts_with("project.") => vec![
                 Effect::Request(Request::LoadProject),
                 Effect::Request(Request::LoadShellFolder),
             ],
@@ -557,18 +621,12 @@ impl App {
             }
             Screen::Memory if kind.starts_with("memory.") => vec![self.memory.load()],
             Screen::Settings => Self::settings_heard(kind),
-            // A run that ends changes what's said of the one that started it.
-            Screen::Runs
-                if self.runs_tab == RunsTab::Automations
-                    && (kind.starts_with("automation.")
-                        || kind.starts_with("run.")
-                        || kind == "factory.loaded") =>
-            {
-                vec![Self::load_automations()]
-            }
+            // A run that ends changes what's said of the one that started
+            // it, and what the day used.
+            Screen::Factory if self.factory.part.is_list() => Self::factory_heard(kind),
             Screen::Chat
             | Screen::Board
-            | Screen::Runs
+            | Screen::Factory
             | Screen::Waiting
             | Screen::Files
             | Screen::Memory => Vec::new(),
@@ -589,17 +647,48 @@ impl App {
         self.replies.writing().filter(|s| s.channel == self.current)
     }
 
-    /// The run the Runs screen is on.
+    /// The run the runs' page is on, or the one picked in the factory page's
+    /// list.
     pub fn selected_run(&self) -> Option<&RunSummary> {
-        self.runs.get(self.run_cursor)
+        match self.factory.part {
+            Part::Runs => self.runs.get(self.run_cursor),
+            Part::Overview => match self.factory_item()? {
+                factory::Item::Run(number) => self.run_numbered(number),
+                _ => None,
+            },
+            Part::Bots | Part::Routines | Part::Connections | Part::Log => None,
+        }
     }
 
-    /// Whether the Runs screen shows run `number`.
+    /// Whether the factory page shows its runs, on whichever.
+    pub fn on_runs(&self) -> bool {
+        self.screen == Screen::Factory && self.factory.part == Part::Runs
+    }
+
+    /// Whether the factory page shows run `number` in full.
     fn showing_run(&self, number: u64) -> bool {
-        self.screen == Screen::Runs && self.selected_run().is_some_and(|r| r.number == number)
+        self.screen == Screen::Factory && self.selected_run().is_some_and(|r| r.number == number)
     }
 
-    /// Ask for the selected run's steps while the Runs screen shows them;
+    /// The steps you asked for came: they're shown, unless you moved on
+    /// while they loaded.
+    fn run_read(&mut self, detail: RunDetail) -> Vec<Effect> {
+        let selected = self.selected_run().map(|r| r.number);
+        if selected == Some(detail.run.number) {
+            self.detail = Some(detail);
+            self.unread = None;
+        }
+        Vec::new()
+    }
+
+    /// Why the steps of run `number` can't be shown, if they were asked for
+    /// and couldn't be read.
+    pub fn unread(&self, number: u64) -> Option<&str> {
+        let (run, why) = self.unread.as_ref()?;
+        (*run == number).then_some(why.as_str())
+    }
+
+    /// Ask for the selected run's steps while the factory page shows them;
     /// another run's are dropped at once, so they never show under its name,
     /// and its steps start at the newest.
     pub fn load_detail(&mut self) -> Vec<Effect> {
@@ -609,7 +698,9 @@ impl App {
             self.steps_from = None;
         }
         match selected {
-            Some(n) if self.screen == Screen::Runs => vec![Effect::Request(Request::LoadRun(n))],
+            Some(n) if self.screen == Screen::Factory => {
+                vec![Effect::Request(Request::LoadRun(n))]
+            }
             _ => Vec::new(),
         }
     }
@@ -691,18 +782,6 @@ impl App {
     /// Your edit of the card's command, if you made one.
     pub fn edit_for(&self, id: u64) -> Option<&str> {
         self.asks.edit_for(id)
-    }
-
-    /// forged's answer to a board call: on the board, and in the chat too
-    /// when a command there asked for the change.
-    fn board_answered(&mut self, msg: BoardMsg) -> Vec<Effect> {
-        let asked_here =
-            self.board.awaiting == Some(Awaiting::Chat) && matches!(msg, BoardMsg::Changed(_));
-        let calls = self.board.take(msg);
-        if asked_here && let Some(said) = self.board.notice.as_ref().map(|n| n.text.clone()) {
-            self.note(&said);
-        }
-        board(calls)
     }
 }
 

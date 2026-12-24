@@ -4,14 +4,15 @@
 
 use super::Theme;
 use super::text::{clock, tail_cut};
-use crate::tui::app::{App, Build, Connection, Focus, Screen};
+use crate::tui::app::{App, Build, Connection, Focus, Part, Screen};
 use crate::tui::keys::{Goes, Hint, goes, hints};
 use crate::tui::mentions::{Looking, Sought};
 use crate::tui::spots::Target;
 use forge::columns::wide;
 use forge::text::{clean, place as channel_name};
+use forge_proto::RunStatus;
 use ratatui::Frame;
-use ratatui::layout::{Constraint, Layout, Position, Rect};
+use ratatui::layout::{Position, Rect};
 use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
 
@@ -28,15 +29,11 @@ pub(super) fn header(frame: &mut Frame<'_>, app: &App, t: &Theme, line: Rect, ru
         Span::styled("forge", t.strong),
         Span::raw("   "),
     ];
-    let before = MARGIN + "forge".len() + 3;
+    let before = BEFORE_TABS;
     let width = usize::from(line.width);
-    // What waits on you always shows: in a narrow terminal the tabs stand
-    // a column closer to leave it room.
     let mut right = waiting(app, t);
-    let words: usize = names.iter().map(|n| wide(n)).sum();
     let waits: usize = right.iter().map(Span::width).sum();
-    let roomy = |apart: usize| before + words + apart * (names.len() - 1) + 2 + waits + MARGIN;
-    let apart = if roomy(TAB_GAP) <= width { TAB_GAP } else { 1 };
+    let (apart, _) = tabs_apart(width, waits);
     let (mut tabs, underline) = spaced(&names, app.screen.index(), t, apart);
     if app.focus == Focus::Navigating {
         // The spaces around the current tab are its marks' places.
@@ -55,12 +52,16 @@ pub(super) fn header(frame: &mut Frame<'_>, app: &App, t: &Theme, line: Rect, ru
         Screen::ALL.map(|s| (s.name(), Target::Screen(s))),
     );
     let left: usize = spans.iter().map(Span::width).sum();
-    // The factory shows only if there's room.
-    let place = place(app);
-    let used = |right: &[Span<'_>]| left + right.iter().map(Span::width).sum::<usize>() + MARGIN;
-    if !place.is_empty() && used(&right) + 3 + wide(&place) + 3 <= width {
+    let room = place_room(app, line.width);
+    let cut = || {
+        let place = places(app).pop();
+        let place = place.filter(|_| room >= PLACE && !names_its_place(app));
+        place.map(|place| tail_cut(&place, room))
+    };
+    if let Some(place) = place(app, line.width).or_else(cut) {
         right.push(Span::styled(format!("   {place}"), t.muted));
     }
+    let used = |right: &[Span<'_>]| left + right.iter().map(Span::width).sum::<usize>() + MARGIN;
     let gap = width.saturating_sub(used(&right)).max(2);
     spans.push(Span::raw(" ".repeat(gap)));
     let count = part(line, left + gap, waits);
@@ -123,10 +124,29 @@ pub(super) fn note_tabs<const N: usize>(
 }
 
 /// The columns of `area` from `from` on, `width` of them.
-fn part(area: Rect, from: usize, width: usize) -> Rect {
+pub(super) fn part(area: Rect, from: usize, width: usize) -> Rect {
     let columns = |n: usize| u16::try_from(n).unwrap_or(u16::MAX);
     let x = area.x.saturating_add(columns(from));
     Rect::new(x, area.y, columns(width), area.height).intersection(area)
+}
+
+/// The columns before the header's first tab: the margin and `forge`.
+const BEFORE_TABS: usize = MARGIN + "forge".len() + 3;
+
+/// The columns between the header's tabs in a terminal `width` wide, and
+/// those left beside them and what waits on you, `waits` wide, which always
+/// shows: in a narrow terminal the tabs stand a column closer for it.
+fn tabs_apart(width: usize, waits: usize) -> (usize, usize) {
+    let names = Screen::ALL.map(|screen| wide(screen.name()));
+    let words: usize = names.iter().sum();
+    let left = |apart: usize| {
+        let tabs = BEFORE_TABS + words + apart * (names.len() - 1);
+        width.checked_sub(tabs + 2 + waits + MARGIN)
+    };
+    match left(TAB_GAP) {
+        Some(left) => (TAB_GAP, left),
+        None => (1, left(1).unwrap_or_default()),
+    }
 }
 
 /// The columns between two tabs, where there's room.
@@ -178,25 +198,68 @@ fn waiting(app: &App, t: &Theme) -> Vec<Span<'static>> {
     }
 }
 
-/// The factory, and the project runs work on if there is one.
-fn place(app: &App) -> String {
-    match (&app.connection, &app.project) {
-        (Connection::Connected { factory, .. }, Some(project)) => format!("{factory} / {project}"),
-        (Connection::Connected { factory, .. }, None) => factory.clone(),
-        _ => String::new(),
+/// What the header names, longest first: the factory and the project runs
+/// work on, if there is one, then what the page is about: the board its
+/// project, which may be another than that, every other page the factory. A
+/// board with its name among the others' over it has the factory's too.
+fn places(app: &App) -> Vec<String> {
+    let Connection::Connected { factory, .. } = &app.connection else {
+        return Vec::new();
+    };
+    let shown = app.board.info.as_ref().map(|board| board.project.clone());
+    let project = match shown {
+        _ if app.screen == Screen::Board && app.board.has_others() => None,
+        Some(project) if app.screen == Screen::Board => project,
+        _ => app.project.clone(),
+    };
+    let Some(project) = project else {
+        return vec![factory.clone()];
+    };
+    let both = format!("{factory} / {project}");
+    let about = match app.screen {
+        Screen::Board => project,
+        _ => factory.clone(),
+    };
+    vec![both, about]
+}
+
+/// The columns the header of a terminal `width` wide has for them: three
+/// blank ones go before, and one more before the count.
+fn place_room(app: &App, width: u16) -> usize {
+    let waits = waiting(app, &Theme::plain()).iter().map(Span::width).sum();
+    let (_, room) = tabs_apart(usize::from(width), waits);
+    room.saturating_sub(4)
+}
+
+/// The first of [`places`] that the header of a terminal `width` wide has
+/// whole. Where it has none, [the page names its own](names_its_place), and
+/// any other has it cut in the header.
+pub(super) fn place(app: &App, width: u16) -> Option<String> {
+    let room = place_room(app, width);
+    places(app).into_iter().find(|place| wide(place) <= room)
+}
+
+/// Whether the page says itself what the header has no room for: the board
+/// over its columns and the factory over its list.
+fn names_its_place(app: &App) -> bool {
+    match app.screen {
+        Screen::Board => true,
+        Screen::Factory => app.factory.part == Part::Overview && !app.factory.open,
+        _ => false,
     }
 }
 
+/// The fewest columns that still tell one name from another.
+const PLACE: usize = 8;
 /// Blank columns kept between the footer's keys and its state.
 const BETWEEN: usize = 2;
 
-/// The rule above the footer, and the footer: keys on the left and, on the
+/// The footer, drawn after the page: keys on the left and, on the
 /// right, always, how Forge's background service is doing: in full where
-/// every key fits beside it, shorter while the keys said nowhere else do,
-/// and in a word before those go. How to send and how to move stay on a
-/// narrow terminal.
-pub(super) fn footer(frame: &mut Frame<'_>, app: &App, t: &Theme, rule: Rect, line: Rect) {
-    hrule(frame, t, rule);
+/// every key fits beside it but the one that hides the prompt, shorter
+/// while the keys said nowhere else do, and in a word before those go. How
+/// to send and how to move stay on a narrow terminal.
+pub(super) fn footer(frame: &mut Frame<'_>, app: &App, t: &Theme, line: Rect) {
     let hints = match app.copied() {
         Some(1) => vec![("copied".into(), "1 line".into())],
         Some(rows) => vec![("copied".into(), format!("{rows} lines").into())],
@@ -205,15 +268,18 @@ pub(super) fn footer(frame: &mut Frame<'_>, app: &App, t: &Theme, rule: Rect, li
     let note = app.looking().filter(|_| app.copied().is_none()).map(looks);
     let width = usize::from(line.width);
     let needs = |hints: &[&Hint]| note.as_deref().map_or_else(|| hints_width(hints), wide);
-    let all = needs(&hints.iter().collect::<Vec<_>>());
     let room_beside = |state: &[Span<'_>]| {
         let state: usize = state.iter().map(Span::width).sum();
         width.saturating_sub(state + 2 * MARGIN + BETWEEN)
     };
-    // Some keys can go before the state shrinks to a word; the rest can't.
-    let stays = |hint: &&Hint| goes(app, hint) != Goes::First;
-    let unsaid: Vec<&Hint> = hints.iter().filter(stays).collect();
-    let unsaid = needs(&unsaid);
+    // Some keys go before the state says any less, and more of them before
+    // it shrinks to a word; the rest can't.
+    let without = |gone: &[Goes]| {
+        let stays = |hint: &&Hint| !gone.contains(&goes(app, hint));
+        needs(&hints.iter().filter(stays).collect::<Vec<_>>())
+    };
+    let all = without(&[Goes::AtOnce]);
+    let unsaid = without(&[Goes::AtOnce, Goes::First]);
     let needed = [
         (Words::Full, all),
         (Words::Short, unsaid),
@@ -259,7 +325,7 @@ fn looks(looking: Looking<'_>) -> String {
 /// How much the footer's state says.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Words {
-    /// `● Forge is on · 1 bot working · ◆ 2 waiting on you`
+    /// `× Forge stopped · waiting for it…`
     Full,
     /// `● Forge is on · 1 bot working`
     Short,
@@ -269,8 +335,16 @@ enum Words {
     Least,
 }
 
+/// Whether the page lists the bots and shows the line of each that works.
+fn page_says_who_works(app: &App) -> bool {
+    let said = app.spots.bots();
+    let mut at_work = app.runs.iter().filter(|r| r.status == RunStatus::Running);
+    !said.is_empty() && at_work.all(|run| said.contains(&run.bot))
+}
+
 /// Forge's background service (`forged`) in plain words: whether it's
-/// running, how many bots are at work, and what waits on you.
+/// running and, where the page doesn't say what each bot does, how many
+/// are at work. What waits on you is the header's to say.
 fn service(app: &App, t: &Theme, words: Words) -> Vec<Span<'static>> {
     let one = |text: &str, style| vec![Span::styled(text.to_string(), style)];
     let by = |full: &str, short: &str, least: &str, style| {
@@ -292,7 +366,7 @@ fn service(app: &App, t: &Theme, words: Words) -> Vec<Span<'static>> {
                     by(another, another, "! another build", t.bad)
                 }
             };
-            if matches!(words, Words::Only | Words::Least) {
+            if matches!(words, Words::Only | Words::Least) || page_says_who_works(app) {
                 return spans;
             }
             let work = match app.running() {
@@ -301,14 +375,6 @@ fn service(app: &App, t: &Theme, words: Words) -> Vec<Span<'static>> {
                 n => format!("{n} bots working"),
             };
             spans.push(Span::styled(format!(" · {work}"), t.muted));
-            // The header counts them too; here only where there's room.
-            if words == Words::Full && app.waiting() > 0 {
-                spans.push(Span::styled(" · ", t.muted));
-                spans.push(Span::styled(
-                    format!("◆ {} waiting on you", app.waiting()),
-                    t.accent,
-                ));
-            }
             spans
         }
         Connection::Connecting => by(
@@ -342,15 +408,19 @@ fn hints_width(hints: &[&Hint]) -> usize {
 
 /// The hints that fit in `room` columns, from the left: each key in the
 /// text color, what it does muted. If they don't all fit, the ones said
-/// elsewhere go first, as [`goes`] has it, then the last ones.
+/// elsewhere go first, as [`goes`] has it, then an ask's answers, which its
+/// card has, then the last ones.
 fn fit_hints(app: &App, hints: &[Hint], room: usize, t: &Theme) -> Vec<Span<'static>> {
     let mut kept: Vec<&Hint> = hints.iter().collect();
-    for when in [Goes::First, Goes::Next] {
+    for when in [Goes::AtOnce, Goes::First, Goes::Next] {
         while hints_width(&kept) > room
             && let Some(spare) = kept.iter().rposition(|hint| goes(app, hint) == when)
         {
             kept.remove(spare);
         }
+    }
+    if hints_width(&kept) > room {
+        kept.retain(|hint| goes(app, hint) != Goes::OnTheCard);
     }
     let mut spans = Vec::new();
     let mut used = 0;
@@ -415,34 +485,26 @@ pub(super) fn edge(frame: &mut Frame<'_>, t: &Theme, area: Rect, grip: Grip) {
     }
 }
 
-/// A rule from a pane's edge, in `area`'s first column, to its right edge.
-pub(super) fn branch(frame: &mut Frame<'_>, t: &Theme, area: Rect) {
-    let [joint, along] =
-        Layout::horizontal([Constraint::Length(1), Constraint::Min(0)]).areas(area);
-    hrule(frame, t, along);
-    if let Some(cell) = frame.buffer_mut().cell_mut(joint.as_position()) {
-        cell.set_symbol("├");
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::tests::{app, buffer, flat, screen};
     use super::*;
     use crate::tui::app::{Effect, Msg};
+    use crate::tui::keys::tests::run;
+    use forge_proto::{BotInfo, BotStatus, RunSummary};
 
     #[test]
     fn the_header_marks_the_screen_the_arrows_move_while_you_navigate() {
         let mut app = app();
         let typing = screen(&app, 100, 24);
         assert!(
-            typing.starts_with("   forge   chat  board  files  runs"),
+            typing.starts_with("   forge   chat  board  files  factory"),
             "{typing}"
         );
         app.focus = Focus::Navigating;
         let text = screen(&app, 100, 24);
         assert!(
-            text.starts_with("   forge  ‹chat› board  files  runs"),
+            text.starts_with("   forge  ‹chat› board  files  factory"),
             "{text}"
         );
         assert!(text.contains("› # all"), "the open chat is marked: {text}");
@@ -453,13 +515,13 @@ mod tests {
                 .starts_with("   ←/→ screens   ↑/↓ channels, bots, waiting   ⏎ or type to write  "),
             "{text}"
         );
-        app.screen = Screen::Runs;
+        app.screen = Screen::Factory;
         let text = screen(&app, 100, 24);
         assert!(
-            text.starts_with("   forge   chat  board  files ‹runs›"),
+            text.starts_with("   forge   chat  board  files ‹factory›"),
             "nothing else moves: {text}"
         );
-        assert!(text.lines().nth(1).unwrap().contains("─━━━━─"), "{text}");
+        assert!(text.lines().nth(1).unwrap().contains("─━━━━━━━─"), "{text}");
         let plain = buffer(&app, &Theme::plain(), 100, 24);
         assert!(
             plain[(31, 0)]
@@ -467,6 +529,54 @@ mod tests {
                 .contains(ratatui::style::Modifier::REVERSED),
             "without color the tab is reversed"
         );
+    }
+
+    /// The board shows one project's cards, which may not be the project
+    /// runs work on: the header names the one on screen.
+    #[test]
+    fn on_the_board_the_header_names_the_boards_project() {
+        use crate::tui::board::{BoardMsg, tests::board};
+        let mut app = app();
+        app.screen = Screen::Board;
+        let mut other = board();
+        other.project = Some("web".into());
+        app.update(Msg::Board(BoardMsg::Loaded(other)));
+        let header = |app: &_| screen(app, 120, 32).lines().next().unwrap().to_string();
+        assert!(header(&app).ends_with("acme / web"), "{}", header(&app));
+        app.screen = Screen::Files;
+        assert!(header(&app).ends_with("acme / shop"), "{}", header(&app));
+        // The project alone where both don't fit, and over the columns where
+        // it doesn't either.
+        app.screen = Screen::Board;
+        let mut long = board();
+        long.project = Some("reddit-signals".into());
+        app.update(Msg::Board(BoardMsg::Loaded(long)));
+        for (width, over) in [(120, false), (85, false), (80, true), (60, true)] {
+            let shown = screen(&app, width, 24);
+            let header = shown.lines().next().expect("a header");
+            assert_eq!(header.ends_with("reddit-signals"), !over, "{header}");
+            let named = shown.lines().any(|line| line == "   reddit-signals");
+            assert_eq!(named, over, "{width}: {shown}");
+        }
+        // Any other page is the factory's, cut where there's no room for it
+        // unless the page says it itself.
+        let headers = |app: &mut App, width| {
+            [Screen::Factory, Screen::Chat, Screen::Files].map(|page| {
+                app.show(page, Focus::Within);
+                let shown = screen(app, width, 24);
+                let header = shown.lines().next().expect("a header");
+                let (_, place) = header.split_once("waiting").expect("a count");
+                place.trim().to_string()
+            })
+        };
+        app.project = Some("reddit-signals".into());
+        assert_eq!(headers(&mut app, 80), ["acme"; 3]);
+        if let Connection::Connected { factory, .. } = &mut app.connection {
+            *factory = "reddit-signals".into();
+        }
+        let cut = "reddit-sign…";
+        assert_eq!(headers(&mut app, 80), ["", cut, cut]);
+        assert_eq!(headers(&mut app, 60), ["", "", ""]);
     }
 
     /// Spec §17.2: the git tab shows once Git is built; until then `/git`
@@ -481,7 +591,7 @@ mod tests {
             app.focus = focus;
             let header = screen(&app, 120, 24).lines().next().unwrap().to_string();
             assert!(!header.contains("git"), "{header}");
-            assert!(header.contains("files  runs"), "{header}");
+            assert!(header.contains("files  factory"), "{header}");
         }
         assert!(!Screen::ALL.iter().any(|s| s.name() == "git"));
         app.focus = Focus::Typing;
@@ -564,21 +674,104 @@ mod tests {
     fn a_lost_daemon_is_shown_in_the_footer() {
         let mut app = app();
         app.update(Msg::Disconnected);
-        let text = screen(&app, 80, 24);
+        for (width, says) in [
+            (164, "× Forge stopped · waiting for it…"),
+            (80, "× Forge stopped · waiting for it…"),
+            (60, "× off"),
+        ] {
+            let text = screen(&app, width, 24);
+            let footer = text.lines().last().unwrap();
+            assert!(footer.ends_with(says), "{footer}");
+            let keys = "   ⏎ send   esc screens, channels";
+            assert!(footer.starts_with(keys), "{footer}");
+        }
+    }
+
+    /// What waits on you is counted once above the page, where it's clicked.
+    #[test]
+    fn the_footer_leaves_what_waits_to_the_header() {
+        use crate::tui::keys::asks::tests::{ask, show};
+        let mut app = app();
+        show(&mut app, vec![ask(7, "all", "cargo test", &["cargo test"])]);
+        app.open_part(Part::Runs);
+        let text = screen(&app, 164, 40);
+        assert!(text.lines().next().unwrap().contains("◆ 1 waiting"));
         let footer = text.lines().last().unwrap();
         assert!(
-            footer.ends_with("× Forge is off · waiting for it…"),
+            footer.ends_with("● Forge is on · no bot working"),
             "{footer}"
         );
-        assert!(
-            footer.starts_with("   ⏎ send   esc screens, channels"),
-            "{footer}"
-        );
-        let wide = screen(&app, 164, 40);
-        let footer = wide.lines().last().unwrap();
-        assert!(
-            footer.ends_with("× Forge stopped · waiting for it…"),
-            "{footer}"
-        );
+    }
+
+    /// How many bots work is said where the page doesn't show the line of
+    /// each: not beside the sidebar or the factory's list, unless one that
+    /// works is out of view there or its name leaves no room to say so. The
+    /// factory's list has no line of a bot that isn't at work.
+    #[test]
+    fn the_footer_counts_the_bots_at_work_unless_the_page_shows_each() {
+        let bot = |id: &str, status| BotInfo {
+            id: id.into(),
+            name: id.into(),
+            description: String::new(),
+            status,
+            run: None,
+            notes: 0,
+        };
+        let mut app = app();
+        // The bots, and a run of each that works.
+        let there = |app: &mut App, bots: Vec<BotInfo>| {
+            let at_work = bots.iter().filter(|b| b.status == BotStatus::Running);
+            let runs = at_work.map(|b| RunSummary {
+                bot: b.id.clone(),
+                ..run(1, "all", RunStatus::Running)
+            });
+            app.update(Msg::Runs(runs.collect()));
+            app.update(Msg::Bots(bots));
+        };
+        let counts = |app: &App, width, height| {
+            let text = screen(app, width, height);
+            text.lines().last().expect("a footer").contains(" working")
+        };
+        for (page, idle, at_work) in [
+            (Screen::Chat, false, false),
+            (Screen::Waiting, false, false),
+            (Screen::Memory, false, false),
+            (Screen::Factory, true, false),
+            (Screen::Board, true, true),
+            (Screen::Settings, true, true),
+        ] {
+            app.show(page, Focus::Within);
+            for (status, said) in [(BotStatus::Idle, idle), (BotStatus::Running, at_work)] {
+                there(&mut app, vec![bot("lead", status)]);
+                assert_eq!(counts(&app, 164, 40), said, "{page:?} {status:?}");
+            }
+        }
+        // Beside `bots`, each has a line that says nothing of its work.
+        app.show(Screen::Factory, Focus::Within);
+        app.pick_item_of_factory(crate::tui::factory::Item::Page(Part::Bots));
+        app.update(Msg::Runs(Vec::new()));
+        assert!(counts(&app, 164, 40), "what each is for");
+        there(&mut app, vec![bot("lead", BotStatus::Running)]);
+        app.show(Screen::Factory, Focus::Within);
+        app.factory.open = true;
+        assert!(!counts(&app, 164, 40), "the list beside what's picked");
+        assert!(counts(&app, 109, 40), "what's picked has the page");
+        // The last of many is below the sidebar's foot.
+        app.show(Screen::Chat, Focus::Typing);
+        let mut many: Vec<BotInfo> = (1..=30)
+            .map(|n| bot(&format!("bot-{n}"), BotStatus::Idle))
+            .collect();
+        many[29].status = BotStatus::Running;
+        there(&mut app, many.clone());
+        assert!(counts(&app, 164, 30), "out of view");
+        many.swap(0, 29);
+        there(&mut app, many);
+        assert!(!counts(&app, 164, 30), "in view");
+        // One line for each, and no room for the words on it.
+        let mut long = vec![bot("social-networking", BotStatus::Running)];
+        long.extend((1..=30).map(|n| bot(&format!("bot-{n}"), BotStatus::Idle)));
+        there(&mut app, long);
+        assert!(!screen(&app, 100, 30).contains("social-networking working"));
+        assert!(counts(&app, 100, 30), "its name alone");
     }
 }

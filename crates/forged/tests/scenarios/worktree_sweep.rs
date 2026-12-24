@@ -2,13 +2,16 @@
 //! once a day, removes a worktree nobody works in once it's been so for
 //! a week. A workflow run's worktree stays while the run goes on or
 //! waits, however old, and a week after it ends; the run's branch stays.
-//! A folder no run knows of goes a week after it last changed.
+//! A folder no run knows of goes a week after it last changed. What the
+//! repository keeps of a worktree goes with it, though its project was
+//! unlinked since.
 
-use crate::automations::MANY_LOOKS;
 use crate::gates::at_the_gate;
-use crate::harness::{Daemon, eventually, git, worktree};
+use crate::harness::{Daemon, call, eventually, git, worktree};
+use crate::routines::MANY_LOOKS;
 use crate::workflows::until;
-use forge_proto::{WorkflowRunParams, WorkflowStatus, method};
+use forge_proto::{ProjectInfo, WorkflowRunParams, WorkflowStatus, method};
+use serde_json::json;
 use std::path::Path;
 
 const WEEK_AND_A_DAY_MS: i64 = 8 * 24 * 3600 * 1000;
@@ -89,4 +92,29 @@ async fn a_workflow_runs_worktree_goes_a_week_after_the_run_ends() {
         branch.contains("forge/gated-1"),
         "its branch stays: {branch}"
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unlinked_projects_worktree_goes_from_its_repository_too() {
+    let turns = vec![forge_llm::FakeTurn::text("Built.")];
+    let (mut d, dir, _) = at_the_gate(turns).await;
+    let at = worktree(dir.path());
+    let client = d.client().await;
+    let one = json!({ "number": 1 });
+    let _: forge_proto::WorkflowRunInfo = call(&client, method::WORKFLOW_CANCEL, one).await;
+    until(&client, 1, WorkflowStatus::Cancelled).await;
+    let app = json!({ "project": "app" });
+    let _: ProjectInfo = call(&client, method::PROJECT_UNLINK, app).await;
+    let listed = || git(dir.path(), &["worktree", "list", "--porcelain"]);
+    assert!(listed().contains("/worktrees/"), "it stays a week");
+
+    d.stop().await;
+    ended_before(&d, WEEK_AND_A_DAY_MS).await;
+    d.restart().await;
+    goes(&at).await;
+    // Its record goes just after the folder.
+    eventually("the repository forgets it", async || {
+        (!listed().contains("/worktrees/")).then_some(())
+    })
+    .await;
 }

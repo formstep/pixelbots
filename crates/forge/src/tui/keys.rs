@@ -4,7 +4,7 @@
 pub(crate) mod asks;
 pub(super) mod board;
 mod hints;
-mod mode;
+pub(super) mod mode;
 mod nav;
 pub(crate) mod palette;
 mod runs;
@@ -18,14 +18,9 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 /// Whether `key` is held with ctrl or alt, so it's not the letter or the
 /// `⏎` that answers something.
-pub(super) fn held(key: KeyEvent) -> bool {
+pub(in crate::tui) fn held(key: KeyEvent) -> bool {
     key.modifiers
         .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
-}
-
-/// Whether `alt` was held with it: `alt+⏎` starts a line.
-pub(super) fn alt(key: KeyEvent) -> bool {
-    key.modifiers.contains(KeyModifiers::ALT)
 }
 
 impl App {
@@ -44,10 +39,7 @@ impl App {
         let text = forge::text::clean(&text.replace("\r\n", "\n").replace('\r', "\n"));
         let blanked = |c: char| if c.is_whitespace() { ' ' } else { c };
         let line: String = text.chars().map(blanked).collect();
-        if self.form_pasted(&line, &text)
-            || self.new_factory_pasted(&line)
-            || self.launch_pasted(&line)
-        {
+        if self.form_pasted(&line) || self.new_factory_pasted(&line) || self.launch_pasted(&line) {
             return Vec::new();
         }
         // A card or a form that hasn't settled doesn't take keys yet.
@@ -74,7 +66,7 @@ impl App {
                     prompt.paste(&line);
                 }
             }
-            KeyMode::Entering(Screen::Runs) if self.log.typing.is_some() => {
+            KeyMode::Entering(Screen::Factory) if self.log.typing.is_some() => {
                 if let Some(typed) = &mut self.log.typing {
                     typed.push_str(&line);
                 }
@@ -105,6 +97,7 @@ impl App {
         if self.completing.closed.as_deref() != Some(self.composer.text()) {
             self.completing.closed = None;
         }
+        self.wrote_on();
         // What a `!` line could become is worked out off the key path.
         if let Some(line) = self.shell_line_to_complete() {
             effects.push(Effect::Complete {
@@ -162,6 +155,17 @@ impl App {
             self.switch_details();
             return Vec::new();
         }
+        if mode.switches_prompt() && key.code == KeyCode::BackTab && self.has_prompt() {
+            self.switch_prompt();
+            return Vec::new();
+        }
+        if matches!(mode, KeyMode::Within(_) | KeyMode::Navigating(_))
+            && key.code == KeyCode::Tab
+            && self.has_page_prompt()
+        {
+            self.write_here();
+            return Vec::new();
+        }
         match mode {
             KeyMode::Warning => self.warning_key(key),
             KeyMode::Form => self.form_key(key),
@@ -209,18 +213,11 @@ impl App {
             // first.
             KeyMode::Within(screen) | KeyMode::Entering(screen) => match screen {
                 Screen::Board => self.board_key(key),
-                Screen::Runs => self.runs_key(key),
+                Screen::Factory => self.factory_key(key),
                 Screen::Memory => self.memory_key(key),
                 Screen::Settings => self.settings_key(key),
                 Screen::Files => self.files_key(key),
-                // Its selected ask's keys are its card's.
-                Screen::Waiting => match self.waiting_key(key) {
-                    Some(effects) => effects,
-                    None => match self.live_card() {
-                        Some(id) => self.card_key(key, id),
-                        None => Vec::new(),
-                    },
-                },
+                Screen::Waiting => self.waiting_key(key),
                 // No other screen has a list to be in.
                 Screen::Chat => {
                     self.step_out();
@@ -235,7 +232,8 @@ impl App {
             KeyCode::Esc if self.composer_mode() == ComposerMode::Confirm => {
                 self.composer.unconfirm();
             }
-            KeyCode::Esc => self.focus = Focus::Navigating,
+            // Out of the chat's composer; back to the list of a page.
+            KeyCode::Esc => self.focus = self.screen.focus(Focus::Within),
             KeyCode::Enter if self.starts_a_line(key) => self.new_line(),
             KeyCode::Enter => return self.submit(),
             KeyCode::Up => self.up(),
@@ -290,18 +288,19 @@ impl App {
             return Vec::new();
         }
         if self.composer_mode() == ComposerMode::Shell {
+            let mut effects = self.go_to_the_chat();
             let command = text.trim_start_matches('!').trim().to_string();
             if command.is_empty() {
-                return Vec::new();
+                return effects;
             }
             // A message of several lines that `!` was put before: a line
             // you didn't mean to run may be among them.
             if command.contains('\n') {
                 self.note("a `!` command is one line; this has several, and none of it ran");
-                return Vec::new();
+                return effects;
             }
             self.composer.clear();
-            let mut effects = self.open_shell_channel();
+            effects.extend(self.open_shell_channel());
             effects.push(Effect::Shell {
                 channel: self.current.clone(),
                 command,
@@ -310,7 +309,9 @@ impl App {
         }
         if let Some(command) = text.strip_prefix('/') {
             self.composer.clear();
-            return commands::run(self, command);
+            let mut effects = self.go_to_the_chat();
+            effects.extend(commands::run(self, command));
+            return effects;
         }
         // A card's number and nothing else: you're going to it, not
         // telling the channel its number.
@@ -318,14 +319,31 @@ impl App {
             self.composer.clear();
             return self.open_card(card);
         }
-        if self.composer_mode() == ComposerMode::Confirm || !text.contains('@') {
-            return self.send();
+        let message = match self.outgoing() {
+            Ok(message) => message,
+            Err(why) => {
+                self.refuse(why);
+                return Vec::new();
+            }
+        };
+        // It may @mention bots, or the page names a card for you that a run
+        // would take as its own: let the daemon say which runs it starts.
+        let asks = message.text.contains('@') || message.page_card().is_some();
+        if self.composer.confirming() == Some(&message) || !asks {
+            return self.post(message);
         }
-        // It may @mention bots: let the daemon say which runs it starts.
-        vec![Effect::Request(Request::Preview {
-            channel: self.current.clone(),
-            text,
-        })]
+        // A message confirmed for another chat is asked about anew.
+        self.composer.unconfirm();
+        vec![Effect::Request(Request::Preview(message))]
+    }
+
+    /// The chat, where a command says what came of it, from a prompt under
+    /// a page.
+    pub(super) fn go_to_the_chat(&mut self) -> Vec<Effect> {
+        if self.screen == Screen::Chat {
+            return Vec::new();
+        }
+        self.show(Screen::Chat, Focus::Typing)
     }
 
     /// ^c: stop the run [`App::run_to_stop`] names.
@@ -336,11 +354,14 @@ impl App {
             .collect()
     }
 
-    /// The run ^c stops: the selected one on the runs screen, the selected
+    /// The run ^c stops: the selected one on the factory page, the selected
     /// card's on the board, else the newest live run in the open channel.
     pub(super) fn run_to_stop(&self) -> Option<u64> {
         let run = match self.screen {
-            Screen::Runs => self.runs.get(self.run_cursor),
+            Screen::Factory => {
+                let selected = self.selected_run();
+                selected.filter(|run| run.status.is_active())
+            }
             Screen::Board => return self.board.live_run(),
             Screen::Chat => self
                 .runs
@@ -369,12 +390,15 @@ impl App {
     }
 }
 
+pub(super) use hints::ASK;
 pub use hints::{Goes, Hint, goes, hints};
 
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::tui::app::Msg;
+    use crate::tui::app::{Msg, Part};
+    use crate::tui::composer::Outgoing;
+    use crate::tui::factory::Item;
     use forge_proto::{BotInfo, BotStatus, ChannelInfo, PlannedRun, PostPreview, RunSummary};
 
     /// The footer's hints on one line, `key label · key label`.
@@ -457,7 +481,17 @@ pub(crate) mod tests {
             card: None,
             tainted: false,
             taint_sources: Vec::new(),
+            routine: None,
+            asked: None,
+            said: None,
         }
+    }
+
+    /// `app` with what it would send previewed: it starts `bots`.
+    pub(crate) fn confirm(app: &mut App, bots: &[&str]) {
+        let message = app.outgoing().expect("a message to send");
+        let runs = bots.iter().copied().map(planned).collect();
+        app.composer.confirm(message, runs);
     }
 
     pub(crate) fn planned(bot: &str) -> PlannedRun {
@@ -465,6 +499,7 @@ pub(crate) mod tests {
             bot: bot.into(),
             model: Some("sonnet".into()),
             card: None,
+            project: None,
         }
     }
 
@@ -472,29 +507,21 @@ pub(crate) mod tests {
     fn a_mention_is_previewed_then_needs_a_second_enter() {
         let mut app = with_bots();
         type_text(&mut app, "@developer fix it");
+        let fix = Outgoing::in_chat("all", "@developer fix it");
         let asked = press(&mut app, KeyCode::Enter);
-        assert_eq!(
-            asked,
-            [Effect::Request(Request::Preview {
-                channel: "all".into(),
-                text: "@developer fix it".into()
-            })]
-        );
+        assert_eq!(asked, [Effect::Request(Request::Preview(fix.clone()))]);
         app.update(Msg::Preview {
-            text: "@developer fix it".into(),
-            preview: PostPreview {
+            message: fix.clone(),
+            answer: Ok(PostPreview {
                 mentioned: true,
                 runs: vec![planned("developer")],
                 unknown_mentions: Vec::new(),
-            },
+            }),
         });
         assert_eq!(app.composer.runs(), Some(&[planned("developer")][..]));
         assert_eq!(
             press(&mut app, KeyCode::Enter),
-            [Effect::Request(Request::Post {
-                channel: "all".into(),
-                text: "@developer fix it".into()
-            })]
+            [Effect::Request(Request::Post(fix))]
         );
         assert!(app.composer.is_empty() && app.composer.runs().is_none());
     }
@@ -503,7 +530,7 @@ pub(crate) mod tests {
     fn esc_cancels_the_confirm_and_then_leaves_typing() {
         let mut app = with_bots();
         type_text(&mut app, "@developer x");
-        app.composer.confirm(vec![planned("developer")]);
+        confirm(&mut app, &["developer"]);
         press(&mut app, KeyCode::Esc);
         assert!(app.composer.runs().is_none());
         assert_eq!(app.focus, Focus::Typing);
@@ -517,37 +544,43 @@ pub(crate) mod tests {
         type_text(&mut app, "what next?");
         assert!(matches!(
             press(&mut app, KeyCode::Enter)[..],
-            [Effect::Request(Request::Post { .. })]
+            [Effect::Request(Request::Post(_))]
         ));
 
         type_text(&mut app, "cc @nobody");
         press(&mut app, KeyCode::Enter);
         let sent = app.update(Msg::Preview {
-            text: "cc @nobody".into(),
-            preview: PostPreview {
+            message: Outgoing::in_chat("all", "cc @nobody"),
+            answer: Ok(PostPreview {
                 mentioned: true,
                 runs: Vec::new(),
                 unknown_mentions: vec!["nobody".into()],
-            },
+            }),
         });
-        assert!(matches!(sent[..], [Effect::Request(Request::Post { .. })]));
+        assert!(matches!(sent[..], [Effect::Request(Request::Post(_))]));
     }
 
     #[test]
     fn a_stale_preview_is_ignored() {
-        let mut app = with_bots();
-        type_text(&mut app, "@developer a");
-        press(&mut app, KeyCode::Enter);
-        type_text(&mut app, "b");
-        let effects = app.update(Msg::Preview {
-            text: "@developer a".into(),
-            preview: PostPreview {
-                mentioned: true,
-                runs: vec![planned("developer")],
-                unknown_mentions: Vec::new(),
-            },
-        });
-        assert!(effects.is_empty() && app.composer.runs().is_none());
+        let changes: [fn(&mut App); 2] = [
+            |app| type_text(app, "b"),
+            |app| drop(app.open("@developer")),
+        ];
+        for change in changes {
+            let mut app = with_bots();
+            type_text(&mut app, "@developer a");
+            press(&mut app, KeyCode::Enter);
+            change(&mut app);
+            let effects = app.update(Msg::Preview {
+                message: Outgoing::in_chat("all", "@developer a"),
+                answer: Ok(PostPreview {
+                    mentioned: true,
+                    runs: vec![planned("developer")],
+                    unknown_mentions: Vec::new(),
+                }),
+            });
+            assert!(effects.is_empty() && app.composer.runs().is_none());
+        }
     }
 
     #[test]
@@ -575,7 +608,7 @@ pub(crate) mod tests {
         );
         type_text(&mut app, "/runs");
         press(&mut app, KeyCode::Enter);
-        assert_eq!(app.screen, Screen::Runs);
+        assert_eq!(app.screen, Screen::Factory);
     }
 
     #[test]
@@ -626,7 +659,8 @@ pub(crate) mod tests {
         assert_eq!(app.focus, Focus::Navigating);
         assert_eq!(
             hint_line(&app),
-            "←/→ screens · ↑/↓ channels, bots, waiting · ⏎ or type to write · / commands · ! shell · \
+            "←/→ screens · ↑/↓ channels, bots, waiting · ⏎ or type to write · ⇧tab hide · \
+             / commands · ! shell · \
              ^q quit"
         );
         assert_eq!(
@@ -644,6 +678,22 @@ pub(crate) mod tests {
         assert_eq!(app.screen, Screen::Waiting, "above the first is Waiting");
         press(&mut app, KeyCode::Up);
         assert_eq!(app.screen, Screen::Waiting, "and up stops there");
+        assert_eq!(
+            hint_line(&app),
+            "←/→ screens · ↓ channels, bots · esc back to the chat · / commands · ! shell · \
+             ^q quit"
+        );
+        press(&mut app, KeyCode::Down);
+        assert_eq!(
+            (app.screen, app.focus, app.current.as_str()),
+            (Screen::Chat, Focus::Navigating, "all"),
+            "Waiting is passed with arrows alone"
+        );
+        press(&mut app, KeyCode::Up);
+        press(&mut app, KeyCode::Right);
+        assert_eq!((app.screen, app.focus), (Screen::Board, Focus::Navigating));
+        press(&mut app, KeyCode::Left);
+        press(&mut app, KeyCode::Up);
         press(&mut app, KeyCode::Esc);
         assert_eq!(
             (app.screen, app.focus, app.current.as_str()),
@@ -661,7 +711,7 @@ pub(crate) mod tests {
             [
                 Screen::Board,
                 Screen::Files,
-                Screen::Runs,
+                Screen::Factory,
                 Screen::Settings,
                 Screen::Settings
             ],
@@ -706,14 +756,21 @@ pub(crate) mod tests {
         for _ in 0..3 {
             press(&mut app, KeyCode::Right);
         }
-        assert_eq!((app.screen, app.focus), (Screen::Runs, Focus::Navigating));
+        assert_eq!(
+            (app.screen, app.focus),
+            (Screen::Factory, Focus::Navigating)
+        );
         assert_eq!(
             press(&mut app, KeyCode::Char('d')),
             [],
             "not from the header"
         );
         press(&mut app, KeyCode::Down);
-        assert_eq!((app.focus, app.run_cursor), (Focus::Within, 0));
+        assert_eq!(app.focus, Focus::Within);
+        // The runs have a page of their own in it, one more step in.
+        app.pick_item_of_factory(Item::Page(Part::Runs));
+        press(&mut app, KeyCode::Enter);
+        assert_eq!((app.factory.part, app.run_cursor), (Part::Runs, 0));
         press(&mut app, KeyCode::Down);
         assert_eq!(app.run_cursor, 1);
         press(&mut app, KeyCode::Up);
@@ -724,20 +781,29 @@ pub(crate) mod tests {
         press(&mut app, KeyCode::Up);
         assert_eq!(app.focus, Focus::Navigating, "up from the first run");
         press(&mut app, KeyCode::Enter);
+        assert_eq!(app.factory.part, Part::Runs, "it's still what's open");
         press(&mut app, KeyCode::Esc);
-        assert_eq!((app.screen, app.focus), (Screen::Runs, Focus::Navigating));
+        assert_eq!(
+            (app.focus, app.factory.part, app.factory_item()),
+            (Focus::Within, Part::Overview, Some(Item::Page(Part::Runs)))
+        );
+        press(&mut app, KeyCode::Esc);
+        assert_eq!(
+            (app.screen, app.focus),
+            (Screen::Factory, Focus::Navigating)
+        );
     }
 
     #[test]
     fn slash_opens_the_commands_from_every_screen_and_from_inside_its_list() {
-        // Board and runs lists, the log tab, and each screen's header.
+        // Board and factory lists, the factory's second line, and each screen's header.
         let reach: [(usize, &[KeyCode]); 6] = [
             (1, &[]),
             (1, &[KeyCode::Down]),
             (2, &[]),
             (4, &[]),
             (4, &[KeyCode::Down]),
-            (4, &[KeyCode::Down, KeyCode::Tab]),
+            (3, &[KeyCode::Down, KeyCode::Right]),
         ];
         for (right, then) in reach {
             let mut app = with_bots();

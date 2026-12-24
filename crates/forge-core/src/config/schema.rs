@@ -4,6 +4,8 @@
 //! bot exists, a skill folder exists) are checked in `load`. Unknown keys are
 //! errors everywhere.
 
+use crate::board::Column;
+use crate::board::columns::ColumnId;
 use crate::ids::Slug;
 use crate::permissions::Mode;
 use crate::run::RunMode;
@@ -22,7 +24,7 @@ pub struct ForgeToml {
     #[serde(default)]
     pub chat: ChatSection,
     #[serde(default)]
-    pub automations: AutomationsSection,
+    pub routines: RoutinesSection,
     #[serde(default)]
     pub auto_merge: AutoMerge,
 }
@@ -84,8 +86,8 @@ pub struct ChatSection {
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
-pub struct AutomationsSection {
-    /// The one daemon that runs automations and workflows (spec §9.1).
+pub struct RoutinesSection {
+    /// The one daemon that runs routines and workflows (spec §9.1).
     pub host: Option<String>,
 }
 
@@ -320,6 +322,10 @@ pub struct BoardModes {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ready_card: Option<Mode>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub move_card: Option<Mode>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub edit_card: Option<Mode>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub propose_brief: Option<Mode>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub propose_glossary_term: Option<Mode>,
@@ -333,6 +339,8 @@ impl BoardModes {
             crate::board::BoardAction::CreateCard => self.create_card,
             crate::board::BoardAction::Comment => self.comment,
             crate::board::BoardAction::ReadyCard => self.ready_card,
+            crate::board::BoardAction::MoveCard => self.move_card,
+            crate::board::BoardAction::EditCard => self.edit_card,
             crate::board::BoardAction::ProposeBrief => self.propose_brief,
             crate::board::BoardAction::ProposeGlossaryTerm => self.propose_glossary_term,
             crate::board::BoardAction::ProposeAdr => self.propose_adr,
@@ -370,6 +378,36 @@ pub struct PolicyToml {
 pub struct ChannelsToml {
     #[serde(default, rename = "channel")]
     pub channels: Vec<ChannelToml>,
+}
+
+/// `boards.toml` (spec §4.4).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BoardsToml {
+    #[serde(default, rename = "board")]
+    pub boards: Vec<BoardToml>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BoardToml {
+    /// The factory's own board if absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<Slug>,
+    /// Left to right.
+    pub columns: Vec<ColumnToml>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ColumnToml {
+    pub name: String,
+    /// One of the five, which is all that a rule reads.
+    #[serde(rename = "as")]
+    pub acts_as: Column,
+    /// Its name as a slug if absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<ColumnId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -420,14 +458,19 @@ mod tests {
                 "[bot]\nid = \"qa\"\nname = \"QA\"\n[permissions]\n{permissions}"
             ))
         };
-        let read =
-            bot("board = { create_card = \"never\", comment = \"always\" }").expect("both actions");
+        let read = bot(
+            "board = { create_card = \"never\", comment = \"always\", move_card = \"always\", \
+             edit_card = \"ask\" }",
+        )
+        .expect("each action");
         assert_eq!(
             read.permissions.board,
             BoardModes {
                 create_card: Some(Mode::Never),
                 comment: Some(Mode::Always),
                 ready_card: None,
+                move_card: Some(Mode::Always),
+                edit_card: Some(Mode::Ask),
                 propose_brief: None,
                 propose_glossary_term: None,
                 propose_adr: None,

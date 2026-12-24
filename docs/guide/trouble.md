@@ -52,8 +52,8 @@ forge run show 12
 ```
 
 `show` prints a run's journal: every model turn and tool call, with how each ended. In the TUI,
-the Runs tab lists them; its `log` tab shows every event, and `f` searches it. `forge watch`
-prints events as they happen.
+`runs` on the factory page lists them; `log` there shows every event, and `f` searches it. `forge
+watch` prints events as they happen.
 
 **A run waits.** It's `waiting` for your answer to an ask (`permission`), for more budget
 (`budget`), for another bot's answer (`question`), or until your Claude subscription's usage
@@ -65,6 +65,10 @@ has said nothing for a minute. macOS may be holding it to ask you about it, as i
 update of Claude Code: look for its window, also behind others and on other desktops. The run
 goes on by itself once Claude Code starts, and the time it stood still doesn't count towards its
 budget. If there's no window, run `claude` in a terminal to see what it says.
+
+**A bot says it has no tools of an MCP server.** Forge couldn't list them, or you haven't OK'd
+them. `forge mcp test <server>` starts the server and says what went wrong, and `forge approval
+list` shows an ask about it that waits ([MCP servers](connections.md#mcp-servers)).
 
 **A run failed.** `forge run show 12` says why. Ask the bot again, in its chat or by moving its
 card back into Ready.

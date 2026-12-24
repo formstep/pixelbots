@@ -5,7 +5,6 @@
 
 mod approvals;
 mod artifacts;
-mod automations;
 mod board;
 mod channels;
 mod chat;
@@ -19,6 +18,8 @@ mod mcp;
 mod me;
 mod memory;
 mod projects;
+mod reader;
+mod routines;
 mod runs;
 mod secrets;
 mod setup;
@@ -26,6 +27,7 @@ mod starter;
 mod templates;
 pub mod tools;
 mod trial;
+mod usage;
 mod workflows;
 
 use crate::daemon::Daemon;
@@ -121,6 +123,10 @@ pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value) -> Rep
         method::FACTORY_INIT => ok(factory::init(daemon, params(p)?).await?),
         method::FACTORY_RELOAD => ok(factory::reload(daemon, params(p)?).await?),
 
+        method::READER_NEXT => ok(reader::next(daemon, params(p)?).await?),
+        method::READER_READ => ok(reader::read(daemon, params(p)?).await?),
+        method::READER_STATUS => ok(reader::status(daemon)),
+
         method::CHANNEL_LIST => ok(chat::channels(daemon, &params(p)?)?),
         method::CHANNEL_HISTORY => ok(chat::history(daemon, params(p)?).await?),
         method::CHANNEL_POST => ok(chat::post(daemon, params(p)?).await?),
@@ -136,6 +142,7 @@ pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value) -> Rep
         method::PROJECT_LIST => ok(projects::list(daemon, &params(p)?)?),
         method::PROJECT_LINK => ok(projects::link(daemon, params(p)?).await?),
         method::PROJECT_DEFAULT => ok(projects::make_default(daemon, params(p)?).await?),
+        method::PROJECT_UNLINK => ok(projects::unlink(daemon, params(p)?).await?),
 
         method::RUN_LIST => ok(runs::list(daemon, params(p)?).await?),
         method::RUN_GET => ok(runs::get(daemon, params(p)?).await?),
@@ -182,14 +189,15 @@ pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value) -> Rep
         method::MCP_CONNECT_WAIT => ok(mcp::connect_wait(daemon, params(p)?).await?),
         method::MCP_DISCONNECT => ok(mcp::disconnect(daemon, params(p)?).await?),
 
-        method::AUTOMATION_LIST => ok(automations::list(daemon, params(p)?).await?),
-        method::AUTOMATION_GET => ok(automations::get(daemon, params(p)?).await?),
-        method::AUTOMATION_HISTORY => ok(automations::history(daemon, params(p)?).await?),
-        method::AUTOMATION_ENABLE => ok(automations::enable(daemon, params(p)?).await?),
-        method::AUTOMATION_DISABLE => ok(automations::disable(daemon, params(p)?).await?),
-        method::AUTOMATION_RUN_NOW => ok(automations::run_now(daemon, params(p)?).await?),
-        method::AUTOMATION_PAUSE_ALL => ok(automations::pause_all(daemon, params(p)?).await?),
-        method::AUTOMATION_RESUME_ALL => ok(automations::resume_all(daemon, params(p)?).await?),
+        method::ROUTINE_LIST => ok(routines::list(daemon, params(p)?).await?),
+        method::ROUTINE_GET => ok(routines::get(daemon, params(p)?).await?),
+        method::ROUTINE_HISTORY => ok(routines::history(daemon, params(p)?).await?),
+        method::ROUTINE_ENABLE => ok(routines::enable(daemon, params(p)?).await?),
+        method::ROUTINE_DISABLE => ok(routines::disable(daemon, params(p)?).await?),
+        method::ROUTINE_RUN_NOW => ok(routines::run_now(daemon, params(p)?).await?),
+        method::ROUTINE_PAUSE_ALL => ok(routines::pause_all(daemon, params(p)?).await?),
+        method::ROUTINE_RESUME_ALL => ok(routines::resume_all(daemon, params(p)?).await?),
+        method::USAGE_SUMMARY => ok(usage::summary(daemon, params(p)?).await?),
 
         other => more(daemon, other, p).await,
     }
@@ -477,6 +485,7 @@ pub(crate) fn step_status(s: forge_core::run::StepStatus) -> forge_proto::StepSt
     }
 }
 
+/// A run without what's written about it, which `run.list` adds.
 fn run_summary(r: &forge_store::runs::Run) -> forge_proto::RunSummary {
     forge_proto::RunSummary {
         number: wire(r.number),
@@ -496,5 +505,8 @@ fn run_summary(r: &forge_store::runs::Run) -> forge_proto::RunSummary {
         card: r.card.map(wire),
         tainted: r.tainted,
         taint_sources: r.taint_sources.clone(),
+        routine: r.routine.clone(),
+        asked: None,
+        said: None,
     }
 }

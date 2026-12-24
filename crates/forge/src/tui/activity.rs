@@ -114,6 +114,8 @@ pub fn words(tool: &str, summary: &str) -> (String, String) {
         "create_card" => ("create", format!("card {on}")),
         "create_ready_card" => ("create", format!("Ready card {on}")),
         "comment_on_card" => ("comment", format!("on {on}")),
+        "move_card" => ("move", format!("card {on}")),
+        "edit_card" => ("edit", format!("card {on}")),
         "read_skill" => ("read", format!("skill {on}")),
         "propose_skill_change" => ("propose", format!("change to skill {on}")),
         "propose_brief" => ("propose", format!("brief {on}")),
@@ -223,6 +225,8 @@ pub(crate) mod tests {
             ("create_card", "Flaky test", "create card Flaky test"),
             ("create_ready_card", "Export", "create Ready card Export"),
             ("comment_on_card", "#12", "comment on #12"),
+            ("move_card", "#12 to Review", "move card #12 to Review"),
+            ("edit_card", "#12", "edit card #12"),
             ("read_skill", "tests/SKILL.md", "read skill tests/SKILL.md"),
             (
                 "propose_glossary_term",

@@ -325,11 +325,8 @@ fn params_and_asks_refuse_fields_they_dont_know() {
         json!({ "server": "github", "values": { "token": "t" } }),
         "token",
     );
-    both::<crate::automations::AutomationParams>(json!({ "name": "review" }), "on");
-    both::<crate::automations::AutomationHistoryParams>(
-        json!({ "name": "review", "limit": 5 }),
-        "since",
-    );
+    both::<crate::routines::RoutineParams>(json!({ "name": "review" }), "on");
+    both::<crate::routines::RoutineHistoryParams>(json!({ "name": "review", "limit": 5 }), "since");
     // Inside an ask too, where its kind is a field.
     for (kind, mut fields) in [
         ("proposal", proposal),
@@ -361,16 +358,16 @@ fn what_connect_gives_a_server_is_tagged_with_its_names_beside() {
 }
 
 #[test]
-fn an_automation_starts_a_bot_or_a_workflow_tagged_by_its_kind() {
+fn a_routine_starts_a_bot_or_a_workflow_tagged_by_its_kind() {
     for (action, wire) in [
         (
-            AutomationAction::Bot {
+            RoutineAction::Bot {
                 bot: "reviewer".into(),
             },
             json!({ "kind": "bot", "bot": "reviewer" }),
         ),
         (
-            AutomationAction::Workflow {
+            RoutineAction::Workflow {
                 workflow: "heal".into(),
             },
             json!({ "kind": "workflow", "workflow": "heal" }),
@@ -378,7 +375,7 @@ fn an_automation_starts_a_bot_or_a_workflow_tagged_by_its_kind() {
     ] {
         assert_eq!(serde_json::to_value(&action).unwrap(), wire);
         assert_eq!(
-            serde_json::from_value::<AutomationAction>(wire).unwrap(),
+            serde_json::from_value::<RoutineAction>(wire).unwrap(),
             action
         );
     }
@@ -388,35 +385,35 @@ fn an_automation_starts_a_bot_or_a_workflow_tagged_by_its_kind() {
         json!({ "kind": "workflow", "workflow": "heal", "bot": "qa" }),
         json!({ "bot": "reviewer" }),
     ] {
-        serde_json::from_value::<AutomationAction>(bad.clone()).expect_err(&bad.to_string());
+        serde_json::from_value::<RoutineAction>(bad.clone()).expect_err(&bad.to_string());
     }
-    let flow = AutomationStarted::WorkflowRun {
+    let flow = RoutineStarted::WorkflowRun {
         number: 3,
         workflow: "heal".into(),
     };
     let wire = json!({ "kind": "workflow_run", "number": 3, "workflow": "heal" });
     assert_eq!(serde_json::to_value(&flow).unwrap(), wire);
     assert_eq!(
-        serde_json::from_value::<AutomationStarted>(wire).unwrap(),
+        serde_json::from_value::<RoutineStarted>(wire).unwrap(),
         flow
     );
     let run = json!({ "number": 1, "id": "r", "bot": "qa", "channel": "@qa",
         "status": "queued", "authorization": "standing_policy", "mode": "automated",
         "created_at_ms": 0, "updated_at_ms": 0, "tokens_in": 0, "tokens_out": 0 });
     let started = json!({ "kind": "run", "run": run });
-    let read: AutomationStarted = serde_json::from_value(started).unwrap();
-    assert!(matches!(read, AutomationStarted::Run { run } if run.bot == "qa"));
+    let read: RoutineStarted = serde_json::from_value(started).unwrap();
+    assert!(matches!(read, RoutineStarted::Run { run } if run.bot == "qa"));
     for bad in [
         json!({ "kind": "workflow_run", "number": 3 }),
         json!({ "kind": "workflow_run", "number": 3, "workflow": "heal", "card": 1 }),
         json!({ "kind": "flow", "number": 3, "workflow": "heal" }),
     ] {
-        serde_json::from_value::<AutomationStarted>(bad.clone()).expect_err(&bad.to_string());
+        serde_json::from_value::<RoutineStarted>(bad.clone()).expect_err(&bad.to_string());
     }
     // A fire from before protocol 16 has no workflow run.
     let fire = json!({ "event": "commit c41e7a2", "outcome": "started",
         "run": { "number": 4, "status": "completed" }, "fired_at_ms": 0 });
-    let read: AutomationFire = serde_json::from_value(fire).unwrap();
+    let read: RoutineFire = serde_json::from_value(fire).unwrap();
     assert_eq!(read.workflow_run, None);
 }
 
@@ -621,13 +618,17 @@ fn a_run_says_who_runs_what_and_how_it_stands() {
         card: Some(62),
         tainted: true,
         taint_sources: vec!["a web page".into()],
+        routine: Some("nightly-e2e".into()),
+        asked: Some("@developer add the export".into()),
+        said: Some("The export is in.".into()),
     };
     let wire = json!({
         "number": 152, "id": "r1", "bot": "developer", "channel": "all", "status": "waiting",
         "wait_reason": "permission", "authorization": "you_confirmed", "mode": "interactive",
         "created_at_ms": 1, "updated_at_ms": 2, "error": null, "tokens_in": 10,
         "tokens_out": 20, "project": "shop", "card": 62, "tainted": true,
-        "taint_sources": ["a web page"],
+        "taint_sources": ["a web page"], "routine": "nightly-e2e",
+        "asked": "@developer add the export", "said": "The export is in.",
     });
     on_the_wire(&run, &wire);
     // The least an older forged says of a run: the rest is none of it.
@@ -641,6 +642,7 @@ fn a_run_says_who_runs_what_and_how_it_stands() {
         (None, None, None, None)
     );
     assert!(!least.tainted && least.taint_sources.is_empty());
+    assert_eq!((least.routine, least.asked, least.said), (None, None, None));
     let step = StepInfo {
         n: 2,
         kind: StepKind::ToolCall,
@@ -663,9 +665,11 @@ fn a_run_says_who_runs_what_and_how_it_stands() {
             steps: vec![step],
             config_snapshot: "sha".into(),
             workspace: Some("/shop".into()),
+            said: Some("The export is in. All of it.".into()),
         },
         &json!({
             "run": wire, "steps": [step_wire], "config_snapshot": "sha", "workspace": "/shop",
+            "said": "The export is in. All of it.",
         }),
     );
     on_the_wire(
@@ -731,18 +735,24 @@ fn a_post_says_the_channel_and_the_text_and_answers_with_what_it_started() {
                 bot: "qa".into(),
                 model: Some("sonnet".into()),
                 card: None,
+                project: Some("shop".into()),
             }],
             unknown_mentions: Vec::new(),
         },
         &json!({
-            "mentioned": true, "runs": [{ "bot": "qa", "model": "sonnet", "card": null }],
+            "mentioned": true, "runs": [{ "bot": "qa", "model": "sonnet", "card": null,
+                "project": "shop" }],
             "unknown_mentions": [],
         }),
     );
     let planned: PostPreview = read(json!({ "mentioned": false, "runs": [{ "bot": "qa" }] }));
     assert_eq!(
-        (planned.runs[0].model.as_deref(), planned.runs[0].card),
-        (None, None)
+        (
+            planned.runs[0].model.as_deref(),
+            planned.runs[0].card,
+            planned.runs[0].project.as_deref(),
+        ),
+        (None, None, None)
     );
 }
 
@@ -793,6 +803,13 @@ fn channels_bots_and_projects_are_listed_as_they_always_were() {
     );
     on_the_wire(
         &ProjectDefaultParams {
+            factory: None,
+            project: "shop".into(),
+        },
+        &json!({ "factory": null, "project": "shop" }),
+    );
+    on_the_wire(
+        &ProjectUnlinkParams {
             factory: None,
             project: "shop".into(),
         },

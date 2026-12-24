@@ -4,8 +4,8 @@
 //! on this crate only, never on the daemon's internals.
 
 mod approvals;
-mod automations;
 mod board;
+mod columns;
 mod events;
 mod files;
 mod git;
@@ -16,29 +16,29 @@ mod methods;
 mod notices;
 pub mod paths;
 mod program;
+mod reader;
+mod routines;
 mod secrets;
 mod setups;
 mod status;
 mod templates;
 mod tools;
+mod usage;
 mod wire;
 mod workflows;
 
 pub use approvals::{
     ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, Ask, AskTarget,
-    AskedWrite, BriefAsk, BudgetAsk, DecisionAsk, DiffKind, DiffLine, GateAsk, GivenTo, Keep,
-    MentionAsk, PermissionAsk, ProposalAsk, ProposalEditParams, ProposalText, ReadyAsk,
-    RunStartAsk, SkillChangeAsk, TermAsk, TrustAsk, Written,
-};
-pub use automations::{
-    AutomationAction, AutomationFire, AutomationHistoryParams, AutomationInfo, AutomationList,
-    AutomationParams, AutomationStarted, AutomationsPaused, FiredRun, FiredWorkflowRun,
+    AskedWrite, BriefAsk, BudgetAsk, DecisionAsk, DiffKind, DiffLine, EditAsk, GateAsk, GivenTo,
+    Keep, MentionAsk, MoveAsk, PermissionAsk, ProposalAsk, ProposalEditParams, ProposalText,
+    ReadyAsk, RunStartAsk, SetsOff, SkillChangeAsk, StartAsk, TermAsk, TrustAsk, Was, Written,
 };
 pub use board::{
     Actor, BoardInfo, BoardParams, BoardSummary, CardCommentParams, CardCreateParams, CardDetail,
     CardEditParams, CardInfo, CardMoveParams, CardParams, CardRun, CardSearchParams,
-    CardWorkflowRun, ColumnCounts, CommentInfo, CommentResult, Set,
+    CardWorkflowRun, ColumnCount, CommentInfo, CommentResult, Set,
 };
+pub use columns::{BoardColumn, ColumnInfo, Starts};
 pub use events::{EventQueryParams, EventRecord, RunChanged, ToolCalled};
 pub use files::{
     ArtifactDetail, ArtifactInfo, ArtifactListParams, ArtifactParams, ArtifactPinParams,
@@ -57,21 +57,30 @@ pub use methods::{
     BotInfo, ChannelInfo, Check, DaemonStatus, FactoryParams, FactorySummary, HelloParams,
     HelloResult, HistoryParams, InitParams, Issue, MessageInfo, MessageShareParams, PathParams,
     PingResult, PlannedRun, PostParams, PostPreview, PostResult, ProjectDefaultParams, ProjectInfo,
-    ProjectLinkParams, RestartParams, RunDelta, RunDetail, RunListParams, RunParams, RunSummary,
-    ShellRecordParams, StepInfo, SubscribeParams, SubscribeResult, ValidateResult,
+    ProjectLinkParams, ProjectUnlinkParams, RestartParams, RunDelta, RunDetail, RunListParams,
+    RunParams, RunSummary, ShellRecordParams, StepInfo, SubscribeParams, SubscribeResult,
+    ValidateResult,
 };
 pub use methods::{ChannelChange, ChannelCreateParams, ChannelUpdateParams, MeInfo, MeSetParams};
 pub use methods::{method, notify};
 pub use notices::ApprovalNotice;
 pub use program::ProgramFile;
+pub use reader::{
+    ReaderAsked, ReaderDone, ReaderNext, ReaderNextParams, ReaderOutcome, ReaderPage,
+    ReaderReadParams, ReaderStatus,
+};
+pub use routines::{
+    FiredRun, FiredWorkflowRun, RoutineAction, RoutineFire, RoutineHistoryParams, RoutineInfo,
+    RoutineList, RoutineParams, RoutineStarted, RoutinesPaused,
+};
 pub use secrets::{SecretInfo, SecretNameParams, SecretSetParams, SecretUse};
 pub use setups::{
     SetupInfo, SetupLaterParams, SetupList, SetupListParams, SetupStartParams, SetupStarted,
     SetupState,
 };
 pub use status::{
-    ApprovalKind, ApprovalStatus, ArtifactKind, AttemptStatus, AutomationSwitch, BotStatus, Budget,
-    CardColumn, CardPriority, CheckStatus, FactoryState, FileOp, FireOutcome, GrantScope,
+    ApprovalKind, ApprovalStatus, ArtifactKind, AttemptStatus, BotStatus, Budget, CardColumn,
+    CardPriority, CheckStatus, FactoryState, FileOp, FireOutcome, GrantScope, RoutineSwitch,
     RunStatus, SnapshotKind, StepKind, StepStatus, TriggerKind, Trust, TrustChange, Visibility,
     WaitReason, WorkflowStatus,
 };
@@ -82,21 +91,29 @@ pub use templates::{
     TemplatePreviewParams, TemplateUpdate, TemplateUpdateParams,
 };
 pub use tools::{ToolCallParams, ToolCallResult, ToolImage, ToolInfo, ToolList};
+pub use usage::{UsageSummary, Used, UsedBy, UsedInDay, UsedOnCard};
 pub use wire::{Incoming, Notification, Request, Response, RpcError, decode, encode};
 pub use workflows::{
     WorkflowAttempt, WorkflowInfo, WorkflowRunInfo, WorkflowRunParams, WorkflowRunsParams,
     WorkflowStartParams,
 };
 
-/// Bumped on any incompatible change to methods, params or notifications,
-/// and on an addition a client does without from an older forged.
+/// Bumped on any change to methods, params or notifications that a client
+/// or a forged of before can't do without.
+pub const PROTOCOL_VERSION: u32 = 21;
+/// The protocol of the oldest client this build's forged still serves.
 ///
-/// 18: a mention's ask says where its words stand (`written`). It's only
-/// added, so 17 is still spoken both ways: a client that forged refuses
-/// for its version says hello again as [`MIN_PROTOCOL_VERSION`].
-pub const PROTOCOL_VERSION: u32 = 18;
-/// The oldest protocol this build still speaks.
-///
+/// 21: routines are routines, in every name on the wire: `routine.*`, the
+/// events, and what an ask says a move sets off.
+/// 20: a board may have columns of its own (`columns`, a card's `place`,
+/// the columns of a move a bot asks to make), which an older client can't
+/// read or name to `card.move`.
+/// 19: a permission ask's target may be a card a bot would move or edit,
+/// which an older client can't read; `card.show` says who wrote the card's
+/// description (`description_by`), which an older client shows as its
+/// maker's.
+/// 18: a mention's ask says where its words stand (`written`), which 17 did
+/// without.
 /// 17: a run may wait for Claude Code to start (wait reason `start`), which
 /// an older client can't read.
 /// 16: `workflow.*` and `template.*` are new, which an older forged doesn't
@@ -142,7 +159,7 @@ pub const PROTOCOL_VERSION: u32 = 18;
 /// write on the board, which an older client can't read.
 /// 4: bots run in Claude Code: `tool.*` for their sessions, and a factory
 /// or a planned run names a model, no provider.
-pub const MIN_PROTOCOL_VERSION: u32 = 17;
+pub const MIN_PROTOCOL_VERSION: u32 = 21;
 
 /// Error codes. Negative codes are JSON-RPC's own; positive ones are Forge's.
 pub mod code {

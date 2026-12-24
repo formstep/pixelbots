@@ -1,21 +1,22 @@
 //! What the app is told: what forged answered or sent, and what the
 //! runtime saw of the terminal and the clock.
 
-use crate::tui::automations::AutomationsMsg;
 use crate::tui::board::BoardMsg;
 use crate::tui::completion::Item;
+use crate::tui::composer::{Outgoing, Posted};
 use crate::tui::dialog::form::Answered;
 use crate::tui::files::FilesMsg;
 use crate::tui::first_launch::StarterMsg;
 use crate::tui::install::TemplateMsg;
 use crate::tui::messages::Page;
 use crate::tui::new_factory::Made;
+use crate::tui::routines::RoutinesMsg;
 use crate::tui::secrets::SecretsMsg;
 use crate::tui::setups::SetupMsg;
 use forge::folders::Here;
 use forge_proto::{
     ApprovalInfo, BotInfo, ChannelChange, ChannelInfo, Check, EventRecord, MemoryList, PostPreview,
-    ProjectInfo, RunDelta, RunDetail, RunSummary,
+    ProjectInfo, RunDelta, RunDetail, RunSummary, UsageSummary,
 };
 use std::path::PathBuf;
 
@@ -63,6 +64,13 @@ pub enum Msg {
     Bots(Vec<BotInfo>),
     Runs(Vec<RunSummary>),
     Run(Box<RunDetail>),
+    /// The steps of a run can't be read, as this says.
+    RunUnread {
+        run: u64,
+        why: String,
+    },
+    /// What the factory's runs used, or why forged couldn't say.
+    Usage(Result<UsageSummary, String>),
     /// The factory's default project, if it has one.
     Project(Option<String>),
     /// The factory's projects and their folders, or why forged couldn't
@@ -95,9 +103,15 @@ pub enum Msg {
     },
     /// What forged said of the secrets and servers.
     Secrets(SecretsMsg),
+    /// Which runs a message would start, or why forged can't say.
     Preview {
-        text: String,
-        preview: PostPreview,
+        message: Outgoing,
+        answer: Result<PostPreview, String>,
+    },
+    /// What came of posting a message, or why it wasn't posted.
+    Posted {
+        message: Outgoing,
+        answer: Result<Posted, String>,
     },
     /// A line from the client itself, shown in the current channel.
     Note(String),
@@ -120,7 +134,7 @@ pub enum Msg {
     },
     Board(BoardMsg),
     Files(FilesMsg),
-    Automations(AutomationsMsg),
+    Routines(RoutinesMsg),
     /// What forged said for `/install`'s form.
     Template(TemplateMsg),
     /// What forged said for first launch's form.

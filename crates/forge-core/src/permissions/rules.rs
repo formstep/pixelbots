@@ -29,7 +29,7 @@ str_enum!(
         PersonalGrant => "personal_grant",
         /// A grant for one run.
         RunGrant => "run_grant",
-        /// What every run an automation started may do, and may not (spec
+        /// What every run a routine started may do, and may not (spec
         /// §9.1).
         AutomatedRun => "automated_run",
         /// What a workflow step's bot may not do on its run's branch:

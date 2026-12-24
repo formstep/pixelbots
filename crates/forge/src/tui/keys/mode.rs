@@ -2,7 +2,7 @@
 //! (`App::handle`) and the footer (`hints`) both match on it, so they can't
 //! disagree on which keys are live.
 
-use crate::tui::app::{App, ComposerMode, Focus, RunsTab, Screen};
+use crate::tui::app::{App, ComposerMode, Focus, Part, Screen};
 use crate::tui::completion::What;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,6 +44,16 @@ impl KeyMode {
     pub fn commands_and_shell(self) -> bool {
         matches!(self, Self::Navigating(_) | Self::Within(_))
     }
+
+    /// Whether `⇧tab` hides the prompt and shows it again: in the prompt
+    /// and in the screen over it. Asks and forms have `⇧tab` for
+    /// themselves, and what's being filled in a list isn't left by it.
+    pub fn switches_prompt(self) -> bool {
+        matches!(
+            self,
+            Self::Navigating(_) | Self::Within(_) | Self::Typing(_)
+        )
+    }
 }
 
 impl App {
@@ -82,7 +92,14 @@ impl App {
     /// The mode the focus gives, as if no card were shown. A focus the
     /// screen doesn't have is read as the nearest it has.
     pub fn focus_mode(&self) -> KeyMode {
-        match self.screen.focus(self.focus) {
+        let focus = match self.screen.focus(self.focus) {
+            // There's no prompt under a page until there's a factory.
+            Focus::Typing if self.screen != Screen::Chat && !self.has_page_prompt() => {
+                Focus::Within
+            }
+            focus => focus,
+        };
+        match focus {
             Focus::Typing => match self.completion() {
                 Some(list) => KeyMode::Completing(list.what),
                 None => KeyMode::Typing(self.composer_mode()),
@@ -98,7 +115,7 @@ impl App {
     fn entering(&self) -> bool {
         match self.screen {
             Screen::Board => self.board.prompt.is_some(),
-            Screen::Runs => self.runs_tab == RunsTab::Log && self.log.typing.is_some(),
+            Screen::Factory => self.factory.part == Part::Log && self.log.typing.is_some(),
             Screen::Settings => self.secrets.entering.is_some() || self.settings.resizing.is_some(),
             Screen::Chat | Screen::Waiting | Screen::Files | Screen::Memory => false,
         }
@@ -111,14 +128,14 @@ mod fit;
 mod held;
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     //! The footer never names a key that does nothing: for an app in each
     //! mode, every key a hint names is pressed on a fresh copy, and it
     //! must ask forged for something or change what the app holds. The same
     //! apps, drawn at 80×24, show those keys and fit, with color or without.
 
     use super::KeyMode;
-    use crate::tui::app::{App, ComposerMode, Focus, Msg, RunsTab, Screen};
+    use crate::tui::app::{App, ComposerMode, Focus, Msg, Part, Screen};
     use crate::tui::completion::What;
     use crate::tui::files::FilesMsg;
     use crate::tui::files::tests::knowledge;
@@ -132,6 +149,7 @@ mod tests {
     use crate::tui::keys::tests::{press, run, type_text, with_bots};
     use crate::tui::memory::tests::{listed, memory};
     use crate::tui::new_factory::tests::{asked, naming};
+    use crate::tui::page_prompt::tests as prompts;
     use crate::tui::secrets::tests::on_secrets;
     use crate::tui::settings::Setting;
     use crate::tui::settings::lines::Line;
@@ -150,7 +168,6 @@ mod tests {
             "↑/↓" => either(KeyCode::Up, KeyCode::Down),
             "←/→" => either(KeyCode::Left, KeyCode::Right),
             "pgup/pgdn" => either(KeyCode::PageUp, KeyCode::PageDown),
-            "</>" => either(KeyCode::Char('<'), KeyCode::Char('>')),
             "↓" => (vec![plain(KeyCode::Down)], true),
             "⏎" => (vec![plain(KeyCode::Enter)], true),
             "esc" => (vec![plain(KeyCode::Esc)], true),
@@ -208,7 +225,7 @@ mod tests {
         app
     }
 
-    pub(super) fn runs(tab: RunsTab) -> App {
+    pub(crate) fn runs(tab: Part) -> App {
         let mut app = with_bots();
         let mut running = run(1, "all", RunStatus::Running);
         running.tainted = true;
@@ -216,41 +233,40 @@ mod tests {
             running.clone(),
             run(2, "all", RunStatus::Completed),
         ]));
-        app.show(Screen::Runs, Focus::Within);
+        app.open_part(Part::Runs);
         // Its steps, a failed one and one whose outcome is unknown too.
         let detail = crate::tui::view::tests::detail(&running);
         app.update(Msg::Run(Box::new(detail)));
-        while app.runs_tab != tab {
-            press(&mut app, KeyCode::Tab);
-        }
-        if tab == RunsTab::Automations {
+        app.show_part(tab);
+        if tab == Part::Overview {
             // One with its file, rules and guards, and no Mac to run it.
-            use crate::tui::automations::AutomationsMsg;
-            use forge_proto::{AutomationAction, AutomationInfo, AutomationList};
-            let review = AutomationInfo {
+            use crate::tui::routines::RoutinesMsg;
+            use forge_proto::{RoutineAction, RoutineInfo, RoutineList};
+            let review = RoutineInfo {
                 name: "review".into(),
                 on: forge_proto::TriggerKind::Commit,
                 when: "on a commit to main".into(),
                 project: None,
-                action: AutomationAction::Bot {
+                action: RoutineAction::Bot {
                     bot: "reviewer".into(),
                 },
                 channel: None,
                 instruction: "Review the diff.".into(),
                 guards: vec!["once for each event".into()],
-                switch: forge_proto::AutomationSwitch::On,
+                switch: forge_proto::RoutineSwitch::On,
                 last: None,
                 next_ms: None,
             };
-            app.update(Msg::Automations(AutomationsMsg::Listed(AutomationList {
+            app.update(Msg::Routines(RoutinesMsg::Listed(RoutineList {
                 host: None,
                 here: false,
                 this_mac: Some("erik-mbp".into()),
                 paused_at_ms: None,
-                automations: vec![review],
+                routines: vec![review],
             })));
+            app.open_routines();
         }
-        if tab == RunsTab::Log {
+        if tab == Part::Log {
             let event = |seq| forge_proto::EventRecord {
                 seq,
                 factory: "acme".into(),
@@ -281,7 +297,7 @@ mod tests {
 
     /// The chat with a bot at work and one queued, and a message of its
     /// run with what it did, one call failed: what the chat's details fold.
-    fn worked() -> App {
+    pub(crate) fn worked() -> App {
         use crate::tui::activity::tests::{call, event};
         use crate::tui::app::tests::{message, posted};
         use forge_proto::{BotInfo, BotStatus, StepStatus};
@@ -329,7 +345,9 @@ mod tests {
         };
         app.update(Msg::Board(BoardMsg::Opened(Box::new(
             forge_proto::CardDetail {
+                columns: Vec::new(),
                 card: card.clone(),
+                description_by: card.created_by.clone(),
                 comments: Vec::new(),
                 activity: vec![event(1, "card.created"), event(2, "card.started")],
             },
@@ -422,16 +440,46 @@ mod tests {
         ("confirming the runs a message starts", || {
             let mut app = worked();
             type_text(&mut app, "@developer @lead look");
-            app.composer.confirm(vec![
-                crate::tui::keys::tests::planned("developer"),
-                crate::tui::keys::tests::planned("lead"),
-            ]);
+            crate::tui::keys::tests::confirm(&mut app, &["developer", "lead"]);
             app
         }),
         ("completing a command", || {
             let mut app = with_bots();
             type_text(&mut app, "/");
             app
+        }),
+        ("under the board, empty", || {
+            prompts::written(on_board(), "")
+        }),
+        ("under the board, a message", || {
+            prompts::written(on_board(), "split it")
+        }),
+        ("under the board, a shell line", || {
+            prompts::written(on_board(), " !ls")
+        }),
+        ("under the board, confirming", prompts::confirming),
+        ("under the board, completing a name", || {
+            prompts::written(on_board(), "@")
+        }),
+        ("under the board, after a message", prompts::sent),
+        ("under the board, refused", prompts::refused),
+        ("under an open card, a message", || {
+            prompts::written(prompts::on_an_open_card(), "split it")
+        }),
+        ("under files, a message", || {
+            prompts::written(files(Focus::Within), "split it")
+        }),
+        ("under the runs, a message", || {
+            prompts::written(runs(Part::Runs), "again")
+        }),
+        ("under the routines, a message", || {
+            prompts::written(runs(Part::Overview), "again")
+        }),
+        ("under the log, a message", || {
+            prompts::written(runs(Part::Log), "again")
+        }),
+        ("under the settings, a message", || {
+            prompts::written(on_settings(), "again")
         }),
         ("navigating the chat", || {
             on(Screen::Chat, Focus::Navigating)
@@ -445,9 +493,29 @@ mod tests {
             on(Screen::Board, Focus::Navigating)
         }),
         ("navigating files", || files(Focus::Navigating)),
-        ("navigating runs", || on(Screen::Runs, Focus::Navigating)),
+        ("navigating runs", || on(Screen::Factory, Focus::Navigating)),
         ("navigating settings", || {
             on(Screen::Settings, Focus::Navigating)
+        }),
+        ("navigating the chat, its prompt hidden", || {
+            hidden(on(Screen::Chat, Focus::Navigating))
+        }),
+        ("typing, the prompt hidden", || {
+            let mut app = hidden(on(Screen::Chat, Focus::Navigating));
+            type_text(&mut app, "hi");
+            app
+        }),
+        ("in the board's cards, the prompt hidden", || {
+            hidden(on_board())
+        }),
+        ("in files, the prompt hidden", || {
+            hidden(files(Focus::Within))
+        }),
+        ("under the hidden board, a message", || {
+            prompts::written(hidden(on_board()), "split it")
+        }),
+        ("under the hidden board, after a message", || {
+            prompts::sent_from(hidden(on_board()))
         }),
         ("in the board's cards", on_board),
         ("in an open card", || {
@@ -474,16 +542,10 @@ mod tests {
             }));
             app
         }),
-        ("adding a card", || {
-            let mut app = on_board();
-            press(&mut app, KeyCode::Char('a'));
-            type_text(&mut app, "x");
-            app
-        }),
         ("in files", || files(Focus::Within)),
-        ("in the runs", || runs(RunsTab::Runs)),
+        ("in the runs", || runs(Part::Runs)),
         ("in the runs, a run of 40 steps", || {
-            let mut app = runs(RunsTab::Runs);
+            let mut app = runs(Part::Runs);
             let mut d = app.detail.clone().expect("its steps");
             let first = d.steps[0].clone();
             let numbered = |n| forge_proto::StepInfo { n, ..first.clone() };
@@ -491,10 +553,10 @@ mod tests {
             app.update(Msg::Run(Box::new(d)));
             app
         }),
-        ("in the automations", || runs(RunsTab::Automations)),
-        ("in the log", || runs(RunsTab::Log)),
+        ("in the routines", || runs(Part::Overview)),
+        ("in the log", || runs(Part::Log)),
         ("searching the log", || {
-            let mut app = runs(RunsTab::Log);
+            let mut app = runs(Part::Log);
             press(&mut app, KeyCode::Char('f'));
             type_text(&mut app, "x");
             app
@@ -513,6 +575,17 @@ mod tests {
             app
         }),
         ("in the settings", on_settings),
+        ("in the settings, on the prompt", || {
+            let mut app = on_settings();
+            select(&mut app, Setting::Prompt);
+            app
+        }),
+        ("in the settings, on the prompt, hidden", || {
+            let mut app = on_settings();
+            select(&mut app, Setting::Prompt);
+            press(&mut app, KeyCode::Enter);
+            app
+        }),
         ("in the settings, on the sidebar's width", || {
             let mut app = on_settings();
             app.panes.wanted = Some(40);
@@ -534,11 +607,11 @@ mod tests {
         ("in the settings, on a project", || {
             on_factory_line(&Line::Project("docs".into()))
         }),
-        ("in the settings, on an automation", || {
-            on_factory_line(&Line::Automation("review-on-commit".into()))
+        ("in the settings, on a routine", || {
+            on_factory_line(&Line::Routine("review-on-commit".into()))
         }),
         ("in the settings, on one off after failing", || {
-            on_factory_line(&Line::Automation("heal-incident".into()))
+            on_factory_line(&Line::Routine("heal-incident".into()))
         }),
         ("in the settings, on a server that failed", || {
             on_factory_line(&Line::Server("github".into()))
@@ -604,6 +677,29 @@ mod tests {
             settle(&mut app);
             app
         }),
+        ("waiting, passing an ask", || {
+            let mut app = with_bots();
+            app.update(Msg::Asks(vec![ask(
+                3,
+                "all",
+                "cargo test",
+                &["cargo test"],
+            )]));
+            app.go_to_waiting();
+            settle(&mut app);
+            app
+        }),
+        ("waiting, passing a run", || {
+            let mut app = with_bots();
+            app.update(Msg::Runs(vec![run(7, "all", RunStatus::Interrupted)]));
+            app.go_to_waiting();
+            app
+        }),
+        ("waiting, passing with nothing there", || {
+            let mut app = with_bots();
+            app.go_to_waiting();
+            app
+        }),
         ("waiting, a run selected", || {
             let mut app = with_bots();
             app.update(Msg::Runs(vec![run(7, "all", RunStatus::Interrupted)]));
@@ -660,6 +756,13 @@ mod tests {
         }),
     ];
 
+    /// `app` with the prompt hidden.
+    fn hidden(mut app: App) -> App {
+        press(&mut app, KeyCode::BackTab);
+        assert!(!app.prompt_shown());
+        app
+    }
+
     fn installing(bots: usize) -> App {
         shown(preview(bots))
     }
@@ -672,10 +775,13 @@ mod tests {
     }
 
     /// Hints that name a key which, in that state, does nothing yet: `⏎`
-    /// says what it will do once you've written something, and a card just
-    /// drawn what its arrows do a moment later, so the footer doesn't jump.
+    /// says what it will do once you've written something, or a name that
+    /// is somebody's, and a card just drawn what its arrows do a moment
+    /// later, so the footer doesn't jump.
     const SAID_AHEAD: &[(&str, &str)] = &[
         ("typing, empty", "⏎"),
+        ("under the board, empty", "⏎"),
+        ("under the board, refused", "⏎"),
         ("a permission ask not yet seen", "↑/↓"),
     ];
 
@@ -704,6 +810,30 @@ mod tests {
             "hinted keys that do nothing:\n{}",
             idle.join("\n")
         );
+    }
+
+    /// Asks, forms and what's being filled in a list have `⇧tab` for
+    /// themselves or leave it alone. A card or a form that has just come
+    /// lets the keys through for a moment, to where you were typing.
+    #[test]
+    fn shift_tab_hides_the_prompt_only_where_the_footer_says_so() {
+        for (name, fixture) in FIXTURES {
+            let mut app = fixture();
+            let says = hints::hints(&app).iter().any(|(key, _)| key == "⇧tab");
+            let through = matches!(
+                app.key_mode(),
+                KeyMode::Card { settled: false, .. }
+                    | KeyMode::Install { settled: false }
+                    | KeyMode::Launch { settled: false }
+            );
+            let (screen, before) = (app.screen, (app.prompt_off, app.prompt_shown()));
+            // As a terminal sends it.
+            app.key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT));
+            // From a bot's memory it goes back to its chat.
+            let after = (app.prompt_off, app.prompt_shown());
+            let switched = app.screen == screen && after != before;
+            assert_eq!(switched, says || through, "{name}");
+        }
     }
 
     /// Whether a drawn footer row shows `hints` as spec §17.1 has it: the
@@ -800,7 +930,7 @@ mod tests {
     #[test]
     fn where_letters_are_text_or_an_answer_slash_and_bang_are_too() {
         let fixtures = [
-            "adding a card",
+            "a form, writing",
             "searching the log",
             "deleting a memory",
             "typing a secret's value",
@@ -849,17 +979,18 @@ mod tests {
         for screen in Screen::ALL {
             assert!(modes.contains(&KeyMode::Navigating(screen)), "{screen:?}");
         }
+        assert!(modes.contains(&KeyMode::Navigating(Screen::Waiting)));
         for screen in [
             Screen::Board,
             Screen::Files,
-            Screen::Runs,
+            Screen::Factory,
             Screen::Settings,
             Screen::Waiting,
             Screen::Memory,
         ] {
             assert!(modes.contains(&KeyMode::Within(screen)), "{screen:?}");
         }
-        for screen in [Screen::Board, Screen::Runs, Screen::Settings] {
+        for screen in [Screen::Board, Screen::Factory, Screen::Settings] {
             assert!(modes.contains(&KeyMode::Entering(screen)), "{screen:?}");
         }
     }

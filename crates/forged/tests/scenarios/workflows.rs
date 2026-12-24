@@ -2,8 +2,8 @@
 //! worktree on a branch of its own, decides what comes next from the run's
 //! attempts, and asks you in its channel when a step can't go on.
 
-use crate::automations::project;
 use crate::harness::{self, Daemon, git, history};
+use crate::routines::project;
 use forge::Client;
 use forge_llm::{FakeTurn, LlmError};
 use forge_proto::{
@@ -277,7 +277,7 @@ async fn a_step_s_bot_is_held_to_the_rules_of_automated_runs() {
     let why = refused.expect_err("not on this Mac");
     assert!(
         why.message
-            .contains("an automation or a workflow started this run"),
+            .contains("a routine or a workflow started this run"),
         "{why:?}"
     );
     harness::resolve(&client, asked, GrantScope::Once, None)

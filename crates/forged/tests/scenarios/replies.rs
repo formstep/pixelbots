@@ -2,7 +2,7 @@
 //! a reply's `run.delta` pieces and its message carry its number in its
 //! run, 0 for the first and one more for each next, also after a restart.
 
-use crate::harness::{Daemon, WAIT, file_permissions, post, resolve};
+use crate::harness::{Daemon, WAIT, file_permissions, post, resolve, run_to_end, runs};
 use forge_llm::FakeTurn;
 use forge_proto::{EventRecord, GrantScope, MessageInfo, Notification, RunDelta, notify};
 use serde_json::json;
@@ -121,6 +121,35 @@ async fn each_reply_streams_and_is_stored_under_the_next_number() {
         [0, 1],
         "no piece under another number"
     );
+}
+
+/// The factory page has a line for each run: what it was asked and what
+/// came of it, as you and its bot wrote it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_listed_run_says_what_was_asked_and_how_its_last_reply_begins() {
+    let long = format!("It says hi.{}", " And so on.".repeat(60));
+    let d = Daemon::start_with(
+        [
+            FakeTurn::call("Let me look.", "read_file", &json!({ "path": "notes.txt" })),
+            FakeTurn::text(&long),
+        ],
+        |f| file_permissions(f, "developer", "read = \"always\""),
+    )
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    forge_testkit::write(dir.path(), "notes.txt", "hi\n");
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+
+    let asked = "@developer read the notes";
+    let detail = run_to_end(&client, &mut notes, asked, "completed").await;
+    assert_eq!(detail.said.as_deref(), Some(long.as_str()), "whole");
+    let listed = runs(&client).await.remove(0);
+    assert_eq!(listed.asked.as_deref(), Some(asked));
+    let said = listed.said.expect("its reply's beginning");
+    assert!(said.starts_with("It says hi. And so on."), "{said}");
+    assert!(said.len() < long.len(), "not all of a long one");
+    assert_eq!(listed.routine, None, "you started it");
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -1,19 +1,17 @@
 //! The chat and Waiting as whole screens, beside the sketch they're built
 //! from (DESIGN.md), Files and a run's steps where they scroll, Settings
-//! (`settings`) and the automations tab (`automations`). To look at them,
-//! all or one by its test's name:
+//! (`settings`). To look at them, all or one by its test's name:
 //!
 //! ```sh
 //! cargo test -p forge --locked --bin forge the_chat_screens_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge the_settings_screens_as_drawn -- --nocapture --test-threads 1
-//! cargo test -p forge --locked --bin forge the_automations_tab_as_drawn -- --nocapture --test-threads 1
 //! ```
 
 use super::tests::{app, buffer};
 use super::text::clock;
 use crate::tui::activity::tests::{call, event};
 use crate::tui::app::tests::{message, posted};
-use crate::tui::app::{App, Focus, Msg, Screen};
+use crate::tui::app::{App, Focus, Msg, Part, Screen};
 use crate::tui::board::BoardMsg;
 use crate::tui::board::tests::board;
 use crate::tui::files::FilesMsg;
@@ -29,12 +27,14 @@ use ratatui::buffer::Buffer;
 use ratatui::crossterm::event::KeyCode;
 use ratatui::style::Modifier;
 
-mod automations;
-mod boxes;
+mod asks;
+mod forms;
 mod mentions;
 mod pages;
 mod pointer;
+mod prompts;
 mod settings;
+mod states;
 mod words;
 
 const SAID: &str = "I found the cause. **Checks:**\n\
@@ -179,10 +179,8 @@ fn assert_holds(rows: &[String], sketch: &str, what: &str) {
     );
 }
 
-/// 108×50, details on, `NO_COLOR`: from the bot's message to the composer.
-const PLAIN: &str = r#"│   ✢ developer 01:00 · run #1
-│   │ I found the cause. Checks:
-│   │ • `cargo test` fails in `checkout::retry` one run in five, because the
+/// 108×50, details on, `NO_COLOR`: from the bot's words to the prompt's rule.
+const PLAIN: &str = r#"│   │ • `cargo test` fails in `checkout::retry` one run in five, because the
 │   │   retry races the timer and the test reads the clock twice
 │   │ • see #61 and #61
 │   │
@@ -201,13 +199,16 @@ const PLAIN: &str = r#"│   ✢ developer 01:00 · run #1
 │     forge 01:00 · run #1 ended
 │
 │
-│     ◆ developer wants to run a command it isn't allowed yet
+│     ◆ developer wants to run a command
 │
+│   │
 │   │ $ cargo test --workspace --locked
-│   │ in /code/shop
-│   │ reason: check the fix
+│   │
+│   │ in       /code/shop
+│   │ reason   check the fix
+│   │
 │
-│     runs as you on this Mac
+│     as       you, on this Mac
 │
 │       1  allow once
 │       2  allow for this run · recommended
@@ -218,9 +219,7 @@ const PLAIN: &str = r#"│   ✢ developer 01:00 · run #1
 │       e  edit the command first
 │
 │
-├─────────────────────────────────────────────────────────────────────────────────
-│   ▌
-│   ▌ Answer developer's request above · esc to answer later"#;
+┴─────────────────────────────────────────────────────────────────────────────────"#;
 
 /// The same in color, where a background marks the code and the box.
 const COLOR: &str = r"│   │ • see #61 and #61
@@ -233,17 +232,20 @@ const COLOR: &str = r"│   │ • see #61 and #61
 const COLOR_ASK: &str = r"│     forge 01:00 · run #1 ended
 │
 │
-│     ◆ developer wants to run a command it isn't allowed yet
+│     ◆ developer wants to run a command
+│
 │
 │     $ cargo test --workspace --locked
-│     in /code/shop
-│     reason: check the fix
 │
-│     runs as you on this Mac
+│     in       /code/shop
+│     reason   check the fix
+│
+│
+│     as       you, on this Mac
 │
 │       1  allow once";
 
-/// Details off, the same size: a short chat's five spare rows stand above
+/// Details off, the same size: a short chat's two spare rows stand above
 /// the ask's blank row and the top of its panel.
 const FOLDED: &str = r"│   ▌ you 01:00
 │   ▌ Fix the flaky checkout test, see #61
@@ -258,19 +260,15 @@ const FOLD: &str = r"│   │ │ }
 │
 │
 │
-│
-│
-│
-│     ◆ developer wants to run a command it isn't allowed yet";
+│     ◆ developer wants to run a command";
 
 const SMALL: &str = r"│     forge 01:00 · run #1 ended
 │
-│     ◆ developer wants to run a command it isn't
-│       allowed yet
+│     ◆ developer wants to run a command
 │     $ cargo test --workspace --locked
-│     in /code/shop
-│     reason: check the fix
-│     runs as you on this Mac
+│     in       /code/shop
+│     reason   check the fix
+│     as       you, on this Mac
 │       1  allow once
 │       2  allow for this run · recommended
 │       3  always allow `cargo test …` for
@@ -279,7 +277,7 @@ const SMALL: &str = r"│     forge 01:00 · run #1 ended
 │          · proposes developer's bot.toml
 │       n  deny
 │       e  edit the command first
-├─────────────────────────────────────────────────────";
+──────────────────────────────────────────────────────";
 
 const SMALL_FOLDED: &str = r"│   ▌ Fix the flaky checkout test, see #61
 │
@@ -297,9 +295,10 @@ const SMALL_FOLDED: &str = r"│   ▌ Fix the flaky checkout test, see #61
 │
 │     forge 01:00 · run #1 ended";
 
-const FILE: &str = r"│     ◆ developer wants to write a file it isn't allowed to yet
+const FILE: &str = r"│     ◆ developer wants to write a file
 │
-│   │ write src/checkout/retry.rs
+│   │
+│   │ src/checkout/retry.rs
 │   │
 │   │   12   fn retry() {
 │   │   13 -     sleep(1);
@@ -308,9 +307,12 @@ const FILE: &str = r"│     ◆ developer wants to write a file it isn't allowe
 │   │      ⋯ 40 unchanged lines
 │   │   55 +     // the timer fires once
 │   │
-│   │ reason: the test reads the clock twice
+│   │ reason   the test reads the clock twice
+│   │
 │
-│     in the project · changes the file: takes away 1 line, adds 2 · as you
+│     in       the project
+│     write    changes the file: takes away 1 line, adds 2
+│     as       you
 │
 │       1  allow once
 │       2  allow for this run · recommended
@@ -320,18 +322,18 @@ const FILE: &str = r"│     ◆ developer wants to write a file it isn't allowe
 │       n  deny
 │";
 
-const SMALL_FILE: &str = r"│
-│     ◆ developer wants to write a file it isn't
-│       allowed to yet
-│     write src/checkout/retry.rs
+const SMALL_FILE: &str = r"│       ↑ 1 more
+│     ◆ developer wants to write a file
+│     src/checkout/retry.rs
 │       12   fn retry() {
 │       13 -     sleep(1);
 │       13 +     clock.advance(RETRY);
 │       14   }
-│     ⋯ 3 more lines of this request: `forge
-│     approval show 8` shows them
-│     in the project · changes the file: takes
-│     away 1 line, adds 2 · as you
+│          ⋯ 40 unchanged lines
+│       55 +     // the timer fires once
+│     reason   the test reads the clock twice
+│     in the project · write changes the file:
+│     takes away 1 line, adds 2 · as you
 │       1  allow once
 │       2  allow for this run · recommended
 │       3  always allow `files.write` for
@@ -542,7 +544,7 @@ mod the_chat_screens_as_drawn {
             run(40, "all", RunStatus::Completed),
             run(39, "@developer", RunStatus::Completed),
         ]));
-        app.show(Screen::Runs, Focus::Within);
+        app.open_part(Part::Runs);
         app.update(Msg::Run(Box::new(of_107_steps(&failed))));
         let summary = "steps 58, 83, 85, 86, 87, 97 failed";
         for size in [SMALL_SIZE, (130, 50)] {
@@ -552,7 +554,7 @@ mod the_chat_screens_as_drawn {
             });
             app.steps_from = None;
             for drawn in print_whole("runs, 107 steps at the newest", &app, size) {
-                let words = ["107 steps, saved as they ran", summary, "earlier steps · "];
+                let words = ["steps, saved as they ran", summary, "earlier steps · "];
                 assert_in_order(&drawn, &[&words[..], &["107 "]].concat());
                 assert!(!drawn.iter().any(|row| row.contains("later steps")));
             }
@@ -571,7 +573,9 @@ mod the_chat_screens_as_drawn {
     }
 
     /// Card #70: with 8 runs, the selected one tainted, the list under
-    /// 30 rows keeps a third of the body, so the steps keep their rows.
+    /// 30 rows keeps a third of the page, so the steps keep their rows. A
+    /// page back at 80×24 there are four: two steps, and what is cut above
+    /// and below them.
     #[test]
     fn runs_eight_runs_and_a_tainted_one() {
         let mut app = app();
@@ -582,7 +586,7 @@ mod the_chat_screens_as_drawn {
         let mut runs = vec![tainted.clone()];
         runs.extend((34..=40).rev().map(|n| run(n, "all", RunStatus::Completed)));
         app.update(Msg::Runs(runs));
-        app.show(Screen::Runs, Focus::Within);
+        app.open_part(Part::Runs);
         app.update(Msg::Run(Box::new(of_107_steps(&tainted))));
         let size = SMALL_SIZE;
         app.update(Msg::Resized {
@@ -590,17 +594,25 @@ mod the_chat_screens_as_drawn {
             height: size.1,
         });
         for drawn in print_whole("runs, 8 runs, a tainted one at its newest", &app, size) {
-            let words = ["! it read a web page", "107 steps", "earlier steps", "107 "];
+            let words = [
+                "! it read a web page",
+                "steps, saved as they ran",
+                "earlier steps",
+                "107 ",
+            ];
             assert_in_order(&drawn, &words);
         }
         press(&mut app, KeyCode::PageUp);
         for drawn in print_whole("runs, 8 runs, a tainted one a page back", &app, size) {
-            let words = ["earlier steps", "106 run", "… 1 later step"];
+            assert_in_order(&drawn, &["earlier steps", "103 run", "… 4 later steps"]);
+        }
+        for drawn in print_whole("runs, two rows more", &app, (80, 26)) {
+            let words = ["earlier steps", "104 run", "… 3 later steps"];
             assert_in_order(&drawn, &words);
         }
     }
 
-    /// Card #50: the last file brings the empty groups below it into view.
+    /// The last of more files than show is the list's last row.
     #[test]
     fn files_on_the_last_one() {
         let mut app = app();
@@ -615,18 +627,7 @@ mod the_chat_screens_as_drawn {
         }
         for size in [SMALL_SIZE, (164, 40)] {
             for drawn in print_whole("files, the last one", &app, size) {
-                let empty = ["Made by runs  none yet", "Brought in  none yet"];
-                assert_in_order(&drawn, &[&["› file 49"], &empty[..]].concat());
-            }
-        }
-        // Card #59: with every file pinned, three groups are empty.
-        for file in app.files.list.as_mut().expect("files listed") {
-            file.pinned = true;
-        }
-        for size in [SMALL_SIZE, (80, 20), (60, 20)] {
-            for drawn in print_whole("files, every one pinned", &app, size) {
-                let words = ["› file 49", "Knowledge  none yet", "Brought in  none yet"];
-                assert_in_order(&drawn, &words);
+                assert_in_order(&drawn, &["file 48", "› file 49"]);
             }
         }
     }

@@ -1,7 +1,7 @@
 //! A field of a form in the chat, and where the cursor is in the form.
 //!
-//! What you write in one has your bar at its left, as the composer has, in
-//! the accent while the keys are in it.
+//! What you write in one has your bar at its left, in the accent while the
+//! keys are in it: a form may have several.
 
 use super::Theme;
 use super::rows::Row;

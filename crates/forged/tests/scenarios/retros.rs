@@ -1,12 +1,12 @@
-//! Retros (spec §5.4, ADR 25): an automation on a card coming into Done
+//! Retros (spec §5.4, ADR 25): a routine on a card coming into Done
 //! starts retro-bot in `#retro`, given the card's story, once per card.
 
-use crate::automations::{MANY_LOOKS, looked, started, with};
 use crate::harness::{self, Daemon, MAC, asked, call, history, run_to_end};
+use crate::routines::{MANY_LOOKS, looked, started, with};
 use forge::Client;
 use forge_llm::FakeTurn;
 use forge_proto::{
-    AutomationFire, CardDetail, CardInfo, CommentResult, MessageInfo, PostResult, method,
+    CardDetail, CardInfo, CommentResult, MessageInfo, PostResult, RoutineFire, method,
 };
 use serde_json::json;
 use std::path::Path;
@@ -26,7 +26,7 @@ once_per = "card"
 "#;
 
 /// The test factory with retro-bot, its `#retro`, and the retro
-/// automation.
+/// routine.
 fn team(factory: &Path) {
     with(MAC, &[("retro", RETRO)])(factory);
     forge_testkit::write(
@@ -93,7 +93,7 @@ async fn a_card_done_gets_one_retro_in_retro_with_its_story() {
     );
     let told = asked(&d, 1);
     assert!(
-        told.contains("The automation `retro` started you: card #1 was moved"),
+        told.contains("The routine `retro` started you: card #1 was moved"),
         "{told}"
     );
     assert!(
@@ -131,7 +131,7 @@ async fn a_card_done_gets_one_retro_in_retro_with_its_story() {
         .collect();
     assert!(
         said.iter()
-            .any(|t| t.contains("the automation `retro` started retro-bot as run #2")),
+            .any(|t| t.contains("the routine `retro` started retro-bot as run #2")),
         "{said:#?}"
     );
     assert!(
@@ -145,9 +145,9 @@ async fn a_card_done_gets_one_retro_in_retro_with_its_story() {
     move_to(&client, card.number, "review").await;
     move_to(&client, card.number, "done").await;
     tokio::time::sleep(MANY_LOOKS).await;
-    let fired: Vec<AutomationFire> = call(
+    let fired: Vec<RoutineFire> = call(
         &client,
-        method::AUTOMATION_HISTORY,
+        method::ROUTINE_HISTORY,
         json!({ "name": "retro", "limit": 10 }),
     )
     .await;

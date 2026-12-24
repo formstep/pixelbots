@@ -59,7 +59,7 @@ enum Command {
     /// The factory's channels: make one, or take one out.
     #[command(subcommand)]
     Channel(cmd::channels::ChannelCommand),
-    /// List recent runs.
+    /// List recent runs, and older ones that haven't ended.
     Runs {
         #[arg(long, default_value_t = 20)]
         limit: u32,
@@ -92,13 +92,17 @@ enum Command {
     /// The factory's MCP servers: whether each runs, and its tools.
     #[command(subcommand)]
     Mcp(cmd::mcp::McpCommand),
+    /// Forge's own Chrome extension, which reads pages for bots on the
+    /// sites you let it.
+    #[command(subcommand)]
+    Reader(cmd::reader::ReaderCommand),
     /// Connect a project to its repository on GitHub (spec §9).
     #[command(subcommand)]
     Github(cmd::github::GithubCommand),
     /// What starts bots without you typing: see it, switch it on and off
     /// on this Mac, and pause it all.
     #[command(subcommand)]
-    Automation(cmd::automations::AutomationCommand),
+    Routine(cmd::routines::RoutineCommand),
     /// The factory's workflows and their runs: start, pause, resume and
     /// cancel one.
     #[command(subcommand)]
@@ -157,6 +161,7 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
     match cli.command {
         None => tui::run(factory).await,
         Some(Command::Daemon(c)) => cmd::admin::daemon(c).await,
+        Some(Command::Reader(c)) => cmd::reader::reader(c).await,
         Some(command) => {
             let client = launch::connect().await?;
             match command {
@@ -179,13 +184,13 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
                 Command::Secret(c) => cmd::admin::secret(&client, factory, c).await,
                 Command::Mcp(c) => cmd::mcp::mcp(&client, factory, c).await,
                 Command::Github(c) => cmd::github::github(&client, factory, c).await,
-                Command::Automation(c) => cmd::automations::automation(&client, factory, c).await,
+                Command::Routine(c) => cmd::routines::routine(&client, factory, c).await,
                 Command::Workflow(c) => cmd::workflows::workflow(&client, factory, c).await,
                 Command::Template(c) => cmd::templates::template(&client, factory, c).await,
                 Command::Setup { bot, when } => {
                     cmd::setups::setup(&client, factory, bot, when).await
                 }
-                Command::Daemon(_) => unreachable!("handled above"),
+                Command::Daemon(_) | Command::Reader(_) => unreachable!("handled above"),
             }
         }
     }

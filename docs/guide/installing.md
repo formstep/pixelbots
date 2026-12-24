@@ -9,13 +9,18 @@ From the repository:
 
 ```sh
 scripts/install.sh
-export PATH="$HOME/.local/bin:$PATH"      # in your ~/.zshrc too
+export PATH="$HOME/.local/bin:$PATH"      # in your ~/.zprofile too
 forge
 ```
 
 The script builds `forge` and `forged`, puts both in `~/.local/bin` (`FORGE_BIN` names another
 folder), and installs forged as a login item that runs from there. What you build later in
 `target/` changes nothing about the Forge you use until you run the script again.
+
+**Your PATH.** Forge finds programs, for bots' commands and MCP servers alike, on the PATH a login
+shell of yours has. zsh reads `~/.zprofile` for one, and `~/.zshrc` only in a terminal, so a folder
+added there alone is one Forge doesn't look in: some installers (pnpm's, nvm's) write there. After a
+change, `forge doctor` reads your PATH again.
 
 To try Forge apart from the one you use, give it a home and a folder of its own, and no login
 item:
@@ -76,6 +81,10 @@ mkdir newer && mv forge.db* newer/
 mv backups/before-schema-38.db forge.db
 forge daemon start
 ```
+
+An older forged can also stop at `local.toml`, saying it has the unknown field `once_linked`: the
+newer one wrote there a folder you unlinked. Take that line out of the file it names, and start
+forged again. Without the line, it no longer asks about what bots committed from that folder.
 
 Your factory's own files, your code and your secrets aren't in the database, and stay as they are.
 

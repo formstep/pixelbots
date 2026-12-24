@@ -3,11 +3,11 @@
 //! here draws or reads a key; the connection itself is the runtime's.
 
 mod board;
+mod posts;
 mod projects;
 
 use super::activity;
 use super::app::{Msg, Request};
-use super::automations::{AutomationCall, AutomationsMsg};
 use super::board::BoardMsg;
 use super::dialog::form::Answered;
 use super::files::{FilesCall, FilesMsg};
@@ -15,6 +15,7 @@ use super::first_launch::{StarterCall, StarterMsg};
 use super::install::{self, TemplateCall, TemplateMsg};
 use super::memory::{MemoryCall, MemoryEdit};
 use super::messages::Page;
+use super::routines::{RoutineCall, RoutinesMsg};
 use super::secrets::{SecretCall, SecretsMsg};
 use super::setups::{SetupCall, SetupMsg};
 use super::{Input, Session, shell_folder_from};
@@ -23,16 +24,16 @@ use crate::launch;
 use forge::Client;
 use forge_proto::{
     ApprovalInfo, ApprovalListParams, ApprovalResolveParams, ArtifactDetail, ArtifactInfo,
-    ArtifactListParams, ArtifactParams, ArtifactPinParams, AutomationHistoryParams, AutomationInfo,
-    AutomationParams, AutomationStarted, AutomationsPaused, ChannelChange, ChannelCreateParams,
+    ArtifactListParams, ArtifactParams, ArtifactPinParams, ChannelChange, ChannelCreateParams,
     ChannelUpdateParams, EventQueryParams, EventRecord, FactoryParams, GitRestoreParams,
     GitSnapshotsParams, HistoryParams, McpConnectParams, McpConnectReply, McpServerInfo,
     McpServerParams, MeInfo, MemoryCreateParams, MemoryInfo, MemoryList, MemoryListParams,
-    MemoryParams, MemoryUpdateParams, MessageInfo, MessageShareParams, PostParams, PostPreview,
-    PostResult, ProjectInfo, ProposalEditParams, RestoreResult, RunListParams, RunParams,
-    RunSummary, SecretNameParams, SecretSetParams, SetupLaterParams, SetupListParams,
-    SetupStartParams, SetupStarted, SnapshotInfo, StarterAddParams, StarterSuggestParams,
-    TemplateInstallParams, TemplatePreviewParams, method,
+    MemoryParams, MemoryUpdateParams, MessageInfo, MessageShareParams, ProjectInfo,
+    ProposalEditParams, RestoreResult, RoutineHistoryParams, RoutineInfo, RoutineParams,
+    RoutineStarted, RoutinesPaused, RunListParams, RunParams, RunSummary, SecretNameParams,
+    SecretSetParams, SetupLaterParams, SetupListParams, SetupStartParams, SetupStarted,
+    SnapshotInfo, StarterAddParams, StarterSuggestParams, TemplateInstallParams,
+    TemplatePreviewParams, method,
 };
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -98,14 +99,24 @@ fn unsent(request: &Request, why: String) -> Msg {
             reply: Err(why),
         },
         Request::Board(call) => Msg::Board(board::refused(call, why)),
-        Request::Automations(call) => Msg::Automations(AutomationsMsg::Failed(call.clone(), why)),
+        Request::Routines(call) => Msg::Routines(RoutinesMsg::Failed(call.clone(), why)),
         Request::Template(call) => Msg::Template(TemplateMsg::Failed(call.clone(), why)),
         Request::Starter(call) => Msg::Starter(StarterMsg::Failed(call.clone(), why)),
         Request::Setup(_) => Msg::Setup(SetupMsg::Failed(why)),
         Request::LoadProjects => Msg::Projects(Err(why)),
+        Request::LoadUsage => Msg::Usage(Err(why)),
+        Request::LoadRun(run) => Msg::RunUnread { run: *run, why },
         Request::MakeDefault(_) => Msg::DefaultProject(Err(why)),
         Request::LoadOlder { channel, .. } => Msg::Older {
             channel: channel.clone(),
+            answer: Err(why),
+        },
+        Request::Post(message) if message.about.is_some() => Msg::Posted {
+            message: message.clone(),
+            answer: Err(why),
+        },
+        Request::Preview(message) if message.about.is_some() => Msg::Preview {
+            message: message.clone(),
             answer: Err(why),
         },
         _ => Msg::Note(why),
@@ -122,15 +133,8 @@ async fn call(
         run,
     };
     Ok(Some(match request {
-        Request::Post { channel, text } => {
-            let params = PostParams {
-                factory,
-                channel,
-                text,
-            };
-            return post(client, params).await;
-        }
-        Request::Preview { channel, text } => preview(client, factory, channel, text).await?,
+        Request::Post(message) => posts::post(client, factory, message).await,
+        Request::Preview(message) => posts::preview(client, factory, message).await,
         Request::LoadHistory(channel) => history(client, factory, channel).await?,
         Request::LoadOlder { channel, before } => older(client, factory, channel, before).await,
         Request::LoadChannels => Msg::Channels(
@@ -144,6 +148,7 @@ async fn call(
                 .await?,
         ),
         Request::LoadRuns => runs(client, factory).await?,
+        Request::LoadUsage => usage(client, factory).await,
         Request::LoadRun(n) => Msg::Run(Box::new(client.call(method::RUN_GET, run(n)).await?)),
         Request::LoadProject => project(client, factory).await?,
         Request::LoadProjects => projects(client, factory).await,
@@ -210,7 +215,7 @@ async fn call(
         Request::Memory(call) => memory(client, factory, call).await?,
         Request::Secrets(call) => secrets(client, factory, call).await?,
         Request::Files(call) => Msg::Files(files(client, factory, call).await?),
-        Request::Automations(call) => Msg::Automations(automations(client, factory, call).await),
+        Request::Routines(call) => Msg::Routines(routines(client, factory, call).await),
         Request::Template(call) => Msg::Template(template(client, factory, call).await),
         Request::Starter(call) => Msg::Starter(starter(client, factory, call).await),
         Request::Setup(call) => Msg::Setup(setup(client, factory, call).await),
@@ -495,26 +500,22 @@ async fn template(client: &Client, factory: Option<String>, call: TemplateCall) 
     reply.unwrap_or_else(|e| TemplateMsg::Failed(asked, format!("forge: {e}")))
 }
 
-/// A call for the Runs screen's automations. What it changes comes back as
+/// A call for the factory's routines. What it changes comes back as
 /// an event, which lists them again; what forged refuses is said on the
 /// tab, where you asked.
-async fn automations(
-    client: &Client,
-    factory: Option<String>,
-    call: AutomationCall,
-) -> AutomationsMsg {
+async fn routines(client: &Client, factory: Option<String>, call: RoutineCall) -> RoutinesMsg {
     let asked = call.clone();
-    automation_call(client, factory, call)
+    routine_call(client, factory, call)
         .await
-        .unwrap_or_else(|e| AutomationsMsg::Failed(asked, format!("forge: {e}")))
+        .unwrap_or_else(|e| RoutinesMsg::Failed(asked, format!("forge: {e}")))
 }
 
-async fn automation_call(
+async fn routine_call(
     client: &Client,
     factory: Option<String>,
-    call: AutomationCall,
-) -> Result<AutomationsMsg, forge::ClientError> {
-    let one = |name| AutomationParams {
+    call: RoutineCall,
+) -> Result<RoutinesMsg, forge::ClientError> {
+    let one = |name| RoutineParams {
         factory: factory.clone(),
         name,
     };
@@ -523,41 +524,41 @@ async fn automation_call(
     };
     let asked = call.clone();
     let note = match call {
-        AutomationCall::Load => {
-            let list = client.call(method::AUTOMATION_LIST, all).await?;
-            return Ok(AutomationsMsg::Listed(list));
+        RoutineCall::Load => {
+            let list = client.call(method::ROUTINE_LIST, all).await?;
+            return Ok(RoutinesMsg::Listed(list));
         }
-        AutomationCall::LoadHappened(name) => {
-            let params = AutomationHistoryParams {
+        RoutineCall::LoadHappened(name) => {
+            let params = RoutineHistoryParams {
                 factory,
                 name: name.clone(),
                 limit: 20,
             };
-            let fires = client.call(method::AUTOMATION_HISTORY, params).await?;
-            return Ok(AutomationsMsg::Happened(name, fires));
+            let fires = client.call(method::ROUTINE_HISTORY, params).await?;
+            return Ok(RoutinesMsg::Happened(name, fires));
         }
-        AutomationCall::SwitchOn(name) => {
-            let now: AutomationInfo = client.call(method::AUTOMATION_ENABLE, one(name)).await?;
-            forge::automations::switched_on(&now)
+        RoutineCall::SwitchOn(name) => {
+            let now: RoutineInfo = client.call(method::ROUTINE_ENABLE, one(name)).await?;
+            forge::routines::switched_on(&now)
         }
-        AutomationCall::SwitchOff(name) => {
-            let now: AutomationInfo = client.call(method::AUTOMATION_DISABLE, one(name)).await?;
-            forge::automations::switched_off(&now)
+        RoutineCall::SwitchOff(name) => {
+            let now: RoutineInfo = client.call(method::ROUTINE_DISABLE, one(name)).await?;
+            forge::routines::switched_off(&now)
         }
-        AutomationCall::RunNow(name) => {
-            let run: AutomationStarted = client.call(method::AUTOMATION_RUN_NOW, one(name)).await?;
-            forge::automations::started(&run)
+        RoutineCall::RunNow(name) => {
+            let run: RoutineStarted = client.call(method::ROUTINE_RUN_NOW, one(name)).await?;
+            forge::routines::started(&run)
         }
-        AutomationCall::PauseAll => {
-            let paused: AutomationsPaused = client.call(method::AUTOMATION_PAUSE_ALL, all).await?;
-            forge::automations::paused(&paused)
+        RoutineCall::PauseAll => {
+            let paused: RoutinesPaused = client.call(method::ROUTINE_PAUSE_ALL, all).await?;
+            forge::routines::paused(&paused, forge::routines::RESUME)
         }
-        AutomationCall::ResumeAll => {
-            let () = client.call(method::AUTOMATION_RESUME_ALL, all).await?;
-            forge::automations::RESUMED.into()
+        RoutineCall::ResumeAll => {
+            let () = client.call(method::ROUTINE_RESUME_ALL, all).await?;
+            forge::routines::RESUMED.into()
         }
     };
-    Ok(AutomationsMsg::Did(asked, note))
+    Ok(RoutinesMsg::Did(asked, note))
 }
 
 /// Make a channel (`/new-channel`): the factory, its name, its bots and
@@ -573,22 +574,6 @@ async fn new_channel(
         instructions,
     };
     client.call(method::CHANNEL_CREATE, params).await
-}
-
-/// Which runs a message would start, before it's sent.
-async fn preview(
-    client: &Client,
-    factory: Option<String>,
-    channel: String,
-    text: String,
-) -> Result<Msg, forge::ClientError> {
-    let params = PostParams {
-        factory,
-        channel,
-        text: text.clone(),
-    };
-    let preview: PostPreview = client.call(method::CHANNEL_PREVIEW, params).await?;
-    Ok(Msg::Preview { text, preview })
 }
 
 /// Change what a channel is for, or its bots (`/instructions`, `/add-bot`,
@@ -621,6 +606,13 @@ async fn runs(client: &Client, factory: Option<String>) -> Result<Msg, forge::Cl
         limit: 200,
     };
     Ok(Msg::Runs(client.call(method::RUN_LIST, params).await?))
+}
+
+/// What the factory's runs used; its page says why it can't be read, as
+/// where an older forged can't say.
+async fn usage(client: &Client, factory: Option<String>) -> Msg {
+    let asked = client.call(method::USAGE_SUMMARY, FactoryParams { factory });
+    Msg::Usage(asked.await.map_err(|e| e.to_string()))
 }
 
 /// The newest messages of a channel.
@@ -699,23 +691,6 @@ async fn log_page(
         .await
 }
 
-/// Post a message; a note only if it @mentions no bot by that name.
-async fn post(client: &Client, params: PostParams) -> Result<Option<Msg>, forge::ClientError> {
-    let posted: PostResult = client.call(method::CHANNEL_POST, params).await?;
-    if posted.unknown_mentions.is_empty() {
-        return Ok(None);
-    }
-    let names: Vec<String> = posted
-        .unknown_mentions
-        .iter()
-        .map(|m| format!("@{m}"))
-        .collect();
-    Ok(Some(Msg::Note(format!(
-        "no bot called {}",
-        names.join(", ")
-    ))))
-}
-
 /// The permission asks waiting on you.
 async fn load_asks(client: &Client, factory: Option<String>) -> Result<Msg, forge::ClientError> {
     Ok(Msg::Asks(
@@ -787,10 +762,12 @@ fn changed(run: &RunSummary) -> Msg {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tui::composer::Outgoing;
+    use crate::tui::page_prompt::About;
     use forge_proto::GrantScope;
 
     #[test]
-    fn an_answer_that_never_left_gives_its_card_back() {
+    fn what_never_left_says_so_where_it_was_asked() {
         let answer = Request::Resolve {
             id: 7,
             answer: GrantScope::Run,
@@ -802,6 +779,19 @@ mod tests {
                 id: 7,
                 reply: Err(_)
             }
+        ));
+        let message = Outgoing {
+            channel: "@lead".into(),
+            text: "split it".into(),
+            about: Some(About::Files),
+        };
+        assert!(matches!(
+            unsent(&Request::Post(message.clone()), String::new()),
+            Msg::Posted { answer: Err(_), .. }
+        ));
+        assert!(matches!(
+            unsent(&Request::Preview(message), String::new()),
+            Msg::Preview { answer: Err(_), .. }
         ));
         assert!(matches!(
             unsent(&Request::LoadAsks, String::new()),

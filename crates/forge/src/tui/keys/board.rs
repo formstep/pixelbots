@@ -1,11 +1,13 @@
 //! The keys of the Board screen (spec §10.1, §17.3, mockup `Board`):
 //! moving between columns and cards, a card open with its comments and
-//! activity, and the prompts that add, edit, assign and comment. While a
-//! prompt is open, letters are text.
+//! activity, and the line a comment is written on, where letters are text.
+//! No key moves, adds, assigns or edits a card: you ask a bot, in the
+//! prompt under the page (ADR 38).
 
 use super::Hint;
-use crate::tui::app::{App, Effect, Focus, Request, Screen};
-use crate::tui::board::{Awaiting, BoardCall, COLUMNS, Prompt};
+use super::hints::ASK;
+use crate::tui::app::{self, App, Effect, Focus, Request, Screen};
+use crate::tui::board::{Awaiting, BoardCall, Prompt};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 impl App {
@@ -20,8 +22,11 @@ impl App {
         if self.board.open.is_some() {
             match key.code {
                 KeyCode::Esc => {
-                    self.board.open = None;
-                    self.board.detail = None;
+                    let back_to = self.board.back_to;
+                    self.close_card();
+                    if let Some((screen, focus)) = back_to {
+                        return self.show(screen, focus);
+                    }
                 }
                 KeyCode::Char('j') | KeyCode::Down => self.scroll_card(1),
                 KeyCode::Char('k') | KeyCode::Up => self.scroll_card(-1),
@@ -38,7 +43,8 @@ impl App {
             KeyCode::Char('j') | KeyCode::Down => self.board.step_card(1),
             KeyCode::Char('k') | KeyCode::Up => self.board.step_card(-1),
             KeyCode::Enter => return self.open_current_card(),
-            KeyCode::Char('a') => self.ask_new_card(),
+            KeyCode::Char('p') => return app::board(self.board.step_board(1)),
+            KeyCode::Char('P') => return app::board(self.board.step_board(-1)),
             _ => {}
         }
         Vec::new()
@@ -50,9 +56,28 @@ impl App {
             return Vec::new();
         };
         self.board.open = Some(n);
+        self.board.back_to = None;
         self.board.detail = None;
         self.board.scroll = 0;
         board(BoardCall::Open(n))
+    }
+
+    /// Go back from the open card to the board, the keys on the card there;
+    /// whether one was open.
+    pub(in crate::tui) fn close_card(&mut self) -> bool {
+        self.board.detail = None;
+        self.board.back_to = None;
+        let was_open = self.board.open.take().is_some();
+        if was_open {
+            self.focus = Focus::Within;
+        }
+        was_open
+    }
+
+    /// The board of `project`, the keys in it.
+    pub(in crate::tui) fn go_to_board(&mut self, project: &str) -> Vec<Effect> {
+        self.focus = Focus::Within;
+        app::board(self.board.show_project(project))
     }
 
     /// Scroll the open card `by` rows, no further than its last.
@@ -66,35 +91,18 @@ impl App {
     /// The keys that act on a card, on the board and in an open card
     /// alike; `None` if the key isn't one of them.
     fn card_key_on_board(&mut self, code: KeyCode) -> Option<Vec<Effect>> {
-        let changes = matches!(code, KeyCode::Char('<' | '>' | 'e' | 'c' | '@' | 'a' | ' '));
+        let changes = matches!(code, KeyCode::Char('c' | ' '));
         if changes && self.board.awaiting.is_some() {
             return Some(Vec::new());
         }
-        let card = self.board.current().cloned();
         let effects = match code {
             KeyCode::Char('o') => self.open_run(),
             // Pauses a card's workflow run, or lets one you paused go on;
             // never one a step paused, which asks you.
             KeyCode::Char(' ') => self.hold_card(),
-            // Only these: a move into Ready starts a bot, so no key that's
-            // pressed in passing moves a card.
-            KeyCode::Char('<') => self.move_card(-1),
-            KeyCode::Char('>') => self.move_card(1),
-            KeyCode::Char('e') => {
-                if let Some(c) = &card {
-                    self.ask_edit(c);
-                }
-                Vec::new()
-            }
             KeyCode::Char('c') => {
-                if let Some(c) = &card {
-                    self.board.prompt = Some(Prompt::on(c.number));
-                }
-                Vec::new()
-            }
-            KeyCode::Char('@') => {
-                if let Some(c) = &card {
-                    self.ask_who(c);
+                if let Some(card) = self.board.current() {
+                    self.board.prompt = Some(Prompt::on(card.number));
                 }
                 Vec::new()
             }
@@ -103,29 +111,7 @@ impl App {
         Some(effects)
     }
 
-    /// Move the selected card one column left (`-1`) or right (`1`); the
-    /// keys go with it.
-    fn move_card(&mut self, by: isize) -> Vec<Effect> {
-        let Some(card) = self.board.current() else {
-            return Vec::new();
-        };
-        let from = crate::tui::board::index(card.column);
-        let to = from.saturating_add_signed(by).min(COLUMNS.len() - 1);
-        if to == from {
-            return Vec::new();
-        }
-        let call = BoardCall::Move {
-            number: card.number,
-            version: card.version,
-            column: COLUMNS[to],
-        };
-        // The keys stay on the card where it is; forged's answer moves them.
-        self.board.selected = Some(card.number);
-        self.board.awaiting = Some(Awaiting::Move);
-        board(call)
-    }
-
-    /// `o`: the Runs screen, on the run the card started.
+    /// `o`: the runs' page, on the run the card started.
     fn open_run(&mut self) -> Vec<Effect> {
         let Some(n) = self.board.run_of() else {
             self.board.notice = Some(crate::tui::board::Notice::refusal(
@@ -133,13 +119,7 @@ impl App {
             ));
             return Vec::new();
         };
-        let mut effects = self.show(Screen::Runs, Focus::Within);
-        self.runs_tab = crate::tui::app::RunsTab::Runs;
-        if let Some(at) = self.runs.iter().position(|r| r.number == n) {
-            self.run_cursor = at;
-            effects.extend(self.load_detail());
-        }
-        effects
+        self.go_to_run(n)
     }
 
     fn prompt_key(&mut self, key: KeyEvent) -> Vec<Effect> {
@@ -207,22 +187,24 @@ pub fn hints(app: &App) -> Vec<Hint> {
     let pairs: &[(&'static str, &'static str)] = match &app.board.prompt {
         Some(prompt) if prompt.confirm.is_some() => &[("⏎", "comment and start"), ("esc", "edit")],
         Some(_) => &[("⏎", "comment"), ("esc", "cancel"), ("^u", "clear")],
-        None if app.board.open.is_some() => &[
-            ("c", "comment"),
-            ("e", "edit"),
-            ("@", "assign"),
-            ("</>", "move"),
-            ("o", "open run"),
-            ("esc", "board"),
-        ],
+        None if app.board.open.is_some() => {
+            let back = app
+                .board
+                .back_to
+                .map_or(Screen::Board, |(screen, _)| screen);
+            &[
+                ASK,
+                ("c", "comment"),
+                ("o", "open run"),
+                ("esc", back.name()),
+            ]
+        }
+        None if app.board.current().is_none() => &[("←/→", "column"), ASK, ("esc", "screens")],
         None => &[
             ("←/→", "column"),
             ("↑/↓", "card"),
             ("⏎", "open"),
-            ("</>", "move"),
-            ("a", "add card"),
-            ("e", "edit"),
-            ("@", "assign"),
+            ASK,
             ("c", "comment"),
             ("o", "open run"),
             ("esc", "screens"),
@@ -230,6 +212,7 @@ pub fn hints(app: &App) -> Vec<Hint> {
     };
     let mut hints: Vec<Hint> = pairs
         .iter()
+        .filter(|(k, _)| *k != "o" || app.board.run_of().is_some())
         .map(|(k, l)| ((*k).into(), (*l).into()))
         .collect();
     // How to move comes first, where there's more than the screen shows.
@@ -239,14 +222,18 @@ pub fn hints(app: &App) -> Vec<Hint> {
     {
         hints.insert(0, ("↑/↓".into(), "scroll".into()));
     }
+    if app.board.prompt.is_none() && app.board.open.is_none() && app.board.has_others() {
+        // After the arrows, which move on the one that's shown.
+        let arrows = hints.iter().take_while(|(k, _)| k.contains(['→', '↓']));
+        hints.insert(arrows.count(), ("p".into(), "next board".into()));
+    }
     if app.board.prompt.is_none()
         && let Some(hold) = app.board.hold_hint()
     {
-        // Beside the move keys, where a narrow footer still shows it.
-        let at = hints
-            .iter()
-            .position(|(k, _)| k == "</>")
-            .map_or(0, |i| i + 1);
+        // First of what acts on the card, where a narrow footer still shows
+        // it.
+        let ask = hints.iter().position(|(k, _)| *k == ASK.0);
+        let at = ask.map_or(0, |i| i + 1);
         hints.insert(at, ("space".into(), hold.hint().into()));
     }
     hints
@@ -255,13 +242,11 @@ pub fn hints(app: &App) -> Vec<Hint> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::tui::app::{Msg, RunsTab};
-    use crate::tui::board::tests::{board as cards, card, running};
-    use crate::tui::board::{BoardMsg, Commented, Hold};
+    use crate::tui::app::{Msg, Part};
+    use crate::tui::board::tests::{board as cards, card, running, workflows};
+    use crate::tui::board::{BoardMsg, Commented, Hold, shown_tests};
     use crate::tui::keys::tests::{ctrl, hint_line, planned, press, run, type_text, with_bots};
-    use forge_proto::{
-        CardColumn, CardWorkflowRun, PostPreview, RunStatus, Set, WorkflowInfo, WorkflowStatus,
-    };
+    use forge_proto::{CardColumn, CardWorkflowRun, PostPreview, RunStatus, Set, WorkflowStatus};
 
     /// The app on the board, loaded with the canvas's cards.
     pub(crate) fn on_board() -> App {
@@ -280,32 +265,56 @@ pub(crate) mod tests {
         }
     }
 
+    /// Without a card under the keys, no key that acts on one is named, and
+    /// `o` only for one that has a run.
+    #[test]
+    fn the_footer_names_only_keys_the_card_takes() {
+        let mut app = on_board();
+        assert!(hint_line(&app).contains("c comment"), "{}", hint_line(&app));
+        assert!(!hint_line(&app).contains("open run"), "#64 has none");
+        app.board.pick(61);
+        assert!(hint_line(&app).contains("o open run"));
+        app.board.column = 3;
+        app.board.selected = None;
+        assert_eq!(
+            hint_line(&app),
+            "←/→ column · tab ask · ⇧tab hide · esc screens · / commands · ! shell"
+        );
+    }
+
     #[test]
     fn right_of_the_chat_is_the_board_and_down_steps_into_its_cards() {
         let mut app = with_bots();
         press(&mut app, KeyCode::Esc);
         let loads = press(&mut app, KeyCode::Right);
         assert_eq!((app.screen, app.focus), (Screen::Board, Focus::Navigating));
-        let wanted =
-            [BoardCall::Load, BoardCall::Workflows].map(|c| Effect::Request(Request::Board(c)));
+        let wanted = [
+            BoardCall::Load(None),
+            BoardCall::Boards,
+            BoardCall::Workflows,
+        ]
+        .map(|c| Effect::Request(Request::Board(c)));
         assert_eq!(
             loads, wanted,
             "the board, and the workflows `/workflow` offers"
         );
         assert_eq!(
             hint_line(&app),
-            "←/→ screens · ↓ cards · / commands · ! shell · ^q quit"
+            "←/→ screens · ↓ cards · tab ask · ⇧tab hide · / commands · ! shell · ^q quit"
         );
         app.update(Msg::Board(BoardMsg::Loaded(cards())));
-        for letter in ['a', 'e', '>', 'q'] {
+        for letter in ['c', 'o', ' ', 'q'] {
             assert_eq!(press(&mut app, KeyCode::Char(letter)), [], "{letter}");
         }
         assert_eq!(app.board.prompt, None, "no letter acts from the header");
         assert_eq!(app.dialog, None);
         press(&mut app, KeyCode::Down);
         assert_eq!(app.focus, Focus::Within);
-        assert!(hint_line(&app).starts_with("←/→ column · ↑/↓ card · ⏎ open · </> move"));
-        assert!(hint_line(&app).ends_with("esc screens · / commands · ! shell"));
+        assert_eq!(
+            hint_line(&app),
+            "←/→ column · ↑/↓ card · ⏎ open · tab ask · ⇧tab hide · c comment · esc screens · / commands · \
+             ! shell"
+        );
         press(&mut app, KeyCode::Right);
         assert_eq!(
             app.screen,
@@ -321,6 +330,21 @@ pub(crate) mod tests {
         assert_eq!(app.focus, Focus::Navigating, "up from the top card too");
         press(&mut app, KeyCode::Left);
         assert_eq!(app.screen, Screen::Chat);
+    }
+
+    #[test]
+    fn p_shows_the_next_projects_board() {
+        let mut app = on_board();
+        assert!(!hint_line(&app).contains("next board"), "there's one");
+        assert_eq!(press(&mut app, KeyCode::Char('p')), []);
+        app.update(Msg::Board(BoardMsg::Boards(shown_tests::boards())));
+        assert!(hint_line(&app).starts_with("←/→ column · ↑/↓ card · p next board"));
+        let load = |project: &str| {
+            [BoardCall::Load(Some(project.into())), BoardCall::Boards]
+                .map(|c| Effect::Request(Request::Board(c)))
+        };
+        assert_eq!(press(&mut app, KeyCode::Char('p')), load("web"));
+        assert_eq!(press(&mut app, KeyCode::Char('P')), load("shop"));
     }
 
     #[test]
@@ -341,49 +365,25 @@ pub(crate) mod tests {
         assert_eq!(at(&app), Some(64));
     }
 
+    /// Moving, adding, assigning and editing a card is what you ask a bot
+    /// for (ADR 38): no letter does it, on the board or in an open card, and
+    /// the footer names none.
     #[test]
-    fn a_move_names_the_version_seen_and_the_keys_go_with_the_card() {
+    fn no_letter_changes_a_card() {
         let mut app = on_board();
-        assert_eq!(
-            press(&mut app, KeyCode::Char('<')),
-            [],
-            "nothing left of backlog"
-        );
-        let moved = press(&mut app, KeyCode::Char('>'));
-        assert_eq!(
-            call(&moved),
-            Some(&BoardCall::Move {
-                number: 64,
-                version: 1,
-                column: CardColumn::Ready
-            })
-        );
-        // Until forged answers, the keys stay on the card and change nothing.
-        assert_eq!(app.board.current().map(|c| c.number), Some(64));
-        for key in ['>', '<', 'e', 'c', '@', 'a'] {
-            assert_eq!(
-                press(&mut app, KeyCode::Char(key)),
-                [],
-                "{key} waits for the move"
-            );
+        for open in [None, Some(64)] {
+            app.board.open = open;
+            for letter in ['<', '>', 'a', 'e', '@'] {
+                assert_eq!(press(&mut app, KeyCode::Char(letter)), [], "{letter}");
+                assert_eq!((app.screen, app.focus), (Screen::Board, Focus::Within));
+                assert_eq!((&app.board.prompt, &app.dialog), (&None, &None), "{letter}");
+                assert!(app.composer.is_empty(), "{letter}");
+            }
+            let hints = hint_line(&app);
+            for gone in ["</>", "add card", "edit", "assign"] {
+                assert!(!hints.contains(gone), "{gone}: {hints}");
+            }
         }
-        assert_eq!((&app.board.prompt, &app.dialog), (&None, &None));
-        // forged refused: the card is where it was, and the keys with it.
-        app.update(Msg::Board(BoardMsg::Changed(Err(
-            "changed since you opened it".into(),
-        ))));
-        assert_eq!(app.board.current_column(), CardColumn::Backlog);
-        assert_eq!(app.board.current().map(|c| c.number), Some(64));
-        assert!(app.board.notice.as_ref().is_some_and(|n| n.refused));
-        app.board.column = 4;
-        app.board.selected = Some(58);
-        assert_eq!(
-            press(&mut app, KeyCode::Char('>')),
-            [],
-            "nothing right of done"
-        );
-        assert_eq!(press(&mut app, KeyCode::Tab), [], "tab moves nothing");
-        assert!(call(&press(&mut app, KeyCode::Char('<'))).is_some());
     }
 
     #[test]
@@ -393,7 +393,7 @@ pub(crate) mod tests {
             call(&press(&mut app, KeyCode::Enter)),
             Some(&BoardCall::Open(64))
         );
-        assert!(hint_line(&app).starts_with("c comment"));
+        assert!(hint_line(&app).starts_with("tab ask · ⇧tab hide · c comment"));
         press(&mut app, KeyCode::Char('c'));
         assert_eq!(
             press(&mut app, KeyCode::Enter),
@@ -533,7 +533,7 @@ pub(crate) mod tests {
 
         working(&mut app, WorkflowStatus::Running, false);
         assert!(
-            hint_line(&app).contains("</> move · space pause"),
+            hint_line(&app).contains("tab ask · ⇧tab hide · space pause · c comment"),
             "{}",
             hint_line(&app)
         );
@@ -590,15 +590,7 @@ pub(crate) mod tests {
     #[test]
     fn slash_workflow_names_a_cards_workflow_and_starts_nothing() {
         let mut app = on_board();
-        let workflow = |id: &str, input: &str| WorkflowInfo {
-            id: id.into(),
-            version: 1,
-            input: input.into(),
-            workspace: "branch".into(),
-            steps: vec!["build".into()],
-        };
-        let list = vec![workflow("feature", "card"), workflow("heal", "incident")];
-        app.update(Msg::Board(BoardMsg::Workflows(list)));
+        app.update(Msg::Board(BoardMsg::Workflows(workflows())));
         let labels = |items: Vec<crate::tui::completion::Item>| -> Vec<String> {
             items.into_iter().map(|i| i.label).collect()
         };
@@ -629,15 +621,23 @@ pub(crate) mod tests {
             (edit.number, edit.workflow, edit.assignee),
             (64, Some(Set::To("feature".into())), None)
         );
-        assert!(
-            !named
-                .iter()
-                .any(|e| matches!(e, Effect::Request(Request::Board(BoardCall::Move { .. })))),
-            "it moves nothing"
-        );
-        // One change at a time: the next waits for forged's answer.
+        // One change at a time: the next waits for forged's answer, and so
+        // do the keys that would change something.
+        let notes = app.entries().len();
+        press(&mut app, KeyCode::Char('/'));
+        type_text(&mut app, "workflow 61 feature");
+        assert_eq!(press(&mut app, KeyCode::Enter), []);
+        let waits = app.entries().last().map(|e| e.text.clone());
+        assert!(waits.is_some_and(|said| said.starts_with("the board waits")));
+        app.show(Screen::Board, Focus::Within);
+        for key in ['c', ' '] {
+            assert_eq!(press(&mut app, KeyCode::Char(key)), [], "{key}");
+        }
+        assert_eq!(app.board.prompt, None);
         let named = card(64, CardColumn::Backlog, "Keys");
         app.update(Msg::Board(BoardMsg::Changed(Ok(Box::new(named)))));
+        assert_eq!(said(&app), Some(("#64 · backlog", false)));
+        assert_eq!(app.entries().len(), notes + 1, "said on the board alone");
 
         press(&mut app, KeyCode::Char('/'));
         type_text(&mut app, "workflow 64 none");
@@ -646,16 +646,20 @@ pub(crate) mod tests {
             cleared.last(),
             Some(Effect::Request(Request::Board(BoardCall::Edit(e)))) if e.workflow == Some(Set::Clear)
         ));
-        // Once that's answered, a card that isn't on the board is refused
-        // for itself, not because a change waits.
-        let none = card(64, CardColumn::Backlog, "Keys");
-        app.update(Msg::Board(BoardMsg::Changed(Ok(Box::new(none)))));
+        // Refused, the keys stay on the card and the board says why.
+        let why = "card #64 changed since you saw it; look again";
+        app.update(Msg::Board(BoardMsg::Changed(Err(why.into()))));
+        assert_eq!(said(&app), Some((why, true)));
+        assert_eq!(app.board.current().map(|c| c.number), Some(64));
+        // A card that isn't on the board is refused for itself, not because
+        // a change waits.
         press(&mut app, KeyCode::Char('/'));
         type_text(&mut app, "workflow 99 feature");
         assert_eq!(press(&mut app, KeyCode::Enter), []);
         assert_eq!(app.board.awaiting, None, "nothing waits");
-        let said = app.entries().last().map(|e| e.text.clone());
-        assert_eq!(said.as_deref(), Some("there's no card #99 on the board"));
+        let refused = app.entries().last().map(|e| e.text.clone());
+        let none = "there's no card #99 on the board";
+        assert_eq!(refused.as_deref(), Some(none));
     }
 
     #[test]
@@ -673,8 +677,8 @@ pub(crate) mod tests {
         assert_eq!(ctrl(&mut app, 'c'), [Effect::Request(Request::Cancel(152))]);
         let opened = press(&mut app, KeyCode::Char('o'));
         assert_eq!(
-            (app.screen, app.runs_tab, app.run_cursor),
-            (Screen::Runs, RunsTab::Runs, 1)
+            (app.screen, app.factory.part, app.run_cursor),
+            (Screen::Factory, Part::Runs, 1)
         );
         // Shown as any screen is, the runs load; then the run's steps.
         assert_eq!(
@@ -686,7 +690,7 @@ pub(crate) mod tests {
         );
 
         // A run that ended isn't stopped.
-        app.screen = Screen::Board;
+        app.show(Screen::Board, Focus::Within);
         let mut ended = cards();
         ended.cards[3] = running(
             card(61, CardColumn::InProgress, "Export"),

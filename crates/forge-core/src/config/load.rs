@@ -3,10 +3,10 @@
 //! Every path must stay inside the factory root after symlinks are resolved;
 //! a file that points elsewhere is an issue, never followed.
 
-pub(super) mod automations;
 mod bots;
 pub(super) mod mcp;
 mod policies;
+pub(super) mod routines;
 mod templates;
 pub(super) mod workflows;
 
@@ -137,17 +137,22 @@ fn load(root: &Path, files: Files<'_>) -> Result<Factory, Vec<Issue>> {
         }
     }
     let channels = super::channels::check_channels(channel_files, &bots, &mut issues);
+    let boards = read_toml(root, files, "boards.toml", &mut issues).unwrap_or_default();
+    let boards = super::boards::check_boards(boards, &mut issues);
     let mcp = mcp::load(root, files, &mut issues);
     mcp::check_bots_rules(&bots, &mcp, &mut issues);
     let policies = policies::load(root, files, &bots, &mcp, &mut issues);
     let workflows = workflows::load(root, files, &bots, &mut issues);
-    let automations = automations::load(
+    let routines = routines::load(
         root,
         files,
         &templates,
-        &bots,
-        &channels,
-        &workflows,
+        &routines::Named {
+            bots: &bots,
+            channels: &channels,
+            boards: &boards,
+            workflows: &workflows,
+        },
         &mut issues,
     );
 
@@ -167,9 +172,10 @@ fn load(root: &Path, files: Files<'_>) -> Result<Factory, Vec<Issue>> {
             forge,
             bots,
             channels,
+            boards,
             policies,
             mcp,
-            automations,
+            routines,
             workflows,
         }),
         _ => Err(issues.0),
@@ -282,9 +288,16 @@ pub(super) fn parse<T: DeserializeOwned>(rel: &str, text: &str, issues: &mut Iss
 }
 
 /// What to do about a setting from before bots ran in Claude Code (ADR
-/// 0006); nothing for any other problem. It names them all, since only the
-/// first unknown field of a file is found.
+/// 0006), or a table by its name before schema 3 (ADR 40); nothing for any
+/// other problem. It names all there is to change, since only the first
+/// unknown field of a file is found.
 fn if_gone(rel: &str, said: &str) -> &'static str {
+    if rel == "forge.toml" && said.starts_with("unknown field `automations`") {
+        return "; it's `[routines]` since schema_version 3: rename it, and set schema_version to 3";
+    }
+    if rel.contains("routines/") && said.starts_with("unknown field `automation`") {
+        return "; it's `[routine]` since schema_version 3: rename it";
+    }
     let had_them = rel == "forge.toml" || rel.ends_with("/bot.toml");
     let gone = ["unknown field `provider`", "unknown field `temperature`"];
     if had_them && gone.iter().any(|g| said.starts_with(g)) {
@@ -345,7 +358,7 @@ mod tests {
 [factory]
 id = "acme"
 name = "ACME"
-schema_version = 2
+schema_version = 3
 
 [chat]
 default_bot = "lead"
@@ -699,7 +712,7 @@ commands = [{ rule = "cargo test …", mode = "always" }]
         let dir = factory(&[
             (
                 "forge.toml",
-                &FORGE.replace("schema_version = 2", "schema_version = 2\ncolour = 1"),
+                &FORGE.replace("schema_version = 3", "schema_version = 3\ncolour = 1"),
             ),
             (
                 "bots/qa/bot.toml",
@@ -808,17 +821,17 @@ commands = [{ rule = "npm test && rm -rf x", mode = "always" }]
     fn newer_schema_asks_for_an_upgrade() {
         let dir = factory(&[(
             "forge.toml",
-            &FORGE.replace("schema_version = 2", "schema_version = 3"),
+            &FORGE.replace("schema_version = 3", "schema_version = 4"),
         )]);
         assert!(messages(&dir)[0].contains("newer than this Forge understands"));
     }
 
     #[test]
     fn older_schema_says_which_to_set() {
-        let forge = FORGE.replace("schema_version = 2", "schema_version = 1");
+        let forge = FORGE.replace("schema_version = 3", "schema_version = 1");
         let dir = factory(&[("forge.toml", &forge)]);
         let said = &messages(&dir)[0];
-        assert!(said.contains("set it to 2"), "{said}");
+        assert!(said.contains("set it to 3"), "{said}");
     }
 
     #[cfg(unix)]

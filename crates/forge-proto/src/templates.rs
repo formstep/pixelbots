@@ -45,8 +45,8 @@ pub struct TemplatePreview {
     pub bots: Vec<TemplateBot>,
     pub channels: Vec<String>,
     pub skills: Vec<String>,
-    /// Its automations: each starts switched off.
-    pub automations: Vec<String>,
+    /// Its routines: each starts switched off.
+    pub routines: Vec<String>,
     /// The MCP servers its bots use.
     pub mcp: Vec<TemplateMcp>,
     /// Every file, in full: text from outside, not Forge's.
@@ -121,7 +121,7 @@ pub struct TemplateInstalled {
     pub commit: String,
     /// The factory's files written, by path.
     pub files: Vec<String>,
-    /// Its automations, switched off on this Mac.
+    /// Its routines, switched off on this Mac.
     pub switched_off: Vec<String>,
     /// Its bots that have a setup, which waits for you (ADR 23).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -173,7 +173,7 @@ pub struct TemplateUpdate {
     pub files: Vec<TemplateChange>,
     /// Its bots whose `[permissions]` the update changes.
     pub bots: Vec<TemplateBotChange>,
-    /// Its automations the update adds or changes, or whose bot's
+    /// Its routines the update adds or changes, or whose bot's
     /// `bot.toml` or `system.md` it changes: switched off on this Mac.
     pub switched_off: Vec<String>,
     /// Bots it adds that have a setup, which waits for you (ADR 23).
@@ -433,7 +433,7 @@ mod tests {
             }],
             channels: vec!["web".into()],
             skills: vec!["testing".into()],
-            automations: vec!["nightly".into()],
+            routines: vec!["nightly".into()],
             mcp: vec![TemplateMcp {
                 server: "github".into(),
                 in_factory: false,
@@ -454,7 +454,7 @@ mod tests {
                     "id": "qa", "name": "QA", "description": "Tests.",
                     "permissions": "standard", "grants": ["network"],
                 }],
-                "channels": ["web"], "skills": ["testing"], "automations": ["nightly"],
+                "channels": ["web"], "skills": ["testing"], "routines": ["nightly"],
                 "mcp": [{ "server": "github", "in_factory": false }],
                 "files": [{ "path": "bots/qa/bot.toml", "text": "id = \"qa\"" }],
                 "refused": ["hooks/pre-commit"],

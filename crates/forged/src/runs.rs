@@ -18,13 +18,14 @@ pub mod slots;
 pub mod trust;
 
 use crate::daemon::Daemon;
-use crate::host::{FactoryHost, post_notice};
+use crate::host::{FactoryHost, Loaded, post_notice};
 use crate::local::Project;
 use crate::tools::FileMemory;
 use crate::workspace::Workspace;
 use crate::worktrees;
 use agent::{Agent, End};
 pub use control::{RunControl, StopKind};
+use forge_core::Slug;
 use forge_core::approval::{Resolution, YesNo};
 use forge_core::authz::Authorization;
 use forge_core::board::Who;
@@ -100,11 +101,11 @@ pub struct Planned {
     channel: String,
     trigger: Option<String>,
     authorization: Authorization,
-    snapshot: String,
+    loaded: Arc<Loaded>,
     budget: Option<RunBudget>,
     budget_tokens: i64,
     /// Interactive runs work in your checkout of the default project (spec
-    /// §7.1); one that works a card, in the card's project.
+    /// §7.1), unless the cards your message names are on another.
     default: Option<Project>,
     linked: Vec<Project>,
     named: Vec<i64>,
@@ -124,7 +125,7 @@ impl Planned {
             channel: req.channel.to_string(),
             trigger: req.trigger_message.map(ToString::to_string),
             authorization: req.authorization,
-            snapshot: loaded.snapshot.clone(),
+            loaded,
             budget,
             budget_tokens,
             default: host.local.default_project(),
@@ -144,10 +145,12 @@ impl Planned {
         // Decided with the run, so two messages naming the card at once
         // give it one run.
         let work = card_to_work(tx.conn(), &self.named, bot, &self.linked)?;
-        let (project, card) = match &work {
-            Some(CardWork::Works(card, project)) => (project.clone(), Some(card.number)),
-            Some(CardWork::Cannot(..)) | None => (self.default.clone(), None),
+        let card = match &work {
+            Some(CardWork::Works(card, _)) => Some(card.number),
+            Some(CardWork::Cannot(..)) | None => None,
         };
+        let default = self.default.as_ref();
+        let project = works_on(tx.conn(), work.as_ref(), &self.named, &self.linked, default)?;
         let workspace = if project.is_some() {
             WorkspaceKind::Checkout
         } else {
@@ -164,26 +167,27 @@ impl Planned {
                 workspace,
                 parent: None,
                 trigger_message: self.trigger.as_deref(),
-                config_snapshot: &self.snapshot,
+                config_snapshot: &self.loaded.snapshot,
                 budget_tokens: self.budget_tokens,
                 budget: self.budget.as_ref(),
                 project: project.as_ref().map(|p| p.id.as_str()),
                 workspace_path: project.as_ref().and_then(|p| p.path.to_str()),
                 card,
-                automation: None,
+                routine: None,
                 at_commit: None,
                 workflow: None,
             },
         )?;
         match work {
             Some(CardWork::Works(card, _)) => {
-                let slug = forge_core::Slug::new(bot.as_str())
+                let slug = Slug::new(bot.as_str())
                     .map_err(|e| StoreError::Corrupt(format!("bot `{bot}`: {e}")))?;
                 let what = cards::Started::Run {
                     number: run.number,
                     bot: &slug,
                 };
-                cards::started(tx, &card, what)?;
+                let columns = self.loaded.factory.columns(card.project.as_deref());
+                cards::started(tx, &card, columns, what)?;
             }
             Some(CardWork::Cannot(number, why)) => {
                 let text = format!(
@@ -207,25 +211,51 @@ enum CardWork {
     Cannot(i64, String),
 }
 
-/// The card a run of `bot` would work if your message naming `named`
-/// started it now, for the confirm line; starting decides it again.
+/// What a run would work on, for the confirm line.
+pub struct WouldWork {
+    /// The card it would be the own run of.
+    pub card: Option<u64>,
+    /// Its project, if that isn't the default one.
+    pub project: Option<Slug>,
+}
+
+/// What a run of `bot` would work on if your message naming `named` started
+/// it now; starting decides it again.
 pub async fn would_work(
     host: &FactoryHost,
     bot: &str,
     named: &[i64],
-) -> Result<Option<u64>, StoreError> {
-    if named.is_empty() {
-        return Ok(None);
-    }
+) -> Result<WouldWork, StoreError> {
     let (named, bot, linked) = (named.to_vec(), bot.to_string(), host.local.projects());
-    let work = host
-        .store
-        .read(move |c| card_to_work(c, &named, &bot, &linked))
-        .await?;
-    Ok(match work {
-        Some(CardWork::Works(card, _)) => u64::try_from(card.number).ok(),
-        Some(CardWork::Cannot(..)) | None => None,
-    })
+    let default = host.local.default_project();
+    let read = move |c: &forge_store::Connection| {
+        let work = card_to_work(c, &named, &bot, &linked)?;
+        let on = works_on(c, work.as_ref(), &named, &linked, default.as_ref())?;
+        let default = default.map(|p| p.id);
+        Ok(WouldWork {
+            card: match work {
+                Some(CardWork::Works(card, _)) => u64::try_from(card.number).ok(),
+                Some(CardWork::Cannot(..)) | None => None,
+            },
+            project: on.map(|p| p.id).filter(|id| Some(id) != default.as_ref()),
+        })
+    };
+    host.store.read(read).await
+}
+
+/// The project a run works on: its card's, else the one the cards your
+/// message names are on, else the default.
+fn works_on(
+    conn: &forge_store::Connection,
+    work: Option<&CardWork>,
+    named: &[i64],
+    linked: &[Project],
+    default: Option<&Project>,
+) -> Result<Option<Project>, StoreError> {
+    if let Some(CardWork::Works(_, project)) = work {
+        return Ok(project.clone());
+    }
+    Ok(project_named(conn, named, linked)?.or_else(|| default.cloned()))
 }
 
 /// The card a run of `bot` works, from the cards your message names: the
@@ -260,6 +290,26 @@ fn card_to_work(
         }));
     }
     Ok(None)
+}
+
+/// The project your message is about: the one every card it names is on. A
+/// bot changes cards only on its run's board, so "move it" about a card of
+/// another board needs the run there. `None` when they're on several boards
+/// or on the factory's own, or the project isn't linked on this Mac.
+fn project_named(
+    conn: &forge_store::Connection,
+    named: &[i64],
+    linked: &[Project],
+) -> Result<Option<Project>, StoreError> {
+    let mut on = Vec::new();
+    for &number in named {
+        on.extend(cards::get(conn, number)?.map(|card| card.project));
+    }
+    on.dedup();
+    let [Some(id)] = on.as_slice() else {
+        return Ok(None);
+    };
+    Ok(linked.iter().find(|p| p.id.as_str() == id).cloned())
 }
 
 /// Drive a queued run on its own task. A panic inside fails the run instead
@@ -390,10 +440,7 @@ pub async fn run_ended(
         failed.get_or_insert(e);
     }
     // Last: a run that answered its question worked there too.
-    if let Some(project) = run.and_then(|run| project_of(host, &run)) {
-        let at = worktrees::of_run(daemon, host, run_id);
-        worktrees::remove(daemon, &project.path, &at).await;
-    }
+    worktrees::remove(daemon, host, &worktrees::of_run(daemon, host, run_id)).await;
     failed.map_or(Ok(()), Err)
 }
 
@@ -545,7 +592,8 @@ fn next_session(daemon: &Daemon, run: &Run, going: Option<String>, started: u32)
 }
 
 /// The folder `run` works in, if any, or why it can't be used: your
-/// checkout, or its snapshot, made now if it isn't there yet.
+/// checkout, or its snapshot, made now if it isn't there yet. None once its
+/// project is unlinked, which a run queued meanwhile finds here.
 async fn workspace(
     daemon: &Daemon,
     host: &FactoryHost,
@@ -555,10 +603,10 @@ async fn workspace(
         return Ok(None);
     };
     let (at, data) = (Path::new(path), &daemon.cfg.data_dir);
+    let project = project_of(host, run).ok_or("its project isn't linked on this Mac")?;
     let made = match run.workspace {
         WorkspaceKind::Snapshot => {
-            let project = project_of(host, run).ok_or("its project isn't linked on this Mac")?;
-            worktrees::snapshot(daemon, &project.path, run.at_commit.as_deref(), at).await?;
+            worktrees::snapshot(daemon, host, &project.path, run.at_commit.as_deref(), at).await?;
             Workspace::worktree(at, &worktrees::folder(daemon, host), &host.path, data)
         }
         // Its workflow run made it, and keeps it.

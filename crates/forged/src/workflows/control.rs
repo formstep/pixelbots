@@ -152,7 +152,7 @@ mod tests {
                 authorization: Authorization::YouConfirmed,
                 chain: None,
                 budget_tokens: 1000,
-                automation: None,
+                routine: None,
             };
             let workflow = workflow_runs::insert(tx, new)?;
             let step = NewRun {

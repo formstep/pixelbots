@@ -18,8 +18,8 @@ use crate::tools::knowledge::{decisions, terms};
 use crate::tools::{briefs, skills};
 use forge_core::Slug;
 use forge_core::approval::{
-    ApprovalStatus, Ask, AskTarget, BriefAsk, DecisionAsk, GrantScope, PermissionAsk, Resolution,
-    SkillChangeAsk, TermAsk, YesNo,
+    ApprovalStatus, Ask, AskTarget, BriefAsk, DecisionAsk, GrantScope, Resolution, SkillChangeAsk,
+    TermAsk, YesNo,
 };
 use forge_core::glossary::entry::Entry;
 use forge_core::redact::Redactor;
@@ -209,33 +209,27 @@ pub(super) async fn answer(
 }
 
 /// `proposal.get`: the text a skill change or a brief would write, to edit
-/// it, or the one of a file a bot asks to write, to read it whole.
+/// it, or the one of a file or a card's description a bot asks to write, to
+/// read it whole.
 pub async fn text(
     daemon: &Daemon,
     p: forge_proto::ApprovalParams,
 ) -> Result<ProposalText, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
     let (approval, run) = find(&host, p.id).await?;
+    let none = || {
+        Failure::new(
+            code::CONFLICT,
+            format!("approval {} asks to write no text", p.id),
+        )
+    };
     let (file, content) = match &approval.ask {
         Ask::SkillChange(ask) => (ask.file(), stored(&host, approval.id).await?.content),
         Ask::Brief(ask) => (ask.file(), stored(&host, approval.id).await?.content),
         Ask::Term(ask) => (ask.file(), stored(&host, approval.id).await?.content),
         Ask::Decision(ask) => (ask.file(), stored(&host, approval.id).await?.content),
-        Ask::Permission(PermissionAsk {
-            target:
-                AskTarget::File {
-                    path,
-                    write: Some(write),
-                    ..
-                },
-            ..
-        }) => (path.clone(), write.text.clone()),
-        _ => {
-            return Err(Failure::new(
-                code::CONFLICT,
-                format!("approval {} asks to write no text", p.id),
-            ));
-        }
+        Ask::Permission(ask) => asked_text(&ask.target).ok_or_else(none)?,
+        _ => return Err(none()),
     };
     let secrets = redactor_for(daemon, run.as_ref()).await;
     Ok(ProposalText {
@@ -243,6 +237,20 @@ pub async fn text(
         file: secrets.name(&file).into_owned(),
         content: secrets.redact(&content).into_owned(),
     })
+}
+
+/// The text a permission ask would write, whole, and where: a file, or a
+/// card's description.
+fn asked_text(target: &AskTarget) -> Option<(String, String)> {
+    let (place, write) = match target {
+        AskTarget::File { path, write, .. } => (path.clone(), write.as_ref()),
+        AskTarget::Edit(asked) => (
+            format!("card #{}", asked.number),
+            asked.description.as_ref(),
+        ),
+        _ => return None,
+    };
+    write.map(|write| (place, write.text.clone()))
 }
 
 /// `proposal.edit`: replace the text a skill change or a brief would

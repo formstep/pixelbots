@@ -47,7 +47,12 @@ pub fn of_cards<'c>(cards: impl IntoIterator<Item = &'c Card>) -> Vec<String> {
     cards
         .into_iter()
         .filter(|c| c.tainted)
-        .map(|c| format!("card #{}, made after reading untrusted content", c.number))
+        .map(|c| {
+            format!(
+                "card #{}, written after reading untrusted content",
+                c.number
+            )
+        })
         .collect()
 }
 
@@ -121,6 +126,7 @@ mod tests {
             number,
             project: None,
             column: Column::Ready,
+            column_id: None,
             title: "Export".into(),
             description: String::new(),
             priority: Priority::Normal,
@@ -137,7 +143,7 @@ mod tests {
         };
         assert_eq!(
             of_cards(&[card(61, false), card(62, true)]),
-            ["card #62, made after reading untrusted content"]
+            ["card #62, written after reading untrusted content"]
         );
     }
 }

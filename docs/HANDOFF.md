@@ -10,7 +10,7 @@ tracked in [PROGRESS.md](PROGRESS.md). Keep both files current and short: what g
 A terminal app where a team of AI bots builds, tests, reviews, documents and repairs software,
 controlled from a chat. A daemon (`forged`) on the Mac runs the bots and keeps everything in
 SQLite; clients (`forge`: TUI and CLI) talk to it over a Unix socket. Bots, skills, channels,
-automations and workflows are files in a Git repository called a *factory*.
+routines and workflows are files in a Git repository called a *factory*.
 
 **Sources of truth, in order:**
 
@@ -27,16 +27,37 @@ automations and workflows are files in a Git repository called a *factory*.
 
 **Branches.** `main` is Forge as Onur accepted it on 2026-12-22 (their yes to `candidate/0.1`): M0
 to M4, M5 up to the pull request, M6, and what forge-dev's bots built since 2026-12-19; and, since
-2026-12-23, the cleanup. Onur had it pushed to GitHub on the 22nd, without the cleanup; the other
-branches are only on Onur's Mac. Pushing, and every merge into `main`, stays Onur's to ask for each
-time.
+2026-12-23, the cleanup. GitHub has it as of 53645172, pushed on 2026-12-23 when Onur asked; the
+other branches are only on Onur's Mac. Pushing, and every merge into `main`, stays Onur's to ask for
+each time.
 
 - `draft/m6`: **work goes on here**, in the worktree `.claude/worktrees/m4` (named before the branch
   moved). It started again from `main` on 2026-12-22, bots' search and edit tools included, and held
   the review and cleanup of the whole codebase, which went into `main` on 2026-12-23 by Onur's yes
-  and isn't pushed ("Needs you" in PROGRESS.md has its open questions). What watching the bots found
-  went in the same day by another (725a6083), two changes to the code that limits bots with it
-  (1bf6c851, d200058e). `draft/m7` will conflict with it.
+  ("Needs you" in PROGRESS.md has its open questions). What watching the bots found went in the same
+  day by another (725a6083, then 53645172 with cards #88 and #91), two changes to the code that
+  limits bots with it (1bf6c851, d200058e). `draft/m7` will conflict with it. Since 4db8966e, which
+  `main` has on Onur's Mac, it holds Forge Reader (ADR 37) and fixes to unlinking a project, both
+  waiting for Onur's yes; most of it is code that limits bots.
+- `feat/bots-change-you-ask`: **read-only Forge, built for the board** (ADR 38; in `main` on
+  Onur's Mac since 2026-12-23, by his yes to merging it; its worktree is
+  `.claude/worktrees/autonomy`). Bots move and edit cards (`move_card`, `edit_card`,
+  protocol 19); one prompt sits at the foot of every screen, the chat's own included, and `⇧tab`
+  hides it; the board's `<`/`>`, `a`, `e`, `@` and `/new-card`, `/move`, `/assign` are gone. It
+  holds `feat/tui-polish` (the footer and the mouse), `design/read-only-forge` (ADR 38,
+  `PRODUCT.md`, the mockups) and `feat/page-prompt`, so those three need no merge of their own.
+  It changes the code that limits bots; "Needs you" in PROGRESS.md has the points Onur hasn't
+  answered one by one. A factory made before it has none of the three rules in lead's
+  `bot.toml`: without `move_card` and `edit_card` each move or edit asks, and without `ready_card`
+  a move that starts work is refused, not asked (both driven with the fake `claude`). This
+  factory's own lead (`forge/bots/lead/bot.toml`) has none of them and wasn't changed.
+- `feat/board-columns`: **each board's own columns** (ADR 39, accepted 2026-12-24; protocol 20),
+  in the worktree `.claude/worktrees/working-once`. `boards.toml` names them, `move_card` and
+  routines go by their ids, the board screen shows as many as fit. With it: the arrows go on
+  navigating when Waiting opens, `#7` in a chat is a link whichever linked project's board has the
+  card, and the bar beside the prompt is gone. It changes the code that limits bots, so it waits for
+  Onur's yes to `main` ("Needs you" in PROGRESS.md). A bot can't propose a change to `boards.toml`
+  yet: `docs/design/board-columns/AskColumns.html` draws how it would.
 - `feat/forge-folder`: this factory's folder is `forge/`, no longer `forge-dev/` (ADR 36; its id
   stays). In `main` since 2026-12-23, and the dogfood follows it.
 - `cleanup/*`: the branches that work was done on, all in `main`; their worktrees are gone.
@@ -84,7 +105,7 @@ cleanup, since 2026-12-23, when Onur asked for it; never touch it unless they as
 
 Now (2026-12-23): Onur asked to have the bots watched, with a status about every ten minutes, and
 what's found fixed without asking first. #85, #82 (what came of `⏎` in Settings stands on its own
-line), #88 (the same for `space` and `r` on Runs' automations tab) and #91 are built, checked and
+line), #88 (the same for `space` and `r` on Runs' routines tab) and #91 are built, checked and
 Done; the bots run on Opus 5.6. In Backlog: #20 is Onur's; #89 is about cards a card's text names.
 Ask 256 (designer's #78, an easier-to-read chat) was only marked seen: which of its six screens
 become cards is Onur's to say.
@@ -243,13 +264,13 @@ crates/
   forge-proto/   protocol (PROTOCOL_VERSION in lib.rs): methods, wire codec, paths
   forge-core/    domain, no I/O: ids, config and its loading, the command parser, permissions,
                  the git classifier, trust, approvals, redaction, secrets, the browser's
-                 commands, automations, workflows, templates, the starter bots, the glossary
+                 commands, routines, workflows, templates, the starter bots, the glossary
   forge-store/   the Store actor, migrations, one module per table
   forge-llm/     the fake model behind the fake `claude`
   forge-mcp/     MCP client: stdio and Streamable HTTP, OAuth, supervisor, fake server
   forged/        daemon.rs and host.rs (one factory), runs/ (Claude Code sessions, the gate),
                  tools/, runner/, platform/ (sandbox, secrets, process), browser/, mcp/,
-                 automations/, workflows/, worktrees.rs, github/, rpc/
+                 routines/, workflows/, worktrees.rs, github/, rpc/
   forge/         client.rs, cmd/ (the CLI), tui.rs and tui/ (app, keys, view/)
   forge-testkit/ factory fixtures
 ```
@@ -285,7 +306,7 @@ Patterns to keep:
 - Slash commands live in one table, `forge::tui::commands::COMMANDS`: the palette lists it and
   Enter runs from it. A new command goes there, and only once it works.
 - Factory-file trust (spec §8.6) covers `forge.toml`, each `bots/*/bot.toml`, `policies/*.toml`,
-  `automations/**`, `workflows/**`, `mcp/servers.toml` and `channels.toml`. A change applies by
+  `routines/**`, `workflows/**`, `mcp/servers.toml` and `channels.toml`. A change applies by
   itself only when the file matches the factory's last commit; forms that write these files
   record what they write as trusted. Edits are noticed at the next load; there's no file watcher.
 - Git: `forge-core/src/git/options.rs` is generated by `scripts/git_options.py`; regenerate it
@@ -301,7 +322,7 @@ Patterns to keep:
     logged.
 - Git, other holes it left: a config's `man.viewer` still starts `emacsclient` or `kfmclient`; `git
   worktree remove` of a clean worktree on no branch loses the commits only its `HEAD` had (read, not
-  tried); a run started while a restore is under way isn't seen; and `automations/movers.rs` looks
+  tried); a run started while a restore is under way isn't seen; and `routines/movers.rs` looks
   for who moved a branch among its own factory's runs only.
 - Git, what those settings keep a bot from without need:
   - a file an `includeIf` names for other folders counts as if its condition held, so a `push` or a

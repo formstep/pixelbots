@@ -1,7 +1,8 @@
 //! The factory files that decide what bots may do (spec §8.6): forge.toml,
-//! each bot's bot.toml, policies, automations, workflows, MCP servers, and
-//! channels.toml, which decides which bots read a channel; and in each
-//! installed template (ADR 21), its bots' bot.toml, its automations and its
+//! each bot's bot.toml, policies, routines, workflows, MCP servers,
+//! channels.toml, which decides which bots read a channel, and boards.toml,
+//! which decides which column of a board starts a card's bot; and in each
+//! installed template (ADR 21), its bots' bot.toml, its routines and its
 //! channels.toml.
 //! A change to one applies only once it's trusted: forged reads them here,
 //! decides which version is in force and hands those bytes to
@@ -27,13 +28,13 @@ pub enum Found {
 pub fn is_guarded(rel: &str) -> bool {
     let parts: Vec<&str> = rel.split('/').collect();
     match parts.as_slice() {
-        ["forge.toml" | "channels.toml"]
+        ["forge.toml" | "channels.toml" | "boards.toml"]
         | ["mcp", "servers.toml"]
         | ["bots", _, "bot.toml"]
-        | ["automations" | "workflows", _, ..]
+        | ["routines" | "workflows", _, ..]
         | ["templates", _, "bots", _, "bot.toml"]
         | ["templates", _, "channels.toml"]
-        | ["templates", _, "automations", _, ..] => true,
+        | ["templates", _, "routines", _, ..] => true,
         ["policies", name] => is_toml(name),
         _ => false,
     }
@@ -46,6 +47,7 @@ pub fn guarded_files(root: &Path) -> BTreeMap<String, Found> {
     let mut paths = vec![
         "forge.toml".to_string(),
         "channels.toml".to_string(),
+        "boards.toml".to_string(),
         "mcp/servers.toml".to_string(),
     ];
     paths.extend(names(&root.join("bots")).map(|b| format!("bots/{b}/bot.toml")));
@@ -54,7 +56,7 @@ pub fn guarded_files(root: &Path) -> BTreeMap<String, Found> {
             .filter(|n| is_toml(n))
             .map(|n| format!("policies/{n}")),
     );
-    for top in ["automations", "workflows"] {
+    for top in ["routines", "workflows"] {
         paths.extend(files_under(root, top));
     }
     for template in names(&root.join("templates")) {
@@ -62,7 +64,7 @@ pub fn guarded_files(root: &Path) -> BTreeMap<String, Found> {
         paths.push(format!("{top}/channels.toml"));
         let bots: Vec<String> = names(&root.join(&top).join("bots")).collect();
         paths.extend(bots.iter().map(|b| format!("{top}/bots/{b}/bot.toml")));
-        paths.extend(files_under(root, &format!("{top}/automations")));
+        paths.extend(files_under(root, &format!("{top}/routines")));
     }
     paths
         .into_iter()
@@ -144,13 +146,14 @@ mod tests {
         for rel in [
             "forge.toml",
             "channels.toml",
+            "boards.toml",
             "bots/developer/bot.toml",
             "bots/developer/system.md",
             "bots/.hidden/bot.toml",
             "policies/caps.toml",
             "policies/Upper.TOML",
             "policies/README.md",
-            "automations/review.toml",
+            "routines/review.toml",
             "workflows/heal/workflow.toml",
             "mcp/servers.toml",
             "skills/grill-me/SKILL.md",
@@ -162,13 +165,14 @@ mod tests {
         assert_eq!(
             paths,
             [
-                "automations/review.toml",
+                "boards.toml",
                 "bots/developer/bot.toml",
                 "channels.toml",
                 "forge.toml",
                 "mcp/servers.toml",
                 "policies/Upper.TOML",
                 "policies/caps.toml",
+                "routines/review.toml",
                 "workflows/heal/workflow.toml",
             ]
         );
@@ -179,7 +183,7 @@ mod tests {
             "policies/README.md",
             "skills/grill-me/SKILL.md",
             "mcp",
-            "automations",
+            "routines",
             "bots/developer/nested/bot.toml",
         ] {
             assert!(!is_guarded(unguarded), "{unguarded}");

@@ -22,11 +22,12 @@ pub const TRIED: &str = "template-tries";
 const LOADED: &[&str] = &[
     "forge.toml",
     "channels.toml",
+    "boards.toml",
     "bots",
     "skills",
     "policies",
     "mcp",
-    "automations",
+    "routines",
     "workflows",
     template::FOLDER,
 ];

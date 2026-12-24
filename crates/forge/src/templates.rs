@@ -64,7 +64,7 @@ fn line(indent: u16, tone: Tone, text: impl Into<String>) -> Line {
 /// Every line of `p`, in order.
 ///
 /// What it is, its bots with their permissions, its channels, skills,
-/// automations and MCP needs, then each file, by path or in full, then why
+/// routines and MCP needs, then each file, by path or in full, then why
 /// it can't be installed, if it can't.
 pub fn shown(p: &TemplatePreview, files: Shown) -> Vec<Line> {
     let mut lines = vec![line(0, Tone::Title, heading(p))];
@@ -92,13 +92,13 @@ pub fn shown(p: &TemplatePreview, files: Shown) -> Vec<Line> {
     lines.push(named("Channels", channels.collect(), ""));
     let skills = p.skills.iter().map(|s| one_line(s));
     lines.push(named("Skills", skills.collect(), ""));
-    let automations: Vec<String> = p.automations.iter().map(|a| one_line(a)).collect();
-    let off = if automations.is_empty() {
+    let routines: Vec<String> = p.routines.iter().map(|a| one_line(a)).collect();
+    let off = if routines.is_empty() {
         ""
     } else {
         " (installed switched off: you switch each on)"
     };
-    lines.push(named("Automations", automations, off));
+    lines.push(named("Routines", routines, off));
     for need in &p.mcp {
         let server = one_line(&need.server);
         let (tone, text) = if need.in_factory {
@@ -257,7 +257,7 @@ fn diff<'a>(theirs: &'a str, yours: &'a str) -> Option<Vec<(char, &'a str)>> {
 
 /// Every line of the update `u` (ADR 26), in order.
 ///
-/// What it brings, the bots whose permissions change, the automations it
+/// What it brings, the bots whose permissions change, the routines it
 /// switches off, each file one of you changed (in full, or as it changes),
 /// then why it can't be applied, if it can't.
 pub fn updated(u: &TemplateUpdate) -> Vec<Line> {
@@ -313,7 +313,7 @@ pub fn updated(u: &TemplateUpdate) -> Vec<Line> {
     if !u.switched_off.is_empty() {
         let names: Vec<String> = u.switched_off.iter().map(|a| one_line(a)).collect();
         let said = format!(
-            "Automations it adds or changes, switched off on this Mac: {} (you switch each on)",
+            "Routines it adds or changes, switched off on this Mac: {} (you switch each on)",
             names.join(", ")
         );
         lines.push(line(0, Tone::Warn, said));
@@ -415,7 +415,7 @@ pub fn installed(done: &TemplateInstalled, how: &str) -> String {
     } else {
         let names: Vec<String> = done.switched_off.iter().map(|a| one_line(a)).collect();
         format!(
-            " Its automations are off on this Mac until you switch them on: {}.",
+            " Its routines are off on this Mac until you switch them on: {}.",
             names.join(", ")
         )
     };

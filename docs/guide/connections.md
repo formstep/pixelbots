@@ -17,6 +17,14 @@ The first project you link is the default on this Mac: the board shows its cards
 names no project goes to it. Change it with `forge project default`, or on the Settings screen.
 Runs already started and cards already made keep their project.
 
+When you no longer need a project here, `forge project unlink shop` takes its board off the
+Board screen. Its folder, cards and runs stay, and linking it again under the same name brings the
+board back. Its connection to GitHub goes: make it again with `forge github connect`. Routines
+start only for what's committed after you link a project, the first time or again.
+
+Forge refuses while one of its runs or workflow runs hasn't ended, and unlinks the default project
+only as the last one: make another the default first.
+
 A bot asked in chat works in your checkout, in the files you have open: commit or stash your
 own work first if you want it kept apart. Each project has its own board. Don't link the
 factory's folder: bots never change files there.
@@ -33,8 +41,8 @@ forge github disconnect
 
 Without `acme/shop`, Forge takes the repository the checkout's `origin` names. `disconnect`
 forgets the token and every project's repository. Forge then looks
-at the repository about once a minute, so automations on `pull_request` start (see
-[board-and-automations.md](board-and-automations.md)). Opening and merging pull requests isn't
+at the repository about once a minute, so routines on `pull_request` start (see
+[board-and-routines.md](board-and-routines.md)). Opening and merging pull requests isn't
 built yet: workflows stop before it.
 
 ## MCP servers
@@ -59,6 +67,12 @@ auth = "oauth"
 server's `auth` is `"none"`, `"token"` or `"oauth"` (you sign in, in your browser). A server
 that keeps state between calls can have one instance per run: `instances = "per-run"`.
 
+A program named without its folder, as `github-mcp-server` is here, is looked up on the PATH of
+your login shell ([your PATH](installing.md#install)). If it's in none of its folders,
+`forge mcp test` says which those are; name the program with its folder, or add the folder to PATH
+in `~/.zprofile` and run `forge doctor`. What the server starts in its turn is found on the same
+PATH.
+
 ```sh
 forge mcp connect github
 forge mcp test github
@@ -67,7 +81,8 @@ forge mcp tools linear
 
 Before a bot sees a server's tools, they wait in Waiting for you, each in the server's own
 words; a tool that changes what it says asks again. A bot uses them as its `mcp` rules say, as
-in the `bot.toml` below.
+in the `bot.toml` below. If Forge can't list the tools of a server you OK'd, it tells you in
+`#all`, and `forge mcp test` says why; once that works, it asks you about them.
 
 ## Secrets
 
@@ -122,3 +137,33 @@ Each run gets its own headless Chrome with an empty profile, closed when the run
 Google Chrome first; `forge doctor` says whether Forge finds it. A page from outside your Mac
 marks the run: from then on it reaches only your Mac, and every ask it raises is answered once
 or denied.
+
+### Sites that need a sign-in
+
+Some sites show an empty browser nothing. Forge Reader, a Chrome extension of Forge's own, reads
+their pages for bots in a Chrome profile you set up for that. It opens a page, reads its words and
+closes it; it can't click, type or send. It reads only the sites you list in it.
+
+```sh
+forge reader install
+```
+
+This writes the extension and says how to load it. Make a new Chrome profile for it, and sign in
+there only to what bots may read: they see what that profile sees. Then click the extension's icon
+and add each site; Chrome asks you to allow it. Keep a window of that profile open, and use another
+one for your own browsing: a download that starts there while a bot's page is read, or in the
+minute after, is cancelled.
+
+```sh
+forge reader status
+forge reader read https://example.com/
+```
+
+Bots use `forge browser read <address> …`, up to ten `https` addresses at once. It asks you each
+time, unless a rule in the bot's `commands` allows it:
+`{ rule = "forge browser read …", mode = "always" }`.
+
+A page read this way marks the run too, so its next `read` asks you. Forge opens one page at a
+time and waits eight seconds between two of a site. When a site turns it away, it leaves that site
+alone for half an hour. Whether a site allows programs to read it is for you to check: the account
+in that profile is the one at risk.

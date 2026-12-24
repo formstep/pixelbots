@@ -4,11 +4,11 @@
 //! Every other run is refused, whatever its rules, and so is a card that
 //! can't start; its ask says what it starts, and an OK keeps `ready_card`.
 
-use crate::automations::project;
 use crate::harness::{
     Daemon, all_approvals, all_results, approval, board_rules, call, event, eventually, history,
     next_ask, next_ask_id, permission, post, reload, resolve,
 };
+use crate::routines::project;
 use crate::workflows::{until, workflow};
 use forge::client::Client;
 use forge_llm::FakeTurn;
@@ -46,8 +46,8 @@ async fn board(client: &Client) -> Vec<(u64, CardColumn)> {
 /// The refusal a run that isn't your own request is told.
 fn not_yours(why: &str) -> String {
     format!(
-        "Only a run you started with your own message makes a card in Ready, which starts work: \
-         {why}. Make it in Backlog with create_card. Nothing was written."
+        "Only a run the person started with their own message starts work on a card: {why}. Make \
+         it in Backlog with create_card. Nothing was written."
     )
 }
 
@@ -260,7 +260,7 @@ async fn with_no_rule_a_bot_is_never_offered_a_card_in_ready() {
     assert!(!tools.contains(&"create_ready_card".into()), "{tools:?}");
     assert_eq!(
         all_results(&d),
-        ["No rule lets this bot make cards in Ready."]
+        ["No rule lets this bot start work on cards."]
     );
     assert!(board(&client).await.is_empty());
 }
@@ -432,7 +432,7 @@ async fn a_run_shell_output_started_makes_no_card_in_ready() {
 
     assert_eq!(
         all_results(&d),
-        [not_yours("no message you typed started this run")]
+        [not_yours("no message the person typed started this run")]
     );
     assert!(all_approvals(&client).await.is_empty());
     assert!(board(&client).await.is_empty());

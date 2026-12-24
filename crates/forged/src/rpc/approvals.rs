@@ -12,6 +12,7 @@
 
 mod brief;
 mod budget;
+mod cards;
 mod decision;
 mod gate;
 mod mcp_tools;
@@ -30,7 +31,9 @@ use crate::daemon::Daemon;
 use crate::host::FactoryHost;
 use crate::redaction;
 use crate::rpc::{stored, wire};
-use forge_core::approval::{ApprovalStatus, Ask, AskTarget, Keep, PermissionAsk, Written, YesNo};
+use forge_core::approval::{
+    ApprovalStatus, Ask, AskTarget, AskedWrite, Keep, PermissionAsk, Written, YesNo,
+};
 use forge_core::command::Shown;
 use forge_core::diff::{Change, DiffKind};
 use forge_core::redact::{MARK, Redactor};
@@ -165,7 +168,12 @@ pub async fn resolve(
             proposed::answer(daemon, &host, &approval, file, &p).await
         }
         Ask::McpTools(ask) => {
-            let yes = yes_no(&p, "MCP tools", "offer them to bots", "leave them out")?;
+            let (yes, no) = if ask.server_only() {
+                ("start it", "leave it off")
+            } else {
+                ("offer them to bots", "leave them out")
+            };
+            let yes = yes_no(&p, "MCP tools", yes, no)?;
             mcp_tools::answer(daemon, &host, &approval, ask, yes).await
         }
         Ask::Gate(ask) => {
@@ -246,6 +254,18 @@ fn diff_lines(change: &Change) -> Vec<forge_proto::DiffLine> {
         text: l.text.clone(),
     };
     change.lines.iter().map(line).collect()
+}
+
+/// What a write would change, as clients see it.
+fn asked_write(w: &AskedWrite) -> forge_proto::AskedWrite {
+    forge_proto::AskedWrite {
+        new: w.new,
+        empty: w.text.is_empty(),
+        added: w.change.added,
+        removed: w.change.removed,
+        diff: diff_lines(&w.change),
+        more: w.change.more(),
+    }
 }
 
 /// An approval as clients see it.
@@ -433,14 +453,7 @@ fn permission_info(p: &PermissionAsk, secrets: &Redactor) -> forge_proto::Permis
         AskTarget::File { op, path, write } => forge_proto::AskTarget::File {
             op: super::file_op(*op),
             path: named(path),
-            write: write.as_ref().map(|w| forge_proto::AskedWrite {
-                new: w.new,
-                empty: w.text.is_empty(),
-                added: w.change.added,
-                removed: w.change.removed,
-                diff: diff_lines(&w.change),
-                more: w.change.more(),
-            }),
+            write: write.as_ref().map(asked_write),
         },
         AskTarget::Card {
             project,
@@ -464,6 +477,12 @@ fn permission_info(p: &PermissionAsk, secrets: &Redactor) -> forge_proto::Permis
             card: wire(*card),
             text: prose(text),
         },
+        AskTarget::Move(asked) => {
+            forge_proto::AskTarget::Move(Box::new(cards::moved(asked, secrets)))
+        }
+        AskTarget::Edit(asked) => {
+            forge_proto::AskTarget::Edit(Box::new(cards::edited(asked, secrets)))
+        }
         AskTarget::Tool {
             server,
             tool,
@@ -511,7 +530,7 @@ mod tests {
 
     /// Each thing a permission ask can be about, with [`HIDING`] in every
     /// text it has.
-    fn hiding_targets() -> [AskTarget; 5] {
+    fn hiding_targets() -> [AskTarget; 7] {
         let text = || HIDING.to_string();
         let texts = || vec![text()];
         [
@@ -547,6 +566,47 @@ mod tests {
                 tool: text(),
                 arguments: text(),
             },
+            AskTarget::Move(Box::new(forge_core::approval::MoveAsk {
+                card: forge_core::approval::CardAsked {
+                    number: 4,
+                    version: 1,
+                    project: Some(text()),
+                    title: text(),
+                    description: text(),
+                    labels: texts(),
+                    priority: forge_core::board::Priority::Normal,
+                    assignee: None,
+                    tainted: false,
+                },
+                from: forge_core::board::Column::Backlog.into(),
+                to: forge_core::board::Column::Ready.into(),
+                starts: vec![forge_core::approval::StartAsk {
+                    card: 5,
+                    title: text(),
+                    bot: forge_core::Slug::new("qa").expect("an id"),
+                    starts: text(),
+                    after: Vec::new(),
+                }],
+                sets_off: vec![forge_core::approval::SetsOff {
+                    routine: forge_core::Slug::new("draft").expect("an id"),
+                    starts: text(),
+                }],
+            })),
+            AskTarget::Edit(Box::new(forge_core::approval::EditAsk {
+                number: 4,
+                version: 1,
+                project: Some(text()),
+                title: text(),
+                new_title: Some(text()),
+                // As a file's change, above.
+                description: None,
+                labels: Some(forge_core::approval::Was {
+                    was: texts(),
+                    now: texts(),
+                }),
+                priority: None,
+                assignee: None,
+            })),
         ]
     }
 

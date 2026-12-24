@@ -3,14 +3,16 @@
 //! or once you confirm a change made any other way.
 
 use crate::harness::{
-    Daemon, approval_notices, approvals, bot_toml, command, events, git, next_ask_of, reload,
+    Daemon, approval_notices, approvals, bot_toml, call, command, events, git, next_ask_of, reload,
     resolve, run_answering, run_to_end, tool_results, trust,
 };
 use forge_llm::FakeTurn;
 use forge_proto::{
     ApprovalInfo, ApprovalKind, ApprovalListParams, ApprovalNotice, ApprovalStatus, Ask, BotInfo,
-    DiffKind, FactoryParams, GrantScope, Notification, TrustAsk, TrustChange, code, method,
+    DiffKind, FactoryParams, GrantScope, Notification, ProjectInfo, TrustAsk, TrustChange, code,
+    method,
 };
+use serde_json::json;
 use std::path::Path;
 use tokio::sync::mpsc::UnboundedReceiver;
 
@@ -562,6 +564,33 @@ async fn a_commit_where_another_factorys_bots_work_waits_for_you() {
     git(&f, &["commit", "-qam", "another"]);
     d.boot().await;
     assert_eq!(beside_another(&d.client().await).await, held);
+}
+
+/// A bot's commit doesn't become yours by unlinking the project it was made
+/// in, or by linking that project to another folder.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_commit_where_bots_worked_before_waits_for_you() {
+    let elsewhere = tempfile::tempdir().expect("a folder");
+    let app = json!({ "factory": "zeta", "project": "app" });
+    let mut moved = app.clone();
+    moved["path"] = json!(elsewhere.path());
+    for (change, params) in [(method::PROJECT_UNLINK, app), (method::PROJECT_LINK, moved)] {
+        let mut d = Daemon::start_with([], commit_all).await;
+        let f = d.factory_path().to_path_buf();
+        let _other = d.another_factory(&f, |_| {}).await;
+        let client = d.client().await;
+        let _: ProjectInfo = call(&client, change, params).await;
+        rename(&f, "Dev two");
+        git(&f, &["commit", "-qam", "a bot's commit"]);
+        let _: serde_json::Value = client
+            .call(method::FACTORY_RELOAD, json!({ "factory": "test-factory" }))
+            .await
+            .expect("factory.reload");
+        let held = ("Developer".to_string(), vec![HELD.to_string()]);
+        assert_eq!(beside_another(&client).await, held, "{change}");
+        d.restart().await;
+        assert_eq!(beside_another(&d.client().await).await, held, "{change}");
+    }
 }
 
 /// Which other factories there are is in Forge's own list of them: where

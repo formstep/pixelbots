@@ -4,8 +4,8 @@ use super::*;
 use crate::cmd::fake_forged::{self, ok};
 use crate::replies::tests::{piece, reply};
 use forge_proto::{
-    ApprovalStatus, BriefAsk, Budget, BudgetAsk, EventRecord, MessageInfo, Notification, Request,
-    RunStatus, RunSummary, SkillChangeAsk, encode, notify,
+    ApprovalStatus, BriefAsk, Budget, BudgetAsk, CardColumn, EventRecord, MessageInfo,
+    Notification, Request, RunStatus, RunSummary, SkillChangeAsk, encode, notify,
 };
 use serde_json::{Value, json};
 
@@ -41,6 +41,9 @@ fn run(number: u64, channel: &str, status: RunStatus) -> RunSummary {
         card: None,
         tainted: false,
         taint_sources: Vec::new(),
+        routine: None,
+        asked: None,
+        said: None,
     }
 }
 
@@ -70,6 +73,7 @@ fn answer(method: &str) -> Value {
             steps: Vec::new(),
             config_snapshot: String::new(),
             workspace: None,
+            said: None,
         })
         .expect("json"),
         other => panic!("not expected: {other}"),
@@ -253,6 +257,123 @@ fn a_board_ask_is_shown_in_full_and_cleaned() {
         show(&factory)[2],
         "  board:   the factory's (in Backlog, as qa)"
     );
+}
+
+/// A move that starts work shows the card whole and what it starts.
+#[test]
+fn a_move_is_shown_in_full_and_cleaned() {
+    let start = |card, title: &str, after: &[u64]| forge_proto::StartAsk {
+        card,
+        title: title.into(),
+        bot: "developer".into(),
+        starts: "workflow feature".into(),
+        after: after.to_vec(),
+    };
+    let moved = |to: CardColumn, starts| {
+        board_ask(AskTarget::Move(Box::new(MoveAsk {
+            card: 4,
+            project: Some("web".into()),
+            from: CardColumn::Review.into(),
+            to: to.into(),
+            title: "Export\n\u{1b}[2JCSV".into(),
+            description: "GET /orders.csv\n  starts:  nothing".into(),
+            labels: vec!["a\u{1b}[8mpi".into()],
+            priority: forge_proto::CardPriority::High,
+            assignee: Some(Actor::Bot("developer".into())),
+            starts,
+            sets_off: Vec::new(),
+            tainted: true,
+        })))
+    };
+    assert_eq!(
+        show(&moved(
+            CardColumn::Done,
+            vec![
+                start(4, "Export CSV", &[]),
+                start(5, "Import\nstarts: \u{1b}[8mnothing", &[4, 6]),
+            ]
+        )),
+        [
+            "   9  pending   qa (run #3): ! move card #4 \"Export␊CSV\" from Review to Done, which \
+             starts workflow feature for developer; workflow feature for developer once #4 and #6 \
+             are done, on #5 Import␊starts: nothing",
+            "  reason:  found it",
+            "  board:   web (as qa)",
+            "  for:     developer",
+            "  says:    GET /orders.csv\n             starts:  nothing",
+            "  labels:  api",
+            "  priority: high",
+            "  starts:  developer on #4; developer on #5 once #4 and #6 are done",
+            "           workflow feature for developer",
+            "           workflow feature for developer once #4 and #6 are done, on #5 \
+             Import␊starts: nothing",
+            "  trust:   a run that read content from outside wrote on this card: what it starts \
+             counts as having read it too",
+            "  keeps:   board.create_card",
+            "  if kept: covers every card qa starts later on your own message",
+            "  answers: once · run · mac · team · deny",
+        ]
+    );
+    let nothing = show(&moved(CardColumn::Ready, Vec::new()));
+    assert!(nothing[0].ends_with("which starts nothing"), "{nothing:?}");
+    let said = "  starts:  nothing: no bot is assigned to it".to_string();
+    assert!(nothing.contains(&said), "{nothing:?}");
+    let ordinary = show(&moved(CardColumn::Done, Vec::new())).join("\n");
+    for unsaid in ["  starts:  d", "trust:", "if kept"] {
+        assert!(!ordinary.contains(unsaid), "{ordinary}");
+    }
+}
+
+/// An edit shows each field over what it was.
+#[test]
+fn an_edit_is_shown_in_full_and_cleaned() {
+    let edit = board_ask(AskTarget::Edit(Box::new(EditAsk {
+        card: 4,
+        project: None,
+        title: "Export\n\u{1b}[2JCSV".into(),
+        new_title: Some("Export\nwas: \u{1b}[8mnothing".into()),
+        description: Some(forge_proto::AskedWrite {
+            new: false,
+            empty: false,
+            added: 1,
+            removed: 0,
+            diff: vec![DiffLine {
+                kind: DiffKind::Added,
+                line: 3,
+                text: "UTF-8".into(),
+            }],
+            more: 2,
+        }),
+        labels: Some(forge_proto::Was {
+            was: vec!["u\u{1b}[8mi".into()],
+            now: Vec::new(),
+        }),
+        priority: None,
+        assignee: Some(forge_proto::Was {
+            was: Some(Actor::You),
+            now: None,
+        }),
+    })));
+    let shown = show(&edit);
+    assert_eq!(
+        shown[..10],
+        [
+            "   9  pending   qa (run #3): edit card #4 \"Export␊CSV\": its title, labels, \
+             assignee, description",
+            "  reason:  found it",
+            "  board:   the factory's (as qa)",
+            "  title:   Export was: nothing",
+            "    was:   Export CSV",
+            "  labels:  none",
+            "    was:   ui",
+            "  assignee: nobody",
+            "    was:   you",
+            "  description: takes away 0 lines, adds 1",
+        ]
+    );
+    let rest = shown[10..].join("\n");
+    assert!(rest.contains("+ UTF-8"), "{rest}");
+    assert!(rest.contains("forge approval text 9"), "{rest}");
 }
 
 /// An OK to write a file covers what goes, not only what comes.
@@ -644,13 +765,23 @@ async fn held_files_are_the_changes_that_wait_for_your_yes_and_no_other_ask() {
         serde_json::from_value(answer(method::APPROVAL_RESOLVE)).expect("an ask");
     let asks = [budget, trust_ask()];
     let (client, forged) = fake_forged::start(move |call| ok(call, &asks)).await;
-    let held = held_files(&client, Some("acme".into())).await;
+    let held = held_files(&client, None).await;
     assert_eq!(
         held.expect("held"),
         [
             "! forge.toml changed outside Forge; that waits for your yes: \
              `forge approval show 3` shows it, `forge approval resolve 3 once` applies it"
         ]
+    );
+    let held = held_files(&client, Some("acme".into())).await;
+    assert_eq!(
+        held.expect("held"),
+        [
+            "! forge.toml changed outside Forge; that waits for your yes: \
+             `forge approval show 3 --factory acme` shows it, \
+             `forge approval resolve 3 once --factory acme` applies it"
+        ],
+        "as they'd be refused where several are registered"
     );
     drop(client);
     let calls = forged.calls().await;

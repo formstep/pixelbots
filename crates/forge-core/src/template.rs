@@ -1,7 +1,7 @@
 //! Templates (spec §13.2, ADR 21), and `forge.lock`, which pins them.
 //!
 //! A template is a folder in a Git repository with bots, skills, channels
-//! and automations, installed into a factory's `templates/<name>/`; the
+//! and routines, installed into a factory's `templates/<name>/`; the
 //! factory's `forge.lock` pins each installed one to its commit.
 //!
 //! What a template may hold is decided here, by path, before anything of
@@ -123,8 +123,8 @@ pub enum Part {
     Instructions(Slug),
     /// A file in `skills/<id>/`.
     Skill(Slug),
-    /// `automations/<name>.toml`.
-    Automation(Slug),
+    /// `routines/<name>.toml`.
+    Routine(Slug),
 }
 
 impl Part {
@@ -142,13 +142,13 @@ impl Part {
             ["bots", id, "bot.toml"] => slug(id).map(Self::Bot),
             ["bots", id, "system.md"] => slug(id).map(Self::Instructions),
             ["skills", id, _, ..] => slug(id).map(Self::Skill),
-            ["automations", file] => match file.strip_suffix(".toml") {
-                Some(name) => slug(name).map(Self::Automation),
-                None => Err(format!("`{path}`: an automation is a `.toml` file")),
+            ["routines", file] => match file.strip_suffix(".toml") {
+                Some(name) => slug(name).map(Self::Routine),
+                None => Err(format!("`{path}`: a routine is a `.toml` file")),
             },
             _ => Err(format!(
                 "`{path}` isn't part of a template: it holds template.toml, channels.toml, \
-                 bots/<id>/bot.toml and system.md, skills/<id>/ and automations/<name>.toml"
+                 bots/<id>/bot.toml and system.md, skills/<id>/ and routines/<name>.toml"
             )),
         }
     }
@@ -275,6 +275,12 @@ impl ForgeLock {
                 ));
             }
             for (path, hash) in &t.files {
+                if let Some(file) = path.strip_prefix("automations/") {
+                    return Err(format!(
+                        "template `{name}`: `{path}` is `routines/{file}` since schema_version 3; \
+                         rename it in forge.lock"
+                    ));
+                }
                 Part::of(path).map_err(|why| format!("template `{name}`: {why}"))?;
                 if hash.len() != 64 || !is_hex(hash) {
                     return Err(format!(

@@ -17,8 +17,8 @@ fn each_file_of_the_layout_is_its_part() {
         ("skills/retro/SKILL.md", Part::Skill(slug("retro"))),
         ("skills/retro/references/how.md", Part::Skill(slug("retro"))),
         (
-            "automations/after-done.toml",
-            Part::Automation(slug("after-done")),
+            "routines/after-done.toml",
+            Part::Routine(slug("after-done")),
         ),
     ];
     for (path, part) in parts {
@@ -36,8 +36,9 @@ fn a_file_the_layout_has_no_place_for_is_refused() {
         "bots/retro-bot/notes.md",
         "bots/retro-bot",
         "skills/retro",
-        "automations/after-done.json",
-        "automations/deeper/after-done.toml",
+        "automations/after-done.toml",
+        "routines/after-done.json",
+        "routines/deeper/after-done.toml",
         "templates/other/template.toml",
     ] {
         assert!(Part::of(path).is_err(), "{path}");
@@ -56,7 +57,7 @@ fn a_name_git_or_a_terminal_would_read_is_refused() {
         "skills/retro/a:b.md",
         "skills/retro/a\u{1b}[2Jb.md",
         "bots/Retro_Bot/bot.toml",
-        "automations/After Done.toml",
+        "routines/After Done.toml",
     ] {
         assert!(Part::of(path).is_err(), "{path:?}");
     }
@@ -78,7 +79,7 @@ const FITS: &[&str] = &[
     "bots/retro-bot/bot.toml",
     "bots/retro-bot/system.md",
     "skills/retro/SKILL.md",
-    "automations/after-done.toml",
+    "routines/after-done.toml",
 ];
 
 #[test]
@@ -225,6 +226,19 @@ fn forge_lock_reads_what_it_writes() {
     assert_eq!(ForgeLock::parse(""), Ok(ForgeLock::default()));
 }
 
+/// A lock from before automations were called routines says what to change.
+#[test]
+fn forge_lock_names_the_new_path_of_a_file_in_the_old_folder() {
+    let mut old = lock();
+    let files = &mut old.templates[0].files;
+    files.insert("automations/weekly.toml".into(), "b".repeat(64));
+    assert_eq!(
+        ForgeLock::parse(&old.to_toml()).unwrap_err(),
+        "template `retro`: `automations/weekly.toml` is `routines/weekly.toml` since \
+         schema_version 3; rename it in forge.lock"
+    );
+}
+
 #[test]
 fn forge_lock_refuses_what_isn_t_a_pin() {
     let mut twice = lock();
@@ -362,6 +376,6 @@ fn what_a_toml_file_says_once_read_is_checked_too() {
         assert!(!said.chars().any(|c| unfit(c).is_some()), "{said:?}");
     }
     // Only under `[permissions]` is a line break a rule's.
-    let elsewhere = "[automation]\ninstruction = \"one\\ntwo\\tthree\"\n";
-    assert_eq!(check_toml("automations/a.toml", elsewhere), None);
+    let elsewhere = "[routine]\ninstruction = \"one\\ntwo\\tthree\"\n";
+    assert_eq!(check_toml("routines/a.toml", elsewhere), None);
 }

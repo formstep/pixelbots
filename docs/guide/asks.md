@@ -10,7 +10,7 @@ rest. Its rules are the `[permissions]` of its `bot.toml` (see [bots.md](bots.md
 | `commands` | a command: exact words, or the words it starts with and then `…` | ask |
 | `files` | `read`, `write`, `delete` in the project's checkout | ask |
 | `git` | `read`, `write`, `push`, and `hooks` (git hooks running) | ask; `hooks` never |
-| `board` | `create_card`, `comment`, `ready_card` and proposals | ask; `ready_card` and proposals never |
+| `board` | `create_card`, `comment`, `move_card`, `edit_card`, `ready_card` and proposals (see [board-and-routines.md](board-and-routines.md#ask-a-bot-to-change-a-card)) | ask; `ready_card` and proposals never |
 | `mcp` | an MCP server's tools (see [connections.md](connections.md)) | ask |
 
 Forge reads every command itself and checks each part: in `cargo test && rm -rf build`, the
@@ -33,6 +33,10 @@ file, the bot's reason, and the rule that `always` would keep:
 | `4` | the team | allows it for this run, and proposes the rule for the bot's `bot.toml` |
 | `n` | deny | refuses it; the bot is told and goes on |
 | `e` | | edit the command first; the edit is checked again |
+
+An ask to edit a card shows each field as it would be and as it is. An ask that starts work
+shows the whole card and every bot it starts, on which card. If the card changes while the ask
+waits, your yes changes nothing and the bot is told to look again.
 
 An edited command can be allowed once or denied, not kept as a rule. A team answer leaves a
 proposal in Waiting: accept it and Forge writes the rule into `bot.toml`, uncommitted, for you
@@ -69,7 +73,7 @@ board = { ready_card = "never" }
 
 ## Changes to the factory's files
 
-Forge uses a `bot.toml`, `forge.toml`, `channels.toml`, policy, automation, workflow or MCP
+Forge uses a `bot.toml`, `forge.toml`, `channels.toml`, policy, routine, workflow or MCP
 file only in a version it trusts: the one in your last commit, one Forge wrote for you, or one
 you confirmed. Edit one by hand and it waits in Waiting as a trust ask; until you say yes, the
 version before stays in force. Commit the change and run `forge factory reload` instead, and

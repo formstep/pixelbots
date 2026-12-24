@@ -13,7 +13,7 @@ use super::{CommandArgs, Outcome};
 use crate::platform::sandbox::{Sandbox, walled};
 use crate::runner::{self, Ending, Job, RunError};
 use crate::workspace::Workspace;
-use forge_core::browser::BrowserCommand;
+use forge_core::browser::BrowserLine;
 use forge_core::command::{CommandLine, RedirectKind, hides_program, parse, sets_variable};
 use forge_core::permissions::{
     CommandDecision, Hooks, RedirectDecision, RuleSet, RuleSource, Verdict,
@@ -47,7 +47,7 @@ pub fn prepare(
     args: &CommandArgs,
     ws: &Workspace,
     secrets: &Redactor,
-) -> Result<(Prepared, Option<BrowserCommand>), String> {
+) -> Result<(Prepared, Option<BrowserLine>), String> {
     let mut line = parse(&args.command).map_err(|e| format!("The command can't be run: {e}."))?;
     // Run, the word would be a program's name: one in a folder `NAME=…`.
     let mut programs = line.segments.iter().filter_map(|seg| seg.command().first());
@@ -210,10 +210,10 @@ pub fn tainted_check(
     check: Check,
     line: &CommandLine,
     given: &Given,
-    browser: Option<&BrowserCommand>,
+    browser: Option<&BrowserLine>,
 ) -> Check {
     let mut outside = sends_outside(line);
-    outside.extend(browser.and_then(|command| browser::opens_outside(command, line)));
+    outside.extend(browser.and_then(|asked| browser::opens_outside(asked, line)));
     for command in given.commands(line) {
         if !outside.contains(&command) {
             outside.push(command);

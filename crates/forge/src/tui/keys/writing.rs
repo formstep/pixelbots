@@ -2,7 +2,7 @@
 //! in it, taking letters away, new lines, and `↑` for a message you sent
 //! before. `composer` says what each does to the text.
 
-use crate::tui::app::App;
+use crate::tui::app::{App, Screen};
 use crate::tui::composer::{Composer, Edit, Step};
 use crate::tui::messages::Author;
 use crate::tui::view;
@@ -130,9 +130,11 @@ impl App {
     }
 
     /// Your messages in the open channel, oldest first, as far back as
-    /// they're loaded.
+    /// they're loaded; none under a page, where you don't see them.
     fn yours(&self) -> impl DoubleEndedIterator<Item = (i64, &str)> {
-        self.entries()
+        let in_chat = self.screen == Screen::Chat;
+        let entries = if in_chat { self.entries() } else { &[] };
+        entries
             .iter()
             .filter(|e| e.kind == Author::You)
             .filter_map(|e| Some((e.seq?, e.text.as_str())))
@@ -143,6 +145,7 @@ impl App {
 mod tests {
     use crate::tui::app::tests::{message, posted};
     use crate::tui::app::{App, ComposerMode, Effect, Focus, Request};
+    use crate::tui::composer::Outgoing;
     use crate::tui::keys::tests::{press, type_text, with_bots};
     use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
@@ -200,10 +203,7 @@ mod tests {
         assert!(press(&mut app, KeyCode::Enter).is_empty());
         type_text(&mut app, "two");
         assert_eq!(app.composer.text(), "one\ntwo");
-        let sent = Effect::Request(Request::Post {
-            channel: "all".into(),
-            text: "one\ntwo".into(),
-        });
+        let sent = Effect::Request(Request::Post(Outgoing::in_chat("all", "one\ntwo")));
         assert_eq!(press(&mut app, KeyCode::Enter), [sent]);
 
         for command in ["!ls", "/runs"] {
@@ -285,10 +285,7 @@ mod tests {
         assert!(app.completion().is_none(), "it's written: no list");
         let effects = press(&mut app, KeyCode::Enter);
         assert!(
-            matches!(
-                effects.as_slice(),
-                [Effect::Request(Request::Preview { .. })]
-            ),
+            matches!(effects.as_slice(), [Effect::Request(Request::Preview(_))]),
             "{effects:?}"
         );
         assert_eq!(app.composer_mode(), ComposerMode::Message);

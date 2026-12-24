@@ -7,7 +7,7 @@
 //! listed in [`HIDDEN`], and the test fails once an entry no longer holds.
 
 use super::tests::{FIXTURES, Fixture, keys, on, runs};
-use crate::tui::app::{App, Focus, Msg, RunsTab, Screen};
+use crate::tui::app::{App, Focus, Msg, Part, Screen};
 use crate::tui::files::FilesMsg;
 use crate::tui::files::tests::{file, knowledge};
 use crate::tui::keys::hints;
@@ -16,7 +16,7 @@ use crate::tui::keys::tests::{crowded, press, run, with_bots};
 use crate::tui::settings::lines::tests::on_factory;
 use crate::tui::settings::tests::on_settings;
 use crate::tui::theme::Theme;
-use crate::tui::view::tests::buffer;
+use crate::tui::view::tests::{buffer, composer_area};
 use forge_proto::ArtifactInfo;
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
@@ -69,9 +69,10 @@ const HIDDEN: &[(&str, Details, &str)] = &[
          gives ↑/↓ back",
     ),
     (
-        "waiting, 30 asks",
+        "under the settings, a message",
         Details::Both,
-        "under 30 rows Waiting drops its heading: the count, and that it's oldest first",
+        "the rest of the settings stay out of view while you write under them; esc gives \
+         ↑/↓ back",
     ),
 ];
 
@@ -102,9 +103,11 @@ const MOVES: &[&str] = &["↑/↓", "←/→", "pgup/pgdn", "↓"];
 
 /// A drawing's body cut into its panes, and its footer: side by side at
 /// the dividers the header's rule marks, one above another at a rule
-/// across the pane. Each pane is its rows' text without the selection's
-/// marks. What's asked over the page is one pane, and all there is: the
-/// page under it comes back with the key that ends it.
+/// across the pane, whose words are the pane's under it. The prompt under
+/// all of them is the last one, from edge to edge. Each pane is its
+/// rows' text without the selection's marks. What's asked over the page is
+/// one pane, and all there is: the page under it comes back with the key
+/// that ends it. So is a list, over a screen, of what you could write.
 fn panes(app: &App, height: u16) -> (Vec<Vec<String>>, String) {
     let drawn = buffer(app, &Theme::plain(), WIDTH, height);
     let rows: Vec<Vec<String>> = drawn
@@ -121,7 +124,7 @@ fn panes(app: &App, height: u16) -> (Vec<Vec<String>>, String) {
     // For each column, its panes from the top.
     let mut columns: Vec<Vec<Vec<String>>> = vec![vec![Vec::new()]; dividers.len() + 1];
     let footer = rows.last().map(|r| r.concat()).unwrap_or_default();
-    if app.dialog.is_some() {
+    if app.dialog.is_some() || app.completion().is_some() {
         let over = app.spots.last_pane().expect("its box");
         let across = usize::from(over.left())..usize::from(over.right());
         let down = usize::from(over.top())..usize::from(over.bottom());
@@ -130,7 +133,11 @@ fn panes(app: &App, height: u16) -> (Vec<Vec<String>>, String) {
             .map(|row| normal(&row[across.clone()].concat()));
         return (vec![text.filter(|row| !row.is_empty()).collect()], footer);
     }
-    let body = &rows[2..rows.len() - 2];
+    let prompt = composer_area(app, WIDTH, height).map(|area| usize::from(area.y) - 1);
+    let (body, prompt) = match prompt {
+        Some(rule) => (&rows[2..rule], &rows[rule..rows.len() - 2]),
+        None => (&rows[2..rows.len() - 2], &rows[..0]),
+    };
     for row in body {
         let mut from = 0;
         for (column, to) in dividers.iter().chain([&row.len()]).enumerate() {
@@ -141,22 +148,27 @@ fn panes(app: &App, height: u16) -> (Vec<Vec<String>>, String) {
             let ends = [cells.first(), cells.last()];
             if ends.iter().all(|c| c.is_some_and(|c| c == "─")) {
                 panes.push(Vec::new());
-            } else {
-                let text = normal(&cells.concat());
-                if !text.is_empty() {
-                    panes.last_mut().expect("a pane").push(text);
-                }
+            }
+            let text = normal(&cells.concat());
+            if !text.is_empty() {
+                panes.last_mut().expect("a pane").push(text);
             }
             from = to + 1;
         }
     }
-    (columns.concat(), footer)
+    let mut panes = columns.concat();
+    if !prompt.is_empty() {
+        let text = prompt.iter().map(|row| normal(&row.concat()));
+        panes.push(text.filter(|row| !row.is_empty()).collect());
+    }
+    (panes, footer)
 }
 
-/// A row's words, without the selection's marks, the cursor or rules.
+/// A row's words, without the selection's marks, the cursor, your bar or
+/// rules.
 fn normal(row: &str) -> String {
     let words: Vec<&str> = row
-        .split(|c: char| c.is_whitespace() || "›‹▍│".contains(c))
+        .split(|c: char| c.is_whitespace() || "›‹▍▌│".contains(c))
         .filter(|w| !w.is_empty() && !w.chars().all(|c| "─━┄═".contains(c)))
         .collect();
     words.join(" ")
@@ -295,8 +307,8 @@ fn at_80_by_24_no_screen_hides_something_without_saying_so() {
     assert!(wrong.is_empty(), "at 80×24:\n{}", wrong.join("\n"));
 }
 
-/// The rule above the composer says when there's more below: it still parts
-/// the messages from the composer, so a scrolled chat has the same panes.
+/// The prompt's rule says when there's more below: it still parts the
+/// messages from the prompt, so a scrolled chat has the same panes.
 #[test]
 fn a_chat_scrolled_up_has_the_panes_it_had() {
     let mut app = app(long_chat, false, SHORT);
@@ -314,16 +326,16 @@ const WALKED: &[Fixture] = &[
     ("settings, nothing listed yet", on_settings),
     ("settings, a few of each part", on_factory),
     ("settings with 12 of each part", full_settings),
-    // The first automation's view starts at it, below its part's text.
-    ("settings, 30 automations", || {
+    // The first routine's view starts at it, below its part's text.
+    ("settings, 30 routines", || {
         let mut app = on_factory();
-        let list = app.automations.list.as_mut().expect("automations listed");
-        let first = list.automations[0].clone();
-        let named = |n| forge_proto::AutomationInfo {
+        let list = app.routines.list.as_mut().expect("routines listed");
+        let first = list.routines[0].clone();
+        let named = |n| forge_proto::RoutineInfo {
             name: format!("review-{n}"),
             ..first.clone()
         };
-        list.automations = (1..=30).map(named).collect();
+        list.routines = (1..=30).map(named).collect();
         app
     }),
     // The project has text to bring into view above it and below it.
@@ -439,7 +451,7 @@ const TALL_FIXTURES: &[Fixture] = &[
     ("a board of 40 cards", full_board),
     ("a card with a long description and 30 comments", long_card),
     ("40 runs, one of 40 steps", many_runs),
-    ("30 automations", many_automations),
+    ("30 routines", many_routines),
     ("a log of 60 events", long_log),
     ("40 files", many_files),
     ("40 memories", many_memories),
@@ -492,6 +504,7 @@ fn full_board() -> App {
     let mut app = on_board();
     app.update(Msg::Board(BoardMsg::Loaded(forge_proto::BoardInfo {
         project: Some("shop".into()),
+        columns: crate::tui::board::tests::five(),
         cards: cards(40),
     })));
     app
@@ -520,7 +533,9 @@ fn long_card() -> App {
         data: serde_json::json!({ "column": "ready", "by": "you" }),
     };
     app.update(Msg::Board(BoardMsg::Opened(Box::new(CardDetail {
+        columns: Vec::new(),
         card: card.clone(),
+        description_by: card.created_by.clone(),
         comments: (1..=30).map(comment).collect(),
         activity: (1..=30).map(event).collect(),
     }))));
@@ -530,7 +545,7 @@ fn long_card() -> App {
 fn many_runs() -> App {
     use crate::tui::view::tests::{detail, step};
     use forge_proto::{RunStatus, StepKind, StepStatus};
-    let mut app = runs(RunsTab::Runs);
+    let mut app = runs(Part::Runs);
     let all: Vec<_> = (1..=40)
         .rev()
         .map(|n| run(n, "all", RunStatus::Completed))
@@ -553,37 +568,37 @@ fn many_runs() -> App {
     app
 }
 
-fn many_automations() -> App {
-    use crate::tui::automations::AutomationsMsg;
-    use forge_proto::{AutomationAction, AutomationInfo, AutomationList, AutomationSwitch};
-    let mut app = runs(RunsTab::Automations);
-    let automation = |n| AutomationInfo {
+fn many_routines() -> App {
+    use crate::tui::routines::RoutinesMsg;
+    use forge_proto::{RoutineAction, RoutineInfo, RoutineList, RoutineSwitch};
+    let mut app = runs(Part::Overview);
+    let routine = |n| RoutineInfo {
         name: format!("review-{n}"),
         on: forge_proto::TriggerKind::Commit,
         when: "on a commit to main".into(),
         project: None,
-        action: AutomationAction::Bot {
+        action: RoutineAction::Bot {
             bot: "reviewer".into(),
         },
         channel: None,
         instruction: long(n),
         guards: vec!["once for each event".into()],
-        switch: AutomationSwitch::On,
+        switch: RoutineSwitch::On,
         last: None,
         next_ms: None,
     };
-    app.update(Msg::Automations(AutomationsMsg::Listed(AutomationList {
+    app.update(Msg::Routines(RoutinesMsg::Listed(RoutineList {
         host: Some("erik-mbp".into()),
         here: true,
         this_mac: Some("erik-mbp".into()),
         paused_at_ms: None,
-        automations: (1..=30).map(automation).collect(),
+        routines: (1..=30).map(routine).collect(),
     })));
     app
 }
 
 fn long_log() -> App {
-    let mut app = runs(RunsTab::Log);
+    let mut app = runs(Part::Log);
     // A minute apart, so no two rows read the same.
     let event = |seq| forge_proto::EventRecord {
         seq,
@@ -645,13 +660,13 @@ fn many_memories() -> App {
     app
 }
 
-/// Settings with 12 projects, automations, secrets and servers each.
+/// Settings with 12 projects, routines, secrets and servers each.
 fn full_settings() -> App {
-    use crate::tui::automations::AutomationsMsg;
+    use crate::tui::routines::RoutinesMsg;
     use crate::tui::secrets::SecretsMsg;
     use crate::tui::secrets::tests::{secret, server};
-    use crate::tui::settings::lines::tests::automation;
-    use forge_proto::{AutomationList, AutomationSwitch, McpConnect, ProjectInfo};
+    use crate::tui::settings::lines::tests::routine;
+    use forge_proto::{McpConnect, ProjectInfo, RoutineList, RoutineSwitch};
     let mut app = on_factory();
     let project = |n| ProjectInfo {
         id: format!("project-{n}"),
@@ -659,13 +674,13 @@ fn full_settings() -> App {
         default: n == 1,
     };
     app.update(Msg::Projects(Ok((1..=12).map(project).collect())));
-    let automations = (1..=12).map(|n| automation(&format!("review-{n}"), AutomationSwitch::On));
-    app.update(Msg::Automations(AutomationsMsg::Listed(AutomationList {
+    let routines = (1..=12).map(|n| routine(&format!("review-{n}"), RoutineSwitch::On));
+    app.update(Msg::Routines(RoutinesMsg::Listed(RoutineList {
         host: Some("erik-mbp".into()),
         here: true,
         this_mac: Some("erik-mbp".into()),
         paused_at_ms: None,
-        automations: automations.collect(),
+        routines: routines.collect(),
     })));
     let secrets = (1..=12).map(|n| secret(&format!("SECRET_{n}"), n % 2 == 0));
     let servers = (1..=12).map(|n| server(&format!("server-{n}"), McpConnect::Token));

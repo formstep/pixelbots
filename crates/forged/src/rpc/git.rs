@@ -17,15 +17,6 @@ use forge_store::git_snapshots::{self, GitSnapshot};
 use forge_store::runs;
 use std::path::{Path, PathBuf};
 
-/// The runs that may still go on, and so work in their project's tree.
-const UNFINISHED: &[RunStatus] = &[
-    RunStatus::Queued,
-    RunStatus::Running,
-    RunStatus::Waiting,
-    RunStatus::Suspended,
-    RunStatus::Interrupted,
-];
-
 pub async fn snapshots(
     daemon: &Daemon,
     p: GitSnapshotsParams,
@@ -137,11 +128,10 @@ async fn working_there(
     let there = walled::shared(Path::new(&snap.repo));
     for other in daemon.hosts() {
         let same = other.id == host.id;
-        let unfinished = other
-            .store
-            .read(|c| runs::with_status(c, UNFINISHED))
-            .await?;
-        for run in unfinished {
+        for run in other.store.read(runs::unfinished).await? {
+            if run.status == RunStatus::Proposed {
+                continue; // it hasn't worked anywhere yet
+            }
             let Some(project) = run.project.as_deref() else {
                 continue;
             };

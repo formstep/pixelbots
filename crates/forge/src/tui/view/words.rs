@@ -7,6 +7,7 @@
 mod table;
 
 use super::Theme;
+use super::links::link;
 use crate::tui::markup::{self, Block, Fence, Line, Look, Part, Piece, Reply, Rule, Syntax, Voice};
 use crate::tui::spots::Broken;
 use crate::tui::view::rows::Row;
@@ -22,7 +23,7 @@ pub(super) const HANG: u16 = 2;
 /// What starts every row of a bot's words, in the marks' column, with
 /// color and without: nothing of Forge's or yours has it, so a bot can't
 /// write a head, a notice or an ask that passes for a real one.
-const EDGE: &str = "│";
+pub(super) const EDGE: &str = "│";
 /// What starts every row of what you wrote, in the same column: thick, so
 /// it's never taken for a bot's edge, with color or without.
 pub(super) const MINE: &str = "▌";
@@ -38,11 +39,6 @@ const QUOTE: &str = "▎";
 const BULLET: &str = "•";
 /// What a rule is drawn with, a column each.
 const RULE: &str = "─";
-
-/// How a card's number is drawn where it can be opened.
-pub(super) fn link(t: &Theme) -> Style {
-    t.accent.add_modifier(Modifier::UNDERLINED)
-}
 
 /// How your name is drawn where a bot mentions you, as in your own head.
 fn your_name(t: &Theme) -> Style {
@@ -619,6 +615,7 @@ mod tests {
                 .collect()
         };
         assert_eq!(links("**see #61 now** and #62", 40), ["#61", "#62"]);
+        assert_eq!(links("- **#61, r/x, `ask`**: *#62*", 40), ["#61", "#62"]);
         assert_eq!(links("- `see #61`\n  (#62)", 40), ["#61", "#62"]);
         assert_eq!(links("```\n\tx #61\n```", 40), ["#61"]);
         assert_eq!(links("one two three #61", 14), ["#61"], "after a wrap");

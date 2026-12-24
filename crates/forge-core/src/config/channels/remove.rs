@@ -3,7 +3,7 @@
 //! rest of the file keeps its layout and comments. A comment above the
 //! table stays, as Forge can't tell whose it is. The new text must read
 //! back as the old channels without this one, or nothing is changed.
-//! `#all` and a bot's chat stay; what else keeps a channel (an automation
+//! `#all` and a bot's chat stay; what else keeps a channel (a routine
 //! that posts there) is the daemon's to check, with the whole factory.
 
 use super::change::{ChangeError, broken, table_of};

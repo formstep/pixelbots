@@ -3,12 +3,14 @@
 //! card lists the messages that name it. Only what you type names a card:
 //! shell output and bots' words start nothing.
 
-use crate::harness::{Daemon, call, command, event, events, next_event, post, resolve, runs};
+use crate::harness::{
+    Daemon, board_rules, call, command, event, events, next_event, post, resolve, runs,
+};
 use forge::client::Client;
 use forge_llm::FakeTurn;
 use forge_proto::{
     CardColumn, CardDetail, CardInfo, GrantScope, Notification, PostParams, PostPreview,
-    RunSummary, ShellRecordParams, method,
+    ProjectInfo, RunSummary, ShellRecordParams, method,
 };
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -55,7 +57,13 @@ fn asked_with(d: &Daemon, needle: &str) -> Vec<String> {
 /// Which bot each run posting `text` in `#all` would start, and the card
 /// it would work: the confirm line.
 async fn planned(client: &Client, text: &str) -> Vec<(String, Option<u64>)> {
-    let preview: PostPreview = call(
+    let preview = previewed(client, text).await;
+    preview.runs.into_iter().map(|r| (r.bot, r.card)).collect()
+}
+
+/// What posting `text` in `#all` would start.
+async fn previewed(client: &Client, text: &str) -> PostPreview {
+    call(
         client,
         method::CHANNEL_PREVIEW,
         serde_json::to_value(PostParams {
@@ -65,8 +73,7 @@ async fn planned(client: &Client, text: &str) -> Vec<(String, Option<u64>)> {
         })
         .expect("params"),
     )
-    .await;
-    preview.runs.into_iter().map(|r| (r.bot, r.card)).collect()
+    .await
 }
 
 /// Wait until every one of `runs` has ended, in whatever order.
@@ -87,7 +94,7 @@ async fn all_ended(notes: &mut UnboundedReceiver<Notification>, runs: &[RunSumma
 /// start, end or break a card's number.
 #[test]
 fn the_tui_links_the_cards_forged_reads() {
-    const PIECES: [&str; 20] = [
+    const PIECES: [&str; 22] = [
         "#",
         "##",
         "#0",
@@ -102,6 +109,8 @@ fn the_tui_links_the_cards_forged_reads() {
         "run ",
         "Runs ",
         "runs",
+        "*",
+        "**",
         "é",
         "\u{3000}",
         "-",
@@ -116,6 +125,7 @@ fn the_tui_links_the_cards_forged_reads() {
         "run #5 Runs  #6 (run\n#7) overrun #8 run: #9 rerun #10 run#11",
         "é #62, ünï #63\t#64\n#65!",
         "#1 #2 #3 #4 #5 #6 #7",
+        "**#62, r/x**: *#63* a*#64 run **#65** **run** #66 * #67",
         "x.#62 \"#63\" [#64] (#65)",
     ];
     let mut next = forge_testkit::random::numbers(7);
@@ -436,4 +446,112 @@ async fn only_what_you_type_names_a_card() {
     assert_eq!(export.card.column, CardColumn::Backlog);
     assert_eq!(kinds(&export), ["card.created", "card.mentioned"]);
     assert_eq!(export.activity[1].data["by"], "bot:developer");
+}
+
+/// A bot changes cards only on its run's board, so your message about a
+/// card has it run there: "move it" under another project's board works.
+/// Where the cards don't say which one project, it's the default.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_is_on_the_project_of_the_cards_your_message_names() {
+    let move_it = json!({ "card": 2, "column": "review", "reason": "you asked" });
+    let turns = [
+        FakeTurn::call("", "move_card", &move_it),
+        FakeTurn::text("Moved."),
+    ];
+    let d = Daemon::start_with(
+        turns
+            .into_iter()
+            .chain((0..7).map(|_| FakeTurn::text("Read it."))),
+        |f| board_rules(f, "lead", "move_card = \"always\""),
+    )
+    .await;
+    let folder = || tempfile::tempdir().expect("a project");
+    let (app, shop) = (folder(), folder());
+    let (client, mut notes) = d.watcher().await;
+    for (id, dir) in [("app", &app), ("shop", &shop)] {
+        let link = json!({ "project": id, "path": dir.path().display().to_string() });
+        let _: ProjectInfo = call(&client, method::PROJECT_LINK, link).await;
+    }
+    // #1 on app, the default; #2 and #3 on shop; #4 on one not linked here;
+    // #5 on the factory's own board.
+    for on in ["app", "shop", "shop", "shop"] {
+        card(&client, json!({ "title": "Export", "project": on })).await;
+    }
+    card(&client, json!({ "title": "Name the bots" })).await;
+    d.store()
+        .write(0, |tx| {
+            let sql = "UPDATE cards SET project = 'gone' WHERE number = 4";
+            Ok(tx.conn().execute(sql, []).map(drop)?)
+        })
+        .await
+        .expect("a card on a project not linked here");
+
+    for (text, on) in [
+        ("@lead move it\nfrom board · #2", "shop"),
+        ("@lead compare #2 and #3", "shop"),
+        ("@lead compare #2 and #1", "app"),
+        ("@lead compare #2, #1 and #3", "app"),
+        ("@lead what about #4", "app"),
+        ("@lead what about #99", "app"),
+        ("@lead what about #5", "app"),
+        ("@lead compare #2 and #5", "app"),
+    ] {
+        // You're told of a project that isn't the default one.
+        let preview = previewed(&client, text).await;
+        let told = (on != "app").then_some(on);
+        assert_eq!(preview.runs[0].project.as_deref(), told, "{text}");
+        let posted = post(&client, "all", text).await;
+        let run = &posted.runs[0];
+        event(&mut notes, "run.completed", &format!("run:{}", run.number)).await;
+        assert_eq!(run.project.as_deref(), Some(on), "{text}");
+        assert_eq!(run.card, None, "{text}");
+    }
+    assert_eq!(shown(&client, 2).await.card.column, CardColumn::Review);
+}
+
+/// A card's project is where your message has its bot work, not where words
+/// you didn't write do: what a command printed, or another bot's mention
+/// you said yes to, keep the default one.
+#[tokio::test(flavor = "multi_thread")]
+async fn only_what_you_type_takes_a_run_to_another_project() {
+    let turns = ["Seen.", "@developer look at #1", "Looked."].map(FakeTurn::text);
+    let d = Daemon::start(turns).await;
+    let (client, mut notes) = d.watcher().await;
+    let folder = || tempfile::tempdir().expect("a project");
+    let (app, shop) = (folder(), folder());
+    for (id, dir) in [("app", &app), ("shop", &shop)] {
+        let link = json!({ "project": id, "path": dir.path().display().to_string() });
+        let _: ProjectInfo = call(&client, method::PROJECT_LINK, link).await;
+    }
+    card(&client, json!({ "title": "Export", "project": "shop" })).await;
+
+    let shared: forge_proto::PostResult = call(
+        &client,
+        method::SHELL_RECORD,
+        json!({ "channel": "@developer", "command": "git log --oneline",
+            "cwd": std::env::temp_dir(), "output": "abc123 Fix #1 export", "exit_code": 0 }),
+    )
+    .await;
+    let run = &shared.runs[0];
+    event(&mut notes, "run.completed", &format!("run:{}", run.number)).await;
+    assert_eq!(run.project.as_deref(), Some("app"));
+
+    post(&client, "all", "@lead who takes the export?").await;
+    let asked = next_event(&mut notes, "the mention's ask", |e| {
+        e.kind == "approval.requested"
+    })
+    .await;
+    let id = asked.data["id"].as_u64().expect("its id");
+    resolve(&client, id, GrantScope::Once, None)
+        .await
+        .expect("the mention is let through");
+    let led = crate::harness::eventually("the mention starts developer", async || {
+        let all = runs(&client).await;
+        all.into_iter().find(|r| r.number == 3)
+    })
+    .await;
+    assert_eq!(
+        (led.bot.as_str(), led.project.as_deref()),
+        ("developer", Some("app"))
+    );
 }

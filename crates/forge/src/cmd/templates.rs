@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 #[derive(Subcommand)]
 pub enum TemplateCommand {
     /// Show all a template would write: its bots and their permissions,
-    /// channels, skills, automations and every file. Nothing is written.
+    /// channels, skills, routines and every file. Nothing is written.
     Preview {
         /// The repository: `https://…`, or a folder on this Mac.
         url: String,
@@ -29,7 +29,7 @@ pub enum TemplateCommand {
         at: Option<String>,
     },
     /// Install what `preview` showed: its files written to the factory,
-    /// uncommitted, its automations off.
+    /// uncommitted, its routines off.
     Install {
         url: String,
         #[arg(default_value = "")]
@@ -280,7 +280,7 @@ mod tests {
             }],
             channels: Vec::new(),
             skills: Vec::new(),
-            automations: Vec::new(),
+            routines: Vec::new(),
             mcp: Vec::new(),
             files: vec![forge_proto::TemplateFile {
                 path: "template.toml".into(),

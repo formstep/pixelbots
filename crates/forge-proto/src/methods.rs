@@ -37,6 +37,15 @@ pub mod method {
     pub const PROJECT_LINK: &str = "project.link";
     /// Make a linked project the one runs work in when none is named.
     pub const PROJECT_DEFAULT: &str = "project.default";
+    /// Forget where a project is on this Mac; its cards and runs stay.
+    pub const PROJECT_UNLINK: &str = "project.unlink";
+
+    /// The Chrome extension's one request (ADR 37): what the last page
+    /// said, and which is next.
+    pub const READER_NEXT: &str = "reader.next";
+    /// Read one page in the Chrome the extension is in.
+    pub const READER_READ: &str = "reader.read";
+    pub const READER_STATUS: &str = "reader.status";
 
     pub const RUN_LIST: &str = "run.list";
     pub const RUN_GET: &str = "run.get";
@@ -104,21 +113,22 @@ pub mod method {
 
     /// What starts bots without you typing (spec §9.1), and how each is on
     /// this Mac. Yours alone; a bot's session can't call them.
-    pub const AUTOMATION_LIST: &str = "automation.list";
-    pub const AUTOMATION_GET: &str = "automation.get";
+    pub const ROUTINE_LIST: &str = "routine.list";
+    pub const ROUTINE_GET: &str = "routine.get";
     /// What last happened to one.
-    pub const AUTOMATION_HISTORY: &str = "automation.history";
+    pub const ROUTINE_HISTORY: &str = "routine.history";
     /// Switch one on or off on this Mac.
-    pub const AUTOMATION_ENABLE: &str = "automation.enable";
-    pub const AUTOMATION_DISABLE: &str = "automation.disable";
+    pub const ROUTINE_ENABLE: &str = "routine.enable";
+    pub const ROUTINE_DISABLE: &str = "routine.disable";
     /// Start one's bot now, whatever it waits for.
-    pub const AUTOMATION_RUN_NOW: &str = "automation.run_now";
+    pub const ROUTINE_RUN_NOW: &str = "routine.run_now";
     /// Pause them all (the kill switch), and let them start again.
-    pub const AUTOMATION_PAUSE_ALL: &str = "automation.pause_all";
-    pub const AUTOMATION_RESUME_ALL: &str = "automation.resume_all";
+    pub const ROUTINE_PAUSE_ALL: &str = "routine.pause_all";
+    pub const ROUTINE_RESUME_ALL: &str = "routine.resume_all";
 
     /// Workflow runs (spec §9.2). Yours alone; a bot's session can't call
     /// them. Start one of the factory's workflows.
+    pub const USAGE_SUMMARY: &str = "usage.summary";
     pub const WORKFLOW_START: &str = "workflow.start";
     /// One workflow run, with each attempt at its steps.
     pub const WORKFLOW_GET_RUN: &str = "workflow.get_run";
@@ -514,6 +524,10 @@ pub struct PlannedRun {
     /// as `#62` whose bot this is (spec §6.2). It moves to In progress.
     #[serde(default)]
     pub card: Option<u64>,
+    /// The project it would work on, if that isn't the default one: the
+    /// cards the message names are on it.
+    #[serde(default)]
+    pub project: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -541,6 +555,19 @@ pub struct ProjectInfo {
 /// linked here. Answers with it as it is now, a [`ProjectInfo`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProjectDefaultParams {
+    #[serde(default)]
+    pub factory: Option<String>,
+    /// e.g. `app`
+    pub project: String,
+}
+
+/// `project.unlink`: the project whose folder to forget on this Mac.
+///
+/// Answers with it as it was, a [`ProjectInfo`]. Refused while a run or a
+/// workflow run in it hasn't ended, and for the default one while others
+/// are linked.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectUnlinkParams {
     #[serde(default)]
     pub factory: Option<String>,
     /// e.g. `app`
@@ -588,6 +615,17 @@ pub struct RunSummary {
     /// What it read that tainted it, in a few words each.
     #[serde(default)]
     pub taint_sources: Vec<String>,
+    /// The routine that started it, or the run that led to it.
+    #[serde(default)]
+    pub routine: Option<String>,
+    /// How the message that asked for it begins, if one did. Only
+    /// `run.list` says it, and `said`.
+    #[serde(default)]
+    pub asked: Option<String>,
+    /// How the last thing its bot wrote in its channel begins, which says
+    /// of a run that completed what came of it.
+    #[serde(default)]
+    pub said: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -602,6 +640,8 @@ pub struct RunParams {
 pub struct RunListParams {
     #[serde(default)]
     pub factory: Option<String>,
+    /// How many of the newest are listed. Those that haven't ended are
+    /// listed after them, however old they are.
     #[serde(default = "default_limit")]
     pub limit: u32,
 }
@@ -632,6 +672,9 @@ pub struct RunDetail {
     /// The folder the run works in (your checkout for interactive runs).
     #[serde(default)]
     pub workspace: Option<String>,
+    /// The last thing its bot wrote in its channel, whole.
+    #[serde(default)]
+    pub said: Option<String>,
 }
 
 /// A piece of a bot's reply as the model writes it (spec §14.2).

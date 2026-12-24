@@ -1,23 +1,23 @@
 //! Installed templates (spec §13, ADR 21): a template's bots, skills,
-//! channels and automations work as the factory's own do, from its folder
-//! under `templates/`, but its automations wait for you to switch them on.
+//! channels and routines work as the factory's own do, from its folder
+//! under `templates/`, but its routines wait for you to switch them on.
 
-use crate::automations::{MANY_LOOKS, commit, looked, project, seen, started, with};
 use crate::harness::{
     Daemon, MAC, approvals, chat_seen, command, resolve, run_answering, run_to_end, runs,
     tool_results,
 };
+use crate::routines::{MANY_LOOKS, commit, looked, project, seen, started, with};
 use forge_llm::{FakeTurn, LlmError};
 use forge_proto::{
-    ApprovalStatus, Ask, AutomationInfo, AutomationList, AutomationSwitch, ChannelChange,
-    ChannelCreateParams, ChannelInfo, ChannelUpdateParams, FactoryParams, GrantScope, method,
+    ApprovalStatus, Ask, ChannelChange, ChannelCreateParams, ChannelInfo, ChannelUpdateParams,
+    FactoryParams, GrantScope, RoutineInfo, RoutineList, RoutineSwitch, method,
 };
 use serde_json::json;
 use std::path::Path;
 use std::time::Duration;
 
-/// The `retro` template: a bot with its own skill, a channel, and an
-/// automation that starts it on each commit.
+/// The `retro` template: a bot with its own skill, a channel, and a
+/// routine that starts it on each commit.
 pub const RETRO: &[(&str, &str)] = &[
     (
         "template.toml",
@@ -38,8 +38,8 @@ pub const RETRO: &[(&str, &str)] = &[
         "[[channel]]\nname = \"retro\"\nmembers = [\"retro-bot\"]\n",
     ),
     (
-        "automations/look-back.toml",
-        "[automation]\nname = \"look-back\"\n[trigger]\non = \"commit\"\n\
+        "routines/look-back.toml",
+        "[routine]\nname = \"look-back\"\n[trigger]\non = \"commit\"\n\
              [action]\nbot = \"retro-bot\"\ninstruction = \"Look back at the commit.\"\n",
     ),
 ];
@@ -70,26 +70,26 @@ async fn a_templates_bot_has_its_own_prompt_and_reads_its_own_skill() {
     );
 }
 
-/// How the automation `name` is switched, as listed.
-pub async fn switched(client: &forge::Client, name: &str) -> AutomationSwitch {
-    let list: AutomationList = client
-        .call(method::AUTOMATION_LIST, FactoryParams { factory: None })
+/// How the routine `name` is switched, as listed.
+pub async fn switched(client: &forge::Client, name: &str) -> RoutineSwitch {
+    let list: RoutineList = client
+        .call(method::ROUTINE_LIST, FactoryParams { factory: None })
         .await
-        .expect("the automations");
-    let found = list.automations.into_iter().find(|a| a.name == name);
-    found.expect("the template's automation is listed").switch
+        .expect("the routines");
+    let found = list.routines.into_iter().find(|a| a.name == name);
+    found.expect("the template's routine is listed").switch
 }
 
 async fn switch_on(client: &forge::Client, name: &str) {
-    let on: AutomationInfo = client
-        .call(method::AUTOMATION_ENABLE, json!({ "name": name }))
+    let on: RoutineInfo = client
+        .call(method::ROUTINE_ENABLE, json!({ "name": name }))
         .await
         .expect("on");
-    assert_eq!(on.switch, AutomationSwitch::On);
+    assert_eq!(on.switch, RoutineSwitch::On);
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_templates_automation_starts_nothing_until_you_switch_it_on() {
+async fn a_templates_routine_starts_nothing_until_you_switch_it_on() {
     let d = Daemon::start_with([FakeTurn::text("Looked.")], |f| {
         with(MAC, &[])(f);
         install(f);
@@ -99,7 +99,7 @@ async fn a_templates_automation_starts_nothing_until_you_switch_it_on() {
     d.link(dir.path()).await;
     seen(&d).await;
     let (client, mut notes) = d.watcher().await;
-    assert_eq!(switched(&client, "look-back").await, AutomationSwitch::Off);
+    assert_eq!(switched(&client, "look-back").await, RoutineSwitch::Off);
 
     commit(dir.path(), "src/lib.rs", "fn two() {}\n");
     tokio::time::sleep(MANY_LOOKS).await;
@@ -107,7 +107,7 @@ async fn a_templates_automation_starts_nothing_until_you_switch_it_on() {
         runs(&client).await.is_empty(),
         "off, a commit starts nothing"
     );
-    assert_eq!(switched(&client, "look-back").await, AutomationSwitch::Off);
+    assert_eq!(switched(&client, "look-back").await, RoutineSwitch::Off);
 
     switch_on(&client, "look-back").await;
     let sha = commit(dir.path(), "src/lib.rs", "fn three() {}\n");
@@ -169,12 +169,12 @@ async fn what_you_accept_for_a_templates_bot_goes_in_the_templates_files() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_templates_schedule_starts_nothing_until_you_switch_it_on() {
-    let hourly = "[automation]\nname = \"hourly\"\n[trigger]\non = \"schedule\"\n\
+    let hourly = "[routine]\nname = \"hourly\"\n[trigger]\non = \"schedule\"\n\
                   cron = \"30 * * * *\"\n[action]\nbot = \"retro-bot\"\ninstruction = \"Look.\"\n";
     let mut d = Daemon::start_with([FakeTurn::text("Looked.")], |f| {
         with(MAC, &[])(f);
         install(f);
-        forge_testkit::write(f, "templates/retro/automations/hourly.toml", hourly);
+        forge_testkit::write(f, "templates/retro/routines/hourly.toml", hourly);
     })
     .await;
     let client = d.client().await;
@@ -182,7 +182,7 @@ async fn a_templates_schedule_starts_nothing_until_you_switch_it_on() {
     d.clock.sleep(Duration::from_secs(5 * 3600));
     tokio::time::sleep(MANY_LOOKS).await;
     assert!(runs(&client).await.is_empty(), "off, it's never due");
-    assert_eq!(switched(&client, "hourly").await, AutomationSwitch::Off);
+    assert_eq!(switched(&client, "hourly").await, RoutineSwitch::Off);
 
     drop(client);
     d.restart().await;
@@ -190,7 +190,7 @@ async fn a_templates_schedule_starts_nothing_until_you_switch_it_on() {
     d.clock.sleep(Duration::from_secs(3600));
     tokio::time::sleep(MANY_LOOKS).await;
     assert!(runs(&client).await.is_empty(), "nor once forged is back");
-    assert_eq!(switched(&client, "hourly").await, AutomationSwitch::Off);
+    assert_eq!(switched(&client, "hourly").await, RoutineSwitch::Off);
 
     switch_on(&client, "hourly").await;
     d.clock.sleep(Duration::from_secs(3600));
@@ -204,7 +204,7 @@ async fn a_templates_schedule_starts_nothing_until_you_switch_it_on() {
     );
 }
 
-/// A template's automation you never switched on that fails by hand
+/// A template's routine you never switched on that fails by hand
 /// isn't switched off: it is off.
 #[tokio::test(flavor = "multi_thread")]
 async fn one_never_switched_on_that_fails_by_hand_stays_as_it_was() {
@@ -221,14 +221,14 @@ async fn one_never_switched_on_that_fails_by_hand_stays_as_it_was() {
     for n in 0..5 {
         let params = json!({ "name": "look-back" });
         let _: serde_json::Value = client
-            .call(method::AUTOMATION_RUN_NOW, params)
+            .call(method::ROUTINE_RUN_NOW, params)
             .await
             .expect("started by hand");
         let run = started(&client, &mut notes, "look-back").await;
         assert_eq!(run.status.as_str(), "failed", "{n}");
     }
     tokio::time::sleep(MANY_LOOKS).await;
-    assert_eq!(switched(&client, "look-back").await, AutomationSwitch::Off);
+    assert_eq!(switched(&client, "look-back").await, RoutineSwitch::Off);
     let said = crate::harness::history(&client, "@retro-bot").await;
     assert!(
         !said.iter().any(|m| m.text.contains("switched itself off")),

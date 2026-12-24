@@ -1,6 +1,7 @@
 //! What a bot asks to do that its rules don't allow (spec §8.4), and what
 //! your answer may keep.
 
+use super::cards::{EditAsk, MoveAsk};
 use crate::board::{BoardAction, Priority};
 use crate::diff::Change;
 use crate::run::FileOp;
@@ -53,6 +54,10 @@ pub enum AskTarget {
     },
     /// A comment the bot would write on card `card`, as the ask shows it.
     Comment { card: i64, text: String },
+    /// A card the bot would move, whole, and what that starts.
+    Move(Box<MoveAsk>),
+    /// A card the bot would edit, and what it would change of it.
+    Edit(Box<EditAsk>),
     /// A call of an MCP server's tool, with its arguments as JSON, as the
     /// ask shows them.
     Tool {
@@ -73,25 +78,29 @@ pub struct ReadyAsk {
 }
 
 impl AskTarget {
-    /// The board action asked about, if it is one.
+    /// The board action asked about, if it is one: the rule that decides
+    /// it, and that keeping the answer keeps.
     pub fn board_action(&self) -> Option<BoardAction> {
         match self {
             Self::Card { ready: None, .. } => Some(BoardAction::CreateCard),
             Self::Card { ready: Some(_), .. } => Some(BoardAction::ReadyCard),
             Self::Comment { .. } => Some(BoardAction::Comment),
+            Self::Move(asked) => Some(asked.action()),
+            Self::Edit(_) => Some(BoardAction::EditCard),
             Self::Command { .. } | Self::File { .. } | Self::Tool { .. } => None,
         }
     }
 }
 
-/// What a write would change in its file, as the ask shows it.
+/// What a write would change in its file, or in a card's description, as
+/// the ask shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AskedWrite {
-    /// Whether there's no such file yet.
+    /// Whether there's no such file yet, or the card has no description.
     pub new: bool,
     pub change: Change,
-    /// All the file would hold, to read where `change` leaves some out.
+    /// All it would hold, to read where `change` leaves some out.
     pub text: String,
 }
 
@@ -116,9 +125,9 @@ impl Keep {
 }
 
 /// A permission ask as stored, one flat JSON object; it reads back only
-/// as a command, a file action, a card, a comment or a tool call, with
-/// rules or a reason there are none.
-#[derive(Serialize, Deserialize)]
+/// as a command, a file action, a card, a comment, a card's move or edit,
+/// or a tool call, with rules or a reason there are none.
+#[derive(Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct StoredPermissionAsk {
     tool: String,
@@ -157,6 +166,10 @@ struct StoredPermissionAsk {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     text: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    moving: Option<Box<MoveAsk>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    editing: Option<Box<EditAsk>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     server: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     mcp_tool: Option<String>,
@@ -173,7 +186,15 @@ struct StoredPermissionAsk {
 impl TryFrom<StoredPermissionAsk> for PermissionAsk {
     type Error = String;
 
-    fn try_from(s: StoredPermissionAsk) -> Result<Self, String> {
+    fn try_from(mut s: StoredPermissionAsk) -> Result<Self, String> {
+        if let Some(target) = s.take_card_change()? {
+            return Ok(Self {
+                tool: s.tool,
+                target,
+                reason: s.reason,
+                keep: keep_of(s.rules, s.only_once)?,
+            });
+        }
         let of_a_card = !(s.description.is_empty() && s.labels.is_empty() && s.priority.is_none());
         let a_card = matches!(
             s.board,
@@ -254,17 +275,48 @@ impl TryFrom<StoredPermissionAsk> for PermissionAsk {
                 );
             }
         };
-        let keep = match (s.rules.is_empty(), s.only_once) {
-            (false, None) => Keep::Rules(s.rules),
-            (true, Some(why)) => Keep::OnlyOnce(why),
-            _ => return Err("a permission ask keeps its rules or says why it can't".into()),
-        };
         Ok(Self {
             tool: s.tool,
             target,
             reason: s.reason,
-            keep,
+            keep: keep_of(s.rules, s.only_once)?,
         })
+    }
+}
+
+/// What a stored ask keeps: its rules, or why there are none.
+fn keep_of(rules: Vec<String>, only_once: Option<String>) -> Result<Keep, String> {
+    match (rules.is_empty(), only_once) {
+        (false, None) => Ok(Keep::Rules(rules)),
+        (true, Some(why)) => Ok(Keep::OnlyOnce(why)),
+        _ => Err("a permission ask keeps its rules or says why it can't".into()),
+    }
+}
+
+impl StoredPermissionAsk {
+    /// The card's move or edit it's about, if it is one. It names the rule
+    /// that decides it, and nothing any other ask has.
+    fn take_card_change(&mut self) -> Result<Option<AskTarget>, String> {
+        let target = match (self.moving.take(), self.editing.take()) {
+            (None, None) => return Ok(None),
+            (Some(moving), None) => AskTarget::Move(moving),
+            (None, Some(editing)) => AskTarget::Edit(editing),
+            (Some(_), Some(_)) => {
+                return Err("a permission ask moves a card or edits one, not both".into());
+            }
+        };
+        let only_its_own = Self {
+            tool: self.tool.clone(),
+            board: target.board_action(),
+            reason: self.reason.clone(),
+            rules: self.rules.clone(),
+            only_once: self.only_once.clone(),
+            ..Self::default()
+        };
+        if *self != only_its_own {
+            return Err("a card's move or edit names the rule for it, and nothing else".into());
+        }
+        Ok(Some(target))
     }
 }
 
@@ -312,6 +364,8 @@ impl From<PermissionAsk> for StoredPermissionAsk {
             starts: None,
             card: None,
             text: None,
+            moving: None,
+            editing: None,
             server: None,
             mcp_tool: None,
             arguments: None,
@@ -350,6 +404,8 @@ impl From<PermissionAsk> for StoredPermissionAsk {
             AskTarget::Comment { card, text } => {
                 (stored.card, stored.text) = (Some(card), Some(text));
             }
+            AskTarget::Move(moving) => stored.moving = Some(moving),
+            AskTarget::Edit(editing) => stored.editing = Some(editing),
             AskTarget::Tool {
                 server,
                 tool,

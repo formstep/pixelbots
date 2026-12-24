@@ -121,6 +121,8 @@ async fn m1_bots_change_code_safely() {
                 forge_proto::AskTarget::File { .. }
                 | forge_proto::AskTarget::Card { .. }
                 | forge_proto::AskTarget::Comment { .. }
+                | forge_proto::AskTarget::Move(_)
+                | forge_proto::AskTarget::Edit(_)
                 | forge_proto::AskTarget::Tool { .. } => None,
             },
             _ => None,

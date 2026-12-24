@@ -173,15 +173,6 @@ pub fn why(e: Errno) -> String {
     }
 }
 
-/// Remove what's at `path`, an absolute one with no `.` or `..`, reached
-/// as [`folder`] reaches it.
-pub fn remove_at(path: &Path) -> Result<(), Errno> {
-    let (Some(above), Some(name)) = (path.parent(), path.file_name()) else {
-        return Err(Errno::EINVAL);
-    };
-    remove(folder(above)?.as_fd(), name)
-}
-
 /// Remove the file at `path`, an absolute one with no `.` or `..`, its
 /// folder reached as [`folder`] reaches it; a link there is removed, not
 /// followed, and a folder stays (`EPERM`, as macOS says it).
@@ -298,6 +289,15 @@ impl Way<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Remove what's at `path`, an absolute one with no `.` or `..`, reached
+    /// as [`folder`] reaches it.
+    fn remove_at(path: &Path) -> Result<(), Errno> {
+        let (Some(above), Some(name)) = (path.parent(), path.file_name()) else {
+            return Err(Errno::EINVAL);
+        };
+        remove(folder(above)?.as_fd(), name)
+    }
 
     /// Nothing outside is reached through a link on the way, or inside.
     #[test]

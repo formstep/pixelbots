@@ -1,0 +1,294 @@
+//! What goes on in the factory, as its lines say it.
+
+use crate::tui::app::{App, Msg, Part};
+use crate::tui::factory::Item;
+use crate::tui::mouse::tests::click_on;
+use crate::tui::view::factory::tests::{NARROW, WIDE, acme, in_order, on, says, usage};
+use crate::tui::view::tests::{flat, screen};
+use forge_proto::{RunStatus, RunSummary, WaitReason};
+
+/// The page of [`acme`] in a window `size` big.
+fn page((width, height): (u16, u16)) -> App {
+    let mut app = acme();
+    app.update(Msg::Resized { width, height });
+    app
+}
+
+fn drawn(app: &App) -> String {
+    screen(app, app.panes.width, app.panes.height)
+}
+
+/// [`acme`], with `change` made to its run `number`.
+fn with(number: u64, change: impl FnOnce(&mut RunSummary)) -> App {
+    let mut app = page(NARROW);
+    let mut runs = app.runs.clone();
+    let run = runs.iter_mut().find(|r| r.number == number);
+    change(run.expect("listed"));
+    app.update(Msg::Runs(runs));
+    app
+}
+
+/// The line of `bot`'s run in the list.
+fn line(app: &App, bot: &str) -> String {
+    let text = drawn(app);
+    let mut lines = text.lines().map(flat);
+    let found = lines.find(|l| format!(" {l}").contains(&format!(" {bot} ")));
+    found.unwrap_or_else(|| panic!("no {bot}: {text}"))
+}
+
+/// What needs you is on top, and each line says why it's there.
+#[test]
+fn the_page_says_what_goes_on_the_most_urgent_first() {
+    for size in [NARROW, WIDE] {
+        in_order(
+            &drawn(&page(size)),
+            &[
+                "needs a look",
+                "× ops",
+                "× heal-incident switched itself off after failing",
+                "! sentry needs connecting on this Mac",
+                "now",
+                "◆ designer #62 Export button on the orders page · asks you",
+                "● developer #61 Export endpoint GET /orders.csv · 12 min",
+                "next",
+                "nightly-e2e tomorrow",
+                "done lately",
+                "✓ reviewer",
+                "✓ developer",
+                "factory",
+                "bots",
+                "routines",
+                "connections",
+                "usage 412k of 2M tokens",
+                "runs",
+                "log",
+            ],
+        );
+    }
+    let app = page(NARROW);
+    assert!(line(&app, "ops").ends_with(" failed · cargo test exited 101"));
+    assert!(line(&app, "nightly-e2e").ends_with(" qa"), "who it starts");
+    let came = line(&app, "reviewer");
+    assert!(came.ends_with(" The commit is fine as it is."), "{came}");
+}
+
+/// The factory's own name stands over the list only where the header can't
+/// say it.
+#[test]
+fn the_factory_is_named_once() {
+    let named = |width| {
+        let text = drawn(&page((width, 40)));
+        let header = text.lines().next().expect("a header").contains("acme");
+        (header, text.lines().any(|line| line.trim() == "acme"))
+    };
+    assert_eq!(named(62), (false, true));
+    assert_eq!(named(80), (true, false));
+}
+
+/// What holds a run up is said in its line, by what you can do about it.
+#[test]
+fn a_run_that_waits_says_what_for() {
+    for (why, said) in [
+        (None, "asks you"),
+        (Some(WaitReason::Permission), "asks you"),
+        (Some(WaitReason::Gate), "asks you"),
+        (Some(WaitReason::Budget), "asks you"),
+        // Another bot's answer: it's at work, as everywhere.
+        (Some(WaitReason::Question), "12 min"),
+        (Some(WaitReason::Provider), "waits for Claude"),
+        (Some(WaitReason::Start), "Claude Code doesn't start"),
+    ] {
+        let app = with(152, |run| {
+            run.status = RunStatus::Waiting;
+            run.wait_reason = why;
+        });
+        let line = line(&app, "developer");
+        assert!(line.ends_with(&format!(" · {said}")), "{why:?}: {line}");
+    }
+    for (status, said) in [
+        (RunStatus::Queued, "queued"),
+        (RunStatus::Suspended, "suspended"),
+        (RunStatus::Interrupted, "interrupted"),
+    ] {
+        let app = with(152, |run| run.status = status);
+        let line = line(&app, "developer");
+        assert!(line.ends_with(&format!(" · {said}")), "{line}");
+    }
+    let app = with(152, |run| run.tainted = true);
+    let line = line(&app, "developer");
+    assert!(line.ends_with(" · 12 min · ! tainted"), "{line}");
+}
+
+/// In a small window what a run is for gives way, then how it stands; that
+/// it's tainted is whole.
+#[test]
+fn a_tainted_run_says_so_whole_in_a_small_window() {
+    let small = |why, width| {
+        let mut app = with(152, |run| {
+            run.tainted = true;
+            run.status = RunStatus::Waiting;
+            run.wait_reason = Some(why);
+        });
+        app.update(Msg::Resized { width, height: 20 });
+        app.pick_item_of_factory(Item::Run(152));
+        app
+    };
+    let mut app = small(WaitReason::Start, 60);
+    let said = line(&app, "developer");
+    assert!(said.contains(" developer Claude Code doesn"), "{said}");
+    assert!(said.ends_with(" · ! tainted"), "{said}");
+    // No card's number stands there to click.
+    click_on(&mut app, "Claude Code doesn");
+    assert_eq!(app.screen, crate::tui::app::Screen::Factory);
+    // Nor what nothing but its `…` has room for.
+    for width in 50..=64 {
+        let said = line(&small(WaitReason::Provider, width), "developer");
+        assert!(!said.contains("developer … "), "{width}: {said}");
+        assert!(said.ends_with(" · ! tainted"), "{width}: {said}");
+    }
+}
+
+/// What a run is for is its card, else its routine, else what it was asked,
+/// else where.
+#[test]
+fn a_run_without_a_card_says_what_it_was_asked() {
+    let asked = Some("@developer  \nplease look at \u{1b}[31mthe red test\nnow".into());
+    let cases: [(Option<&str>, Option<String>, &str); 4] = [
+        (Some("nightly-e2e"), asked.clone(), "nightly-e2e"),
+        (None, asked, "please look at the red test"),
+        (None, Some("@developer build it".into()), "build it"),
+        (None, None, "from #all"),
+    ];
+    for (routine, asked, said) in cases {
+        let app = with(152, |run| {
+            run.card = None;
+            run.routine = routine.map(Into::into);
+            run.asked = asked;
+        });
+        let line = line(&app, "developer");
+        assert!(line.contains(&format!("developer {said} · ")), "{line}");
+    }
+}
+
+/// An error of many lines is one here, and has no escape of its own.
+#[test]
+fn an_error_is_said_on_one_line() {
+    let app = with(150, |run| {
+        run.error = Some("exited 1:\n\u{1b}[2Jno such file".into());
+    });
+    let said = line(&app, "ops");
+    assert!(said.ends_with("failed · exited 1: no such file"), "{said}");
+    let app = with(150, |run| run.error = None);
+    assert!(line(&app, "ops").ends_with(" failed"));
+}
+
+/// A run its bot said nothing of, or that was stopped, says what it was
+/// for.
+#[test]
+fn a_run_without_a_reply_says_what_it_was_for() {
+    let app = with(149, |run| run.said = None);
+    let text = drawn(&app);
+    says(&text, &["why is the test red?"]);
+    let app = with(149, |run| run.status = RunStatus::Cancelled);
+    says(&drawn(&app), &["cancelled · why is the test red?"]);
+}
+
+/// Where a group is cut, it says how much more there is and where.
+#[test]
+fn a_busy_day_says_where_the_rest_is() {
+    let mut app = page(NARROW);
+    let done = app.runs[0].clone();
+    let many = (1..=12).rev().map(|number| RunSummary {
+        number,
+        ..done.clone()
+    });
+    app.update(Msg::Runs(many.collect()));
+    says(&drawn(&app), &["4 more, in runs"]);
+}
+
+/// Once the day's budget is used, that's what to look at, and only there.
+#[test]
+fn a_used_up_budget_needs_a_look() {
+    let mut app = page(NARROW);
+    let mut used = usage();
+    used.today.tokens = used.daily_tokens;
+    app.update(Msg::Usage(Ok(used)));
+    let text = drawn(&app);
+    in_order(&text, &["needs a look", "! usage 2M of 2M tokens", "now"]);
+    assert_eq!(text.matches("usage").count(), 1, "{text}");
+}
+
+/// The number of a card goes to it from here as from everywhere; the rest
+/// of the line picks the run.
+#[test]
+fn a_click_on_a_cards_number_opens_the_card() {
+    let mut app = page(WIDE);
+    click_on(&mut app, "Export endpoint GET");
+    assert_eq!(app.factory_item(), Some(Item::Run(152)));
+    assert_eq!(app.factory.part, Part::Overview);
+    click_on(&mut app, "#61");
+    assert_eq!(app.screen, crate::tui::app::Screen::Board);
+}
+
+/// What a line of the list says, nothing beside it says again.
+#[test]
+fn nothing_is_said_twice_on_the_page() {
+    let once = |item: &Item, all: &[&str]| {
+        let text = drawn(&on(item, WIDE));
+        for said in all {
+            assert_eq!(text.matches(said).count(), 1, "{said} by {item:?}: {text}");
+        }
+    };
+    once(&Item::Run(150), &["cargo test exited 101", "ops"]);
+    once(&Item::Run(152), &["#61 Export endpoint", "12 min"]);
+    once(&Item::Run(153), &["The commit is fine", "reviewer"]);
+    let nightly = Item::Routine("nightly-e2e".into());
+    once(&nightly, &["qa", "tomorrow"]);
+    once(&Item::Page(Part::Bots), &["asks you", "needs connecting"]);
+    let beside = drawn(&on(&Item::Page(Part::Bots), WIDE));
+    assert!(!beside.contains("working"), "{beside}");
+    assert!(!beside.contains("asking you"), "{beside}");
+    once(&Item::Page(Part::Routines), &["after failing", "tomorrow"]);
+    once(&Item::Page(Part::Connections), &["needs connecting"]);
+    once(&Item::Usage, &["switched itself off", "412k of 2M"]);
+    let runs = drawn(&on(&Item::Page(Part::Runs), WIDE));
+    assert!(!runs.contains("run #15"), "they're all listed: {runs}");
+}
+
+/// Two runs of a bot whose lines read the same say which each is; the others
+/// don't.
+#[test]
+fn lines_that_read_the_same_say_their_run() {
+    let text = drawn(&page(NARROW));
+    assert!(!text.contains("run #149"), "{text}");
+    let mut app = page(NARROW);
+    let mut runs = app.runs.clone();
+    let mut twin = runs.last().expect("the developer's").clone();
+    twin.number = 148;
+    runs.push(twin);
+    app.update(Msg::Runs(runs));
+    let text = flat(&drawn(&app));
+    for said in ["run #149 · Two tests", "run #148 · Two tests"] {
+        assert!(text.contains(said), "{said}: {text}");
+    }
+    assert!(!text.contains("run #153"), "reviewer's: {text}");
+}
+
+/// In a window that shows the detail beside the list, a line keeps what its
+/// run is for and what came of it.
+#[test]
+fn a_line_beside_the_detail_keeps_its_words() {
+    let mut app = page((120, 40));
+    let mut runs = app.runs.clone();
+    let sentence = "The commit does all the card asks.";
+    for run in &mut runs {
+        run.tainted = run.number == 151;
+        run.said = Some(sentence.into());
+    }
+    app.update(Msg::Runs(runs));
+    let asks = line(&app, "designer");
+    assert!(asks.contains("#62 Export button"), "{asks}");
+    assert!(asks.contains("asks you · ! tainted"), "{asks}");
+    let came = line(&app, "reviewer");
+    assert!(came.contains(sentence), "{came}");
+}

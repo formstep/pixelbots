@@ -10,7 +10,6 @@
 use crate::daemon::Daemon;
 use crate::git;
 use crate::host::FactoryHost;
-use crate::platform::beneath;
 use crate::platform::lock::create_private_dir;
 use crate::platform::login_env;
 use crate::platform::sandbox::{Plants, planted};
@@ -46,13 +45,14 @@ pub async fn git_env(daemon: &Daemon, dir: &Path) -> Vec<(String, String)> {
 /// changed nothing in it.
 pub async fn snapshot(
     daemon: &Daemon,
+    host: &FactoryHost,
     project: &Path,
     commit: Option<&str>,
     at: &Path,
 ) -> Result<(), String> {
     match plants_of(daemon, at) {
         Some((real, quarantine)) if Plants::were_kept(&real, &quarantine) => return Ok(()),
-        Some(_) => remove(daemon, project, at).await,
+        Some(_) => remove(daemon, host, at).await,
         None => {}
     }
     let worktrees = at.parent().ok_or("a worktree has a folder")?;
@@ -110,13 +110,14 @@ fn forget(at: &Path, kept: Option<(PathBuf, PathBuf)>) {
     }
 }
 
-/// Remove a run's worktree, if it has one: its run has ended.
-pub async fn remove(daemon: &Daemon, project: &Path, at: &Path) {
-    if !at.exists() {
+/// Remove the worktree at `at`, if it's there: its run has ended. What the
+/// repository keeps of it goes too, its project linked still or not.
+pub async fn remove(daemon: &Daemon, host: &FactoryHost, at: &Path) {
+    if at.symlink_metadata().is_err() {
         return;
     }
     let kept = plants_of(daemon, at);
-    if let Err(e) = git::worktree::remove(project, at).await {
+    if let Err(e) = git::worktree::remove(host.local.folders(), at).await {
         tracing::warn!(worktree = %at.display(), error = %e, "a worktree wasn't removed");
     }
     forget(at, kept);
@@ -139,28 +140,13 @@ pub async fn sweep(daemon: &Daemon, host: &FactoryHost) -> Result<(), StoreError
         {
             continue;
         }
-        let ended = run.as_ref().and_then(|r| r.finished_at_ms);
-        let ended = ended.or_else(|| workflow.as_ref().and_then(|w| w.ended_at_ms));
+        let ended = run.and_then(|r| r.finished_at_ms);
+        let ended = ended.or_else(|| workflow.and_then(|w| w.ended_at_ms));
         let since = ended.or_else(|| changed_at(&entry)).unwrap_or(0);
         if daemon.now_ms() - since < ORPHAN_STAYS_MS {
             continue;
         }
-        let at = entry.path();
-        let project = run.as_ref().and_then(|run| run.project.clone());
-        let project = project.or_else(|| workflow.and_then(|w| w.project));
-        if let Some(project) = project.and_then(|id| crate::runs::linked(host, &id)) {
-            remove(daemon, &project.path, &at).await;
-        }
-        // What's no project's worktree any more is only a folder.
-        let kept = plants_of(daemon, &at);
-        let gone = at.clone();
-        let removed = tokio::task::spawn_blocking(move || beneath::remove_at(&gone)).await;
-        if let Ok(Err(e)) = removed
-            && e != nix::errno::Errno::ENOENT
-        {
-            tracing::warn!(worktree = %at.display(), error = %beneath::why(e), "a worktree wasn't removed");
-        }
-        forget(&at, kept);
+        remove(daemon, host, &entry.path()).await;
     }
     Ok(())
 }

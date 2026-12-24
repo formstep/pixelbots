@@ -154,7 +154,7 @@ mod tests {
             workspace_path: None,
             budget: None,
             card: None,
-            automation: None,
+            routine: None,
             at_commit: None,
             workflow: None,
         }

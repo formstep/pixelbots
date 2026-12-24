@@ -1,4 +1,4 @@
-//! Forge's GitHub client (spec §9.1, §9.3): what an automation's `pull_request`
+//! Forge's GitHub client (spec §9.1, §9.3): what a routine's `pull_request`
 //! trigger reads, and what a workflow's `open_pr`, `wait_checks` and `merge`
 //! steps do.
 //!

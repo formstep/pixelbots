@@ -140,7 +140,7 @@ impl Agent {
                         project: asker.project.as_deref(),
                         workspace_path: asker.workspace_path.as_deref(),
                         card: None,
-                        automation: None,
+                        routine: None,
                         at_commit: None,
                         workflow: None,
                     },

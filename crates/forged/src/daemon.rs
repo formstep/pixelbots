@@ -1,7 +1,7 @@
 //! The daemon: registered factories, global limits, shutdown.
 
 use crate::host::FactoryHost;
-use crate::local::{Local, Project};
+use crate::local::Local;
 use crate::platform::login_env::{self, Env};
 use crate::platform::secrets::Store;
 use anyhow::Context;
@@ -44,8 +44,8 @@ pub struct DaemonConfig {
     /// Which Chrome runs' browsers use, and (tests only) names their
     /// proxies look up themselves.
     pub browser: crate::browser::BrowserConfig,
-    /// This Mac's name, clock and time zone, by which automations start.
-    pub here: crate::automations::Here,
+    /// This Mac's name, clock and time zone, by which routines start.
+    pub here: crate::routines::Here,
     /// Where notifications go: macOS for your installed Forge only.
     pub notices: crate::platform::notify::Notices,
     /// Where GitHub is: none unless this is your installed Forge, or a
@@ -71,7 +71,7 @@ impl DaemonConfig {
             session_env: Vec::new(),
             login_env: None,
             browser: crate::browser::BrowserConfig::default(),
-            here: crate::automations::Here::default(),
+            here: crate::routines::Here::default(),
             notices: crate::platform::notify::Notices::default(),
             github: crate::github::GithubConfig::default(),
             log: None,
@@ -115,6 +115,8 @@ pub struct Daemon {
     pub sessions: Arc<crate::sessions::Sessions>,
     /// Runs' browsers (`forge browser`).
     pub browsers: crate::browser::Browsers,
+    /// Your Chrome with Forge's extension in it (`forge browser read`).
+    pub reader: crate::reader::Reader,
     /// The runs with a command under way (ADR 13).
     pub moving: Arc<crate::moving::Moving>,
     /// The factories' MCP servers that are running (spec §11).
@@ -169,6 +171,7 @@ impl Daemon {
             login_env: tokio::sync::Mutex::new(None),
             sessions: Arc::default(),
             browsers: crate::browser::Browsers::default(),
+            reader: crate::reader::Reader::default(),
             moving: Arc::default(),
             mcp: forge_mcp::Supervisor::clearing(clear),
             sign_ins: crate::mcp::SignIns::default(),
@@ -277,20 +280,21 @@ impl Daemon {
             .cloned()
     }
 
-    /// The projects linked in `host` and in every other factory registered
-    /// here: one not open yet, as forged starts, has them in its file.
-    pub fn projects_beside(&self, host: &FactoryHost) -> anyhow::Result<Vec<Project>> {
+    /// Where bots work or have worked ([`Local::folders`]), in `host` and
+    /// in every other factory registered here: one not open yet, as forged
+    /// starts, has them in its file.
+    pub fn folders_beside(&self, host: &FactoryHost) -> anyhow::Result<Vec<PathBuf>> {
         let open = self.hosts();
-        let mut projects = host.local.projects();
+        let mut folders = host.local.folders();
         for other in open.iter().filter(|other| other.id != host.id) {
-            projects.extend(other.local.projects());
+            folders.extend(other.local.folders());
         }
         for reg in self.read_registry()?.factories {
             if reg.id != host.id && !open.iter().any(|other| other.id == reg.id) {
-                projects.extend(Local::open(&self.factory_dir(&reg.id))?.projects());
+                folders.extend(Local::open(&self.factory_dir(&reg.id))?.folders());
             }
         }
-        Ok(projects)
+        Ok(folders)
     }
 
     /// Register a factory folder, or return the host already serving it.

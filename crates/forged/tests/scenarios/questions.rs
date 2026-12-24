@@ -197,6 +197,8 @@ async fn an_answering_run_only_reads() {
                 &json!({ "bot": "developer", "text": "x" }),
             ),
             FakeTurn::call("", "create_card", &json!({ "title": "x" })),
+            FakeTurn::call("", "move_card", &json!({ "card": 1, "column": "done" })),
+            FakeTurn::call("", "edit_card", &json!({ "card": 1, "title": "x" })),
             FakeTurn::text("I can only read; account means a paying customer."),
             FakeTurn::text("OK."),
         ],
@@ -206,8 +208,8 @@ async fn an_answering_run_only_reads() {
     let (client, mut notes) = d.watcher().await;
     post(&client, "all", "@developer rename").await;
     event(&mut notes, "run.completed", "run:1").await;
-    let said = tool_results(&d.fake.requests()[6].messages);
-    assert_eq!(said.len(), 5, "{said:?}");
+    let said = tool_results(&d.fake.requests()[8].messages);
+    assert_eq!(said.len(), 7, "{said:?}");
     for said in said {
         assert!(
             said.starts_with("Not run: you're answering another bot's question"),

@@ -82,10 +82,16 @@ dependencies() {
   cargo deny check
 }
 
+# The extension, in a Chrome of its own: no test of Rust runs its code.
+reader() {
+  cargo build --workspace --bins --locked && python3 scripts/try_reader.py
+}
+
 step "format" cargo fmt --all --check
 step "file size" file_size
 step "clippy" cargo clippy --workspace --all-targets --locked -- -D warnings
 step "test" cargo test --workspace --locked --no-fail-fast
+step "Forge Reader" reader
 step "oldest Rust" oldest_rust
 step "dependencies (cargo-deny)" dependencies
 

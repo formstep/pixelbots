@@ -8,7 +8,9 @@ pub enum Screen {
     Board,
     /// What there is to read (spec §10.2).
     Files,
-    Runs,
+    /// The factory's bots, routines, runs and connections, and what the
+    /// day's work used (spec §17.2).
+    Factory,
     /// This Mac's display, which the TUI keeps, and the factory's settings
     /// that forged reports, the secrets among them (spec §17.2).
     Settings,
@@ -26,7 +28,7 @@ impl Screen {
         Self::Chat,
         Self::Board,
         Self::Files,
-        Self::Runs,
+        Self::Factory,
         Self::Settings,
     ];
 
@@ -35,7 +37,7 @@ impl Screen {
             Self::Chat => "chat",
             Self::Board => "board",
             Self::Files => "files",
-            Self::Runs => "runs",
+            Self::Factory => "factory",
             Self::Settings => "settings",
             Self::Waiting => "waiting",
             Self::Memory => "memory",
@@ -52,7 +54,12 @@ impl Screen {
     pub fn has_list(self) -> bool {
         matches!(
             self,
-            Self::Board | Self::Files | Self::Runs | Self::Settings | Self::Waiting | Self::Memory
+            Self::Board
+                | Self::Files
+                | Self::Factory
+                | Self::Settings
+                | Self::Waiting
+                | Self::Memory
         )
     }
 
@@ -62,54 +69,58 @@ impl Screen {
         !matches!(self, Self::Chat | Self::Settings)
     }
 
-    /// The focus this screen can have that is nearest to `wanted`: only the
-    /// chat has a composer to type in, only the board, files, runs and
-    /// settings a list of their own, and Waiting and Memory are only lists.
+    /// The focus this screen can have that is nearest to `wanted`: the
+    /// chat has no list of its own, Memory is only a list, and nothing is
+    /// written under Waiting.
     pub fn focus(self, wanted: Focus) -> Focus {
         match (self, wanted) {
             (Self::Chat, Focus::Within) => Focus::Navigating,
-            (Self::Waiting | Self::Memory, _)
-            | (Self::Board | Self::Files | Self::Runs | Self::Settings, Focus::Typing) => {
-                Focus::Within
-            }
+            (Self::Memory, _) | (Self::Waiting, Focus::Typing) => Focus::Within,
             (_, wanted) => wanted,
         }
     }
 }
 
-/// The Runs screen's tabs (spec §10.4).
+/// What the factory page shows: what goes on in the factory, or one of the
+/// lists that opens (spec §10.4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum RunsTab {
+pub enum Part {
     #[default]
+    Overview,
+    Bots,
+    Routines,
+    Connections,
     Runs,
-    Automations,
     Log,
 }
 
-impl RunsTab {
-    /// The tabs in the order they stand on screen.
-    pub const ALL: [Self; 3] = [Self::Runs, Self::Automations, Self::Log];
-
-    pub fn name(self) -> &'static str {
+impl Part {
+    /// Whether it's a list with what's picked in full beside it, whose lines
+    /// are the factory page's.
+    pub fn is_list(self) -> bool {
         match self {
-            Self::Runs => "runs",
-            Self::Automations => "automations",
-            Self::Log => "log",
+            Self::Overview | Self::Bots | Self::Routines | Self::Connections => true,
+            Self::Runs | Self::Log => false,
         }
     }
 
-    /// The tab `by` places after this one, around the end.
-    #[must_use]
-    pub fn step(self, by: usize) -> Self {
-        let at = Self::ALL.iter().position(|tab| *tab == self).unwrap_or(0);
-        Self::ALL[(at + by) % Self::ALL.len()]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Overview => "factory",
+            Self::Bots => "bots",
+            Self::Routines => "routines",
+            Self::Connections => "connections",
+            Self::Runs => "runs",
+            Self::Log => "log",
+        }
     }
 }
 
 /// What the keys act on (spec §17.3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Focus {
-    /// Writing in the chat's composer: letters are text.
+    /// Writing in the composer, the chat's or under a page: letters are
+    /// text.
     Typing,
     /// Moving around: ←/→ change the screen, ↑/↓ the channel or bot.
     Navigating,

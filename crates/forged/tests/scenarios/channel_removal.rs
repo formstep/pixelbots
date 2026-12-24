@@ -1,6 +1,6 @@
 //! Taking a channel out (spec §4.1, `/remove-channel`): its table leaves
 //! `channels.toml`, uncommitted and asking no trust; `#all`, a bot's chat,
-//! a channel that isn't there and one an automation posts in stay, each
+//! a channel that isn't there and one a routine posts in stay, each
 //! saying why. Its messages stay in Forge's data, and a channel made later
 //! under its name shows them again.
 
@@ -150,26 +150,26 @@ async fn all_a_bots_chat_and_a_channel_that_isnt_there_stay_and_say_why() {
     assert_eq!(channels_toml(d.factory_path()), before, "nothing written");
 }
 
-/// An automation that posts in a channel keeps it: the removal is refused,
-/// naming the automation's file, as the factory wouldn't load after.
+/// A routine that posts in a channel keeps it: the removal is refused,
+/// naming the routine's file, as the factory wouldn't load after.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_channel_an_automation_posts_in_stays_and_names_its_file() {
+async fn a_channel_a_routine_posts_in_stays_and_names_its_file() {
     let d = Daemon::start_with(Vec::<FakeTurn>::new(), |f| {
         let watch = "[trigger]\non = \"commit\"\n\n[action]\nbot = \"developer\"\n\
                      channel = \"incidents\"\ninstruction = \"Look.\"\n";
-        crate::automations::with(crate::harness::MAC, &[("watch", watch)])(f);
+        crate::routines::with(crate::harness::MAC, &[("watch", watch)])(f);
     })
     .await;
     let client = d.client().await;
     let before = channels_toml(d.factory_path());
     let refused = remove(&client, "incidents")
         .await
-        .expect_err("its automation posts there");
+        .expect_err("its routine posts there");
     assert_eq!(refused.code, code::CONFLICT);
     assert_eq!(
         refused.message,
-        "the automation `watch` posts in #incidents; change its channel in \
-         automations/watch.toml first"
+        "the routine `watch` posts in #incidents; change its channel in \
+         routines/watch.toml first"
     );
     assert_eq!(channels_toml(d.factory_path()), before, "nothing written");
     assert!(names(&client).await.contains(&"incidents".to_string()));

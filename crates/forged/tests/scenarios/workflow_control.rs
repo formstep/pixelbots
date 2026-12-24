@@ -2,8 +2,8 @@
 //! workflows and its runs, pause a run, resume it, cancel it; each refused
 //! where the run's status doesn't let it be done.
 
-use crate::automations::{MANY_LOOKS, project};
 use crate::harness::{self, Daemon};
+use crate::routines::{MANY_LOOKS, project};
 use crate::workflows::{TWO, begin, get, start, tried, until, workflow};
 use forge::Client;
 use forge_llm::FakeTurn;

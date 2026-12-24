@@ -1,7 +1,7 @@
 //! `forge browser` lines (spec §11): forged runs them itself, so a line
 //! that runs Forge's programs must be exactly one `forge browser` command.
 
-use forge_core::browser::{BrowserCommand, browser_words, is_forge};
+use forge_core::browser::{BrowserLine, browser_words, is_forge};
 use forge_core::command::{CommandLine, Redirect, RedirectKind};
 use forge_core::redact::Redactor;
 
@@ -10,13 +10,13 @@ use forge_core::redact::Redactor;
 const ONLY_BROWSER: &str = "Nothing was run: a bot runs Forge only as `forge browser …`, alone on \
                             its line, with no pipe or redirect.";
 
-/// The `forge browser` command a line is, which forged runs itself (spec
+/// What a `forge browser` line asks for, which forged does itself (spec
 /// §11): only `forge browser …`, spelled so, alone on its line and with no
 /// redirect. Any other line that runs Forge's programs is refused, so a bot
 /// never reaches the real `forge` or `forged`. A screenshot writes a file:
 /// its path is added as a `>` target, so the bot's file rules decide it,
 /// and it's checked as any redirect is.
-pub(super) fn builtin(line: &mut CommandLine) -> Result<Option<BrowserCommand>, String> {
+pub(super) fn builtin(line: &mut CommandLine) -> Result<Option<BrowserLine>, String> {
     if !line.segments.iter().any(|s| is_forge(s.command())) {
         return Ok(None);
     }
@@ -30,29 +30,31 @@ pub(super) fn builtin(line: &mut CommandLine) -> Result<Option<BrowserCommand>, 
     if !segment.redirects.is_empty() {
         return Err(ONLY_BROWSER.into());
     }
-    let command = BrowserCommand::parse(words).map_err(|e| format!("Nothing was run: {e}."))?;
-    if let Some(path) = command.writes() {
+    let asked = BrowserLine::parse(words).map_err(|e| format!("Nothing was run: {e}."))?;
+    if let Some(path) = asked.writes() {
         segment.redirects.push(Redirect {
             kind: RedirectKind::Out,
             target: path.to_string(),
             after: segment.words.len(),
         });
     }
-    Ok(Some(command))
+    Ok(Some(asked))
 }
 
-/// A `forge browser` command, which forged runs itself, and its line as
-/// it was checked.
+/// What a `forge browser` line asks for, which forged does itself, and the
+/// line as it was checked.
 #[derive(Debug, Clone)]
 pub struct BrowserCall {
-    pub command: BrowserCommand,
+    pub asked: BrowserLine,
     pub prepared: super::Prepared,
 }
 
-/// The `forge browser goto` line that opens a page outside this Mac, if
-/// `command` is one (spec §11, §16.1).
-pub(super) fn opens_outside(command: &BrowserCommand, line: &CommandLine) -> Option<String> {
-    command.opens().filter(|url| !url.is_local())?;
+/// The `forge browser` line, if what it `asked` for opens a page outside
+/// this Mac (spec §11, §16.1).
+pub(super) fn opens_outside(asked: &BrowserLine, line: &CommandLine) -> Option<String> {
+    if !asked.opens_outside() {
+        return None;
+    }
     line.segments.first().map(|s| s.words.join(" "))
 }
 
@@ -76,7 +78,7 @@ mod tests {
     use crate::tools::command::given::Given;
     use crate::tools::files::FileMemory;
     use crate::workspace::Workspace;
-    use forge_core::browser::{BrowserCommand, PageUrl};
+    use forge_core::browser::{BrowserCommand, BrowserLine, PageUrl};
     use forge_core::permissions::{CommandRule, FileRule, Mode, RuleSet, RuleSource};
     use forge_core::redact::Redactor;
     use forge_core::run::FileOp;
@@ -99,7 +101,7 @@ mod tests {
     fn prepared(
         ws: &Workspace,
         line: &str,
-    ) -> Result<(super::super::Prepared, Option<BrowserCommand>), String> {
+    ) -> Result<(super::super::Prepared, Option<BrowserLine>), String> {
         let args = CommandArgs {
             command: line.into(),
             reason: None,
@@ -115,6 +117,7 @@ mod tests {
                 ("forge browser snapshot", Mode::Always),
                 ("forge browser screenshot …", Mode::Always),
                 ("forge browser eval …", Mode::Ask),
+                ("forge browser read …", Mode::Always),
                 ("ls", Mode::Always),
                 ("cat …", Mode::Always),
             ]
@@ -144,6 +147,10 @@ mod tests {
             "forge browser snapshot > out.txt",
             "forge browser snapshot 2> err.txt",
             "forge browser goto http://localhost:3000 && ls",
+            "forge browser read https://example.com/ | cat",
+            "forge browser read https://example.com/ > page.txt",
+            "forge reader read https://example.com/",
+            "forged reader",
             "ls ; forge browser snapshot",
             "ls || forge browser snapshot",
             "/usr/local/bin/forge browser snapshot",
@@ -172,12 +179,24 @@ mod tests {
                 "forge browser goto http://localhost@evil.test/",
                 "Nothing was run: `http://",
             ),
+            (
+                "forge browser read",
+                "Nothing was run: `forge browser read` takes one to 10 addresses",
+            ),
+            (
+                "forge browser read https://example.com/a http://example.com/b",
+                "Nothing was run: `http://example.com/b` isn't an `https` address",
+            ),
+            (
+                "forge browser read https://example.com/ --json",
+                "Nothing was run: `--json` isn't a web address",
+            ),
         ] {
             let got = prepared(&ws, line).err().unwrap_or_default();
             assert!(got.starts_with(why), "{line}: {got}");
         }
         let (_, browser) = prepared(&ws, "forge browser snapshot").unwrap();
-        assert_eq!(browser, Some(BrowserCommand::Snapshot));
+        assert_eq!(browser, Some(BrowserLine::Own(BrowserCommand::Snapshot)));
         let (_, browser) = prepared(&ws, "ls").unwrap();
         assert_eq!(browser, None, "a line without Forge is any line");
     }
@@ -190,7 +209,9 @@ mod tests {
         let (ok, browser) = prepared(&ws, "forge browser screenshot shots/a.png").unwrap();
         assert_eq!(
             browser,
-            Some(BrowserCommand::Screenshot("shots/a.png".into()))
+            Some(BrowserLine::Own(BrowserCommand::Screenshot(
+                "shots/a.png".into()
+            )))
         );
         assert_eq!(check(&ok.line, &rules(Mode::Always)).0, Check::Allow);
         assert_eq!(
@@ -246,6 +267,13 @@ mod tests {
         ] {
             assert_eq!(tainted(local), Check::Allow, "{local}");
         }
+        // The reader's Chrome has your sign-ins: nothing it opens is local.
+        for read in [
+            "forge browser read https://example.com/a https://example.com/b",
+            "forge browser read https://localhost/",
+        ] {
+            assert_eq!(tainted(read), Check::Ask(vec![read.into()]), "{read}");
+        }
         assert_eq!(
             tainted("forge browser eval 1+1"),
             Check::Ask(vec!["forge browser eval 1+1".into()])
@@ -258,7 +286,8 @@ mod tests {
         );
         assert!(matches!(
             browser,
-            Some(BrowserCommand::Goto(ref u)) if *u == PageUrl::parse("https://example.com/a").unwrap()
+            Some(BrowserLine::Own(BrowserCommand::Goto(ref u)))
+                if *u == PageUrl::parse("https://example.com/a").unwrap()
         ));
     }
 

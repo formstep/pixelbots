@@ -107,7 +107,8 @@ fn connecting_loads_everything_and_drops_stale_streams() {
             Effect::Request(Request::LoadMe),
             Effect::Request(Request::LoadShellFolder),
             Effect::Request(Request::LoadActivity),
-            Effect::Request(Request::Board(BoardCall::Load)),
+            Effect::Request(Request::Board(BoardCall::Load(None))),
+            Effect::Request(Request::Board(BoardCall::Boards)),
             Effect::Request(Request::Board(BoardCall::Workflows))
         ]
     );
@@ -289,6 +290,7 @@ fn the_runs_screen_loads_the_selected_runs_steps_and_drops_another_runs() {
             steps: Vec::new(),
             config_snapshot: String::new(),
             workspace: None,
+            said: None,
         }))
     };
     let (first, second) = (
@@ -298,7 +300,7 @@ fn the_runs_screen_loads_the_selected_runs_steps_and_drops_another_runs() {
     let mut app = App::default();
     let listed = Msg::Runs(vec![first.clone(), second.clone()]);
     assert!(app.update(listed.clone()).is_empty(), "not while in chat");
-    app.screen = Screen::Runs;
+    app.open_part(Part::Runs);
     let load = |n| vec![Effect::Request(Request::LoadRun(n))];
     assert_eq!(app.update(listed), load(2));
     app.update(detail(&second));
@@ -428,7 +430,7 @@ fn the_screen_on_show_loads_again_what_an_event_changes() {
     assert_eq!(heard(&mut app, "factory.loaded"), listed);
     assert_eq!(heard(&mut app, "memory.saved"), []);
 
-    app.screen = Screen::Files;
+    app.show(Screen::Files, Focus::Within);
     assert_eq!(
         heard(&mut app, "artifact.pinned"),
         std::slice::from_ref(&files)
@@ -466,7 +468,7 @@ fn runs_that_start_while_you_are_elsewhere_leave_the_newest_selected() {
         run(8, "all", RunStatus::Running),
         run(7, "all", RunStatus::Completed),
     ]));
-    app.show(Screen::Runs, Focus::Within);
+    app.open_part(Part::Runs);
     assert_eq!(app.selected_run().map(|r| r.number), Some(8));
 }
 
@@ -481,7 +483,8 @@ fn the_selected_run_stays_selected_when_another_starts() {
         Msg::Runs(runs.collect())
     };
     let mut app = App::default();
-    app.show(Screen::Runs, Focus::Navigating);
+    app.open_part(Part::Runs);
+    app.focus = Focus::Navigating;
     app.update(list(&[2, 1]));
     app.update(list(&[3, 2, 1]));
     assert_eq!(app.run_cursor, 0, "the newest, until you go to the list");
@@ -490,4 +493,35 @@ fn the_selected_run_stays_selected_when_another_starts() {
     assert_eq!(app.runs[app.run_cursor].number, 3);
     app.update(list(&[4]));
     assert_eq!(app.run_cursor, 0, "it's gone");
+}
+
+/// The chat shows a message itself, so all it says is what went wrong.
+#[test]
+fn what_came_of_a_post_is_said_in_the_chat_only_when_something_is_wrong() {
+    let mut app = App::default();
+    let notes = |app: &App| -> Vec<String> {
+        let entries = app.entries().iter();
+        entries.map(|e| e.text.clone()).collect()
+    };
+    let mut came = |answer| {
+        let message = Outgoing::in_chat("all", "@lead hi");
+        app.update(Msg::Posted { message, answer });
+        notes(&app)
+    };
+    let started = Posted {
+        bots: vec!["lead".into()],
+        unknown: Vec::new(),
+    };
+    assert!(came(Ok(started)).is_empty());
+    came(Ok(Posted {
+        bots: Vec::new(),
+        unknown: vec!["ghost".into(), "qa2".into()],
+    }));
+    assert_eq!(
+        came(Err("the message is too long".into())),
+        [
+            "no bot called @ghost, @qa2",
+            "forge: the message is too long"
+        ]
+    );
 }

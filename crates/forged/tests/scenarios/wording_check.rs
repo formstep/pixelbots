@@ -3,8 +3,8 @@
 //! the factory's glossary avoids, never the branch's glossary. A glossary
 //! with no avoid list avoids nothing; one forged can't read asks you.
 
-use crate::automations::{commit, project};
 use crate::harness::{self, Daemon, writes};
+use crate::routines::{commit, project};
 use crate::workflow_checks::run_it;
 use crate::workflows::{tried, workflow};
 use forge_llm::FakeTurn;

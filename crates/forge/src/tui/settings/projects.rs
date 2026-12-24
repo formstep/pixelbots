@@ -6,7 +6,7 @@
 
 use super::lines::Line;
 use crate::tui::app::{App, Effect, Request};
-use crate::tui::automations::Said;
+use crate::tui::routines::Said;
 use forge_proto::ProjectInfo;
 
 /// Which project is the default, as it's changed here.
@@ -209,7 +209,9 @@ mod tests {
         assert!(!app.settings_lines().contains(&project("shop")));
         select(&mut app, &project("docs"));
         assert!(
-            hint_line(&app).starts_with("↑/↓ setting · ⏎ make it the default · esc screens"),
+            hint_line(&app).starts_with(
+                "↑/↓ setting · tab ask · ⇧tab hide · ⏎ make it the default · esc screens"
+            ),
             "{}",
             hint_line(&app)
         );

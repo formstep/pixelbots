@@ -187,6 +187,22 @@ async fn a_checkout_that_could_discard_edits_saves_them_first() {
         .await
         .expect("denied");
     event(&mut notes, "run.completed", "run:3").await;
+    // Nor while one could still go on, however it stopped.
+    let run_3_is = async |status: &'static str| {
+        let sql = "UPDATE runs SET status = ?1 WHERE number = 3";
+        let set = move |tx: &mut forge_store::Tx<'_>| {
+            tx.conn().execute(sql, [status])?;
+            Ok(())
+        };
+        d.store().write(0, set).await.expect("set");
+    };
+    for status in ["queued", "running", "waiting", "suspended", "interrupted"] {
+        run_3_is(status).await;
+        restore(&client, snaps[0].id).await.expect_err(status);
+    }
+    assert_eq!(read(&root.join("a.txt")), "one\n");
+    // One that's only proposed has worked nowhere yet.
+    run_3_is("proposed").await;
     restore(&client, snaps[0].id).await.unwrap();
     assert_eq!(read(&root.join("a.txt")), "an edit\n");
 }

@@ -1,6 +1,7 @@
 # 5. The board's columns are fixed, and a card names its project
 
-Date: 2026-12-15 · Status: accepted (Claude, while building M2; open to change)
+Date: 2026-12-15 · Status: accepted (Claude, while building M2). ADR 39 replaces the fixed columns
+(2026-12-24): a board may name its own. The rest stands.
 
 ## Context
 

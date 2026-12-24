@@ -1,17 +1,17 @@
 //! Runtime data stays out of the factory (spec §20 criterion 16): what bots
 //! and you do in a factory (memories, notes, cards and their comments, asks,
 //! pinned files, runs' journals) is kept in forged's data folder, never in
-//! the factory's folder; a workflow run an automation starts adds only its
+//! the factory's folder; a workflow run a routine starts adds only its
 //! branch to the project, even one holding the factory. So a clone of the
 //! factory, without that folder,
 //! runs the same bots, channels and skills on another Mac. Secrets, the
 //! criterion's other half, are `secrets.rs` and `redaction.rs`.
 
-use crate::automations::{looked, with};
 use crate::harness::{
     self, Daemon, MAC, bot_toml, channels, eventually, git, last_results, run_answering,
     run_to_end, stored_asks,
 };
+use crate::routines::{looked, with};
 use crate::workflows::{until, workflow};
 use forge::Client;
 use forge_llm::FakeTurn;
@@ -301,7 +301,7 @@ const CSV: &str = "pub fn csv() {}\n";
 
 /// The first workflow run, once there is one.
 async fn first_workflow_run(client: &Client) -> WorkflowRunInfo {
-    eventually("the automation starts the workflow", async || {
+    eventually("the routine starts the workflow", async || {
         let runs: Vec<WorkflowRunInfo> = client
             .call(method::WORKFLOW_RUNS, json!({ "limit": 10 }))
             .await
@@ -312,11 +312,11 @@ async fn first_workflow_run(client: &Client) -> WorkflowRunInfo {
 }
 
 /// As Forge's own repository holds its factory, in its `forge/`
-/// folder: an automation starts a workflow whose step changes the project
+/// folder: a routine starts a workflow whose step changes the project
 /// on the run's branch. The branch is all that's new in the project's
 /// repository; its checkout and the factory's folder are as committed.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_workflow_an_automation_starts_leaves_a_factory_in_its_project_as_committed() {
+async fn a_workflow_a_routine_starts_leaves_a_factory_in_its_project_as_committed() {
     let write = FakeTurn::call(
         "",
         "write_file",
@@ -351,11 +351,7 @@ async fn a_workflow_an_automation_starts_leaves_a_factory_in_its_project_as_comm
         .expect("a card");
     let started = first_workflow_run(&client).await;
     let done = until(&client, started.number, WorkflowStatus::Completed).await;
-    assert_eq!(
-        done.card,
-        Some(1),
-        "the automation started it from the card"
-    );
+    assert_eq!(done.card, Some(1), "the routine started it from the card");
     let branch = done.branch.expect("the run's branch");
 
     // The step's work is on the run's branch, and only there.

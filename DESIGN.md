@@ -51,9 +51,9 @@ then here.
 
 Forge is read in glances. Most of a screen is plain text on a dark canvas; what asks for the person
 is in the one accent; a bot is told by its spark and its hue. Space does the work that boxes and
-lines do elsewhere. A gray background is rare, and means "this needs you": what's picked, an ask,
-and a list or a box open over the page. Nothing else has one: not a side pane, a message, code or a
-field.
+lines do elsewhere. A gray background means "you act here": what's picked, an ask, and a list or a
+box open over the page. Nothing else has one: not a side pane, a message, code, the prompt or a
+form's field.
 
 ## Colors
 
@@ -74,11 +74,12 @@ field.
 
 Every row of a bot's words starts with a muted `│` in the marks' column, with color and without;
 nothing of Forge's or the person's has one there. Every row of what the person wrote starts with a
-thick `▌` there, in the accent; nothing else has that. What a `!` command printed has a faint
-bar of its own under theirs, set in by 2 cells: they didn't write it, and it can say anything. With `NO_COLOR` there is no color at all, backgrounds
+thick `▌` there, in the accent, and so does a form's field while they write in it; nothing else has
+that. What a `!` command printed has a faint bar of its own under theirs, set in by 2 cells: they
+didn't write it, and it can say anything. With `NO_COLOR` there is no color at all, backgrounds
 included. Every difference must survive that: bold, a glyph, a word, a `│` edge or reversed video
 carries it. There, a code block and an ask's box, told apart by colors otherwise, get a `│` edge of
-their own.
+their own. The prompt needs nothing more there: its two rules are drawn either way.
 
 ## Typography
 
@@ -112,6 +113,18 @@ Space is counted in cells across and rows down.
 - **Lines are solid.** A line down the side of something is a background, never a character: a
   terminal that spaces its rows shows a column of `│` or `▌` as dashes. `Theme::solid` draws a bar so.
   Without color the characters are all there is, and they stay.
+- **The board's columns** share every cell of the width, the first ones taking what an even split
+  leaves over. A card's text ends 1 cell before its column does: inside its own lit card, and clear
+  of one lit in the next column. An empty column is its name and `0`, and while the keys are on it
+  that row is marked and lit as a card is. On a board with no card the prompt says what brings it one:
+  `Ask lead for a card`. The rows under the columns and on an open card name only what the card
+  has: no priority while it's normal, no missing description. Those under the columns say only what
+  the card's own lines there don't.
+- **Waiting's list** is as wide as the card under it. The first item of a kind names it for those
+  below, and a list too long for its place counts the rest in its last row, as a form's does.
+- **Files** names only the groups that hold something. A file's head is its title and one muted line of
+  facts (`spec · pinned`), so a small window keeps its rows for what you read. Who made it and when is
+  on its line in the list.
 - **Two panes side by side:** the sidebar, or a list with what's selected in it beside it. Space is
   the edge between them, and the row picked is lit up to it. While you drag the sidebar's edge, it's
   a line in the accent. Without color it's a line always.
@@ -124,10 +137,17 @@ Space is counted in cells across and rows down.
   into them, so the messages never move.
 - **A card** starts in the marks' columns, with 2 cells inside each side, and is at most 102 cells
   wide. Its parts are the head, the box, the facts and the answers. An answer's key has a column of
-  3 cells, and what the answer does wraps beside it, not under the key.
-- **Blank rows around a screen's parts,** and between a card's, appear from 30 rows up. Below that,
-  words come before space. The composer's rule has a blank row above it, the board's detail one on
-  each side of its rule, and the tabs on Runs one under them.
+  3 cells, and what the answer does wraps beside it, not under the key. A name (`in`, `reason`, a
+  fact's `as`) has a column of 9 cells, as a tool call's verb has, and its words wrap beside it. In
+  a card with less than 24 cells left for them, a name is followed by its words.
+- **Blank rows around a screen's parts,** and between a card's, appear from 30 rows up. A card's box
+  then has one inside its top and its bottom, and one between what it holds of different kinds: the
+  command or file, a file's change, the named rows. Below that, words come before space: a
+  card's facts follow one another in a line (`in the project · as you`) where that takes fewer rows,
+  and in the chat an ask that needs it has the blank row under the channel's name too. The board's
+  detail has one on each side of its rule, and the factory page one between its groups. The prompt has one
+  over what you write and one under it in a terminal of 38 rows or more, where the screen above
+  keeps its own. The rows your text grows by never take a screen's blank ones, so nothing jumps.
 - **The terminal's size decides:** from 60×20 up, every screen at 80×24. The sidebar is 30 cells in
   a terminal of 110 or more, 26 from 80, narrower from 64, hidden below.
 
@@ -136,27 +156,65 @@ Space is counted in cells across and rows down.
 Two steps, by background only: a panel on the canvas, and inside a panel a box back on the canvas's
 color. What's picked is lit one step lighter than a panel, on a panel or not. The box holds words
 that aren't Forge's: the exact command, the folder, a bot's reason. The box starts 1 cell inside the
-panel, and its text is on the card's text edge. What Forge says about the box stands outside it.
+panel, and its text is on the card's text edge. What Forge says about the box stands outside it,
+but for the muted names of its rows: words that go on to another row stay beside the names'
+column, so nothing a bot wrote starts a row where a name does.
 
 ## Components
 
-- **Header:** `forge`, the screens, **◆ N waiting**, the factory and project.
-- **Footer:** one row, the keys that work now, how to move first, then how Forge is doing: `● Forge is
-  on · 1 bot working`. Where they don't all fit, the hints you can do without go first (`o its message`,
-  or `tab pick` once an answer is picked), then the state gets shorter, then the other keys go, from
-  the end.
+- **Header:** `forge`, the screens, **◆ N waiting**, the factory and project. Where both don't fit,
+  the board names its project and every other screen the factory; where that doesn't either, the
+  name stands over the board's columns and over the factory's list, and any other page has the
+  factory's cut in the header, down to 8 columns.
+- **Footer:** one row, the keys that work now, how to move first, then how Forge is doing: `● Forge
+  is on · 1 bot working`, without the count where the page shows the line of each bot that works. It
+  names no key that what's selected doesn't take, nor what the page says already: an empty composer
+  names `@`, `/` and `!`, and the header counts what waits. On a page with a prompt under it `tab
+  ask` comes right after the keys that move, so 80 columns keep it. Where they don't all fit, `⇧tab
+  hide` goes before anything else, as Settings has a line for it. Then the hints you can do without
+  go (`o its message`, or `tab pick` once an answer is picked), then the state gets shorter, then an
+  ask's answers go, all at once, as its card has each by its key, then the other keys, from the end.
 - **Message:** the bot's spark and name, the time, then its words on the text edge, then what it did.
 - **Table in a message:** no borders. The head is bold over a muted rule, with 2 cells between
   columns. Cells wrap in their column. Where the columns can't fit, each row is stacked: a muted
   label, then its value.
+- **Mouse:** a click goes where a key goes and does nothing a key would be needed to confirm: a tab, a
+  row, a board's name, a card's number, a card's run, a folded line. A card's number that opens is
+  underlined in the accent, in a message and on a card alike. The wheel turns what's under it,
+  and a click on a row that counts what's out of view (`↓ 8 more`) brings it in. A click in a list of
+  commands picks one; `⏎` runs it.
 - **Tool call:** a muted verb in a column of 9 cells, then what it acted on: `propose  term Order`,
-  `call     github create_issue`. Folded, one muted line under the words, edits first:
-  `· 2 edits · 3 commands · 4 reads · 1 failed`, or `· 9 steps · 1 failed` where that doesn't fit.
+  `call     github create_issue`. Folded, one muted line under the last of a bot's messages in a
+  row, for all it did there, edits first: `· 2 edits · 3 commands · 4 reads · 1 failed`, or
+  `· 9 steps · 1 failed` where that doesn't fit. A click on the line shows that run's calls under it,
+  set in by 2 cells, and another folds them; the line stays where it is.
 - **A cut line of short facts** (`a · b · c`) loses whole facts from its end, not half of one.
-- **Composer:** your bar in the accent, as your messages have, muted while the keys are elsewhere.
-  It grows with what you write, up to a third of the pane, then shows the rows around the cursor.
-- **Ask card:** the head, in bold after `◆`, the sign of what waits; the box with the exact command
-  and folder; the facts (`runs as you on this Mac`); the answers, each by its key, `e` too. `↑/↓`
+- **Prompt:** one composer at the foot of every screen, the chat's too, from edge to edge under the
+  sidebar and the page alike. It stands between two rules, its own and the footer's, on the canvas:
+  no background, no box and no bar. Your text starts at the margin, where the header's and the
+  footer's words do. The cursor is in it while the keys are the prompt's own, and only then. It grows with what you write, up to a third of the body and 12 rows at
+  most, then shows the rows around the cursor. With the keys elsewhere it has one row of text: what
+  you could write, or a draft's first row, ending in `…` if there's more. Its rows come off the
+  screen above. Waiting and a bot's memory have none.
+- **What the prompt's rule says** is set into it with a blank to each side, so the rule goes on
+  around the words. At the left is who a message starts while you confirm it, then what came of the
+  last one: the bot's spark and name and `is on it · its answer is in lead's chat`, or `×` and why
+  it wasn't sent. At the right, in bold, is the number a message from this page is about (`#61`,
+  `run #152`) while you write. It never gives way: the words at the left are cut first. It names no
+  screen, since the header does. In the chat, `↓ newer messages` stands on the same rule.
+- **Under a page** the empty prompt says whom you'd ask and about what (`Ask lead about #61 · @
+  another bot`). The completion list lies over the page, right above the prompt, and its rows are
+  blank to each side.
+- **Hidden prompt:** `⇧tab` hides it on every screen and the screen gets its rows, down to the
+  footer's rule. It's drawn again while you write (`tab` on a page, any letter in the chat) or while
+  it says what came of a message, and `esc` puts it away. It never has the keys unseen.
+- **Ask card:** the head, in bold after `◆`, the sign of what waits, who wants what in as few words
+  as say it (`developer wants to run a command`: that it isn't allowed yet goes without saying), and
+  a warning under it if there's one, after `!`; the box with the exact command alone, then `in` its
+  folder and the bot's `reason`; the facts, each a muted name and its words (`as  you, on this Mac`,
+  a proposal's `file` and what `accept` does to it), and over them, after `!` too, what makes an
+  answer fail or what Forge can't show; the answers, each by its
+  key, `e` too, only the recommended one's key in the accent. `↑/↓`
   pick an answer, marked `›` and lit across the card, and `⏎` gives it. None is picked at first, so
   a `⏎` meant for something else answers nothing.
 - **Mention card:** the head, a muted line that says where its message is and what `o` does, while `o`
@@ -168,45 +226,49 @@ panel, and its text is on the card's text edge. What Forge says about the box st
   cells before that.
 - **Warning:** `!` in coral and the question in bold, then `goes` and `stays`, muted, each with its
   words beside it, then `y` in coral and `any other key`. Nothing in it is lit and it has no `⏎`.
-- **Form:** a title that says the whole action and names the channel or the card it changes, at most a
-  line or two on what comes of it, then its parts: a name in bold, with a muted hint after `·` if it
-  may stay empty or takes more than one, and a field or a list under it. The line the keys are on is
-  marked `›`; a choice is lit too, a field isn't. A card's own title is quoted, not bold: a bot may
-  have written it. With more than three parts, the names stand in a column of 12 cells with each part
-  beside its name, no hints and no blank rows between, as on an open card. What's wrong with a part is
-  then said under the last line.
+- **Form:** a title that says the whole action and names the channel it changes, at most a line or two
+  on what comes of it, then its parts: a name in bold, with a muted hint after `·` if it may stay
+  empty or takes more than one, and a field or a list under it. The line the keys are on is marked
+  `›`; a choice is lit too, a field isn't.
 - **A field in a form** shows up to 4 rows, 2 where the box wouldn't fit. One that's cut counts the
-  rows out of view, muted: `↑ 8 ↓ 3`, under its name where that's beside it, else after the name.
-  `↑/↓` move by its rows before they leave it.
+  rows out of view after its name, muted: `↑ 8 ↓ 3`. `↑/↓` move by its rows before they leave it.
 - **A form's last line** says what it does with what you've filled in (`make #releases`) and is always
-  in view. If that can start work it says so, after `·`. While nothing would change it's muted and
-  says that, and `⏎` closes the form. Until it can be sent it's muted and names what it needs. Its
-  words stand after a column of 3 cells, which has `⏎` while the keys are on it. Under it, `×` and
-  Forge's reason in coral if it was refused; a part that's missing says so beside its name instead,
-  where that's above it. Neither moves another row.
+  in view. What else comes of it stands after `·`. Until it can be sent it's muted and names what it
+  needs. Its words stand after a column of 3 cells, which has `⏎` while the keys are on it. Under it,
+  `×` and Forge's reason in coral if it was refused; a part that's missing says so beside its name
+  instead. Neither moves another row.
 - **A list in a form** has at most 12 rows, and fewer before the last line would go out of view. Its
   last row then counts the rest: `↑ 2 more · ↓ 3 more`. Blank rows stay while each list has 5 rows;
   after that they go, but for the one above the last line.
 - **Choice:** `[ ]` and `[x]` where you may pick several, `( )` and `(x)` where you pick one. A bot has
-  its spark before its name. Where `1`–`9` pick, the digit is bold after the mark. A digit picks and
-  never sends.
+  its spark before its name.
 - **Status:** a glyph and a word, the same pair everywhere.
-- **What came of a key on a line** (`⏎` in Settings, `space` or `r` on Runs' automations) stands on
-  the line it's about: in Settings last in the value column, on Runs under the line, from the column
-  after the name. It's muted, or `×` and why in coral, and lit with its line. It wraps there and
-  stays when you move, until the next such key in that part or until the screen or tab opens again.
-  The help under a list, and then the other lines, give way to it. It's cut only where it alone is
-  taller than the pane on Runs, and its last row is then `…`.
-- **What's about all the automations** on Runs (why they can't be listed, what came of pausing them
-  or letting them go on, why none starts) stands above their list and doesn't scroll with it. Where
-  it and the picked line don't both fit, the picked line and its result keep their rows, and this is
-  cut: its last row is then `…`.
+- **What came of a key on a line** (`⏎` in Settings, `space` or `r` on a routine) stands on
+  the line it's about: in Settings last in the value column, on the factory page under the line,
+  from the column after the name. It's muted, or `×` and why in coral, and lit with its line. It
+  wraps there and stays when you move, until the next such key in that part or until the screen
+  opens again. The help under a list, and then the other lines, give way to it. It's cut only where
+  it alone is taller than the factory page's list, and its last row is then `…`.
+- **A line of what goes on** (the factory page, ADR 41): a mark in its status's color, the bold name
+  of whose it is, and why the line is there. Times stand in one column within a group. Coral says
+  that something went wrong, the accent that it asks for you, was interrupted or is tainted; all
+  else is in the text's own colors, so a quiet page has neither.
+- **What's cut of a text you read** (a file, what's picked on the factory page) is said on a muted row
+  where it's cut: `… 24 more lines · pgdn` below, `… 12 lines above · pgup` above. A click on the row
+  goes there.
+- **What's about all the routines** (why they can't be listed, what came of pausing them or
+  letting them go on, why none starts) stands above the factory page's list and above the routines'
+  own, and doesn't scroll with it. Where it and the picked line don't both fit, the picked line and its result keep their rows,
+  and this is cut: its last row is then `…`.
 - **Spark:** made from the bot's id; spins while it works, still otherwise.
 
 ## Do's and Don'ts
 
 **Do**
 
+- Say a thing once on a screen. A list says what's in it: no line over it sums it up, and its name has
+  no count, but for a board's column, whose cards scroll. The detail of what's picked starts where its
+  line stops: it leaves out what the line shows whole, as drawn. One of two that say the same goes, unless a small window can hide the other.
 - Show what a person approves whole, and say when a row is left out and what shows it.
 - Keep a bot's words in the box or under its name, so they can't pass for Forge's.
 - Give things of one kind the same space around them on every screen.

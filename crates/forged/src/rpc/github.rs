@@ -12,6 +12,7 @@ use crate::local::Project;
 use forge_core::github::Repo;
 use forge_core::redact::MIN_LITERAL;
 use forge_proto::{GithubConnectParams, GithubConnected, GithubDisconnectParams};
+use forge_store::pulls;
 
 fn refused(e: impl std::fmt::Display) -> Failure {
     Failure::invalid(e.to_string())
@@ -72,6 +73,13 @@ pub async fn connect(daemon: &Daemon, p: GithubConnectParams) -> Result<GithubCo
     let default_branch = github.check(&repo).await.map_err(refused)?;
     let store = &daemon.cfg.secrets;
     token::write(store, host.id.as_str(), api, token).map_err(refused)?;
+    if !host.local.is_connected(&repo) {
+        // It may have been once: the pull requests opened since are none a
+        // routine starts for.
+        let named = repo.to_string();
+        host.write(daemon.now_ms(), move |tx| pulls::forget_repo(tx, &named))
+            .await?;
+    }
     host.local
         .connect_github(&project.id, repo.clone())
         .map_err(refused)?;

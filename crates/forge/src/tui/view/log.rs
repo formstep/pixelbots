@@ -1,9 +1,9 @@
-//! The log tab of the Runs screen (spec §10.4): every event on a line, in
+//! The log, a page the factory page opens (spec §10.4): every event on a line, in
 //! words, newest at the bottom, the selected one on a highlighted row.
 
-use super::Theme;
 use super::rows::{Row, paint, paint_targets};
 use super::text::{cell, clock_seconds, tail_cut};
+use super::{MARGIN, PICKED, Theme, inside};
 use crate::tui::app::App;
 use crate::tui::log::{describe, subject};
 use crate::tui::spots::{List, Listed};
@@ -26,7 +26,7 @@ pub(super) fn log(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
         } else {
             "Nothing matches. esc shows everything."
         };
-        paint(frame, area, &[Row::text(0, empty, t.muted)]);
+        paint(frame, inside(area), &[Row::text(0, empty, t.muted)]);
         return;
     }
     let height = usize::from(area.height).max(1);
@@ -34,7 +34,7 @@ pub(super) fn log(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     let keep = selected..selected + 1;
     let start = app.spots.top(List::Log, keep, events.len(), height);
     let end = (start + height).min(events.len());
-    let width = usize::from(area.width);
+    let width = usize::from(inside(area).width);
     // On a narrow terminal the kind's column gives way to the words.
     let kind = if width >= 80 { KIND } else { 0 };
     let room = width.saturating_sub(TIME + kind + SUBJECT);
@@ -48,10 +48,9 @@ pub(super) fn log(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
             }
             spans.push(Span::styled(cell(&subject(e), SUBJECT), t.muted));
             spans.push(Span::styled(tail_cut(&describe(e), room), t.text));
-            let row = Row::new(0, spans).on(Listed::Event(e.seq));
+            let row = Row::new(MARGIN, spans).on(Listed::Event(e.seq));
             if start + i == selected {
-                // One column wider on each side, like a list's row.
-                row.fill(0, area.width, t.picked)
+                row.marked(PICKED, t.accent).fill(0, area.width, t.picked)
             } else {
                 row
             }

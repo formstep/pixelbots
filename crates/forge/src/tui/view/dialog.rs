@@ -9,7 +9,6 @@ use super::rows::{Row, paint_targets};
 use super::text::{tail_cut, wrap};
 use super::{MARGIN, Theme, chat};
 use crate::tui::app::{App, Screen};
-use crate::tui::dialog::form::Form;
 use crate::tui::dialog::{Dialog, Warning};
 use crate::tui::spots::{List, Pane, Target};
 use forge::columns::wide;
@@ -59,11 +58,11 @@ fn widths(across: Rect) -> (u16, usize) {
     (width, usize::from(width.saturating_sub(PAD * 2)).max(1))
 }
 
-/// The columns the text of a field of `form` has, with the page `body`
-/// under it.
-pub(super) fn form_width(app: &App, form: &Form, body: Rect) -> usize {
+/// The columns the text of a form's field has, with the page `body` under
+/// it.
+pub(super) fn form_width(app: &App, body: Rect) -> usize {
     let (_, inner) = widths(stands_in(app, body));
-    self::form::field_width(form, inner)
+    super::field::room(inner)
 }
 
 pub(super) fn dialog(frame: &mut Frame<'_>, app: &App, dialog: &Dialog, t: &Theme, body: Rect) {

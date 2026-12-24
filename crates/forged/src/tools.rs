@@ -28,6 +28,7 @@ pub use skills::SkillCall;
 
 use crate::git::Snapshot;
 use forge_core::board::BoardAction;
+use forge_core::board::columns::Columns;
 use forge_core::redact::Redactor;
 use forge_core::run::FileOp;
 use forge_llm::ToolSpec;
@@ -49,6 +50,8 @@ pub enum Tool {
     CreateCard,
     CreateReadyCard,
     CommentOnCard,
+    MoveCard,
+    EditCard,
     ReadSkill,
     ProposeSkillChange,
     ProposeBrief,
@@ -82,7 +85,7 @@ pub enum Access {
 }
 
 impl Tool {
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 21] = [
         Self::ReadFile,
         Self::ListFiles,
         Self::SearchFiles,
@@ -93,6 +96,8 @@ impl Tool {
         Self::CreateCard,
         Self::CreateReadyCard,
         Self::CommentOnCard,
+        Self::MoveCard,
+        Self::EditCard,
         Self::ReadSkill,
         Self::ProposeSkillChange,
         Self::ProposeBrief,
@@ -116,6 +121,8 @@ impl Tool {
             Self::CreateCard => "create_card",
             Self::CreateReadyCard => "create_ready_card",
             Self::CommentOnCard => "comment_on_card",
+            Self::MoveCard => "move_card",
+            Self::EditCard => "edit_card",
             Self::ReadSkill => "read_skill",
             Self::ProposeSkillChange => "propose_skill_change",
             Self::ProposeBrief => "propose_brief",
@@ -144,6 +151,8 @@ impl Tool {
                 | Self::CreateCard
                 | Self::CreateReadyCard
                 | Self::CommentOnCard
+                | Self::MoveCard
+                | Self::EditCard
                 | Self::ProposeSkillChange
                 | Self::ProposeBrief
                 | Self::ProposeGlossaryTerm
@@ -168,6 +177,8 @@ impl Tool {
             Self::ProposeGlossaryTerm => Access::Board(BoardAction::ProposeGlossaryTerm),
             Self::ProposeAdr => Access::Board(BoardAction::ProposeAdr),
             Self::CommentOnCard => Access::Board(BoardAction::Comment),
+            Self::MoveCard => Access::Board(BoardAction::MoveCard),
+            Self::EditCard => Access::Board(BoardAction::EditCard),
             Self::ReadSkill | Self::ProposeSkillChange => Access::Skills,
             Self::SaveMemory | Self::LeaveNote => Access::Own,
             Self::AskBot => Access::Ask,
@@ -175,17 +186,28 @@ impl Tool {
         }
     }
 
-    /// What the model is told about the tool.
-    pub fn spec(self) -> ToolSpec {
+    /// What the model is told about the tool, in a run whose board has
+    /// `columns`.
+    pub fn spec(self, columns: &Columns) -> ToolSpec {
+        let on_the_board = |action| {
+            let (description, parameters) = board::spec(action, columns);
+            ToolSpec {
+                name: self.name().to_string(),
+                description: description.into_owned(),
+                parameters,
+            }
+        };
         let (description, parameters) = match self {
-            Self::CreateCard => board::spec(BoardAction::CreateCard),
-            Self::CreateReadyCard => board::spec(BoardAction::ReadyCard),
-            Self::CommentOnCard => board::spec(BoardAction::Comment),
+            Self::CreateCard => return on_the_board(BoardAction::CreateCard),
+            Self::CreateReadyCard => return on_the_board(BoardAction::ReadyCard),
+            Self::CommentOnCard => return on_the_board(BoardAction::Comment),
+            Self::MoveCard => return on_the_board(BoardAction::MoveCard),
+            Self::EditCard => return on_the_board(BoardAction::EditCard),
             Self::ReadSkill => skills::spec(),
             Self::ProposeSkillChange => skills::propose_spec(),
-            Self::ProposeBrief => board::spec(BoardAction::ProposeBrief),
-            Self::ProposeGlossaryTerm => board::spec(BoardAction::ProposeGlossaryTerm),
-            Self::ProposeAdr => board::spec(BoardAction::ProposeAdr),
+            Self::ProposeBrief => return on_the_board(BoardAction::ProposeBrief),
+            Self::ProposeGlossaryTerm => return on_the_board(BoardAction::ProposeGlossaryTerm),
+            Self::ProposeAdr => return on_the_board(BoardAction::ProposeAdr),
             Self::SaveMemory => memory::spec(),
             Self::LeaveNote => notes::spec(),
             Self::AskBot => questions::spec(),
@@ -287,6 +309,8 @@ impl Call {
             Tool::CreateCard => Self::Board(BoardCall::CreateCard(args(name, arguments)?)),
             Tool::CreateReadyCard => Self::Board(BoardCall::ReadyCard(args(name, arguments)?)),
             Tool::CommentOnCard => Self::Board(BoardCall::Comment(args(name, arguments)?)),
+            Tool::MoveCard => Self::Board(BoardCall::Move(args(name, arguments)?)),
+            Tool::EditCard => Self::Board(BoardCall::Edit(args(name, arguments)?)),
             Tool::ReadSkill => Self::Own(OwnCall::Skill(SkillCall::Read(args(name, arguments)?))),
             Tool::ProposeSkillChange => {
                 Self::Own(OwnCall::Skill(SkillCall::Propose(args(name, arguments)?)))
@@ -331,6 +355,8 @@ impl Call {
             Self::Board(BoardCall::CreateCard(_)) => Tool::CreateCard,
             Self::Board(BoardCall::ReadyCard(_)) => Tool::CreateReadyCard,
             Self::Board(BoardCall::Comment(_)) => Tool::CommentOnCard,
+            Self::Board(BoardCall::Move(_)) => Tool::MoveCard,
+            Self::Board(BoardCall::Edit(_)) => Tool::EditCard,
             Self::Own(OwnCall::Skill(SkillCall::Read(_))) => Tool::ReadSkill,
             Self::Own(OwnCall::Skill(SkillCall::Propose(_))) => Tool::ProposeSkillChange,
             Self::Knowledge(knowledge::Args::Brief(_)) => Tool::ProposeBrief,
@@ -434,8 +460,8 @@ pub struct Outcome {
 /// A write a call makes with its result (see [`Outcome::write`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Write {
-    /// A card created or commented on; boxed, as a comment carries who it
-    /// asks.
+    /// A card created, changed or commented on; boxed, as it carries what
+    /// it changes and who a comment asks.
     Board(Box<BoardWrite>),
     /// A skill change or a brief put in Waiting.
     Proposal(proposals::Proposed),
@@ -485,14 +511,14 @@ mod tests {
     fn names_round_trip_and_specs_match() {
         for tool in Tool::ALL {
             assert_eq!(Tool::from_name(tool.name()), Some(tool));
-            let spec = tool.spec();
+            let spec = tool.spec(Columns::five());
             assert_eq!(spec.name, tool.name());
             assert_eq!(spec.parameters["type"], "object");
         }
         assert_eq!(Tool::from_name("Read_File"), None);
         // A bot that runs `cat` or `grep` is asked each time: the command
         // tool names every tool that reads or writes files instead.
-        let command = Tool::RunCommand.spec().description;
+        let command = Tool::RunCommand.spec(Columns::five()).description;
         for tool in Tool::ALL {
             if let Access::Files(FileOp::Read | FileOp::Write) = tool.access() {
                 assert!(command.contains(tool.name()), "{}", tool.name());
@@ -501,7 +527,21 @@ mod tests {
         assert!(Tool::WriteFile.side_effect() && !Tool::ListFiles.side_effect());
         assert!(Tool::RunCommand.side_effect());
         assert_eq!(Tool::RunCommand.access(), Access::Command);
-        assert!(Tool::CreateCard.side_effect() && Tool::CommentOnCard.side_effect());
+        for tool in [
+            Tool::CreateCard,
+            Tool::CommentOnCard,
+            Tool::MoveCard,
+            Tool::EditCard,
+        ] {
+            assert!(tool.side_effect(), "{}", tool.name());
+        }
+        assert_eq!(
+            [Tool::MoveCard.access(), Tool::EditCard.access()],
+            [
+                Access::Board(BoardAction::MoveCard),
+                Access::Board(BoardAction::EditCard)
+            ]
+        );
         assert_eq!(
             Tool::CommentOnCard.access(),
             Access::Board(BoardAction::Comment)
@@ -553,8 +593,34 @@ mod tests {
                 .summary(&Redactor::default()),
             "comment_on_card #3"
         );
-        // A bot writes as itself, in Backlog of its run's board, with
-        // nobody assigned: it can't say otherwise.
+        let summary = |tool: &str, args: &str| {
+            let call = Call::parse(tool, args).expect(args);
+            call.summary(&Redactor::default())
+        };
+        assert_eq!(
+            summary("move_card", r#"{"card":3,"column":"in_progress"}"#),
+            "move_card #3 to In progress"
+        );
+        // Which columns there are is the board's to say (its refusal is in
+        // the scenarios); what can't be a column's id isn't repeated.
+        for (column, said) in [
+            ("draft-it", "draft-it"),
+            ("Draft\\nit", "another column"),
+            ("", "another column"),
+        ] {
+            let args = format!(r#"{{"card":3,"column":"{column}"}}"#);
+            assert_eq!(
+                summary("move_card", &args),
+                format!("move_card #3 to {said}")
+            );
+        }
+        assert_eq!(
+            summary("edit_card", r#"{"card":3,"title":"x"}"#),
+            "edit_card #3"
+        );
+        // A bot writes as itself on its run's board; a card it makes is in
+        // Backlog with nobody assigned, and an edit says nothing of where a
+        // card is, what it waits for or starts: it can't say otherwise.
         for (tool, args) in [
             ("create_card", r#"{"title":"x","column":"ready"}"#),
             (
@@ -577,7 +643,19 @@ mod tests {
             ("comment_on_card", r#"{"card":3,"text":"hi","trust":"you"}"#),
             ("comment_on_card", r#"{"card":-3,"text":"hi"}"#),
             ("comment_on_card", r#"{"text":"hi"}"#),
-            ("move_card", r#"{"card":3,"column":"ready"}"#),
+            ("archive_card", r#"{"card":3}"#),
+            ("move_card", r#"{"card":3}"#),
+            ("move_card", r#"{"card":3,"column":null}"#),
+            ("move_card", r#"{"card":3,"column":["done"]}"#),
+            ("move_card", r#"{"card":3,"column":"done","by":"you"}"#),
+            ("move_card", r#"{"card":3,"column":"done","version":2}"#),
+            ("edit_card", r#"{"title":"x"}"#),
+            ("edit_card", r#"{"card":3,"column":"ready"}"#),
+            ("edit_card", r#"{"card":3,"blocked_by":[]}"#),
+            ("edit_card", r#"{"card":3,"workflow":"feature"}"#),
+            ("edit_card", r#"{"card":3,"due":null}"#),
+            ("edit_card", r#"{"card":3,"project":"elsewhere"}"#),
+            ("edit_card", r#"{"card":3,"assignee":{"bot":"developer"}}"#),
         ] {
             let refused = Call::parse(tool, args).expect_err(args);
             assert!(

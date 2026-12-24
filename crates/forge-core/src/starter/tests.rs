@@ -12,7 +12,7 @@ fn factory(ids: &[&str]) -> tempfile::TempDir {
     };
     write(
         "forge.toml",
-        "[factory]\nid = \"acme\"\nname = \"ACME\"\nschema_version = 2\n",
+        "[factory]\nid = \"acme\"\nname = \"ACME\"\nschema_version = 3\n",
     );
     let mut channels = "[[channel]]\nname = \"all\"\n".to_string();
     if ids.contains(&RETRO_BOT) {
@@ -58,24 +58,33 @@ fn each_bot_has_both_files_and_nothing_else_is_in_it() {
     }
 }
 
-/// A starter bot never starts work by moving a card to Ready, nor writes
-/// in the factory's folder by a brief (ADR 15, ADR 19), carries no MCP
-/// rule (a server the factory lacks refuses the bot) and no secret. Only
-/// domain-expert proposes glossary terms and decisions, as spec §5 gives
-/// it "propose to `knowledge/`" (ADR 24), and each proposal waits for you.
+/// Only lead changes cards that are there, and starts work on one, for
+/// which it asks you each time unless you keep your answer (ADR 15, ADR
+/// 38). No starter bot writes in the factory's folder by a brief (ADR 19),
+/// carries an MCP rule (a server the factory lacks refuses the bot) or a
+/// secret. Only domain-expert proposes glossary terms and decisions, as
+/// spec §5 gives it "propose to `knowledge/`" (ADR 24), and each proposal
+/// waits for you.
 #[test]
-fn no_starter_bot_readies_cards_proposes_briefs_or_holds_a_secret() {
+fn only_lead_changes_and_readies_cards_and_no_starter_bot_holds_a_secret() {
+    use crate::permissions::Mode;
     for id in BOTS {
         let (toml, _) = bot(id).unwrap();
         let read: BotToml = toml::from_str(toml).unwrap();
         let p = &read.permissions;
         assert_eq!(read.bot.id.as_str(), *id);
+        let lead = *id == "lead";
         assert_eq!(
-            (p.board.ready_card, p.board.propose_brief),
-            (None, None),
+            (p.board.ready_card, p.board.move_card, p.board.edit_card),
+            (
+                lead.then_some(Mode::Ask),
+                lead.then_some(Mode::Always),
+                lead.then_some(Mode::Always)
+            ),
             "{id}"
         );
-        let knowledge = (*id == "domain-expert").then_some(crate::permissions::Mode::Ask);
+        assert_eq!(p.board.propose_brief, None, "{id}");
+        let knowledge = (*id == "domain-expert").then_some(Mode::Ask);
         assert_eq!(
             (p.board.propose_glossary_term, p.board.propose_adr),
             (knowledge, knowledge),
@@ -86,6 +95,6 @@ fn no_starter_bot_readies_cards_proposes_briefs_or_holds_a_secret() {
             "{id}"
         );
         assert!(p.commands.is_empty(), "{id} asks before each command");
-        assert_eq!(p.git.hooks, crate::permissions::Mode::Never, "{id}");
+        assert_eq!(p.git.hooks, Mode::Never, "{id}");
     }
 }

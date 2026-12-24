@@ -3,10 +3,11 @@
 
 use super::board;
 use super::mode::KeyMode;
-use crate::tui::app::{App, ComposerMode, Connection, Focus, RunsTab, Screen};
+use crate::tui::app::{App, ComposerMode, Connection, Focus, Part, Screen};
 use crate::tui::commands::Takes;
 use crate::tui::completion::What;
 use crate::tui::dialog::{Dialog, form};
+use crate::tui::factory;
 use crate::tui::mentions::{Stands, mention};
 use crate::tui::new_factory::{Field, Stage};
 use crate::tui::secrets::Item as SecretItem;
@@ -14,13 +15,17 @@ use crate::tui::settings::Setting;
 use crate::tui::settings::lines::Line;
 use crate::tui::waiting::Item;
 use forge::asks::{Act, Answer};
-use forge_proto::{Ask, AutomationSwitch, GrantScope};
+use forge_proto::{Ask, GrantScope, RoutineSwitch, RunStatus};
 use std::borrow::Cow;
 
 /// The first hints a narrow footer leaves out, so how to move and what the
-/// service does stay: the keys the composer's placeholder names too, and
-/// those that only save you some typing.
+/// service does stay: the keys the empty composer names, and those that
+/// only save you some typing.
 const FIRST_TO_GO: [&str; 5] = ["@", "/", "!", "alt+⏎", "↑"];
+
+/// The key that hides the prompt and shows it again. Settings has a line
+/// that does it too.
+const HIDES: &str = "⇧tab";
 
 /// What `tab` does in a form. `↑/↓` get there too, so a narrow footer
 /// leaves it out before the `esc` that closes the form.
@@ -35,27 +40,43 @@ const ITS_CARD: &str = "its card";
 /// What `tab` does on an ask in Waiting. Nothing else there names it until
 /// you've picked an answer, which the card then marks.
 const PICK: &str = "pick";
+/// The way out of Waiting.
+const BACK: (&str, &str) = ("esc", "back to the chat");
 
 /// When a footer too narrow for all its hints leaves one out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Goes {
+    /// Before Forge's state says any less than all of it.
+    AtOnce,
     /// Before Forge's state shrinks to a word.
     First,
     /// Once the state has.
     Next,
+    /// After those, all of these at once: an ask's card says each of its
+    /// answers by its key, and some of them alone would read as all.
+    OnTheCard,
     /// After those, from the footer's end.
     Last,
 }
 
 /// When a narrow footer leaves the hint out.
-pub fn goes(app: &App, (key, does): &Hint) -> Goes {
+pub fn goes(app: &App, hint: &Hint) -> Goes {
+    let (key, does) = hint;
     match (key.as_ref(), does.as_ref()) {
-        // Nothing else in a form names it, as the composer's does.
-        ("alt+⏎", _) if matches!(app.dialog, Some(Dialog::Form(_))) => Goes::Next,
+        (HIDES, _) => Goes::AtOnce,
         ("tab", NEXT | TOP) | ("o", ITS_MESSAGE | ITS_CARD) => Goes::First,
         ("tab", PICK) if app.card().is_some_and(|c| app.asks.picked(c.id).is_some()) => Goes::First,
+        // The card's own key for it is a digit.
+        ("y", _)
+            if app
+                .card()
+                .is_some_and(|c| matches!(c.ask, Ask::Permission(_))) =>
+        {
+            Goes::First
+        }
         ("pgup/pgdn", SCROLL) => Goes::Next,
         (key, _) if FIRST_TO_GO.contains(&key) => Goes::First,
+        _ if answers_on_card(app).contains(hint) => Goes::OnTheCard,
         _ => Goes::Last,
     }
 }
@@ -70,10 +91,14 @@ fn fixed(pairs: &[(&'static str, &'static str)]) -> Vec<Hint> {
         .collect()
 }
 
+/// What hands the keys to the prompt under a page. It stands before what
+/// acts on the page's selected line, so a narrow footer keeps it.
+pub(in crate::tui) const ASK: (&str, &str) = ("tab", "ask");
+
 /// The keys valid right now, for the footer.
 pub fn hints(app: &App) -> Vec<Hint> {
     let mode = app.key_mode();
-    let mut keys = match mode {
+    let mut keys: Vec<Hint> = match mode {
         KeyMode::AskEdit(_) => fixed(&[("⏎", "keep edit"), ("esc", "drop edit")]),
         KeyMode::Card { .. } => {
             let mut keys = match app.focus_mode() {
@@ -104,10 +129,10 @@ pub fn hints(app: &App) -> Vec<Hint> {
         KeyMode::Completing(what) => completing(app, what),
         KeyMode::Typing(composer) => typing(app, composer),
         KeyMode::Navigating(_) if app.connection == Connection::NoFactory => no_factory(app),
-        KeyMode::Navigating(screen) => navigating(screen, app.chat_bot().is_some()),
+        KeyMode::Navigating(screen) => navigating(app, screen),
         KeyMode::Within(screen) | KeyMode::Entering(screen) => match screen {
             Screen::Board => board::hints(app),
-            Screen::Runs => runs(app),
+            Screen::Factory => factory(app),
             Screen::Memory => memory(app),
             Screen::Settings => settings(app),
             Screen::Files => files(app),
@@ -115,6 +140,21 @@ pub fn hints(app: &App) -> Vec<Hint> {
             Screen::Chat => Vec::new(),
         },
     };
+    if mode.switches_prompt() && app.has_prompt() {
+        // Hidden, nothing on screen says what it would show.
+        let does = if app.prompt_shown() {
+            "hide"
+        } else {
+            "show prompt"
+        };
+        // Beside the key that writes in it, where there's one.
+        let ask = keys.iter().position(|(key, does)| (&**key, &**does) == ASK);
+        let at = ask.map_or(keys.len(), |at| at + 1);
+        keys.insert(at, (HIDES.into(), does.into()));
+    }
+    if app.board_says_ask() {
+        keys.retain(|(key, does)| (&**key, &**does) != ASK);
+    }
     if mode.commands_and_shell() {
         keys.extend(fixed(&[("/", "commands"), ("!", "shell")]));
     }
@@ -148,21 +188,12 @@ fn form(app: &App) -> Vec<Hint> {
         form::Line::Choice(at, _) if form.fields[*at].takes == Takes::One => ("pick", Some(NEXT)),
         form::Line::Choice(at, word) if form.fields[*at].has(word) => ("untick", Some(NEXT)),
         form::Line::Choice(..) => ("tick", Some(NEXT)),
-        form::Line::Send => match form.last(app) {
+        form::Line::Send => match form.last() {
             form::Last::Does(_) => (form.key(), Some(TOP)),
-            form::Last::Same(_) => ("close", Some(TOP)),
             form::Last::Needs(_) | form::Last::Sent(_) => ("what's missing", None),
         },
     };
     let mut keys = fixed(&[("↑/↓", "move"), ("⏎", enter)]);
-    if form.has_digits() {
-        keys.extend(fixed(&[("1–9", "pick")]));
-    }
-    if let form::Line::Field(at) = form.at
-        && let Takes::Lines(_) = form.fields[at].takes
-    {
-        keys.extend(fixed(&[("alt+⏎", "new line")]));
-    }
     if let Some(to) = tab {
         keys.extend(fixed(&[("tab", to)]));
     }
@@ -189,12 +220,13 @@ fn completing(app: &App, what: What) -> Vec<Hint> {
 
 /// Writing in the composer.
 fn typing(app: &App, mode: ComposerMode) -> Vec<Hint> {
+    let out = if app.has_page_prompt() {
+        "back to the page"
+    } else {
+        "screens, channels"
+    };
     match mode {
-        ComposerMode::Shell => fixed(&[
-            ("⏎", "run in your shell"),
-            ("esc", "screens, channels"),
-            ("^u", "clear"),
-        ]),
+        ComposerMode::Shell => fixed(&[("⏎", "run in your shell"), ("esc", out), ("^u", "clear")]),
         ComposerMode::Confirm => fixed(&[("⏎", "start"), ("esc", "edit")]),
         _ => {
             // How to move comes second: a narrow footer keeps it.
@@ -202,13 +234,11 @@ fn typing(app: &App, mode: ComposerMode) -> Vec<Hint> {
                 Some(_) => "open the card",
                 None => "send",
             };
-            let mut keys = fixed(&[
-                ("⏎", enter),
-                ("esc", "screens, channels"),
-                ("@", "ask a bot"),
-                ("/", "commands"),
-                ("!", "shell"),
-            ]);
+            let mut keys = fixed(&[("⏎", enter), ("esc", out)]);
+            // Empty, the composer says itself what you could write.
+            if mode != ComposerMode::Empty {
+                keys.extend(fixed(&[("@", "ask a bot")]));
+            }
             // Only while there is a run here for it to stop.
             if app.run_to_stop().is_some() {
                 keys.extend(fixed(&[("^c", "stop run")]));
@@ -225,8 +255,8 @@ fn typing(app: &App, mode: ComposerMode) -> Vec<Hint> {
 }
 
 /// Moving around: the arrows first, then how to get back to work. In a
-/// bot's chat, `tab` opens its memory.
-fn navigating(screen: Screen, bot_chat: bool) -> Vec<Hint> {
+/// bot's chat, `tab` opens its memory; under a page it writes.
+fn navigating(app: &App, screen: Screen) -> Vec<Hint> {
     let mut keys: Vec<(&str, &str)> = vec![("←/→", "screens")];
     match screen {
         Screen::Chat => keys.extend([
@@ -234,13 +264,17 @@ fn navigating(screen: Screen, bot_chat: bool) -> Vec<Hint> {
             ("⏎", "or type to write"),
         ]),
         Screen::Board => keys.push(("↓", "cards")),
-        Screen::Runs => keys.push(("↓", "runs")),
+        Screen::Factory => keys.push(("↓", app.factory.part.name())),
         Screen::Files => keys.push(("↓", "files")),
         Screen::Settings => keys.push(("↓", "settings")),
-        Screen::Waiting | Screen::Memory => {}
+        Screen::Waiting => return passing_waiting(app),
+        Screen::Memory => {}
     }
-    if screen == Screen::Chat && bot_chat {
+    if screen == Screen::Chat && app.chat_bot().is_some() {
         keys.push(("tab", "memory"));
+    }
+    if app.has_page_prompt() {
+        keys.push(ASK);
     }
     fixed(&keys)
 }
@@ -278,12 +312,14 @@ fn settings(app: &App) -> Vec<Hint> {
             ("esc", "put back"),
         ]);
     }
+    let mut keys = vec![("↑/↓", "setting")];
+    // Without a factory there's nobody to write to.
+    keys.extend(app.has_page_prompt().then_some(ASK));
     // Nothing acts on a line you've read past.
     if !crate::tui::view::settings_picked_shown(app) {
-        return fixed(&[("↑/↓", "setting"), ("esc", "screens")]);
+        keys.push(("esc", "screens"));
+        return fixed(&keys);
     }
-    let on_off = |on: bool| if on { "switch off" } else { "switch on" };
-    let mut keys = vec![("↑/↓", "setting")];
     let line = app.settings_line();
     match (&line, page.find(&line)) {
         (Line::Mac(Setting::Details(screen)), _) => {
@@ -292,6 +328,8 @@ fn settings(app: &App) -> Vec<Hint> {
         (Line::Mac(Setting::Colors), _) => keys.push(("⏎", on_off(app.settings.colors))),
         (Line::Mac(Setting::Mouse), _) if app.mouse_captured => keys.push(("⏎", "give it back")),
         (Line::Mac(Setting::Mouse), _) => keys.push(("⏎", "take it")),
+        (Line::Mac(Setting::Prompt), _) if app.prompt_off => keys.push(("⏎", "show it")),
+        (Line::Mac(Setting::Prompt), _) => keys.push(("⏎", "hide it")),
         (Line::Mac(Setting::Sidebar), _) => {
             keys.push(("⏎", "change"));
             if app.panes.wanted.is_some() {
@@ -299,14 +337,10 @@ fn settings(app: &App) -> Vec<Hint> {
             }
         }
         (Line::Project(_), _) => keys.push(("⏎", "make it the default")),
-        (Line::Automation(name), _) => {
-            let on = app
-                .automations
-                .shown()
-                .into_iter()
-                .find(|a| a.name == *name);
+        (Line::Routine(name), _) => {
+            let on = app.routines.shown().into_iter().find(|a| a.name == *name);
             if let Some(a) = on {
-                keys.push(("⏎", on_off(a.switch == AutomationSwitch::On)));
+                keys.push(("⏎", on_off(a.switch == RoutineSwitch::On)));
             }
         }
         (_, Some(SecretItem::Secret(s))) if s.set => {
@@ -442,7 +476,10 @@ fn launch(app: &App, settled: bool) -> Vec<Hint> {
 /// In the Files screen's list: `space` pins the selected file or takes its
 /// pin off; `t` groups by folder or by what files are.
 fn files(app: &App) -> Vec<Hint> {
-    let mut keys = vec![("↑/↓", "files")];
+    if app.files.current().is_none() {
+        return fixed(&[ASK, ("esc", "screens")]);
+    }
+    let mut keys = vec![("↑/↓", "files"), ASK];
     match app.files.current() {
         Some(a) if a.pinned => keys.push(("space", "unpin")),
         Some(_) => keys.push(("space", "pin")),
@@ -460,59 +497,114 @@ fn files(app: &App) -> Vec<Hint> {
     fixed(&keys)
 }
 
-/// On the Runs screen's automations.
-fn automations(app: &App) -> Vec<Hint> {
-    let mut keys = vec![("↑/↓", "automation")];
-    if let Some(current) = app.automations.current() {
-        keys.push(match current.switch {
-            AutomationSwitch::On => ("space", "switch off"),
-            AutomationSwitch::Off | AutomationSwitch::Tripped => ("space", "switch on"),
-        });
+/// What a key does to what's switched `on`, or off.
+fn on_off(on: bool) -> &'static str {
+    if on { "switch off" } else { "switch on" }
+}
+
+/// In one of the factory page's lists: what `⏎` opens, and a routine's keys
+/// or a run's.
+fn list(app: &App) -> Vec<Hint> {
+    let item = app.factory_item();
+    let mut keys = vec![("↑/↓", "pick")];
+    let run = app.run_of_item();
+    let opens = match &item {
+        None => None,
+        Some(factory::Item::Page(part)) => Some(part.name()),
+        Some(_) if !crate::tui::view::beside(app) && !app.factory.open => Some("open"),
+        Some(factory::Item::Run(_)) => run.map(|_| "all steps"),
+        Some(_) => run.map(|_| "newest run"),
+    };
+    keys.extend(opens.map(|what| ("⏎", what)));
+    let page = app.factory.part != Part::Overview;
+    if app.factory.open {
+        // The way back stays in a narrow footer, which it's drawn in.
+        keys.push(("esc", "list"));
+    }
+    // The row that says how much is cut names these too.
+    if crate::tui::view::factory_reading(app).is_some_and(|r| !r.fits()) {
+        keys.push(("pgup/pgdn", "read"));
+    }
+    keys.push(ASK);
+    if let Some(factory::Item::Routine(name)) = &item
+        && let Some(picked) = app.routines.named(name)
+    {
+        keys.push(("space", on_off(picked.switch == RoutineSwitch::On)));
         keys.push(("r", "run now"));
     }
-    keys.extend([("tab", "log"), ("esc", "screens")]);
+    if app.selected_run().is_some_and(|run| run.status.is_active()) {
+        keys.push(("^c", "stop"));
+    }
+    if app.can_pause() {
+        keys.push(("p", "pause all"));
+    }
+    if !app.factory.open {
+        keys.push(("esc", if page { "factory" } else { "screens" }));
+    }
     fixed(&keys)
 }
 
-/// On one of the Runs screen's tabs.
-fn runs(app: &App) -> Vec<Hint> {
-    fixed(match app.runs_tab {
-        RunsTab::Automations => return automations(app),
-        RunsTab::Log if app.log.typing.is_some() => &[("⏎", "search"), ("esc", "cancel")],
-        RunsTab::Log if app.log.search.is_empty() => &[
-            ("↑/↓", "move"),
-            ("f", "find"),
-            ("tab", "runs"),
-            ("esc", "screens"),
-        ],
-        RunsTab::Log => &[
-            ("↑/↓", "move"),
-            ("f", "find"),
-            ("esc", "clear search"),
-            ("tab", "runs"),
-        ],
-        RunsTab::Runs => {
+/// On the factory page, or on the runs or the log that it opens.
+fn factory(app: &App) -> Vec<Hint> {
+    fixed(match app.factory.part {
+        Part::Overview | Part::Bots | Part::Routines | Part::Connections => return list(app),
+        Part::Log if app.log.typing.is_some() => &[("⏎", "search"), ("esc", "cancel")],
+        Part::Log => {
+            let esc = if app.log.search.is_empty() {
+                "factory"
+            } else {
+                "clear search"
+            };
+            return fixed(&[("↑/↓", "move"), ASK, ("f", "find"), ("esc", esc)]);
+        }
+        Part::Runs => {
             let mut keys = vec![("↑/↓", "run")];
             // Where the move keys stay in a narrow footer.
             if crate::tui::view::steps_scroll(app) {
                 keys.push(("pgup/pgdn", "steps"));
             }
-            keys.extend([
-                ("r", "resume"),
-                ("d", "discard"),
-                ("^c", "stop"),
-                ("tab", "automations"),
-                ("esc", "screens"),
-            ]);
+            keys.push(ASK);
+            match app.selected_run().map(|run| run.status) {
+                Some(RunStatus::Interrupted) => {
+                    keys.extend([("r", "resume"), ("d", "discard")]);
+                }
+                Some(status) if status.is_active() => keys.push(("^c", "stop")),
+                _ => {}
+            }
+            keys.push(("esc", app.factory.back.name()));
             return fixed(&keys);
         }
     })
 }
 
-/// Waiting: how to move, the selected item's answers (an ask's from its
-/// card; an interrupted run's resume and discard), then how to leave.
+/// Waiting while you navigate: the way on from it, the way into its items,
+/// and the selected one's keys.
+fn passing_waiting(app: &App) -> Vec<Hint> {
+    let mut keys = fixed(&[("←/→", "screens"), ("↓", "channels, bots")]);
+    if app.waiting() > 0 {
+        keys.extend(fixed(&[("⏎", "items")]));
+    }
+    keys.extend(waiting_item(app));
+    keys.extend(fixed(&[BACK]));
+    keys
+}
+
+/// Among Waiting's items: how to move, the selected one's keys, then how to
+/// leave.
 fn waiting(app: &App) -> Vec<Hint> {
-    let mut keys = fixed(&[("↑/↓", "item")]);
+    let mut keys = Vec::new();
+    if app.waiting() > 0 {
+        keys.extend(fixed(&[("↑/↓", "item")]));
+    }
+    keys.extend(waiting_item(app));
+    keys.extend(fixed(&[BACK]));
+    keys
+}
+
+/// The keys of the item Waiting has selected: an ask's answers, from its
+/// card, or an interrupted run's resume and discard, and where it arose.
+fn waiting_item(app: &App) -> Vec<Hint> {
+    let mut keys = Vec::new();
     match (app.waiting_selected(), app.card()) {
         (Some(Item::Run(_)), _) => keys.extend(fixed(&[("r", "resume"), ("d", "discard")])),
         (Some(Item::Starting(_)), _) => keys.extend(fixed(&[("^c", "stop it")])),
@@ -538,7 +630,6 @@ fn waiting(app: &App) -> Vec<Hint> {
         None if selected.is_some() => keys.extend(fixed(&[("o", "open where it arose")])),
         None => {}
     }
-    keys.extend(fixed(&[("esc", "back to the chat")]));
     keys
 }
 
@@ -561,6 +652,13 @@ fn giving(app: &App, id: u64) -> Vec<Hint> {
         Some(_) => fixed(&[("⏎", "give it")]),
         None => Vec::new(),
     }
+}
+
+/// The answers the ask on screen shows by their keys.
+fn answers_on_card(app: &App) -> Vec<Hint> {
+    app.card()
+        .map(|card| answers(&card.ask))
+        .unwrap_or_default()
 }
 
 /// The answers an ask takes (see [`forge::asks::answers`]), each by its
@@ -593,7 +691,7 @@ fn answers(ask: &Ask) -> Vec<Hint> {
 
 #[cfg(test)]
 mod tests {
-    use crate::tui::app::Msg;
+    use crate::tui::app::{Msg, Part};
     use crate::tui::keys::tests::{hint_line, run, with_bots};
     use forge_proto::RunStatus;
 
@@ -605,12 +703,48 @@ mod tests {
         assert!(!hint_line(&app).contains("^c"), "it runs elsewhere");
         app.update(Msg::Runs(vec![run(1, "all", RunStatus::Running)]));
         assert!(
-            hint_line(&app).ends_with("^c stop run"),
+            hint_line(&app).ends_with("^c stop run · ⇧tab hide"),
             "{}",
             hint_line(&app)
         );
         app.update(Msg::Runs(vec![run(1, "all", RunStatus::Completed)]));
         assert!(!hint_line(&app).contains("^c"), "it ended");
+    }
+
+    /// Empty, the composer names `@`, `/` and `!` itself, and what you've
+    /// written can only take an `@` more.
+    #[test]
+    fn the_footer_doesnt_repeat_what_the_composer_says() {
+        use crate::tui::keys::tests::type_text;
+        let mut app = with_bots();
+        assert_eq!(
+            hint_line(&app),
+            "⏎ send · esc screens, channels · ⇧tab hide"
+        );
+        type_text(&mut app, "look at this");
+        let keys = "⏎ send · esc screens, channels · @ ask a bot · alt+⏎ new line · ⇧tab hide";
+        assert_eq!(hint_line(&app), keys);
+    }
+
+    #[test]
+    fn a_run_offers_only_the_keys_its_state_takes() {
+        let mut app = with_bots();
+        app.open_part(Part::Runs);
+        let interrupted = "r resume · d discard · ";
+        for (status, keys) in [
+            (RunStatus::Interrupted, interrupted),
+            (RunStatus::Running, "^c stop · "),
+            (RunStatus::Waiting, "^c stop · "),
+            (RunStatus::Completed, ""),
+            (RunStatus::Failed, ""),
+        ] {
+            app.update(Msg::Runs(vec![run(1, "all", status)]));
+            let all = format!(
+                "↑/↓ run · tab ask · ⇧tab hide · {keys}esc factory · \
+                 / commands · ! shell"
+            );
+            assert_eq!(hint_line(&app), all, "{status:?}");
+        }
     }
 
     #[test]

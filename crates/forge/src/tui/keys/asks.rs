@@ -14,7 +14,7 @@ impl App {
     /// §8.4, mockup `QaChat`). A key
     /// held with ctrl or alt is none of them: `^y` and `alt+⏎` are for
     /// writing, and must answer nothing when an ask has the keys.
-    pub(super) fn card_key(&mut self, key: KeyEvent, id: u64) -> Vec<Effect> {
+    pub(in crate::tui) fn card_key(&mut self, key: KeyEvent, id: u64) -> Vec<Effect> {
         let Some(ask) = self.card().map(|a| a.ask.clone()) else {
             return Vec::new();
         };

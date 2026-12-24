@@ -1,4 +1,4 @@
-//! The log tab of the Runs screen (spec §10.4): one searchable timeline of
+//! The log, a page the factory page opens (spec §10.4): one searchable timeline of
 //! every event, read with `event.query` and kept current from the
 //! subscription.
 
@@ -6,10 +6,10 @@ use forge::text::{clean, place};
 use forge_proto::{EventRecord, ToolCalled};
 use serde_json::Value;
 
-/// The most events the tab holds; older ones fall off the top.
+/// The most events the page holds; older ones fall off the top.
 const KEEP: usize = 2000;
 
-/// What the log tab shows.
+/// What the log shows.
 #[derive(Debug, Default)]
 pub struct EventLog {
     /// Oldest first.

@@ -162,7 +162,7 @@ fn page(app: &App, t: &Theme, line: &Line, width: usize) -> Page {
     let mut page = Page::new(width, line.clone());
     mac(&mut page, app, t, line);
     factory::projects(&mut page, app, t, line);
-    factory::automations(&mut page, app, t, line);
+    factory::routines(&mut page, app, t, line);
     super::secrets::secrets(&mut page, app, t, line);
     super::secrets::servers(&mut page, app, t, line);
     factory::files(&mut page, app, t);
@@ -384,6 +384,7 @@ fn name(setting: Setting) -> String {
         Setting::Details(screen) => format!("details on {}", place(screen)),
         Setting::Colors => "colors".into(),
         Setting::Mouse => "the mouse".into(),
+        Setting::Prompt => "the prompt".into(),
         Setting::Sidebar => "the sidebar's width".into(),
     }
 }
@@ -394,7 +395,8 @@ fn place(screen: Screen) -> &'static str {
         Screen::Chat => "the chat",
         Screen::Board => "the board",
         Screen::Memory => "a bot's memory",
-        Screen::Files | Screen::Runs | Screen::Settings | Screen::Waiting => screen.name(),
+        Screen::Factory => "the factory",
+        Screen::Files | Screen::Settings | Screen::Waiting => screen.name(),
     }
 }
 
@@ -408,6 +410,8 @@ fn value(app: &App, t: &Theme, setting: Setting) -> Value {
         Setting::Colors => on_off(app.settings.colors),
         Setting::Mouse if app.mouse_captured => "Forge takes it".into(),
         Setting::Mouse => "the terminal has it".into(),
+        Setting::Prompt if app.prompt_off => "hidden until you write".into(),
+        Setting::Prompt => "shown".into(),
         Setting::Sidebar if !app.changeable(setting) => {
             format!("hidden under {SIDEBAR_FROM} columns")
         }
@@ -441,6 +445,10 @@ fn help(app: &App, setting: Setting) -> Vec<String> {
         Setting::Mouse => &[
             "Taken, the wheel scrolls and you drag the sidebar's edge in the chat.",
             "Given back, a drag selects text. /mouse switches it too.",
+        ],
+        Setting::Prompt => &[
+            "At the foot of every screen, to ask a bot from there. Hidden, tab still writes in it.",
+            "⇧tab hides and shows it too.",
         ],
         Setting::Sidebar => {
             if let Some(width) = app.resizing() {

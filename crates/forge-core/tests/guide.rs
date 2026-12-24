@@ -1,6 +1,6 @@
 //! Every factory file the user guide shows loads (docs/guide).
 //!
-//! A `toml` block's first line names its file (`# automations/review.toml`);
+//! A `toml` block's first line names its file (`# routines/review.toml`);
 //! a `markdown` block that a bot or a skill needs names its file after the
 //! language (```` ```markdown skills/x/SKILL.md ````). Each `toml` example is
 //! loaded with [`load_factory`], the loader every factory goes through, in a
@@ -17,7 +17,7 @@ fn starter_factory(root: &Path) {
     forge_testkit::write(
         root,
         "forge.toml",
-        "[factory]\nid = \"acme\"\nname = \"ACME\"\nschema_version = 2\n",
+        "[factory]\nid = \"acme\"\nname = \"ACME\"\nschema_version = 3\n",
     );
     forge_testkit::write(
         root,
@@ -36,7 +36,7 @@ fn named(block: &Block) -> &str {
     let first = block.text.lines().next().unwrap_or_default();
     let Some(path) = first.strip_prefix("# ").map(str::trim) else {
         panic!(
-            "{}: a toml example starts with the file it is, like `# automations/review.toml`",
+            "{}: a toml example starts with the file it is, like `# routines/review.toml`",
             block.at()
         );
     };

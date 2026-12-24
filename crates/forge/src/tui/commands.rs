@@ -11,10 +11,10 @@ mod says;
 
 pub use args::{Arg, Args, Takes};
 #[cfg(test)]
-pub use says::ADD_BOT;
+pub use says::{ADD_BOT, WORKFLOW};
 pub use says::{Says, Title};
 
-use super::app::{App, Effect, Focus, Request, Screen};
+use super::app::{App, Effect, Focus, Part, Request, Screen};
 use super::channels;
 use super::completion::{self, Offers};
 use super::projects;
@@ -34,7 +34,7 @@ impl Group {
     pub fn title(self) -> &'static str {
         match self {
             Self::Board => "board",
-            Self::Runs => "runs and automations",
+            Self::Runs => "runs and routines",
             Self::Git => "git",
             Self::Forge => "forge",
         }
@@ -155,36 +155,6 @@ pub const COMMANDS: &[Command] = &[
         run: |app, _| Ok(app.show(Screen::Board, Focus::Within)),
     },
     Command {
-        name: "new-card",
-        also: &[],
-        args: Args::Needs(
-            &[text("title", "e.g. Export orders as CSV")],
-            &says::NEW_CARD,
-        ),
-        about: "add one to Backlog",
-        group: Group::Board,
-        offers: None,
-        run: App::new_card,
-    },
-    Command {
-        name: "move",
-        also: &[],
-        args: Args::Needs(&[one("card"), one("column")], &says::MOVE),
-        about: "move a card; Ready starts its bot",
-        group: Group::Board,
-        offers: Some(crate::tui::board::move_words),
-        run: App::move_card_to,
-    },
-    Command {
-        name: "assign",
-        also: &[],
-        args: Args::Needs(&[one("card"), one("who")], &says::ASSIGN),
-        about: "give it to a bot, you or nobody",
-        group: Group::Board,
-        offers: Some(crate::tui::board::assign_words),
-        run: App::assign_card,
-    },
-    Command {
         name: "workflow",
         also: &[],
         args: Args::Needs(&[one("card"), one("workflow")], &says::WORKFLOW),
@@ -194,13 +164,31 @@ pub const COMMANDS: &[Command] = &[
         run: App::name_workflow,
     },
     Command {
+        name: "factory",
+        also: &[],
+        args: Args::None,
+        about: "open the factory: bots, routines, usage",
+        group: Group::Runs,
+        offers: None,
+        run: |app, _| Ok(app.open_part(Part::Overview)),
+    },
+    Command {
         name: "runs",
         also: &[],
         args: Args::None,
         about: "open runs",
         group: Group::Runs,
         offers: None,
-        run: |app, _| Ok(app.show(Screen::Runs, Focus::Within)),
+        run: |app, _| Ok(app.open_part(Part::Runs)),
+    },
+    Command {
+        name: "log",
+        also: &[],
+        args: Args::None,
+        about: "open the log: every event, to search",
+        group: Group::Runs,
+        offers: None,
+        run: |app, _| Ok(app.open_part(Part::Log)),
     },
     Command {
         name: "asks",
@@ -242,22 +230,13 @@ pub const COMMANDS: &[Command] = &[
         run: |app, args| Ok(app.warn_of_discard(run_number(args)?)),
     },
     Command {
-        name: "automations",
-        also: &[],
-        args: Args::None,
-        about: "what starts bots without you; on or off",
-        group: Group::Runs,
-        offers: None,
-        run: |app, _| Ok(app.open_automations()),
-    },
-    Command {
-        name: "automate",
+        name: "routines",
         also: &[],
         args: Args::May("pause-all | resume-all"),
-        about: "pause every automation, or start them again",
+        about: "what starts bots without you, or pause it all",
         group: Group::Runs,
-        offers: Some(completion::automation_words),
-        run: App::automate,
+        offers: Some(completion::routine_words),
+        run: App::routines_command,
     },
     Command {
         name: "git",
@@ -450,6 +429,15 @@ pub const COMMANDS: &[Command] = &[
         run: super::details::command,
     },
     Command {
+        name: "files",
+        also: &[],
+        args: Args::None,
+        about: "open the factory's files",
+        group: Group::Forge,
+        offers: None,
+        run: |app, _| Ok(app.show(Screen::Files, Focus::Within)),
+    },
+    Command {
         name: "settings",
         also: &[],
         args: Args::None,
@@ -493,10 +481,12 @@ pub const COMMANDS: &[Command] = &[
 ];
 
 /// What `/help` says: the few keys everything else is reached with.
-const HELP: [&str; 6] = [
-    "esc, then ←/→ change the screen (chat, board, files, runs, settings) and ↑/↓ the \
+const HELP: [&str; 7] = [
+    "esc, then ←/→ change the screen (chat, board, files, factory, settings) and ↑/↓ the \
      channel or bot; \
      ⏎ or typing writes again",
+    "tab asks a bot from the board, files, factory or settings · ⇧tab hides the prompt on every \
+     screen, or shows it again",
     "v in a screen's list shows or hides its details: each step, numbers, paths, tokens · \
      /details does it for the chat",
     "@bot asks a bot · a message without @ goes to the channel's bot · ! runs a command in your \
@@ -620,12 +610,9 @@ mod tests {
                 "install" => &["/repo"],
                 "git" => &["restore", "4"],
                 "workflow" => &["7", "feature"],
-                "new-card" => &["Fix", "it"],
-                "move" => &["7", "ready"],
-                "assign" => &["7", "you"],
                 _ => &[],
             };
-            app.screen = Screen::Files;
+            app.show(Screen::Files, Focus::Within);
             let effects = command.run(&mut app, args);
             let note = app.entries().last().map(|e| e.text.clone());
             let did = !effects.is_empty()
@@ -641,9 +628,31 @@ mod tests {
         }
     }
 
+    /// `/help` names the screens as the header does.
+    #[test]
+    fn help_names_every_screen_of_the_header() {
+        let app = App::default();
+        let header = crate::tui::view::tests::screen(&app, 120, 24);
+        let header = header.lines().next().unwrap_or_default();
+        let named = HELP[0]
+            .split_once('(')
+            .and_then(|(_, on)| on.split_once(')'));
+        let (screens, _) = named.expect("the screens in brackets");
+        let mut after = 0;
+        for name in screens.split(", ") {
+            let at = header[after..].find(name);
+            after += at.unwrap_or_else(|| panic!("no {name} in {header}"));
+        }
+        assert_eq!(screens.split(", ").count(), 5);
+    }
+
     #[test]
     fn what_isnt_listed_doesnt_run() {
         let mut app = App::default();
+        // Cards change when you ask a bot (ADR 38).
+        for typed in ["new-card Fix it", "move 7 ready", "assign 7 you"] {
+            assert!(run(&mut app, typed).is_empty(), "{typed}");
+        }
         for typed in ["new-bot qa", "status", "approve 3", "Quit", "x"] {
             assert!(run(&mut app, typed).is_empty(), "{typed}");
         }
@@ -651,6 +660,24 @@ mod tests {
             app.entries().last().unwrap().text,
             "there's no /x; type / to see the commands"
         );
+    }
+
+    #[test]
+    fn a_bots_text_that_reads_as_a_command_changes_nothing() {
+        use crate::tui::app::tests::{message, posted};
+        let mut app = crate::tui::keys::board::tests::on_board();
+        let bots = [
+            "/workflow 64 none",
+            "/new-channel ops lead",
+            "/remove-channel ops",
+        ];
+        for (seq, text) in (1..).zip(bots) {
+            let said = message(seq, "all", "developer", "bot", text);
+            assert_eq!(app.update(posted(seq, &said)), [], "{text}");
+            let shown = app.entries().last().map(|e| e.text.as_str());
+            assert_eq!(shown, Some(text), "shown as it was said");
+        }
+        assert_eq!((&app.dialog, app.board.awaiting), (&None, None));
     }
 
     #[test]
@@ -673,7 +700,7 @@ mod tests {
         };
         for (name, shown, usage) in [
             ("new-channel", "name bots…", "/new-channel <name> <bots…>"),
-            ("move", "card column", "/move <card> <column>"),
+            ("workflow", "card workflow", "/workflow <card> <workflow>"),
             ("git", "[restore snapshot]", "/git [restore snapshot]"),
             (
                 "install",
@@ -692,12 +719,12 @@ mod tests {
         assert_eq!(names("").len(), COMMANDS.len());
         assert_eq!(
             names("r"),
-            ["runs", "resume", "remove-channel", "remove-bot"]
+            ["runs", "resume", "routines", "remove-channel", "remove-bot"]
         );
         assert_eq!(names("h"), ["help"]);
         assert_eq!(names("q"), ["quit"], "by another name too");
-        assert_eq!(names("new"), ["new-card", "new-channel"]);
-        assert_eq!(names("m"), ["move", "memory", "mouse"]);
+        assert_eq!(names("new"), ["new-channel"]);
+        assert_eq!(names("m"), ["memory", "mouse"]);
         assert!(names("z").is_empty());
     }
 }

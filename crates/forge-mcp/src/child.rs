@@ -7,6 +7,8 @@ use crate::stderr::{Clear, Stderr};
 use forge_core::descriptors::unshared;
 use nix::sys::signal::{Signal, killpg};
 use nix::unistd::Pid;
+use std::io;
+use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::time::Duration;
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
@@ -67,7 +69,7 @@ impl Process {
             .process_group(0)
             .kill_on_drop(true);
         let mut child = unshared(|| cmd.spawn())
-            .map_err(|e| McpError::Start(format!("`{program}` can't be started: {e}")))?;
+            .map_err(|e| McpError::Start(not_started(program, launch, &e)))?;
         let group = child
             .id()
             .and_then(|id| i32::try_from(id).ok())
@@ -125,10 +127,125 @@ impl Process {
     }
 }
 
+/// Why `program` couldn't be started. One that isn't on the `PATH` it's
+/// looked up on is said to be that, with where it was looked for and what to
+/// do; a missing working folder and a script whose interpreter is missing
+/// give the same error, and aren't.
+fn not_started(program: &str, launch: &Launch, e: &io::Error) -> String {
+    let path = launch.env.iter().rfind(|(name, _)| name == "PATH");
+    match path {
+        Some((_, path))
+            if e.kind() == io::ErrorKind::NotFound
+                && !program.contains('/')
+                && !on_path(program, path, launch) =>
+        {
+            format!(
+                "`{program}` isn't in any folder of the PATH it's looked up on ({path}). Give its \
+                 full path in mcp/servers.toml (`command -v {program}` in a terminal says it), or \
+                 add its folder to PATH in the file your login shell reads (for zsh ~/.zprofile, \
+                 not ~/.zshrc) and run `forge doctor`"
+            )
+        }
+        _ => format!("`{program}` can't be started: {e}"),
+    }
+}
+
+/// Whether a folder of `path` has a `program` that can be run.
+fn on_path(program: &str, path: &str, launch: &Launch) -> bool {
+    std::env::split_paths(path).any(|folder| {
+        std::fs::metadata(launch.cwd.join(folder).join(program))
+            .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    })
+}
+
 impl Drop for Process {
     fn drop(&mut self) {
         if let Some(group) = self.group {
             let _ = killpg(group, Signal::SIGKILL);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::Path;
+
+    /// Why `program`, given `path` as its `PATH` and started in `cwd`,
+    /// doesn't start.
+    fn why(program: &str, path: Option<&str>, cwd: &Path) -> String {
+        let launch = Launch {
+            command: vec![program.into()],
+            env: path
+                .map(|p| ("PATH".into(), p.into()))
+                .into_iter()
+                .collect(),
+            cwd: cwd.into(),
+        };
+        match Process::spawn(&launch, &Clear::default()) {
+            Err(McpError::Start(why)) => why,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn executable(path: &Path, text: &str) {
+        std::fs::write(path, text).expect("written");
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).expect("set");
+    }
+
+    #[tokio::test]
+    async fn a_program_not_on_its_path_is_said_to_be_that_with_what_to_do() {
+        let dir = tempfile::tempdir().expect("a folder");
+        let path = format!("/usr/bin:{}", dir.path().display());
+        let said = why("no-such-server", Some(&path), dir.path());
+        assert!(
+            said.starts_with(&format!(
+                "`no-such-server` isn't in any folder of the PATH it's looked up on ({path})."
+            )),
+            "{said}"
+        );
+        for todo in ["mcp/servers.toml", "~/.zprofile", "`forge doctor`"] {
+            assert!(said.contains(todo), "{todo}: {said}");
+        }
+    }
+
+    /// The same error, for another reason: the program itself is there, or
+    /// was never looked up.
+    #[tokio::test]
+    async fn another_missing_thing_isnt_taken_for_a_program_not_on_its_path() {
+        let dir = tempfile::tempdir().expect("a folder");
+        let gone = dir.path().join("gone");
+        let plain = |program: &str, said: &str| {
+            assert!(
+                said.starts_with(&format!("`{program}` can't be started: ")),
+                "{said}"
+            );
+        };
+        plain("env", &why("env", Some("/usr/bin"), &gone));
+        executable(&dir.path().join("script"), "#!/no/such/interpreter\n");
+        let here = dir.path().display().to_string();
+        plain("script", &why("script", Some(&here), dir.path()));
+        plain(
+            "/no/such/server",
+            &why("/no/such/server", Some("/usr/bin"), dir.path()),
+        );
+        plain("no-such-server", &why("no-such-server", None, dir.path()));
+    }
+
+    /// What's looked up is the `PATH` the server is given, not forged's.
+    #[tokio::test]
+    async fn a_program_only_on_its_own_path_starts() {
+        let dir = tempfile::tempdir().expect("a folder");
+        executable(&dir.path().join("only-here"), "#!/bin/sh\nexec cat\n");
+        let launch = Launch {
+            command: vec!["only-here".into()],
+            env: vec![(
+                "PATH".into(),
+                format!("{}:/usr/bin:/bin", dir.path().display()),
+            )],
+            cwd: dir.path().into(),
+        };
+        let (process, ..) = Process::spawn(&launch, &Clear::default()).expect("started");
+        process.stop().await;
     }
 }

@@ -379,6 +379,8 @@ pub async fn daemon(command: DaemonCommand) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// A factory and how it is; for one that can't be used, why, and under it
+/// what loads it again, as forged doesn't by itself.
 fn factory_line(f: &FactorySummary) -> String {
     let (id, path) = (clean(&f.id), clean(&f.path));
     match &f.problem {
@@ -388,7 +390,11 @@ fn factory_line(f: &FactorySummary) -> String {
             f.bots,
             f.channels
         ),
-        Some(why) => format!("× {id} · degraded: {} · {path}", clean(why)),
+        Some(why) => format!(
+            "× {id} · degraded: {} · {path}\n  \
+             once that's fixed: `forge factory reload --factory {id}`",
+            clean(why)
+        ),
     }
 }
 
@@ -475,7 +481,8 @@ mod tests {
         f.problem = Some(odd("forge.toml: unknown field"));
         assert_eq!(
             factory_line(&f),
-            "× acme · degraded: forge.toml: unknown field · /factories/acme"
+            "× acme · degraded: forge.toml: unknown field · /factories/acme\n  \
+             once that's fixed: `forge factory reload --factory acme`"
         );
         let issue = forge_proto::Issue {
             file: odd("bots/qa/bot.toml"),

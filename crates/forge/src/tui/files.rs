@@ -85,17 +85,17 @@ impl Collection {
     }
 }
 
-/// What a kind of file is called, one and many.
-pub fn kind_name(kind: ArtifactKind) -> (&'static str, &'static str) {
+/// What a file of a kind is called.
+pub fn kind_name(kind: ArtifactKind) -> &'static str {
     match kind {
-        ArtifactKind::Glossary => ("glossary", "glossary"),
-        ArtifactKind::Decision => ("decision", "decisions"),
-        ArtifactKind::Brief => ("spec", "specs"),
-        ArtifactKind::Report => ("report", "reports"),
-        ArtifactKind::Design => ("design", "designs"),
-        ArtifactKind::Attachment => ("attachment", "attachments"),
-        ArtifactKind::Image => ("image", "images"),
-        ArtifactKind::Log => ("log", "logs"),
+        ArtifactKind::Glossary => "glossary",
+        ArtifactKind::Decision => "decision",
+        ArtifactKind::Brief => "spec",
+        ArtifactKind::Report => "report",
+        ArtifactKind::Design => "design",
+        ArtifactKind::Attachment => "attachment",
+        ArtifactKind::Image => "image",
+        ArtifactKind::Log => "log",
     }
 }
 
