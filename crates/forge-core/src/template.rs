@@ -275,6 +275,12 @@ impl ForgeLock {
                 ));
             }
             for (path, hash) in &t.files {
+                if let Some(file) = path.strip_prefix("automations/") {
+                    return Err(format!(
+                        "template `{name}`: `{path}` is `routines/{file}` since schema_version 3; \
+                         rename it in forge.lock"
+                    ));
+                }
                 Part::of(path).map_err(|why| format!("template `{name}`: {why}"))?;
                 if hash.len() != 64 || !is_hex(hash) {
                     return Err(format!(

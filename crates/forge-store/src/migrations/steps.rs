@@ -622,11 +622,12 @@ pub(super) const MIGRATIONS: &[&str] = &[
             json_set(inputs, '$.told.routine', json_extract(inputs, '$.told.automation')),
             '$.told.automation')
         WHERE json_type(inputs, '$.told.automation') IS NOT NULL;
+    -- json(): out of a subquery the array is only its text.
     UPDATE approvals SET payload = json_set(payload, '$.moving.sets_off',
-            (SELECT json_group_array(json_object(
+            json((SELECT json_group_array(json_object(
                  'routine', json_extract(value, '$.automation'),
                  'starts', json_extract(value, '$.starts')))
-             FROM json_each(approvals.payload, '$.moving.sets_off')))
+             FROM json_each(approvals.payload, '$.moving.sets_off'))))
         WHERE kind = 'permission' AND json_type(payload, '$.moving.sets_off') = 'array';
 
     UPDATE events SET data = json_remove(

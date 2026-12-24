@@ -23,7 +23,7 @@ pub struct ForgeToml {
     pub budgets: Budgets,
     #[serde(default)]
     pub chat: ChatSection,
-    #[serde(default, rename = "routines")]
+    #[serde(default)]
     pub routines: RoutinesSection,
     #[serde(default)]
     pub auto_merge: AutoMerge,

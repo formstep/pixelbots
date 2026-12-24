@@ -383,6 +383,10 @@ mod tests {
             r#"[{"routine":"draft","starts":"writer"},{"routine":"audit","starts":"qa"}]"#
         );
         assert_eq!(
+            one("SELECT json_type(payload, '$.moving.sets_off') FROM approvals"),
+            "array"
+        );
+        assert_eq!(
             one("SELECT json_extract(payload, '$.reason') FROM approvals"),
             r#"an "automation": as it was written"#
         );

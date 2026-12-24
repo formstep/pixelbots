@@ -226,6 +226,19 @@ fn forge_lock_reads_what_it_writes() {
     assert_eq!(ForgeLock::parse(""), Ok(ForgeLock::default()));
 }
 
+/// A lock from before automations were called routines says what to change.
+#[test]
+fn forge_lock_names_the_new_path_of_a_file_in_the_old_folder() {
+    let mut old = lock();
+    let files = &mut old.templates[0].files;
+    files.insert("automations/weekly.toml".into(), "b".repeat(64));
+    assert_eq!(
+        ForgeLock::parse(&old.to_toml()).unwrap_err(),
+        "template `retro`: `automations/weekly.toml` is `routines/weekly.toml` since \
+         schema_version 3; rename it in forge.lock"
+    );
+}
+
 #[test]
 fn forge_lock_refuses_what_isn_t_a_pin() {
     let mut twice = lock();

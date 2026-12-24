@@ -20,7 +20,6 @@ use std::path::Path;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RoutineToml {
-    #[serde(rename = "routine")]
     pub routine: RoutineSection,
     pub trigger: TriggerToml,
     pub action: ActionToml,
@@ -144,7 +143,7 @@ pub(super) fn load(
     all.into_iter().map(|(name, (_, a))| (name, a)).collect()
 }
 
-/// Routines were routines until schema 3. A file left in the old folder
+/// Routines were called automations until schema 3. A file left in the old folder
 /// is in no version in force, so it would start nothing and nobody would
 /// be told: it's an issue instead.
 fn refuse_old_folder(root: &Path, top: &str, issues: &mut Issues) {

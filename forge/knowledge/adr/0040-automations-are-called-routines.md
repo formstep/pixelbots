@@ -23,7 +23,8 @@ second meaning of the word.
 3. **What a Mac knows stays:** which routines are on, off or tripped, what each event started, the
    pause and how far the log was read. Migration 39 renames it, the log's own words included, and
    keeps a copy of the database from before. A routine is known by its file's name, so moving the
-   folder in a commit asks nothing and switches nothing.
+   folder switches nothing. It asks what any change of guarded files asks: nothing for a commit
+   of yours, and for each file where bots commit to the same repository.
 4. **An *automated* run stays one:** it's a run no person is watching, whatever started it, and the
    permission rules that say `automated` mean that.
 5. **A bot's first setup is its setup**, not a routine.
@@ -31,7 +32,8 @@ second meaning of the word.
 ## Consequences
 
 - A factory from before has to be changed by hand once: move the folder, rename the two tables,
-  set `schema_version = 3`. Forge doesn't edit your repository to do it.
+  set `schema_version = 3`; and in `forge.lock`, the paths of a template's files in the old folder.
+  Forge doesn't edit your repository to do it.
 - A client and a forged of protocol 20 and 21 don't speak to each other. The client's second hello,
   to a forged of before, is gone with the last forged it could have reached.
 - ADRs from before this one, and the mockups in `docs/design`, say *automation* and mean a routine.
