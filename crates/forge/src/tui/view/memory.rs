@@ -362,6 +362,10 @@ mod tests {
     #[test]
     fn a_memory_out_of_view_is_never_unsaid() {
         let mut app = with_bots();
+        app.update(crate::tui::app::Msg::Resized {
+            width: 80,
+            height: 24,
+        });
         app.open_memory("developer");
         let mut many: Vec<MemoryInfo> = (1..=40)
             .map(|id| memory(id, &format!("Note number {id}.")))
@@ -376,6 +380,14 @@ mod tests {
         let long = screen(&app, 80, 24);
         assert!(long.contains("↓ ") && long.contains(" more"), "{long}");
         assert!(!long.contains("40 memories"), "{long}");
+        // A click on the count goes on to them.
+        let first = app.memory.current().map(|m| m.id);
+        crate::tui::mouse::tests::click_on(&mut app, " more");
+        assert!(app.memory.current().map(|m| m.id) > first);
+        for _ in 0..40 {
+            press(&mut app, KeyCode::Up);
+        }
+        assert_eq!(app.memory.current().map(|m| m.id), first);
         many[0].text = ["A line of it."; 12].join("\n");
         app.update(listed(many));
         let cut = screen(&app, 80, 24);

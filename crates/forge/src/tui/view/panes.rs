@@ -15,7 +15,7 @@ use std::ops::Range;
 
 /// The fewest rows beside the picked line's that spare one to count what's
 /// out of view.
-const COUNTED: usize = 6;
+const COUNTED: usize = 4;
 
 /// A list, as its pane draws it.
 pub(super) struct Listing {

@@ -435,16 +435,33 @@ mod tests {
     /// Files out of view are counted under those in it, and only then.
     #[test]
     fn a_file_out_of_view_is_counted() {
+        use crate::tui::mouse::tests::click_on;
         let mut app = on_files();
+        app.update(Msg::Resized {
+            width: 80,
+            height: 24,
+        });
         app.update(Msg::Files(FilesMsg::Listed(knowledge())));
         assert!(!screen(&app, 80, 24).contains(" more"));
         let one = knowledge().remove(1);
         let many = (10..50).map(|id| forge_proto::ArtifactInfo { id, ..one.clone() });
         app.update(Msg::Files(FilesMsg::Listed(many.collect())));
-        for (width, height) in [(80, 24), (164, 40)] {
+        for (width, height) in [(60, 20), (80, 24), (164, 40)] {
             let shot = screen(&app, width, height);
             assert!(shot.contains("↓ ") && shot.contains(" more"), "{shot}");
         }
+        // A click on the count goes on to them, and back.
+        let picked = |app: &crate::tui::app::App| app.files.current().map(|a| a.id);
+        let first = picked(&app);
+        click_on(&mut app, " more");
+        assert!(picked(&app) > first);
+        for _ in 0..60 {
+            press(&mut app, KeyCode::Down);
+        }
+        let last = picked(&app);
+        assert!(screen(&app, 80, 24).contains("↑ "));
+        click_on(&mut app, " more");
+        assert!(picked(&app) < last);
     }
 
     #[test]
