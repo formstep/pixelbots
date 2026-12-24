@@ -59,7 +59,7 @@ enum Command {
     /// The factory's channels: make one, or take one out.
     #[command(subcommand)]
     Channel(cmd::channels::ChannelCommand),
-    /// List recent runs.
+    /// List recent runs, and older ones that haven't ended.
     Runs {
         #[arg(long, default_value_t = 20)]
         limit: u32,

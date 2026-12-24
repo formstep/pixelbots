@@ -12,6 +12,8 @@ use forge_store::runs::Run;
 use forge_store::{events, messages, runs, steps};
 use std::sync::Arc;
 
+/// The newest runs, and the older ones that haven't ended: what a bot is
+/// still at, or left for you, isn't lost behind what's newer.
 pub async fn list(daemon: &Daemon, p: RunListParams) -> Result<Vec<RunSummary>, Failure> {
     /// What's enough of a message for a line about it.
     const BEGINNING: u32 = 400;
@@ -20,7 +22,10 @@ pub async fn list(daemon: &Daemon, p: RunListParams) -> Result<Vec<RunSummary>, 
     let (found, mut said, asked) = host
         .store
         .read(move |c| {
-            let found = runs::list(c, limit)?;
+            let mut found = runs::list(c, limit)?;
+            let oldest = found.last().map_or(i64::MAX, |r| r.number);
+            let unfinished = runs::unfinished(c)?.into_iter().rev();
+            found.extend(unfinished.filter(|r| r.number < oldest));
             let ids: Vec<&str> = found.iter().map(|r| r.id.as_str()).collect();
             let asks = found.iter().filter_map(|r| r.trigger_message.as_deref());
             let said = messages::last_said_by(c, &ids, BEGINNING)?;

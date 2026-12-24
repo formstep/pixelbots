@@ -640,6 +640,8 @@ pub struct RunParams {
 pub struct RunListParams {
     #[serde(default)]
     pub factory: Option<String>,
+    /// How many of the newest are listed. Those that haven't ended are
+    /// listed after them, however old they are.
     #[serde(default = "default_limit")]
     pub limit: u32,
 }
