@@ -544,3 +544,110 @@ fn the_list_is_read_again_when_something_happens() {
         assert_eq!(App::factory_heard(kind), reads, "{kind}");
     }
 }
+
+/// A run with a reply of 60 lines, picked, and in the list's place where
+/// both don't fit.
+fn long_reply((width, height): (u16, u16)) -> App {
+    let mut app = on(&Item::Run(149), (width, height));
+    app.factory.open = true;
+    let run = app.run_numbered(149).expect("listed").clone();
+    let lines = (1..=60).map(|n| format!("- finding {n} of all"));
+    let said = lines.collect::<Vec<_>>().join("\n");
+    app.update(Msg::Run(Box::new(forge_proto::RunDetail {
+        said: Some(said),
+        ..detail(&run)
+    })));
+    app
+}
+
+fn drawn(app: &App) -> String {
+    screen(app, app.panes.width, app.panes.height)
+}
+
+/// Whatever the window, a long reply is read to its end and back, and the
+/// footer names the keys that do it.
+#[test]
+fn a_long_reply_is_read_to_its_end() {
+    for size in [WIDE, (120, 40), NARROW, (60, 20)] {
+        let mut app = long_reply(size);
+        let top = drawn(&app);
+        assert!(!top.contains("finding 60 of all"), "{size:?}: {top}");
+        assert!(hint_line(&app).contains("pgup/pgdn read"), "{size:?}");
+        for _ in 0..30 {
+            press(&mut app, KeyCode::PageDown);
+        }
+        let end = drawn(&app);
+        assert!(end.contains("finding 60 of all"), "{size:?}: {end}");
+        assert!(end.contains("lines above · pgup"), "{size:?}: {end}");
+        for _ in 0..30 {
+            press(&mut app, KeyCode::PageUp);
+        }
+        assert_eq!(drawn(&app), top, "{size:?}: and back");
+    }
+}
+
+/// The wheel over it and a click on what's cut go on in it as well.
+#[test]
+fn the_wheel_and_a_click_read_on() {
+    let mut app = long_reply(WIDE);
+    let top = drawn(&app);
+    click_on(&mut app, "more lines · pgdn");
+    let on = app.read_from();
+    assert!(on > 0, "{}", drawn(&app));
+    drawn(&app);
+    click_on(&mut app, "lines above · pgup");
+    assert!(app.read_from() < on);
+    let item = app.factory_item();
+    let over = |app: &mut App, notches| {
+        drawn(app);
+        let at = ratatui::layout::Position::new(130, 20);
+        app.wheel(crate::tui::wheel::Turn { at, notches });
+    };
+    over(&mut app, 100);
+    assert!(drawn(&app).contains("finding 60 of all"));
+    over(&mut app, -100);
+    assert_eq!(drawn(&app), top);
+    assert_eq!(app.factory_item(), item, "what's picked stays");
+}
+
+/// What you read next starts at its top.
+#[test]
+fn another_line_is_read_from_its_top() {
+    let mut app = long_reply(WIDE);
+    press(&mut app, KeyCode::PageDown);
+    assert!(app.read_from() > 0);
+    press(&mut app, KeyCode::Up);
+    assert_eq!(app.read_from(), 0);
+    press(&mut app, KeyCode::Down);
+    assert_eq!(app.read_from(), 0, "so does the first one again");
+
+    let mut app = long_reply(NARROW);
+    press(&mut app, KeyCode::PageDown);
+    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.read_from(), 0, "opened again");
+}
+
+/// All the day used can be read in the smallest window there is.
+#[test]
+fn usage_is_read_to_its_end_in_a_small_window() {
+    let mut app = on(&Item::Usage, (60, 20));
+    app.factory.open = true;
+    assert!(!drawn(&app).contains("went wrong"));
+    for _ in 0..10 {
+        press(&mut app, KeyCode::PageDown);
+    }
+    let end = drawn(&app);
+    assert!(end.contains("went wrong"), "{end}");
+}
+
+/// Where the list stands alone, the keys that read a detail do nothing.
+#[test]
+fn a_list_alone_has_nothing_to_read() {
+    let mut app = long_reply(NARROW);
+    app.factory.open = false;
+    let list = drawn(&app);
+    assert!(!hint_line(&app).contains("pgup/pgdn read"));
+    press(&mut app, KeyCode::PageDown);
+    assert_eq!(drawn(&app), list);
+}

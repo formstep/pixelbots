@@ -9,7 +9,9 @@ use crate::tui::view::text::tail_cut;
 use crate::tui::view::{Theme, avatar, routines as told};
 use forge::columns::wide;
 use forge::text::{clean, flowing, one_line};
-use forge_proto::{BotInfo, BotStatus, McpServerInfo, RoutineAction, RoutineInfo, RoutineSwitch};
+use forge_proto::{
+    Ask, BotInfo, BotStatus, McpServerInfo, RoutineAction, RoutineInfo, RoutineSwitch,
+};
 use ratatui::style::Style;
 use ratatui::text::Span;
 
@@ -170,6 +172,12 @@ fn connections(lines: &mut Lines<'_>) {
     }
 }
 
+/// Whether Forge waits for your OK before it starts `server` at all.
+pub(super) fn asks_to_start(app: &App, server: &McpServerInfo) -> bool {
+    let mut asks = app.asks.iter();
+    asks.any(|a| matches!(&a.ask, Ask::McpTools(m) if m.server == server.id && !m.known))
+}
+
 /// The line of a server: whether bots can use it from this Mac. One that's
 /// ready is started when a run needs it, as its detail says.
 pub(super) fn connection_line(lines: &Lines<'_>, server: &McpServerInfo) -> Line {
@@ -180,6 +188,7 @@ pub(super) fn connection_line(lines: &Lines<'_>, server: &McpServerInfo) -> Line
     };
     match (&server.last_error, server.connected) {
         (_, false) => line("needs connecting on this Mac", t.accent).marked("!", t.accent),
+        _ if asks_to_start(lines.app, server) => line("asks you", t.accent).marked("◆", t.accent),
         (Some(_), true) => line("failed", t.bad).marked("×", t.bad),
         (None, true) if server.running => line("running", t.muted),
         (None, true) => line("ready", t.muted),

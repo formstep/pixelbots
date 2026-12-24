@@ -25,6 +25,7 @@ pub(super) fn groups(lines: &mut Lines<'_>) {
         // The times of a group's lines take one column.
         let whens = items.iter().filter_map(|item| when(lines, item, now));
         let whens = whens.map(|at| wide(&at) + 2).max().unwrap_or_default();
+        let alike = alike(lines, &items);
         for item in items {
             let at = when(lines, &item, now).unwrap_or_default();
             let at = Span::styled(cell(&at, whens), lines.t.muted);
@@ -32,7 +33,7 @@ pub(super) fn groups(lines: &mut Lines<'_>) {
                 Group::Look => to_look_at(lines, item, at, now),
                 Group::Now => going_on(lines, item, now),
                 Group::Next => due(lines, &item, at),
-                Group::Lately => done(lines, item, at),
+                Group::Lately => done(lines, item, at, &alike),
                 Group::Setup => Some(part(lines, item, now)),
             };
             if let Some(line) = line {
@@ -172,26 +173,51 @@ fn due(lines: &Lines<'_>, item: &Item, at: Span<'static>) -> Option<Line> {
     Some(setup::routine_line(lines, a, vec![at, who]))
 }
 
-/// What came of a run, in the first words its bot said of it.
-fn done(lines: &Lines<'_>, item: Item, at: Span<'static>) -> Option<Line> {
+/// The runs of `items` whose lines would read the same as another's: the same
+/// bot's, with the same words.
+fn alike(lines: &Lines<'_>, items: &[Item]) -> Vec<u64> {
+    let runs = items.iter().filter_map(|item| match item {
+        Item::Run(run) => lines.app.run_numbered(*run),
+        _ => None,
+    });
+    let runs: Vec<&RunSummary> = runs.collect();
+    let reads = |run: &RunSummary| (run.bot.clone(), outcome(lines, run).0);
+    let twins = runs.iter().filter(|run| {
+        let mut others = runs.iter().filter(|other| other.number != run.number);
+        others.any(|other| reads(other) == reads(run))
+    });
+    twins.map(|run| run.number).collect()
+}
+
+/// What came of a run, in the first words its bot said of it, after its
+/// number if it's one of those that read `alike`.
+fn done(lines: &Lines<'_>, item: Item, at: Span<'static>, alike: &[u64]) -> Option<Line> {
     let Item::Run(run) = &item else {
         return None;
     };
     let (app, t) = (lines.app, lines.t);
     let run = app.run_numbered(*run)?;
     let look = forge::glyphs::run(run.status);
-    let came = came_of(run);
-    let (words, style): (String, Style) = match run.status {
-        RunStatus::Completed => match came {
+    let (words, style) = outcome(lines, run);
+    let number = alike.contains(&run.number);
+    let number = number.then(|| format!("run #{}{SEP}", run.number));
+    let number = Span::styled(number.unwrap_or_default(), t.muted);
+    let room = lines.room().saturating_sub(at.width() + number.width());
+    let words = Span::styled(tail_cut(&words, room), style);
+    Some(Line::new(item, vec![at, number, words]).marked(look.glyph, t.tone(look.tone)))
+}
+
+/// What came of a run that ended, in words.
+fn outcome(lines: &Lines<'_>, run: &RunSummary) -> (String, Style) {
+    let (app, t) = (lines.app, lines.t);
+    match run.status {
+        RunStatus::Completed => match came_of(run) {
             Some(words) => (words, t.text),
             None => (work(app, run), t.muted),
         },
         RunStatus::Failed => (failed(run), t.text),
         other => (format!("{other} · {}", work(app, run)), t.muted),
-    };
-    let room = lines.room().saturating_sub(at.width());
-    let words = Span::styled(tail_cut(&words, room), style);
-    Some(Line::new(item, vec![at, words]).marked(look.glyph, t.tone(look.tone)))
+    }
 }
 
 /// The first sentence of the last thing a run's bot wrote.

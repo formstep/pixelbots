@@ -7,11 +7,12 @@
 use super::avatar;
 use super::chrome::place;
 use super::panes::{Listing, Panes, Shown, draw_detail};
+use super::reading::Reading;
 use super::rows::{Row, paint_targets};
 use super::runs::place as place_of;
 use super::text::{cell, wrap};
 use super::{MARGIN, PICKED, Theme, inside};
-use crate::tui::app::{App, Connection, Part};
+use crate::tui::app::{App, Connection, Part, Screen};
 use crate::tui::factory::Item;
 use crate::tui::spots::{List, Listed, Target};
 use forge::columns::wide;
@@ -51,33 +52,69 @@ pub(super) fn factory(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
 /// One of the page's lists, under the way back to the first one if it's
 /// another.
 fn list_page(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
-    let part = app.factory.part;
-    // The wider the terminal, the more of it the list takes, up to what
-    // its lines need.
-    let list = (area.width / 20 * 9).clamp(60, 76);
-    // In a single row the picked line says more than where it is.
-    let head = u16::from(part != Part::Overview && area.height > 1);
-    let (head, panes) = Panes::new(app, area, head, list);
+    let (head, panes) = panes(app, area);
     crumb(frame, app, t, head);
-    let gap = panes.pad > 0;
-    let list = |width| {
-        let mut list = listing(app, t, part, width, gap);
-        if part == Part::Overview {
-            list.held.splice(0..0, named(app, t, area.width, gap));
-        }
-        list
+    let list = |width| list_in(app, t, panes, area.width, width);
+    let detail = |area: Rect, shown: &Shown| {
+        let size = (usize::from(area.width), usize::from(area.height));
+        let whole = picked::whole(app, t, area, shown);
+        whole.map_or_else(Vec::new, |w| w.rows(app.read_from(), size, t))
     };
     if panes.side_by_side() {
-        panes.draw(frame, app, t, List::Factory, list, |area, shown| {
-            picked::rows(app, t, area, shown)
-        });
+        panes.draw(frame, app, t, List::Factory, list, detail);
     } else if app.factory.open {
         let area = inside(panes.body);
-        let rows = picked::rows(app, t, area, &Shown::default());
-        draw_detail(frame, app, area, &rows);
+        draw_detail(frame, app, area, &detail(area, &Shown::default()));
     } else {
         list(panes.body.width).draw(frame, app, t, List::Factory, panes.body);
     }
+}
+
+/// Where the way back goes in the page's `area`, and the list and what's
+/// picked under it.
+fn panes(app: &App, area: Rect) -> (Rect, Panes) {
+    // The wider the terminal, the more of it the list takes, up to what
+    // its lines need: what goes on is told in sentences.
+    let part = app.factory.part;
+    let list = if part == Part::Overview {
+        (area.width / 20 * 11).clamp(60, 92)
+    } else {
+        (area.width / 20 * 9).clamp(60, 76)
+    };
+    // In a single row the picked line says more than where it is.
+    let head = u16::from(part != Part::Overview && area.height > 1);
+    Panes::new(app, area, head, list)
+}
+
+/// The list the page shows, `width` columns wide in a page of `page`.
+fn list_in(app: &App, t: &Theme, panes: Panes, page: u16, width: u16) -> Listing {
+    let gap = panes.pad > 0;
+    let mut list = listing(app, t, app.factory.part, width, gap);
+    if app.factory.part == Part::Overview {
+        list.held.splice(0..0, named(app, t, page, gap));
+    }
+    list
+}
+
+/// Which rows of what's picked the page shows in its `area`; none where the
+/// list stands alone, or on the runs and the log.
+pub(super) fn reading(app: &App, area: Rect) -> Option<Reading> {
+    if app.screen != Screen::Factory || !app.factory.part.is_list() {
+        return None;
+    }
+    let t = Theme::plain();
+    let (_, panes) = panes(app, area);
+    let list = |width| list_in(app, &t, panes, area.width, width);
+    let (detail, shown) = if panes.side_by_side() {
+        let [beside, _, detail] = panes.areas(list);
+        (detail, list(beside.width).shown(beside.height))
+    } else if app.factory.open {
+        (inside(panes.body), Shown::default())
+    } else {
+        return None;
+    };
+    let whole = picked::whole(app, &t, detail, &shown)?;
+    Some(whole.reading(usize::from(detail.height), app.read_from()))
 }
 
 /// The factory's name over its list, a blank row under it if there's a `gap`:

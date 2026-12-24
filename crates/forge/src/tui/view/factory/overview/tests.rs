@@ -254,3 +254,39 @@ fn nothing_is_said_twice_on_the_page() {
     let runs = drawn(&on(&Item::Page(Part::Runs), WIDE));
     assert!(!runs.contains("run #15"), "they're all listed: {runs}");
 }
+
+/// Two runs of a bot whose lines read the same say which each is; the others
+/// don't.
+#[test]
+fn lines_that_read_the_same_say_their_run() {
+    let text = drawn(&page(NARROW));
+    assert!(!text.contains("run #149"), "{text}");
+    let mut app = page(NARROW);
+    let mut runs = app.runs.clone();
+    let mut twin = runs.last().expect("the developer's").clone();
+    twin.number = 148;
+    runs.push(twin);
+    app.update(Msg::Runs(runs));
+    let text = flat(&drawn(&app));
+    for said in ["run #149 · Two tests", "run #148 · Two tests"] {
+        assert!(text.contains(said), "{said}: {text}");
+    }
+    assert!(!text.contains("run #153"), "reviewer's: {text}");
+}
+
+/// In a window that shows the detail beside the list, a line keeps what its
+/// run is for and what came of it.
+#[test]
+fn a_line_beside_the_detail_keeps_its_words() {
+    let mut app = page((120, 40));
+    let mut runs = app.runs.clone();
+    for run in &mut runs {
+        run.tainted = run.number == 151;
+    }
+    app.update(Msg::Runs(runs));
+    let asks = line(&app, "designer");
+    assert!(asks.contains("#62 Export"), "{asks}");
+    assert!(asks.contains("asks you · ! tainted"), "{asks}");
+    let came = line(&app, "reviewer");
+    assert!(came.contains("The commit is fine as it is."), "{came}");
+}

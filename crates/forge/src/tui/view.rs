@@ -25,6 +25,7 @@ mod new_factory;
 mod page_prompt;
 mod palette;
 mod panes;
+mod reading;
 mod routines;
 mod rows;
 mod runs;
@@ -35,6 +36,7 @@ mod text;
 mod waiting;
 mod words;
 
+pub use reading::Reading;
 pub use settings::Walk as SettingsWalk;
 pub(in crate::tui) use text::day;
 
@@ -159,6 +161,12 @@ pub fn install_window(app: &App) -> (usize, usize) {
 /// pgup/pgdn scroll them.
 pub fn steps_scroll(app: &App) -> bool {
     runs::window(app, page(app)).is_some_and(|w| !w.fits())
+}
+
+/// Which rows of what's picked in the factory page's list show beside it or
+/// in its place, as it's laid out now; none where it doesn't show.
+pub fn factory_reading(app: &App) -> Option<Reading> {
+    factory::reading(app, page(app))
 }
 
 /// The most rows of the selected file you can have read past on the Files

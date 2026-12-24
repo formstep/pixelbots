@@ -9,7 +9,9 @@ use crate::tui::factory::Item;
 use crate::tui::log::describe;
 use crate::tui::spots::Target;
 use crate::tui::view::panes::Shown;
+use crate::tui::view::reading::Whole;
 use crate::tui::view::rows::Row;
+use crate::tui::view::runs::time_of;
 use crate::tui::view::text::{cell, clock_seconds, tail_cut, wrap};
 use crate::tui::view::{Theme, avatar, routines};
 use forge::routines::near;
@@ -24,42 +26,35 @@ const LABEL: usize = 9;
 /// The columns a run's or an event's time takes.
 const WHEN: usize = 16;
 
-/// What's picked in `area`, but for what its line in the list has `shown`.
-pub(super) fn rows(app: &App, t: &Theme, area: Rect, shown: &Shown) -> Vec<Row> {
+/// What's picked, to show in `area`, but for what its line in the list has
+/// `shown`; nothing if nothing is.
+pub(super) fn whole(app: &App, t: &Theme, area: Rect, shown: &Shown) -> Option<Whole> {
     let width = usize::from(area.width).max(LABEL + 10);
-    let height = usize::from(area.height);
-    let Some(item) = app.factory_item() else {
-        return Vec::new();
-    };
-    let (top, recent) = match item {
-        Item::Run(run) => match app.run_numbered(run) {
-            Some(run) => return run::rows(app, run, t, (width, height), shown),
-            None => return Vec::new(),
-        },
+    let (top, recent) = match app.factory_item()? {
+        Item::Run(run) => return Some(run::whole(app, app.run_numbered(run)?, t, width, shown)),
         Item::Routine(name) => {
-            let listed = app.routines.shown();
-            return match listed.into_iter().find(|a| a.name == name) {
-                Some(a) => routines::detail_rows(app, a, t, area, shown),
-                None => Vec::new(),
-            };
+            let a = app.routines.named(&name)?;
+            return Some(routines::detail_rows(app, a, t, width, shown));
         }
-        Item::Usage => return used(app, t, width, height, shown),
-        Item::Bot(id) => match app.bots.iter().find(|b| b.id == id) {
-            Some(bot) => (
+        Item::Usage => (
+            used(app, t, width, usize::from(area.height), shown),
+            Vec::new(),
+        ),
+        Item::Bot(id) => {
+            let bot = app.bots.iter().find(|b| b.id == id)?;
+            (
                 about_bot(app, bot, t, width, shown),
                 recent_runs(app, t, width, app.runs_of(&bot.id), Whose::ItsBots),
-            ),
-            None => return Vec::new(),
-        },
-        Item::Connection(id) => match app.connection(&id) {
-            Some(server) => (about_connection(server, t, width, shown), Vec::new()),
-            None => return Vec::new(),
-        },
+            )
+        }
+        Item::Connection(id) => {
+            let server = app.connection(&id)?;
+            (about_connection(app, server, t, width, shown), Vec::new())
+        }
         Item::Page(part @ (Part::Bots | Part::Routines | Part::Connections)) => {
-            let title = Row::text(0, part.name(), t.strong);
-            let mut rows = vec![title, Row::blank()];
+            let mut rows = vec![Row::text(0, part.name(), t.strong), Row::blank()];
             rows.extend(setup::preview(app, t, part, area.width));
-            return cut(rows, height, t);
+            (rows, Vec::new())
         }
         Item::Page(Part::Runs) => (
             told(
@@ -75,9 +70,9 @@ pub(super) fn rows(app: &App, t: &Theme, area: Rect, shown: &Shown) -> Vec<Row> 
             newest_events(app, t, width),
         ),
         // No line opens the page it's on.
-        Item::Page(Part::Overview) => return Vec::new(),
+        Item::Page(Part::Overview) => return None,
     };
-    routines::fitted(top, recent, height, t)
+    Some(Whole::new(top, recent))
 }
 
 /// Whose runs a list of them has.
@@ -88,23 +83,14 @@ enum Whose {
     Anyones,
 }
 
-/// What the day's work used in `height` rows. Its total stands low in them,
-/// so where it's cut it goes on top.
+/// What the day's work used. Its total stands low, so where `height` rows cut
+/// it, it goes on top.
 fn used(app: &App, t: &Theme, width: usize, height: usize, shown: &Shown) -> Vec<Row> {
     let (mut rows, total) = usage::rows(app, t, width, shown);
     let is_cut = rows.len() > height && total.is_some_and(|at| at + 1 >= height);
     let total = app.factory.used().map(usage::total);
     if let Some(total) = total.filter(|total| is_cut && !shown.says(total)) {
         rows.insert(1, Row::text(0, tail_cut(&total, width), t.text));
-    }
-    cut(rows, height, t)
-}
-
-/// `rows` in `height` rows, `…` in the last where they don't fit.
-fn cut(mut rows: Vec<Row>, height: usize, t: &Theme) -> Vec<Row> {
-    if rows.len() > height {
-        rows.truncate(height.saturating_sub(1));
-        rows.push(Row::text(0, "…", t.muted));
     }
     rows
 }
@@ -193,7 +179,7 @@ fn recent_runs<'a>(
         Row::new(
             0,
             vec![
-                Span::styled(cell(&near(run.created_at_ms, now), WHEN), t.muted),
+                Span::styled(cell(&near(time_of(run), now), WHEN), t.muted),
                 Span::styled(format!("{} ", look.glyph), t.tone(look.tone)),
                 Span::styled(tail_cut(&words, width.saturating_sub(WHEN + 2)), t.text),
             ],
@@ -236,7 +222,13 @@ fn newest_events(app: &App, t: &Theme, width: usize) -> Vec<Row> {
     rows
 }
 
-fn about_connection(server: &McpServerInfo, t: &Theme, width: usize, shown: &Shown) -> Vec<Row> {
+fn about_connection(
+    app: &App,
+    server: &McpServerInfo,
+    t: &Theme,
+    width: usize,
+    shown: &Shown,
+) -> Vec<Row> {
     // Whether bots can use it, its rows say: why it failed, whether it runs
     // now, or how to connect it.
     let name = clean(&server.id);
@@ -254,7 +246,10 @@ fn about_connection(server: &McpServerInfo, t: &Theme, width: usize, shown: &Sho
     let tools = server
         .tools
         .map(|n| usize::try_from(n).unwrap_or(usize::MAX));
-    let tools = tools.map_or_else(|| "not listed yet".into(), |n| counted(n, "tool"));
+    // forged knows them once it has started the server since it started
+    // itself.
+    let unlisted = || "tools listed once it starts".into();
+    let tools = tools.map_or_else(unlisted, |n| counted(n, "tool"));
     rows.extend(labelled(t, width, "offers", &tools));
     let each = match (server.instances.as_str(), server.running) {
         ("per-run", _) => "one of its own for each run",
@@ -267,6 +262,10 @@ fn about_connection(server: &McpServerInfo, t: &Theme, width: usize, shown: &Sho
         rows.push(Row::blank());
         let how = format!("Connect it with /connect {name} in the chat, or in the settings.");
         rows.extend(said(&how, width, t.accent));
+    } else if setup::asks_to_start(app, server) {
+        rows.push(Row::blank());
+        let how = "No bot can use it until you allow it: it's in Waiting.";
+        rows.extend(said(how, width, t.accent));
     }
     rows
 }

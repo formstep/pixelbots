@@ -244,7 +244,8 @@ struct Ended {
     lately: Vec<Item>,
 }
 
-fn has_ended(status: RunStatus) -> bool {
+/// Whether nothing more comes of a run that stands so.
+pub fn has_ended(status: RunStatus) -> bool {
     match status {
         RunStatus::Completed | RunStatus::Failed | RunStatus::Cancelled | RunStatus::Rejected => {
             true

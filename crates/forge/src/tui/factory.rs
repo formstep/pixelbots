@@ -7,13 +7,13 @@
 
 mod overview;
 
-pub use overview::{Group, Grouped, is_spent};
+pub use overview::{Group, Grouped, has_ended, is_spent};
 
 use super::app::{App, Effect, Focus, Request, Screen};
 use super::routines::RoutineCall;
 use super::screens::Part;
 use super::secrets::SecretCall;
-use super::view;
+use super::view::{self, Reading};
 use forge_proto::{McpServerInfo, RunSummary, UsageSummary};
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
@@ -60,6 +60,9 @@ pub struct FactoryPage {
     /// Whether what's picked shows in the list's place, in a terminal too
     /// narrow for both.
     pub open: bool,
+    /// What's picked and the first of its rows that shows, once you've read
+    /// on in it.
+    read: Option<(Item, usize)>,
     /// What the day's work used, or why that can't be read, once forged
     /// has said.
     pub usage: Option<Result<UsageSummary, String>>,
@@ -183,6 +186,7 @@ impl App {
     /// first time, as it's kept current from then on.
     pub(super) fn show_part(&mut self, part: Part) -> Vec<Effect> {
         self.factory.part = part;
+        self.factory.read = None;
         match part {
             Part::Overview | Part::Bots | Part::Routines | Part::Connections => {
                 self.routines.opened();
@@ -245,6 +249,9 @@ impl App {
             Part::Overview => &mut self.factory.picked,
             _ => &mut self.factory.within,
         };
+        if picked.as_ref() != Some(&item) {
+            self.factory.read = None;
+        }
         *picked = Some(item);
         self.load_picked()
     }
@@ -302,6 +309,19 @@ impl App {
         }
     }
 
+    /// The first row that shows of what's picked.
+    pub fn read_from(&self) -> usize {
+        let read = self.factory.read.as_ref();
+        let read = read.filter(|(item, _)| Some(item) == self.factory_item().as_ref());
+        read.map_or(0, |(_, from)| *from)
+    }
+
+    /// Read what's picked from the row that `to` says, if it shows.
+    pub(super) fn read_picked(&mut self, to: impl FnOnce(Reading) -> usize) {
+        let from = view::factory_reading(self).map(to);
+        self.factory.read = self.factory_item().zip(from);
+    }
+
     /// Move `by` lines in the list, stopping at its ends.
     pub(super) fn step_factory(&mut self, by: isize) -> Vec<Effect> {
         let items = self.factory_items();
@@ -330,6 +350,7 @@ impl App {
             Item::Page(part) => return self.show_part(part),
             _ if !view::beside(self) && !self.factory.open => {
                 self.factory.open = true;
+                self.factory.read = None;
                 return Vec::new();
             }
             _ => {}

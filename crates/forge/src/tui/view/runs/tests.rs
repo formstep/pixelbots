@@ -51,7 +51,11 @@ fn runs_screen_lists_runs_by_day_with_the_selected_runs_steps() {
             // is below it there.
             assert!(text.contains("from #all · waits: question"), "{text}");
         }
-        assert!(text.contains("run #7 was interrupted"), "{text}");
+        assert_eq!(
+            text.matches("run #7").count(),
+            1,
+            "its line says it: {text}"
+        );
         assert!(
             text.contains("! it read shell output in #all: it can't widen"),
             "{text}"
@@ -188,7 +192,7 @@ fn steps_scroll_under_a_line_naming_each_failed_and_unknown_step() {
     assert!(first.contains("1   read     a"), "{first}");
     assert!(!first.contains("earlier steps"), "{first}");
     assert!(
-        first.contains("… 32 later steps · 2 outcome unknown"),
+        first.contains("… 31 later steps · 1 outcome unknown"),
         "what went wrong under the cut: {first}"
     );
 
@@ -198,7 +202,9 @@ fn steps_scroll_under_a_line_naming_each_failed_and_unknown_step() {
     assert!(on > 0);
     screen(&app, 80, 24);
     crate::tui::mouse::tests::click_on(&mut app, "earlier steps");
-    assert_eq!(app.steps_from, Some(0), "and back");
+    assert!(app.steps_from < Some(on), "and back");
+    press(&mut app, KeyCode::PageUp);
+    assert_eq!(app.steps_from, Some(0));
 
     // Scrolled back, new steps don't move it.
     d.steps.push(step(
@@ -272,8 +278,8 @@ fn a_short_terminal_gives_the_steps_more_rows() {
         .unwrap();
     assert!(!lines[heading - 1].trim().is_empty(), "no blank: {text}");
     let shown = lines.iter().filter(|l| l.contains("read     a")).count();
-    // 11 rows: the run's 2 lines, the heading, a cut line and 7 steps.
-    assert_eq!(shown, 7, "{text}");
+    // 11 rows: how long it took, the heading, a cut line and 8 steps.
+    assert_eq!(shown, 8, "{text}");
 
     let (text, lines) = lines_of(80, 40);
     let rule = lines
@@ -462,7 +468,11 @@ fn what_the_list_cuts_of_a_run_its_detail_says() {
     press(&mut app, KeyCode::Down);
     let text = screen(&app, 164, 40);
     assert_eq!(text.matches("waits: question").count(), 1, "{text}");
-    assert!(text.contains("run #5 is waiting since "), "{text}");
+    assert_eq!(
+        text.matches("waiting ").count(),
+        3,
+        "header and lines: {text}"
+    );
 }
 
 /// However long a run's second line is, what it waits for is said whole, and
@@ -530,4 +540,58 @@ fn a_run_far_down_the_list_says_why_it_failed_too() {
             press(&mut app, KeyCode::Down);
         }
     }
+}
+
+/// A run stands under the day it was asked for; one that ended on another day
+/// says which.
+#[test]
+fn a_run_that_ended_another_day_says_which() {
+    const DAY: i64 = 86_400_000;
+    let now = jiff::Timestamp::now().as_millisecond();
+    let mut app = app();
+    app.open_part(Part::Runs);
+    let mut long = run(5, "all", RunStatus::Completed);
+    long.created_at_ms = now - DAY;
+    long.updated_at_ms = now;
+    app.update(Msg::Runs(vec![long]));
+    let text = screen(&app, 80, 40);
+    let rows: Vec<String> = text.lines().map(flat).collect();
+    let day = rows.iter().position(|row| row == "yesterday");
+    let line = &rows[day.unwrap_or_else(|| panic!("under its day: {text}")) + 1];
+    assert!(line.contains("✓ completed today "), "{line}");
+}
+
+/// One that stands still says since when, unless that's when it was asked.
+#[test]
+fn a_run_that_waits_says_since_when_once() {
+    let now = jiff::Timestamp::now().as_millisecond();
+    let mut app = app();
+    app.open_part(Part::Runs);
+    let mut waits = run(5, "all", RunStatus::Waiting);
+    waits.wait_reason = Some(WaitReason::Question);
+    (waits.created_at_ms, waits.updated_at_ms) = (now, now);
+    app.update(Msg::Runs(vec![waits.clone()]));
+    let text = screen(&app, 80, 40);
+    assert!(!text.contains("since "), "{text}");
+    waits.created_at_ms = now - 7_200_000;
+    app.update(Msg::Runs(vec![waits]));
+    let since = format!("since {}", forge::routines::near(now, now));
+    let text = screen(&app, 80, 40);
+    assert!(text.contains(&since), "{since}: {text}");
+}
+
+/// A project's own channel has its name, which is said once.
+#[test]
+fn a_projects_own_channel_is_named_once() {
+    let mut app = app();
+    app.open_part(Part::Runs);
+    let mut own = run(6, "shop", RunStatus::Completed);
+    own.project = Some("shop".into());
+    let mut other = run(5, "all", RunStatus::Completed);
+    other.project = Some("shop".into());
+    app.update(Msg::Runs(vec![own, other]));
+    let text = screen(&app, 80, 40);
+    assert!(text.contains("from #shop"), "{text}");
+    assert!(!text.contains("#shop · shop"), "{text}");
+    assert!(text.contains("from #all · shop"), "{text}");
 }

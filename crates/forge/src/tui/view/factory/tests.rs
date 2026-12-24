@@ -10,9 +10,9 @@ use crate::tui::secrets::SecretsMsg;
 use crate::tui::view::tests::{bot, flat, screen};
 use crate::tui::view::{Theme, tests::buffer};
 use forge_proto::{
-    BotStatus, FireOutcome, FiredRun, McpConnect, McpServerInfo, RoutineAction, RoutineFire,
-    RoutineInfo, RoutineList, RoutineSwitch, RunStatus, RunSummary, TriggerKind, UsageSummary,
-    Used, UsedBy, UsedInDay, UsedOnCard,
+    ApprovalInfo, ApprovalStatus, Ask, BotStatus, FireOutcome, FiredRun, McpConnect, McpServerInfo,
+    McpToolsAsk, RoutineAction, RoutineFire, RoutineInfo, RoutineList, RoutineSwitch, RunStatus,
+    RunSummary, TriggerKind, UsageSummary, Used, UsedBy, UsedInDay, UsedOnCard,
 };
 
 const HOUR: i64 = 3_600_000;
@@ -464,7 +464,10 @@ fn a_picked_connection_says_what_it_offers_and_how_to_connect_it() {
         assert_eq!(now, size == NARROW, "else its line says it: {there}");
         says(
             &detail(&Item::Connection("sentry".into()), size),
-            &["not listed yet", "Connect it with /connect sentry"],
+            &[
+                "tools listed once it starts",
+                "Connect it with /connect sentry",
+            ],
         );
     }
 }
@@ -586,5 +589,68 @@ fn the_page_is_drawn_in_a_window_of_a_few_cells() {
                 }
             }
         }
+    }
+}
+
+/// `server` asked about before it's ever started, as forged asks it.
+fn asked_about(server: &str) -> ApprovalInfo {
+    ApprovalInfo {
+        id: 12,
+        status: ApprovalStatus::Pending,
+        run: None,
+        requested_by: "forge".into(),
+        channel: None,
+        ask: Ask::McpTools(McpToolsAsk {
+            server: server.into(),
+            reach: "gh-mcp".into(),
+            settings: Vec::new(),
+            known: false,
+            tools: Vec::new(),
+        }),
+        written: None,
+        answer: None,
+        created_at_ms: 0,
+    }
+}
+
+/// A connection bots can't use until you allow it doesn't say it's ready.
+#[test]
+fn a_connection_that_waits_for_your_ok_says_so() {
+    for size in [WIDE, NARROW] {
+        let item = Item::Connection("github".into());
+        let mut app = on(&item, size);
+        app.open_part(Part::Connections);
+        app.update(Msg::Asks(vec![asked_about("github")]));
+        let list = screen(&app, size.0, size.1);
+        in_order(&list, &["◆ github asks you"]);
+        app.factory.open = true;
+        let allow = "No bot can use it until you allow it";
+        says(&screen(&app, size.0, size.1), &[allow]);
+        app.update(Msg::Asks(Vec::new()));
+        let answered = screen(&app, size.0, size.1);
+        assert!(!answered.contains(allow), "{answered}");
+    }
+}
+
+/// A run that's over has the time it ended, wherever it's listed.
+#[test]
+fn a_run_has_one_time_on_every_page() {
+    let mut app = on(&bot_named("developer"), WIDE);
+    let run = app.run_numbered(149).expect("listed");
+    let (asked, ended) = (run.created_at_ms, run.updated_at_ms);
+    let now = jiff::Timestamp::now().as_millisecond();
+    let [asked, ended] = [asked, ended].map(|at| forge::routines::near(at, now));
+    let its = |app: &App| {
+        let text = screen(app, WIDE.0, WIDE.1);
+        let line = text.lines().find(|line| line.contains("#149"));
+        line.unwrap_or_else(|| panic!("no #149: {text}")).to_owned()
+    };
+    for part in [Part::Bots, Part::Runs] {
+        if part == Part::Runs {
+            app.open_part(part);
+        }
+        let line = its(&app);
+        assert!(line.contains(&ended), "{ended}: {line}");
+        assert!(!line.contains(&asked), "{asked}: {line}");
     }
 }

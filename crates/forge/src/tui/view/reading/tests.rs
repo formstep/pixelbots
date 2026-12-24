@@ -1,0 +1,78 @@
+use super::*;
+
+fn rows(what: &str, count: usize) -> Vec<Row> {
+    let t = Theme::plain();
+    let row = |n| Row::text(0, format!("{what}-{n}"), t.text);
+    (0..count).map(row).collect()
+}
+
+fn whole(top: usize, recent: usize) -> Whole {
+    Whole::new(rows("top", top), rows("recent", recent))
+}
+
+/// The words of each row of it in `height` rows, read on to row `from`.
+fn shown(top: usize, recent: usize, height: usize, from: usize) -> Vec<String> {
+    let drawn = whole(top, recent).rows(from, (40, height), &Theme::plain());
+    let words = |row: &Row| row.line.spans.iter().map(|s| s.content.as_ref()).collect();
+    drawn.iter().map(words).collect()
+}
+
+/// Paged through from its top, every row of it shows, however little room
+/// there is, and paged back it's at its top again.
+#[test]
+fn every_row_shows_on_the_way_to_the_end() {
+    for (top, recent) in [(1, 0), (6, 0), (30, 0), (3, 12), (30, 12), (12, 1)] {
+        for height in 3..=45 {
+            let mut from = 0;
+            let mut seen = Vec::new();
+            for _ in 0..60 {
+                let drawn = shown(top, recent, height, from);
+                assert!(drawn.len() <= height, "{top} {recent} in {height}");
+                seen.extend(drawn);
+                from = whole(top, recent).reading(height, from).paged(true);
+            }
+            let all = (0..top).map(|n| format!("top-{n}"));
+            for row in all.chain((0..recent).map(|n| format!("recent-{n}"))) {
+                assert!(seen.contains(&row), "{row} of {top} {recent} in {height}");
+            }
+            for _ in 0..60 {
+                from = whole(top, recent).reading(height, from).paged(false);
+            }
+            assert_eq!(from, 0, "{top} {recent} in {height}");
+        }
+    }
+}
+
+/// What it says is above and below, with what shows, is all there is.
+#[test]
+fn the_rows_that_are_cut_are_counted() {
+    let count = |row: &str, words: &str| -> usize {
+        let count = row.strip_prefix("… ").and_then(|r| r.strip_suffix(words));
+        count.map_or(0, |n| n.parse().expect("a number"))
+    };
+    for height in 3..=20 {
+        for from in 0..40 {
+            let drawn = shown(30, 0, height, from);
+            let above: usize = drawn.iter().map(|r| count(r, " lines above · pgup")).sum();
+            let below: usize = drawn.iter().map(|r| count(r, " more lines · pgdn")).sum();
+            let rows = drawn.iter().filter(|r| r.starts_with("top-")).count();
+            assert_eq!(above + rows + below, 30, "{from} in {height}: {drawn:?}");
+        }
+    }
+}
+
+/// What last happened stays in view under a top that's cut, with its heading.
+#[test]
+fn what_last_happened_shows_before_you_read_on() {
+    let drawn = shown(30, 12, 10, 0);
+    assert_eq!(drawn[6], "… 24 more lines · pgdn");
+    assert_eq!(drawn[7..], ["recent-0", "recent-1", "recent-2"]);
+}
+
+#[test]
+fn what_fits_is_never_scrolled() {
+    let reading = whole(5, 5).reading(10, 0);
+    assert!(reading.fits());
+    assert_eq!((reading.paged(true), reading.moved(3)), (0, 0));
+    assert!(!whole(5, 6).reading(10, 0).fits());
+}

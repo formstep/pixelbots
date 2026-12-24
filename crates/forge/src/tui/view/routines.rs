@@ -4,6 +4,7 @@
 //! what its run may do and its guards.
 
 use super::panes::Shown;
+use super::reading::Whole;
 use super::rows::Row;
 use super::text::{cell, tail_cut, wrap};
 use super::{MARGIN, Theme};
@@ -14,7 +15,6 @@ use forge::columns::wide;
 use forge::routines::{RESUME, came_of, near, none_start};
 use forge::text::{clean, one_line};
 use forge_proto::{RoutineAction, RoutineInfo, RoutineList, RoutineSwitch};
-use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::Span;
 
@@ -149,10 +149,10 @@ pub(super) fn detail_rows(
     app: &App,
     a: &RoutineInfo,
     t: &Theme,
-    area: Rect,
+    width: usize,
     shown: &Shown,
-) -> Vec<Row> {
-    let width = usize::from(area.width).max(LABEL + 10);
+) -> Whole {
+    let width = width.max(LABEL + 10);
     // Its name as a part of its file's: the two are one.
     let (folder, ends) = ("routines/", ".toml");
     let room = width.saturating_sub(folder.len() + ends.len());
@@ -210,24 +210,7 @@ pub(super) fn detail_rows(
         say(if i == 0 { "guards" } else { "" }, guard);
     }
     let recent = recent_rows(app, &a.name, t, width);
-    fitted(rows, recent, usize::from(area.height), t)
-}
-
-/// `top` and then `recent` in `height` rows: what last happened gets what
-/// `top` leaves, and at least its heading and the newest where `top` keeps
-/// two rows over them; `top` is cut short with `…` if it doesn't fit.
-pub(super) fn fitted(mut top: Vec<Row>, recent: Vec<Row>, height: usize, t: &Theme) -> Vec<Row> {
-    const LEAST: usize = 3;
-    let left = height.saturating_sub(top.len());
-    let least = if height >= LEAST + 2 { LEAST } else { 0 };
-    let recent_room = recent.len().min(left.max(least));
-    let top_room = height.saturating_sub(recent_room);
-    if top.len() > top_room {
-        top.truncate(top_room.saturating_sub(1));
-        top.push(Row::text(0, "…", t.muted));
-    }
-    top.extend(recent.into_iter().take(recent_room));
-    top
+    Whole::new(rows, recent)
 }
 
 /// What last happened to the routine `name`, newest first.

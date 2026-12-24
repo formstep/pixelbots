@@ -7,13 +7,15 @@
 use super::factory;
 use super::panes::{Listing, Panes, Shown};
 use super::rows::Row;
-use super::text::{clock, day, day_label, short_count, tail_cut, tilde_home, wrap};
+use super::text::{clock, day, day_label, lasted, short_count, tail_cut, tilde_home, wrap};
 use super::{MARGIN, PICKED, Theme};
 use crate::tui::activity::words;
 use crate::tui::app::App;
+use crate::tui::factory::has_ended;
 use crate::tui::spots::{List, Listed, Target};
 use crate::tui::wheel;
 use forge::columns::wide;
+use forge::routines::near;
 use forge::text::clean;
 use forge_proto::{RunDetail, RunStatus, RunSummary, StepInfo, StepKind, StepStatus};
 use ratatui::Frame;
@@ -91,10 +93,39 @@ fn listing(app: &App, t: &Theme, width: u16) -> Listing {
     }
 }
 
+/// When a run that ended did, or when it was asked for: the time a line
+/// about it has.
+pub(super) fn time_of(r: &RunSummary) -> i64 {
+    if has_ended(r.status) {
+        r.updated_at_ms
+    } else {
+        r.created_at_ms
+    }
+}
+
+/// How long a run took that's over, if it had begun.
+pub(super) fn took(r: &RunSummary) -> Option<String> {
+    let begun = has_ended(r.status) && r.status != RunStatus::Rejected;
+    begun.then(|| lasted(r.updated_at_ms - r.created_at_ms))
+}
+
+/// The time of a run's line, under the day it was asked for: with the day it
+/// ended if that's another one.
+fn time(r: &RunSummary) -> String {
+    let at = time_of(r);
+    let (on, today) = (day(at), day(jiff::Timestamp::now().as_millisecond()));
+    match (on, today) {
+        (Some(on), Some(today)) if Some(on) != day(r.created_at_ms) => {
+            format!("{} {}", day_label(on, today), clock(at))
+        }
+        _ => clock(at),
+    }
+}
+
 /// `run #153  qa  ● running  11:10`, the time at the right edge.
 fn run_line(r: &RunSummary, selected: bool, t: &Theme, width: usize) -> Row {
     let look = forge::glyphs::run(forge::cards::shown(r.status, r.wait_reason));
-    let time = clock(r.created_at_ms);
+    let time = time(r);
     let bot = if width >= NUMBER + BOT + STATUS + wide(&time) {
         BOT
     } else {
@@ -123,7 +154,9 @@ fn run_line(r: &RunSummary, selected: bool, t: &Theme, width: usize) -> Row {
 /// Where a run came from and what it waits for.
 fn came(r: &RunSummary) -> String {
     let mut parts = vec![format!("from {}", place(&r.channel))];
-    parts.extend(r.project.as_deref().map(clean));
+    // A project's own channel has its name.
+    let project = r.project.as_deref().filter(|p| **p != *r.channel);
+    parts.extend(project.map(clean));
     parts.extend(r.wait_reason.map(|why| format!("waits: {why}")));
     parts.join(" · ")
 }
@@ -199,8 +232,7 @@ impl<'a> Detail<'a> {
         let detail = app.detail.as_ref().filter(|d| d.run.number == r.number);
         // The loaded run is the newer word on its status.
         let r = detail.map_or(r, |d| &d.run);
-        let title = format!("run #{} {}", r.number, became(r));
-        let mut top = vec![Row::text(0, title, t.strong)];
+        let mut top = Vec::new();
         let said = |top: &mut Vec<Row>, text: &str, style| {
             top.extend(
                 wrap(text, width)
@@ -210,7 +242,7 @@ impl<'a> Detail<'a> {
         };
         let cut = [clean(&r.bot), came(r)].into_iter();
         let cut = cut.filter(|words| !shown.says(words));
-        let facts: Vec<String> = cut.chain(facts(r, detail)).collect();
+        let facts: Vec<String> = cut.chain(lasts(r)).chain(facts(r, detail)).collect();
         if !facts.is_empty() {
             said(&mut top, &facts.join(" · "), t.muted);
         }
@@ -394,8 +426,20 @@ pub(super) fn tainted(r: &RunSummary) -> String {
     format!("! it read {read}: it can't widen its permissions, and it asks before a push")
 }
 
-/// What became of a run and when, after `run #N`: `failed at 23:41`. When
-/// one that hasn't ended or stopped started, its line in the list says.
+/// How long a run took, or since when it stands still if that isn't when it
+/// was asked for. What became of it, its line in the list says.
+fn lasts(r: &RunSummary) -> Option<String> {
+    let now = jiff::Timestamp::now().as_millisecond();
+    let (asked, since) = (near(r.created_at_ms, now), near(r.updated_at_ms, now));
+    match r.status {
+        RunStatus::Waiting | RunStatus::Suspended | RunStatus::Interrupted => {
+            (since != asked).then(|| format!("since {since}"))
+        }
+        _ => took(r).map(|took| format!("took {took}")),
+    }
+}
+
+/// What became of a run and when, after `run #N`: `failed at 23:41`.
 pub(super) fn became(r: &RunSummary) -> String {
     let at = clock(r.updated_at_ms);
     match r.status {
@@ -413,7 +457,7 @@ pub(super) fn became(r: &RunSummary) -> String {
 }
 
 /// Where the run works, and what it has used once it has used any. Whose it
-/// is, when it started and from where, its lines in the list say.
+/// is and from where, its lines in the list say.
 fn facts(r: &RunSummary, detail: Option<&RunDetail>) -> Vec<String> {
     let mut parts = Vec::new();
     if let Some(folder) = detail.and_then(|d| d.workspace.as_deref()) {

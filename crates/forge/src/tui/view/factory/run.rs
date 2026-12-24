@@ -11,23 +11,15 @@ use crate::tui::markup::{Reply, gist};
 use crate::tui::spots::Target;
 use crate::tui::view::Theme;
 use crate::tui::view::panes::Shown;
-use crate::tui::view::routines::fitted;
+use crate::tui::view::reading::Whole;
 use crate::tui::view::rows::Row;
-use crate::tui::view::runs::{became, number_width, step, tainted};
-use crate::tui::view::text::lasted;
+use crate::tui::view::runs::{became, number_width, step, tainted, took};
 use crate::tui::view::words::{HANG, Words};
 use forge::text::{clean, flowing};
 use forge_proto::{Ask, RunStatus, RunSummary};
 
-/// Run `run` in `height` rows, but for what its line in the list has
-/// `shown`.
-pub(super) fn rows(
-    app: &App,
-    run: &RunSummary,
-    t: &Theme,
-    (width, height): (usize, usize),
-    shown: &Shown,
-) -> Vec<Row> {
+/// Run `run`, but for what its line in the list has `shown`.
+pub(super) fn whole(app: &App, run: &RunSummary, t: &Theme, width: usize, shown: &Shown) -> Whole {
     let mut title = format!("run #{}", run.number);
     if shown.is_empty() {
         title = format!("{} · {title} {}", clean(&run.bot), became(run));
@@ -51,7 +43,7 @@ pub(super) fn rows(
     } else {
         newest_steps(app, run, t, width)
     };
-    fitted(top, steps, height, t)
+    Whole::new(top, steps)
 }
 
 /// What it was for, how long it took and what it asks you, each unless its
@@ -80,8 +72,8 @@ fn facts(app: &App, run: &RunSummary, t: &Theme, width: usize, shown: &Shown) ->
     if let Some(asked) = asked_of(run) {
         say("asked", &flowing(&asked));
     }
-    if ended(run) {
-        say("took", &lasted(run.updated_at_ms - run.created_at_ms));
+    if let Some(took) = took(run) {
+        say("took", &took);
     }
     if let Some(number) = run.card {
         let from = say("card", &card(app, number));
@@ -90,13 +82,6 @@ fn facts(app: &App, run: &RunSummary, t: &Theme, width: usize, shown: &Shown) ->
         }
     }
     rows
-}
-
-fn ended(run: &RunSummary) -> bool {
-    matches!(
-        run.status,
-        RunStatus::Completed | RunStatus::Failed | RunStatus::Cancelled
-    )
 }
 
 /// The last thing its bot wrote, but for the first sentence where its line

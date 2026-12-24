@@ -94,7 +94,9 @@ impl App {
     fn wheel_factory(&mut self, by: isize, pane: Option<Pane>) -> Vec<Effect> {
         match self.factory.part {
             // What's picked, which its keys act on, stays while you read it.
-            part if part.is_list() && pane == Some(Pane::Text) => {}
+            part if part.is_list() && pane == Some(Pane::Text) => {
+                self.read_picked(|reading| reading.moved(by * NOTCH));
+            }
             Part::Overview | Part::Bots | Part::Routines | Part::Connections => {
                 return self.step_factory(by);
             }

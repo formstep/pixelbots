@@ -516,6 +516,9 @@ fn list(app: &App) -> Vec<Hint> {
         Some(_) => run.map(|_| "newest run"),
     };
     keys.extend(opens.map(|what| ("⏎", what)));
+    if crate::tui::view::factory_reading(app).is_some_and(|r| !r.fits()) {
+        keys.push(("pgup/pgdn", "read"));
+    }
     let page = app.factory.part != Part::Overview;
     if app.factory.open {
         // The way back stays in a narrow footer, which it's drawn in.
