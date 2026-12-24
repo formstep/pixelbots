@@ -69,7 +69,7 @@ impl App {
             Target::Screen(Screen::Board) if self.screen == Screen::Board && self.close_card() => {}
             Target::Screen(Screen::Chat) => return self.show(Screen::Chat, Focus::Typing),
             Target::Screen(screen) => return self.show(screen, Focus::Navigating),
-            Target::Waiting => return self.open_waiting(),
+            Target::Waiting => return self.go_to_waiting(),
             Target::Channel(name) => return self.go_to_channel(&name),
             Target::Composer { text, first } => {
                 // An ask or a form over it has the keys.
@@ -289,7 +289,10 @@ pub(crate) mod tests {
             [Effect::Request(Request::LoadHistory("@developer".into()))]
         );
         click_on(&mut app, "0 waiting");
-        assert_eq!((app.screen, app.focus), (Screen::Waiting, Focus::Within));
+        assert_eq!(
+            (app.screen, app.focus),
+            (Screen::Waiting, Focus::Navigating)
+        );
         // Waiting covers the chat; its row in the sidebar goes back to it.
         click_target(&mut app, Target::Channel("@developer".into()));
         assert_eq!(

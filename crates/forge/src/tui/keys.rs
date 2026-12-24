@@ -19,7 +19,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 /// Whether `key` is held with ctrl or alt, so it's not the letter or the
 /// `⏎` that answers something.
-pub(super) fn held(key: KeyEvent) -> bool {
+pub(in crate::tui) fn held(key: KeyEvent) -> bool {
     key.modifiers
         .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
 }
@@ -218,14 +218,7 @@ impl App {
                 Screen::Memory => self.memory_key(key),
                 Screen::Settings => self.settings_key(key),
                 Screen::Files => self.files_key(key),
-                // Its selected ask's keys are its card's.
-                Screen::Waiting => match self.waiting_key(key) {
-                    Some(effects) => effects,
-                    None => match self.live_card() {
-                        Some(id) => self.card_key(key, id),
-                        None => Vec::new(),
-                    },
-                },
+                Screen::Waiting => self.waiting_key(key),
                 // No other screen has a list to be in.
                 Screen::Chat => {
                     self.step_out();
@@ -680,6 +673,22 @@ pub(crate) mod tests {
         assert_eq!(app.screen, Screen::Waiting, "above the first is Waiting");
         press(&mut app, KeyCode::Up);
         assert_eq!(app.screen, Screen::Waiting, "and up stops there");
+        assert_eq!(
+            hint_line(&app),
+            "←/→ screens · ↓ channels, bots · esc back to the chat · / commands · ! shell · \
+             ^q quit"
+        );
+        press(&mut app, KeyCode::Down);
+        assert_eq!(
+            (app.screen, app.focus, app.current.as_str()),
+            (Screen::Chat, Focus::Navigating, "all"),
+            "Waiting is passed with arrows alone"
+        );
+        press(&mut app, KeyCode::Up);
+        press(&mut app, KeyCode::Right);
+        assert_eq!((app.screen, app.focus), (Screen::Board, Focus::Navigating));
+        press(&mut app, KeyCode::Left);
+        press(&mut app, KeyCode::Up);
         press(&mut app, KeyCode::Esc);
         assert_eq!(
             (app.screen, app.focus, app.current.as_str()),

@@ -63,11 +63,12 @@ impl Screen {
     }
 
     /// The focus this screen can have that is nearest to `wanted`: the
-    /// chat has no list of its own, and Waiting and Memory are only lists.
+    /// chat has no list of its own, Memory is only a list, and nothing is
+    /// written under Waiting.
     pub fn focus(self, wanted: Focus) -> Focus {
         match (self, wanted) {
             (Self::Chat, Focus::Within) => Focus::Navigating,
-            (Self::Waiting | Self::Memory, _) => Focus::Within,
+            (Self::Memory, _) | (Self::Waiting, Focus::Typing) => Focus::Within,
             (_, wanted) => wanted,
         }
     }

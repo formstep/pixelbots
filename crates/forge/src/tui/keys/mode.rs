@@ -675,6 +675,29 @@ pub(crate) mod tests {
             settle(&mut app);
             app
         }),
+        ("waiting, passing an ask", || {
+            let mut app = with_bots();
+            app.update(Msg::Asks(vec![ask(
+                3,
+                "all",
+                "cargo test",
+                &["cargo test"],
+            )]));
+            app.go_to_waiting();
+            settle(&mut app);
+            app
+        }),
+        ("waiting, passing a run", || {
+            let mut app = with_bots();
+            app.update(Msg::Runs(vec![run(7, "all", RunStatus::Interrupted)]));
+            app.go_to_waiting();
+            app
+        }),
+        ("waiting, passing with nothing there", || {
+            let mut app = with_bots();
+            app.go_to_waiting();
+            app
+        }),
         ("waiting, a run selected", || {
             let mut app = with_bots();
             app.update(Msg::Runs(vec![run(7, "all", RunStatus::Interrupted)]));
@@ -954,6 +977,7 @@ pub(crate) mod tests {
         for screen in Screen::ALL {
             assert!(modes.contains(&KeyMode::Navigating(screen)), "{screen:?}");
         }
+        assert!(modes.contains(&KeyMode::Navigating(Screen::Waiting)));
         for screen in [
             Screen::Board,
             Screen::Files,

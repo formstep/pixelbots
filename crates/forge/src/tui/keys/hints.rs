@@ -39,6 +39,8 @@ const ITS_CARD: &str = "its card";
 /// What `tab` does on an ask in Waiting. Nothing else there names it until
 /// you've picked an answer, which the card then marks.
 const PICK: &str = "pick";
+/// The way out of Waiting.
+const BACK: (&str, &str) = ("esc", "back to the chat");
 
 /// When a footer too narrow for all its hints leaves one out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -263,7 +265,8 @@ fn navigating(app: &App, screen: Screen) -> Vec<Hint> {
         Screen::Runs => keys.push(("↓", "runs")),
         Screen::Files => keys.push(("↓", "files")),
         Screen::Settings => keys.push(("↓", "settings")),
-        Screen::Waiting | Screen::Memory => {}
+        Screen::Waiting => return passing_waiting(app),
+        Screen::Memory => {}
     }
     if screen == Screen::Chat && app.chat_bot().is_some() {
         keys.push(("tab", "memory"));
@@ -547,13 +550,34 @@ fn runs(app: &App) -> Vec<Hint> {
     })
 }
 
-/// Waiting: how to move, the selected item's answers (an ask's from its
-/// card; an interrupted run's resume and discard), then how to leave.
+/// Waiting while you navigate: the way on from it, the way into its items,
+/// and the selected one's keys.
+fn passing_waiting(app: &App) -> Vec<Hint> {
+    let mut keys = fixed(&[("←/→", "screens"), ("↓", "channels, bots")]);
+    if app.waiting() > 0 {
+        keys.extend(fixed(&[("⏎", "items")]));
+    }
+    keys.extend(waiting_item(app));
+    keys.extend(fixed(&[BACK]));
+    keys
+}
+
+/// Among Waiting's items: how to move, the selected one's keys, then how to
+/// leave.
 fn waiting(app: &App) -> Vec<Hint> {
     let mut keys = Vec::new();
     if app.waiting() > 0 {
         keys.extend(fixed(&[("↑/↓", "item")]));
     }
+    keys.extend(waiting_item(app));
+    keys.extend(fixed(&[BACK]));
+    keys
+}
+
+/// The keys of the item Waiting has selected: an ask's answers, from its
+/// card, or an interrupted run's resume and discard, and where it arose.
+fn waiting_item(app: &App) -> Vec<Hint> {
+    let mut keys = Vec::new();
     match (app.waiting_selected(), app.card()) {
         (Some(Item::Run(_)), _) => keys.extend(fixed(&[("r", "resume"), ("d", "discard")])),
         (Some(Item::Starting(_)), _) => keys.extend(fixed(&[("^c", "stop it")])),
@@ -579,7 +603,6 @@ fn waiting(app: &App) -> Vec<Hint> {
         None if selected.is_some() => keys.extend(fixed(&[("o", "open where it arose")])),
         None => {}
     }
-    keys.extend(fixed(&[("esc", "back to the chat")]));
     keys
 }
 

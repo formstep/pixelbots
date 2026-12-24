@@ -1,8 +1,8 @@
 //! Moving around the TUI (spec §17.3). Esc steps out to navigating, from
 //! the composer or from a screen's own list. While navigating, ←/→ change
 //! the screen in the header's order and, in the chat, ↑/↓ change the
-//! channel or bot; Enter or typing goes back to the composer, and ↓ or
-//! Enter steps into the list of a screen that has one. Arrows alone do it
+//! channel or bot, Waiting above them; Enter or typing goes back to the
+//! composer, and ↓ or Enter steps into the list of a screen that has one. Arrows alone do it
 //! all: no letter is needed to move. From a page's list or its header, tab
 //! writes in the prompt under it (`page_prompt`), and esc there goes back
 //! to the list.
@@ -61,6 +61,7 @@ impl App {
                 self.focus = Focus::Typing;
                 self.composer.push(c);
             }
+            (Screen::Waiting, _) => return self.waiting_passed(key),
             (screen, KeyCode::Down | KeyCode::Enter) if screen.has_list() => {
                 self.focus = Focus::Within;
             }
@@ -122,12 +123,23 @@ impl App {
         let rows = self.sidebar_rows();
         let here = rows.iter().position(|r| *r == self.current).unwrap_or(0);
         if here == 0 && by < 0 {
-            return self.open_waiting();
+            return self.go_to_waiting();
         }
         match rows.get(here.saturating_add_signed(by)) {
             Some(row) if *row != self.current => self.open(row),
             _ => Vec::new(),
         }
+    }
+
+    /// `↓` from Waiting: the sidebar's next row is its first channel.
+    pub(in crate::tui) fn go_to_the_first_channel(&mut self) -> Vec<Effect> {
+        let mut effects = self.show(Screen::Chat, Focus::Navigating);
+        if let Some(first) = self.sidebar_rows().first()
+            && *first != self.current
+        {
+            effects.extend(self.open(first));
+        }
+        effects
     }
 
     /// `^j`/`^k`: the next or previous channel or bot from any screen,
