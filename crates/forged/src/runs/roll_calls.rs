@@ -121,15 +121,16 @@ fn close(tx: &mut Tx<'_>, ids: &dyn IdGen, all: &[Run]) -> Result<(), StoreError
     if all.iter().any(|run| !run.status.is_terminal()) {
         return Ok(());
     }
-    let mut wrote = false;
+    // One you stopped had no chance to say whether it had something to add.
+    let mut quiet = all.iter().all(|run| run.status != RunStatus::Cancelled);
     for run in all {
-        wrote |= messages::last_said(tx.conn(), &run.id)?.is_some();
+        quiet &= messages::last_said(tx.conn(), &run.id)?.is_none();
     }
     let failed: Vec<&Run> = all
         .iter()
         .filter(|run| run.status == RunStatus::Failed)
         .collect();
-    let Some(text) = came_of_it(&failed, all.len(), wrote) else {
+    let Some(text) = came_of_it(&failed, all.len(), quiet) else {
         return Ok(());
     };
     let look_at = failed.first().map(|run| run.id.as_str());
@@ -138,20 +139,21 @@ fn close(tx: &mut Tx<'_>, ids: &dyn IdGen, all: &[Run]) -> Result<(), StoreError
 }
 
 /// The line about a roll call of `runs` runs that ended, if it needs one:
-/// `failed` are those that couldn't answer, and `wrote` whether any did.
-fn came_of_it(failed: &[&Run], runs: usize, wrote: bool) -> Option<String> {
+/// `failed` are those that couldn't answer, and `quiet` says that the rest
+/// had nothing to add.
+fn came_of_it(failed: &[&Run], runs: usize, quiet: bool) -> Option<String> {
     let Some(first) = failed.first() else {
-        return (!wrote).then(|| "Nobody had anything to add.".to_string());
+        return quiet.then(|| "Nobody had anything to add.".to_string());
     };
     let bots: Vec<&str> = failed.iter().map(|run| run.bot.as_str()).collect();
     let names = match bots.as_slice() {
         [rest @ .., last] if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
         _ => first.bot.clone(),
     };
-    let others = if wrote || failed.len() == runs {
-        ""
-    } else {
+    let others = if quiet && failed.len() < runs {
         " Nobody else had anything to add."
+    } else {
+        ""
     };
     Some(format!(
         "{names} couldn't answer: run #{} says why.{others}",

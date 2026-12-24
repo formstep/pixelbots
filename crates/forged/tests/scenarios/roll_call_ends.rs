@@ -194,6 +194,34 @@ async fn a_roll_call_forged_was_killed_in_ends_as_forged_starts_again() {
     cut_off_once(&mut d, &posted).await;
 }
 
+/// What you stopped had no chance to say anything, so Forge doesn't say that
+/// it had nothing to.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_roll_call_you_stop_ends_without_a_line() {
+    let mut d = Daemon::start([]).await;
+    d.fake
+        .push([FakeTurn::text(SILENT), FakeTurn::text(SILENT)]);
+    d.session_env = vec![("FORGE_FAKE_HOLD".into(), "unsaved".into())];
+    d.restart().await;
+    let (client, mut notes) = d.watcher().await;
+    let posted = called(&client).await;
+    held(&d, &posted).await;
+    for run in &posted.runs {
+        let run = RunParams {
+            factory: None,
+            run: run.number,
+        };
+        let stopped: Result<serde_json::Value, _> = client.call(method::RUN_CANCEL, run).await;
+        stopped.expect("it's going on");
+    }
+    all_end(&mut notes, &posted).await;
+    assert_eq!(said(&client).await, [] as [&str; 0]);
+    for run in &posted.runs {
+        let run = run_detail(&client, run.number).await.run;
+        assert_eq!(run.status, RunStatus::Cancelled, "{run:?}");
+    }
+}
+
 /// With one run at a time, one is cut off and the other hasn't begun: it
 /// answers once forged is back, and the line comes then.
 #[tokio::test(flavor = "multi_thread")]
