@@ -4,8 +4,8 @@
 use crate::harness::{Daemon, asked_with, call, command, next_ask, post, run_to_end, tainted};
 use crate::roll_calls::{SILENT, all_end, bot};
 use forge::Client;
-use forge_core::Slug;
 use forge_core::board::{Column, Priority, Who};
+use forge_core::{Clock, Slug};
 use forge_llm::{FakeTurn, LlmError};
 use forge_proto::{CardInfo, Notification, PostResult, method};
 use forge_store::cards::{self, NewCard};
@@ -189,6 +189,53 @@ async fn what_a_bot_has_to_do_is_bounded_newest_first() {
     assert_eq!(listed("run"), ["4", "3", "2"], "{told}");
     assert!(told.contains("Card word") && told.contains("…\""), "{told}");
     assert!(told.lines().all(|l| l.chars().count() < 1000), "{told}");
+}
+
+/// A run that was cut off waits for you, and a card on the board of a
+/// project you unlinked is on no board you see.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_cut_off_is_told_as_waiting_and_an_unlinked_projects_card_isnt_told() {
+    let mut d = Daemon::start_with([], |f| bot(f, "qa")).await;
+    let (app, other) = (d.new_project(&[]).await, tempfile::tempdir().unwrap());
+    let (client, mut notes) = d.watcher().await;
+    let link = json!({ "project": "other", "path": other.path() });
+    let _: serde_json::Value = call(&client, method::PROJECT_LINK, link).await;
+    for project in ["app", "other"] {
+        let new = json!({ "title": "Export", "project": project, "assignee": { "bot": "qa" } });
+        let _: CardInfo = call(&client, method::CARD_CREATE, new).await;
+    }
+    let unlink = json!({ "project": "other" });
+    let _: serde_json::Value = call(&client, method::PROJECT_UNLINK, unlink).await;
+    d.fake.push([command("cargo test")]);
+    post(&client, "all", "@qa test it").await;
+    next_ask(&mut notes).await;
+    drop((client, notes));
+    d.stop().await;
+    d.store()
+        .write(d.clock.now_ms(), |tx| {
+            let run = forge_store::runs::by_number(tx.conn(), 1)?.expect("the run");
+            let cut_off = forge_core::run::RunStatus::Interrupted;
+            forge_store::runs::set_status(tx, &run.id, cut_off, None, None)
+        })
+        .await
+        .expect("interrupted");
+    d.boot().await;
+
+    let (client, mut notes) = d.watcher().await;
+    roll_call(&d, &client, &mut notes).await;
+    let told = told(&d, "qa");
+    assert!(
+        told.contains(
+            "newest first:\n- card #1 \"Export\", in the column Backlog on project `app`\nRuns"
+        ),
+        "{told}"
+    );
+    assert!(!told.contains("card #2"), "{told}");
+    assert!(told.contains("Runs going on now: none.\n"), "{told}");
+    let waits = "What waits for the person, newest first:\n\
+                 - run #1 was cut off just now, and goes on once the person resumes it\n";
+    assert!(told.contains(waits), "{told}");
+    drop(app);
 }
 
 /// What a bot that read untrusted content wrote taints whoever reads it
