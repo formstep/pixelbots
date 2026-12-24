@@ -800,6 +800,12 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 
 ## Needs you
 
+- **A card from outside goes into Ready by your yes, for your review** (your "Allow it" of
+  2026-12-24; ADR 15, "Changed on 2026-12-24"; from `feat/ready-by-your-yes`). lead moves a find
+  into Ready when you ask, and Forge asks you each time, also with `ready_card = "always"`. A run
+  that read something from outside still makes no card in Ready and lets no waiting card start.
+  It loosens code that limits bots, and changes two scenarios that held the old refusal. Yours to
+  say: the spec's words (§8.1, §10.1, §16.1), which are a proposal.
 - **Read-only Forge, built for the board** (ADR 38, your words of 2026-12-23; from
   `feat/bots-change-you-ask`, in your local `main` since the same day by your "Yes. Merge and
   try."; the points below you haven't answered one by one, so say what to change). You write "move it to
