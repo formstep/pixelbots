@@ -614,7 +614,8 @@ fn the_wheel_and_a_click_read_on() {
     assert_eq!(app.factory_item(), item, "what's picked stays");
 }
 
-/// What you read next starts at its top.
+/// What you read next starts at its top; what you come back to in the list's
+/// place, where you were.
 #[test]
 fn another_line_is_read_from_its_top() {
     let mut app = long_reply(WIDE);
@@ -627,9 +628,10 @@ fn another_line_is_read_from_its_top() {
 
     let mut app = long_reply(NARROW);
     press(&mut app, KeyCode::PageDown);
+    let on = app.read_from();
     press(&mut app, KeyCode::Esc);
     press(&mut app, KeyCode::Enter);
-    assert_eq!(app.read_from(), 0, "opened again");
+    assert_eq!(app.read_from(), on, "opened again");
 }
 
 /// All the day used can be read in the smallest window there is.

@@ -106,8 +106,7 @@ pub(super) fn reading(app: &App, area: Rect) -> Option<Reading> {
     let (_, panes) = panes(app, area);
     let list = |width| list_in(app, &t, panes, area.width, width);
     let (detail, shown) = if panes.side_by_side() {
-        let [beside, _, detail] = panes.areas(list);
-        (detail, list(beside.width).shown(beside.height))
+        panes.detail(list)
     } else if app.factory.open {
         (inside(panes.body), Shown::default())
     } else {

@@ -14,7 +14,7 @@ use super::routines::RoutineCall;
 use super::screens::Part;
 use super::secrets::SecretCall;
 use super::view::{self, Reading};
-use forge_proto::{McpServerInfo, RunSummary, UsageSummary};
+use forge_proto::{Ask, McpServerInfo, RunSummary, UsageSummary};
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
 /// A line of one of the page's lists.
@@ -151,6 +151,13 @@ impl App {
         self.secrets.servers.iter().find(|s| s.id == id)
     }
 
+    /// Whether no bot can use `server` until you allow it, which Waiting asks
+    /// you.
+    pub fn waits_for_ok(&self, server: &McpServerInfo) -> bool {
+        let mut asks = self.asks.iter();
+        asks.any(|a| matches!(&a.ask, Ask::McpTools(m) if m.server == server.id && !m.known))
+    }
+
     /// The run `number`, if it's one of the newest.
     pub fn run_numbered(&self, number: u64) -> Option<&RunSummary> {
         self.runs.iter().find(|r| r.number == number)
@@ -186,7 +193,6 @@ impl App {
     /// first time, as it's kept current from then on.
     pub(super) fn show_part(&mut self, part: Part) -> Vec<Effect> {
         self.factory.part = part;
-        self.factory.read = None;
         match part {
             Part::Overview | Part::Bots | Part::Routines | Part::Connections => {
                 self.routines.opened();
@@ -350,7 +356,6 @@ impl App {
             Item::Page(part) => return self.show_part(part),
             _ if !view::beside(self) && !self.factory.open => {
                 self.factory.open = true;
-                self.factory.read = None;
                 return Vec::new();
             }
             _ => {}

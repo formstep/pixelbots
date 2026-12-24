@@ -213,6 +213,13 @@ impl Panes {
         [list, rule, inside(detail)]
     }
 
+    /// Where the detail beside or under `list` goes, and what the picked line
+    /// shows.
+    pub fn detail(&self, list: impl Fn(u16) -> Listing) -> (Rect, Shown) {
+        let [beside, _, detail] = self.areas(&list);
+        (detail, list(beside.width).shown(beside.height))
+    }
+
     /// The list and the detail, each in its place. The detail is given what
     /// the picked line shows.
     pub fn draw(

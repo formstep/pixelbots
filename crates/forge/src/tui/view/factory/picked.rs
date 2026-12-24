@@ -34,7 +34,7 @@ pub(super) fn whole(app: &App, t: &Theme, area: Rect, shown: &Shown) -> Option<W
         Item::Run(run) => return Some(run::whole(app, app.run_numbered(run)?, t, width, shown)),
         Item::Routine(name) => {
             let a = app.routines.named(&name)?;
-            return Some(routines::detail_rows(app, a, t, width, shown));
+            return Some(routines::whole(app, a, t, width, shown));
         }
         Item::Usage => (
             used(app, t, width, usize::from(area.height), shown),
@@ -262,7 +262,7 @@ fn about_connection(
         rows.push(Row::blank());
         let how = format!("Connect it with /connect {name} in the chat, or in the settings.");
         rows.extend(said(&how, width, t.accent));
-    } else if setup::asks_to_start(app, server) {
+    } else if app.waits_for_ok(server) {
         rows.push(Row::blank());
         let how = "No bot can use it until you allow it: it's in Waiting.";
         rows.extend(said(how, width, t.accent));

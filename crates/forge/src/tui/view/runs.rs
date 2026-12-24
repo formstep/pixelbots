@@ -203,8 +203,7 @@ pub(super) fn window(app: &App, area: Rect) -> Option<Window> {
     }
     let t = Theme::plain();
     let (_, panes) = Panes::new(app, area, 1, LIST);
-    let [list, _, detail] = panes.areas(|width| listing(app, &t, width));
-    let shown = listing(app, &t, list.width).shown(list.height);
+    let (detail, shown) = panes.detail(|width| listing(app, &t, width));
     let detail = Detail::of(app, &t, detail, panes.pad, &shown);
     detail.map(|d| d.window(app.steps_from))
 }

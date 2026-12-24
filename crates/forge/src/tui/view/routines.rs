@@ -145,13 +145,7 @@ fn when(a: &RoutineInfo) -> String {
 /// what, what its run may do, what holds it back and what last happened
 /// to it, but for what its line in the list has `shown`: how it is now, that
 /// always says.
-pub(super) fn detail_rows(
-    app: &App,
-    a: &RoutineInfo,
-    t: &Theme,
-    width: usize,
-    shown: &Shown,
-) -> Whole {
+pub(super) fn whole(app: &App, a: &RoutineInfo, t: &Theme, width: usize, shown: &Shown) -> Whole {
     let width = width.max(LABEL + 10);
     // Its name as a part of its file's: the two are one.
     let (folder, ends) = ("routines/", ".toml");

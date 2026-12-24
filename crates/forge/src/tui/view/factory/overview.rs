@@ -25,16 +25,15 @@ pub(super) fn groups(lines: &mut Lines<'_>) {
         // The times of a group's lines take one column.
         let whens = items.iter().filter_map(|item| when(lines, item, now));
         let whens = whens.map(|at| wide(&at) + 2).max().unwrap_or_default();
-        let alike = alike(lines, &items);
-        for item in items {
-            let at = when(lines, &item, now).unwrap_or_default();
+        for item in &items {
+            let at = when(lines, item, now).unwrap_or_default();
             let at = Span::styled(cell(&at, whens), lines.t.muted);
             let line = match group {
-                Group::Look => to_look_at(lines, item, at, now),
-                Group::Now => going_on(lines, item, now),
-                Group::Next => due(lines, &item, at),
-                Group::Lately => done(lines, item, at, &alike),
-                Group::Setup => Some(part(lines, item, now)),
+                Group::Look => to_look_at(lines, item.clone(), at, now),
+                Group::Now => going_on(lines, item.clone(), now),
+                Group::Next => due(lines, item, at),
+                Group::Lately => done(lines, item.clone(), at, &items),
+                Group::Setup => Some(part(lines, item.clone(), now)),
             };
             if let Some(line) = line {
                 lines.line(line);
@@ -173,25 +172,22 @@ fn due(lines: &Lines<'_>, item: &Item, at: Span<'static>) -> Option<Line> {
     Some(setup::routine_line(lines, a, vec![at, who]))
 }
 
-/// The runs of `items` whose lines would read the same as another's: the same
-/// bot's, with the same words.
-fn alike(lines: &Lines<'_>, items: &[Item]) -> Vec<u64> {
-    let runs = items.iter().filter_map(|item| match item {
-        Item::Run(run) => lines.app.run_numbered(*run),
-        _ => None,
-    });
-    let runs: Vec<&RunSummary> = runs.collect();
-    let reads = |run: &RunSummary| (run.bot.clone(), outcome(lines, run).0);
-    let twins = runs.iter().filter(|run| {
-        let mut others = runs.iter().filter(|other| other.number != run.number);
-        others.any(|other| reads(other) == reads(run))
-    });
-    twins.map(|run| run.number).collect()
+/// Whether the line of another run among `items` would read the same: the
+/// same bot's, with the same words.
+fn has_twin(lines: &Lines<'_>, run: &RunSummary, items: &[Item]) -> bool {
+    let words = outcome(lines, run).0;
+    items.iter().any(|item| match item {
+        Item::Run(other) if *other != run.number => {
+            let other = lines.app.run_numbered(*other);
+            other.is_some_and(|o| o.bot == run.bot && outcome(lines, o).0 == words)
+        }
+        _ => false,
+    })
 }
 
 /// What came of a run, in the first words its bot said of it, after its
-/// number if it's one of those that read `alike`.
-fn done(lines: &Lines<'_>, item: Item, at: Span<'static>, alike: &[u64]) -> Option<Line> {
+/// number if another line of `items` would read the same.
+fn done(lines: &Lines<'_>, item: Item, at: Span<'static>, items: &[Item]) -> Option<Line> {
     let Item::Run(run) = &item else {
         return None;
     };
@@ -199,8 +195,8 @@ fn done(lines: &Lines<'_>, item: Item, at: Span<'static>, alike: &[u64]) -> Opti
     let run = app.run_numbered(*run)?;
     let look = forge::glyphs::run(run.status);
     let (words, style) = outcome(lines, run);
-    let number = alike.contains(&run.number);
-    let number = number.then(|| format!("run #{}{SEP}", run.number));
+    let twin = has_twin(lines, run, items);
+    let number = twin.then(|| format!("run #{}{SEP}", run.number));
     let number = Span::styled(number.unwrap_or_default(), t.muted);
     let room = lines.room().saturating_sub(at.width() + number.width());
     let words = Span::styled(tail_cut(&words, room), style);
