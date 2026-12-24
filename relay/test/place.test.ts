@@ -116,8 +116,36 @@ test("the relay's own failure is one word, whatever failed", async () => {
   expect(uncounted.status).toBe(500);
 });
 
-test("a place that fails on a message closes that socket with one word", async () => {
-  const scene = await connected("a failing place");
+/** The place fails on the next message, and on none after it. */
+async function failsOnce(scene: Scene): Promise<void> {
+  await runInDurableObject(await objectOf(scene), (_, state) => {
+    const real = state.getWebSockets.bind(state);
+    state.getWebSockets = () => {
+      state.getWebSockets = real;
+      throw new Error("it broke");
+    };
+  });
+}
+
+test("a place that fails on a phone's message closes that socket with one word, and the Mac is told", async () => {
+  const scene = await connected("fails on a phone");
+  await failsOnce(scene);
+  scene.end("phone").send(text("hello"));
+  expect(await scene.end("phone").next()).toEqual({ code: 1011, word: "relay" });
+  expect(JSON.parse((await scene.end("mac").next()) as string)).toEqual({ t: "closed", ch: 1 });
+  await scene.settle();
+});
+
+test("a place that fails on the Mac's message closes its socket with one word, and its phones find no Mac", async () => {
+  const scene = await connected("fails on the Mac");
+  await failsOnce(scene);
+  scene.end("mac").send(new Uint8Array([0, 0, 0, 1, ...text("hello")]));
+  expect(await scene.end("mac").next()).toEqual({ code: 1011, word: "relay" });
+  expect(await scene.end("phone").next()).toEqual({ code: 4404, word: "no_mac" });
+});
+
+test("a place that goes on failing still closes the socket it failed on", async () => {
+  const scene = await connected("keeps failing");
   await runInDurableObject(await objectOf(scene), (_, state) => {
     state.getWebSockets = () => {
       throw new Error("it broke");

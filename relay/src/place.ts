@@ -49,7 +49,7 @@ export class Place extends DurableObject<Env> {
       else if (typeof message === "string") this.#macSaid(socket, end, message);
       else this.#macSent(socket, end, message);
     } catch {
-      letGo(socket, "relay");
+      this.#failed(socket, end);
     }
   }
 
@@ -132,9 +132,21 @@ export class Place extends DurableObject<Env> {
   #left(socket: WebSocket): void {
     const end = attached(socket);
     // Let go already, and the other end was told then.
-    if (!end) return;
-    if (end.side === "phone") this.#endPhone(socket, end, "closed");
-    else this.#endMac(socket, "closed", "no_mac");
+    if (end) this.#end(socket, end, "closed");
+  }
+
+  /** The place failed on what an end sent. */
+  #failed(socket: WebSocket, end: Mac | Phone): void {
+    try {
+      this.#end(socket, end, "relay");
+    } catch {
+      // It fails on telling the other end too. This one is closed: that comes first.
+    }
+  }
+
+  #end(socket: WebSocket, end: Mac | Phone, why: Why): void {
+    if (end.side === "phone") this.#endPhone(socket, end, why);
+    else this.#endMac(socket, why, "no_mac");
   }
 
   #endPhone(socket: WebSocket, phone: Phone, why: Why): void {

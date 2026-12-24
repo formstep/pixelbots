@@ -306,7 +306,7 @@ After the upgrade, a close code with the same kind of word as its reason:
 
 | Code | Word | When | What the end does |
 |---|---|---|---|
-| 1011 | `relay` | the relay's own failure on a message | connects again as after a failure |
+| 1011 | `relay` | the relay's own failure on a message; the other side is told as when this end leaves | connects again as after a failure |
 | 4400 | `bad_frame` | text on a phone's socket, a control message that doesn't parse or is over its size, bytes without a channel, a tenth door | a bug: it logs it and connects again as after a failure |
 | 4403 | `door` | the door isn't on the Mac's list | the app stops and says so ([§3.4](#34-keepalive-reconnecting-and-two-connections-for-one-side)) |
 | 4408 | `closed` | the Mac ended this channel: the handshake failed or took too long, or it heard nothing for 60 seconds | the app connects again as after a failure |
