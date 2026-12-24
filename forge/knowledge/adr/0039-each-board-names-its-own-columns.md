@@ -1,8 +1,8 @@
 # 39. Each board names its own columns, and a column says what it acts as
 
-Date: 2026-12-24 · Status: proposed; Onur's to accept. He asked for columns per project and chose a
-project's own set over new names for the five (2026-12-24). The points under "To settle" are open.
-Replaces ADR 5's fixed columns once accepted.
+Date: 2026-12-24 · Status: accepted (Onur, 2026-12-24), both points under "Settled" as
+recommended. Onur asked for columns per project and chose a project's own set over new names for
+the five. Replaces ADR 5's fixed columns.
 
 ## Context
 
@@ -42,7 +42,8 @@ columns = [
 4. **A column's `id` is its name as a slug unless given.** Renaming a column and keeping its `id`
    keeps its cards. An `id` that is one of the five words must have that `as`.
 5. **A card whose column is gone shows in the first column with the same `as`** (for `review` with
-   none left, the first `in_progress` one). Giving a column another `as` counts as taking it away,
+   none left, the first `in_progress` one). A card from before the file counts as in the column whose
+   `id` is its word, if there's one. Giving a column another `as` counts as taking it away,
    so a change to the file never puts a card in `ready`, starts one or releases one. The card isn't
    rewritten: put the column back and it returns.
 6. **The file is guarded** as `channels.toml` is (spec §8.6): a change made any way but a commit or
@@ -80,9 +81,9 @@ Mockups: [docs/design/board-columns](../../../docs/design/board-columns/).
 4. The board screen.
 5. Birddog's four boards. Until lead can propose a change to the file, Onur writes it in his editor.
 
-## To settle
+## Settled
 
-1. **Does Declined release the cards that wait for it?** As `done` it does. *Recommended:* yes, one
-   rule for all of `done`; no Birddog card waits for another.
-2. **Should a column show the automation it starts?** It's the only new thing on the screen.
-   *Recommended:* yes: with columns of your own, a name no longer tells you.
+1. **Does Declined release the cards that wait for it?** Yes: one rule for all of `done`. No Birddog
+   card waits for another.
+2. **Should a column show the automation it starts?** Yes. It's the only new thing on the screen,
+   and with columns of your own a name no longer tells you.

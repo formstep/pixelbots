@@ -92,7 +92,7 @@ Not drawn, and still open:
 - What gives way at 80×24. FactorySmall.html fits with 6 bots and no blank rows; the starter team
   is 8 (spec §5.1), and `this week`, `v` and `^p` are left out there without a word.
 
-## Proposed: a board's own columns
+## A board's own columns
 
 Each project's board names its columns, and each says which of the five it acts as
 ([ADR 39](../../forge/knowledge/adr/0039-each-board-names-its-own-columns.md)). Drawn with the parts
