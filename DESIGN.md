@@ -250,8 +250,9 @@ column, so nothing a bot wrote starts a row where a name does.
   opens again. The help under a list, and then the other lines, give way to it. It's cut only where
   it alone is taller than the factory page's list, and its last row is then `…`.
 - **A line of what goes on** (the factory page, ADR 41): a mark in its status's color, the bold name
-  of whose it is, and why the line is there. Times stand in one column within a group. Only what
-  needs a look is said in coral or in the accent, so a quiet page has neither.
+  of whose it is, and why the line is there. Times stand in one column within a group. Coral says
+  that something went wrong, the accent that it asks for you, was interrupted or is tainted; all
+  else is in the text's own colors, so a quiet page has neither.
 - **What's about all the routines** (why they can't be listed, what came of pausing them or
   letting them go on, why none starts) stands above the factory page's list and above the routines'
   own, and doesn't scroll with it. Where it and the picked line don't both fit, the picked line and its result keep their rows,
