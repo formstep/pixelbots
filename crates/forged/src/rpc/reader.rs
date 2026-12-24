@@ -152,7 +152,11 @@ pub async fn step(daemon: &Daemon, p: ReaderStepParams) -> Result<ReaderStepped,
     };
     // As for `read`.
     let mut outside = BTreeSet::new();
-    let step = daemon.reader.step(&tab, &what, Reach::Listed, &mut outside);
+    let reach = match p.reach {
+        ReaderReach::Listed => Reach::Listed,
+        ReaderReach::SwitchedOn => Reach::SwitchedOn,
+    };
+    let step = daemon.reader.step(&tab, &what, reach, &mut outside);
     let stepped = step.await.map_err(|why| wasnt(&why))?;
     Ok(ReaderStepped {
         text: stepped.said(&what),

@@ -147,6 +147,8 @@ class Pages(http.server.BaseHTTPRequestHandler):
             # It goes on by itself, once whoever opened it takes it for loaded.
             to = SECOND if self.path == "/goes-second" else UNDER
             body = f"<title>Goes on</title>its words<script>setTimeout(() => location = 'https://{to}/form', 2500)</script>"
+        elif self.path == "/redirects-second":
+            status, headers = 302, {"Location": f"https://{SECOND}/form"}
         elif self.path == "/hangs":
             body = "<title>Hangs</title>its words<script>onload = () => setTimeout(() => { for (;;); }, 100)</script>"
         elif self.path == "/much":
@@ -260,8 +262,8 @@ class Chrome:
 class Steering:
     """`forge reader steer`, a line at a time."""
 
-    def __init__(self, env):
-        self.process = subprocess.Popen([BIN / "forge", "reader", "steer", "--json"], env=env, text=True,
+    def __init__(self, env, *options):
+        self.process = subprocess.Popen([BIN / "forge", "reader", "steer", "--json", *options], env=env, text=True,
                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
 
     def do(self, line):
@@ -385,6 +387,22 @@ def steering(chrome, env, settings, read, add):
     own.refused("click " + own.ref("Count"), "bots may read `second.test` but not click or type there")
     print("✓ where a link leads to a site you only listed, it reads and does nothing")
 
+    # As for a run that has read pages from outside: Chrome itself keeps its tab from the sites you only listed.
+    Pages.asked.clear()
+    strict = Steering(env, "--switched-on")
+    strict.refused(f"goto https://{SECOND}/form", f"`{SECOND}` isn't switched on")
+    strict.do(f"goto https://{SITE}/form")
+    strict.refused("click " + strict.ref("Second site"), "The tab shows no page")
+    strict.refused(f"goto https://{SITE}/redirects-second", f"that leads to `{SECOND}`")
+    strict.refused("snapshot", "The tab shows no page")
+    for path in ("/goes-second", "/goes-under"):
+        assert strict.do(f"goto https://{SITE}{path}")["url"] == f"https://{SITE}{path}"
+        time.sleep(4)
+        strict.refused("snapshot", "The tab shows no page")
+    assert {host for _, host, _ in Pages.asked} == {SITE}, Pages.asked
+    strict.end()
+    print("✓ a bot that has read pages from outside is led to no site you only listed")
+
     # Forge takes the tab for where the last step left it, and may not have heard of a switch: the extension looks again.
     for path, there in (("/goes-second", SECOND), ("/goes-under", UNDER)):
         own.do(f"goto https://{SITE}{path}")
@@ -399,6 +417,8 @@ def steering(chrome, env, settings, read, add):
     assert own.do(f"click {count}")["text"] == f"Clicked {count}." and said() == 'text: "counted 1"', said()
     print("✓ the page a step would act on is looked at as it acts, whatever Forge took it for")
 
+    # For a second after a click, a tab that opens with the bot's in front is taken for the page's.
+    time.sleep(1)
     with chrome.page(settings) as page:
         add(page, LATE)
     own.do("snapshot")
@@ -426,10 +446,17 @@ def steering(chrome, env, settings, read, add):
     other.end()
     print("✓ a tab is closed with its run, and a site you take away is left at once")
 
+    end = time.time() + 10
+    while len(chrome.tabs()) != 1:
+        assert time.time() < end, chrome.tabs()
+        time.sleep(0.2)
     third = Steering(env)
     third.do(f"goto https://{SECOND}/arrived")
     assert len(chrome.tabs()) == 2, chrome.tabs()
     with chrome.page("chrome://extensions") as page:
+        # Chrome loads one from a folder again only in its developer mode, as yours is.
+        chrome.until(page, "Boolean(chrome.developerPrivate)")
+        chrome.until(page, "chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true }).then(() => true)")
         chrome.until(page, f"chrome.developerPrivate.reload('{settings.split('/')[2]}').then(() => true)")
     # Its settings, as you open them, have it connect at once.
     with chrome.page(settings):
@@ -632,7 +659,8 @@ def main():
         [none] = read(f"{THIRD}/article")
         assert "no site on Forge Reader’s list" in none["error"] or "isn't a site" in none["error"], none
         assert not Pages.asked, Pages.asked
-        print("✓ without a site on your list, nothing is opened")
+        until_closed()
+        print("✓ without a site on your list, nothing is opened, and no tab is left")
 
 
 if __name__ == "__main__":

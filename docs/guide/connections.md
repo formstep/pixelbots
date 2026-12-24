@@ -189,6 +189,8 @@ forge reader install --chrome-data "$HOME/Library/Application Support/Forge Read
 #### Let bots click and type on a site
 
 In the extension's settings, each site has a switch, **Click and type**. It's off as you add a site.
+To have bots only read a part of a site they may use, like `mail.example.com`, add that one too and
+leave its switch off. When you remove `example.com`, Chrome removes the ones under it as well.
 
 **On a site you switch on, bots act without asking you, as the account that's signed in there.**
 That's so for a bot that has read pages from outside too, and a page can try to talk a bot into

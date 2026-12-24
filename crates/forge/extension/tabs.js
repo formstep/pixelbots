@@ -30,14 +30,28 @@ export function steeredTabs() {
 }
 
 /**
- * Chrome may stop this extension, or you may load it anew, which forgets
- * `open`: the ids are kept until the tabs are closed. Chrome gives none twice.
+ * Chrome may stop this extension and start it again, which forgets `open`: the
+ * ids are kept until the tabs are closed. You may load it anew too, which also
+ * forgets what's kept for the session.
  */
 function keepNote() {
-  return chrome.storage.local.set({ steered: steeredTabs() })
+  const note = { steered: steeredTabs() }
+  return Promise.all([chrome.storage.session.set(note), chrome.storage.local.set(note)])
 }
 
+/** Close the tabs that an extension from before this one left, as `kept` has them. */
+async function closeLeft(kept) {
+  const { steered = [] } = await kept.get('steered')
+  await Promise.all(steered.filter((tab) => !steeredTabs().includes(tab)).map((tab) => chrome.tabs.remove(tab).catch(() => undefined)))
+}
+chrome.runtime.onInstalled.addListener(({ reason }) => {
+  if (reason === 'update') void closeLeft(chrome.storage.local)
+})
+// Chrome closed them as it was closed, and may give one's id to another tab after it crashed.
+chrome.runtime.onStartup.addListener(() => chrome.storage.local.set({ steered: [] }))
+
 export async function closeTabs(names) {
+  if (names.length === 0) return
   const closing = names.flatMap((name) => open.get(name)?.tab ?? [])
   for (const name of names) open.delete(name)
   await keepNote()
@@ -47,8 +61,7 @@ export async function closeTabs(names) {
 
 /** Close every steered tab, the ones of before this extension was stopped too. */
 export async function closeAll() {
-  const { steered = [] } = await chrome.storage.local.get('steered')
-  await Promise.all(steered.filter((tab) => !steeredTabs().includes(tab)).map((tab) => chrome.tabs.remove(tab).catch(() => undefined)))
+  await closeLeft(chrome.storage.session)
   await closeTabs([...open.keys()])
 }
 
@@ -73,8 +86,14 @@ async function blankTab(shown) {
 export async function tabToRead(shown) {
   const tab = await blankTab(shown)
   reads.add(tab)
-  await keepToSites()
-  return tab
+  try {
+    await keepToSites()
+    return tab
+  } catch (error) {
+    // Nobody hears of it, so nobody else closes it.
+    await chrome.tabs.remove(tab)
+    throw error
+  }
 }
 
 let keeping = Promise.resolve()

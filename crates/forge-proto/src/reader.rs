@@ -91,9 +91,10 @@ pub struct ReaderStep {
 
 /// Which of your sites a step may lead its tab to: Chrome keeps it from the
 /// others, wherever a page sends it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ReaderReach {
+    #[default]
     Listed,
     /// The ones where you let bots click and type.
     SwitchedOn,
@@ -136,6 +137,8 @@ pub struct ReaderStepParams {
     pub tab: String,
     /// The words after `forge browser chrome`.
     pub words: Vec<String>,
+    #[serde(default)]
+    pub reach: ReaderReach,
 }
 
 /// The tab after a step.
@@ -293,5 +296,6 @@ mod tests {
         refused::<ReaderStep>(step("all", json!("snapshot")));
         refused::<ReaderStep>(json!({ "id": 1, "tab": "r1", "what": "snapshot" }));
         refused::<ReaderStepParams>(json!({ "tab": "r1", "words": ["snapshot"], "acts": ["*"] }));
+        refused::<ReaderStepParams>(json!({ "tab": "r1", "words": ["snapshot"], "reach": "all" }));
     }
 }

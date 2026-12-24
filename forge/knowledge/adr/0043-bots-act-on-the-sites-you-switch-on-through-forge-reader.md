@@ -35,7 +35,8 @@ So Birddog needs no acting; it needs a read that waits longer, and to be told wh
   for one of these commands is for that one only: a yes to snapshots is none to clicks.
 - **A page can't lead a tainted run where the run would have to ask.** Without your yes to that very
   step, Chrome keeps its tab to the sites you switched on, whatever a click or a page's own script
-  opens, and the bot is told to `goto` the other one, which asks.
+  opens, and the bot is told to `goto` the other one, which asks. Your yes to a step covers where
+  its page leads by itself, on your list, until the next step.
 - **A form is sent only to a site you switched on.** On the ones you only listed, Chrome opens
   addresses in a steered tab and posts nothing.
 - **The site is checked where the act happens.** The function that clicks or types looks at the

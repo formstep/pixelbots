@@ -123,9 +123,7 @@ pub enum ReadError {
          that on, in Forge Reader's settings in Chrome"
     )]
     NotSwitchedOn(String),
-    #[error(
-        "`{0}` isn't switched on in Forge Reader's settings any more; run it again to ask about it"
-    )]
+    #[error("`{0}` isn't switched on in Forge Reader's settings; run it again to ask about it")]
     SwitchedOff(String),
     #[error(
         "the Forge Reader in Chrome is an older one that can't do that: run `forge reader \

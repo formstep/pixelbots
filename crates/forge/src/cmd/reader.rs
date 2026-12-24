@@ -8,8 +8,8 @@ use clap::Subcommand;
 use forge::Client;
 use forge::text::clean;
 use forge_proto::{
-    ReaderPage, ReaderReadParams, ReaderSentOn, ReaderStatus, ReaderStepParams, ReaderStepped,
-    method, paths,
+    ReaderPage, ReaderReach, ReaderReadParams, ReaderSentOn, ReaderStatus, ReaderStepParams,
+    ReaderStepped, method, paths,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -74,6 +74,10 @@ pub enum ReaderCommand {
         /// One line of JSON for each step.
         #[arg(long)]
         json: bool,
+        /// Keep the tab to the sites where bots may click and type, wherever a page leads, as
+        /// for a bot that has read pages from outside.
+        #[arg(long)]
+        switched_on: bool,
     },
 }
 
@@ -87,7 +91,14 @@ pub async fn reader(command: ReaderCommand) -> anyhow::Result<()> {
             json,
             settle,
         } => read(&launch::connect().await?, addresses, json, settle).await,
-        ReaderCommand::Steer { json } => steer(&launch::connect().await?, json).await,
+        ReaderCommand::Steer { json, switched_on } => {
+            let reach = if switched_on {
+                ReaderReach::SwitchedOn
+            } else {
+                ReaderReach::Listed
+            };
+            steer(&launch::connect().await?, json, reach).await
+        }
     }
 }
 
@@ -248,13 +259,14 @@ fn unread_line(url: &str, why: &anyhow::Error) -> serde_json::Value {
 
 /// Take each line of the input as a step in one tab, and close it; an error
 /// once all were tried, if any wasn't taken.
-async fn steer(client: &Client, json: bool) -> anyhow::Result<()> {
+async fn steer(client: &Client, json: bool, reach: ReaderReach) -> anyhow::Result<()> {
     // Another `forge reader steer` has a tab of its own.
     let tab = std::process::id().to_string();
     let step = async |words: Vec<String>| {
         let params = ReaderStepParams {
             tab: tab.clone(),
             words,
+            reach,
         };
         call::<ReaderStepped>(client, method::READER_STEP, params).await
     };
