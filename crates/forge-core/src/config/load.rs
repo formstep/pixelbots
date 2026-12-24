@@ -695,7 +695,11 @@ commands = [{ rule = "cargo test …", mode = "always" }]
         let skills = format!("{folder}/skills/**");
         assert!(never.contains(&skills), "{skills} isn't in {never:?}");
         // The others are any project's, such as `.github/**`.
-        let ours = |path: &&String| path.starts_with("crates/") || path.starts_with(folder);
+        let ours = |path: &&String| {
+            ["crates/", "relay/", folder]
+                .iter()
+                .any(|ours| path.starts_with(ours))
+        };
         for path in never.iter().filter(ours) {
             // `trust/**` stands beside `trust.rs`, for when that's split.
             let named = path.strip_suffix("/**").unwrap_or(path);
