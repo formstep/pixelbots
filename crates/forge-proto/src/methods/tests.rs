@@ -731,11 +731,12 @@ fn a_post_says_the_channel_and_the_text_and_answers_with_what_it_started() {
                 bot: "qa".into(),
                 model: Some("sonnet".into()),
                 card: None,
+                project: Some("shop".into()),
             }],
             unknown_mentions: Vec::new(),
         },
         &json!({
-            "mentioned": true, "runs": [{ "bot": "qa", "model": "sonnet", "card": null }],
+            "mentioned": true, "runs": [{ "bot": "qa", "model": "sonnet", "card": null, "project": "shop" }],
             "unknown_mentions": [],
         }),
     );

@@ -253,7 +253,7 @@ The sidebar lists channels, then bots (with avatar and one-line status). `#all` 
 ### 6.2 Mentions
 
 `@bot <text>` asks a bot to do something.
-- Typed by you: shown as a confirm line in place (bot, model, permissions summary); Enter starts the run.
+- Typed by you: shown as a confirm line in place (bot, model, permissions summary, and the project where it isn't the default one); Enter starts the run.
 - Written by a bot, or found in untrusted content (an email, a file, an error message): goes to Waiting.
 - Several mentions in one message create one run each. `@all` mentions every bot in the channel (each once, however it's also mentioned), so no bot may have the id `all` and no handle may be `all`. Written by a bot, `@all` starts nothing, as any mention a bot writes.
 - In a card comment, `@bot` asks that bot in its chat: the comment goes there as a message from whoever wrote it, `On card #62: <comment>`, and asks as that message would (yours: a confirm line, then the run, the card's run if it's the bot's card; a bot's: Waiting). A card has no channel, so `@all` in a comment asks nobody, and a bot's comment never asks the bot that wrote it.

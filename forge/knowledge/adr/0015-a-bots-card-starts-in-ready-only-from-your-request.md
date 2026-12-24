@@ -98,4 +98,5 @@ Onur, asked whether "a bot may put a find in Draft it when you ask, with your ye
   write, and moving one to Done that lets another card start.
 - Refused as before whatever you'd say: a bot with no `ready_card` rule or a `never`, and a run
   that an automation, a workflow, a card or another run led to. You aren't asked.
-- A yes to a move holds if its run is tainted while it waits: what it read came after it asked.
+- A yes to a move into Ready holds if its run is tainted while it waits: what it read came after it
+  asked. One to a move to Done that lets another card start doesn't.

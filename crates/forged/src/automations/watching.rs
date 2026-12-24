@@ -5,8 +5,8 @@
 use crate::daemon::Daemon;
 use forge_core::Slug;
 use forge_core::automation::{Automation, CardEvent, Event, Switch, What};
-use forge_core::board::Who;
 use forge_core::board::columns::BoardColumn;
+use forge_core::board::{Column, Who};
 use forge_core::config::Factory;
 use forge_store::cards::Card;
 use forge_store::{Connection, StoreError, automations};
@@ -44,29 +44,37 @@ pub fn on_board<'a>(
     Ok(on)
 }
 
-/// The automations that `by` moving `card` to `column` would set off now,
-/// by the rule that sets them off once it's there. What they've used of
-/// their limits isn't looked at: one that's over them starts nothing.
+/// A card's move that hasn't happened: out of a column that acts as `from`,
+/// into `to`.
+#[derive(Debug)]
+pub struct Moving<'a> {
+    pub by: Who,
+    pub from: Column,
+    pub to: &'a BoardColumn,
+}
+
+/// The automations that `card` moving so would set off now, by the rule
+/// that sets them off once it's there. What they've used of their limits
+/// isn't looked at: one that's over them starts nothing.
 pub fn set_off<'a>(
     conn: &Connection,
     factory: &'a Factory,
     card: &Card,
-    column: &BoardColumn,
-    by: &Slug,
+    moving: &Moving<'_>,
 ) -> Result<Vec<&'a Automation>, StoreError> {
     let project = card.project.as_deref().map(Slug::new).transpose();
     let moved = Event {
         project: project.map_err(|e| StoreError::Corrupt(format!("card #{}: {e}", card.number)))?,
-        by: Some(Who::Bot(by.clone())),
+        by: Some(moving.by.clone()),
         workflow_of: None,
         what: What::Card {
             number: card.number,
             // It hasn't happened, and the log's events count from 1.
             change: 0,
             on: CardEvent::Moved,
-            from: Some(card.place().acts_as()),
-            id: column.id.clone(),
-            acts_as: column.acts_as,
+            from: Some(moving.from),
+            id: moving.to.id.clone(),
+            acts_as: moving.to.acts_as,
         },
     };
     let mut all = Vec::new();

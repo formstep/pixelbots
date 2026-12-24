@@ -496,6 +496,7 @@ pub(crate) mod tests {
             bot: bot.into(),
             model: Some("sonnet".into()),
             card: None,
+            project: None,
         }
     }
 
