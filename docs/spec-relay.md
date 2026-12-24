@@ -78,7 +78,7 @@ touches the TLS inside, so it shares no code with `forge-phone` that Rust would 
 
 ```text
 relay/
-├── package.json          dev tools only: wrangler, typescript, vitest, @cloudflare/vitest-pool-workers
+├── package.json          dev tools only: wrangler, typescript, vitest, @cloudflare/vitest-plugin
 ├── pnpm-lock.yaml
 ├── pnpm-workspace.yaml   no package runs a program of its own when it's installed
 ├── wrangler.jsonc        the hosted relay's settings (§3.7, §3.9)
@@ -104,8 +104,8 @@ relay/
 keeps them the same. Until R2 makes `forge-phone`, the Rust ones are in
 `crates/forge-testkit/src/relay/wire.rs`.
 
-`@cloudflare/vitest-pool-workers` has a new name, `@cloudflare/vitest-plugin`, and gets no more
-updates under this one: 0.23.0 is its last, with the `workerd` of August 2026.
+`@cloudflare/vitest-plugin` is the new name of `@cloudflare/vitest-pool-workers`, which gets no more
+updates. It brings the same `workerd` as the pinned `wrangler`, and the two are updated together.
 
 **`wrangler`, not `cf`.** Cloudflare's pages now name a second CLI, [`cf`](https://developers.cloudflare.com/cf/),
 which reads `cloudflare.config.ts`. Its pages show no command to set a secret and no
@@ -336,7 +336,7 @@ place key and the doors:
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "forge-relay",
   "main": "src/index.ts",
-  "compatibility_date": "2026-08-22",
+  "compatibility_date": "2026-12-01",
   "workers_dev": true,
   "preview_urls": false,
   "logpush": false,
@@ -365,8 +365,8 @@ place key and the doors:
 }
 ```
 
-`compatibility_date` is the newest that the `workerd` of the tests takes, so what's tested is what's
-deployed; it moves when the test tool does. `send_metrics` is about `wrangler`, not the relay: it
+`compatibility_date` is never newer than the `workerd` of the tests takes, so what's tested is what's
+deployed. `send_metrics` is about `wrangler`, not the relay: it
 tells Cloudflare nothing of how it's used. `wrangler types` doesn't read it, and looks an address up
 at Cloudflare as well, so `pnpm run types` turns both off in its environment.
 
@@ -1816,7 +1816,7 @@ and none is ever removed or weakened.
   | By | Against | When |
   |---|---|---|
   | the Rust test `relay_cases` | `forge_testkit::relay` | every `cargo test` |
-  | `relay/test/cases.test.ts`, with `@cloudflare/vitest-pool-workers` | the real code, inside `workerd` on this Mac, with no account and no network | `pnpm test`, and so `scripts/check.sh` |
+  | `relay/test/cases.test.ts`, with `@cloudflare/vitest-plugin` | the real code, inside `workerd` on this Mac, with no account and no network | `pnpm test`, and so `scripts/check.sh` |
   | the ignored Rust test `live_relay_cases` | the relay at `FORGE_RELAY_TEST`, with the pass in `FORGE_RELAY_TEST_PASS` | by hand after a deploy |
 
   A case one relay can't take is marked for which (the limit for each address exists only with
@@ -2092,7 +2092,7 @@ the app's spec has to know all of them. The ADR says the ones that change its ow
 | Apple's pages on notifications opened only as their data files, not as pages; the Secure Enclave's attributes in [§4.1](#41-keys) weren't opened today and are the app's spec's to check | [Apple's pages](https://developer.apple.com/documentation/usernotifications/sending-notification-requests-to-apns); the key's form at Apple shows whether it asks for an environment |
 | Whether Cloudflare's terms allow a relay for other people | Only Cloudflare can say, in writing (ADR 42) |
 
-Found out in R1: `@cloudflare/vitest-pool-workers` runs hibernating WebSockets, and its
+Found out in R1: `@cloudflare/vitest-plugin` runs hibernating WebSockets, and its
 `evictDurableObject` makes an object hibernate in a test, so "the doors still hold after hibernation"
 is one of the relay's own tests.
 
