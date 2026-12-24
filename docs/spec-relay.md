@@ -5,7 +5,7 @@ Status: proposed, 2026-12-24. It stands under
 beside [docs/spec-ios.md](spec-ios.md) (the app) and [docs/spec.md](spec.md) (Forge itself; a
 number such as §14.2 without a link points there, one such as [§4.2](#42-the-connection) here).
 The ADR's names, methods and limits are kept. Where this file needs more than the ADR gives,
-[§14](#14-changes-proposed-to-adr-42) says so. What couldn't be confirmed on a maker's page is
+[§14](#14-what-this-adds-to-adr-42) says so. What couldn't be confirmed on a maker's page is
 marked **Unconfirmed** where it stands, and listed with how to find out in
 [§15](#15-what-couldnt-be-confirmed).
 
@@ -243,7 +243,8 @@ other out without end. forged therefore waits at least 30 seconds before connect
 | the app, while it's in front | any other close, a failure, a handshake or a `session.ping` not answered within 10 seconds | after 1, 2, 4 … 30 seconds |
 | the app | close code 4403 | not by itself: it says this phone isn't let in (removed on the Mac, or its door is closed for some minutes, [§5.7](#57-limits-for-each-phone)) and offers to try again or to pair again |
 
-The app closes its socket when it leaves the foreground, and forged takes a connected phone as one
+The app closes its socket when it leaves the foreground: at once, or, when a write it sent has no
+answer yet, as soon as that comes and at most 3 seconds later. forged takes a connected phone as one
 that's open ([§9.3](#93-when-one-is-sent)). Nothing is kept for an end that's away: a phone that
 connects while the Mac is away is closed with 4404, and what it missed it gets from forged with
 `session.subscribe { since_seq }` once both are there.
@@ -707,7 +708,7 @@ protocol PhoneSigner: AnyObject, Sendable {         // Signs, which the app impl
 
 struct PairingCode { var relay: String; var place: Data; var mac: Data; var secret: Data; var door: Data }
 func parsePairingCode(text: String) throws -> PairingCode                                      // §4.4
-func pairingDigits(mac: Data, connectionKey: Data, answerKey: Data, secret: Data) -> String    // §4.5
+func pairingDigits(mac: Data, connectionKey: Data, answerKey: Data?, secret: Data) -> String   // §4.5
 enum PhoneAnswer { case once, deny }
 func answerMessage(mac: Data, factory: String, approval: UInt64, answer: PhoneAnswer,
                    shown: Data, requestId: String) throws -> Data                              // §6.2
@@ -792,8 +793,9 @@ anything but letters, digits, `-`, `.` and `:`.
    as a big-endian number modulo 1,000,000, written with six digits: 483 921
    ```
 
-   The keys are their public keys in DER. The app shows the digits once its hello is sent. The Mac
-   asks:
+   The keys are their public keys in DER, 91 bytes each. A phone with no Face ID or Touch ID set up
+   has no answer key: it leaves `answer_key` out of `pair`, and nothing stands in its place here.
+   The app shows the digits once its hello is sent. The Mac asks:
    `iPhone 15 asks to be paired. Does it show 483 921?   y pair   n refuse`.
 7. **`y`.** forged writes the phone into `phone.toml` with a number, its name, its two public keys
    and a new door, closes the pairing door, opens the phone's, and answers the hello:
@@ -903,7 +905,7 @@ next = 3                       # the next phone's number; a number is never give
 number = 1
 name = "iPhone 15"
 key = "<the connection key's public key, base64 of its DER>"
-answer_key = "<the answer key's public key, base64 of its DER>"
+answer_key = "<the answer key's public key, base64 of its DER>"    # absent: it can't sign
 door = "<32 hex>"
 paired = 2026-12-24T10:20:00Z
 seen = 2026-12-24T18:02:11Z
@@ -1116,7 +1118,7 @@ forge phone relay <address>              move to another relay (§4.8)
 forge phone answers <on|off>             the switch of §6.1
 ```
 
-The last two aren't in ADR 42 ([§14](#14-changes-proposed-to-adr-42)).
+The last two aren't in ADR 42 ([§14](#14-what-this-adds-to-adr-42)).
 
 ```text
 $ forge phone pair
@@ -1233,6 +1235,10 @@ shown = SHA-256("forge-phone ask v1" ‖ 0x00 ‖ the JSON of
         {"factory":…, "id":…, "run":…, "requested_by":…, "channel":…, "ask":…})
 ```
 
+An ask that isn't sent whole has no `shown`, and so can't be answered from a phone: a write whose
+diff leaves lines out (`more` over 0), or a card's text or a comment of which only the start is
+sent. What you approve on a phone is what you could read there.
+
 The JSON is forged's own writing of those six fields, in that order, as this phone's version gets
 them and with what forged takes out of text as secrets at that moment. The app never works `shown`
 out. It shows the ask it was sent and hands `shown` back.
@@ -1268,8 +1274,10 @@ Mac's socket it stays unknown and refused.
 **What forged checks,** in this order, each with a test of its refusal:
 
 1. The kind's row in [§6.1](#61-what-it-may-answer), the answer, no edited command, the switch.
-2. `signed` is there: else `FORBIDDEN`, "this answer needs Face ID on the phone".
-3. The ask is pending: else today's `CONFLICT`, "approval 812 is already approved".
+2. This phone has an answer key: else `FORBIDDEN`, "this phone has no answer key; answer on the
+   Mac". And `signed` is there: else `FORBIDDEN`, "this answer needs Face ID on the phone".
+3. The ask is pending: else today's `CONFLICT`, "approval 812 is already approved". And it's sent
+   whole: else `FORBIDDEN`, "a phone isn't shown all of this ask; answer it on the Mac".
 4. `shown`, worked out now for the ask as forged would send it to this phone now, equals the one
    in the request: else `CONFLICT`, "the ask changed since it was shown; look again".
 5. The signature holds for the bytes forged builds from its own values (its key's hash, this
@@ -1665,7 +1673,9 @@ has been pending for 20 seconds. Not for the kinds a phone can only look at. Whe
 **Not sent when:**
 
 - **the phone is open:** it's connected and forged had a line from it in the last 60 seconds. It
-  sees the ask in the app.
+  sees the ask in the app. When its channel closes, forged looks again at the asks that were held
+  back for this reason and still wait, and tells the phone of them, so one that came in just before
+  the app was closed isn't missed.
 - **the ask was answered meanwhile,** or its run stopped, within the 20 seconds.
 - **one of that kind was sent to this phone and it hasn't connected since.** Ten asks in a row make
   one notification; the next comes after you've opened the app. For `needs` this also starts over
@@ -1763,7 +1773,7 @@ and none is ever removed or weakened.
 | forged, the list | every method not on it (the walk of [§5.4](#54-what-a-phone-may-call)); a line before the hello; a hello with a `session`; a version too old and too new, each with its `update`; `phone.pair.start` and `phone.remove` on a phone's channel and on a bot's session; `phone.push` on the Mac's socket; `forge phone pair` and `forge phone remove 1` as a bot's command line |
 | forged, writes | no `request_id`; one that's no UUID; one used again with other params; one whose first try forged didn't finish; the 61st write in a minute; the 17th open request |
 | forged, a removed phone | its next line; its next connection; a write it had begun is finished and not answered |
-| forged, answers | every kind against every answer of [§6.1](#61-what-it-may-answer); an edited command; the switch off; the six checks of [§6.2](#62-the-signature): no `signed`, an ask already answered, a changed ask, a signature by another key, one for another ask, factory, answer or `request_id`, the same line twice |
+| forged, answers | every kind against every answer of [§6.1](#61-what-it-may-answer); an edited command; the switch off; the six checks of [§6.2](#62-the-signature): a phone with no answer key, no `signed`, an ask already answered, an ask that isn't sent whole (a cut diff, a cut card's text, a cut comment), a changed ask, a signature by another key, one for another ask, factory, answer or `request_id`, the same line twice |
 | forged, events | every kind outside the seven groups of [§5.6](#56-events) |
 | `ask_you`, `question.answer` | every row of [§7.3](#73-answering) and [§7.4](#74-limits); `ask_you` in an answer-only run |
 | Pictures | every row of `image.put` in [§8.2](#82-imageput-and-imageget); a picture of another factory, of another caller, or already on a message in `channel.post`; a fifth picture; `view_picture` of one the bot can't read; every refusal of `show_picture`; the child opening a file in your home folder, and connecting out |
@@ -2001,10 +2011,10 @@ Listed for when this is built. None is made now.
 
 ---
 
-## 14. Changes proposed to ADR 42
+## 14. What this adds to ADR 42
 
 None goes against a name, a method or a limit of the ADR. Each adds what the ADR left open, and
-the app's spec has to know all of them.
+the app's spec has to know all of them. The ADR says the ones that change its own words.
 
 1. **Two more commands on the Mac:** `forge phone relay <address>` and
    `forge phone answers <on|off>`, and `--relay` on `forge phone pair`. The ADR names `pair`, `list`
@@ -2014,7 +2024,7 @@ the app's spec has to know all of them.
    It joins the protected paths.
 3. **Pairing rides in `session.hello`** (`pair`), so nothing is added to the list of methods. The
    hello's answer on a phone has `mac`, `relay`, `signed_answers`, `number`, `push` and, at
-   pairing, `paired`.
+   pairing, `paired`. `answer_key` is left out by a phone that has no Face ID or Touch ID.
 4. **"Each knowing the other's key from the QR code"** is, exactly: the phone knows the Mac's key
    from the code; the Mac learns the phone's two keys in the pairing that the code's secret lets
    in, and you confirm six digits.
@@ -2030,7 +2040,7 @@ the app's spec has to know all of them.
    for no pass and holds a key for each of Apple's two environments, and `phone.push` names the
    environment.
 9. **What the app must do for forged's rules to hold:** close its socket when it leaves the
-   foreground; send `session.ping` every 20 seconds while in front and end the connection when one
+   foreground, at most 3 seconds after ([§3.4](#34-keepalive-reconnecting-and-two-connections-for-one-side)); send `session.ping` every 20 seconds while in front and end the connection when one
    isn't answered within 10; send its own `User-Agent`; follow the close codes of
    [§3.6](#36-what-it-answers-when-somethings-wrong), of which only 4403 stops it from trying
    again; drop its keys when a pairing's hello gets no answer.

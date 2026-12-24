@@ -1,0 +1,1635 @@
+# Forge for iPhone: specification
+
+Status: proposed, 2026-12-24. It stands under
+[ADR 42](../forge/knowledge/adr/0042-a-phone-reaches-forge-through-a-relay-that-cant-read-it.md),
+beside [docs/spec-relay.md](spec-relay.md) (the relay, pairing, notifications, and all that changes
+in Forge on the Mac; "the relay's spec" below, its sections written as R§5.4) and
+[docs/spec.md](spec.md) (Forge itself; a number such as §16.8 without a link points there).
+
+This file says **what the app does**: each screen's contents, states and words, what each control
+calls, the connection, the keys, what's kept, notifications, pictures, tests, the build and the
+milestones. **How it looks** (color, type, spacing, components, motion, haptics, icons) is the
+designer's: [apps/ios/DESIGN.md](../apps/ios/DESIGN.md), beside
+[apps/ios/PRODUCT.md](../apps/ios/PRODUCT.md) (who the app is for), and the mockups of
+[docs/design/ios/](design/ios/), listed in [§7](#7-the-design-and-the-mockups). Where they and
+this file differ on a word or on what a control does, this file holds; on a look, they do.
+
+The ADR's names, methods and limits are kept, and so are the relay's spec's: its shapes, fields,
+limits and what it says the app must do (R§14, point 9) are pointed to here and not said again.
+Where a screen needs more than they give, it's designed with what's there and the need is listed
+in [§16](#16-what-was-asked-of-adr-42-and-the-relays-spec). What couldn't be confirmed is marked
+**Unconfirmed** where it stands and listed with how to find out in
+[§17](#17-what-couldnt-be-confirmed).
+
+Nothing here is built yet. "Today" means the code on `main` at `9d880efa`. "You" is the person who
+owns the Mac and the phone.
+
+---
+
+## 1. What the app is for
+
+**Talk to your bots, answer them, and see how the work goes, from an iPhone.** Three things, in
+this order of care:
+
+1. **Answer.** A bot that waits for you is the reason to take the phone out. What it asks is shown
+   whole and exactly, and answered with one tap, or one tap and a look at the phone
+   ([§6](#6-asks)).
+2. **Talk.** Write to a bot or in a channel, with pictures, and read what comes back as it's
+   written.
+3. **See.** The board, and the factory page that says what goes on (ADR 41).
+
+The app shows, and bots make the changes (ADR 38). It has no screen that sets anything up: what
+you'd change, you ask a bot for, in a message field that's never more than two taps away.
+
+**Left out of the first version**, and where each goes instead:
+
+| Left out | Instead |
+|---|---|
+| Payment, speech, other systems than iOS, several people (ADR 42) | The iPhone keyboard's dictation works in the message field |
+| Making or changing a factory, a bot, a routine, a project, a secret, a permission | Ask a bot, or do it on the Mac |
+| An answer that keeps a rule, an edited command, and every ask that changes the factory's files or what bots may do | Shown whole; answered on the Mac ([§6.6](#66-an-ask-answered-on-the-mac)) |
+| Moving, making or editing a card | Ask a bot. A phone may comment (`card.comment`) |
+| Switching a routine, starting one now, resuming or discarding a run | The Mac. A phone may stop a run (`run.cancel`) |
+| Files, git, memory, the event log, connections, slash commands, the `!` shell | The Mac |
+| Searching cards (`card.search`) and the Files list (`artifact.list`, `artifact.get`) | Not used yet, though a phone may call them. The board is one list and short |
+| An iPad layout, landscape, widgets, a share extension, a watch | Later. The app is for iPhone, upright |
+| Other languages than English | Every word the app says is in a string catalog, so it can be translated later |
+
+## 2. How it's laid out
+
+```text
+┌ acme ⌄ ─────────────── ◆ 4 ┐     top left, on a tab's first screen: the factory, a menu
+│                            │     top right, on every screen: what waits, a sheet
+│   the tab's screen         │
+│                            │
+└── Bots ── Board ── Factory ┘     the three tabs
+```
+
+- **Three tabs: Bots, Board, Factory.** Apple's tab bar. Each tab keeps its own place: going to
+  Board and back to Bots leaves the chat you were in open. The tab bar is hidden on a chat and on
+  a card, where the message field has the bottom.
+- **Channels live on the Bots tab,** under the bots. A bot's own chat and a channel are the same
+  screen ([§5.3](#53-a-chat)).
+- **What waits is one mark, top right, on every screen:** `◆` and the number of asks that wait in
+  this factory. It isn't there when nothing waits. A tap opens **Waiting**
+  ([§5.6](#56-waiting)) as a sheet, from wherever you are, and closing it leaves you there. What
+  waits is also marked where it stands: on a bot's row, a card, a line of the factory page, a
+  notice in a chat.
+- **The factory's name, top left** on each tab's first screen, is a menu: the factories on this
+  Mac, and **Settings** ([§5.13](#513-settings), [§5.14](#514-several-factories)). With one
+  factory it still shows, as it's the way to Settings.
+- **No large title repeats a tab's name.** Bots and Factory have no title. Board's title is the
+  project's name, which is information.
+- **A pushed screen** has a back button top left, its title in the middle (a bot's spark and name,
+  `# channel`, or nothing where the screen's first line says it), and the Waiting mark.
+- **A sheet** (Waiting, an ask, Settings, a picture) has a close button and no Waiting mark.
+
+## 3. What it leans on
+
+The relay's spec lists what the app needs from it (R§2) and what the app must do for forged's
+rules to hold (R§14, point 9). Where each is used here:
+
+| From the relay's spec | Used in |
+|---|---|
+| The relay's address, path, headers and close codes; when to ping and to connect again (R§3.3, R§3.4, R§3.6) | [§10.1](#101-the-connections-life) |
+| The keys and where iOS keeps them (R§4.1); the Swift API of `forge-phone` (R§4.3) | [§8.5](#85-the-rust-package), [§9.1](#91-keys) |
+| The pairing code and pairing (R§4.4, R§4.5); removing a phone (R§4.6); another relay address (R§4.8) | [§5.1](#51-first-run), [§5.16](#516-not-let-in), [§10.1](#101-the-connections-life) |
+| `session.hello` on a phone, versions (R§5.3) | [§10.1](#101-the-connections-life), [§4.7](#47-something-new) |
+| The methods, `request_id`, the limits for a phone (R§5.4, R§5.5, R§5.7) | every screen; [§10.2](#102-what-you-send) |
+| The events a phone is sent (R§5.6) | [§8.4](#84-state-and-how-events-change-it) |
+| What a phone may answer, `shown`, the signature (R§6) | [§6](#6-asks) |
+| `ask_you`, `question.answer` (R§7) | [§6.2](#62-a-question) |
+| `image.put`, `image.get`, `pictures` on a message (R§8) | [§5.4](#54-the-message-field), [§5.5](#55-a-picture) |
+| `phone.push`, what a notification holds and when one is sent (R§9) | [§11](#11-notifications) |
+
+**The methods the app calls,** all on ADR 42's list: `session.hello`, `session.subscribe`,
+`session.ping`, `factory.list`, `bot.list`, `channel.list`, `channel.history`,
+`channel.preview`, `board.list`, `board.show`, `card.show`, `card.comment_preview`, `run.list`,
+`run.get`, `routine.list`, `routine.history`, `usage.summary`, `approval.list`, `approval.get`,
+`image.get`; and the writes `channel.post`, `card.comment`, `image.put`, `question.answer`,
+`run.cancel`, `approval.resolve`, `phone.push`. A test reads every method name out of the app's
+sources and fails on one that isn't on the ADR's list ([§12.1](#121-what-runs-where)).
+
+---
+
+## 4. Rules every screen follows
+
+Said here once. [§5](#5-the-screens) names only what a screen does differently.
+
+### 4.1 First load
+
+A screen draws at once from what the phone kept ([§9.2](#92-your-factorys-content)) and replaces
+it when the answer comes. With nothing kept, the list's place stays empty for 400 ms, then shows
+three muted rows of the list's own shape (no spinner over a blank screen). They never show over
+content. Mockup: [bots-loading.html](design/ios/bots-loading.html).
+
+### 4.2 Empty
+
+One muted sentence where the list would be, that says what would be there and, where there is
+one, the way to it. No picture. Each screen's sentence is in [§5](#5-the-screens). Mockups:
+[bots-empty.html](design/ios/bots-empty.html), [chat-empty.html](design/ios/chat-empty.html),
+[board-empty.html](design/ios/board-empty.html), [factory-empty.html](design/ios/factory-empty.html),
+[waiting-empty.html](design/ios/waiting-empty.html).
+
+### 4.3 Not connected
+
+A **reach line** under the bar, on every screen and inside every sheet, when the Mac hasn't been
+reached for 2 seconds. It has a glyph, a line that says what's wrong and a muted line that says
+how old the screen is. Mockups: [bots-mac-away.html](design/ios/bots-mac-away.html),
+[chat-held.html](design/ios/chat-held.html),
+[waiting-mac-away.html](design/ios/waiting-mac-away.html),
+[ask-command-away.html](design/ios/ask-command-away.html).
+
+| When ([§10.1](#101-the-connections-life)) | It says |
+|---|---|
+| The relay closes with 4404, or the Mac doesn't answer a handshake or a ping within 10 seconds | **Your Mac isn't connected** · It may be asleep or off, or Forge isn't running. This is how things stood at 10:47. |
+| The relay can't be reached while the phone has a network | **The relay isn't answering** · This is how things stood at 10:47. |
+| The phone has no network | **This phone is offline** · This is how things stood at 10:47. |
+| The relay closes with 4429 | **Too much was sent at once** · Trying again at 10:48. |
+
+While it shows:
+
+- Lists stay as they were. A time that would count up (`working · 2 min`) is taken off, since it
+  would count wrongly; the state's word stays.
+- The message field stays usable; what's written is held ([§10.2](#102-what-you-send)).
+- Every answer's button is off, with "Connect to answer." under them
+  ([§10.3](#103-what-you-answer)). Stop is off too.
+- Pulling a list down tries to connect now.
+
+The line leaves when the connection is back and the screen has loaded again. Nothing on a screen
+says that it's connected: that's the state nobody needs told.
+
+### 4.4 An error
+
+- **A read that fails** (forged answers with an error, or 15 seconds pass) leaves what's on screen
+  and puts one line at the list's top: forged's own message, and "Try again". A screen with
+  nothing kept shows that line where the list would be. Mockup:
+  [bots-failed.html](design/ios/bots-failed.html).
+- **A write that's refused** says forged's message where the thing was written: under the message,
+  under the ask's buttons. Never a dialog over the screen, and never an error's code alone.
+- **`NOT_FOUND`** for what a screen was opened on (a card, a run, an ask) replaces the screen
+  with one sentence: "Card #62 isn't there any more." Mockup:
+  [card-gone.html](design/ios/card-gone.html).
+- **`TOO_MANY`** (R§5.7) is shown as forged says it, "too many requests; wait a minute", and the
+  app sends no write for 60 seconds.
+
+### 4.5 Very long text
+
+Mockups: [chat-long.html](design/ios/chat-long.html),
+[ask-command-long.html](design/ios/ask-command-long.html).
+
+- **What you're asked to OK is never cut and never scrolls sideways**
+  ([§6.1](#61-what-every-ask-keeps)).
+- **A message, a description, a comment** is shown whole up to 12,000 characters; past that it
+  ends with a row "Show all 48,210 characters", which opens it on a screen of its own. A code
+  block longer than 40 lines shows 40 and "Show all 212 lines". Code scrolls sideways inside its
+  block and never wraps.
+- **A row of a list** shows one line for a name and two for text, ending in `…`. A card's title,
+  what's asked in Waiting and a file's path wrap to as many lines as they need.
+- **Text can be selected** in messages, cards and asks, and a long press on a message offers Copy.
+
+### 4.6 Very many items
+
+- **A chat** loads its newest 50 messages (`channel.history { channel, limit: 50 }`) and 50 older
+  ones (`before`: the oldest `seq` on screen) each time you reach the top. forged refuses an
+  answer over 6 MiB with "the answer is too long for a phone; ask for less" (R§5.4); the app then
+  asks again with half the `limit`, down to 1.
+- **Lists are lazy** (rows are made as they come on screen). Waiting, runs and a routine's history
+  ask for 50 (`limit`) and show "Show more" at the end while forged gave as many as were asked
+  for; it asks for 50 more than before.
+- **The board** folds a column that acts as done to its newest five cards
+  ([§5.7](#57-the-board), [board-long.html](design/ios/board-long.html)).
+
+### 4.7 Something new
+
+The app and the Forge on the Mac update apart (R§5.3). What the app doesn't know never makes it
+fail:
+
+- **A field it doesn't know** is ignored, except inside an ask
+  ([§6.7](#67-an-ask-the-app-doesnt-know)).
+- **A word it doesn't know** where it expects one of a list (a status, a kind, a trust label) is
+  kept as that word and shown as it is, in muted text, with no mark.
+- **A kind of event it doesn't know** is ignored. A kind of ask or of ask target it doesn't know
+  is shown as [§6.7](#67-an-ask-the-app-doesnt-know) says.
+- **`VERSION_MISMATCH`** at the hello replaces the app's screens with one, from the error's
+  `data.update` (R§5.3): "Update Forge on this phone", with a button to the app's page in the App
+  Store, or "Update Forge on your Mac"; forged's sentence stands under it, and **Try again**.
+  Nothing kept is shown behind it, as it might be read wrongly. Mockup:
+  [update.html](design/ios/update.html).
+
+### 4.8 Whose words they are
+
+- **Forge's words** are the app's: labels, heads, states, buttons.
+- **A bot's words** stand in a message under the bot's spark and name, or inside an ask's box.
+  Nowhere else, and never in a bar, a button, a notification or a system dialog. The one exception
+  is the few words a bot gives an ask for lists (`about`, at most 60 characters), which stand
+  after "asks" in Forge's sentence, as on the Mac (R§7.5).
+- **A bot's words are drawn as Markdown only in messages, cards and comments**
+  ([§8.6](#86-markdown)). In an ask they're shown as they are.
+- **Every text a bot wrote goes through `marked`** ([§8.7](#87-text-that-hides)) before it's
+  drawn, so a character that would show as nothing, or turn the text round, shows as its mark.
+
+### 4.9 States
+
+A state is always a mark and a word, never a color alone. The words are the Mac's
+(`crates/forge/src/glyphs.rs`, `tui/view/sidebar.rs`, `tui/view/runs.rs`, `routines.rs`); their
+colors are in [DESIGN.md](../apps/ios/DESIGN.md) and follow the Mac's tones (`tui/theme.rs`).
+
+| What | On the wire | Mark and word |
+|---|---|---|
+| A bot (`BotInfo.status`) | `idle` | none: its description stands there |
+| | `queued` | `●` queued |
+| | `running` | `●` working |
+| | `waiting` | `◆` asks you |
+| | `interrupted` | `■` interrupted |
+| A run (`status`, `wait_reason`) | `queued`, `running` | `●` queued, `●` working |
+| | `waiting` for `permission`, `gate`, `budget`, `question`, `you` | `◆` asks you |
+| | `waiting` for `provider` | `◆` waits for Claude |
+| | `waiting` for `start` | `×` Claude Code doesn't start |
+| | `proposed` | `◆` asks you |
+| | `completed` | `✓` done |
+| | `failed` | `×` failed, and its `error` |
+| | `cancelled` | `■` stopped |
+| | `rejected` | `■` not started |
+| | `suspended`, `interrupted` | `■` paused, `■` interrupted |
+| A routine (`switch`) | `on`, `off`, `tripped` | on · off · `×` off after failing |
+| A factory (`state`) | `ok`, `degraded` | none · `!` and its `problem` |
+
+A time follows a state after ` · `: how long for one that goes on (`2 min`), when for one that's
+over (`10:46`, `yesterday 15:20`, `Tuesday 11:05`, `12 December`).
+
+---
+
+## 5. The screens
+
+Each screen: its mockup, its parts, the data behind each part (method and fields), and what it
+does differently from [§4](#4-rules-every-screen-follows). The made-up factory of the mockups is
+`acme` with the project `shop`, at 10:44 on Thursday 24 December. Every request names the shown
+factory in `factory`; it's left out of the tables.
+
+### 5.1 First run
+
+Four screens, each with one thing to do. Mockups: [welcome.html](design/ios/welcome.html),
+[welcome-failed.html](design/ios/welcome-failed.html),
+[pair-scan.html](design/ios/pair-scan.html),
+[pair-camera-off.html](design/ios/pair-camera-off.html),
+[pair-paste.html](design/ios/pair-paste.html),
+[pair-confirm.html](design/ios/pair-confirm.html),
+[pair-wrong-mac.html](design/ios/pair-wrong-mac.html),
+[notifications-ask.html](design/ios/notifications-ask.html).
+
+**Welcome.** The app's mark, "Your bots, from your phone", "On your Mac, run `forge phone pair`
+and scan the code it shows.", **Scan the code**, **Paste the code**, and a line with a lock:
+"Encrypted between this phone and your Mac. The relay that carries it can't read it." It's what
+the app shows whenever it holds no pairing. A pairing that failed puts its sentence (below) over
+the buttons.
+
+**Scanning.** The camera in a frame, "Point the camera at the code in your terminal.", and "Paste
+the code instead". Apple's `DataScannerViewController` reads QR codes. A text that doesn't start
+with `FORGE` is ignored, and after 2 seconds of one in view a line says "That isn't a Forge
+pairing code." iOS asks for the camera the first time, with the app's reason: "Forge uses the
+camera to read the pairing code on your Mac and to take pictures you send to your bots." If you
+say no, the frame holds "Forge may not use the camera. Paste the code, or allow the camera in
+Settings." and a button that opens the app's page in Settings.
+
+**Pasting.** A sheet with one field in the monospaced face (no autocorrection, no capitals),
+Apple's Paste button (`PasteButton`, which asks nothing), and **Pair**, which is off until
+`parsePairingCode` (R§4.3) takes the text. A code it refuses: "That isn't a Forge pairing code."
+A code whose number after `FORGE` isn't `1`: "This code is from a newer Forge. Update the app."
+
+**Confirming on the Mac.** As soon as a code is read, the app does its part of R§4.5: it makes its
+two keys ([§9.1](#91-keys)), comes in by the pairing door, makes the TLS connection and sends the
+hello with `pair`. The `name` it sends is the phone's model ("iPhone 15 Pro"), from a table of
+Apple's model identifiers in the app, or "iPhone" for one the table doesn't know. Then the
+screen: "Is this the number on your Mac?", the six digits from `pairingDigits` in two groups,
+"Your terminal shows a number too. If they're the same, press `y` there. If not, press `n` and
+scan again.", "Waiting for your Mac", and **Cancel**. The phone has no yes of its own: the Mac's
+`y` is the confirmation, and a second one here would teach people to tap through it.
+
+| What happens | The app |
+|---|---|
+| The hello is answered with `paired` | keeps the pairing ([§9.1](#91-keys)), connects by its own door and shows Bots |
+| `FORBIDDEN`, "this pairing code is used up or wrong…" | Welcome, with "That code is used up or wrong. Run `forge phone pair` again." |
+| `FORBIDDEN`, "pairing was refused on the Mac" or "nobody confirmed on the Mac in time" | Welcome, with "Pairing was refused on your Mac." or "Nobody confirmed on your Mac in time." |
+| `PhoneError.wrongKey` in the handshake | "This isn't the Mac that showed the code", "Nothing was sent.", and **Scan again** |
+| The relay closes with 4403 or 4404, or 130 seconds pass | Welcome, with "The code ran out, or your Mac went away. Run `forge phone pair` again." |
+| The relay can't be reached | Welcome, with "The relay at `relay.example.org` isn't answering." |
+| `VERSION_MISMATCH` | [§4.7](#47-something-new) |
+| **Cancel**, or the app leaves the foreground | closes the connection and shows Welcome |
+
+Every way out but the first deletes the two keys just made (R§14, point 9).
+
+**A phone with no Face ID or Touch ID set up** can't make the answer key
+(`.biometryCurrentSet` needs one). It pairs all the same, leaves `answer_key` out (R§4.5), and keeps
+"no answer key" with the pairing. The signed asks then say so ([§6.3](#63-a-signed-ask)).
+
+**Notifications** are asked for later, when there's a reason ([§11.1](#111-asking)).
+
+### 5.2 Bots
+
+Mockups: [bots.html](design/ios/bots.html), [bots-light.html](design/ios/bots-light.html),
+[bots-mac-away.html](design/ios/bots-mac-away.html),
+[bots-empty.html](design/ios/bots-empty.html),
+[bots-loading.html](design/ios/bots-loading.html),
+[bots-failed.html](design/ios/bots-failed.html).
+
+| Part | Data |
+|---|---|
+| The bots, in the factory's own order (never sorted by state, so a row stays where you look for it) | `bot.list` → `id`, `name`, `description`, `status`, `run` |
+| A bot's spark | from its `id` ([§8.8](#88-what-the-app-works-out-as-the-mac-does)) |
+| A bot's second line: its state ([§4.9](#49-states)), or its `description` when it's idle | `status`. `● working · 2 min` counts from `created_at_ms` of the run `run` in `run.list` |
+| After `◆ asks you`, ` · ` and what it asks | the pending ask of `approval.list` whose `run` is the bot's: a question's `about`; else "to run a command", "to read a file" (the file's `op`), "to change a card", "to call a tool", "to go on" (a budget), "to start reviewer" (a run's start), "at a gate" |
+| A dot at the row's end: something new in that chat since you last had it open | a `message.` event whose subject is the chat's channel, with a `seq` past the last one read on this phone ([§9.2](#92-your-factorys-content)) |
+| The label "Channels" and the channels | `channel.list` → `name`, `members` (joined with commas; "every bot" when all are in) |
+
+A tap opens the chat: the channel `@<bot id>` for a bot, the channel's name for a channel. A row
+shows no last message and no count: `channel.list` carries neither, and the state line says more.
+
+- **Empty:** "This factory has no bots yet. Run `forge` on your Mac to set them up." Without
+  channels, the label isn't shown.
+
+### 5.3 A chat
+
+Mockups: [chat.html](design/ios/chat.html), [chat-light.html](design/ios/chat-light.html),
+[channel.html](design/ios/channel.html), [chat-held.html](design/ios/chat-held.html),
+[chat-ask.html](design/ios/chat-ask.html) (a fold opened, and an ask's notice),
+[chat-long.html](design/ios/chat-long.html), [chat-failed.html](design/ios/chat-failed.html),
+[chat-empty.html](design/ios/chat-empty.html),
+[channel-pictures.html](design/ios/channel-pictures.html).
+
+The title is the bot's spark and name, which opens the bot's screen ([§5.10](#510-a-bot)), or
+`# name` for a channel. The chat opens at its newest line and stays there while a reply is
+written. Once you've scrolled up it stays where you are, and a round button brings you back down.
+
+| Part | Data |
+|---|---|
+| The messages, oldest at the top, with a line for each day | `channel.history { channel, before, limit }` → `seq`, `id`, `author`, `author_kind`, `text`, `ts_ms`, `run_id`, `reply`, `approval`, `pictures` (R§8.3) |
+| **Your message** (`author_kind` `you`): a bubble at the trailing edge, its pictures above it. No name; the time shows on a long press, with Copy | |
+| **A bot's reply** (`bot`): plain text at full width, drawn as Markdown ([§8.6](#86-markdown)) | |
+| A reply's head. In a bot's own chat: the folded line of what the bot did for it, and the time. In a channel: the bot's spark and name, `#card · time`, and the folded line under them | the fold: `run.get { run }` → `steps` of kind `tool_call` that finished between the run's message before and this one, worded by `words` ([§8.8](#88-what-the-app-works-out-as-the-mac-does)): "read 3 files, ran 1 command". The card: `card` of that run in `run.list` |
+| The fold, opened by a tap: one line for each call, its verb and what it acted on; a failed one starts with `×` | `steps[]`: `tool`, `summary`, `status` |
+| **Forge's own line** (`forge`): muted and small, as `#58 done · developer` | |
+| **Your shell's output** (`shell`): not shown. It's yours on the Mac (`visibility` `humans`) | |
+| **A notice of an ask** (`approval` is `asks`): while that ask waits, a row with `◆`, forged's `what` and a chevron, which opens the ask ([§6](#6-asks)). Once it's answered, the notice is Forge's muted line | `approval.id`, `approval.what`, and whether `approval.list` still has that id |
+| A message's pictures, at most four in a row | `pictures[]`: `id`, `width`, `height`, `trust`, `gone`; each from `image.get { id, size: "small" }` |
+| **A reply being written:** its text as it comes | `run.delta` → `run_id`, `reply`, `text`, for this `channel`. When the message with that `run_id` and `reply` is posted, it takes the draft's place |
+| **The live line,** last in the chat while a run of this chat goes on: its state ([§4.9](#49-states)) and `■ Stop` | `run.list`: runs whose `channel` is this one and whose `status` is `queued`, `running` or `waiting` |
+| A run that ended otherwise than by finishing: a muted line under its last message: `■ stopped · 10:46`, `× failed · cargo test exited 101`, `■ interrupted · resume it on your Mac` | `run.list`: `status`, `updated_at_ms`, `error`. A run this phone stopped reads `■ stopped · you stopped it at 10:46` |
+
+**Stop** asks first, in Apple's confirmation dialog: "Stop ops's run?", **Stop run**, **Keep
+going**. Then `run.cancel { run, request_id }`.
+
+**A reply being written** is read from its start each time it grows (as ADR 28 has it), so a
+half-written `**` shows as it is until its other half comes. The app asks for `run.get` when a
+chat with a going run opens, at the first piece of each reply, when a message of the run is
+posted and when the run ends: that's when the fold can have changed. A phone isn't sent
+`tool.called` (R§5.6), so there's no timer and nothing between.
+
+- **Empty:** "Nothing here yet. Write to ops to start it."
+- **Not connected:** a message written now shows "Not sent yet" under its bubble
+  ([§10.2](#102-what-you-send)).
+- **A picture that's gone** (`gone`): a box of its shape that says "no longer kept".
+- **A picture from a run that had read content from outside** (`trust` `external`): "from
+  outside" under the row.
+
+### 5.4 The message field
+
+Mockups: [channel.html](design/ios/channel.html),
+[channel-mention.html](design/ios/channel-mention.html) (bots' names while you type `@`),
+[channel-pictures.html](design/ios/channel-pictures.html) (a picture being sent).
+
+| Part | What it does |
+|---|---|
+| `+` | Apple's menu: **Photo Library** (`PhotosPicker`, which needs no permission) and **Take Photo** (the camera) |
+| The text | Grows to six lines, then scrolls. The placeholder says where it goes: "Write to ops", "Write in #csv-export". The keyboard's dictation works here |
+| The pictures you added, above the text, each with `×` | At most four (R§8.3). A fifth isn't taken, and a line says "A message carries up to 4 pictures." |
+| The send button | On when there's text or a picture |
+| A line above the field: what sending starts | `channel.preview { channel, text }` → `runs[]` (`bot`, `card`), `unknown_mentions`. "Sending starts designer, on #62"; "Sending starts no bot. Name one with @."; "No bot is called @desinger." Asked 300 ms after you stop typing. In a bot's own chat it shows only when it names a card or an unknown mention, as the rest goes without saying |
+| Bots' names, in a row above the field, while the word you type starts with `@` | `bot.list` |
+
+- **A picture is made ready on the phone** before it's sent, as R§8.2 asks: at most 2,048 on its
+  longer side, sRGB, turned upright, and written anew without its place, camera and other data
+  (`CGImageSource` to `CGImageDestination`, copying no properties). A screenshot stays a PNG; a
+  photo becomes a JPEG at quality 0.85. One still over 3,750,000 bytes is written at quality 0.7,
+  then 0.5, then at three quarters of its size, until it fits.
+- **Sending:** `image.put { kind, data, request_id }` for each picture, two at a time (R§5.7),
+  then `channel.post { channel, text, pictures, request_id }`. The bubble is there at once; each
+  picture has a ring until its `image.put` is answered.
+- **What you wrote and didn't send** is kept for each chat, so leaving a chat loses nothing.
+- **Text that starts with `/` or `!`** is sent as text (R§5.4). The line above the field says so
+  while you type it: "Slash commands and ! work on your Mac. This goes as text."
+- **Over 100,000 characters** the send button is off and the line says "A message is at most
+  100,000 characters."
+
+### 5.5 A picture
+
+Mockups: [picture.html](design/ios/picture.html),
+[picture-outside.html](design/ios/picture-outside.html).
+
+The picture on black, whole. Pinch and double tap zoom; a swipe sideways goes to the message's
+next picture; a swipe down, or the close button, closes. A second button opens Apple's share
+sheet (Save Image, Copy). Under the picture: who sent it, when, and "1 of 2".
+
+| Part | Data |
+|---|---|
+| The picture | `image.get { id, size: "whole" }`; the small one shows, stretched, until it's there |
+| One line about a picture that isn't yours | `trust`: for `bot`, "A bot made this picture. Forge never asks you anything inside one."; for `external`, "designer made this picture after reading content from outside. Forge never asks you anything inside one." |
+
+That line is why this screen has no button but close and share: a picture can show anything, a
+drawn "Allow" button too, and nothing on this screen answers anything.
+
+- **Gone, or `NOT_FOUND`:** "This picture is no longer kept."
+- **Not connected** and not kept on the phone: the small one, and the reach line.
+
+### 5.6 Waiting
+
+Mockups: [waiting.html](design/ios/waiting.html),
+[waiting-empty.html](design/ios/waiting-empty.html),
+[waiting-mac-away.html](design/ios/waiting-mac-away.html).
+
+A sheet titled "Waiting". One row for each ask that waits in this factory: `approval.list` →
+`id`, `requested_by`, `run`, `channel`, `ask`, `created_at_ms`, and `shown` (R§6.2).
+
+- **First the asks this phone can answer,** oldest first. Then, under the label **Answered on
+  your Mac**, the ones it can only show, oldest first. Which is which: R§6.1, and
+  [§6.3](#63-a-signed-ask) for what moves a signed ask to the second group.
+- **A row:** the spark of the bot that asks, or a Mac's outline for a row of the second group;
+  what's asked; under it, who asks and when (`designer · 10:20`, `Forge · 10:39`). What's asked
+  wraps, and a command or a path in it is never cut. A tap opens the ask inside the sheet, with a
+  back button to the list.
+- **What's asked** is the Mac's own line for that ask (`forge::asks::what`,
+  [§8.8](#88-what-the-app-works-out-as-the-mac-does)), with what stands between backquotes in the
+  monospaced face: ``run `cargo test --workspace --locked` ``, ``write `docs/_redirects` ``,
+  `reached its tool-call budget (150 calls)`, `asks reviewer for work in #csv-export: …`,
+  `mentioned you in #all: …`, `bots/developer/bot.toml changed outside Forge`. A question's line
+  is the bot's `about` and its card, as on the Mac (R§7.5): `which mock to build for #62`. An ask
+  of a kind the app doesn't know reads "something new".
+- **Empty:** "Nothing waits for you."
+
+The mark in the bar counts every row, both groups: it's what waits, wherever it's answered.
+
+### 5.7 The board
+
+Mockups: [board.html](design/ios/board.html), [board-long.html](design/ios/board-long.html),
+[board-empty.html](design/ios/board-empty.html).
+
+One list from top to bottom: each column is a heading with its name and its number of cards, in
+the board's own order (ADR 39), and under it its cards. Columns side by side don't fit a phone's
+width, and a list keeps every title whole.
+
+| Part | Data |
+|---|---|
+| The title: the project's name ("Board" for the factory's own). With more than one board it's a menu of them | `board.list` → `project`, `linked` |
+| The columns and their counts | `board.show { project }` → `columns[].column`: one of the five words (`"ready"`), or `{ id, name, as }` for a column of the board's own |
+| A card: `#62` and its title, which wraps; under it who it's for and how it stands | `cards[]`: `number`, `title`, `place` (the column it's shown in; without one, the one of the five that `column` is), `assignee`, `run` (`bot`, `status`, `wait_reason`), `waits_for`, `priority`, `updated_at_ms` |
+
+- **A card's second line:** the assignee's spark and name ("no bot yet" without one), then what
+  applies, joined by ` · `: its run's state (`◆ asks you`, `● working`), `waits for #61`
+  (`waits_for`), `urgent` or `high` (`priority`).
+- **A column that acts as done** (the word `done`, or `as` `done`) shows its five newest cards
+  (`updated_at_ms`) and a row "Show all 37".
+- **An empty column** keeps its heading, with 0.
+- **Cards can't be moved here.** A phone has no `card.move`, and a bot keeps the board (ADR 29).
+- **Empty board:** "No cards yet. Tell a bot what you want built."
+- **The board last opened** is kept for each factory.
+
+### 5.8 A card
+
+Mockups: [card.html](design/ios/card.html), [card-gone.html](design/ios/card-gone.html).
+
+`card.show { number }` → `card`, `columns`, `comments[]` (`author`, `text`, `trust`,
+`created_at_ms`).
+
+| Part | Data |
+|---|---|
+| `#62` and the title | `card.number`, `card.title` |
+| Its column, and the assignee's spark and name | `card.place` or `card.column`, named by `columns[]`; `card.assignee` |
+| A row while an ask of this card's run waits, which opens the ask | the pending ask in `approval.list` whose `run` is `card.run.number`; its words as in Waiting |
+| The description, as Markdown | `card.description` |
+| Facts, each only if it has something: labels, priority (if not normal), due, blocked by, waits for, workflow, and who made it and when | `labels`, `priority`, `due`, `blocked_by`, `waits_for`, `workflow`, `created_by`, `created_at_ms` |
+| The comments, oldest first: "You" or a bot's spark and name, the time, the text as Markdown. One with `trust` `external` has "from outside" beside the time | `comments[]` |
+| The field "Comment on #62", text only (a comment carries no picture, ADR 42), and above it what commenting starts | `card.comment_preview { number, text }`; `card.comment { number, text, request_id }` |
+
+The card's activity (`activity`) isn't shown: it's the machinery, and the Mac folds it too
+(ADR 27).
+
+### 5.9 The factory
+
+Mockups: [factory.html](design/ios/factory.html), [factory-end.html](design/ios/factory-end.html)
+(one screen, scrolled), [factory-empty.html](design/ios/factory-empty.html).
+
+What goes on, in ADR 41's groups and by the Mac's own rules
+(`crates/forge/src/tui/factory/overview.rs`, ported: [§8.8](#88-what-the-app-works-out-as-the-mac-does)).
+A group with nothing in it isn't listed, and nothing is listed twice. Data: `run.list { limit: 50 }`,
+`routine.list`, `usage.summary`, and for a card's title `board.show`.
+
+| Group | What's in it | Most |
+|---|---|---|
+| **Needs a look** | "Today's tokens are used. Routines start nothing more today." (`usage.summary`: `today.tokens` ≥ `daily_tokens`); runs that failed in the last 72 hours and that their bot hasn't taken up again; routines that are off after failing (`switch` `tripped`) | 8 |
+| **Now** | runs that haven't ended: those at work in the order they were made, then the others, newest first | 12 |
+| **Next** | routines a schedule starts next, the first one first (`switch` `on`, `next_ms`); none while `paused_at_ms` is set or `here` is false | 5 |
+| **Done lately** | runs that ended in the last 24 hours, newest first | 8 |
+| **Factory** | **Routines** and how many; **Runs**; **Tokens today**, as `412k of 2M` with a meter | |
+
+A group that leaves some out ends with "12 more", which opens Runs or Routines. What waits for
+your answer isn't under "Needs a look": the Waiting mark has it.
+
+| A line | First line | Second line | Opens |
+|---|---|---|---|
+| A run that goes on | what it's for: `#62` and the card's title when it has a `card`, else the routine's name, else `asked` | the bot's spark and name, its state, how long (`created_at_ms`) | the run ([§5.12](#512-runs)) |
+| A run that failed | "qa failed: playwright exited 1" (`bot`, `error`) | what it was for, and when | the run |
+| A routine that's off after failing | "heal-incident is off after failing" | | the routine ([§5.11](#511-routines)) |
+| A routine that's due | its name | the bot or workflow it starts (`action`), and when (`next_ms`) | the routine |
+| A run that's done | how the last thing its bot wrote begins (`said`); without one, what it was for | the bot, the routine if one started it, and when | the run |
+
+A card's title comes from `board.show` of the board whose `numbers` (in `board.list`) hold the
+card; until that's there, the line shows `#62` alone.
+
+A phone can't read the factory's connections (`mcp.servers` isn't on its list), so the Mac's
+lines about a broken connection aren't here ([§16](#16-what-was-asked-of-adr-42-and-the-relays-spec)).
+
+- **Empty** (no group but Factory): "Nothing is going on. Write to a bot to start something."
+
+### 5.10 A bot
+
+Mockup: [bot.html](design/ios/bot.html). Opened from the title of the bot's chat.
+
+| Part | Data |
+|---|---|
+| Spark, name, description | `bot.list` |
+| "today · 164k tokens in 3 runs" | `usage.summary` → `by_bot[]` where `name` is the bot's id: `tokens`, `runs` |
+| **Runs:** what each was for; under it its state and when | `run.list { limit: 50 }`, those whose `bot` it is, newest first |
+
+- **No runs among the newest 50:** "No runs lately."
+
+### 5.11 Routines
+
+Mockups: [routines.html](design/ios/routines.html), [routine.html](design/ios/routine.html).
+
+**The list,** from Factory: `routine.list` → `routines[]`, `here`, `host`, `paused_at_ms`. A row:
+the routine's name; under it its switch ([§4.9](#49-states)), what it starts, and when it's due
+next. Above the list, when it applies: "Routines are paused on your Mac since 09:12." or "This
+Mac doesn't run this factory's routines. `studio-mac` does."
+
+**A routine,** from its row in the list:
+
+| Part | Data |
+|---|---|
+| Its name and its switch | `name`, `switch` |
+| `when` | `when` |
+| `starts` | `action` (the bot or the workflow) and `channel`: "ops, in #incidents" |
+| `tells it` | `instruction` |
+| `limit` | `guards`, joined with commas |
+| **History:** each time it fired, newest first: what came of it and when | `routine.history { name, limit: 50 }` → `outcome`, `run.status`, `fired_at_ms`. For `started`, the run's state, and for a run that failed its `error` when `run.list` has that run; else the outcome's words: "over its budget", "too deep", "the factory's budget is used", "no project", "refused" |
+| **Ask lead about it** | opens the chat of the first bot of `bot.list`, with "About the routine `heal-incident`: " in the field |
+
+There's no switch and no "run now": a phone changes no routine. The last row is the way to change
+one: you tell a bot.
+
+- **Empty list:** "This factory has no routines. Ask a bot for one."
+
+### 5.12 Runs
+
+Mockups: [runs.html](design/ios/runs.html), [run.html](design/ios/run.html),
+[run-failed.html](design/ios/run-failed.html).
+
+**The list,** from Factory: `run.list { limit: 50 }`, newest first, a row as in a bot's runs with
+the bot's spark and name before the state.
+
+**A run:** `run.get { run }` → `run`, `steps`.
+
+| Part | Data |
+|---|---|
+| The bot's spark and name, `run #152` | `run.bot`, `run.number` |
+| Its state and, while it hasn't ended, `■ Stop` (as in a chat) | `run.status`, `run.wait_reason`, `run.created_at_ms`; `run.cancel` |
+| A row while an ask of this run waits, which opens it | `approval.list`, by `run` |
+| `asked` | `run.asked` |
+| `in`, a row that opens that chat | `run.channel`: "ops's chat", "#csv-export" |
+| `routine`, `card`, each only if there is one | `run.routine`, `run.card` |
+| `tokens` | `run.tokens_in`, `run.tokens_out`: "18k in, 2k out" |
+| "It has read content from outside: a web page, an email." | `run.tainted`, `run.taint_sources` |
+| `error`, for a run that failed | `run.error` |
+| **Steps,** newest first: its number, a verb and what it acted on; "model" for a call of the model; `×` before one that failed | `steps[]`: `n`, `kind`, `tool`, `summary`, `status` |
+
+### 5.13 Settings
+
+Mockups: [settings.html](design/ios/settings.html),
+[settings-forget.html](design/ios/settings-forget.html). A sheet, from the factory menu.
+
+| Group | Row | Data and what it does |
+|---|---|---|
+| **Your Mac** | `studio-mac` · paired 12 December | the hello's `mac`, and the day of pairing, both kept on the phone. When it isn't connected, the reach line stands in this sheet as in every other |
+| | Relay · `relay.example.org` | the address in use ([§10.1](#101-the-connections-life)) |
+| **This phone** | Called on your Mac · phone 1 · iPhone 15 Pro | the hello's `number`, and the name sent at pairing |
+| | Allowing from here · on, with Face ID | the hello's `signed_answers`. Off: "off on your Mac". No answer key: "not on this phone" ([§6.3](#63-a-signed-ask)). "Touch ID" on a phone that has that |
+| | Face ID to open Forge, a switch | [§5.15](#515-the-app-lock) |
+| **Notifications** | When a bot needs you or answers, a switch | [§11](#11-notifications). One switch, since the Mac holds a token or none (R§9.4) |
+| | **Forget this Mac** | asks "Forget studio-mac? This phone's keys for it are deleted, and the chats kept here. Your Mac lists this phone until you run `forge phone remove 1` there.", **Forget**, **Cancel**. Then [§9.4](#94-when-its-deleted), and Welcome |
+| | Forge 0.1 (14) | the app's version and build |
+
+### 5.14 Several factories
+
+Mockup: [factories.html](design/ios/factories.html).
+
+The menu under the factory's name: `factory.list` → `id`, `name`, `state`, `problem`.
+
+- **A row:** the factory's name and, when asks wait there, `◆` and how many (`approval.list` of
+  that factory). The shown one has a check.
+- **A factory whose `state` is `degraded`** shows its `problem` under its name ("not loaded:
+  forge.toml is missing"). It can be chosen; what it can't give then shows as an error's line
+  ([§4.4](#44-an-error)).
+- **Choosing one** shows it on all three tabs, each at its first screen. Which one was shown is
+  kept.
+- **The factory's name in the bar carries a `◆`** when asks wait in a factory that isn't shown, so
+  one that waits elsewhere isn't missed.
+- Last in the menu, under a line: **Settings**.
+
+The app is subscribed to every loaded factory ([§8.4](#84-state-and-how-events-change-it)), so the
+counts are true while it's connected.
+
+### 5.15 The app lock
+
+Mockup: [locked.html](design/ios/locked.html).
+
+"Face ID to open Forge" is on from the first pairing ([§18](#18-open-questions)). While it's on,
+the app asks for Face ID (`LAContext`, `.deviceOwnerAuthentication`, so the phone's passcode works
+when Face ID doesn't) at a cold start and when it comes back after more than 60 seconds away.
+Until then it shows the app's mark and **Unlock**, and nothing of your factory. It connects only
+once it's unlocked. A notification that was tapped opens its place after the unlock.
+
+- **A phone with no passcode** can't lock: the switch is off and reads "Set a passcode on this
+  phone to use this."
+- **The app switcher** never shows your factory, lock or no lock
+  ([§9.3](#93-how-its-protected)).
+
+The lock is for someone who picks up your unlocked phone. It's apart from the Face ID of a signed
+answer, which is asked for every time whatever this switch says.
+
+### 5.16 Not let in
+
+Mockup: [not-let-in.html](design/ios/not-let-in.html).
+
+When the relay closes with 4403 (R§3.4, R§3.6), the app stops trying and shows one screen in
+place of the others: "**This phone isn't let in** · studio-mac no longer lets this phone in. It
+was removed there, or the Mac shut the door for some minutes after too many failed tries."
+
+| Button | What it does |
+|---|---|
+| **Try again** | connects once more |
+| **Pair again** | Welcome's scanning, for a new code from `forge phone pair`. When the new pairing succeeds, the old one is deleted |
+| **Forget this Mac** | [§9.4](#94-when-its-deleted), and Welcome |
+
+The phone can't tell which of the two it is, and a relay may lie about a door (R§3.6). So this
+screen covers everything, and of what's kept only the copy that can be loaded again is deleted
+when it first shows: the lists, the messages, the pictures. The keys, the outbox and what you
+wrote and didn't send stay, and are there again after a "Try again" that gets in. They go with
+**Forget this Mac**, or when a new pairing has succeeded
+([§9.4](#94-when-its-deleted)).
+
+---
+
+## 6. Asks
+
+An ask is the most careful thing the app shows (spec §16.8, PRODUCT.md): a tap here lets a bot
+act as you on your Mac. Each part below names its mockups.
+
+What a phone may answer is R§6.1, settled by Onur on 2026-12-24: a `mention` and a `question`
+freely; a `permission`, a `budget`, a `run_start` and a `gate` with `once` or `deny`, signed after
+Face ID, while the Mac's switch is on; every other kind is shown and answered on the Mac.
+
+### 6.1 What every ask keeps
+
+An ask opens as a sheet: from its row in Waiting (then with a back button to the list), from its
+notice in a chat, from a card, from a run, from a notification. Its data is the ask in
+`approval.list`, read again with `approval.get { id }` when the sheet opens.
+
+**Its parts, in this order:**
+
+1. **The head:** `◆` and one sentence in Forge's words, the one the Mac's card has
+   ([§8.8](#88-what-the-app-works-out-as-the-mac-does)): "developer wants to run a command".
+2. **The box:** what isn't Forge's. The command, the path, the bot's reason, the bot's question.
+   Inside it, each part stands under its name (`in`, `reason`).
+3. **The facts,** in Forge's words, each under its name: as whom it runs, what the answer covers,
+   which card it's for.
+4. **The answers,** after all of that in the same scroll, so they can't be reached without passing
+   what they cover. They aren't pinned over the content.
+
+**Rules:**
+
+- **Nothing is cut, folded or scrolled sideways.** A command is set in the monospaced face and
+  wrapped by the app's own rule: at spaces only, each further line set in by two characters; a
+  word longer than a line breaks at the line's end. The command's own line breaks and tabs show
+  as `␊` and `␉`, and a new line starts after `␊`
+  ([ask-command-long.html](design/ios/ask-command-long.html)).
+- **Text in an ask is drawn as it is:** no Markdown, no links, nothing iOS would make tappable (a
+  phone number, an address), always left to right, and through `marked`
+  ([§8.7](#87-text-that-hides)).
+- **What the answer covers is said** in a fact, `covers`: "this one call".
+- **No answer is made easier than the other:** the two have the same size and weight, none is
+  chosen in advance, and neither has the accent. No swipe answers, and no notification does.
+- **A bot's words never leave the box,** and Forge's never enter it.
+- **When what's shown changes while the sheet is open** (an `approval.` event for this ask, then
+  `approval.get`), the new content takes its place under the line "This ask changed. Read it
+  again.", and the answers are off for 2 seconds, so a tap meant for the old one can't land on the
+  new.
+- **When it was answered meanwhile,** here or on the Mac, the answers give way to how it stands:
+  "You allowed it once, at 10:45." (`status`, `answer`;
+  [ask-answered.html](design/ios/ask-answered.html)).
+- **Not connected:** the answers are off, and "Connect to answer." stands under them
+  ([ask-command-away.html](design/ios/ask-command-away.html)).
+
+### 6.2 A question
+
+A bot asked with `ask_you` (R§7). No Face ID: it allows nothing. Mockups:
+[ask-question.html](design/ios/ask-question.html),
+[ask-question-words.html](design/ios/ask-question-words.html).
+
+| Part | Data (`ask`, R§7.2) |
+|---|---|
+| The head: "designer asks which mock to build" | `requested_by`, `about` |
+| In the box: the question, as it is | `question` |
+| `holds`: "#62 Export button, until you answer", or "qa's run #153, until you answer" | the run, and its `card` |
+| Under the head, when its run has read content from outside: "This run has read content from outside. Don't answer with a secret." | `tainted` |
+| The choices, one button each, whole | `choices[]`; a tap sends `question.answer { id, choice, request_id }`, `choice` counted from 1 |
+| **Answer in words** | opens a field under it; **Send** sends `question.answer { id, text, request_id }`. At most 4,000 characters (R§7.4); the count shows from 3,500 |
+
+A question without choices shows the field at once. A question has no "deny". What forged refuses
+(R§7.3) is said under the answers in its words.
+
+### 6.3 A signed ask
+
+A `permission`, a `budget`, a `run_start` or a `gate`. Mockups:
+[ask-command.html](design/ios/ask-command.html),
+[ask-command-light.html](design/ios/ask-command-light.html),
+[ask-command-mac-only.html](design/ios/ask-command-mac-only.html),
+[ask-command-refused.html](design/ios/ask-command-refused.html). Two answers, `once` and `deny`,
+in the Mac's words for that kind (`forge::asks::answers`):
+
+| Kind | `once` | `deny` |
+|---|---|---|
+| `permission` | Allow once | Deny |
+| `budget` | Go on with 150 more tool calls (`more`) | Stop the run |
+| `run_start` | Start it | Start nothing |
+| `gate` | Pass it | Stop it there |
+
+**Either answer asks for Face ID** (Touch ID on a phone that has that), as R§6.2 has it: the
+answer is signed by the answer key, which iOS lets sign only after it. Under the answers of a
+permission stands "Keeping a rule or changing the command is done on your Mac.", or "Keeping a
+rule is done on your Mac." for what isn't a command.
+
+**The answers aren't offered,** "Answer this on your Mac" stands in their place with one of
+these lines, and the ask is listed under "Answered on your Mac" in Waiting, when:
+
+| When | The line |
+|---|---|
+| The Mac's switch is off (the hello's `signed_answers`) | "Allowing from a phone is off on studio-mac." |
+| The phone made no answer key ([§5.1](#51-first-run)) | "This phone has no Face ID, so it can't answer this." |
+| The answer key is gone: a face or a finger was added or removed since pairing (R§4.1) | "Face ID changed since this phone was paired. Pair it again to answer from here." |
+| forged sent the ask without `shown`, as it isn't whole: a change with lines left out, or a long card's text or comment of which only the start came (R§6.2) | "12 more changed lines aren't shown here. Your Mac shows the whole change." (`more`), or "This text goes on. Your Mac says more about it." |
+| The ask holds something this app can't show ([§6.7](#67-an-ask-the-app-doesnt-know)) | "This version of the app can't show all of it. Updating the app may." |
+
+The app learns that the key is gone when iOS refuses to find or use it; it then keeps "no answer
+key" with the pairing.
+
+### 6.4 What each signed kind shows
+
+Mockups: [ask-command.html](design/ios/ask-command.html),
+[ask-file.html](design/ios/ask-file.html), [ask-budget.html](design/ios/ask-budget.html),
+[ask-run-start.html](design/ios/ask-run-start.html), [ask-gate.html](design/ios/ask-gate.html).
+
+**A permission** (`PermissionAsk`: `tool`, `target`, `reason`):
+
+| Target | Head | In the box | Facts |
+|---|---|---|---|
+| `command` | developer wants to run a command | the command (`line`); `in` (`cwd`); `reason` | `as`: you, on this Mac · `asking`: the commands in it that aren't allowed yet, when the line holds others too · `gives`: each command that would be given a secret, and the secret's name (`given`) · `covers`: this one call · `for`: the run's card |
+| `file` | developer wants to write a file (`op`) | the path; for a write, the change: each line of `write.diff` with its number and `+` or `−`, a gap as "⋯ 14 unchanged lines"; `reason` | `in`: the project · `write`: "a new file of 12 lines", "adds 3 lines, takes away 1" (`write`) · `covers` · `for` |
+| `card` | developer wants to create a card; "…, which starts work" with `ready` | its title, description and labels; `reason` | `in`: Backlog (or Ready) of the shop board · `for`: the bot it's for, with `ready` · `as`: the bot |
+| `comment` | developer wants to comment on card #62 | the comment (`text`); `reason` | `as`: the bot |
+| `move`, `edit` | the Mac's sentence for it | what it changes; `reason` | the Mac's facts for it |
+| `tool` | developer wants to call the MCP tool `send` | the arguments, whole (`arguments`); `reason` | `on`: gmail, as you connected it · `covers` |
+
+A long description of a card, and a long comment, come from forged as their start with a line
+on how long the whole is (`rpc/approvals.rs`), on the Mac as on a phone. The app shows them as sent.
+Such an ask has no `shown` and is answered on the Mac ([§6.3](#63-a-signed-ask)).
+
+**A budget** (`BudgetAsk`): the head "developer reached its tool-call budget (150 calls)"
+(`reached`); no box; the fact `run`: "#148, on #61 Export endpoint GET /orders.csv".
+
+**A run's start** (`RunStartAsk`): the head "developer asks reviewer for work in #csv-export"
+(`by`, `bot`, `channel`). In the box, what it asks (`text`). Facts, as on the Mac: `starts`:
+"reviewer on sonnet in #csv-export" (`bot`, `model`, `channel`) · `in`: "your checkout of shop"
+(`project`) or "no project's folder" · `reads it`: "as developer's words, not yours". When
+`tainted`, under the head: "developer had read content from outside: reviewer would count as
+having read it too".
+
+**A gate** (`GateAsk`): the head is the Mac's line, ``workflow `feature` #3 waits for your OK at
+`approve-mock` `` (`workflow`, `run`, `step`); the facts `card` and `branch` (`card`, the first
+seven characters of `commit`); and the Mac's line "Stopped there, it waits for you, and resuming
+it asks again."
+
+### 6.5 A mention
+
+Mockup: [ask-mention.html](design/ios/ask-mention.html).
+
+A bot wrote `@you` (`MentionAsk`: `bot`, `channel`, `text`, `tainted`). The message as it stands
+in its chat, and under it Forge's line "lead mentioned you in #all". Two answers, in the Mac's
+words: **Seen** and **Dismiss it** (`approval.resolve { id, answer, request_id }` with `once` or
+`deny`, unsigned). Either clears it and does nothing else. A tap on the message opens the chat
+where it stands (`written`, `channel`).
+
+### 6.6 An ask answered on the Mac
+
+Mockup: [ask-on-mac.html](design/ios/ask-on-mac.html).
+
+A `trust`, a `proposal`, a `skill_change`, an `mcp_tools`, a `brief`, a `term` or a `decision`.
+The app shows it as fully as the signed kinds: the head in the Mac's words
+(`bots/developer/bot.toml changed outside Forge`; "developer proposes a rule for the team"), what
+it would change (a `diff` as in a file's write, with "12 more changed lines aren't shown here"
+when `more` is over 0), and the Mac's line on why it matters. In place of answers:
+
+> **Answer this on your Mac**
+> What your bots may do is never decided from a phone.
+
+### 6.7 An ask the app doesn't know
+
+- **A kind it doesn't know:** the head "Something new waits for you", and "Answer this on your
+  Mac" with the line "This version of the app can't show it. Updating the app may."
+  ([ask-unknown.html](design/ios/ask-unknown.html)).
+- **A target it doesn't know,** or **a field it doesn't know inside an ask of a kind it knows:**
+  what it does know is shown, and the answers give way to the last row of
+  [§6.3](#63-a-signed-ask). The app never signs for what it can't show: the wire types of an ask
+  are read strictly, and a field without a place on the screen is a field it doesn't know.
+
+### 6.8 Answering
+
+1. A tap on an answer turns both off and marks the tapped one as going.
+2. For a signed ask the app takes `shown` from the ask as it's on screen, gets the bytes from
+   `answerMessage` (R§4.3, R§6.2) with a new `request_id`, and signs them with the answer key
+   ([§9.1](#91-keys)). That's the moment iOS asks for Face ID; its dialog says "Confirm your
+   answer", in the app's words and nobody else's.
+3. It sends `approval.resolve { id, answer, request_id, signed: { shown, signature } }`, or the
+   unsigned request of [§6.2](#62-a-question) or [§6.5](#65-a-mention).
+4. On the result the sheet goes back to where it was opened from, and that place shows the ask
+   answered: its row is gone from Waiting, its notice in the chat is Forge's line.
+
+| What comes instead | The app |
+|---|---|
+| Face ID is cancelled or fails | sends nothing; the answers are on again |
+| `CONFLICT`, "approval 812 is already approved" | reads the ask again and shows how it stands ([§6.1](#61-what-every-ask-keeps)) |
+| `CONFLICT`, "the ask changed since it was shown; look again" | reads it again and shows it as changed ([§6.1](#61-what-every-ask-keeps)) |
+| `FORBIDDEN`, "this Mac takes that answer on the Mac only" | takes the switch as off ([§6.3](#63-a-signed-ask)) |
+| `FORBIDDEN`, "the answer's signature doesn't match" | "Your Mac didn't accept this phone's answer. Answer on your Mac, or pair this phone again." |
+| Any other refusal | forged's words, under the answers ([ask-command-refused.html](design/ios/ask-command-refused.html)) |
+| No result: the connection dropped | [§10.3](#103-what-you-answer) |
+
+---
+
+## 7. The design and the mockups
+
+How the app looks is `ios-designer`'s: [apps/ios/PRODUCT.md](../apps/ios/PRODUCT.md) says who the
+app is for, and [apps/ios/DESIGN.md](../apps/ios/DESIGN.md) has the colors in light and dark, the
+type with Dynamic Type, spacing, components, motion, haptics, icons, the sparks, the app's icon,
+and what's Apple's own and what's drawn. This file doesn't repeat them.
+
+**What the look must keep,** because what the app does depends on it:
+
+- A state is a mark and a word ([§4.9](#49-states)); color only adds to them.
+- The accent means "yours": what waits for you and what you're about to send. An answer of an ask
+  never has it ([§6.1](#61-what-every-ask-keeps)).
+- Whose words they are is seen at a glance ([§4.8](#48-whose-words-they-are)): a bot's words in a
+  message or in an ask's box, Forge's outside.
+- Every screen works at the largest text size (a row's trailing part goes under its text, and
+  nothing is cut), with VoiceOver (each row is one element that reads its name, its state's word
+  and what a tap does; the Waiting mark reads "4 wait for you"; a command is read as it's written,
+  marks included) and with Reduce Motion.
+- Layouts hold on every iPhone that iOS 27 runs on, upright, from 375 points wide.
+
+**The mockups** are HTML pages over one stylesheet, one for each screen and state, showing the
+same made-up factory. The folder's `render.sh` draws any of them with headless Chrome at 402, 393
+(an iPhone 15 Pro, Onur's phone) or 375 points wide, in dark or light, at four text sizes. They're
+a browser's pictures: Apple's own parts (the tab bar, the bars' buttons, sheets, menus, the lock
+screen) and the SF Symbols are imitated in them.
+
+| Screen | Mockups | Section |
+|---|---|---|
+| First run | [welcome](design/ios/welcome.html), [welcome-failed](design/ios/welcome-failed.html), [pair-scan](design/ios/pair-scan.html), [pair-camera-off](design/ios/pair-camera-off.html), [pair-paste](design/ios/pair-paste.html), [pair-confirm](design/ios/pair-confirm.html), [pair-wrong-mac](design/ios/pair-wrong-mac.html), [notifications-ask](design/ios/notifications-ask.html) | [§5.1](#51-first-run), [§11.1](#111-asking) |
+| Bots | [bots](design/ios/bots.html), [bots-light](design/ios/bots-light.html), [bots-mac-away](design/ios/bots-mac-away.html), [bots-empty](design/ios/bots-empty.html), [bots-loading](design/ios/bots-loading.html), [bots-failed](design/ios/bots-failed.html) | [§5.2](#52-bots), [§4](#4-rules-every-screen-follows) |
+| A chat | [chat](design/ios/chat.html), [chat-light](design/ios/chat-light.html), [chat-ask](design/ios/chat-ask.html), [chat-long](design/ios/chat-long.html), [chat-held](design/ios/chat-held.html), [chat-failed](design/ios/chat-failed.html), [chat-empty](design/ios/chat-empty.html) | [§5.3](#53-a-chat), [§10.2](#102-what-you-send) |
+| A channel, the message field | [channel](design/ios/channel.html), [channel-mention](design/ios/channel-mention.html), [channel-pictures](design/ios/channel-pictures.html) | [§5.4](#54-the-message-field) |
+| A picture | [picture](design/ios/picture.html), [picture-outside](design/ios/picture-outside.html) | [§5.5](#55-a-picture) |
+| Waiting | [waiting](design/ios/waiting.html), [waiting-empty](design/ios/waiting-empty.html), [waiting-mac-away](design/ios/waiting-mac-away.html) | [§5.6](#56-waiting) |
+| A question | [ask-question](design/ios/ask-question.html), [ask-question-words](design/ios/ask-question-words.html) | [§6.2](#62-a-question) |
+| A signed ask | [ask-command](design/ios/ask-command.html), [ask-command-light](design/ios/ask-command-light.html), [ask-command-long](design/ios/ask-command-long.html), [ask-command-away](design/ios/ask-command-away.html), [ask-command-mac-only](design/ios/ask-command-mac-only.html), [ask-command-refused](design/ios/ask-command-refused.html), [ask-answered](design/ios/ask-answered.html), [ask-file](design/ios/ask-file.html), [ask-budget](design/ios/ask-budget.html), [ask-run-start](design/ios/ask-run-start.html), [ask-gate](design/ios/ask-gate.html) | [§6.3](#63-a-signed-ask), [§6.4](#64-what-each-signed-kind-shows), [§6.8](#68-answering) |
+| The other asks | [ask-mention](design/ios/ask-mention.html), [ask-on-mac](design/ios/ask-on-mac.html), [ask-unknown](design/ios/ask-unknown.html) | [§6.5](#65-a-mention), [§6.6](#66-an-ask-answered-on-the-mac), [§6.7](#67-an-ask-the-app-doesnt-know) |
+| The board, a card | [board](design/ios/board.html), [board-long](design/ios/board-long.html), [board-empty](design/ios/board-empty.html), [card](design/ios/card.html), [card-gone](design/ios/card-gone.html) | [§5.7](#57-the-board), [§5.8](#58-a-card) |
+| The factory | [factory](design/ios/factory.html), [factory-end](design/ios/factory-end.html), [factory-empty](design/ios/factory-empty.html) | [§5.9](#59-the-factory) |
+| A bot, routines, runs | [bot](design/ios/bot.html), [routines](design/ios/routines.html), [routine](design/ios/routine.html), [runs](design/ios/runs.html), [run](design/ios/run.html), [run-failed](design/ios/run-failed.html) | [§5.10](#510-a-bot), [§5.11](#511-routines), [§5.12](#512-runs) |
+| Settings, several factories | [settings](design/ios/settings.html), [settings-forget](design/ios/settings-forget.html), [factories](design/ios/factories.html) | [§5.13](#513-settings), [§5.14](#514-several-factories) |
+| The app lock, not let in, an update | [locked](design/ios/locked.html), [not-let-in](design/ios/not-let-in.html), [update](design/ios/update.html) | [§5.15](#515-the-app-lock), [§5.16](#516-not-let-in), [§4.7](#47-something-new) |
+| Notifications | [lock-screen](design/ios/lock-screen.html) | [§11](#11-notifications) |
+
+**Where a mockup's words differ from this file** on 2026-12-24 (this file holds, unless the
+designer shows that the Mac's word should change too):
+
+| Mockup | It says | The app says |
+|---|---|---|
+| `ask-command` and its states, `ask-file` | the names `why`, `runs`, `writes` | the Mac's names: `reason`, `as` ([§6.4](#64-what-each-signed-kind-shows)) |
+| `ask-on-mac` | "A file that decides what developer may do was changed outside Forge", `lets`, `until` | the Mac's head, "bots/developer/bot.toml changed outside Forge", and its line "It decides what bots may do; the change isn't in the factory's last commit." |
+| `ask-budget` | `yes` and `no` rows that say what each answer does | the answers' own words say it; no such rows |
+| `chat-ask` | the ask's head as its notice in the chat | forged's own line for it, `approval.what`: "developer asks to run `cargo test --workspace --locked`" ([§5.3](#53-a-chat)) |
+| `routine` | "off after failing · 3 times" | "off after failing": how often it failed isn't sent |
+| `update` | "this app needs forged 0.2.0 or newer; this Mac runs 0.1.0" | forged's own sentence (R§5.3) |
+
+**Not drawn:** the screen for a Mac that isn't the paired one
+([§10.1](#101-the-connections-life)), the other reach lines (the relay, offline, too much sent),
+a card or comment a bot wants to write, a tool's call, and the asks of [§6.6](#66-an-ask-answered-on-the-mac)
+other than a file's trust.
+
+---
+
+## 8. How it's built
+
+### 8.1 iOS and phones
+
+- **SwiftUI, in Swift 6's language mode,** built with Xcode 27.3. UIKit only where SwiftUI has no
+  part: the code scanner and the camera.
+- **iOS 27.0 is the oldest it runs on.** It's what Onur's iPhone 15 Pro has, and Apple's list for
+  iOS 27 (read 2026-12-24) names the same oldest phones as iOS 26 did, the iPhone 11 and the
+  iPhone SE of the second generation, so no phone is left out, only a system that wasn't updated.
+  It's also the only version the app is ever run on (that phone, and the iOS 27.3 simulator), and
+  the compiler refuses an API newer than the target, so 27.0 is checked by building. Going lower
+  later means an older simulator in the checks and a look at every API used.
+- **iPhone only, upright only.** No iPad, no Mac build of the app.
+- **English,** with every word in a string catalog (`Localizable.xcstrings`).
+
+### 8.2 The folder
+
+```text
+apps/ios/
+  DESIGN.md             how it looks (the designer's)
+  project.yml           the Xcode project, as text (§8.11)
+  Config/               Forge.xcconfig; Local.xcconfig for your team and bundle id, not committed
+  App/                  ForgeApp.swift (the entry), Assets.xcassets, Localizable.xcstrings,
+                        Forge.entitlements, PrivacyInfo.xcprivacy
+  Packages/
+    ForgeKit/           everything that needs no iPhone: pure Swift, built and tested on a Mac
+    ForgePhone/         the Rust package for Swift, the connection through the relay, the keys
+  phone/                the crate forge-phone-swift (R§4.3)
+  UITests/              tests that drive the app in the simulator, on the made-up factory
+  scripts/              build-phone.sh, test.sh, shots.sh
+```
+
+Two Swift packages and not one, so that `swift test` of ForgeKit needs neither Rust nor a built
+framework: a package with a binary target that isn't there doesn't resolve (**Unconfirmed**,
+[§17](#17-what-couldnt-be-confirmed)).
+
+### 8.3 Modules
+
+| Package | Module | Holds | May use |
+|---|---|---|---|
+| ForgeKit | `ForgeWire` | the wire's types as `Codable` structs, the method names, the error codes | Foundation |
+| | `ForgeText` | `marked`, the wrap of a command, the Markdown reader and code colors, and the words the app works out as the Mac does ([§8.8](#88-what-the-app-works-out-as-the-mac-does)) | `ForgeWire` |
+| | `ForgeLink` | the `Link` protocol, JSON-RPC over lines, when to connect again, `request_id`s, the outbox ([§10](#10-sending-and-coming-back)) | `ForgeWire` |
+| | `ForgeStore` | what the app knows, as observable stores, and how events change it ([§8.4](#84-state-and-how-events-change-it)); what's kept on disk | `ForgeLink`, `ForgeText` |
+| | `ForgeDemo` | `DemoLink`: the made-up factory of the mockups behind the `Link` protocol, with bots that answer by script | `ForgeLink` |
+| | `ForgeUI` | every screen and component, the tokens of DESIGN.md | `ForgeStore`, `ForgeText` |
+| ForgePhone | `ForgePhoneFFI` | the binary framework built from `apps/ios/phone` | |
+| | `ForgePhone` | UniFFI's generated Swift, `RelayLink` (a `Link` over `URLSessionWebSocketTask` and `PhoneChannel`), `EnclaveSigner`, pairing | `ForgePhoneFFI`, `ForgeLink` |
+
+The app target holds the entry and nothing else: it makes a `RelayLink`, or a `DemoLink` when
+started with `-demo` (UI tests, App Review, a look without a Mac), and hands it to `ForgeUI`.
+
+```swift
+public protocol Link: Sendable {
+    var states: AsyncStream<LinkState> { get }   // .connecting, .open(Hello), .closed(Why)
+    var notes: AsyncStream<Note> { get }         // .event(EventRecord), .delta(RunDelta)
+    func call<P: Encodable & Sendable, R: Decodable & Sendable>(
+        _ method: Method, _ params: P) async throws -> R
+    func connect()
+    func close()
+}
+```
+
+`Why` is one of: `macAway`, `relayAway`, `offline`, `tooMany`, `notLetIn`, `wrongMac`,
+`update(app | mac, words)`, `left` (the app closed it).
+
+### 8.4 State, and how events change it
+
+- **Stores** are `@Observable` classes on the main actor: `Session` (the pairing, the link's
+  state, the hello), one `FactoryStore` for each factory (bots, channels, runs, asks, boards,
+  routines, usage, and a `ChatStore` for each chat opened), and the `Outbox`. Views read stores
+  and call their methods; no view calls the link.
+- **A screen says what it needs** when it appears (`store.need(.board(project))`), and the store
+  fetches it unless it's fresh, at most one request of a kind at a time, with one more after it
+  if something changed meanwhile.
+- **An event says what changed; the store asks for that again.** It never builds state from an
+  event's `data`, which is forged's log format and not a contract (`events.rs`):
+
+  | Event's kind starts with | The store asks again for |
+  |---|---|
+  | `message.` | the newest page of that channel (`channel.history`), if its chat is open; else it marks the chat as having something new |
+  | `run.` | `bot.list` and `run.list`; `run.get` if that run is on screen or its chat is ([§5.3](#53-a-chat)) |
+  | `approval.` | `approval.list` |
+  | `card.` | `board.show` of that card's board; `card.show` if that card is on screen |
+  | `channel.` | `channel.list` |
+  | `routine.` | `routine.list` |
+  | `artifact.` | nothing yet |
+  | `factory.loaded` | `factory.list`, and everything for that factory |
+  | any other | nothing |
+
+- **`run.delta`** grows a draft keyed by `run_id` and `reply`. As §14.2 has it: the draft ends when
+  its message arrives, later pieces for that reply are dropped, and a run's drafts are forgotten
+  when the run stops running.
+- **On every connection:** the hello; `factory.list`; for each loaded factory
+  `session.subscribe { factory, since_seq, deltas }` and `approval.list`; then, for the shown
+  factory, `bot.list`, `channel.list`, `run.list` and what the screen in front needs.
+  `deltas` is true for the shown factory only, and choosing another factory subscribes again.
+- **`since_seq`** is the last `seq` the phone saw of that factory, when it last connected less
+  than 7 days ago; else it's left out. The replayed events only mark what's new: the lists were
+  just loaded fresh.
+
+### 8.5 The Rust package
+
+`forge-phone` (R§4.3) is the TLS end, the pairing code, the digits and the bytes of an answer.
+The app uses its Swift API as the relay's spec gives it. It adds one thing in Rust: the binary
+`uniffi-bindgen-swift` in `apps/ios/phone/src/bin/`, whose `main` is
+`uniffi::uniffi_bindgen_swift()`, as UniFFI's page has it.
+
+**`apps/ios/scripts/build-phone.sh`** makes the framework and the Swift file, neither committed:
+
+```sh
+cd apps/ios/phone
+for t in aarch64-apple-ios aarch64-apple-ios-sim aarch64-apple-darwin; do
+  cargo build --release --locked --target $t
+done
+cargo run --locked --bin uniffi-bindgen-swift -- \
+  target/aarch64-apple-darwin/release/libforge_phone_swift.a ../build/phone \
+  --swift-sources --headers --modulemap --modulemap-filename module.modulemap
+xcodebuild -create-xcframework \
+  -library target/aarch64-apple-ios/release/libforge_phone_swift.a      -headers ../build/phone \
+  -library target/aarch64-apple-ios-sim/release/libforge_phone_swift.a  -headers ../build/phone \
+  -library target/aarch64-apple-darwin/release/libforge_phone_swift.a   -headers ../build/phone \
+  -output ../Packages/ForgePhone/ForgePhoneFFI.xcframework
+cp ../build/phone/*.swift ../Packages/ForgePhone/Sources/ForgePhone/Generated/
+```
+
+The Mac's slice is there so the package's tests run on a Mac. There's no slice for an Intel
+Mac's simulator. The exact flags are **Unconfirmed** until R10 runs them; the two iOS targets are
+added once with `rustup target add` ([§15](#15-lines-for-other-files)).
+
+**`EnclaveSigner`** is the `PhoneSigner` of R§4.3 over a Secure Enclave key: `publicKey()` gives
+the key's SubjectPublicKeyInfo in DER (the 26 bytes of P-256's header before the 65 bytes
+`SecKeyCopyExternalRepresentation` gives), and `sign` is `SecKeyCreateSignature` with
+`.ecdsaSignatureMessageX962SHA256`. A phone without a Secure Enclave doesn't pair. A signer with
+keys in software exists only where `targetEnvironment(simulator)` holds, and in the packages'
+tests on a Mac.
+
+**`RelayLink`** runs the loop of R§4.3 over one `URLSessionWebSocketTask`: each binary message
+goes to `received`, lines are taken with `nextLine` until there's none, and every `toSend` is sent
+as one binary message. Lines are JSON-RPC; requests are matched to answers by `id`.
+
+### 8.6 Markdown
+
+A message, a card's description and a comment are read by the app's own line reader, a port of
+the Mac's (`crates/forge/src/tui/markup.rs` and `markup/`, ADR 28), and never by
+`AttributedString(markdown:)` or another CommonMark reader: the same text must read the same on
+the phone and on the Mac. So lines never join, four spaces of indent stay text, `---` makes no
+heading, tags and `&amp;` show as written, and `__init__` is a name.
+
+- The reader gives blocks (a paragraph, a heading, a list item, a quote, a code block with its
+  language, a table, a rule), each a SwiftUI view. A table wider than the screen scrolls sideways
+  inside its block.
+- Code is colored by a port of `markup/syntax.rs`, for the languages it knows.
+- **A link** shows its address beside its text, as on the Mac. A tap asks first, with the whole
+  address: "Open example.org/docs/export?", **Open in Safari**, **Cancel**.
+- **The app loads nothing a message names:** no picture from an address, no preview of a link.
+  Pictures come only through `image.get`.
+
+### 8.7 Text that hides
+
+`ForgeText.marked` is a port of `forge_core::text::marked` and `hides`: a control character shows
+as its picture (`␛`, `␊`), U+007F as `␡`, and every other character that hides or turns text
+(zero-width, bidirectional controls, tags) as `⟨U+202E⟩`; a variation selector after an emoji
+stays. It's a port and not an export of the Rust, because `forge-phone` depends on no crate of
+Forge (R§4.3) and the first milestones run without Rust. Fixtures keep the two the same
+([§8.9](#89-fixtures)).
+
+### 8.8 What the app works out as the Mac does
+
+forged sends states and shapes; the words are the client's. So that the phone says what the Mac
+says, each of these is a port of the Mac's function, checked against fixtures a Rust test writes:
+
+| In `ForgeText` | The Mac's |
+|---|---|
+| `marked` | `forge_core::text` |
+| The Markdown reader, code colors | `crates/forge/src/tui/markup.rs`, `markup/` |
+| A reply's fold: "read 3 files, ran 1 command", and each call's verb | `tui/activity.rs` (`words`) |
+| Waiting's line for an ask | `crates/forge/src/asks.rs` (`what`) |
+| An ask's head and its facts | `tui/view/ask.rs`, `ask/permission.rs`, `ask/mention.rs` |
+| The answers' words | `asks.rs` (`answers`) |
+| A state's mark and word | `glyphs.rs`, `tui/view/sidebar.rs`, `tui/view/runs.rs`, `routines.rs` |
+| Which spark and which hue a bot has | `tui/view/avatar.rs` |
+| The factory page's groups and lines | `tui/factory/overview.rs`, `tui/view/factory/overview.rs` |
+| Times in words: "2 min", "yesterday 15:20" | `tui/view.rs` (`day`) and its callers |
+
+The app turns the Mac's fragments into its own layout (a head on one line, facts in rows) but
+never rewords them.
+
+### 8.9 Fixtures
+
+Three sets, each written by Rust tests and read by Swift tests, so the two can't drift unseen:
+
+| Set | Where | Written by | The Swift test |
+|---|---|---|---|
+| The wire | `crates/forge-proto/tests/phone/v1/` (R§5.3) | `forge-proto`'s tests | decodes every file into `ForgeWire`'s types and encodes every params file to the same JSON value; fails on a file it has no type for |
+| The package | `crates/forge-phone/tests/vectors.json` (R§11) | `forge-phone`'s tests | pairing codes, digits and answer bytes come out the same |
+| The words | `crates/forge-core/tests/phone/marked.json`; `crates/forge/tests/phone/` with `markup.json`, `fold.json`, `asks.json`, `states.json`, `sparks.json`, `overview.json`, `times.json` | a test beside each function: it compares its output with the file, and writes the file anew when `FORGE_WRITE_FIXTURES=1` | gives each input to its port and compares the output |
+
+The fixtures decide the wire's shape, not this file: where a field's name here differs from a
+fixture, the fixture is right. `ForgeWire`'s types are written by hand. They're lenient: an unknown field is skipped, and an
+enum has a case `other(String)` for a word it doesn't know. An ask alone is read strictly
+([§6.7](#67-an-ask-the-app-doesnt-know)): a test lists every field of every ask in the fixtures
+and fails unless the ask's screen shows it.
+
+### 8.10 Packages from outside
+
+**None in Swift.** Apple's frameworks do the rest: SwiftUI, Observation, Foundation, Security,
+LocalAuthentication, CryptoKit (software keys in the simulator and in tests), VisionKit (the code
+scanner), PhotosUI, ImageIO, Network (`NWPathMonitor`), UserNotifications, UIKit (the camera).
+
+**In Rust,** only what `apps/ios/phone` brings (rustls, aws-lc-rs, UniFFI), which is the relay's
+spec's to justify (R§4.2, R§4.3, R§16 question 5).
+
+**One tool:** XcodeGen, from Homebrew, to make the Xcode project. It's no part of the app.
+
+### 8.11 The project file
+
+`apps/ios/project.yml` is the whole description of the Xcode project: one app target `Forge`, one
+UI test target, the two local packages, the build settings, the Info.plist's keys. `xcodegen
+generate` writes `Forge.xcodeproj`, which is ignored by git. A bot edits and reviews `project.yml`
+as it does any text, and nobody merges an `.xcodeproj`.
+
+- Deployment target 27.0; device family iPhone; upright only; Swift 6.
+- The bundle id and the team come from `Config/Local.xcconfig` (`FORGE_BUNDLE_ID`,
+  `DEVELOPMENT_TEAM`), which isn't committed; `Config/Forge.xcconfig` has a placeholder that
+  builds for the simulator without signing.
+- Info.plist: `NSCameraUsageDescription` ([§5.1](#51-first-run)); `NSFaceIDUsageDescription`,
+  "Forge asks for Face ID before it sends your answer to a bot, and to open the app.";
+  `ForgePushEnvironment`, `sandbox` in Debug and `production` in Release (R§9.4).
+- Entitlements: `aps-environment`, from the milestone that brings notifications.
+- `PrivacyInfo.xcprivacy`: no tracking, no data collected; the reasons for the APIs Apple asks
+  about (`UserDefaults`, file timestamps).
+
+---
+
+## 9. What's kept on the phone
+
+### 9.1 Keys
+
+The first version holds one pairing: one Mac. Pairing with another asks to forget the first.
+Everything is stored under the Mac's place id, so several can come later.
+
+| What | Where | How |
+|---|---|---|
+| The connection key (R§4.1) | the Secure Enclave | P-256, `kSecAttrTokenIDSecureEnclave`, `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`, no Face ID. Tag `forge.phone.<place>.connection` |
+| The answer key (R§4.1) | the Secure Enclave | the same, with `.privateKeyUsage` and `.biometryCurrentSet`: every signature asks for Face ID or Touch ID, and the key is gone once a face or finger is added or removed. Tag `forge.phone.<place>.answer` |
+| The pairing: the relay's address, the place id, this phone's door, the hash of the Mac's key, this phone's number and name on the Mac, the day of pairing, whether there's an answer key | the Keychain, one item | a generic password, service `forge`, account `pairing/<place>`, `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`, not synchronized |
+| Small settings: the shown factory, the lock switch, whether notifications were asked for | `UserDefaults` | nothing of your factory's content |
+
+No key can be exported, none is in a backup or in iCloud Keychain, and nothing in the Keychain is
+looser than "while unlocked, this device only".
+
+### 9.2 Your factory's content
+
+So that a screen draws at once and the reach line has something under it, the app keeps, for
+each factory:
+
+- the lists as they last came: bots, channels, runs, asks, boards, routines, usage;
+- the newest 200 messages of each chat opened in the last 30 days;
+- the last `seq` seen, and for each chat the last `seq` you had on screen;
+- what you wrote and didn't send, and the outbox with its pictures
+  ([§10.2](#102-what-you-send));
+- small pictures, up to 200 MB, the least lately seen going first, and the last 20 whole ones.
+
+It's a copy to show while the Mac is away, never the truth: everything is loaded again on each
+connection. It's kept as JSON files and picture files under
+`Application Support/Forge/<place>/<factory>/`; whole pictures are in `Caches`.
+
+### 9.3 How it's protected
+
+- **Files** are written with `FileProtectionType.complete`: iOS keeps them encrypted with a key
+  that's gone while the phone is locked. The app only runs in front, so it never needs them then.
+- **No backup holds them:** the folder is marked `isExcludedFromBackup`, and the app uses no
+  iCloud.
+- **The app switcher shows a cover:** whenever the scene isn't active, the app's mark on the
+  canvas color stands in place of its screens, so iOS's snapshot holds nothing of your factory.
+- **The app lock** ([§5.15](#515-the-app-lock)).
+- **Logs carry no content:** `os.Logger` with ids, kinds and counts; anything from a factory is
+  marked private. No analytics, no crash reporter from outside, no request to anything but the
+  relay.
+- **The pasteboard** gets something only when you choose Copy.
+
+### 9.4 When it's deleted
+
+| When | What goes |
+|---|---|
+| **Forget this Mac** ([§5.13](#513-settings)) | everything of that Mac: both keys, the Keychain item, every kept file, the outbox. If it's connected, the app first sends `phone.push { token: null }` |
+| The relay closes with 4403 ([§5.16](#516-not-let-in)), which is all a phone sees when it was removed on the Mac (R§4.6) | the copy of your factory's content that can be loaded again. Not the keys, the Keychain item, the outbox or what you wrote: the same close comes for a door shut for some minutes, and from a relay that lies |
+| A new pairing succeeded | everything of the pairing before it |
+| A pairing that didn't come through ([§5.1](#51-first-run)) | the two keys just made |
+| The app is started for the first time after it was installed | any pairing found in the Keychain: iOS keeps Keychain items when an app is deleted, and a new install starts clean |
+| iOS deletes the app | its files, by iOS |
+
+The Mac lists the phone until you run `forge phone remove <number>` there (R§4.6); Forget says so.
+
+Today's contract gives a phone no way to know from the Mac that it was removed: its key is
+dropped there, so no handshake completes, and what's left is the relay's word. A removed phone
+therefore keeps its keys, which open nothing any more, until its owner forgets the Mac. What
+would change that is in [§16](#16-what-was-asked-of-adr-42-and-the-relays-spec).
+
+---
+
+## 10. Sending and coming back
+
+Two rules hold throughout: **nothing is done twice**, as every write carries a `request_id` that
+forged does once (R§5.5), and **nothing is lost without a word**, as every write that didn't get
+its result stays on screen saying so.
+
+### 10.1 The connection's life
+
+The app is connected only while it's in front and unlocked.
+
+1. `URLSessionWebSocketTask` to `wss://<relay>/v1/phone` with the headers of R§3.3
+   (`Forge-Place`, `Forge-Door`, `User-Agent: forge-ios/<version>`). `ws` only for `localhost`
+   and `127.0.0.1`.
+2. `PhoneChannel(mac:signer:)` with the hash of the Mac's key and the connection key; the TLS
+   handshake, at most 10 seconds.
+3. `session.hello { client, phone: 1 }`, at most 10 seconds. From its answer (R§5.3): `relay`, if
+   it differs from the address in use, is kept and used from the next connection on (R§4.8);
+   `number` and `signed_answers` are kept; `push` decides whether `phone.push` is sent
+   ([§11](#11-notifications)).
+4. The loading of [§8.4](#84-state-and-how-events-change-it), then the outbox
+   ([§10.2](#102-what-you-send)).
+
+**While it's open** the app sends `session.ping` every 20 seconds and ends the connection when
+one isn't answered within 10 (R§3.4, R§5.7). At most 12 requests wait for an answer at a time
+(forged reads no further past 16); the others queue. A read gets 15 seconds, a write 30,
+`image.put` and `image.get` 120.
+
+**When it ends:**
+
+| How | The app |
+|---|---|
+| Close 4410 (`again`) | connects again at once |
+| Close 4404 (`no_mac`); a handshake or a ping not answered in 10 seconds | reach line "Your Mac isn't connected"; tries again after 1, 2, 4 … 30 seconds |
+| The relay can't be reached; any other close or failure (4408, 4409, 1001, 1006, 1012) | the same waits; the reach line says the relay isn't answering once two tries in a row never reached it |
+| No network (`NWPathMonitor`) | reach line "This phone is offline"; connects when a network is back, and anew when the network changes |
+| Close 4429 (`too_many`) | reach line; tries again after 60 seconds |
+| Close 4400 or 4413 | a bug: logs it, and goes on as after a failure |
+| Close 4403 (`door`) | stops ([§5.16](#516-not-let-in)) |
+| `PhoneError.wrongKey` | stops, with one screen: "**This isn't your Mac** · The Mac that answered isn't the one this phone was paired with, and nothing was sent to it. If you removed every phone on your Mac and paired one again, pair this phone again." **Try again**, **Pair again**, **Forget this Mac** |
+| `VERSION_MISMATCH` | stops ([§4.7](#47-something-new)) |
+
+The waits start over once a connection has lasted 60 seconds. Nothing a relay says changes what
+the phone trusts (R§3.6).
+
+### 10.2 What you send
+
+A message or a comment gets its `request_id` and is written to the outbox on disk before
+anything is sent. Its bubble is in the chat at once. Under the bubble stands how it's doing,
+while that's anything but "sent":
+
+| State | Under the bubble | What happens |
+|---|---|---|
+| **Held:** written while not connected | Not sent yet | If its chat is on screen when the connection is back, it's sent. Otherwise it stays, with **Send** and **Delete**: a message starts a bot, and one that goes hours later, unseen, would surprise |
+| **Going:** sent, no result yet | a quiet mark | The result makes it a message of the chat (`PostResult.message`); the runs it started are kept for [§11.2](#112-what-each-opens) |
+| **Not confirmed:** the connection ended before its result | Not confirmed | Within 10 minutes of its first try it's sent again with the same `request_id` when the connection is back: forged does it once and gives the same result. Later it stays, with **Send again** (the same id) and **Delete** |
+| **Refused** | forged's words | **Send again** (the same id) and **Delete**. A long press copies its text ([chat-failed.html](design/ios/chat-failed.html)) |
+| `CONFLICT`, "forged stopped while it did this; look whether it was done before you send it again" | those words | **Send again** makes a new `request_id`, as you've looked; **Delete** |
+
+- **Pictures** go first, each `image.put` with its own `request_id`, two at a time; their ids are
+  kept with the message. A put that's older than 24 hours when the message goes is made again,
+  as forged drops a picture no message names within a day (R§8.1).
+- **Messages of one chat go in the order you wrote them:** a later one waits for the earlier
+  one's result.
+- **An id is used for at most 6 days;** forged keeps results for 7 (R§5.5). An older item offers
+  only Delete.
+
+### 10.3 What you answer
+
+An answer, and Stop, are **never held**: an "allow" that lands late lands on something else than
+what you saw.
+
+- While not connected, the answers and Stop are off.
+- **No result:** if the connection is back within 2 minutes, the same request goes again, with
+  the same `request_id` and, for a signed answer, the same signature. No second Face ID.
+- **After 2 minutes** the app drops it and reads the ask again. One that still waits shows "Your
+  answer didn't reach your Mac. Answer again."; one that doesn't shows how it stands.
+- forged's own checks (R§6.2) hold whatever the app does: an ask that changed or was answered
+  meanwhile refuses the late answer.
+
+### 10.4 Leaving and coming back
+
+- **Leaving the foreground:** the app sends nothing new, waits for the results of the writes
+  already sent, for at most 3 seconds (a background task), then closes the TLS connection
+  (`close()`, `close_notify`) and the socket. With no write under way it closes at once. R§3.4
+  has the same 3 seconds. Without them, a message sent just
+  before the phone is pocketed would come back "Not confirmed" every time.
+- **In the background the app does nothing:** no connection, no fetch, no upload. A picture that
+  was going up continues when you're back.
+- **Coming back:** the lock if it's due, then a new connection from the start (the TLS has no
+  resumption), the loading, the outbox by the rules above.
+- **iOS ended the app meanwhile:** the outbox and what you were writing are on disk and are there
+  again.
+- **The Mac is asleep:** the relay closes with 4404 and the reach line says so. The app goes on
+  trying while it's in front. What you write is held; what waits for an answer waits. Whether
+  forged keeps the Mac awake for an ask is the relay's spec's question (R§16, 2).
+
+---
+
+## 11. Notifications
+
+What a notification holds and when forged sends one is R§9: two fixed sentences, "A bot needs
+you" and "A bot answered you", under the app's name, with nothing of your factory in them.
+Mockup: [lock-screen.html](design/ios/lock-screen.html).
+
+### 11.1 Asking
+
+The app asks once, at the first moment a notification would have helped: after your first
+message or your first answer from the phone. Its own sheet comes first
+([notifications-ask.html](design/ios/notifications-ask.html)): "Know when a bot needs you", "A
+notification says only “A bot needs you” or “A bot answered you”. What your bots write never
+passes through Apple.", **Turn on notifications**, **Not now**. Only the first brings iOS's own
+question. "Not now" leaves the switch in Settings off, and the app doesn't ask again.
+
+When iOS says yes, the app registers with Apple and sends the token it gets:
+`phone.push { request_id, token, environment }` (R§9.4), with `environment` from the build
+([§8.11](#811-the-project-file)). It sends it again whenever the hello's `push` is false and it
+holds a token, and whenever iOS gives another.
+
+### 11.2 What each opens
+
+A notification carries its kind and nothing else, so the app works out where to go once it's
+unlocked, connected and loaded:
+
+| Kind | Opens |
+|---|---|
+| `needs` | the one ask this phone can answer, if exactly one waits across your factories; else Waiting, in the factory whose newest such ask is the newest. If nothing waits any more (you answered on the Mac), the app opens where it was |
+| `answered` | the chat of the run that a message from this phone started and that has ended since the app was last in front (the app keeps the runs its messages started, `PostResult.runs`). With several, the Bots tab, where the dots say which |
+
+### 11.3 The badge, the locked screen, and off
+
+- **No badge.** The notification carries no number (R§9.1), and the phone can't count what waits
+  while it isn't connected. The app sets its badge to 0 when it starts.
+- **On a locked screen** there's only the fixed sentence, so there's nothing to hide and no
+  setting for it. No notification has buttons: nothing is answered from outside the app.
+- **While the app is in front** it shows no banner; forged sends none anyway (R§9.3).
+- **Coming to the front** takes the app's notifications out of Notification Center.
+- **The switch in Settings, off:** `phone.push { token: null }`.
+- **Turned off in iOS's Settings:** the app sees it each time it comes to the front
+  (`getNotificationSettings`), sends `phone.push { token: null }` if the Mac still holds a token,
+  and the row in Settings reads "Off in iOS Settings", with a button that opens them.
+- **Nothing runs in the background:** no silent notification, no background fetch, no extension.
+
+---
+
+## 12. Tests and dogfooding
+
+### 12.1 What runs where
+
+| Where | What | How |
+|---|---|---|
+| **A Mac, no simulator, no Rust** | `ForgeKit`: the wire's types against the fixtures; every port of [§8.8](#88-what-the-app-works-out-as-the-mac-does) against its fixtures; when to connect again and every row of [§10](#10-sending-and-coming-back), with a made-up transport and clock; the stores on `DemoLink` (an event leads to the right request, what's new, Waiting's two groups); which asks offer answers, one test for each row of [§6.3](#63-a-signed-ask) and [§6.7](#67-an-ask-the-app-doesnt-know); the wrap of a command; a prepared picture holds no place or camera data and fits the limits; every method the sources name is on ADR 42's list; the contrast of DESIGN.md's colors as the code has them | `swift test --package-path apps/ios/Packages/ForgeKit` |
+| **A Mac, with the Rust built** | `ForgePhone`: the vectors; a software signer through `PhoneChannel` | `apps/ios/scripts/build-phone.sh`, then `swift test --package-path apps/ios/Packages/ForgePhone` |
+| **A Mac, a throwaway forged** | pairing and reading a chat, as R10 asks: the test starts a forged with `FORGE_HOME`, `FORGE_NO_LAUNCHD` and the fake `claude`, and a relay from `forge_testkit` | `apps/ios/scripts/test.sh live` |
+| **The simulator** | the app on the made-up factory (`-demo`): each screen of [§5](#5-the-screens) is reached; a message is written; a question is answered; a command's ask up to Face ID; the largest text size; light and dark. `scripts/shots.sh` saves a picture of each screen, to put beside its mockup | `apps/ios/scripts/test.sh ui` (`xcodebuild test`, iOS 27.3) |
+| **A real iPhone only** | the Secure Enclave's keys; Face ID on an answer, and the key gone after a face is added; the camera on a real terminal; notifications; Wi-Fi to cellular; the lock and the cover; that a backup holds nothing; the files unreadable while locked; the relay for real | by hand, on Onur's phone, at the milestone that brings each |
+
+Pictures drawn on a Mac (`ImageRenderer` in `ForgeUI`'s tests) are for looking, not compared:
+macOS sets type in other sizes than iOS, so they show a layout's shape and not its truth. The
+simulator's pictures are the truth.
+
+### 12.2 What Forge's bots can do themselves
+
+The app has two bots of its own in the factory (`forge/bots/`):
+
+- **`ios-designer`** decides how a screen looks and works. It works from
+  [apps/ios/PRODUCT.md](../apps/ios/PRODUCT.md), [apps/ios/DESIGN.md](../apps/ios/DESIGN.md), the
+  mockups and this file, with two skills written for the app, `ios-design` (to design or change a
+  screen) and `ios-design-review` (to check one that's built). It doesn't use `impeccable`, which
+  is the terminal's designer's. It never edits a file: it hands `ios-developer` the mockup's HTML
+  and the rules behind it, and checks what was built against the mockup.
+- **`ios-developer`** builds the app in `apps/ios` from this file and the mockups, runs the tests
+  of [§12.1](#121-what-runs-where), takes the simulator's pictures in dark and light and at a
+  large text size, and ends its report by asking `ios-designer` to look. The relay,
+  `crates/forge-phone` and forged's side are `developer`'s.
+
+What a bot can do depends on how its run was started, as only an automated run's commands are
+sandboxed (§8.6, `crates/forged/src/platform/sandbox.rs`):
+
+| | A routine's or a card's run (sandboxed) | A run in your chat, in your checkout |
+|---|---|---|
+| Edit Swift, `project.yml`, fixtures | yes | yes |
+| `swift test` of ForgeKit | yes, as `swift test --disable-sandbox --cache-path .build/cache --config-path .build/config --security-path .build/security`: SwiftPM's own sandbox can't start inside forged's, and its caches must be in the workspace | yes |
+| Look at pictures of screens | the Mac-drawn ones | the simulator's, from `scripts/shots.sh` |
+| Build the Rust and the framework | **Unconfirmed** | yes |
+| `xcodebuild`, the simulator | no: `xcrun simctl` fails there ("CoreSimulatorService connection became invalid"); `xcodebuild build` **Unconfirmed** | yes, each command asked for as the bot's rules say |
+| Install on a phone, Face ID, the camera, notifications | no | no: only Onur, with their Apple account |
+
+The left column was found with a copy of forged's sandbox policy made by hand, not in a run of
+forged; it's to be seen again in a real routine's run ([§17](#17-what-couldnt-be-confirmed)).
+
+A bot shows what it built with `show_picture` (R§8.5): a simulator's picture in the chat, on the
+Mac and, once the app runs, on the phone it's a picture of.
+
+### 12.3 What `scripts/check.sh` gets
+
+| Step | Runs | When something's missing |
+|---|---|---|
+| `ios package` | `swift test --package-path apps/ios/Packages/ForgeKit` | fails with "ios: Swift isn't installed; see docs/ios-setup.md" |
+| `ios app` | `apps/ios/scripts/build-phone.sh`; `swift test` of ForgePhone; `xcodegen generate`; `xcodebuild build` of the app for the simulator, without signing | fails with the tool's name: Xcode, XcodeGen, or a Rust target |
+
+The simulator's tests aren't in `check.sh`: they need a started simulator and minutes. They run
+before a build goes to a phone. The relay's spec's `phone package` step builds the crate for the
+Mac (R§11.4); building it for a device is `ios app`'s. How long the two steps take is
+**Unconfirmed**.
+
+---
+
+## 13. App Store
+
+**Now,** while only Onur uses it:
+
+- **The app's id** ([§18](#18-open-questions)). It's also the gateway's `APNS_TOPIC` (R§13.4), and
+  a later change makes a new app that pairs anew.
+- **Without the Apple Developer Program** a build from Xcode runs on Onur's phone for 7 days and
+  then must be installed again, and it can't have notifications. Everything up to I10 works so;
+  I11 needs the program.
+- **The reasons iOS shows** for the camera and Face ID ([§8.11](#811-the-project-file)), and the
+  privacy manifest.
+
+**Before others use it:**
+
+- The Developer Program, and TestFlight for the first people.
+- **A way in for App Review,** which has no Mac with Forge: a row on Welcome, "Look around
+  without a Mac", that opens the made-up factory (`-demo`).
+- **The name.** An app called "Forge Remote" is in the store; whether "Forge" can be had is to be
+  looked up in App Store Connect.
+- **Export compliance:** the app brings its own TLS (rustls with aws-lc). Which answer that needs
+  is **Unconfirmed**.
+- The privacy label ("Data Not Collected", if the hosted relay's logs stay as R§3.7 says), a
+  privacy page, a support address.
+- VoiceOver and the largest text size gone through on a phone, screen by screen.
+
+---
+
+## 14. Milestones
+
+In order, each small enough to review as one change. I1 to I5 run on the made-up factory and
+need nothing of the relay's spec; from I6 on each names the relay's milestones (R1 to R12) it
+needs. No time is given.
+
+| | What | Needs | Usable when |
+|---|---|---|---|
+| **I1** | The folder, `project.yml`, ForgeKit with `DemoLink`, the tokens of `apps/ios/DESIGN.md`, the three tabs with Bots, the board and the factory page, the factory menu, the Waiting mark | DESIGN.md | The app runs in the simulator and on Onur's phone and shows the made-up factory's three tabs in light and dark. `swift test` passes, and `check.sh` has `ios package` |
+| **I2** | A chat: the Markdown reader, `marked`, the fold, a reply as it's written, the message field, what you wrote and didn't send; the fixtures of the words | | You write to a made-up bot and its scripted reply comes in piece by piece with code and a fold. The Rust and Swift tests read the same fixtures |
+| **I3** | Asks: Waiting, a question, each signed kind with a software key, the asks answered on the Mac, an unknown one | | In the simulator a question is answered and a command allowed. Each row of §6.3 and §6.7 has its test |
+| **I4** | The other screens: a card, a bot, routines, runs, Settings, several factories; the reach line, empty and error states, driven by `DemoLink` | | Every screen of §5 is reached in the simulator and is beside its mockup in `shots.sh`'s pictures. The UI tests walk them |
+| **I5** | Pictures on the made-up factory: the library, the camera, making one ready, small and whole | | A photo taken on the phone shows in a made-up chat. A test proves a prepared picture holds no place |
+| **I6** | The Rust package and pairing: `build-phone.sh`, ForgePhone, the keys, scanning, pasting, the digits, `RelayLink`, the hello, every read, events | R2, R3, R10; R4 to leave the desk | Onur's phone pairs with their Mac and shows their real factory, read only, changing as the bots work. `check.sh` has `ios app` |
+| **I7** | Writes: messages, comments, Stop, a question's answer, a mention; the outbox | R5, R6 | A message from the phone starts a bot and its reply streams in. In flight mode and back, each row of §10.2 is seen once |
+| **I8** | Pictures for real | R8 | A screenshot sent from the phone is seen by a bot, and a bot's picture shows on the phone |
+| **I9** | Signed answers: `shown`, the answer key, Face ID, the Mac's switch | R9; R7 for the switch | A command is allowed once from the phone with Face ID. With the switch off on the Mac, the answers aren't offered |
+| **I10** | What's kept: the files and their protection, the cover, the app lock, Forget, "not let in", a clean start after a new install | R3 | In flight mode the app shows how things stood. Removing the phone on the Mac leads to §5.16 and empties what was kept |
+| **I11** | Notifications | R11, and the Apple Developer Program | "A bot needs you" arrives on the locked phone and opens the ask |
+| **I12** | Before others use it ([§13](#13-app-store)) | R4; R12 for those who host | Someone else with a Mac installs it from TestFlight, pairs, and answers a bot |
+
+Until R3 brings the wire's fixtures, `DemoLink`'s data is JSON in the wire's shape, written by
+hand from `forge-proto`'s types as they serialize (a column, for one, is a bare word or
+`{ id, name, as }`), so I1 to I5 already read what forged will send. When the fixtures come, the
+demo's data is checked against them and gives way where it differs.
+
+---
+
+## 15. Lines for other files
+
+Not written by this file's change. Each goes in with the milestone that makes it true.
+
+**docs/design/README.md** gets a section:
+
+> **iOS.** The mockups of Forge for iPhone are in `ios/`: one HTML page for each screen and
+> state over one stylesheet, drawn by `ios/render.sh` at an iPhone's size. They're `ios-designer`'s.
+> How the app looks is in `apps/ios/DESIGN.md`; what it does, in `docs/spec-ios.md`.
+
+**forge/knowledge/GLOSSARY.md**, beside the relay's spec's words (R§13.2):
+
+| Term | Meaning |
+|---|---|
+| **Reach line** | The line under the bar of the iPhone app that says the Mac can't be reached, and how old the screen is. |
+| **App lock** | Face ID before the iPhone app shows anything. Apart from the Face ID of a signed answer. |
+| **Outbox** | What you sent from the phone that has no result yet, kept on the phone until it has. |
+| **Made-up factory** | The factory the iPhone app shows without a Mac (`-demo`): for tests, pictures and App Review. |
+
+**docs/spec.md**, where its clients are named (§14, with the relay's spec's lines, R§13.1):
+
+> Forge for iPhone ([spec-ios.md](spec-ios.md)) is a client through the relay. It shows the
+> factory, sends messages and pictures, and answers what a phone may answer. It sets nothing up.
+
+**docs/ios-setup.md** gets, under what to install:
+
+> - **XcodeGen:** `brew install xcodegen`. It makes the Xcode project from `apps/ios/project.yml`.
+> - **Rust for iPhone:** `rustup target add aarch64-apple-ios aarch64-apple-ios-sim`.
+> - **Your team and the app's id:** `apps/ios/Config/Local.xcconfig`, which isn't committed.
+
+**AGENTS.md:** the layout gets `apps/ios/` ("the iPhone app: SwiftUI, two Swift packages, the
+crate that exports `forge-phone` to Swift; PRODUCT.md and DESIGN.md are `ios-designer`'s") and,
+under `docs/`, this file; the commands get `apps/ios/scripts/test.sh`; the skills named under
+Rules get `ios-design` and `ios-design-review`, for whoever changes a screen of the app. The code
+that decides what bots may do gets, beside the relay's spec's paths (R§13.3): the app's ask
+screens, `marked` and the wrap of a command in `ForgeText`, and all of `ForgePhone`. They change
+only with a test, and are never merged automatically.
+
+**.gitignore:** `apps/ios/Forge.xcodeproj/`, `apps/ios/build/`,
+`apps/ios/Packages/ForgePhone/ForgePhoneFFI.xcframework/`,
+`apps/ios/Packages/ForgePhone/Sources/ForgePhone/Generated/`, `apps/ios/Config/Local.xcconfig`.
+
+**scripts/check.sh:** the two steps of [§12.3](#123-what-scriptschecksh-gets).
+
+---
+
+## 16. What was asked of ADR 42 and the relay's spec
+
+**Taken into them** on 2026-12-24: 3 seconds to finish what's being sent when the app leaves the
+foreground, with forged looking again at asks it held back (R§3.4, R§9.3); a phone without Face ID
+leaves its answer key out (R§4.5); an ask that isn't sent whole can't be answered from a phone, which
+forged checks and not only the app (R§6.2).
+
+**Left for later,** as the first version works and is safe without them:
+
+1. **A file's change, whole, for a phone.** `approval.get` would give a phone a write's `diff` uncut,
+   up to the line's 6 MiB, so that a long write could be answered from it.
+2. **`mcp.servers` on the read list,** names and whether each is connected, so the factory page can
+   say that a connection is broken, as the Mac's does ([§5.9](#59-the-factory)). It would show a
+   phone more of the Mac than the first version needs.
+3. **Whether a write was done, without doing it:** a read such as `request.get { request_id }`, so
+   the app could settle a "Not confirmed" message by itself after any time
+   ([§10.2](#102-what-you-send)).
+4. **A removal the phone can believe.** forged would keep a removed phone's key for some days, only
+   to tell it that it was removed. Today a removed phone's key is accepted nowhere from the moment
+   it's removed, and that's worth more than the message ([§9.4](#94-when-its-deleted)).
+5. **A close code of its own for a door shut for some minutes** (R§5.7), so that
+   [§5.16](#516-not-let-in) needn't be one screen for two reasons.
+
+Nothing in the relay's spec was found to contradict itself or a screen. Two things a reader might
+trip on: R§4.5's example sends the name "iPhone 15", where the app sends the model's own name;
+and R§9.3 takes a connected phone as one that sees an ask, which holds because the Waiting mark
+is on every screen.
+
+---
+
+## 17. What couldn't be confirmed
+
+| What | How to find out |
+|---|---|
+| Whether the simulator makes Secure Enclave keys. Apple's page on them doesn't say | `SecureEnclave.isAvailable` in the simulator, at I6. The software signer is there either way |
+| That iOS takes `.privateKeyUsage` with `.biometryCurrentSet` and "while unlocked, this device only" for one key, and which error a key gives after a face was added | I9, on Onur's phone |
+| That a Swift package whose binary target isn't built fails to resolve (the reason for two packages) | I6: try one package; if it resolves, they could be one |
+| UniFFI's flags, the module map's name, and one headers folder for three slices in `build-phone.sh` | R10, with I6 |
+| That aws-lc-rs builds for the two iOS targets | R§15 |
+| `xcodebuild build` and the Rust build under forged's sandbox; and everything in [§12.2](#122-what-forges-bots-can-do-themselves)'s left column, found with a hand copy of the policy | a routine's run of `ios-developer`, once I1 is in |
+| An iPhone 15 Pro's 393×852 points: from Apple's tech specs (2556×1179 pixels at 3×); the HIG's table didn't load | `UIScreen.main.bounds` on Onur's phone, at I1 |
+| The layout on an iPhone Duo and at 430 and 440 points wide. The mockups are drawn at 375, 393 and 402 | the simulators that are installed, at I4 |
+| Whether a UI test can pass Face ID in the simulator | I9; if not, the UI test ends before the signature and the package's test covers the rest |
+| That the code scanner reads the terminal's QR code at arm's length | I6. If not, the code needs larger modules on the Mac (R§4.4) |
+| That iOS still keeps Keychain items when an app is deleted | I10: delete, install, look |
+| That 3 seconds of background time are always given | I7; Apple's pages promise none |
+| `card.comment_preview`'s answer, taken to be `channel.preview`'s | `forge-proto`'s `methods.rs`, at I7 |
+| How long the two steps add to `check.sh` | measure at I1 and I6 |
+| The export-compliance answer for an app with its own TLS | App Store Connect's questions, before the first TestFlight build |
+| Claude's iPhone app, which the look is inspired by, was seen only in its nine App Store pictures: a chat, a list of sessions, the bars' buttons, notifications. Its message field, a tab bar and a permission prompt weren't seen | a phone with the app, for the designer |
+
+Checked on 2026-12-24: Apple's page on Secure Enclave keys (P-256 only, `.privateKeyUsage`, no
+export); `biometryCurrentSet`'s page (the item is invalidated when a finger is added or removed or
+Face ID is enrolled again); Apple's iOS 27 page (iPhone 11 and later, iPhone SE of the second
+generation and later); UniFFI's page on `uniffi-bindgen-swift`; on this Mac: Xcode 27.3, Swift
+6.4.4, the iOS 27.3 simulators, `swift test` of a package under a hand copy of the sandbox.
+
+---
+
+## 18. Open questions
+
+For Onur. Each has what this file assumes until they say otherwise.
+
+1. **The app's id, and its name in the store.** The id is needed before I6 and is the gateway's
+   topic too. **Recommended:** an id under a domain you own, ending in `.forge`, chosen once and
+   kept; "Forge" as the name on the phone; the store's name decided at I12, when it's known
+   whether "Forge" is free there.
+2. **Is "Face ID to open Forge" on from the start?** This file: on. It costs a glance each time
+   you come back after a minute, and keeps your chats from whoever picks up your unlocked phone.
+   **Recommended: on,** with the switch in Settings.
+3. **One Mac for a phone, for now?** This file: yes. Pairing with a second asks to forget the
+   first. **Recommended: yes;** several Macs need a place in the factory menu and can come when
+   someone has two.
+4. **When to join the Apple Developer Program.** Notifications (I11) need it, and until then the
+   app must be installed again every 7 days. **Recommended: at I6,** when the app first shows your
+   real factory and you'll want to keep it on the phone.

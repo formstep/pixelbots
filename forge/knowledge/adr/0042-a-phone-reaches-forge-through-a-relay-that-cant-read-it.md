@@ -32,7 +32,8 @@ What was looked at and left:
    a WebSocket. It passes bytes between the two and stores none of them. Its code is in this
    repository, and anyone may run their own (Onur).
 2. **Encrypted from phone to Mac (Onur).** The relay carries TLS 1.3 made by the two ends, each
-   knowing the other's key from the QR code. No cipher or handshake of our own. The same Rust code
+   accepting only the other's key: the phone has the Mac's from the QR code, and the Mac gets the
+   phone's in the pairing, which you confirm by six digits both show. No cipher or handshake of our own. The same Rust code
    does it on both ends. A relay that's broken into can cut the connection, never read it or speak in
    it.
 3. **forged decides what a phone may do.** A list of methods; everything else is refused, whatever
@@ -54,11 +55,11 @@ Neither spec changes these names or shapes without the other.
 | Thing | Name |
 |---|---|
 | The service | Forge Relay, in `relay/` |
-| The connection's code, for both ends | crate `crates/forge-phone`; the app gets it as a Swift package built from it |
+| The connection's code, for both ends | crate `crates/forge-phone`; the app gets it as a Swift package built from it, through `apps/ios/phone` |
 | forged's side: serving phones and what they may call | `crates/forged/src/phone.rs`, `phone/` |
 | The app | `apps/ios/` |
 | A phone that was paired | a **paired phone** |
-| On the Mac | `forge phone pair`, `forge phone list`, `forge phone remove <number>`; the same on a page of the TUI's settings |
+| On the Mac | `forge phone pair`, `forge phone list`, `forge phone remove <number>`, `forge phone relay <address>`, `forge phone answers <on\|off>`; the same on a page of the TUI's settings |
 
 **What goes over the connection:** the protocol clients speak today (§14.2), JSON-RPC, one object per
 line, starting with `session.hello`. `session.subscribe { since_seq }` brings back what was missed. A
@@ -88,25 +89,27 @@ it. When they can't speak, each says which of the two to update.
 - a mention: `once` or `deny`;
 - a permission, a budget, a run's start, a gate: `once` or `deny`, never an answer that keeps a rule,
   never an edited command. Each is signed on the phone with a key that iOS opens only after Face ID,
-  over the ask as it was shown; forged checks the signature, as it can't see Face ID itself;
+  over the ask as it was shown; forged checks the signature, as it can't see Face ID itself. An ask
+  of which a phone is sent only a part is answered on the Mac;
 - everything that changes the factory's files or what bots may do (trust, proposals, skill changes,
   MCP tools, briefs, terms, decisions): shown, and answered on the Mac.
 - A setting on the Mac turns the second group off.
 
 **Questions.** Bots have no way to ask a person something and wait; `ask_bot` asks another bot. A new
-tool `ask_you` puts an ask of kind `question` in Waiting: a question, up to four choices, and always
-an answer in words. The run waits as for any ask. Answered with `question.answer`, on the Mac too.
+tool `ask_you` puts an ask of kind `question` in Waiting: what it's about, a question, up to four
+choices, and always an answer in words. The run waits as for any ask. Answered with `question.answer`, on the Mac too.
 
 **Pictures.** `image.put` takes one picture (PNG or JPEG, at most 3,750,000 bytes, what a bot can be
 shown) in one request and gives back its id; `channel.post` names the ids; a message carries its
 pictures' ids, sizes and kinds; `image.get` gives one back, small or whole, under the same limit. The
-app makes a picture smaller and takes its place and camera data off before it's sent. A bot can put a
-picture it made, such as a browser screenshot, in its message, and it keeps the trust label of what
-it shows. A picture of the Mac's own screen isn't part of this.
+app makes a picture smaller and takes its place and camera data off before it's sent, and forged
+writes every picture again before anything opens it. A bot looks at one with a new tool
+`view_picture` and posts one it made, such as a browser screenshot, with `show_picture`; it's labelled
+as read from outside when the bot's run has read something from outside. A picture of the Mac's own screen isn't part of this.
 
 **Notifications.** Sent through Apple, so they carry fixed words and a random number, never a name, a
 question or a message: "A bot needs you", "A bot answered you". Only Forge's own gateway holds the key
-Apple gives; a relay someone hosts themselves sends through it.
+Apple gives, and forged sends to it whichever relay it uses.
 
 **Who specifies what.** The relay's spec: the relay, the gateway for notifications and what triggers
 one, `crates/forge-phone`, forged's side, and everything new in Forge itself: `ask_you`, pictures in
@@ -138,8 +141,9 @@ wait until they're home.
 
 The app has two bots of its own, `ios-designer` and `ios-developer` (Onur, 2026-12-24): designer's
 and developer's instructions are about a terminal and Rust. ios-designer decides how the app looks,
-with the impeccable skill, and keeps `apps/ios/PRODUCT.md`, `apps/ios/DESIGN.md` and
-`docs/design/ios`. The relay, `crates/forge-phone` and forged's side stay developer's.
+with two skills written for this app (`ios-design`, `ios-design-review`) and not impeccable, and
+keeps `apps/ios/PRODUCT.md`, `apps/ios/DESIGN.md` and `docs/design/ios`. developer stays the one for
+everything in Rust and the relay, so neither it nor designer gets another name.
 
 ## To settle
 
