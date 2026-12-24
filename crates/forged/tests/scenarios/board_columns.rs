@@ -207,13 +207,21 @@ async fn a_card_starts_what_waits_in_its_column_and_nothing_of_the_others() {
     let starts: Vec<&[Starts]> = board.columns.iter().map(|c| c.starts.as_slice()).collect();
     let lead = [Starts::Bot("lead".into())];
     assert_eq!(starts[1..4], [[Starts::ItsBot].as_slice(), &[], &lead]);
-    assert_eq!(card(&client, 1).await.place().starts, lead);
+    let place = card(&client, 1).await.place();
+    assert_eq!((place.starts.as_slice(), place.off.len()), (&lead[..], 0));
+
+    // Off, it starts nothing and is named; paused with the rest, neither.
+    let sender = json!({ "name": "sender" });
+    let _: Value = call(&client, method::ROUTINE_DISABLE, sender.clone()).await;
+    let place = card(&client, 1).await.place();
+    assert_eq!((place.starts, place.off), (vec![], vec!["sender".into()]));
+    let elsewhere: BoardInfo = call(&client, method::BOARD_SHOW, json!({ "project": "app" })).await;
+    let named = elsewhere.columns.iter().filter(|c| !c.off.is_empty());
+    assert_eq!(named.count(), 1, "only where it waits");
+    let _: Value = call(&client, method::ROUTINE_ENABLE, sender).await;
     let _: Value = call(&client, method::ROUTINE_PAUSE_ALL, json!({})).await;
-    assert_eq!(
-        card(&client, 1).await.place().starts,
-        [],
-        "nothing while they're paused"
-    );
+    let place = card(&client, 1).await.place();
+    assert_eq!((place.starts, place.off), (vec![], vec![]), "all paused");
 
     let theirs = json!({ "assignee": { "bot": "developer" } });
     yours(&client, "Ask Bo", theirs).await;

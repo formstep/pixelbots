@@ -18,7 +18,7 @@ use crate::tui::settings::lines::Line;
 use crate::tui::view::Theme;
 use crate::tui::view::routines::{came_of_it, switch_style};
 use crate::tui::view::text::tilde_home;
-use forge::routines::{none_start, none_start_briefly, starts, switch};
+use forge::routines::{RESUME, none_start, none_start_briefly, starts, switch};
 use forge::text::clean;
 
 /// The projects: what one is, which is the default and that another can
@@ -111,7 +111,7 @@ pub(super) fn routines(page: &mut Page, app: &App, t: &Theme, line: &Line) {
     };
     let level = app.details.level(Screen::Settings);
     let why = match level {
-        Level::Details => none_start(list),
+        Level::Details => none_start(list, RESUME),
         Level::Overview => none_start_briefly(list),
     };
     if let Some(why) = why {

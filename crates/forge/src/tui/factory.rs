@@ -210,10 +210,8 @@ impl App {
             KeyCode::Char('k') | KeyCode::Up => return self.step_factory(-1),
             KeyCode::Char('j') | KeyCode::Down => return self.step_factory(1),
             KeyCode::Enter => return self.open_factory_item(),
-            KeyCode::Char('p') => {
-                let call = self.pausing();
-                let request = call.map(|call| Effect::Request(Request::Routines(call)));
-                return request.into_iter().collect();
+            KeyCode::Char('p') if self.can_pause() => {
+                return vec![Effect::Request(Request::Routines(RoutineCall::PauseAll))];
             }
             KeyCode::Char(' ' | 'r') => {
                 if let Item::Routine(name) = self.factory_item() {
@@ -225,15 +223,22 @@ impl App {
         Vec::new()
     }
 
-    /// What `p` asks: the kill switch, or its end; nothing where there are
-    /// no routines.
-    pub fn pausing(&self) -> Option<RoutineCall> {
-        let list = self.routines.list.as_ref()?;
-        let pause = match list.paused_at_ms {
-            None => RoutineCall::PauseAll,
-            Some(_) => RoutineCall::ResumeAll,
-        };
-        (!list.routines.is_empty()).then_some(pause)
+    /// Whether `p` pauses every routine: also while they aren't listed,
+    /// and not where there's none or they're paused. It never ends the
+    /// pause, which a second press or a held key would.
+    pub fn can_pause(&self) -> bool {
+        let list = self.routines.list.as_ref();
+        list.is_none_or(|l| l.paused_at_ms.is_none() && !l.routines.is_empty())
+    }
+
+    /// What the page's list loads again once forged is back: what couldn't
+    /// be read while it was away.
+    pub(super) fn factory_reconnected(&self) -> Vec<Effect> {
+        if self.screen == Screen::Factory && self.factory.part == Part::Overview {
+            Self::factory_heard("factory.loaded")
+        } else {
+            Vec::new()
+        }
     }
 
     /// What the page's list loads again for an event of `kind`.
@@ -250,6 +255,10 @@ impl App {
                 vec![Self::load_routines(), Effect::Request(Request::LoadUsage)]
             }
             kind if kind.starts_with("routine.") => vec![Self::load_routines()],
+            // Not each call to one, which changes nothing here.
+            "mcp.connected" | "mcp.disconnected" | "mcp.trusted" => {
+                vec![Effect::Request(Request::Secrets(SecretCall::Load))]
+            }
             kind if kind.starts_with("approval.") => vec![Effect::Request(Request::LoadUsage)],
             _ => Vec::new(),
         }

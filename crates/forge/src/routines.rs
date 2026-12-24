@@ -13,9 +13,15 @@ use jiff::tz::TimeZone;
 /// What letting them all start again did.
 pub const RESUMED: &str = "Routines start their bots again.";
 
-/// What pausing them all did, with the runs it left going.
-pub fn paused(paused: &RoutinesPaused) -> String {
-    let what = "No routine starts anything until you let them again (`resume-all`)";
+/// What lets them all start again, as it's typed in the TUI.
+pub const RESUME: &str = "/routines resume-all";
+/// And in a shell.
+pub const RESUME_IN_SHELL: &str = "forge routine resume-all";
+
+/// What pausing them all did, with the runs it left going; `resume` is what
+/// ends it where this is read.
+pub fn paused(paused: &RoutinesPaused, resume: &str) -> String {
+    let what = format!("No routine starts anything until you let them again (`{resume}`)");
     let numbers = |all: &[u64]| all.iter().map(|n| format!("#{n}")).collect::<Vec<_>>();
     let mut going = Vec::new();
     if !paused.under_way.is_empty() {
@@ -34,9 +40,14 @@ pub fn paused(paused: &RoutinesPaused) -> String {
     )
 }
 
+const PAUSED: &str = "paused, all of them, until you let them start again";
+
 /// Why none of them starts anything here, if none does, and what to do
-/// about it.
-pub fn none_start(list: &RoutineList) -> Option<String> {
+/// about it; `resume` is what ends a pause where this is read.
+pub fn none_start(list: &RoutineList, resume: &str) -> Option<String> {
+    if list.paused_at_ms.is_some() {
+        return Some(format!("{PAUSED} (`{resume}`)"));
+    }
     let (why, how) = why_none_start(list)?;
     Some(match how {
         Some(how) => format!("{why}, {how}"),
@@ -54,10 +65,7 @@ pub fn none_start_briefly(list: &RoutineList) -> Option<String> {
 /// that would make one Mac run them, when none does.
 fn why_none_start(list: &RoutineList) -> Option<(String, Option<String>)> {
     if list.paused_at_ms.is_some() {
-        return Some((
-            "paused, all of them, until you let them start again".into(),
-            None,
-        ));
+        return Some((PAUSED.into(), None));
     }
     if list.here {
         return None;
@@ -224,12 +232,13 @@ mod tests {
     #[test]
     fn pausing_says_the_runs_and_workflow_runs_still_going() {
         let paused = |under_way: &[u64], workflow_runs: &[u64]| {
-            paused(&RoutinesPaused {
+            let all = RoutinesPaused {
                 under_way: under_way.to_vec(),
                 workflow_runs: workflow_runs.to_vec(),
-            })
+            };
+            paused(&all, RESUME)
         };
-        assert!(paused(&[], &[]).ends_with("(`resume-all`)."));
+        assert!(paused(&[], &[]).ends_with("(`/routines resume-all`)."));
         assert!(paused(&[3, 4], &[]).ends_with("yours to cancel: run #3, #4."));
         assert!(
             paused(&[3], &[2]).ends_with("yours to cancel: run #3; workflow run #2."),
@@ -277,8 +286,11 @@ mod tests {
             paused_at_ms: paused,
             routines: Vec::new(),
         };
-        assert_eq!(none_start(&list(Some("erik-mbp"), true, None)), None);
-        let said = |l: RoutineList| none_start(&l).expect("none start");
+        assert_eq!(
+            none_start(&list(Some("erik-mbp"), true, None), RESUME),
+            None
+        );
+        let said = |l: RoutineList| none_start(&l, RESUME).expect("none start");
         assert!(said(list(Some("erik-mbp"), true, Some(5))).contains("paused"));
         assert!(said(list(Some("kari-mbp"), false, None)).contains("they run on kari-mbp"));
         assert!(said(list(None, false, None)).contains("host = \"erik-mbp\""));
@@ -298,7 +310,7 @@ mod tests {
             Some("no Mac runs them yet: name one in forge.toml")
         );
         assert_eq!(
-            none_start(&list).as_deref(),
+            none_start(&list, RESUME).as_deref(),
             Some(
                 "no Mac runs them yet: name one in forge.toml, with `[routines]` and \
                  `host = \"erik-mbp\"` for this one"
@@ -308,6 +320,8 @@ mod tests {
             paused_at_ms: Some(5),
             ..list
         };
-        assert_eq!(none_start_briefly(&paused), none_start(&paused));
+        let brief = none_start_briefly(&paused).expect("paused");
+        let whole = none_start(&paused, RESUME_IN_SHELL).expect("paused");
+        assert_eq!(whole, format!("{brief} (`forge routine resume-all`)"));
     }
 }

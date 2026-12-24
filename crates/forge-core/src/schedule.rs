@@ -63,6 +63,15 @@ impl Schedule {
         None
     }
 
+    /// When it's due, in words where a few say it, `weekdays at 17:45`; else
+    /// the line as written.
+    pub fn words(&self) -> String {
+        match self {
+            Self::Cron(cron) => cron.words().unwrap_or_else(|| cron.line.clone()),
+            Self::At(at) => at.to_string(),
+        }
+    }
+
     /// When it's due on `day`. A time the clocks skip is due as much later
     /// as they skip; one they repeat is due the first time.
     fn times(&self, day: Date, zone: &TimeZone) -> impl Iterator<Item = Zoned> {
@@ -124,7 +133,52 @@ impl Set {
     }
 }
 
+/// The days of a week as cron counts them, from Sunday.
+const WEEK: [&str; 7] = [
+    "Sundays",
+    "Mondays",
+    "Tuesdays",
+    "Wednesdays",
+    "Thursdays",
+    "Fridays",
+    "Saturdays",
+];
+
 impl Cron {
+    /// Once a day, on some days of the week or on all: the days and the
+    /// time. Nothing for a line that says more.
+    fn words(&self) -> Option<String> {
+        let one = |set: Set| {
+            let mut numbers = set.numbers();
+            numbers.next().filter(|_| numbers.next().is_none())
+        };
+        let (minute, hour) = (one(self.minutes)?, one(self.hours)?);
+        let every_month = (1..=12).all(|month| self.months.has(month));
+        if !every_month || self.days.is_some() {
+            return None;
+        }
+        // Sunday is 0 too where it's written 7.
+        let on = |weekdays: Set| -> Vec<usize> {
+            let days = weekdays.numbers().filter_map(|n| usize::try_from(n).ok());
+            days.filter(|n| *n < WEEK.len()).collect()
+        };
+        let days = match self.weekdays.map(on).as_deref() {
+            None | Some([0, 1, 2, 3, 4, 5, 6]) => "every day".to_string(),
+            Some([1, 2, 3, 4, 5]) => "weekdays".into(),
+            Some([first @ .., last]) if first.len() < 3 => {
+                let last = *WEEK.get(*last)?;
+                let first: Option<Vec<&str>> =
+                    first.iter().map(|d| WEEK.get(*d).copied()).collect();
+                match first?.as_slice() {
+                    [] => last.into(),
+                    first => format!("{} and {last}", first.join(", ")),
+                }
+            }
+            Some(_) => return None,
+        };
+        Some(format!("{days} at {hour:02}:{minute:02}"))
+    }
+
     fn times(&self, day: Date) -> Vec<Time> {
         if !self.months.has(day.month()) || !self.on(day) {
             return Vec::new();
@@ -370,6 +424,31 @@ mod tests {
                 next,
                 "{line} after {after}"
             );
+        }
+    }
+
+    #[test]
+    fn a_line_a_few_words_say_is_said_in_words() {
+        for (line, words) in [
+            ("20 9 * * *", "every day at 09:20"),
+            ("20 9 * * 0-6", "every day at 09:20"),
+            ("45 17 * * 1-5", "weekdays at 17:45"),
+            ("20 9 * * 3", "Wednesdays at 09:20"),
+            ("0 0 * * 7", "Sundays at 00:00"),
+            ("0 8 * * 1,4", "Mondays and Thursdays at 08:00"),
+        ] {
+            assert_eq!(cron(line).words(), words, "{line}");
+        }
+        // What the words would leave out keeps the line.
+        for line in [
+            "*/15 * * * *",
+            "0 9,17 * * *",
+            "0 9 1 * *",
+            "0 9 * 1-6 *",
+            "0 9 1 * 1",
+            "0 9 * * 0,1,2,3",
+        ] {
+            assert_eq!(cron(line).words(), line);
         }
     }
 

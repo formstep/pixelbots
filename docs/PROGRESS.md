@@ -835,7 +835,7 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   runs and the log, the connections and what the day used, with what's picked in full beside it.
   It reads one new call, `usage.summary`, which a bot's session is refused. Yours to say, as the
   drawing had them otherwise: the runs and the log are lines under `history`; a message from the
-  page says `from factory` and names nothing; `p` pauses every routine there.
+  page says `from factory` and names nothing; `p` pauses every routine there, and only `/routines resume-all` ends that.
 
 - **Each board's own columns** (ADR 39, your "Accept it" of 2026-12-24; on `feat/board-columns`,
   not in `main`). It changes the code that limits bots, so read these before you merge it:

@@ -28,6 +28,9 @@ pub struct RoutinesTab {
     pub list: Option<RoutineList>,
     /// The one selected, by name.
     selected: Option<String>,
+    /// You asked for them before they were listed: the first one is picked
+    /// once they are, unless you've pressed a key since.
+    awaited: bool,
     /// What last happened to a routine, by its name, or why it can't
     /// be read.
     happened: Option<(String, Result<Vec<RoutineFire>, String>)>,
@@ -148,12 +151,14 @@ impl RoutinesTab {
     /// The tab opens: what came of a key on one routine goes. What came
     /// of pausing or resuming them all stays, as that's typed in the chat.
     pub(super) fn opened(&mut self) {
+        self.awaited = false;
         self.said.take_if(|(call, _)| call.about().is_some());
     }
 
     /// A key on the page: what came of one on a routine stays while you
     /// move; what's said of all of them, until any key.
     pub(super) fn keyed(&mut self, key: KeyCode) {
+        self.awaited = false;
         let acts = matches!(key, KeyCode::Char(' ' | 'r'));
         self.said
             .take_if(|(call, _)| acts || call.about().is_none());
@@ -206,6 +211,7 @@ impl App {
         if let Some(name) = self.routines.current().map(|a| a.name.clone()) {
             effects.extend(self.pick_item_of_factory(Item::Routine(name)));
         }
+        self.routines.awaited = self.routines.list.is_none();
         effects
     }
 
@@ -218,6 +224,11 @@ impl App {
             RoutinesMsg::Listed(list) => {
                 self.routines.unlisted = None;
                 self.routines.list = Some(list);
+                if std::mem::take(&mut self.routines.awaited)
+                    && let Some(name) = self.routines.current().map(|a| a.name.clone())
+                {
+                    return self.pick_item_of_factory(Item::Routine(name));
+                }
                 return self.routines.load_happened();
             }
             RoutinesMsg::Happened(of, fires) => self.happened(of, Ok(fires)),

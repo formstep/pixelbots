@@ -195,6 +195,14 @@ pub fn starts(c: &BoardColumn) -> Option<String> {
     (!each.is_empty()).then(|| format!("starts {}", each.join(", ")))
 }
 
+/// The routines that would start something in a column and are off here:
+/// `draft-posts is off`.
+pub fn off(c: &BoardColumn) -> Option<String> {
+    let names: Vec<String> = c.off.iter().map(|name| one_line(name)).collect();
+    let are = if names.len() == 1 { "is" } else { "are" };
+    (!names.is_empty()).then(|| format!("{} {are} off", names.join(", ")))
+}
+
 /// A comma-separated list, as the CLI and the board's form take labels:
 /// `none` or nothing is an empty one.
 pub fn list(text: &str) -> Vec<String> {
@@ -395,6 +403,7 @@ mod tests {
         let starting = |starts| BoardColumn {
             column: draft_it(),
             starts,
+            off: vec!["draft-posts".into()],
         };
         nobodys.place = Some(starting(vec![Starts::ItsBot]));
         assert_eq!(state(&nobodys), Some(State::NoBot));

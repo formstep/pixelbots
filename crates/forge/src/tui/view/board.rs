@@ -10,7 +10,7 @@ mod columns;
 use super::chrome::{hrule, part};
 use super::links::{linked, note_links};
 use super::rows::{Row, paint, paint_targets};
-use super::text::{tail, tail_cut};
+use super::text::{tail, tail_cut, wrap};
 use super::{Theme, inside};
 use crate::tui::app::{App, Connection, Screen};
 use crate::tui::board::{Board, Confirm, Prompt};
@@ -98,7 +98,7 @@ pub(super) fn board(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
         Some(prompt) => draw_prompt(frame, app, t, prompt, under),
         None => {
             if let Some(card) = b.current() {
-                let rows = summary(app, card, t, under.width);
+                let rows = summary(app, card, t, under);
                 paint_targets(frame, &app.spots, under, &rows);
                 note_links(app, t, under, &rows);
             }
@@ -212,10 +212,11 @@ pub(super) fn state_style(state: &State, t: &Theme) -> Style {
     }
 }
 
-/// The selected card in short, under the columns: what it's about, its
-/// run, and what happens when it's done.
-fn summary(app: &App, card: &CardInfo, t: &Theme, width: u16) -> Vec<Row> {
-    let room = usize::from(width).saturating_sub(LABEL);
+/// The selected card in short, under the columns: what it's about, in the
+/// rows that the rest leaves of `area`, its run, and what happens when it's
+/// done.
+fn summary(app: &App, card: &CardInfo, t: &Theme, area: Rect) -> Vec<Row> {
+    let room = usize::from(area.width).saturating_sub(LABEL);
     let mut rows = vec![
         Row::new(
             0,
@@ -226,12 +227,21 @@ fn summary(app: &App, card: &CardInfo, t: &Theme, width: u16) -> Vec<Row> {
         )
         .on(Target::Link(card.number)),
     ];
+    let facts = facts(app, card, t, room);
+    let spare = usize::from(area.height).saturating_sub(rows.len() + facts.len());
     let about = clean(&card.description);
-    if let Some(about) = about.lines().find(|l| !l.trim().is_empty()) {
-        let about = Span::styled(tail_cut(about, room), t.text);
-        rows.push(labeled("about", vec![about], t));
+    let about = about.lines().map(str::trim).filter(|l| !l.is_empty());
+    let mut about: Vec<String> = about.flat_map(|l| wrap(l, room.max(1))).collect();
+    let most = spare.max(1);
+    if about.len() > most {
+        let rest = about.split_off(most - 1).join(" ");
+        about.push(tail_cut(&rest, room));
     }
-    rows.extend(facts(app, card, t, room));
+    for (i, line) in about.into_iter().enumerate() {
+        let label = if i == 0 { "about" } else { "" };
+        rows.push(labeled(label, vec![Span::styled(line, t.text)], t));
+    }
+    rows.extend(facts);
     rows
 }
 

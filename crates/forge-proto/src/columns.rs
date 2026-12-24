@@ -83,6 +83,10 @@ pub struct BoardColumn {
     pub column: ColumnInfo,
     /// What a card that comes into it starts.
     pub starts: Vec<Starts>,
+    /// The routines that wait for a card here and are off, by name: they
+    /// start nothing until you switch them on.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub off: Vec<String>,
 }
 
 /// What a card that comes into a column starts.
@@ -110,6 +114,7 @@ impl From<CardColumn> for BoardColumn {
         Self {
             column: column.into(),
             starts,
+            off: Vec::new(),
         }
     }
 }
@@ -128,6 +133,7 @@ mod tests {
                 Starts::Bot("writer".into()),
                 Starts::Workflow("feature".into()),
             ],
+            off: vec!["draft-prospects".into()],
             ..CardColumn::Ready.into()
         };
         on_the_wire(
@@ -135,6 +141,7 @@ mod tests {
             &json!({
                 "column": "ready",
                 "starts": ["its_bot", { "bot": "writer" }, { "workflow": "feature" }],
+                "off": ["draft-prospects"],
             }),
         );
         for bad in [

@@ -12,7 +12,7 @@ use crate::tui::view::avatar;
 use crate::tui::view::rows::{Row, paint, paint_targets};
 use crate::tui::view::text::{tail_cut, wrap};
 use crate::tui::view::{MARGIN, PICKED};
-use forge::cards::{State, column as column_name, starts, state};
+use forge::cards::{State, column as column_name, off, starts, state};
 use forge::columns::wide;
 use forge::text::clean;
 use forge_proto::{Actor, BoardColumn, BotStatus, CardColumn, CardInfo, RunStatus};
@@ -31,7 +31,7 @@ const THREE_FROM: u16 = 60;
 /// The most rows of a title where there's room.
 const TITLE: usize = 2;
 /// The most rows of what being in a column does, where there's room.
-const STARTS: usize = 2;
+const STARTS: usize = 3;
 /// The blank column right of a column's text: its words end a cell inside
 /// its own lit card and a cell before the next column's.
 const ASIDE: u16 = 1;
@@ -52,9 +52,11 @@ pub(super) fn columns(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect, p
     let (even, spare) = (area.width / count, area.width % count);
     // As many under every name, so the cards of all start on one row.
     let narrowest = text(even);
-    let each = shown.clone().map(|at| does(&all[at], narrowest).len());
     let most = if pad > 0 { STARTS } else { 1 };
-    let starts = each.max().unwrap_or(1).clamp(1, most);
+    let each = shown
+        .clone()
+        .map(|at| does(&all[at], narrowest, most).len());
+    let starts = each.max().unwrap_or(1).max(1);
     let mut x = area.x;
     for (i, at) in (0..count).zip(shown.clone()) {
         let width = even + u16::from(i < spare);
@@ -134,9 +136,19 @@ fn text(width: u16) -> usize {
     usize::from(width.saturating_sub(MARGIN + ASIDE))
 }
 
-/// What being in `col` does, in rows `width` wide.
-fn does(col: &BoardColumn, width: usize) -> Vec<String> {
-    starts(col).map_or_else(Vec::new, |starts| wrap(&starts, width.max(1)))
+/// What coming into `col` starts, and what's off that would start more, in
+/// at most `most` rows `width` wide.
+fn does(col: &BoardColumn, width: usize, most: usize) -> Vec<String> {
+    let said: Vec<String> = starts(col).into_iter().chain(off(col)).collect();
+    let mut rows: Vec<String> = said.iter().flat_map(|s| wrap(s, width.max(1))).collect();
+    if most == 1 && rows.len() > 1 {
+        return vec![tail_cut(&said.join(" · "), width)];
+    }
+    if rows.len() > most {
+        let rest = rows.split_off(most.saturating_sub(1)).join(" ");
+        rows.push(tail_cut(&rest, width));
+    }
+    rows
 }
 
 /// The rows of the column that stands at `at`: its name and count, then its
@@ -229,10 +241,7 @@ fn heading(col: &BoardColumn, cards: usize, t: &Theme, place: &Place) -> Vec<Row
         head.push(Span::styled(" ›", t.muted));
     }
     let mut rows = vec![Row::new(MARGIN, head)];
-    let mut under = does(col, place.text());
-    if under.len() > place.starts {
-        under = vec![tail_cut(&under.join(" "), place.text())];
-    }
+    let mut under = does(col, place.text(), place.starts);
     under.resize(place.starts, String::new());
     rows.extend(under.into_iter().map(|row| Row::text(MARGIN, row, t.muted)));
     rows.extend(vec![Row::blank(); place.pad]);

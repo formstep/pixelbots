@@ -10,7 +10,6 @@ use crate::tui::dialog::{Dialog, form};
 use crate::tui::factory;
 use crate::tui::mentions::{Stands, mention};
 use crate::tui::new_factory::{Field, Stage};
-use crate::tui::routines::RoutineCall;
 use crate::tui::secrets::Item as SecretItem;
 use crate::tui::settings::Setting;
 use crate::tui::settings::lines::Line;
@@ -524,12 +523,8 @@ fn overview(app: &App) -> Vec<Hint> {
         keys.push(("space", on_off(current.switch == RoutineSwitch::On)));
         keys.push(("r", "run now"));
     }
-    if let Some(call) = app.pausing() {
-        let what = match call {
-            RoutineCall::ResumeAll => "let all start",
-            _ => "pause all",
-        };
-        keys.push(("p", what));
+    if app.can_pause() {
+        keys.push(("p", "pause all"));
     }
     if !app.factory.open {
         keys.push(("esc", "screens"));

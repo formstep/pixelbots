@@ -420,6 +420,15 @@ pub const COMMANDS: &[Command] = &[
         run: super::details::command,
     },
     Command {
+        name: "files",
+        also: &[],
+        args: Args::None,
+        about: "open the factory's files",
+        group: Group::Forge,
+        offers: None,
+        run: |app, _| Ok(app.show(Screen::Files, Focus::Within)),
+    },
+    Command {
         name: "settings",
         also: &[],
         args: Args::None,

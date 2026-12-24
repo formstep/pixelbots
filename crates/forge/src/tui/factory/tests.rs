@@ -6,6 +6,7 @@ use crate::tui::routines::{RoutineCall, RoutinesMsg};
 use crate::tui::secrets::SecretCall;
 use crate::tui::view::factory::tests::{acme, on};
 use crate::tui::view::tests::screen;
+use forge_proto::RoutineList;
 use ratatui::crossterm::event::KeyCode;
 
 const WIDE: (u16, u16) = (164, 44);
@@ -138,23 +139,64 @@ fn only_a_picked_routine_is_switched_or_run() {
     }
 }
 
-/// The kill switch is there whatever is picked, and not while there's
-/// nothing it would stop.
+/// The kill switch is there whatever is picked, also while the routines
+/// aren't listed, and not while there's nothing it would stop. Pressed
+/// again, or held, it never ends the pause it began.
 #[test]
-fn p_pauses_every_routine_and_lets_them_start_again() {
+fn p_pauses_every_routine_and_never_lets_them_start_again() {
     let mut app = on(&bot("lead"), WIDE);
-    assert!(hint_line(&app).contains("p pause all"));
     let press_p = |app: &mut App| press(app, KeyCode::Char('p'));
-    assert_eq!(press_p(&mut app), [asked(RoutineCall::PauseAll)]);
-    let mut list = app.routines.list.clone().expect("listed");
-    list.paused_at_ms = Some(5);
-    app.update(Msg::Routines(RoutinesMsg::Listed(list.clone())));
-    assert!(hint_line(&app).contains("p let all start"));
-    assert_eq!(press_p(&mut app), [asked(RoutineCall::ResumeAll)]);
-    list.routines.clear();
-    app.update(Msg::Routines(RoutinesMsg::Listed(list)));
-    assert!(!hint_line(&app).contains("p let all start"));
-    assert_eq!(press_p(&mut app), []);
+    let list = app.routines.list.take().expect("listed");
+    for listed in [None, Some(list.clone())] {
+        app.routines.list = listed;
+        assert!(hint_line(&app).contains("p pause all"));
+        assert_eq!(press_p(&mut app), [asked(RoutineCall::PauseAll)]);
+    }
+    let paused = RoutineList {
+        paused_at_ms: Some(5),
+        ..list.clone()
+    };
+    let none = RoutineList {
+        routines: Vec::new(),
+        ..list
+    };
+    for listed in [paused, none] {
+        app.update(Msg::Routines(RoutinesMsg::Listed(listed)));
+        assert!(!hint_line(&app).contains("p pause all"));
+        assert_eq!(press_p(&mut app), []);
+    }
+}
+
+/// `/routines` typed before they were listed picks the first once they are,
+/// unless you've gone on to something else.
+#[test]
+fn routines_asked_for_early_are_picked_when_they_come() {
+    for moved in [false, true] {
+        let mut app = on(&bot("lead"), WIDE);
+        let list = app.routines.list.take().expect("listed");
+        app.show(Screen::Chat, Focus::Navigating);
+        app.open_routines();
+        if moved {
+            press(&mut app, KeyCode::Up);
+        }
+        app.update(Msg::Routines(RoutinesMsg::Listed(list)));
+        let on_one = matches!(app.factory_item(), Item::Routine(_));
+        assert_eq!(on_one, !moved, "{:?}", app.factory_item());
+    }
+}
+
+/// What couldn't be read while forged was away is read again.
+#[test]
+fn the_page_loads_again_once_forged_is_back() {
+    let connected = || Msg::Connected {
+        daemon: "x".into(),
+        factory: "acme".into(),
+    };
+    let usage = Effect::Request(Request::LoadUsage);
+    let mut app = on(&bot("lead"), WIDE);
+    assert!(app.update(connected()).contains(&usage));
+    app.show(Screen::Chat, Focus::Navigating);
+    assert!(!app.update(connected()).contains(&usage));
 }
 
 /// `factory` over the runs or the log goes back to the list, by its line
@@ -189,18 +231,16 @@ fn the_picked_line_stays_while_the_list_changes() {
 fn the_list_is_read_again_when_something_happens() {
     let usage = Effect::Request(Request::LoadUsage);
     let routines = asked(RoutineCall::Load);
+    let servers = Effect::Request(Request::Secrets(SecretCall::Load));
     for (kind, reads) in [
         ("run.completed", vec![routines.clone(), usage.clone()]),
         ("routine.disabled", vec![routines.clone()]),
         ("approval.resolved", vec![usage.clone()]),
-        (
-            "factory.loaded",
-            vec![
-                routines,
-                usage,
-                Effect::Request(Request::Secrets(SecretCall::Load)),
-            ],
-        ),
+        ("factory.loaded", vec![routines, usage, servers.clone()]),
+        ("mcp.connected", vec![servers.clone()]),
+        ("mcp.disconnected", vec![servers.clone()]),
+        ("mcp.trusted", vec![servers]),
+        ("mcp.called", vec![]),
         ("message.posted", vec![]),
     ] {
         assert_eq!(App::factory_heard(kind), reads, "{kind}");

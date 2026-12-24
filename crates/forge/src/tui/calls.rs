@@ -550,7 +550,7 @@ async fn routine_call(
         }
         RoutineCall::PauseAll => {
             let paused: RoutinesPaused = client.call(method::ROUTINE_PAUSE_ALL, all).await?;
-            forge::routines::paused(&paused)
+            forge::routines::paused(&paused, forge::routines::RESUME)
         }
         RoutineCall::ResumeAll => {
             let () = client.call(method::ROUTINE_RESUME_ALL, all).await?;

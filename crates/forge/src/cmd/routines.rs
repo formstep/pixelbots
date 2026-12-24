@@ -4,7 +4,7 @@
 use clap::Subcommand;
 use forge::Client;
 use forge::routines::{
-    came_of, near, none_start, starts, switch, switched_off, switched_on, times,
+    RESUME_IN_SHELL, came_of, near, none_start, starts, switch, switched_off, switched_on, times,
 };
 use forge::text::clean;
 use forge_proto::{
@@ -59,7 +59,7 @@ pub async fn routine(
             let paused: RoutinesPaused = client
                 .call(method::ROUTINE_PAUSE_ALL, FactoryParams { factory })
                 .await?;
-            println!("{}", forge::routines::paused(&paused));
+            println!("{}", forge::routines::paused(&paused, RESUME_IN_SHELL));
         }
         RoutineCommand::ResumeAll => {
             let () = client
@@ -83,7 +83,7 @@ async fn list(client: &Client, factory: Option<String>) -> anyhow::Result<()> {
     for a in &list.routines {
         println!("{}", line(a, now));
     }
-    if let Some(why) = none_start(&list) {
+    if let Some(why) = none_start(&list, RESUME_IN_SHELL) {
         println!("None starts anything here: {}.", clean(&why));
     }
     Ok(())

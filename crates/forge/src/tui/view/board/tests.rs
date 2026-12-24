@@ -68,6 +68,7 @@ pub(in crate::tui::view) fn prospects() -> BoardInfo {
                 acts_as,
             },
             starts: starts.into_iter().map(|b| Starts::Bot(b.into())).collect(),
+            off: Vec::new(),
         })
         .collect();
     let on = |number, at: usize, title: &str| {
@@ -366,6 +367,67 @@ fn what_a_column_starts_is_whole_where_theres_room() {
         small.contains("starts writer, a card'…"),
         "one row: {small}"
     );
+}
+
+/// A routine that waits in a column and is off here is named, so that a
+/// card nothing starts on isn't a puzzle.
+#[test]
+fn a_column_names_the_routines_that_are_off_in_it() {
+    let mut app = on_board();
+    let mut board = prospects();
+    board.columns[1].starts = vec![forge_proto::Starts::ItsBot];
+    board.columns[1].off = vec!["draft-prospects".into()];
+    app.update(Msg::Board(BoardMsg::Loaded(board.clone())));
+    let wide = screen(&app, 164, 45);
+    let under = |head: &str, n| {
+        let rows = wide.lines().skip_while(|row| !row.contains(head));
+        rows.skip(1).nth(n).unwrap_or_default().to_string()
+    };
+    assert!(
+        under("Draft it 1", 0).contains("starts a card's bot"),
+        "{wide}"
+    );
+    assert!(
+        under("Draft it 1", 1).contains("draft-prospects is off"),
+        "{wide}"
+    );
+    let small = screen(&app, 80, 24);
+    assert!(
+        small.contains("starts a card's bot · …"),
+        "in one row: {small}"
+    );
+
+    board.columns[1].off.push("draft-posts".into());
+    app.update(Msg::Board(BoardMsg::Loaded(board)));
+    let two = flat(&screen(&app, 280, 45));
+    assert!(
+        two.contains("draft-prospects, draft-posts are off"),
+        "{two}"
+    );
+}
+
+/// What a card is about has the rows under the columns that nothing else
+/// needs.
+#[test]
+fn the_selected_cards_text_fills_the_rows_to_spare() {
+    let mut app = on_board();
+    let mut about = card(61, forge_proto::CardColumn::Backlog, "Client intake form");
+    about.description = "https://reddit.com/r/nocode/1\n\nThey ask for a form.\n\n\
+                         They sign by hand now.\n\nThree replied.\n\nNobody solved it."
+        .into();
+    app.update(Msg::Board(BoardMsg::Loaded(BoardInfo {
+        project: Some("shop".into()),
+        columns: crate::tui::board::tests::five(),
+        cards: vec![about],
+    })));
+    let shown = screen(&app, 164, 45);
+    for said in [
+        "about       https://reddit.com/r/nocode/1",
+        "            They ask for a form.",
+        "Three replied. Nobody",
+    ] {
+        assert!(shown.contains(said), "{said}: {shown}");
+    }
 }
 
 #[test]

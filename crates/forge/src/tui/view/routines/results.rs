@@ -93,10 +93,13 @@ pub(in crate::tui::view) fn failed(app: &mut App, call: RoutineCall, why: &str) 
 
 /// `/routines pause-all` done, and the list as it's loaded again.
 pub(in crate::tui::view) fn pause(app: &mut App) {
-    let note = forge::routines::paused(&RoutinesPaused {
-        under_way: Vec::new(),
-        workflow_runs: Vec::new(),
-    });
+    let note = forge::routines::paused(
+        &RoutinesPaused {
+            under_way: Vec::new(),
+            workflow_runs: Vec::new(),
+        },
+        forge::routines::RESUME,
+    );
     did(app, RoutineCall::PauseAll, &note);
     list(app, |l| l.paused_at_ms = Some(5));
 }
@@ -284,12 +287,12 @@ fn what_is_about_all_of_them_stands_above_the_list_whatever_is_picked() {
     for size in SIZES {
         let mut app = fifteen(size, 15);
         pause(&mut app);
-        let told = "No routine starts anything until you let them again (`resume-all`).";
+        let told = "No routine starts anything until you let them again (`/routines resume-all`).";
         assert_held(&app, told, "paused");
         assert!(!words(&app).contains("None starts"), "it says the same");
         press(&mut app, KeyCode::Down);
         let none = "None starts anything here: paused, all of them, until you let them start \
-                    again.";
+                    again (`/routines resume-all`).";
         assert_held(&app, none, "the next key");
         assert!(!words(&app).contains(told));
 
@@ -339,7 +342,7 @@ fn what_is_held_stands_in_order_over_the_list() {
             "   × not listed",
             "   × not resumed",
             "   None starts anything here: paused, all of them, until you let them start",
-            "   again.",
+            "   again (`/routines resume-all`).",
         ];
         assert_eq!(shown[..5], held);
         assert_eq!(shown[5].is_empty(), tall, "{shown:?}");

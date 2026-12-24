@@ -17,27 +17,39 @@ pub fn run_here(daemon: &Daemon, factory: &Factory) -> bool {
     daemon.cfg.here.is(factory.forge.routines.host.as_deref())
 }
 
-/// The routines of `factory` that are on and watch `project`'s board.
+/// The routines of `factory` that watch `project`'s board: those that are
+/// on, and those that are off on this Mac.
+#[derive(Debug, Default)]
+pub struct Watching<'a> {
+    pub on: Vec<&'a Routine>,
+    pub off: Vec<&'a Routine>,
+}
+
+/// Who watches `project`'s board. While all of `factory`'s routines are
+/// paused none does, and none is called off either.
 pub fn on_board<'a>(
     conn: &Connection,
     factory: &'a Factory,
     project: Option<&str>,
-) -> Result<Vec<&'a Routine>, StoreError> {
-    let mut on = Vec::new();
+) -> Result<Watching<'a>, StoreError> {
+    let mut all = Watching::default();
     if routines::paused_at(conn)?.is_some() {
-        return Ok(on);
+        return Ok(all);
     }
     for a in factory.routines.values() {
         let watches = a
             .project
             .as_ref()
             .is_none_or(|p| Some(p.as_str()) == project);
-        if watches && routines::state(conn, a.name.as_str(), a.first_switch())?.switch == Switch::On
-        {
-            on.push(a);
+        if !watches {
+            continue;
+        }
+        match routines::state(conn, a.name.as_str(), a.first_switch())?.switch {
+            Switch::On => all.on.push(a),
+            Switch::Off | Switch::Tripped => all.off.push(a),
         }
     }
-    Ok(on)
+    Ok(all)
 }
 
 /// A card coming into a column, before it does.
@@ -77,7 +89,7 @@ pub fn set_off<'a>(
         },
     };
     let mut all = Vec::new();
-    for a in on_board(conn, factory, card.project.as_deref())? {
+    for a in on_board(conn, factory, card.project.as_deref())?.on {
         if let Some(key) = a.key(&moved)
             && !routines::has_fired(conn, a.name.as_str(), &key)?
         {

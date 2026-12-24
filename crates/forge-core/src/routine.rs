@@ -147,7 +147,7 @@ impl Guards {
         };
         words.push(by);
         if let Some(most) = self.daily_tokens {
-            words.push(format!("{most} tokens a day"));
+            words.push(format!("{} tokens a day", grouped(most)));
         }
         words.push(format!("off after {BREAKER} failures in a row"));
         words
@@ -383,7 +383,7 @@ impl Trigger {
                 let on = either(on.iter().map(|on| on.as_str()));
                 format!("on a pull request {on}")
             }
-            Self::Schedule(schedule) => schedule.to_string(),
+            Self::Schedule(schedule) => schedule.words(),
             Self::ErrorSource { levels } => {
                 let levels = either(levels.iter().map(|level| level.as_str()));
                 format!("on a new issue of level {levels}")
@@ -456,6 +456,19 @@ impl Trigger {
             _ => false,
         }
     }
+}
+
+/// `900,000`.
+fn grouped(n: u64) -> String {
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (i, digit) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(digit);
+    }
+    out
 }
 
 /// `a`, `a or b`, `a, b or c`.

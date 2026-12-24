@@ -10,7 +10,7 @@ use crate::tui::app::App;
 use crate::tui::routines::{RoutinesTab, Said};
 use crate::tui::spots::Target;
 use forge::columns::wide;
-use forge::routines::{came_of, near, none_start, switch};
+use forge::routines::{RESUME, came_of, near, none_start, switch};
 use forge::text::{clean, one_line};
 use forge_proto::{RoutineAction, RoutineInfo, RoutineList, RoutineSwitch};
 use ratatui::layout::Rect;
@@ -50,7 +50,7 @@ pub(super) fn about_all(tab: &RoutinesTab, t: &Theme, inner: usize) -> Vec<Row> 
     let came = tab.said_of_all().map(|said| came_of_it(said, t));
     let told = |list: &&RoutineList| list.paused_at_ms.is_some() && tab.says_paused();
     let list = tab.list.as_ref().filter(|list| !told(list));
-    let none = list.and_then(none_start).map(|why| {
+    let none = list.and_then(|l| none_start(l, RESUME)).map(|why| {
         let text = format!("None starts anything here: {}.", clean(&why));
         (text, t.accent)
     });

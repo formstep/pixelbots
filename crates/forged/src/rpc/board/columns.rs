@@ -5,7 +5,7 @@
 use super::card_column;
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, Loaded};
-use crate::routines::watching;
+use crate::routines::watching::{self, Watching};
 use crate::rpc::approvals::as_shown;
 use crate::rpc::{Failure, wire};
 use forge_core::board::Column;
@@ -51,15 +51,16 @@ impl Boards {
     /// The columns of `project`'s board, each with what a card that comes
     /// into it starts.
     pub fn starting(&self, conn: &Connection, project: Option<&str>) -> Result<Shown, StoreError> {
-        let on = match &self.loaded {
+        let watching = match &self.loaded {
             Some(loaded) if self.runs_routines => {
                 watching::on_board(conn, &loaded.factory, project)?
             }
-            _ => Vec::new(),
+            _ => Watching::default(),
         };
         let column = |column: &BoardColumn| forge_proto::BoardColumn {
             column: info(column),
-            starts: starts(column, &on),
+            starts: starts(column, &watching.on),
+            off: off(column, &watching.off),
         };
         Ok(Shown(self.columns(project).iter().map(column).collect()))
     }
@@ -142,6 +143,13 @@ fn starts(column: &BoardColumn, on: &[&Routine]) -> Vec<Starts> {
         all.push(Starts::ItsBot);
     }
     all
+}
+
+/// The routines, by name, that would start something for a card that comes
+/// into `column` if they weren't `off`.
+fn off(column: &BoardColumn, off: &[&Routine]) -> Vec<String> {
+    let wait = off.iter().filter(|a| a.trigger.waits_at(column));
+    wait.map(|a| a.name.to_string()).collect()
 }
 
 /// The column of `project`'s board that a request of yours names;

@@ -7,7 +7,7 @@
 
 use clap::{Args, Subcommand, ValueEnum};
 use forge::Client;
-use forge::cards::{activity, assignee, column, list, numbers, replaced, starts, state};
+use forge::cards::{activity, assignee, column, list, numbers, off, replaced, starts, state};
 use forge::text::clean;
 use forge_proto::{
     Actor, BoardInfo, BoardParams, BoardSummary, CardCommentParams, CardCreateParams, CardDetail,
@@ -183,10 +183,7 @@ pub async fn card(
         }
         CardCommand::Create(a) => {
             client
-                .call(
-                    method::CARD_CREATE,
-                    create(factory, a, client.daemon.protocol)?,
-                )
+                .call(method::CARD_CREATE, create(factory, a)?)
                 .await?
         }
         CardCommand::Edit(a) => {
@@ -204,7 +201,7 @@ pub async fn card(
                 factory,
                 number,
                 version,
-                column: column_in(client.daemon.protocol, column),
+                column,
             };
             client.call(method::CARD_MOVE, params).await?
         }
@@ -239,24 +236,11 @@ async fn version(
     }
 }
 
-/// `column` as a forged of `protocol` takes it: one from before boards named
-/// their own columns knows `in-progress` by its word only.
-fn column_in(protocol: u32, column: String) -> String {
-    if protocol < 20 && column == "in-progress" {
-        return "in_progress".into();
-    }
-    column
-}
-
-fn create(
-    factory: Option<String>,
-    a: CreateArgs,
-    protocol: u32,
-) -> anyhow::Result<CardCreateParams> {
+fn create(factory: Option<String>, a: CreateArgs) -> anyhow::Result<CardCreateParams> {
     Ok(CardCreateParams {
         factory,
         project: a.project,
-        column: a.column.map(|column| column_in(protocol, column)),
+        column: a.column,
         title: a.title.join(" "),
         description: a.description,
         priority: a.priority.into(),
@@ -365,6 +349,7 @@ fn board_text(board: &BoardInfo) -> String {
             head.push(clean(id));
         }
         head.extend(starts(col));
+        head.extend(off(col));
         lines.push(String::new());
         lines.push(head.join(" · "));
         lines.extend(cards.into_iter().map(|c| row(c, &about(c))));
@@ -496,15 +481,6 @@ mod tests {
     }
 
     #[test]
-    fn in_progress_with_a_dash_reaches_an_older_forged_as_its_word() {
-        let sent = |protocol, column: &str| column_in(protocol, column.into());
-        assert_eq!(sent(19, "in-progress"), "in_progress");
-        // A board may have a column with that id.
-        assert_eq!(sent(20, "in-progress"), "in-progress");
-        assert_eq!(sent(17, "review"), "review");
-    }
-
-    #[test]
     fn an_edit_reads_nobody_none_and_card_numbers() {
         let params = edit(None, 4, edit_args("nobody", "none", "#1, 2")).unwrap();
         assert_eq!(
@@ -600,6 +576,7 @@ mod tests {
                 Starts::Bot("writer".into()),
                 Starts::Workflow("feature".into()),
             ],
+            off: vec!["draft-posts".into()],
         };
         let mut nobodys = card(61, CardColumn::Ready, "Ask Ada");
         nobodys.place = Some(draft.clone());
@@ -610,7 +587,8 @@ mod tests {
             cards: vec![nobodys.clone()],
         });
         assert!(text.starts_with("shop · 1 card\n"), "{text}");
-        let head = "backlog 0\n\nDraft it 1 · draft-it · starts writer, workflow feature\n";
+        let head = "backlog 0\n\nDraft it 1 · draft-it · starts writer, workflow feature \
+                    · draft-posts is off\n";
         assert!(text.contains(head), "{text}");
         assert!(text.ends_with(" unassigned\n"), "{text}");
         assert_eq!(line(&nobodys), "card #61 Ask Ada · Draft it · unassigned");
