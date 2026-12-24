@@ -121,18 +121,13 @@ impl Lines<'_> {
         self.inner().saturating_sub(MARK + self.names)
     }
 
-    /// The name of a part of the list, with `count` at the right edge.
-    fn heading(&mut self, name: &str, count: &str) {
+    /// The name of a part of the list. What its lines add up to isn't said
+    /// beside it: they say it themselves.
+    fn heading(&mut self, name: &str) {
         if self.gap && !self.list.rows.is_empty() {
             self.list.rows.push(Row::blank());
         }
-        let between = self.inner().saturating_sub(wide(name) + wide(count));
-        let mut spans = vec![Span::styled(name.to_string(), self.t.muted)];
-        if between > 0 {
-            spans.push(Span::raw(" ".repeat(between)));
-            spans.push(Span::styled(count.to_string(), self.t.muted));
-        }
-        self.list.rows.push(Row::new(MARGIN, spans));
+        self.list.rows.push(Row::text(MARGIN, name, self.t.muted));
     }
 
     /// Words in a part's place, where it has no line.
@@ -182,8 +177,7 @@ impl Lines<'_> {
 }
 
 /// The list in a pane `width` wide, a blank row between its parts if
-/// there's a `gap`: under what stands above it all, which is the factory in
-/// a line and what's about every routine.
+/// there's a `gap`, under what's about every routine, if anything is.
 fn listing(app: &App, t: &Theme, width: u16, gap: bool) -> Listing {
     let names = app.factory_items();
     let names = names.iter().map(|item| wide(&clean(name(item))));
@@ -197,9 +191,8 @@ fn listing(app: &App, t: &Theme, width: u16, gap: bool) -> Listing {
         list: Listing::unpicked(Vec::new()),
     };
     let inner = lines.inner();
-    let mut held = vec![Row::text(MARGIN, tail_cut(&in_a_line(app), inner), t.text)];
-    held.extend(super::routines::about_all(&app.routines, t, inner));
-    if gap {
+    let mut held = super::routines::about_all(&app.routines, t, inner);
+    if gap && !held.is_empty() {
         held.push(Row::blank());
     }
     lines.list.held = held;
@@ -221,33 +214,13 @@ fn name(item: &Item) -> &str {
     }
 }
 
-/// `acme · 6 bots · 1 working · 1 asking you`.
-fn in_a_line(app: &App) -> String {
-    let mut parts = Vec::new();
-    if let crate::tui::app::Connection::Connected { factory, .. } = &app.connection {
-        parts.push(clean(factory));
-    }
-    parts.push(counted(app.bots.len(), "bot"));
-    let count = |status| app.bots.iter().filter(|b| b.status == status).count();
-    for (n, what) in [
-        (count(BotStatus::Running), "working"),
-        (count(BotStatus::Waiting), "asking you"),
-        (count(BotStatus::Interrupted), "interrupted"),
-    ] {
-        if n > 0 {
-            parts.push(format!("{n} {what}"));
-        }
-    }
-    parts.join(" · ")
-}
-
 /// `1 bot`, `6 bots`.
 fn counted(n: usize, what: &str) -> String {
     format!("{n} {what}{}", if n == 1 { "" } else { "s" })
 }
 
 fn bots(lines: &mut Lines<'_>, app: &App) {
-    lines.heading("bots", "");
+    lines.heading("bots");
     if app.bots.is_empty() {
         lines.say("No bots yet. Each is a folder in the factory's bots/.");
     }
@@ -304,15 +277,7 @@ fn work(app: &App, run: &RunSummary) -> String {
 fn routines(lines: &mut Lines<'_>, app: &App) {
     let tab = &app.routines;
     let shown = tab.shown();
-    let count = |switch| shown.iter().filter(|a| a.switch == switch).count();
-    let off = shown.len() - count(RoutineSwitch::On);
-    let mut counts = Vec::new();
-    if !shown.is_empty() {
-        let on = if tab.paused() { "paused" } else { "on" };
-        counts.push(format!("{} {on}", count(RoutineSwitch::On)));
-        counts.extend((off > 0).then(|| format!("{off} off")));
-    }
-    lines.heading("routines", &counts.join(" · "));
+    lines.heading("routines");
     if tab.list.is_none() && tab.unlisted().is_none() {
         lines.say("Loading the routines…");
     } else if tab.list.is_some() && shown.is_empty() {
@@ -337,7 +302,7 @@ fn routines(lines: &mut Lines<'_>, app: &App) {
 }
 
 fn history(lines: &mut Lines<'_>, app: &App) {
-    lines.heading("history", "");
+    lines.heading("history");
     let newest = app.runs.first().map(|run| {
         let look = forge::glyphs::run(forge::cards::shown(run.status, run.wait_reason));
         let who = format!("#{} {}", run.number, clean(&run.bot));
@@ -357,7 +322,7 @@ fn connections(lines: &mut Lines<'_>, app: &App) {
     if app.secrets.servers.is_empty() {
         return;
     }
-    lines.heading("connections", "");
+    lines.heading("connections");
     for server in &app.secrets.servers {
         let (words, style) = connected(server, lines.t);
         let said = Span::styled(tail_cut(words, lines.room()), style);
@@ -378,7 +343,7 @@ fn connected(server: &McpServerInfo, t: &Theme) -> (&'static str, Style) {
 }
 
 fn used(lines: &mut Lines<'_>, app: &App) {
-    lines.heading("usage", "");
+    lines.heading("usage");
     let t = lines.t;
     let (said, week) = match &app.factory.usage {
         None => (Span::styled("loading…", t.muted), None),

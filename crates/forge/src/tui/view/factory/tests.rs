@@ -228,13 +228,12 @@ fn the_list_has_the_whole_factory_each_with_what_it_is_doing() {
         .collect();
     let mut from = 0;
     for said in [
-        "acme · 6 bots · 1 working · 1 asking you",
         "bots",
         "developer working · #61 Export endpoint GET /orders.csv",
         "designer asking you · #62 Export button on the orders page",
         "qa 2 notes",
         "ops × run #150 failed",
-        "routines 2 on · 2 off",
+        "routines",
         "review-on-commit on a commit to main",
         "× heal-incident on a Sentry error off after failing",
         "nightly-e2e every night at 02:00",
@@ -317,20 +316,13 @@ fn a_paused_routine_isnt_said_to_be_on() {
         }
         text
     };
-    shows(
-        &app,
-        &["nightly-e2e · on", "on · last", "next ", "2 on · 2 off"],
-    );
+    shows(&app, &["nightly-e2e · on", "on · last", "next "]);
     let mut list = app.routines.list.clone().expect("listed");
     list.paused_at_ms = Some(5);
     app.update(Msg::Routines(RoutinesMsg::Listed(list)));
-    let paused = [
-        "nightly-e2e · paused",
-        "2 paused · 2 off",
-        "off after failing",
-    ];
+    let paused = ["nightly-e2e · paused", "off after failing"];
     let text = shows(&app, &paused);
-    for gone in ["on · last", "next ", "2 on"] {
+    for gone in ["on · last", "next "] {
         assert!(!text.contains(gone), "{gone}: {text}");
     }
     app.pick_item_of_factory(bot_named("reviewer"));
@@ -439,15 +431,14 @@ fn what_others_named_is_drawn_clean() {
 fn a_list_taller_than_its_pane_counts_the_rest() {
     use crate::tui::mouse::tests::click_on;
     let mut app = on(&Item::Bot("lead".into()), (80, 24));
-    app.update(Msg::Resized {
-        width: 80,
-        height: 24,
-    });
     let text = screen(&app, 80, 24);
-    says(&text, &["↓ 3 more"]);
+    says(&text, &["↓ 2 more"]);
     assert!(!text.contains("sentry"), "{text}");
     for _ in 0..12 {
-        if !screen(&app, 80, 24).contains("↓") {
+        // Not the footer's `↑/↓`.
+        let shown = screen(&app, 80, 24);
+        let below = |row: &str| row.contains("↓ ") && row.ends_with(" more");
+        if !shown.lines().any(below) {
             break;
         }
         click_on(&mut app, " more");
@@ -473,7 +464,6 @@ fn an_empty_factory_says_what_goes_where() {
     says(
         &text,
         &[
-            "0 bots",
             "No bots yet. Each is a folder in the factory's bots/.",
             "No routines yet.",
             "runs none yet",

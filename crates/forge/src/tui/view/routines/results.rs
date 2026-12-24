@@ -25,8 +25,6 @@ pub(in crate::tui::view) const UNREACHED: &str =
 
 /// The column a result starts in: the one after the names.
 const FROM: u16 = 21;
-/// What stands above everything the page lists.
-const TOP: &str = "acme · 2 bots · 1 working";
 const SIZES: [(u16, u16); 3] = [(60, 20), (80, 24), (130, 50)];
 
 pub(in crate::tui::view) fn name(n: usize) -> String {
@@ -143,12 +141,10 @@ fn pane(app: &App) -> Vec<String> {
     rows(app, &Theme::plain()).2
 }
 
-/// The list's pane in words, however they wrapped, after [`TOP`].
+/// The list's pane in words, however they wrapped.
 fn words(app: &App) -> String {
     let rows = pane(app).join(" ");
-    let words = rows.split_whitespace().collect::<Vec<_>>().join(" ");
-    let after = words.strip_prefix(TOP).unwrap_or(&words);
-    after.trim_start().to_string()
+    rows.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// Where the line of routine `n` stands in `pane`, and how many rows
@@ -338,17 +334,16 @@ fn what_is_held_stands_in_order_over_the_list() {
         failed(&mut app, RoutineCall::Load, "not listed");
         let shown = pane(&app);
         let held = [
-            &format!("   {TOP}"),
             "   × not listed",
             "   × not resumed",
             "   None starts anything here: paused, all of them, until you let them start",
             "   again (`/routines resume-all`).",
         ];
-        assert_eq!(shown[..5], held);
-        assert_eq!(shown[5].is_empty(), tall, "{shown:?}");
+        assert_eq!(shown[..4], held);
+        assert_eq!(shown[4].is_empty(), tall, "{shown:?}");
         let theme = Theme::color();
         let (drawn, first, _) = rows(&app, &theme);
-        let colors = [1, 2, 3].map(|y| Some(drawn[(3, first + y)].fg));
+        let colors = [0, 1, 2].map(|y| Some(drawn[(3, first + y)].fg));
         assert_eq!(colors, [theme.bad.fg, theme.bad.fg, theme.accent.fg]);
     }
 }
@@ -476,7 +471,7 @@ fn a_result_about_one_that_is_gone_stands_above_the_list() {
 
     app.routines.list = None;
     let shown = pane(&app);
-    assert_eq!(shown[1], "   × no such routine", "nothing listed yet");
+    assert_eq!(shown[0], "   × no such routine", "nothing listed yet");
 }
 
 /// What forged says can hold a file's or a program's words.

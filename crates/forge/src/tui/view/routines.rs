@@ -345,12 +345,7 @@ mod tests {
             }],
         )));
         let text = screen(&app, 164, 40);
-        for said in [
-            "routines",
-            "1 on · 1 off",
-            "45 17 * * 1-5",
-            "off after failing",
-        ] {
+        for said in ["routines", "45 17 * * 1-5", "off after failing"] {
             assert!(text.contains(said), "{said}: {text}");
         }
         let at = |what: &str| text.find(what).unwrap_or(usize::MAX);
