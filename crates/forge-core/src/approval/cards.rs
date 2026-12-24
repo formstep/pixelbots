@@ -47,6 +47,11 @@ pub struct MoveAsk {
     /// Always stored, also when it's none: a move that doesn't say isn't
     /// taken for one that starts nothing.
     pub starts: Vec<StartAsk>,
+    /// The automations it sets off by coming into the column that acts as
+    /// Ready, whether or not the card has a bot. For any other column none
+    /// is said: `move_card` never told what follows.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sets_off: Vec<SetsOff>,
 }
 
 impl MoveAsk {
@@ -65,6 +70,15 @@ impl MoveAsk {
             BoardAction::MoveCard
         }
     }
+}
+
+/// An automation a bot's move would set off.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetsOff {
+    pub automation: Slug,
+    /// What it starts, in words: `writer`, or ``the workflow `heal` ``.
+    pub starts: String,
 }
 
 /// Work on a card that a bot's move would start.
@@ -192,6 +206,7 @@ mod tests {
             from: Column::Backlog.into(),
             to: to.into(),
             starts,
+            sets_off: Vec::new(),
         };
         asked("move_card", AskTarget::Move(Box::new(ask)))
     }

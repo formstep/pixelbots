@@ -57,8 +57,12 @@ does any of these only if all of this is so:
 
 - Its own `ready_card` rule is `ask` or `always`. Without one it's refused; Forge doesn't ask.
 - You started its run with a message you typed. A run that an automation, a workflow, another
-  bot or a card started is refused, and so is one that has read something from outside.
+  bot or a card started is refused.
 - Nothing it starts has changed since you were asked.
+
+A run that has read something from outside may do one of the three: move a card into Ready. Forge
+then asks you each time, even with `always`, and your answer isn't kept. That includes a run that
+only reads a card made from outside content, such as one a bot found on a website.
 
 With `ask`, you see the whole card and every bot it starts before you say yes. If you keep your
 answer, it covers every card that bot starts later on a message of yours, not only this one.
@@ -103,8 +107,8 @@ shows them. To rename a column, give it the `id` it had, and its cards stay in i
 away, and its cards show in the first one that acts the same; put it back, and so are they.
 
 Under each column's name the board says what a card that comes into it starts: `starts its bot`,
-or the bot of an automation that's on, `starts writer`. Forge asks you in Waiting before it takes
-a change to `boards.toml` that you didn't commit.
+or the bot of an automation that's on before it, `starts writer, its bot`. Forge asks you in
+Waiting before it takes a change to `boards.toml` that you didn't commit.
 
 ## Automations
 

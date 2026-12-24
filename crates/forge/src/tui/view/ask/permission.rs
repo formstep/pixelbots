@@ -8,7 +8,7 @@ use crate::tui::app::App;
 use crate::tui::view::text::tilde_home;
 use forge::asks::{
     Act, CARD_FROM_OUTSIDE, changes, description_words, given_words, if_kept, start_words,
-    starts_tainted, starts_who, whole_text, write_words,
+    starts_nothing, starts_tainted, starts_who, whole_text, write_words,
 };
 use forge::text::one_line;
 use forge_proto::{
@@ -75,7 +75,7 @@ fn headline(bot: &str, target: &AskTarget) -> (String, Vec<(&'static str, String
 /// card goes and whom it starts are among the facts, the last to go but for
 /// the answers when an ask is cut.
 fn move_headline(bot: &str, m: &MoveAsk) -> (String, Vec<(&'static str, String)>) {
-    let work = if m.starts.is_empty() {
+    let work = if starts_nothing(m) {
         ""
     } else {
         ", which starts work"

@@ -31,6 +31,10 @@ pub struct MoveAsk {
     /// Never left out, so a move that starts some never passes for one that
     /// starts none.
     pub starts: Vec<StartAsk>,
+    /// The automations it sets off by coming into Ready, whether or not the
+    /// card has a bot.
+    #[serde(default)]
+    pub sets_off: Vec<SetsOff>,
     /// Whether a run that had read untrusted content wrote some of the
     /// card: shown as `!`.
     #[serde(default)]
@@ -44,6 +48,16 @@ impl MoveAsk {
     pub fn starts_work(&self) -> bool {
         self.to.acts_as == CardColumn::Ready || !self.starts.is_empty()
     }
+}
+
+/// An automation a bot's move would set off.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetsOff {
+    /// Its name.
+    pub automation: String,
+    /// What it starts, in words: `writer`, or ``the workflow `heal` ``.
+    pub starts: String,
 }
 
 /// Work on a card that a bot's move would start.
@@ -124,6 +138,10 @@ mod tests {
                 starts: "workflow build-feature".into(),
                 after: vec![61],
             }],
+            sets_off: vec![SetsOff {
+                automation: "draft".into(),
+                starts: "writer".into(),
+            }],
             tainted: true,
         };
         let wire = json!({ "kind": "move",
@@ -132,6 +150,7 @@ mod tests {
             "priority": "high", "assignee": "you",
             "starts": [{ "card": 62, "title": "Export CSV", "bot": "developer",
                 "starts": "workflow build-feature", "after": [61] }],
+            "sets_off": [{ "automation": "draft", "starts": "writer" }],
             "tainted": true });
         on_the_wire(&AskTarget::Move(Box::new(moved)), &wire);
         // Whatever a client can't show, it doesn't pass over.

@@ -126,16 +126,16 @@ fn moving(asked: &MoveAsk, secrets: &Redactor) -> String {
     if !asked.starts_work() {
         return said;
     }
-    match asked.starts.as_slice() {
-        [] => said.push_str(", which starts nothing: no bot is assigned to it"),
-        starts => {
-            let each = starts.iter().map(|s| starting(s, card.number, secrets));
-            let _ = write!(
-                said,
-                ", which starts {}",
-                each.collect::<Vec<_>>().join(", ")
-            );
-        }
+    let starts = asked.starts.iter();
+    let mut each: Vec<String> = starts.map(|s| starting(s, card.number, secrets)).collect();
+    each.extend(asked.sets_off.iter().map(|s| {
+        let starts = secrets.redact(&s.starts);
+        format!("{starts} by the automation `{}`", s.automation)
+    }));
+    if each.is_empty() {
+        said.push_str(", which starts nothing: no bot is assigned to it");
+    } else {
+        let _ = write!(said, ", which starts {}", each.join(", "));
     }
     said
 }
@@ -247,7 +247,7 @@ pub fn answered(
 mod tests {
     use super::super::TAINTED;
     use super::*;
-    use forge_core::approval::{CardAsked, Was};
+    use forge_core::approval::{CardAsked, SetsOff, Was};
     use forge_core::board::{Column, Priority};
     use forge_core::run::FileOp;
     use forge_core::secret::SecretName;
@@ -344,6 +344,7 @@ mod tests {
             from: Column::InProgress.into(),
             to: to.into(),
             starts,
+            sets_off: Vec::new(),
         };
         let secrets = Redactor::default().and_found(["s3cret-word".to_string()]);
         let ask = |target| PermissionAsk { target, ..ask() };
@@ -368,6 +369,18 @@ mod tests {
                 format!("{head} {said}")
             );
         }
+        let mut drafted = moved(Column::Ready, vec![start(4, "Export", &[])]);
+        drafted.sets_off = vec![SetsOff {
+            automation: forge_core::Slug::new("draft").expect("an id"),
+            starts: "writer".into(),
+        }];
+        assert_eq!(
+            says(AskTarget::Move(Box::new(drafted))),
+            format!(
+                "{head} Ready on project `app`'s board, which starts a run of developer, writer \
+                 by the automation `draft`"
+            )
+        );
         let edited = AskTarget::Edit(Box::new(EditAsk {
             number: 4,
             version: 9,

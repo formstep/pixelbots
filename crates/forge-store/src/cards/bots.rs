@@ -92,6 +92,7 @@ mod tests {
             mode: forge_core::run::RunMode::Interactive,
             cause: Cause::YourMessage,
             tainted: false,
+            approved: false,
         };
         YourRequest::of(&run, Start::Ready).expect("your request")
     }

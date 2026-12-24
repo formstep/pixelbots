@@ -31,7 +31,7 @@ pub use approvals::{
     ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, Ask, AskTarget,
     AskedWrite, BriefAsk, BudgetAsk, DecisionAsk, DiffKind, DiffLine, EditAsk, GateAsk, GivenTo,
     Keep, MentionAsk, MoveAsk, PermissionAsk, ProposalAsk, ProposalEditParams, ProposalText,
-    ReadyAsk, RunStartAsk, SkillChangeAsk, StartAsk, TermAsk, TrustAsk, Was, Written,
+    ReadyAsk, RunStartAsk, SetsOff, SkillChangeAsk, StartAsk, TermAsk, TrustAsk, Was, Written,
 };
 pub use automations::{
     AutomationAction, AutomationFire, AutomationHistoryParams, AutomationInfo, AutomationList,
@@ -107,7 +107,8 @@ pub const PROTOCOL_VERSION: u32 = 20;
 /// The protocol of the oldest forged a client of this build still speaks to.
 ///
 /// What 18, 19 and 20 added is only in what forged tells, so a client does
-/// without it from one of before: its boards have the five columns.
+/// without it from one of before, whose boards have the five columns and
+/// which knows them by their words alone.
 pub const OLDEST_FORGED: u32 = 17;
 /// The protocol of the oldest client this build's forged still serves.
 ///

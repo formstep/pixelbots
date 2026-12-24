@@ -804,6 +804,18 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 
 ## Needs you
 
+- **A card from outside goes into Ready by your yes, for your review** (your "Allow it" of
+  2026-12-24; ADR 15, "Changed on 2026-12-24"; from `feat/ready-by-your-yes`). lead moves a find
+  into Ready when you ask, and Forge asks you each time, also with `ready_card = "always"`. A run
+  that read something from outside still makes no card in Ready and lets no waiting card start.
+  It loosens code that limits bots, and changes two scenarios that held the old refusal. Yours to
+  say: the spec's words (§6.2, §7.1, §8.1, §10.1, §16.1), which are a proposal.
+  - **A message about a card runs on that card's project**, where it ran on the default one: a bot
+    changes only the board of its run, so "move it" under any other board was refused.
+  - **The ask names the automations a move into Ready sets off.** It said "starts nothing: no bot is
+    assigned to it" of a card that `draft-prospects` then gave to `writer`. An ask to move a card
+    elsewhere still says nothing of them.
+
 - **Each board's own columns** (ADR 39, your "Accept it" of 2026-12-24; on `feat/board-columns`,
   not in `main`). It changes the code that limits bots, so read these before you merge it:
   `forge-core/src/{board/columns.rs, approval/cards.rs, config/{boards,guarded}.rs, automation.rs}`,
@@ -813,8 +825,8 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   Yours to decide:
   - **On a narrower terminal the five columns show four, not three**, from 96 to 119 cells: as many
     as fit at 24 cells, as the ADR says of any board.
-  - **An ask to make a card in Ready still says "in Ready"** on a board that calls it something
-    else; an ask to move one says the board's name.
+  - **An ask to make a card still says "Backlog" or "in Ready"** on a board that calls them
+    something else; an ask to move one says the board's name.
   - **A bot can't propose a change to `boards.toml` yet**, so you, or a Claude Code session of
     yours, write it.
 

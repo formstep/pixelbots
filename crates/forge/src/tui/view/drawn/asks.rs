@@ -65,6 +65,7 @@ fn about_a_card() -> Vec<(&'static str, ApprovalInfo)> {
             starts: "workflow feature".into(),
             after: vec![58],
         }],
+        sets_off: Vec::new(),
         tainted: true,
     };
     let edited = EditAsk {

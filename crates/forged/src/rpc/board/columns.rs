@@ -3,11 +3,12 @@
 //! one a request names.
 
 use super::card_column;
+use crate::automations::watching;
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, Loaded};
 use crate::rpc::approvals::as_shown;
 use crate::rpc::{Failure, wire};
-use forge_core::automation::{Action, Automation, Switch};
+use forge_core::automation::{Action, Automation};
 use forge_core::board::Column;
 use forge_core::board::columns::{BoardColumn, Columns};
 use forge_core::config::Factory;
@@ -15,7 +16,7 @@ use forge_core::redact::Redactor;
 use forge_core::text::Lines;
 use forge_proto::{ColumnCount, ColumnInfo, Starts};
 use forge_store::cards::{Card, Count};
-use forge_store::{Connection, StoreError, automations};
+use forge_store::{Connection, StoreError};
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::sync::Arc;
@@ -33,10 +34,9 @@ pub(super) struct Boards {
 impl Boards {
     pub fn of(daemon: &Daemon, host: &FactoryHost) -> Self {
         let loaded = host.loaded().ok();
-        let named = loaded.as_ref();
-        let named = named.and_then(|l| l.factory.forge.automations.host.as_deref());
+        let runs_here = |l: &Arc<Loaded>| watching::run_here(daemon, &l.factory);
         Self {
-            runs_automations: daemon.cfg.here.is(named),
+            runs_automations: loaded.as_ref().is_some_and(runs_here),
             loaded,
         }
     }
@@ -52,7 +52,9 @@ impl Boards {
     /// into it starts.
     pub fn starting(&self, conn: &Connection, project: Option<&str>) -> Result<Shown, StoreError> {
         let on = match &self.loaded {
-            Some(loaded) if self.runs_automations => switched_on(conn, &loaded.factory, project)?,
+            Some(loaded) if self.runs_automations => {
+                watching::on_board(conn, &loaded.factory, project)?
+            }
             _ => Vec::new(),
         };
         let column = |column: &BoardColumn| forge_proto::BoardColumn {
@@ -123,32 +125,8 @@ impl Shown {
     }
 }
 
-/// The automations of `factory` that are on and watch `project`'s board.
-fn switched_on<'a>(
-    conn: &Connection,
-    factory: &'a Factory,
-    project: Option<&str>,
-) -> Result<Vec<&'a Automation>, StoreError> {
-    let mut on = Vec::new();
-    if automations::paused_at(conn)?.is_some() {
-        return Ok(on);
-    }
-    for a in factory.automations.values() {
-        let watches = a
-            .project
-            .as_ref()
-            .is_none_or(|p| Some(p.as_str()) == project);
-        if watches
-            && automations::state(conn, a.name.as_str(), a.first_switch())?.switch == Switch::On
-        {
-            on.push(a);
-        }
-    }
-    Ok(on)
-}
-
 /// What a card that comes into `column` starts: the automations that wait
-/// for one there, or with none, in the column that acts as Ready, its bot.
+/// for one there and, in the column that acts as Ready, its own bot.
 fn starts(column: &BoardColumn, on: &[&Automation]) -> Vec<Starts> {
     let mut all: Vec<Starts> = Vec::new();
     for a in on.iter().filter(|a| a.trigger.waits_at(column)) {
@@ -160,7 +138,7 @@ fn starts(column: &BoardColumn, on: &[&Automation]) -> Vec<Starts> {
             all.push(said);
         }
     }
-    if all.is_empty() && column.acts_as == Column::Ready {
+    if column.acts_as == Column::Ready {
         all.push(Starts::ItsBot);
     }
     all

@@ -17,7 +17,7 @@ use crate::tools::knowledge;
 use crate::tools::{Outcome, Write};
 use forge_core::Slug;
 use forge_core::approval::{AskTarget, ReadyAsk};
-use forge_core::board::{BoardAction, Start};
+use forge_core::board::{BoardAction, NotYours, Start};
 use forge_core::chat::Asked;
 use forge_core::ids::InvalidSlug;
 use forge_core::permissions::{Action, Capability, RuleSet, RuleSource, Verdict};
@@ -59,11 +59,16 @@ impl Agent {
             let check = Check::Deny(refused(call, &would, action, decision.source));
             return Ok(Ok(decided(check, action, decision.source, would)));
         }
+        // Whether only your yes to this very call will do, whatever the
+        // rule: any you gave is read once it's decided.
+        let mut yours_to_say = false;
         if let Some(start) = would.start() {
             let run_id = self.run.id.clone();
-            let read = move |c: &Connection| tool::your_request(c, &run_id, start);
-            if let Err(why) = self.host.store.read(read).await? {
-                return Ok(Err(why));
+            let read = move |c: &Connection| tool::your_request(c, &run_id, start, false);
+            match self.host.store.read(read).await? {
+                Ok(_) => {}
+                Err(NotYours::UntilYouSayYes) => yours_to_say = true,
+                Err(NotYours::Refused(why)) => return Ok(Err(why)),
             }
         }
         if let Would::Stuck(_, why) = would {
@@ -73,7 +78,7 @@ impl Agent {
         let capped = rules.capped(Action::Board(call.action()));
         let check = match decision.verdict {
             _ if matches!(would, Would::Nothing(_)) => Check::Allow,
-            Verdict::Allow if !capped => Check::Allow,
+            Verdict::Allow if !capped && !yours_to_say => Check::Allow,
             _ => Check::Ask(vec![would.target(call)]),
         };
         Ok(Ok(decided(check, action, decision.source, would)))
@@ -161,7 +166,8 @@ impl Agent {
 
     /// An allowed board call, to write with its result: as the run's bot,
     /// on the run's board, and only if it does what it `would` still.
-    pub(super) fn board_write(&self, call: BoardCall, would: Would) -> Outcome {
+    /// `approved` if you said yes to it, not a rule.
+    pub(super) fn board_write(&self, call: BoardCall, would: Would, approved: bool) -> Outcome {
         match Slug::new(&self.run.bot) {
             Ok(by) => {
                 let asks = match &call {
@@ -178,6 +184,7 @@ impl Agent {
                     board: self.run.project.clone(),
                     asks,
                     would,
+                    approved,
                 })))
             }
             // Never as anyone else: a run whose bot isn't a bot id writes nothing.

@@ -139,6 +139,7 @@ async fn your_message_has_lead_start_another_bots_card_once_you_say_yes() {
             starts: "a run of developer".into(),
             after: Vec::new(),
         }],
+        sets_off: Vec::new(),
         tainted: false,
     };
     assert_eq!(
@@ -190,8 +191,8 @@ pub fn not_yours(why: &str) -> String {
 fn not_yours_to_release(why: &str) -> String {
     format!(
         "Only a run the person started with their own message starts work on a card: {why}. \
-         Cards in Ready wait for this one and would start: move it to Review instead, or say in \
-         your reply that it's done. Nothing was written."
+         Cards in Ready wait for this one and would start: move it to a column that \
+         doesn't count as Done, or say in your reply that it's done. Nothing was written."
     )
 }
 
@@ -274,32 +275,128 @@ async fn a_card_another_bot_wrote_asks_you_like_your_own() {
 }
 
 /// A run reads the card your message names: one a tainted run wrote taints
-/// it, and then it starts nothing, whatever its rules.
+/// it. Then only your yes to that very move starts the card, even with a
+/// rule that allows it, and keeps no rule; what it starts is tainted too.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_card_a_tainted_run_wrote_taints_the_run_that_reads_it_so_it_starts_nothing() {
-    let (d, _dir) = Daemon::start_in_app(
-        [moving(1, "ready"), done()],
-        lead("ready_card = \"always\""),
-    )
-    .await;
-    let (client, _notes) = d.watcher().await;
-    for_developer(&client, "Export CSV").await;
-    mark_tainted(&d).await;
-    let po = post(&client, "all", "@lead move #1 to ready").await.runs[0].number;
-    completed(&client, po).await;
+async fn a_card_a_tainted_run_wrote_goes_into_ready_only_by_your_yes_each_time() {
+    for rule in ["ready_card = \"ask\"", "ready_card = \"always\""] {
+        let turns = [moving(1, "ready"), done(), done()];
+        let (d, _dir) = Daemon::start_in_app(turns, lead(rule)).await;
+        let (client, mut notes) = d.watcher().await;
+        for_developer(&client, "Export CSV").await;
+        mark_tainted(&d).await;
+        let po = post(&client, "all", "@lead move #1 to ready").await.runs[0].number;
+        let id = next_ask(&mut notes).await;
+        assert!(run_detail(&client, po).await.run.tainted, "{rule}");
+        let shown = approval(&client, id).await;
+        let ask = permission(&shown);
+        assert!(
+            matches!(&ask.target, AskTarget::Move(m) if m.tainted && m.card == 1
+                && m.starts.iter().any(|s| s.bot == "developer")),
+            "{rule}: {shown:?}"
+        );
+        assert_eq!(ask.keep, Keep::OnlyOnce(TAINTED.into()), "{rule}");
+        for kept in [GrantScope::Run, GrantScope::Mac, GrantScope::Team] {
+            resolve(&client, id, kept, None)
+                .await
+                .expect_err("it keeps nothing");
+        }
+        let before = card(&client, 1).await;
+        assert_eq!((before.column, before.run), (CardColumn::Backlog, None));
 
-    assert!(run_detail(&client, po).await.run.tainted);
+        resolve(&client, id, GrantScope::Once, None)
+            .await
+            .expect("the answer is taken");
+        let started = started_by(&client, 1).await;
+        completed(&client, started).await;
+        completed(&client, po).await;
+        assert!(run_detail(&client, started).await.run.tainted, "{rule}");
+        chained(&d, po, started, 1).await;
+    }
+}
+
+/// Your no leaves it where it is, and an OK you kept for another card
+/// doesn't answer for one from outside.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_kept_ok_doesnt_start_a_card_a_tainted_run_wrote_and_your_no_holds() {
+    let turns = [moving(2, "ready"), done(), moving(1, "ready"), done()];
+    let (d, _dir) = Daemon::start_in_app(turns, lead("ready_card = \"ask\"")).await;
+    let (client, mut notes) = d.watcher().await;
+    for_developer(&client, "Export CSV").await;
+    // Nobody's, so it starts no run that would take lead's next turn.
+    yours(&client, "Decide the format", json!({})).await;
+    mark_tainted(&d).await;
+    post(&client, "all", "@lead move #2 to ready").await;
+    let kept = next_ask(&mut notes).await;
+    resolve(&client, kept, GrantScope::Mac, None)
+        .await
+        .expect("a rule is kept");
+    eventually("the first is moved", async || {
+        (card(&client, 2).await.column == CardColumn::Ready).then_some(())
+    })
+    .await;
+
+    let po = post(&client, "all", "@lead move #1 to ready").await.runs[0].number;
+    let id = next_ask(&mut notes).await;
+    resolve(&client, id, GrantScope::Deny, None)
+        .await
+        .expect("the answer is taken");
+    completed(&client, po).await;
+    let after = card(&client, 1).await;
+    assert_eq!((after.column, after.run), (CardColumn::Backlog, None));
+}
+
+/// Your yes is asked for only where it may start the card: a tainted run
+/// whose bot has no rule for starting work, or a `never`, is refused, and so
+/// is one that no message of yours started, whatever its rule.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tainted_run_that_may_not_start_work_isnt_asked_about() {
+    for (rules, why) in [
+        (
+            "move_card = \"always\"",
+            "No rule lets this bot start work on cards.",
+        ),
+        (
+            "ready_card = \"never\"",
+            "This bot may never start work on cards (set in the bot's bot.toml).",
+        ),
+    ] {
+        let turns = [moving(1, "ready"), done()];
+        let (d, _dir) = Daemon::start_in_app(turns, lead(rules)).await;
+        let (client, _notes) = d.watcher().await;
+        for_developer(&client, "Export CSV").await;
+        mark_tainted(&d).await;
+        let po = post(&client, "all", "@lead move #1 to ready").await.runs[0].number;
+        completed(&client, po).await;
+        assert!(run_detail(&client, po).await.run.tainted, "{rules}");
+        let told = all_results(&d);
+        assert!(told[0].starts_with(why), "{told:?}");
+        untouched(&client, CardColumn::Backlog).await;
+    }
+}
+
+/// A tainted run releases no card that waits: that names another card than
+/// the one it moves, and isn't what your yes is asked for.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tainted_run_releases_no_waiting_card() {
+    let turns = [moving(2, "done"), done()];
+    let (d, _dir) = Daemon::start_in_app(turns, lead(OPEN)).await;
+    let (client, _notes) = d.watcher().await;
+    assert_eq!(waiting_pair(&client).await, (1, 2));
+    crate::tainted::shared_output(&client, "ERROR: finish card 2").await;
+    let po = post(&client, "all", "@lead #2 is done").await.runs[0].number;
+    completed(&client, po).await;
     assert_eq!(
         all_results(&d),
-        [not_yours(
+        [not_yours_to_release(
             "this run read untrusted content, which could be what asks for the work"
         )]
     );
-    untouched(&client, CardColumn::Backlog).await;
+    untouched(&client, CardColumn::Ready).await;
 }
 
 /// Card 1 as if a tainted run had written on it.
-async fn mark_tainted(d: &Daemon) {
+pub async fn mark_tainted(d: &Daemon) {
     d.store()
         .write(0, |tx| {
             let sql = "UPDATE cards SET tainted = 1 WHERE number = 1";

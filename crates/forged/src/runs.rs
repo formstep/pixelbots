@@ -104,7 +104,7 @@ pub struct Planned {
     budget: Option<RunBudget>,
     budget_tokens: i64,
     /// Interactive runs work in your checkout of the default project (spec
-    /// §7.1); one that works a card, in the card's project.
+    /// §7.1), unless the cards your message names are on another.
     default: Option<Project>,
     linked: Vec<Project>,
     named: Vec<i64>,
@@ -146,7 +146,10 @@ impl Planned {
         let work = card_to_work(tx.conn(), &self.named, bot, &self.linked)?;
         let (project, card) = match &work {
             Some(CardWork::Works(card, project)) => (project.clone(), Some(card.number)),
-            Some(CardWork::Cannot(..)) | None => (self.default.clone(), None),
+            Some(CardWork::Cannot(..)) | None => {
+                let named = project_named(tx.conn(), &self.named, &self.linked)?;
+                (named.or_else(|| self.default.clone()), None)
+            }
         };
         let workspace = if project.is_some() {
             WorkspaceKind::Checkout
@@ -261,6 +264,26 @@ fn card_to_work(
         }));
     }
     Ok(None)
+}
+
+/// The project your message is about: the one every card it names is on. A
+/// bot changes cards only on its run's board, so "move it" about a card of
+/// another board needs the run there. `None` when they're on several boards
+/// or on the factory's own, or the project isn't linked on this Mac.
+fn project_named(
+    conn: &forge_store::Connection,
+    named: &[i64],
+    linked: &[Project],
+) -> Result<Option<Project>, StoreError> {
+    let mut on = Vec::new();
+    for &number in named {
+        on.extend(cards::get(conn, number)?.map(|card| card.project));
+    }
+    on.dedup();
+    let [Some(id)] = on.as_slice() else {
+        return Ok(None);
+    };
+    Ok(linked.iter().find(|p| p.id.as_str() == id).cloned())
 }
 
 /// Drive a queued run on its own task. A panic inside fails the run instead

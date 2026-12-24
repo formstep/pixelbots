@@ -51,6 +51,7 @@ fn moving(to: CardColumn, starts: Vec<forge_proto::StartAsk>) -> forge_proto::Mo
         priority: forge_proto::CardPriority::High,
         assignee: Some(forge_proto::Actor::Bot("developer".into())),
         starts,
+        sets_off: Vec::new(),
         tainted: false,
     }
 }
@@ -462,6 +463,31 @@ fn a_move_of_a_card_from_outside_warns_when_it_starts_work() {
         let quiet = marked(to, Vec::new());
         assert!(!quiet.contains("from outside"), "{quiet}");
     }
+}
+
+/// An automation that waits in Ready starts its bot on a card that's
+/// nobody's: the ask says so, and warns of a card from outside.
+#[test]
+fn a_move_that_sets_off_an_automation_says_what_that_starts() {
+    let automation = forge_proto::SetsOff {
+        automation: "draft-replies".into(),
+        starts: "writer".into(),
+    };
+    let shown = said_of(AskTarget::Move(Box::new(forge_proto::MoveAsk {
+        assignee: None,
+        sets_off: vec![automation],
+        tainted: true,
+        ..moving(CardColumn::Ready, Vec::new())
+    })));
+    for said in [
+        "qa wants to move card #4, which starts work",
+        "for nobody",
+        "starts writer by the automation `draft-replies`",
+        "what it starts counts as having read it too",
+    ] {
+        assert!(shown.contains(said), "{said}:\n{shown}");
+    }
+    assert!(!shown.contains("nothing"), "{shown}");
 }
 
 /// An edit shows each field as it would be over what it was, and the

@@ -3,14 +3,13 @@
 //! and, if you keep it, later starts, of this run or of this bot.
 
 use crate::harness::{
-    Daemon, all_approvals, all_results, approval, call, next_ask, permission, post, reload, resolve,
+    Daemon, all_approvals, all_results, approval, call, command, next_ask, permission, post,
+    reload, resolve,
 };
-use crate::move_cards::{
-    card, completed, done, for_developer, lead, moving, not_yours, started_by, yours,
-};
+use crate::move_cards::{card, completed, done, for_developer, lead, moving, started_by, yours};
 use crate::workflows::workflow;
 use forge::client::Client;
-use forge_proto::{ApprovalKind, AskTarget, CardColumn, CardInfo, GrantScope, method};
+use forge_proto::{ApprovalKind, AskTarget, CardColumn, CardInfo, GrantScope, Keep, method};
 use serde_json::json;
 
 /// lead, whose rules ask about a move and a start, asks to move card 1 to
@@ -147,8 +146,10 @@ async fn untouched_after_ask(client: &Client) {
     assert_eq!((waits.column, waits.run), (CardColumn::Ready, None));
 }
 
+/// Your yes to this very move holds if its run is tainted meanwhile: what it
+/// read came after it asked, and a yes is all a tainted run's move takes.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_run_tainted_while_its_move_waits_for_you_starts_nothing() {
+async fn a_run_tainted_while_its_move_waits_for_you_makes_the_move_you_said_yes_to() {
     let (_d, client, told, _dir) = answered_after(
         "ready",
         async |client| drop(for_developer(client, "Export CSV").await),
@@ -163,12 +164,60 @@ async fn a_run_tainted_while_its_move_waits_for_you_starts_nothing() {
     .await;
     assert_eq!(
         told,
-        [not_yours(
-            "this run read untrusted content, which could be what asks for the work"
-        )]
+        ["Moved card #1 from Backlog to Ready: card #1 starts a run of developer."]
     );
-    let after = card(&client, 1).await;
-    assert_eq!((after.column, after.run), (CardColumn::Backlog, None));
+    started_by(&client, 1).await;
+}
+
+/// An OK you gave for the run while it was clean says nothing about a card
+/// it moves once it's tainted: that takes a yes of its own.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_ok_for_the_run_ends_once_the_run_is_tainted() {
+    let turns = [
+        moving(1, "ready"),
+        command("cargo test"),
+        moving(2, "ready"),
+        done(),
+    ];
+    let (d, _dir) = Daemon::start_in_app(turns, lead("ready_card = \"ask\"")).await;
+    let (client, mut notes) = d.watcher().await;
+    // Nobody's, so neither starts a run that would take lead's next turn.
+    for title in ["Export CSV", "Import CSV"] {
+        yours(&client, title, json!({})).await;
+    }
+    let po = post(&client, "all", "@lead start both").await.runs[0].number;
+    let first = next_ask(&mut notes).await;
+    resolve(&client, first, GrantScope::Run, None)
+        .await
+        .expect("kept for the run");
+    let command = next_ask(&mut notes).await;
+    assert_eq!(card(&client, 1).await.column, CardColumn::Ready);
+    let number = i64::try_from(po).expect("a run's number");
+    d.store()
+        .write(0, move |tx| {
+            let run = forge_store::runs::by_number(tx.conn(), number)?.expect("lead's run");
+            forge_store::runs::taint(tx, &run.id, "a web page")
+        })
+        .await
+        .expect("tainted");
+    resolve(&client, command, GrantScope::Once, None)
+        .await
+        .expect("the answer is taken");
+
+    let second = next_ask(&mut notes).await;
+    let shown = approval(&client, second).await;
+    let ask = permission(&shown);
+    assert!(
+        matches!(&ask.target, AskTarget::Move(m) if m.card == 2),
+        "{shown:?}"
+    );
+    assert!(matches!(ask.keep, Keep::OnlyOnce(_)), "{shown:?}");
+    assert_eq!(card(&client, 2).await.column, CardColumn::Backlog);
+    resolve(&client, second, GrantScope::Deny, None)
+        .await
+        .expect("the answer is taken");
+    completed(&client, po).await;
+    assert_eq!(card(&client, 2).await.column, CardColumn::Backlog);
 }
 
 /// An OK you keep for a move that starts work keeps `ready_card` and

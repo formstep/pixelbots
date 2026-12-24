@@ -200,12 +200,15 @@ impl FactoryHost {
             .collect();
         names.extend(factory.bots.keys().map(|b| (bot_chat(b.as_str()), "bot")));
         let snap = snapshot.clone();
+        let in_force = self.loaded().ok().map(|loaded| loaded.snapshot.clone());
         let bots = factory.bots.len();
         let stored = self
             .write(daemon.now_ms(), move |tx| {
                 // A new load's `factory.loaded` announces the channels it
-                // makes too: each one's `channel.created` says so.
-                let new = snapshots::put(tx, &snap, &body)?;
+                // makes too: each one's `channel.created` says so. Going
+                // back to files it had before is a new load too.
+                let stored = snapshots::put(tx, &snap, &body)?;
+                let new = stored || in_force.is_some_and(|was| was != snap);
                 let loaded = new.then_some(snap.as_str());
                 for (name, source) in &names {
                     channels::ensure_in(tx, name, source, loaded)?;

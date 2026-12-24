@@ -61,7 +61,8 @@ A rule of its own, and forged's own checks that no rule can loosen.
 - lead's intake can end in cards that start work, as §9.3 says, and only from a
   conversation you had with it; a bot another bot asked, an automation's run, a workflow's
   step, a run working on a card, a run your shell output started, or a run that read anything
-  untrusted (a web page, shared output, a tainted bot's words) can't.
+  untrusted (a web page, shared output, a tainted bot's words) can't, but for the change of
+  2026-12-24 below.
 - A run that read an untainted bot's words (another bot's message in the channel, a note, a
   card a clean run wrote) isn't tainted, so those words could steer it into a card in Ready.
   With `ready_card = "ask"` you see every such card before it's made; with `always`, or an OK
@@ -73,3 +74,28 @@ A rule of its own, and forged's own checks that no rule can loosen.
 - A bot can't name the workflow its card starts: with two workflows for cards, its card is
   refused, and you name one on a card yourself.
 - What a card in Ready starts is decided once (`board::Starter`), for your moves and this.
+
+## Changed on 2026-12-24: a card from outside goes into Ready by your yes
+
+A factory may live off outside content. Birddog's bots find threads and pages, and each find is a
+card a tainted run wrote. A run that reads such a card is tainted, and your message that names
+one, as the prompt under the board does with the card you picked, has its run read it. So no bot
+could move a find into Ready, whatever its rules, and since ADR 38 no key does. Asking for the
+draft of a find took a terminal.
+
+Onur, asked whether "a bot may put a find in Draft it when you ask, with your yes each time":
+"Allow it".
+
+- A run that would be your own request but for being tainted may move a card that's there into
+  Ready if you say yes to that move. It asks whatever the rule allows, `always` and OKs you kept
+  included, and the OK keeps nothing, as every tainted run's (spec §16.1). A push from a tainted
+  run asks the same way.
+- forged reads both as it writes: the run is tainted, and you said yes to this very call.
+- What was read still can't start work by itself. It could have the bot name another card than you
+  meant; the ask shows the card whole and what it starts, and marks a card from outside. What
+  starts is tainted by the card, with the limits that brings.
+- Refused as before in a tainted run: making a card in Ready, whose words the run itself would
+  write, and moving one to Done that lets another card start.
+- Refused as before whatever you'd say: a bot with no `ready_card` rule or a `never`, and a run
+  that an automation, a workflow, a card or another run led to. You aren't asked.
+- A yes to a move holds if its run is tainted while it waits: what it read came after it asked.

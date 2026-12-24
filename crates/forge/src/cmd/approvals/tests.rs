@@ -277,6 +277,7 @@ fn a_move_is_shown_in_full_and_cleaned() {
             priority: forge_proto::CardPriority::High,
             assignee: Some(Actor::Bot("developer".into())),
             starts,
+            sets_off: Vec::new(),
             tainted: true,
         })))
     };
