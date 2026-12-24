@@ -768,7 +768,7 @@ pub(crate) mod tests {
         press(&mut app, KeyCode::Down);
         assert_eq!(app.focus, Focus::Within);
         // The runs have a page of their own in it, one more step in.
-        app.pick_item_of_factory(Item::Runs);
+        app.pick_item_of_factory(Item::Page(Part::Runs));
         press(&mut app, KeyCode::Enter);
         assert_eq!((app.factory.part, app.run_cursor), (Part::Runs, 0));
         press(&mut app, KeyCode::Down);
@@ -785,7 +785,7 @@ pub(crate) mod tests {
         press(&mut app, KeyCode::Esc);
         assert_eq!(
             (app.focus, app.factory.part, app.factory_item()),
-            (Focus::Within, Part::Overview, Some(Item::Runs))
+            (Focus::Within, Part::Overview, Some(Item::Page(Part::Runs)))
         );
         press(&mut app, KeyCode::Esc);
         assert_eq!(

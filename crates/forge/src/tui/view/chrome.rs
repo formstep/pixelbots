@@ -705,7 +705,8 @@ mod tests {
 
     /// How many bots work is said where the page doesn't show the line of
     /// each: not beside the sidebar or the factory's list, unless one that
-    /// works is out of view there or its name leaves no room to say so.
+    /// works is out of view there or its name leaves no room to say so. The
+    /// factory's list has no line of a bot that isn't at work.
     #[test]
     fn the_footer_counts_the_bots_at_work_unless_the_page_shows_each() {
         let bot = |id: &str, status| BotInfo {
@@ -731,20 +732,26 @@ mod tests {
             let text = screen(app, width, height);
             text.lines().last().expect("a footer").contains(" working")
         };
-        for (page, said) in [
-            (Screen::Chat, false),
-            (Screen::Waiting, false),
-            (Screen::Memory, false),
-            (Screen::Factory, false),
-            (Screen::Board, true),
-            (Screen::Settings, true),
+        for (page, idle, at_work) in [
+            (Screen::Chat, false, false),
+            (Screen::Waiting, false, false),
+            (Screen::Memory, false, false),
+            (Screen::Factory, true, false),
+            (Screen::Board, true, true),
+            (Screen::Settings, true, true),
         ] {
             app.show(page, Focus::Within);
-            for status in [BotStatus::Idle, BotStatus::Running] {
+            for (status, said) in [(BotStatus::Idle, idle), (BotStatus::Running, at_work)] {
                 there(&mut app, vec![bot("lead", status)]);
                 assert_eq!(counts(&app, 164, 40), said, "{page:?} {status:?}");
             }
         }
+        // Beside `bots`, each has a line that says nothing of its work.
+        app.show(Screen::Factory, Focus::Within);
+        app.pick_item_of_factory(crate::tui::factory::Item::Page(Part::Bots));
+        app.update(Msg::Runs(Vec::new()));
+        assert!(counts(&app, 164, 40), "what each is for");
+        there(&mut app, vec![bot("lead", BotStatus::Running)]);
         app.show(Screen::Factory, Focus::Within);
         app.factory.open = true;
         assert!(!counts(&app, 164, 40), "the list beside what's picked");

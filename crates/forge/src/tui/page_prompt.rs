@@ -23,8 +23,8 @@ pub enum About {
     /// The card that's open or picked.
     Board(Option<u64>),
     Files,
-    /// The factory page's list, whatever is picked in it: a bot or a
-    /// routine has a name and no number.
+    /// The factory page's lists, on anything but a run: a bot or a routine
+    /// has a name and no number.
     Factory,
     /// The picked run.
     Runs(Option<u64>),

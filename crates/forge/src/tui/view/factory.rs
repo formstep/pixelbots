@@ -133,9 +133,12 @@ struct Line {
     /// What stands before its name, up to [`MARK`] columns.
     mark: Vec<Span<'static>>,
     said: Vec<Span<'static>>,
+    /// The bot whose work it tells of, which the footer then doesn't count.
+    tells_of: Option<String>,
     /// The card its words begin with, whose number a click opens it from.
     card: Option<u64>,
-    /// What stands under it, where its words start.
+    /// What stands under it, where its words start; on its own row if it
+    /// says nothing else.
     more: Option<(String, Style)>,
 }
 
@@ -145,6 +148,7 @@ impl Line {
             item,
             mark: Vec::new(),
             said,
+            tells_of: None,
             card: None,
             more: None,
         }
@@ -226,9 +230,14 @@ impl<'a> Lines<'a> {
             item,
             mut mark,
             said,
+            tells_of,
             card,
             more,
         } = line;
+        let mut under = more.map_or_else(Vec::new, |(text, style)| {
+            let lines = wrap(&text, self.room().max(1)).into_iter();
+            lines.map(|l| Span::styled(l, style)).collect()
+        });
         let marked: usize = mark.iter().map(Span::width).sum();
         mark.push(Span::raw(" ".repeat(MARK.saturating_sub(marked))));
         let mut spans = mark;
@@ -236,17 +245,18 @@ impl<'a> Lines<'a> {
             cell(&name(self.app, &item), self.names),
             t.strong,
         ));
+        if said.is_empty() && !under.is_empty() {
+            spans.push(under.remove(0));
+        }
         spans.extend(said);
-        let mut own = vec![Row::new(self.margin, spans)];
-        if let Some(bot) = at_work(self.app, &item) {
-            own[0] = std::mem::take(&mut own[0]).saying_work_of(bot);
+        let mut row = Row::new(self.margin, spans);
+        if let Some(bot) = tells_of {
+            row = row.saying_work_of(&bot);
         }
-        let under = u16::try_from(MARK + self.names).unwrap_or(u16::MAX);
-        let under = self.margin.saturating_add(under);
-        if let Some((text, style)) = more {
-            let lines = wrap(&text, self.room().max(1)).into_iter();
-            own.extend(lines.map(|l| Row::text(under, l, style)));
-        }
+        let words_at = u16::try_from(MARK + self.names).unwrap_or(u16::MAX);
+        let words_at = self.margin.saturating_add(words_at);
+        let mut own = vec![row];
+        own.extend(under.into_iter().map(|l| Row::new(words_at, vec![l])));
         self.list.starts.push(self.list.rows.len());
         let on = Listed::Factory(item.clone());
         if self.picked.as_ref() == Some(&item) {
@@ -255,7 +265,7 @@ impl<'a> Lines<'a> {
             own[0] = own[0].clone().marked(PICKED, t.accent);
             let fill = |row: Row| row.fill(0, self.width, t.picked);
             own = own.into_iter().map(fill).collect();
-            self.list.cut = Some(fill(Row::text(under, "…", t.muted)).on(on.clone()));
+            self.list.cut = Some(fill(Row::text(words_at, "…", t.muted)).on(on.clone()));
         }
         let at = self.list.rows.len();
         let own = own.into_iter().map(|row| row.on(on.clone()));
@@ -263,21 +273,8 @@ impl<'a> Lines<'a> {
         if let Some(card) = card {
             let number = u16::try_from(format!("#{card}").len()).unwrap_or(u16::MAX);
             let first = &mut self.list.rows[at];
-            *first = std::mem::take(first).on_part(under, number, Target::Link(card));
+            *first = std::mem::take(first).on_part(words_at, number, Target::Link(card));
         }
-    }
-}
-
-/// The bot whose work a line tells of: a bot's own, or that of a run it's
-/// at.
-fn at_work<'a>(app: &'a App, item: &'a Item) -> Option<&'a str> {
-    match item {
-        Item::Bot(bot) => Some(bot),
-        Item::Run(run) => {
-            let run = app.run_numbered(*run)?;
-            run.status.is_active().then_some(run.bot.as_str())
-        }
-        _ => None,
     }
 }
 
@@ -310,11 +307,7 @@ fn name(app: &App, item: &Item) -> String {
         }
         Item::Bot(name) | Item::Routine(name) | Item::Connection(name) => clean(name),
         Item::Usage => "usage".into(),
-        Item::Bots => Part::Bots.name().into(),
-        Item::Routines => Part::Routines.name().into(),
-        Item::Connections => Part::Connections.name().into(),
-        Item::Runs => Part::Runs.name().into(),
-        Item::Log => Part::Log.name().into(),
+        Item::Page(part) => part.name().into(),
     }
 }
 

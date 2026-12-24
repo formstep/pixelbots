@@ -224,7 +224,13 @@ impl<'a> Detail<'a> {
         top.extend((0..pad).map(|_| Row::blank()));
         let steps = detail.map_or(&[][..], |d| &d.steps);
         match detail {
-            None => said(&mut top, "loading its steps…", t.muted),
+            None => match app.unread(r.number) {
+                Some(why) => {
+                    let why = format!("its steps can't be read: {}", clean(why));
+                    said(&mut top, &why, t.bad);
+                }
+                None => said(&mut top, "loading its steps…", t.muted),
+            },
             Some(_) if steps.is_empty() => said(&mut top, "no steps yet", t.muted),
             Some(_) => said(&mut top, "steps, saved as they ran", t.muted),
         }

@@ -96,6 +96,7 @@ fn bots(lines: &mut Lines<'_>) {
         said.push(about(lines, bot, room));
         lines.line(Line {
             mark: avatar::line(app, lines.t, &bot.id),
+            tells_of: Some(bot.id.clone()),
             ..Line::new(Item::Bot(bot.id.clone()), said)
         });
     }

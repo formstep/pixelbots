@@ -1,6 +1,5 @@
 //! What goes on in the factory, as its lines say it.
 
-use super::waits;
 use crate::tui::app::{App, Msg, Part};
 use crate::tui::factory::Item;
 use crate::tui::mouse::tests::click_on;
@@ -94,11 +93,17 @@ fn a_run_that_waits_says_what_for() {
         (Some(WaitReason::Permission), "asks you"),
         (Some(WaitReason::Gate), "asks you"),
         (Some(WaitReason::Budget), "asks you"),
-        (Some(WaitReason::Question), "asks you"),
+        // Another bot's answer: it's at work, as everywhere.
+        (Some(WaitReason::Question), "12 min"),
         (Some(WaitReason::Provider), "waits for Claude"),
         (Some(WaitReason::Start), "Claude Code doesn't start"),
     ] {
-        assert_eq!(waits(why), said, "{why:?}");
+        let app = with(152, |run| {
+            run.status = RunStatus::Waiting;
+            run.wait_reason = why;
+        });
+        let line = line(&app, "developer");
+        assert!(line.ends_with(&format!(" · {said}")), "{why:?}: {line}");
     }
     for (status, said) in [
         (RunStatus::Queued, "queued"),
@@ -112,6 +117,23 @@ fn a_run_that_waits_says_what_for() {
     let app = with(152, |run| run.tainted = true);
     let line = line(&app, "developer");
     assert!(line.ends_with(" · 12 min · ! tainted"), "{line}");
+}
+
+/// In a small window what a run is for gives way, then how it stands; that
+/// it's tainted is whole.
+#[test]
+fn a_tainted_run_says_so_whole_in_a_small_window() {
+    let mut app = with(152, |run| {
+        run.tainted = true;
+        run.status = RunStatus::Waiting;
+        run.wait_reason = Some(WaitReason::Start);
+    });
+    let (width, height) = (60, 20);
+    app.update(Msg::Resized { width, height });
+    app.pick_item_of_factory(Item::Run(152));
+    let line = line(&app, "developer");
+    assert!(line.ends_with(" · ! tainted"), "{line}");
+    assert!(line.contains(" Claude Code does"), "{line}");
 }
 
 /// What a run is for is its card, else its routine, else what it was asked,
@@ -210,12 +232,13 @@ fn nothing_is_said_twice_on_the_page() {
     once(&Item::Run(153), &["The commit is fine", "reviewer"]);
     let nightly = Item::Routine("nightly-e2e".into());
     once(&nightly, &["qa", "tomorrow"]);
-    once(&Item::Bots, &["asks you", "needs connecting"]);
-    let beside = drawn(&on(&Item::Bots, WIDE));
+    once(&Item::Page(Part::Bots), &["asks you", "needs connecting"]);
+    let beside = drawn(&on(&Item::Page(Part::Bots), WIDE));
     assert!(!beside.contains("working"), "{beside}");
     assert!(!beside.contains("asking you"), "{beside}");
-    once(&Item::Routines, &["after failing", "tomorrow"]);
-    once(&Item::Connections, &["needs connecting"]);
-    let runs = drawn(&on(&Item::Runs, WIDE));
+    once(&Item::Page(Part::Routines), &["after failing", "tomorrow"]);
+    once(&Item::Page(Part::Connections), &["needs connecting"]);
+    once(&Item::Usage, &["switched itself off", "412k of 2M"]);
+    let runs = drawn(&on(&Item::Page(Part::Runs), WIDE));
     assert!(!runs.contains("run #15"), "they're all listed: {runs}");
 }

@@ -103,12 +103,11 @@ impl RoutinesTab {
         all.find(|a| a.name == name)
     }
 
-    /// What last happened to the one selected, or why it can't be read,
+    /// What last happened to the one named `name`, or why it can't be read,
     /// once forged has said.
-    pub fn happened(&self) -> Option<Result<&[RoutineFire], &str>> {
+    pub fn happened(&self, name: &str) -> Option<Result<&[RoutineFire], &str>> {
         let (of, fires) = self.happened.as_ref()?;
-        let selected = self.selected.as_ref()?;
-        (of == selected).then(|| fires.as_deref().map_err(String::as_str))
+        (of == name).then(|| fires.as_deref().map_err(String::as_str))
     }
 
     /// Why the routines can't be listed, until they are.
@@ -208,7 +207,7 @@ impl App {
             RoutinesMsg::Listed(list) => {
                 self.routines.unlisted = None;
                 self.routines.list = Some(list);
-                return self.relisted();
+                return self.routines_listed();
             }
             RoutinesMsg::Happened(of, fires) => self.happened(of, Ok(fires)),
             RoutinesMsg::Did(call, note) => {

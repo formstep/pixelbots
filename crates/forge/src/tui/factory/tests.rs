@@ -6,7 +6,7 @@ use crate::tui::routines::{RoutineCall, RoutinesMsg};
 use crate::tui::secrets::{SecretCall, SecretsMsg};
 use crate::tui::view::factory::tests::{acme, on};
 use crate::tui::view::tests::{detail, screen};
-use forge_proto::{RoutineList, RunStatus};
+use forge_proto::{RoutineList, RoutineSwitch, RunStatus, RunSummary};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 const WIDE: (u16, u16) = (164, 44);
@@ -44,7 +44,10 @@ fn opening_the_page_asks_for_all_it_lists() {
         Effect::Request(Request::Secrets(SecretCall::Load)),
     ];
     assert_eq!(app.show(Screen::Factory, Focus::Within), asks);
-    assert_eq!(at(&app), picked(Part::Overview, Item::Bots, false));
+    assert_eq!(
+        at(&app),
+        picked(Part::Overview, Item::Page(Part::Bots), false)
+    );
 }
 
 /// Up and down go through all of it, whatever part a line is in, and stop
@@ -102,11 +105,11 @@ fn enter_goes_to_the_run_and_esc_comes_back_to_its_line() {
 #[test]
 fn the_lines_of_the_factory_open_its_lists() {
     for (item, part) in [
-        (Item::Bots, Part::Bots),
-        (Item::Routines, Part::Routines),
-        (Item::Connections, Part::Connections),
-        (Item::Runs, Part::Runs),
-        (Item::Log, Part::Log),
+        (Item::Page(Part::Bots), Part::Bots),
+        (Item::Page(Part::Routines), Part::Routines),
+        (Item::Page(Part::Connections), Part::Connections),
+        (Item::Page(Part::Runs), Part::Runs),
+        (Item::Page(Part::Log), Part::Log),
     ] {
         for size in [WIDE, NARROW] {
             let mut app = on(&item, size);
@@ -182,7 +185,7 @@ fn a_picked_run_is_loaded_stopped_and_asked_about() {
 /// any more: the pick goes with it, and the key stops no other.
 #[test]
 fn the_key_that_stops_a_run_never_stops_the_next_one() {
-    let mut app = on(&Item::Runs, WIDE);
+    let mut app = on(&Item::Page(Part::Runs), WIDE);
     app.update(Msg::Secrets(SecretsMsg::Listed(Vec::new(), Vec::new())));
     app.update(Msg::Routines(RoutinesMsg::Listed(RoutineList {
         routines: Vec::new(),
@@ -200,6 +203,87 @@ fn the_key_that_stops_a_run_never_stops_the_next_one() {
     let stop = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
     let stops = |effect: &Effect| matches!(effect, Effect::Request(Request::Cancel(_)));
     assert!(!app.key(stop).iter().any(stops), "it has ended");
+}
+
+/// Off the page nothing is picked for you: a run at work there isn't kept
+/// for when you come.
+#[test]
+fn a_run_is_only_kept_to_while_the_page_is_open() {
+    let mut app = acme();
+    app.show(Screen::Board, Focus::Within);
+    app.factory = FactoryPage::default();
+    let runs = app.runs.iter().filter(|r| r.status.is_active()).cloned();
+    let runs: Vec<_> = runs.collect();
+    app.update(Msg::Routines(RoutinesMsg::Listed(RoutineList {
+        routines: Vec::new(),
+        ..app.routines.list.clone().expect("listed")
+    })));
+    app.update(Msg::Secrets(SecretsMsg::Listed(Vec::new(), Vec::new())));
+    app.update(Msg::Runs(runs));
+    assert_eq!(app.factory.picked, None);
+}
+
+/// A key that leaves a routine no reason to be listed leaves the pick on it,
+/// with what came of the key: pressed again, it's for the same one.
+#[test]
+fn the_key_that_switches_a_routine_never_switches_the_next_one() {
+    let heal = || "heal-incident".to_string();
+    let line = Item::Routine(heal());
+    let mut app = on(&line, WIDE);
+    let switched = |app: &mut App, call: RoutineCall, to, note: &str| {
+        let mut list = app.routines.list.clone().expect("listed");
+        let routine = list.routines.iter_mut().find(|a| a.name == heal());
+        routine.expect("listed").switch = to;
+        app.update(Msg::Routines(RoutinesMsg::Did(call, note.into())));
+        app.update(Msg::Routines(RoutinesMsg::Listed(list)));
+    };
+    let on = RoutineCall::SwitchOn(heal());
+    assert_eq!(press(&mut app, KeyCode::Char(' ')), [asked(on.clone())]);
+    switched(&mut app, on, RoutineSwitch::On, "it starts again");
+    assert_eq!(app.factory_item().as_ref(), Some(&line));
+    let text = screen(&app, WIDE.0, WIDE.1);
+    assert!(text.contains("heal-incident  it starts again"), "{text}");
+    let off = RoutineCall::SwitchOff(heal());
+    assert_eq!(press(&mut app, KeyCode::Char(' ')), [asked(off.clone())]);
+    let text = screen(&app, WIDE.0, WIDE.1);
+    assert!(
+        text.contains("heal-incident  on "),
+        "until it's told: {text}"
+    );
+    switched(&mut app, off, RoutineSwitch::Off, "it starts nothing");
+    // What came of it stays while you move, and goes with the page.
+    press(&mut app, KeyCode::Up);
+    assert!(app.factory_items().contains(&line));
+    app.show(Screen::Board, Focus::Within);
+    app.show(Screen::Factory, Focus::Within);
+    assert!(!app.factory_items().contains(&line));
+}
+
+/// The run you read stays picked whatever ends after it, for as long as
+/// you're on the page.
+#[test]
+fn a_run_you_read_stays_whatever_else_is_done() {
+    let line = Item::Run(149);
+    let mut app = on(&line, WIDE);
+    let done = app.run_numbered(149).expect("listed").clone();
+    let newer = (160..180).rev().map(|number| RunSummary {
+        number,
+        ..done.clone()
+    });
+    let mut runs: Vec<_> = newer.collect();
+    runs.push(RunSummary {
+        updated_at_ms: done.updated_at_ms - 25 * 3_600_000,
+        ..done
+    });
+    app.update(Msg::Runs(runs));
+    assert_eq!(app.factory_item().as_ref(), Some(&line));
+    press(&mut app, KeyCode::Up);
+    assert!(!app.factory_items().contains(&line), "you left it");
+    app.pick_item_of_factory(Item::Run(179));
+    app.factory.picked = Some(line.clone());
+    app.show(Screen::Board, Focus::Within);
+    app.show(Screen::Factory, Focus::Within);
+    assert_ne!(app.factory_item(), Some(line), "it was only there for you");
 }
 
 /// `space` and `r` are a routine's keys: on anything else they do
@@ -310,7 +394,10 @@ fn the_page_loads_again_once_forged_is_back() {
 /// there.
 #[test]
 fn a_click_on_the_page_above_goes_back_to_the_list() {
-    for (part, line) in [(Part::Runs, Item::Runs), (Part::Log, Item::Log)] {
+    for (part, line) in [
+        (Part::Runs, Item::Page(Part::Runs)),
+        (Part::Log, Item::Page(Part::Log)),
+    ] {
         let mut app = on(&line, WIDE);
         press(&mut app, KeyCode::Enter);
         assert_eq!(app.factory.part, part);
@@ -319,8 +406,29 @@ fn a_click_on_the_page_above_goes_back_to_the_list() {
     }
 }
 
+/// Wherever the page was, its name goes back to its first list, and the way
+/// back from its runs is that again.
+#[test]
+fn a_click_on_the_page_above_forgets_the_way_there() {
+    let mut app = on(&Item::Page(Part::Bots), NARROW);
+    press(&mut app, KeyCode::Enter);
+    app.pick_item_of_factory(bot("developer"));
+    press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.factory.part, Part::Runs);
+    let effects = click_on(&mut app, "factory · ");
+    assert!(effects.contains(&Effect::Request(Request::LoadRuns)));
+    let line = Item::Page(Part::Bots);
+    assert_eq!(at(&app), picked(Part::Overview, line, false));
+    app.pick_item_of_factory(Item::Page(Part::Runs));
+    press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(app.factory.part, Part::Overview);
+}
+
 /// What's picked is a thing, not a row: bots and routines come and go
-/// above it. Once it's gone itself, the first line is picked.
+/// above it. Once it's gone itself, the first line of its list is picked;
+/// on the page's first list the line that opens the one it was in.
 #[test]
 fn the_picked_line_stays_while_the_list_changes() {
     let mut app = on(&bot("reviewer"), WIDE);
@@ -330,6 +438,14 @@ fn the_picked_line_stays_while_the_list_changes() {
     let without = fewer.into_iter().filter(|b| b.id != "reviewer");
     app.update(Msg::Bots(without.collect()));
     assert_eq!(app.factory_item(), Some(bot("designer")));
+    let mut app = on(&Item::Connection("sentry".into()), WIDE);
+    let mut servers = app.secrets.servers.clone();
+    for server in &mut servers {
+        server.connected = true;
+    }
+    app.update(Msg::Secrets(SecretsMsg::Listed(Vec::new(), servers)));
+    let connections = Item::Page(Part::Connections);
+    assert_eq!(app.factory_item(), Some(connections));
 }
 
 /// Where another line is picked because the first one went, what its detail
@@ -337,6 +453,7 @@ fn the_picked_line_stays_while_the_list_changes() {
 #[test]
 fn a_line_picked_by_a_change_is_read_too() {
     let mut app = on(&Item::Run(150), WIDE);
+    app.factory.picked = None;
     let mut list = app.routines.list.clone().expect("listed");
     // The routine that tripped now tells of the run.
     app.runs[3].routine = Some("heal-incident".into());
@@ -358,13 +475,28 @@ fn a_run_that_has_been_read_isnt_read_for_each_list() {
     assert_eq!(app.detail.map(|d| d.run.number), Some(150));
 }
 
+/// What happened to a routine is read again when the routines are, and for
+/// none of the page's other lists.
+#[test]
+fn what_happened_to_a_routine_is_read_once_for_each_event() {
+    let mut app = on(&Item::Routine("nightly-e2e".into()), WIDE);
+    let usage = app.factory.used().expect("used").clone();
+    assert_eq!(app.update(Msg::Usage(Ok(usage))), []);
+    let runs = app.runs.clone();
+    assert_eq!(app.update(Msg::Runs(runs)), []);
+    let list = app.routines.list.clone().expect("listed");
+    let effects = app.update(Msg::Routines(RoutinesMsg::Listed(list)));
+    let happened = RoutineCall::LoadHappened("nightly-e2e".into());
+    assert_eq!(effects, [asked(happened)]);
+}
+
 /// A line of the list shown beside `bots` is a way into it.
 #[test]
 fn a_click_on_a_line_beside_the_list_opens_its_own() {
-    let mut app = on(&Item::Bots, WIDE);
+    let mut app = on(&Item::Page(Part::Bots), WIDE);
     click_on(&mut app, "Plans the work");
     assert_eq!(at(&app), picked(Part::Bots, bot("lead"), false));
-    let mut app = on(&Item::Routines, WIDE);
+    let mut app = on(&Item::Page(Part::Routines), WIDE);
     click_on(&mut app, "weekdays at 17:45");
     let summary = Item::Routine("board-summary".into());
     assert_eq!(at(&app), picked(Part::Routines, summary, false));

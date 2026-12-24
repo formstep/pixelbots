@@ -209,7 +209,7 @@ pub(super) fn detail_rows(
     for (i, guard) in a.guards.iter().enumerate() {
         say(if i == 0 { "guards" } else { "" }, guard);
     }
-    let recent = recent_rows(app, t, width);
+    let recent = recent_rows(app, &a.name, t, width);
     fitted(rows, recent, usize::from(area.height), t)
 }
 
@@ -230,11 +230,11 @@ pub(super) fn fitted(mut top: Vec<Row>, recent: Vec<Row>, height: usize, t: &The
     top
 }
 
-/// What last happened to the selected routine, newest first.
-fn recent_rows(app: &App, t: &Theme, width: usize) -> Vec<Row> {
+/// What last happened to the routine `name`, newest first.
+fn recent_rows(app: &App, name: &str, t: &Theme, width: usize) -> Vec<Row> {
     let mut rows = vec![Row::blank(), Row::text(0, "recent", t.muted)];
     let now = jiff::Timestamp::now().as_millisecond();
-    match app.routines.happened() {
+    match app.routines.happened(name) {
         None => rows.push(Row::text(0, "loading…", t.muted)),
         Some(Err(why)) => rows.extend(
             wrap(&format!("can't be read: {}", clean(why)), width)
@@ -420,7 +420,7 @@ mod tests {
             "board-summary".into(),
             vec![fire("due at 17:45")],
         )));
-        let shown = app.routines.happened().expect("the selected one's");
+        let shown = app.routines.happened("review").expect("the selected one's");
         let shown = shown.expect("read");
         assert_eq!(shown[0].event, "commit c41e7a2");
     }

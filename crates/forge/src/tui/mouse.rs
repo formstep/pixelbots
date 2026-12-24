@@ -70,8 +70,7 @@ impl App {
             // Its name leads back to its list from the pages that opens.
             Target::Screen(Screen::Factory) if self.screen == Screen::Factory => {
                 self.focus = Focus::Navigating;
-                self.factory.opened();
-                return self.show_part(Part::Overview);
+                return self.back_to_overview();
             }
             Target::Screen(Screen::Chat) => return self.show(Screen::Chat, Focus::Typing),
             Target::Screen(screen) => return self.show(screen, Focus::Navigating),
@@ -99,6 +98,7 @@ impl App {
     fn click_listed(&mut self, listed: Listed, y: u16) -> Vec<Effect> {
         let was = std::mem::replace(&mut self.focus, Focus::Within);
         match listed {
+            Listed::Part(Part::Overview) => return self.back_to_overview(),
             Listed::Part(part) => return self.show_part(part),
             Listed::Factory(item) => {
                 // Clicked again, it opens, as `⏎` opens it.
@@ -334,16 +334,16 @@ pub(crate) mod tests {
                 .collect(),
         ));
         click_target(&mut app, Target::Screen(Screen::Factory));
-        click_target(&mut app, Listed::Factory(factory::Item::Runs));
+        click_target(&mut app, Listed::Factory(factory::Item::Page(Part::Runs)));
         assert_eq!(app.factory.part, Part::Overview, "it's only picked");
-        click_target(&mut app, Listed::Factory(factory::Item::Runs));
+        click_target(&mut app, Listed::Factory(factory::Item::Page(Part::Runs)));
         assert_eq!(app.factory.part, Part::Runs);
         click_on(&mut app, "run #3");
         assert_eq!(app.runs[app.run_cursor].number, 3);
         click_target(&mut app, Target::Screen(Screen::Factory));
         assert_eq!(app.factory.part, Part::Overview, "the header goes back");
-        click_target(&mut app, Listed::Factory(factory::Item::Log));
-        click_target(&mut app, Listed::Factory(factory::Item::Log));
+        click_target(&mut app, Listed::Factory(factory::Item::Page(Part::Log)));
+        click_target(&mut app, Listed::Factory(factory::Item::Page(Part::Log)));
         assert_eq!(app.factory.part, Part::Log);
 
         let mut app = drawn(crate::tui::keys::board::tests::on_board(), 164, 40);

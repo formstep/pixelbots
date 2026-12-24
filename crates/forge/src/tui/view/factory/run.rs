@@ -17,7 +17,7 @@ use crate::tui::view::runs::{became, number_width, step, tainted};
 use crate::tui::view::text::lasted;
 use crate::tui::view::words::{HANG, Words};
 use forge::text::{clean, flowing};
-use forge_proto::{RunStatus, RunSummary};
+use forge_proto::{Ask, RunStatus, RunSummary};
 
 /// Run `run` in `height` rows, but for what its line in the list has
 /// `shown`.
@@ -67,7 +67,12 @@ fn facts(app: &App, run: &RunSummary, t: &Theme, width: usize, shown: &Shown) ->
     };
     let asks = app.asks.iter().find(|a| a.run == Some(run.number));
     if let Some(ask) = asks {
-        say("asks to", &forge::asks::what(ask));
+        // A permission is asked for what it does: `run cargo test`.
+        let label = match ask.ask {
+            Ask::Permission(_) => "asks to",
+            _ => "asks",
+        };
+        say(label, &forge::asks::what(ask));
     }
     if let Some(routine) = &run.routine {
         say("routine", routine);
@@ -105,9 +110,11 @@ fn answer(app: &App, run: &RunSummary, t: &Theme, width: usize, shown: &Shown) -
     let text = clean(text.trim_end());
     let first = came_of(run).filter(|words| shown.says(words));
     let text = match (first, gist(&text)) {
-        (Some(_), Some(gist)) => gist.rest.trim_start_matches('\n'),
-        _ => text.as_str(),
+        // The line may have been told of an earlier reply.
+        (Some(first), Some(gist)) if first == flowing(&gist.words) => gist.others,
+        _ => text,
     };
+    let text = text.trim_matches('\n');
     if text.is_empty() {
         return Vec::new();
     }
@@ -127,8 +134,11 @@ fn newest_steps(app: &App, run: &RunSummary, t: &Theme, width: usize) -> Vec<Row
     let detail = app.detail.as_ref().filter(|d| d.run.number == run.number);
     let heading = [Row::blank(), Row::text(0, "newest steps", t.muted)];
     let Some(detail) = detail else {
-        let loading = Row::text(0, "loading…", t.muted);
-        return heading.into_iter().chain([loading]).collect();
+        let rows: Vec<Row> = match app.unread(run.number) {
+            Some(why) => said(&format!("can't be read: {}", clean(why)), width, t.bad).collect(),
+            None => vec![Row::text(0, "loading…", t.muted)],
+        };
+        return heading.into_iter().chain(rows).collect();
     };
     if detail.steps.is_empty() {
         return Vec::new();

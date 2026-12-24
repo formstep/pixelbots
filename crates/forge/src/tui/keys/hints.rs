@@ -510,11 +510,11 @@ fn list(app: &App) -> Vec<Hint> {
     let run = app.run_of_item();
     let opens = match &item {
         None => None,
-        Some(factory::Item::Bots) => Some("bots"),
-        Some(factory::Item::Routines) => Some("routines"),
-        Some(factory::Item::Connections) => Some("connections"),
-        Some(factory::Item::Runs) => Some("runs"),
-        Some(factory::Item::Log) => Some("log"),
+        Some(factory::Item::Page(Part::Bots)) => Some("bots"),
+        Some(factory::Item::Page(Part::Routines)) => Some("routines"),
+        Some(factory::Item::Page(Part::Connections)) => Some("connections"),
+        Some(factory::Item::Page(Part::Runs)) => Some("runs"),
+        Some(factory::Item::Page(Part::Log)) => Some("log"),
         Some(_) if !crate::tui::view::beside(app) && !app.factory.open => Some("open"),
         Some(factory::Item::Run(_)) => run.map(|_| "all steps"),
         Some(_) => run.map(|_| "newest run"),

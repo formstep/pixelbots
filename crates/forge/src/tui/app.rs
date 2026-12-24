@@ -106,6 +106,8 @@ pub struct App {
     pub run_cursor: usize,
     /// The run last loaded with its steps; shown while it's the selected one.
     pub detail: Option<RunDetail>,
+    /// The run whose steps couldn't be read, and why.
+    unread: Option<(u64, String)>,
     /// The first of the selected run's steps shown, once pgup scrolled
     /// them; `None` follows the newest.
     pub steps_from: Option<usize>,
@@ -196,6 +198,7 @@ impl Default for App {
             runs: Vec::new(),
             run_cursor: 0,
             detail: None,
+            unread: None,
             steps_from: None,
             activity: Activity::default(),
             factory: FactoryPage::default(),
@@ -270,14 +273,9 @@ impl App {
                 self.factory.usage = Some(usage);
                 self.relisted()
             }
-            Msg::Run(detail) => {
-                // You may have moved on while it loaded.
-                if self
-                    .selected_run()
-                    .is_some_and(|r| r.number == detail.run.number)
-                {
-                    self.detail = Some(*detail);
-                }
+            Msg::Run(detail) => self.run_read(*detail),
+            Msg::RunUnread { run, why } => {
+                self.unread = Some((run, why));
                 Vec::new()
             }
             Msg::Project(project) => {
@@ -670,6 +668,24 @@ impl App {
     /// Whether the factory page shows run `number` in full.
     fn showing_run(&self, number: u64) -> bool {
         self.screen == Screen::Factory && self.selected_run().is_some_and(|r| r.number == number)
+    }
+
+    /// The steps you asked for came: they're shown, unless you moved on
+    /// while they loaded.
+    fn run_read(&mut self, detail: RunDetail) -> Vec<Effect> {
+        let selected = self.selected_run().map(|r| r.number);
+        if selected == Some(detail.run.number) {
+            self.detail = Some(detail);
+            self.unread = None;
+        }
+        Vec::new()
+    }
+
+    /// Why the steps of run `number` can't be shown, if they were asked for
+    /// and couldn't be read.
+    pub fn unread(&self, number: u64) -> Option<&str> {
+        let (run, why) = self.unread.as_ref()?;
+        (*run == number).then_some(why.as_str())
     }
 
     /// Ask for the selected run's steps while the factory page shows them;

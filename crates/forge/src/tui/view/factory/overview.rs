@@ -14,6 +14,9 @@ use forge_proto::{RunStatus, RunSummary, WaitReason};
 use ratatui::style::Style;
 use ratatui::text::Span;
 
+/// What stands between the parts of a line.
+const SEP: &str = " · ";
+
 pub(super) fn groups(lines: &mut Lines<'_>) {
     let now = jiff::Timestamp::now().as_millisecond();
     for grouped in lines.app.overview(now) {
@@ -26,11 +29,11 @@ pub(super) fn groups(lines: &mut Lines<'_>) {
             let at = when(lines, &item, now).unwrap_or_default();
             let at = Span::styled(cell(&at, whens), lines.t.muted);
             let line = match group {
-                Group::Look => to_look_at(lines, item, at),
+                Group::Look => to_look_at(lines, item, at, now),
                 Group::Now => going_on(lines, item, now),
                 Group::Next => due(lines, &item, at),
                 Group::Lately => done(lines, item, at),
-                Group::Setup => Some(part(lines, item)),
+                Group::Setup => Some(part(lines, item, now)),
             };
             if let Some(line) = line {
                 lines.line(line);
@@ -58,7 +61,7 @@ fn when(lines: &Lines<'_>, item: &Item, now: i64) -> Option<String> {
 }
 
 /// What went wrong with it, in its line's words.
-fn to_look_at(lines: &Lines<'_>, item: Item, at: Span<'static>) -> Option<Line> {
+fn to_look_at(lines: &Lines<'_>, item: Item, at: Span<'static>, now: i64) -> Option<Line> {
     let (t, room) = (lines.t, lines.room());
     match &item {
         Item::Run(run) => {
@@ -79,7 +82,7 @@ fn to_look_at(lines: &Lines<'_>, item: Item, at: Span<'static>) -> Option<Line> 
             let server = lines.app.connection(id)?;
             Some(setup::connection_line(lines, server))
         }
-        Item::Usage => Some(part(lines, item)),
+        Item::Usage => Some(part(lines, item, now)),
         _ => None,
     }
 }
@@ -106,18 +109,33 @@ fn going_on(lines: &Lines<'_>, item: Item, now: i64) -> Option<Line> {
         RunStatus::Waiting => (waits(run.wait_reason).into(), t.accent),
         other => (other.to_string(), t.tone(look.tone)),
     };
-    let mut after = vec![(stands, style)];
-    // What it read from outside holds it back while it works.
-    after.extend(run.tainted.then(|| ("! tainted".into(), t.accent)));
-    let taken: usize = after.iter().map(|(words, _)| wide(words) + 3).sum();
-    let what = tail_cut(&work(app, run), lines.room().saturating_sub(taken));
-    let mut said = vec![Span::styled(what, t.text)];
-    for (words, style) in after {
-        said.push(Span::styled(" · ", t.muted));
-        said.push(Span::styled(words, style));
+    // What it read from outside holds it back while it works: said whole,
+    // then how it stands, and what it's for in the columns those leave.
+    let tainted = run.tainted.then(|| ("! tainted".into(), t.accent));
+    let parts = [
+        Some((work(app, run), t.text)),
+        Some((stands, style)),
+        tainted,
+    ];
+    let all = parts.iter().flatten().count();
+    let mut room = lines.room();
+    let mut said = Vec::new();
+    for (words, style) in parts.into_iter().flatten().rev() {
+        // One column has only the `…` of words that are cut.
+        if room < 2 {
+            break;
+        }
+        let words = tail_cut(&words, room);
+        room = room.saturating_sub(wide(&words) + wide(SEP));
+        said.extend([Span::styled(words, style), Span::styled(SEP, t.muted)]);
     }
+    // Whether there was room for what it's for, which names its card.
+    let names_work = said.len() == 2 * all;
+    said.pop();
+    said.reverse();
     let line = Line {
-        card: run.card,
+        tells_of: run.status.is_active().then(|| run.bot.clone()),
+        card: run.card.filter(|_| names_work),
         ..Line::new(item, said)
     };
     Some(line.marked(look.glyph, t.tone(look.tone)))
@@ -135,11 +153,20 @@ fn waits(why: Option<WaitReason>) -> &'static str {
     }
 }
 
+/// A routine that's due, and which bot it starts. One that isn't is there
+/// for what came of your key, or else says how it's switched.
 fn due(lines: &Lines<'_>, item: &Item, at: Span<'static>) -> Option<Line> {
     let Item::Routine(name) = item else {
         return None;
     };
-    let a = lines.app.routines.named(name)?;
+    let tab = &lines.app.routines;
+    let a = tab.named(name)?;
+    if a.next_ms.is_none() {
+        let answered = tab.said_of(name).is_some();
+        let stands = Span::styled(tab.switch_word(a), lines.t.muted);
+        let said = if answered { Vec::new() } else { vec![stands] };
+        return Some(setup::routine_line(lines, a, said));
+    }
     let room = lines.room().saturating_sub(at.width());
     let who = Span::styled(tail_cut(&starts(a), room), lines.t.muted);
     Some(setup::routine_line(lines, a, vec![at, who]))
@@ -174,7 +201,7 @@ pub(super) fn came_of(run: &RunSummary) -> Option<String> {
 }
 
 /// A line that opens a list, or what the day used.
-fn part(lines: &Lines<'_>, item: Item) -> Line {
+fn part(lines: &Lines<'_>, item: Item, now: i64) -> Line {
     let t = lines.t;
     if item != Item::Usage {
         return Line::new(item, Vec::new());
@@ -184,7 +211,11 @@ fn part(lines: &Lines<'_>, item: Item) -> Line {
         Some(Err(_)) => ("× can't be read".into(), t.bad),
         Some(Ok(used)) => (usage::total(used), t.text),
     };
-    let spent = lines.app.factory.used().is_some_and(is_spent);
+    let spent = lines
+        .app
+        .factory
+        .used()
+        .is_some_and(|used| is_spent(used, now));
     let line = Line::new(item, vec![Span::styled(words, style)]);
     if spent {
         line.marked("!", t.accent)

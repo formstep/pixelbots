@@ -31,12 +31,6 @@ pub(super) fn rows(app: &App, t: &Theme, area: Rect, shown: &Shown) -> Vec<Row> 
     let Some(item) = app.factory_item() else {
         return Vec::new();
     };
-    let lists = |part: Part| {
-        let title = Row::text(0, part.name(), t.strong);
-        let mut rows = vec![title, Row::blank()];
-        rows.extend(setup::preview(app, t, part, area.width));
-        rows
-    };
     let (top, recent) = match item {
         Item::Run(run) => match app.run_numbered(run) {
             Some(run) => return run::rows(app, run, t, (width, height), shown),
@@ -61,10 +55,13 @@ pub(super) fn rows(app: &App, t: &Theme, area: Rect, shown: &Shown) -> Vec<Row> 
             Some(server) => (about_connection(server, t, width, shown), Vec::new()),
             None => return Vec::new(),
         },
-        Item::Bots => return cut(lists(Part::Bots), height, t),
-        Item::Routines => return cut(lists(Part::Routines), height, t),
-        Item::Connections => return cut(lists(Part::Connections), height, t),
-        Item::Runs => (
+        Item::Page(part @ (Part::Bots | Part::Routines | Part::Connections)) => {
+            let title = Row::text(0, part.name(), t.strong);
+            let mut rows = vec![title, Row::blank()];
+            rows.extend(setup::preview(app, t, part, area.width));
+            return cut(rows, height, t);
+        }
+        Item::Page(Part::Runs) => (
             told(
                 t,
                 width,
@@ -73,10 +70,12 @@ pub(super) fn rows(app: &App, t: &Theme, area: Rect, shown: &Shown) -> Vec<Row> 
             ),
             earlier_runs(app, t, width),
         ),
-        Item::Log => (
+        Item::Page(Part::Log) => (
             told(t, width, "log", "Every event on a line, to search."),
             newest_events(app, t, width),
         ),
+        // No line opens the page it's on.
+        Item::Page(Part::Overview) => return Vec::new(),
     };
     routines::fitted(top, recent, height, t)
 }

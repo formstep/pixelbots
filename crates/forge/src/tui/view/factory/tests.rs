@@ -97,6 +97,14 @@ fn server(id: &str, connected: bool) -> McpServerInfo {
     }
 }
 
+/// Today at noon wherever this runs, so that an hour more or less is the
+/// same day.
+pub(in crate::tui) fn noon() -> i64 {
+    let today = jiff::Zoned::now().date().at(12, 0, 0, 0);
+    let zoned = today.to_zoned(jiff::tz::TimeZone::system());
+    zoned.expect("a time there").timestamp().as_millisecond()
+}
+
 pub(in crate::tui) fn usage() -> UsageSummary {
     let used = |tokens, runs| Used { tokens, runs };
     let by = |name: Option<&str>, tokens, runs| UsedBy {
@@ -108,10 +116,9 @@ pub(in crate::tui) fn usage() -> UsageSummary {
         title: title.map(String::from),
         used: used(tokens, 1),
     };
-    // A Monday, a Tuesday and a Wednesday, at noon wherever this runs.
-    let day = |n: i64| 1_797_854_400_000 + n * 24 * HOUR;
-    let on = |n, tokens| UsedInDay {
-        from_ms: day(n),
+    // Three days, the last one today.
+    let on = |n: i64, tokens| UsedInDay {
+        from_ms: noon() - (2 - n) * 24 * HOUR,
         used: used(tokens, 9),
     };
     UsageSummary {
@@ -478,9 +485,12 @@ fn what_the_day_used_is_told_apart() {
                 "no card 190k 46%",
                 "this week tokens of 2M a day",
                 "needed you 3 asks today, answered in 4 min on average",
-                "went wrong 2 runs failed · 1 routine switched itself off",
+                "went wrong 2 runs failed",
             ],
         );
+        let routines =
+            flat(&detail(&Item::Usage, size)).contains(" · 1 routine switched itself off");
+        assert_eq!(routines, size == NARROW, "else its own line says it");
         let today = flat(&detail(&Item::Usage, size)).contains("today 412k 21%");
         assert_eq!(today, size == NARROW, "else the list's line says it");
     }
@@ -535,7 +545,7 @@ fn an_empty_factory_says_what_goes_where() {
     in_order(&shown(&app), &["factory", "bots", "usage loading…", "log"]);
     let none = "No bots yet. Each is a folder in the factory's bots/.";
     says(&shown(&app), &[none]);
-    app.pick_item_of_factory(Item::Routines);
+    app.pick_item_of_factory(Item::Page(Part::Routines));
     says(&shown(&app), &["Loading the routines…"]);
     let mut none = routines(0);
     none.routines.clear();

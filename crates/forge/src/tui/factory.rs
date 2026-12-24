@@ -29,42 +29,19 @@ pub enum Item {
     /// An MCP server, by its id.
     Connection(String),
     Usage,
-    /// All there are of each, on a page of its own.
-    Bots,
-    Routines,
-    Connections,
-    Runs,
-    Log,
+    /// What opens another of the page's lists, or the runs or the log.
+    Page(Part),
 }
 
 impl Item {
-    /// The page the line opens.
-    fn opens(&self) -> Option<Part> {
-        match self {
-            Self::Bots => Some(Part::Bots),
-            Self::Routines => Some(Part::Routines),
-            Self::Connections => Some(Part::Connections),
-            Self::Runs => Some(Part::Runs),
-            Self::Log => Some(Part::Log),
-            Self::Run(_) | Self::Bot(_) | Self::Routine(_) | Self::Connection(_) | Self::Usage => {
-                None
-            }
-        }
-    }
-
-    /// The page that lists it with all the others.
+    /// The page that lists it with all the others of its kind.
     fn listed_on(&self) -> Option<Part> {
         match self {
+            Self::Run(_) => Some(Part::Runs),
             Self::Bot(_) => Some(Part::Bots),
             Self::Routine(_) => Some(Part::Routines),
             Self::Connection(_) => Some(Part::Connections),
-            Self::Run(_)
-            | Self::Usage
-            | Self::Bots
-            | Self::Routines
-            | Self::Connections
-            | Self::Runs
-            | Self::Log => None,
+            Self::Usage | Self::Page(_) => None,
         }
     }
 }
@@ -89,13 +66,6 @@ pub struct FactoryPage {
 }
 
 impl FactoryPage {
-    /// The page as it opens from another screen: its first list.
-    pub(super) fn opened(&mut self) {
-        self.part = Part::Overview;
-        self.back = Part::Overview;
-        self.open = false;
-    }
-
     /// What the day's work used, once it could be read.
     pub fn used(&self) -> Option<&UsageSummary> {
         self.usage.as_ref()?.as_ref().ok()
@@ -133,17 +103,44 @@ impl App {
         }
     }
 
-    /// The line that's picked: the first until you pick one, or when the
-    /// one you picked is gone. None in a list without lines.
+    /// The line that's picked: the first until you pick one. Where what you
+    /// picked is gone from the page's first list, it's the way to the others
+    /// of its kind, on which no key meant for it does anything. None in a
+    /// list without lines.
     pub fn factory_item(&self) -> Option<Item> {
         let items = self.factory_items();
-        let picked = match self.factory.part {
-            Part::Overview => &self.factory.picked,
-            Part::Bots | Part::Routines | Part::Connections => &self.factory.within,
-            Part::Runs | Part::Log => &None,
+        let (picked, instead) = match self.factory.part {
+            Part::Overview => {
+                let picked = self.factory.picked.clone();
+                let page = picked.as_ref().and_then(Item::listed_on);
+                (picked, page.map(Item::Page))
+            }
+            Part::Bots | Part::Routines | Part::Connections => (self.factory.within.clone(), None),
+            Part::Runs | Part::Log => (None, None),
         };
-        let listed = picked.as_ref().filter(|item| items.contains(item));
-        listed.cloned().or_else(|| items.into_iter().next())
+        let mut wanted = [picked, instead].into_iter().flatten();
+        let listed = wanted.find(|item| items.contains(item));
+        listed.or_else(|| items.into_iter().next())
+    }
+
+    /// The page's first list, as it opens: on the line that was picked, if
+    /// that has a reason to be there besides.
+    pub(super) fn factory_opened(&mut self) {
+        self.factory.part = Part::Overview;
+        self.factory.back = Part::Overview;
+        self.factory.open = false;
+        self.routines.opened();
+        let picked = self.factory.picked.take();
+        self.factory.picked = picked.filter(|item| self.factory_items().contains(item));
+    }
+
+    /// Back to the page's first list from wherever it is, by a click on its
+    /// name.
+    pub(super) fn back_to_overview(&mut self) -> Vec<Effect> {
+        self.factory_opened();
+        let mut effects = self.show_part(Part::Overview);
+        effects.extend(self.load_picked());
+        effects
     }
 
     /// The MCP server `id`, as it is now.
@@ -165,10 +162,10 @@ impl App {
     /// are.
     pub(super) fn open_part(&mut self, part: Part) -> Vec<Effect> {
         if self.turn_to(Screen::Factory, Focus::Within) != Screen::Factory {
-            self.factory.opened();
+            self.factory_opened();
             // Where esc goes back to: the line that opens it.
             if part == Part::Runs {
-                self.factory.picked = Some(Item::Runs);
+                self.factory.picked = Some(Item::Page(Part::Runs));
             }
         } else if part == Part::Runs && self.factory.part.is_list() {
             // A run opened on the page itself goes back to its line.
@@ -176,7 +173,7 @@ impl App {
         }
         match part {
             Part::Bots | Part::Routines | Part::Connections => return self.open_list(part, None),
-            Part::Log => self.factory.picked = Some(Item::Log),
+            Part::Log => self.factory.picked = Some(Item::Page(Part::Log)),
             Part::Overview | Part::Runs => {}
         }
         self.show_part(part)
@@ -238,9 +235,10 @@ impl App {
     /// one that lists all of its kind, which opens.
     pub(super) fn pick_item_of_factory(&mut self, item: Item) -> Vec<Effect> {
         if !self.factory_items().contains(&item) {
-            return match item.listed_on() {
-                Some(part) => self.open_list(part, Some(item)),
-                None => Vec::new(),
+            return match (item.listed_on(), &item) {
+                (_, Item::Run(run)) => self.go_to_run(*run),
+                (Some(part), _) => self.open_list(part, Some(item)),
+                (None, _) => Vec::new(),
             };
         }
         let picked = match self.factory.part {
@@ -260,15 +258,30 @@ impl App {
         }
     }
 
+    /// The routines were loaded again: something happened to one of them,
+    /// which may be the one that's picked.
+    pub(super) fn routines_listed(&mut self) -> Vec<Effect> {
+        let picked = self.factory_item();
+        if self.screen == Screen::Factory && matches!(picked, Some(Item::Routine(_))) {
+            return self.load_picked();
+        }
+        self.relisted()
+    }
+
     /// The lists were loaded again, which may have changed what's picked:
-    /// what its detail shows is loaded, but for a run's that's there.
+    /// what its detail shows is loaded, but for a run's or a routine's that's
+    /// there.
     pub(super) fn relisted(&mut self) -> Vec<Effect> {
         if self.screen != Screen::Factory {
             return Vec::new();
         }
         self.keep_to_run();
-        let loaded = self.detail.as_ref().map(|d| Item::Run(d.run.number));
-        if loaded.is_some() && loaded == self.factory_item() {
+        let there = match self.factory_item() {
+            Some(Item::Run(run)) => self.detail.as_ref().is_some_and(|d| d.run.number == run),
+            Some(Item::Routine(name)) => self.routines.happened(&name).is_some(),
+            _ => true,
+        };
+        if there {
             return Vec::new();
         }
         self.load_picked()
@@ -278,6 +291,9 @@ impl App {
     /// key stops it, and once it has ended that key must not find the pick
     /// on the next run.
     pub(super) fn keep_to_run(&mut self) {
+        if self.screen != Screen::Factory {
+            return;
+        }
         let picked = self.selected_run().filter(|run| run.status.is_active());
         if let Some(number) = picked.map(|run| run.number)
             && self.factory.part == Part::Overview
@@ -309,14 +325,14 @@ impl App {
         let Some(item) = self.factory_item() else {
             return Vec::new();
         };
-        match item.opens() {
-            Some(part @ (Part::Runs | Part::Log)) => return self.show_part(part),
-            Some(part) => return self.open_list(part, None),
-            None if !view::beside(self) && !self.factory.open => {
+        match item {
+            Item::Page(part) if part.is_list() => return self.open_list(part, None),
+            Item::Page(part) => return self.show_part(part),
+            _ if !view::beside(self) && !self.factory.open => {
                 self.factory.open = true;
                 return Vec::new();
             }
-            None => {}
+            _ => {}
         }
         let run = self.run_of_item();
         run.map_or_else(Vec::new, |run| self.go_to_run(run))
@@ -328,17 +344,11 @@ impl App {
         let run = match self.factory_item()? {
             Item::Run(run) => Some(run),
             Item::Bot(bot) => self.runs_of(&bot).next().map(|r| r.number),
-            Item::Routine(_) => {
-                let fires = self.routines.happened()?.ok()?;
+            Item::Routine(name) => {
+                let fires = self.routines.happened(&name)?.ok()?;
                 fires.iter().find_map(|fire| fire.run.map(|r| r.number))
             }
-            Item::Connection(_)
-            | Item::Usage
-            | Item::Bots
-            | Item::Routines
-            | Item::Connections
-            | Item::Runs
-            | Item::Log => None,
+            Item::Connection(_) | Item::Usage | Item::Page(_) => None,
         };
         run.filter(|n| self.run_numbered(*n).is_some())
     }
@@ -362,13 +372,25 @@ impl App {
                 return vec![Effect::Request(Request::Routines(RoutineCall::PauseAll))];
             }
             KeyCode::Char(' ' | 'r') => {
-                if let Some(Item::Routine(name)) = self.factory_item() {
-                    return self.routine_key(key.code, &name);
+                if let Some(item @ Item::Routine(_)) = self.factory_item() {
+                    return self.key_on_routine(key.code, item);
                 }
             }
             _ => {}
         }
         Vec::new()
+    }
+
+    /// `space` or `r` on the routine `item`, which stays picked: what the key
+    /// does may leave it no other reason to be listed.
+    fn key_on_routine(&mut self, key: KeyCode, item: Item) -> Vec<Effect> {
+        if self.factory.part == Part::Overview {
+            self.factory.picked = Some(item.clone());
+        }
+        match item {
+            Item::Routine(name) => self.routine_key(key, &name),
+            _ => Vec::new(),
+        }
     }
 
     /// Whether `p` pauses every routine: also while they aren't listed,

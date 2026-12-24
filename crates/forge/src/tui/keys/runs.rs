@@ -120,7 +120,7 @@ mod tests {
         let mut app = with_bots();
         let all = Effect::Request(Request::LoadLog(String::new()));
         app.show(Screen::Factory, Focus::Within);
-        app.pick_item_of_factory(Item::Log);
+        app.pick_item_of_factory(Item::Page(Part::Log));
         assert_eq!(press(&mut app, KeyCode::Enter), std::slice::from_ref(&all));
         assert_eq!(app.factory.part, Part::Log);
         app.update(Msg::Log {
@@ -130,7 +130,7 @@ mod tests {
         press(&mut app, KeyCode::Esc);
         assert_eq!(
             (app.focus, app.factory.part, app.factory_item()),
-            (Focus::Within, Part::Overview, Some(Item::Log)),
+            (Focus::Within, Part::Overview, Some(Item::Page(Part::Log))),
             "esc goes back to its line"
         );
         assert_eq!(press(&mut app, KeyCode::Enter), [], "loaded already");

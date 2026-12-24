@@ -64,6 +64,11 @@ pub enum Msg {
     Bots(Vec<BotInfo>),
     Runs(Vec<RunSummary>),
     Run(Box<RunDetail>),
+    /// The steps of a run can't be read, as this says.
+    RunUnread {
+        run: u64,
+        why: String,
+    },
     /// What the factory's runs used, or why forged couldn't say.
     Usage(Result<UsageSummary, String>),
     /// The factory's default project, if it has one.

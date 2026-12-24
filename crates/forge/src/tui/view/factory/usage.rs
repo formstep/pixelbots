@@ -38,7 +38,7 @@ pub(super) fn rows(app: &App, t: &Theme, width: usize, shown: &Shown) -> (Vec<Ro
         Some(Ok(usage)) => usage,
     };
     let today = usage.today.tokens;
-    if is_spent(usage) {
+    if is_spent(usage, jiff::Timestamp::now().as_millisecond()) {
         say(
             "Routines start nothing more today: the budget is used.",
             t.accent,
@@ -56,10 +56,8 @@ pub(super) fn rows(app: &App, t: &Theme, width: usize, shown: &Shown) -> (Vec<Ro
     rows.extend(table.week(usage, days));
     let today = rows.len() - 1;
     rows.push(Row::blank());
-    for (label, said) in [
-        ("needed you", needed(usage)),
-        ("went wrong", wrong(app, usage)),
-    ] {
+    let wrong = wrong(app, usage, shown).map(|said| ("went wrong", said));
+    for (label, said) in [("needed you", needed(usage))].into_iter().chain(wrong) {
         const LABEL: usize = 13;
         let lines = wrap(&said, width.saturating_sub(LABEL).max(1));
         rows.extend(lines.into_iter().enumerate().map(|(i, line)| {
@@ -98,21 +96,24 @@ fn needed(usage: &UsageSummary) -> String {
     format!("{} today", counted(asks, "ask")) + &answered.unwrap_or_default()
 }
 
-fn wrong(app: &App, usage: &UsageSummary) -> String {
+/// The runs that failed, and the routines that switched themselves off
+/// unless the list is beside, which says so of each.
+fn wrong(app: &App, usage: &UsageSummary, shown: &Shown) -> Option<String> {
     let failed = usize::try_from(usage.failed).unwrap_or(usize::MAX);
-    let shown = app.routines.shown().into_iter();
-    let tripped = shown.filter(|a| a.switch == RoutineSwitch::Tripped);
+    let routines = app.routines.shown().into_iter();
+    let tripped = routines.filter(|a| a.switch == RoutineSwitch::Tripped);
     let tripped = tripped.count();
+    if failed == 0 && tripped == 0 {
+        return Some("nothing today".into());
+    }
+    let tripped = if shown.is_empty() { tripped } else { 0 };
     let mut parts = Vec::new();
     parts.extend((failed > 0).then(|| format!("{} failed", counted(failed, "run"))));
     parts.extend((tripped > 0).then(|| {
         let itself = if tripped == 1 { "itself" } else { "themselves" };
         format!("{} switched {itself} off", counted(tripped, "routine"))
     }));
-    if parts.is_empty() {
-        return "nothing today".into();
-    }
-    parts.join(" · ")
+    (!parts.is_empty()).then(|| parts.join(" · "))
 }
 
 /// How the day's tables are laid out.

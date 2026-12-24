@@ -1,19 +1,11 @@
-use super::{DONE, Group, HOUR, NEXT};
+use super::{DONE, Group, HOUR, NEXT, is_spent};
 use crate::tui::app::{App, Msg};
 use crate::tui::factory::Item;
 use crate::tui::keys::tests::{run, with_bots};
 use crate::tui::routines::RoutinesMsg;
 use crate::tui::settings::lines::tests::routine;
-use crate::tui::view::factory::tests::{acme, usage};
+use crate::tui::view::factory::tests::{acme, noon, usage};
 use forge_proto::{RoutineInfo, RoutineList, RoutineSwitch, RunStatus, RunSummary};
-
-/// A moment at noon wherever this runs, so that an hour more or less is the
-/// same day.
-fn noon() -> i64 {
-    let day = jiff::civil::date(2026, 12, 17).at(12, 0, 0, 0);
-    let zoned = day.to_zoned(jiff::tz::TimeZone::system());
-    zoned.expect("a time there").timestamp().as_millisecond()
-}
 
 /// The runs in `group` at noon, of an app that has only `runs`.
 fn numbers(runs: Vec<RunSummary>, group: Group) -> Vec<u64> {
@@ -258,4 +250,18 @@ fn usage_is_to_be_looked_at_once_the_budget_is_used() {
     app.update(Msg::Usage(Ok(used)));
     assert_eq!(items(&app, Group::Look)[0], Item::Usage);
     assert!(!items(&app, Group::Setup).contains(&Item::Usage));
+}
+
+/// What was read of a day says nothing of the next one; a budget of nothing
+/// is used from the start, as forged has it.
+#[test]
+fn a_budget_is_used_only_on_its_day() {
+    let mut used = usage();
+    assert!(!is_spent(&used, noon()));
+    used.today.tokens = used.daily_tokens;
+    assert!(is_spent(&used, noon()));
+    assert!(!is_spent(&used, noon() + 24 * HOUR));
+    used.today.tokens = 0;
+    used.daily_tokens = 0;
+    assert!(is_spent(&used, noon()));
 }

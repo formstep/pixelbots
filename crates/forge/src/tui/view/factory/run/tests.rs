@@ -2,7 +2,7 @@
 
 use crate::tui::app::{App, Msg};
 use crate::tui::factory::Item;
-use crate::tui::keys::asks::tests::ask;
+use crate::tui::keys::asks::tests::{ask, budget_ask};
 use crate::tui::mouse::tests::click_on;
 use crate::tui::view::factory::tests::{NARROW, REVIEWED, WIDE, in_order, on, says};
 use crate::tui::view::tests::{flat, screen, step};
@@ -73,6 +73,50 @@ fn a_run_not_yet_read_says_so() {
     assert!(!drawn(&app).contains("newest steps"), "it did none");
 }
 
+/// Steps that can't be read aren't loading: it says why, here and among
+/// the runs.
+#[test]
+fn a_run_that_cant_be_read_says_why() {
+    let mut app = on(&Item::Run(150), WIDE);
+    app.detail = None;
+    let why = || "the store is\u{1b}[2J gone".to_string();
+    app.update(Msg::RunUnread {
+        run: 149,
+        why: why(),
+    });
+    says(&drawn(&app), &["newest steps loading…"]);
+    app.update(Msg::RunUnread {
+        run: 150,
+        why: why(),
+    });
+    says(
+        &drawn(&app),
+        &["newest steps can't be read: the store is gone"],
+    );
+    app.go_to_run(150);
+    says(
+        &drawn(&app),
+        &["its steps can't be read: the store is gone"],
+    );
+}
+
+/// A reply that isn't the one the line tells of is there from its start.
+#[test]
+fn a_newer_reply_is_whole() {
+    let newer = "It isn't fine. The commit is reverted.";
+    let text = drawn(&read(153, WIDE, Vec::new(), Some(newer)));
+    says(&text, &[newer]);
+    let greets = format!("Hi! {REVIEWED}");
+    let mut app = read(153, WIDE, Vec::new(), Some(&greets));
+    let mut runs = app.runs.clone();
+    let run = runs.iter_mut().find(|r| r.number == 153);
+    run.expect("listed").said = Some(greets.clone());
+    app.update(Msg::Runs(runs));
+    let text = drawn(&app);
+    says(&text, &["Hi!", "has a test now."]);
+    assert_eq!(text.matches("The commit is").count(), 1, "{text}");
+}
+
 /// What came of a run is its bot's own words: all of them where its line
 /// isn't there to say the first ones.
 #[test]
@@ -114,6 +158,11 @@ fn a_run_that_asks_you_says_what() {
     assert!(text.contains("asks to"), "{text}");
     assert!(text.contains("git push origin"), "{text}");
     assert!(!text.contains("rm -r docs"), "another run's: {text}");
+    let mut budget = budget_ask(9, "all");
+    budget.run = Some(151);
+    app.update(Msg::Asks(vec![budget]));
+    let text = flat(&drawn(&app));
+    assert!(text.contains("asks reached "), "{text}");
 }
 
 /// What it read from outside, and which card it's for, a click from it.

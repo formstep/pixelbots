@@ -105,6 +105,7 @@ fn unsent(request: &Request, why: String) -> Msg {
         Request::Setup(_) => Msg::Setup(SetupMsg::Failed(why)),
         Request::LoadProjects => Msg::Projects(Err(why)),
         Request::LoadUsage => Msg::Usage(Err(why)),
+        Request::LoadRun(run) => Msg::RunUnread { run: *run, why },
         Request::MakeDefault(_) => Msg::DefaultProject(Err(why)),
         Request::LoadOlder { channel, .. } => Msg::Older {
             channel: channel.clone(),

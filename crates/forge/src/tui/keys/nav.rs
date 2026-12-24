@@ -19,7 +19,7 @@ impl App {
             Screen::Board => board(self.board.visit()),
             Screen::Factory => {
                 if from != Screen::Factory {
-                    self.factory.opened();
+                    self.factory_opened();
                 }
                 self.show_part(self.factory.part)
             }
