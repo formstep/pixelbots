@@ -180,6 +180,12 @@ other windows cover it, give the bots a Chrome of their own, started like this:
 open -na "Google Chrome" --args --user-data-dir="$HOME/Library/Application Support/Forge Reader Chrome" --disable-backgrounding-occluded-windows
 ```
 
+Set the extension up for that Chrome by naming its folder:
+
+```sh
+forge reader install --chrome-data "$HOME/Library/Application Support/Forge Reader Chrome"
+```
+
 #### Let bots click and type on a site
 
 In the extension's settings, each site has a switch, **Click and type**. It's off as you add a site.

@@ -84,7 +84,7 @@ dependencies() {
 
 # The extension, in a Chrome of its own: no test of Rust runs its code.
 reader() {
-  cargo build --workspace --bins --locked && python3 scripts/try_reader.py
+  cargo build --workspace --bins --locked && python3 scripts/try_reader.py && python3 scripts/try_reader.py --steer
 }
 
 step "format" cargo fmt --all --check
