@@ -326,3 +326,20 @@ fn reading_a_path_the_wall_cant_name_is_refused() {
         assert_eq!(super::reading(Path::new(odd)), None, "{odd:?}");
     }
 }
+
+/// Apple's `/usr/bin/git` asks `xcodebuild` where git is whenever its cache
+/// doesn't say, and nothing in the wall starts one.
+#[test]
+fn git_starts_whatever_the_cache_of_apples_shim_says() {
+    let git = Path::new("/usr/bin/git");
+    let ran = std::process::Command::new(super::super::SANDBOX_EXEC)
+        .args(super::args("-", git))
+        .arg("--version")
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("xcrun_nocache", "1")
+        .output()
+        .expect("sandbox-exec");
+    let said = String::from_utf8_lossy(&ran.stderr);
+    assert!(ran.status.success(), "{said}");
+}
