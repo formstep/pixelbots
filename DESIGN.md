@@ -199,9 +199,13 @@ column, so nothing a bot wrote starts a row where a name does.
 - **What the prompt's rule says** is set into it with a blank to each side, so the rule goes on
   around the words. At the left is who a message starts while you confirm it, then what came of the
   last one: the bot's spark and name and `is on it · its answer is in lead's chat`, or `×` and why
-  it wasn't sent. At the right, in bold, is the number a message from this page is about (`#61`,
-  `run #152`) while you write. It never gives way: the words at the left are cut first. It names no
-  screen, since the header does. In the chat, `↓ newer messages` stands on the same rule.
+  it wasn't sent. Bots that only `@all` asks are counted there, not listed: `asks all 13: they only
+  read, and answer if they have something to say`, and once sent from a page `asked all 13 · any
+  answers are in #all`. One alone is named. While you confirm, the wording, the keys and the named
+  bots' details give way before the count, which is never cut. At the right, in bold, is the number
+  a message from this page is about (`#61`, `run #152`) while you write. It never gives way: the
+  words at the left are cut first. It names no screen, since the header does. In the chat, `↓ newer
+  messages` stands on the same rule.
 - **Under a page** the empty prompt says whom you'd ask and about what (`Ask lead about #61 · @
   another bot`). The completion list lies over the page, right above the prompt, and its rows are
   blank to each side.
