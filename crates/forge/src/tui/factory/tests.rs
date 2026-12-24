@@ -84,7 +84,7 @@ fn in_a_narrow_window_enter_opens_the_detail_and_esc_the_list() {
     assert_eq!(press(&mut app, KeyCode::Enter), []);
     assert_eq!(at(&app), (Part::Overview, bot("developer"), true));
     let text = screen(&app, NARROW.0, NARROW.1);
-    assert!(text.contains("today    238k tokens"), "{text}");
+    assert!(text.contains("Writes the code and its tests"), "{text}");
     assert!(!text.contains("nightly-e2e"), "the list's: {text}");
     assert!(hint_line(&app).contains("esc list"), "{}", hint_line(&app));
 

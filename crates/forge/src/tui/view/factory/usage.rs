@@ -7,10 +7,11 @@ use super::counted;
 use crate::tui::app::App;
 use crate::tui::view::Theme;
 use crate::tui::view::avatar;
+use crate::tui::view::panes::Shown;
 use crate::tui::view::rows::Row;
 use crate::tui::view::text::{cell, day, short_count, tail_cut, wrap};
 use forge::text::clean;
-use forge_proto::{RoutineSwitch, UsageSummary, Used};
+use forge_proto::{RoutineSwitch, UsageSummary, Used, UsedInDay};
 use ratatui::text::Span;
 
 /// The columns of a table after what each row is of.
@@ -18,7 +19,7 @@ const TOKENS: usize = 9;
 const SHARE: usize = 9;
 const RUNS: usize = 7;
 
-pub(super) fn rows(app: &App, t: &Theme, width: usize) -> (Vec<Row>, Option<usize>) {
+pub(super) fn rows(app: &App, t: &Theme, width: usize, shown: &Shown) -> (Vec<Row>, Option<usize>) {
     let mut rows = vec![Row::text(0, "Usage today", t.strong)];
     let mut say = |text: &str, style| {
         let lines = wrap(text, width).into_iter();
@@ -46,8 +47,13 @@ pub(super) fn rows(app: &App, t: &Theme, width: usize) -> (Vec<Row>, Option<usiz
     rows.extend(table.by_bot(app, usage));
     rows.extend(table.by_start(usage));
     rows.extend(table.by_card(usage));
-    rows.extend(table.week(usage));
-    let total = rows.len() - 1;
+    // The list's line says today's whole.
+    let days = match usage.week.split_last() {
+        Some((_, before)) if shown.says(&total(usage)) => before,
+        _ => &usage.week,
+    };
+    rows.extend(table.week(usage, days));
+    let today = rows.len() - 1;
     rows.push(Row::blank());
     for (label, said) in [
         ("needed you", needed(usage)),
@@ -61,7 +67,7 @@ pub(super) fn rows(app: &App, t: &Theme, width: usize) -> (Vec<Row>, Option<usiz
             Row::new(0, vec![label, Span::styled(line, t.text)])
         }));
     }
-    (rows, Some(total))
+    (rows, Some(today))
 }
 
 /// `412k of 2M tokens`: what the day used of its budget.
@@ -218,13 +224,13 @@ impl Table<'_> {
         rows
     }
 
-    fn week(&self, usage: &UsageSummary) -> Vec<Row> {
+    fn week(&self, usage: &UsageSummary, days: &[UsedInDay]) -> Vec<Row> {
         const BUDGET: usize = SHARE + RUNS;
         let budget = format!("of {} a day", short_count(usage.daily_tokens));
         let heads = [("tokens", TOKENS), (budget.as_str(), BUDGET)];
         let mut rows = Vec::from(self.heading("this week", &heads));
         let last = usage.week.len().saturating_sub(1);
-        rows.extend(usage.week.iter().enumerate().map(|(i, on)| {
+        rows.extend(days.iter().enumerate().map(|(i, on)| {
             let what = if i == last {
                 "today".to_string()
             } else {

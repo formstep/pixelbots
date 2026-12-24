@@ -344,7 +344,6 @@ fn a_picked_bot_shows_its_work_and_its_newest_runs() {
             &text,
             &[
                 "Writes the code and its tests, in a branch of its own.",
-                "today 238k tokens · 14 runs",
                 "recent",
                 "run #152 running · #61 Export endpoint",
                 "run #149 completed",
@@ -353,10 +352,11 @@ fn a_picked_bot_shows_its_work_and_its_newest_runs() {
         if size == NARROW {
             assert!(!text.contains("run #150"), "ops's: {text}");
         }
-        says(
-            &detail(&bot_named("reviewer"), size),
-            &["routines review-on-commit (on)"],
-        );
+        assert!(!text.contains("238k"), "usage says it of each: {text}");
+        let starts = detail(&bot_named("reviewer"), size);
+        says(&starts, &["routines review-on-commit"]);
+        let switched = flat(&starts).contains("review-on-commit (on)");
+        assert_eq!(switched, size == NARROW, "else its own line says it");
         says(&detail(&bot_named("lead"), size), &["nothing yet"]);
         let notes = flat(&detail(&bot_named("qa"), size));
         let beside = "its line in the list says how many wait";
@@ -414,7 +414,11 @@ fn a_paused_routine_isnt_said_to_be_on() {
         assert!(!text.contains(gone), "{gone}: {text}");
     }
     app.pick_item_of_factory(bot_named("reviewer"));
-    shows(&app, &["routines review-on-commit (paused)"]);
+    let text = shows(&app, &["│   routines review-on-commit"]);
+    assert!(!text.contains("(paused)"), "its own line says it: {text}");
+    let opened = &["routines review-on-commit (paused)"];
+    app.factory.open = true;
+    says(&screen(&app, NARROW.0, NARROW.1), opened);
 }
 
 /// A server that's set up and that nothing uses now isn't running.
@@ -440,10 +444,12 @@ fn a_picked_connection_says_what_it_offers_and_how_to_connect_it() {
             &[
                 "reach https://mcp.github.com/mcp",
                 "offers 12 tools",
-                "shared by all runs, running now",
+                "shared by all runs",
             ],
         );
         assert!(!there.contains("/connect"), "{there}");
+        let now = there.contains("running now");
+        assert_eq!(now, size == NARROW, "else its line says it: {there}");
         says(
             &detail(&Item::Connection("sentry".into()), size),
             &["not listed yet", "Connect it with /connect sentry"],
@@ -466,11 +472,12 @@ fn what_the_day_used_is_told_apart() {
                 "#61 Export endpoint GET /orders.csv 164k 40%",
                 "no card 190k 46%",
                 "this week tokens of 2M a day",
-                "today 412k 21%",
                 "needed you 3 asks today, answered in 4 min on average",
                 "went wrong 2 runs failed · 1 routine switched itself off",
             ],
         );
+        let today = flat(&detail(&Item::Usage, size)).contains("today 412k 21%");
+        assert_eq!(today, size == NARROW, "else the list's line says it");
     }
 }
 

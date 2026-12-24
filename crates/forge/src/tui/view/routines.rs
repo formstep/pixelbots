@@ -161,19 +161,15 @@ pub(super) fn detail_rows(
     shown: &Shown,
 ) -> Vec<Row> {
     let width = usize::from(area.width).max(LABEL + 10);
-    let name = clean(&a.name);
-    let title = if shown.is_empty() {
-        format!("{name} · {}", app.routines.switch_word(a))
-    } else {
-        name.clone()
-    };
-    let mut rows = vec![Row::text(0, title, t.strong)];
-    rows.push(Row::text(
-        0,
-        tail_cut(&format!("defined in routines/{name}.toml"), width),
-        t.muted,
-    ));
-    rows.push(Row::blank());
+    // Its name as a part of its file's: the two are one.
+    let (folder, ends) = ("routines/", ".toml");
+    let room = width.saturating_sub(folder.len() + ends.len());
+    let title = vec![
+        Span::styled(folder, t.muted),
+        Span::styled(tail_cut(&clean(&a.name), room), t.strong),
+        Span::styled(ends, t.muted),
+    ];
+    let mut rows = vec![Row::new(0, title), Row::blank()];
     let mut say = |label: &str, text: &str| {
         for (i, line) in wrap(&clean(text), width - LABEL).into_iter().enumerate() {
             let label = if i == 0 { label } else { "" };
@@ -186,6 +182,9 @@ pub(super) fn detail_rows(
             ));
         }
     };
+    if shown.is_empty() {
+        say("now", app.routines.switch_word(a));
+    }
     if !shown.says(&when(a)) {
         say("when", &a.when);
     }
@@ -366,10 +365,11 @@ mod tests {
             let text = opened(&mut app, width, height);
             // The list beside it says that it's on, and when it starts.
             let beside = width == 164;
-            assert_eq!(text.contains("review · on"), !beside, "{text}");
+            let opened = text.contains("now      on");
+            assert_eq!(opened, !beside, "{text}");
             assert_eq!(text.contains("when     on a commit"), !beside, "{text}");
             for said in [
-                "defined in routines/review.toml",
+                "routines/review.toml",
                 "on a commit to main",
                 "once for each event",
                 "commit c41e7a2 · run #17 completed",
@@ -387,7 +387,7 @@ mod tests {
         list.routines[1].name = "re\u{1b}[2Jview".into();
         let text = screen(&on_routines(list), 164, 40);
         assert!(text.contains("review "), "{text}");
-        assert!(text.contains("defined in routines/review.toml"), "{text}");
+        assert!(text.contains("routines/review.toml"), "{text}");
         assert!(!text.contains("[2J"), "{text}");
     }
 
@@ -613,7 +613,7 @@ mod tests {
             "None starts anything here: no Mac runs them yet",
         ];
         let machinery = [
-            "defined in routines/review.toml",
+            "routines/review.toml",
             "commit or push; anything else it asks you for",
             "once for each event",
             "`[routines]`",

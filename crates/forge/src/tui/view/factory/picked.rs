@@ -9,7 +9,7 @@ use crate::tui::log::describe;
 use crate::tui::spots::Target;
 use crate::tui::view::panes::Shown;
 use crate::tui::view::rows::Row;
-use crate::tui::view::text::{cell, clock_seconds, short_count, tail_cut, wrap};
+use crate::tui::view::text::{cell, clock_seconds, tail_cut, wrap};
 use crate::tui::view::{Theme, avatar, routines};
 use forge::routines::near;
 use forge::text::{clean, one_line};
@@ -57,7 +57,7 @@ pub(super) fn rows(app: &App, t: &Theme, area: Rect, shown: &Shown) -> Vec<Row> 
             newest_events(app, t, width),
         ),
         Item::Connection(id) => match app.connection(&id) {
-            Some(server) => (about_connection(server, t, width), Vec::new()),
+            Some(server) => (about_connection(server, t, width, shown), Vec::new()),
             None => return Vec::new(),
         },
     };
@@ -67,7 +67,7 @@ pub(super) fn rows(app: &App, t: &Theme, area: Rect, shown: &Shown) -> Vec<Row> 
 /// What the day's work used in `height` rows. Its total stands low in them,
 /// so where it's cut it goes on top.
 fn used(app: &App, t: &Theme, width: usize, height: usize, shown: &Shown) -> Vec<Row> {
-    let (mut rows, total) = usage::rows(app, t, width);
+    let (mut rows, total) = usage::rows(app, t, width, shown);
     let is_cut = rows.len() > height && total.is_some_and(|at| at + 1 >= height);
     let total = app.factory.used().map(usage::total);
     if let Some(total) = total.filter(|total| is_cut && !shown.says(total)) {
@@ -114,38 +114,34 @@ fn about_bot(app: &App, bot: &BotInfo, t: &Theme, width: usize, shown: &Shown) -
     title.push(Span::styled(clean(&bot.id), t.strong));
     let mut rows = vec![Row::new(0, title)];
     rows.extend(said(&clean(&bot.description), width, t.muted));
-    rows.push(Row::blank());
+    let mut facts = Vec::new();
     // What it's doing, the newest of its runs says.
     let notes = usize::try_from(bot.notes).unwrap_or(usize::MAX);
     if notes > 0 && !shown.says(&counted(notes, "note")) {
-        rows.extend(labelled(t, width, "notes", &format!("{notes} waiting")));
+        facts.extend(labelled(t, width, "notes", &format!("{notes} waiting")));
     }
-    let used = app.factory.used();
-    if let Some(used) = used {
-        let its = used
-            .by_bot
-            .iter()
-            .find(|by| by.name.as_ref() == Some(&bot.id));
-        let today = its.map_or_else(
-            || "nothing yet".to_string(),
-            |by| {
-                let runs = usize::try_from(by.used.runs).unwrap_or(usize::MAX);
-                let tokens = short_count(by.used.tokens);
-                format!("{tokens} tokens · {}", counted(runs, "run"))
-            },
-        );
-        rows.extend(labelled(t, width, "today", &today));
-    }
+    // What its runs took, usage says of each bot.
     let starts = |action: &RoutineAction| match action {
         RoutineAction::Bot { bot: started } => *started == bot.id,
         RoutineAction::Workflow { .. } => false,
     };
     let by = app.routines.shown().into_iter();
     let by = by.filter(|a| starts(&a.action));
-    let by = by.map(|a| format!("{} ({})", a.name, app.routines.switch_word(a)));
+    // Whether one is on, its own line in the list says.
+    let by = by.map(|a| {
+        if shown.is_empty() {
+            format!("{} ({})", a.name, app.routines.switch_word(a))
+        } else {
+            a.name.clone()
+        }
+    });
     let by: Vec<String> = by.collect();
     if !by.is_empty() {
-        rows.extend(labelled(t, width, "routines", &by.join(", ")));
+        facts.extend(labelled(t, width, "routines", &by.join(", ")));
+    }
+    if !facts.is_empty() {
+        rows.push(Row::blank());
+        rows.extend(facts);
     }
     rows
 }
@@ -212,7 +208,7 @@ fn newest_events(app: &App, t: &Theme, width: usize) -> Vec<Row> {
     rows
 }
 
-fn about_connection(server: &McpServerInfo, t: &Theme, width: usize) -> Vec<Row> {
+fn about_connection(server: &McpServerInfo, t: &Theme, width: usize, shown: &Shown) -> Vec<Row> {
     // Whether bots can use it, its rows say: why it failed, whether it runs
     // now, or how to connect it.
     let name = clean(&server.id);
@@ -234,6 +230,7 @@ fn about_connection(server: &McpServerInfo, t: &Theme, width: usize) -> Vec<Row>
     rows.extend(labelled(t, width, "offers", &tools));
     let each = match (server.instances.as_str(), server.running) {
         ("per-run", _) => "one of its own for each run",
+        (_, true) if shown.says("running") => "shared by all runs",
         (_, true) => "shared by all runs, running now",
         (_, false) => "shared by all runs, started when one needs it",
     };
