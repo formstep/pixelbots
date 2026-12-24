@@ -290,12 +290,10 @@ mod tests {
     #[test]
     fn on_the_board_it_goes_down_the_column_under_it() {
         let mut app = sized(on_board(), 164, 40);
-        let column = app.board.current_column();
         let over = |at: u16| (164 / 5 * at + 5, 10);
-        for (at, to) in crate::tui::board::COLUMNS.iter().enumerate() {
-            let at = u16::try_from(at).expect("five columns");
+        for at in 0..5 {
             turn(&mut app, over(at), 1);
-            assert_eq!(app.board.current_column(), *to, "from {column:?}");
+            assert_eq!(app.board.column, usize::from(at));
         }
     }
 

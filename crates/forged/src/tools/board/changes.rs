@@ -8,10 +8,11 @@
 //! the same still. So nothing you weren't shown is written, and no work
 //! starts that wasn't decided as starting work.
 
-use super::{Applied, BoardWrite, Would, on_board, refused, unfit, your_request};
+use super::{Applied, BoardWrite, Would, board_name, on_board, refused, unfit, your_request};
 use crate::board::Starter;
 use forge_core::Slug;
 use forge_core::approval::{AskedWrite, CardAsked, EditAsk, MoveAsk, StartAsk, Was};
+use forge_core::board::columns::{BoardColumn, ColumnId, Columns};
 use forge_core::board::{self, Change, Column, Priority, Start, Who};
 use forge_core::diff;
 use forge_core::redact::Redactor;
@@ -25,9 +26,25 @@ use serde_json::{Value, json};
 #[serde(deny_unknown_fields)]
 pub struct MoveArgs {
     pub card: u64,
-    pub column: Column,
+    /// A column's id, as the model wrote it: which there are is the board's
+    /// to say.
+    pub column: String,
     #[serde(default)]
     pub reason: Option<String>,
+}
+
+impl MoveArgs {
+    /// The column it names, before the board has said which that is: what
+    /// can't be an id isn't repeated, since the model may have written
+    /// anything there.
+    pub fn named(&self) -> &str {
+        let id = self.column.as_str();
+        match Column::parse(id) {
+            Some(word) => word.name(),
+            None if ColumnId::new(id).is_ok() => id,
+            None => "another column",
+        }
+    }
 }
 
 /// `edit_card`: the fields given, changed on a card.
@@ -55,27 +72,42 @@ const YOU: &str = "you";
 /// The assignee that is nobody, whatever a bot is called.
 const NOBODY: &str = "none";
 
-/// What the model is told about `move_card`, and its arguments.
-pub fn move_spec(reason: &Value) -> (&'static str, Value) {
+/// What the model is told about `move_card` on a board with `columns`, and
+/// its arguments.
+pub fn move_spec(columns: &Columns, reason: &Value) -> (String, Value) {
+    let ids: Vec<&str> = columns.iter().map(|c| c.id.as_str()).collect();
     (
-        "Move a card of this run's board to another column, as you: card 12 is `#12`. A card \
-         moved to Ready starts its bot on it, and one moved to Done starts the cards in Ready \
-         that waited only for it: do either only when the person asked for it in this \
-         conversation.",
+        format!(
+            "Move a card of this run's board to another column, as you: card 12 is `#12`. A card \
+             moved to Ready starts its bot on it, and one moved to Done starts the cards in Ready \
+             that waited only for it: do either only when the person asked for it in this \
+             conversation.{}",
+            own_columns(columns)
+        ),
         json!({
             "type": "object",
             "properties": {
                 "card": { "type": "integer", "minimum": 1, "description": "The card's number" },
-                "column": {
-                    "type": "string",
-                    "enum": ["backlog", "ready", "in_progress", "review", "done"]
-                },
+                "column": { "type": "string", "enum": ids },
                 "reason": reason
             },
             "required": ["card", "column"],
             "additionalProperties": false
         }),
     )
+}
+
+/// What a board that names its own columns calls them, and which of the
+/// five each is to the tools; nothing for one that has the five.
+fn own_columns(columns: &Columns) -> String {
+    if columns == Columns::five() {
+        return String::new();
+    }
+    let each: Vec<String> = columns
+        .iter()
+        .map(|c| format!("`{}` (\"{}\", which is {})", c.id, c.name, c.acts_as.name()))
+        .collect();
+    format!(" This board's columns are {}.", each.join(", "))
 }
 
 /// What the model is told about `edit_card`, and its arguments.
@@ -120,7 +152,7 @@ pub struct Against<'a> {
     pub by: &'a Slug,
     pub board: Option<&'a str>,
     pub secrets: &'a Redactor,
-    /// `None` when the change was thought to need none.
+    /// `None` when the call was thought to need none.
     pub starter: Option<&'a Starter>,
 }
 
@@ -129,7 +161,8 @@ impl<'a> Against<'a> {
         self.secrets.redact(text).into_owned()
     }
 
-    /// What starts cards and knows the factory's bots.
+    /// What starts cards, and knows the factory's bots and its boards'
+    /// columns.
     pub(super) fn starter(&self) -> Result<&'a Starter, String> {
         self.starter
             .ok_or_else(|| "Forge can't start cards now. Nothing was written.".to_string())
@@ -147,23 +180,37 @@ pub fn would_move(
         Ok(card) => card,
         Err(why) => return Ok(Err(why)),
     };
-    if card.column == a.column {
+    let columns = match to.starter() {
+        Ok(starter) => starter.columns(to.board),
+        Err(why) => return Ok(Err(why)),
+    };
+    let Some(column) = columns.get(&a.column) else {
+        return Ok(Err(format!(
+            "There's no column `{}` on {}: name one of {}. Nothing was written.",
+            to.clear(&a.column),
+            board_name(to.board),
+            columns.ids()
+        )));
+    };
+    let from = columns.shown(&card.place());
+    // A card whose own column is gone is shown in one that may act as
+    // something else: then moving it there is a change.
+    if from.id == column.id && card.column == column.acts_as {
         return Ok(Ok(Would::Nothing(format!(
             "Card #{} is in {} already; nothing was written.",
-            card.number,
-            card.column.name()
+            card.number, column.name
         ))));
     }
-    let starts = if a.column == Column::Ready {
+    let starts = if column.acts_as == Column::Ready {
         into_ready(conn, &card, to)?.map_err(|why| (Start::Ready, why))
     } else {
-        released(conn, &card, a.column, to)?.map_err(|why| (Start::Release, why))
+        released(conn, &card, column, to)?.map_err(|why| (Start::Release, why))
     };
     Ok(Ok(match starts {
         Err((start, why)) => Would::Stuck(start, why),
         Ok(starts) => Would::Move(Box::new(MoveAsk {
-            from: card.column,
-            to: a.column,
+            from: from.clone(),
+            to: column.clone(),
             starts,
             card: CardAsked {
                 number: card.number,
@@ -202,11 +249,11 @@ fn into_ready(
 }
 
 /// What moving `card` to `column` lets start: the cards in Ready that waited
-/// only for it, if that's to Done.
+/// only for it, if that finishes it.
 fn released(
     conn: &Connection,
     card: &Card,
-    column: Column,
+    column: &BoardColumn,
     to: &Against<'_>,
 ) -> Result<Result<Vec<StartAsk>, String>, StoreError> {
     let starting = cards::starting(conn, Some(card), &card.moved_to(column))?;
@@ -326,7 +373,7 @@ fn assignee(named: &str, to: &Against<'_>) -> Result<Option<Who>, String> {
 
 /// How a move would start work, if it's one that does or may.
 pub fn start_of(asked: &MoveAsk) -> Option<Start> {
-    asked.starts_work().then_some(match asked.to {
+    asked.starts_work().then_some(match asked.to.acts_as {
         Column::Ready => Start::Ready,
         Column::Backlog | Column::InProgress | Column::Review | Column::Done => Start::Release,
     })
@@ -339,6 +386,14 @@ pub fn drifted(shown: &Would, now: &Would) -> Option<String> {
         return None;
     }
     let (what, tool) = match (shown, now) {
+        (Would::Move(was), Would::Move(is))
+            if was.card == is.card && (&was.from, &was.to) != (&is.from, &is.to) =>
+        {
+            (
+                format!("The columns of card #{}'s board", was.card.number),
+                "move_card",
+            )
+        }
         (Would::Move(was), Would::Move(is)) if was.card == is.card => (
             format!("What moving card #{} starts", was.card.number),
             "move_card",
@@ -403,7 +458,7 @@ fn moved(
 ) -> Result<Applied, StoreError> {
     let (n, version) = (asked.card.number, asked.card.version);
     let Some(start) = start_of(asked) else {
-        let moved = refused(cards::move_to(tx, n, version, asked.to, By::Bot(by)))?;
+        let moved = refused(cards::move_to(tx, n, version, &asked.to, By::Bot(by)))?;
         return Ok(match moved {
             Ok(_) => Applied::told(move_said(asked), true),
             Err(why) => Applied::told(format!("Nothing was written: {why}."), false),
@@ -419,7 +474,7 @@ fn moved(
     };
     let runs = tx.unless_refused(|tx| {
         let before = cards::get(tx.conn(), n)?;
-        match refused(cards::move_starting(tx, n, version, asked.to, by, request))? {
+        match refused(cards::move_starting(tx, n, version, &asked.to, by, request))? {
             Ok(after) => refused(starter.after(tx, before.as_ref(), &after)),
             Err(why) => Ok(Err(why)),
         }
@@ -439,9 +494,7 @@ fn moved(
 fn move_said(asked: &MoveAsk) -> String {
     let moved = format!(
         "Moved card #{} from {} to {}",
-        asked.card.number,
-        asked.from.name(),
-        asked.to.name()
+        asked.card.number, asked.from.name, asked.to.name
     );
     if !asked.starts_work() {
         return format!("{moved}.");
@@ -588,7 +641,7 @@ mod tests {
     fn moving(column: Column) -> BoardCall {
         BoardCall::Move(MoveArgs {
             card: 1,
-            column,
+            column: column.as_str().into(),
             reason: None,
         })
     }

@@ -43,8 +43,8 @@ fn moving(to: CardColumn, starts: Vec<forge_proto::StartAsk>) -> forge_proto::Mo
     forge_proto::MoveAsk {
         card: 4,
         project: Some("shop".into()),
-        from: CardColumn::Backlog,
-        to,
+        from: CardColumn::Backlog.into(),
+        to: to.into(),
         title: "Export CSV".into(),
         description: "GET /orders.csv\nUTF-8, with a header.".into(),
         labels: vec!["api".into()],

@@ -67,6 +67,12 @@ auth = "oauth"
 server's `auth` is `"none"`, `"token"` or `"oauth"` (you sign in, in your browser). A server
 that keeps state between calls can have one instance per run: `instances = "per-run"`.
 
+A program named without its folder, as `github-mcp-server` is here, is looked up on the PATH of
+your login shell ([your PATH](installing.md#install)). If it's in none of its folders,
+`forge mcp test` says which those are; name the program with its folder, or add the folder to PATH
+in `~/.zprofile` and run `forge doctor`. What the server starts in its turn is found on the same
+PATH.
+
 ```sh
 forge mcp connect github
 forge mcp test github
@@ -75,7 +81,8 @@ forge mcp tools linear
 
 Before a bot sees a server's tools, they wait in Waiting for you, each in the server's own
 words; a tool that changes what it says asks again. A bot uses them as its `mcp` rules say, as
-in the `bot.toml` below.
+in the `bot.toml` below. If Forge can't list the tools of a server you OK'd, it tells you in
+`#all`, and `forge mcp test` says why; once that works, it asks you about them.
 
 ## Secrets
 

@@ -6,7 +6,7 @@
 //! asked again until the set changes.
 
 use crate::daemon::Daemon;
-use crate::host::{FactoryHost, post_approval_notice};
+use crate::host::{FactoryHost, post_approval_notice, post_notice};
 use forge_core::approval::{
     ApprovalKind, ApprovalStatus, Ask, Closed, McpToolAsked, McpToolsAsk, Notice,
 };
@@ -86,14 +86,39 @@ pub async fn ask_new(
 }
 
 /// After you OK a server by its entry alone, list its tools, so you're
-/// asked about them.
+/// asked about them; if that fails you're told, as nothing else waits for
+/// you then.
 pub fn list_okd(daemon: &Arc<Daemon>, host: &Arc<FactoryHost>, server: McpServer) {
     let (listing, host) = (Arc::clone(daemon), Arc::clone(host));
     daemon.in_background(async move {
-        if let Err(e) = super::tools(&listing, &host, &server, None).await {
-            tracing::warn!(server = %server.id, error = %e, "an OK'd server's tools weren't listed");
+        let Err(e) = super::tools(&listing, &host, &server, None).await else {
+            return;
+        };
+        tracing::warn!(server = %server.id, error = %e, "an OK'd server's tools weren't listed");
+        if let Err(e) = tell_unlisted(&listing, &host, &server).await {
+            tracing::warn!(server = %server.id, error = %e, "you weren't told of it");
         }
     });
+}
+
+/// Say that `server`'s tools couldn't be listed, in Forge's words alone:
+/// `forge mcp test` shows you the server's own.
+async fn tell_unlisted(
+    daemon: &Daemon,
+    host: &FactoryHost,
+    server: &McpServer,
+) -> Result<(), StoreError> {
+    let id = &server.id;
+    let text = format!(
+        "Forge couldn't list the tools of the MCP server `{id}`, so bots have none of them. \
+         `forge mcp test {id}` says why, and asks you about them once it works."
+    );
+    let notice_id = daemon.ids.new_uuid().to_string();
+    host.write(daemon.now_ms(), move |tx| {
+        channels::ensure(tx, CHANNEL, "factory")?;
+        post_notice(tx, &notice_id, CHANNEL, &text, None)
+    })
+    .await
 }
 
 /// Ask you about `server`'s tools as just listed, unless you OK'd every

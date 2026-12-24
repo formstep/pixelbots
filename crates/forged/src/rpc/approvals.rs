@@ -573,8 +573,8 @@ mod tests {
                     assignee: None,
                     tainted: false,
                 },
-                from: forge_core::board::Column::Backlog,
-                to: forge_core::board::Column::Ready,
+                from: forge_core::board::Column::Backlog.into(),
+                to: forge_core::board::Column::Ready.into(),
                 starts: vec![forge_core::approval::StartAsk {
                     card: 5,
                     title: text(),

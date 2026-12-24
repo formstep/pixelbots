@@ -6,6 +6,7 @@
 mod approvals;
 mod automations;
 mod board;
+mod columns;
 mod events;
 mod files;
 mod git;
@@ -38,8 +39,9 @@ pub use automations::{
 pub use board::{
     Actor, BoardInfo, BoardParams, BoardSummary, CardCommentParams, CardCreateParams, CardDetail,
     CardEditParams, CardInfo, CardMoveParams, CardParams, CardRun, CardSearchParams,
-    CardWorkflowRun, ColumnCounts, CommentInfo, CommentResult, Set,
+    CardWorkflowRun, ColumnCount, CommentInfo, CommentResult, Set,
 };
+pub use columns::{BoardColumn, ColumnInfo, Starts};
 pub use events::{EventQueryParams, EventRecord, RunChanged, ToolCalled};
 pub use files::{
     ArtifactDetail, ArtifactInfo, ArtifactListParams, ArtifactParams, ArtifactPinParams,
@@ -99,14 +101,17 @@ pub use workflows::{
 ///
 /// A client that forged refuses for its version says hello again as
 /// [`OLDEST_FORGED`].
-pub const PROTOCOL_VERSION: u32 = 19;
+pub const PROTOCOL_VERSION: u32 = 20;
 /// The protocol of the oldest forged a client of this build still speaks to.
 ///
-/// What 18 and 19 added is only in what forged tells, so a client does
-/// without it from one of before.
+/// What 18, 19 and 20 added is only in what forged tells, so a client does
+/// without it from one of before: its boards have the five columns.
 pub const OLDEST_FORGED: u32 = 17;
 /// The protocol of the oldest client this build's forged still serves.
 ///
+/// 20: a board may have columns of its own (`columns`, a card's `place`,
+/// the columns of a move a bot asks to make), which an older client can't
+/// read or name to `card.move`.
 /// 19: a permission ask's target may be a card a bot would move or edit,
 /// which an older client can't read; `card.show` says who wrote the card's
 /// description (`description_by`), which an older client shows as its
@@ -158,7 +163,7 @@ pub const OLDEST_FORGED: u32 = 17;
 /// write on the board, which an older client can't read.
 /// 4: bots run in Claude Code: `tool.*` for their sessions, and a factory
 /// or a planned run names a model, no provider.
-pub const MIN_PROTOCOL_VERSION: u32 = 19;
+pub const MIN_PROTOCOL_VERSION: u32 = 20;
 
 /// Error codes. Negative codes are JSON-RPC's own; positive ones are Forge's.
 pub mod code {

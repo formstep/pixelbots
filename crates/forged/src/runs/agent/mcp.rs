@@ -11,9 +11,13 @@ use crate::tools::mcp::{McpCall, Offered};
 use crate::tools::{self, Outcome};
 use forge_core::approval::{AskTarget, Keep};
 use forge_core::config::McpServer;
-use forge_core::permissions::{Capability, RuleSet, RuleSource, Verdict};
+use forge_core::ids::Slug;
+use forge_core::permissions::{Capability, Mode, RuleSet, RuleSource, Verdict};
 use forge_core::redact::Redactor;
+use forge_core::run::RunMode;
 use forge_store::StoreError;
+use std::collections::BTreeSet;
+use std::fmt::Write as _;
 use std::time::Duration;
 
 /// What a call is answered with once its run is stopped.
@@ -45,6 +49,44 @@ impl Agent {
                     .filter_map(move |t| Offered::new(&server, &t.name, &t.hash, &t.json))
             })
             .collect())
+    }
+
+    /// What the run is told of the servers its bot's file lets it use and
+    /// offers it nothing of, after its instructions; empty if there are
+    /// none. Without this a bot can only guess why, and tries a tool's name
+    /// as a command. It's Forge's words alone: what a server says went
+    /// wrong isn't for the model.
+    pub(in crate::runs) async fn without_tools(&self) -> Result<String, StoreError> {
+        let Ok(bot) = self.bot() else {
+            return Ok(String::new());
+        };
+        let used: BTreeSet<&Slug> = bot
+            .config
+            .permissions
+            .mcp
+            .iter()
+            .filter(|r| r.mode != Mode::Never && self.loaded.factory.mcp.contains_key(&r.server))
+            .map(|r| &r.server)
+            .collect();
+        // A run that answers a question is offered no server's tools.
+        if used.is_empty() || self.run.mode == RunMode::Question {
+            return Ok(String::new());
+        }
+        let offered = self.offered().await?;
+        let mut told = String::new();
+        for id in used {
+            if offered.iter().any(|o| o.server.id == *id) {
+                continue;
+            }
+            let _ = write!(
+                told,
+                "\n\nYou have no tools of the MCP server `{id}` in this run: Forge couldn't list \
+                 them, or the person hasn't OK'd them. They aren't commands either. If the work \
+                 needs them, say so in your answer, and that `forge mcp test {id}` tells the \
+                 person why."
+            );
+        }
+        Ok(told)
     }
 
     /// Ask you about the servers you haven't OK'd as they are now: a run
@@ -193,7 +235,6 @@ pub(super) fn asked(call: &McpCall, rules: &RuleSet, secrets: &Redactor) -> (Ask
 #[cfg(test)]
 mod tests {
     use super::*;
-    use forge_core::ids::Slug;
     use serde_json::{Map, Value};
 
     #[test]

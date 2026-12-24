@@ -6,25 +6,28 @@
 
 use super::{Theme, said, state_style};
 use crate::tui::app::App;
-use crate::tui::board::COLUMNS;
 use crate::tui::keys::WRITE;
 use crate::tui::spots::{List, Listed, Pane};
 use crate::tui::view::avatar;
 use crate::tui::view::rows::{Row, paint, paint_targets};
 use crate::tui::view::text::{tail_cut, wrap};
 use crate::tui::view::{MARGIN, PICKED};
-use forge::cards::{State, column as column_name, state};
+use forge::cards::{State, column as column_name, starts, state};
 use forge::columns::wide;
 use forge::text::clean;
-use forge_proto::{Actor, BotStatus, CardColumn, CardInfo, RunStatus};
+use forge_proto::{Actor, BoardColumn, BotStatus, CardColumn, CardInfo, RunStatus};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::Span;
 use std::ops::Range;
 
-/// The width from which all five columns show side by side.
-const ALL_FIVE: u16 = 120;
+/// The narrowest a column is while others show beside it.
+const NARROWEST: u16 = 24;
+/// How many show side by side from [`THREE_FROM`] cells of width, however
+/// narrow that makes them.
+const AT_LEAST: u16 = 3;
+const THREE_FROM: u16 = 60;
 /// The most rows of a title where there's room.
 const TITLE: usize = 2;
 /// The rows of a column's name and of what being in it does.
@@ -33,37 +36,40 @@ const HEADING: u16 = 2;
 /// its own lit card and a cell before the next column's.
 const ASIDE: u16 = 1;
 
-/// The columns side by side, the current card highlighted: all five where
+/// The columns side by side, the current card highlighted: all of them where
 /// there's room, else the current one with its neighbors. `pad` blank rows
 /// go between a column's parts. The cells an even split leaves over go to
 /// the first columns, one each, so none is lost at the right edge.
 pub(super) fn columns(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect, pad: u16) {
-    let (first, count) = shown_columns(app.board.column, area.width);
+    let all = app.board.columns();
+    let shown = shown_columns(app.board.column, all.len(), area.width);
+    let Ok(count) = u16::try_from(shown.len()) else {
+        return;
+    };
+    if count == 0 {
+        return;
+    }
     let (even, spare) = (area.width / count, area.width % count);
     let mut x = area.x;
-    for (i, col) in (0..count).zip(&COLUMNS[usize::from(first)..]) {
+    for (i, at) in (0..count).zip(shown.clone()) {
         let width = even + u16::from(i < spare);
         let rect = Rect { x, width, ..area };
         x += width;
-        let at = usize::from(first + i);
         let place = Place {
             here: at == app.board.column,
             hidden: (
-                first > 0 && i == 0,
-                at + 1 < COLUMNS.len() && i + 1 == count,
+                at > 0 && at == shown.start,
+                at + 1 < all.len() && at + 1 == shown.end,
             ),
             width,
             height: rect.height,
             pad: usize::from(pad),
         };
-        app.spots.note(rect, Listed::Column(*col));
-        paint_targets(frame, &app.spots, rect, &column(app, t, *col, &place));
-        app.spots.pane(rect, Pane::Column(*col));
+        app.spots.note(rect, Listed::Column(at));
+        paint_targets(frame, &app.spots, rect, &column(app, t, at, &place));
+        app.spots.pane(rect, Pane::Column(at));
     }
-    if COLUMNS
-        .iter()
-        .all(|col| app.board.cards_in(*col).is_empty())
-    {
+    if app.board.info.as_ref().is_some_and(|b| b.cards.is_empty()) {
         let down = HEADING + pad;
         let under = Rect {
             y: area.y.saturating_add(down),
@@ -83,20 +89,13 @@ fn fills(app: &App, t: &Theme, width: usize) -> Row {
     Row::new(MARGIN, vec![Span::styled(WRITE.0, t.strong), asks])
 }
 
-/// The first column shown and how many: five from [`ALL_FIVE`] columns of
-/// width, else three, else one, keeping the current one in the middle.
-fn shown_columns(current: usize, width: u16) -> (u16, u16) {
-    let all = u16::try_from(COLUMNS.len()).unwrap_or(5);
-    let count = if width >= ALL_FIVE {
-        all
-    } else if width >= 60 {
-        3
-    } else {
-        1
-    };
-    let current = u16::try_from(current).unwrap_or(0);
+/// Which of `all` columns show in `width` cells: as many as fit, keeping the
+/// `current` one in the middle.
+fn shown_columns(current: usize, all: usize, width: u16) -> Range<usize> {
+    let least = if width >= THREE_FROM { AT_LEAST } else { 1 };
+    let count = usize::from((width / NARROWEST).max(least)).min(all);
     let first = current.saturating_sub(count / 2).min(all - count);
-    (first, count)
+    first..first + count
 }
 
 /// Where a column is drawn: whether the keys are on it, whether columns
@@ -122,11 +121,13 @@ impl Place {
     }
 }
 
-/// One column's rows: its name and count, then its cards from the one
-/// that keeps the current card in view, then how many more there are.
-fn column(app: &App, t: &Theme, col: CardColumn, place: &Place) -> Vec<Row> {
-    let cards = app.board.cards_in(col);
-    let mut rows = heading(col, cards.len(), t, place);
+/// The rows of the column that stands at `at`: its name and count, then its
+/// cards from the one that keeps the current card in view, then how many
+/// more there are.
+fn column(app: &App, t: &Theme, at: usize, place: &Place) -> Vec<Row> {
+    let cards = app.board.cards_in(at);
+    let list = List::Cards(at);
+    let mut rows = heading(&app.board.columns()[at], cards.len(), t, place);
     if cards.is_empty() {
         // Its name says it has none, and stands in for the card the keys
         // would be on.
@@ -153,7 +154,6 @@ fn column(app: &App, t: &Theme, col: CardColumn, place: &Place) -> Vec<Row> {
     if place.pad == 0 && heights(&drawn).iter().sum::<usize>() > room {
         drawn = draw(1);
     }
-    let list = List::Cards(col);
     let was = app.spots.last_top(list);
     // A column the keys aren't on stays where it was.
     let shown = window(&heights(&drawn), at.unwrap_or(was), was, room);
@@ -199,21 +199,18 @@ fn window(heights: &[usize], at: usize, was: usize, room: usize) -> Range<usize>
 }
 
 /// A column's name, how many cards it has, and what being in it does.
-fn heading(col: CardColumn, cards: usize, t: &Theme, place: &Place) -> Vec<Row> {
+fn heading(col: &BoardColumn, cards: usize, t: &Theme, place: &Place) -> Vec<Row> {
     let (left, right) = place.hidden;
     let mut head = Vec::new();
     if left {
         head.push(Span::styled("‹ ", t.muted));
     }
-    head.push(Span::styled(column_name(col), t.strong));
+    head.push(Span::styled(column_name(&col.column), t.strong));
     head.push(Span::styled(format!(" {cards}"), t.muted));
     if right {
         head.push(Span::styled(" ›", t.muted));
     }
-    let under = match col {
-        CardColumn::Ready => tail_cut("starts its bot", place.text()),
-        _ => String::new(),
-    };
+    let under = tail_cut(&starts(col).unwrap_or_default(), place.text());
     let mut rows = vec![Row::new(MARGIN, head), Row::text(MARGIN, under, t.muted)];
     rows.extend(vec![Row::blank(); place.pad]);
     rows
@@ -376,6 +373,28 @@ mod tests {
         assert_eq!(window(&heights, 2, 2, 11), 2..5);
         assert_eq!(window(&heights, 1, 2, 11), 1..4, "back up past the first");
         assert_eq!(window(&heights, 9, 9, 11), 2..5, "cards that have gone");
+    }
+
+    #[test]
+    fn as_many_columns_show_as_fit_around_the_current_one() {
+        for (all, width, shown) in [
+            (5, 200, 5),
+            (5, 120, 5),
+            (5, 119, 4),
+            (5, 80, 3),
+            (5, 60, 3),
+            (5, 59, 2),
+            (5, 47, 1),
+            (7, 164, 6),
+            (7, 168, 7),
+            (7, 80, 3),
+            (3, 200, 3),
+        ] {
+            assert_eq!(shown_columns(0, all, width), 0..shown, "{all} in {width}");
+            let last = shown_columns(all - 1, all, width);
+            assert_eq!(last, all - shown..all, "{all} in {width}");
+        }
+        assert_eq!(shown_columns(3, 7, 80), 2..5, "in the middle");
     }
 
     #[test]

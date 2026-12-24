@@ -265,7 +265,7 @@ pub(super) fn facts(app: &App, card: &CardInfo, t: &Theme, room: usize) -> Vec<R
         let state = state_of(&workflow_state(w), &w.workflow);
         rows.push(labeled("workflow", state, t));
     } else if let Some(name) = &card.workflow {
-        let words = format!("{}, when it comes into Ready", clean(name));
+        let words = format!("{}, when it comes into {}", clean(name), app.board.ready());
         let words = Span::styled(tail_cut(&words, room), t.text);
         rows.push(labeled("workflow", vec![words], t));
     }

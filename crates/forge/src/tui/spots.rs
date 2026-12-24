@@ -8,7 +8,6 @@ use super::app::{RunsTab, Screen};
 use super::dialog::form::Line as FormLine;
 use super::settings::lines::Line;
 use super::waiting::Item;
-use forge_proto::CardColumn;
 use ratatui::layout::{Position, Rect};
 use std::cell::RefCell;
 use std::ops::Range;
@@ -59,7 +58,8 @@ pub enum Target {
 pub enum Listed {
     RunsTab(RunsTab),
     Item(Item),
-    Column(CardColumn),
+    /// A column of the board, from the left.
+    Column(usize),
     Card(u64),
     File(u64),
     Run(u64),
@@ -86,8 +86,8 @@ pub enum Pane {
     List,
     /// What the list's selected line is, in full.
     Text,
-    /// A column of the board.
-    Column(CardColumn),
+    /// A column of the board, from the left.
+    Column(usize),
     /// The list of what you could write, over the screen.
     Completions,
     /// What you write, at the foot of the screen.
@@ -98,7 +98,8 @@ pub enum Pane {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum List {
     Automations,
-    Cards(CardColumn),
+    /// The cards of a column of the board, from the left.
+    Cards(usize),
     /// The rows of the field with this number of the open form, or of what it
     /// offers.
     Choices(usize),

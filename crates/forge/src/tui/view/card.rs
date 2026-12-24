@@ -139,7 +139,7 @@ fn rows(app: &App, card: &CardInfo, t: &Theme, width: u16) -> Vec<Row> {
             ],
         ),
         Row::blank(),
-        labeled("column", text(column(card.column).into()), t),
+        labeled("column", text(column(&card.place().column)), t),
         labeled("assignee", text(assignee(card)), t),
     ];
     if card.priority != CardPriority::Normal {
@@ -193,7 +193,7 @@ fn rows(app: &App, card: &CardInfo, t: &Theme, width: u16) -> Vec<Row> {
         rows.extend(comment(app, c, t, wide));
     }
     rows.push(Row::blank());
-    rows.extend(activity_rows(app, &detail.activity, t, wide));
+    rows.extend(activity_rows(app, detail, t, wide));
     rows
 }
 
@@ -203,7 +203,8 @@ const SET_IN: u16 = 7;
 /// A card's activity, oldest first, under its head; with the board's
 /// details off (spec §17.1), the newest line stands for the rest and the
 /// head says how many more `v` shows.
-fn activity_rows(app: &App, all: &[EventRecord], t: &Theme, wide: usize) -> Vec<Row> {
+fn activity_rows(app: &App, detail: &CardDetail, t: &Theme, wide: usize) -> Vec<Row> {
+    let all = &detail.activity;
     let folded = if app.details.shows(Screen::Board) {
         0
     } else {
@@ -216,11 +217,12 @@ fn activity_rows(app: &App, all: &[EventRecord], t: &Theme, wide: usize) -> Vec<
     }
     let mut rows = vec![Row::new(0, head)];
     for e in &all[folded..] {
+        let what = activity(e, &detail.columns);
         rows.push(Row::new(
             0,
             vec![
                 Span::styled(format!("{}  ", clock(e.ts_ms)), t.muted),
-                Span::styled(tail_cut(&activity(e), wide.saturating_sub(7)), t.text),
+                Span::styled(tail_cut(&what, wide.saturating_sub(7)), t.text),
             ],
         ));
         if app.details.shows(Screen::Board) {

@@ -28,6 +28,14 @@ pub struct Count {
     pub cards: i64,
 }
 
+/// The number of every card, lowest first, with its board's project;
+/// `None` for the factory's own.
+pub fn numbers(conn: &Connection) -> Result<Vec<(Option<String>, i64)>> {
+    let mut st = conn.prepare("SELECT project, number FROM cards ORDER BY number")?;
+    let all = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    Ok(all.collect::<std::result::Result<_, _>>()?)
+}
+
 /// The cards whose title, description, a label or one of whose comments
 /// contains `text`, newest (the highest number) first, at most `limit`.
 ///

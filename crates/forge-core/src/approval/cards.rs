@@ -7,6 +7,7 @@
 
 use super::AskedWrite;
 use crate::Slug;
+use crate::board::columns::BoardColumn;
 use crate::board::{BoardAction, Column, Priority, Who};
 use serde::{Deserialize, Serialize};
 
@@ -39,8 +40,9 @@ pub struct CardAsked {
 #[serde(deny_unknown_fields)]
 pub struct MoveAsk {
     pub card: CardAsked,
-    pub from: Column,
-    pub to: Column,
+    /// The columns of its board as they are while it asks.
+    pub from: BoardColumn,
+    pub to: BoardColumn,
     /// The work it starts, now or once the cards it waits for are done.
     /// Always stored, also when it's none: a move that doesn't say isn't
     /// taken for one that starts nothing.
@@ -48,10 +50,10 @@ pub struct MoveAsk {
 }
 
 impl MoveAsk {
-    /// Whether it's starting work: into Ready, even of a card with no bot,
+    /// Whether it's starting work: into the column that acts as Ready, even of a card with no bot,
     /// which starts none yet, or to Done with cards in Ready waiting for it.
     pub fn starts_work(&self) -> bool {
-        self.to == Column::Ready || !self.starts.is_empty()
+        self.to.acts_as == Column::Ready || !self.starts.is_empty()
     }
 
     /// The rule that decides it: `ready_card` if it starts work, else
@@ -184,14 +186,18 @@ mod tests {
         }
     }
 
-    fn moving(to: Column, starts: Vec<StartAsk>) -> PermissionAsk {
+    fn moving(to: impl Into<BoardColumn>, starts: Vec<StartAsk>) -> PermissionAsk {
         let ask = MoveAsk {
             card: card(),
-            from: Column::Backlog,
-            to,
+            from: Column::Backlog.into(),
+            to: to.into(),
             starts,
         };
         asked("move_card", AskTarget::Move(Box::new(ask)))
+    }
+
+    fn own(name: &str, acts_as: Column) -> BoardColumn {
+        BoardColumn::new(name, None, acts_as).expect("a column")
     }
 
     fn editing() -> PermissionAsk {
@@ -242,6 +248,15 @@ mod tests {
             (moving(Column::Ready, vec![start]), "ready_card"),
             // Into Ready with nobody to start: still `ready_card`'s.
             (moving(Column::Ready, Vec::new()), "ready_card"),
+            // What a column acts as decides, not what it's called.
+            (
+                moving(own("Draft it", Column::Ready), Vec::new()),
+                "ready_card",
+            ),
+            (
+                moving(own("Ready soon", Column::Backlog), Vec::new()),
+                "move_card",
+            ),
             (editing(), "edit_card"),
         ] {
             let stored = serde_json::to_value(&ask).expect("stored");
@@ -273,8 +288,22 @@ mod tests {
             json!({ "tool": "t", "board": "edit_card", "card": 4, "text": "x",
                 "rules": ["x"] }),
         ];
-        // A move into Ready under the rule for one that starts no work.
+        // A move into Ready under the rule for one that starts no work,
+        // whatever that column is called.
         bad.push(with(&ready, "board", json!("move_card")));
+        let named = moving(own("Draft it", Column::Ready), Vec::new());
+        let named = serde_json::to_value(named).expect("stored");
+        bad.push(with(&named, "board", json!("move_card")));
+        // A column that isn't said whole, or that acts as another word than
+        // its id is.
+        for to in [
+            json!("draft-it"),
+            json!({ "id": "ready", "name": "Later", "as": "backlog" }),
+        ] {
+            let mut unsaid = moved.clone();
+            unsaid["moving"]["to"] = to;
+            bad.push(unsaid);
+        }
         // A move that doesn't say what it starts, into Ready or not.
         for stored in [&moved, &ready] {
             let mut unsaid = stored.clone();

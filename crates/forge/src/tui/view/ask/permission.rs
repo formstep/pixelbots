@@ -10,7 +10,6 @@ use forge::asks::{
     Act, CARD_FROM_OUTSIDE, changes, description_words, given_words, if_kept, start_words,
     starts_tainted, starts_who, whole_text, write_words,
 };
-use forge::cards::column_name;
 use forge::text::one_line;
 use forge_proto::{
     Actor, ApprovalInfo, AskTarget, EditAsk, FileOp, GrantScope, Keep, MoveAsk, PermissionAsk,
@@ -82,7 +81,7 @@ fn move_headline(bot: &str, m: &MoveAsk) -> (String, Vec<(&'static str, String)>
         ", which starts work"
     };
     let title = format!("{bot} wants to move card #{}{work}", m.card);
-    let way = format!("{} to {}", column_name(m.from), column_name(m.to));
+    let way = format!("{} to {}", one_line(&m.from.name), one_line(&m.to.name));
     let mut facts = vec![("from", way), ("on", board(m.project.as_deref()))];
     facts.extend(starts_who(m).map(|who| ("starts", who)));
     facts.push(("as", bot.into()));

@@ -13,10 +13,10 @@ mod workflows;
 pub(crate) use shown::tests as shown_tests;
 pub use workflows::{Hold, words as workflow_words};
 
-use forge::text::clean;
+use forge::text::{clean, one_line};
 use forge_proto::{
-    BoardInfo, BoardSummary, CardColumn, CardDetail, CardEditParams, CardInfo, EventRecord,
-    PlannedRun, PostPreview, WorkflowInfo, WorkflowStatus,
+    BoardColumn, BoardInfo, BoardSummary, CardColumn, CardDetail, CardEditParams, CardInfo,
+    EventRecord, PlannedRun, PostPreview, WorkflowInfo, WorkflowStatus,
 };
 
 /// A comment made: on which card, the runs its `@bot`s started, by bot,
@@ -35,9 +35,6 @@ pub struct Confirm {
     /// Mentions that would ask nobody.
     pub unknown: Vec<String>,
 }
-
-/// The columns, left to right.
-pub const COLUMNS: &[CardColumn] = CardColumn::ALL;
 
 /// A call to forged for the board.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -148,7 +145,7 @@ pub struct Board {
     pub picked: Option<String>,
     /// The factory's boards, as loaded with the board.
     pub boards: Vec<BoardSummary>,
-    /// The column the keys are on, an index into [`COLUMNS`].
+    /// The column the keys are on, an index into [`Board::columns`].
     pub column: usize,
     /// The card the keys are on.
     pub selected: Option<u64>,
@@ -210,25 +207,30 @@ impl Board {
 
     /// An event, if it changes what the board shows: a card's, a run's,
     /// which may be a card's run, or a workflow run's, which may be a
-    /// card's work. A new version of the factory may change its workflows.
+    /// card's work. A new version of the factory may change its workflows
+    /// and its boards' columns, and an automation switched on or off what
+    /// a card that comes into one starts.
     pub fn heard(&mut self, e: &EventRecord) -> Vec<BoardCall> {
         if !self.visited {
             return Vec::new();
         }
         if e.kind == "factory.loaded" {
-            return vec![BoardCall::Workflows];
+            let mut calls = self.reload();
+            calls.push(BoardCall::Workflows);
+            return calls;
         }
         let gone =
             e.kind == "project.unlinked" && e.data["project"].as_str() == self.picked.as_deref();
         if gone || e.kind == "project.default_set" {
             self.follow_default();
         }
-        let shown = ["card.", "run.", "workflow.", "project."];
+        let shown = ["card.", "run.", "workflow.", "project.", "automation."];
         if !shown.iter().any(|k| e.kind.starts_with(k)) {
             return Vec::new();
         }
-        if e.kind == "run.queued" {
-            // A card's run is queued with `card.started`; the board reloads on that.
+        // A card's run is queued with `card.started`; the board reloads on
+        // that, and on the run an automation fired for.
+        if ["run.queued", "automation.fired"].contains(&e.kind.as_str()) {
             return Vec::new();
         }
         self.reload()
@@ -257,13 +259,34 @@ impl Board {
         Vec::new()
     }
 
-    /// The cards of a column, in their order.
-    pub fn cards_in(&self, column: CardColumn) -> Vec<&CardInfo> {
+    /// Its columns, left to right; none until it's loaded.
+    pub fn columns(&self) -> &[BoardColumn] {
+        self.info.as_ref().map_or(&[], |b| &b.columns)
+    }
+
+    /// The cards of the column at `at`, in their order.
+    pub fn cards_in(&self, at: usize) -> Vec<&CardInfo> {
+        let Some(column) = self.columns().get(at) else {
+            return Vec::new();
+        };
         self.info
             .iter()
             .flat_map(|b| &b.cards)
-            .filter(|c| c.column == column)
+            .filter(|c| c.column_id() == column.column.id)
             .collect()
+    }
+
+    /// Where the column `card` is in stands, left to right.
+    fn column_of(&self, card: &CardInfo) -> Option<usize> {
+        let id = card.column_id();
+        self.columns().iter().position(|c| c.column.id == id)
+    }
+
+    /// What the board calls the column that starts a card's work.
+    pub fn ready(&self) -> String {
+        let ready = |c: &&BoardColumn| c.column.acts_as == CardColumn::Ready;
+        let ready = self.columns().iter().find(ready);
+        ready.map_or_else(|| "Ready".into(), |c| one_line(&c.column.name))
     }
 
     pub fn card(&self, number: u64) -> Option<&CardInfo> {
@@ -280,18 +303,13 @@ impl Board {
             .ok_or_else(|| format!("there's no card #{number} on the board"))
     }
 
-    /// The column the keys are on.
-    pub fn current_column(&self) -> CardColumn {
-        COLUMNS[self.column.min(COLUMNS.len() - 1)]
-    }
-
     /// The card the keys act on: the open one, else the selected one if
     /// it's in the current column, else that column's first.
     pub fn current(&self) -> Option<&CardInfo> {
         if let Some(open) = self.open {
             return self.card(open);
         }
-        let here = self.cards_in(self.current_column());
+        let here = self.cards_in(self.column);
         self.selected
             .and_then(|n| here.iter().find(|c| c.number == n).copied())
             .or_else(|| here.first().copied())
@@ -300,9 +318,11 @@ impl Board {
     /// The board as loaded: the keys stay on the same card wherever it went.
     pub fn loaded(&mut self, info: BoardInfo) {
         self.info = Some(info);
-        if let Some(column) = self.selected.and_then(|n| self.card(n)).map(|c| c.column) {
-            self.column = index(column);
+        let selected = self.selected.and_then(|n| self.card(n));
+        if let Some(column) = selected.and_then(|c| self.column_of(c)) {
+            self.column = column;
         } else {
+            self.column = self.column.min(self.columns().len().saturating_sub(1));
             self.selected = self.current().map(|c| c.number);
         }
     }
@@ -318,9 +338,9 @@ impl Board {
     /// card at the same height there.
     pub fn step_column(&mut self, by: isize) {
         let row = self.row();
-        let last = COLUMNS.len() - 1;
+        let last = self.columns().len().saturating_sub(1);
         self.column = self.column.saturating_add_signed(by).min(last);
-        let here = self.cards_in(self.current_column());
+        let here = self.cards_in(self.column);
         self.selected = here
             .get(row.min(here.len().saturating_sub(1)))
             .map(|c| c.number);
@@ -328,26 +348,25 @@ impl Board {
 
     /// Take the keys to card `number`, if it's on the board.
     pub fn pick(&mut self, number: u64) {
-        if let Some(column) = self.card(number).map(|c| c.column) {
-            self.column = index(column);
+        if let Some(column) = self.card(number).and_then(|c| self.column_of(c)) {
+            self.column = column;
             self.selected = Some(number);
         }
     }
 
-    /// Move `by` cards in `column`, where the pointer is: the first turn of
-    /// the wheel there only takes the keys to it.
-    pub fn step_in(&mut self, column: CardColumn, by: isize) {
-        let (at, to) = (index(self.current_column()), index(column));
-        if at == to {
+    /// Move `by` cards in the column at `to`, where the pointer is: the
+    /// first turn of the wheel there only takes the keys to it.
+    pub fn step_in(&mut self, to: usize, by: isize) {
+        if self.column == to {
             self.step_card(by);
         } else {
-            self.step_column(to.cast_signed() - at.cast_signed());
+            self.step_column(to.cast_signed() - self.column.cast_signed());
         }
     }
 
     /// Move the keys up (`-1`) or down (`1`) the column.
     pub fn step_card(&mut self, by: isize) {
-        let here = self.cards_in(self.current_column());
+        let here = self.cards_in(self.column);
         let row = self
             .row()
             .saturating_add_signed(by)
@@ -357,7 +376,7 @@ impl Board {
 
     /// Where the selected card is in its column.
     pub fn row(&self) -> usize {
-        let here = self.cards_in(self.current_column());
+        let here = self.cards_in(self.column);
         self.current()
             .and_then(|c| here.iter().position(|h| h.number == c.number))
             .unwrap_or(0)
@@ -370,7 +389,7 @@ impl Board {
         match reply {
             Ok(card) => {
                 self.selected = Some(card.number);
-                self.column = index(card.column);
+                self.column = self.column_of(&card).unwrap_or(self.column);
                 self.notice = Some(Notice::news(said(&card)));
                 // Shown at once; the events that follow load the rest.
                 let mut cards = self.info.iter_mut().flat_map(|b| &mut b.cards);
@@ -456,14 +475,10 @@ impl Board {
     }
 }
 
-/// Where a column is, left to right.
-pub fn index(column: CardColumn) -> usize {
-    COLUMNS.iter().position(|c| *c == column).unwrap_or(0)
-}
-
 /// What a change came to, in words: `#61 in progress · ● run #152`.
 fn said(card: &CardInfo) -> String {
-    let mut text = format!("#{} · {}", card.number, forge::cards::column(card.column));
+    let column = forge::cards::column(&card.place().column);
+    let mut text = format!("#{} · {column}", card.number);
     if let Some(state) = forge::cards::state(card) {
         text.push_str(" · ");
         text.push_str(&state.words());
@@ -475,6 +490,12 @@ fn said(card: &CardInfo) -> String {
 pub(crate) mod tests {
     use super::*;
     use forge_proto::{Actor, CardPriority, CardRun, RunStatus};
+
+    /// Where the five stand on a board that doesn't name its own.
+    const READY: usize = 1;
+    const IN_PROGRESS: usize = 2;
+    const REVIEW: usize = 3;
+    const DONE: usize = 4;
 
     /// A workflow for cards, and one that isn't.
     pub fn workflows() -> Vec<WorkflowInfo> {
@@ -493,6 +514,7 @@ pub(crate) mod tests {
             number,
             project: Some("shop".into()),
             column,
+            place: None,
             title: title.into(),
             description: String::new(),
             priority: CardPriority::Normal,
@@ -521,6 +543,11 @@ pub(crate) mod tests {
         card
     }
 
+    /// The columns of a board that doesn't name its own.
+    pub fn five() -> Vec<BoardColumn> {
+        CardColumn::ALL.iter().map(|c| (*c).into()).collect()
+    }
+
     /// A board like the canvas's: two in backlog, one waiting in ready,
     /// one at work, one done.
     pub fn board() -> BoardInfo {
@@ -533,6 +560,7 @@ pub(crate) mod tests {
         nobodys.assignee = None;
         BoardInfo {
             project: Some("shop".into()),
+            columns: five(),
             cards: vec![
                 yours,
                 nobodys,
@@ -560,15 +588,15 @@ pub(crate) mod tests {
         assert_eq!(b.selected, Some(65));
         b.step_column(1);
         assert_eq!(
-            (b.current_column(), b.selected),
-            (CardColumn::Ready, Some(63)),
+            (b.column, b.selected),
+            (READY, Some(63)),
             "the one card there, however low you were"
         );
         b.step_column(1);
         b.step_column(1);
-        assert_eq!((b.current_column(), b.selected), (CardColumn::Review, None));
+        assert_eq!((b.column, b.selected), (REVIEW, None));
         b.step_column(5);
-        assert_eq!(b.current_column(), CardColumn::Done);
+        assert_eq!(b.column, DONE);
         b.step_column(-9);
         assert_eq!(b.column, 0);
 
@@ -577,7 +605,7 @@ pub(crate) mod tests {
         let mut moved = board();
         moved.cards[2].column = CardColumn::InProgress;
         b.loaded(moved);
-        assert_eq!(b.current_column(), CardColumn::InProgress);
+        assert_eq!(b.column, IN_PROGRESS);
         assert_eq!(b.current().map(|c| c.number), Some(63));
         assert_eq!(b.waiting_on(61), [63]);
     }
@@ -614,10 +642,7 @@ pub(crate) mod tests {
             RunStatus::Queued,
         );
         b.changed(Ok(Box::new(started)));
-        assert_eq!(
-            (b.current_column(), b.selected),
-            (CardColumn::InProgress, Some(63))
-        );
+        assert_eq!((b.column, b.selected), (IN_PROGRESS, Some(63)));
         assert_eq!(
             b.notice.as_ref().map(|n| n.text.as_str()),
             Some("#63 · in progress · ● run #153 queued")
@@ -657,8 +682,10 @@ pub(crate) mod tests {
         );
         assert_eq!(b.heard(&event("run.queued")), []);
         assert_eq!(b.heard(&event("message.posted")), []);
-        assert_eq!(b.heard(&event("factory.loaded")), [BoardCall::Workflows]);
+        assert_eq!(b.heard(&event("automation.switched")), both);
+        assert_eq!(b.heard(&event("automation.fired")), []);
         let again = [both.as_slice(), &[BoardCall::Workflows]].concat();
+        assert_eq!(b.heard(&event("factory.loaded")), again, "its columns");
         assert_eq!(b.visit(), again, "and when forged comes back");
     }
 }

@@ -277,6 +277,7 @@ fn empty(screen: Screen, loaded: Msg) -> App {
 pub(super) fn states() -> Vec<(&'static str, App)> {
     let board = BoardInfo {
         project: Some("shop".into()),
+        columns: crate::tui::board::tests::five(),
         cards: Vec::new(),
     };
     let mut detailed = ran();

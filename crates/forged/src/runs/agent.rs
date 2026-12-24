@@ -603,6 +603,7 @@ impl Agent {
         let has_skills = self.bot().is_ok_and(|b| !b.skills.is_empty());
         let rules = permits::for_run(&self.host, &self.loaded.factory, &self.run).await?;
         let in_setup = self.in_setup().await?;
+        let columns = self.loaded.factory.columns(self.run.project.as_deref());
         let mut specs: Vec<ToolSpec> = Tool::ALL
             .into_iter()
             .filter(|t| match t.access() {
@@ -616,7 +617,7 @@ impl Agent {
             })
             // A run that answers a question only reads (spec §5.5).
             .filter(|t| self.run.mode != RunMode::Question || tools::questions::answer_only(*t))
-            .map(Tool::spec)
+            .map(|t| t.spec(columns))
             .collect();
         self.ask_new_servers().await?;
         if self.run.mode != RunMode::Question {

@@ -3,6 +3,7 @@
 
 use super::AskedWrite;
 use crate::board::Actor;
+use crate::columns::ColumnInfo;
 use crate::status::{CardColumn, CardPriority};
 use serde::{Deserialize, Serialize};
 
@@ -15,8 +16,9 @@ pub struct MoveAsk {
     /// Its board: a project's, or the factory's own when `None`.
     #[serde(default)]
     pub project: Option<String>,
-    pub from: CardColumn,
-    pub to: CardColumn,
+    /// Columns of its board, as the ask was made.
+    pub from: ColumnInfo,
+    pub to: ColumnInfo,
     pub title: String,
     #[serde(default)]
     pub description: String,
@@ -40,7 +42,7 @@ impl MoveAsk {
     /// which starts none yet, or to Done with cards in Ready waiting for it.
     /// An OK that's kept keeps `ready_card` then, else `move_card`.
     pub fn starts_work(&self) -> bool {
-        self.to == CardColumn::Ready || !self.starts.is_empty()
+        self.to.acts_as == CardColumn::Ready || !self.starts.is_empty()
     }
 }
 
@@ -108,8 +110,8 @@ mod tests {
         let moved = MoveAsk {
             card: 61,
             project: Some("shop".into()),
-            from: CardColumn::InProgress,
-            to: CardColumn::Done,
+            from: CardColumn::InProgress.into(),
+            to: CardColumn::Done.into(),
             title: "Orders table".into(),
             description: "One row per order.".into(),
             labels: vec!["api".into()],

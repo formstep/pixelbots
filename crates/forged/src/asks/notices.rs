@@ -119,8 +119,8 @@ fn moving(asked: &MoveAsk, secrets: &Redactor) -> String {
         "move card #{} {} from {} to {} on {}",
         card.number,
         quoted(&card.title, secrets),
-        asked.from.name(),
-        asked.to.name(),
+        secrets.redact(&asked.from.name),
+        secrets.redact(&asked.to.name),
         board_name(card.project.as_deref())
     );
     if !asked.starts_work() {
@@ -221,7 +221,11 @@ pub fn answered(
         }
         (None, AskTarget::Comment { card, .. }) => format!("the comment on card #{card}"),
         (None, AskTarget::Move(asked)) => {
-            format!("moving card #{} to {}", asked.card.number, asked.to.name())
+            format!(
+                "moving card #{} to {}",
+                asked.card.number,
+                secrets.redact(&asked.to.name)
+            )
         }
         (None, AskTarget::Edit(asked)) => format!("the change to card #{}", asked.number),
         (None, AskTarget::Tool { server, tool, .. }) => name(&format!("{server}.{tool}")),
@@ -325,7 +329,7 @@ mod tests {
             starts: "a run of developer".into(),
             after: after.to_vec(),
         };
-        let moved = |to, starts| MoveAsk {
+        let moved = |to: Column, starts| MoveAsk {
             card: CardAsked {
                 number: 4,
                 version: 9,
@@ -337,8 +341,8 @@ mod tests {
                 assignee: None,
                 tainted: false,
             },
-            from: Column::InProgress,
-            to,
+            from: Column::InProgress.into(),
+            to: to.into(),
             starts,
         };
         let secrets = Redactor::default().and_found(["s3cret-word".to_string()]);

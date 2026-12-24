@@ -165,7 +165,7 @@ impl Agent {
             })
             .map_err(|e| StoreError::Conflict(format!("a session can't be opened: {e}")))?;
         let dir = self.session_dir();
-        let system = self.system_prompt();
+        let system = self.system_prompt() + &self.without_tools().await?;
         let login = self.daemon.login_env().await;
         let launch = Launch {
             program: &self.claude,
