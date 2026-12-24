@@ -27,6 +27,9 @@ pnpm, Rust, `gh` and Chrome are there.
       ```
 
 - [x] **Add your Apple Account** in Xcode › Settings › Accounts.
+- [ ] **XcodeGen:** `brew install xcodegen`. It makes the Xcode project from
+      `apps/ios/project.yml`.
+- [ ] **Your team and the app's id:** `apps/ios/Config/Local.xcconfig`, which isn't committed.
 
 ## On the iPhone
 

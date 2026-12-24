@@ -114,5 +114,12 @@ above by [board-columns/draw.py](board-columns/draw.py)
 | The same at 80×24 | [BoardSmall.html](board-columns/BoardSmall.html) |
 | Ask: a bot proposes other columns, as a change to `boards.toml` | [AskColumns.html](board-columns/AskColumns.html) |
 
+## iOS
+
+The mockups of Forge for iPhone are in [ios/](ios/README.md): one HTML page for each screen and
+state over one stylesheet, drawn by `ios/render.sh` at an iPhone's size. They're `ios-designer`'s.
+How the app looks is in [apps/ios/DESIGN.md](../../apps/ios/DESIGN.md); what it does, in
+[docs/spec-ios.md](../spec-ios.md).
+
 [channels.md](channels.md) proposes what channels should become (purpose, inbox, a tool limit,
 rituals); it's a written proposal, not a mockup.
