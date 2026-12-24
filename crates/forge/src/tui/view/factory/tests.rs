@@ -60,7 +60,9 @@ fn routines(now: i64) -> RoutineList {
         "every night at 02:00",
         "qa",
     );
-    nightly.next_ms = Some(now + 26 * HOUR);
+    // Tomorrow whatever the hour: `now` + 26 hours is two days ahead from
+    // 22:00 on.
+    nightly.next_ms = Some(noon() + 24 * HOUR);
     let mut off = routine(
         "board-summary",
         TriggerKind::Schedule,
