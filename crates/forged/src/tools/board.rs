@@ -22,7 +22,7 @@ use changes::{Against, EditArgs, MoveArgs};
 use forge_core::Slug;
 use forge_core::approval::{EditAsk, MoveAsk};
 use forge_core::board::{
-    self, BoardAction, Cause, Column, Priority, Requester, Start, Unfit, Who, YourRequest,
+    self, BoardAction, Cause, Column, NotYours, Priority, Requester, Start, Unfit, Who, YourRequest,
 };
 use forge_core::chat::Asked;
 use forge_core::ids::IdGen;
@@ -195,6 +195,8 @@ pub struct BoardWrite {
     /// What it does, as decided and asked: it's written only if it does
     /// that still.
     pub would: Would,
+    /// You said yes to this very call; without, a rule allows it.
+    pub approved: bool,
 }
 
 /// What writing a board call did: what the model is told, whether it did
@@ -412,16 +414,21 @@ impl ReadyArgs {
 
 /// Whether the stored run `run_id` is your own request (ADR 15), as it is
 /// now in the store: what decides whether its bot may `start` work on a
-/// card. The inner error is what the model is told.
+/// card, with whether you `approved` the call that would.
 pub fn your_request(
     conn: &Connection,
     run_id: &str,
     start: Start,
-) -> Result<Result<YourRequest, String>, StoreError> {
+    approved: bool,
+) -> Result<Result<YourRequest, NotYours>, StoreError> {
     let Some(run) = runs::get(conn, run_id)? else {
         return Err(StoreError::NotFound(format!("there's no run {run_id}")));
     };
-    Ok(YourRequest::of(&requester(conn, &run)?, start))
+    let requester = Requester {
+        approved,
+        ..requester(conn, &run)?
+    };
+    Ok(YourRequest::of(&requester, start))
 }
 
 /// What about `run` decides whether its bot starts work on a card, as it
@@ -436,6 +443,7 @@ fn requester(conn: &Connection, run: &Run) -> Result<Requester, StoreError> {
         mode: run.mode,
         cause: cause(run, trigger.as_ref()),
         tainted: run.tainted,
+        approved: false,
     })
 }
 
@@ -574,9 +582,9 @@ fn ready(
     starter: Option<&Starter>,
 ) -> Result<Applied, StoreError> {
     let nothing = |why: String| Ok(Applied::told(format!("{why} Nothing was written."), false));
-    let request = match your_request(tx.conn(), &w.run_id, Start::NewCard)? {
+    let request = match your_request(tx.conn(), &w.run_id, Start::NewCard, w.approved)? {
         Ok(request) => request,
-        Err(why) => return Ok(Applied::told(why, false)),
+        Err(not) => return Ok(Applied::told(not.told(), false)),
     };
     let Some(starter) = starter else {
         return nothing("Forge can't start cards now.".into());
@@ -799,6 +807,8 @@ mod tests {
                         board: None,
                         asks: Asked::default(),
                         would: Would::Start("a run of developer".into()),
+                        // Not even your yes makes one in a tainted run.
+                        approved: true,
                     };
                     let ids = forge_core::ids::UuidV7;
                     apply(tx, &ids, &w, &Redactor::default(), None)

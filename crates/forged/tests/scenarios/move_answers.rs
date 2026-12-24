@@ -5,9 +5,7 @@
 use crate::harness::{
     Daemon, all_approvals, all_results, approval, call, next_ask, permission, post, reload, resolve,
 };
-use crate::move_cards::{
-    card, completed, done, for_developer, lead, moving, not_yours, started_by, yours,
-};
+use crate::move_cards::{card, completed, done, for_developer, lead, moving, started_by, yours};
 use crate::workflows::workflow;
 use forge::client::Client;
 use forge_proto::{ApprovalKind, AskTarget, CardColumn, CardInfo, GrantScope, method};
@@ -147,8 +145,10 @@ async fn untouched_after_ask(client: &Client) {
     assert_eq!((waits.column, waits.run), (CardColumn::Ready, None));
 }
 
+/// Your yes to this very move holds if its run is tainted meanwhile: what it
+/// read came after it asked, and a yes is all a tainted run's move takes.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_run_tainted_while_its_move_waits_for_you_starts_nothing() {
+async fn a_run_tainted_while_its_move_waits_for_you_makes_the_move_you_said_yes_to() {
     let (_d, client, told, _dir) = answered_after(
         "ready",
         async |client| drop(for_developer(client, "Export CSV").await),
@@ -163,12 +163,9 @@ async fn a_run_tainted_while_its_move_waits_for_you_starts_nothing() {
     .await;
     assert_eq!(
         told,
-        [not_yours(
-            "this run read untrusted content, which could be what asks for the work"
-        )]
+        ["Moved card #1 from Backlog to Ready: card #1 starts a run of developer."]
     );
-    let after = card(&client, 1).await;
-    assert_eq!((after.column, after.run), (CardColumn::Backlog, None));
+    started_by(&client, 1).await;
 }
 
 /// An OK you keep for a move that starts work keeps `ready_card` and

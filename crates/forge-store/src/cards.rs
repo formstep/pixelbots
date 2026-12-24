@@ -651,6 +651,7 @@ mod tests {
                 mode: forge_core::run::RunMode::Interactive,
                 cause: board::Cause::YourMessage,
                 tainted: false,
+                approved: false,
             },
             board::Start::NewCard,
         )
