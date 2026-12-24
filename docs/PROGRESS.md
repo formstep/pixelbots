@@ -825,8 +825,8 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   Yours to decide:
   - **On a narrower terminal the five columns show four, not three**, from 96 to 119 cells: as many
     as fit at 24 cells, as the ADR says of any board.
-  - **An ask to make a card in Ready still says "in Ready"** on a board that calls it something
-    else; an ask to move one says the board's name.
+  - **An ask to make a card still says "Backlog" or "in Ready"** on a board that calls them
+    something else; an ask to move one says the board's name.
   - **A bot can't propose a change to `boards.toml` yet**, so you, or a Claude Code session of
     yours, write it.
 

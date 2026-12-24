@@ -107,8 +107,8 @@ shows them. To rename a column, give it the `id` it had, and its cards stay in i
 away, and its cards show in the first one that acts the same; put it back, and so are they.
 
 Under each column's name the board says what a card that comes into it starts: `starts its bot`,
-or the bot of an automation that's on, `starts writer`. Forge asks you in Waiting before it takes
-a change to `boards.toml` that you didn't commit.
+or the bot of an automation that's on before it, `starts writer, its bot`. Forge asks you in
+Waiting before it takes a change to `boards.toml` that you didn't commit.
 
 ## Automations
 

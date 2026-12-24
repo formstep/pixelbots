@@ -115,8 +115,8 @@ pub fn state(card: &CardInfo) -> Option<State> {
         CardColumn::Ready if run_live || flow_live => run,
         CardColumn::Ready => waits.or_else(|| {
             let bot = matches!(card.assignee, Some(Actor::Bot(_)));
-            let starts_its_bot = || card.place().starts.contains(&Starts::ItsBot);
-            if !bot && starts_its_bot() {
+            let only_its_bot = || card.place().starts == [Starts::ItsBot];
+            if !bot && only_its_bot() {
                 Some(State::NoBot)
             } else {
                 run
@@ -183,7 +183,7 @@ pub fn column(c: &ColumnInfo) -> String {
 }
 
 /// What a card that comes into a column starts, if anything: `starts its
-/// bot`, `starts writer, workflow feature`.
+/// bot`, `starts writer, workflow feature, its bot`.
 pub fn starts(c: &BoardColumn) -> Option<String> {
     let each = c.starts.iter().map(|starts| match starts {
         Starts::ItsBot => "its bot".to_string(),
@@ -397,7 +397,8 @@ mod tests {
         };
         nobodys.place = Some(starting(vec![Starts::ItsBot]));
         assert_eq!(state(&nobodys), Some(State::NoBot));
-        nobodys.place = Some(starting(vec![Starts::Bot("writer".into())]));
+        let writer = Starts::Bot("writer".into());
+        nobodys.place = Some(starting(vec![writer, Starts::ItsBot]));
         assert_eq!(state(&nobodys), None);
         nobodys.waits_for = vec![62];
         assert_eq!(state(&nobodys), Some(State::WaitsFor(vec![62])));

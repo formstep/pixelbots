@@ -4,15 +4,15 @@
 
 use crate::automations::{self, MANY_LOOKS};
 use crate::harness::{
-    Daemon, MAC, all_approvals, approval, approvals, board_rules, call, last_results, next_ask,
-    permission, post, refusal, reload, resolve, run_detail, run_to_end, runs,
+    self, Daemon, MAC, all_approvals, approval, approvals, board_rules, call, last_results,
+    next_ask, permission, post, refusal, reload, resolve, run_detail, run_to_end, runs,
 };
 use crate::move_cards::{card, done, moving, started_by, yours};
 use forge::client::Client;
 use forge_llm::FakeTurn;
 use forge_proto::{
-    Ask, AskTarget, BoardInfo, BoardSummary, CardColumn, CardDetail, CardInfo, ColumnInfo,
-    GrantScope, Starts, code, method,
+    ApprovalInfo, Ask, AskTarget, BoardInfo, BoardSummary, CardColumn, CardDetail, CardInfo,
+    ColumnInfo, GrantScope, Starts, code, method,
 };
 use serde_json::{Value, json};
 use std::path::Path;
@@ -219,6 +219,9 @@ async fn a_card_starts_what_waits_in_its_column_and_nothing_of_the_others() {
     yours(&client, "Ask Bo", theirs).await;
     move_to(&client, 2, "draft-it").await;
     let started = started_by(&client, 2).await;
+    let said = harness::history(&client, "@developer").await;
+    let told = "card #2 came into Draft it: developer works on it";
+    assert!(said.iter().any(|m| m.text.contains(told)), "{said:?}");
     assert_eq!(run_detail(&client, started).await.run.bot, "developer");
     let moved = card(&client, 2).await;
     assert_eq!(
@@ -385,6 +388,88 @@ async fn an_edit_to_boards_toml_outside_forge_waits_for_you() {
     // The card there was in Review, and only a move brings it into Ready.
     let there = card(&client, 1).await;
     assert_eq!((there.column, there.run), (CardColumn::Review, None));
+}
+
+/// Say `text` is `boards.toml` now, edited outside Forge, and trust it.
+async fn edited(d: &Daemon, client: &Client, text: &str) {
+    std::fs::write(d.factory_path().join("boards.toml"), text).expect("write");
+    reload(client).await;
+    let waiting = approvals(client).await;
+    let trust = |a: &&ApprovalInfo| matches!(&a.ask, Ask::Trust(t) if t.path == "boards.toml");
+    let ask = waiting.iter().find(trust).expect("the ask").id;
+    resolve(client, ask, GrantScope::Once, None)
+        .await
+        .expect("trusted");
+    reload(client).await;
+}
+
+/// A yes is to the move as you were shown it: if the column is something
+/// else by then, the card stays where it is and nothing starts, whatever
+/// the bot's rules allow.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_yes_to_a_move_whose_column_changed_meanwhile_moves_nothing() {
+    let starts_work = boards_toml(SENT)
+        .replace("as = \"ready\"", "as = \"backlog\"")
+        .replace("as = \"review\"", "as = \"ready\"");
+    let renamed = boards_toml(SENT).replace("\"Sent\"", "\"Mailed\", id = \"sent\"");
+    let gone = boards_toml(("Mailed", "review"));
+    let changed = "The columns of card #1's board changed while this waited";
+    for (rules, now, told) in [
+        (
+            "move_card = \"ask\"\nready_card = \"ask\"",
+            &starts_work,
+            changed,
+        ),
+        (
+            "move_card = \"ask\"\nready_card = \"always\"",
+            &starts_work,
+            changed,
+        ),
+        ("move_card = \"ask\"", &starts_work, "Nothing was written"),
+        ("move_card = \"ask\"", &renamed, changed),
+        (
+            "move_card = \"ask\"",
+            &gone,
+            "There's no column `sent` on project `app`'s board",
+        ),
+    ] {
+        let turns = [moving(1, "sent"), done()];
+        let (d, _dir) = Daemon::start_in_app(turns, own_columns(SENT, rules)).await;
+        let (client, mut notes) = d.watcher().await;
+        let developers = json!({ "assignee": { "bot": "developer" } });
+        yours(&client, "Ask Ada", developers).await;
+        let run = post(&client, "all", "@lead send #1").await.runs[0].number;
+        let ask = next_ask(&mut notes).await;
+        edited(&d, &client, now).await;
+        resolve(&client, ask, GrantScope::Once, None)
+            .await
+            .expect("a yes");
+        crate::move_cards::completed(&client, run).await;
+        let results = last_results(&d);
+        assert!(results[0].contains(told), "{rules}: {results:?}");
+        assert!(results[0].contains("Nothing was written"), "{results:?}");
+        assert_eq!(card(&client, 1).await.place().column.id, "found", "{rules}");
+        assert_eq!(runs(&client).await.len(), 1, "{rules}: no work started");
+    }
+}
+
+/// Whoever shows the board reads it again on `factory.loaded`, so files put
+/// back to what they were before are a new load too.
+#[tokio::test(flavor = "multi_thread")]
+async fn columns_put_back_as_they_were_are_a_new_load() {
+    let (d, _dir) = Daemon::start_in_app([], own_columns(SENT, "")).await;
+    let client = d.client().await;
+    let loads = async || {
+        let all = harness::events(&client).await;
+        all.iter().filter(|e| e.kind == "factory.loaded").count()
+    };
+    let before = loads().await;
+    edited(&d, &client, &boards_toml(("Mailed", "review"))).await;
+    assert_eq!(loads().await, before + 1);
+    edited(&d, &client, &boards_toml(SENT)).await;
+    assert_eq!(loads().await, before + 2);
+    reload(&client).await;
+    assert_eq!(loads().await, before + 2, "nothing changed");
 }
 
 /// A card a bot makes is in the board's own backlog, called what it is.

@@ -25,6 +25,7 @@ use crate::runs::{self, opening::Opening};
 use crate::workflows::{Begin, StartError, Starting};
 use forge_core::approval::SetsOff;
 use forge_core::authz::Authorization;
+use forge_core::board::Column;
 use forge_core::board::columns::{BoardColumn, Columns};
 use forge_core::chat::bot_chat;
 use forge_core::config::Bot;
@@ -262,13 +263,21 @@ impl Starter {
         };
         cards::started(tx, card, self.columns(card.project.as_deref()), what)?;
         let text = format!(
-            "card #{} came into Ready: workflow `{workflow}` works on it as workflow run #{}.",
-            card.number, run.number
+            "card #{} came into {}: workflow `{workflow}` works on it as workflow run #{}.",
+            card.number,
+            self.ready_name(card),
+            run.number
         );
         let id = self.ids.new_uuid().to_string();
         post_notice(tx, &id, ALL, &text, None)?;
         tracing::info!(card = card.number, workflow_run = run.number, %workflow, "a card started its workflow");
         Ok(Ok(()))
+    }
+
+    /// What `card`'s board calls the column that acts as Ready.
+    fn ready_name(&self, card: &Card) -> &str {
+        let ready = self.columns(card.project.as_deref()).first(Column::Ready);
+        ready.map_or(Column::Ready.name(), |column| &column.name)
     }
 
     /// The bot a card starts and the linked project it works in (`None`
@@ -352,8 +361,10 @@ impl Starter {
         };
         cards::started(tx, card, self.columns(card.project.as_deref()), what)?;
         let text = format!(
-            "card #{} came into Ready: {id} works on it as run #{}.",
-            card.number, run.number
+            "card #{} came into {}: {id} works on it as run #{}.",
+            card.number,
+            self.ready_name(card),
+            run.number
         );
         post_notice(tx, &notice_id, &channel, &text, Some(&run.id))?;
         tracing::info!(

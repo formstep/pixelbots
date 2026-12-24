@@ -191,8 +191,8 @@ pub fn not_yours(why: &str) -> String {
 fn not_yours_to_release(why: &str) -> String {
     format!(
         "Only a run the person started with their own message starts work on a card: {why}. \
-         Cards in Ready wait for this one and would start: move it to Review instead, or say in \
-         your reply that it's done. Nothing was written."
+         Cards in Ready wait for this one and would start: move it to a column that \
+         doesn't count as Done, or say in your reply that it's done. Nothing was written."
     )
 }
 

@@ -365,7 +365,8 @@ impl Start {
                  start."
             }
             Self::Release => {
-                "Cards in Ready wait for this one and would start: move it to Review instead, or \
+                "Cards in Ready wait for this one and would start: move it to a column that \
+                 doesn't count as Done, or \
                  say in your reply that it's done."
             }
         }
@@ -524,7 +525,10 @@ mod tests {
     const STARTS: [(Start, &str); 3] = [
         (Start::NewCard, "Make it in Backlog with create_card."),
         (Start::Ready, "ready for the person to start."),
-        (Start::Release, "move it to Review instead"),
+        (
+            Start::Release,
+            "move it to a column that doesn't count as Done",
+        ),
     ];
 
     /// `requester` never starts work so, and is told `why` and what to do

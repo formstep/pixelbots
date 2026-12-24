@@ -126,7 +126,7 @@ impl Shown {
 }
 
 /// What a card that comes into `column` starts: the automations that wait
-/// for one there, or with none, in the column that acts as Ready, its bot.
+/// for one there and, in the column that acts as Ready, its own bot.
 fn starts(column: &BoardColumn, on: &[&Automation]) -> Vec<Starts> {
     let mut all: Vec<Starts> = Vec::new();
     for a in on.iter().filter(|a| a.trigger.waits_at(column)) {
@@ -138,7 +138,7 @@ fn starts(column: &BoardColumn, on: &[&Automation]) -> Vec<Starts> {
             all.push(said);
         }
     }
-    if all.is_empty() && column.acts_as == Column::Ready {
+    if column.acts_as == Column::Ready {
         all.push(Starts::ItsBot);
     }
     all

@@ -403,14 +403,13 @@ impl Trigger {
         }
     }
 
-    /// Whether a card that comes into `column` of a board it watches starts
-    /// it, from whichever other column or as a new one.
+    /// Whether a card moved into `column` of a board it watches starts it,
+    /// from whichever other column.
     pub fn waits_at(&self, column: &BoardColumn) -> bool {
         let Self::Card { on, to } = self else {
             return false;
         };
-        let comes = [CardEvent::Created, CardEvent::Moved];
-        comes.iter().any(|event| on.contains(event))
+        on.contains(&CardEvent::Moved)
             && match to {
                 None => true,
                 Some(ToColumn::As(to)) => *to == column.acts_as,
@@ -730,8 +729,13 @@ mod tests {
                 on(moved, Some(ToColumn::One(sent.id.clone()))),
                 [true, false],
             ),
-            (on(&[CardEvent::Created], None), [true, true]),
-            // It starts when a card there gets a bot, not when it comes.
+            (
+                on(&[CardEvent::Created, CardEvent::Moved], None),
+                [true, true],
+            ),
+            // They start when a card is made or gets a bot, not when it's
+            // moved there.
+            (on(&[CardEvent::Created], None), [false, false]),
             (on(&[CardEvent::Assigned], None), [false, false]),
             (
                 Trigger::Commit {

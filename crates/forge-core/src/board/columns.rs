@@ -140,6 +140,14 @@ impl BoardColumn {
                 "`{name}` has the id `{id}`, which always has `as = \"{word}\"`; give it another `id`"
             ));
         }
+        if let Some(word) = ColumnId::of_name(name).and_then(|id| id.word())
+            && word != acts_as
+        {
+            return Err(format!(
+                "`{name}` is what a column with `as = \"{word}\"` is called; give this one another \
+                 name"
+            ));
+        }
         Ok(Self {
             id,
             name: name.into(),
@@ -456,6 +464,13 @@ mod tests {
                 Some("done"),
                 Column::Review,
                 "always has `as = \"done\"`",
+            ),
+            // An ask names the column, so its name can't say it's another.
+            (
+                "Done",
+                Some("finish"),
+                Column::Ready,
+                "what a column with `as = \"done\"` is called",
             ),
         ] {
             let refused = BoardColumn::new(name, own.map(id), acts_as).expect_err(name);

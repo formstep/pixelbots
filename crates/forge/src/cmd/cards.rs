@@ -183,7 +183,10 @@ pub async fn card(
         }
         CardCommand::Create(a) => {
             client
-                .call(method::CARD_CREATE, create(factory, a)?)
+                .call(
+                    method::CARD_CREATE,
+                    create(factory, a, client.daemon.protocol)?,
+                )
                 .await?
         }
         CardCommand::Edit(a) => {
@@ -201,7 +204,7 @@ pub async fn card(
                 factory,
                 number,
                 version,
-                column,
+                column: column_in(client.daemon.protocol, column),
             };
             client.call(method::CARD_MOVE, params).await?
         }
@@ -236,11 +239,24 @@ async fn version(
     }
 }
 
-fn create(factory: Option<String>, a: CreateArgs) -> anyhow::Result<CardCreateParams> {
+/// `column` as a forged of `protocol` takes it: one from before boards named
+/// their own columns knows `in-progress` by its word only.
+fn column_in(protocol: u32, column: String) -> String {
+    if protocol < 20 && column == "in-progress" {
+        return "in_progress".into();
+    }
+    column
+}
+
+fn create(
+    factory: Option<String>,
+    a: CreateArgs,
+    protocol: u32,
+) -> anyhow::Result<CardCreateParams> {
     Ok(CardCreateParams {
         factory,
         project: a.project,
-        column: a.column,
+        column: a.column.map(|column| column_in(protocol, column)),
         title: a.title.join(" "),
         description: a.description,
         priority: a.priority.into(),
@@ -468,6 +484,15 @@ mod tests {
             workflow: None,
             version: None,
         }
+    }
+
+    #[test]
+    fn in_progress_with_a_dash_reaches_an_older_forged_as_its_word() {
+        let sent = |protocol, column: &str| column_in(protocol, column.into());
+        assert_eq!(sent(19, "in-progress"), "in_progress");
+        // A board may have a column with that id.
+        assert_eq!(sent(20, "in-progress"), "in-progress");
+        assert_eq!(sent(17, "review"), "review");
     }
 
     #[test]
