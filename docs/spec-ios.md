@@ -192,8 +192,9 @@ Mockups: [chat-long.html](design/ios/chat-long.html),
   ([§6.1](#61-what-every-ask-keeps)).
 - **A message, a description, a comment** is shown whole up to 12,000 characters; past that it
   ends with a row "Show all 48,210 characters", which opens it on a screen of its own. A code
-  block longer than 40 lines shows 40 and "Show all 212 lines". Code scrolls sideways inside its
-  block and never wraps.
+  block longer than 40 lines shows 40 and "Show all 212 lines". Code wraps inside its
+  block, and where a line goes on it's set in by two characters. Nothing in a chat scrolls
+  sideways but a table wider than the screen.
 - **A row of a list** shows one line for a name and two for text, ending in `…`. A card's title,
   what's asked in Waiting and a file's path wrap to as many lines as they need.
 - **Text can be selected** in messages, cards and asks, and a long press on a message offers Copy.
