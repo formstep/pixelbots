@@ -31,14 +31,14 @@ secrets = [{ name = "STRIPE_TEST_KEY", commands = ["npm test"] }]
 const ONE_SECOND: &str = "\n[budgets]\ntool_timeout = \"1s\"\n";
 
 /// The extension's end of `forged reader`'s stdin and stdout.
-struct Wire {
+pub struct Wire {
     to: std::io::PipeWriter,
     from: std::io::PipeReader,
 }
 
 impl Wire {
     /// Start what Chrome starts for the extension, joined to `socket`.
-    fn start(socket: &Path) -> Self {
+    pub fn start(socket: &Path) -> Self {
         let (hears, to) = std::io::pipe().expect("a pipe");
         let (from, says) = std::io::pipe().expect("a pipe");
         let socket = socket.to_path_buf();
@@ -47,19 +47,19 @@ impl Wire {
         Self { to, from }
     }
 
-    fn say(&mut self, message: &Value) -> std::io::Result<()> {
+    pub fn say(&mut self, message: &Value) -> std::io::Result<()> {
         let message = message.to_string();
         let length = u32::try_from(message.len()).expect("a short message");
         self.to.write_all(&length.to_ne_bytes())?;
         self.to.write_all(message.as_bytes())
     }
 
-    fn hear(&mut self) -> std::io::Result<Value> {
+    pub fn hear(&mut self) -> std::io::Result<Value> {
         heard(&mut self.from)
     }
 
     /// Say `message`, and what's answered.
-    fn ask(&mut self, message: &Value) -> Value {
+    pub fn ask(&mut self, message: &Value) -> Value {
         self.say(message).expect("it's there");
         self.hear().expect("an answer")
     }
@@ -108,7 +108,7 @@ async fn extension(d: &Daemon, text: &str) -> Arc<Mutex<Vec<String>>> {
     opened
 }
 
-async fn connected(d: &Daemon) {
+pub async fn connected(d: &Daemon) {
     let client = d.client().await;
     eventually("the extension is there", async || {
         let status: ReaderStatus = call(&client, method::READER_STATUS, Value::Null).await;

@@ -125,6 +125,7 @@ pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value) -> Rep
 
         method::READER_NEXT => ok(reader::next(daemon, params(p)?).await?),
         method::READER_READ => ok(reader::read(daemon, params(p)?).await?),
+        method::READER_STEP => ok(reader::step(daemon, params(p)?).await?),
         method::READER_STATUS => ok(reader::status(daemon)),
 
         method::CHANNEL_LIST => ok(chat::channels(daemon, &params(p)?)?),

@@ -1,14 +1,22 @@
-//! `reader.*` (ADR 37): the extension's request for the next page, and
-//! pages you read yourself (`forge reader read`).
+//! `reader.*` (ADR 37, ADR 43): the extension's request for what's next,
+//! and pages you read (`forge reader read`) and steer (`forge reader steer`)
+//! yourself.
 
 use super::Failure;
 use crate::daemon::Daemon;
-use crate::reader::{Asking, Page};
-use forge_core::browser::PageUrl;
+use crate::reader::{Asking, Page, Reach, ReadError, Sites, ToDo};
+use forge_core::browser::{Act, ChromeCommand, PageUrl, Step};
 use forge_proto::{
     ReaderAsked, ReaderNext, ReaderNextParams, ReaderOutcome, ReaderPage, ReaderReadParams,
-    ReaderStatus,
+    ReaderSentOn, ReaderStatus, ReaderStep, ReaderStepParams, ReaderStepped, ReaderWhat, RpcError,
+    code,
 };
+use std::collections::BTreeSet;
+
+/// The longest a page's words may be waited on to stay the same, in seconds.
+const MAX_SETTLE: u8 = 20;
+/// The longest name a tab of yours may have, in bytes.
+const MAX_TAB: usize = 100;
 
 pub async fn next(daemon: &Daemon, p: ReaderNextParams) -> Result<ReaderNext, Failure> {
     let done = p.done.map(|done| {
@@ -25,23 +33,58 @@ pub async fn next(daemon: &Daemon, p: ReaderNextParams) -> Result<ReaderNext, Fa
     });
     let asking = Asking {
         profile: p.profile,
-        sites: p.sites,
+        sites: Sites::new(p.sites, p.acts),
         done,
     };
     let next = daemon.reader.next(asking).await;
-    let page = next.map_err(|taken| Failure::conflict(taken.to_string()))?;
-    Ok(ReaderNext {
-        page: page.map(|page| ReaderAsked {
-            id: page.id,
-            url: page.url,
-        }),
-    })
+    let next = next.map_err(|taken| Failure::conflict(taken.to_string()))?;
+    let mut said = ReaderNext::default();
+    match next {
+        None => {}
+        Some(ToDo::Read { id, url, settle }) => {
+            said.page = Some(ReaderAsked { id, url, settle });
+        }
+        Some(ToDo::Step { id, tab, what }) => {
+            let what = on_the_wire(what);
+            said.step = Some(ReaderStep { id, tab, what });
+        }
+        Some(ToDo::Close(tabs)) => said.close = tabs,
+    }
+    Ok(said)
+}
+
+/// A step as the extension reads it.
+fn on_the_wire(step: Step) -> ReaderWhat {
+    match step {
+        Step::Goto(url) => ReaderWhat::Goto {
+            url: url.to_string(),
+        },
+        Step::Snapshot => ReaderWhat::Snapshot,
+        Step::Act(Act::Click(element)) => ReaderWhat::Click { element: element.0 },
+        Step::Act(Act::Fill { target, text }) => ReaderWhat::Fill {
+            element: target.0,
+            text,
+        },
+        Step::Act(Act::Press(key)) => ReaderWhat::Press {
+            key: key.as_str().into(),
+        },
+    }
 }
 
 pub async fn read(daemon: &Daemon, p: ReaderReadParams) -> Result<ReaderPage, Failure> {
     let url = PageUrl::parse_https(&p.url).map_err(|e| Failure::invalid(e.to_string()))?;
-    let page = daemon.reader.read(&url).await;
-    let page = page.map_err(|e| Failure::conflict(e.to_string()))?;
+    if p.settle
+        .is_some_and(|settle| !(1..=MAX_SETTLE).contains(&settle))
+    {
+        return Err(Failure::invalid(format!(
+            "a page settles for 1 to {MAX_SETTLE} seconds"
+        )));
+    }
+    let page = daemon
+        .reader
+        .read(&url, p.settle)
+        .await
+        .map_err(|why| wasnt(&why))?;
     Ok(ReaderPage {
         url: page.url,
         title: page.title,
@@ -50,10 +93,56 @@ pub async fn read(daemon: &Daemon, p: ReaderReadParams) -> Result<ReaderPage, Fa
     })
 }
 
+/// Why a page of yours wasn't read; where it sent Chrome on to in whole.
+fn wasnt(why: &ReadError) -> Failure {
+    let data = match why {
+        ReadError::SentOn(at) => serde_json::to_value(ReaderSentOn {
+            sent_on: at.to_string(),
+        })
+        .ok(),
+        _ => None,
+    };
+    Failure::from(RpcError {
+        data,
+        ..RpcError::new(code::CONFLICT, why.to_string())
+    })
+}
+
+/// A step in a tab of yours. It keeps to the sites you switched on, as a
+/// bot's does.
+pub async fn step(daemon: &Daemon, p: ReaderStepParams) -> Result<ReaderStepped, Failure> {
+    if p.tab.is_empty() || p.tab.len() > MAX_TAB {
+        return Err(Failure::invalid(format!(
+            "a tab's name has 1 to {MAX_TAB} bytes"
+        )));
+    }
+    let command = ChromeCommand::parse(&p.words).map_err(|e| Failure::invalid(e.to_string()))?;
+    // Never a run's: those are named by its id alone.
+    let tab = format!("yours:{}", p.tab);
+    let ChromeCommand::Step(what) = command else {
+        daemon.reader.leave(&tab);
+        return Ok(ReaderStepped {
+            url: None,
+            text: "Closed.".into(),
+        });
+    };
+    // Whom it reads for is outside Forge: no run to mark.
+    let mut outside = BTreeSet::new();
+    let step = daemon.reader.step(&tab, &what, Reach::Listed, &mut outside);
+    let stepped = step.await.map_err(|why| wasnt(&why))?;
+    Ok(ReaderStepped {
+        text: stepped.said(&what),
+        url: Some(stepped.page.url),
+    })
+}
+
 pub fn status(daemon: &Daemon) -> ReaderStatus {
     let sites = daemon.reader.sites();
+    let connected = sites.is_some();
+    let sites = sites.unwrap_or_default();
     ReaderStatus {
-        connected: sites.is_some(),
-        sites: sites.unwrap_or_default(),
+        connected,
+        acts: sites.switched_on(),
+        sites: sites.listed().to_vec(),
     }
 }

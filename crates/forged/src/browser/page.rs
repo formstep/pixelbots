@@ -9,8 +9,9 @@ use serde_json::{Value, json};
 use std::fmt::Write as _;
 use std::time::Duration;
 
-/// The script that reads the page for `snapshot`.
-const SNAPSHOT: &str = include_str!("snapshot.js");
+/// The script that reads the page for `snapshot`, which Forge Reader runs in
+/// your Chrome too: a ref means the same in both.
+const SNAPSHOT: &str = include_str!("../../../forge/extension/snapshot.js");
 /// The longest text a command returns, in characters.
 const MAX_TEXT: usize = 40_000;
 /// The largest screenshot kept, in bytes.

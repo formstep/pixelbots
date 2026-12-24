@@ -1,13 +1,15 @@
 /**
- * Asks Forge which page to read next, opens it in a tab of its own behind
- * the others, reads its words and closes it, one page at a time. Forge can
- * tell it an address and nothing else.
+ * Asks Forge what to do next, one thing at a time. A page to read is opened in
+ * a tab of its own behind the others; its words are read and it's closed. A
+ * step is taken in a tab that stays open (`tabs.js`): only on the sites you
+ * switched on does one click or type (`act.js`).
  *
  * Forge is reached through `forged reader`, which Chrome starts (native
  * messaging): there's no open port, and no page can talk to this extension.
  */
 import { readPage } from './page.js'
-import { sites } from './sites.js'
+import { keepSwitched, sites, switchedOn } from './sites.js'
+import { closeAll, closeIdle, closeTabs, steeredTabs, takeStep } from './tabs.js'
 
 const HOST = 'local.forge.reader'
 /** How long a page may take to load before it's read as it is. */
@@ -45,22 +47,30 @@ function connect() {
     trouble ??= chrome.runtime.lastError?.message ?? 'Forge stopped.'
     forge = null
   })
-  void ask(port)
+  // Forge knows of no tab yet.
+  void closeAll().finally(() => ask(port))
 }
 
-async function hear(port, { error, page }) {
-  if (error !== undefined) trouble = error
-  else if (page === null) await ask(port)
-  else {
-    await ask(port, { id: page.id, outcome: await read(page.url) })
-    // Forge went meanwhile, and may be back.
-    if (forge === null) connect()
+async function hear(port, { error, page, step, close = [] }) {
+  if (error !== undefined) {
+    trouble = error
+    return
   }
+  const { id } = page ?? step ?? {}
+  if (id === undefined) {
+    await closeTabs(close)
+    await ask(port)
+    return
+  }
+  const outcome = page === null ? await stepped(step) : await read(page.url, page.settle)
+  await ask(port, { id, outcome })
+  // Forge went meanwhile, and may be back.
+  if (forge === null) connect()
 }
 
 /** Say what the last page said, to the connection that asked for it, and that the next one may come. */
 async function ask(port, done) {
-  const message = { profile: await profile(), sites: await sites(), done }
+  const message = { profile: await profile(), sites: await sites(), acts: await switchedOn(), done }
   // It may have gone meanwhile; `onDisconnect` said so.
   if (forge === port) port.postMessage(message)
 }
@@ -74,16 +84,48 @@ async function profile() {
   return made
 }
 
-/** The page at `url`, or why there's none. Whatever happens, it's said: Forge waits for it. */
-async function read(url) {
-  const into = { tab: null, answered: null, ended: false, loading: false, loads: 0, page: null, changed: () => undefined }
-  reading = into
+/** What's known of the page being read, or stepped in, from now on. */
+function watched() {
+  reading = { tab: null, answered: null, ended: false, loading: false, loads: 0, page: null, changed: () => undefined }
+  return reading
+}
+
+/** What `work` gives; an error when it takes too long. */
+async function inTime(work) {
   let timer
   const late = new Promise((_, fail) => {
     timer = setTimeout(() => fail(new Error(`It took over ${READ_MS / 1000} seconds.`)), READ_MS)
   })
   try {
-    await Promise.race([words(url, into), late])
+    return await Promise.race([work, late])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/** What came of a step, or why it wasn't taken. A tab that takes too long is closed: nothing gets it to let go. */
+async function stepped(step) {
+  const into = watched()
+  try {
+    const page = await inTime(takeStep(step, into, async () => {
+      const tab = await blankTab()
+      await keepToSites(tab)
+      return tab
+    }))
+    return { page }
+  } catch (error) {
+    if (error.message.startsWith('It took over')) await closeTabs([step.tab])
+    return { failed: error.message }
+  } finally {
+    reading = null
+  }
+}
+
+/** The page at `url`, or why there's none. Whatever happens, it's said: Forge waits for it. */
+async function read(url, settle) {
+  const into = watched()
+  try {
+    await inTime(words(url, settle, into))
     return { page: into.page }
   } catch (error) {
     const { answered, page } = into
@@ -96,7 +138,6 @@ async function read(url) {
     if (page !== null) return { page }
     return { failed: error.message }
   } finally {
-    clearTimeout(timer)
     // Not waited for: a page that hangs may not let go at once, and you may
     // have closed it.
     if (into.tab !== null) chrome.tabs.remove(into.tab).catch(() => undefined)
@@ -106,7 +147,7 @@ async function read(url) {
 }
 
 /** Read the page at `url`, and the ones it goes on to by itself: the last one counts. */
-async function words(url, into) {
+async function words(url, settle, into) {
   into.tab = await blankTab()
   await keepToSites(into.tab)
   // The blank page loads too, and doesn't count.
@@ -119,7 +160,7 @@ async function words(url, into) {
     const { url: at } = await chrome.tabs.get(into.tab)
     if (at === undefined && into.answered?.status < 300) throw new Error(NO_PAGE)
     // One that goes on before it's read may never answer: Chrome keeps it, stopped.
-    const read = said(into.tab)
+    const read = said(into.tab, settle)
     const first = pages < MOST_PAGES ? await Promise.race([read, loaded(into, pages + 1)]) : await read
     if (!first) continue
     const { leaves, ...page } = first
@@ -130,9 +171,9 @@ async function words(url, into) {
 }
 
 /** What the page in `tab` says; nothing when it went before it was read. */
-async function said(tab) {
+async function said(tab, settle = null) {
   try {
-    const [read] = await chrome.scripting.executeScript({ target: { tabId: tab }, func: readPage, args: [MOST] })
+    const [read] = await chrome.scripting.executeScript({ target: { tabId: tab }, func: readPage, args: [MOST, settle] })
     return read?.result
   } catch (error) {
     if (!/^Frame with ID \d+ was removed/.test(error.message)) throw error
@@ -147,11 +188,16 @@ async function blankTab() {
   return (await chrome.windows.create({ ...blank, state: 'minimized' })).tabs[0].id
 }
 
-/** Have Chrome open nothing in `tab` but your sites, wherever a page sends it. */
-async function keepToSites(tab) {
+/** Have Chrome open nothing in `tab`, nor in the ones bots steer, but your sites, wherever a page sends it. */
+async function keepToSites(...tab) {
   const requestDomains = await sites()
-  if (requestDomains.length === 0) throw new Error('There’s no site on Forge Reader’s list.')
-  const pages = { tabIds: [tab], resourceTypes: ['main_frame'] }
+  const tabIds = [...new Set([...tab, ...steeredTabs()])]
+  if (requestDomains.length === 0) {
+    await closeAll()
+    throw new Error('There’s no site on Forge Reader’s list.')
+  }
+  if (tabIds.length === 0) return
+  const pages = { tabIds, resourceTypes: ['main_frame'] }
   await chrome.declarativeNetRequest.updateSessionRules({
     removeRuleIds: [1, 2],
     addRules: [
@@ -198,11 +244,16 @@ function hearAnswers() {
 }
 hearAnswers()
 chrome.permissions.onAdded.addListener(hearAnswers)
+// One you take away and add again starts as one bots only read.
+chrome.permissions.onRemoved.addListener(async () => {
+  await keepSwitched(await sites())
+  await keepToSites().catch(() => undefined)
+})
 
 // A file, the address itself or one the page starts, would land in your
 // Downloads.
 chrome.downloads.onCreated.addListener(async ({ id, finalUrl }) => {
-  if (reading === null && Date.now() > closed + AFTER_MS) return
+  if (reading === null && steeredTabs().length === 0 && Date.now() > closed + AFTER_MS) return
   if (reading !== null && finalUrl === reading.answered?.url) {
     reading.ended = true
     reading.changed()
@@ -224,6 +275,9 @@ chrome.runtime.onMessage.addListener((_question, _sender, answer) => {
 // Each of these wakes this file, which connects as it starts. Chrome may
 // forget the alarm as it's closed.
 chrome.runtime.onStartup.addListener(connect)
-chrome.alarms.onAlarm.addListener(connect)
+chrome.alarms.onAlarm.addListener(() => {
+  connect()
+  void closeIdle()
+})
 void chrome.alarms.create('connect', { periodInMinutes: 0.5 })
 connect()

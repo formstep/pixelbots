@@ -14,6 +14,7 @@ mod gate;
 mod mcp;
 mod questions;
 mod reading;
+mod steering;
 pub(super) use questions::last_reply;
 
 use super::{RunControl, StopKind, journal};
@@ -334,6 +335,9 @@ impl Agent {
             (Ready::Browser(call), Some(ws)) => match &call.asked {
                 BrowserLine::Own(command) => self.browse(command, ws).await,
                 BrowserLine::Read(urls) => self.read_pages(urls).await,
+                BrowserLine::Chrome(command) => {
+                    self.steer(command, go.decision.approval_id.is_some()).await
+                }
             },
             (Ready::Command(prepared), Some(ws)) => {
                 let bot = match self.bot() {

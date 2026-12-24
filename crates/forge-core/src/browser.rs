@@ -9,6 +9,10 @@
 //! where forged decides what the browser may reach, it looks again at the
 //! address Chrome itself connects to.
 
+mod chrome;
+
+pub use chrome::{Act, ChromeCommand, Step};
+
 use std::fmt;
 
 /// The built-in `browser` skill (spec §11): a bot that lists `browser`
@@ -37,6 +41,8 @@ pub enum BrowserLine {
     /// Pages of sites you let the reader open, read in a Chrome of yours
     /// (ADR 37).
     Read(Vec<PageUrl>),
+    /// Something in a tab of the run's own in that Chrome (ADR 43).
+    Chrome(ChromeCommand),
 }
 
 impl BrowserLine {
@@ -44,17 +50,24 @@ impl BrowserLine {
     pub fn parse(words: &[String]) -> Result<Self, BrowserError> {
         match words {
             [read, urls @ ..] if read == "read" => pages_to_read(urls).map(Self::Read),
+            [chrome, words @ ..] if chrome == "chrome" => {
+                ChromeCommand::parse(words).map(Self::Chrome)
+            }
             _ => BrowserCommand::parse(words).map(Self::Own),
         }
     }
 
-    /// Whether it opens a page outside this Mac. The reader's Chrome has
-    /// your sign-ins, so whatever it opens counts as outside.
-    pub fn opens_outside(&self) -> bool {
+    /// Whether it opens a page outside this Mac that you haven't settled
+    /// yet. The reader's Chrome has your sign-ins, so whatever it opens
+    /// counts as outside, except on a site where you let bots act
+    /// (`switched_on`): your switch there is the answer. A click or a text
+    /// goes nowhere else: it's refused on every other site.
+    pub fn opens_outside(&self, switched_on: impl Fn(&PageUrl) -> bool) -> bool {
         match self {
             Self::Own(BrowserCommand::Goto(url)) => !url.is_local(),
-            Self::Own(_) => false,
             Self::Read(_) => true,
+            Self::Chrome(ChromeCommand::Step(Step::Goto(url))) => !switched_on(url),
+            Self::Own(_) | Self::Chrome(_) => false,
         }
     }
 
@@ -62,7 +75,7 @@ impl BrowserLine {
     pub fn writes(&self) -> Option<&str> {
         match self {
             Self::Own(command) => command.writes(),
-            Self::Read(_) => None,
+            Self::Read(_) | Self::Chrome(_) => None,
         }
     }
 }
@@ -110,14 +123,19 @@ pub enum BrowserCommand {
 pub enum BrowserError {
     #[error(
         "`forge browser` needs a command: goto, snapshot, click, fill, press, viewport, \
-         screenshot, console, eval or read"
+         screenshot, console, eval, read or chrome"
     )]
     Missing,
     #[error(
         "`forge browser {0}` isn't a command; they are goto, snapshot, click, fill, press, \
-         viewport, screenshot, console, eval and read"
+         viewport, screenshot, console, eval, read and chrome"
     )]
     Unknown(String),
+    #[error(
+        "`forge browser chrome {0}` isn't a command; they are goto, snapshot, click, fill, press \
+         and close"
+    )]
+    NotInChrome(String),
     #[error("`forge browser {command}` takes {wants}")]
     Usage {
         command: &'static str,

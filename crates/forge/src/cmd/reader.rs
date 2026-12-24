@@ -1,18 +1,22 @@
 //! `forge reader`: Forge's own Chrome extension, which reads pages for bots
-//! on the sites you let it (ADR 37). It's set up here, looked at, and tried
-//! with a page of your own choice.
+//! on the sites you let it (ADR 37), and acts on the ones you switched on
+//! (ADR 43). It's set up here, looked at, and tried by hand.
 
 use crate::launch;
 use anyhow::Context as _;
 use clap::Subcommand;
 use forge::Client;
 use forge::text::clean;
-use forge_proto::{ReaderPage, ReaderReadParams, ReaderStatus, method, paths};
+use forge_proto::{
+    ReaderPage, ReaderReadParams, ReaderSentOn, ReaderStatus, ReaderStepParams, ReaderStepped,
+    method, paths,
+};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::json;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
+use tokio::io::{AsyncBufReadExt as _, BufReader};
 
 /// What Chrome calls `forged reader`: `background.js` asks for it.
 const HOST: &str = "local.forge.reader";
@@ -28,6 +32,9 @@ const FILES: &[(&str, &str)] = &[
         include_str!("../../extension/background.js"),
     ),
     ("page.js", include_str!("../../extension/page.js")),
+    ("tabs.js", include_str!("../../extension/tabs.js")),
+    ("act.js", include_str!("../../extension/act.js")),
+    ("snapshot.js", include_str!("../../extension/snapshot.js")),
     ("sites.js", include_str!("../../extension/sites.js")),
     (
         "settings.html",
@@ -55,6 +62,18 @@ pub enum ReaderCommand {
         /// One line of JSON for each page.
         #[arg(long)]
         json: bool,
+        /// How many seconds a page's words must stay the same before it's
+        /// read, for one that takes its time: 1 to 20.
+        #[arg(long)]
+        settle: Option<u8>,
+    },
+    /// Take steps in a tab as a bot would, one line of input each:
+    /// `goto <address>`, `snapshot`, `click @e3`, `fill @e1 <text>`,
+    /// `press <key>`. The tab is closed at the end of the input.
+    Steer {
+        /// One line of JSON for each step.
+        #[arg(long)]
+        json: bool,
     },
 }
 
@@ -63,9 +82,12 @@ pub async fn reader(command: ReaderCommand) -> anyhow::Result<()> {
         // Asks nothing of forged, so it does for a Forge that isn't on.
         ReaderCommand::Install { chrome_data } => install(chrome_data),
         ReaderCommand::Status => status(&launch::connect().await?).await,
-        ReaderCommand::Read { addresses, json } => {
-            read(&launch::connect().await?, addresses, json).await
-        }
+        ReaderCommand::Read {
+            addresses,
+            json,
+            settle,
+        } => read(&launch::connect().await?, addresses, json, settle).await,
+        ReaderCommand::Steer { json } => steer(&launch::connect().await?, json).await,
     }
 }
 
@@ -80,7 +102,9 @@ fn install(chrome_data: Option<PathBuf>) -> anyhow::Result<()> {
          1. Make a profile for your bots, and sign in there only to what they may read.\n\
          2. In that profile, open chrome://extensions and turn on Developer mode.\n\
          3. Choose Load unpacked, and pick the folder above.\n\
-         4. Click Forge Reader's icon and add the sites bots may read.\n\n\
+         4. Click Forge Reader's icon and add the sites bots may read. Switch on the ones where \
+         they may click and type, if any: there, they act without asking you.\n\n\
+         If it's there already, click its reload button on chrome://extensions instead.\n\
          Keep a window of that profile open; `forge reader status` says whether it's there."
     );
     Ok(())
@@ -160,7 +184,12 @@ async fn status(client: &Client) -> anyhow::Result<()> {
     let status: ReaderStatus = call(client, method::READER_STATUS, ()).await?;
     println!("{}", status_line(&status));
     for site in &status.sites {
-        println!("  {}", clean(site));
+        let acts = if status.acts.contains(site) {
+            " (and click and type there)"
+        } else {
+            ""
+        };
+        println!("  {}{acts}", clean(site));
     }
     Ok(())
 }
@@ -178,21 +207,75 @@ fn status_line(status: &ReaderStatus) -> &'static str {
 
 /// Read each page and print it; an error once all were tried, if any
 /// wasn't read.
-async fn read(client: &Client, addresses: Vec<String>, json: bool) -> anyhow::Result<()> {
+async fn read(
+    client: &Client,
+    addresses: Vec<String>,
+    json: bool,
+    settle: Option<u8>,
+) -> anyhow::Result<()> {
     let all = addresses.len();
     let mut unread = 0;
     for url in addresses {
-        let params = ReaderReadParams { url: url.clone() };
+        let params = ReaderReadParams {
+            url: url.clone(),
+            settle,
+        };
         let read: anyhow::Result<ReaderPage> = call(client, method::READER_READ, params).await;
         unread += usize::from(read.is_err());
         match (read, json) {
             (Ok(page), true) => println!("{}", serde_json::to_string(&page)?),
             (Ok(page), false) => println!("{}\n", clean(&shown(&page))),
-            (Err(e), true) => println!("{}", json!({ "url": url, "error": format!("{e:#}") })),
+            (Err(e), true) => println!("{}", unread_line(&url, &e)),
             (Err(e), false) => println!("{}\n", clean(&format!("{url} wasn't read: {e:#}"))),
         }
     }
     anyhow::ensure!(unread == 0, "{unread} of {all} pages weren't read");
+    Ok(())
+}
+
+/// A page that wasn't read, as a line of JSON: why, and where it sent Chrome
+/// on to if that's why.
+fn unread_line(url: &str, why: &anyhow::Error) -> serde_json::Value {
+    let mut line = json!({ "url": url, "error": format!("{why:#}") });
+    if let Some(forge::ClientError::Rpc(e)) = why.downcast_ref()
+        && let Some(data) = e.data.clone()
+        && let Ok(ReaderSentOn { sent_on }) = serde_json::from_value(data)
+    {
+        line["sent_on"] = sent_on.into();
+    }
+    line
+}
+
+/// Take each line of the input as a step in one tab, and close it; an error
+/// once all were tried, if any wasn't taken.
+async fn steer(client: &Client, json: bool) -> anyhow::Result<()> {
+    // Another `forge reader steer` has a tab of its own.
+    let tab = std::process::id().to_string();
+    let step = async |words: Vec<String>| {
+        let params = ReaderStepParams {
+            tab: tab.clone(),
+            words,
+        };
+        call::<ReaderStepped>(client, method::READER_STEP, params).await
+    };
+    let mut lines = BufReader::new(tokio::io::stdin()).lines();
+    let (mut all, mut untaken) = (0, 0);
+    while let Some(line) = lines.next_line().await? {
+        if line.trim().is_empty() {
+            continue;
+        }
+        all += 1;
+        let taken = step(line.split(' ').map(String::from).collect()).await;
+        untaken += usize::from(taken.is_err());
+        match (taken, json) {
+            (Ok(stepped), true) => println!("{}", serde_json::to_string(&stepped)?),
+            (Ok(stepped), false) => println!("{}\n", clean(&stepped.text)),
+            (Err(e), true) => println!("{}", json!({ "error": format!("{e:#}") })),
+            (Err(e), false) => println!("{}\n", clean(&format!("Not done: {e:#}"))),
+        }
+    }
+    step(vec!["close".into()]).await?;
+    anyhow::ensure!(untaken == 0, "{untaken} of {all} steps weren't taken");
     Ok(())
 }
 

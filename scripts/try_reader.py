@@ -3,6 +3,7 @@
 
     cargo build --bins && python3 scripts/try_reader.py [--shots <folder>] [--hang] [--idle <seconds>]
     python3 scripts/try_reader.py --page <saved.html>    # what a bot gets of a page you saved
+    python3 scripts/try_reader.py --steer                # what bots do on a site you switched on, in a minute
 
 Starts a forged with a temporary home, lets `forge reader install` set the extension up for a
 headless Google Chrome with a temporary profile, serves a few pages on this Mac over HTTPS, and
@@ -55,8 +56,42 @@ setTimeout(() => { document.getElementById('late').textContent = 'words that cam
 </script>"""
 
 
+FORM = f"""<!doctype html><title>A form</title><h1>A form</h1>
+<form action="/sent" method="post" target="_blank">
+<label>Name <input name="name" value="old"></label>
+<label>About <textarea name="about"></textarea></label>
+<label>When <input name="when" type="date"></label>
+<select name="size" aria-label="Size"><option>Small</option><option>Large</option></select>
+<label><input type="checkbox" name="news"> News</label>
+<label>Secret <input name="secret" type="password"></label>
+<label>Card <input name="card" autocomplete="section-pay cc-number"></label>
+<label>File <input name="file" type="file"></label>
+<button>Send it</button></form>
+<label>Search <input id="search"></label>
+<div id="editor" contenteditable="true" role="textbox" aria-label="Editor">draft</div>
+<div contenteditable="true" role="textbox" aria-label="Plain editor">draft</div>
+<button id="count">Count</button><button id="off" disabled>Off</button><button id="opens">Opens a window</button>
+<button id="away">Goes away</button><button id="talks">Talks</button>
+<a href="/arrived" target="_blank">Next page</a> <a href="https://{SECOND}/form">Second site</a> <a href="https://{OTHER}/secret">Other site</a>
+<p id="said">nothing yet</p>
+<script>
+const say = (words) => {{ said.textContent = words }}
+let counted = 0
+document.getElementById('count').onclick = () => say(`counted ${{++counted}}`)
+document.getElementById('opens').onclick = () => window.open('https://{OTHER}/window')
+document.getElementById('away').onmousedown = () => history.pushState(null, '', '/moved')
+// As frameworks do it: the field's own words are what the page heard of, and Enter is the page's.
+let heard = ''
+search.addEventListener('input', () => {{ heard = search.value }})
+search.addEventListener('keydown', (e) => {{ if (e.key === 'Enter') {{ e.preventDefault(); say(`searched ${{heard}}`) }} }})
+// An editor that writes its words itself.
+editor.addEventListener('beforeinput', (e) => {{ e.preventDefault(); setTimeout(() => {{ editor.textContent = e.data; say('edited') }}) }})
+</script>"""
+
+
 class Pages(http.server.BaseHTTPRequestHandler):
     asked = []
+    sent = []
 
     def note(self):
         """Keep what the sites were asked; Chrome's own calls to Google end here too."""
@@ -108,6 +143,10 @@ class Pages(http.server.BaseHTTPRequestHandler):
         elif self.path == "/much":
             # Without words, Chrome shows a page of its own.
             status, body = 429, ""
+        elif self.path in ("/form", "/moved"):
+            body = FORM
+        elif self.path == "/thinks":
+            body = "<title>Thinks</title><p id=said>Searching</p><script>setTimeout(() => { said.textContent = 'the answer' }, 5000)</script>"
         elif self.path == "/saved":
             body = self.saved.read_text()
         elif host.endswith(OTHER):
@@ -118,7 +157,14 @@ class Pages(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body.encode())
 
-    do_POST = do_PUT = do_DELETE = note
+    def do_POST(self):
+        words = self.rfile.read(int(self.headers["Content-Length"]))
+        if self.note().endswith((SITE, SECOND, THIRD, OTHER)):
+            self.sent.append(words.decode())
+        self.path = "/arrived"
+        self.do_GET()
+
+    do_PUT = do_DELETE = note
 
     def log_message(self, *_):
         pass
@@ -200,12 +246,140 @@ class Chrome:
         pathlib.Path(file).write_bytes(base64.b64decode(shot))
 
 
+class Steering:
+    """`forge reader steer`, a line at a time."""
+
+    def __init__(self, env):
+        self.process = subprocess.Popen([BIN / "forge", "reader", "steer", "--json"], env=env, text=True,
+                                        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+
+    def do(self, line):
+        self.process.stdin.write(line + "\n")
+        self.process.stdin.flush()
+        return json.loads(self.process.stdout.readline())
+
+    def ref(self, name):
+        """The element whose line in a new snapshot has `name`."""
+        [line] = [line for line in self.do("snapshot")["text"].splitlines() if f'"{name}"' in line and "[@e" in line]
+        return line.rsplit("[", 1)[1].rstrip("]")
+
+    def refused(self, line, why):
+        said = self.do(line)
+        assert why in said.get("error", ""), (line, said)
+
+    def end(self):
+        self.process.stdin.close()
+        self.process.wait()
+
+
+def steering(chrome, env, settings, read):
+    """What bots do in a tab that stays open: on SITE, which is switched on, and not on SECOND."""
+    [thinks] = read(f"{THIRD}/thinks", "--settle", "8")
+    assert thinks["text"] == "the answer", thinks
+    [out] = read(f"{THIRD}/out")
+    assert out["sent_on"] == f"https://{OTHER}/secret", out
+    print("✓ a page that takes its time is waited for, and where one sends Chrome on to is said")
+
+    own = Steering(env)
+    own.refused("snapshot", "there's no page open")
+    assert own.do(f"goto https://{SITE}/form")["text"] == f"Opened https://{SITE}/form (A form)."
+    own.refused("click " + own.ref("Count"), "bots may read `reader.test` but not click or type there")
+    own.refused("press a", "not click or type there")
+    with chrome.page(settings) as page:
+        switch = f"document.querySelector('[aria-label=\"Bots may click and type on {SITE}\"]')"
+        chrome.until(page, f"{switch} && !{switch}.checked")
+        chrome.until(page, f"{switch}.checked || ({switch}.click(), false)")
+    # Forge hears of it with the next thing Chrome says.
+    own.do("snapshot")
+    print("✓ a site you list is read only, until you switch it on")
+
+    said = lambda: [line for line in own.do("snapshot")["text"].splitlines() if line.startswith("text:")][-1]
+    assert own.do("click " + own.ref("Count"))["text"].startswith("Clicked @e")
+    assert said() == 'text: "counted 1"', said()
+    own.do(f"fill {own.ref('Search')} two words")
+    assert own.do("press Enter")["text"] == "Pressed Enter."
+    assert said() == 'text: "searched two words"', said()
+    for editor in ("Editor", "Plain editor"):
+        assert own.do(f"fill {own.ref(editor)} words in it")["text"].startswith("Filled"), editor
+    assert said() == 'text: "edited"', said()
+    print("✓ it clicks, types and presses keys, and the page hears it as from a person")
+
+    before = own.do("snapshot")["text"]
+    own.refused("fill " + own.ref("Secret") + " hunter2", "a password or a payment card")
+    own.refused("fill " + own.ref("Card") + " 4242", "a password or a payment card")
+    own.refused("click " + own.ref("File"), "picks a file")
+    own.refused("fill " + own.ref("Count") + " x", "doesn’t take text")
+    own.refused("fill " + own.ref("Size") + " Huge", "has no option")
+    own.refused("click @e9999", "isn’t on the page anymore")
+    own.refused("press Tab", "Tab moves nothing here")
+    own.refused("eval document.cookie", "isn't a command")
+    own.refused(f"goto https://{OTHER}/", "isn't a site Forge Reader may read")
+    own.refused(f"goto http://{SITE}/", "isn't an `https` address")
+    assert own.do("snapshot")["text"] == before, "something was changed"
+    print("✓ what it never does is refused, and nothing changes")
+
+    own.do(f"fill {own.ref('Name')} Ada & co")
+    own.do(f"fill {own.ref('About')} a line")
+    own.do("press Enter")
+    own.do("press b")
+    own.refused("fill " + own.ref("When") + " soon", "doesn’t take that text")
+    own.do(f"fill {own.ref('When')} 2026-12-24")
+    own.do(f"fill {own.ref('Size')} Large")
+    own.do("click " + own.ref("News"))
+    sent = own.do("click " + own.ref("Send it"))
+    assert sent["text"].endswith(f"The page is now https://{SITE}/sent (Arrived)."), sent
+    assert Pages.sent == ["name=Ada+%26+co&about=a+line%0D%0Ab&when=2026-12-24&size=Large&news=on&secret=&card=&file="], Pages.sent
+    own.do(f"goto https://{SITE}/form")
+    assert own.do("click " + own.ref("Next page"))["url"] == f"https://{SITE}/arrived"
+    assert len(chrome.tabs()) == 2, chrome.tabs()
+    print("✓ a form is sent and a link followed in the same tab, though they'd open another")
+
+    own.do(f"goto https://{SITE}/form")
+    old = own.ref("Count")
+    own.do("click " + own.ref("Opens a window"))
+    own.do(f"goto https://{SITE}/form")
+    own.refused("click " + old, "no snapshot yet")
+    away = own.do("click " + own.ref("Other site"))
+    assert "on no page of your sites" in away["error"], away
+    own.refused("snapshot", "on no page of your sites")
+    time.sleep(1)
+    assert len(chrome.tabs()) == 2, chrome.tabs()
+    assert OTHER not in {host for _, host, _ in Pages.asked}, "the other site was opened"
+    print("✓ neither a window nor a link leads to a site that isn't yours")
+
+    own.do(f"goto https://{SITE}/form")
+    second = own.do("click " + own.ref("Second site"))
+    assert second["url"] == f"https://{SECOND}/form", second
+    own.refused("click " + own.ref("Count"), "bots may read `second.test` but not click or type there")
+    print("✓ where a link leads to a site you only listed, it reads and does nothing")
+
+    # Its run ends as the input does: Chrome closes the tab, and another's steps have a tab of their own.
+    other = Steering(env)
+    other.do(f"goto https://{SITE}/arrived")
+    assert len(chrome.tabs()) == 3, chrome.tabs()
+    own.end()
+    end = time.time() + 10
+    while len(chrome.tabs()) != 2:
+        assert time.time() < end, chrome.tabs()
+        time.sleep(0.2)
+    assert other.do("snapshot")["url"] == f"https://{SITE}/arrived"
+    with chrome.page(settings) as page:
+        chrome.until(page, f"document.querySelector('[aria-label=\"Remove {SITE}\"]').click() ?? true")
+        chrome.until(page, f"!{switch}")
+    other.refused("press a", "")
+    time.sleep(0.5)
+    other.refused("press a", "isn't a site Forge Reader may read")
+    other.end()
+    print("✓ a tab is closed with its run, and a site you take away is left at once")
+
+
 def main():
     options = argparse.ArgumentParser()
     options.add_argument("--shots", type=pathlib.Path)
     options.add_argument("--hang", action="store_true")
     options.add_argument("--idle", type=int, default=0)
     options.add_argument("--page", type=pathlib.Path)
+    options.add_argument("--steer", action="store_true")
     options = options.parse_args()
     with contextlib.ExitStack() as after:
         work = pathlib.Path(tempfile.mkdtemp()).resolve()
@@ -219,12 +393,12 @@ def main():
             return done.stdout + done.stderr
 
         def read(*pages):
-            said = forge("reader", "read", "--json", *(p if "://" in p else f"https://{p}" for p in pages))
+            said = forge("reader", "read", "--json", *(p if "://" in p or "/" not in p else f"https://{p}" for p in pages))
             return [json.loads(line) for line in said.splitlines() if line.startswith("{")]
 
         def until_there(*sites):
             end = time.time() + 60
-            while (said := forge("reader", "status").split()[-len(sites):]) != list(sites):
+            while (said := forge("reader", "status").replace(" (and click and type there)", "").split()[-len(sites):]) != list(sites):
                 assert time.time() < end, said
                 time.sleep(0.5)
 
@@ -252,7 +426,7 @@ def main():
                 chrome.until(page, f"chrome.developerPrivate.addHostPermission('{extension}', 'https://*.{site}/*').then(() => true)")
         with chrome.page(settings) as page:
             # Forge is told of them as Chrome asks it anew, each 25 seconds.
-            listed = "[...document.querySelectorAll('#sites li')].map((row) => row.firstChild.data).join()"
+            listed = "[...document.querySelectorAll('#sites li')].map((row) => row.firstChild.textContent).join()"
             chrome.until(page, f"{listed}.startsWith('None yet')")
             for typed in (f"https://www.{SITE}/some/page", SECOND, THIRD, OTHER):
                 chrome.until(page, f"document.getElementById('site').value = '{typed}'")
@@ -267,6 +441,10 @@ def main():
         assert "error" in gone and not Pages.asked, (gone, Pages.asked)
         # Forge hears of it with the next page, below.
         print("✓ a site you take away isn't opened, from then on")
+
+        if options.steer:
+            steering(chrome, env, settings, read)
+            return
 
         if options.page:
             Pages.saved = options.page

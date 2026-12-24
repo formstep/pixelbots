@@ -8,6 +8,7 @@ use crate::asks::{self, Asking, Gives, Told};
 use crate::host::post_approval_notice;
 use crate::permits::{self, RunSecrets};
 use crate::platform::secrets::Store;
+use crate::reader::Sites;
 use crate::runner;
 use crate::tools::board::{Would, changes};
 use crate::tools::command::browser::BrowserCall;
@@ -353,6 +354,7 @@ impl Agent {
                 let secrets = RunSecrets::now(&self.host, factory, &self.run.bot)?;
                 let (store, id) = (self.daemon.cfg.secrets.clone(), factory.id().clone());
                 let hidden = hidden.clone();
+                let sites = self.daemon.reader.sites().unwrap_or_default();
                 tokio::task::spawn_blocking(move || {
                     let cmd = CommandIn {
                         args: &args,
@@ -362,6 +364,7 @@ impl Agent {
                         hidden: &hidden,
                         store: &store,
                         factory: &id,
+                        sites: &sites,
                     };
                     decide_command(&cmd, &rules, tainted)
                 })
@@ -653,6 +656,8 @@ struct CommandIn<'a> {
     hidden: &'a Redactor,
     store: &'a Store,
     factory: &'a Slug,
+    /// The ones you listed in Forge Reader; none while it isn't there.
+    sites: &'a Sites,
 }
 
 /// Check and decide a command line. Blocking: file system work, and the
@@ -665,7 +670,8 @@ fn decide_command(cmd: &CommandIn<'_>, rules: &RuleSet, tainted: bool) -> Result
     // A run that has read untrusted content asks before it sends anything
     // outside, or gives a command a secret (spec §16.1, §16.2).
     let check = if tainted {
-        tools::command::tainted_check(check, &prepared.line, &prepared.given, browser.as_ref())
+        let browser = browser.as_ref().map(|asked| (asked, cmd.sites));
+        tools::command::tainted_check(check, &prepared.line, &prepared.given, browser)
     } else {
         check
     };

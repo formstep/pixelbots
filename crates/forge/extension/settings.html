@@ -31,16 +31,21 @@
       button:hover { border-color: var(--accent); }
       :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
       li button { padding: 0.2rem 0.6rem; font-size: 0.85rem; }
+      li { gap: 1rem; }
+      .site { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+      label { display: flex; align-items: center; gap: 0.4rem; font-size: 0.85rem; color: var(--muted); cursor: pointer; }
+      label input { flex: none; margin: 0; accent-color: var(--accent); }
     </style>
   </head>
   <body>
     <main>
       <h1>Forge Reader</h1>
-      <p>Your Forge bots can read the sites you list here, and no others. It opens a page, reads its words and closes it. It can’t click, type or send.</p>
+      <p>Your Forge bots can read the sites you list here, and no others. Where you switch on “Click and type”, they also use the site.</p>
       <p id="state" role="status">Looking for Forge…</p>
 
-      <h2 id="sites-title">Sites bots may read</h2>
+      <h2 id="sites-title">Sites bots may use</h2>
       <p class="muted">Bots see what this Chrome profile sees. Use a profile of its own, signed in only to what they may read.</p>
+      <p class="muted">Where they may click and type, they do it without asking you, as the account that’s signed in. A page can try to trick them, so switch it on only where that account has nothing to lose.</p>
       <ul id="sites" aria-labelledby="sites-title"></ul>
       <form id="add">
         <input id="site" placeholder="example.com" aria-label="A site to add" autocomplete="off" spellcheck="false" />

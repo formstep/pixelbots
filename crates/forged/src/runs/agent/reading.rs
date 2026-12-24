@@ -29,7 +29,7 @@ impl Agent {
         for url in urls {
             let mut opened = false;
             let read = async {
-                let page = self.daemon.reader.open(url).await?;
+                let page = self.daemon.reader.open(url, None).await?;
                 opened = true;
                 page.page().await
             };

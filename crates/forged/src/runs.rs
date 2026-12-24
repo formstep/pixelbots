@@ -413,6 +413,7 @@ pub async fn run_ended(
         return Ok(());
     };
     daemon.browsers.close(run_id).await;
+    daemon.reader.leave(run_id);
     daemon.mcp.stop_run(run_id).await;
     let mut failed = None;
     for child in open {

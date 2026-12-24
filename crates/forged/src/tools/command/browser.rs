@@ -1,6 +1,7 @@
 //! `forge browser` lines (spec §11): forged runs them itself, so a line
 //! that runs Forge's programs must be exactly one `forge browser` command.
 
+use crate::reader::Sites;
 use forge_core::browser::{BrowserLine, browser_words, is_forge};
 use forge_core::command::{CommandLine, Redirect, RedirectKind};
 use forge_core::redact::Redactor;
@@ -50,9 +51,14 @@ pub struct BrowserCall {
 }
 
 /// The `forge browser` line, if what it `asked` for opens a page outside
-/// this Mac (spec §11, §16.1).
-pub(super) fn opens_outside(asked: &BrowserLine, line: &CommandLine) -> Option<String> {
-    if !asked.opens_outside() {
+/// this Mac (spec §11, §16.1), and on none of the `sites` in your Chrome
+/// where you let bots act.
+pub(super) fn opens_outside(
+    asked: &BrowserLine,
+    sites: &Sites,
+    line: &CommandLine,
+) -> Option<String> {
+    if !asked.opens_outside(|url| sites.may_act(url)) {
         return None;
     }
     line.segments.first().map(|s| s.words.join(" "))
@@ -74,6 +80,7 @@ pub fn taints<'a>(
 mod tests {
     use super::super::{Check, check, check_redirect_writes, prepare, tainted_check};
     use super::taints;
+    use crate::reader::Sites;
     use crate::tools::CommandArgs;
     use crate::tools::command::given::Given;
     use crate::tools::files::FileMemory;
@@ -118,6 +125,9 @@ mod tests {
                 ("forge browser screenshot …", Mode::Always),
                 ("forge browser eval …", Mode::Ask),
                 ("forge browser read …", Mode::Always),
+                ("forge browser chrome goto …", Mode::Always),
+                ("forge browser chrome click …", Mode::Always),
+                ("forge browser chrome press …", Mode::Never),
                 ("ls", Mode::Always),
                 ("cat …", Mode::Always),
             ]
@@ -150,6 +160,10 @@ mod tests {
             "forge browser read https://example.com/ | cat",
             "forge browser read https://example.com/ > page.txt",
             "forge reader read https://example.com/",
+            "forge reader steer",
+            "forge browser chrome snapshot | cat",
+            "forge browser chrome click @e3 && ls",
+            "forge browser chrome snapshot > page.txt",
             "forged reader",
             "ls ; forge browser snapshot",
             "ls || forge browser snapshot",
@@ -190,6 +204,22 @@ mod tests {
             (
                 "forge browser read https://example.com/ --json",
                 "Nothing was run: `--json` isn't a web address",
+            ),
+            (
+                "forge browser chrome",
+                "Nothing was run: `forge browser chrome` takes a command",
+            ),
+            (
+                "forge browser chrome eval document.cookie",
+                "Nothing was run: `forge browser chrome eval` isn't a command",
+            ),
+            (
+                "forge browser chrome screenshot shots/a.png",
+                "Nothing was run: `forge browser chrome screenshot` isn't a command",
+            ),
+            (
+                "forge browser chrome goto http://example.com/",
+                "Nothing was run: `http://example.com/` isn't an `https` address",
             ),
         ] {
             let got = prepared(&ws, line).err().unwrap_or_default();
@@ -246,13 +276,15 @@ mod tests {
     fn a_tainted_run_asks_before_it_opens_a_page_from_outside() {
         let (_dir, ws) = fixture();
         let rules = rules(Mode::Always);
+        let listed = vec!["example.com".into(), "acts.example.com".into()];
+        let sites = Sites::new(listed, Some(vec!["acts.example.com".into()]));
         let tainted = |line: &str| {
             let (p, browser) = prepared(&ws, line).unwrap();
             tainted_check(
                 check(&p.line, &rules).0,
                 &p.line,
                 &Given::default(),
-                browser.as_ref(),
+                browser.as_ref().map(|asked| (asked, &sites)),
             )
         };
         assert_eq!(
@@ -274,6 +306,27 @@ mod tests {
         ] {
             assert_eq!(tainted(read), Check::Ask(vec![read.into()]), "{read}");
         }
+        // Your Chrome too, except where you switched acting on; there a
+        // `never` still refuses.
+        for asks in [
+            "forge browser chrome goto https://example.com/a",
+            "forge browser chrome goto https://bank.test/",
+            "forge browser chrome goto https://acts.example.com.bank.test/",
+        ] {
+            assert_eq!(tainted(asks), Check::Ask(vec![asks.into()]), "{asks}");
+        }
+        for switched_on in [
+            "forge browser chrome goto https://acts.example.com/a",
+            "forge browser chrome click @e3",
+        ] {
+            assert_eq!(tainted(switched_on), Check::Allow, "{switched_on}");
+        }
+        assert!(matches!(
+            tainted("forge browser chrome press Enter"),
+            Check::Deny(_)
+        ));
+        let unruled = "forge browser chrome fill @e1 hello";
+        assert_eq!(tainted(unruled), Check::Ask(vec![unruled.into()]));
         assert_eq!(
             tainted("forge browser eval 1+1"),
             Check::Ask(vec!["forge browser eval 1+1".into()])

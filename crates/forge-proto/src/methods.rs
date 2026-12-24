@@ -45,6 +45,8 @@ pub mod method {
     pub const READER_NEXT: &str = "reader.next";
     /// Read one page in the Chrome the extension is in.
     pub const READER_READ: &str = "reader.read";
+    /// Take a step in a tab that stays open there (ADR 43).
+    pub const READER_STEP: &str = "reader.step";
     pub const READER_STATUS: &str = "reader.status";
 
     pub const RUN_LIST: &str = "run.list";

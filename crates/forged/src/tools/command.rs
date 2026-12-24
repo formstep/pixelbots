@@ -11,6 +11,7 @@ pub use given::Given;
 use super::files::FileMemory;
 use super::{CommandArgs, Outcome};
 use crate::platform::sandbox::{Sandbox, walled};
+use crate::reader::Sites;
 use crate::runner::{self, Ending, Job, RunError};
 use crate::workspace::Workspace;
 use forge_core::browser::BrowserLine;
@@ -204,16 +205,17 @@ pub fn sends_outside(line: &CommandLine) -> Vec<String> {
 
 /// A tainted run's check of `line` (spec §16.1), the `browser` command if
 /// it's one: it can't send anything outside, give a command a secret, or
-/// open a page outside this Mac, without asking, whatever its rules allow.
+/// open a page outside this Mac, without asking, whatever its rules allow,
+/// except in your Chrome on one of the `sites` you switched on (ADR 43).
 /// A `never` still refuses.
 pub fn tainted_check(
     check: Check,
     line: &CommandLine,
     given: &Given,
-    browser: Option<&BrowserLine>,
+    browser: Option<(&BrowserLine, &Sites)>,
 ) -> Check {
     let mut outside = sends_outside(line);
-    outside.extend(browser.and_then(|asked| browser::opens_outside(asked, line)));
+    outside.extend(browser.and_then(|(asked, sites)| browser::opens_outside(asked, sites, line)));
     for command in given.commands(line) {
         if !outside.contains(&command) {
             outside.push(command);
