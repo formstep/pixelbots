@@ -5,6 +5,7 @@ use forge_core::approval::Notice;
 use forge_core::chat::{Visibility, card_refs};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::Serialize;
+use std::collections::HashMap;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Message {
@@ -221,6 +222,66 @@ pub fn last_reply(conn: &Connection, run: &str) -> Result<Option<u32>> {
         .query_row([run], |r| r.get(0))?)
 }
 
+/// What `run` wrote last in its channel, whole. Nothing for one that hasn't
+/// written there: what Forge says of a run isn't the run's.
+pub fn last_said(conn: &Connection, run: &str) -> Result<Option<String>> {
+    Ok(conn
+        .prepare_cached(
+            "SELECT text FROM messages
+             WHERE run_id = ?1 AND author_kind = 'bot' AND reply IS NOT NULL
+             ORDER BY reply DESC LIMIT 1",
+        )?
+        .query_row([run], |r| r.get(0))
+        .optional()?)
+}
+
+/// How [`last_said`] begins for each of `runs` that wrote anything, by run:
+/// its first `most` characters.
+pub fn last_said_by(
+    conn: &Connection,
+    runs: &[&str],
+    most: u32,
+) -> Result<HashMap<String, String>> {
+    // SQLite takes the bare `text` from the row that has the maximum.
+    beginnings(
+        conn,
+        "SELECT run_id, substr(text, 1, ?2), MAX(reply) FROM messages
+         WHERE run_id IN (SELECT value FROM json_each(?1))
+             AND author_kind = 'bot' AND reply IS NOT NULL
+         GROUP BY run_id",
+        runs,
+        most,
+    )
+}
+
+/// How each of the messages `ids` that you or a bot wrote begins, by its id:
+/// its first `most` characters.
+pub fn beginnings_of(
+    conn: &Connection,
+    ids: &[&str],
+    most: u32,
+) -> Result<HashMap<String, String>> {
+    beginnings(
+        conn,
+        "SELECT id, substr(text, 1, ?2) FROM messages
+         WHERE id IN (SELECT value FROM json_each(?1)) AND author_kind IN ('you', 'bot')",
+        ids,
+        most,
+    )
+}
+
+fn beginnings(
+    conn: &Connection,
+    sql: &str,
+    of: &[&str],
+    most: u32,
+) -> Result<HashMap<String, String>> {
+    let of = serde_json::to_string(of).unwrap_or_default();
+    let mut st = conn.prepare_cached(sql)?;
+    let rows = st.query_map(params![of, most], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 pub fn get(conn: &Connection, id: &str) -> Result<Option<Message>> {
     Ok(conn
         .query_row(
@@ -368,6 +429,57 @@ mod tests {
             .write(3, |tx| share(tx, "zzz"))
             .await
             .expect_err("no such message");
+    }
+
+    /// What came of a run is the last thing its bot wrote: not what it wrote
+    /// on the way, nor what Forge says of the run after it.
+    #[tokio::test]
+    async fn a_run_last_said_its_newest_reply_and_nothing_forge_says_of_it() {
+        let (_dir, store) = store().await;
+        let from = |run, author_kind, reply, message| NewMessage {
+            author_kind,
+            run_id: Some(run),
+            reply,
+            ..message
+        };
+        store
+            .write(1, move |tx| {
+                insert(tx, post("asked", "all", "@qa check the export, please"))?;
+                insert(tx, from("r1", "bot", Some(0), post("a", "all", "On it.")))?;
+                insert(
+                    tx,
+                    from("r1", "bot", Some(1), post("b", "all", "Größe stimmt.")),
+                )?;
+                insert(
+                    tx,
+                    from("r1", "forge", None, post("c", "all", "qa asks to run `ls`")),
+                )?;
+                insert(tx, from("r2", "bot", Some(0), post("d", "all", "Two.")))?;
+                insert(tx, from("r3", "shell", None, post("e", "all", "$ ls")))
+            })
+            .await
+            .unwrap();
+        let (whole, silent, by_run, asked) = store
+            .read(|c| {
+                Ok((
+                    last_said(c, "r1")?,
+                    last_said(c, "r3")?,
+                    last_said_by(c, &["r1", "r2", "r3", "gone"], 5)?,
+                    beginnings_of(c, &["asked", "c", "e", "gone"], 9)?,
+                ))
+            })
+            .await
+            .unwrap();
+        assert_eq!(whole.as_deref(), Some("Größe stimmt."));
+        assert_eq!(silent, None);
+        let of = |pairs: &[(&str, &str)]| -> HashMap<String, String> {
+            let owned = pairs
+                .iter()
+                .map(|(id, text)| ((*id).into(), (*text).into()));
+            owned.collect()
+        };
+        assert_eq!(by_run, of(&[("r1", "Größe"), ("r2", "Two.")]));
+        assert_eq!(asked, of(&[("asked", "@qa check")]), "yours, not Forge's");
     }
 
     #[tokio::test]

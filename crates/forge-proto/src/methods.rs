@@ -615,6 +615,17 @@ pub struct RunSummary {
     /// What it read that tainted it, in a few words each.
     #[serde(default)]
     pub taint_sources: Vec<String>,
+    /// The routine that started it, or the run that led to it.
+    #[serde(default)]
+    pub routine: Option<String>,
+    /// How the message that asked for it begins, if one did. Only
+    /// `run.list` says it, and `said`.
+    #[serde(default)]
+    pub asked: Option<String>,
+    /// How the last thing its bot wrote in its channel begins, which says
+    /// of a run that completed what came of it.
+    #[serde(default)]
+    pub said: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -659,6 +670,9 @@ pub struct RunDetail {
     /// The folder the run works in (your checkout for interactive runs).
     #[serde(default)]
     pub workspace: Option<String>,
+    /// The last thing its bot wrote in its channel, whole.
+    #[serde(default)]
+    pub said: Option<String>,
 }
 
 /// A piece of a bot's reply as the model writes it (spec §14.2).

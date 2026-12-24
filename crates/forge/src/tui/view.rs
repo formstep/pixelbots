@@ -783,6 +783,7 @@ pub(crate) mod tests {
             ],
             config_snapshot: "a1c4e02".into(),
             workspace: Some("/code/shop".into()),
+            said: None,
         }
     }
 

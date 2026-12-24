@@ -154,6 +154,7 @@ fn day_of_runs() -> App {
         steps,
         config_snapshot: "a1c4e02".into(),
         workspace: Some("/code/shop".into()),
+        said: None,
     })));
     app
 }

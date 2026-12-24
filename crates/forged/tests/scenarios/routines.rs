@@ -127,7 +127,10 @@ async fn review_on_commit_posts_once_for_each_commit_even_after_a_restart() {
     d.restart().await;
     tokio::time::sleep(MANY_LOOKS).await;
     let client = d.client().await;
-    assert_eq!(runs(&client).await.len(), 1);
+    let listed = runs(&client).await;
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].routine.as_deref(), Some("review-on-commit"));
+    assert_eq!(listed[0].said.as_deref(), Some("One is fine."));
 
     // Two made while forged was down: it looks at the newest.
     d.stop().await;

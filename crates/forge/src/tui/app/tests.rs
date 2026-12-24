@@ -290,6 +290,7 @@ fn the_runs_screen_loads_the_selected_runs_steps_and_drops_another_runs() {
             steps: Vec::new(),
             config_snapshot: String::new(),
             workspace: None,
+            said: None,
         }))
     };
     let (first, second) = (

@@ -485,6 +485,7 @@ pub(crate) fn step_status(s: forge_core::run::StepStatus) -> forge_proto::StepSt
     }
 }
 
+/// A run without what's written about it, which `run.list` adds.
 fn run_summary(r: &forge_store::runs::Run) -> forge_proto::RunSummary {
     forge_proto::RunSummary {
         number: wire(r.number),
@@ -504,5 +505,8 @@ fn run_summary(r: &forge_store::runs::Run) -> forge_proto::RunSummary {
         card: r.card.map(wire),
         tainted: r.tainted,
         taint_sources: r.taint_sources.clone(),
+        routine: r.routine.clone(),
+        asked: None,
+        said: None,
     }
 }

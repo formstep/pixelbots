@@ -149,6 +149,9 @@ mod tests {
             card: None,
             tainted: false,
             taint_sources: Vec::new(),
+            routine: None,
+            asked: None,
+            said: None,
         }
     }
 
@@ -174,6 +177,7 @@ mod tests {
                 .collect(),
             config_snapshot: "a1c4e02".into(),
             workspace: None,
+            said: None,
         }
     }
 

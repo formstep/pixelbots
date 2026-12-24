@@ -481,6 +481,9 @@ pub(crate) mod tests {
             card: None,
             tainted: false,
             taint_sources: Vec::new(),
+            routine: None,
+            asked: None,
+            said: None,
         }
     }
 

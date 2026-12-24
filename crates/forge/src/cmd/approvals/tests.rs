@@ -41,6 +41,9 @@ fn run(number: u64, channel: &str, status: RunStatus) -> RunSummary {
         card: None,
         tainted: false,
         taint_sources: Vec::new(),
+        routine: None,
+        asked: None,
+        said: None,
     }
 }
 
@@ -70,6 +73,7 @@ fn answer(method: &str) -> Value {
             steps: Vec::new(),
             config_snapshot: String::new(),
             workspace: None,
+            said: None,
         })
         .expect("json"),
         other => panic!("not expected: {other}"),
