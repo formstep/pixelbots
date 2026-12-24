@@ -2,7 +2,9 @@
 //!
 //! Under launchd forged starts with almost no environment. Commands bots run
 //! get the variables their bot lists, taken from the environment a login
-//! shell of yours sets up: the same `PATH` your terminal has.
+//! shell of yours sets up. It has no terminal, so what a shell reads only
+//! for one (`~/.zshrc`) isn't in it, and its `PATH` may lack folders your
+//! terminal's has.
 
 use super::process;
 use std::collections::BTreeMap;
