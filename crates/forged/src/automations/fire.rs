@@ -370,7 +370,7 @@ impl Look {
             authorization: Authorization::StandingPolicy,
             chain: cause.by.as_ref().map(|r| (r.root_id.clone(), r.depth + 1)),
             told: Some(Told {
-                automation: name.into(),
+                routine: name.into(),
                 what: cause.told.clone(),
                 given,
                 sources,

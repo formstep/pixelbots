@@ -76,7 +76,7 @@ async fn a_commit_a_run_made_leads_on_from_it() {
     let mut roots = Vec::new();
     for _ in 0..2 {
         let queued = next_event(&mut notes, "a review", |e: &EventRecord| {
-            e.kind == "run.queued" && e.data["automation"].is_string()
+            e.kind == "run.queued" && e.data["routine"].is_string()
         })
         .await;
         roots.push(queued.data["run"].as_u64().expect("its number"));
@@ -113,7 +113,7 @@ async fn a_mark_ends_at_the_next_look_though_nothing_moved() {
     commit(&root, "b.txt", "yours\n");
     for _ in 0..2 {
         let queued = next_event(&mut notes, "a review", |e: &EventRecord| {
-            e.kind == "run.queued" && e.data["automation"].is_string()
+            e.kind == "run.queued" && e.data["routine"].is_string()
         })
         .await;
         let number = queued.data["run"].as_u64().expect("its number");
@@ -133,10 +133,10 @@ async fn a_commit_seen_while_its_command_runs_is_its_runs() {
     let (client, mut notes) = d.watcher().await;
     harness::post(&client, "all", "@developer commit").await;
     let queued = next_event(&mut notes, "a review", |e: &EventRecord| {
-        e.kind == "run.queued" && e.data["automation"].is_string()
+        e.kind == "run.queued" && e.data["routine"].is_string()
     })
     .await;
-    assert_eq!(queued.data["automation"], "po-review");
+    assert_eq!(queued.data["routine"], "po-review");
     let number = queued.data["run"].as_u64().expect("its number");
     let (depth, parent) = lineage(&d, number).await;
     assert_eq!(depth, 1);
@@ -172,7 +172,7 @@ async fn a_commit_while_a_sandboxed_command_runs_is_yours() {
     let (_client, mut notes) = d.watcher().await;
     commit(&root, "a.txt", "first\n");
     let first = next_event(&mut notes, "a review", |e: &EventRecord| {
-        e.kind == "run.queued" && e.data["automation"] == "dev-review"
+        e.kind == "run.queued" && e.data["routine"] == "dev-review"
     })
     .await;
     let first = first.data["run"].as_u64();

@@ -104,7 +104,7 @@ impl Step<'_> {
             let _ = write!(
                 text,
                 "\n\nThe automation `{}` started this workflow run: {}.",
-                started.automation, started.what
+                started.routine, started.what
             );
             if let Some(given) = &started.given {
                 let _ = write!(text, "\n\n{given}");

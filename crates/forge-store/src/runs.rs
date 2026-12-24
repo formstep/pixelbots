@@ -108,7 +108,7 @@ const COLUMNS: &str = "id, number, bot, channel, status, wait_reason, authorizat
     workspace, root_id, parent_id, depth, tainted, trigger_message, config_snapshot, \
     budget_tokens, tokens_in, tokens_out, error, created_at, updated_at, finished_at, \
     project, workspace_path, tokens_cached, budget, running_ms, card, taint_sources, \
-    automation, at_commit, workflow_run";
+    routine, at_commit, workflow_run";
 
 fn from_row(r: &Row<'_>) -> rusqlite::Result<Run> {
     Ok(Run {
@@ -159,7 +159,7 @@ fn event_data(run: &Run) -> Value {
         "authorization": run.authorization.as_str(),
         "error": run.error,
         "card": run.card,
-        "automation": run.automation,
+        "routine": run.automation,
     })
 }
 

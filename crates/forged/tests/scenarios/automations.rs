@@ -80,7 +80,7 @@ pub async fn seen_in(d: &Daemon, project: &'static str) {
 /// starts nothing), and each look after it takes what is new.
 pub async fn looked(d: &Daemon) {
     let store = d.store();
-    let offset = |c: &forge_store::Connection| forge_store::events::offset(c, "automations");
+    let offset = |c: &forge_store::Connection| forge_store::events::offset(c, "routines");
     eventually("it looks at the log", async || {
         (store.read(offset).await.expect("read") > 0).then_some(())
     })
@@ -94,7 +94,7 @@ pub async fn started(
     automation: &str,
 ) -> RunSummary {
     let queued = next_event(notes, "run of an automation", |e: &EventRecord| {
-        e.kind == "run.queued" && e.data["automation"] == automation
+        e.kind == "run.queued" && e.data["routine"] == automation
     })
     .await;
     let number = queued.data["run"].as_u64().expect("its number");
@@ -270,12 +270,7 @@ async fn an_automation_that_keeps_failing_switches_itself_off() {
         let run = started(&client, &mut notes, "review-on-commit").await;
         assert_eq!(run.status.as_str(), "failed", "{n}");
     }
-    event(
-        &mut notes,
-        "automation.switched",
-        "automation:review-on-commit",
-    )
-    .await;
+    event(&mut notes, "routine.switched", "routine:review-on-commit").await;
     commit(dir.path(), "src/lib.rs", "fn last() {}\n");
     tokio::time::sleep(MANY_LOOKS).await;
     assert_eq!(runs(&client).await.len(), 5);
@@ -355,7 +350,7 @@ async fn automations_that_make_cards_for_each_other_come_to_an_end() {
     looked(&d).await;
     harness::post(&client, "all", "@developer split it").await;
     next_event(&mut notes, "held back", |e| {
-        e.kind == "automation.fired" && e.data["outcome"] == "too_deep"
+        e.kind == "routine.fired" && e.data["outcome"] == "too_deep"
     })
     .await;
     tokio::time::sleep(MANY_LOOKS).await;
@@ -404,7 +399,7 @@ daily_tokens = 1
     assert!(harness::chat_seen(&d).contains("Login fails"));
     for title in ["Two", "Three"] {
         create(title).await;
-        let fired = next_event(&mut notes, "a fire", |e| e.kind == "automation.fired").await;
+        let fired = next_event(&mut notes, "a fire", |e| e.kind == "routine.fired").await;
         assert_eq!(fired.data["outcome"], "over_budget", "{title}");
     }
     let said = history(&client, "@developer").await;

@@ -536,7 +536,7 @@ async fn an_automation_whose_bot_the_update_changes_is_switched_off() {
         drop(client);
         d.watcher().await
     };
-    std::fs::create_dir_all(d.factory_path().join("automations")).expect("made");
+    std::fs::create_dir_all(d.factory_path().join("routines")).expect("made");
     let mine = "[routine]\nname = \"mine\"\n[trigger]\non = \"commit\"\n\
                 [action]\nbot = \"retro-bot\"\ninstruction = \"Look.\"\n";
     let path = d.factory_path().join("routines/mine.toml");

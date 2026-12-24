@@ -45,7 +45,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 /// The engine's place in the event log.
-const CONSUMER: &str = "automations";
+const CONSUMER: &str = "routines";
 
 /// The most events taken in one look; the next takes the rest.
 const EVENTS: u32 = 1000;

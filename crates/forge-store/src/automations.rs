@@ -1,7 +1,7 @@
 //! Automations on this Mac (spec §9.1).
 //!
-//! Whether each is switched on (`automation_state`), what started it
-//! (`automation_fires`), the commits the watched refs had when they were
+//! Whether each is switched on (`routine_state`), what started it
+//! (`routine_fires`), the commits the watched refs had when they were
 //! last looked at (`watched_refs`), and whether all of them are paused.
 
 use crate::{Result, Tx, named, named_if_any};
@@ -26,8 +26,8 @@ pub struct State {
 pub fn state(conn: &Connection, automation: &str, first: Switch) -> Result<State> {
     Ok(conn
         .query_row(
-            "SELECT switched, switched_at, looked_until FROM automation_state
-             WHERE automation = ?1",
+            "SELECT switched, switched_at, looked_until FROM routine_state
+             WHERE routine = ?1",
             [automation],
             |r| {
                 Ok(State {
@@ -49,18 +49,18 @@ pub fn state(conn: &Connection, automation: &str, first: Switch) -> Result<State
 /// that becomes the host starts nothing old.
 pub fn switch(tx: &mut Tx<'_>, automation: &str, to: Switch) -> Result<()> {
     tx.conn().execute(
-        "INSERT INTO automation_state (automation, switched, switched_at)
+        "INSERT INTO routine_state (routine, switched, switched_at)
          VALUES (?1, ?2, ?3)
-         ON CONFLICT(automation) DO UPDATE
+         ON CONFLICT(routine) DO UPDATE
              SET switched = excluded.switched, switched_at = excluded.switched_at,
                  looked_until = CASE WHEN looked_until IS NULL THEN NULL
                                      ELSE excluded.switched_at END",
         params![automation, to.as_str(), tx.now_ms()],
     )?;
     tx.event(
-        "automation.switched",
+        "routine.switched",
         &subject(automation),
-        json!({ "automation": automation, "to": to.as_str() }),
+        json!({ "routine": automation, "to": to.as_str() }),
     )?;
     Ok(())
 }
@@ -69,8 +69,8 @@ pub fn switch(tx: &mut Tx<'_>, automation: &str, to: Switch) -> Result<()> {
 /// switched keeps `first`: looking switches nothing.
 pub fn looked(tx: &mut Tx<'_>, automation: &str, until_ms: i64, first: Switch) -> Result<()> {
     tx.conn().execute(
-        "INSERT INTO automation_state (automation, switched, looked_until) VALUES (?1, ?3, ?2)
-         ON CONFLICT(automation) DO UPDATE SET looked_until = excluded.looked_until",
+        "INSERT INTO routine_state (routine, switched, looked_until) VALUES (?1, ?3, ?2)
+         ON CONFLICT(routine) DO UPDATE SET looked_until = excluded.looked_until",
         params![automation, until_ms, first.as_str()],
     )?;
     Ok(())
@@ -99,7 +99,7 @@ pub enum Started<'a> {
 /// Whether the event `key` has already been answered by `automation`.
 pub fn has_fired(conn: &Connection, automation: &str, key: &str) -> Result<bool> {
     Ok(conn.query_row(
-        "SELECT EXISTS (SELECT 1 FROM automation_fires WHERE automation = ?1 AND event_key = ?2)",
+        "SELECT EXISTS (SELECT 1 FROM routine_fires WHERE routine = ?1 AND event_key = ?2)",
         [automation, key],
         |r| r.get(0),
     )?)
@@ -121,8 +121,8 @@ pub fn fired(
         None => (None, None),
     };
     tx.conn().execute(
-        "INSERT INTO automation_fires
-             (automation, event_key, outcome, run_id, workflow_run_id, fired_at)
+        "INSERT INTO routine_fires
+             (routine, event_key, outcome, run_id, workflow_run_id, fired_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
         params![
             automation,
@@ -134,10 +134,10 @@ pub fn fired(
         ],
     )?;
     tx.event(
-        "automation.fired",
+        "routine.fired",
         &subject(automation),
         json!({
-            "automation": automation,
+            "routine": automation,
             "event_key": key,
             "outcome": outcome.as_str(),
             "run_id": run_id,
@@ -150,11 +150,11 @@ pub fn fired(
 /// What last happened to an automation, newest first.
 pub fn fires(conn: &Connection, automation: &str, limit: u32) -> Result<Vec<Fire>> {
     let mut st = conn.prepare_cached(
-        "SELECT f.automation, f.event_key, f.outcome, r.number, r.status, f.fired_at,
+        "SELECT f.routine, f.event_key, f.outcome, r.number, r.status, f.fired_at,
                 w.number, w.status
-         FROM automation_fires f LEFT JOIN runs r ON r.id = f.run_id
+         FROM routine_fires f LEFT JOIN runs r ON r.id = f.run_id
               LEFT JOIN workflow_runs w ON w.id = f.workflow_run_id
-         WHERE f.automation = ?1 ORDER BY f.id DESC LIMIT ?2",
+         WHERE f.routine = ?1 ORDER BY f.id DESC LIMIT ?2",
     )?;
     let rows = st.query_map(params![automation, limit], fire)?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -184,8 +184,8 @@ fn fire(r: &Row<'_>) -> rusqlite::Result<Fire> {
 pub fn tokens_since(conn: &Connection, automation: &str, since_ms: i64) -> Result<u64> {
     let used: i64 = conn.query_row(
         "SELECT COALESCE(SUM(tokens_in + tokens_out), 0) FROM runs
-         WHERE (automation = ?1
-                OR workflow_run IN (SELECT id FROM workflow_runs WHERE automation = ?1))
+         WHERE (routine = ?1
+                OR workflow_run IN (SELECT id FROM workflow_runs WHERE routine = ?1))
            AND created_at >= ?2",
         params![automation, since_ms],
         |r| r.get(0),
@@ -206,7 +206,7 @@ pub fn all_tokens_since(conn: &Connection, since_ms: i64) -> Result<u64> {
 /// The numbers of the runs automations started that haven't ended.
 pub fn under_way(conn: &Connection) -> Result<Vec<i64>> {
     let mut st = conn.prepare_cached(
-        "SELECT number, status FROM runs WHERE automation IS NOT NULL ORDER BY number",
+        "SELECT number, status FROM runs WHERE routine IS NOT NULL ORDER BY number",
     )?;
     let runs = st.query_map([], |r| {
         Ok((r.get(0)?, named(r, 1, "run status", RunStatus::parse)?))
@@ -225,7 +225,7 @@ pub fn under_way(conn: &Connection) -> Result<Vec<i64>> {
 /// ended.
 pub fn workflows_under_way(conn: &Connection) -> Result<Vec<i64>> {
     let mut st = conn.prepare_cached(
-        "SELECT number, status FROM workflow_runs WHERE automation IS NOT NULL ORDER BY number",
+        "SELECT number, status FROM workflow_runs WHERE routine IS NOT NULL ORDER BY number",
     )?;
     let runs = st.query_map([], |r| {
         Ok((
@@ -252,8 +252,8 @@ pub fn failures_in_a_row(conn: &Connection, automation: &str) -> Result<u32> {
         .switched_at_ms
         .unwrap_or(0);
     let mut st = conn.prepare_cached(
-        "SELECT r.status FROM automation_fires f JOIN runs r ON r.id = f.run_id
-         WHERE f.automation = ?1 AND f.fired_at >= ?2 AND r.status IN (?3, ?4)
+        "SELECT r.status FROM routine_fires f JOIN runs r ON r.id = f.run_id
+         WHERE f.routine = ?1 AND f.fired_at >= ?2 AND r.status IN (?3, ?4)
          ORDER BY f.id DESC",
     )?;
     let ended = st.query_map(
@@ -278,28 +278,28 @@ pub fn failures_in_a_row(conn: &Connection, automation: &str) -> Result<u32> {
 /// When you paused every automation; `None` while they run.
 pub fn paused_at(conn: &Connection) -> Result<Option<i64>> {
     Ok(conn
-        .query_row("SELECT paused_at FROM automations_paused", [], |r| r.get(0))
+        .query_row("SELECT paused_at FROM routines_paused", [], |r| r.get(0))
         .optional()?)
 }
 
 /// Pause every automation (spec §9.1, the kill switch).
 pub fn pause_all(tx: &mut Tx<'_>) -> Result<()> {
     tx.conn().execute(
-        "INSERT INTO automations_paused (id, paused_at) VALUES (1, ?1) ON CONFLICT(id) DO NOTHING",
+        "INSERT INTO routines_paused (id, paused_at) VALUES (1, ?1) ON CONFLICT(id) DO NOTHING",
         [tx.now_ms()],
     )?;
-    tx.event("automation.paused_all", "automations", json!({}))?;
+    tx.event("routine.paused_all", "routines", json!({}))?;
     Ok(())
 }
 
 /// Let them start again. What was due meanwhile isn't caught up with.
 pub fn resume_all(tx: &mut Tx<'_>) -> Result<()> {
-    tx.conn().execute("DELETE FROM automations_paused", [])?;
+    tx.conn().execute("DELETE FROM routines_paused", [])?;
     tx.conn().execute(
-        "UPDATE automation_state SET looked_until = ?1 WHERE looked_until IS NOT NULL",
+        "UPDATE routine_state SET looked_until = ?1 WHERE looked_until IS NOT NULL",
         [tx.now_ms()],
     )?;
-    tx.event("automation.resumed_all", "automations", json!({}))?;
+    tx.event("routine.resumed_all", "routines", json!({}))?;
     Ok(())
 }
 
@@ -347,12 +347,12 @@ pub fn forget_seen(tx: &mut Tx<'_>) -> Result<()> {
     tx.conn().execute("DELETE FROM watched_refs", [])?;
     crate::pulls::forget(tx)?;
     tx.conn()
-        .execute("UPDATE automation_state SET looked_until = NULL", [])?;
+        .execute("UPDATE routine_state SET looked_until = NULL", [])?;
     Ok(())
 }
 
 fn subject(automation: &str) -> String {
-    format!("automation:{automation}")
+    format!("routine:{automation}")
 }
 
 #[cfg(test)]
@@ -367,7 +367,7 @@ mod tests {
     fn started(tx: &mut Tx<'_>, name: &str, id: &str, ended: Option<RunStatus>) -> Result<()> {
         insert_run(tx, id)?;
         tx.conn()
-            .execute("UPDATE runs SET automation = ?2 WHERE id = ?1", [id, name])?;
+            .execute("UPDATE runs SET routine = ?2 WHERE id = ?1", [id, name])?;
         fired(tx, name, id, FireOutcome::Started, Some(Started::Run(id)))?;
         if let Some(status) = ended {
             tx.conn().execute(
@@ -492,7 +492,7 @@ mod tests {
             move |tx: &mut Tx<'_>| {
                 insert_run(tx, id)?;
                 tx.conn().execute(
-                    "UPDATE runs SET automation = ?2, tokens_in = ?3, tokens_out = 1
+                    "UPDATE runs SET routine = ?2, tokens_in = ?3, tokens_out = 1
                      WHERE id = ?1",
                     params![id, automation, tokens],
                 )?;

@@ -130,7 +130,7 @@ fn moving(asked: &MoveAsk, secrets: &Redactor) -> String {
     let mut each: Vec<String> = starts.map(|s| starting(s, card.number, secrets)).collect();
     each.extend(asked.sets_off.iter().map(|s| {
         let starts = secrets.redact(&s.starts);
-        format!("{starts} by the automation `{}`", s.automation)
+        format!("{starts} by the automation `{}`", s.routine)
     }));
     if each.is_empty() {
         said.push_str(", which starts nothing: no bot is assigned to it");
@@ -371,7 +371,7 @@ mod tests {
         }
         let mut drafted = moved(Column::Ready, vec![start(4, "Export", &[])]);
         drafted.sets_off = vec![SetsOff {
-            automation: forge_core::Slug::new("draft").expect("an id"),
+            routine: forge_core::Slug::new("draft").expect("an id"),
             starts: "writer".into(),
         }];
         assert_eq!(

@@ -711,7 +711,7 @@ async fn bots_moves_dont_loop_the_automations_they_start() {
     let review = json!({ "number": 1, "version": 1, "column": "review" });
     let _: CardInfo = call(&client, method::CARD_MOVE, review).await;
 
-    let ended = |e: &EventRecord| e.kind == "automation.fired" && e.data["outcome"] == "too_deep";
+    let ended = |e: &EventRecord| e.kind == "routine.fired" && e.data["outcome"] == "too_deep";
     next_event(&mut notes, "the end of the loop", ended).await;
     tokio::time::sleep(MANY_LOOKS).await;
     let mut all = runs(&client).await;

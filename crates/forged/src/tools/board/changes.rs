@@ -524,7 +524,7 @@ fn move_said(asked: &MoveAsk) -> String {
         asked
             .sets_off
             .iter()
-            .map(|s| format!("the automation `{}` starts {}", s.automation, s.starts)),
+            .map(|s| format!("the automation `{}` starts {}", s.routine, s.starts)),
     );
     if each.is_empty() {
         return format!("{moved}: no bot is assigned to it, so it starts nothing.");

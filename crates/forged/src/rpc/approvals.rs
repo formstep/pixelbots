@@ -583,7 +583,7 @@ mod tests {
                     after: Vec::new(),
                 }],
                 sets_off: vec![forge_core::approval::SetsOff {
-                    automation: forge_core::Slug::new("draft").expect("an id"),
+                    routine: forge_core::Slug::new("draft").expect("an id"),
                     starts: text(),
                 }],
             })),

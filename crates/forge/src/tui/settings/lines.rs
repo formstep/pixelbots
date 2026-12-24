@@ -149,7 +149,7 @@ impl App {
             kind if kind.starts_with("project.") => {
                 vec![Effect::Request(Request::LoadProjects)]
             }
-            kind if kind.starts_with("automation.") => vec![Self::load_automations()],
+            kind if kind.starts_with("routine.") => vec![Self::load_automations()],
             _ => Vec::new(),
         }
     }
@@ -395,7 +395,7 @@ pub(crate) mod tests {
             effects.contains(&Effect::Request(Request::Secrets(SecretCall::Load))),
             "{effects:?}"
         );
-        let effects = heard(&mut app, "automation.disabled");
+        let effects = heard(&mut app, "routine.disabled");
         assert!(effects.contains(&App::load_automations()), "{effects:?}");
         for kind in ["project.linked", "project.default_set", "project.unlinked"] {
             let effects = heard(&mut app, kind);
@@ -409,7 +409,7 @@ pub(crate) mod tests {
             }
         }
         app.show(Screen::Board, Focus::Navigating);
-        let effects = heard(&mut app, "automation.disabled");
+        let effects = heard(&mut app, "routine.disabled");
         assert!(!effects.contains(&App::load_automations()), "{effects:?}");
     }
 }

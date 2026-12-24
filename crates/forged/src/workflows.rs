@@ -84,7 +84,7 @@ pub struct Begin {
 /// it, and each of its steps is told too.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Told {
-    pub automation: String,
+    pub routine: String,
     /// In Forge's words.
     pub what: String,
     /// What others wrote of it, fenced as theirs.
@@ -217,7 +217,7 @@ impl Starting {
                 .as_ref()
                 .map(|(root, depth)| (root.as_str(), *depth)),
             budget_tokens: i64::try_from(budget).unwrap_or(i64::MAX),
-            automation: begin.told.as_ref().map(|t| t.automation.as_str()),
+            automation: begin.told.as_ref().map(|t| t.routine.as_str()),
         };
         Ok(workflow_runs::insert(tx, new)?)
     }
@@ -867,7 +867,7 @@ mod tests {
         let none = json!({ "commit": null, "card": null });
         assert_eq!(told(&none), Ok(None));
         assert_eq!(told(&json!({ "told": null })), Ok(None));
-        let whole = json!({ "told": { "automation": "heal", "what": "card #3 was made",
+        let whole = json!({ "told": { "routine": "heal", "what": "card #3 was made",
             "given": null, "sources": ["card #3, written after reading untrusted content"] } });
         let read = told(&whole).expect("read").expect("told");
         assert_eq!(
@@ -875,7 +875,7 @@ mod tests {
             ["card #3, written after reading untrusted content"]
         );
         for bad in [
-            json!({ "told": { "automation": "heal", "what": "card #3 was made" } }),
+            json!({ "told": { "routine": "heal", "what": "card #3 was made" } }),
             json!({ "told": "card #3 was made" }),
         ] {
             let why = told(&bad).expect_err("unreadable");

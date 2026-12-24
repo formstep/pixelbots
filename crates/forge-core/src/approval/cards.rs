@@ -82,7 +82,7 @@ impl MoveAsk {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SetsOff {
-    pub automation: Slug,
+    pub routine: Slug,
     /// What it starts, in words: `writer`, or ``the workflow `heal` ``.
     pub starts: String,
 }

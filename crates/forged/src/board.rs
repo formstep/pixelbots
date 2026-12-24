@@ -150,9 +150,9 @@ impl Starter {
         }
         let mut said: Vec<SetsOff> = Vec::new();
         for a in all {
-            if said.iter().all(|s| s.automation != a.name) {
+            if said.iter().all(|s| s.routine != a.name) {
                 said.push(SetsOff {
-                    automation: a.name.clone(),
+                    routine: a.name.clone(),
                     starts: a.action.words(),
                 });
             }

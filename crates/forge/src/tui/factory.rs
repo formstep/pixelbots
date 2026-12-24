@@ -252,7 +252,7 @@ impl App {
                     Effect::Request(Request::LoadUsage),
                 ]
             }
-            kind if kind.starts_with("automation.") => vec![Self::load_automations()],
+            kind if kind.starts_with("routine.") => vec![Self::load_automations()],
             kind if kind.starts_with("approval.") => vec![Effect::Request(Request::LoadUsage)],
             _ => Vec::new(),
         }

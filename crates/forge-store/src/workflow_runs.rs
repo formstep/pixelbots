@@ -112,7 +112,7 @@ pub enum Ended<'a> {
 
 const COLUMNS: &str = "id, number, workflow, version, config_snapshot, inputs, status, channel, \
     project, card, worktree_path, branch, base_sha, authorization, root_id, depth, budget_tokens, \
-    error, started_at, updated_at, ended_at, round, automation";
+    error, started_at, updated_at, ended_at, round, routine";
 
 fn from_row(r: &Row<'_>) -> rusqlite::Result<WorkflowRun> {
     Ok(WorkflowRun {

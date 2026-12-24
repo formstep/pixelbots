@@ -47,7 +47,7 @@ pub fn by_bot(conn: &Connection, since_ms: i64) -> Result<Vec<(String, Used)>> {
 /// a workflow run, the most first; none for what you started.
 pub fn by_automation(conn: &Connection, since_ms: i64) -> Result<Vec<(Option<String>, Used)>> {
     let sql = format!(
-        "SELECT COALESCE(r.automation, w.automation) AS started, {USED}
+        "SELECT COALESCE(r.routine, w.routine) AS started, {USED}
          FROM runs r LEFT JOIN workflow_runs w ON w.id = r.workflow_run
          WHERE r.created_at >= ?1 GROUP BY started ORDER BY used DESC, started"
     );

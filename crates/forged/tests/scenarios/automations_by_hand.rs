@@ -167,7 +167,7 @@ async fn automations_stop_when_the_factory_used_its_tokens_of_the_day() {
     next_event(&mut notes, "your run's end", |e| e.kind == "run.completed").await;
 
     commit(dir.path(), "src/lib.rs", "fn two() {}\n");
-    let fired = next_event(&mut notes, "a fire", |e| e.kind == "automation.fired").await;
+    let fired = next_event(&mut notes, "a fire", |e| e.kind == "routine.fired").await;
     assert_eq!(fired.data["outcome"], "factory_over_budget");
     let refused = by_hand(&client, "review").await.expect_err("over budget");
     assert!(refused.contains("daily_tokens"), "{refused}");

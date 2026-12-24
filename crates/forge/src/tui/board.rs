@@ -224,13 +224,13 @@ impl Board {
         if gone || e.kind == "project.default_set" {
             self.follow_default();
         }
-        let shown = ["card.", "run.", "workflow.", "project.", "automation."];
+        let shown = ["card.", "run.", "workflow.", "project.", "routine."];
         if !shown.iter().any(|k| e.kind.starts_with(k)) {
             return Vec::new();
         }
         // A card's run is queued with `card.started`; the board reloads on
         // that, and on the run an automation fired for.
-        if ["run.queued", "automation.fired"].contains(&e.kind.as_str()) {
+        if ["run.queued", "routine.fired"].contains(&e.kind.as_str()) {
             return Vec::new();
         }
         self.reload()
@@ -682,8 +682,8 @@ pub(crate) mod tests {
         );
         assert_eq!(b.heard(&event("run.queued")), []);
         assert_eq!(b.heard(&event("message.posted")), []);
-        assert_eq!(b.heard(&event("automation.switched")), both);
-        assert_eq!(b.heard(&event("automation.fired")), []);
+        assert_eq!(b.heard(&event("routine.switched")), both);
+        assert_eq!(b.heard(&event("routine.fired")), []);
         let again = [both.as_slice(), &[BoardCall::Workflows]].concat();
         assert_eq!(b.heard(&event("factory.loaded")), again, "its columns");
         assert_eq!(b.visit(), again, "and when forged comes back");

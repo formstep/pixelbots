@@ -191,7 +191,7 @@ fn the_list_is_read_again_when_something_happens() {
     let automations = asked(AutomationCall::Load);
     for (kind, reads) in [
         ("run.completed", vec![automations.clone(), usage.clone()]),
-        ("automation.disabled", vec![automations.clone()]),
+        ("routine.disabled", vec![automations.clone()]),
         ("approval.resolved", vec![usage.clone()]),
         (
             "factory.loaded",
