@@ -23,6 +23,7 @@ mod setups;
 mod status;
 mod templates;
 mod tools;
+mod usage;
 mod wire;
 mod workflows;
 
@@ -90,6 +91,7 @@ pub use templates::{
     TemplatePreviewParams, TemplateUpdate, TemplateUpdateParams,
 };
 pub use tools::{ToolCallParams, ToolCallResult, ToolImage, ToolInfo, ToolList};
+pub use usage::{UsageSummary, Used, UsedBy, UsedInDay, UsedOnCard};
 pub use wire::{Incoming, Notification, Request, Response, RpcError, decode, encode};
 pub use workflows::{
     WorkflowAttempt, WorkflowInfo, WorkflowRunInfo, WorkflowRunParams, WorkflowRunsParams,

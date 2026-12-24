@@ -38,6 +38,7 @@ pub mod runs;
 pub mod setups;
 pub mod snapshots;
 pub mod steps;
+pub mod usage;
 pub mod workflow_runs;
 
 pub use migrations::SCHEMA_VERSION;

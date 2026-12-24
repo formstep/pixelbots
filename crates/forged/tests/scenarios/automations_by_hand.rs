@@ -6,7 +6,7 @@ use forge::Client;
 use forge_llm::FakeTurn;
 use forge_proto::{
     AutomationFire, AutomationInfo, AutomationList, AutomationStarted, AutomationSwitch,
-    AutomationsPaused, FactoryParams, FireOutcome, method,
+    AutomationsPaused, FactoryParams, FireOutcome, UsageSummary, method,
 };
 use serde_json::json;
 
@@ -70,6 +70,13 @@ async fn you_switch_automations_off_pause_them_and_start_one_by_hand() {
     let run = started(&client, &mut notes, "review").await;
     let seen = harness::chat_seen(&d);
     assert!(seen.contains("you started it by hand"), "{seen}");
+    let used: UsageSummary = client
+        .call(method::USAGE_SUMMARY, FactoryParams { factory: None })
+        .await
+        .expect("what was used");
+    let by: Vec<_> = used.by_start.iter().map(|by| by.name.as_deref()).collect();
+    assert_eq!((used.today.runs, by), (1, vec![Some("review")]), "{used:?}");
+    assert!(used.today.tokens > 0, "{used:?}");
     let params = json!({ "name": "review", "limit": 5 });
     let history: Vec<AutomationFire> = client
         .call(method::AUTOMATION_HISTORY, params)

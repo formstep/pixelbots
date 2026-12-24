@@ -27,6 +27,7 @@ mod starter;
 mod templates;
 pub mod tools;
 mod trial;
+mod usage;
 mod workflows;
 
 use crate::daemon::Daemon;
@@ -196,6 +197,7 @@ pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value) -> Rep
         method::AUTOMATION_RUN_NOW => ok(automations::run_now(daemon, params(p)?).await?),
         method::AUTOMATION_PAUSE_ALL => ok(automations::pause_all(daemon, params(p)?).await?),
         method::AUTOMATION_RESUME_ALL => ok(automations::resume_all(daemon, params(p)?).await?),
+        method::USAGE_SUMMARY => ok(usage::summary(daemon, params(p)?).await?),
 
         other => more(daemon, other, p).await,
     }

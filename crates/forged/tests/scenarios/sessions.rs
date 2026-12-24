@@ -216,6 +216,8 @@ fn starting_and_installing() -> Vec<(&'static str, Value)> {
         (method::AUTOMATION_RUN_NOW, json!({ "name": "review" })),
         (method::AUTOMATION_PAUSE_ALL, Value::Null),
         (method::AUTOMATION_RESUME_ALL, Value::Null),
+        // What your day's work used, and on which cards.
+        (method::USAGE_SUMMARY, Value::Null),
         (
             method::TEMPLATE_PREVIEW,
             json!({ "url": "https://example.com/t.git" }),

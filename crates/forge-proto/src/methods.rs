@@ -128,6 +128,7 @@ pub mod method {
 
     /// Workflow runs (spec §9.2). Yours alone; a bot's session can't call
     /// them. Start one of the factory's workflows.
+    pub const USAGE_SUMMARY: &str = "usage.summary";
     pub const WORKFLOW_START: &str = "workflow.start";
     /// One workflow run, with each attempt at its steps.
     pub const WORKFLOW_GET_RUN: &str = "workflow.get_run";
