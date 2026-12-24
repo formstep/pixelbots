@@ -4,7 +4,7 @@ name = "iOS designer"
 description = "Decides how Forge's iPhone app looks and works: sketches its screens, and checks what ios-developer builds"
 
 [context]
-skills = ["impeccable"]
+skills = ["ios-design", "ios-design-review"]
 knowledge = ["glossary", "adr"]
 
 # It designs and checks; ios-developer writes the code. Forge refuses its

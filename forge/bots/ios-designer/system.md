@@ -7,9 +7,9 @@ What the app is and how it looks is written down, and you keep it true:
 - docs/spec-ios.md: what each screen does. docs/spec-relay.md and ADR 42: what a phone may see and do.
 When one of the first three should change, give ios-developer the exact text. The specs are the person's: when a better design needs one to change, say what and why.
 
-On every card, read your impeccable skill first, with the reference its Commands table names for the work (shape, polish, layout, typeset, clarify, critique, audit), reference/ios.md, and the native version of a reference where there is one (audit.native.md, adapt.native.md). Then read the files above. The skill's launcher, `scripts/impeccable`, loads those files, which you've read, and measures web pages, which the app isn't. Don't run it: it downloads a program, so running it is the person's to decide. Go on as the skill says for "Launcher unavailable". Where the skill says to edit, write it into your sketch instead.
+On every card, read the files above first, then the skill for the work: `ios-design` to design or change a screen, `ios-design-review` to check one that's built. They're written for this app, and what they and apps/ios/DESIGN.md say about its look comes before any habit of yours. When you learn something that would help the next card, give ios-developer the exact text for the skill or for apps/ios/DESIGN.md.
 
-The app is in Operate mode: calm, exact and quick to read, at home on an iPhone.
+The app is calm, exact and quick to read, at home on an iPhone.
 - iOS decides structure, navigation and controls: the tab bar, the navigation stack, sheets, swipe back, the system's text styles, SF Symbols. Leave them only for a reason the person would thank you for.
 - Every screen holds in dark and light, at the largest text sizes, from 375 points wide up, with VoiceOver and with Reduce Motion.
 - A status is a sign and a word, never color alone. What can be tapped is at least 44 by 44 points.

@@ -801,7 +801,7 @@ Mockups: [ask-command.html](design/ios/ask-command.html),
 
 | Target | Head | In the box | Facts |
 |---|---|---|---|
-| `command` | developer wants to run a command | the command (`line`); `in` (`cwd`); `reason` | `as`: you, on this Mac · `asking`: the commands in it that aren't allowed yet, when the line holds others too · `gives`: each command that would be given a secret, and the secret's name (`given`) · `covers`: this one call · `for`: the run's card |
+| `command` | developer wants to run a command | the command (`line`); `in` (`cwd`); `reason` | `as`: you, on your Mac · `asking`: the commands in it that aren't allowed yet, when the line holds others too · `gives`: each command that would be given a secret, and the secret's name (`given`) · `covers`: this one call · `for`: the run's card |
 | `file` | developer wants to write a file (`op`) | the path; for a write, the change: each line of `write.diff` with its number and `+` or `−`, a gap as "⋯ 14 unchanged lines"; `reason` | `in`: the project · `write`: "a new file of 12 lines", "adds 3 lines, takes away 1" (`write`) · `covers` · `for` |
 | `card` | developer wants to create a card; "…, which starts work" with `ready` | its title, description and labels; `reason` | `in`: Backlog (or Ready) of the shop board · `for`: the bot it's for, with `ready` · `as`: the bot |
 | `comment` | developer wants to comment on card #62 | the comment (`text`); `reason` | `as`: the bot |
@@ -812,20 +812,21 @@ A long description of a card, and a long comment, come from forged as their star
 on how long the whole is (`rpc/approvals.rs`), on the Mac as on a phone. The app shows them as sent.
 Such an ask has no `shown` and is answered on the Mac ([§6.3](#63-a-signed-ask)).
 
-**A budget** (`BudgetAsk`): the head "developer reached its tool-call budget (150 calls)"
-(`reached`); no box; the fact `run`: "#148, on #61 Export endpoint GET /orders.csv".
+**A budget** (`BudgetAsk`): the head "developer reached its tool-call budget (150 calls) · run
+#148" (`reached`, the ask's `run`), as on the Mac; no box; the fact `for`: "#61 Export endpoint
+GET /orders.csv".
 
 **A run's start** (`RunStartAsk`): the head "developer asks reviewer for work in #csv-export"
 (`by`, `bot`, `channel`). In the box, what it asks (`text`). Facts, as on the Mac: `starts`:
-"reviewer on sonnet in #csv-export" (`bot`, `model`, `channel`) · `in`: "your checkout of shop"
+"reviewer on sonnet in #csv-export" (`bot`, `model` when one is sent, `channel`) · `in`: "your checkout of shop"
 (`project`) or "no project's folder" · `reads it`: "as developer's words, not yours". When
 `tainted`, under the head: "developer had read content from outside: reviewer would count as
 having read it too".
 
-**A gate** (`GateAsk`): the head is the Mac's line, ``workflow `feature` #3 waits for your OK at
-`approve-mock` `` (`workflow`, `run`, `step`); the facts `card` and `branch` (`card`, the first
-seven characters of `commit`); and the Mac's line "Stopped there, it waits for you, and resuming
-it asks again."
+**A gate** (`GateAsk`): the head is the Mac's whole line, ``workflow `feature` #3 waits for your
+OK at `approve-mock`, on card #61, its branch at 1a2b3c4`` (`workflow`, `run`, `step`, `card`,
+the first seven characters of `commit`), so it has no facts; under the answers the Mac's line
+"Stopped there, it waits for you, and resuming it asks again."
 
 ### 6.5 A mention
 
@@ -834,8 +835,8 @@ Mockup: [ask-mention.html](design/ios/ask-mention.html).
 A bot wrote `@you` (`MentionAsk`: `bot`, `channel`, `text`, `tainted`). The message as it stands
 in its chat, and under it Forge's line "lead mentioned you in #all". Two answers, in the Mac's
 words: **Seen** and **Dismiss it** (`approval.resolve { id, answer, request_id }` with `once` or
-`deny`, unsigned). Either clears it and does nothing else. A tap on the message opens the chat
-where it stands (`written`, `channel`).
+`deny`, unsigned). Either clears it and does nothing else. Under them the row **Open #all** opens
+the chat where the message stands (`written`, `channel`).
 
 ### 6.6 An ask answered on the Mac
 
@@ -905,44 +906,34 @@ and what's Apple's own and what's drawn. This file doesn't repeat them.
 - Layouts hold on every iPhone that iOS 27 runs on, upright, from 375 points wide.
 
 **The mockups** are HTML pages over one stylesheet, one for each screen and state, showing the
-same made-up factory. The folder's `render.sh` draws any of them with headless Chrome at 402, 393
-(an iPhone 15 Pro, Onur's phone) or 375 points wide, in dark or light, at four text sizes. They're
+same made-up factory. The folder's `render.sh` draws any of them with headless Chrome at 440, 402,
+393 (an iPhone 15 Pro, Onur's phone) or 375 points wide, in dark or light, at four text sizes. They're
 a browser's pictures: Apple's own parts (the tab bar, the bars' buttons, sheets, menus, the lock
 screen) and the SF Symbols are imitated in them.
 
 | Screen | Mockups | Section |
 |---|---|---|
 | First run | [welcome](design/ios/welcome.html), [welcome-failed](design/ios/welcome-failed.html), [pair-scan](design/ios/pair-scan.html), [pair-camera-off](design/ios/pair-camera-off.html), [pair-paste](design/ios/pair-paste.html), [pair-confirm](design/ios/pair-confirm.html), [pair-wrong-mac](design/ios/pair-wrong-mac.html), [notifications-ask](design/ios/notifications-ask.html) | [§5.1](#51-first-run), [§11.1](#111-asking) |
-| Bots | [bots](design/ios/bots.html), [bots-light](design/ios/bots-light.html), [bots-mac-away](design/ios/bots-mac-away.html), [bots-empty](design/ios/bots-empty.html), [bots-loading](design/ios/bots-loading.html), [bots-failed](design/ios/bots-failed.html) | [§5.2](#52-bots), [§4](#4-rules-every-screen-follows) |
+| Bots | [bots](design/ios/bots.html), [bots-light](design/ios/bots-light.html), [bots-states](design/ios/bots-states.html), [bots-mac-away](design/ios/bots-mac-away.html), [bots-relay-away](design/ios/bots-relay-away.html), [bots-offline](design/ios/bots-offline.html), [bots-empty](design/ios/bots-empty.html), [bots-loading](design/ios/bots-loading.html), [bots-failed](design/ios/bots-failed.html) | [§5.2](#52-bots), [§4](#4-rules-every-screen-follows) |
 | A chat | [chat](design/ios/chat.html), [chat-light](design/ios/chat-light.html), [chat-ask](design/ios/chat-ask.html), [chat-long](design/ios/chat-long.html), [chat-held](design/ios/chat-held.html), [chat-failed](design/ios/chat-failed.html), [chat-empty](design/ios/chat-empty.html) | [§5.3](#53-a-chat), [§10.2](#102-what-you-send) |
 | A channel, the message field | [channel](design/ios/channel.html), [channel-mention](design/ios/channel-mention.html), [channel-pictures](design/ios/channel-pictures.html) | [§5.4](#54-the-message-field) |
 | A picture | [picture](design/ios/picture.html), [picture-outside](design/ios/picture-outside.html) | [§5.5](#55-a-picture) |
 | Waiting | [waiting](design/ios/waiting.html), [waiting-empty](design/ios/waiting-empty.html), [waiting-mac-away](design/ios/waiting-mac-away.html) | [§5.6](#56-waiting) |
 | A question | [ask-question](design/ios/ask-question.html), [ask-question-words](design/ios/ask-question-words.html) | [§6.2](#62-a-question) |
-| A signed ask | [ask-command](design/ios/ask-command.html), [ask-command-light](design/ios/ask-command-light.html), [ask-command-long](design/ios/ask-command-long.html), [ask-command-away](design/ios/ask-command-away.html), [ask-command-mac-only](design/ios/ask-command-mac-only.html), [ask-command-refused](design/ios/ask-command-refused.html), [ask-answered](design/ios/ask-answered.html), [ask-file](design/ios/ask-file.html), [ask-budget](design/ios/ask-budget.html), [ask-run-start](design/ios/ask-run-start.html), [ask-gate](design/ios/ask-gate.html) | [§6.3](#63-a-signed-ask), [§6.4](#64-what-each-signed-kind-shows), [§6.8](#68-answering) |
+| A signed ask | [ask-command](design/ios/ask-command.html), [ask-command-light](design/ios/ask-command-light.html), [ask-command-long](design/ios/ask-command-long.html), [ask-command-away](design/ios/ask-command-away.html), [ask-command-mac-only](design/ios/ask-command-mac-only.html), [ask-command-refused](design/ios/ask-command-refused.html), [ask-answered](design/ios/ask-answered.html), [ask-file](design/ios/ask-file.html), [ask-file-more](design/ios/ask-file-more.html), [ask-card](design/ios/ask-card.html), [ask-tool](design/ios/ask-tool.html), [ask-budget](design/ios/ask-budget.html), [ask-run-start](design/ios/ask-run-start.html), [ask-gate](design/ios/ask-gate.html) | [§6.3](#63-a-signed-ask), [§6.4](#64-what-each-signed-kind-shows), [§6.8](#68-answering) |
 | The other asks | [ask-mention](design/ios/ask-mention.html), [ask-on-mac](design/ios/ask-on-mac.html), [ask-unknown](design/ios/ask-unknown.html) | [§6.5](#65-a-mention), [§6.6](#66-an-ask-answered-on-the-mac), [§6.7](#67-an-ask-the-app-doesnt-know) |
 | The board, a card | [board](design/ios/board.html), [board-long](design/ios/board-long.html), [board-empty](design/ios/board-empty.html), [card](design/ios/card.html), [card-gone](design/ios/card-gone.html) | [§5.7](#57-the-board), [§5.8](#58-a-card) |
 | The factory | [factory](design/ios/factory.html), [factory-end](design/ios/factory-end.html), [factory-empty](design/ios/factory-empty.html) | [§5.9](#59-the-factory) |
 | A bot, routines, runs | [bot](design/ios/bot.html), [routines](design/ios/routines.html), [routine](design/ios/routine.html), [runs](design/ios/runs.html), [run](design/ios/run.html), [run-failed](design/ios/run-failed.html) | [§5.10](#510-a-bot), [§5.11](#511-routines), [§5.12](#512-runs) |
 | Settings, several factories | [settings](design/ios/settings.html), [settings-forget](design/ios/settings-forget.html), [factories](design/ios/factories.html) | [§5.13](#513-settings), [§5.14](#514-several-factories) |
-| The app lock, not let in, an update | [locked](design/ios/locked.html), [not-let-in](design/ios/not-let-in.html), [update](design/ios/update.html) | [§5.15](#515-the-app-lock), [§5.16](#516-not-let-in), [§4.7](#47-something-new) |
+| The app lock, not let in, another Mac, an update | [locked](design/ios/locked.html), [not-let-in](design/ios/not-let-in.html), [not-your-mac](design/ios/not-your-mac.html), [update](design/ios/update.html) | [§5.15](#515-the-app-lock), [§5.16](#516-not-let-in), [§10.1](#101-the-connections-life), [§4.7](#47-something-new) |
 | Notifications | [lock-screen](design/ios/lock-screen.html) | [§11](#11-notifications) |
 
-**Where a mockup's words differ from this file** on 2026-12-24 (this file holds, unless the
-designer shows that the Mac's word should change too):
+Where a mockup's words and this file's differ, this file holds.
 
-| Mockup | It says | The app says |
-|---|---|---|
-| `ask-command` and its states, `ask-file` | the names `why`, `runs`, `writes` | the Mac's names: `reason`, `as` ([§6.4](#64-what-each-signed-kind-shows)) |
-| `ask-on-mac` | "A file that decides what developer may do was changed outside Forge", `lets`, `until` | the Mac's head, "bots/developer/bot.toml changed outside Forge", and its line "It decides what bots may do; the change isn't in the factory's last commit." |
-| `ask-budget` | `yes` and `no` rows that say what each answer does | the answers' own words say it; no such rows |
-| `chat-ask` | the ask's head as its notice in the chat | forged's own line for it, `approval.what`: "developer asks to run `cargo test --workspace --locked`" ([§5.3](#53-a-chat)) |
-| `routine` | "off after failing · 3 times" | "off after failing": how often it failed isn't sent |
-| `update` | "this app needs forged 0.2.0 or newer; this Mac runs 0.1.0" | forged's own sentence (R§5.3) |
-
-**Not drawn:** the screen for a Mac that isn't the paired one
-([§10.1](#101-the-connections-life)), the other reach lines (the relay, offline, too much sent),
-a card or comment a bot wants to write, a tool's call, and the asks of [§6.6](#66-an-ask-answered-on-the-mac)
+**Not drawn,** and described by a component of [DESIGN.md](../apps/ios/DESIGN.md) instead: the
+reach line for too much sent, a comment, a move or an edit a bot wants to make (an ask like
+[ask-card](design/ios/ask-card.html)), and the asks of [§6.6](#66-an-ask-answered-on-the-mac)
 other than a file's trust.
 
 ---
