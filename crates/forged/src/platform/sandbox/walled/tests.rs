@@ -152,6 +152,35 @@ async fn git_does_its_work_in_the_wall() {
     assert_eq!(done.snapshots.len(), 1, "{}", done.output);
 }
 
+/// Walled, git is the program itself and not Apple's `/usr/bin/git`, which
+/// starts `xcodebuild` to look for it on a Mac where Xcode is the one
+/// chosen: the wall refuses that, and still does.
+#[test]
+fn apples_shim_isnt_what_the_wall_starts() {
+    let f = fixture(false);
+    let (_, marked) = super::mark(&f.root, &f.outside);
+    let args = super::args(&marked, Path::new("/usr/bin/git"));
+    let started = Path::new(args.last().unwrap());
+    assert_ne!(started, Path::new("/usr/bin/git"));
+    assert!(started.ends_with("bin/git"), "{}", started.display());
+    let walled = |args: &[std::ffi::OsString]| {
+        std::process::Command::new(crate::platform::sandbox::SANDBOX_EXEC)
+            .args(args)
+            .args(["rev-parse", "HEAD"])
+            .current_dir(&f.root)
+            // The shim looks for git anew, as it does now and then.
+            .env("xcrun_nocache", "1")
+            .output()
+            .unwrap()
+    };
+    let ran = walled(&args);
+    let said = String::from_utf8_lossy(&ran.stderr);
+    assert!(ran.status.success(), "{said}");
+    let mut other = args.clone();
+    *other.last_mut().unwrap() = "/usr/bin/true".into();
+    assert!(!walled(&other).status.success(), "it starts only git");
+}
+
 /// Walled, git reads nothing of Forge's data but the run's own folder in
 /// it, and writes nothing outside the folder and its repository.
 #[test]

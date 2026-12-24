@@ -118,9 +118,10 @@ pub fn written(marked: &str) -> Vec<PathBuf> {
     written.map(|(_, path)| PathBuf::from(path)).collect()
 }
 
-/// `sandbox-exec`'s arguments to start `git` (found on `PATH`) walled as
-/// `marked` says; the git command's own arguments go after them. A mark
-/// that can't be read lets git write nothing.
+/// `sandbox-exec`'s arguments to start `git` (found on `PATH`), or the one
+/// it stands for ([`Programs::git`]), walled as `marked` says; the git
+/// command's own arguments go after them. A mark that can't be read lets
+/// git write nothing.
 pub fn args(marked: &str, git: &Path) -> Vec<OsString> {
     let mut made = Made::default();
     let mut places: Vec<(PathBuf, char)> = marked
@@ -134,7 +135,9 @@ pub fn args(marked: &str, git: &Path) -> Vec<OsString> {
     // The last rule that names a file holds: a folder inside another after it.
     places.sort_by_key(|(at, _)| at.components().count());
     let mut policy = POLICY.to_string();
-    let exec: Vec<String> = programs(git)
+    let programs = programs(git);
+    let exec: Vec<String> = programs
+        .may_start
         .iter()
         .map(|(at, folder)| {
             let param = made.param(at);
@@ -153,7 +156,7 @@ pub fn args(marked: &str, git: &Path) -> Vec<OsString> {
     }
     keep_git(&mut policy, &mut made, &places);
     let mut args = made.params;
-    args.extend(["-p".into(), policy.into(), git.into()]);
+    args.extend(["-p".into(), policy.into(), programs.git.into()]);
     args
 }
 
@@ -236,21 +239,33 @@ impl Made {
     }
 }
 
-/// Programs git may start: each a path, and whether it's a folder.
-type Programs = Vec<(PathBuf, bool)>;
+/// The programs of one git on `PATH`.
+#[derive(Clone)]
+struct Programs {
+    /// The one to start: the `git` beside its exec path, which a shim like
+    /// `/usr/bin/git` stands for. The shim itself looks for it with
+    /// `xcodebuild` now and then where Xcode is the one chosen, which the
+    /// wall refuses.
+    git: PathBuf,
+    /// What git may start: each a path, and whether it's a folder.
+    may_start: Vec<(PathBuf, bool)>,
+}
 
-/// What git may start: `git` itself as `PATH` names it and as it really
-/// is, and the programs in its exec path (`git --exec-path`), with the
-/// `git` beside them that a shim like `/usr/bin/git` starts. Each is a
-/// path and whether it's a folder.
-fn programs(git: &Path) -> Vec<(PathBuf, bool)> {
+/// The programs of `git`. It may start itself, as `PATH` names it and as
+/// it really is, and the programs in its exec path (`git --exec-path`),
+/// with the `git` beside them.
+fn programs(git: &Path) -> Programs {
     static FOUND: OnceLock<Mutex<HashMap<PathBuf, Programs>>> = OnceLock::new();
     let found = FOUND.get_or_init(Mutex::default);
     if let Some(known) = found.lock().expect("git programs lock").get(git) {
         return known.clone();
     }
-    let mut programs = vec![(git.to_path_buf(), false)];
-    programs.extend(git.canonicalize().ok().map(|real| (real, false)));
+    let mut programs = Programs {
+        git: git.to_path_buf(),
+        may_start: vec![(git.to_path_buf(), false)],
+    };
+    let real = git.canonicalize().ok();
+    programs.may_start.extend(real.map(|real| (real, false)));
     // Started with nothing of a repository's: from `/`, with no config.
     let mut cmd = std::process::Command::new(git);
     cmd.arg("--exec-path")
@@ -264,9 +279,11 @@ fn programs(git: &Path) -> Vec<(PathBuf, bool)> {
         .and_then(|out| String::from_utf8(out.stdout).ok())
         .and_then(|text| PathBuf::from(text.trim()).canonicalize().ok());
     if let Some(exec_path) = exec_path {
-        let beside = exec_path.join("../../bin/git").canonicalize().ok();
-        programs.extend(beside.map(|git| (git, false)));
-        programs.push((exec_path, true));
+        if let Ok(beside) = exec_path.join("../../bin/git").canonicalize() {
+            programs.may_start.push((beside.clone(), false));
+            programs.git = beside;
+        }
+        programs.may_start.push((exec_path, true));
     }
     found
         .lock()
