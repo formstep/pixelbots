@@ -1,0 +1,66 @@
+# Before building the relay and the iOS app: Onur's checklist
+
+What only Onur can do before work on [the relay](spec-relay.md) and [the app](spec-ios.md) starts.
+Checked on Onur's Mac on 2026-12-24: macOS 27.2.1, Node 24, pnpm, Rust, `gh` and Chrome are there;
+Xcode isn't.
+
+## Start today, because it can take days
+
+- [ ] **Join the Apple Developer Program** (99 USD a year) as an individual, on
+      [developer.apple.com/programs/enroll](https://developer.apple.com/programs/enroll/) or in the
+      Apple Developer app. Needs two-factor authentication on the Apple Account and your legal name;
+      Apple may ask for a photo of an ID. A free account can't send notifications, and an
+      app put on a phone with one stops opening after 7 days.
+
+## On the Mac
+
+- [ ] **Install Xcode** from the App Store (27.3 or newer), open it once and let it install the iOS
+      parts.
+- [ ] **Make it the one the command line uses.** It asks for your password:
+
+      ```sh
+      sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+      ```
+
+      ```sh
+      sudo xcodebuild -license accept
+      ```
+
+- [ ] **Add your Apple Account** in Xcode › Settings › Accounts.
+
+## On the iPhone
+
+- [ ] **Look up its iOS version** (Settings › General › About) and its model. The specs choose the
+      oldest iOS the app supports, and it has to include yours.
+- [ ] **Connect it to the Mac with a cable** and tap Trust.
+- [ ] **Turn on Developer Mode:** Settings › Privacy & Security › Developer Mode, which shows once
+      you started pairing the phone with the Mac in Xcode. The phone restarts; then swipe up, tap
+      Enable and enter its passcode.
+
+## Cloudflare
+
+- [ ] **An account** on [dash.cloudflare.com](https://dash.cloudflare.com), with two-factor
+      authentication on. The free plan is enough for one person: 100,000 requests a day.
+- [ ] **Log in from the Mac,** once the relay's code is there. [The relay's spec](spec-relay.md) names
+      the command; the browser opens and asks you.
+
+## Once Apple has approved the membership
+
+- [ ] **Make the key for notifications** in Certificates, Identifiers & Profiles › Keys: `+`, a name,
+      Apple Push Notifications service. The `.p8` file can be downloaded once only. Keep it in your
+      password manager. Never put it in this repository or in a chat: it goes to Cloudflare as a
+      secret, put there by you.
+- [ ] **Note the Key ID and the Team ID.** They're no secret, and the build needs them.
+
+## To decide
+
+- [ ] **The app's id**, such as `com.example.forge`, from a domain you own. It can't change once the
+      app is on the App Store.
+- [ ] **What a phone may answer** ([ADR 42](../forge/knowledge/adr/0042-a-phone-reaches-forge-through-a-relay-that-cant-read-it.md),
+      "To settle").
+
+## Not needed now
+
+A domain for the relay (it starts on a free `workers.dev` address), a paid Cloudflare plan, a
+D-U-N-S number, Tailscale, and a voice service: the iPhone keyboard's dictation works in the message
+field.
