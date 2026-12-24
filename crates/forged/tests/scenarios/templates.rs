@@ -6,7 +6,7 @@ use crate::harness::{
     Daemon, MAC, approvals, chat_seen, command, resolve, run_answering, run_to_end, runs,
     tool_results,
 };
-use crate::routines::{MANY_LOOKS, commit, looked, project, seen, started, with};
+use crate::routines::{MANY_LOOKS, commit, looked, project, seen, seen_commit, started, with};
 use forge_llm::{FakeTurn, LlmError};
 use forge_proto::{
     ApprovalStatus, Ask, ChannelChange, ChannelCreateParams, ChannelInfo, ChannelUpdateParams,
@@ -101,8 +101,8 @@ async fn a_templates_routine_starts_nothing_until_you_switch_it_on() {
     let (client, mut notes) = d.watcher().await;
     assert_eq!(switched(&client, "look-back").await, RoutineSwitch::Off);
 
-    commit(dir.path(), "src/lib.rs", "fn two() {}\n");
-    tokio::time::sleep(MANY_LOOKS).await;
+    let sha = commit(dir.path(), "src/lib.rs", "fn two() {}\n");
+    seen_commit(&d, &sha).await;
     assert!(
         runs(&client).await.is_empty(),
         "off, a commit starts nothing"

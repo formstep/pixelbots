@@ -280,9 +280,14 @@ async fn a_start_that_hangs_is_let_go_of() {
             failed.expect_err("it says nothing");
             supervisor.stop_server("acme", "docs").await;
         }
-        tokio::time::sleep(Duration::from_millis(500)).await;
+        let closed = async {
+            while open.load(Ordering::SeqCst) != 0 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        let closed = tokio::time::timeout(LIMIT, closed).await;
         let left = open.load(Ordering::SeqCst);
-        assert_eq!(left, 0, "{silent:?}: connections left open");
+        assert!(closed.is_ok(), "{silent:?}: {left} connections left open");
     }
 }
 

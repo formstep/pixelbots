@@ -86,6 +86,18 @@ pub async fn seen_commit(d: &Daemon, sha: &str) {
     .await;
 }
 
+/// Wait until forged, on a Mac that isn't the host, has forgotten the
+/// branches it saw when it was.
+async fn forgotten(d: &Daemon) {
+    let store = d.store();
+    let refs = |c: &forge_store::Connection| forge_store::routines::watched_refs(c, "app");
+    eventually("it forgets the branches", async || {
+        let refs = store.read(refs).await.expect("read");
+        refs.is_none().then_some(())
+    })
+    .await;
+}
+
 /// Wait until forged's routines have looked at the event log once: the
 /// first look takes none of what is already there (a card made before it
 /// starts nothing), and each look after it takes what is new.
@@ -259,7 +271,7 @@ async fn a_mac_that_isnt_the_host_starts_nothing_nor_what_is_old_once_it_is() {
     d.mac = MAC.into();
     d.restart().await;
     commit(dir.path(), "src/lib.rs", "fn four() {}\n");
-    tokio::time::sleep(MANY_LOOKS).await;
+    forgotten(&d).await;
     d.mac = "another-mac".into();
     d.restart().await;
     tokio::time::sleep(MANY_LOOKS).await;
