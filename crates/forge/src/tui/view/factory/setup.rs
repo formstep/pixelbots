@@ -143,8 +143,14 @@ fn routines(lines: &mut Lines<'_>) {
 pub(super) fn routine_line(lines: &Lines<'_>, a: &RoutineInfo, said: Vec<Span<'static>>) -> Line {
     let t = lines.t;
     let came = lines.app.routines.said_of(&a.name);
+    let came = came.map(|said| {
+        let (words, style) = told::came_of_it(said, t);
+        // The line has its name already.
+        let rest = words.strip_prefix(&format!("{} ", clean(&a.name)));
+        (rest.map_or_else(|| words.clone(), String::from), style)
+    });
     let line = Line {
-        more: came.map(|said| told::came_of_it(said, t)),
+        more: came,
         ..Line::new(Item::Routine(a.name.clone()), said)
     };
     match a.switch {

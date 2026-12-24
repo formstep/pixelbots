@@ -451,7 +451,8 @@ fn a_late_answer_stands_where_you_asked_and_the_keys_stay() {
     press(&mut app, KeyCode::Down);
     did(&mut app, off(8), "routine-8 is off on this Mac");
     assert_eq!(app.factory_item(), Some(Item::Routine(name(9))));
-    let said = "routine-8 is off on this Mac";
+    // The line it stands under has the name.
+    let said = "is off on this Mac";
     assert_eq!(result(&app, 8).as_deref(), Some(said));
     assert_eq!(result(&app, 9).as_deref(), Some(""));
     let theme = Theme::plain();

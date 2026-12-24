@@ -49,7 +49,10 @@ const HOUR: i64 = 3_600_000;
 const FAILED_FOR: i64 = 72 * HOUR;
 /// How long ago what got done lately ended at most.
 const LATELY: i64 = 24 * HOUR;
-/// The most lines of what's due next, and of what got done.
+/// The most lines of runs that failed, of those that haven't ended, of what's
+/// due next and of what got done.
+const FAILED: usize = 8;
+const NOW: usize = 12;
 const NEXT: usize = 5;
 const DONE: usize = 8;
 
@@ -83,29 +86,31 @@ impl App {
     /// The groups with something in them at `now_ms`, in the order they're
     /// listed.
     pub fn overview(&self, now_ms: i64) -> Vec<Grouped> {
-        let whole = |group, items| Grouped {
-            group,
-            items,
-            more: 0,
-        };
-        let cut = |group, mut items: Vec<Item>, most: usize| {
-            let over = items.split_off(items.len().min(most));
-            let (kept, left): (Vec<Item>, Vec<Item>) =
-                over.into_iter().partition(|item| self.keeps(item));
-            items.extend(kept);
-            let more = left.len();
-            Grouped { group, items, more }
-        };
         let ended = self.ended(now_ms);
+        let (failed, more_failed) = self.first(ended.failed, FAILED);
+        let (going, more_going) = self.first(self.going_on(), NOW);
+        let (next, more_due) = self.first(self.next(now_ms), NEXT);
+        let (lately, more_ended) = self.first(ended.lately, DONE);
+        let of = |group, items, more| Grouped { group, items, more };
         let groups = [
-            whole(Group::Look, self.to_look_at(&ended.failed, now_ms)),
-            whole(Group::Now, self.going_on()),
-            cut(Group::Next, self.next(now_ms), NEXT),
-            cut(Group::Lately, ended.lately, DONE),
-            whole(Group::Setup, self.setup(now_ms)),
+            of(Group::Look, self.to_look_at(&failed, now_ms), more_failed),
+            of(Group::Now, going, more_going),
+            of(Group::Next, next, more_due),
+            of(Group::Lately, lately, more_ended),
+            of(Group::Setup, self.setup(now_ms), 0),
         ];
         let filled = groups.into_iter().filter(|g| !g.items.is_empty());
         filled.collect()
+    }
+
+    /// The first `most` of `items` and those that stay whatever else is, and
+    /// how many are left out.
+    fn first(&self, mut items: Vec<Item>, most: usize) -> (Vec<Item>, usize) {
+        let over = items.split_off(items.len().min(most));
+        let (kept, left): (Vec<Item>, Vec<Item>) =
+            over.into_iter().partition(|item| self.keeps(item));
+        items.extend(kept);
+        (items, left.len())
     }
 
     /// Whether `item` stays listed whatever else is: you're on its line, or
@@ -131,11 +136,15 @@ impl App {
             .collect()
     }
 
-    /// The runs that haven't ended, in the order they were made, so that a
-    /// new one moves none of them.
+    /// The runs that haven't ended: those at work in the order they were
+    /// made, so that a new one moves none of them, and then those that were
+    /// left, the newest first.
     fn going_on(&self) -> Vec<Item> {
-        let going = self.runs.iter().rev().filter(|r| !has_ended(r.status));
-        going.map(|r| Item::Run(r.number)).collect()
+        let going = self.runs.iter().filter(|r| !has_ended(r.status));
+        let (mut at_work, left): (Vec<_>, Vec<_>) = going.partition(|r| r.status.is_active());
+        at_work.reverse();
+        let all = at_work.into_iter().chain(left);
+        all.map(|r| Item::Run(r.number)).collect()
     }
 
     /// The runs that ended, the newest end first: those that failed and are

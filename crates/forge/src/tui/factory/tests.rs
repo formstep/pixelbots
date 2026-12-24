@@ -236,19 +236,24 @@ fn the_key_that_switches_a_routine_never_switches_the_next_one() {
     runs.retain(|r| r.status != RunStatus::Failed);
     app.update(Msg::Runs(runs));
     assert_eq!(app.factory_item().as_ref(), Some(&line));
-    let switched = |app: &mut App, call: RoutineCall, to, note: &str| {
+    let switched = |app: &mut App, call: RoutineCall, to| {
         let mut list = app.routines.list.clone().expect("listed");
         let routine = list.routines.iter_mut().find(|a| a.name == heal());
-        routine.expect("listed").switch = to;
-        app.update(Msg::Routines(RoutinesMsg::Did(call, note.into())));
+        let routine = routine.expect("listed");
+        routine.switch = to;
+        let note = match to {
+            RoutineSwitch::On => forge::routines::switched_on(routine),
+            _ => forge::routines::switched_off(routine),
+        };
+        app.update(Msg::Routines(RoutinesMsg::Did(call, note)));
         app.update(Msg::Routines(RoutinesMsg::Listed(list)));
     };
     let on = RoutineCall::SwitchOn(heal());
     assert_eq!(press(&mut app, KeyCode::Char(' ')), [asked(on.clone())]);
-    switched(&mut app, on, RoutineSwitch::On, "it starts again");
+    switched(&mut app, on, RoutineSwitch::On);
     assert_eq!(app.factory_item().as_ref(), Some(&line));
     let text = screen(&app, WIDE.0, WIDE.1);
-    assert!(text.contains("heal-incident  it starts again"), "{text}");
+    assert!(text.contains("heal-incident  is on "), "{text}");
     let off = RoutineCall::SwitchOff(heal());
     assert_eq!(press(&mut app, KeyCode::Char(' ')), [asked(off.clone())]);
     let text = screen(&app, WIDE.0, WIDE.1);
@@ -256,7 +261,10 @@ fn the_key_that_switches_a_routine_never_switches_the_next_one() {
         text.contains("heal-incident  on "),
         "until it's told: {text}"
     );
-    switched(&mut app, off, RoutineSwitch::Off, "it starts nothing");
+    switched(&mut app, off, RoutineSwitch::Off);
+    let text = screen(&app, WIDE.0, WIDE.1);
+    let said = "heal-incident  is off on this Mac";
+    assert!(text.contains(said), "its name once: {text}");
     // What came of it stays while you move, and goes with the page.
     press(&mut app, KeyCode::Up);
     assert!(app.factory_items().contains(&line));

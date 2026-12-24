@@ -835,7 +835,8 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   of that day (ADR 41): what needs a look, now, next, done lately, and the way to all there is, with
   what's picked in full beside it. It reads one new call, `usage.summary`, which a bot's session is
   refused, and `run.list` says what a run was asked and what its bot last said: `forge-proto`'s
-  `RunSummary` and `RunDetail` have new fields for that, so read `e1c2fb66` before you merge it.
+  `RunSummary` and `RunDetail` have new fields for that, so read `e1c2fb66` before you merge it,
+  and `b7a79a33`: `run.list` also gives the older runs that haven't ended.
   Yours to say, as the drawing had them otherwise: `done lately` is the last 24 hours, not today, as
   a page about today is empty after midnight; `runs` is a line beside `log`, or older runs couldn't
   be reached; a failed run leaves `needs a look` when its bot tries the same work again, or after

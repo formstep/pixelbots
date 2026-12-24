@@ -1,4 +1,4 @@
-use super::{DONE, Group, HOUR, NEXT, is_spent};
+use super::{DONE, FAILED, Group, HOUR, NEXT, NOW, is_spent};
 use crate::tui::app::{App, Msg};
 use crate::tui::factory::Item;
 use crate::tui::keys::tests::{run, with_bots};
@@ -237,6 +237,35 @@ fn only_the_first_of_many_are_listed() {
     };
     assert_eq!(of(Group::Lately), (DONE, 30 - DONE));
     assert_eq!(of(Group::Next), (NEXT, 9 - NEXT));
+}
+
+/// What was left weeks ago leaves room for what's at work, which is listed
+/// first; and a bad day for what else needs a look.
+#[test]
+fn what_was_left_and_what_failed_dont_fill_the_page() {
+    let left = (3..=40)
+        .rev()
+        .map(|n| at(n, RunStatus::Interrupted, 900 * HOUR));
+    let mut runs: Vec<RunSummary> = left.collect();
+    runs.push(at(2, RunStatus::Waiting, 901 * HOUR));
+    runs.push(at(1, RunStatus::Running, 902 * HOUR));
+    let going = numbers(runs, Group::Now);
+    assert_eq!(going[..4], [1, 2, 40, 39]);
+    assert_eq!(going.len(), NOW);
+
+    let mut app = with_bots();
+    let failed = (1..=30).rev().map(|n| RunSummary {
+        card: Some(n),
+        ..at(n, RunStatus::Failed, HOUR)
+    });
+    app.update(Msg::Runs(failed.collect()));
+    let tripped = routine("heal", RoutineSwitch::Tripped);
+    app.update(Msg::Routines(RoutinesMsg::Listed(listed(vec![tripped]))));
+    let groups = app.overview(noon());
+    let look = groups.iter().find(|g| g.group == Group::Look);
+    let look = look.expect("listed");
+    assert_eq!(look.items.last(), Some(&Item::Routine("heal".into())));
+    assert_eq!((look.items.len(), look.more), (FAILED + 1, 30 - FAILED));
 }
 
 /// Usage is what to look at once the day's budget is used, and a way to the

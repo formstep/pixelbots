@@ -94,8 +94,8 @@ fn failed(run: &RunSummary) -> String {
     why.map_or_else(|| "failed".into(), |why| format!("failed · {why}"))
 }
 
-/// What a run is for, and how it stands: for how long it's been at work, or
-/// what holds it up.
+/// What a run is for, and how it stands: how long ago it was asked, or what
+/// holds it up.
 fn going_on(lines: &Lines<'_>, item: Item, now: i64) -> Option<Line> {
     let Item::Run(run) = &item else {
         return None;

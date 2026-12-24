@@ -140,7 +140,7 @@ pub async fn approval(
 }
 
 /// How many of the newest runs are looked through for ones that wait on
-/// you: the most forged gives.
+/// you: the most forged gives, besides the older ones that haven't ended.
 const RUNS: u32 = 500;
 
 /// What waits on you, a line each: the asks (`all`: answered ones too),

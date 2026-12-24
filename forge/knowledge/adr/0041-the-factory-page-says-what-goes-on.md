@@ -45,8 +45,8 @@ A run's line said that it was `completed`, never what came of it. That stood in 
 ## Consequences
 
 - "Lately" is 24 hours, not today: after midnight a page about today would be empty when the
-  night's work is what you open it for. At most eight lines, and five in `next`; the rest is in
-  `runs` and in `routines`.
+  night's work is what you open it for. At most eight lines there and of failed runs, twelve in
+  `now`, those at work first, and five in `next`; the rest is in `runs` and in `routines`.
 - A failed chat question clears when you ask that bot anything else in the same channel. That's
   wrong now and then, and the run stays in `done lately` and in `runs`.
 - The page knows the newest 200 runs and all that haven't ended. A bot's own runs, and which work
