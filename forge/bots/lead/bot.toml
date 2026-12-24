@@ -1,6 +1,6 @@
 [bot]
 id = "lead"
-name = "Lead"
+name = "Travis"
 description = "Turns requests into briefs and cards"
 
 [context]

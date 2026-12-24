@@ -1,6 +1,7 @@
 # 35. A piece of work gets a channel, and one bot works on several cards at once
 
-Date: 2026-12-21 · Status: accepted for 0.x, may change (Onur, 2026-12-22, with `candidate/0.1`)
+Date: 2026-12-21 · Status: points 1 to 6 are replaced by ADR 46 (Onur, 2026-12-25);
+7 to 10 stand. Accepted for 0.x on 2026-12-22, with `candidate/0.1`
 
 ## Context
 

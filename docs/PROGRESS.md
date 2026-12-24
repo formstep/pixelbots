@@ -1100,11 +1100,8 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   brings it into view, or opens the card it was written on." §17.2: "`o` opens the channel it arose
   in, at the message for a mention", and "mention" among the kinds. §17.3: "open linked run, file or
   message".
-- **ADR 35: a channel for a piece of work, and one bot on several cards** (your request of
-  2026-12-21; accept, change or refuse). Lead proposes the channel and you open it with a key; its
-  cards talk there; progress stands at its top; Forge and lead post short updates. A bot works on
-  several cards at once, each in its own worktree, and you still see one bot. Three points to settle
-  are at its end.
+- **Projects (ADR 46):** accepted on 2026-12-25, with [its design](design/projects.md) and its order of work.
+  What's left for you: a review of each step that changes the protocol, the database or what bots may do.
 
 - **The spec's words for the new look of the TUI** (you asked for the polish on 2026-12-21; built
   on `draft/m6`, the spec not changed yet). Say yes, or what to change:
