@@ -21,6 +21,7 @@ final class FakeLink: Link {
         var asked: [String] = []
         var connects = 0
         var errors: [ForgeWire.Method: LinkError] = [:]
+        var newest: Int?
         var held: ForgeWire.Method?
         var waiting: [CheckedContinuation<Void, Never>] = []
     }
@@ -57,6 +58,10 @@ final class FakeLink: Link {
             if !isHeld { continuation.resume() }
         }
         if let error { throw error }
+        if method == .subscribe, let newest = hand.withLock(\.newest) {
+            let result = SubscribeResult(factory: "acme", lastSeq: newest)
+            return try Wire.decode(R.self, from: Wire.encode(result))
+        }
         return try await demo.call(method, params)
     }
 
@@ -87,6 +92,11 @@ final class FakeLink: Link {
 
     func fail(_ method: ForgeWire.Method, _ error: LinkError?) {
         hand.withLock { $0.errors[method] = error }
+    }
+
+    /// The newest event there is when it's subscribed next.
+    func newest(_ seq: Int) {
+        hand.withLock { $0.newest = seq }
     }
 
     func hold(_ method: ForgeWire.Method) {

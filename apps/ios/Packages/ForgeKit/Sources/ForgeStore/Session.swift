@@ -192,12 +192,13 @@ public final class Session {
     /// Gives the newest event there was. None when it couldn't.
     private func subscribe(_ store: FactoryStore) async -> Int? {
         let away = lostAt.map { clock.now().timeIntervalSince($0) } ?? 0
+        let since = away < Self.replays ? store.lastSeq : nil
         let params = SubscribeParams(
-            factory: store.id, sinceSeq: away < Self.replays ? store.lastSeq : nil,
-            deltas: store.id == shown?.id)
+            factory: store.id, sinceSeq: since, deltas: store.id == shown?.id)
         let result: SubscribeResult? = try? await link.call(.subscribe, params)
-        if let result {
-            store.lastSeq = store.lastSeq ?? result.lastSeq
+        // With nothing replayed, the next connection goes on from here.
+        if let result, since == nil {
+            store.lastSeq = max(store.lastSeq ?? 0, result.lastSeq)
         }
         return result?.lastSeq
     }

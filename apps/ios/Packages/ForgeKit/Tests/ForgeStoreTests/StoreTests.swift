@@ -45,6 +45,25 @@ import Testing
         #expect(world.link.asked().contains("session.subscribe acme deltas"), "too long ago")
     }
 
+    @Test func afterALongTimeAwayItGoesOnFromTheNewestEvent() async throws {
+        let world = try await World.open()
+        try await world.happen("message.posted", "channel:@ops")
+        world.link.lose(.macAway)
+        try await world.until { !world.session.isOpen }
+        world.pass(7 * 24 * 60 * 60)
+        world.link.newest(5_000)
+        try await world.connect()
+
+        // Nothing happens, and it's gone again, for a minute this time.
+        world.link.lose(.macAway)
+        try await world.until { !world.session.isOpen }
+        world.pass(60)
+        _ = world.link.asked()
+        try await world.connect()
+        let asked = world.link.asked()
+        #expect(asked.contains("session.subscribe acme since 5000 deltas"), "\(asked)")
+    }
+
     @Test func whatIsReplayedOnlyMarksWhatIsNew() async throws {
         let world = try await World.open()
         world.link.hold(.subscribe)
