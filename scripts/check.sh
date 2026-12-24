@@ -102,11 +102,17 @@ relay() {
   (cd relay && pnpm install --frozen-lockfile && pnpm run check && pnpm test)
 }
 
+# What of the iPhone app needs no iPhone: ForgeKit, on this Mac.
+ios_package() {
+  bash apps/ios/scripts/test.sh
+}
+
 step "format" cargo fmt --all --check
 step "file size" file_size
 step "clippy" cargo clippy --workspace --all-targets --locked -- -D warnings
 step "test" cargo test --workspace --locked --no-fail-fast
 step "relay" relay
+step "ios package" ios_package
 step "Forge extension" extension
 step "oldest Rust" oldest_rust
 step "dependencies (cargo-deny)" dependencies
