@@ -215,8 +215,8 @@ pub fn numbers(text: &str) -> Result<Vec<u64>, String> {
 /// gives bots a message's cards by (spec §6.2), so a card is drawn as a
 /// link where a bot is given it: the client depends on forge-proto only.
 /// A test in forged checks the two agree. A reference starts at the
-/// beginning or after whitespace or `(`, is digits only, ends where a word
-/// would (not before a letter, digit, `-`, `_` or `#`), and isn't a run's
+/// beginning or after whitespace or `(`, or after stars of bold that start
+/// there, is digits only, ends where a word would (not before a letter, digit, `-`, `_` or `#`), and isn't a run's
 /// number (after the word `run` or `runs`). Zero and more than 12 digits
 /// are text.
 pub fn card_spans(text: &str) -> Vec<(Range<usize>, u64)> {
@@ -224,7 +224,7 @@ pub fn card_spans(text: &str) -> Vec<(Range<usize>, u64)> {
     // From one `#` to the next, not character by character: the chat reads
     // every message for its cards each time it's drawn.
     for (at, _) in text.match_indices('#') {
-        let before = text[..at].chars().next_back();
+        let before = text[..at].trim_end_matches('*').chars().next_back();
         if before.is_some_and(|b| !b.is_whitespace() && b != '(') {
             continue;
         }
@@ -254,9 +254,10 @@ pub fn card_spans(text: &str) -> Vec<(Range<usize>, u64)> {
 }
 
 /// Whether a `#5` right after `text` is a run's number: `text` ends with
-/// the word `run` or `runs`, in any case, and then a space.
+/// the word `run` or `runs`, in any case, and then a space, whatever stars
+/// of bold stand between them.
 pub fn before_a_run_number(text: &str) -> bool {
-    let before = text.trim_end();
+    let before = text.trim_end_matches(|c: char| c.is_whitespace() || c == '*');
     let word = before.rsplit(|c: char| !c.is_alphanumeric()).next();
     before.len() < text.len()
         && word.is_some_and(|w| w.eq_ignore_ascii_case("run") || w.eq_ignore_ascii_case("runs"))
@@ -335,6 +336,7 @@ mod tests {
             card_spans("é #62, (#7) #62"),
             [(3..6, 62), (9..11, 7), (13..16, 62)]
         );
+        assert_eq!(card_spans("**#1, a** a*#2 run **#3**"), [(2..4, 1)]);
         assert_eq!(card_spans("#0 #x ##5 a#5 #5a #5- run #5 Runs  #5 #5#6"), []);
     }
 

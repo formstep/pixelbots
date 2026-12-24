@@ -88,7 +88,8 @@ pub fn card_refs(text: &str) -> Vec<i64> {
 /// link, so the two agree.
 ///
 /// A reference starts where a mention may (the beginning, after
-/// whitespace or `(`) and is digits only, ending where a word would: so
+/// whitespace or `(`), or after the stars of bold that starts there, as in
+/// `**#62, the export**`. It's digits only, ending where a word would: so
 /// `page#62`, `#62abc`, `#62-x` and `##62` are text, and `#62,` and `#62.`
 /// refer to 62. A channel is never digits only (its name starts with a
 /// letter), so `#all` is a channel and `#62` a card. A run is written the
@@ -100,7 +101,10 @@ pub fn card_spans(text: &str) -> Vec<(Range<usize>, i64)> {
     let mut chars = text.char_indices().peekable();
     while let Some((at, c)) = chars.next() {
         let starts = c == '#' && before.is_none_or(|b| b.is_whitespace() || b == '(');
-        before = Some(c);
+        // Stars start nothing themselves: what's before them does.
+        if c != '*' {
+            before = Some(c);
+        }
         if !starts {
             continue;
         }
@@ -131,9 +135,10 @@ pub fn card_spans(text: &str) -> Vec<(Range<usize>, i64)> {
 }
 
 /// Whether a `#5` right after `text` is a run's number: `text` ends with
-/// the word `run` or `runs`, in any case, and then a space.
+/// the word `run` or `runs`, in any case, and then a space, whatever stars
+/// of bold stand between them.
 pub fn before_a_run_number(text: &str) -> bool {
-    let before = text.trim_end();
+    let before = text.trim_end_matches(|c: char| c.is_whitespace() || c == '*');
     let word = before.rsplit(|c: char| !c.is_alphanumeric()).next();
     before.len() < text.len()
         && word.is_some_and(|w| w.eq_ignore_ascii_case("run") || w.eq_ignore_ascii_case("runs"))
@@ -334,6 +339,20 @@ mod tests {
             assert_eq!(card_refs(text), [] as [i64; 0], "{text:?}");
         }
         assert_eq!(card_refs("see #62\n#63!"), [62, 63]);
+        assert_eq!(
+            card_refs("- **#62, r/nocode**: (*#63*), ***#64*** and **see #65**"),
+            [62, 63, 64, 65],
+            "bold and slanted"
+        );
+        for text in [
+            "page*#62",
+            "a**#62**",
+            "run **#62**",
+            "**run** #62",
+            "**Runs** **#62**",
+        ] {
+            assert_eq!(card_refs(text), [] as [i64; 0], "{text:?}");
+        }
         assert_eq!(
             card_refs("overrun #5 run: #8 rerun #9"),
             [5, 8, 9],

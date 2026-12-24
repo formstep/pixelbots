@@ -615,6 +615,7 @@ mod tests {
                 .collect()
         };
         assert_eq!(links("**see #61 now** and #62", 40), ["#61", "#62"]);
+        assert_eq!(links("- **#61, r/x, `ask`**: *#62*", 40), ["#61", "#62"]);
         assert_eq!(links("- `see #61`\n  (#62)", 40), ["#61", "#62"]);
         assert_eq!(links("```\n\tx #61\n```", 40), ["#61"]);
         assert_eq!(links("one two three #61", 14), ["#61"], "after a wrap");
