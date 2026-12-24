@@ -810,7 +810,11 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 - **Bots click and type on the sites you switch on in Forge Reader** (what you asked for on
   2026-12-24, with your answer "Act without asking"; ADR 43, from `feat/reader-acts`). Built and
   tried in a throwaway Chrome, not merged. It loosens code that limits bots: a run that has read
-  untrusted content opens pages, clicks and types without asking on a site you switched on. Yours:
+  untrusted content opens pages, clicks and types without asking on a site you switched on. With it
+  goes a fix to the wall around Forge's git (2a3c0afe), code that limits bots too: Apple's
+  `/usr/bin/git` sometimes starts `xcodebuild` to find git, which the wall refuses, so a workflow
+  step's commit failed now and then on a busy Mac. Forge starts the git behind it now, which the
+  wall allowed already; it allows nothing more. Yours:
   - **The merge, then the install.** After it, run `forge reader install` and click Forge Reader's
     reload button on `chrome://extensions` in the bots' Chrome. Until then the old one goes on
     reading. No site is switched on until you do it.
