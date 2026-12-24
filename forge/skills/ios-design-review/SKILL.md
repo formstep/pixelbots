@@ -14,6 +14,9 @@ These steps are binding for every check of a built screen. The measure is the mo
 [apps/ios/DESIGN.md](../../../apps/ios/DESIGN.md), and the words in
 [docs/spec-ios.md](../../../docs/spec-ios.md). Not your taste on the day.
 
+The mockups' README names the pages still in the old look. Where such a page and DESIGN.md
+differ, DESIGN.md holds.
+
 ## What you need before you look
 
 Ask ios-developer for whatever of this its report doesn't name. Don't check without it.
@@ -27,27 +30,38 @@ Ask ios-developer for whatever of this its report doesn't name. Don't check with
   | The same, light | Every color role |
   | The same, dark, text at Accessibility 3 (AX3) | Reflow |
   | The narrowest simulator the app runs on, dark | Wrapping |
+  | Scrolled part of the way, and to the end | What shows under the top bar and over the dock |
+  | With a prompt: the keyboard up and a message half written, then just sent | The tabs gone, the line that says who gets it |
   | Each state the screen has: first load, empty, long, failed, Mac away | They're where screens break |
   | For an ask: answers off, changed, answered, refused, Mac only | The same |
 
-- The mockup's picture for each, from `docs/design/ios/render.sh` at the same width and
-  appearance.
+- For a change to the row, the dock or a page's name: all three tabs, since they share them.
+- The mockup's picture for each, from `docs/design/ios/render.sh` at the same width (393 for an
+  iPhone 15 Pro), appearance and text size.
 - For a change to motion, haptics or VoiceOver, which a picture can't show: ios-developer's own
   words on what it does, and the UI test that covers it.
+
+Both sets of pictures belong in a folder under `apps/ios/build/`, which git ignores and
+`read_file` can open. Pictures of a person's own sessions are never copied or committed.
 
 A mockup drawn in a browser is no proof of the app. Only the Simulator's picture is.
 
 ## The order to look in
+
+**Open the pictures yourself.** `read_file` shows a PNG as a picture. For each variant, open the
+app's picture and the mockup's in the same step, so that you see them side by side. Never check
+from a description, from the code, or from memory of the mockup. Your answer names the pictures
+you opened.
 
 Look at each picture whole before any detail. Then go down this list and stop at the first level
 that fails: what's under it will change anyway.
 
 1. **Is it the right screen in the right state?** The data is the made-up factory, the state is
    the one named.
-2. **Where does the eye land?** Cover the mockup, look at the build for a second, and name the
-   first thing you saw. It must be the one in DESIGN.md's table of screens.
-3. **Structure:** the same parts, in the same order, in the same system containers (tab bar or
-   not, back or close, sheet or pushed).
+2. **Where does the eye land?** Look at the app's picture first, and name the first thing you
+   saw. It must be the one in DESIGN.md's table of screens.
+3. **Structure:** the same parts, in the same order, in the same containers (the dock or not,
+   back or close, sheet or pushed).
 4. **Words:** every sentence against the spec, letter for letter. Case too.
 5. **The exact checks** below.
 6. **The other variants,** each against its own mockup.
@@ -56,27 +70,38 @@ that fails: what's under it will change anyway.
 
 [references/checks.md](references/checks.md) has each with how to see it in a picture. In short:
 
-- **Color:** amber only on what waits for the person and what they send. No answer of an ask is
-  amber. A bot's hue on its spark and name only. Green and red always beside a mark and a word.
-- **Type:** each line in the text style DESIGN.md gives it; three weights; sentence case; the
-  Mac's own words lower case; a command monospaced.
-- **Space:** one left edge; a list's rows alike; the gaps from the scale; nothing touching.
-- **Measured, not judged by eye:** `forge/skills/ios-design/references/measure.py` lists tap
-  targets, margins, hairlines and cut text. Zero findings at 375, 402, 440 and `ax5`.
-- **Avatars:** the terminal's character, bold, in three fixed cells, with the shape of the
-  bot's state; centered on the row's first line.
-- **Rows:** hairline from under the text to the trailing edge, none under the last; `chevron`
-  only where DESIGN.md has one.
+- **Color:** amber only on the diamond of what waits for the person and on the send button when
+  it's ready, never on a word or a tab. In a status only the mark has a color. No answer of an
+  ask is amber. A bot's hue on its spark and name only.
+- **Type:** each line in the text style DESIGN.md gives it; three weights, with names in a list
+  regular; sentence case; the Mac's own words lower case; a command monospaced.
+- **Space:** one left edge; the gaps from the scale; nothing touching.
+- **Rows:** the same row on all three tabs. No line under it, no card, and an arrow only where
+  DESIGN.md has one.
+- **Sparks:** the terminal's character, bold, in one cell, centered on the row's first line. The
+  second line says the state, not the spark.
+- **The dock:** the prompt over three symbols, on tabs and on pushed screens. The chosen tab is
+  filled, on a capsule.
+- **Under the bar and over the dock:** what scrolls has faded out before the bar's title and
+  before the prompt. No half line at either edge.
+- **Writing:** with the keyboard up the tabs are gone, the prompt stands on the keyboard, and the
+  line over it names the bot that sending starts.
 - **States:** a mark and a word. The reach line when away, nothing that says "connected".
 - **An ask:** whole, in order, box on the canvas color inside the panel, answers after the
   content, alike, both signed answers with the Face ID symbol, nothing pinned.
-- **System parts are the system's:** the tab bar, back button, sheet, menu, switch and progress
-  view look like iOS's own in the picture, not like the mockup's stand-ins.
+- **System parts are the system's:** the top bar's buttons, back, sheet, menu, switch, keyboard
+  and progress view look like iOS's own in the picture, not like the mockup's stand-ins. The
+  prompt and the tabs are ours, and look as drawn.
+- **What Apple's tab bar gave is built:** VoiceOver's traits, the large label on a long press, a
+  tap on the chosen tab that goes to its top.
 - **Tap areas:** nothing tapped is under 44 by 44 points (88 pixels at 2x, 132 at 3x).
 - **Large text:** rows stacked, facts in one column, nothing cut, nothing overlapping, every
-  button's label whole.
+  button's label and the prompt's hint whole.
 - **Light:** every text readable, no dark-only color left, pictures and boxes still set apart.
 - **Said once:** nothing on the screen twice.
+
+`forge/skills/ios-design/references/measure.py` measures the mockups, not the app. Zero findings
+there say the page you compare with is sound. In the app you measure the picture.
 
 ## How to say what's off
 
@@ -85,24 +110,30 @@ Answer "looks right", or a list. One finding is one line with four parts:
 > **Where** (screen, variant, part) · **what it is** · **what it should be** (DESIGN.md's or the
 > stylesheet's name, or the spec's section) · **how sure** (measured, or by eye)
 
-- "Bots, dark, developer's row: 'asks you' is `text`. It should be `accent` with `diamond.fill`
-  (DESIGN.md, Status). Measured."
+- "Bots, dark, developer's row: 'asks you' is amber. The word should be `text`, with only
+  `diamond.fill` in `accent-fill` (DESIGN.md, Status). By eye."
+- "Factory, dark, scrolled: the top half of 'nightly-e2e' shows at the prompt's edge. What
+  scrolls is gone before the prompt begins (DESIGN.md, Bars and materials). By eye."
 - "Ask (command), AX3: 'Allow once' is cut to 'Allow o…'. A button's label wraps and the button
-  grows (DESIGN.md, Buttons). Measured."
-- "Chat, light: the fold's line sits about 4 points left of the bot's words. One left edge
-  (`margin`). By eye."
+  grows (DESIGN.md, Buttons). By eye."
+- "Board, dark: a row's text starts at 180 pixels, 60 points. It should be 52 (`margin`, `lead`
+  and `space-m`), as on Bots. Measured."
 
-Order the list by harm: an ask shown wrong first, then a wrong word or state, then what's cut or
-overlapping, then color, then space. Name the worst three if there are more than ten, and say
-the screen should come back after those.
+Order the list by harm: an ask shown wrong first, then a message that could go to the wrong bot,
+then a wrong word or state, then what's cut or overlapping, then color, then space. Name the
+worst three if there are more than ten, and say the screen should come back after those.
 
 Give a number only when you measured it in the picture, and say in pixels and points. Never
 tell ios-developer how to write the code. Say what the screen should show.
 
 ## What isn't a finding
 
-- **A difference between a stand-in and the system's own part:** the tab bar's size, glass, a
-  sheet's corners, the status bar, a switch, the keyboard. The app's is right.
+- **A difference between a stand-in and the system's own part:** the top bar's glass, a sheet's
+  corners, the status bar, a switch, the keyboard and its height. The app's is right. The prompt
+  and the tabs aren't stand-ins: their sizes and colors count.
+- **The height and curve of a fade.** They're iOS's. What it must hide isn't.
+- **A line that fades** as it nears the bar or the dock. That's where the list happens to stand.
+- **A working bot's spark in another of its eight frames** than the mockup's `✶`.
 - **Text that renders a point wider or narrower** than the browser drew it, and wraps one word
   differently, when nothing is cut.
 - **The safe area's size.**
@@ -123,5 +154,7 @@ app.
   content.
 - A signed answer without the Face ID symbol, or an unsigned one with it.
 - A bot's words outside an ask's box, or styled as Forge's.
+- A message written on a tab with no line that says which bot sending starts, or with the wrong
+  bot in it.
 - A state shown by color alone.
 - Anything of the factory on the lock screen, in a notification or behind the app lock.

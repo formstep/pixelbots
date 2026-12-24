@@ -102,14 +102,14 @@ that haven't followed yet use them.
 
 ```sh
 docs/design/ios/render.sh <out-dir> <width> <theme> <size> <page>...
-docs/design/ios/render.sh /tmp/shots 402 dark large bots chat
-docs/design/ios/render.sh /tmp/shots 375 light ax3 all
+docs/design/ios/render.sh apps/ios/build/402-dark 402 dark large bots chat
+docs/design/ios/render.sh apps/ios/build/375-light-ax3 375 light ax3 all
 ```
 
 It needs Google Chrome on the Mac and writes only in `<out-dir>`: one `<page>.png` each at twice
-the points, and Chrome's own throwaway profile in `<out-dir>/.chrome`. Use a folder outside the
-repository, and a new one for each width, appearance and size, since a picture is named after its
-page only.
+the points, and Chrome's own throwaway profile in `<out-dir>/.chrome`. Use a folder under
+`apps/ios/build/`, which git ignores and `read_file` can open, and a new one for each width,
+appearance and size, since a picture is named after its page only.
 
 `read_file` shows a PNG as a picture. Look at the screen as it is before you design, and at each
 render after.
