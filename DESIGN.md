@@ -164,8 +164,8 @@ column, so nothing a bot wrote starts a row where a name does.
 
 - **Header:** `forge`, the screens, **◆ N waiting**, the factory and project. Where both don't fit,
   the board names its project and every other screen the factory; where that doesn't either, the
-  name stands over the board's columns and over the factory's list, and on no other page. It's never
-  cut in the header.
+  name stands over the board's columns and over the factory's list, and any other page has the
+  factory's cut in the header, down to 8 columns.
 - **Footer:** one row, the keys that work now, how to move first, then how Forge is doing: `● Forge
   is on · 1 bot working`, without the count where the page shows the line of each bot that works. It
   names no key that what's selected doesn't take, nor what the page says already: an empty composer

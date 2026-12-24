@@ -49,23 +49,21 @@ fn overview(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     let list = (area.width / 20 * 9).clamp(60, 76);
     let (_, panes) = Panes::new(app, area, 0, list);
     let gap = panes.pad > 0;
+    let list = |width| {
+        let mut list = listing(app, t, width, gap);
+        list.held.splice(0..0, named(app, t, area.width, gap));
+        list
+    };
     if panes.side_by_side() {
-        panes.draw(
-            frame,
-            app,
-            t,
-            List::Factory,
-            |width| listing(app, t, width, gap),
-            |area, shown| picked::rows(app, t, area, shown),
-        );
+        panes.draw(frame, app, t, List::Factory, list, |area, shown| {
+            picked::rows(app, t, area, shown)
+        });
     } else if app.factory.open {
         let area = inside(panes.body);
         let rows = picked::rows(app, t, area, &Shown::default());
         draw_detail(frame, app, area, &rows);
     } else {
-        let mut list = listing(app, t, panes.body.width, gap);
-        list.held.splice(0..0, named(app, t, area.width, gap));
-        list.draw(frame, app, t, List::Factory, panes.body);
+        list(panes.body.width).draw(frame, app, t, List::Factory, panes.body);
     }
 }
 

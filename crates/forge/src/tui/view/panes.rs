@@ -40,9 +40,15 @@ pub(super) struct Listing {
 pub(super) struct Shown(String);
 
 impl Shown {
-    /// Whether the line has all of `words`, with nothing cut off.
+    /// Whether the line has all of `words`, with nothing cut off, and not
+    /// as a part of another word.
     pub fn says(&self, words: &str) -> bool {
-        self.0.contains(words)
+        self.0.match_indices(words).any(|(at, _)| {
+            let before = self.0[..at].chars().next_back();
+            let after = self.0[at + words.len()..].chars().next();
+            let ends = |c: Option<char>| c.is_none_or(char::is_whitespace);
+            ends(before) && ends(after)
+        })
     }
 
     /// Whether there's no such line on the screen.
@@ -235,4 +241,29 @@ impl Panes {
 pub(super) fn draw_detail(frame: &mut Frame<'_>, app: &App, area: Rect, rows: &[Row]) {
     paint_targets(frame, &app.spots, area, rows);
     app.spots.pane(area, Pane::Text);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A name that's a part of another word isn't said by it.
+    #[test]
+    fn a_line_says_whole_words_only() {
+        let line = Shown("run #6  release-man…  ✓ completed\nfrom #all · qa-team · 2 notes".into());
+        for said in ["run #6", "✓ completed", "from #all", "qa-team", "2 notes"] {
+            assert!(line.says(said), "{said}");
+        }
+        for not in [
+            "release-man",
+            "release-manager",
+            "qa",
+            "team",
+            "2 note",
+            "all",
+        ] {
+            assert!(!line.says(not), "{not}");
+        }
+        assert!(!Shown::default().says("qa"));
+    }
 }

@@ -84,26 +84,23 @@ pub(super) fn columns(
         app.spots.pane(rect, Pane::Column(at));
         current = current.or(whole);
     }
-    if app.board.current().is_none() && !app.prompt_shown() {
+    if app.board_says_ask() {
         let down = 1 + u16::try_from(starts).unwrap_or(1) + pad;
         let under = Rect {
             y: area.y.saturating_add(down),
             height: area.height.saturating_sub(down),
             ..area
         };
-        paint(frame, under, &fills(app, t));
+        paint(frame, under, &[asks(app, t)]);
     }
     current
 }
 
-/// What fills a board that has no card while the prompt that says it is
-/// hidden: a bot you ask.
-fn fills(app: &App, t: &Theme) -> Vec<Row> {
-    let bare = app.board.info.as_ref().is_some_and(|b| b.cards.is_empty());
+/// What brings a board without a card one: a bot you ask.
+fn asks(app: &App, t: &Theme) -> Row {
     let who = if app.has_lead() { "lead" } else { "a bot" };
     let asks = Span::styled(format!(" asks {who} for a card"), t.muted);
-    let row = Row::new(MARGIN, vec![Span::styled(ASK.0, t.strong), asks]);
-    Vec::from_iter(bare.then_some(row))
+    Row::new(MARGIN, vec![Span::styled(ASK.0, t.strong), asks])
 }
 
 /// Which of `all` columns show in `width` cells: as many as fit, keeping the
@@ -149,8 +146,9 @@ fn text(width: u16) -> usize {
 #[derive(Clone, Copy)]
 pub(super) struct Whole {
     pub title: bool,
-    /// Its newest run and the bot it's by, or why it has none; whose card it
-    /// is, if none is to be said.
+    /// Who it's for.
+    pub who: bool,
+    /// Its newest run, or why it has none.
     pub run: bool,
 }
 
@@ -305,7 +303,7 @@ fn card_rows(
         let before = Span::styled(before, number_style(card, t));
         rows.push(Row::new(MARGIN, vec![before, Span::styled(line, style)]));
     }
-    let (doing, run) = who_and_state(app, card, t, text);
+    let (doing, who, run) = who_and_state(app, card, t, text);
     rows.push(Row::new(MARGIN, doing));
     rows = rows
         .into_iter()
@@ -315,7 +313,7 @@ fn card_rows(
         rows[0] = std::mem::take(&mut rows[0]).marked(PICKED, t.accent);
         rows = rows.into_iter().map(|row| place.lit(row, t)).collect();
     }
-    (rows, Whole { title, run })
+    (rows, Whole { title, who, run })
 }
 
 /// A card's number in the tone of what holds it up, when that's for you to
@@ -339,8 +337,14 @@ fn number_style(card: &CardInfo, t: &Theme) -> Style {
 }
 
 /// `·✢· developer · ● run #152`: the name goes first when there's no
-/// room for both. Also whether that says all of its run ([`Whole::run`]).
-fn who_and_state(app: &App, card: &CardInfo, t: &Theme, room: usize) -> (Vec<Span<'static>>, bool) {
+/// room for both. Also whether that says whole who the card is for and what
+/// its run is, as in [`Whole`].
+fn who_and_state(
+    app: &App,
+    card: &CardInfo,
+    t: &Theme,
+    room: usize,
+) -> (Vec<Span<'static>>, bool, bool) {
     let mut spans = Vec::new();
     let mut room = room;
     let name = match &card.assignee {
@@ -362,15 +366,17 @@ fn who_and_state(app: &App, card: &CardInfo, t: &Theme, room: usize) -> (Vec<Spa
     });
     let Some(state) = state else {
         spans.push(Span::styled(tail_cut(&name, room), t.muted));
-        return (spans, of_its_run);
+        return (spans, wide(&name) <= room, of_its_run);
     };
     let words = said(app, &state);
-    let fits = wide(&name) + 3 + wide(&words) <= room;
-    if fits {
+    let both = wide(&name) + 3 + wide(&words) <= room;
+    if both {
         spans.push(Span::styled(format!("{name} · "), t.muted));
     }
     spans.push(Span::styled(tail_cut(&words, room), state_style(&state, t)));
-    (spans, fits && of_its_run)
+    // That it needs a bot says that it has none.
+    let who = both || matches!(state, State::NoBot);
+    (spans, who, wide(&words) <= room && of_its_run)
 }
 
 /// A bot's one-line avatar and a space. It shows what the bot is doing

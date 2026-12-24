@@ -164,18 +164,14 @@ fn list(app: &App, t: &Theme, across: u16, roomy: bool) -> List {
         let lines = match bot {
             Some(bot) if roomy => two_lines(app, bot, t, width),
             Some(bot) => vec![one_line(app, bot, t, width)],
-            None => vec![vec![
+            None => vec![Line::silent(vec![
                 Span::styled("# ", if open { t.accent } else { t.muted }),
                 Span::styled(tail_cut(name, usize::from(width).saturating_sub(2)), t.text),
-            ]],
+            ])],
         };
-        // An idle bot's name alone says so.
-        let work = bot.map(|bot| doing(app, bot, t).map_or(bot.id.clone(), |(words, _)| words));
-        for (n, spans) in lines.into_iter().enumerate() {
-            let mut row = Row::new(MARGIN, spans).on(Target::Channel(name.clone()));
-            if let (Some(bot), Some(work)) = (bot, &work)
-                && row.line.to_string().contains(work)
-            {
+        for (n, line) in lines.into_iter().enumerate() {
+            let mut row = Row::new(MARGIN, line.spans).on(Target::Channel(name.clone()));
+            if let Some(bot) = bot.filter(|_| line.says_work) {
                 row = row.saying_work_of(&bot.id);
             }
             // The row ↑/↓ move from, while you navigate.
@@ -219,26 +215,44 @@ fn avatar(app: &App, bot: &BotInfo, t: &Theme) -> Vec<Span<'static>> {
     spans
 }
 
+/// A line of the sidebar.
+struct Line {
+    spans: Vec<Span<'static>>,
+    /// Whether it says all of what its bot does.
+    says_work: bool,
+}
+
+impl Line {
+    fn silent(spans: Vec<Span<'static>>) -> Self {
+        let says_work = false;
+        Self { spans, says_work }
+    }
+}
+
 /// A bot with room: its avatar and name, then what it's doing on a line
 /// of its own. An idle bot is its name alone; its still spark says so.
-fn two_lines(app: &App, bot: &BotInfo, t: &Theme, width: u16) -> Vec<Vec<Span<'static>>> {
+fn two_lines(app: &App, bot: &BotInfo, t: &Theme, width: u16) -> Vec<Line> {
     let room = usize::from(width).saturating_sub(avatar::WIDTH);
     let mut first = avatar(app, bot, t);
     first.push(Span::styled(tail_cut(&bot.id, room), t.strong));
-    let Some((status, style)) = status(app, bot, t) else {
-        return vec![first];
-    };
-    vec![
-        first,
-        vec![
+    let doing = doing(app, bot, t);
+    let mut lines = vec![Line {
+        spans: first,
+        says_work: doing.is_none(),
+    }];
+    if let Some((status, style)) = status(app, bot, t) {
+        let spans = vec![
             Span::raw(" ".repeat(avatar::WIDTH)),
             Span::styled(tail_cut(&status, room), style),
-        ],
-    ]
+        ];
+        let says_work = doing.is_some_and(|(words, _)| wide(&words) <= room);
+        lines.push(Line { spans, says_work });
+    }
+    lines
 }
 
 /// A bot on one line: its avatar, its name, and its status unless idle.
-fn one_line(app: &App, bot: &BotInfo, t: &Theme, width: u16) -> Vec<Span<'static>> {
+fn one_line(app: &App, bot: &BotInfo, t: &Theme, width: u16) -> Line {
     let room = usize::from(width).saturating_sub(avatar::WIDTH);
     let name = tail_cut(&bot.id, room);
     let left = room.saturating_sub(wide(&name) + 1);
@@ -249,7 +263,9 @@ fn one_line(app: &App, bot: &BotInfo, t: &Theme, width: u16) -> Vec<Span<'static
     {
         spans.push(Span::styled(format!(" {}", tail_cut(&status, left)), style));
     }
-    spans
+    // An idle bot's name alone says so.
+    let says_work = doing(app, bot, t).is_none_or(|(words, _)| wide(&words) <= left);
+    Line { spans, says_work }
 }
 
 /// What a bot is doing, in words (spec §17.2), then the notes waiting for

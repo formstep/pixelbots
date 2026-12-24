@@ -284,6 +284,24 @@ fn how_a_routine_is_now_is_said_beside_its_detail_however_long_its_name() {
     }
 }
 
+/// Usage opened in the list's place says what the day took once, whichever
+/// of its rows the window has.
+#[test]
+fn the_days_total_goes_on_top_only_where_its_own_row_is_cut() {
+    let mut app = on(&Item::Usage, NARROW);
+    app.factory.open = true;
+    let mut on_top = 0;
+    for (width, height) in [60, 80, 100].iter().flat_map(|w| (20..50).map(|h| (*w, h))) {
+        app.update(Msg::Resized { width, height });
+        let text = screen(&app, width, height);
+        let today = |line: &str| line.trim().starts_with("today") && line.contains("412k");
+        let total = text.contains("412k of 2M tokens");
+        assert_ne!(total, text.lines().any(today), "{width}×{height}: {text}");
+        on_top += usize::from(total);
+    }
+    assert!(on_top > 0, "it's cut in none of them");
+}
+
 /// The parts of the list have their names alone, and its lines say the rest.
 /// The factory's own name stands over it only where the header can't say it.
 #[test]

@@ -2,7 +2,7 @@
 //! while and after you write, and the page over it.
 
 use super::*;
-use crate::tui::app::Msg;
+use crate::tui::app::{Msg, Screen};
 use crate::tui::composer::Posted;
 use crate::tui::keys::board::tests::on_board;
 use crate::tui::keys::tests::{confirm, hint_line, planned, press, type_text};

@@ -152,6 +152,9 @@ pub fn hints(app: &App) -> Vec<Hint> {
         let at = ask.map_or(keys.len(), |at| at + 1);
         keys.insert(at, (HIDES.into(), does.into()));
     }
+    if app.board_says_ask() {
+        keys.retain(|(key, does)| (&**key, &**does) != ASK);
+    }
     if mode.commands_and_shell() {
         keys.extend(fixed(&[("/", "commands"), ("!", "shell")]));
     }

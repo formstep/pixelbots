@@ -303,10 +303,8 @@ fn a_workflow_run_on_the_board_says_its_state_in_words_with_details_off() {
         shown.contains("workflow    ■ workflow run #3 paused · feature"),
         "{shown}"
     );
-    assert!(
-        shown.contains("run         ● run #152 · developer"),
-        "{shown}"
-    );
+    let whose = "\n   for         developer\n   run         ● run #152\n";
+    assert!(shown.contains(whose), "{shown}");
 }
 
 #[test]
@@ -435,10 +433,8 @@ fn what_its_column_cuts_of_a_card_is_said_under_them() {
     let mut app = on_board();
     app.board.column = 2;
     let small = screen(&app, 80, 24);
-    assert!(
-        small.contains("run         ● working · developer"),
-        "{small}"
-    );
+    assert!(small.contains("\n   for         developer\n"), "{small}");
+    assert_eq!(small.matches("● working").count(), 1, "{small}");
     let title = "#61 Export endpoint GET /orders.csv";
     assert!(!small.contains(title), "its card has two rows: {small}");
     let mut full = cards();
@@ -489,12 +485,14 @@ fn a_run_the_cards_line_doesnt_tell_of_is_said_under_the_columns() {
         |card| card.assignee = Some(Actor::Bot("reviewer".into())),
         whose,
     );
+    // Its own bot stands beside what it waits for.
+    let own = Some("run         × failed");
     shows(
         |card| {
             card.column = CardColumn::Ready;
             card.waits_for = vec![61];
         },
-        whose,
+        own,
     );
     // A workflow's own run is one of the card's too.
     let flow = |card: &mut forge_proto::CardInfo| {
@@ -505,7 +503,7 @@ fn a_run_the_cards_line_doesnt_tell_of_is_said_under_the_columns() {
             you_paused: false,
         });
     };
-    shows(flow, whose);
+    shows(flow, own);
 }
 
 /// With the prompt hidden, nothing else says what brings an empty board a
@@ -526,6 +524,7 @@ fn an_empty_board_says_what_brings_it_a_card_with_the_prompt_hidden_too() {
     let hidden = screen(&app, 80, 24);
     assert_eq!(hidden.matches("for a card").count(), 1, "{hidden}");
     assert!(hidden.contains(fills), "{hidden}");
+    assert_eq!(hidden.matches("tab ask").count(), 1, "the footer: {hidden}");
     // Under a column without one, the others' cards stay.
     app.update(Msg::Board(BoardMsg::Loaded(cards())));
     app.board.column = 3;
@@ -534,15 +533,42 @@ fn an_empty_board_says_what_brings_it_a_card_with_the_prompt_hidden_too() {
     assert!(!others.contains(fills), "{others}");
 }
 
-/// With one board there's no name over the columns, nor rows for one.
+/// With one board there's no name over the columns, nor rows for one, nor a
+/// word in its place while it isn't known.
 #[test]
 fn the_columns_of_the_only_board_start_under_one_blank_row() {
-    let shown = screen(&on_board(), 164, 40);
-    let rows: Vec<&str> = shown.lines().take(4).collect();
-    assert!(
-        rows[2].is_empty() && rows[3].contains("backlog 2"),
-        "{shown}"
-    );
+    let mut app = on_board();
+    let starts = |app: &App| {
+        let shown = screen(app, 164, 40);
+        let rows: Vec<&str> = shown.lines().take(4).collect();
+        assert!(
+            rows[2].is_empty() && rows[3].contains("backlog 2"),
+            "{shown}"
+        );
+    };
+    starts(&app);
+    let mut unnamed = cards();
+    unnamed.project = None;
+    app.update(Msg::Board(BoardMsg::Loaded(unnamed)));
+    app.connection = Connection::Lost;
+    starts(&app);
+}
+
+/// A card that needs a bot says so once.
+#[test]
+fn a_card_without_a_bot_asks_for_one_once() {
+    let mut app = on_board();
+    let mut only = cards();
+    only.cards = vec![card(70, CardColumn::Ready, "Short")];
+    only.cards[0].assignee = None;
+    app.update(Msg::Board(BoardMsg::Loaded(only)));
+    app.board.pick(70);
+    for (width, height) in [(200, 50), (164, 40), (120, 30)] {
+        let shown = screen(&app, width, height);
+        let times = shown.matches("assign a bot to start it").count();
+        assert_eq!(times, 1, "{width}: {shown}");
+        assert!(!shown.contains("\n   for "), "{width}: {shown}");
+    }
 }
 
 /// What a card is about has the rows under the columns that nothing else

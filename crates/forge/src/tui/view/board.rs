@@ -121,13 +121,14 @@ pub(super) fn board(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
 fn title_line(frame: &mut Frame<'_>, app: &App, t: &Theme, title: Rect) {
     let (b, area) = (&app.board, inside(title));
     let mut spans = Vec::new();
-    if b.has_others() || (b.info.is_some() && place(app, title.width).is_none()) {
-        // The factory's own board has the factory's name.
-        let name = match (b.project(), &app.connection) {
-            (Some(project), _) => clean(project),
-            (None, Connection::Connected { factory, .. }) => clean(factory),
-            (None, _) => "board".into(),
-        };
+    // The factory's own board has the factory's name.
+    let name = match (b.project(), &app.connection) {
+        (Some(project), _) => Some(clean(project)),
+        (None, Connection::Connected { factory, .. }) => Some(clean(factory)),
+        (None, _) => b.has_others().then(|| "board".into()),
+    };
+    let over = b.has_others() || (b.info.is_some() && place(app, title.width).is_none());
+    if let Some(name) = name.filter(|_| over) {
         let name = Span::styled(name, t.strong);
         if b.notice.is_none() {
             spans = in_a_row(app, among_others(b, t, &name), area);
@@ -215,9 +216,9 @@ pub(super) fn state_style(state: &State, t: &Theme) -> Style {
 }
 
 /// What the selected card's own lines in its column don't say of it, under
-/// the columns: its title and its run where they're cut there, what it's
-/// about, in the rows that the rest leaves of `area`, and what happens when
-/// it's done.
+/// the columns: its title, who it's for and its run where they're cut there,
+/// what it's about, in the rows that the rest leaves of `area`, and what
+/// happens when it's done.
 fn summary(app: &App, card: &CardInfo, whole: columns::Whole, t: &Theme, area: Rect) -> Vec<Row> {
     let room = usize::from(area.width).saturating_sub(LABEL);
     let mut rows = Vec::new();
@@ -227,8 +228,18 @@ fn summary(app: &App, card: &CardInfo, whole: columns::Whole, t: &Theme, area: R
         rows.push(Row::text(0, title, t.strong).on(Target::Link(card.number)));
     }
     let mut facts = Vec::new();
+    if !whole.who {
+        let who = match &card.assignee {
+            Some(Actor::Bot(id)) => clean(id),
+            Some(Actor::You) => "you".into(),
+            Some(Actor::Forge) => "forge".into(),
+            None => "unassigned".into(),
+        };
+        let who = Span::styled(tail_cut(&who, room), t.text);
+        facts.push(labeled("for", vec![who], t));
+    }
     if !whole.run {
-        facts.extend(run_row(app, card, t, room, None));
+        facts.extend(run_row(app, card, t, room));
     }
     facts.extend(comes_of_it(app, card, t, room));
     let spare = usize::from(area.height).saturating_sub(rows.len() + facts.len());
@@ -251,7 +262,7 @@ fn summary(app: &App, card: &CardInfo, whole: columns::Whole, t: &Theme, area: R
 /// What the open card says about its run, under a line that names its
 /// assignee, and what comes after it.
 pub(super) fn facts(app: &App, card: &CardInfo, t: &Theme, room: usize) -> Vec<Row> {
-    let mut rows = Vec::from_iter(run_row(app, card, t, room, card.assignee.as_ref()));
+    let mut rows = Vec::from_iter(run_row(app, card, t, room));
     rows.extend(comes_of_it(app, card, t, room));
     rows
 }
@@ -266,35 +277,21 @@ fn state_of(app: &App, state: &State, whose: Option<&str>, t: &Theme, room: usiz
     spans
 }
 
-/// A card's run, which a click goes to, or why it has none yet, and whose
-/// that is, unless it's the bot `named` beside it.
-fn run_row(
-    app: &App,
-    card: &CardInfo,
-    t: &Theme,
-    room: usize,
-    named: Option<&Actor>,
-) -> Option<Row> {
-    let (state, whose) = match (&card.run, &card.assignee) {
-        (Some(run), _) => {
-            let (number, status) = (run.number, run.status);
-            let whose = Actor::Bot(run.bot.clone());
-            (State::Run { number, status }, Some(whose))
-        }
-        (None, whose) => (state(card)?, whose.clone()),
+/// A card's run, which a click goes to, or why it has none yet, and the bot
+/// it's by where that's another than the card's, which stands beside it.
+fn run_row(app: &App, card: &CardInfo, t: &Theme, room: usize) -> Option<Row> {
+    let Some(run) = &card.run else {
+        let state = state(card).filter(|s| !matches!(s, State::Workflow { .. }))?;
+        return Some(labeled("run", state_of(app, &state, None, t, room), t));
     };
-    if matches!(state, State::Workflow { .. }) {
-        return None;
-    }
-    let whose = match &whose {
-        Some(Actor::Bot(bot)) if whose.as_ref() != named => Some(bot.as_str()),
-        _ => None,
+    let state = State::Run {
+        number: run.number,
+        status: run.status,
     };
+    let own = card.assignee == Some(Actor::Bot(run.bot.clone()));
+    let whose = (!own).then_some(run.bot.as_str());
     let row = labeled("run", state_of(app, &state, whose, t, room), t);
-    Some(match &card.run {
-        Some(run) => row.on(Target::Run(run.number)),
-        None => row,
-    })
+    Some(row.on(Target::Run(run.number)))
 }
 
 /// A card's workflow, and which cards start when it's done.

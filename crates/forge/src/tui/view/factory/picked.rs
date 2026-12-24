@@ -64,12 +64,13 @@ pub(super) fn rows(app: &App, t: &Theme, area: Rect, shown: &Shown) -> Vec<Row> 
     routines::fitted(top, recent, height, t)
 }
 
-/// What the day's work used in `height` rows. Its total stands in the last
-/// table, so where that's cut it goes on top.
+/// What the day's work used in `height` rows. Its total stands low in them,
+/// so where it's cut it goes on top.
 fn used(app: &App, t: &Theme, width: usize, height: usize, shown: &Shown) -> Vec<Row> {
-    let mut rows = usage::rows(app, t, width);
+    let (mut rows, total) = usage::rows(app, t, width);
+    let is_cut = rows.len() > height && total.is_some_and(|at| at + 1 >= height);
     let total = app.factory.used().map(usage::total);
-    if let Some(total) = total.filter(|total| rows.len() > height && !shown.says(total)) {
+    if let Some(total) = total.filter(|total| is_cut && !shown.says(total)) {
         rows.insert(1, Row::text(0, tail_cut(&total, width), t.text));
     }
     cut(rows, height, t)

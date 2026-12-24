@@ -113,6 +113,18 @@ impl App {
         self.has_prompt() && (!self.prompt_off || needed)
     }
 
+    /// Whether the board is open and has no card.
+    pub fn on_bare_board(&self) -> bool {
+        let board = self.board.info.as_ref();
+        self.screen == Screen::Board && board.is_some_and(|b| b.cards.is_empty())
+    }
+
+    /// Whether the board says in its columns' place what brings it a card,
+    /// and with which key: it has none, and the prompt that says it is hidden.
+    pub fn board_says_ask(&self) -> bool {
+        self.on_bare_board() && !self.prompt_shown()
+    }
+
     /// `⇧tab`: hide the prompt that's there, or show it again.
     pub(super) fn switch_prompt(&mut self) {
         if self.prompt_shown() {

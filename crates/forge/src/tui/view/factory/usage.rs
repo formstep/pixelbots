@@ -18,7 +18,7 @@ const TOKENS: usize = 9;
 const SHARE: usize = 9;
 const RUNS: usize = 7;
 
-pub(super) fn rows(app: &App, t: &Theme, width: usize) -> Vec<Row> {
+pub(super) fn rows(app: &App, t: &Theme, width: usize) -> (Vec<Row>, Option<usize>) {
     let mut rows = vec![Row::text(0, "Usage today", t.strong)];
     let mut say = |text: &str, style| {
         let lines = wrap(text, width).into_iter();
@@ -27,11 +27,11 @@ pub(super) fn rows(app: &App, t: &Theme, width: usize) -> Vec<Row> {
     let usage = match &app.factory.usage {
         None => {
             say("loading…", t.muted);
-            return rows;
+            return (rows, None);
         }
         Some(Err(why)) => {
             say(&format!("× can't be read: {}", clean(why)), t.bad);
-            return rows;
+            return (rows, None);
         }
         Some(Ok(usage)) => usage,
     };
@@ -47,6 +47,7 @@ pub(super) fn rows(app: &App, t: &Theme, width: usize) -> Vec<Row> {
     rows.extend(table.by_start(usage));
     rows.extend(table.by_card(usage));
     rows.extend(table.week(usage));
+    let total = rows.len() - 1;
     rows.push(Row::blank());
     for (label, said) in [
         ("needed you", needed(usage)),
@@ -60,7 +61,7 @@ pub(super) fn rows(app: &App, t: &Theme, width: usize) -> Vec<Row> {
             Row::new(0, vec![label, Span::styled(line, t.text)])
         }));
     }
-    rows
+    (rows, Some(total))
 }
 
 /// `412k of 2M tokens`: what the day used of its budget.

@@ -10,7 +10,7 @@ use super::chrome::hrule;
 use super::routines::failure;
 use super::text::tail_cut;
 use super::{Theme, avatar, chat, compose, confirm, inside, palette};
-use crate::tui::app::{App, Focus, Screen};
+use crate::tui::app::{App, Focus};
 use crate::tui::page_prompt::{About, Said};
 use crate::tui::spots::Pane;
 use forge::text::clean;
@@ -218,9 +218,11 @@ fn came_of_it(app: &App, t: &Theme, said: &Said, width: usize) -> Line<'static> 
 /// What you could write under a page, while nothing is: on a board with no
 /// card, what brings it one.
 pub(super) fn placeholder(app: &App, about: About) -> String {
-    let board = app.board.info.as_ref();
-    let bare = app.screen == Screen::Board && board.is_some_and(|b| b.cards.is_empty());
-    let card = if bare { " for a card" } else { "" };
+    let card = if app.on_bare_board() {
+        " for a card"
+    } else {
+        ""
+    };
     if !app.has_lead() {
         return format!("@ a bot to ask it{card}");
     }

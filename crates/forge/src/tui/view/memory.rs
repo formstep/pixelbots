@@ -198,6 +198,18 @@ fn detail(t: &Theme, m: &MemoryInfo, width: usize, level: Level, shown: &Shown) 
         }
     }
     rows.extend(text.into_iter().map(|l| Row::text(MARGIN, l, t.text)));
+    // Before what's only good to know: a small window cuts from the end.
+    if m.tainted {
+        rows.extend(
+            wrap(
+                "! Saved after its run read untrusted content; a run given it counts as having \
+                 read it too.",
+                width,
+            )
+            .into_iter()
+            .map(|l| Row::text(MARGIN, l, t.accent)),
+        );
+    }
     let details = level == Level::Details;
     let mut about = Vec::from_iter(details.then(|| format!("memory {}", m.id)));
     about.extend(Some(source(m, level)).filter(|source| !shown.says(source)));
@@ -212,17 +224,6 @@ fn detail(t: &Theme, m: &MemoryInfo, width: usize, level: Level, shown: &Shown) 
         let about = wrap(&about.join(" · "), width).into_iter();
         rows.extend(about.map(|line| Row::text(MARGIN, line, t.muted)));
     }
-    if m.tainted {
-        rows.extend(
-            wrap(
-                "! Saved after its run read untrusted content; a run given it counts as having \
-                 read it too.",
-                width,
-            )
-            .into_iter()
-            .map(|l| Row::text(MARGIN, l, t.accent)),
-        );
-    }
     rows
 }
 
@@ -233,6 +234,26 @@ mod tests {
     use crate::tui::keys::tests::{press, with_bots};
     use crate::tui::memory::tests::{listed, memory};
     use ratatui::crossterm::event::KeyCode;
+
+    /// What a memory's `!` means stays in a small window, whatever else there
+    /// is to say of it.
+    #[test]
+    fn a_small_window_keeps_what_a_tainted_memory_means() {
+        let mut app = with_bots();
+        app.open_memory("developer");
+        app.switch_details();
+        for (width, height, lines) in [(60, 20, 8), (80, 20, 8), (80, 24, 12)] {
+            let mut tainted = memory(2, &["One line of it."].repeat(lines).join("\n"));
+            tainted.tainted = true;
+            tainted.tags = ["database", "migrations", "staging-proxy", "release"]
+                .map(String::from)
+                .to_vec();
+            app.update(listed(vec![tainted]));
+            let shot = screen(&app, width, height);
+            let said = "! Saved after its run read untrusted content";
+            assert!(shot.contains(said), "{width}×{height}: {shot}");
+        }
+    }
 
     #[test]
     fn a_bots_memory_lists_its_notes_and_shows_the_selected_one_in_full() {

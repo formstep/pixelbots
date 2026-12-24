@@ -4,7 +4,7 @@
 
 use super::Theme;
 use super::text::{clock, tail_cut};
-use crate::tui::app::{App, Build, Connection, Focus, Screen};
+use crate::tui::app::{App, Build, Connection, Focus, Part, Screen};
 use crate::tui::keys::{Goes, Hint, goes, hints};
 use crate::tui::mentions::{Looking, Sought};
 use crate::tui::spots::Target;
@@ -52,7 +52,13 @@ pub(super) fn header(frame: &mut Frame<'_>, app: &App, t: &Theme, line: Rect, ru
         Screen::ALL.map(|s| (s.name(), Target::Screen(s))),
     );
     let left: usize = spans.iter().map(Span::width).sum();
-    if let Some(place) = place(app, line.width) {
+    let room = place_room(app, line.width);
+    let cut = || {
+        let place = places(app).pop();
+        let place = place.filter(|_| room >= PLACE && !names_its_place(app));
+        place.map(|place| tail_cut(&place, room))
+    };
+    if let Some(place) = place(app, line.width).or_else(cut) {
         right.push(Span::styled(format!("   {place}"), t.muted));
     }
     let used = |right: &[Span<'_>]| left + right.iter().map(Span::width).sum::<usize>() + MARGIN;
@@ -192,14 +198,13 @@ fn waiting(app: &App, t: &Theme) -> Vec<Span<'static>> {
     }
 }
 
-/// What the header of a terminal `width` wide names: the factory and the
-/// project runs work on, if there is one. Where there's no room for both,
-/// what the page is about: the board its project, which may be another than
-/// that, every other page the factory. A board with its name among the
-/// others' over it has the factory's too. None where there's no room.
-pub(super) fn place(app: &App, width: u16) -> Option<String> {
+/// What the header names, longest first: the factory and the project runs
+/// work on, if there is one, then what the page is about: the board its
+/// project, which may be another than that, every other page the factory. A
+/// board with its name among the others' over it has the factory's too.
+fn places(app: &App) -> Vec<String> {
     let Connection::Connected { factory, .. } = &app.connection else {
-        return None;
+        return Vec::new();
     };
     let shown = app.board.info.as_ref().map(|board| board.project.clone());
     let project = match shown {
@@ -207,18 +212,45 @@ pub(super) fn place(app: &App, width: u16) -> Option<String> {
         Some(project) if app.screen == Screen::Board => project,
         _ => app.project.clone(),
     };
-    let both = project
-        .as_ref()
-        .map(|project| format!("{factory} / {project}"));
-    let about = project.filter(|_| app.screen == Screen::Board);
-    let about = about.unwrap_or_else(|| factory.clone());
-    let waits = waiting(app, &Theme::plain()).iter().map(Span::width).sum();
-    // Three columns before it, and one more before the count.
-    let (_, room) = tabs_apart(usize::from(width), waits);
-    let fits = |place: &String| wide(place) + 4 <= room;
-    both.into_iter().chain([about]).find(fits)
+    let Some(project) = project else {
+        return vec![factory.clone()];
+    };
+    let both = format!("{factory} / {project}");
+    let about = match app.screen {
+        Screen::Board => project,
+        _ => factory.clone(),
+    };
+    vec![both, about]
 }
 
+/// The columns the header of a terminal `width` wide has for them: three
+/// blank ones go before, and one more before the count.
+fn place_room(app: &App, width: u16) -> usize {
+    let waits = waiting(app, &Theme::plain()).iter().map(Span::width).sum();
+    let (_, room) = tabs_apart(usize::from(width), waits);
+    room.saturating_sub(4)
+}
+
+/// The first of [`places`] that the header of a terminal `width` wide has
+/// whole. Where it has none, [the page names its own](names_its_place), and
+/// any other has it cut in the header.
+pub(super) fn place(app: &App, width: u16) -> Option<String> {
+    let room = place_room(app, width);
+    places(app).into_iter().find(|place| wide(place) <= room)
+}
+
+/// Whether the page says itself what the header has no room for: the board
+/// over its columns and the factory over its list.
+fn names_its_place(app: &App) -> bool {
+    match app.screen {
+        Screen::Board => true,
+        Screen::Factory => app.factory.part == Part::Overview && !app.factory.open,
+        _ => false,
+    }
+}
+
+/// The fewest columns that still tell one name from another.
+const PLACE: usize = 8;
 /// Blank columns kept between the footer's keys and its state.
 const BETWEEN: usize = 2;
 
@@ -457,7 +489,7 @@ pub(super) fn edge(frame: &mut Frame<'_>, t: &Theme, area: Rect, grip: Grip) {
 mod tests {
     use super::super::tests::{app, buffer, flat, screen};
     use super::*;
-    use crate::tui::app::{Effect, Msg, Part};
+    use crate::tui::app::{Effect, Msg};
     use crate::tui::keys::tests::run;
     use forge_proto::{BotInfo, BotStatus, RunSummary};
 
@@ -526,14 +558,25 @@ mod tests {
             let named = shown.lines().any(|line| line == "   reddit-signals");
             assert_eq!(named, over, "{width}: {shown}");
         }
-        // Any other page is the factory's.
+        // Any other page is the factory's, cut where there's no room for it
+        // unless the page says it itself.
+        let headers = |app: &mut App, width| {
+            [Screen::Factory, Screen::Chat, Screen::Files].map(|page| {
+                app.show(page, Focus::Within);
+                let shown = screen(app, width, 24);
+                let header = shown.lines().next().expect("a header");
+                let (_, place) = header.split_once("waiting").expect("a count");
+                place.trim().to_string()
+            })
+        };
         app.project = Some("reddit-signals".into());
-        for screen_of in [Screen::Factory, Screen::Chat, Screen::Files] {
-            app.screen = screen_of;
-            let shown = screen(&app, 80, 24);
-            let header = shown.lines().next().expect("a header");
-            assert!(header.ends_with("waiting   acme"), "{header}");
+        assert_eq!(headers(&mut app, 80), ["acme"; 3]);
+        if let Connection::Connected { factory, .. } = &mut app.connection {
+            *factory = "reddit-signals".into();
         }
+        let cut = "reddit-sign…";
+        assert_eq!(headers(&mut app, 80), ["", cut, cut]);
+        assert_eq!(headers(&mut app, 60), ["", "", ""]);
     }
 
     /// Spec §17.2: the git tab shows once Git is built; until then `/git`
@@ -718,10 +761,10 @@ mod tests {
         there(&mut app, many);
         assert!(!counts(&app, 164, 30), "in view");
         // One line for each, and no room for the words on it.
-        let mut long = vec![bot("release-manager", BotStatus::Running)];
+        let mut long = vec![bot("social-networking", BotStatus::Running)];
         long.extend((1..=30).map(|n| bot(&format!("bot-{n}"), BotStatus::Idle)));
         there(&mut app, long);
-        assert!(!screen(&app, 100, 30).contains("release-manager working"));
+        assert!(!screen(&app, 100, 30).contains("social-networking working"));
         assert!(counts(&app, 100, 30), "its name alone");
     }
 }

@@ -30,6 +30,9 @@ const LIST: u16 = 64;
 /// The widest a file's text runs, so it reads in one sweep on a wide
 /// terminal.
 const READABLE: usize = 100;
+/// The rows a file's head leaves its text, however long its title: what's
+/// above it, a line, and what's below.
+const TEXT: usize = 3;
 
 pub(super) fn files(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     let tab = &app.files;
@@ -90,7 +93,7 @@ pub(super) fn read_most(app: &App, area: Rect) -> usize {
     let level = app.details.level(Screen::Files);
     let [list, _, detail] = panes(app, &t, area, level);
     let shown = listing(tab, &t, list.width, level).shown(list.height);
-    let head = head_rows(a, &t, usize::from(detail.width), level, &shown).len();
+    let head = head_rows(a, &t, detail, level, &shown).len();
     // One row says what's above.
     let room = usize::from(detail.height).saturating_sub(head + 1);
     let all = text_rows(app, a, text, &t, usize::from(detail.width)).len();
@@ -217,7 +220,7 @@ fn detail_rows(app: &App, t: &Theme, area: Rect, level: Level, shown: &Shown) ->
             .map(|line| Row::text(0, line, t.muted))
             .collect();
     };
-    let mut rows = head_rows(a, t, width, level, shown);
+    let mut rows = head_rows(a, t, area, level, shown);
     match tab.text() {
         None => rows.push(Row::text(0, "Loading…", t.muted)),
         Some(Err(why)) => rows.extend(
@@ -274,7 +277,9 @@ fn text_rows(app: &App, a: &ArtifactInfo, text: &str, t: &Theme, width: usize) -
 /// What the selected file is, over its text: its title, then its kind where
 /// the title doesn't name it, and who made it and when, unless its line in the
 /// list has `shown` that whole; with details, where it is too.
-fn head_rows(a: &ArtifactInfo, t: &Theme, width: usize, level: Level, shown: &Shown) -> Vec<Row> {
+fn head_rows(a: &ArtifactInfo, t: &Theme, area: Rect, level: Level, shown: &Shown) -> Vec<Row> {
+    let width = usize::from(area.width);
+    let most = usize::from(area.height).saturating_sub(TEXT);
     let mut rows: Vec<Row> = wrap(&clean(&a.title), width)
         .into_iter()
         .map(|l| Row::text(0, l, t.strong))
@@ -287,9 +292,14 @@ fn head_rows(a: &ArtifactInfo, t: &Theme, width: usize, level: Level, shown: &Sh
     let place = a.path.as_deref().filter(|_| level == Level::Details);
     let lines = [Some(facts), place.map(clean)];
     let lines = lines.into_iter().flatten().filter(|line| !line.is_empty());
-    let lines = lines.flat_map(|line| wrap(&line, width));
-    rows.extend(lines.map(|line| Row::text(0, line, t.muted)));
+    let lines: Vec<String> = lines.collect();
+    let mut whole: Vec<String> = lines.iter().flat_map(|line| wrap(line, width)).collect();
+    if rows.len() + whole.len() + 1 > most {
+        whole = lines.iter().map(|line| tail_cut(line, width)).collect();
+    }
+    rows.extend(whole.into_iter().map(|line| Row::text(0, line, t.muted)));
     rows.push(Row::blank());
+    rows.truncate(most);
     rows
 }
 
@@ -452,6 +462,43 @@ mod tests {
         let head: Vec<&str> = head.flat_map(|(_, row)| row.split_whitespace()).collect();
         let whole = "documentation-writer-of-the-shop · dec 6";
         assert!(head.join(" ").contains(whole), "{shot}");
+    }
+
+    /// However long a file's name and path are, a line of its text and what
+    /// more there is of it stay in a small window, also further down.
+    #[test]
+    fn a_files_head_leaves_room_for_its_text() {
+        let mut long = knowledge().remove(0);
+        long.title = "how the shop keeps ".repeat(4);
+        long.path = Some(format!(
+            "knowledge/{}orders.md",
+            "of-the-web-shop/".repeat(5)
+        ));
+        long.by = Some("documentation-writer".into());
+        let files = (1..=15).map(|id| forge_proto::ArtifactInfo { id, ..long.clone() });
+        let files: Vec<_> = files.collect();
+        let text: Vec<String> = (1..=40).map(|n| format!("- line {n} of it")).collect();
+        for (width, height) in [(60, 20), (66, 20), (80, 20), (80, 24)] {
+            let mut app = on_files();
+            app.switch_details();
+            app.update(Msg::Resized { width, height });
+            app.update(Msg::Files(FilesMsg::Listed(files.clone())));
+            app.update(Msg::Files(FilesMsg::Shown {
+                id: 1,
+                text: Ok(text.join("\n")),
+            }));
+            let top = screen(&app, width, height);
+            assert!(top.contains("• line 1 of it"), "{width}: {top}");
+            assert!(top.contains("more lines · pgdn"), "{width}: {top}");
+            // Where the path has a row, `…` says that it goes on.
+            let path = top.lines().find(|row| row.starts_with("   knowledge/"));
+            assert!(path.is_none_or(|row| row.ends_with('…')), "{width}: {top}");
+            press(&mut app, KeyCode::PageDown);
+            let down = screen(&app, width, height);
+            for said in ["of it\n", "lines above · pgup", "more lines · pgdn"] {
+                assert!(down.contains(said), "{said:?} at {width}: {down}");
+            }
+        }
     }
 
     /// Files out of view are counted under those in it, and only then.
