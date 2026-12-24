@@ -105,13 +105,21 @@ fn a_table_named_as_before_is_refused_with_the_name_it_has_now() {
     std::fs::write(&forge, format!("{before}\n[automations]\nhost = \"m\"\n")).expect("written");
     let issues = load_factory(dir.path()).expect_err("refused");
     for (file, old, new) in [
-        ("forge.toml", "`automations`", "`routines`"),
-        ("routines/watch.toml", "`automation`", "`routine`"),
+        (
+            "forge.toml",
+            "`automations`",
+            "it's `[routines]` since schema_version 3: rename it, and set schema_version to 3",
+        ),
+        (
+            "routines/watch.toml",
+            "`automation`",
+            "it's `[routine]` since schema_version 3: rename it",
+        ),
     ] {
         let said = issues.iter().find(|i| i.file == file).expect(file);
         let unknown = format!("unknown field {old}");
         assert!(said.message.contains(&unknown), "{said}");
-        assert!(said.message.contains(new), "{said}");
+        assert!(said.message.ends_with(new), "{said}");
     }
 }
 

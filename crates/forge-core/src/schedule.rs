@@ -144,6 +144,12 @@ const WEEK: [&str; 7] = [
     "Saturdays",
 ];
 
+/// A day of [`WEEK`] in three letters, as several are said, so that the
+/// time after them has room in a list.
+fn short(day: usize) -> Option<&'static str> {
+    WEEK.get(day)?.get(..3)
+}
+
 impl Cron {
     /// Once a day, on some days of the week or on all: the days and the
     /// time. Nothing for a line that says more.
@@ -166,12 +172,10 @@ impl Cron {
             None | Some([0, 1, 2, 3, 4, 5, 6]) => "every day".to_string(),
             Some([1, 2, 3, 4, 5]) => "weekdays".into(),
             Some([first @ .., last]) if first.len() < 3 => {
-                let last = *WEEK.get(*last)?;
-                let first: Option<Vec<&str>> =
-                    first.iter().map(|d| WEEK.get(*d).copied()).collect();
+                let first: Option<Vec<&str>> = first.iter().map(|day| short(*day)).collect();
                 match first?.as_slice() {
-                    [] => last.into(),
-                    first => format!("{} and {last}", first.join(", ")),
+                    [] => (*WEEK.get(*last)?).to_string(),
+                    first => format!("{} and {}", first.join(", "), short(*last)?),
                 }
             }
             Some(_) => return None,
@@ -435,7 +439,8 @@ mod tests {
             ("45 17 * * 1-5", "weekdays at 17:45"),
             ("20 9 * * 3", "Wednesdays at 09:20"),
             ("0 0 * * 7", "Sundays at 00:00"),
-            ("0 8 * * 1,4", "Mondays and Thursdays at 08:00"),
+            ("0 8 * * 1,4", "Mon and Thu at 08:00"),
+            ("0 8 * * 1,3,5", "Mon, Wed and Fri at 08:00"),
         ] {
             assert_eq!(cron(line).words(), words, "{line}");
         }

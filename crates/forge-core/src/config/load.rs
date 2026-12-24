@@ -288,9 +288,16 @@ pub(super) fn parse<T: DeserializeOwned>(rel: &str, text: &str, issues: &mut Iss
 }
 
 /// What to do about a setting from before bots ran in Claude Code (ADR
-/// 0006); nothing for any other problem. It names them all, since only the
-/// first unknown field of a file is found.
+/// 0006), or a table by its name before schema 3 (ADR 40); nothing for any
+/// other problem. It names all there is to change, since only the first
+/// unknown field of a file is found.
 fn if_gone(rel: &str, said: &str) -> &'static str {
+    if rel == "forge.toml" && said.starts_with("unknown field `automations`") {
+        return "; it's `[routines]` since schema_version 3: rename it, and set schema_version to 3";
+    }
+    if rel.contains("routines/") && said.starts_with("unknown field `automation`") {
+        return "; it's `[routine]` since schema_version 3: rename it";
+    }
     let had_them = rel == "forge.toml" || rel.ends_with("/bot.toml");
     let gone = ["unknown field `provider`", "unknown field `temperature`"];
     if had_them && gone.iter().any(|g| said.starts_with(g)) {

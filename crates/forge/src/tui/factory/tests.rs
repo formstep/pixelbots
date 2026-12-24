@@ -167,6 +167,26 @@ fn p_pauses_every_routine_and_never_lets_them_start_again() {
     }
 }
 
+/// The kill switch as it's typed, wherever that is, shows the routines it's
+/// about, with what came of it over them.
+#[test]
+fn pausing_them_all_by_command_opens_the_page_that_says_so() {
+    for (typed, asks) in [
+        ("routines pause-all", RoutineCall::PauseAll),
+        ("routines resume-all", RoutineCall::ResumeAll),
+    ] {
+        let mut app = on(&bot("lead"), WIDE);
+        app.show(Screen::Chat, Focus::Typing);
+        let effects = crate::tui::commands::run(&mut app, typed);
+        assert!(effects.contains(&asked(asks.clone())), "{typed}");
+        assert_eq!(app.screen, Screen::Factory, "{typed}");
+        assert_eq!(app.factory.part, Part::Overview, "{typed}");
+        let did = RoutinesMsg::Did(asks, "It's done.".into());
+        app.update(Msg::Routines(did));
+        assert!(screen(&app, WIDE.0, WIDE.1).contains("It's done."));
+    }
+}
+
 /// `/routines` typed before they were listed picks the first once they are,
 /// unless you've gone on to something else.
 #[test]

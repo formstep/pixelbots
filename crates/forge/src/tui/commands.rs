@@ -182,6 +182,15 @@ pub const COMMANDS: &[Command] = &[
         run: |app, _| Ok(app.open_part(Part::Runs)),
     },
     Command {
+        name: "log",
+        also: &[],
+        args: Args::None,
+        about: "open the log: every event, to search",
+        group: Group::Runs,
+        offers: None,
+        run: |app, _| Ok(app.open_part(Part::Log)),
+    },
+    Command {
         name: "asks",
         also: &["waiting"],
         args: Args::None,
@@ -473,10 +482,10 @@ pub const COMMANDS: &[Command] = &[
 
 /// What `/help` says: the few keys everything else is reached with.
 const HELP: [&str; 7] = [
-    "esc, then ←/→ change the screen (chat, board, files, runs, settings) and ↑/↓ the \
+    "esc, then ←/→ change the screen (chat, board, files, factory, settings) and ↑/↓ the \
      channel or bot; \
      ⏎ or typing writes again",
-    "tab asks a bot from the board, files, runs or settings · ⇧tab hides the prompt on every \
+    "tab asks a bot from the board, files, factory or settings · ⇧tab hides the prompt on every \
      screen, or shows it again",
     "v in a screen's list shows or hides its details: each step, numbers, paths, tokens · \
      /details does it for the chat",
@@ -617,6 +626,24 @@ mod tests {
                 command.name
             );
         }
+    }
+
+    /// `/help` names the screens as the header does.
+    #[test]
+    fn help_names_every_screen_of_the_header() {
+        let app = App::default();
+        let header = crate::tui::view::tests::screen(&app, 120, 24);
+        let header = header.lines().next().unwrap_or_default();
+        let named = HELP[0]
+            .split_once('(')
+            .and_then(|(_, on)| on.split_once(')'));
+        let (screens, _) = named.expect("the screens in brackets");
+        let mut after = 0;
+        for name in screens.split(", ") {
+            let at = header[after..].find(name);
+            after += at.unwrap_or_else(|| panic!("no {name} in {header}"));
+        }
+        assert_eq!(screens.split(", ").count(), 5);
     }
 
     #[test]

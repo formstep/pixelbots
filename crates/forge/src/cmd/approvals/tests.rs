@@ -761,13 +761,23 @@ async fn held_files_are_the_changes_that_wait_for_your_yes_and_no_other_ask() {
         serde_json::from_value(answer(method::APPROVAL_RESOLVE)).expect("an ask");
     let asks = [budget, trust_ask()];
     let (client, forged) = fake_forged::start(move |call| ok(call, &asks)).await;
-    let held = held_files(&client, Some("acme".into())).await;
+    let held = held_files(&client, None).await;
     assert_eq!(
         held.expect("held"),
         [
             "! forge.toml changed outside Forge; that waits for your yes: \
              `forge approval show 3` shows it, `forge approval resolve 3 once` applies it"
         ]
+    );
+    let held = held_files(&client, Some("acme".into())).await;
+    assert_eq!(
+        held.expect("held"),
+        [
+            "! forge.toml changed outside Forge; that waits for your yes: \
+             `forge approval show 3 --factory acme` shows it, \
+             `forge approval resolve 3 once --factory acme` applies it"
+        ],
+        "as they'd be refused where several are registered"
     );
     drop(client);
     let calls = forged.calls().await;

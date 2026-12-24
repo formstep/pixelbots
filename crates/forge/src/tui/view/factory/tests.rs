@@ -243,7 +243,7 @@ fn the_list_has_the_whole_factory_each_with_what_it_is_doing() {
         "runs newest #153 reviewer · ✓ completed",
         "log everything that happened",
         "connections",
-        "github connected",
+        "github running",
         "sentry ! needs connecting on this Mac",
         "usage",
         "today 412k of 2M tokens",
@@ -275,10 +275,79 @@ fn a_picked_bot_shows_its_work_and_its_newest_runs() {
         }
         says(
             &detail(&bot_named("reviewer"), size),
-            &["started by review-on-commit"],
+            &["routines review-on-commit (on)"],
         );
         says(&detail(&bot_named("lead"), size), &["nothing yet"]);
     }
+}
+
+/// Where a list is too narrow for all of it, what starts a routine stays
+/// whole and when it last started goes: that it's on is always said.
+#[test]
+fn a_routine_that_has_run_is_still_said_to_be_on() {
+    let mut app = on(&bot_named("lead"), NARROW);
+    let mut list = app.routines.list.clone().expect("listed");
+    list.routines.retain(|a| a.on != TriggerKind::Schedule);
+    list.routines[1].switch = RoutineSwitch::Off;
+    list.routines[0].when = "on a card moved, into ready".into();
+    app.update(Msg::Routines(RoutinesMsg::Listed(list)));
+    for (width, shown) in [
+        (80, "on a card moved, into ready  on · last "),
+        (62, "on a card moved, into ready  on "),
+        (120, "on a card moved, into ready  on "),
+    ] {
+        app.update(Msg::Resized { width, height: 40 });
+        let text = screen(&app, width, 40);
+        let row = text.lines().find(|row| row.contains("review-on-commit"));
+        let row = format!("{} ", row.unwrap_or_default());
+        assert!(row.contains(shown), "{width}: {text}");
+    }
+}
+
+/// While they're all paused, one that's on isn't said to be on or due, on
+/// its line, in its detail, in its bot's, or where they're counted.
+#[test]
+fn a_paused_routine_isnt_said_to_be_on() {
+    let mut app = on(&Item::Routine("nightly-e2e".into()), WIDE);
+    // As it's drawn: the list and the detail stand side by side.
+    let shows = |app: &App, all: &[&str]| {
+        let text = screen(app, WIDE.0, WIDE.1);
+        for said in all {
+            assert!(text.contains(said), "{said}: {text}");
+        }
+        text
+    };
+    shows(
+        &app,
+        &["nightly-e2e · on", "on · last", "next ", "2 on · 2 off"],
+    );
+    let mut list = app.routines.list.clone().expect("listed");
+    list.paused_at_ms = Some(5);
+    app.update(Msg::Routines(RoutinesMsg::Listed(list)));
+    let paused = [
+        "nightly-e2e · paused",
+        "2 paused · 2 off",
+        "off after failing",
+    ];
+    let text = shows(&app, &paused);
+    for gone in ["on · last", "next ", "2 on"] {
+        assert!(!text.contains(gone), "{gone}: {text}");
+    }
+    app.pick_item_of_factory(bot_named("reviewer"));
+    shows(&app, &["routines review-on-commit (paused)"]);
+}
+
+/// A server that's set up and that nothing uses now isn't running.
+#[test]
+fn a_connection_that_waits_to_be_used_is_ready() {
+    let mut app = on(&Item::Connection("github".into()), WIDE);
+    let mut idle = server("github", true);
+    idle.running = false;
+    app.update(Msg::Secrets(SecretsMsg::Listed(Vec::new(), vec![idle])));
+    says(
+        &screen(&app, WIDE.0, WIDE.1),
+        &["github · ready", "started when one needs it"],
+    );
 }
 
 #[test]
@@ -288,7 +357,7 @@ fn a_picked_connection_says_what_it_offers_and_how_to_connect_it() {
         says(
             &there,
             &[
-                "github · connected",
+                "github · running",
                 "reach https://mcp.github.com/mcp",
                 "offers 12 tools",
                 "shared by all runs, running now",

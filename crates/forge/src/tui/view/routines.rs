@@ -10,7 +10,7 @@ use crate::tui::app::App;
 use crate::tui::routines::{RoutinesTab, Said};
 use crate::tui::spots::Target;
 use forge::columns::wide;
-use forge::routines::{RESUME, came_of, near, none_start, switch};
+use forge::routines::{RESUME, came_of, near, none_start};
 use forge::text::{clean, one_line};
 use forge_proto::{RoutineAction, RoutineInfo, RoutineList, RoutineSwitch};
 use ratatui::layout::Rect;
@@ -68,43 +68,65 @@ pub(super) fn switch_style(switch: RoutineSwitch, t: &Theme) -> Style {
     }
 }
 
-/// How a routine is now, in a few words: when it starts next, or when
-/// it last did, or that it's off.
-fn state(a: &RoutineInfo, now_ms: i64) -> String {
-    let last = a.last.as_ref().map(|fire| near(fire.fired_at_ms, now_ms));
-    match (a.switch, a.next_ms, last) {
-        (RoutineSwitch::Tripped, ..) => "off after failing".into(),
-        (RoutineSwitch::Off, ..) => "off".into(),
-        (RoutineSwitch::On, Some(next), _) => format!("next {}", near(next, now_ms)),
-        (RoutineSwitch::On, None, Some(last)) => format!("last {last}"),
-        (RoutineSwitch::On, None, None) => "on".into(),
-    }
-}
-
 /// How what's said of the listed routines is laid out.
-pub(super) struct Columns {
+#[derive(Clone, Copy)]
+
+pub(super) struct Columns<'a> {
+    tab: &'a RoutinesTab,
     /// The columns for what starts one; none where that would cut most of
     /// them short, as the detail says it whole.
     when: Option<usize>,
     /// The columns for how one is now.
     state: usize,
+    /// Whether that says when one that's on last started, too: where all
+    /// of what starts them has room beside it, as the detail says both.
+    lasts: bool,
     now_ms: i64,
 }
 
-impl Columns {
-    /// Those for `shown` in `room` columns.
-    pub fn of(shown: &[&RoutineInfo], room: usize, now_ms: i64) -> Self {
+impl<'a> Columns<'a> {
+    /// Those for the routines of `tab` in `room` columns.
+    pub fn of(tab: &'a RoutinesTab, room: usize, now_ms: i64) -> Self {
         /// What's enough to know most of them by.
         const ENOUGH: usize = 21;
-        let states = shown.iter().map(|a| wide(&state(a, now_ms)));
-        let state = states.max().unwrap_or_default().min(room);
+        let shown = tab.shown();
         let whens = shown.iter().map(|a| wide(&when(a)) + 2);
         let widest = whens.max().unwrap_or_default();
-        let left = (room - state).min(widest);
-        Self {
-            when: Some(left).filter(|left| *left >= widest.min(ENOUGH)),
-            state,
-            now_ms,
+        let laid = |lasts| {
+            let mut columns = Self {
+                tab,
+                when: None,
+                state: room,
+                lasts,
+                now_ms,
+            };
+            let states = shown.iter().map(|a| wide(&columns.now(a)));
+            columns.state = states.max().unwrap_or_default().min(room);
+            let left = (room - columns.state).min(widest);
+            columns.when = Some(left).filter(|left| *left >= widest.min(ENOUGH));
+            columns
+        };
+        let whole = laid(true);
+        if whole.when == Some(widest) {
+            whole
+        } else {
+            laid(false)
+        }
+    }
+
+    /// How a routine is now, in a few words: that it's off or paused, when
+    /// it starts next, or that it's on.
+    fn now(&self, a: &RoutineInfo) -> String {
+        let word = self.tab.switch_word(a);
+        if a.switch != RoutineSwitch::On || self.tab.paused() {
+            return word.into();
+        }
+        match (a.next_ms, &a.last) {
+            (Some(next), _) => format!("next {}", near(next, self.now_ms)),
+            (None, Some(last)) if self.lasts => {
+                format!("{word} · last {}", near(last.fired_at_ms, self.now_ms))
+            }
+            (None, _) => word.into(),
         }
     }
 
@@ -117,7 +139,7 @@ impl Columns {
         };
         let when = self.when.map(|width| cell(&when(a), width));
         let when = when.map(|when| Span::styled(when, t.muted));
-        let state = tail_cut(&state(a, self.now_ms), self.state);
+        let state = tail_cut(&self.now(a), self.state);
         when.into_iter()
             .chain([Span::styled(state, style)])
             .collect()
@@ -134,7 +156,11 @@ fn when(a: &RoutineInfo) -> String {
 pub(super) fn detail_rows(app: &App, a: &RoutineInfo, t: &Theme, area: Rect) -> Vec<Row> {
     let width = usize::from(area.width).max(LABEL + 10);
     let name = clean(&a.name);
-    let mut rows = vec![Row::text(0, format!("{name} · {}", switch(a)), t.strong)];
+    let mut rows = vec![Row::text(
+        0,
+        format!("{name} · {}", app.routines.switch_word(a)),
+        t.strong,
+    )];
     rows.push(Row::text(
         0,
         tail_cut(&format!("defined in routines/{name}.toml"), width),

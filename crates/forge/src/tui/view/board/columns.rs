@@ -30,8 +30,10 @@ const AT_LEAST: u16 = 3;
 const THREE_FROM: u16 = 60;
 /// The most rows of a title where there's room.
 const TITLE: usize = 2;
-/// The most rows of what being in a column does, where there's room.
+/// The most rows of what being in a column does, where there's room, and
+/// where there isn't: one for what it starts and one for what's off.
 const STARTS: usize = 3;
+const STARTS_SMALL: usize = 2;
 /// The blank column right of a column's text: its words end a cell inside
 /// its own lit card and a cell before the next column's.
 const ASIDE: u16 = 1;
@@ -52,7 +54,7 @@ pub(super) fn columns(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect, p
     let (even, spare) = (area.width / count, area.width % count);
     // As many under every name, so the cards of all start on one row.
     let narrowest = text(even);
-    let most = if pad > 0 { STARTS } else { 1 };
+    let most = if pad > 0 { STARTS } else { STARTS_SMALL };
     let each = shown
         .clone()
         .map(|at| does(&all[at], narrowest, most).len());
@@ -137,13 +139,19 @@ fn text(width: u16) -> usize {
 }
 
 /// What coming into `col` starts, and what's off that would start more, in
-/// at most `most` rows `width` wide.
+/// at most `most` rows `width` wide. Where they don't fit, what's off is
+/// cut last: a card that nothing starts on is the puzzle it answers.
 fn does(col: &BoardColumn, width: usize, most: usize) -> Vec<String> {
-    let said: Vec<String> = starts(col).into_iter().chain(off(col)).collect();
-    let mut rows: Vec<String> = said.iter().flat_map(|s| wrap(s, width.max(1))).collect();
-    if most == 1 && rows.len() > 1 {
-        return vec![tail_cut(&said.join(" · "), width)];
-    }
+    let rows = |said: Option<String>| said.map_or_else(Vec::new, |s| wrap(&s, width.max(1)));
+    let (starts, off) = (rows(starts(col)), rows(off(col)));
+    let least = usize::from(!starts.is_empty());
+    let off = cut(off, most.saturating_sub(least), width);
+    let starts = cut(starts, most.saturating_sub(off.len()), width);
+    starts.into_iter().chain(off).collect()
+}
+
+/// `rows` in at most `most`, the last cut short where they don't fit.
+fn cut(mut rows: Vec<String>, most: usize, width: usize) -> Vec<String> {
     if rows.len() > most {
         let rest = rows.split_off(most.saturating_sub(1)).join(" ");
         rows.push(tail_cut(&rest, width));
@@ -294,12 +302,7 @@ fn card_rows(
 
 /// `title` in at most `most` rows of `room` columns, cut in the last.
 fn title(title: &str, room: usize, most: usize) -> Vec<String> {
-    let mut lines = wrap(title, room);
-    if lines.len() > most {
-        let rest = lines.split_off(most - 1).join(" ");
-        lines.push(tail_cut(&rest, room));
-    }
-    lines
+    cut(wrap(title, room), most, room)
 }
 
 /// A card's number in the tone of what holds it up, when that's for you to

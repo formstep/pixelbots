@@ -143,6 +143,22 @@ impl RoutinesTab {
         (!call.about().is_some_and(has_line)).then_some(said)
     }
 
+    /// Whether all of them are paused, so that one that's on starts
+    /// nothing.
+    pub fn paused(&self) -> bool {
+        let list = self.list.as_ref();
+        list.is_some_and(|l| l.paused_at_ms.is_some())
+    }
+
+    /// How `a` is switched here, in a word or a few: one that's on is
+    /// `paused` while they all are.
+    pub fn switch_word(&self, a: &RoutineInfo) -> &'static str {
+        if a.switch == RoutineSwitch::On && self.paused() {
+            return "paused";
+        }
+        forge::routines::switch(a)
+    }
+
     /// Whether what's said now is that all of them were paused.
     pub fn says_paused(&self) -> bool {
         matches!(self.said, Some((RoutineCall::PauseAll, Said::Did(_))))
@@ -266,14 +282,18 @@ impl App {
         }
     }
 
-    /// `/routines`: the page, or the kill switch.
+    /// `/routines`: the page, or the kill switch and the page, which says
+    /// what came of it over the routines it's about.
     pub fn routines_command(&mut self, args: &[&str]) -> Ran {
-        match args {
-            [] => Ok(self.open_routines()),
-            ["pause-all"] => Ok(vec![call(RoutineCall::PauseAll)]),
-            ["resume-all"] => Ok(vec![call(RoutineCall::ResumeAll)]),
-            _ => Err(Refusal::Words),
-        }
+        let all = match args {
+            [] => return Ok(self.open_routines()),
+            ["pause-all"] => RoutineCall::PauseAll,
+            ["resume-all"] => RoutineCall::ResumeAll,
+            _ => return Err(Refusal::Words),
+        };
+        let mut effects = self.open_part(Part::Overview);
+        effects.push(call(all));
+        Ok(effects)
     }
 
     /// `space` or `r` on the routine named `name`.

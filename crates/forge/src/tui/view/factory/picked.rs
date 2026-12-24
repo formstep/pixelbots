@@ -129,15 +129,11 @@ fn about_bot(app: &App, bot: &BotInfo, t: &Theme, width: usize) -> Vec<Row> {
         RoutineAction::Workflow { .. } => false,
     };
     let by = app.routines.shown().into_iter();
-    let by = by.filter(|a| starts(&a.action)).map(|a| a.name.as_str());
-    let by: Vec<&str> = by.collect();
+    let by = by.filter(|a| starts(&a.action));
+    let by = by.map(|a| format!("{} ({})", a.name, app.routines.switch_word(a)));
+    let by: Vec<String> = by.collect();
     if !by.is_empty() {
-        rows.extend(labelled(
-            t,
-            width,
-            "started",
-            &format!("by {}", by.join(", ")),
-        ));
+        rows.extend(labelled(t, width, "routines", &by.join(", ")));
     }
     rows
 }

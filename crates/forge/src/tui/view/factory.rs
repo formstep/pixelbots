@@ -308,7 +308,8 @@ fn routines(lines: &mut Lines<'_>, app: &App) {
     let off = shown.len() - count(RoutineSwitch::On);
     let mut counts = Vec::new();
     if !shown.is_empty() {
-        counts.push(format!("{} on", count(RoutineSwitch::On)));
+        let on = if tab.paused() { "paused" } else { "on" };
+        counts.push(format!("{} {on}", count(RoutineSwitch::On)));
         counts.extend((off > 0).then(|| format!("{off} off")));
     }
     lines.heading("routines", &counts.join(" · "));
@@ -321,7 +322,7 @@ fn routines(lines: &mut Lines<'_>, app: &App) {
         );
     }
     let now = jiff::Timestamp::now().as_millisecond();
-    let columns = super::routines::Columns::of(&shown, lines.room(), now);
+    let columns = super::routines::Columns::of(tab, lines.room(), now);
     for a in shown {
         let said = columns.said(a, lines.t);
         let mark = match a.switch {
@@ -365,12 +366,14 @@ fn connections(lines: &mut Lines<'_>, app: &App) {
     }
 }
 
-/// Whether bots can use a server from this Mac, in words.
+/// Whether bots can use a server from this Mac, in words: one that's
+/// ready is started when a run needs it, as its detail says.
 fn connected(server: &McpServerInfo, t: &Theme) -> (&'static str, Style) {
     match (&server.last_error, server.connected) {
         (_, false) => ("! needs connecting on this Mac", t.accent),
         (Some(_), true) => ("× failed", t.bad),
-        (None, true) => ("connected", t.muted),
+        (None, true) if server.running => ("running", t.muted),
+        (None, true) => ("ready", t.muted),
     }
 }
 

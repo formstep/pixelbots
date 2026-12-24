@@ -115,7 +115,10 @@ fn placeholder(app: &App) -> String {
     if let Some(about) = app.page_about() {
         return page_prompt::placeholder(app, about);
     }
-    "Ask for something · @ a bot · / commands · ! shell".to_string()
+    match app.chat_bot() {
+        Some(bot) => format!("Ask {} for something · / commands · ! shell", clean(bot)),
+        None => "Ask for something · @ a bot · / commands · ! shell".to_string(),
+    }
 }
 
 #[cfg(test)]
@@ -159,6 +162,15 @@ mod tests {
         assert_eq!(composer(&app, (60, 20)), [all]);
         let some = "Ask for something · @ a bot · / commands";
         assert_eq!(composer(&app, (50, 24)), [some]);
+    }
+
+    /// What you write in a bot's chat goes to it, whether its name is in it.
+    #[test]
+    fn a_bots_chat_says_whom_it_asks() {
+        let mut app = with_bots();
+        app.open("@lead");
+        let all = "Ask lead for something · / commands · ! shell";
+        assert_eq!(composer(&app, SIZE), [all]);
     }
 
     #[test]

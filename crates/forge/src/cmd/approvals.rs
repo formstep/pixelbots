@@ -176,15 +176,18 @@ async fn asks(
 }
 
 /// The changes to the factory's files that wait for your yes, a line each
-/// with how to give it: loading the factory again applies none of them.
+/// with how to give it: loading the factory again applies none of them. The
+/// commands name the `factory` you named, as they'd need it too.
 pub async fn held_files(client: &Client, factory: Option<String>) -> anyhow::Result<Vec<String>> {
+    let of = factory.as_deref().map(|id| format!(" --factory {id}"));
+    let of = of.unwrap_or_default();
     let asks = asks(client, factory, false).await?;
     let held = asks.iter().filter(|a| matches!(a.ask, Ask::Trust(_)));
     Ok(held
         .map(|a| {
             format!(
-                "! {what}; that waits for your yes: `forge approval show {id}` shows it, \
-                 `forge approval resolve {id} once` applies it",
+                "! {what}; that waits for your yes: `forge approval show {id}{of}` shows it, \
+                 `forge approval resolve {id} once{of}` applies it",
                 what = what(a),
                 id = a.id
             )

@@ -363,10 +363,10 @@ fn what_a_column_starts_is_whole_where_theres_room() {
     assert!(rows[first + 1].contains("card's bot"), "{shown}");
     assert_eq!(at("#47 "), at("#42 "), "{shown}");
     let small = screen(&app, 80, 24);
-    assert!(
-        small.contains("starts writer, a card'…"),
-        "one row: {small}"
-    );
+    let rows: Vec<&str> = small.lines().collect();
+    let first = rows.iter().position(|row| row.contains("starts writer, a"));
+    let first = first.unwrap_or_else(|| panic!("{small}"));
+    assert!(rows[first + 1].contains("bot"), "two rows at most: {small}");
 }
 
 /// A routine that waits in a column and is off here is named, so that a
@@ -392,11 +392,21 @@ fn a_column_names_the_routines_that_are_off_in_it() {
         "{wide}"
     );
     let small = screen(&app, 80, 24);
-    assert!(
-        small.contains("starts a card's bot · …"),
-        "in one row: {small}"
-    );
+    for said in ["starts a card's bot", "draft-prospects is off"] {
+        assert!(small.contains(said), "{said}: {small}");
+    }
+    // What's off is whole also where what starts has to be cut for it.
+    board.columns[1].starts = vec![
+        forge_proto::Starts::Bot("writer".into()),
+        forge_proto::Starts::ItsBot,
+    ];
+    app.update(Msg::Board(BoardMsg::Loaded(board.clone())));
+    let small = screen(&app, 80, 24);
+    for said in ["starts writer, a", "draft-prospects is off"] {
+        assert!(small.contains(said), "{said}: {small}");
+    }
 
+    board.columns[1].starts = vec![forge_proto::Starts::ItsBot];
     board.columns[1].off.push("draft-posts".into());
     app.update(Msg::Board(BoardMsg::Loaded(board)));
     let two = flat(&screen(&app, 280, 45));
