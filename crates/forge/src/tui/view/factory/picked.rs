@@ -22,7 +22,7 @@ use ratatui::style::Style;
 use ratatui::text::Span;
 
 /// The column a detail's values start in.
-const LABEL: usize = 9;
+pub(super) const LABEL: usize = 9;
 /// The columns a run's or an event's time takes.
 const WHEN: usize = 16;
 

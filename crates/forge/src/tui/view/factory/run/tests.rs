@@ -197,3 +197,22 @@ fn what_a_run_says_is_drawn_clean() {
         }
     }
 }
+
+/// A long message that asked for a run says how it begins, that there's more
+/// of it, and leaves the rows under it to what came of it.
+#[test]
+fn a_long_ask_leaves_room_for_what_came_of_it() {
+    for size in [WIDE, (120, 40), NARROW, (60, 20)] {
+        let mut app = read(149, size, Vec::new(), None);
+        let mut runs = app.runs.clone();
+        let run = runs.iter_mut().find(|r| r.number == 149).expect("listed");
+        run.asked = Some(format!("@developer why {}", "is the test red ".repeat(24)));
+        app.update(Msg::Runs(runs));
+        let text = drawn(&app);
+        let asked = text.lines().filter(|l| l.contains("the test"));
+        assert_eq!(asked.count(), 3, "{size:?}: {text}");
+        let last = text.lines().rfind(|l| l.contains("the test"));
+        assert!(last.is_some_and(|l| l.trim_end().ends_with('…')), "{text}");
+        says(&text, &["took 12 min", "Both are fixed."]);
+    }
+}

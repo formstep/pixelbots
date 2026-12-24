@@ -4,7 +4,7 @@
 //! runs' page, a key away.
 
 use super::overview::came_of;
-use super::picked::{labelled, said};
+use super::picked::{LABEL, labelled, said};
 use super::{asked_of, card};
 use crate::tui::app::App;
 use crate::tui::markup::{Reply, gist};
@@ -14,6 +14,7 @@ use crate::tui::view::panes::Shown;
 use crate::tui::view::reading::Whole;
 use crate::tui::view::rows::Row;
 use crate::tui::view::runs::{became, number_width, step, tainted, took};
+use crate::tui::view::text::{tail_cut, wrap};
 use crate::tui::view::words::{HANG, Words};
 use forge::text::{clean, flowing};
 use forge_proto::{Ask, RunStatus, RunSummary};
@@ -70,7 +71,10 @@ fn facts(app: &App, run: &RunSummary, t: &Theme, width: usize, shown: &Shown) ->
         say("routine", routine);
     }
     if let Some(asked) = asked_of(run) {
-        say("asked", &flowing(&asked));
+        say(
+            "asked",
+            &begins(&flowing(&asked), width.saturating_sub(LABEL)),
+        );
     }
     if let Some(took) = took(run) {
         say("took", &took);
@@ -82,6 +86,18 @@ fn facts(app: &App, run: &RunSummary, t: &Theme, width: usize, shown: &Shown) ->
         }
     }
     rows
+}
+
+/// How a long message begins, in three lines `width` columns wide: what came
+/// of it is to be in view under that. The chat has the message.
+fn begins(asked: &str, width: usize) -> String {
+    const LINES: usize = 3;
+    let mut lines = wrap(asked, width.max(1));
+    if lines.len() > LINES {
+        let rest = lines.split_off(LINES - 1).join(" ");
+        lines.push(tail_cut(&rest, width));
+    }
+    lines.join(" ")
 }
 
 /// The last thing its bot wrote, but for the first sentence where its line
