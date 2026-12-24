@@ -8,7 +8,8 @@ use super::{Card, current, moved};
 use crate::{Result, StoreError, Tx};
 use forge_core::Slug;
 use forge_core::board::columns::Place;
-use forge_core::board::{Column, Who, YourRequest};
+use forge_core::board::request::YourRequest;
+use forge_core::board::{Column, Who};
 use forge_core::redact::Redactor;
 
 /// Who makes a change to a card: a bot only in a run, which the change
@@ -83,7 +84,8 @@ mod tests {
     use crate::cards::{Edit, NewCard, Set, create, edit, get, move_to, starting};
     use crate::runs;
     use crate::testing::{insert_run, store};
-    use forge_core::board::{self, Cause, Priority, Requester, Start};
+    use forge_core::board::request::{Cause, Requester, Start};
+    use forge_core::board::{self, Priority};
     use serde_json::json;
 
     fn yours() -> YourRequest {

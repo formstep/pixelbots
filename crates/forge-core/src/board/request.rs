@@ -1,0 +1,282 @@
+//! Whether a run is your own request (ADR 15).
+//!
+//! That's the only run whose bot may start work on a card. [`Requester`]
+//! says how a run came to be and what it read, [`Start`] how a call would
+//! start work, and [`YourRequest::of`] decides. Whether a card in Ready
+//! starts is [`super::starts`]'s.
+
+use crate::authz::Authorization;
+use crate::run::RunMode;
+
+/// How a run came to be, as far as its bot starting work on a card goes,
+/// from the first that holds: an automation, a workflow, another run, a
+/// card, then the message that started it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Cause {
+    /// An automation started it.
+    Automation,
+    /// It's a step of a workflow run.
+    WorkflowStep,
+    /// Another run led to it: a question, or a card that run made.
+    Run,
+    /// A card started it, or names it: a card in Ready, or your comment
+    /// on one.
+    Card,
+    /// A message you typed in chat.
+    YourMessage,
+    /// Anything else: shell output, an approval of a bot's mention.
+    NotYourMessage,
+}
+
+/// What about a run decides whether its bot may start work on a card
+/// (ADR 15): read from the stored run, never from what the bot says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Requester {
+    pub authorization: Authorization,
+    pub mode: RunMode,
+    pub cause: Cause,
+    /// It read untrusted content by now (spec §16.1).
+    pub tainted: bool,
+    /// You said yes to the very call that would start the work, shown the
+    /// card and what it starts: not a rule, nor an OK you kept.
+    pub approved: bool,
+}
+
+/// How a bot's call would start work, so a refusal says what it can do
+/// instead.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Start {
+    /// It makes a card in Ready.
+    NewCard,
+    /// It moves a card into Ready.
+    Ready,
+    /// It moves a card to Done that cards in Ready wait for.
+    Release,
+}
+
+impl Start {
+    fn instead(self) -> &'static str {
+        match self {
+            Self::NewCard => "Make it in Backlog with create_card.",
+            Self::Ready => {
+                "Leave it where it is, and say in your reply that it's ready for the person to \
+                 start."
+            }
+            Self::Release => {
+                "Cards in Ready wait for this one and would start: move it to a column that \
+                 doesn't count as Done, or \
+                 say in your reply that it's done."
+            }
+        }
+    }
+}
+
+/// Your own request: the only run whose bot may start work on a card.
+///
+/// A run a message you typed started, whose card starts work with your
+/// authorization (spec §9.3, ADR 15). It read nothing untrusted, or you
+/// said yes to this very move of a card into Ready. Made only by
+/// [`YourRequest::of`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct YourRequest(());
+
+/// Why a run isn't your own request.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NotYours {
+    /// It can't be, whatever you say: why, as its bot is told.
+    Refused(String),
+    /// It read untrusted content, which could be what asks for the work: it
+    /// is once you say yes to this very move, whatever rule allows it.
+    UntilYouSayYes,
+}
+
+impl NotYours {
+    /// What the bot is told where you can't be asked any more.
+    pub fn told(self) -> String {
+        match self {
+            Self::Refused(why) => why,
+            Self::UntilYouSayYes => "This run read untrusted content, so the person has to say \
+                                     yes to this very move. Call move_card again to ask them. \
+                                     Nothing was written."
+                .into(),
+        }
+    }
+}
+
+impl YourRequest {
+    /// The run `r`, if it's your own request; else why not, as the bot
+    /// that would `start` work is told.
+    ///
+    /// Untrusted content could be what asks for the work, so a tainted run
+    /// starts none, but for one thing: a card that's there goes into Ready
+    /// if you say yes to that move. You see which card it is and what it
+    /// starts, so what was read can't choose it for you.
+    pub fn of(r: &Requester, start: Start) -> Result<Self, NotYours> {
+        let why = match r.cause {
+            Cause::Automation => "an automation started this run",
+            Cause::WorkflowStep => "this run is a step of a workflow",
+            Cause::Run => "another run led to this one",
+            Cause::Card => "this run works on a card",
+            Cause::NotYourMessage => "no message the person typed started this run",
+            Cause::YourMessage if r.authorization != Authorization::YouConfirmed => {
+                "the person didn't start this run with their own message"
+            }
+            Cause::YourMessage if r.mode != RunMode::Interactive => {
+                "this run isn't one the person talks to"
+            }
+            Cause::YourMessage if r.tainted => match start {
+                Start::Ready if r.approved => return Ok(Self(())),
+                Start::Ready => return Err(NotYours::UntilYouSayYes),
+                Start::NewCard | Start::Release => {
+                    "this run read untrusted content, which could be what asks for the work"
+                }
+            },
+            Cause::YourMessage => return Ok(Self(())),
+        };
+        Err(NotYours::Refused(format!(
+            "Only a run the person started with their own message starts work on a card: {why}. \
+             {} Nothing was written.",
+            start.instead()
+        )))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A run a message you typed started, that read nothing untrusted.
+    const YOURS: Requester = Requester {
+        authorization: Authorization::YouConfirmed,
+        mode: RunMode::Interactive,
+        cause: Cause::YourMessage,
+        tainted: false,
+        approved: false,
+    };
+
+    /// Each way to start work, with what a refusal says to do instead.
+    const STARTS: [(Start, &str); 3] = [
+        (Start::NewCard, "Make it in Backlog with create_card."),
+        (Start::Ready, "ready for the person to start."),
+        (
+            Start::Release,
+            "move it to a column that doesn't count as Done",
+        ),
+    ];
+
+    /// `requester` never starts work so, and is told `why` and what to do
+    /// instead.
+    fn refuses(requester: Requester, (start, instead): (Start, &str), why: &str) {
+        let NotYours::Refused(told) = YourRequest::of(&requester, start).expect_err(why) else {
+            panic!("{why}: {start:?} waits for a yes");
+        };
+        assert!(told.contains(why), "{why}: {told}");
+        assert!(told.contains(instead), "{start:?}: {told}");
+        assert!(told.ends_with("Nothing was written."), "{told}");
+    }
+
+    #[test]
+    fn only_your_own_request_starts_work_on_a_card() {
+        for (start, _) in STARTS {
+            YourRequest::of(&YOURS, start).expect("your own request");
+        }
+        let never = [
+            (
+                Requester {
+                    authorization: Authorization::StandingPolicy,
+                    mode: RunMode::Automated,
+                    cause: Cause::Automation,
+                    ..YOURS
+                },
+                "an automation started this run",
+            ),
+            (
+                Requester {
+                    authorization: Authorization::Workflow,
+                    mode: RunMode::WorkflowStep,
+                    cause: Cause::WorkflowStep,
+                    ..YOURS
+                },
+                "this run is a step of a workflow",
+            ),
+            (
+                Requester {
+                    cause: Cause::Run,
+                    ..YOURS
+                },
+                "another run led to this one",
+            ),
+            (
+                Requester {
+                    cause: Cause::Card,
+                    ..YOURS
+                },
+                "this run works on a card",
+            ),
+            (
+                Requester {
+                    cause: Cause::NotYourMessage,
+                    ..YOURS
+                },
+                "no message the person typed started this run",
+            ),
+            (
+                Requester {
+                    authorization: Authorization::YouApproved,
+                    ..YOURS
+                },
+                "the person didn't start this run with their own message",
+            ),
+            (
+                Requester {
+                    authorization: Authorization::Question,
+                    ..YOURS
+                },
+                "the person didn't start this run with their own message",
+            ),
+            (
+                Requester {
+                    mode: RunMode::Question,
+                    ..YOURS
+                },
+                "this run isn't one the person talks to",
+            ),
+        ];
+        for (requester, why) in never {
+            // Your yes makes none of them your request, tainted or not.
+            for (tainted, approved) in [(false, false), (false, true), (true, false), (true, true)]
+            {
+                let requester = Requester {
+                    tainted,
+                    approved,
+                    ..requester
+                };
+                for start in STARTS {
+                    refuses(requester, start, why);
+                }
+            }
+        }
+    }
+
+    /// What it read could be what asks for the work: only your yes to a move
+    /// into Ready starts any.
+    #[test]
+    fn a_tainted_request_starts_work_only_by_your_yes_to_a_move_into_ready() {
+        let tainted = |approved| Requester {
+            tainted: true,
+            approved,
+            ..YOURS
+        };
+        let [new_card, (ready, _), release] = STARTS;
+        for approved in [false, true] {
+            for start in [new_card, release] {
+                refuses(tainted(approved), start, "this run read untrusted content");
+            }
+        }
+        assert_eq!(
+            YourRequest::of(&tainted(false), ready),
+            Err(NotYours::UntilYouSayYes)
+        );
+        YourRequest::of(&tainted(true), ready).expect("your yes");
+    }
+}

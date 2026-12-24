@@ -226,6 +226,20 @@ fn the_runs_a_message_starts_are_named_where_you_confirm_it() {
     assert_eq!(shown(&own, (36, 24)), ["starts developer", "#64"]);
 }
 
+/// A run about a card works on that card's project: said where that isn't
+/// the default one, since what it changes is in another folder.
+#[test]
+fn a_run_on_another_project_than_the_default_names_it_where_you_confirm_it() {
+    let mut app = written(on_board(), "@lead move it to ready");
+    let message = app.outgoing().expect("lead's");
+    let mut run = planned("lead");
+    run.project = Some("shop".into());
+    app.composer.confirm(message, vec![run]);
+    let app = sized(app, SMALL);
+    let shown = words(&prompt(&app, &Theme::color(), SMALL)[0]);
+    assert_eq!(shown, ["starts lead (in shop) · ⏎ start · esc edit", "#64"]);
+}
+
 /// The number is what you'd miss: a message about a card you can't see
 /// named goes there all the same.
 #[test]

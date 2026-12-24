@@ -90,10 +90,17 @@ Onur, asked whether "a bot may put a find in Draft it when you ask, with your ye
   Ready if you say yes to that move. It asks whatever the rule allows, `always` and OKs you kept
   included, and the OK keeps nothing, as every tainted run's (spec §16.1). A push from a tainted
   run asks the same way.
-- forged reads both as it writes: the run is tainted, and you said yes to this very call.
+- forged reads both as it writes: that the run is tainted, and that you said yes to this very move,
+  from the ask as it's stored. A yes to another move, or another run's, is none.
 - What was read still can't start work by itself. It could have the bot name another card than you
   meant; the ask shows the card whole and what it starts, and marks a card from outside. What
   starts is tainted by the card, with the limits that brings.
+- What it starts is also each automation the move sets off, and each that Forge's own move of the
+  started card to In progress does. An automation's run reads the card's comments too, so one
+  written from outside content marks the ask as such a card does.
+- Unchanged: automations of yours start on whatever else a tainted run does to a card (it makes one,
+  assigns one, moves one into a column that isn't Ready), without an ask where a rule allows it. You
+  wrote them, and their runs are tainted by the card. Whether that should ask too is Onur's to say.
 - Refused as before in a tainted run: making a card in Ready, whose words the run itself would
   write, and moving one to Done that lets another card start.
 - Refused as before whatever you'd say: a bot with no `ready_card` rule or a `never`, and a run

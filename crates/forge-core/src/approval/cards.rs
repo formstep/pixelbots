@@ -30,7 +30,8 @@ pub struct CardAsked {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub assignee: Option<Who>,
     /// Written, at least in part, by a run that had read untrusted content
-    /// (spec §16.1): a run it starts counts as having read it too.
+    /// (spec §16.1), its comments too where what starts reads them: a run it
+    /// starts counts as having read it too.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub tainted: bool,
 }
@@ -47,9 +48,9 @@ pub struct MoveAsk {
     /// Always stored, also when it's none: a move that doesn't say isn't
     /// taken for one that starts nothing.
     pub starts: Vec<StartAsk>,
-    /// The automations it sets off by coming into the column that acts as
-    /// Ready, whether or not the card has a bot. For any other column none
-    /// is said: `move_card` never told what follows.
+    /// The automations it sets off, whether or not the card has a bot. They
+    /// decide no rule: you wrote them, and a bot's move sets them off as
+    /// yours does.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sets_off: Vec<SetsOff>,
 }
@@ -59,6 +60,11 @@ impl MoveAsk {
     /// which starts none yet, or to Done with cards in Ready waiting for it.
     pub fn starts_work(&self) -> bool {
         self.to.acts_as == Column::Ready || !self.starts.is_empty()
+    }
+
+    /// Whether its ask says what starts, even if that's nothing.
+    pub fn says_what_starts(&self) -> bool {
+        self.starts_work() || !self.sets_off.is_empty()
     }
 
     /// The rule that decides it: `ready_card` if it starts work, else

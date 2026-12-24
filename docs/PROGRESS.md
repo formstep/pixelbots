@@ -813,8 +813,13 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   - **A message about a card runs on that card's project**, where it ran on the default one: a bot
     changes only the board of its run, so "move it" under any other board was refused.
   - **The ask names the automations a move into Ready sets off.** It said "starts nothing: no bot is
-    assigned to it" of a card that `draft-prospects` then gave to `writer`. An ask to move a card
-    elsewhere still says nothing of them.
+    assigned to it" of a card that `draft-prospects` then gave to `writer`. So does an ask to move
+    a card elsewhere, and both count what Forge's own move to In progress sets off.
+  - **Your automations still start on what a run that read something from outside does to a card**:
+    makes it, assigns it, or moves it to a column that isn't Ready, with no ask where the bot's rule
+    allows that. It was so before; §16.1 said such a run "can't start other bots", and now says this.
+    The other way is that a change by such a run sets off none, or asks: say if you want it.
+  - **The confirm line names the project a run works on** when it isn't the default one.
 
 - **Each board's own columns** (ADR 39, your "Accept it" of 2026-12-24; on `feat/board-columns`,
   not in `main`). It changes the code that limits bots, so read these before you merge it:

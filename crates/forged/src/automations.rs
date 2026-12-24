@@ -37,7 +37,7 @@ use forge_core::{IdGen, Slug};
 use forge_store::events::{self, Event as Logged};
 use forge_store::run_moves::Looked;
 use forge_store::runs::Run;
-use forge_store::{StoreError, Tx, automations, cards, workflow_runs};
+use forge_store::{Connection, StoreError, Tx, automations, cards, workflow_runs};
 pub use here::Here;
 use jiff::Timestamp;
 use movers::{Listing, Movers};
@@ -370,7 +370,7 @@ impl Look {
         let all = &self.loaded.factory.automations;
         let mut happened = Vec::new();
         for (mut event, cause) in causes {
-            event.workflow_of = workflow_of(tx, cause.by_run())?;
+            event.workflow_of = workflow_of(tx.conn(), cause.by_run())?;
             let matched: Vec<(&Automation, String)> = all
                 .values()
                 .filter_map(|a| Some((a, a.key(&event)?)))
@@ -465,11 +465,11 @@ fn commit(project: &Slug, moved: &branches::Moved, by: Option<Run>) -> (Event, C
 
 /// The automation that started the workflow run `by` is a step of, or
 /// whose step led to it, if one did.
-fn workflow_of(tx: &Tx<'_>, by: Option<&Run>) -> Result<Option<Slug>, StoreError> {
+pub fn workflow_of(conn: &Connection, by: Option<&Run>) -> Result<Option<Slug>, StoreError> {
     let Some(id) = by.and_then(|run| run.workflow_run.as_deref()) else {
         return Ok(None);
     };
-    let run = workflow_runs::get(tx.conn(), id)?;
+    let run = workflow_runs::get(conn, id)?;
     Ok(run
         .and_then(|run| run.automation)
         .and_then(|name| Slug::new(&name).ok()))

@@ -31,8 +31,7 @@ pub struct MoveAsk {
     /// Never left out, so a move that starts some never passes for one that
     /// starts none.
     pub starts: Vec<StartAsk>,
-    /// The automations it sets off by coming into Ready, whether or not the
-    /// card has a bot.
+    /// The automations it sets off, whether or not the card has a bot.
     #[serde(default)]
     pub sets_off: Vec<SetsOff>,
     /// Whether a run that had read untrusted content wrote some of the
@@ -47,6 +46,11 @@ impl MoveAsk {
     /// An OK that's kept keeps `ready_card` then, else `move_card`.
     pub fn starts_work(&self) -> bool {
         self.to.acts_as == CardColumn::Ready || !self.starts.is_empty()
+    }
+
+    /// Whether its ask says what starts, even if that's nothing.
+    pub fn says_what_starts(&self) -> bool {
+        self.starts_work() || !self.sets_off.is_empty()
     }
 }
 

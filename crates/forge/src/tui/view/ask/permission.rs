@@ -95,7 +95,7 @@ fn moved(card: &mut Card<'_>, m: &MoveAsk) {
     for start in &m.starts {
         card.named("starts", &start_words(start, m.card));
     }
-    if !m.starts_work() {
+    if !m.says_what_starts() {
         return;
     }
     card.said("text", &m.description);

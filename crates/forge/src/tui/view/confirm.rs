@@ -96,6 +96,9 @@ pub(super) fn line(app: &App, t: &Theme, width: usize) -> Option<Line<'static>> 
                         format!("not in {place}")
                     });
                 }
+                if d.marks() {
+                    notes.extend(r.project.iter().map(|p| format!("in {}", clean(p))));
+                }
                 let mut who = r.bot.clone();
                 if !notes.is_empty() {
                     who = format!("{who} ({})", notes.join("; "));

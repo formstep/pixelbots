@@ -456,7 +456,7 @@ async fn a_run_is_on_the_project_of_the_cards_your_message_names() {
     let d = Daemon::start_with(
         turns
             .into_iter()
-            .chain((0..5).map(|_| FakeTurn::text("Read it."))),
+            .chain((0..6).map(|_| FakeTurn::text("Read it."))),
         |f| board_rules(f, "lead", "move_card = \"always\""),
     )
     .await;
@@ -467,17 +467,19 @@ async fn a_run_is_on_the_project_of_the_cards_your_message_names() {
         let link = json!({ "project": id, "path": dir.path().display().to_string() });
         let _: ProjectInfo = call(&client, method::PROJECT_LINK, link).await;
     }
-    // #1 on app, the default; #2 and #3 on shop; #4 on one not linked here.
-    for on in ["app", "shop", "shop", "shop"] {
+    // #1 on app, the default; #2 and #3 on shop; #4 on one not linked here;
+    // #5 on the factory's own board.
+    for on in ["app", "shop", "shop", "shop", "shop"] {
         card(&client, json!({ "title": "Export", "project": on })).await;
     }
     d.store()
         .write(0, |tx| {
-            let sql = "UPDATE cards SET project = 'gone' WHERE number = 4";
-            Ok(tx.conn().execute(sql, []).map(drop)?)
+            let sql = "UPDATE cards SET project = 'gone' WHERE number = 4;
+                       UPDATE cards SET project = NULL WHERE number = 5;";
+            Ok(tx.conn().execute_batch(sql)?)
         })
         .await
-        .expect("a card on a project not linked here");
+        .expect("cards on a project not linked here, and on none");
 
     for (text, on) in [
         ("@lead move it\nfrom board · #2", "shop"),
@@ -485,8 +487,13 @@ async fn a_run_is_on_the_project_of_the_cards_your_message_names() {
         ("@lead compare #2 and #1", "app"),
         ("@lead compare #2, #1 and #3", "app"),
         ("@lead what about #4", "app"),
+        ("@lead compare #5 and #2", "app"),
         ("@lead what about #99", "app"),
     ] {
+        let said = json!({ "channel": "all", "text": text });
+        let preview: PostPreview = call(&client, method::CHANNEL_PREVIEW, said).await;
+        let elsewhere = (on != "app").then_some(on);
+        assert_eq!(preview.runs[0].project.as_deref(), elsewhere, "{text}");
         let posted = post(&client, "all", text).await;
         let run = &posted.runs[0];
         event(&mut notes, "run.completed", &format!("run:{}", run.number)).await;
