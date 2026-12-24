@@ -38,7 +38,7 @@ own in the bot's `bot.toml`, and asks you where the rule is left out:
 # bots/lead/bot.toml
 [bot]
 id = "lead"
-name = "Lead"
+name = "Travis"
 description = "Turns requests into specs and cards"
 
 [permissions]

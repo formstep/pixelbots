@@ -207,7 +207,8 @@ column, so nothing a bot wrote starts a row where a name does.
   words at the left are cut first. It names no screen, since the header does. In the chat, `↓ newer
   messages` stands on the same rule.
 - **Under a page** the empty prompt says whom you'd ask and about what (`Ask lead about #61 · @
-  another bot`). The completion list lies over the page, right above the prompt, and its rows are
+  another bot`). In a channel it names the bot that answers a message without `@` (`Ask lead for
+  something · @ another bot`). The completion list lies over the page, right above the prompt, and its rows are
   blank to each side.
 - **Hidden prompt:** `⇧tab` hides it on every screen and the screen gets its rows, down to the
   footer's rule. It's drawn again while you write (`tab` on a page, any letter in the chat) or while

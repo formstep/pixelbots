@@ -42,7 +42,7 @@ Forge runs a team of AI bots that build, test, review, document and repair your 
 | **Factory** | A Git repo with bot definitions, skills, knowledge, routines, workflows, channels and templates. One daemon can serve many factories. |
 | **Project** | A product codebase the factory works on, mapped to a local repo path in daemon config (paths differ per person, so they are not in Git). |
 | **Bot** | A configured AI worker: ID, name, model, instructions, skills, knowledge, permissions, memory. |
-| **Channel** | A shared conversation. `#all` always exists. Every bot in a channel reads it; only the bots you @mention answer, and `@all` calls the roll: each reads the message, and answers only if it has something worth saying (§6.2). |
+| **Channel** | A shared conversation. `#all` always exists. Every bot in a channel reads it; the bots you @mention answer, the factory's lead answers what names no bot (§6.2), and `@all` calls the roll: each reads the message, and answers only if it has something worth saying (§6.2). |
 | **Bot chat** | A one-to-one conversation with a bot. |
 | **Run** | One execution of one bot: the model/tool loop for a single request. Called *invocation* in the v1.0 spec. |
 | **Step** | One saved unit inside a run: a model reply, a tool call or a question. |
@@ -101,6 +101,9 @@ minimum_forge_version = "0.1.0"
 
 [defaults]
 model = "sonnet"                    # optional: Claude Code's default if left out
+
+[chat]
+default_bot = "po"                  # the factory's lead (§6.1); left out: the bot `lead`
 
 [budgets]
 max_concurrent_runs = 4
@@ -179,7 +182,7 @@ members = ["ops", "developer", "qa", "reviewer"]
 instructions = "Production incidents only: what broke, since when, who is on it."
 ```
 
-`instructions` is optional: one paragraph of plain text, 500 characters at most, saying what the channel is for (§6.1). A `default_bot` from before (in a channel here, or under `[chat]` in `forge.toml`) is still checked when the factory loads but answers nothing: in a shared channel only the bots you mention answer (§6.2), and Forge writes none.
+`instructions` is optional: one paragraph of plain text, 500 characters at most, saying what the channel is for (§6.1). `default_bot = "ops"` is optional too: that bot answers there what names no bot, in the lead's place (§6.2). It's one of the channel's members or the lead. Forge writes none.
 
 Channel *definitions* are shared through Git; channel *messages* are local.
 
@@ -211,7 +214,7 @@ Forge suggests these at first launch (§13). None are hard-coded: each is an ord
 
 | Bot | Job | Default permissions |
 |---|---|---|
-| **lead** | Answers in `#all` when you @mention it. Interviews you about requests (grill-me), writes a spec and creates cards in Ready, which start the work. | read files, propose specs, board |
+| **lead** | Named Travis. Is in every channel, and answers there what names no bot (§6.1). Interviews you about requests (grill-me), writes a spec and creates cards in Ready, which start the work. | read files, propose specs, board |
 | **domain-expert** | Owns the shared vocabulary. Maps the code, interviews you, proposes glossary terms and ADRs, reviews wording on PRs. | read everything, propose to `knowledge/` |
 | **developer** | Implements cards and fixes. | files, git, project build/test commands |
 | **qa** | Runs tests, writes regression tests, drives a browser for end-to-end checks. | files, git, test commands, `forge browser` |
@@ -248,16 +251,21 @@ Bots save memories with the `memory.save` tool; you can view, edit and delete th
 
 ### 6.1 Channels and bot chats
 
-The sidebar lists channels, then bots (with avatar and one-line status). `#all` always exists and has every bot. A channel works like one in Slack: every bot in it reads what's written there, and only the bots you @mention answer; `@all` asks every bot in the channel, and only those with something to say write (a roll call, §6.2). A message that's only a stop ends the runs going on there (§6.2). A message without a mention starts nothing, and the bots read it the next time they're asked there. In a bot chat, its bot answers everything. `/new-channel <name> <bots…>` creates a channel. The name is a slug no channel has yet, and at least one bot is listed, each a bot of the factory and listed once; the channel is appended to `channels.toml`, uncommitted until `/commit`, and only you can make one. A channel can say what it's for: its **instructions**, one paragraph of plain text set with `/new-channel <name> <bots…> : <text>` or later with `/instructions <text>` (`/instructions clear` takes them away). They show at the top of the channel, and a bot answering in a channel it's in is given them, fenced and named as the channel's purpose; they change none of its rules or permissions, a bot asked there without being in the channel isn't given them, and they schedule nothing (a weekly report is a routine, §9.1). `/add-bot <bots…>` and `/remove-bot <bots…>` change the open channel's bots: a channel keeps at least one, `#all` keeps every bot, and when its default bot leaves, the first one left becomes the default. Each of these rewrites only that channel's lines in `channels.toml`; a table Forge can't rewrite that way (a key spread over several lines) is refused, to edit by hand. `channels.toml` decides which bots read a channel, so its changes wait for your trust like a permission file's (§8.6): what Forge writes there is trusted as yours, and while a change made outside Forge waits for your answer, or after you refused one, Forge doesn't write the file (that would trust the change unseen) and says so.
+The sidebar lists channels, then bots (with avatar and one-line status). `#all` always exists and has every bot. A channel works like one in Slack: every bot in it reads what's written there, and the bots you @mention answer; `@all` asks every bot in the channel, and only those with something to say write (a roll call, §6.2). What names no bot, the factory's lead answers, or the channel's own `default_bot` (§6.2). A message that's only a stop ends the runs going on there (§6.2). In a bot chat, its bot answers everything.
+
+**The lead** is the bot `[chat] default_bot` in `forge.toml` names, or the bot with the id `lead` where that key isn't set. It's in every channel, whatever `members` lists: it reads the channel, `@all` asks it, and it can't be taken out of one. `forge factory init --bots` without `lead` adds it and says so. In a factory with neither, a message that names no bot starts nothing in a channel without a `default_bot` of its own, and `forge doctor` says so in one line.
+
+**Changing channels.** `/new-channel <name> <bots…>` creates a channel. The name is a slug no channel has yet, and at least one bot is listed, each a bot of the factory and listed once; the channel is appended to `channels.toml`, uncommitted until `/commit`, and only you can make one. A channel can say what it's for: its **instructions**, one paragraph of plain text set with `/new-channel <name> <bots…> : <text>` or later with `/instructions <text>` (`/instructions clear` takes them away). They show at the top of the channel, and a bot answering in a channel it's in is given them, fenced and named as the channel's purpose; they change none of its rules or permissions, a bot asked there without being in the channel isn't given them, and they schedule nothing (a weekly report is a routine, §9.1). `/add-bot <bots…>` and `/remove-bot <bots…>` change the open channel's bots: a channel keeps at least one, `#all` keeps every bot, and the lead stays in every channel; when a channel's own default bot leaves, the lead answers there. Each of these rewrites only that channel's lines in `channels.toml`; a table Forge can't rewrite that way (a key spread over several lines) is refused, to edit by hand. `channels.toml` decides which bots read a channel, so its changes wait for your trust like a permission file's (§8.6): what Forge writes there is trusted as yours, and while a change made outside Forge waits for your answer, or after you refused one, Forge doesn't write the file (that would trust the change unseen) and says so.
 
 ### 6.2 Mentions
 
-`@bot <text>` asks a bot to do something.
+`@bot <text>` asks a bot to do something. After the `@` comes the bot's id, or its name in upper or lower case: `@lead` and `@Travis` are one bot where the lead's `name` is Travis. A name counts in your messages and in bots' alike. An id always comes before a name, and a name is no mention if two bots have it, or if it's `all`, `you`, `forge`, your handle or another bot's id. A name with a space isn't one either.
 - Typed by you: shown as a confirm line in place (bot, model, permissions summary, and the project where it isn't the default one); Enter starts the run. Bots asked by `@all` alone are counted, not listed, and the line says they only read.
+- **A message that names no bot**, typed by you in a channel, starts the channel's own `default_bot` if it has one, else the lead (§6.1): an ordinary run (`you_confirmed`), at once and without a confirm line, as in a bot's own chat. Four things still start nothing: a message with an `@name` nobody has (`@desinger look`), so a slip isn't sent to someone else; one that names only you; what `!` printed, and sharing it (§6.5); and anything a bot or Forge wrote.
 - Written by a bot, or found in untrusted content (an email, a file, an error message): goes to Waiting.
 - Several mentions in one message create one run each. `@all` in a channel calls the roll of every bot in it (below); one you also mention by itself gets its ordinary run instead, and no bot gets two. No bot may have the id `all` and no handle may be `all`. In a bot's own chat `@all` is its bot, which answers as it always does. Written by a bot, `@all` starts nothing, as any mention a bot writes.
 - In a card comment, `@bot` asks that bot in its chat: the comment goes there as a message from whoever wrote it, `On card #62: <comment>`, and asks as that message would (yours: a confirm line, then the run, the card's run if it's the bot's card; a bot's: Waiting). A card has no channel, so `@all` in a comment asks nobody, and a bot's comment never asks the bot that wrote it.
-- In the TUI, typing `@` anywhere in a message lists who it could be (§17.3): the channel's bots first, each with its spark and what it does, then the other bots, `@all` in a channel, `@you` and your handle. `tab` or `⏎` fills in the selected one; `esc` closes the list and leaves what you wrote.
+- In the TUI, typing `@` anywhere in a message lists who it could be (§17.3): the channel's bots first, each with its spark and what it does, then the other bots, `@all` in a channel, `@you` and your handle. It finds a bot by its id and by its name, shows the name where it isn't the id over again, and fills in the id. `tab` or `⏎` fills in the selected one; `esc` closes the list and leaves what you wrote.
 
 **Roll call.** Your `@all` in a channel starts one run for each bot (mode `roll_call`, authorization `you_confirmed`) that only reads, and says one thing or nothing. So a channel stays quiet, and nothing a bot does there puts anything in front of you.
 - **It only reads:** the project's files and its own skills, where its rules allow that without asking. It writes no file, runs no command, uses no MCP server and no browser, asks no bot, makes no card, note, memory or proposal, and is no card's own run, whatever cards the message names. So `@all fix your own flaky tests` gets answers and no work: mention the bots that should do it. Notes other bots left for it wait for a run of its own.
@@ -283,9 +291,9 @@ The sidebar lists channels, then bots (with avatar and one-line status). `#all` 
 
 Every message has a visibility: **everyone** (bots in the channel may read it) or **humans** (hidden from bots, e.g. your shell output until you share it).
 
-A bot is in a channel when `channels.toml` lists it as a member (a channel that lists none has every bot; a bot chat has only its bot). A bot asked in a channel it isn't in reads only the message that asked it.
+A bot is in a channel when `channels.toml` lists it as a member (a channel that lists none has every bot; a bot chat has only its bot), and the lead is in every channel, listed or not. A bot asked in a channel it isn't in reads only the message that asked it.
 
-**Mentioning you.** `@you` is you, the person; so is your handle, if you set one (`forge me <handle>`, kept on this Mac in forged's folder, never in a factory, since each teammate has their own). A handle is a slug that isn't `you`, `forge` or a bot's id; if a bot with that id arrives later, a mention of it is the bot's, and `@you` still reaches you. No bot may have the id `you`. Bots are told both, and to use them only when they need you. A bot that mentions you in what it says puts that message in Waiting, once per run however often it does, with a notice in its channel; the run goes on and ends as it would. Answering marks it seen (`y`) or dismisses it (`n`); either only clears it, and nothing starts. You mentioning yourself starts nothing either: like a message with no mention, it's read, not answered.
+**Mentioning you.** `@you` is you, the person; so is your handle, if you set one (`forge me <handle>`, kept on this Mac in forged's folder, never in a factory, since each teammate has their own). A handle is a slug that isn't `you`, `forge` or a bot's id; if a bot with that id arrives later, a mention of it is the bot's, and `@you` still reaches you. No bot may have the id `you`. Bots are told both, and to use them only when they need you. A bot that mentions you in what it says puts that message in Waiting, once per run however often it does, with a notice in its channel; the run goes on and ends as it would. Answering marks it seen (`y`) or dismisses it (`n`); either only clears it, and nothing starts. You mentioning only yourself starts nothing either: it's read, not answered.
 
 ### 6.3 Setting up a bot
 
@@ -361,7 +369,7 @@ Every run records exactly one authorization. Bots can never create one.
 
 | Authorization | Created by | Examples |
 |---|---|---|
-| `you_confirmed` | you pressing Enter on your own message | `@developer fix this` in chat |
+| `you_confirmed` | you pressing Enter on your own message | `@developer fix this` in chat; `what's left for the release?` in a channel, which the lead answers |
 | `you_approved` | you approving a waiting item | a mention written by a bot or found in an email |
 | `standing_policy` | a routine file you trust (§8.6), on the routine host | review-on-commit, sentry-errors |
 | `workflow` | a workflow run that itself has an authorization | qa's step in build-feature |
@@ -802,7 +810,7 @@ The TUI has four focus states: **typing** in the prompt (letters type text; only
 **Hiding it.** `⇧tab` hides the prompt on every screen, and shows it again. So does its line in Settings, and it's kept with this Mac's display (§17.2). A screen has the prompt's lines while it's hidden. It's there again while you write: after `tab` on a page, and after any letter or `⏎` in the chat. It's there too while it says what came of a message you sent. `esc` puts it away and keeps your draft. `⇧tab` while you confirm a message starts nothing and keeps it as a draft. An ask's card and a form that have the keys use `⇧tab` themselves, and while you edit an ask's command or the completion list is open it does nothing.
 
 **The prompt under a page.** Under the board (its columns and an open card), the files, the factory page (its runs and log too) and the settings you can ask a bot from there. `tab` hands the prompt the keys, from the page's list and from the header, as a click on it does; `esc` gives them back to the list.
-- **Where it goes:** to the chat of the one bot it names with `@`; to lead's if it names none; to `#all` if it names several, or `@all`. In a factory with no `lead` a message that names nobody isn't sent, and neither is one whose only name is nobody's: the page says why and the text stays.
+- **Where it goes:** to the chat of the one bot it names with `@`; to the lead's (§6.1) if it names none; to `#all` if it names several, or `@all`. In a factory with no lead a message that names nobody isn't sent, and neither is one whose only name is nobody's: the page says why and the text stays.
 - **What's attached:** its last line says where it's from, with the number of what's picked: `from board · #61`, `from factory · run #152`, and else the screen alone (`from files`, `from factory`, `from factory · runs`, `from factory · log`, `from settings`). forged leaves that line out when it asks whether a message is only a stop (§6.2). It holds no title, name or path, since those are somebody else's words and yours would vouch for them. While you write, the prompt's rule shows the number at its right end (`#61`, `run #152`), however narrow the terminal; it doesn't name the screen, which the header does.
 - **What it starts:** what the same message would start written in that chat (§6.2), its last line included, and you confirm it the same way: the prompt's rule names the bots, and the card where a run would be the card's own. Such a run moves the card to In progress, and the page, not you, wrote its number: so it's confirmed even in a message that names no bot.
 - **After it:** the rule says who is on it and where the answer comes (`lead is on it · its answer is in lead's chat`; after an `@all`, `asked all 13 · any answers are in #all`) until you write again or leave the screen; a message that wasn't posted says why there, and its text comes back.
@@ -876,7 +884,7 @@ Each milestone ends with a test of what "usable" means. Sizes assume 2–3 engin
 1. A user installs Forge, runs `forge`, and forged starts under launchd and survives a reboot.
 2. First launch reads the repo with consent, suggests bots, and each added bot completes or postpones its setup.
 3. Bot definitions load from the factory repo and are validated; invalid files are reported, not half-applied.
-4. A message without a mention in `#all` reaches lead; `@bot` typed by you starts a run after Enter.
+4. A message that names no bot is answered by the lead, or by the channel's own default bot; `@bot` typed by you starts a run after Enter.
 5. Every run records exactly one authorization (§7.5). No run starts from bot-written or external text without your approval, except as a workflow step or an answer-only question.
 6. Permission asks appear at the moment of need with all five answers; personal and team grants behave as specified; `never` always wins.
 7. The command runner refuses unparsable or unpermitted parts of chained commands.

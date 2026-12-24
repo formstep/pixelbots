@@ -936,7 +936,6 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     and wasn't changed: say whether it gets the starter's line.
   - **A bot starts work only in a run your own typed message started.** Unasked, a move into
     Ready, or into Done when that releases a waiting card, is refused. ADR 38's first open point.
-  - **A message that names no bot goes to lead.** ADR 38's fourth open point.
   - **What a kept answer lets through** (found by the agent that built it, reading its own code;
     not driven): with `ready_card` kept as always, a clean run of lead
     moves a card a tainted run wrote into Ready on your message without asking; while it asks,
@@ -1388,17 +1387,6 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   for every name it still counts), or a forged setting for the environment the redactor
   reads, for tests only; or leave it.
 
-- **§20's fourth criterion says a message without a mention in `#all` reaches lead**,
-  which your 2026-12-15 call (channels work like Slack: no mention, no answer) and §6.1 undo;
-  the code follows your call (`at_all_asks_every_bot_in_the_channel_and_no_mention_asks_none`).
-  Say how criterion 4 should read.
-
-- **The spec still has a default bot leaving a channel** (§6.1's `/remove-bot`: "when its
-  default bot leaves, the first one left becomes the default"), while §4.3 says an old
-  `default_bot` answers nothing and §6.2 that only the bots you mention answer in a shared
-  channel, as the code does (no shared channel has a default bot). Found by forge-dev's reviewer
-  on #25. Say whether that clause goes; Forge's bots don't edit the spec.
-
 - **ADR 26: a template update keeps your changes, file by file** (M6, `draft/m6`; accept, or
   say what to change). Appendix B says only that updating "shows a three-way diff (locked
   base, your copy, upstream) as a proposal". Proposed: each file is taken whole from the
@@ -1702,14 +1690,6 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   can't be digits only. `PlannedRun` gained `card` (added with a default, so no protocol bump).
   Accept, or say otherwise: should naming a card also work for a card with no bot, or assign the
   bot you ask?
-
-- **Channels work like Slack** (spec §3, §4.1, §4.3, §6.1, §6.2; your call on
-  2026-12-15): a message without an @mention starts nothing in a shared channel; every bot in it
-  reads it, and only the bots you mention answer. `@all` asks every bot in the channel, so no
-  bot id or handle may be `all`. Forge writes no `default_bot` any more; an old one (in
-  `channels.toml`, or `[chat]` in `forge.toml`) is still checked when the factory loads but
-  answers nothing, which keeps the tests of those checks. Drop the old keys and their checks
-  instead? `ChannelInfo.default_bot` is now set only for bot chats (no protocol change).
 
 - **The TUI's keys changed** (spec §17.3, §17.4, §17.1, §6.5 reworded; accept or reword):
   `esc` leaves the composer to navigate (arrows; Enter or typing goes back), a screen's own

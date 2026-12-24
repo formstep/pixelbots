@@ -96,9 +96,14 @@ you've confirmed it in Waiting (see [asks.md](asks.md)). More bots come from the
 
 ## Ask a bot
 
-In a channel, mention the bots you want; only they answer. Forge first shows
-`starts docs-writer · ⏎ start · esc edit`: Enter starts them. A bot's own chat (`@docs-writer`
-in the sidebar) needs no mention.
+In a channel, mention the bots you want, by id or by name (`@lead` or `@Travis`), and they
+answer. Forge first shows `starts docs-writer · ⏎ start · esc edit`: Enter starts them. A bot's
+own chat (`@docs-writer` in the sidebar) needs no mention.
+
+A message that names no bot goes to your factory's lead, at once: each one is a run. The lead is
+the bot `lead`, or the one `default_bot` under `[chat]` in `forge.toml` names, and it's in every
+channel. A channel can have another bot answer there: `default_bot = "docs-writer"` in its table
+in `channels.toml`. A message with an `@name` no bot has starts nothing, so a slip goes to nobody.
 
 `@all` asks every bot in the channel at once, say `@all how is it going?`. They only read, and
 only those with something to tell you write; if none has, Forge says so in one line. None of them
