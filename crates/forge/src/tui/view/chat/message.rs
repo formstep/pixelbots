@@ -17,7 +17,6 @@ use crate::tui::view::avatar;
 use crate::tui::view::rows::Row;
 use crate::tui::view::text::{clock, wrap};
 use crate::tui::view::words::{Words, mine};
-use forge::text::clean;
 use forge_proto::{RunStatus, RunSummary};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::Span;
@@ -39,16 +38,12 @@ pub(super) fn message_rows(app: &App, t: &Theme, width: u16) -> Flow {
         if app.launch_form().is_some() {
             return Flow::of(Vec::new());
         }
+        // The prompt says who you can ask, but for them all at once.
         let empty = match app.chat_bot() {
-            Some(bot) => format!(
-                "Nothing here yet. What you write here goes to {}.",
-                clean(bot)
-            ),
-            None => {
-                "Nothing here yet. Write a message; @bot asks a bot, @all asks every bot.".into()
-            }
+            Some(_) => "Nothing here yet.",
+            None => "Nothing here yet. @all asks every bot.",
         };
-        let lines = wrap(&empty, width).into_iter();
+        let lines = wrap(empty, width).into_iter();
         return Flow::of(lines.map(|l| Row::text(HANG, l, t.muted)).collect());
     }
     let page = Page { app, t, width };

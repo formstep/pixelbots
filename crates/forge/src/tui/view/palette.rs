@@ -190,7 +190,7 @@ fn fitted(mut rows: Vec<Row>, picked: Option<usize>, height: usize, t: &Theme) -
             .take(window.end - window.start),
     );
     if below > 0 {
-        let more = format!("↓ {below} more lines · ↓ or type to see them");
+        let more = format!("↓ {below} more lines");
         rows.push(Row::text(PAD, more, t.muted).on(Target::More(page)));
     }
     if foot > 0 {
@@ -266,20 +266,11 @@ fn rows(p: &Palette, t: &Theme, width: u16) -> (Vec<Row>, Option<usize>) {
         1 => "1 command".to_string(),
         n => format!("{n} commands · type to filter"),
     };
-    let typed = format!("/{}", p.word);
-    let room = usize::from(inner).saturating_sub(wide(&typed) + 1);
-    let count = tail_cut(&count, room);
-    let gap = usize::from(inner).saturating_sub(wide(&typed) + wide(&count));
+    // What you've typed stands in the prompt, right under the panel.
+    let count = tail_cut(&count, usize::from(inner));
     let mut rows = vec![
         Row::blank(),
-        Row::new(
-            PAD,
-            vec![
-                Span::styled(typed, t.accent),
-                Span::raw(" ".repeat(gap)),
-                Span::styled(count, t.muted),
-            ],
-        ),
+        Row::text(PAD, count, t.muted),
         Row::text(PAD, "─".repeat(usize::from(inner)), t.rule),
     ];
     let two = inner >= COLUMN * 2 + GAP;
@@ -443,7 +434,7 @@ mod tests {
         assert!(text.contains("/board"), "{text}");
         assert!(!text.contains("/help"), "it doesn't fit: {text}");
         assert!(
-            text.contains("more lines · ↓ or type to see them"),
+            text.contains("↓ ") && text.contains(" more lines"),
             "{text}"
         );
         // Down to the last command: it shows, lit, nothing is below, and a
@@ -453,7 +444,7 @@ mod tests {
         }
         let text = screen(&app, 90, 26);
         assert!(text.contains("/help"), "{text}");
-        assert!(!text.contains("type to see them"), "{text}");
+        assert!(!text.contains("   ↓ "), "{text}");
         assert!(!text.contains("/board"), "{text}");
         assert!(text.contains("↑ "), "what's above: {text}");
         assert!(
@@ -487,7 +478,7 @@ mod tests {
         }
         let text = screen(&app, 90, 12);
         assert!(text.contains("↑ "), "what's above: {text}");
-        assert!(text.contains("type to see them"), "{text}");
+        assert!(text.contains("↓ "), "what's below: {text}");
     }
 
     #[test]

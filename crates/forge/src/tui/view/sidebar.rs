@@ -184,22 +184,16 @@ fn list(app: &App, t: &Theme, across: u16, roomy: bool) -> List {
     List { rows, starts, at }
 }
 
-/// `◆ waiting`, with how many things wait at the right edge; marked and
-/// filled like an open channel while Waiting is open.
+/// `◆ waiting`, lit while something waits: how many, the header says.
+/// Marked and filled like an open channel while Waiting is open.
 fn waiting(app: &App, t: &Theme, width: u16) -> Row {
     let open = app.screen == Screen::Waiting;
-    let count = app.waiting();
-    let spans = if count == 0 {
+    let spans = if app.waiting() == 0 {
         vec![Span::styled("◆ waiting", t.muted)]
     } else {
-        let count = count.to_string();
-        let label = "◆ waiting";
-        let gap = usize::from(width).saturating_sub(wide(label) + wide(&count));
         vec![
             Span::styled("◆", t.accent),
             Span::styled(" waiting", t.strong),
-            Span::raw(" ".repeat(gap.max(1))),
-            Span::styled(count, t.accent),
         ]
     };
     let row = Row::new(MARGIN, spans).on(Target::Waiting);

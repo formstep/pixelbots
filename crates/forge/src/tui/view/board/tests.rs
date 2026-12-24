@@ -38,12 +38,25 @@ fn the_other_projects_boards_are_named_around_the_one_shown() {
     app.update(Msg::Board(BoardMsg::Boards(shown_tests::boards())));
     let title = |app: &App, width| {
         let shown = screen(app, width, 40);
-        line_with(&shown, "shop · 5 cards").trim().to_string()
+        let mut under = shown.lines().skip(2).map(str::trim);
+        under.find(|row| !row.is_empty()).unwrap_or("").to_string()
     };
-    assert_eq!(title(&app, 164), "docs 0   shop · 5 cards   web 3");
-    assert_eq!(title(&app, 30), "shop · 5 cards · 2 of 3", "no room");
+    assert_eq!(title(&app, 164), "docs 0   shop   web 3");
+    let head = screen(&app, 164, 40);
+    let head = head.lines().next().expect("the header");
+    assert!(
+        !head.contains("shop"),
+        "the board's own row names it: {head}"
+    );
+    assert_eq!(title(&app, 20), "shop · 2 of 3", "no room");
     app.board.notice = Some(Notice::news("#64 · ready".into()));
-    assert_eq!(title(&app, 164), "shop · 5 cards · 2 of 3   #64 · ready");
+    assert_eq!(title(&app, 164), "shop · 2 of 3   #64 · ready");
+    let mut own = cards();
+    own.project = None;
+    let mut factorys = on_board();
+    factorys.update(Msg::Board(BoardMsg::Boards(shown_tests::boards())));
+    factorys.update(Msg::Board(BoardMsg::Loaded(own)));
+    assert_eq!(title(&factorys, 164), "acme   docs 0   shop 5   web 3");
     app.board.step_board(1);
     let loading = screen(&app, 164, 40);
     let title = line_with(&loading, "docs 0").trim();
@@ -152,7 +165,7 @@ fn the_board_shows_five_columns_with_each_cards_title_and_state() {
     .map(|h| heads.find(h).unwrap_or_else(|| panic!("no {h} in {heads}")))
     .collect();
     assert!(at.is_sorted(), "{heads}");
-    assert!(shown.contains("shop · 5 cards"), "{shown}");
+    assert_eq!(shown.matches("shop").count(), 1, "in the header: {shown}");
     assert!(shown.contains("starts a card's bot"));
     assert!(shown.contains("› #64 Rotate JWT signing keys"), "{shown}");
     assert!(
@@ -193,9 +206,10 @@ fn the_board_shows_five_columns_with_each_cards_title_and_state() {
     app.update(Msg::Board(BoardMsg::Loaded(cards())));
     let shown = screen(&app, 164, 40);
     assert!(shown.contains(" ✢  developer · waits for #61"), "{shown}");
-    assert!(
-        shown.contains("\n   #64 Rotate JWT signing keys\n\n"),
-        "the selected card under the columns, with nothing of what it lacks: {shown}"
+    assert_eq!(
+        shown.matches("#64 Rotate JWT signing keys").count(),
+        1,
+        "the columns say all there is to the selected card: {shown}"
     );
 
     // The selection's background reaches across its column, a cell wider
@@ -217,13 +231,10 @@ fn the_board_shows_five_columns_with_each_cards_title_and_state() {
         next.contains("/orders.csv"),
         "in full over two rows: {shown}"
     );
-    assert!(
-        shown.contains("\n   #61 Export endpoint GET /orders.csv\n"),
-        "in full under the columns: {shown}"
-    );
-    assert!(
-        shown.contains("run         ● run #152 · developer"),
-        "{shown}"
+    assert_eq!(
+        shown.matches("● run #152").count(),
+        1,
+        "its run is on the card, with whose it is: {shown}"
     );
     assert!(
         shown.contains("then        #63 starts when #61 is done"),
@@ -256,10 +267,7 @@ fn with_details_off_a_card_says_its_state_in_words_without_run_numbers() {
     app.update(Msg::Board(BoardMsg::Loaded(cards())));
     app.board.column = 2;
     let folded = screen(&app, 164, 40);
-    assert!(
-        folded.contains("run         ● working · developer"),
-        "the strip under the board in words: {folded}"
-    );
+    assert_eq!(folded.matches("● working").count(), 1, "{folded}");
     assert!(
         folded.contains("then        #63 starts when #61 is done"),
         "{folded}"
@@ -323,10 +331,7 @@ fn a_narrow_board_shows_the_current_column_and_its_neighbors() {
         "{heads}"
     );
     let small = screen(&app, 80, 24);
-    assert!(
-        small.contains("shop · 5 cards") && small.contains("#58 Paginate GET /orders"),
-        "{small}"
-    );
+    assert!(small.contains("#58 Paginate GET /orders"), "{small}");
 }
 
 /// A title longer than the page goes on in the next row, whole.
@@ -419,6 +424,34 @@ fn a_column_names_the_routines_that_are_off_in_it() {
     assert!(two.contains("off: draft-prospects, draft-posts"), "{two}");
 }
 
+/// What a narrow column cuts of the selected card stands whole under the
+/// columns, and only that.
+#[test]
+fn what_its_column_cuts_of_a_card_is_said_under_them() {
+    let mut app = on_board();
+    app.board.column = 2;
+    let small = screen(&app, 80, 24);
+    assert!(
+        small.contains("run         ● working · developer"),
+        "{small}"
+    );
+    let title = "#61 Export endpoint GET /orders.csv";
+    assert!(small.contains(&format!("\n   {title}\n")), "{small}");
+    let tall = screen(&app, 80, 40);
+    assert!(
+        !tall.contains(title),
+        "its card has two rows for it: {tall}"
+    );
+    let long = ["word"; 24].join(" ");
+    let mut named = cards();
+    let at_work = named.cards.iter_mut().find(|c| c.number == 61);
+    at_work.expect("#61").title.clone_from(&long);
+    app.update(Msg::Board(BoardMsg::Loaded(named)));
+    app.board.column = 2;
+    let wide = screen(&app, 164, 40);
+    assert!(wide.contains(&format!("\n   #61 {long}\n")), "{wide}");
+}
+
 /// What a card is about has the rows under the columns that nothing else
 /// needs.
 #[test]
@@ -426,7 +459,7 @@ fn the_selected_cards_text_fills_the_rows_to_spare() {
     let mut app = on_board();
     let mut about = card(61, forge_proto::CardColumn::Backlog, "Client intake form");
     about.description = "https://reddit.com/r/nocode/1\n\nThey ask for a form.\n\n\
-                         They sign by hand now.\n\nThree replied.\n\nNobody solved it."
+                         They sign by hand now.\n\nThree replied.\n\nNobody solved it.\n\nOne left."
         .into();
     app.update(Msg::Board(BoardMsg::Loaded(BoardInfo {
         project: Some("shop".into()),
@@ -437,7 +470,7 @@ fn the_selected_cards_text_fills_the_rows_to_spare() {
     for said in [
         "about       https://reddit.com/r/nocode/1",
         "            They ask for a form.",
-        "Three replied. Nobody",
+        "            Nobody solved it. One left.",
     ] {
         assert!(shown.contains(said), "{said}: {shown}");
     }

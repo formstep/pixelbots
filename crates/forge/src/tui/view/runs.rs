@@ -19,7 +19,6 @@ use forge_proto::{RunDetail, RunStatus, RunSummary, StepInfo, StepKind, StepStat
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::text::Span;
-use std::fmt::Write as _;
 
 /// The list's width when the detail stands beside it.
 const LIST: u16 = 60;
@@ -200,9 +199,8 @@ impl<'a> Detail<'a> {
                     .map(|l| Row::text(0, l, style)),
             );
         };
-        said(&mut top, &who(r), t.muted);
-        if let Some(spent) = spent(r, detail) {
-            said(&mut top, &spent, t.muted);
+        if let Some(facts) = facts(r, detail) {
+            said(&mut top, &facts, t.muted);
         }
         if let Some(error) = &r.error {
             said(&mut top, &clean(error), t.bad);
@@ -216,7 +214,7 @@ impl<'a> Detail<'a> {
             None => said(&mut top, "loading its steps…", t.muted),
             Some(_) if steps.is_empty() => said(&mut top, "no steps yet", t.muted),
             Some(_) => {
-                said(&mut top, &heading(steps.len()), t.muted);
+                said(&mut top, "steps, saved as they ran", t.muted);
                 if let Some(wrong) = went_wrong(steps) {
                     said(&mut top, &wrong, t.bad);
                 }
@@ -392,14 +390,10 @@ fn became(status: RunStatus) -> &'static str {
     }
 }
 
-/// `developer · started 23:12 from developer chat · stopped 23:41`.
-fn who(r: &RunSummary) -> String {
-    let mut line = format!(
-        "{} · started {} from {}",
-        clean(&r.bot),
-        clock(r.created_at_ms),
-        place(&r.channel)
-    );
+/// When the run ended or since when it waits, where it works, and what it
+/// has used once it has used any: `stopped 23:41 · in ~/code/shop`. Whose it
+/// is, when it started and from where, its line in the list says.
+fn facts(r: &RunSummary, detail: Option<&RunDetail>) -> Option<String> {
     let ended = match r.status {
         RunStatus::Completed => Some("finished"),
         RunStatus::Failed
@@ -410,18 +404,8 @@ fn who(r: &RunSummary) -> String {
         RunStatus::Waiting => Some("waiting since"),
         RunStatus::Proposed | RunStatus::Queued | RunStatus::Running => None,
     };
-    if let Some(ended) = ended {
-        let _ = write!(line, " · {ended} {}", clock(r.updated_at_ms));
-    }
-    if let Some(why) = r.wait_reason {
-        let _ = write!(line, " for: {why}");
-    }
-    line
-}
-
-/// Where the run works and what it has used, once it has used any.
-fn spent(r: &RunSummary, detail: Option<&RunDetail>) -> Option<String> {
-    let mut parts = Vec::new();
+    let ended = ended.map(|ended| format!("{ended} {}", clock(r.updated_at_ms)));
+    let mut parts = Vec::from_iter(ended);
     if let Some(folder) = detail.and_then(|d| d.workspace.as_deref()) {
         parts.push(format!("in {}", clean(&tilde_home(folder))));
     }
@@ -440,14 +424,6 @@ const WRONG: [(StepStatus, &str); 2] = [
     (StepStatus::Failed, "failed"),
     (StepStatus::Unknown, "outcome unknown"),
 ];
-
-/// Over the steps: `107 steps, saved as they ran`.
-fn heading(n: usize) -> String {
-    match n {
-        1 => "1 step, saved as it ran".into(),
-        n => format!("{n} steps, saved as they ran"),
-    }
-}
 
 /// Each step that failed and each whose outcome is unknown, by number, so
 /// none is hidden however many steps scroll (spec §17.1, §20):

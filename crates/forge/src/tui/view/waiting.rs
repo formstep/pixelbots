@@ -74,17 +74,12 @@ pub(super) fn waiting(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     let most = usize::from(inner.height).saturating_sub(rows.len() + 2);
     let full = detail(app, t, selected, inner.width, room, most);
     // The selected item comes first: its answers are what its keys do.
-    // The list gets what's left, around the selected row, and the title
-    // only if everything else fits.
+    // The list gets what's left, around the selected row.
     let height = usize::from(inner.height);
     let left = height.saturating_sub(rows.len() + 1 + full.len()).max(1);
     let counted = items.len() > left && left >= COUNTED;
     let shown = items.len().min(left - usize::from(counted));
     let from = app.spots.top(List::Waiting, at..at + 1, items.len(), shown);
-    if rows.len() + 2 + items.len() + 1 + full.len() <= height {
-        // How many there are, the header says.
-        rows.extend([Row::text(PAD, "Waiting for you", t.strong), Row::blank()]);
-    }
     let top = rows.len();
     let mut above = None;
     for (group, item) in &items[from..from + shown] {
@@ -318,11 +313,13 @@ mod tests {
         );
         for (width, height) in [(120, 40), (80, 24), (60, 20)] {
             let shown = screen(&app, width, height);
-            // Short of lines, the title goes before the ask's answers.
-            assert_eq!(
-                shown.contains("Waiting for you"),
-                height >= 24,
-                "{width}×{height}:\n{shown}"
+            let counts = shown.lines().filter(|row| row.contains("◆ 3 waiting"));
+            assert_eq!(counts.count(), 1, "in the header: {shown}");
+            let mut side = shown.lines().filter_map(|row| row.split('│').next());
+            let side = side.find(|row| row.contains("◆ waiting"));
+            assert!(
+                side.is_none_or(|row| row.trim_end().ends_with("waiting")),
+                "{shown}"
             );
             assert!(shown.contains("› permission"), "{width}×{height}:\n{shown}");
             assert!(shown.contains("n  deny"), "{width}×{height}:\n{shown}");

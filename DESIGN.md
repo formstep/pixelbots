@@ -116,13 +116,15 @@ Space is counted in cells across and rows down.
 - **The board's columns** share every cell of the width, the first ones taking what an even split
   leaves over. A card's text ends 1 cell before its column does: inside its own lit card, and clear
   of one lit in the next column. An empty column is its name and `0`, and while the keys are on it
-  that row is marked and lit as a card is. A board with no card has one muted line under the names:
-  `tab asks lead for a card`. The rows under the columns and on an open card name only what the card
-  has: no priority while it's normal, no missing description.
+  that row is marked and lit as a card is. On a board with no card the prompt says what brings it one:
+  `Ask lead for a card`. The rows under the columns and on an open card name only what the card
+  has: no priority while it's normal, no missing description. Those under the columns say only what
+  the card's own lines there don't.
 - **Waiting's list** is as wide as the card under it. The first item of a kind names it for those
   below, and a list too long for its place counts the rest in its last row, as a form's does.
 - **Files** names only the groups that hold something. A file's head is its title and one muted line of
-  facts (`spec · by Onur · dec 6`), so a small window keeps its rows for what you read.
+  facts (`spec · pinned`), so a small window keeps its rows for what you read. Who made it and when is
+  on its line in the list.
 - **Two panes side by side:** the sidebar, or a list with what's selected in it beside it. Space is
   the edge between them, and the row picked is lit up to it. While you drag the sidebar's edge, it's
   a line in the accent. Without color it's a line always.
@@ -162,7 +164,7 @@ column, so nothing a bot wrote starts a row where a name does.
 
 - **Header:** `forge`, the screens, **◆ N waiting**, the factory and project.
 - **Footer:** one row, the keys that work now, how to move first, then how Forge is doing: `● Forge is
-  on · 1 bot working`. It names no key that what's selected doesn't take, nor what the page says
+  on · 1 bot working`, without the count where the page lists the bots. It names no key that what's selected doesn't take, nor what the page says
   already: an empty composer names `@`, `/` and `!`, and the header counts what waits. On a page
   with a prompt under it `tab ask` comes right after the keys that move, so 80 columns keep it.
   Where they don't all fit, `⇧tab hide` goes before anything else, as Settings has a line for it.
@@ -254,6 +256,9 @@ column, so nothing a bot wrote starts a row where a name does.
 
 **Do**
 
+- Say a thing once on a screen. A list says what's in it: no line over it sums it up, and its name has
+  no count, but for a board's column, whose cards scroll. The detail of what's picked starts where its
+  line stops. One of two that say the same goes, unless a small window can hide the other.
 - Show what a person approves whole, and say when a row is left out and what shows it.
 - Keep a bot's words in the box or under its name, so they can't pass for Forge's.
 - Give things of one kind the same space around them on every screen.

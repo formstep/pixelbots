@@ -61,12 +61,15 @@ fn runs_screen_lists_runs_by_day_with_the_selected_runs_steps() {
     app.update(Msg::Run(Box::new(detail(&interrupted))));
     for (width, height) in [(164, 40), (90, 28)] {
         let text = screen(&app, width, height);
-        assert!(text.contains("developer · started "), "{text}");
         assert!(
-            text.contains("in /code/shop · tokens: 2.4k in, 0 out"),
+            !text.contains("started "),
+            "its line in the list says: {text}"
+        );
+        assert!(
+            text.contains(" · in /code/shop · tokens: 2.4k in, 0 out"),
             "{text}"
         );
-        assert!(text.contains("3 steps, saved as they ran"), "{text}");
+        assert!(text.contains("steps, saved as they ran"), "{text}");
         assert!(
             text.contains("step 2 failed · step 3 outcome unknown"),
             "what went wrong, over the steps: {text}"
@@ -159,10 +162,7 @@ fn steps_scroll_under_a_line_naming_each_failed_and_unknown_step() {
     let named = "step 3 failed · steps 7, 9, 38 outcome unknown";
     for (width, height) in [(80, 24), (164, 40)] {
         let text = screen(&app, width, height);
-        assert!(
-            flat(&text).contains("40 steps, saved as they ran"),
-            "{text}"
-        );
+        assert!(flat(&text).contains("steps, saved as they ran"), "{text}");
         assert!(flat(&text).contains(named), "{text}");
         assert!(text.contains("40  read     a"), "the newest: {text}");
         assert!(!text.contains("v shows"), "{text}");
@@ -188,7 +188,7 @@ fn steps_scroll_under_a_line_naming_each_failed_and_unknown_step() {
     assert!(first.contains("1   read     a"), "{first}");
     assert!(!first.contains("earlier steps"), "{first}");
     assert!(
-        first.contains("… 33 later steps · 2 outcome unknown"),
+        first.contains("… 32 later steps · 2 outcome unknown"),
         "what went wrong under the cut: {first}"
     );
 
@@ -210,7 +210,7 @@ fn steps_scroll_under_a_line_naming_each_failed_and_unknown_step() {
     ));
     app.update(Msg::Run(Box::new(d.clone())));
     let more = screen(&app, 80, 24);
-    assert!(more.contains("41 steps, saved as they ran"), "{more}");
+    assert!(more.contains("steps, saved as they ran"), "{more}");
     assert!(more.contains("1   read     a"), "{more}");
     assert!(!more.contains("41  read"), "{more}");
     for _ in 0..41 {
@@ -233,7 +233,7 @@ fn steps_scroll_under_a_line_naming_each_failed_and_unknown_step() {
     d.steps.truncate(2);
     app.update(Msg::Run(Box::new(d)));
     let text = screen(&app, 80, 24);
-    assert!(flat(&text).contains("2 steps, saved as they ran"), "{text}");
+    assert!(flat(&text).contains("steps, saved as they ran"), "{text}");
     assert!(!text.contains("failed"), "nothing went wrong: {text}");
     assert!(!hint_line(&app).contains("pgup"), "{}", hint_line(&app));
 }
@@ -268,12 +268,12 @@ fn a_short_terminal_gives_the_steps_more_rows() {
     assert_eq!(rule, 5, "a third of the page's 17 rows: {text}");
     let heading = lines
         .iter()
-        .position(|l| l.contains("40 steps, saved as they ran"))
+        .position(|l| l.contains("steps, saved as they ran"))
         .unwrap();
     assert!(!lines[heading - 1].trim().is_empty(), "no blank: {text}");
     let shown = lines.iter().filter(|l| l.contains("read     a")).count();
-    // 11 rows: the run's 3 lines, the heading, a cut line and 6 steps.
-    assert_eq!(shown, 6, "{text}");
+    // 11 rows: the run's 2 lines, the heading, a cut line and 7 steps.
+    assert_eq!(shown, 7, "{text}");
 
     let (text, lines) = lines_of(80, 40);
     let rule = lines
@@ -284,7 +284,7 @@ fn a_short_terminal_gives_the_steps_more_rows() {
     assert_eq!(rule, 14, "half of the page's 28 rows: {text}");
     let heading = lines
         .iter()
-        .position(|l| l.contains("40 steps, saved as they ran"))
+        .position(|l| l.contains("steps, saved as they ran"))
         .unwrap();
     assert!(lines[heading - 1].trim().is_empty(), "a blank: {text}");
 }

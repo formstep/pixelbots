@@ -552,8 +552,8 @@ pub(crate) mod tests {
         assert!(wide_footer.starts_with(all), "{wide}");
         assert!(rows[23].ends_with("● Forge is on"), "{}", rows[23]);
         assert!(
-            wide_footer.ends_with("● Forge is on · 1 bot working"),
-            "said in full where there's room: {wide_footer}"
+            wide_footer.ends_with("● Forge is on"),
+            "the sidebar says who works: {wide_footer}"
         );
         app.switch_details();
         let text = screen(&app, 80, 24);
@@ -694,14 +694,13 @@ pub(crate) mod tests {
     fn an_empty_chat_says_who_reads_what_you_write() {
         let mut app = app();
         let text = flat(&screen(&app, 120, 32));
-        assert!(
-            text.contains("@bot asks a bot, @all asks every bot."),
-            "{text}"
-        );
+        let says = "Nothing here yet. @all asks every bot.";
+        assert!(text.contains(says), "{text}");
+        assert!(text.contains("Ask for something · @ a bot"), "{text}");
         app.open("@developer");
         let text = flat(&screen(&app, 120, 32));
-        let says = "Nothing here yet. What you write here goes to developer.";
-        assert!(text.contains(says), "{text}");
+        assert!(text.contains("Nothing here yet."), "{text}");
+        assert!(text.contains("Ask developer for something"), "{text}");
     }
 
     #[test]

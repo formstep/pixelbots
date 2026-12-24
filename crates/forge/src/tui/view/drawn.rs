@@ -554,7 +554,7 @@ mod the_chat_screens_as_drawn {
             });
             app.steps_from = None;
             for drawn in print_whole("runs, 107 steps at the newest", &app, size) {
-                let words = ["107 steps, saved as they ran", summary, "earlier steps · "];
+                let words = ["steps, saved as they ran", summary, "earlier steps · "];
                 assert_in_order(&drawn, &[&words[..], &["107 "]].concat());
                 assert!(!drawn.iter().any(|row| row.contains("later steps")));
             }
@@ -574,7 +574,8 @@ mod the_chat_screens_as_drawn {
 
     /// Card #70: with 8 runs, the selected one tainted, the list under
     /// 30 rows keeps a third of the page, so the steps keep their rows. A
-    /// page back at 80×24 there are two: what is cut above, and one step.
+    /// page back at 80×24 there are four: two steps, and what is cut above
+    /// and below them.
     #[test]
     fn runs_eight_runs_and_a_tainted_one() {
         let mut app = app();
@@ -593,12 +594,17 @@ mod the_chat_screens_as_drawn {
             height: size.1,
         });
         for drawn in print_whole("runs, 8 runs, a tainted one at its newest", &app, size) {
-            let words = ["! it read a web page", "107 steps", "earlier steps", "107 "];
+            let words = [
+                "! it read a web page",
+                "steps, saved as they ran",
+                "earlier steps",
+                "107 ",
+            ];
             assert_in_order(&drawn, &words);
         }
         press(&mut app, KeyCode::PageUp);
         for drawn in print_whole("runs, 8 runs, a tainted one a page back", &app, size) {
-            assert_in_order(&drawn, &["earlier steps", "106 run"]);
+            assert_in_order(&drawn, &["earlier steps", "105 run", "… 2 later steps"]);
         }
         for drawn in print_whole("runs, two rows more", &app, (80, 26)) {
             let words = ["earlier steps", "106 run", "… 1 later step"];
@@ -621,7 +627,7 @@ mod the_chat_screens_as_drawn {
         }
         for size in [SMALL_SIZE, (164, 40)] {
             for drawn in print_whole("files, the last one", &app, size) {
-                assert_in_order(&drawn, &["Files · 40", "file 48", "› file 49"]);
+                assert_in_order(&drawn, &["file 48", "› file 49"]);
             }
         }
     }

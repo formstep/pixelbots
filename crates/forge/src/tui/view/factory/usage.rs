@@ -1,6 +1,7 @@
 //! What the factory's work used today and this week (spec §14.2, mockup
 //! `read-only/FactoryUsage`): by bot, by what started it, by card and by
-//! day, and how often it needed you.
+//! day, which says what of the day's budget each took, and how often it
+//! needed you.
 
 use super::counted;
 use crate::tui::app::App;
@@ -35,9 +36,6 @@ pub(super) fn rows(app: &App, t: &Theme, width: usize) -> Vec<Row> {
         Some(Ok(usage)) => usage,
     };
     let (today, budget) = (usage.today.tokens, usage.daily_tokens);
-    let of = format!("{} of {} tokens", short_count(today), short_count(budget));
-    let share = percent(today, budget).map(|share| format!(" · {share} of the day's budget"));
-    say(&(of + &share.unwrap_or_default()), t.muted);
     if budget > 0 && today >= budget {
         say(
             "Routines start nothing more today: the budget is used.",
@@ -215,7 +213,8 @@ impl Table<'_> {
 
     fn week(&self, usage: &UsageSummary) -> Vec<Row> {
         const BUDGET: usize = SHARE + RUNS;
-        let heads = [("tokens", TOKENS), ("of the budget", BUDGET)];
+        let budget = format!("of {} a day", short_count(usage.daily_tokens));
+        let heads = [("tokens", TOKENS), (budget.as_str(), BUDGET)];
         let mut rows = Vec::from(self.heading("this week", &heads));
         let last = usage.week.len().saturating_sub(1);
         rows.extend(usage.week.iter().enumerate().map(|(i, on)| {

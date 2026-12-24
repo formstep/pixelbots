@@ -366,16 +366,13 @@ pub(crate) mod tests {
         click_target(&mut app, Listed::Card(61));
         click_on(&mut app, "#63 starts when");
         assert_eq!(app.board.open, Some(63));
-        for on in ["board  files", "shop ·"] {
-            app.board.open = Some(63);
-            assert!(click_on(&mut app, on).is_empty(), "{on}");
-            assert_eq!(app.board.open, None, "{on}");
-            let at = app.board.current().map(|c| c.number);
-            assert_eq!((at, app.focus), (Some(63), Focus::Within), "{on}");
-        }
+        assert!(click_on(&mut app, "board  files").is_empty());
+        assert_eq!(app.board.open, None);
+        let at = app.board.current().map(|c| c.number);
+        assert_eq!((at, app.focus), (Some(63), Focus::Within));
         click_target(&mut app, Listed::Card(61));
-        click_on(&mut app, "#61 Export endpoint GET /orders.csv");
-        assert_eq!(app.board.open, Some(61), "its title under the columns");
+        click_target(&mut app, Listed::Card(61));
+        assert_eq!(app.board.open, Some(61), "the one it has picked");
 
         app.update(Msg::Runs(vec![run(152, "all", RunStatus::Running)]));
         let effects = click_on(&mut app, "● working");
@@ -394,6 +391,9 @@ pub(crate) mod tests {
         app.update(Msg::Board(BoardMsg::Boards(boards())));
         app.focus = Focus::Navigating;
         let mut app = drawn(app, 164, 40);
+        app.board.open = Some(63);
+        assert!(click_on(&mut app, "shop   web").is_empty());
+        assert_eq!(app.board.open, None, "from a card back to the columns");
         assert!(!click_on(&mut app, "web 3").is_empty(), "it loads");
         assert_eq!(app.board.project(), Some("web"));
         assert_eq!(app.focus, Focus::Within);

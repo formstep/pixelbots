@@ -337,10 +337,11 @@ fn a_connection_that_waits_to_be_used_is_ready() {
     let mut idle = server("github", true);
     idle.running = false;
     app.update(Msg::Secrets(SecretsMsg::Listed(Vec::new(), vec![idle])));
-    says(
-        &screen(&app, WIDE.0, WIDE.1),
-        &["github · ready", "started when one needs it"],
-    );
+    let text = screen(&app, WIDE.0, WIDE.1);
+    says(&text, &["shared by all runs, started when one needs it"]);
+    let line = text.lines().find(|row| row.contains("›     github"));
+    assert!(line.is_some_and(|row| row.contains(" ready ")), "{text}");
+    assert_eq!(text.matches("ready").count(), 1, "{text}");
 }
 
 #[test]
@@ -350,7 +351,6 @@ fn a_picked_connection_says_what_it_offers_and_how_to_connect_it() {
         says(
             &there,
             &[
-                "github · running",
                 "reach https://mcp.github.com/mcp",
                 "offers 12 tools",
                 "shared by all runs, running now",
@@ -359,11 +359,7 @@ fn a_picked_connection_says_what_it_offers_and_how_to_connect_it() {
         assert!(!there.contains("/connect"), "{there}");
         says(
             &detail(&Item::Connection("sentry".into()), size),
-            &[
-                "sentry · ! needs connecting on this Mac",
-                "not listed yet",
-                "Connect it with /connect sentry",
-            ],
+            &["not listed yet", "Connect it with /connect sentry"],
         );
     }
 }
@@ -377,12 +373,12 @@ fn what_the_day_used_is_told_apart() {
             &detail(&Item::Usage, size),
             &[
                 "Usage today",
-                "412k of 2M tokens · 21% of the day's budget",
                 "developer 238k 58% 14",
                 "you, in a chat or on a card 359k 87% 23",
                 "review-on-commit 41k 10% 12",
                 "#61 Export endpoint GET /orders.csv 164k 40%",
                 "no card 190k 46%",
+                "this week tokens of 2M a day",
                 "today 412k 21%",
                 "needed you 3 asks today, answered in 4 min on average",
                 "went wrong 2 runs failed · 1 routine switched itself off",

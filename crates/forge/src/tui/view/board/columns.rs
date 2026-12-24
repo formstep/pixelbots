@@ -119,6 +119,55 @@ fn text(width: u16) -> usize {
     usize::from(width.saturating_sub(MARGIN + ASIDE))
 }
 
+/// Whether a card's own lines in its column say its title, and its state
+/// and whose it is, uncut.
+pub(super) struct Whole {
+    pub title: bool,
+    pub state: bool,
+}
+
+/// What `card` says whole of itself in a board `width` wide, `pad` blank rows
+/// between its parts. Where there are none a title may have one row, so one
+/// that needs two counts as cut.
+pub(super) fn whole(app: &App, card: &CardInfo, width: u16, pad: u16) -> Whole {
+    let all = app.board.columns();
+    let shown = shown_columns(app.board.column, all.len(), width);
+    let count = u16::try_from(shown.len()).unwrap_or(u16::MAX).max(1);
+    let room = text(width / count);
+    let most = if pad > 0 { TITLE } else { 1 };
+    let title = wrap(&clean(&card.title), title_room(card, room));
+    let state = state(card);
+    let runs = matches!(state, Some(State::Workflow { .. })) && card.run.is_some();
+    let words = state.map(|state| said(app, &state));
+    let (name, room) = name_and_room(card, room);
+    Whole {
+        title: title.len() <= most,
+        // A workflow's state stands where its run's would.
+        state: !runs && words.is_none_or(|words| fits(&name, &words, room)),
+    }
+}
+
+/// The columns a card's title has after its number, of `room`.
+fn title_room(card: &CardInfo, room: usize) -> usize {
+    let number = format!("#{} ", card.number);
+    room.saturating_sub(wide(&number)).max(1)
+}
+
+/// Who a card is for, and the columns of `room` that a bot's spark leaves.
+fn name_and_room(card: &CardInfo, room: usize) -> (String, usize) {
+    match &card.assignee {
+        Some(Actor::Bot(id)) => (clean(id), room.saturating_sub(avatar::WIDTH)),
+        Some(Actor::You) => ("you".into(), room),
+        Some(Actor::Forge) => ("forge".into(), room),
+        None => ("unassigned".into(), room),
+    }
+}
+
+/// Whether a card's line has room for who it's for and its state.
+fn fits(name: &str, state: &str, room: usize) -> bool {
+    wide(name) + 3 + wide(state) <= room
+}
+
 /// What coming into `col` starts, and what's off that would start more, in
 /// at most `most` rows `width` wide. Where they don't fit, what's off is
 /// cut last: a card that nothing starts on is the puzzle it answers.
@@ -249,7 +298,7 @@ fn card_rows(
 ) -> Vec<Row> {
     let text = place.text();
     let number = format!("#{} ", card.number);
-    let room = text.saturating_sub(wide(&number)).max(1);
+    let room = title_room(card, text);
     // What's done steps back behind what isn't.
     let style = match card.column {
         CardColumn::Done => t.muted,
@@ -310,24 +359,16 @@ fn number_style(card: &CardInfo, t: &Theme) -> Style {
 /// room for both.
 fn who_and_state(app: &App, card: &CardInfo, t: &Theme, room: usize) -> Vec<Span<'static>> {
     let mut spans = Vec::new();
-    let mut room = room;
-    let name = match &card.assignee {
-        Some(Actor::Bot(id)) => {
-            spans.extend(spark(app, t, id, card));
-            room = room.saturating_sub(avatar::WIDTH);
-            clean(id)
-        }
-        Some(Actor::You) => "you".into(),
-        Some(Actor::Forge) => "forge".into(),
-        None => "unassigned".into(),
-    };
+    if let Some(Actor::Bot(id)) = &card.assignee {
+        spans.extend(spark(app, t, id, card));
+    }
+    let (name, room) = name_and_room(card, room);
     let Some(state) = state(card) else {
         spans.push(Span::styled(tail_cut(&name, room), t.muted));
         return spans;
     };
     let words = said(app, &state);
-    let both = wide(&name) + 3 + wide(&words);
-    if both <= room {
+    if fits(&name, &words, room) {
         spans.push(Span::styled(format!("{name} · "), t.muted));
     }
     spans.push(Span::styled(tail_cut(&words, room), state_style(&state, t)));

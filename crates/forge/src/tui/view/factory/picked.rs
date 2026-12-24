@@ -2,7 +2,7 @@
 //! last, the newest runs or events, and a connection. A routine is
 //! drawn by `routines`, what the day used by `usage`.
 
-use super::{connected, counted, usage, work};
+use super::{counted, usage, work};
 use crate::tui::app::App;
 use crate::tui::factory::Item;
 use crate::tui::log::describe;
@@ -10,7 +10,6 @@ use crate::tui::spots::Target;
 use crate::tui::view::rows::Row;
 use crate::tui::view::text::{cell, clock_seconds, short_count, tail_cut, wrap};
 use crate::tui::view::{Theme, avatar, routines};
-use forge::columns::wide;
 use forge::routines::near;
 use forge::text::{clean, one_line};
 use forge_proto::{BotInfo, McpConnect, McpServerInfo, RoutineAction, RunSummary};
@@ -201,16 +200,10 @@ fn newest_events(app: &App, t: &Theme, width: usize) -> Vec<Row> {
 }
 
 fn about_connection(server: &McpServerInfo, t: &Theme, width: usize) -> Vec<Row> {
-    let (words, style) = connected(server, t);
+    // Whether bots can use it, its rows say: why it failed, whether it runs
+    // now, or how to connect it.
     let name = clean(&server.id);
-    let room = width.saturating_sub(wide(&name));
-    let mut rows = vec![Row::new(
-        0,
-        vec![
-            Span::styled(name.clone(), t.strong),
-            Span::styled(tail_cut(&format!(" · {words}"), room), style),
-        ],
-    )];
+    let mut rows = vec![Row::text(0, tail_cut(&name, width), t.strong)];
     rows.extend(said(
         "Tools from outside Forge that bots can call.",
         width,

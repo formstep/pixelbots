@@ -17,7 +17,7 @@ use crate::tui::spots::{List, Listed, Pane, Target};
 use crate::tui::wheel;
 use forge::columns::wide;
 use forge::text::clean;
-use forge_proto::{ArtifactInfo, ArtifactKind};
+use forge_proto::ArtifactInfo;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::Style;
@@ -35,12 +35,6 @@ pub(super) fn files(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     let level = app.details.level(Screen::Files);
     let beside = area.width >= BESIDE;
     let [list, rule, detail] = panes(app, t, area, level);
-    let [_, head, _] = parts(app, area);
-    let head = Rect {
-        width: list.width,
-        ..head
-    };
-    paint(frame, inside(head), &[heading(tab, t, head.width)]);
     if tab.list.is_none() {
         let loading = Row::text(0, "Loading the files…", t.muted);
         paint(frame, inside(list), &[loading]);
@@ -60,11 +54,11 @@ pub(super) fn files(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
 }
 
 /// The list, what stands beside or under it, and the selected file, in
-/// the screen's `area`. Beside the list, the file starts at the top, where
-/// the screen's name is.
+/// the screen's `area`, under a blank row where the terminal is tall.
 fn panes(app: &App, t: &Theme, area: Rect, level: Level) -> [Rect; 3] {
     let tab = &app.files;
-    let [pad, _, body] = parts(app, area);
+    let pad = Constraint::Length(u16::from(super::roomy(app, area)));
+    let [pad, body] = Layout::vertical([pad, Constraint::Min(0)]).areas(area);
     let [list, rule, detail] = if area.width >= BESIDE {
         list_and_detail(area, body, pad.height, LIST)
     } else if tab.list.is_none() {
@@ -101,36 +95,6 @@ pub(super) fn read_most(app: &App, area: Rect) -> usize {
     if all <= room + 1 { 0 } else { all - room }
 }
 
-/// The blank row on top, the screen's name and the rest.
-fn parts(app: &App, area: Rect) -> [Rect; 3] {
-    let pad = u16::from(super::roomy(app, area));
-    Layout::vertical([
-        Constraint::Length(pad),
-        Constraint::Length(2),
-        Constraint::Min(0),
-    ])
-    .areas(area)
-}
-
-/// The screen's name, how many files there are, and that they're by folder:
-/// the names of the groups say it when they're by what they are.
-fn heading(tab: &FilesTab, t: &Theme, width: u16) -> Row {
-    let count = tab.files().len();
-    let about = match &tab.list {
-        Some(_) if tab.folders => format!(" · {count} · by folder"),
-        Some(_) => format!(" · {count}"),
-        None => String::new(),
-    };
-    let room = usize::from(width.saturating_sub(MARGIN * 2)).saturating_sub("Files".len());
-    Row::new(
-        0,
-        vec![
-            Span::styled("Files", t.strong),
-            Span::styled(tail_cut(&about, room), t.muted),
-        ],
-    )
-}
-
 /// The list's rows that fit `area`, keeping the selected file in sight.
 fn shown_rows(app: &App, t: &Theme, area: Rect, level: Level) -> Vec<Row> {
     let tab = &app.files;
@@ -154,7 +118,7 @@ fn list_rows(tab: &FilesTab, t: &Theme, width: u16, level: Level) -> (Vec<Row>, 
     let mut rows = Vec::new();
     let mut at = None;
     let mut item = |rows: &mut Vec<Row>, a: &ArtifactInfo, name: &str| {
-        let made = made(a, Said::Short, level);
+        let made = made(a, level);
         if Some(a.id) == selected {
             at = Some(rows.len());
             let row = line(name, &made, t.strong, t.muted, width);
@@ -200,34 +164,13 @@ fn list_rows(tab: &FilesTab, t: &Theme, width: u16, level: Level) -> (Vec<Row>, 
         if !rows.is_empty() {
             rows.push(Row::blank());
         }
-        rows.push(collection_row(t, collection, &mine, width));
+        rows.push(Row::text(MARGIN, collection.name(), t.strong));
         for a in mine {
             item(&mut rows, a, &a.title);
         }
     }
     // No Code group until Git is built: its tab is hidden till then.
     (rows, at)
-}
-
-/// A collection's heading: its name, and how many of each kind it holds.
-fn collection_row(t: &Theme, c: Collection, mine: &[&ArtifactInfo], width: usize) -> Row {
-    let mut kinds: Vec<String> = Vec::new();
-    for kind in ArtifactKind::ALL {
-        let n = mine.iter().filter(|a| a.kind == *kind).count();
-        if n > 0 {
-            let (one, many) = kind_name(*kind);
-            kinds.push(format!("{n} {}", if n == 1 { one } else { many }));
-        }
-    }
-    let about = format!("  {}", kinds.join(" · "));
-    let name = c.name();
-    Row::new(
-        MARGIN,
-        vec![
-            Span::styled(name, t.strong),
-            Span::styled(tail_cut(&about, width.saturating_sub(wide(name))), t.muted),
-        ],
-    )
 }
 
 /// One file in the list: its `name`, and `made`, who made it and when, at
@@ -246,45 +189,27 @@ fn line(name: &str, made: &str, style: Style, about: Style, width: usize) -> Row
     )
 }
 
-/// How [`made`] says it: in a few words for the list, or in a sentence.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Said {
-    Short,
-    Long,
-}
-
 /// Who made a file and when, as far as Forge knows; with details, in which
 /// run too, or that its file isn't committed yet.
-fn made(a: &ArtifactInfo, said: Said, level: Level) -> String {
+fn made(a: &ArtifactInfo, level: Level) -> String {
     let when = a.at_ms.and_then(day).and_then(|d| {
         let today = day(jiff::Timestamp::now().as_millisecond())?;
         Some(day_label(d, today))
     });
-    let mut parts = Vec::new();
-    if let Some(by) = &a.by {
-        parts.push(match said {
-            Said::Long => format!("by {}", clean(by)),
-            Said::Short => clean(by),
-        });
-    }
+    let mut parts = Vec::from_iter(a.by.as_deref().map(clean));
     if let Some(run) = a.run.filter(|_| level == Level::Details) {
         parts.push(format!("run #{run}"));
     }
     if let Some(when) = when {
         parts.push(when);
     }
-    if parts.is_empty() && level == Level::Details {
-        return match (&a.path, said) {
-            (Some(_), Said::Long) => "not committed yet: who made it isn't known".into(),
-            (Some(_), Said::Short) => "not committed".into(),
-            (None, _) => String::new(),
-        };
+    if parts.is_empty() && level == Level::Details && a.path.is_some() {
+        return "not committed".into();
     }
     parts.join(" · ")
 }
 
-/// The selected file: its title, what it is, who made it, and its text
-/// from where you've read to; with details, where it is too.
+/// The selected file: its title, what it is, and its text from where you've read to; with details, where it is too.
 fn detail_rows(app: &App, t: &Theme, area: Rect, level: Level) -> Vec<Row> {
     let tab = &app.files;
     let width = usize::from(area.width);
@@ -352,19 +277,20 @@ fn text_rows(app: &App, a: &ArtifactInfo, text: &str, t: &Theme, width: usize) -
     words.page()
 }
 
-/// What the selected file is, over its text: its title, then its kind and
-/// who made it; with details, where it is too.
+/// What the selected file is, over its text: its title, then its kind where
+/// the title doesn't name it; with details, where it is too. Who made it, its
+/// line in the list says.
 fn head_rows(a: &ArtifactInfo, t: &Theme, width: usize, level: Level) -> Vec<Row> {
     let mut rows: Vec<Row> = wrap(&clean(&a.title), width)
         .into_iter()
         .map(|l| Row::text(0, l, t.strong))
         .collect();
-    let mut facts = vec![kind_name(a.kind).0.to_string()];
-    facts.extend(Some(made(a, Said::Long, level)).filter(|made| !made.is_empty()));
-    facts.extend(a.pinned.then(|| "pinned".to_string()));
+    let kind = Some(kind_name(a.kind)).filter(|kind| !a.title.eq_ignore_ascii_case(kind));
+    let facts = kind.into_iter().chain(a.pinned.then_some("pinned"));
+    let facts = facts.collect::<Vec<_>>().join(" · ");
     let place = a.path.as_deref().filter(|_| level == Level::Details);
-    let lines = [Some(facts.join(" · ")), place.map(clean)];
-    let lines = lines.into_iter().flatten();
+    let lines = [Some(facts), place.map(clean)];
+    let lines = lines.into_iter().flatten().filter(|line| !line.is_empty());
     rows.extend(lines.map(|line| Row::text(0, tail_cut(&line, width), t.muted)));
     rows.push(Row::blank());
     rows
@@ -432,7 +358,7 @@ mod tests {
         }
         app.update(Msg::Files(FilesMsg::Listed(listed)));
         let shot = screen(&app, 80, 24);
-        assert!(shot.contains("Pinned  1 glossary · 1 decision"), "{shot}");
+        assert!(shot.lines().any(|row| row.trim() == "Pinned"), "{shot}");
         for group in ["Knowledge", "Made by runs", "Brought in"] {
             assert!(!shot.contains(group), "{group}:\n{shot}");
         }
@@ -456,19 +382,20 @@ mod tests {
         }));
         let shot = screen(&app, 164, 40);
         for said in [
-            "Files · 3 ",
-            "Pinned  1 decision",
+            "Pinned",
             "› Use SQLite",
             "Onur · dec 6",
-            "Knowledge  1 glossary · 1 spec",
+            "Knowledge",
             "Glossary",
             "CSV export",
-            "decision · by Onur · dec 6 · pinned",
+            "decision · pinned",
             "One writer thread.",
             "↓ files",
         ] {
             assert!(shot.contains(said), "{said}:\n{shot}");
         }
+        let made = shot.matches("Onur · dec 6").count();
+        assert_eq!(made, 3, "once for each file, picked or not: {shot}");
         assert!(!shot.contains("isn't in this version yet"), "{shot}");
         assert!(
             !shot.contains("Git screen"),
@@ -482,7 +409,7 @@ mod tests {
         let shot = screen(&app, 164, 40);
         for said in [
             "Onur · run #12 · dec 6",
-            "decision · by Onur · run #12 · dec 6 · pinned",
+            "decision · pinned",
             "knowledge/adr/0001-sqlite.md",
         ] {
             assert!(shot.contains(said), "{said}:\n{shot}");
@@ -497,7 +424,6 @@ mod tests {
         press(&mut app, KeyCode::Char('t'));
         let shot = screen(&app, 164, 40);
         for said in [
-            "Files · 3 · by folder",
             "knowledge/",
             "knowledge/adr/",
             "0001-sqlite.md",
@@ -549,20 +475,17 @@ mod tests {
             text: Ok("CSV: comma-separated values.".into()),
         }));
         let shot = screen(&app, 164, 40);
-        for said in ["› Glossary", "glossary", "CSV: comma-separated values."] {
+        for said in ["› Glossary", "CSV: comma-separated values."] {
             assert!(shot.contains(said), "{said}:\n{shot}");
         }
+        assert!(!shot.contains("glossary"), "its title says it: {shot}");
         for folded in ["not committed", "knowledge/GLOSSARY.md"] {
             assert!(!shot.contains(folded), "{folded}:\n{shot}");
         }
         app.switch_details();
         let shot = screen(&app, 164, 40);
-        for said in [
-            "not committed",
-            "knowledge/GLOSSARY.md",
-            "glossary · not committed yet: who made it isn't known",
-        ] {
-            assert!(shot.contains(said), "{said}:\n{shot}");
+        for said in ["not committed", "knowledge/GLOSSARY.md"] {
+            assert_eq!(shot.matches(said).count(), 1, "{said}:\n{shot}");
         }
     }
 

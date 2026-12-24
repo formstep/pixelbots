@@ -4,9 +4,10 @@
 
 use super::Theme;
 use super::text::{clock, tail_cut};
-use crate::tui::app::{App, Build, Connection, Focus, Screen};
+use crate::tui::app::{App, Build, Connection, Focus, Part, Screen};
 use crate::tui::keys::{Goes, Hint, goes, hints};
 use crate::tui::mentions::{Looking, Sought};
+use crate::tui::panes::sidebar_width;
 use crate::tui::spots::Target;
 use forge::columns::wide;
 use forge::text::{clean, place as channel_name};
@@ -179,10 +180,12 @@ fn waiting(app: &App, t: &Theme) -> Vec<Span<'static>> {
 }
 
 /// The factory, and the project runs work on if there is one; on the board
-/// the project it shows, which may be another.
+/// the project it shows, which may be another, unless the board has its name
+/// among the others'.
 fn place(app: &App) -> String {
     let shown = app.board.info.as_ref().map(|board| board.project.clone());
     let project = match shown {
+        _ if app.screen == Screen::Board && app.board.has_others() => None,
         Some(project) if app.screen == Screen::Board => project,
         _ => app.project.clone(),
     };
@@ -230,9 +233,12 @@ pub(super) fn footer(frame: &mut Frame<'_>, app: &App, t: &Theme, rule: Rect, li
     ];
     let state = needed
         .into_iter()
-        .map(|(words, keys)| (service(app, t, words), keys))
+        .map(|(words, keys)| (service(app, t, line.width, words), keys))
         .find(|(state, keys)| room_beside(state) >= *keys)
-        .map_or_else(|| service(app, t, Words::Least), |(state, _)| state);
+        .map_or_else(
+            || service(app, t, line.width, Words::Least),
+            |(state, _)| state,
+        );
     let state_width: usize = state.iter().map(Span::width).sum();
     let mut spans = vec![Span::raw(" ".repeat(MARGIN))];
     let room = room_beside(&state);
@@ -278,10 +284,24 @@ enum Words {
     Least,
 }
 
+/// Whether the page lists the bots, each with what it's doing: the sidebar,
+/// or the factory's list.
+fn lists_bots(app: &App, width: u16) -> bool {
+    match app.screen {
+        Screen::Chat | Screen::Waiting | Screen::Memory => {
+            sidebar_width(width, app.panes.wanted) > 0
+        }
+        Screen::Factory => {
+            app.factory.part == Part::Overview && (width >= super::BESIDE || !app.factory.open)
+        }
+        Screen::Board | Screen::Files | Screen::Settings => false,
+    }
+}
+
 /// Forge's background service (`forged`) in plain words: whether it's
-/// running and how many bots are at work. What waits on you is the
-/// header's to say.
-fn service(app: &App, t: &Theme, words: Words) -> Vec<Span<'static>> {
+/// running and, where the page doesn't say what each bot does, how many
+/// are at work. What waits on you is the header's to say.
+fn service(app: &App, t: &Theme, width: u16, words: Words) -> Vec<Span<'static>> {
     let one = |text: &str, style| vec![Span::styled(text.to_string(), style)];
     let by = |full: &str, short: &str, least: &str, style| {
         one(
@@ -302,7 +322,7 @@ fn service(app: &App, t: &Theme, words: Words) -> Vec<Span<'static>> {
                     by(another, another, "! another build", t.bad)
                 }
             };
-            if matches!(words, Words::Only | Words::Least) {
+            if matches!(words, Words::Only | Words::Least) || lists_bots(app, width) {
                 return spans;
             }
             let work = match app.running() {
@@ -425,7 +445,7 @@ pub(super) fn edge(frame: &mut Frame<'_>, t: &Theme, area: Rect, grip: Grip) {
 mod tests {
     use super::super::tests::{app, buffer, flat, screen};
     use super::*;
-    use crate::tui::app::{Effect, Msg, Part};
+    use crate::tui::app::{Effect, Msg};
 
     #[test]
     fn the_header_marks_the_screen_the_arrows_move_while_you_navigate() {
@@ -603,5 +623,29 @@ mod tests {
             footer.ends_with("● Forge is on · no bot working"),
             "{footer}"
         );
+    }
+
+    /// How many bots work is said where the page doesn't show each one's
+    /// state: not beside the sidebar or the factory's list.
+    #[test]
+    fn the_footer_counts_no_bot_the_page_lists() {
+        let mut app = app();
+        let counts = |app: &App, width| {
+            let text = screen(app, width, 40);
+            text.lines().last().expect("a footer").contains(" working")
+        };
+        assert!(!counts(&app, 164), "the sidebar");
+        assert!(!lists_bots(&app, 62), "no sidebar in a narrow chat");
+        for (screen, said) in [
+            (Screen::Board, true),
+            (Screen::Settings, true),
+            (Screen::Factory, false),
+        ] {
+            app.show(screen, Focus::Within);
+            assert_eq!(counts(&app, 164), said, "{screen:?}");
+        }
+        app.factory.open = true;
+        assert!(!counts(&app, 164), "the list beside what's picked");
+        assert!(counts(&app, 100), "what's picked has the page");
     }
 }

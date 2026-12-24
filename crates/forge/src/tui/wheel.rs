@@ -341,7 +341,7 @@ mod tests {
         crate::tui::mouse::tests::click_on(&mut app, "more lines");
         let up = picked(&app);
         assert!(up < last, "{up}");
-        crate::tui::mouse::tests::click_on(&mut app, "more lines · ↓ or type");
+        crate::tui::mouse::tests::click_on(&mut app, "more lines");
         assert!(picked(&app) > up);
     }
 
@@ -375,7 +375,7 @@ mod tests {
         let mut app = sized(app, 120, 40);
         turn(&mut app, (60, 20), 1);
         assert_eq!(app.live_card(), Some(first), "over its card it's left");
-        turn(&mut app, (60, 5), 1);
+        turn(&mut app, (60, 3), 1);
         assert_ne!(
             app.waiting_selected(),
             Some(crate::tui::waiting::Item::Ask(first))
