@@ -651,3 +651,31 @@ fn a_list_alone_has_nothing_to_read() {
     press(&mut app, KeyCode::PageDown);
     assert_eq!(drawn(&app), list);
 }
+
+/// Until you pick a line it's the first one, which can become another: that
+/// one is read from its top.
+#[test]
+fn a_new_first_line_is_read_from_its_top() {
+    let mut app = acme();
+    app.update(Msg::Resized {
+        width: 110,
+        height: 12,
+    });
+    let first = app.factory_item();
+    drawn(&app);
+    app.read_picked(|_| 2);
+    assert_eq!(app.read_from(), 2);
+    let mut runs = app.runs.clone();
+    let mut failed = runs
+        .iter()
+        .find(|r| r.number == 150)
+        .expect("ops's")
+        .clone();
+    failed.number = 154;
+    failed.bot = "qa".into();
+    failed.updated_at_ms = jiff::Timestamp::now().as_millisecond();
+    runs.insert(0, failed);
+    app.update(Msg::Runs(runs));
+    assert_ne!(app.factory_item(), first);
+    assert_eq!(app.read_from(), 0);
+}

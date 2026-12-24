@@ -76,3 +76,11 @@ fn what_fits_is_never_scrolled() {
     assert_eq!((reading.paged(true), reading.moved(3)), (0, 0));
     assert!(!whole(5, 6).reading(10, 0).fits());
 }
+
+/// The row that says a single row is above would only take its place.
+#[test]
+fn back_near_the_top_goes_to_the_top() {
+    let whole = whole(30, 0);
+    assert_eq!(whole.reading(10, 4).moved(-3), 0);
+    assert_eq!(whole.reading(10, 5).moved(-3), 2);
+}
