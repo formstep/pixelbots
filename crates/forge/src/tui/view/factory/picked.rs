@@ -2,7 +2,7 @@
 //! last, the newest runs or events, and a connection. A routine is
 //! drawn by `routines`, what the day used by `usage`.
 
-use super::{connected, counted, doing, usage, work};
+use super::{connected, counted, usage, work};
 use crate::tui::app::App;
 use crate::tui::factory::Item;
 use crate::tui::log::describe;
@@ -99,14 +99,14 @@ fn about_bot(app: &App, bot: &BotInfo, t: &Theme, width: usize) -> Vec<Row> {
     let mut rows = vec![Row::new(0, title)];
     rows.extend(said(&clean(&bot.description), width, t.muted));
     rows.push(Row::blank());
-    let (doing, style) = doing(app, bot, t);
-    if !doing.is_empty() {
-        let lines = wrap(&doing, width.saturating_sub(LABEL).max(1));
-        rows.extend(lines.into_iter().enumerate().map(|(i, line)| {
-            let label = if i == 0 { "now" } else { "" };
-            let label = Span::styled(cell(label, LABEL), t.muted);
-            Row::new(0, vec![label, Span::styled(line, style)])
-        }));
+    // What it's doing, the newest of its runs says.
+    if bot.notes > 0 {
+        rows.extend(labelled(
+            t,
+            width,
+            "notes",
+            &format!("{} waiting", bot.notes),
+        ));
     }
     let used = app.factory.used();
     if let Some(used) = used {

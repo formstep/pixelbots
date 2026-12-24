@@ -229,8 +229,8 @@ fn the_list_has_the_whole_factory_each_with_what_it_is_doing() {
     let mut from = 0;
     for said in [
         "bots",
-        "developer working · #61 Export endpoint GET /orders.csv",
-        "designer asking you · #62 Export button on the orders page",
+        "developer working",
+        "designer asking you",
         "qa 2 notes",
         "ops × run #150 failed",
         "routines",
@@ -253,7 +253,8 @@ fn the_list_has_the_whole_factory_each_with_what_it_is_doing() {
     }
 }
 
-/// What a bot does now, what its day took, what starts it, and its runs.
+/// What a bot's day took, what starts it, and its runs, the newest of
+/// which says what it does now.
 #[test]
 fn a_picked_bot_shows_its_work_and_its_newest_runs() {
     for size in [WIDE, NARROW] {
@@ -262,7 +263,6 @@ fn a_picked_bot_shows_its_work_and_its_newest_runs() {
             &text,
             &[
                 "Writes the code and its tests, in a branch of its own.",
-                "now working · #61 Export endpoint GET /orders.csv",
                 "today 238k tokens · 14 runs",
                 "recent",
                 "run #152 running · #61 Export endpoint",
@@ -277,6 +277,7 @@ fn a_picked_bot_shows_its_work_and_its_newest_runs() {
             &["routines review-on-commit (on)"],
         );
         says(&detail(&bot_named("lead"), size), &["nothing yet"]);
+        says(&detail(&bot_named("qa"), size), &["notes 2 waiting"]);
     }
 }
 

@@ -232,19 +232,15 @@ fn bots(lines: &mut Lines<'_>, app: &App) {
     }
 }
 
-/// What a bot is doing in words, and what on: nothing for an idle one, but
-/// that its last run failed or that notes wait for it.
+/// What a bot is doing in words: nothing for an idle one, but that its last
+/// run failed or that notes wait for it. What it works on, its detail says.
 fn doing(app: &App, bot: &BotInfo, t: &Theme) -> (String, Style) {
     let tone = t.tone(forge::glyphs::bot(bot.status).tone);
-    let on = || {
-        let run = app.runs.iter().find(|r| Some(r.number) == bot.run);
-        run.map_or_else(String::new, |run| format!(" · {}", work(app, run)))
-    };
     let (words, style) = match bot.status {
-        BotStatus::Running => (format!("working{}", on()), tone),
-        BotStatus::Queued => (format!("queued{}", on()), tone),
-        BotStatus::Waiting => (format!("asking you{}", on()), tone),
-        BotStatus::Interrupted => (format!("interrupted{}", on()), tone),
+        BotStatus::Running => ("working".into(), tone),
+        BotStatus::Queued => ("queued".into(), tone),
+        BotStatus::Waiting => ("asking you".into(), tone),
+        BotStatus::Interrupted => ("interrupted".into(), tone),
         BotStatus::Idle => match app.runs_of(&bot.id).next() {
             Some(run) if run.status == RunStatus::Failed => {
                 let at = clock(run.created_at_ms);
