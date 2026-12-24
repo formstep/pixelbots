@@ -312,7 +312,7 @@ async fn fails_to_start() {
     let e = open(&missing).await.expect_err("not found");
     assert!(
         e.to_string()
-            .contains("`no-such-server-anywhere` can't be started"),
+            .contains("`no-such-server-anywhere` isn't in any folder of the PATH"),
         "{e}"
     );
 }
