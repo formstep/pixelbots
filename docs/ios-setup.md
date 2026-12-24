@@ -26,12 +26,12 @@ pnpm, Rust, `gh` and Chrome are there.
       sudo xcodebuild -license accept
       ```
 
-- [ ] **Add your Apple Account** in Xcode › Settings › Accounts.
+- [x] **Add your Apple Account** in Xcode › Settings › Accounts.
 
 ## On the iPhone
 
-- [ ] **Look up its iOS version** (Settings › General › About) and its model. The specs choose the
-      oldest iOS the app supports, and it has to include yours.
+- [x] **Its model and iOS version:** an iPhone 15 Pro on iOS 27.0, read from the Mac. The oldest iOS
+      the app supports has to include it.
 - [ ] **Connect it to the Mac with a cable** and tap Trust.
 - [ ] **Turn on Developer Mode:** Settings › Privacy & Security › Developer Mode, which shows once
       you started pairing the phone with the Mac in Xcode. The phone restarts; then swipe up, tap
@@ -39,7 +39,7 @@ pnpm, Rust, `gh` and Chrome are there.
 
 ## Cloudflare
 
-- [ ] **An account** on [dash.cloudflare.com](https://dash.cloudflare.com), with two-factor
+- [x] **An account** on [dash.cloudflare.com](https://dash.cloudflare.com), with two-factor
       authentication on. The free plan is enough for one person: 100,000 requests a day.
 - [ ] **Log in from the Mac,** once the relay's code is there. [The relay's spec](spec-relay.md) names
       the command; the browser opens and asks you.
