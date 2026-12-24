@@ -144,14 +144,15 @@ test("a place that fails on the Mac's message closes its socket with one word, a
   expect(await scene.end("phone").next()).toEqual({ code: 4404, word: "no_mac" });
 });
 
-test("a place that goes on failing still closes the socket it failed on", async () => {
+test("a place that goes on failing closes the socket it failed on, and throws nothing", async () => {
   const scene = await connected("keeps failing");
-  await runInDurableObject(await objectOf(scene), (_, state) => {
+  await runInDurableObject(await objectOf(scene), async (place, state) => {
+    const [phone] = state.getWebSockets("ch:1");
     state.getWebSockets = () => {
       throw new Error("it broke");
     };
+    await place.webSocketMessage(phone!, text("hello").buffer);
   });
-  scene.end("phone").send(text("hello"));
   expect(await scene.end("phone").next()).toEqual({ code: 1011, word: "relay" });
 });
 
