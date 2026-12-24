@@ -23,6 +23,7 @@ use crate::local::Project;
 use crate::runs::{self, opening::Opening};
 use crate::workflows::{Begin, StartError, Starting};
 use forge_core::authz::Authorization;
+use forge_core::board::columns::Columns;
 use forge_core::chat::bot_chat;
 use forge_core::config::Bot;
 use forge_core::redact::Redactor;
@@ -94,6 +95,11 @@ impl Starter {
     /// [`Starter::starts`]: the workflow named on it counts.
     pub fn starts_card(&self, card: &Card, bot: &Slug) -> Result<String, String> {
         self.start_said(card.workflow.as_deref(), card.project.as_deref(), bot)
+    }
+
+    /// The columns of `project`'s board, or of the factory's own if none.
+    pub fn columns(&self, project: Option<&str>) -> &Columns {
+        self.loaded.factory.columns(project)
     }
 
     /// The factory's bot with this id, if there is one.
@@ -226,7 +232,7 @@ impl Starter {
             number: run.number,
             workflow: workflow.as_str(),
         };
-        cards::started(tx, card, what)?;
+        cards::started(tx, card, self.columns(card.project.as_deref()), what)?;
         let text = format!(
             "card #{} came into Ready: workflow `{workflow}` works on it as workflow run #{}.",
             card.number, run.number
@@ -316,7 +322,7 @@ impl Starter {
             number: run.number,
             bot: &bot.config.bot.id,
         };
-        cards::started(tx, card, what)?;
+        cards::started(tx, card, self.columns(card.project.as_deref()), what)?;
         let text = format!(
             "card #{} came into Ready: {id} works on it as run #{}.",
             card.number, run.number

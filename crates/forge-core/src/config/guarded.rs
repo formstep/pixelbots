@@ -1,6 +1,7 @@
 //! The factory files that decide what bots may do (spec §8.6): forge.toml,
-//! each bot's bot.toml, policies, automations, workflows, MCP servers, and
-//! channels.toml, which decides which bots read a channel; and in each
+//! each bot's bot.toml, policies, automations, workflows, MCP servers,
+//! channels.toml, which decides which bots read a channel, and boards.toml,
+//! which decides which column of a board starts a card's bot; and in each
 //! installed template (ADR 21), its bots' bot.toml, its automations and its
 //! channels.toml.
 //! A change to one applies only once it's trusted: forged reads them here,
@@ -27,7 +28,7 @@ pub enum Found {
 pub fn is_guarded(rel: &str) -> bool {
     let parts: Vec<&str> = rel.split('/').collect();
     match parts.as_slice() {
-        ["forge.toml" | "channels.toml"]
+        ["forge.toml" | "channels.toml" | "boards.toml"]
         | ["mcp", "servers.toml"]
         | ["bots", _, "bot.toml"]
         | ["automations" | "workflows", _, ..]
@@ -46,6 +47,7 @@ pub fn guarded_files(root: &Path) -> BTreeMap<String, Found> {
     let mut paths = vec![
         "forge.toml".to_string(),
         "channels.toml".to_string(),
+        "boards.toml".to_string(),
         "mcp/servers.toml".to_string(),
     ];
     paths.extend(names(&root.join("bots")).map(|b| format!("bots/{b}/bot.toml")));
@@ -144,6 +146,7 @@ mod tests {
         for rel in [
             "forge.toml",
             "channels.toml",
+            "boards.toml",
             "bots/developer/bot.toml",
             "bots/developer/system.md",
             "bots/.hidden/bot.toml",
@@ -163,6 +166,7 @@ mod tests {
             paths,
             [
                 "automations/review.toml",
+                "boards.toml",
                 "bots/developer/bot.toml",
                 "channels.toml",
                 "forge.toml",

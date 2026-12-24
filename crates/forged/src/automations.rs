@@ -29,6 +29,7 @@ pub(crate) use fire::Started;
 use fire::{Cause, Happened};
 use forge_core::automation::{Automation, CardEvent, Event, PullEvent, Trigger, What};
 use forge_core::board::Who;
+use forge_core::config::Factory;
 use forge_core::redact::Redactor;
 use forge_core::run::{RunMode, RunStatus};
 use forge_core::{IdGen, Slug};
@@ -413,7 +414,7 @@ impl Look {
         let logged = events::after(tx.conn(), from, EVENTS)?;
         let mut causes = Vec::new();
         for event in &logged {
-            if let Some(cause) = of_card(tx, event)? {
+            if let Some(cause) = of_card(tx, event, &self.loaded.factory)? {
                 causes.push(cause);
             } else if let Some(run) = ended(tx, event)? {
                 self.trip(tx, &run)?;
@@ -480,7 +481,11 @@ fn bot(by: Option<&Run>) -> Option<Who> {
 }
 
 /// What a logged event did to a card, if an automation can ask for it.
-fn of_card(tx: &Tx<'_>, event: &Logged) -> Result<Option<(Event, Cause)>, StoreError> {
+fn of_card(
+    tx: &Tx<'_>,
+    event: &Logged,
+    factory: &Factory,
+) -> Result<Option<(Event, Cause)>, StoreError> {
     let on = match event.kind.as_str() {
         "card.created" => CardEvent::Created,
         "card.moved" => CardEvent::Moved,
@@ -498,11 +503,10 @@ fn of_card(tx: &Tx<'_>, event: &Logged) -> Result<Option<(Event, Cause)>, StoreE
         Err(e) => return Err(StoreError::Corrupt(format!("card #{number}: {e}"))),
     };
     // Where it came to then; it may have moved on since.
-    let column = event.data["to"]
-        .as_str()
-        .or(event.data["column"].as_str())
-        .and_then(forge_core::board::Column::parse)
-        .unwrap_or(card.column);
+    let place = cards::place_in(&event.data, "to")
+        .or_else(|| cards::place_in(&event.data, "column"))
+        .unwrap_or_else(|| card.place());
+    let shown = factory.columns(card.project.as_deref()).shown(&place);
     let happened = Event {
         project: project.clone(),
         by: event.data["by"].as_str().and_then(Who::parse),
@@ -511,7 +515,9 @@ fn of_card(tx: &Tx<'_>, event: &Logged) -> Result<Option<(Event, Cause)>, StoreE
             number,
             change: event.seq,
             on,
-            column,
+            from: cards::place_in(&event.data, "from").map(|from| from.acts_as()),
+            id: shown.id.clone(),
+            acts_as: place.acts_as(),
         },
     };
     let authors = cards::authors(tx.conn(), number)?;

@@ -7,6 +7,7 @@
 use super::{Card, current, moved};
 use crate::{Result, StoreError, Tx};
 use forge_core::Slug;
+use forge_core::board::columns::Place;
 use forge_core::board::{Column, Who, YourRequest};
 use forge_core::redact::Redactor;
 
@@ -58,11 +59,12 @@ pub fn move_starting(
     tx: &mut Tx<'_>,
     number: i64,
     version: i64,
-    column: Column,
+    to: impl Into<Place>,
     by: InRun<'_>,
     _: YourRequest,
 ) -> Result<Card> {
-    match column {
+    let to = to.into();
+    match to.acts_as() {
         Column::Ready | Column::Done => {}
         Column::Backlog | Column::InProgress | Column::Review => {
             return Err(StoreError::Conflict(
@@ -71,7 +73,7 @@ pub fn move_starting(
         }
     }
     let card = current(tx.conn(), number, version)?;
-    moved(tx, card, column, By::Bot(by))
+    moved(tx, card, &to, By::Bot(by))
 }
 
 #[cfg(test)]

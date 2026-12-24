@@ -4,6 +4,8 @@
 //! bot exists, a skill folder exists) are checked in `load`. Unknown keys are
 //! errors everywhere.
 
+use crate::board::Column;
+use crate::board::columns::ColumnId;
 use crate::ids::Slug;
 use crate::permissions::Mode;
 use crate::run::RunMode;
@@ -376,6 +378,36 @@ pub struct PolicyToml {
 pub struct ChannelsToml {
     #[serde(default, rename = "channel")]
     pub channels: Vec<ChannelToml>,
+}
+
+/// `boards.toml` (spec §4.4).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BoardsToml {
+    #[serde(default, rename = "board")]
+    pub boards: Vec<BoardToml>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BoardToml {
+    /// The factory's own board if absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<Slug>,
+    /// Left to right.
+    pub columns: Vec<ColumnToml>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ColumnToml {
+    pub name: String,
+    /// One of the five, which is all that a rule reads.
+    #[serde(rename = "as")]
+    pub acts_as: Column,
+    /// Its name as a slug if absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<ColumnId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

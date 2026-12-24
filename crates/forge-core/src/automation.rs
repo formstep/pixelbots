@@ -5,6 +5,7 @@
 //! starts it and which event it counts as: the same key never starts it
 //! twice. A schedule has no event; it's due by the clock.
 
+use crate::board::columns::{BoardColumn, ColumnId};
 use crate::board::{Column, Who};
 use crate::ids::Slug;
 use crate::run::RunStatus;
@@ -89,12 +90,32 @@ pub enum Trigger {
     Card {
         on: Vec<CardEvent>,
         /// Only a card that comes into this column.
-        to: Option<Column>,
+        to: Option<ToColumn>,
     },
     RunFinished {
         bot: Option<Slug>,
         ended: Vec<RunStatus>,
     },
+}
+
+/// The column a card trigger waits at (spec §9.1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(untagged)]
+pub enum ToColumn {
+    /// Every column that acts as this one, on any board: a move into it
+    /// comes from one that acts as another.
+    As(Column),
+    /// This one, on the board of the automation's project.
+    One(ColumnId),
+}
+
+impl ToColumn {
+    fn as_str(&self) -> &str {
+        match self {
+            Self::As(column) => column.as_str(),
+            Self::One(id) => id.as_str(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
@@ -273,7 +294,11 @@ pub enum What {
         /// The number of its event in the log, so each change is its own.
         change: i64,
         on: CardEvent,
-        column: Column,
+        /// What the column it was in acted as, if it moved.
+        from: Option<Column>,
+        /// The column of its board it's in now.
+        id: ColumnId,
+        acts_as: Column,
     },
     RunFinished {
         number: i64,
@@ -365,7 +390,9 @@ impl Trigger {
             }
             Self::Card { on, to } => {
                 let on = either(on.iter().map(|on| on.as_str()));
-                let to = to.map_or(String::new(), |to| format!(", into {to}"));
+                let to = to
+                    .as_ref()
+                    .map_or(String::new(), |to| format!(", into {}", to.as_str()));
                 format!("on a card {on}{to}")
             }
             Self::RunFinished { bot, ended } => {
@@ -374,6 +401,21 @@ impl Trigger {
                 format!("on a run of {of} {ended}")
             }
         }
+    }
+
+    /// Whether a card that comes into `column` of a board it watches starts
+    /// it, from whichever other column or as a new one.
+    pub fn waits_at(&self, column: &BoardColumn) -> bool {
+        let Self::Card { on, to } = self else {
+            return false;
+        };
+        let comes = [CardEvent::Created, CardEvent::Moved];
+        comes.iter().any(|event| on.contains(event))
+            && match to {
+                None => true,
+                Some(ToColumn::As(to)) => *to == column.acts_as,
+                Some(ToColumn::One(to)) => *to == column.id,
+            }
     }
 
     fn takes(&self, what: &What) -> bool {
@@ -389,10 +431,21 @@ impl Trigger {
                 Self::Card { on, to },
                 What::Card {
                     on: happened,
-                    column,
+                    from,
+                    id,
+                    acts_as,
                     ..
                 },
-            ) => on.contains(happened) && to.is_none_or(|to| to == *column),
+            ) => {
+                on.contains(happened)
+                    && match to {
+                        None => true,
+                        // From Customer to Declined isn't reaching Done
+                        // again.
+                        Some(ToColumn::As(to)) => to == acts_as && *from != Some(*to),
+                        Some(ToColumn::One(to)) => to == id,
+                    }
+            }
             (
                 Self::RunFinished { bot, ended },
                 What::RunFinished {
@@ -574,9 +627,9 @@ mod tests {
     fn a_card_starts_it_for_each_change_or_once() {
         let mut ready = automation(Trigger::Card {
             on: vec![CardEvent::Moved],
-            to: Some(Column::Review),
+            to: Some(ToColumn::As(Column::Review)),
         });
-        let change = |on, change, column| Event {
+        let change = |on, change, column: Column| Event {
             workflow_of: None,
             project: None,
             by: Some(Who::You),
@@ -584,7 +637,9 @@ mod tests {
                 number: 7,
                 change,
                 on,
-                column,
+                from: None,
+                id: column.into(),
+                acts_as: column,
             },
         };
         let first = change(CardEvent::Moved, 2, Column::Review);
@@ -598,6 +653,96 @@ mod tests {
         );
         ready.guards.once_per = OncePer::Subject;
         assert_eq!(ready.key(&first), ready.key(&again));
+    }
+
+    /// Sent and Follow up both act as `review`, Customer and Declined as
+    /// `done` (ADR 39).
+    #[test]
+    fn a_card_starts_it_at_one_column_or_at_any_that_acts_the_same() {
+        let id = |id: &str| ColumnId::new(id).expect(id);
+        let moved = |from, to: &str, acts_as| {
+            let what = What::Card {
+                number: 7,
+                change: 2,
+                on: CardEvent::Moved,
+                from: Some(from),
+                id: id(to),
+                acts_as,
+            };
+            Event {
+                workflow_of: None,
+                project: Some(slug("prospects")),
+                by: Some(Who::You),
+                what,
+            }
+        };
+        let at = |to| Automation {
+            project: Some(slug("prospects")),
+            ..automation(Trigger::Card {
+                on: vec![CardEvent::Moved],
+                to,
+            })
+        };
+        let sent = moved(Column::InProgress, "sent", Column::Review);
+        let followed_up = moved(Column::Review, "follow-up", Column::Review);
+        let customer = moved(Column::Review, "customer", Column::Done);
+        let declined = moved(Column::Done, "closed", Column::Done);
+        for (to, starts) in [
+            (None, [true, true, true, true]),
+            (
+                Some(ToColumn::As(Column::Review)),
+                [true, false, false, false],
+            ),
+            (
+                Some(ToColumn::As(Column::Done)),
+                [false, false, true, false],
+            ),
+            (
+                Some(ToColumn::One(id("follow-up"))),
+                [false, true, false, false],
+            ),
+            (
+                Some(ToColumn::One(id("closed"))),
+                [false, false, false, true],
+            ),
+        ] {
+            let watch = at(to);
+            let events = [&sent, &followed_up, &customer, &declined];
+            let started = events.map(|event| watch.key(event).is_some());
+            assert_eq!(started, starts, "{:?}", watch.trigger);
+        }
+    }
+
+    #[test]
+    fn a_column_says_what_a_card_that_comes_into_it_starts() {
+        let sent = BoardColumn::new("Sent", None, Column::Review).expect("a column");
+        let called = BoardColumn::new("Called", None, Column::Review).expect("a column");
+        let on = |on: &[CardEvent], to| Trigger::Card {
+            on: on.to_vec(),
+            to,
+        };
+        let moved = &[CardEvent::Moved][..];
+        for (trigger, waits) in [
+            (on(moved, None), [true, true]),
+            (on(moved, Some(ToColumn::As(Column::Review))), [true, true]),
+            (on(moved, Some(ToColumn::As(Column::Done))), [false, false]),
+            (
+                on(moved, Some(ToColumn::One(sent.id.clone()))),
+                [true, false],
+            ),
+            (on(&[CardEvent::Created], None), [true, true]),
+            // It starts when a card there gets a bot, not when it comes.
+            (on(&[CardEvent::Assigned], None), [false, false]),
+            (
+                Trigger::Commit {
+                    branches: vec![Branches::new("*")],
+                },
+                [false, false],
+            ),
+        ] {
+            let said = [&sent, &called].map(|column| trigger.waits_at(column));
+            assert_eq!(said, waits, "{trigger:?}");
+        }
     }
 
     #[test]

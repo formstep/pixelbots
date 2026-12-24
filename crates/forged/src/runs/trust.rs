@@ -126,6 +126,7 @@ mod tests {
             number,
             project: None,
             column: Column::Ready,
+            column_id: None,
             title: "Export".into(),
             description: String::new(),
             priority: Priority::Normal,

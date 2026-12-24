@@ -1,5 +1,8 @@
-//! The board (spec §10.1): cards in five columns, each with the one
+//! The board (spec §10.1): cards in columns, each with the one
 //! responsible for it, comments and an activity trail.
+//!
+//! A board may name its own columns ([`columns`]). Each acts as one of the
+//! five in [`Column`], which is all that the rules here read.
 //!
 //! A card in Ready starts its bot. Only you put a card there or let one
 //! there start (§9.3), so a bot can never start work for another bot:
@@ -12,13 +15,16 @@
 //! What a card says fits the same limits whoever writes it, you or a bot:
 //! [`title`], [`check_text`], [`labels`] and [`comment`].
 
+pub mod columns;
+
 use crate::Slug;
 use crate::chat::Trust;
 use crate::text::{Lines, unseen};
 use serde::{Deserialize, Serialize};
 
 str_enum!(
-    /// A board's columns, left to right.
+    /// What a column of a board acts as, left to right: the five a board
+    /// has unless it names its own ([`columns`]).
     Column {
         Backlog => "backlog",
         Ready => "ready",
@@ -808,6 +814,33 @@ mod tests {
         assert!(finishes(None, Column::Done));
         assert!(!finishes(Some(Column::Done), Column::Done));
         assert!(!finishes(Some(Column::Done), Column::Review));
+    }
+
+    /// Sent to Follow up, both `review`, and Customer to Declined, both
+    /// `done` (ADR 39): a board's names change nothing here.
+    #[test]
+    fn a_move_between_two_columns_that_act_the_same_starts_and_releases_nothing() {
+        let dev = bot("developer");
+        for acts_as in [
+            Column::Backlog,
+            Column::InProgress,
+            Column::Review,
+            Column::Done,
+        ] {
+            let at = Readiness {
+                column: acts_as,
+                assignee: Some(&dev),
+                blocked_by: &[],
+            };
+            assert!(!arrives(Some(at), at), "{acts_as}");
+            assert!(!finishes(Some(acts_as), acts_as), "{acts_as}");
+            let change = Change::Move {
+                from: acts_as,
+                to: acts_as,
+                releases: false,
+            };
+            assert_eq!(check_change(&dev, change), Ok(()), "{acts_as}");
+        }
     }
 
     #[test]

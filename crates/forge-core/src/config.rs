@@ -5,6 +5,7 @@
 //! can show them all at once. This module doesn't watch files or write them;
 //! the daemon decides when to reload.
 
+mod boards;
 mod channels;
 mod duration;
 mod grants;
@@ -15,6 +16,7 @@ mod read;
 mod schema;
 mod skills;
 
+pub use boards::Board;
 pub use channels::{
     Added, ChangeError, Changed, ChannelChange, MAX_INSTRUCTIONS, NewChannelError, Removed,
     add_channel, change_channel, remove_channel,
@@ -31,15 +33,16 @@ pub use load::{Verified, load_factory, load_factory_with};
 pub use narrowing::{narrowed, taken as narrowing_taken, widenings};
 pub use read::{Unread, read_bytes, read_text};
 pub use schema::{
-    AutoMerge, AutomationsSection, BoardModes, BotBudgets, BotSection, BotToml, Budgets,
-    ChannelToml, ChannelsToml, ChatSection, CommandRuleToml, ContextSection, Defaults,
-    FactorySection, FileModes, FilePerms, ForgeToml, GitPerms, McpRuleToml, ModelSection,
-    PermissionsSection, PolicyToml, Sandbox, SetupSection,
+    AutoMerge, AutomationsSection, BoardModes, BoardToml, BoardsToml, BotBudgets, BotSection,
+    BotToml, Budgets, ChannelToml, ChannelsToml, ChatSection, ColumnToml, CommandRuleToml,
+    ContextSection, Defaults, FactorySection, FileModes, FilePerms, ForgeToml, GitPerms,
+    McpRuleToml, ModelSection, PermissionsSection, PolicyToml, Sandbox, SetupSection,
 };
 pub use skills::{MAX_DESCRIPTION, MAX_SKILL, Skill, SkillError, front_matter, read_skill};
 
 use crate::automation::Automation;
 use crate::board::BoardAction;
+use crate::board::columns::Columns;
 use crate::chat::bot_of_chat;
 use crate::git::GitAction;
 use crate::ids::Slug;
@@ -96,6 +99,9 @@ pub struct Factory {
     pub bots: BTreeMap<Slug, Bot>,
     /// `#all` first, then the channels from `channels.toml` in file order.
     pub channels: Vec<ChannelToml>,
+    /// The boards that name their own columns, from `boards.toml`; ask
+    /// [`Factory::columns`] for any board's.
+    pub boards: Vec<Board>,
     /// `policies/<name>.toml`, by name.
     pub policies: BTreeMap<String, PolicyToml>,
     /// `mcp/servers.toml`'s servers, by id.
@@ -139,6 +145,12 @@ impl Factory {
 
     pub fn channel(&self, name: &str) -> Option<&ChannelToml> {
         self.channels.iter().find(|c| c.name.as_str() == name)
+    }
+
+    /// The columns of `project`'s board, or of the factory's own if none:
+    /// its own, or the five (spec §4.4).
+    pub fn columns(&self, project: Option<&str>) -> &Columns {
+        Board::columns_of(&self.boards, project)
     }
 
     /// Whether `bot` is in `channel`, and so reads its messages (spec §6.2):

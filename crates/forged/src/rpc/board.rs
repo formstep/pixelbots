@@ -79,7 +79,7 @@ pub async fn list(daemon: &Daemon, p: FactoryParams) -> Result<Vec<BoardSummary>
         boards
             .entry(n.project)
             .or_default()
-            .add(card_column(n.column), wire(n.cards));
+            .add(card_column(n.place.acts_as()), wire(n.cards));
     }
     Ok(boards
         .into_iter()
@@ -191,6 +191,7 @@ pub async fn create(daemon: &Arc<Daemon>, p: CardCreateParams) -> Result<CardInf
         let new = NewCard {
             project: project.as_deref(),
             column,
+            column_id: None,
             title: &title,
             description: &description,
             priority,

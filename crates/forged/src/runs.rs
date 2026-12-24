@@ -18,7 +18,7 @@ pub mod slots;
 pub mod trust;
 
 use crate::daemon::Daemon;
-use crate::host::{FactoryHost, post_notice};
+use crate::host::{FactoryHost, Loaded, post_notice};
 use crate::local::Project;
 use crate::tools::FileMemory;
 use crate::workspace::Workspace;
@@ -100,7 +100,7 @@ pub struct Planned {
     channel: String,
     trigger: Option<String>,
     authorization: Authorization,
-    snapshot: String,
+    loaded: Arc<Loaded>,
     budget: Option<RunBudget>,
     budget_tokens: i64,
     /// Interactive runs work in your checkout of the default project (spec
@@ -124,7 +124,7 @@ impl Planned {
             channel: req.channel.to_string(),
             trigger: req.trigger_message.map(ToString::to_string),
             authorization: req.authorization,
-            snapshot: loaded.snapshot.clone(),
+            loaded,
             budget,
             budget_tokens,
             default: host.local.default_project(),
@@ -164,7 +164,7 @@ impl Planned {
                 workspace,
                 parent: None,
                 trigger_message: self.trigger.as_deref(),
-                config_snapshot: &self.snapshot,
+                config_snapshot: &self.loaded.snapshot,
                 budget_tokens: self.budget_tokens,
                 budget: self.budget.as_ref(),
                 project: project.as_ref().map(|p| p.id.as_str()),
@@ -183,7 +183,8 @@ impl Planned {
                     number: run.number,
                     bot: &slug,
                 };
-                cards::started(tx, &card, what)?;
+                let columns = self.loaded.factory.columns(card.project.as_deref());
+                cards::started(tx, &card, columns, what)?;
             }
             Some(CardWork::Cannot(number, why)) => {
                 let text = format!(

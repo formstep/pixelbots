@@ -519,6 +519,7 @@ pub fn apply(
             let new = NewCard {
                 project: board,
                 column: Column::Backlog,
+                column_id: None,
                 title: &title,
                 description: &description,
                 priority,
@@ -595,6 +596,7 @@ fn ready(
     let new = NewCard {
         project: board,
         column: Column::Ready,
+        column_id: None,
         title: card.title,
         description: card.description,
         priority: card.priority,

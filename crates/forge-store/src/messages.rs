@@ -263,6 +263,7 @@ mod tests {
                     &NewCard {
                         project: None,
                         column: Column::Backlog,
+                        column_id: None,
                         title: "Export",
                         description: "",
                         priority: Priority::Normal,

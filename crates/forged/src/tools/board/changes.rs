@@ -525,6 +525,7 @@ mod tests {
             let new = NewCard {
                 project: None,
                 column: Column::Backlog,
+                column_id: None,
                 title,
                 description: "",
                 priority: Priority::Normal,

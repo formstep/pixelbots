@@ -4,10 +4,10 @@
 
 use super::{Files, Issues, read_toml};
 use crate::automation::{
-    Action, Automation, Branches, CardEvent, Guards, Level, OncePer, PullEvent, Trigger,
+    Action, Automation, Branches, CardEvent, Guards, Level, OncePer, PullEvent, ToColumn, Trigger,
 };
-use crate::board::Column;
-use crate::config::{ALL_CHANNEL, Bot, ChannelToml};
+use crate::board::columns::{ColumnId, Columns};
+use crate::config::{ALL_CHANNEL, Board, Bot, ChannelToml};
 use crate::ids::Slug;
 use crate::run::RunStatus;
 use crate::schedule::{Cron, Schedule};
@@ -60,9 +60,11 @@ pub struct TriggerToml {
     /// `error_source`: error and fatal if absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub levels: Option<Vec<Level>>,
-    /// `card`: only one that comes into this column.
+    /// `card`: only one that comes into this column: one of the five words,
+    /// for every column that acts as it, or the id of one on the board of
+    /// `project`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub column: Option<Column>,
+    pub column: Option<ColumnId>,
     /// `run_finished`: only this bot's runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bot: Option<Slug>,
@@ -116,20 +118,13 @@ pub(super) fn load(
     root: &Path,
     files: Files<'_>,
     templates: &[Slug],
-    bots: &BTreeMap<Slug, Bot>,
-    channels: &[ChannelToml],
-    workflows: &BTreeMap<Slug, Workflow>,
+    named: &Named<'_>,
     issues: &mut Issues,
 ) -> BTreeMap<Slug, Automation> {
-    let named = Named {
-        bots,
-        channels,
-        workflows,
-    };
     let mut all = BTreeMap::<Slug, (String, Automation)>::new();
     for template in std::iter::once(None).chain(templates.iter().map(Some)) {
         let dir = format!("{}automations", crate::template::top(template));
-        for (rel, mut automation) in in_folder(root, files, &dir, &named, issues) {
+        for (rel, mut automation) in in_folder(root, files, &dir, named, issues) {
             let name = automation.name.clone();
             if let Some((first, _)) = all.get(&name) {
                 let suggest = template.map_or_else(String::new, |t| format!(" (`{t}-{name}`)"));
@@ -146,12 +141,13 @@ pub(super) fn load(
     all.into_iter().map(|(name, (_, a))| (name, a)).collect()
 }
 
-/// What an automation may name: the factory's bots, channels and
-/// workflows.
-struct Named<'a> {
-    bots: &'a BTreeMap<Slug, Bot>,
-    channels: &'a [ChannelToml],
-    workflows: &'a BTreeMap<Slug, Workflow>,
+/// What an automation may name: the factory's bots, channels, workflows,
+/// and the columns of its boards.
+pub(super) struct Named<'a> {
+    pub(super) bots: &'a BTreeMap<Slug, Bot>,
+    pub(super) channels: &'a [ChannelToml],
+    pub(super) boards: &'a [Board],
+    pub(super) workflows: &'a BTreeMap<Slug, Workflow>,
 }
 
 /// The automations in the folder `dir`, each with its file.
@@ -198,7 +194,7 @@ fn check(file: AutomationToml, named: &Named<'_>) -> Result<Automation, Vec<Stri
     let mut wrong = Vec::new();
     let on = file.trigger.on;
     let project = file.trigger.project.clone();
-    let trigger = trigger(file.trigger, bots, &mut wrong);
+    let trigger = trigger(file.trigger, named, &mut wrong);
     let instruction = file.action.instruction.trim().to_string();
     let channel = channel(&file.action, named.channels, &mut wrong);
     let action = action(file.action, on, bots, workflows, &mut wrong);
@@ -348,14 +344,10 @@ fn input_words(input: Input) -> &'static str {
     }
 }
 
-fn trigger(
-    file: TriggerToml,
-    bots: &BTreeMap<Slug, Bot>,
-    wrong: &mut Vec<String>,
-) -> Option<Trigger> {
+fn trigger(file: TriggerToml, names: &Named<'_>, wrong: &mut Vec<String>) -> Option<Trigger> {
     let TriggerToml {
         on,
-        project: _project,
+        project,
         branches,
         events,
         cron,
@@ -401,11 +393,11 @@ fn trigger(
         On::Card => Some(Trigger::Card {
             on: named(events, CardEvent::ALL, CardEvent::parse, wrong)
                 .unwrap_or_else(|| vec![CardEvent::Moved]),
-            to: column,
+            to: column.and_then(|id| to_column(id, project.as_ref(), names.boards, wrong)),
         }),
         On::RunFinished => {
             if let Some(bot) = &bot
-                && !bots.contains_key(bot)
+                && !names.bots.contains_key(bot)
             {
                 wrong.push(format!("trigger.bot: `{bot}` isn't a bot in bots/"));
             }
@@ -421,6 +413,37 @@ fn trigger(
             })
         }
     }
+}
+
+/// `trigger.column`: one of the five words, or a column that's on the board
+/// of the trigger's project, so one that's renamed away is said and not
+/// waited for.
+fn to_column(
+    id: ColumnId,
+    project: Option<&Slug>,
+    boards: &[Board],
+    wrong: &mut Vec<String>,
+) -> Option<ToColumn> {
+    if let Some(column) = id.word() {
+        return Some(ToColumn::As(column));
+    }
+    let Some(project) = project else {
+        wrong.push(format!(
+            "trigger.column: `{id}` isn't one of {}; to name a board's own column, name its \
+             `project` too",
+            Columns::five().ids()
+        ));
+        return None;
+    };
+    let columns = Board::columns_of(boards, Some(project.as_str()));
+    if columns.get(id.as_str()).is_none() {
+        wrong.push(format!(
+            "trigger.column: the board of `{project}` has no column `{id}`; it has {}",
+            columns.ids()
+        ));
+        return None;
+    }
+    Some(ToColumn::One(id))
 }
 
 fn schedule(cron: Option<String>, at: Option<String>, wrong: &mut Vec<String>) -> Option<Schedule> {
@@ -501,6 +524,7 @@ fn once_per(on: On, given: Option<&str>, wrong: &mut Vec<String>) -> OncePer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::board::Column;
     use crate::config::{Issue, load_factory};
 
     /// The factory with `automations/watch.toml`: `[trigger]` and, after it,
@@ -635,7 +659,7 @@ mod tests {
                 "on = \"card\"\ncolumn = \"review\"",
                 Trigger::Card {
                     on: vec![CardEvent::Moved],
-                    to: Some(Column::Review),
+                    to: Some(ToColumn::As(Column::Review)),
                 },
             ),
             (
@@ -710,6 +734,74 @@ mod tests {
             ),
         ] {
             refused(trigger, rest, why);
+        }
+    }
+
+    /// The `prospects` board has columns of its own, any other the five.
+    #[test]
+    fn a_column_of_a_boards_own_is_named_with_its_project() {
+        const BOARDS: &str = r#"
+[[board]]
+project = "prospects"
+columns = [
+  { name = "Found", as = "backlog" },
+  { name = "Draft it", as = "ready" },
+  { name = "To send", as = "in_progress" },
+  { name = "Sent", as = "review" },
+  { name = "Customer", as = "done" },
+]
+"#;
+        let watching = |project: &str, column: &str| {
+            let dir = forge_testkit::temp_factory();
+            forge_testkit::write(dir.path(), "boards.toml", BOARDS);
+            let text = format!(
+                "[automation]\nname = \"watch\"\n[trigger]\non = \"card\"\n{project}\n\
+                 column = \"{column}\"\n{ACTION}"
+            );
+            forge_testkit::write(dir.path(), "automations/watch.toml", &text);
+            match load_factory(dir.path()) {
+                Ok(factory) => Ok(factory.automations["watch"].trigger.clone()),
+                Err(issues) => Err(issues.into_iter().map(|i| i.message).collect::<Vec<_>>()),
+            }
+        };
+        let prospects = "project = \"prospects\"";
+        let at = |to| {
+            Ok(Trigger::Card {
+                on: vec![CardEvent::Moved],
+                to: Some(to),
+            })
+        };
+        let sent = ColumnId::new("sent").expect("an id");
+        assert_eq!(watching(prospects, "sent"), at(ToColumn::One(sent)));
+        // One of the five words is every column that acts as it, named or
+        // not, on this board or any other.
+        for project in [prospects, ""] {
+            let done = ToColumn::As(Column::Done);
+            assert_eq!(watching(project, "done"), at(done), "{project:?}");
+        }
+        for (project, column, why) in [
+            (
+                "",
+                "sent",
+                "`sent` isn't one of backlog, ready, in_progress, review, done; to name a board's \
+                 own column, name its `project` too",
+            ),
+            (
+                "project = \"shop\"",
+                "sent",
+                "the board of `shop` has no column `sent`; it has backlog, ready, in_progress",
+            ),
+            (
+                prospects,
+                "called",
+                "the board of `prospects` has no column `called`; it has found, draft-it, to-send, \
+                 sent, customer",
+            ),
+            (prospects, "To send", "`To send` can't be a column's id"),
+        ] {
+            let refused = watching(project, column).expect_err(why);
+            assert_eq!(refused.len(), 1, "said once: {refused:?}");
+            assert!(refused[0].contains(why), "{refused:?}");
         }
     }
 

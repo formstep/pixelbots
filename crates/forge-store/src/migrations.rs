@@ -600,10 +600,16 @@ const MIGRATIONS: &[&str] = &[
     UPDATE runs SET session = id WHERE EXISTS
         (SELECT 1 FROM run_steps WHERE run_id = runs.id AND kind = 'model_call');
     ",
+    // 38: a board's own columns (spec §4.4, ADR 39). `column_key` stays
+    // what a card's column acts as, which is all that a rule reads; the id
+    // says which of its board's it is, NULL for one of the five.
+    r"
+    ALTER TABLE cards ADD COLUMN column_id TEXT;
+    ",
 ];
 
 /// The schema version this build writes: one per entry in `MIGRATIONS`.
-pub const SCHEMA_VERSION: u32 = 37;
+pub const SCHEMA_VERSION: u32 = 38;
 const _: () = assert!(MIGRATIONS.len() == SCHEMA_VERSION as usize);
 
 /// The schema the database is at. One a newer Forge upgraded is refused:
@@ -909,6 +915,28 @@ mod tests {
                 ("forge".to_string(), false)
             ]
         );
+    }
+
+    /// A card from before boards had columns of their own is in one of the
+    /// five, and stays there.
+    #[test]
+    fn a_card_from_before_a_board_named_its_columns_is_in_one_of_the_five() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = Connection::open(dir.path().join("x.db")).unwrap();
+        for sql in &MIGRATIONS[..37] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 37).unwrap();
+        conn.execute(
+            "INSERT INTO cards (number, column_key, rank, title, description, priority, labels, \
+             blocked_by, version, created_by, created_at, updated_at) \
+             VALUES (1, 'in_progress', 1, 't', '', 'normal', '[]', '[]', 1, 'you', 1, 1)",
+            [],
+        )
+        .unwrap();
+        migrate(&mut conn, &dir.path().join("backups")).unwrap();
+        let card = crate::cards::get(&conn, 1).unwrap().unwrap();
+        assert_eq!(card.place(), forge_core::board::Column::InProgress.into());
     }
 
     /// How far a session from before got is unknown, so it's resumed.

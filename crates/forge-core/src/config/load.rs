@@ -137,6 +137,8 @@ fn load(root: &Path, files: Files<'_>) -> Result<Factory, Vec<Issue>> {
         }
     }
     let channels = super::channels::check_channels(channel_files, &bots, &mut issues);
+    let boards = read_toml(root, files, "boards.toml", &mut issues).unwrap_or_default();
+    let boards = super::boards::check_boards(boards, &mut issues);
     let mcp = mcp::load(root, files, &mut issues);
     mcp::check_bots_rules(&bots, &mcp, &mut issues);
     let policies = policies::load(root, files, &bots, &mcp, &mut issues);
@@ -145,9 +147,12 @@ fn load(root: &Path, files: Files<'_>) -> Result<Factory, Vec<Issue>> {
         root,
         files,
         &templates,
-        &bots,
-        &channels,
-        &workflows,
+        &automations::Named {
+            bots: &bots,
+            channels: &channels,
+            boards: &boards,
+            workflows: &workflows,
+        },
         &mut issues,
     );
 
@@ -167,6 +172,7 @@ fn load(root: &Path, files: Files<'_>) -> Result<Factory, Vec<Issue>> {
             forge,
             bots,
             channels,
+            boards,
             policies,
             mcp,
             automations,

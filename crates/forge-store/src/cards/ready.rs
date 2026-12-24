@@ -7,6 +7,7 @@
 use super::{By, COLUMNS, Card, found, from_row, get, move_to, subject};
 use crate::{Result, StoreError, Tx, runs, workflow_runs};
 use forge_core::Slug;
+use forge_core::board::columns::{Columns, Place};
 use forge_core::board::{self, Column, Who};
 use rusqlite::Connection;
 use serde_json::json;
@@ -135,10 +136,14 @@ pub enum Started<'a> {
     Workflow { number: i64, workflow: &'a str },
 }
 
-/// forged started what works on a card: it moves to In progress, and its
-/// activity says what that is.
-pub fn started(tx: &mut Tx<'_>, card: &Card, what: Started<'_>) -> Result<Card> {
-    let moved = move_to(tx, card.number, card.version, Column::InProgress, By::Forge)?;
+/// forged started what works on a card: it moves to the first of its
+/// board's `columns` that acts as In progress, and its activity says what
+/// that is.
+pub fn started(tx: &mut Tx<'_>, card: &Card, columns: &Columns, what: Started<'_>) -> Result<Card> {
+    let to = columns
+        .first(Column::InProgress)
+        .map_or(Column::InProgress.into(), Place::from);
+    let moved = move_to(tx, card.number, card.version, to, By::Forge)?;
     let data = match what {
         Started::Run { number, bot } => json!({
             "number": card.number,
@@ -221,10 +226,11 @@ fn after(was: &Who, by: &Who) -> Who {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cards::testing::{bot, by_bot, new};
+    use crate::cards::testing::{bot, by_bot, make, new};
     use crate::cards::{Edit, NewCard, create, edit};
     use crate::testing::store;
     use forge_core::board::Priority;
+    use forge_core::board::columns::{BoardColumn, ColumnId};
 
     /// The numbers of the cards a change starts, and their bots.
     fn started_by(
@@ -292,7 +298,7 @@ mod tests {
                     number: run.number,
                     bot: &bot,
                 };
-                let card = started(tx, &card, what)?;
+                let card = started(tx, &card, Columns::five(), what)?;
                 assert_eq!(card.column, Column::InProgress);
                 // You move it back to Ready while its run goes on.
                 let back = move_to(tx, card.number, card.version, Column::Ready, By::You)?;
@@ -307,6 +313,37 @@ mod tests {
             .unwrap();
         assert_eq!(while_live, []);
         assert_eq!(once_ended, [(1, "developer".to_string())]);
+    }
+
+    #[tokio::test]
+    async fn a_started_card_moves_to_the_first_column_that_acts_as_in_progress() {
+        let (_dir, store) = store().await;
+        let (place, _) = store
+            .write(1, |tx| {
+                let columns = [
+                    ("Found", Column::Backlog),
+                    ("Draft it", Column::Ready),
+                    ("Drafting", Column::InProgress),
+                    ("To send", Column::InProgress),
+                    ("Customer", Column::Done),
+                ];
+                let columns = columns.map(|(name, acts_as)| {
+                    BoardColumn::new(name, None, acts_as).expect("a column")
+                });
+                let columns = Columns::new(columns.to_vec()).expect("a board");
+                let dev = Slug::new("developer").unwrap();
+                let card = make(tx, "Ask them", Column::Ready)?;
+                let card = found(tx.conn(), card)?;
+                let what = Started::Run {
+                    number: 1,
+                    bot: &dev,
+                };
+                Ok(started(tx, &card, &columns, what)?.place())
+            })
+            .await
+            .unwrap();
+        let drafting = ColumnId::new("drafting").ok();
+        assert_eq!(place, Place::new(Column::InProgress, drafting));
     }
 
     /// With every board's changes in the log, a card's are found by the

@@ -108,6 +108,7 @@ mod tests {
             number: 61,
             project: Some("shop".into()),
             column: forge_core::board::Column::Ready,
+            column_id: None,
             title: title.into(),
             description: description.into(),
             priority: forge_core::board::Priority::Normal,

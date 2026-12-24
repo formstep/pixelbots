@@ -306,6 +306,7 @@ async fn three_boards() -> (Daemon, Client, [TempDir; 2]) {
             let new = forge_store::cards::NewCard {
                 project: Some("legacy"),
                 column: Column::Done,
+                column_id: None,
                 title: "Old CSV export",
                 description: "",
                 priority: Priority::Normal,

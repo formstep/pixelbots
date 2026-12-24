@@ -32,6 +32,7 @@ pub use ready::{
 
 use crate::{Result, StoreError, Tx, counters, named, named_if_any, runs, unknown};
 use forge_core::Slug;
+use forge_core::board::columns::{ColumnId, Place};
 use forge_core::board::{self, Change, Column, Due, Priority, Readiness, Who};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::json;
@@ -42,7 +43,11 @@ pub struct Card {
     pub number: i64,
     /// The project's id; `None` for the factory's own board.
     pub project: Option<String>,
+    /// What its column acts as: all that a rule reads (ADR 39).
     pub column: Column,
+    /// Which column of its board it was put in, where that isn't one of the
+    /// five; the board may have it no more ([`Card::place`]).
+    pub column_id: Option<ColumnId>,
     pub title: String,
     pub description: String,
     pub priority: Priority,
@@ -69,6 +74,8 @@ pub struct Card {
 pub struct NewCard<'a> {
     pub project: Option<&'a str>,
     pub column: Column,
+    /// Which column of its board, if it names its own.
+    pub column_id: Option<&'a ColumnId>,
     pub title: &'a str,
     pub description: &'a str,
     pub priority: Priority,
@@ -112,7 +119,8 @@ pub struct Edit {
 }
 
 const COLUMNS: &str = "number, project, column_key, title, description, priority, labels, \
-    assignee, blocked_by, version, created_by, created_at, updated_at, due, tainted, workflow";
+    assignee, blocked_by, version, created_by, created_at, updated_at, due, tainted, workflow, \
+    column_id";
 
 fn json<T: serde::de::DeserializeOwned>(r: &Row<'_>, at: usize) -> rusqlite::Result<T> {
     let text: String = r.get(at)?;
@@ -137,10 +145,12 @@ fn from_row(r: &Row<'_>) -> rusqlite::Result<Card> {
         updated_at: r.get(12)?,
         tainted: r.get(14)?,
         workflow: r.get(15)?,
+        column_id: named_if_any(r, 16, "column", |id| ColumnId::new(id).ok())?,
     })
 }
 
-/// The rank after the last card of a column.
+/// The rank after the last card in a column that acts as `column`: a card
+/// whose own is gone is shown among them, in the same order.
 fn end_of(conn: &Connection, project: Option<&str>, column: Column) -> Result<i64> {
     Ok(conn.query_row(
         "SELECT COALESCE(MAX(rank), 0) + 1 FROM cards
@@ -217,6 +227,7 @@ pub fn create_ready(
 fn insert(tx: &mut Tx<'_>, c: &NewCard<'_>, by: &Who) -> Result<Card> {
     check_blockers(tx.conn(), None, c.project, c.blocked_by)?;
     let number = counters::next(tx, "card")?;
+    let place = Place::new(c.column, c.column_id.cloned());
     let rank = end_of(tx.conn(), c.project, c.column)?;
     let tainted = match c.run {
         Some(run) => runs::tainted(tx.conn(), run)?,
@@ -226,8 +237,8 @@ fn insert(tx: &mut Tx<'_>, c: &NewCard<'_>, by: &Who) -> Result<Card> {
     tx.conn().execute(
         "INSERT INTO cards (number, project, column_key, rank, title, description, priority,
              labels, assignee, blocked_by, version, created_by, created_at, updated_at, due,
-             tainted)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 1, ?11, ?12, ?12, ?13, ?14)",
+             tainted, column_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 1, ?11, ?12, ?12, ?13, ?14, ?15)",
         params![
             number,
             c.project,
@@ -243,22 +254,39 @@ fn insert(tx: &mut Tx<'_>, c: &NewCard<'_>, by: &Who) -> Result<Card> {
             now,
             c.due.map(|d| d.to_string()),
             tainted,
+            place.id().map(ColumnId::as_str),
         ],
     )?;
-    tx.event(
-        "card.created",
-        &subject(number),
-        json!({
-            "number": number,
-            "title": c.title,
-            "column": c.column.as_str(),
-            "assignee": c.assignee.map(Who::to_text),
-            "by": by.to_text(),
-            // What an automation it starts leads on from (spec §9.1).
-            "run": c.run,
-        }),
-    )?;
+    let mut data = json!({
+        "number": number,
+        "title": c.title,
+        "assignee": c.assignee.map(Who::to_text),
+        "by": by.to_text(),
+        // What an automation it starts leads on from (spec §9.1).
+        "run": c.run,
+    });
+    names(&mut data, "column", &place);
+    tx.event("card.created", &subject(number), data)?;
     found(tx.conn(), number)
+}
+
+/// Add `place` to an event's `data` as `key`: what its column acts as, and
+/// its id as `<key>_id` where that isn't one of the five.
+fn names(data: &mut serde_json::Value, key: &str, place: &Place) {
+    data[key] = place.acts_as().as_str().into();
+    if let Some(id) = place.id() {
+        data[format!("{key}_id")] = id.as_str().into();
+    }
+}
+
+/// The place an event's `data` has as `key`, as [`names`] wrote it.
+pub fn place_in(data: &serde_json::Value, key: &str) -> Option<Place> {
+    let acts_as = Column::parse(data[key].as_str()?)?;
+    let id = data[format!("{key}_id")].as_str();
+    Some(Place::new(
+        acts_as,
+        id.and_then(|id| ColumnId::new(id).ok()),
+    ))
 }
 
 pub fn get(conn: &Connection, number: i64) -> Result<Option<Card>> {
@@ -285,13 +313,23 @@ pub fn on_board(conn: &Connection, project: Option<&str>) -> Result<Vec<Card>> {
 }
 
 impl Card {
-    /// The card as a move to `column` would leave it.
+    /// The card as a move to `place` would leave it.
     #[must_use]
-    pub fn moved_to(&self, column: Column) -> Self {
+    pub fn moved_to(&self, place: impl Into<Place>) -> Self {
+        let place = place.into();
         Self {
-            column,
+            column: place.acts_as(),
+            column_id: place.id().cloned(),
             ..self.clone()
         }
+    }
+
+    /// Where it is; its board's [`Columns::shown`] says which column that
+    /// is there now.
+    ///
+    /// [`Columns::shown`]: forge_core::board::columns::Columns::shown
+    pub fn place(&self) -> Place {
+        Place::new(self.column, self.column_id.clone())
     }
 
     fn readiness(&self) -> Readiness<'_> {
@@ -400,44 +438,48 @@ pub fn move_to(
     tx: &mut Tx<'_>,
     number: i64,
     version: i64,
-    column: Column,
+    to: impl Into<Place>,
     by: By<'_>,
 ) -> Result<Card> {
+    let to = to.into();
     let card = current(tx.conn(), number, version)?;
-    let releases = board::finishes(Some(card.column), column)
-        && !starting(tx.conn(), Some(&card), &card.moved_to(column))?.is_empty();
+    let releases = board::finishes(Some(card.column), to.acts_as())
+        && !starting(tx.conn(), Some(&card), &card.moved_to(to.clone()))?.is_empty();
     let change = Change::Move {
         from: card.column,
-        to: column,
+        to: to.acts_as(),
         releases,
     };
-    if card.column != column {
+    if card.place() != to {
         check(&by.who(), change)?;
     }
-    moved(tx, card, column, by)
+    moved(tx, card, &to, by)
 }
 
 /// A checked move, written.
-fn moved(tx: &mut Tx<'_>, card: Card, column: Column, by: By<'_>) -> Result<Card> {
-    if card.column == column {
+fn moved(tx: &mut Tx<'_>, card: Card, to: &Place, by: By<'_>) -> Result<Card> {
+    let from = card.place();
+    if from == *to {
         return Ok(card);
     }
     let number = card.number;
-    let rank = end_of(tx.conn(), card.project.as_deref(), column)?;
+    let rank = end_of(tx.conn(), card.project.as_deref(), to.acts_as())?;
     tx.conn().execute(
-        "UPDATE cards SET column_key = ?2, rank = ?3, version = version + 1, updated_at = ?4
+        "UPDATE cards SET column_key = ?2, column_id = ?3, rank = ?4, version = version + 1,
+             updated_at = ?5
          WHERE number = ?1",
-        params![number, column.as_str(), rank, tx.now_ms()],
+        params![
+            number,
+            to.acts_as().as_str(),
+            to.id().map(ColumnId::as_str),
+            rank,
+            tx.now_ms()
+        ],
     )?;
-    tx.event(
-        "card.moved",
-        &subject(number),
-        by.event(json!({
-            "number": number,
-            "from": card.column.as_str(),
-            "to": column.as_str(),
-        })),
-    )?;
+    let mut data = json!({ "number": number });
+    names(&mut data, "from", &from);
+    names(&mut data, "to", to);
+    tx.event("card.moved", &subject(number), by.event(data))?;
     found(tx.conn(), number)
 }
 
@@ -495,6 +537,7 @@ pub(crate) mod testing {
         NewCard {
             project: Some("shop"),
             column,
+            column_id: None,
             title,
             description: "",
             priority: Priority::Normal,
@@ -818,6 +861,121 @@ mod tests {
                 })
                 .await;
             assert!(refused.is_err(), "{shown}: {refused:?}");
+        }
+    }
+    /// Sent and Follow up both act as `review`, Customer and Closed as
+    /// `done` (ADR 39): a move between them is a change to the card, and
+    /// nothing it starts or releases.
+    #[tokio::test]
+    async fn a_card_moves_between_columns_that_act_the_same() {
+        let at = |acts_as, id: &str| Place::new(acts_as, ColumnId::new(id).ok());
+        let (_dir, store) = store().await;
+        let ((places, started), events) = store
+            .write(1, move |tx| {
+                let sent = ColumnId::new("sent").unwrap();
+                let new_card = NewCard {
+                    column_id: Some(&sent),
+                    ..new("Ask them", Column::Review, None)
+                };
+                let card = create(tx, &new_card, &Who::You)?;
+                let dev = bot("developer");
+                let waits = NewCard {
+                    blocked_by: &[card.number],
+                    ..new("Then this", Column::Ready, Some(&dev))
+                };
+                create(tx, &waits, &Who::You)?;
+                let mut places = vec![card.place()];
+                let mut started = Vec::new();
+                let mut last = card;
+                for to in [
+                    at(Column::Review, "follow-up"),
+                    // Where it is already: nothing changes.
+                    at(Column::Review, "follow-up"),
+                    at(Column::Done, "customer"),
+                    at(Column::Done, "closed"),
+                    // One of the five has no id of its own.
+                    Column::Review.into(),
+                ] {
+                    let card = move_to(tx, last.number, last.version, to, By::You)?;
+                    let starts = starting(tx.conn(), Some(&last), &card)?;
+                    started.push(
+                        starts
+                            .into_iter()
+                            .map(|(c, _)| c.number)
+                            .collect::<Vec<_>>(),
+                    );
+                    places.push(card.place());
+                    last = card;
+                }
+                Ok((places, started))
+            })
+            .await
+            .unwrap();
+        assert_eq!(
+            places,
+            [
+                at(Column::Review, "sent"),
+                at(Column::Review, "follow-up"),
+                at(Column::Review, "follow-up"),
+                at(Column::Done, "customer"),
+                at(Column::Done, "closed"),
+                Column::Review.into(),
+            ]
+        );
+        let none = Vec::<i64>::new;
+        assert_eq!(started, [none(), none(), vec![2], none(), none()]);
+        let moves: Vec<_> = events
+            .iter()
+            .filter(|e| e.kind == "card.moved")
+            .map(|e| {
+                let data = &e.data;
+                json!([data["from"], data["from_id"], data["to"], data["to_id"]])
+            })
+            .collect();
+        assert_eq!(
+            moves,
+            [
+                json!(["review", "sent", "review", "follow-up"]),
+                json!(["review", "follow-up", "done", "customer"]),
+                json!(["done", "customer", "done", "closed"]),
+                json!(["done", "closed", "review", null]),
+            ]
+        );
+        assert_eq!(
+            (&events[0].data["column"], &events[0].data["column_id"]),
+            (&json!("review"), &json!("sent"))
+        );
+    }
+
+    /// A column's own id is no way past what the column acts as.
+    #[tokio::test]
+    async fn a_bot_never_puts_a_card_in_ready_by_that_columns_own_name() {
+        let draft_it = || ColumnId::new("draft-it").unwrap();
+        let (_dir, store) = store().await;
+        let (n, _) = store
+            .write(1, |tx| make(tx, "Ask them", Column::Backlog))
+            .await
+            .unwrap();
+        let moved = store
+            .write(2, move |tx| {
+                let to = Place::new(Column::Ready, Some(draft_it()));
+                by_bot("qa", |by| move_to(tx, n, 1, to, by)).map(|_| ())
+            })
+            .await;
+        let made = store
+            .write(2, move |tx| {
+                let card = NewCard {
+                    column_id: Some(&draft_it()),
+                    ..new("Mine", Column::Ready, None)
+                };
+                create(tx, &card, &bot("qa")).map(|_| ())
+            })
+            .await;
+        for refused in [moved, made] {
+            assert!(
+                matches!(refused, Err(StoreError::Conflict(_))),
+                "{refused:?}"
+            );
         }
     }
 }
