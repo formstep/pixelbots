@@ -20,8 +20,8 @@ Read and follow these skills; they're in [forge/skills](forge/skills/) and linke
 The code that decides what bots may do (permissions, command parser, git safety net and
 command runner, how bots' Claude Code sessions start and what their tokens reach
 (`forged/src/{server,sessions,bridge}.rs`, `runs/claude.rs`), `forged/src/platform`, trust,
-secrets, `forge-proto`) changes only with a test for every case it refuses, and is never
-auto-merged.
+secrets, `forge-proto`, and what reaches forged from outside the Mac, `relay/`) changes only with
+a test for every case it refuses, and is never auto-merged.
 
 ## Layout
 
@@ -37,12 +37,13 @@ crates/
   forge-testkit/  test fixtures
 forge/            the factory whose bots develop Forge, `forge-dev` by its id (spec §22): bots,
                   skills, glossary, ADRs. The client is crates/forge/
+relay/            Forge Relay: a Cloudflare Worker (TypeScript), also run on workerd
 docs/             spec.md, HANDOFF.md, PROGRESS.md, design/ (TUI mockups)
-scripts/          check.sh (every check, for what goes into main), drive_tui.py (drive the TUI in a
-                  pseudo-terminal), tui_shots.sh (screenshots of the TUI to put beside
-                  docs/design), tui_pages.sh (every screen drawn from the tests' fixtures, in
-                  seconds), git_options.py (the git option table in forge-core), try_reader.py
-                  (Forge Reader in a throwaway Chrome)
+scripts/          check.sh (every check, the relay's tests among them, for what goes into main),
+                  drive_tui.py (drive the TUI in a pseudo-terminal), tui_shots.sh (screenshots of
+                  the TUI to put beside docs/design), tui_pages.sh (every screen drawn from the
+                  tests' fixtures, in seconds), git_options.py (the git option table in
+                  forge-core), try_reader.py (Forge Reader in a throwaway Chrome)
 ```
 
 ## Commands
@@ -53,6 +54,7 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 bash scripts/check.sh            # all of these, Forge Reader in Google Chrome, the oldest Rust and
                                  # cargo-deny; from a clean worktree
+(cd relay && pnpm install --frozen-lockfile && pnpm run check && pnpm test)   # the relay, in workerd on this Mac
 
 # Try it without Claude Code (the fake `claude`), in a throwaway daemon:
 export FORGE_HOME=/tmp/forge-dev-home FORGE_NO_LAUNCHD=1
@@ -67,6 +69,7 @@ cargo run --bin forge            # the TUI; `forge say "@developer hi"` for one 
 never touch the real Forge data, login item or Keychain entries, and don't run bots in the real
 Claude Code (it spends Onur's subscription) or call model APIs without Onur's OK. Tests with
 the real Claude Code are ignored unless asked for: `FORGE_LIVE_CLAUDE=1 cargo test -- --ignored live_`.
+Never deploy the relay or change its secrets without Onur's OK.
 First launch suggests `~/factories/<name>` for a new factory whatever `FORGE_HOME` is, so set
 `HOME` to a temporary folder too when a script drives the TUI.
 

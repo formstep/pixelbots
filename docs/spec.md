@@ -924,6 +924,7 @@ never_paths = [
   "crates/forged/src/server.rs", "crates/forged/src/sessions.rs",   # what a session's token reaches
   "crates/forged/src/bridge.rs", "crates/forged/src/runs/claude.rs",  # how Claude Code is launched
   "crates/forge-proto/**",
+  "relay/**",                             # who may pass bytes to a Mac
   "forge/skills/**",                      # the rules bots are written and reviewed against
 ]
 ```
