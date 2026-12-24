@@ -37,8 +37,9 @@ So Birddog needs no acting; it needs a read that waits longer, and to be told wh
   step, Chrome keeps its tab to the sites you switched on, whatever a click or a page's own script
   opens, and the bot is told to `goto` the other one, which asks. Your yes to a step covers where
   its page leads by itself, on your list, until the next step.
-- **A form is sent only to a site you switched on.** On the ones you only listed, Chrome opens
-  addresses in a steered tab and posts nothing.
+- **A form is posted only to a site you switched on.** On the ones you only listed, Chrome opens
+  addresses in a steered tab and posts nothing. A form that only opens an address, as a search does,
+  goes where a link may.
 - **The site is checked where the act happens.** The function that clicks or types looks at the
   address of the very page it runs in, in one go with the act, so a page can't move on to another
   site between the check and the click. forged refuses such a step too, before it's sent. As you

@@ -207,7 +207,8 @@ Whatever you switch on, Forge Reader:
 
 - never fills in a password, a one-time code or a payment card, and picks no file. It knows such a
   field by its type or its name, so it can miss one that a site names oddly.
-- sends a form only to a site you switched on, and says what's typed in a field only there.
+- posts a form only to a site you switched on, and says what's typed in a field only there. A form
+  that only opens an address, as a search does, counts as opening that page.
 - keeps a bot that has read pages from outside to the sites you switched on, wherever a page or a
   link leads. To open another one of your list, the bot asks you.
 
