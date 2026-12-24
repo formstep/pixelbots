@@ -5,7 +5,7 @@
 //! prompt under the page (ADR 38).
 
 use super::Hint;
-use super::hints::WRITE;
+use super::hints::ASK;
 use crate::tui::app::{self, App, Effect, Focus, Request, Screen};
 use crate::tui::board::{Awaiting, BoardCall, Prompt};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -193,18 +193,18 @@ pub fn hints(app: &App) -> Vec<Hint> {
                 .back_to
                 .map_or(Screen::Board, |(screen, _)| screen);
             &[
-                WRITE,
+                ASK,
                 ("c", "comment"),
                 ("o", "open run"),
                 ("esc", back.name()),
             ]
         }
-        None if app.board.current().is_none() => &[("←/→", "column"), WRITE, ("esc", "screens")],
+        None if app.board.current().is_none() => &[("←/→", "column"), ASK, ("esc", "screens")],
         None => &[
             ("←/→", "column"),
             ("↑/↓", "card"),
             ("⏎", "open"),
-            WRITE,
+            ASK,
             ("c", "comment"),
             ("o", "open run"),
             ("esc", "screens"),
@@ -232,8 +232,8 @@ pub fn hints(app: &App) -> Vec<Hint> {
     {
         // First of what acts on the card, where a narrow footer still shows
         // it.
-        let write = hints.iter().position(|(k, _)| *k == WRITE.0);
-        let at = write.map_or(0, |i| i + 1);
+        let ask = hints.iter().position(|(k, _)| *k == ASK.0);
+        let at = ask.map_or(0, |i| i + 1);
         hints.insert(at, ("space".into(), hold.hint().into()));
     }
     hints
@@ -278,7 +278,7 @@ pub(crate) mod tests {
         app.board.selected = None;
         assert_eq!(
             hint_line(&app),
-            "←/→ column · tab write · ⇧tab hide · esc screens · / commands · ! shell"
+            "←/→ column · tab ask · ⇧tab hide · esc screens · / commands · ! shell"
         );
     }
 
@@ -300,7 +300,7 @@ pub(crate) mod tests {
         );
         assert_eq!(
             hint_line(&app),
-            "←/→ screens · ↓ cards · tab write · ⇧tab hide · / commands · ! shell · ^q quit"
+            "←/→ screens · ↓ cards · tab ask · ⇧tab hide · / commands · ! shell · ^q quit"
         );
         app.update(Msg::Board(BoardMsg::Loaded(cards())));
         for letter in ['c', 'o', ' ', 'q'] {
@@ -312,7 +312,7 @@ pub(crate) mod tests {
         assert_eq!(app.focus, Focus::Within);
         assert_eq!(
             hint_line(&app),
-            "←/→ column · ↑/↓ card · ⏎ open · tab write · ⇧tab hide · c comment · esc screens · / commands · \
+            "←/→ column · ↑/↓ card · ⏎ open · tab ask · ⇧tab hide · c comment · esc screens · / commands · \
              ! shell"
         );
         press(&mut app, KeyCode::Right);
@@ -393,7 +393,7 @@ pub(crate) mod tests {
             call(&press(&mut app, KeyCode::Enter)),
             Some(&BoardCall::Open(64))
         );
-        assert!(hint_line(&app).starts_with("tab write · ⇧tab hide · c comment"));
+        assert!(hint_line(&app).starts_with("tab ask · ⇧tab hide · c comment"));
         press(&mut app, KeyCode::Char('c'));
         assert_eq!(
             press(&mut app, KeyCode::Enter),
@@ -533,7 +533,7 @@ pub(crate) mod tests {
 
         working(&mut app, WorkflowStatus::Running, false);
         assert!(
-            hint_line(&app).contains("tab write · ⇧tab hide · space pause · c comment"),
+            hint_line(&app).contains("tab ask · ⇧tab hide · space pause · c comment"),
             "{}",
             hint_line(&app)
         );

@@ -551,8 +551,10 @@ fn the_board_says_when_its_loading_empty_or_forged_is_down() {
     })));
     let shown = screen(&app, 164, 40);
     assert!(shown.contains("\n › backlog 0"), "{shown}");
+    let asks = shown.matches("for a card").count();
+    assert!(asks == 1, "said once: {shown}");
     assert!(
-        shown.contains("\n   tab asks a bot for a card\n"),
+        shown.contains("\n   @ a bot to ask it for a card\n"),
         "{shown}"
     );
     app.update(Msg::Board(BoardMsg::Failed(
@@ -562,7 +564,7 @@ fn the_board_says_when_its_loading_empty_or_forged_is_down() {
 }
 
 /// The keys stand on the name of a column with no card, whichever it is;
-/// what fills the board is said only when it has none at all.
+/// the prompt says what fills the board only when it has none at all.
 #[test]
 fn a_column_with_no_card_has_the_keys_on_its_name() {
     let mut app = on_board();
@@ -580,7 +582,10 @@ fn a_column_with_no_card_has_the_keys_on_its_name() {
     for (width, height) in [(164, 40), (80, 24), (60, 20)] {
         let shown = screen(&app, width, height);
         assert!(shown.contains("› review 0"), "{shown}");
-        assert!(shown.contains("tab asks lead for a card"), "{shown}");
+        assert!(
+            shown.contains("Ask lead for a card · @ another bot"),
+            "{shown}"
+        );
     }
 }
 

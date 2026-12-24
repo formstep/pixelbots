@@ -6,10 +6,9 @@
 
 use super::{Theme, said, state_style};
 use crate::tui::app::App;
-use crate::tui::keys::WRITE;
 use crate::tui::spots::{List, Listed, Pane};
 use crate::tui::view::avatar;
-use crate::tui::view::rows::{Row, paint, paint_targets};
+use crate::tui::view::rows::{Row, paint_targets};
 use crate::tui::view::text::{tail_cut, wrap};
 use crate::tui::view::{MARGIN, PICKED};
 use forge::cards::{State, column as column_name, off, starts, state};
@@ -79,24 +78,6 @@ pub(super) fn columns(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect, p
         paint_targets(frame, &app.spots, rect, &column(app, t, at, &place));
         app.spots.pane(rect, Pane::Column(at));
     }
-    if app.board.info.as_ref().is_some_and(|b| b.cards.is_empty()) {
-        let down = 1 + u16::try_from(starts).unwrap_or(1) + pad;
-        let under = Rect {
-            y: area.y.saturating_add(down),
-            height: area.height.saturating_sub(down),
-            ..area
-        };
-        paint(frame, under, &[fills(app, t, usize::from(area.width))]);
-    }
-}
-
-/// What fills a board that has no card: a bot you ask.
-fn fills(app: &App, t: &Theme, width: usize) -> Row {
-    let who = if app.has_lead() { "lead" } else { "a bot" };
-    let asks = format!(" asks {who} for a card");
-    let room = width.saturating_sub(usize::from(MARGIN) + WRITE.0.len());
-    let asks = Span::styled(tail_cut(&asks, room), t.muted);
-    Row::new(MARGIN, vec![Span::styled(WRITE.0, t.strong), asks])
 }
 
 /// Which of `all` columns show in `width` cells: as many as fit, keeping the

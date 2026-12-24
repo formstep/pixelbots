@@ -4,7 +4,6 @@
 pub(crate) mod asks;
 pub(super) mod board;
 mod hints;
-pub(super) use hints::WRITE;
 pub(super) mod mode;
 mod nav;
 pub(crate) mod palette;

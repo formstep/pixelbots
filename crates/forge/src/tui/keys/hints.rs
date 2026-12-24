@@ -93,7 +93,7 @@ fn fixed(pairs: &[(&'static str, &'static str)]) -> Vec<Hint> {
 
 /// What hands the keys to the prompt under a page. It stands before what
 /// acts on the page's selected line, so a narrow footer keeps it.
-pub(in crate::tui) const WRITE: (&str, &str) = ("tab", "write");
+pub(super) const ASK: (&str, &str) = ("tab", "ask");
 
 /// The keys valid right now, for the footer.
 pub fn hints(app: &App) -> Vec<Hint> {
@@ -148,10 +148,8 @@ pub fn hints(app: &App) -> Vec<Hint> {
             "show prompt"
         };
         // Beside the key that writes in it, where there's one.
-        let write = keys
-            .iter()
-            .position(|(key, does)| (&**key, &**does) == WRITE);
-        let at = write.map_or(keys.len(), |at| at + 1);
+        let ask = keys.iter().position(|(key, does)| (&**key, &**does) == ASK);
+        let at = ask.map_or(keys.len(), |at| at + 1);
         keys.insert(at, (HIDES.into(), does.into()));
     }
     if mode.commands_and_shell() {
@@ -273,7 +271,7 @@ fn navigating(app: &App, screen: Screen) -> Vec<Hint> {
         keys.push(("tab", "memory"));
     }
     if app.has_page_prompt() {
-        keys.push(WRITE);
+        keys.push(ASK);
     }
     fixed(&keys)
 }
@@ -313,7 +311,7 @@ fn settings(app: &App) -> Vec<Hint> {
     }
     let mut keys = vec![("↑/↓", "setting")];
     // Without a factory there's nobody to write to.
-    keys.extend(app.has_page_prompt().then_some(WRITE));
+    keys.extend(app.has_page_prompt().then_some(ASK));
     // Nothing acts on a line you've read past.
     if !crate::tui::view::settings_picked_shown(app) {
         keys.push(("esc", "screens"));
@@ -476,9 +474,9 @@ fn launch(app: &App, settled: bool) -> Vec<Hint> {
 /// pin off; `t` groups by folder or by what files are.
 fn files(app: &App) -> Vec<Hint> {
     if app.files.current().is_none() {
-        return fixed(&[WRITE, ("esc", "screens")]);
+        return fixed(&[ASK, ("esc", "screens")]);
     }
-    let mut keys = vec![("↑/↓", "files"), WRITE];
+    let mut keys = vec![("↑/↓", "files"), ASK];
     match app.files.current() {
         Some(a) if a.pinned => keys.push(("space", "unpin")),
         Some(_) => keys.push(("space", "pin")),
@@ -516,7 +514,7 @@ fn overview(app: &App) -> Vec<Hint> {
         // The way back stays in a narrow footer, which it's drawn in.
         keys.push(("esc", "list"));
     }
-    keys.push(WRITE);
+    keys.push(ASK);
     if let factory::Item::Routine(_) = item
         && let Some(current) = app.routines.current()
     {
@@ -543,7 +541,7 @@ fn factory(app: &App) -> Vec<Hint> {
             } else {
                 "clear search"
             };
-            return fixed(&[("↑/↓", "move"), WRITE, ("f", "find"), ("esc", esc)]);
+            return fixed(&[("↑/↓", "move"), ASK, ("f", "find"), ("esc", esc)]);
         }
         Part::Runs => {
             let mut keys = vec![("↑/↓", "run")];
@@ -551,7 +549,7 @@ fn factory(app: &App) -> Vec<Hint> {
             if crate::tui::view::steps_scroll(app) {
                 keys.push(("pgup/pgdn", "steps"));
             }
-            keys.push(WRITE);
+            keys.push(ASK);
             match app.selected_run().map(|run| run.status) {
                 Some(RunStatus::Interrupted) => {
                     keys.extend([("r", "resume"), ("d", "discard")]);
@@ -728,7 +726,7 @@ mod tests {
         ] {
             app.update(Msg::Runs(vec![run(1, "all", status)]));
             let all = format!(
-                "↑/↓ run · tab write · ⇧tab hide · {keys}esc factory · \
+                "↑/↓ run · tab ask · ⇧tab hide · {keys}esc factory · \
                  / commands · ! shell"
             );
             assert_eq!(hint_line(&app), all, "{status:?}");

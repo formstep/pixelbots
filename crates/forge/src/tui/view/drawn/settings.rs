@@ -291,7 +291,7 @@ mod the_settings_screens_as_drawn {
             assert_holds(&drawn, TOP, "the top");
             let footer = drawn.last().expect("a footer");
             assert!(
-                footer.starts_with("   ↑/↓ setting   tab write   ⏎ switch on   esc screens"),
+                footer.starts_with("   ↑/↓ setting   tab ask   ⏎ switch on   esc screens"),
                 "{footer}"
             );
         }
@@ -353,7 +353,7 @@ mod the_settings_screens_as_drawn {
             assert!(has(&drawn, row), "{}", drawn.join("\n"));
             let footer = drawn.last().expect("a footer");
             assert!(
-                footer.starts_with("   ↑/↓ setting   tab write   ⏎ change   d terminal's width"),
+                footer.starts_with("   ↑/↓ setting   tab ask   ⏎ change   d terminal's width"),
                 "{footer}"
             );
         }
@@ -382,7 +382,7 @@ mod the_settings_screens_as_drawn {
                 let footer = footer.replace("   ⇧tab hide", "");
                 assert!(
                     footer.starts_with(
-                        "   ↑/↓ setting   tab write   ⏎ make it the default   esc screens"
+                        "   ↑/↓ setting   tab ask   ⏎ make it the default   esc screens"
                     ),
                     "{footer}"
                 );
@@ -445,7 +445,7 @@ mod the_settings_screens_as_drawn {
             assert_holds(&drawn, LAST, "the page's end");
             let footer = drawn.last().expect("a footer");
             assert!(
-                footer.starts_with("   ↑/↓ setting   tab write   ⏎ connect   esc screens"),
+                footer.starts_with("   ↑/↓ setting   tab ask   ⏎ connect   esc screens"),
                 "{footer}"
             );
         }

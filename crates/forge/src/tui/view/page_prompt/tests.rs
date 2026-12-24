@@ -2,7 +2,7 @@
 //! while and after you write, and the page over it.
 
 use super::*;
-use crate::tui::app::{Msg, Screen};
+use crate::tui::app::Msg;
 use crate::tui::composer::Posted;
 use crate::tui::keys::board::tests::on_board;
 use crate::tui::keys::tests::{confirm, hint_line, planned, press, type_text};
@@ -401,7 +401,7 @@ fn every_pages_footer_says_how_to_write_at_80_columns() {
             app.focus = focus;
             let text = screen(&app, 80, 24);
             let footer = text.lines().last().expect("a footer");
-            assert!(footer.contains("   tab write"), "{name}: {footer}");
+            assert!(footer.contains("   tab ask"), "{name}: {footer}");
         }
         let app = sized(written(page(), "look"), SMALL);
         let text = screen(&app, 80, 24);

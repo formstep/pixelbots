@@ -210,7 +210,7 @@ mod tests {
         select(&mut app, &project("docs"));
         assert!(
             hint_line(&app).starts_with(
-                "↑/↓ setting · tab write · ⇧tab hide · ⏎ make it the default · esc screens"
+                "↑/↓ setting · tab ask · ⇧tab hide · ⏎ make it the default · esc screens"
             ),
             "{}",
             hint_line(&app)

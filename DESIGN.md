@@ -164,7 +164,7 @@ column, so nothing a bot wrote starts a row where a name does.
 - **Footer:** one row, the keys that work now, how to move first, then how Forge is doing: `● Forge is
   on · 1 bot working`. It names no key that what's selected doesn't take, nor what the page says
   already: an empty composer names `@`, `/` and `!`, and the header counts what waits. On a page
-  with a prompt under it `tab write` comes right after the keys that move, so 80 columns keep it.
+  with a prompt under it `tab ask` comes right after the keys that move, so 80 columns keep it.
   Where they don't all fit, `⇧tab hide` goes before anything else, as Settings has a line for it.
   Then the hints you can do without go (`o its message`, or `tab pick` once an answer is picked),
   then the state gets shorter, then an ask's answers go, all at once, as its card has each by its

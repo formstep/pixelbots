@@ -136,7 +136,7 @@ fn tab_hands_the_keys_to_the_prompt_and_esc_gives_them_back_to_the_list() {
         for focus in [Focus::Within, Focus::Navigating] {
             let mut app = page();
             app.focus = focus;
-            assert!(hint_line(&app).contains("tab write"), "{name}, {focus:?}");
+            assert!(hint_line(&app).contains("tab ask"), "{name}, {focus:?}");
             press(&mut app, KeyCode::Tab);
             assert_eq!(app.focus, Focus::Typing, "{name}, {focus:?}");
             assert!(
@@ -635,7 +635,7 @@ fn shift_tab_hides_the_prompt_on_every_screen_and_shows_it_again() {
 fn hidden_the_prompt_is_there_while_you_write_and_esc_hides_it_again() {
     for (name, page, _) in PAGES {
         let mut app = hidden(page());
-        assert!(hint_line(&app).contains("tab write"), "{name}");
+        assert!(hint_line(&app).contains("tab ask"), "{name}");
         press(&mut app, KeyCode::Tab);
         assert_eq!(app.focus, Focus::Typing, "{name}");
         type_text(&mut app, "look");

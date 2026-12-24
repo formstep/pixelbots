@@ -814,39 +814,39 @@ pub(crate) mod tests {
         let rows = [
             (
                 Line::Mac(Setting::Details(Screen::Chat)),
-                "↑/↓ setting   tab write   ⏎ switch on   esc screens",
+                "↑/↓ setting   tab ask   ⏎ switch on   esc screens",
             ),
             (
                 Line::Mac(Setting::Colors),
-                "↑/↓ setting   tab write   ⏎ switch off   esc screens",
+                "↑/↓ setting   tab ask   ⏎ switch off   esc screens",
             ),
             (
                 Line::Mac(Setting::Mouse),
-                "↑/↓ setting   tab write   ⏎ give it back   esc screens",
+                "↑/↓ setting   tab ask   ⏎ give it back   esc screens",
             ),
             (
                 Line::Mac(Setting::Sidebar),
-                "↑/↓ setting   tab write   ⏎ change   esc screens",
+                "↑/↓ setting   tab ask   ⏎ change   esc screens",
             ),
             (
                 Line::Project("docs".into()),
-                "↑/↓ setting   tab write   ⏎ make it the default   esc screens",
+                "↑/↓ setting   tab ask   ⏎ make it the default   esc screens",
             ),
             (
                 Line::Routine("review-on-commit".into()),
-                "↑/↓ setting   tab write   ⏎ switch off   esc screens",
+                "↑/↓ setting   tab ask   ⏎ switch off   esc screens",
             ),
             (
                 Line::Routine("heal-incident".into()),
-                "↑/↓ setting   tab write   ⏎ switch on   esc screens",
+                "↑/↓ setting   tab ask   ⏎ switch on   esc screens",
             ),
             (
                 Line::Secret("STRIPE_TEST_KEY".into()),
-                "↑/↓ setting   tab write   ⏎ replace   d delete   esc screens",
+                "↑/↓ setting   tab ask   ⏎ replace   d delete   esc screens",
             ),
             (
                 Line::Server("github".into()),
-                "↑/↓ setting   tab write   ⏎ connect   esc screens",
+                "↑/↓ setting   tab ask   ⏎ connect   esc screens",
             ),
         ];
         for (line, footer) in rows {
@@ -858,7 +858,7 @@ pub(crate) mod tests {
         press(&mut app, KeyCode::Enter);
         assert_eq!(
             hint_line(&app),
-            "↑/↓ setting   tab write   ⏎ take it   esc screens"
+            "↑/↓ setting   tab ask   ⏎ take it   esc screens"
         );
         select(&mut app, Setting::Sidebar);
         press(&mut app, KeyCode::Enter);
@@ -869,18 +869,18 @@ pub(crate) mod tests {
         press(&mut app, KeyCode::Enter);
         assert_eq!(
             hint_line(&app),
-            "↑/↓ setting   tab write   ⏎ change   d terminal's width   esc screens"
+            "↑/↓ setting   tab ask   ⏎ change   d terminal's width   esc screens"
         );
 
         let mut app = crate::tui::secrets::tests::on_secrets();
         assert_eq!(
             hint_line(&app),
-            "↑/↓ setting   tab write   ⏎ set   esc screens"
+            "↑/↓ setting   tab ask   ⏎ set   esc screens"
         );
         crate::tui::settings::lines::tests::select(&mut app, &Line::Server("docs".into()));
         assert_eq!(
             hint_line(&app),
-            "↑/↓ setting   tab write   ⏎ connect again   d disconnect   esc screens"
+            "↑/↓ setting   tab ask   ⏎ connect again   d disconnect   esc screens"
         );
     }
 
