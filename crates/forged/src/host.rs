@@ -14,7 +14,7 @@ use forge_core::approval::Notice;
 use forge_core::chat::bot_chat;
 use forge_core::config::{Budgets, Factory, Issue, load_factory_with};
 use forge_core::digest::sha256_hex;
-use forge_core::run::RunStatus;
+use forge_core::run::{RunMode, RunStatus};
 use forge_core::text::in_a_line;
 use forge_proto::{FactoryState, FactorySummary, RunDelta};
 use forge_store::messages::NewMessage;
@@ -91,14 +91,15 @@ impl FactoryHost {
     }
 
     /// Bring runs back after a start: interrupted ones wait for you, unless
-    /// they were automated and only reading; suspended and queued ones
-    /// continue by themselves (spec §7.4).
+    /// they were automated and only reading, or a roll call, which is over;
+    /// suspended and queued ones continue by themselves (spec §7.4).
     pub async fn resume_after_start(self: &Arc<Self>, daemon: &Arc<Daemon>) {
         let ids = Arc::clone(&daemon.ids);
         let recovered = self
             .write(daemon.now_ms(), move |tx| {
                 let runs = forge_store::runs::recover_after_crash(tx)?;
-                for run in &runs {
+                runs::roll_calls::recovered(tx, ids.as_ref(), &runs)?;
+                for run in runs.iter().filter(|run| run.mode != RunMode::RollCall) {
                     let n = run.number;
                     let next = if run.status == RunStatus::Queued {
                         "It only read, so it goes on by itself.".to_string()

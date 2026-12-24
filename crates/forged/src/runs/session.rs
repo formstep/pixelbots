@@ -13,9 +13,9 @@ mod limit;
 mod resume;
 mod starting;
 
-use super::StopKind;
 use super::agent::{Agent, End, Settled};
 use super::claude::{self, Event, Launch, Start};
+use super::{StopKind, roll_calls};
 use crate::requests::{self, Said};
 use crate::sessions::{Link, SessionCall};
 use forge_core::budget::Next;
@@ -24,6 +24,7 @@ use forge_core::run::{RunMode, RunStatus, StepKind, StepStatus};
 use forge_llm::{ChatMessage, ToolCall};
 use forge_proto::{RunDelta, ToolCallResult, ToolInfo};
 use forge_store::messages::{self, NewMessage};
+use forge_store::runs::Run;
 use forge_store::steps::{self, NewStep};
 use forge_store::{StoreError, runs};
 use limit::Limit;
@@ -64,6 +65,9 @@ struct Seen {
     turn: Option<i64>,
     /// The model message the turn is for.
     message: Option<String>,
+    /// What that message says, if it makes no call: the run's last words,
+    /// should the session end with it.
+    last_words: String,
 }
 
 /// A call the model made, as its message said.
@@ -261,6 +265,11 @@ impl Agent {
                     }
                 }
                 () = self.late(seen.starting.as_ref()) => {
+                    // A roll call neither waits nor has you told of it.
+                    if self.run.mode == RunMode::RollCall {
+                        let why = "Claude Code was started and has said nothing".into();
+                        return Ok(Some(End::Failed { step: seen.turn, why }));
+                    }
                     self.not_starting(seen.starting.as_mut()).await?;
                 }
             }
@@ -611,6 +620,11 @@ impl Agent {
             } => {
                 self.next_message(seen, &id).await?;
                 self.spent(seen, id.clone(), usage).await?;
+                // A message may come in parts: its words, then its calls.
+                seen.last_words.push_str(&text);
+                if !calls.is_empty() {
+                    seen.last_words.clear();
+                }
                 // A whitespace-only reply takes its number, but isn't stored.
                 if let Some(reply) = self.replies.message(&text)
                     && !text.trim().is_empty()
@@ -631,11 +645,19 @@ impl Agent {
             Event::Limit { .. } => {}
             Event::Done { ok: true, .. } => {
                 self.end_turn(seen).await?;
-                self.complete().await?;
+                self.complete(&seen.last_words).await?;
                 return Ok(Some(End::Completed));
             }
             Event::Done { ok: false, text } => {
                 if let Some(limit) = seen.limit {
+                    // A roll call answers now or not at all.
+                    if self.run.mode == RunMode::RollCall {
+                        let why = "your Claude usage limit is reached".into();
+                        return Ok(Some(End::Failed {
+                            step: seen.turn,
+                            why,
+                        }));
+                    }
                     self.end_turn(seen).await?;
                     self.wait_for_limit(limit).await?;
                     return Ok(Some(End::Waiting));
@@ -690,6 +712,7 @@ impl Agent {
             seen.turn = Some(self.start_turn().await?);
         }
         seen.message = Some(id.to_string());
+        seen.last_words.clear();
         Ok(())
     }
 
@@ -733,8 +756,9 @@ impl Agent {
 
     /// Text the model is streaming, to whoever watches the run.
     fn forward(&mut self, text: String) {
-        // A run that answers a question says nothing in its channel.
-        if self.run.mode == RunMode::Question {
+        // A run that answers a question says nothing in its channel, and a
+        // roll call perhaps nothing: that's known when it ends.
+        if self.run.mode.only_answers() {
             return;
         }
         let reply = self.replies.piece();
@@ -780,8 +804,9 @@ impl Agent {
         let message = ChatMessage::assistant(text);
         // A run that answers a question answers the bot that asked (spec
         // §5.5): only its journal keeps what it says, and its mentions ask
-        // nobody, since it can't start work.
-        if self.run.mode == RunMode::Question {
+        // nobody, since it can't start work. What a roll call says is posted
+        // as it ends, if it's its last word (`complete`).
+        if self.run.mode.only_answers() {
             return self.journal(message).await;
         }
         let message_id = self.daemon.ids.new_uuid().to_string();
@@ -795,21 +820,7 @@ impl Agent {
         self.host
             .write(self.daemon.now_ms(), move |tx| {
                 super::journal::append(tx, &run.id, &stored)?;
-                messages::insert(
-                    tx,
-                    NewMessage {
-                        id: &message_id,
-                        channel: &run.channel,
-                        author: &run.bot,
-                        author_kind: "bot",
-                        trust: "bot",
-                        text: &said,
-                        run_id: Some(&run.id),
-                        reply: Some(reply),
-                        visibility: forge_core::chat::Visibility::All,
-                        approval: None,
-                    },
-                )?;
+                messages::insert(tx, reply_of(&run, &message_id, &said, reply))?;
                 let here = Said::InChannel {
                     message: &message_id,
                 };
@@ -842,11 +853,22 @@ impl Agent {
         Ok(())
     }
 
-    async fn complete(&self) -> Result<(), StoreError> {
-        let run_id = self.run.id.clone();
+    /// The run is done, with `last_words`. A roll call posts them now,
+    /// unless they say that it has nothing to say; whoever they mention is
+    /// asked nothing.
+    async fn complete(&self, last_words: &str) -> Result<(), StoreError> {
+        let answer = match self.run.mode {
+            RunMode::RollCall => roll_calls::reply(last_words),
+            _ => None,
+        };
+        let (run, ids) = (self.run.clone(), Arc::clone(&self.daemon.ids));
         self.host
             .write(self.daemon.now_ms(), move |tx| {
-                runs::set_status(tx, &run_id, RunStatus::Completed, None, None).map(drop)
+                if let Some(text) = &answer {
+                    let id = ids.new_uuid().to_string();
+                    messages::insert(tx, reply_of(&run, &id, text, 0))?;
+                }
+                roll_calls::end(tx, ids.as_ref(), &run.id, RunStatus::Completed, None).map(drop)
             })
             .await
     }
@@ -863,6 +885,23 @@ impl Agent {
                 input_schema: t.parameters,
             })
             .collect())
+    }
+}
+
+/// `run`'s reply number `reply`, saying `text` in its channel, as the
+/// message `id`.
+fn reply_of<'a>(run: &'a Run, id: &'a str, text: &'a str, reply: u32) -> NewMessage<'a> {
+    NewMessage {
+        id,
+        channel: &run.channel,
+        author: &run.bot,
+        author_kind: "bot",
+        trust: "bot",
+        text,
+        run_id: Some(&run.id),
+        reply: Some(reply),
+        visibility: forge_core::chat::Visibility::All,
+        approval: None,
     }
 }
 

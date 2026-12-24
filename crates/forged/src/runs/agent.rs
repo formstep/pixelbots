@@ -625,12 +625,14 @@ impl Agent {
                 Access::Ask => self.run.depth < forge_core::run::MAX_DEPTH,
                 Access::Setup => in_setup,
             })
-            // A run that answers a question only reads (spec §5.5).
-            .filter(|t| self.run.mode != RunMode::Question || tools::questions::answer_only(*t))
+            .filter(|t| tools::answering::refused(self.run.mode, Some(*t)).is_none())
             .map(|t| t.spec(columns))
             .collect();
-        self.ask_new_servers().await?;
-        if self.run.mode != RunMode::Question {
+        // A roll call asks you nothing, not about a server either.
+        if self.run.mode != RunMode::RollCall {
+            self.ask_new_servers().await?;
+        }
+        if !self.run.mode.only_answers() {
             let (offered, secrets) = (self.offered().await?, self.secrets().await);
             specs.extend(
                 offered

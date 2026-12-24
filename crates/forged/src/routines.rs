@@ -32,7 +32,7 @@ use forge_core::board::Who;
 use forge_core::config::Factory;
 use forge_core::redact::Redactor;
 use forge_core::routine::{CardEvent, Event, PullEvent, Routine, Trigger, What};
-use forge_core::run::{RunMode, RunStatus};
+use forge_core::run::RunStatus;
 use forge_core::{IdGen, Slug};
 use forge_store::events::{self, Event as Logged};
 use forge_store::run_moves::Looked;
@@ -546,13 +546,13 @@ fn ended(tx: &Tx<'_>, event: &Logged) -> Result<Option<Run>, StoreError> {
     }
 }
 
-/// A run that ended, with what it said last; not one that only answered a
-/// bot's question, which the asking run goes on from.
+/// A run that ended, with what it said last; not one that only answered: a
+/// question's asker goes on from it, and a roll call did no work.
 fn finished(tx: &Tx<'_>, run: Run) -> Result<Option<(Event, Cause)>, StoreError> {
     let Ok(bot) = Slug::new(&run.bot) else {
         return Ok(None);
     };
-    if run.mode == RunMode::Question {
+    if run.mode.only_answers() {
         return Ok(None);
     }
     let event = Event {

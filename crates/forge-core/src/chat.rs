@@ -1,6 +1,7 @@
 //! Chat rules that don't need the daemon (spec §6).
 
 use crate::config::Factory;
+use crate::run::RunMode;
 use std::ops::Range;
 
 str_enum!(
@@ -157,8 +158,8 @@ pub fn bot_of_chat(channel: &str) -> Option<&str> {
 /// Who wrote words that may ask bots (spec §5.5, §6.2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Writer<'a> {
-    /// You, in the channel named: `@all` asks every bot in it, and with no
-    /// mention a bot chat's own bot answers.
+    /// You, in the channel named: `@all` calls the roll of its bots, and
+    /// with no mention a bot chat's own bot answers.
     YouIn(&'a str),
     /// You, commenting on a card: a comment has no channel, so `@all`
     /// asks nobody.
@@ -168,14 +169,29 @@ pub enum Writer<'a> {
     Bot(&'a str),
 }
 
-/// Who words ask: the bots, in the order named, each once; whether they
-/// name you; and the mentions that ask nobody (a name that's no bot's or
-/// yours, or your `@all` on a card).
+/// Who words ask.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Asked {
+    /// The bots they name, in order, each once.
     pub bots: Vec<String>,
+    /// Those only your `@all` reaches: each reads the message and answers
+    /// if it has something to say (spec §6.2).
+    pub roll_call: Vec<String>,
+    /// Whether they name you.
     pub you: bool,
+    /// The mentions that ask nobody: a name that's no bot's or yours, or
+    /// your `@all` on a card.
     pub unknown: Vec<String>,
+}
+
+impl Asked {
+    /// The runs your message starts, each with its bot: those it names
+    /// first, then the roll call.
+    pub fn runs(&self) -> impl Iterator<Item = (&str, RunMode)> {
+        let named = self.bots.iter().map(|b| (b.as_str(), RunMode::Interactive));
+        let called = self.roll_call.iter();
+        named.chain(called.map(|b| (b.as_str(), RunMode::RollCall)))
+    }
 }
 
 /// Who `text`, written by `by`, asks among `factory`'s bots; `is_you`
@@ -198,8 +214,13 @@ pub fn asked(
         } else if m == EVERYONE {
             match by {
                 Writer::YouIn(channel) => {
+                    // A bot's chat has no roll to call: its bot answers.
+                    let asks = match bot_of_chat(channel) {
+                        Some(_) => &mut asked.bots,
+                        None => &mut asked.roll_call,
+                    };
                     for bot in factory.members_of(channel) {
-                        ask(bot.as_str(), &mut asked.bots);
+                        ask(bot.as_str(), asks);
                     }
                 }
                 Writer::YouOnCard => asked.unknown.push(m),
@@ -211,8 +232,14 @@ pub fn asked(
             asked.unknown.push(m);
         }
     }
+    // One it also names by itself does what it's asked, wherever `@all` is.
+    let Asked {
+        bots, roll_call, ..
+    } = &mut asked;
+    roll_call.retain(|bot| !bots.contains(bot));
     if let Writer::YouIn(channel) = by
         && asked.bots.is_empty()
+        && asked.roll_call.is_empty()
     {
         asked
             .bots
@@ -250,21 +277,49 @@ mod tests {
             (vec![], vec![]),
             "you start no run and aren't strangers"
         );
-        let every: Vec<String> = f.bots.keys().map(ToString::to_string).collect();
-        assert_eq!(ask("all", "@all stand-up, please").0, every);
-        let both = ask("all", "@developer first, then @all").0;
-        assert_eq!(both[0], "developer", "each bot once, in the order asked");
-        assert_eq!(both.len(), every.len());
+    }
+
+    /// Who your `@all` calls, and who the message names by itself: such a
+    /// bot does what it's asked, and is called to no roll.
+    #[test]
+    fn your_all_calls_the_roll_of_the_channels_bots_it_doesnt_name() {
+        let dir = forge_testkit::temp_factory();
+        let f = crate::config::load_factory(dir.path()).unwrap();
+        let ask = |channel: &str, text: &str| {
+            let a = asked(&f, text, Writer::YouIn(channel), |m| m == "you");
+            assert_eq!(a.unknown, [] as [&str; 0], "all isn't a stranger");
+            a
+        };
+        let everyone = ask("all", "@all stand-up, please");
+        assert_eq!(everyone.bots, [] as [&str; 0]);
+        assert_eq!(everyone.roll_call, ["developer", "lead"]);
+        assert_eq!(ask("all", "@all @you: and @all again"), {
+            let you = true;
+            Asked { you, ..everyone }
+        });
+        for text in ["@developer first, then @all", "@all, and @developer fix it"] {
+            let both = ask("all", text);
+            assert_eq!(both.bots, ["developer"], "{text}");
+            assert_eq!(both.roll_call, ["lead"], "{text}");
+            let runs: Vec<_> = both.runs().collect();
+            assert_eq!(
+                runs,
+                [
+                    ("developer", RunMode::Interactive),
+                    ("lead", RunMode::RollCall)
+                ]
+            );
+        }
+        let named = ask("incidents", "@all @developer");
         assert_eq!(
-            ask("@developer", "@all hi").0,
-            ["developer"],
-            "a bot chat has only its bot"
+            (named.bots, named.roll_call.len()),
+            (vec!["developer".into()], 0)
         );
-        assert_eq!(
-            ask("incidents", "@all who's on it?").0,
-            ["developer"],
-            "only the channel's members"
-        );
+        let member = ask("incidents", "@all who's on it?");
+        assert_eq!(member.roll_call, ["developer"], "only the channel's bots");
+        let chat = ask("@developer", "@all hi");
+        assert_eq!(chat.bots, ["developer"], "a bot's chat has no roll to call");
+        assert_eq!(chat.roll_call, [] as [&str; 0]);
     }
 
     #[test]
@@ -279,14 +334,14 @@ mod tests {
             you,
         );
         assert_eq!(a.bots, ["developer"]);
+        assert_eq!(a.roll_call, [] as [&str; 0]);
         assert_eq!(a.unknown, ["all", "ghost"]);
         assert!(a.you);
         assert_eq!(
             asked(&f, "@onur look", Writer::YouOnCard, you),
             Asked {
-                bots: vec![],
                 you: true,
-                unknown: vec![]
+                ..Asked::default()
             }
         );
     }
@@ -303,6 +358,7 @@ mod tests {
             you,
         );
         assert_eq!(a.bots, ["lead"], "not itself, and @all is nobody");
+        assert_eq!(a.roll_call, [] as [&str; 0], "a bot calls no roll");
         assert!(a.you);
         assert_eq!(a.unknown, ["ghost"]);
         assert!(

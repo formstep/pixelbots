@@ -14,6 +14,7 @@ use crate::rpc::wire;
 use crate::runs::{self, Start};
 use forge_core::approval::{Resolution, RunStartAsk, YesNo};
 use forge_core::authz::Authorization;
+use forge_core::run::RunMode;
 use forge_proto::{ApprovalInfo, code};
 use forge_store::approvals::{self, Approval};
 use std::sync::Arc;
@@ -63,6 +64,7 @@ pub(super) async fn answer(
     check_channel(&loaded.factory, &ask.channel)?;
     let start = Start {
         bot: &ask.bot,
+        mode: RunMode::Interactive,
         channel: &ask.channel,
         trigger_message: Some(&ask.message),
         authorization: Authorization::YouApproved,

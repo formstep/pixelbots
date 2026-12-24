@@ -13,6 +13,7 @@ mod conversation;
 mod journal;
 pub mod opening;
 mod replies;
+pub mod roll_calls;
 mod session;
 pub mod slots;
 pub mod trust;
@@ -43,6 +44,8 @@ use std::sync::Arc;
 #[derive(Debug, Clone, Copy)]
 pub struct Start<'a> {
     pub bot: &'a str,
+    /// Interactive, or a roll call (spec §6.2), which works no card.
+    pub mode: RunMode,
     pub channel: &'a str,
     pub trigger_message: Option<&'a str>,
     pub authorization: Authorization,
@@ -98,6 +101,7 @@ pub async fn start(
 pub struct Planned {
     id: String,
     bot: String,
+    mode: RunMode,
     channel: String,
     trigger: Option<String>,
     authorization: Authorization,
@@ -122,6 +126,7 @@ impl Planned {
         Ok(Self {
             id: daemon.ids.new_uuid().to_string(),
             bot: req.bot.to_string(),
+            mode: req.mode,
             channel: req.channel.to_string(),
             trigger: req.trigger_message.map(ToString::to_string),
             authorization: req.authorization,
@@ -144,7 +149,7 @@ impl Planned {
         }
         // Decided with the run, so two messages naming the card at once
         // give it one run.
-        let work = card_to_work(tx.conn(), &self.named, bot, &self.linked)?;
+        let work = card_to_work(tx.conn(), &self.named, bot, self.mode, &self.linked)?;
         let card = match &work {
             Some(CardWork::Works(card, _)) => Some(card.number),
             Some(CardWork::Cannot(..)) | None => None,
@@ -163,7 +168,7 @@ impl Planned {
                 bot,
                 channel,
                 authorization: self.authorization,
-                mode: RunMode::Interactive,
+                mode: self.mode,
                 workspace,
                 parent: None,
                 trigger_message: self.trigger.as_deref(),
@@ -219,17 +224,18 @@ pub struct WouldWork {
     pub project: Option<Slug>,
 }
 
-/// What a run of `bot` would work on if your message naming `named` started
-/// it now; starting decides it again.
+/// What a run of `bot` in `mode` would work on if your message naming
+/// `named` started it now; starting decides it again.
 pub async fn would_work(
     host: &FactoryHost,
     bot: &str,
+    mode: RunMode,
     named: &[i64],
 ) -> Result<WouldWork, StoreError> {
     let (named, bot, linked) = (named.to_vec(), bot.to_string(), host.local.projects());
     let default = host.local.default_project();
     let read = move |c: &forge_store::Connection| {
-        let work = card_to_work(c, &named, &bot, &linked)?;
+        let work = card_to_work(c, &named, &bot, mode, &linked)?;
         let on = works_on(c, work.as_ref(), &named, &linked, default.as_ref())?;
         let default = default.map(|p| p.id);
         Ok(WouldWork {
@@ -259,14 +265,18 @@ fn works_on(
 }
 
 /// The card a run of `bot` works, from the cards your message names: the
-/// first whose bot is `bot`. `None` when no card named is `bot`'s: then
-/// the cards are only what the run reads.
+/// first whose bot is `bot`. `None` when no card named is `bot`'s, or a run
+/// of `mode` only answers: then the cards are only what the run reads.
 fn card_to_work(
     conn: &forge_store::Connection,
     named: &[i64],
     bot: &str,
+    mode: RunMode,
     linked: &[Project],
 ) -> Result<Option<CardWork>, StoreError> {
+    if mode.only_answers() {
+        return Ok(None);
+    }
     for &number in named {
         let Some(card) = cards::get(conn, number)? else {
             continue;
@@ -337,10 +347,10 @@ pub fn spawn(daemon: Arc<Daemon>, host: Arc<FactoryHost>, run: Run) {
         };
         if let Some(why) = failure {
             tracing::error!(run = number, error = %why, "run failed outside a step");
-            let id2 = id.clone();
+            let (id2, ids) = (id.clone(), Arc::clone(&daemon.ids));
             let failed = host
                 .write(daemon.now_ms(), move |tx| {
-                    runs::set_status(tx, &id2, RunStatus::Failed, None, Some(&why))
+                    roll_calls::end(tx, ids.as_ref(), &id2, RunStatus::Failed, Some(&why))
                 })
                 .await;
             match failed {
@@ -372,10 +382,10 @@ async fn stop(daemon: &Daemon, host: &FactoryHost, run: &Run) -> Result<Option<R
     if run.status != RunStatus::Waiting && host.stop(&run.id, StopKind::Cancel) {
         return Ok(None);
     }
-    let id = run.id.clone();
+    let (id, ids) = (run.id.clone(), Arc::clone(&daemon.ids));
     let cancelled = host
         .write(daemon.now_ms(), move |tx| {
-            runs::set_status(tx, &id, RunStatus::Cancelled, None, None)
+            roll_calls::end(tx, ids.as_ref(), &id, RunStatus::Cancelled, None)
         })
         .await?;
     // A task just handed the run by an answer sees it has ended.
@@ -479,7 +489,8 @@ async fn drive(
             Ok(())
         }
         End::Stopped { kind, step } => {
-            let run_id = run.id.clone();
+            let (run_id, ids) = (run.id.clone(), Arc::clone(&daemon.ids));
+            let (to, why) = stopped_status(kind, run.mode);
             host.write(daemon.now_ms(), move |tx| {
                 if let Some(n) = step {
                     steps::finish(tx, &run_id, n, StepStatus::Failed, Some("stopped"))?;
@@ -489,7 +500,7 @@ async fn drive(
                 if runs::get(tx.conn(), &run_id)?.is_some_and(ended) {
                     return Ok(());
                 }
-                runs::set_status(tx, &run_id, stopped_status(kind), None, None).map(drop)
+                roll_calls::end(tx, ids.as_ref(), &run_id, to, why).map(drop)
             })
             .await?;
             tracing::info!(run = run.number, ?kind, "run stopped");
@@ -640,7 +651,8 @@ pub fn last_words(
     agent::last_reply(conn, run_id)
 }
 
-/// Fail the run (and its step, if one started), and say so in its channel.
+/// Fail the run (and its step, if one started), and say so in its channel;
+/// of a roll call's, that's said once for all of them.
 async fn fail(
     daemon: &Daemon,
     host: &FactoryHost,
@@ -649,14 +661,18 @@ async fn fail(
     why: &str,
 ) -> Result<(), StoreError> {
     let (run_id, channel, why) = (run.id.clone(), run.channel.clone(), why.to_string());
-    let notice_id = daemon.ids.new_uuid().to_string();
-    let number = run.number;
+    let (ids, number) = (Arc::clone(&daemon.ids), run.number);
     host.write(daemon.now_ms(), move |tx| {
         if let Some(n) = step {
             steps::finish(tx, &run_id, n, StepStatus::Failed, Some(&why))?;
         }
-        runs::set_status(tx, &run_id, RunStatus::Failed, None, Some(&why))?;
+        let failed = RunStatus::Failed;
+        let run = roll_calls::end(tx, ids.as_ref(), &run_id, failed, Some(&why))?;
+        if run.mode == RunMode::RollCall {
+            return Ok(());
+        }
         let text = format!("run #{number} failed: {why}");
+        let notice_id = ids.new_uuid().to_string();
         post_notice(tx, &notice_id, &channel, &text, Some(&run_id))
     })
     .await?;
@@ -676,12 +692,12 @@ async fn stop_before_start(
         // itself on the next daemon start.
         return Ok(());
     }
-    let run_id = run.id.clone();
+    let (run_id, ids) = (run.id.clone(), Arc::clone(&daemon.ids));
     host.write(daemon.now_ms(), move |tx| {
         // Already ended (a cancel can reach the store first): nothing to do.
         match runs::get(tx.conn(), &run_id)? {
             Some(r) if !r.status.is_terminal() => {
-                runs::set_status(tx, &run_id, RunStatus::Cancelled, None, None).map(drop)
+                roll_calls::end(tx, ids.as_ref(), &run_id, RunStatus::Cancelled, None).map(drop)
             }
             _ => Ok(()),
         }
@@ -690,10 +706,13 @@ async fn stop_before_start(
     Ok(())
 }
 
-fn stopped_status(kind: StopKind) -> RunStatus {
+/// What a run of `mode` that was stopped is then, and why it failed if it
+/// did: a roll call isn't taken up again, as its answer would come too late.
+fn stopped_status(kind: StopKind, mode: RunMode) -> (RunStatus, Option<&'static str>) {
     match kind {
-        StopKind::Cancel => RunStatus::Cancelled,
-        StopKind::Suspend => RunStatus::Suspended,
+        StopKind::Cancel => (RunStatus::Cancelled, None),
+        StopKind::Suspend if mode == RunMode::RollCall => (RunStatus::Failed, Some(runs::CUT_OFF)),
+        StopKind::Suspend => (RunStatus::Suspended, None),
     }
 }
 

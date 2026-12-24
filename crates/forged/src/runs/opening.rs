@@ -30,8 +30,8 @@ pub struct Opening {
 impl Opening {
     /// `seed` comes from [`context::seed`]: the bot's instructions, then
     /// what it reads of its channel. Between them go its memories that fit
-    /// `request` and, unless it only answers a question, the notes waiting
-    /// for it, each without the secrets known now.
+    /// `request` and, unless a run of `mode` only answers, the notes
+    /// waiting for it, each without the secrets known now.
     pub fn new(
         conn: &Connection,
         seed: Vec<ChatMessage>,
@@ -42,8 +42,8 @@ impl Opening {
     ) -> Result<Self, StoreError> {
         let found = memories::search(conn, bot, request, None, context::MEMORY_LIMIT)?;
         let recalled = context::recalled(&found, secrets);
-        // An answer-only run reads; the notes wait for a run of its own.
-        let notes = if mode == RunMode::Question {
+        // A run that only answers can't act on them: they wait for one that can.
+        let notes = if mode.only_answers() {
             Vec::new()
         } else {
             notes::for_run(conn, bot)?

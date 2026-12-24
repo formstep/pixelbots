@@ -124,6 +124,8 @@ mod restore;
 mod retros;
 #[path = "scenarios/review7.rs"]
 mod review7;
+#[path = "scenarios/roll_calls.rs"]
+mod roll_calls;
 #[path = "scenarios/routine_lineage.rs"]
 mod routine_lineage;
 #[path = "scenarios/routine_workflows.rs"]

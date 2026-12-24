@@ -1,8 +1,8 @@
 //! `channel.*` and `bot.list`: reading and posting in channels and bot chats.
 //!
 //! Posting is where runs begin in M0: your message starts one run per
-//! @mentioned bot, one per bot in the channel for `@all`, and in a bot
-//! chat the bot's own when nobody is mentioned. In a shared channel a
+//! @mentioned bot, a roll call of the channel's other bots for `@all`, and
+//! in a bot chat the bot's own when nobody is mentioned. In a shared channel a
 //! message without a mention starts nothing: every bot in it reads it the
 //! next time it runs, as in Slack (spec §6.2). Mentions written by bots
 //! never start runs.
@@ -15,7 +15,7 @@ use crate::runs::{self, Planned, Start};
 use forge_core::authz::Authorization;
 use forge_core::chat::{Visibility, Writer, asked, bot_chat, bot_of_chat, card_refs, mentions};
 use forge_core::config::Factory;
-use forge_core::run::{RunStatus, WaitReason};
+use forge_core::run::{RunMode, RunStatus, WaitReason};
 use forge_proto::{
     BotInfo, BotStatus, ChannelInfo, FactoryParams, HistoryParams, MessageInfo, MessageShareParams,
     PlannedRun, PostParams, PostPreview, PostResult, ShellRecordParams,
@@ -73,7 +73,8 @@ pub async fn post(daemon: &Arc<Daemon>, p: PostParams) -> Result<PostResult, Fai
         text: &text,
         from: Origin::You,
     };
-    let (message, runs) = publish(daemon, &host, new, &asked.bots).await?;
+    let targets: Vec<_> = asked.runs().collect();
+    let (message, runs) = publish(daemon, &host, new, &targets).await?;
     Ok(PostResult {
         message: message_info(message),
         runs,
@@ -128,7 +129,7 @@ async fn publish(
     daemon: &Arc<Daemon>,
     host: &Arc<FactoryHost>,
     new: Posted<'_>,
-    targets: &[String],
+    targets: &[(&str, RunMode)],
 ) -> Result<(messages::Message, Vec<forge_proto::RunSummary>), Failure> {
     let said = Said::new(daemon, host, new, targets)?;
     let (message, made) = host
@@ -152,7 +153,7 @@ impl Said {
         daemon: &Daemon,
         host: &FactoryHost,
         new: Posted<'_>,
-        targets: &[String],
+        targets: &[(&str, RunMode)],
     ) -> Result<Self, Failure> {
         let id = daemon.ids.new_uuid().to_string();
         // Only what you typed names cards; shell output may say `#62` too.
@@ -162,9 +163,10 @@ impl Said {
         };
         let runs = targets
             .iter()
-            .map(|bot| {
+            .map(|&(bot, mode)| {
                 let start = Start {
                     bot,
+                    mode,
                     channel: new.channel,
                     trigger_message: Some(&id),
                     authorization: Authorization::YouConfirmed,
@@ -198,7 +200,7 @@ impl Said {
             text: said,
             from: Origin::You,
         };
-        Self::new(daemon, host, new, &[bot.to_string()])
+        Self::new(daemon, host, new, &[(bot, RunMode::Interactive)])
     }
 
     /// Make the message and its runs in `tx`; [`drive`] the runs once it
@@ -278,7 +280,7 @@ pub async fn shell_record(
     let text = secrets.redact(&text).into_owned();
     let bot = bot_of_chat(&p.channel).filter(|b| loaded.factory.bots.contains_key(*b));
     let (visibility, targets) = match bot {
-        Some(bot) => (Visibility::All, vec![bot.to_string()]),
+        Some(bot) => (Visibility::All, vec![(bot, RunMode::Interactive)]),
         None => (Visibility::Humans, Vec::new()),
     };
     let new = Posted {
@@ -341,29 +343,30 @@ pub async fn preview(daemon: &Daemon, p: &PostParams) -> Result<PostPreview, Fai
     let mentioned = mentions(&p.text)
         .iter()
         .any(|m| f.bots.contains_key(m.as_str()) || !you(m));
+    let targets: Vec<_> = asked.runs().collect();
     Ok(PostPreview {
         mentioned,
-        runs: planned(&host, f, &asked.bots, &card_refs(&p.text)).await?,
+        runs: planned(&host, f, &targets, &card_refs(&p.text)).await?,
         unknown_mentions: asked.unknown,
     })
 }
 
-/// The runs asking `bots` would start, as you confirm them (spec §6.2):
-/// each bot's model, and the card of those `named` it would work.
+/// The runs `targets` would be, as you confirm them (spec §6.2): each
+/// bot's model, and the card of those `named` it would work.
 pub(super) async fn planned(
     host: &FactoryHost,
     factory: &Factory,
-    bots: &[String],
+    targets: &[(&str, RunMode)],
     named: &[i64],
 ) -> Result<Vec<PlannedRun>, Failure> {
-    let mut planned = Vec::with_capacity(bots.len());
-    for id in bots {
-        let would = runs::would_work(host, id, named).await?;
+    let mut planned = Vec::with_capacity(targets.len());
+    for &(id, mode) in targets {
+        let would = runs::would_work(host, id, mode, named).await?;
         planned.push(PlannedRun {
-            bot: id.clone(),
+            bot: id.to_string(),
             model: factory
                 .bots
-                .get(id.as_str())
+                .get(id)
                 .and_then(|bot| crate::context::model(factory, bot)),
             card: would.card,
             project: would.project.map(|p| p.to_string()),

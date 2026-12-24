@@ -66,7 +66,7 @@ pub async fn preview(daemon: &Daemon, p: &CardCommentParams) -> Result<PostPrevi
             planned(
                 &host,
                 &l.factory,
-                &asked.bots,
+                &asked.runs().collect::<Vec<_>>(),
                 &card_refs(&on_card(n, &p.text)),
             )
             .await?

@@ -8,7 +8,7 @@ use crate::host::post_approval_notice;
 use forge_core::approval::{Ask, BudgetAsk, Notice};
 use forge_core::budget::{Exhausted, Limits, Next, RunBudget, Used};
 use forge_core::config::{Bot, Factory};
-use forge_core::run::{RunStatus, WaitReason};
+use forge_core::run::{RunMode, RunStatus, WaitReason};
 use forge_store::runs::{self, Run};
 use forge_store::{StoreError, approvals};
 
@@ -47,12 +47,17 @@ impl Agent {
     }
 
     /// Stop before `next` if a budget it needs has run out, and ask you
-    /// whether to go on.
+    /// whether to go on; a roll call fails instead.
     pub(super) async fn check_budget(&self, next: Next) -> Result<Option<End>, StoreError> {
         let Some(what) = self.budget.limits.reached(&self.used(), next) else {
             return Ok(None);
         };
         let asked = ask(what, &self.budget);
+        // A roll call asks you nothing: it ends here (spec §6.2).
+        if self.run.mode == RunMode::RollCall {
+            let why = format!("it reached {}", asked.reached);
+            return Ok(Some(End::Failed { step: None, why }));
+        }
         let (reached, more) = (asked.reached.clone(), asked.more.clone());
         let asked = Ask::Budget(asked);
         let (run_id, bot, channel, number) = (

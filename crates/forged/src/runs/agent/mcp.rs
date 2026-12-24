@@ -14,7 +14,6 @@ use forge_core::config::McpServer;
 use forge_core::ids::Slug;
 use forge_core::permissions::{Capability, Mode, RuleSet, RuleSource, Verdict};
 use forge_core::redact::Redactor;
-use forge_core::run::RunMode;
 use forge_store::StoreError;
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -68,8 +67,8 @@ impl Agent {
             .filter(|r| r.mode != Mode::Never && self.loaded.factory.mcp.contains_key(&r.server))
             .map(|r| &r.server)
             .collect();
-        // A run that answers a question is offered no server's tools.
-        if used.is_empty() || self.run.mode == RunMode::Question {
+        // A run that only answers is offered no server's tools.
+        if used.is_empty() || self.run.mode.only_answers() {
             return Ok(String::new());
         }
         let offered = self.offered().await?;

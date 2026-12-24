@@ -5,7 +5,7 @@
 //! Questions nest at most [`MAX_DEPTH`] deep, and what the asked runs use
 //! counts against the asking run's budget too.
 
-use super::{Outcome, Tool, Write};
+use super::{Outcome, Write};
 use forge_core::memory::{self, Kept};
 use forge_core::redact::Redactor;
 use forge_core::run::{MAX_DEPTH, RunStatus};
@@ -43,15 +43,8 @@ pub fn spec() -> (&'static str, Value) {
     )
 }
 
-/// The tools an answer-only run may call: it reads, and asks within depth.
-pub fn answer_only(tool: Tool) -> bool {
-    matches!(
-        tool,
-        Tool::ReadFile | Tool::ListFiles | Tool::SearchFiles | Tool::ReadSkill | Tool::AskBot
-    )
-}
-
-/// What an answer-only run is told when it calls anything else.
+/// What an answer-only run is told when it calls a tool that does more than
+/// read or ask ([`super::answering`]).
 pub const ANSWER_ONLY: &str = "Not run: you're answering another bot's question here, which \
     lets you read but not change anything or start work. Answer with what you know or can read.";
 

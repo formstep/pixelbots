@@ -19,7 +19,7 @@ use forge_core::authz::Authorization;
 use forge_core::chat::Visibility;
 use forge_core::config::{Bot, Factory};
 use forge_core::redact::Redactor;
-use forge_core::run::RunStatus;
+use forge_core::run::{RunMode, RunStatus};
 use forge_llm::ChatMessage;
 use forge_store::cards::{self, Authors, Card};
 use forge_store::messages::{self, Message};
@@ -87,10 +87,14 @@ impl Read {
         // What the bot reads of its channel (spec §6.2): in it, the recent
         // messages; asked there without being in it, only the one that
         // asked it. Your shell output stays out until you share it (§6.5).
-        let history = if member {
-            messages::for_bots(conn, &run.channel, context::HISTORY_LIMIT)?
-        } else {
-            asking(&run.channel, trigger.as_ref())
+        let recent = context::HISTORY_LIMIT;
+        let history = match &trigger {
+            // A roll call that starts late reads no other's answer.
+            Some(called) if member && run.mode == RunMode::RollCall => {
+                messages::for_bots_up_to(conn, &run.channel, called.seq, recent)?
+            }
+            _ if member => messages::for_bots(conn, &run.channel, recent)?,
+            _ => asking(&run.channel, trigger.as_ref()),
         };
         // Your answer in a bot's chat while its setup is open goes on with
         // the setup.

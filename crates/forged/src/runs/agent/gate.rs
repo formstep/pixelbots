@@ -9,6 +9,7 @@ use crate::host::post_approval_notice;
 use crate::permits::{self, RunSecrets};
 use crate::platform::secrets::Store;
 use crate::runner;
+use crate::tools::answering::{self, ASKS_NOTHING};
 use crate::tools::board::{Would, changes};
 use crate::tools::command::browser::BrowserCall;
 use crate::tools::command::{Check, Prepared};
@@ -140,27 +141,26 @@ impl Agent {
     /// rest are decided by the rules or your answer.
     pub(super) async fn gated(&mut self, key: &str, call: &ToolCall) -> Result<Gate, StoreError> {
         let offered = self.offered().await?;
-        Ok(
-            match Call::parse_offered(&call.name, &call.arguments, &offered) {
-                // A run that answers a question only reads (spec §5.5).
-                Ok(parsed)
-                    if self.run.mode == RunMode::Question
-                        && !parsed.tool().is_some_and(tools::questions::answer_only) =>
-                {
-                    Gate::now(Settle::Refuse {
-                        text: tools::questions::ANSWER_ONLY.into(),
-                        decision: None,
-                    })
-                }
-                Ok(Call::Own(own)) => Gate::now(Settle::Own(own)),
-                Ok(Call::Ask(args)) => self.question(key, &args).await?,
-                Ok(parsed) => self.gate(key, call, parsed).await?,
-                Err(why) => Gate::now(Settle::Refuse {
-                    text: why,
-                    decision: None,
-                }),
-            },
-        )
+        let parsed = Call::parse_offered(&call.name, &call.arguments, &offered);
+        // A run that only answers reads, and does nothing else (spec §5.5,
+        // §6.2).
+        if let Ok(parsed) = &parsed
+            && let Some(why) = answering::refused(self.run.mode, parsed.tool())
+        {
+            return Ok(Gate::now(Settle::Refuse {
+                text: why.into(),
+                decision: None,
+            }));
+        }
+        Ok(match parsed {
+            Ok(Call::Own(own)) => Gate::now(Settle::Own(own)),
+            Ok(Call::Ask(args)) => self.question(key, &args).await?,
+            Ok(parsed) => self.gate(key, call, parsed).await?,
+            Err(why) => Gate::now(Settle::Refuse {
+                text: why,
+                decision: None,
+            }),
+        })
     }
 
     /// Decide a checked call: by the rules in force, or by your answer to
@@ -243,6 +243,7 @@ impl Agent {
                 decision: None,
             })),
             (Check::Allow, _) => go(decision),
+            (Check::Ask(_), _) if self.asks_nothing() => Ok(cant_run(ASKS_NOTHING.into())),
             (Check::Ask(asking), None) => {
                 let asked = Asked {
                     key,
@@ -269,6 +270,12 @@ impl Agent {
                 }))
             }
         }
+    }
+
+    /// Whether what the rules would ask you is refused instead: a roll call
+    /// never puts anything in front of you (spec §6.2).
+    fn asks_nothing(&self) -> bool {
+        self.run.mode == RunMode::RollCall
     }
 
     /// Why your OK to this call, if you gave one, doesn't cover what it

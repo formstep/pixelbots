@@ -6,6 +6,7 @@
 //! tools work in the run's project folder; the board tools on its board;
 //! an MCP server's tools where the server is (spec §11).
 
+pub mod answering;
 pub mod board;
 pub mod briefs;
 pub mod command;
