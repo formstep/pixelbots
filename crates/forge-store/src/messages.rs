@@ -185,11 +185,22 @@ pub fn history(
 /// What a bot may see of a channel: its `limit` newest messages that
 /// aren't hidden from bots, oldest first.
 pub fn for_bots(conn: &Connection, channel: &str, limit: u32) -> Result<Vec<Message>> {
+    for_bots_up_to(conn, channel, i64::MAX, limit)
+}
+
+/// What a bot could see of a channel when its message `seq` was the newest.
+pub fn for_bots_up_to(
+    conn: &Connection,
+    channel: &str,
+    seq: i64,
+    limit: u32,
+) -> Result<Vec<Message>> {
     let mut st = conn.prepare_cached(&format!(
-        "SELECT {COLUMNS} FROM messages WHERE channel = ?1 AND visibility = ?3
+        "SELECT {COLUMNS} FROM messages WHERE channel = ?1 AND visibility = ?3 AND seq <= ?4
          ORDER BY seq DESC LIMIT ?2"
     ))?;
-    let rows = st.query_map(params![channel, limit, Visibility::All.as_str()], from_row)?;
+    let all = Visibility::All.as_str();
+    let rows = st.query_map(params![channel, limit, all, seq], from_row)?;
     let mut out: Vec<Message> = rows.collect::<rusqlite::Result<_>>()?;
     out.reverse();
     Ok(out)

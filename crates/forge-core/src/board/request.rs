@@ -241,6 +241,14 @@ mod tests {
                 },
                 "this run isn't one the person talks to",
             ),
+            // Your own message starts it, and it only reads all the same.
+            (
+                Requester {
+                    mode: RunMode::RollCall,
+                    ..YOURS
+                },
+                "this run isn't one the person talks to",
+            ),
         ];
         for (requester, why) in never {
             // Your yes makes none of them your request, tainted or not.

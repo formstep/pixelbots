@@ -6,13 +6,17 @@ use forge_core::run::{RunMode, RunStatus, StepKind, WaitReason};
 use rusqlite::{Connection, params};
 use serde_json::json;
 
+/// Why a roll call that forged's stop cut off failed.
+pub const CUT_OFF: &str = "forged stopped before it answered";
+
 /// After an unclean stop: runs that were going become `interrupted`.
 ///
 /// That is every run that was running, or waiting on something only a live
 /// run can wait for (a provider); their unfinished steps become `unknown`.
 /// Nothing is retried. A run waiting for your answer keeps waiting: the
 /// answer starts it again. An automated run that [`goes_on`] is `queued`
-/// again at once.
+/// again at once. A roll call has `failed`: its answer would come too late
+/// to be one, and it never waits for you (spec §6.2).
 pub fn recover_after_crash(tx: &mut Tx<'_>) -> Result<Vec<Run>> {
     let stuck: Vec<Run> = with_status(tx.conn(), &[RunStatus::Running, RunStatus::Waiting])?
         .into_iter()
@@ -27,6 +31,11 @@ pub fn recover_after_crash(tx: &mut Tx<'_>) -> Result<Vec<Run>> {
         // What a command it was running moved can't be known (ADR 13).
         if run.project.is_some() && cut_short_a_command(tx.conn(), &run.id, &unknown_steps)? {
             crate::run_moves::unsettle(tx, &run.id)?;
+        }
+        if run.mode == RunMode::RollCall {
+            let failed = RunStatus::Failed;
+            recovered.push(set_status(tx, &run.id, failed, None, Some(CUT_OFF))?);
+            continue;
         }
         tx.conn().execute(
             "UPDATE runs SET status = 'interrupted', wait_reason = NULL, updated_at = ?2 WHERE id = ?1",
@@ -152,6 +161,46 @@ mod tests {
             let went_on = runs[0].status == RunStatus::Queued;
             assert_eq!((runs.len(), went_on), (1, goes_on), "{id}");
         }
+    }
+
+    /// A roll call a crash cut off is over, whatever it was at; one that
+    /// hadn't started goes on.
+    #[tokio::test]
+    async fn a_roll_call_that_was_cut_off_has_failed_and_waits_for_nobody() {
+        let (_dir, store) = store().await;
+        let (recovered, _) = store
+            .write(5, |tx| {
+                for id in ["reading", "at-the-limit", "queued"] {
+                    let mode = RunMode::RollCall;
+                    insert(
+                        tx,
+                        NewRun {
+                            mode,
+                            ..new_run(id)
+                        },
+                    )?;
+                }
+                for id in ["reading", "at-the-limit"] {
+                    set_status(tx, id, RunStatus::Running, None, None)?;
+                    steps::start(tx, model_turn(id))?;
+                }
+                let limit = Some(WaitReason::Provider);
+                set_status(tx, "at-the-limit", RunStatus::Waiting, limit, None)?;
+                recover_after_crash(tx)
+            })
+            .await
+            .unwrap();
+        assert_eq!(recovered.len(), 2, "{recovered:?}");
+        for run in recovered {
+            let is = (run.status, run.wait_reason, run.error.as_deref());
+            assert_eq!(is, (RunStatus::Failed, None, Some(CUT_OFF)), "{}", run.id);
+            assert_eq!(run.finished_at_ms, Some(5));
+            let id = run.id.clone();
+            let steps = store.read(move |c| steps::list(c, &id)).await.unwrap();
+            assert_eq!(steps[0].status, StepStatus::Unknown);
+        }
+        let queued = store.read(|c| get(c, "queued")).await.unwrap().unwrap();
+        assert_eq!(queued.status, RunStatus::Queued);
     }
 
     #[tokio::test]

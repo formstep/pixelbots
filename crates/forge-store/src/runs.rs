@@ -12,8 +12,10 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 
 mod recovery;
+mod roll_calls;
 
-pub use recovery::recover_after_crash;
+pub use recovery::{CUT_OFF, recover_after_crash};
+pub use roll_calls::roll_call;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Run {

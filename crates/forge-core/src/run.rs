@@ -71,6 +71,9 @@ str_enum!(
         Automated => "automated",
         WorkflowStep => "workflow_step",
         Question => "question",
+        /// By your `@all` in a channel (spec §6.2): it only reads, asks you
+        /// for nothing, and says one thing or nothing.
+        RollCall => "roll_call",
         Setup => "setup",
         Onboarding => "onboarding",
     }
@@ -105,6 +108,22 @@ impl WaitReason {
             self,
             Self::Permission | Self::Budget | Self::Gate | Self::Question
         )
+    }
+}
+
+impl RunMode {
+    /// Whether a run of this mode only answers: it reads, changes nothing
+    /// and starts no work, and what other bots left for its bot waits for
+    /// a run that can act on it.
+    pub fn only_answers(self) -> bool {
+        match self {
+            Self::Question | Self::RollCall => true,
+            Self::Interactive
+            | Self::Automated
+            | Self::WorkflowStep
+            | Self::Setup
+            | Self::Onboarding => false,
+        }
     }
 }
 
@@ -155,6 +174,7 @@ mod tests {
             assert_eq!(RunStatus::parse(s.as_str()), Some(s));
         }
         assert_eq!(RunMode::parse("workflow_step"), Some(RunMode::WorkflowStep));
+        assert_eq!(RunMode::parse("roll_call"), Some(RunMode::RollCall));
         assert_eq!(StepStatus::parse("nope"), None);
         assert_eq!(FileOp::parse("delete"), Some(FileOp::Delete));
         assert_eq!(FileOp::parse("Read"), None);
