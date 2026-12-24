@@ -145,7 +145,7 @@ Space is counted in cells across and rows down.
   command or file, a file's change, the named rows. Below that, words come before space: a
   card's facts follow one another in a line (`in the project · as you`) where that takes fewer rows,
   and in the chat an ask that needs it has the blank row under the channel's name too. The board's
-  detail has one on each side of its rule, and the factory page one between its parts. The prompt has one
+  detail has one on each side of its rule, and the factory page one between its groups. The prompt has one
   over what you write and one under it in a terminal of 38 rows or more, where the screen above
   keeps its own. The rows your text grows by never take a screen's blank ones, so nothing jumps.
 - **The terminal's size decides:** from 60×20 up, every screen at 80×24. The sidebar is 30 cells in
@@ -249,9 +249,12 @@ column, so nothing a bot wrote starts a row where a name does.
   wraps there and stays when you move, until the next such key in that part or until the screen
   opens again. The help under a list, and then the other lines, give way to it. It's cut only where
   it alone is taller than the factory page's list, and its last row is then `…`.
+- **A line of what goes on** (the factory page, ADR 41): a mark in its status's color, the bold name
+  of whose it is, and why the line is there. Times stand in one column within a group. Only what
+  needs a look is said in coral or in the accent, so a quiet page has neither.
 - **What's about all the routines** (why they can't be listed, what came of pausing them or
-  letting them go on, why none starts) stands above the factory page's list and doesn't scroll with
-  it. Where it and the picked line don't both fit, the picked line and its result keep their rows,
+  letting them go on, why none starts) stands above the factory page's list and above the routines'
+  own, and doesn't scroll with it. Where it and the picked line don't both fit, the picked line and its result keep their rows,
   and this is cut: its last row is then `…`.
 - **Spark:** made from the bot's id; spins while it works, still otherwise.
 

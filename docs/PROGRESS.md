@@ -831,11 +831,16 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   here, so the daemon that serves it has to be of this build once this is in `main`.
 
 - **The factory page, in the place of Runs** (ADR 38, point 3, your "I still see "runs" as page." of
-  2026-12-24; on `feat/factory-page`, not in `main`). One list of the bots, the routines, the
-  runs and the log, the connections and what the day used, with what's picked in full beside it.
-  It reads one new call, `usage.summary`, which a bot's session is refused. Yours to say, as the
-  drawing had them otherwise: the runs and the log are lines under `history`; a message from the
-  page says `from factory` and names nothing; `p` pauses every routine there, and only `/routines resume-all` ends that.
+  2026-12-24; on `feat/factory-page`, not in `main`), laid out by what goes on since your "Build it"
+  of that day (ADR 41): what needs a look, now, next, done lately, and the way to all there is, with
+  what's picked in full beside it. It reads one new call, `usage.summary`, which a bot's session is
+  refused, and `run.list` says what a run was asked and what its bot last said: `forge-proto`'s
+  `RunSummary` and `RunDetail` have new fields for that, so read `e1c2fb66` before you merge it.
+  Yours to say, as the drawing had them otherwise: `done lately` is the last 24 hours, not today, as
+  a page about today is empty after midnight; `runs` is a line beside `log`, or older runs couldn't
+  be reached; a failed run leaves `needs a look` when its bot tries the same work again, or after
+  three days; a message from the page says `from factory` and names nothing; `p` pauses every routine
+  there, and only `/routines resume-all` ends that.
 
 - **Each board's own columns** (ADR 39, your "Accept it" of 2026-12-24; on `feat/board-columns`,
   not in `main`). It changes the code that limits bots, so read these before you merge it:

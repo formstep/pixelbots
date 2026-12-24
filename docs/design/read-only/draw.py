@@ -209,7 +209,7 @@ STATUS = {
 
 
 def factory_list(s, pick, automations=AUTOMATIONS, status=STATUS, wide=True):
-    """The factory's parts down the left pane. Returns each part's rows."""
+    """The factory's parts down the left pane, as the page was before ADR 41. Returns each part's rows."""
     end = SPLIT if wide else s.w
     gap = 1 if s.h >= 30 else 0
     row = 2 + gap
@@ -330,12 +330,96 @@ FACTORY_KEYS = [("↑/↓", "pick"), ("space", "on/off"), ("^p", "pause all"), (
 ASK_LEAD = "Ask lead about {} · @ another bot · / commands"
 
 
+# What goes on, by group (ADR 41): a mark, whose line it is, and why it's there.
+GOES_ON = [
+    ("needs a look", [
+        ("×", BAD, "ops", "10:22", [("failed · cargo test exited 101", BAD)]),
+        ("×", BAD, "heal-incident", None, [("switched itself off after failing", BAD)]),
+        ("!", ACCENT, "sentry", None, [("needs connecting on this Mac", ACCENT)]),
+    ]),
+    ("now", [
+        ("◆", ACCENT, "designer", None, [("#62 Export button", TEXT), (" · ", MUTED), ("asks you", ACCENT)]),
+        ("●", GOOD, "developer", None, [("#61 Export endpoint GET /orders.csv", TEXT), (" · 9 min", MUTED)]),
+    ]),
+    ("next", [
+        (None, None, "board-summary", "17:45", [("lead", MUTED)]),
+        (None, None, "nightly-e2e", "tomorrow 02:00", [("qa", MUTED)]),
+    ]),
+    ("done lately", [
+        ("✓", MUTED, "reviewer", "09:40", [("The commit is fine as it is.", TEXT)]),
+        ("✓", MUTED, "qa", "02:14", [("All 41 checks passed, none was skipped.", TEXT)]),
+    ]),
+    ("factory", [
+        (None, None, name, None, [("412k of 2M tokens", TEXT)] if name == "usage" else [])
+        for name in ["bots", "routines", "connections", "usage", "runs", "log"]
+    ]),
+]
+
+
+def overview(s, pick):
+    """What goes on in the factory, down the left pane."""
+    end = SPLIT if s.w >= 110 else s.w
+    gap = 1 if s.h >= 30 else 0
+    says = 22
+    last = s.h - 4 - 2 * gap
+    row = 2 + gap
+    left = 0
+    for name, lines in GOES_ON:
+        if row <= last:
+            s.put(row, MARGIN, name, MUTED)
+            row += 1
+        times = max((len(line[3]) + 2 for line in lines if line[3]), default=0)
+        for mark, tone, who, when, why in lines:
+            if row >= last:
+                left += 1
+                continue
+            if who == pick:
+                picked(s, row, 0, end)
+            if mark:
+                s.put(row, MARGIN + 1, mark, tone)
+            s.put(row, MARGIN + 4, who, TEXT, True)
+            if when:
+                s.put(row, says, when, MUTED)
+            s.parts(row, says + (times if when else 0), *cut(why, end - 2 - says))
+            row += 1
+        row += gap
+    if left:
+        s.put(last, MARGIN, f"↓ {left} more", MUTED)
+
+
+def failed_run(s):
+    """The failed run, in the right pane: what for, and its newest steps."""
+    row = 3
+    s.put(row, RIGHT, "run #150", TEXT, True)
+    for name, says in [("asked", "put the docs online"), ("took", "4 min")]:
+        row += 1
+        s.put(row, RIGHT, name, MUTED)
+        s.put(row, RIGHT + 9, says, TEXT)
+    row += 2
+    s.put(row, RIGHT, "newest steps", MUTED)
+    for n, does, what, failed in [
+        ("4", "run", "cargo test", True),
+        ("3", "edit", "docs/export.md", False),
+        ("2", "read", "docs/export.md", False),
+        ("1", "model", "Claude Code (sonnet)", False),
+    ]:
+        row += 1
+        s.put(row, RIGHT, n, MUTED)
+        s.put(row, RIGHT + 4, does, MUTED)
+        at = s.put(row, RIGHT + 13, what, MUTED if does == "model" else TEXT)
+        if failed:
+            s.parts(row, at, (" · ", MUTED), ("failed", BAD))
+
+
+OVERVIEW_KEYS = [("↑/↓", "pick"), ("⏎", "all steps"), ("tab", "ask"), ("p", "pause all"), ("esc", "screens")]
+
+
 def factory():
     s = Screen(164, 40, "factory")
-    chrome(s, "factory", 1, FACTORY_KEYS)
-    factory_list(s, "review-on-commit")
-    automation_detail(s)
-    prompt(s, ASK_LEAD.format("review-on-commit"))
+    chrome(s, "factory", 1, OVERVIEW_KEYS, "● Forge is on")
+    overview(s, "ops")
+    failed_run(s)
+    prompt(s, "Ask lead about run #150 · @ another bot")
     return s
 
 
@@ -433,11 +517,9 @@ def usage():
 
 def small():
     s = Screen(80, 24, "factory, 80x24")
-    chrome(s, "factory", 1, [("↑/↓", "pick"), ("⏎", "open"), ("space", "on/off"), ("tab", "write"), ("esc", "screens")], "● on")
-    status = dict(STATUS)
-    status["developer"] = [("● working", GOOD), (" · #61 Export endpoint", MUTED)]
-    factory_list(s, "review-on-commit", status=status, wide=False)
-    prompt(s, "Ask lead about review-on-commit · @ another bot", rows=1)
+    chrome(s, "factory", 1, [(k, "open" if k == "⏎" else d) for k, d in OVERVIEW_KEYS], "● on")
+    overview(s, "ops")
+    prompt(s, "Ask lead about run #150 · @ another bot", rows=1)
     return s
 
 

@@ -37,12 +37,17 @@ are drawn on the TUI's own grid of cells by [read-only/draw.py](read-only/draw.p
 terminal can't show. The screens above still show what's built, but for Runs, whose place the
 factory page has taken: its list of runs and its log are pages that one opens. Where the page
 differs from its drawing: the list names each bot and automation in full, the runs and the log are
-lines of it, under `history`, and the line a message carries is `from factory` with no name, as the
-names there are somebody else's words (spec §17.3).
+lines of it, and the line a message carries is `from factory` with no name, as the names there are
+somebody else's words (spec §17.3).
+
+Factory.html and FactorySmall.html are the page as it was laid out anew on 2026-12-24
+([ADR 41](../../forge/knowledge/adr/0041-the-factory-page-says-what-goes-on.md)): what goes on, not
+what there is. The other three drawings of `factory` still have the list from before beside what
+they're about.
 
 | Screen | File |
 |---|---|
-| Factory: bots, automations with their firings, connections, usage | [Factory.html](read-only/Factory.html) |
+| Factory: what needs a look, what goes on, what's next and what got done | [Factory.html](read-only/Factory.html) |
 | Factory › usage: what it cost, by bot, by what started it, by card | [FactoryUsage.html](read-only/FactoryUsage.html) |
 | The prompt under a page, while you write to a bot | [FactoryPrompt.html](read-only/FactoryPrompt.html) |
 | The page after you asked: one line, and the bot is working | [FactorySent.html](read-only/FactorySent.html) |
@@ -95,8 +100,6 @@ Not drawn, and still open:
 
 - Where a bot's instructions, permissions, skills and memory are read, now that its page has
   nothing to edit.
-- What gives way at 80×24. FactorySmall.html fits with 6 bots and no blank rows; the starter team
-  is 8 (spec §5.1), and `this week`, `v` and `^p` are left out there without a word.
 
 ## A board's own columns
 
