@@ -1,8 +1,8 @@
 //! The factory page's runs (spec §10.4, mockup `Runs`): all of them by day,
 //! and the selected one with its steps beside them, or under them where the
 //! terminal is narrow. They always show their details (spec §17.1): each
-//! step, where a run works and its tokens. Steps that don't fit scroll
-//! under a line that names each one that went wrong.
+//! step, where a run works and its tokens. Steps that don't fit, and only
+//! those, scroll under a line that names each one that went wrong.
 
 use super::factory;
 use super::panes::{Listing, Panes};
@@ -166,7 +166,7 @@ fn place(channel: &str) -> String {
     }
 }
 
-/// The selected run: what became of it, who and when, its steps, and what
+/// The selected run: what became of it and when, its steps, and what
 /// you can do with it.
 fn detail_rows(app: &App, t: &Theme, area: Rect, pad: u16) -> Vec<Row> {
     Detail::of(app, t, area, pad).map_or_else(Vec::new, |d| d.rows(t, app.steps_from))
@@ -206,11 +206,8 @@ impl<'a> Detail<'a> {
         let detail = app.detail.as_ref().filter(|d| d.run.number == r.number);
         // The loaded run is the newer word on its status.
         let r = detail.map_or(r, |d| &d.run);
-        let mut top = vec![Row::text(
-            0,
-            format!("run #{} {}", r.number, became(r.status)),
-            t.strong,
-        )];
+        let title = format!("run #{} {}", r.number, became(r));
+        let mut top = vec![Row::text(0, title, t.strong)];
         let said = |top: &mut Vec<Row>, text: &str, style| {
             top.extend(
                 wrap(text, width)
@@ -234,12 +231,7 @@ impl<'a> Detail<'a> {
         match detail {
             None => said(&mut top, "loading its steps…", t.muted),
             Some(_) if steps.is_empty() => said(&mut top, "no steps yet", t.muted),
-            Some(_) => {
-                said(&mut top, "steps, saved as they ran", t.muted);
-                if let Some(wrong) = went_wrong(steps) {
-                    said(&mut top, &wrong, t.bad);
-                }
-            }
+            Some(_) => said(&mut top, "steps, saved as they ran", t.muted),
         }
         // What an interrupted run's keys do isn't in the footer's two
         // words; a working run's `^c stop` is, so it isn't said twice.
@@ -254,12 +246,18 @@ impl<'a> Detail<'a> {
             });
             bottom = vec![Row::blank(), Row::new(0, spans.collect())];
         }
+        // Steps that all show say themselves how each went.
+        let height = usize::from(area.height);
+        let hidden = top.len() + steps.len() + bottom.len() > height;
+        if let Some(wrong) = went_wrong(steps).filter(|_| hidden) {
+            said(&mut top, &wrong, t.bad);
+        }
         Some(Self {
             top,
             steps,
             bottom,
             width,
-            height: usize::from(area.height),
+            height,
         })
     }
 
@@ -395,38 +393,28 @@ fn tainted(r: &RunSummary) -> String {
     format!("! it read {read}: it can't widen its permissions, and it asks before a push")
 }
 
-/// What became of a run, after `run #N`.
-fn became(status: RunStatus) -> &'static str {
-    match status {
-        RunStatus::Proposed => "is proposed",
-        RunStatus::Queued => "is queued",
-        RunStatus::Running => "is running",
-        RunStatus::Waiting => "is waiting",
-        RunStatus::Completed => "completed",
-        RunStatus::Failed => "failed",
-        RunStatus::Cancelled => "was cancelled",
-        RunStatus::Rejected => "was rejected",
-        RunStatus::Suspended => "is suspended",
-        RunStatus::Interrupted => "was interrupted",
+/// What became of a run and when, after `run #N`: `failed at 23:41`. When
+/// one that hasn't ended or stopped started, its line in the list says.
+fn became(r: &RunSummary) -> String {
+    let at = clock(r.updated_at_ms);
+    match r.status {
+        RunStatus::Proposed => "is proposed".into(),
+        RunStatus::Queued => "is queued".into(),
+        RunStatus::Running => "is running".into(),
+        RunStatus::Waiting => format!("is waiting since {at}"),
+        RunStatus::Completed => format!("completed at {at}"),
+        RunStatus::Failed => format!("failed at {at}"),
+        RunStatus::Cancelled => format!("was cancelled at {at}"),
+        RunStatus::Rejected => format!("was rejected at {at}"),
+        RunStatus::Suspended => format!("is suspended since {at}"),
+        RunStatus::Interrupted => format!("was interrupted at {at}"),
     }
 }
 
-/// When the run ended or since when it waits, where it works, and what it
-/// has used once it has used any: `stopped 23:41`, `in ~/code/shop`. Whose
-/// it is, when it started and from where, its lines in the list say.
+/// Where the run works, and what it has used once it has used any. Whose it
+/// is, when it started and from where, its lines in the list say.
 fn facts(r: &RunSummary, detail: Option<&RunDetail>) -> Vec<String> {
-    let ended = match r.status {
-        RunStatus::Completed => Some("finished"),
-        RunStatus::Failed
-        | RunStatus::Cancelled
-        | RunStatus::Rejected
-        | RunStatus::Suspended
-        | RunStatus::Interrupted => Some("stopped"),
-        RunStatus::Waiting => Some("waiting since"),
-        RunStatus::Proposed | RunStatus::Queued | RunStatus::Running => None,
-    };
-    let ended = ended.map(|ended| format!("{ended} {}", clock(r.updated_at_ms)));
-    let mut parts = Vec::from_iter(ended);
+    let mut parts = Vec::new();
     if let Some(folder) = detail.and_then(|d| d.workspace.as_deref()) {
         parts.push(format!("in {}", clean(&tilde_home(folder))));
     }

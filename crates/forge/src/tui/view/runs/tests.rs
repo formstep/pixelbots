@@ -66,13 +66,13 @@ fn runs_screen_lists_runs_by_day_with_the_selected_runs_steps() {
             "its line in the list says: {text}"
         );
         assert!(
-            text.contains(" · in /code/shop · tokens: 2.4k in, 0 out"),
+            text.contains("in /code/shop · tokens: 2.4k in, 0 out"),
             "{text}"
         );
         assert!(text.contains("steps, saved as they ran"), "{text}");
         assert!(
-            text.contains("step 2 failed · step 3 outcome unknown"),
-            "what went wrong, over the steps: {text}"
+            !text.contains("step 2 failed"),
+            "the steps all show and say it: {text}"
         );
         assert!(!text.contains("v shows"), "{text}");
         assert!(
@@ -456,10 +456,11 @@ fn what_the_list_cuts_of_a_run_its_detail_says() {
         height: 40,
     });
     let whole = "documentation-writer · from #release-notes-for-customers · storefront · waits: \
-                 question · waiting since ";
+                 question";
     let text = screen(&app, 164, 40);
     assert!(flat(&text).contains(whole), "{text}");
     press(&mut app, KeyCode::Down);
     let text = screen(&app, 164, 40);
     assert_eq!(text.matches("waits: question").count(), 1, "{text}");
+    assert!(text.contains("run #5 is waiting since "), "{text}");
 }

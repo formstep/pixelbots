@@ -56,7 +56,7 @@ pub(super) fn header(frame: &mut Frame<'_>, app: &App, t: &Theme, line: Rect, ru
         Screen::ALL.map(|s| (s.name(), Target::Screen(s))),
     );
     let left: usize = spans.iter().map(Span::width).sum();
-    // The factory shows only if there's room, else the project alone, cut
+    // Both show only if there's room, else what the page is about, cut
     // where even that doesn't fit.
     let used = |right: &[Span<'_>]| left + right.iter().map(Span::width).sum::<usize>() + MARGIN;
     let room = width.saturating_sub(used(&right) + 6);
@@ -184,9 +184,11 @@ fn waiting(app: &App, t: &Theme) -> Vec<Span<'static>> {
     }
 }
 
-/// The factory, and the project runs work on if there is one, then that
-/// project alone; on the board the project it shows, which may be another,
-/// unless the board has its name among the others'.
+/// What the header names, longest first: the factory and the project runs
+/// work on if there is one, then the factory alone, which every page but
+/// the board is about. The board names the project it shows, which may be
+/// another, and that one alone where there's no room for both; none if it
+/// has its name among the others'.
 fn places(app: &App) -> Vec<String> {
     let Connection::Connected { factory, .. } = &app.connection else {
         return Vec::new();
@@ -198,7 +200,14 @@ fn places(app: &App) -> Vec<String> {
         _ => app.project.clone(),
     };
     match project {
-        Some(project) => vec![format!("{factory} / {project}"), project],
+        Some(project) => {
+            let both = format!("{factory} / {project}");
+            let about = match app.screen {
+                Screen::Board => project,
+                _ => factory.clone(),
+            };
+            vec![both, about]
+        }
         None => vec![factory.clone()],
     }
 }
@@ -517,6 +526,14 @@ mod tests {
             let shown = screen(&app, width, 24);
             let header = shown.lines().next().expect("a header");
             assert!(header.ends_with(&format!("waiting   {place}")), "{header}");
+        }
+        // Any other page is the factory's.
+        app.project = Some("reddit-signals".into());
+        for screen_of in [Screen::Factory, Screen::Chat, Screen::Files] {
+            app.screen = screen_of;
+            let shown = screen(&app, 80, 24);
+            let header = shown.lines().next().expect("a header");
+            assert!(header.ends_with("waiting   acme"), "{header}");
         }
     }
 
