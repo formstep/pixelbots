@@ -9,7 +9,8 @@ The ADR's names, methods and limits are kept. Where this file needs more than th
 marked **Unconfirmed** where it stands, and listed with how to find out in
 [§15](#15-what-couldnt-be-confirmed).
 
-Nothing here is built yet. "Today" means the code on `main` at `9d880efa`.
+Built so far: R1 of [§12](#12-milestones), the relay alone, deployed nowhere. "Today" means the
+code on `main` at `9d880efa`.
 
 ---
 
@@ -79,8 +80,12 @@ touches the TLS inside, so it shares no code with `forge-phone` that Rust would 
 relay/
 ├── package.json          dev tools only: wrangler, typescript, vitest, @cloudflare/vitest-pool-workers
 ├── pnpm-lock.yaml
+├── pnpm-workspace.yaml   no package runs a program of its own when it's installed
 ├── wrangler.jsonc        the hosted relay's settings (§3.7, §3.9)
-├── tsconfig.json
+├── tsconfig.json, vitest.config.ts
+├── scripts/
+│   ├── pass.ts           `pnpm run pass` (§3.8)
+│   └── try.mjs           `pnpm run try`: a Mac and a phone pass bytes through `wrangler dev`
 ├── src/
 │   ├── index.ts          the Worker: routes, the pass, the limit for each address; picks the place
 │   ├── place.ts          the Durable Object `Place`: one Mac's socket, its phones' sockets, forwarding
@@ -96,7 +101,11 @@ relay/
 ```
 
 `wire.ts` and `crates/forge-phone/src/relay.rs` hold the same numbers and names; `cases.json` is what
-keeps them the same.
+keeps them the same. Until R2 makes `forge-phone`, the Rust ones are in
+`crates/forge-testkit/src/relay/wire.rs`.
+
+`@cloudflare/vitest-pool-workers` has a new name, `@cloudflare/vitest-plugin`, and gets no more
+updates under this one: 0.23.0 is its last, with the `workerd` of August 2026.
 
 **`wrangler`, not `cf`.** Cloudflare's pages now name a second CLI, [`cf`](https://developers.cloudflare.com/cf/),
 which reads `cloudflare.config.ts`. Its pages show no command to set a secret and no
@@ -201,7 +210,10 @@ Mac and the relay. A phone's socket carries no text either way.
 | relay | `{"t":"open","ch":7,"door":"<hex>"}` | a phone came in by that door; its bytes follow on channel 7 |
 | relay | `{"t":"closed","ch":7}` | that phone's socket is gone, whoever closed it |
 
-Bytes for a channel that isn't there are dropped, and the Mac is told `closed` for it once.
+Bytes for a channel that isn't there are dropped, and the Mac is told `closed` for it once: when the
+channel ended, or, for a number the relay never gave out, at the first bytes (and perhaps again
+after a hibernation, which forgets that it was told). A `close` for a channel that isn't there does
+nothing: the phone may have left just before.
 
 ### 3.4 Keepalive, reconnecting, and two connections for one side
 
@@ -281,27 +293,32 @@ anything it was sent.
 | When | Answer |
 |---|---|
 | A path that isn't one of the four | `404 {"error":"not_found"}` |
-| `/v1/mac` or `/v1/phone` without `Upgrade: websocket` | `426 {"error":"upgrade"}` |
-| A header missing, too long, or not hex of the right length | `400 {"error":"bad_request"}` |
-| `/v1/mac` with no pass, or one the relay doesn't know | `401 {"error":"pass"}` |
+| `/v1/mac` or `/v1/phone` without `Upgrade: websocket`, or not a `GET` | `426 {"error":"upgrade"}` |
+| `Forge-Place-Key`, `Forge-Place` or `Forge-Door` missing, too long, or not hex of the right length | `400 {"error":"bad_request"}` |
+| `/v1/mac` with no pass, or one the relay doesn't know, whatever its form | `401 {"error":"pass"}` |
 | Too many requests from this address | `429 {"error":"slow_down"}` |
 | The relay's own failure | `500 {"error":"relay"}` |
+
+They're looked at in this order: the path, the upgrade, the address, the pass, the other headers.
+So guessing a pass is slowed too, and a Mac without one learns nothing about its place key.
 
 After the upgrade, a close code with the same kind of word as its reason:
 
 | Code | Word | When | What the end does |
 |---|---|---|---|
-| 4400 | `bad_frame` | text on a phone's socket, a control message that doesn't parse, bytes without a channel, a tenth door | a bug: it logs it and connects again as after a failure |
+| 1011 | `relay` | the relay's own failure on a message | connects again as after a failure |
+| 4400 | `bad_frame` | text on a phone's socket, a control message that doesn't parse or is over its size, bytes without a channel, a tenth door | a bug: it logs it and connects again as after a failure |
 | 4403 | `door` | the door isn't on the Mac's list | the app stops and says so ([§3.4](#34-keepalive-reconnecting-and-two-connections-for-one-side)) |
 | 4408 | `closed` | the Mac ended this channel: the handshake failed or took too long, or it heard nothing for 60 seconds | the app connects again as after a failure |
 | 4404 | `no_mac` | no Mac holds this place open, it just left, or it hasn't said yet which doors are open | the app says the Mac can't be reached (asleep, off, or Forge isn't running) and tries again |
 | 4409 | `replaced` | a newer connection took this one's place | a phone connects again; forged waits 30 seconds first |
 | 4410 | `again` | the Mac's connection is a new one | the app connects again at once |
-| 4413 | `too_large` | a message over the size | a bug, as 4400 |
+| 4413 | `too_large` | a binary message over the size | a bug, as 4400 |
 | 4429 | `too_many` | over 12,000 binary messages a minute on a channel, or 600 control messages | waits a minute |
 
 Any other close (1001, 1006, 1012 when Cloudflare moves or updates the object) is a failure like a
-lost network. A relay may lie with any of these, so none of them changes what an end trusts: a
+lost network. From the moment the relay closes a socket, whatever still comes in on it is dropped,
+also if its end never answers the close. A relay may lie with any of these, so none of them changes what an end trusts: a
 phone told `door` still holds its pairing until the person deletes it, and forged removes a phone
 only when you do.
 
@@ -319,10 +336,11 @@ place key and the doors:
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "forge-relay",
   "main": "src/index.ts",
-  "compatibility_date": "2026-12-01",
+  "compatibility_date": "2026-08-22",
   "workers_dev": true,
   "preview_urls": false,
   "logpush": false,
+  "send_metrics": false,
   "observability": {
     "enabled": false,
     "logs": { "enabled": false, "invocation_logs": false },
@@ -347,7 +365,13 @@ place key and the doors:
 }
 ```
 
-A test reads this file and fails if `observability`, `logpush` or `preview_urls` say anything else.
+`compatibility_date` is the newest that the `workerd` of the tests takes, so what's tested is what's
+deployed; it moves when the test tool does. `send_metrics` is about `wrangler`, not the relay: it
+tells Cloudflare nothing of how it's used. `wrangler types` doesn't read it, and looks an address up
+at Cloudflare as well, so `pnpm run types` turns both off in its environment.
+
+A test reads this file and fails if `observability`, `logpush`, `preview_urls` or `send_metrics` say
+anything else, or if the file names anyone else to get what the Worker writes.
 **Unconfirmed:** Cloudflare's page names `invocation_logs: false` and `enabled: true`, but doesn't
 say in so many words that `enabled: false` turns off every log. After the first deploy, open the
 Worker's Observability page in the dashboard and check that it holds nothing
@@ -367,8 +391,8 @@ the database stays empty.
 **A Mac needs a relay pass to open a place.** There's no account. A pass is 32 random bytes written
 as 64 hex characters. The relay's operator makes one with `pnpm run pass`, which prints the pass
 and its SHA-256, gives the pass to the Mac's owner, and puts the hash into the relay's secret
-`PASSES` (hashes with commas between). The relay hashes the pass a Mac sends and looks for it in
-the list. With `PASSES` empty or missing, no Mac gets in: a relay nobody set up is closed, never
+`PASSES` (hashes with commas between). The hash is of the 64 characters, not of the 32 bytes. The
+relay hashes the pass a Mac sends and looks for it in the list. With `PASSES` empty or missing, no Mac gets in: a relay nobody set up is closed, never
 open.
 
 - **The hosted relay has one pass at first, Onur's.** A stranger has none, so can open no place, and
@@ -1842,8 +1866,9 @@ step "relay" relay
 step "phone package" phone_package
 ```
 
-`pnpm run check` is `tsc --noEmit` and the two tests that read files (`wrangler.jsonc`, `src/` for
-`console`). The `dependencies` step also runs `cargo deny` on `apps/ios/phone/Cargo.toml`, with
+`pnpm run check` is `wrangler types` (Cloudflare's types, which aren't committed), `tsc --noEmit` and
+the tests that read files (`wrangler.jsonc`, `src/` for `console` and `storage`, `package.json` for
+a dependency when it runs). The `dependencies` step also runs `cargo deny` on `apps/ios/phone/Cargo.toml`, with
 that folder's own `deny.toml` ([§13.3](#133-agentsmd-never_paths-and-the-rules)). The
 first `pnpm install` needs the network, as `rustup toolchain install` in the script does today.
 Building the Swift package for a device is the app's spec's step, as it needs Xcode.
@@ -2064,9 +2089,12 @@ the app's spec has to know all of them. The ADR says the ones that change its ow
 | What a `workers.dev` Worker answers once the free plan's day is used up | Cloudflare's limits page says error 1027; nothing to do but know it |
 | That aws-lc-rs builds for `aarch64-apple-ios` and the simulator without more tools | `cargo build --target aarch64-apple-ios` of `apps/ios/phone` in R10. If not, `ring` as rustls's provider; the wire doesn't change |
 | That `tokio-tungstenite`, `image` and `qrcode` build with Rust 1.89 and pass `deny.toml` | `cargo +1.89 check` and `cargo deny check` when each is added; an older release of the crate otherwise |
-| That `@cloudflare/vitest-pool-workers` runs hibernating WebSockets, and can make an object hibernate in a test | R1. If it can't, the case "the doors still hold after hibernation" runs only in `live_relay_cases` |
 | Apple's pages on notifications opened only as their data files, not as pages; the Secure Enclave's attributes in [§4.1](#41-keys) weren't opened today and are the app's spec's to check | [Apple's pages](https://developer.apple.com/documentation/usernotifications/sending-notification-requests-to-apns); the key's form at Apple shows whether it asks for an environment |
 | Whether Cloudflare's terms allow a relay for other people | Only Cloudflare can say, in writing (ADR 42) |
+
+Found out in R1: `@cloudflare/vitest-pool-workers` runs hibernating WebSockets, and its
+`evictDurableObject` makes an object hibernate in a test, so "the doors still hold after hibernation"
+is one of the relay's own tests.
 
 Checked on the makers' pages on 2026-12-24: hibernating sockets aren't charged while they sleep and
 outlive a code update; pings aren't charged and don't wake an object; 20 incoming messages count
