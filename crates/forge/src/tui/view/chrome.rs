@@ -195,8 +195,8 @@ fn waiting(app: &App, t: &Theme) -> Vec<Span<'static>> {
 /// What the header of a terminal `width` wide names: the factory and the
 /// project runs work on, if there is one. Where there's no room for both,
 /// what the page is about: the board its project, which may be another than
-/// that, every other page the factory. None where that has no room either,
-/// or where the board has its name among the others'.
+/// that, every other page the factory. A board with its name among the
+/// others' over it has the factory's too. None where there's no room.
 pub(super) fn place(app: &App, width: u16) -> Option<String> {
     let Connection::Connected { factory, .. } = &app.connection else {
         return None;

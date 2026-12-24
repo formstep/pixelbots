@@ -500,3 +500,30 @@ fn a_run_says_what_it_waits_for_and_why_it_failed_whole_and_once() {
         }
     }
 }
+
+/// Each of many runs has its two lines in view when it's picked, or its
+/// detail says what's cut of them.
+#[test]
+fn a_run_far_down_the_list_says_why_it_failed_too() {
+    for (width, height) in [(164, 40), (80, 24), (60, 24), (60, 20)] {
+        let mut app = app();
+        app.open_part(Part::Runs);
+        app.update(Msg::Resized { width, height });
+        let runs = (1..=8).rev().map(|n| {
+            let mut failed = run(n, "all", RunStatus::Failed);
+            failed.error = Some(format!("test {n} exited 101"));
+            failed
+        });
+        app.update(Msg::Runs(runs.collect()));
+        for n in (1..=8).rev() {
+            let text = screen(&app, width, height);
+            let picked = text
+                .lines()
+                .any(|l| l.starts_with(&format!(" › run #{n} ")));
+            assert!(picked, "{n} at {width}: {text}");
+            let times = text.matches(&format!("test {n} exited 101")).count();
+            assert_eq!(times, 1, "{n} at {width}: {text}");
+            press(&mut app, KeyCode::Down);
+        }
+    }
+}

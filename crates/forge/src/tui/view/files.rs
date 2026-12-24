@@ -443,6 +443,15 @@ mod tests {
             let shot = screen(&app, width, height);
             assert_eq!(shot.matches(whole).count(), 1, "{width}: {shot}");
         }
+        // It wraps there, rather than being cut again.
+        let mut listed = knowledge();
+        listed[0].by = Some("documentation-writer-of-the-shop".into());
+        app.update(Msg::Files(FilesMsg::Listed(listed)));
+        let shot = screen(&app, 110, 30);
+        let head = shot.lines().filter_map(|row| row.split_once('│'));
+        let head: Vec<&str> = head.flat_map(|(_, row)| row.split_whitespace()).collect();
+        let whole = "documentation-writer-of-the-shop · dec 6";
+        assert!(head.join(" ").contains(whole), "{shot}");
     }
 
     /// Files out of view are counted under those in it, and only then.

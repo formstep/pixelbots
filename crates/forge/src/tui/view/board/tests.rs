@@ -526,6 +526,12 @@ fn an_empty_board_says_what_brings_it_a_card_with_the_prompt_hidden_too() {
     let hidden = screen(&app, 80, 24);
     assert_eq!(hidden.matches("for a card").count(), 1, "{hidden}");
     assert!(hidden.contains(fills), "{hidden}");
+    // Under a column without one, the others' cards stay.
+    app.update(Msg::Board(BoardMsg::Loaded(cards())));
+    app.board.column = 3;
+    let others = screen(&app, 164, 40);
+    assert!(others.contains("#61 Export endpoint"), "{others}");
+    assert!(!others.contains(fills), "{others}");
 }
 
 /// With one board there's no name over the columns, nor rows for one.

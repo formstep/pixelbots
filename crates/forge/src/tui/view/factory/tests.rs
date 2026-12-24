@@ -253,6 +253,37 @@ fn the_list_has_the_whole_factory_each_with_what_it_is_doing() {
     }
 }
 
+/// Where the detail stands beside the list it leaves how a routine is now to
+/// its line, so that's whole there whatever the routine is called.
+#[test]
+fn how_a_routine_is_now_is_said_beside_its_detail_however_long_its_name() {
+    let long = "review-every-commit-of-the-shop-on-main";
+    let mut app = on(&Item::Routine("nightly-e2e".into()), WIDE);
+    let mut list = app.routines.list.clone().expect("listed");
+    for routine in &mut list.routines {
+        routine.name = format!("{}-{long}", routine.name);
+        routine.when = "on a commit to main of the shop or of its web client".into();
+    }
+    app.update(Msg::Routines(RoutinesMsg::Listed(list)));
+    let states = [
+        ("review-on-commit", " on "),
+        ("heal-incident", " off after failing "),
+        ("nightly-e2e", " next tomorrow "),
+        ("board-summary", " off "),
+    ];
+    for width in 100..=130 {
+        app.update(Msg::Resized { width, height: 40 });
+        for (name, state) in states {
+            app.pick_item_of_factory(Item::Routine(format!("{name}-{long}")));
+            let text = screen(&app, width, 40);
+            let line = text.lines().find(|line| line.starts_with(" ›"));
+            let line = line.unwrap_or_else(|| panic!("{name} is picked: {text}"));
+            let list = line.split('│').next().unwrap_or_default().to_owned() + " ";
+            assert!(list.contains(state), "{state} at {width}: {text}");
+        }
+    }
+}
+
 /// The parts of the list have their names alone, and its lines say the rest.
 /// The factory's own name stands over it only where the header can't say it.
 #[test]
