@@ -44,37 +44,40 @@ pub fn on_board<'a>(
     Ok(on)
 }
 
-/// A card's move that hasn't happened: out of a column that acts as `from`,
-/// into `to`.
+/// A card coming into a column, before it does.
 #[derive(Debug)]
-pub struct Moving<'a> {
-    pub by: Who,
+pub struct Coming<'a> {
+    pub card: &'a Card,
+    /// What the column it comes from acts as.
     pub from: Column,
     pub to: &'a BoardColumn,
+    pub by: Who,
+    /// The automation whose workflow moves it, if one's does.
+    pub workflow_of: Option<Slug>,
 }
 
-/// The automations that `card` moving so would set off now, by the rule
-/// that sets them off once it's there. What they've used of their limits
-/// isn't looked at: one that's over them starts nothing.
+/// The automations that a card `coming` into a column would set off now, by
+/// the rule that sets them off once it's there. What they've used of their
+/// limits isn't looked at: one that's over them starts nothing.
 pub fn set_off<'a>(
     conn: &Connection,
     factory: &'a Factory,
-    card: &Card,
-    moving: &Moving<'_>,
+    coming: Coming<'_>,
 ) -> Result<Vec<&'a Automation>, StoreError> {
+    let Coming { card, to, .. } = coming;
     let project = card.project.as_deref().map(Slug::new).transpose();
     let moved = Event {
         project: project.map_err(|e| StoreError::Corrupt(format!("card #{}: {e}", card.number)))?,
-        by: Some(moving.by.clone()),
-        workflow_of: None,
+        by: Some(coming.by),
+        workflow_of: coming.workflow_of,
         what: What::Card {
             number: card.number,
             // It hasn't happened, and the log's events count from 1.
             change: 0,
             on: CardEvent::Moved,
-            from: Some(moving.from),
-            id: moving.to.id.clone(),
-            acts_as: moving.to.acts_as,
+            from: Some(coming.from),
+            id: to.id.clone(),
+            acts_as: to.acts_as,
         },
     };
     let mut all = Vec::new();

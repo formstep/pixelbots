@@ -112,7 +112,7 @@ pub(super) fn line(app: &App, t: &Theme, width: usize) -> Option<Line<'static>> 
                     who = format!("{who} on #{card} as its run");
                 }
                 match r.project.as_ref().filter(|_| d.project()) {
-                    Some(project) => format!("{who} in {project}"),
+                    Some(project) => format!("{who} in {}", clean(project)),
                     None => who,
                 }
             })

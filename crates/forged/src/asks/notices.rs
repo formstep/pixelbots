@@ -123,7 +123,7 @@ fn moving(asked: &MoveAsk, secrets: &Redactor) -> String {
         secrets.redact(&asked.to.name),
         board_name(card.project.as_deref())
     );
-    if !asked.starts_work() {
+    if !asked.says_what_starts() {
         return said;
     }
     let starts = asked.starts.iter();

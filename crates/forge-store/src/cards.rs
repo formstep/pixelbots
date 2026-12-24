@@ -209,7 +209,7 @@ pub fn create_ready(
     tx: &mut Tx<'_>,
     c: &NewCard<'_>,
     by: &Slug,
-    _: board::YourRequest,
+    _: board::request::YourRequest,
 ) -> Result<Card> {
     let shaped = c.column == Column::Ready
         && matches!(c.assignee, Some(Who::Bot(_)))
@@ -645,15 +645,15 @@ mod tests {
     #[tokio::test]
     async fn your_request_s_bot_makes_a_card_in_ready_only_whole() {
         let (_dir, store) = store().await;
-        let yours = board::YourRequest::of(
-            &board::Requester {
+        let yours = board::request::YourRequest::of(
+            &board::request::Requester {
                 authorization: forge_core::authz::Authorization::YouConfirmed,
                 mode: forge_core::run::RunMode::Interactive,
-                cause: board::Cause::YourMessage,
+                cause: board::request::Cause::YourMessage,
                 tainted: false,
                 approved: false,
             },
-            board::Start::NewCard,
+            board::request::Start::NewCard,
         )
         .expect("your request");
         let po = Slug::new("lead").unwrap();

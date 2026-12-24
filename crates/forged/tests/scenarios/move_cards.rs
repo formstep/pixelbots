@@ -347,9 +347,7 @@ async fn a_kept_ok_doesnt_start_a_card_a_tainted_run_wrote_and_your_no_holds() {
 }
 
 /// Your yes is asked for only where it may start the card: a tainted run
-/// whose bot has no rule for starting work, or a `never`, is refused. (So is
-/// a run that no message of yours started, whatever its rule:
-/// [`a_run_shell_output_started_starts_no_card`].)
+/// whose bot has no rule for starting work, or a `never`, is refused.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_tainted_run_that_may_not_start_work_isnt_asked_about() {
     for (rules, why) in [

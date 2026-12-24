@@ -8,12 +8,15 @@
 //! the same still. So nothing you weren't shown is written, and no work
 //! starts that wasn't decided as starting work.
 
-use super::{Applied, BoardWrite, Would, board_name, on_board, refused, unfit, your_request};
+use super::{
+    Applied, AskedYou, BoardWrite, Would, board_name, on_board, refused, unfit, your_request,
+};
 use crate::board::Starter;
 use forge_core::Slug;
 use forge_core::approval::{AskedWrite, CardAsked, EditAsk, MoveAsk, StartAsk, Was};
 use forge_core::board::columns::{BoardColumn, ColumnId, Columns};
-use forge_core::board::{self, Change, Column, Priority, Start, Who};
+use forge_core::board::request::Start;
+use forge_core::board::{self, Change, Column, Priority, Who};
 use forge_core::diff;
 use forge_core::redact::Redactor;
 use forge_store::cards::{self, By, Card, Edit, InRun, Set};
@@ -202,38 +205,39 @@ pub fn would_move(
             card.number, column.name
         ))));
     }
-    let (starts, sets_off) = if column.acts_as == Column::Ready {
-        match into_ready(conn, &card, to)? {
-            Ok(starts) => {
-                let sets_off = starter.sets_off(conn, &card, column, to.by, &starts)?;
-                (Ok(starts), sets_off)
-            }
-            Err(why) => (Err((Start::Ready, why)), Vec::new()),
-        }
+    let starts = if column.acts_as == Column::Ready {
+        into_ready(conn, &card, to)?.map_err(|why| (Start::Ready, why))
     } else {
-        let starts = released(conn, &card, column, to)?;
-        (starts.map_err(|why| (Start::Release, why)), Vec::new())
+        released(conn, &card, column, to)?.map_err(|why| (Start::Release, why))
     };
-    Ok(Ok(match starts {
-        Err((start, why)) => Would::Stuck(start, why),
-        Ok(starts) => Would::Move(Box::new(MoveAsk {
-            from: from.clone(),
-            to: column.clone(),
-            starts,
-            sets_off,
-            card: CardAsked {
-                number: card.number,
-                version: card.version,
-                title: to.clear(&card.title),
-                description: to.clear(&card.description),
-                labels: card.labels.iter().map(|l| to.clear(l)).collect(),
-                priority: card.priority,
-                project: card.project,
-                assignee: card.assignee,
-                tainted: card.tainted,
-            },
-        })),
-    }))
+    let starts = match starts {
+        Ok(starts) => starts,
+        Err((start, why)) => return Ok(Ok(Would::Stuck(start, why))),
+    };
+    let sets_off = starter.sets_off(conn, &card, column, to.by, &starts)?;
+    // What an automation starts reads the card's comments too.
+    let tainted = card.tainted
+        || (!sets_off.is_empty()
+            && cards::comments(conn, card.number)?
+                .iter()
+                .any(|c| c.tainted));
+    Ok(Ok(Would::Move(Box::new(MoveAsk {
+        from: from.clone(),
+        to: column.clone(),
+        starts,
+        sets_off,
+        card: CardAsked {
+            number: card.number,
+            version: card.version,
+            title: to.clear(&card.title),
+            description: to.clear(&card.description),
+            labels: card.labels.iter().map(|l| to.clear(l)).collect(),
+            priority: card.priority,
+            project: card.project,
+            assignee: card.assignee,
+            tainted,
+        },
+    }))))
 }
 
 /// What a card moved into Ready starts, now or once the cards it waits for
@@ -439,7 +443,7 @@ pub(super) fn apply(
     };
     match now {
         Would::Nothing(said) => Ok(Applied::told(said, true)),
-        Would::Move(asked) => moved(tx, &asked, by, w.approved, to),
+        Would::Move(asked) => moved(tx, &asked, by, w.approval, to),
         Would::Edit(asked) => {
             let (n, version) = (asked.number, asked.version);
             let written = refused(cards::edit(tx, n, version, &edit_of(&asked), By::Bot(by)))?;
@@ -456,13 +460,13 @@ pub(super) fn apply(
 }
 
 /// Move the card and start what that starts, or neither: starting work only
-/// if the run is your own request now, with whether you `approved` this very
-/// move (ADR 15).
+/// if the run is your own request now, with your yes to this very move, read
+/// from its `approval`, where it takes one (ADR 15).
 fn moved(
     tx: &mut Tx<'_>,
     asked: &MoveAsk,
     by: InRun<'_>,
-    approved: bool,
+    approval: Option<i64>,
     to: &Against<'_>,
 ) -> Result<Applied, StoreError> {
     let (n, version) = (asked.card.number, asked.card.version);
@@ -473,7 +477,11 @@ fn moved(
             Err(why) => Applied::told(format!("Nothing was written: {why}."), false),
         });
     };
-    let request = match your_request(tx.conn(), by.run, start, approved)? {
+    let asked_you = approval.map(|approval| AskedYou {
+        approval,
+        moving: asked,
+    });
+    let request = match your_request(tx.conn(), by.run, start, asked_you)? {
         Ok(request) => request,
         Err(not) => return Ok(Applied::told(not.told(), false)),
     };
@@ -505,7 +513,7 @@ fn move_said(asked: &MoveAsk) -> String {
         "Moved card #{} from {} to {}",
         asked.card.number, asked.from.name, asked.to.name
     );
-    if !asked.starts_work() {
+    if !asked.says_what_starts() {
         return format!("{moved}.");
     }
     let starts = asked.starts.iter();
@@ -550,9 +558,11 @@ mod tests {
     use crate::host::FactoryHost;
     use crate::testing::{forged_with_factory, new_run};
     use crate::tools::board::{self as tool, BoardCall};
+    use forge_core::approval::{Ask, AskTarget, GrantScope, Keep, PermissionAsk, Resolution};
     use forge_core::authz::Authorization;
     use forge_core::chat::{Asked, Visibility};
     use forge_core::ids::UuidV7;
+    use forge_store::approvals::{self, NewApproval};
     use forge_store::cards::NewCard;
     use forge_store::{messages, runs};
     use std::sync::Arc;
@@ -608,14 +618,75 @@ mod tests {
         Ok(())
     }
 
+    /// What you said to the move before it's written.
+    #[derive(Debug, Clone, Copy)]
+    enum Said {
+        /// It had no ask: a rule allows it.
+        Unasked,
+        Yes,
+        No,
+        NothingYet,
+        /// Yes, to a move of the other card.
+        YesToAnother,
+        /// Yes, to the same move of another run.
+        YesToAnotherRun,
+    }
+
+    impl Said {
+        /// The ask of `would`, a move, with this answer.
+        fn to(self, tx: &mut Tx<'_>, would: &Would) -> Result<Option<i64>, StoreError> {
+            let (Would::Move(shown), false) = (would, matches!(self, Self::Unasked)) else {
+                return Ok(None);
+            };
+            let mut shown = shown.clone();
+            let mut run = "r";
+            match self {
+                Self::YesToAnother => shown.card.number = 2,
+                Self::YesToAnotherRun => {
+                    run = "other";
+                    runs::insert(tx, new_run(run, "lead", "all"))?;
+                }
+                Self::Unasked | Self::Yes | Self::No | Self::NothingYet => {}
+            }
+            let ask = Ask::Permission(PermissionAsk {
+                tool: "move_card".into(),
+                target: AskTarget::Move(shown),
+                reason: None,
+                keep: Keep::OnlyOnce("it's tainted".into()),
+            });
+            let asked = approvals::ask(
+                tx,
+                NewApproval {
+                    ask: &ask,
+                    run_id: Some(run),
+                    call_key: Some("r/1/1"),
+                    requested_by: "lead",
+                    channel: None,
+                },
+            )?;
+            let answer = match self {
+                Self::NothingYet => return Ok(Some(asked.id)),
+                Self::No => GrantScope::Deny,
+                _ => GrantScope::Once,
+            };
+            let resolution = Resolution {
+                answer,
+                command: None,
+                rules: Vec::new(),
+            };
+            approvals::answer(tx, asked.id, &resolution, "you")?;
+            Ok(Some(asked.id))
+        }
+    }
+
     /// What lead is told of `call`, decided as the store was, and written
     /// once `change` is made, with what starts cards if it's `there`, and
-    /// whether you `approved` it.
+    /// what you `said` to its ask.
     async fn written_after(
         call: BoardCall,
         change: &'static str,
         there: bool,
-        approved: bool,
+        said: Said,
     ) -> (Applied, Arc<FactoryHost>, tempfile::TempDir) {
         let (home, daemon, host) = forged_with_factory().await;
         let starting = Starter::new(&daemon, &host, Redactor::default()).expect("a starter");
@@ -631,6 +702,7 @@ mod tests {
                     starter: Some(&starting),
                 };
                 let would = tool::would(tx.conn(), &call, &to)?.expect("it can be done");
+                let approval = said.to(tx, &would)?;
                 tx.conn().execute_batch(change)?;
                 let w = BoardWrite {
                     call,
@@ -639,7 +711,7 @@ mod tests {
                     board: None,
                     asks: Asked::default(),
                     would,
-                    approved,
+                    approval,
                 };
                 tool::apply(tx, &UuidV7, &w, &secrets, there.then_some(&starting))
             })
@@ -717,7 +789,7 @@ mod tests {
         ];
         for (call, change, there, told) in cases {
             let what = format!("{call:?} after {change}");
-            let (applied, host, _home) = written_after(call, change, there, false).await;
+            let (applied, host, _home) = written_after(call, change, there, Said::Unasked).await;
             assert_eq!((applied.said, applied.ok), (told, false), "{what}");
             assert!(applied.started.is_empty(), "{what}");
             let card = host.store.read(|c| cards::get(c, 1)).await;
@@ -730,13 +802,42 @@ mod tests {
         }
     }
 
+    /// In a tainted run nothing but your yes to this very move starts the
+    /// card: the write reads it from the store, whatever the gate took it
+    /// for.
+    #[tokio::test]
+    async fn a_tainted_runs_move_into_ready_is_written_only_with_your_yes_to_it() {
+        for said in [
+            Said::Unasked,
+            Said::No,
+            Said::NothingYet,
+            Said::YesToAnother,
+            Said::YesToAnotherRun,
+        ] {
+            let (applied, host, _home) =
+                written_after(moving(Column::Ready), TAINTED, true, said).await;
+            assert!(!applied.ok, "{said:?}: {}", applied.said);
+            assert!(
+                applied
+                    .said
+                    .starts_with("This run read untrusted content, so the person"),
+                "{said:?}: {}",
+                applied.said
+            );
+            assert!(applied.started.is_empty(), "{said:?}");
+            let card = host.store.read(|c| cards::get(c, 1)).await;
+            let card = card.expect("read").expect("card 1");
+            assert_eq!(card.column, Column::Backlog, "{said:?}");
+        }
+    }
+
     /// Decided and unchanged, it's written.
     #[tokio::test]
     async fn an_unchanged_card_is_moved_and_started() {
         // By its rule, or in a tainted run by your yes to this very move.
-        for (change, approved) in [("SELECT 1", false), (TAINTED, true)] {
+        for (change, said) in [("SELECT 1", Said::Unasked), (TAINTED, Said::Yes)] {
             let (applied, host, _home) =
-                written_after(moving(Column::Ready), change, true, approved).await;
+                written_after(moving(Column::Ready), change, true, said).await;
             assert_eq!(
                 (applied.said.as_str(), applied.ok, applied.started.len()),
                 (

@@ -16,7 +16,8 @@
 //! run of its bot. The spec says only "the workflow for its assigned bot"
 //! (§9.3), so this is a choice, under "Needs you" in PROGRESS.md.
 
-use crate::automations::watching::{self, Moving};
+use crate::automations;
+use crate::automations::watching::{self, Coming};
 use crate::context::{self, Place};
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, Loaded, post_notice};
@@ -25,7 +26,6 @@ use crate::runs::{self, opening::Opening};
 use crate::workflows::{Begin, StartError, Starting};
 use forge_core::approval::{SetsOff, StartAsk};
 use forge_core::authz::Authorization;
-use forge_core::automation::Automation;
 use forge_core::board::columns::{BoardColumn, Columns};
 use forge_core::board::{Column, Who};
 use forge_core::chat::bot_chat;
@@ -110,48 +110,54 @@ impl Starter {
         self.loaded.factory.columns(project)
     }
 
-    /// The automations that `by` moving `card` into `ready` sets off, each
-    /// with what it starts; and those that Forge's own move of it sets off,
-    /// if it `starts` there now: a card at work goes on to In progress.
+    /// The automations that `by` moving `card` to `column` sets off, each
+    /// once, with what it starts: by the move, and by what it `starts` now,
+    /// since Forge moves a card it starts to In progress.
     pub fn sets_off(
         &self,
         conn: &Connection,
         card: &Card,
-        ready: &BoardColumn,
+        column: &BoardColumn,
         by: &Slug,
         starts: &[StartAsk],
     ) -> Result<Vec<SetsOff>, StoreError> {
         if !self.runs_automations {
             return Ok(Vec::new());
         }
-        let mut moves = vec![Moving {
+        let factory = &self.loaded.factory;
+        let moved = Coming {
+            card,
+            from: card.place().acts_as(),
+            to: column,
             by: Who::Bot(by.clone()),
-            from: card.column,
-            to: ready,
-        }];
-        if starts.iter().any(|start| start.after.is_empty()) {
-            let columns = self.columns(card.project.as_deref());
-            moves.extend(columns.first(Column::InProgress).map(|to| Moving {
-                by: Who::Forge,
-                from: ready.acts_as,
-                to,
-            }));
-        }
-        let mut all: Vec<&Automation> = Vec::new();
-        for moving in &moves {
-            for a in watching::set_off(conn, &self.loaded.factory, card, moving)? {
-                if all.iter().all(|other| other.name != a.name) {
-                    all.push(a);
-                }
+            workflow_of: automations::workflow_of(conn, self.by.as_ref())?,
+        };
+        let mut all = watching::set_off(conn, factory, moved)?;
+        for start in starts.iter().filter(|s| s.after.is_empty()) {
+            let started = cards::get(conn, start.card)?;
+            let project = card.project.as_deref();
+            let working = self.columns(project).first(Column::InProgress);
+            if let (Some(started), Some(working)) = (started, working) {
+                let moved = Coming {
+                    card: &started,
+                    from: Column::Ready,
+                    to: working,
+                    by: Who::Forge,
+                    workflow_of: None,
+                };
+                all.extend(watching::set_off(conn, factory, moved)?);
             }
         }
-        Ok(all
-            .into_iter()
-            .map(|a| SetsOff {
-                automation: a.name.clone(),
-                starts: a.action.words(),
-            })
-            .collect())
+        let mut said: Vec<SetsOff> = Vec::new();
+        for a in all {
+            if said.iter().all(|s| s.automation != a.name) {
+                said.push(SetsOff {
+                    automation: a.name.clone(),
+                    starts: a.action.words(),
+                });
+            }
+        }
+        Ok(said)
     }
 
     /// The factory's bot with this id, if there is one.

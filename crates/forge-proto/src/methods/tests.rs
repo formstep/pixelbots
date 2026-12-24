@@ -736,14 +736,19 @@ fn a_post_says_the_channel_and_the_text_and_answers_with_what_it_started() {
             unknown_mentions: Vec::new(),
         },
         &json!({
-            "mentioned": true, "runs": [{ "bot": "qa", "model": "sonnet", "card": null, "project": "shop" }],
+            "mentioned": true, "runs": [{ "bot": "qa", "model": "sonnet", "card": null,
+                "project": "shop" }],
             "unknown_mentions": [],
         }),
     );
     let planned: PostPreview = read(json!({ "mentioned": false, "runs": [{ "bot": "qa" }] }));
     assert_eq!(
-        (planned.runs[0].model.as_deref(), planned.runs[0].card),
-        (None, None)
+        (
+            planned.runs[0].model.as_deref(),
+            planned.runs[0].card,
+            planned.runs[0].project.as_deref(),
+        ),
+        (None, None, None)
     );
 }
 

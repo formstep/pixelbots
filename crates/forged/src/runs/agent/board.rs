@@ -17,7 +17,8 @@ use crate::tools::knowledge;
 use crate::tools::{Outcome, Write};
 use forge_core::Slug;
 use forge_core::approval::{AskTarget, ReadyAsk};
-use forge_core::board::{BoardAction, NotYours, Start};
+use forge_core::board::BoardAction;
+use forge_core::board::request::{NotYours, Start};
 use forge_core::chat::Asked;
 use forge_core::ids::InvalidSlug;
 use forge_core::permissions::{Action, Capability, RuleSet, RuleSource, Verdict};
@@ -64,7 +65,7 @@ impl Agent {
         let mut yours_to_say = false;
         if let Some(start) = would.start() {
             let run_id = self.run.id.clone();
-            let read = move |c: &Connection| tool::your_request(c, &run_id, start, false);
+            let read = move |c: &Connection| tool::your_request(c, &run_id, start, None);
             match self.host.store.read(read).await? {
                 Ok(_) => {}
                 Err(NotYours::UntilYouSayYes) => yours_to_say = true,
@@ -166,8 +167,13 @@ impl Agent {
 
     /// An allowed board call, to write with its result: as the run's bot,
     /// on the run's board, and only if it does what it `would` still.
-    /// `approved` if you said yes to it, not a rule.
-    pub(super) fn board_write(&self, call: BoardCall, would: Would, approved: bool) -> Outcome {
+    /// `approval` is its ask, if it had one.
+    pub(super) fn board_write(
+        &self,
+        call: BoardCall,
+        would: Would,
+        approval: Option<i64>,
+    ) -> Outcome {
         match Slug::new(&self.run.bot) {
             Ok(by) => {
                 let asks = match &call {
@@ -184,7 +190,7 @@ impl Agent {
                     board: self.run.project.clone(),
                     asks,
                     would,
-                    approved,
+                    approval,
                 })))
             }
             // Never as anyone else: a run whose bot isn't a bot id writes nothing.

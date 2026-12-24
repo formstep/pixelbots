@@ -349,8 +349,7 @@ pub async fn preview(daemon: &Daemon, p: &PostParams) -> Result<PostPreview, Fai
 }
 
 /// The runs asking `bots` would start, as you confirm them (spec §6.2):
-/// each bot's model, the card of those `named` it would work, and the
-/// project if it isn't the default one.
+/// each bot's model, and the card of those `named` it would work.
 pub(super) async fn planned(
     host: &FactoryHost,
     factory: &Factory,
@@ -359,15 +358,15 @@ pub(super) async fn planned(
 ) -> Result<Vec<PlannedRun>, Failure> {
     let mut planned = Vec::with_capacity(bots.len());
     for id in bots {
-        let work = runs::would_work(host, id, named).await?;
+        let would = runs::would_work(host, id, named).await?;
         planned.push(PlannedRun {
             bot: id.clone(),
             model: factory
                 .bots
                 .get(id.as_str())
                 .and_then(|bot| crate::context::model(factory, bot)),
-            card: work.card,
-            project: work.project,
+            card: would.card,
+            project: would.project.map(|p| p.to_string()),
         });
     }
     Ok(planned)

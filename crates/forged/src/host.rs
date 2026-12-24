@@ -394,7 +394,6 @@ pub fn post_approval_notice(
     Ok(())
 }
 
-/// A notice from forge, with the factory's trust and about no approval.
 /// The snapshot the log's newest `factory.loaded` is of.
 fn last_loaded(conn: &forge_store::Connection) -> Result<Option<String>, StoreError> {
     let newest = events::Find {
@@ -407,6 +406,7 @@ fn last_loaded(conn: &forge_store::Connection) -> Result<Option<String>, StoreEr
     Ok(last.map(String::from))
 }
 
+/// A notice from forge, with the factory's trust and about no approval.
 fn notice<'a>(
     id: &'a str,
     channel: &'a str,

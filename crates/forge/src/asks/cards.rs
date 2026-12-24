@@ -17,7 +17,7 @@ pub(super) fn move_words(m: &MoveAsk) -> String {
         one_line(&m.from.name),
         one_line(&m.to.name)
     );
-    if !m.starts_work() {
+    if !m.says_what_starts() {
         return moved;
     }
     let mut each: Vec<String> = m.starts.iter().map(|s| start_words(s, m.card)).collect();
@@ -58,9 +58,9 @@ pub fn start_words(s: &StartAsk, moved: u64) -> String {
 }
 
 /// What a move starts, in Forge's words alone: `developer on #5; qa on #6`.
-/// `None` if it's a move that never starts work.
+/// `None` if it's a move that starts nothing by itself.
 pub fn starts_who(m: &MoveAsk) -> Option<String> {
-    if !m.starts_work() {
+    if !m.says_what_starts() {
         return None;
     }
     if starts_nothing(m) {

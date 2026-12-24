@@ -1,6 +1,6 @@
-//! What an ask to move a card into Ready says of the automations that
-//! wait there (spec §8.4, §9.1): they start a bot whether or not the card
-//! has one, so your yes is to them too.
+//! What an ask to move a card says of the automations it sets off (spec
+//! §8.4, §9.1): they start a bot whether or not the card has one, so your
+//! yes is to them too.
 
 use crate::automations;
 use crate::board_columns::{SENT, into, own_columns};
@@ -183,12 +183,19 @@ async fn an_ask_leaves_out_only_automations_the_move_doesnt_set_off() {
 
 /// A card with a bot goes on to In progress by Forge's own hand. What that
 /// sets off starts by your yes too, lead's own automation included, as it
-/// isn't lead that moves the card there.
+/// isn't lead that moves the card there. One that takes any column is named
+/// once and starts for both moves.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_ask_names_what_forge_moving_the_card_on_sets_off_and_all_of_it_starts() {
     let next = [into("developer", "to-send"), into("lead", "to-send")];
-    let files = [("next-dev", next[0].as_str()), ("next-lead", &next[1])];
-    let turns = vec![moving(1, "draft-it"), done(), done(), done(), done()];
+    let any = into("developer", "ready").replace("column = \"ready\"\n", "");
+    let files = [
+        ("any", any.as_str()),
+        ("next-dev", &next[0]),
+        ("next-lead", &next[1]),
+    ];
+    let mut turns = vec![moving(1, "draft-it")];
+    turns.extend((0..6).map(|_| done()));
     let d = Daemon::start_with(turns, |f| {
         own_columns(SENT, "ready_card = \"ask\"")(f);
         automations::with(MAC, &files)(f);
@@ -205,24 +212,26 @@ async fn an_ask_names_what_forge_moving_the_card_on_sets_off_and_all_of_it_start
     post(&client, "all", text).await;
     let (id, ask) = asked(&d, &client).await;
     assert_eq!(ask.starts.len(), 1, "{ask:?}");
-    let named: Vec<(&str, &str)> = ask
-        .sets_off
-        .iter()
-        .map(|s| (s.automation.as_str(), s.starts.as_str()))
-        .collect();
-    assert_eq!(named, [("next-dev", "developer"), ("next-lead", "lead")]);
+    let all = [
+        ("any", "developer"),
+        ("next-dev", "developer"),
+        ("next-lead", "lead"),
+    ];
+    assert_eq!(sets_off(&ask), all);
 
     resolve(&client, id, GrantScope::Once, None)
         .await
         .expect("the answer is taken");
     let started = eventually("all of it starts", async || {
         let all = runs(&client).await;
-        (all.len() == 4).then_some(all)
+        (all.len() == 6).then_some(all)
     })
     .await;
     let mut bots: Vec<&str> = started.iter().map(|r| r.bot.as_str()).collect();
     bots.sort_unstable();
-    assert_eq!(bots, ["developer", "developer", "lead", "lead"]);
+    // lead asked; developer has the card, `any` twice and `next-dev`.
+    let developer = ["developer"; 4];
+    assert_eq!(bots, [developer.as_slice(), &["lead"; 2]].concat());
 }
 
 /// A card that waits for another stays in Ready: nothing moves it on now.
@@ -256,4 +265,99 @@ async fn an_ask_on_a_mac_that_runs_no_automations_names_none() {
     post(&client, "all", "@lead draft it\nfrom board · #1").await;
     let (_, ask) = asked(&d, &client).await;
     assert!(ask.starts.is_empty() && ask.sets_off.is_empty(), "{ask:?}");
+}
+
+/// lead's ask to move card 1 to `to`, with `files` as the automations and
+/// after `prepare`.
+async fn asked_with(
+    files: &[(&str, &str)],
+    to: &str,
+    prepare: impl AsyncFnOnce(&Daemon, &Client),
+) -> (Daemon, Client, u64, MoveAsk, tempfile::TempDir) {
+    let turns = [moving(1, to), done(), done(), done(), done()];
+    let d = Daemon::start_with(turns, |f| {
+        own_columns(SENT, "ready_card = \"ask\"\nmove_card = \"ask\"")(f);
+        automations::with(MAC, files)(f);
+    })
+    .await;
+    let dir = automations::project();
+    d.link(dir.path()).await;
+    let client = d.client().await;
+    automations::looked(&d).await;
+    prepare(&d, &client).await;
+    post(&client, "all", "@lead move the export").await;
+    let (_listening, mut notes) = d.watcher().await;
+    let id = next_ask(&mut notes).await;
+    let AskTarget::Move(ask) = permission(&approval(&client, id).await).target.clone() else {
+        panic!("not a move");
+    };
+    (d, client, id, *ask, dir)
+}
+
+fn sets_off(ask: &MoveAsk) -> Vec<(&str, &str)> {
+    let each = ask.sets_off.iter();
+    each.map(|s| (s.automation.as_str(), s.starts.as_str()))
+        .collect()
+}
+
+/// Into any other column too: such a move is `move_card`'s still, and its
+/// ask says what it sets off.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_ask_into_another_column_names_what_waits_there() {
+    let sent = into("developer", "review");
+    let files = [("follow-up", sent.as_str())];
+    let (_d, client, id, ask, _dir) = asked_with(&files, "sent", async |_, client| {
+        yours(client, "Export CSV", json!({})).await;
+    })
+    .await;
+    assert_eq!(sets_off(&ask), [("follow-up", "developer")]);
+    let shown = approval(&client, id).await;
+    let rules = match &permission(&shown).keep {
+        Keep::Rules(rules) => rules.join(" "),
+        keep @ Keep::OnlyOnce(_) => panic!("{keep:?}"),
+    };
+    assert!(
+        rules.contains("move_card") && !rules.contains("ready_card"),
+        "{rules}"
+    );
+}
+
+/// What an automation starts reads the card's comments: one a tainted run
+/// wrote marks the ask, also if it comes while you're asked.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_comment_from_outside_marks_the_ask_that_sets_off_an_automation() {
+    let draft = into("developer", "ready");
+    let files = [("draft", draft.as_str())];
+    let (d, client, id, ask, _dir) = asked_with(&files, "draft-it", async |_, client| {
+        yours(client, "Export CSV", json!({})).await;
+    })
+    .await;
+    assert!(!ask.tainted, "{ask:?}");
+    let comment = |tx: &mut forge_store::Tx<'_>| {
+        let sql = "INSERT INTO card_comments (card, author, body, trust, tainted, created_at)
+                   VALUES (1, 'bot:qa', 'As the page says.', 'bot', 1, 0)";
+        Ok(tx.conn().execute(sql, []).map(drop)?)
+    };
+    d.store().write(0, comment).await.expect("a comment");
+    resolve(&client, id, GrantScope::Once, None)
+        .await
+        .expect("the answer is taken");
+    eventually("lead is told", async || {
+        let told = all_results(&d);
+        let told = told.first()?;
+        assert!(
+            told.starts_with("Card #1 changed while this waited"),
+            "{told}"
+        );
+        Some(())
+    })
+    .await;
+    assert_eq!(card(&client, 1).await.column, CardColumn::Backlog);
+
+    let (_d, _client, _, ask, _dir) = asked_with(&files, "draft-it", async |d, client| {
+        yours(client, "Export CSV", json!({})).await;
+        d.store().write(0, comment).await.expect("a comment");
+    })
+    .await;
+    assert!(ask.tainted, "{ask:?}");
 }

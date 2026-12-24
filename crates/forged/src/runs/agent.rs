@@ -32,7 +32,7 @@ use crate::workspace::Workspace;
 use forge_core::browser::{BrowserCommand, BrowserLine};
 use forge_core::budget::RunBudget;
 use forge_core::config::Bot;
-use forge_core::permissions::{Action, DecidedBy};
+use forge_core::permissions::Action;
 use forge_core::redact::Redactor;
 use forge_core::run::{RunMode, StepKind, StepStatus, WorkspaceKind};
 use forge_llm::{ChatMessage, ToolCall, ToolSpec};
@@ -326,8 +326,7 @@ impl Agent {
         let mut outcome = match (go.ready, self.workspace.clone()) {
             // Written with its result (see `answer`).
             (Ready::Board(call, would), _) => {
-                let approved = go.decision.source == Some(DecidedBy::You);
-                return self.board_write(call, would, approved);
+                return self.board_write(call, would, go.decision.approval_id);
             }
             (Ready::Mcp(call), _) => return self.call_mcp(call).await,
             (Ready::Knowledge(proposed), _) => return self.propose(proposed).await,
