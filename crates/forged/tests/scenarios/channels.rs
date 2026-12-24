@@ -95,21 +95,24 @@ async fn a_bot_reads_only_the_channels_it_is_in() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn at_all_asks_every_bot_in_the_channel_and_no_mention_asks_none() {
+async fn at_all_calls_the_roll_of_the_channels_bots_and_no_mention_asks_none() {
     let d = Daemon::start(["Here.", "Here too.", "Me."].map(FakeTurn::text)).await;
     let (client, mut notes) = d.watcher().await;
-    let ran = |posted: &forge_proto::PostResult| -> Vec<String> {
-        let mut bots: Vec<String> = posted.runs.iter().map(|r| r.bot.clone()).collect();
-        bots.sort();
-        bots
+    let ran = |posted: &forge_proto::PostResult| -> Vec<(String, String)> {
+        let runs = posted.runs.iter();
+        let mut ran: Vec<_> = runs.map(|r| (r.bot.clone(), r.mode.clone())).collect();
+        ran.sort();
+        ran
     };
+    let run = |bot: &str, mode: &str| (bot.to_string(), mode.to_string());
 
     // Like Slack: what you write without a mention is read, not answered.
     let note = post(&client, "all", "the demo moved to 3pm").await;
     assert!(note.runs.is_empty(), "{note:?}");
     assert!(note.unknown_mentions.is_empty());
 
-    // @all asks every bot in #all, each once, and you confirm it first.
+    // @all asks every bot in #all, each once, and you confirm it first: one
+    // you also name does what you ask, the others only read and answer.
     let preview: forge_proto::PostPreview = client
         .call(
             method::CHANNEL_PREVIEW,
@@ -124,7 +127,10 @@ async fn at_all_asks_every_bot_in_the_channel_and_no_mention_asks_none() {
     assert!(preview.mentioned, "there's something to confirm");
     assert_eq!(preview.runs.len(), 2, "{preview:?}");
     let everyone = post(&client, "all", "@all @developer roll call").await;
-    assert_eq!(ran(&everyone), ["developer", "lead"]);
+    assert_eq!(
+        ran(&everyone),
+        [run("developer", "interactive"), run("lead", "roll_call")]
+    );
     assert!(everyone.unknown_mentions.is_empty(), "all isn't a stranger");
     // They run side by side and end in either order: wait for each end.
     let mut open: Vec<String> = everyone
@@ -147,7 +153,7 @@ async fn at_all_asks_every_bot_in_the_channel_and_no_mention_asks_none() {
 
     // In #incidents, every bot is the developer.
     let incidents = post(&client, "incidents", "@all who's on call?").await;
-    assert_eq!(ran(&incidents), ["developer"]);
+    assert_eq!(ran(&incidents), [run("developer", "roll_call")]);
     event(
         &mut notes,
         "run.completed",

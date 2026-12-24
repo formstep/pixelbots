@@ -11,9 +11,11 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 
+mod of_bot;
 mod recovery;
 mod roll_calls;
 
+pub use of_bot::{going_of, last_ended_of};
 pub use recovery::{CUT_OFF, recover_after_crash};
 pub use roll_calls::roll_call;
 

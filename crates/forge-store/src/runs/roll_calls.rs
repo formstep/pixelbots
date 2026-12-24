@@ -39,8 +39,8 @@ mod tests {
                     insert(
                         tx,
                         NewRun {
-                            trigger_message,
                             mode,
+                            trigger_message,
                             ..new
                         },
                     )?;

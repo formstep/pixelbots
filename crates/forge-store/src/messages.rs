@@ -442,6 +442,34 @@ mod tests {
             .expect_err("no such message");
     }
 
+    /// What came after a message isn't in what a bot could see of the
+    /// channel then, and what was hidden from bots still isn't.
+    #[tokio::test]
+    async fn a_channel_up_to_a_message_ends_with_it() {
+        let (_dir, store) = store().await;
+        let (seen, _) = store
+            .write(1, |tx| {
+                insert(tx, post("a", "all", "hello"))?;
+                let hidden = NewMessage {
+                    visibility: Visibility::Humans,
+                    ..post("b", "all", "$ ls")
+                };
+                insert(tx, hidden)?;
+                crate::channels::ensure(tx, "incidents", "test")?;
+                insert(tx, post("elsewhere", "incidents", "hello"))?;
+                let asked = insert(tx, post("c", "all", "@all how is it going?"))?;
+                insert(tx, post("d", "all", "Fine."))?;
+                let ids = |limit| -> Result<Vec<String>> {
+                    let seen = for_bots_up_to(tx.conn(), "all", asked.seq, limit)?;
+                    Ok(seen.into_iter().map(|m| m.id).collect())
+                };
+                Ok([ids(10)?, ids(1)?])
+            })
+            .await
+            .unwrap();
+        assert_eq!(seen, [vec!["a", "c"], vec!["c"]]);
+    }
+
     /// What came of a run is the last thing its bot wrote: not what it wrote
     /// on the way, nor what Forge says of the run after it.
     #[tokio::test]

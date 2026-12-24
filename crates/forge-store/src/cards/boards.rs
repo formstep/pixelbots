@@ -1,13 +1,15 @@
 //! Every board at once (spec §10.1): the cards whose words match a search,
-//! and how many cards each board holds in each column.
+//! those a bot has yet to do, and how many cards each board holds in each
+//! column.
 //!
 //! One card, and changing it, is the parent module's; which projects have
 //! a board is the daemon's to say, since it knows which are linked.
 
 use super::{COLUMNS, Card, from_row};
 use crate::{Result, named, named_if_any};
-use forge_core::board::Column;
+use forge_core::Slug;
 use forge_core::board::columns::{ColumnId, Place};
+use forge_core::board::{Column, Who};
 use rusqlite::{Connection, Statement, params};
 
 /// The boards a search looks through.
@@ -34,6 +36,17 @@ pub fn numbers(conn: &Connection) -> Result<Vec<(Option<String>, i64)>> {
     let mut st = conn.prepare("SELECT project, number FROM cards ORDER BY number")?;
     let all = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
     Ok(all.collect::<std::result::Result<_, _>>()?)
+}
+
+/// The cards on any board that `bot` is responsible for and that aren't
+/// done, newest (the highest number) first.
+pub fn open_of(conn: &Connection, bot: &Slug) -> Result<Vec<Card>> {
+    let mut st = conn.prepare_cached(&format!(
+        "SELECT {COLUMNS} FROM cards WHERE assignee = ?1 AND column_key <> ?2 ORDER BY number DESC"
+    ))?;
+    let assignee = Who::Bot(bot.clone()).to_text();
+    let open = st.query_map(params![assignee, Column::Done.as_str()], from_row)?;
+    Ok(open.collect::<rusqlite::Result<_>>()?)
 }
 
 /// The cards whose title, description, a label or one of whose comments
@@ -115,7 +128,7 @@ mod tests {
     use crate::Tx;
     use crate::cards::{NewCard, comment, create};
     use crate::testing::store;
-    use forge_core::board::{Priority, Who};
+    use forge_core::board::Priority;
 
     /// A card in the backlog of `project`'s board.
     fn card<'a>(project: Option<&'a str>, title: &'a str, labels: &'a [String]) -> NewCard<'a> {
@@ -247,6 +260,36 @@ mod tests {
                 vec![n(3)],
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn a_bots_open_cards_are_its_own_on_every_board_newest_first() {
+        let (_dir, store) = store().await;
+        let (open, _) = store
+            .write(1, |tx| {
+                let bot = |id: &str| Who::Bot(Slug::new(id).unwrap());
+                let (qa, qa2) = (bot("qa"), bot("qa2"));
+                for (project, column, assignee) in [
+                    (None, Column::Backlog, Some(&qa)),
+                    (Some("shop"), Column::InProgress, Some(&qa)),
+                    (Some("shop"), Column::Done, Some(&qa)),
+                    (Some("shop"), Column::Backlog, Some(&qa2)),
+                    (Some("shop"), Column::Backlog, Some(&Who::You)),
+                    (Some("shop"), Column::Backlog, None),
+                ] {
+                    let new = NewCard {
+                        column,
+                        assignee,
+                        ..card(project, "Export", &[])
+                    };
+                    make(tx, &new)?;
+                }
+                open_of(tx.conn(), &Slug::new("qa").unwrap())
+            })
+            .await
+            .unwrap();
+        let numbers: Vec<i64> = open.iter().map(|c| c.number).collect();
+        assert_eq!(numbers, [2, 1]);
     }
 
     #[tokio::test]

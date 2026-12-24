@@ -263,6 +263,16 @@ pub fn of_kind(
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
+/// What `bot` asked that nobody has answered yet, newest first.
+pub fn pending_of(conn: &Connection, bot: &str) -> Result<Vec<Approval>> {
+    let mut st = conn.prepare_cached(&format!(
+        "SELECT {COLUMNS} FROM approvals WHERE requested_by = ?1 AND status = 'pending'
+         ORDER BY id DESC"
+    ))?;
+    let rows = st.query_map([bot], from_row)?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 /// The newest approvals, newest first.
 pub fn recent(conn: &Connection, limit: u32) -> Result<Vec<Approval>> {
     let mut st = conn.prepare_cached(&format!(
@@ -407,6 +417,35 @@ mod tests {
             command: None,
             rules: Vec::new(),
         }
+    }
+
+    #[tokio::test]
+    async fn a_bots_open_asks_are_its_own_newest_first() {
+        let (_dir, store) = store().await;
+        let (open, _) = store
+            .write(5, |tx| {
+                insert_run(tx, "r")?;
+                let asking = asking();
+                let mut asked = Vec::new();
+                for (key, requested_by) in
+                    [("a", "qa"), ("b", "lead"), ("c", "qa"), ("answered", "qa")]
+                {
+                    let new = permission(key, &asking);
+                    asked.push(ask(
+                        tx,
+                        NewApproval {
+                            requested_by,
+                            ..new
+                        },
+                    )?);
+                }
+                answer(tx, asked[3].id, &answered(GrantScope::Once), "you")?;
+                pending_of(tx.conn(), "qa")
+            })
+            .await
+            .unwrap();
+        let keys: Vec<_> = open.iter().filter_map(|a| a.call_key.as_deref()).collect();
+        assert_eq!(keys, ["c", "a"]);
     }
 
     #[tokio::test]

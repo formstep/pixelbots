@@ -4,7 +4,8 @@
 //!
 //! What it reads is decided here: in its channel, the recent messages; asked
 //! there without being in it, only the one that asked it; the cards your
-//! message names; a bot's request you approved, fenced as the bot's words.
+//! message names; a bot's request you approved, fenced as the bot's words;
+//! in a roll call, what Forge knows of its bot's work.
 //! The memories and notes it's given with them are [`Opening`]'s. A run
 //! queued with its seed ([`super::queue`]) has a journal from the start.
 
@@ -54,9 +55,16 @@ pub async fn start(
         .read(move |c| Read::of(c, &asked, member))
         .await?;
     let you = daemon.me.handle();
-    let first = read.first(run, factory, bot, you.as_ref());
+    let mut first = read.first(run, factory, bot, you.as_ref());
     // Its memories are found for the message that asked it.
     let secrets = redaction::for_factory(daemon, host).await;
+    if run.mode == RunMode::RollCall {
+        let (id, now_ms) = (&bot.config.bot.id, daemon.now_ms());
+        let known = context::at_work(host, factory, id, now_ms, &secrets).await?;
+        let asked = context::roll_call(&run.channel, &known.text);
+        first.after.push(ChatMessage::user(asked));
+        first.sources.extend(known.sources);
+    }
     let run = run.clone();
     host.write(daemon.now_ms(), move |tx| first.open(tx, &run, &secrets))
         .await

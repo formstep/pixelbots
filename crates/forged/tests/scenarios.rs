@@ -124,6 +124,12 @@ mod restore;
 mod retros;
 #[path = "scenarios/review7.rs"]
 mod review7;
+#[path = "scenarios/roll_call_ends.rs"]
+mod roll_call_ends;
+#[path = "scenarios/roll_call_limits.rs"]
+mod roll_call_limits;
+#[path = "scenarios/roll_call_openings.rs"]
+mod roll_call_openings;
 #[path = "scenarios/roll_calls.rs"]
 mod roll_calls;
 #[path = "scenarios/routine_lineage.rs"]

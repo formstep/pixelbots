@@ -23,7 +23,7 @@ mod bots;
 mod comments;
 mod ready;
 
-pub use boards::{Count, Scope, counts, numbers, search};
+pub use boards::{Count, Scope, counts, numbers, open_of, search};
 pub use bots::{By, InRun, move_starting};
 pub use comments::{Comment, comment, comments};
 pub use ready::{

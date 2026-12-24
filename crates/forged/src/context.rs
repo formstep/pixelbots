@@ -6,12 +6,15 @@
 //! description; the bot reads one with `read_skill` when it's relevant.
 
 mod asked;
+mod at_work;
 mod cards;
 mod recalled;
 
 pub use asked::{
-    Failed, Step, automated, pull_given, question, requested, said_last, setup, setup_again,
+    Failed, Step, automated, pull_given, question, requested, roll_call, said_last, setup,
+    setup_again,
 };
+pub use at_work::at_work;
 pub use cards::{card_given, card_task, cards_named};
 pub use recalled::{Recalled, notes_given, recalled};
 
@@ -138,23 +141,26 @@ fn channel_purpose(factory: &Factory, bot: &Bot, channel: &str) -> Option<String
     ))
 }
 
-/// The factory's other bots, so a bot can send you to the right one.
+/// The factory's other bots, so a bot can send you to the right one. They
+/// are listed without `@`, which in a reply is a request for work.
 fn team(factory: &Factory, bot: &Bot) -> String {
     let others: Vec<String> = factory
         .bots
         .values()
         .filter(|b| b.config.bot.id != bot.config.bot.id)
         .map(|b| match b.config.bot.description.as_str() {
-            "" => format!("- @{}\n", b.config.bot.id),
-            what => format!("- @{}: {what}\n", b.config.bot.id),
+            "" => format!("- {}\n", b.config.bot.id),
+            what => format!("- {}: {what}\n", b.config.bot.id),
         })
         .collect();
     if others.is_empty() {
         return String::new();
     }
     format!(
-        "The factory's other bots; the person starts one by mentioning it, and you can't start \
-         them yourself:\n{}",
+        "The factory's other bots are listed below; you can't start them yourself. Writing \
+         @name with one's name asks for that bot's work and puts a request in front of the \
+         person, who decides whether it starts. When you only talk about a bot, write its plain \
+         name, without the @.\n{}",
         others.concat()
     )
 }
@@ -284,12 +290,19 @@ mod tests {
             "{system}"
         );
         assert!(system.contains("`forge project link <name> <folder>`"));
-        assert!(system.contains("- @lead\n"), "its teammates: {system}");
+        assert!(system.contains("- lead\n"), "its teammates: {system}");
+        assert!(system.contains("- reviewer: Reviews changes\n"), "{system}");
+        assert!(!system.contains("- developer"), "not itself: {system}");
+        for bot in ["@lead", "@reviewer", "@developer"] {
+            assert!(!system.contains(bot), "an example to copy: {system}");
+        }
         assert!(
-            system.contains("- @reviewer: Reviews changes\n"),
+            system.contains(
+                "Writing @name with one's name asks for that bot's work and puts a request in \
+                 front of the person"
+            ) && system.contains("When you only talk about a bot, write its plain name"),
             "{system}"
         );
-        assert!(!system.contains("- @developer"), "not itself: {system}");
         assert!(
             system.contains("write @you (or @onur) in your reply"),
             "how it reaches you: {system}"
