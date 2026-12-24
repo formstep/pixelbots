@@ -1,0 +1,176 @@
+import ForgeStore
+import ForgeText
+import ForgeWire
+import SwiftUI
+
+enum Tabs: String, CaseIterable {
+    case bots = "Bots"
+    case board = "Board"
+    case factory = "Factory"
+
+    var symbol: Symbol {
+        switch self {
+        case .bots: .bots
+        case .board: .board
+        case .factory: .factory
+        }
+    }
+}
+
+/// The app: three tabs, each with its own place, and the bar's two controls
+/// over them (docs/spec-ios.md §2).
+public struct RootView: View {
+    let session: Session
+
+    @State private var whereabouts = Whereabouts()
+    @State private var sheet: SheetKind?
+
+    public init(session: Session) {
+        self.session = session
+    }
+
+    public var body: some View {
+        TabView(selection: $whereabouts.tab) {
+            ForEach(Tabs.allCases, id: \.self) { tab in
+                Tab(value: tab) {
+                    stack(tab)
+                } label: {
+                    Label {
+                        Text(verbatim: tab.rawValue)
+                    } icon: {
+                        tab.symbol.image
+                    }
+                }
+            }
+        }
+        .monospacedDigit()
+        .tint(Paint.text)
+        .sheet(item: $sheet) { SheetView(session: session, kind: $0) }
+        .environment(whereabouts)
+        .onChange(of: session.shown?.id) { whereabouts.startOver() }
+        .task { session.start() }
+    }
+
+    private func stack(_ tab: Tabs) -> some View {
+        let path = Binding(
+            get: { whereabouts.open[tab] ?? [] }, set: { whereabouts.open[tab] = $0 })
+        return NavigationStack(path: path) {
+            first(tab)
+                .toolbarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .navigation) {
+                        FactoryMenu(session: session) { sheet = .settings }
+                    }
+                    waiting
+                }
+                .navigationDestination(for: Place.self) { _ in
+                    NotBuilt()
+                        .toolbarTitleDisplayMode(.inline)
+                        .toolbar { waiting }
+                        .hidesTabs()
+                }
+        }
+    }
+
+    @ViewBuilder
+    private func first(_ tab: Tabs) -> some View {
+        if let store = session.shown {
+            switch tab {
+            case .bots: BotsScreen(session: session, store: store)
+            case .board: BoardScreen(session: session, store: store)
+            case .factory: FactoryScreen(session: session, store: store)
+            }
+        } else {
+            BeforeFactories(session: session)
+        }
+    }
+
+    @ToolbarContentBuilder private var waiting: some ToolbarContent {
+        if let count = session.shown?.waiting, count > 0 {
+            ToolbarItem(placement: .primaryAction) {
+                WaitingMark(count: count) { sheet = .waiting }
+            }
+        }
+    }
+}
+
+/// What a tab shows until the Mac first says which factories it has.
+private struct BeforeFactories: View {
+    let session: Session
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                if let reach = session.reach {
+                    ReachLine(reach: reach, calendar: session.clock.calendar)
+                }
+                if let problem = session.factories.problem {
+                    FailureLine(words: flowing(problem)) { session.retry([]) }
+                } else if session.factories.value != nil {
+                    EmptyLine(
+                        "No factory yet. Run \(Text("forge").monospaced()) on your Mac to make one."
+                    )
+                } else if session.reach == nil {
+                    Skeleton()
+                }
+            }
+            .padding(.horizontal, Space.margin)
+        }
+        .background(Paint.canvas)
+        .refreshable { await session.pull([]) }
+    }
+}
+
+/// Stands for each screen a later milestone builds.
+private struct NotBuilt: View {
+    var body: some View {
+        ScrollView {
+            EmptyLine("This screen isn't built yet.")
+                .padding(.horizontal, Space.margin)
+        }
+        .background(Paint.canvas)
+    }
+}
+
+enum SheetKind: String, Identifiable {
+    case waiting = "Waiting"
+    case settings = "Settings"
+
+    var id: Self { self }
+}
+
+private struct SheetView: View {
+    let session: Session
+    let kind: SheetKind
+
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    if let reach = session.reach {
+                        ReachLine(reach: reach, calendar: session.clock.calendar)
+                    }
+                    EmptyLine("This screen isn't built yet.")
+                }
+                .padding(.horizontal, Space.margin)
+            }
+            .navigationTitle(Text(verbatim: kind.rawValue))
+            .toolbarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button {
+                        dismiss()
+                    } label: {
+                        Symbol.failed.image
+                    }
+                    .accessibilityLabel("Close")
+                }
+            }
+        }
+        .presentationBackground(Paint.panel)
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+    }
+}

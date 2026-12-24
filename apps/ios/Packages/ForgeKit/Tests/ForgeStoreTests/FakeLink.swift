@@ -1,0 +1,173 @@
+import ForgeDemo
+import ForgeWire
+import Foundation
+import Synchronization
+import Testing
+
+@testable import ForgeLink
+@testable import ForgeStore
+
+/// The made-up factory with a hand on it: it writes down what's asked for,
+/// and a test says when the connection comes and goes, what happens in the
+/// factory, and which answer fails or is held back.
+final class FakeLink: Link {
+    let states: AsyncStream<LinkState>
+    let notes: AsyncStream<Note>
+    private let state: AsyncStream<LinkState>.Continuation
+    private let note: AsyncStream<Note>.Continuation
+    private let demo = DemoLink()
+
+    private struct Hand {
+        var asked: [String] = []
+        var connects = 0
+        var errors: [ForgeWire.Method: LinkError] = [:]
+        var held: ForgeWire.Method?
+        var waiting: [CheckedContinuation<Void, Never>] = []
+    }
+    private let hand = Mutex(Hand())
+
+    init() {
+        (states, state) = AsyncStream.makeStream()
+        (notes, note) = AsyncStream.makeStream()
+    }
+
+    func connect() {
+        hand.withLock { $0.connects += 1 }
+        state.yield(.connecting)
+    }
+
+    func close() {
+        state.yield(.closed(.left))
+    }
+
+    func call<P: Encodable & Sendable, R: Decodable & Sendable>(
+        _ method: ForgeWire.Method, _ params: P
+    ) async throws -> R {
+        let line = try Self.line(method, params)
+        let error = hand.withLock { hand in
+            hand.asked.append(line)
+            return hand.errors[method]
+        }
+        await withCheckedContinuation { continuation in
+            let isHeld = hand.withLock { hand in
+                guard hand.held == method else { return false }
+                hand.waiting.append(continuation)
+                return true
+            }
+            if !isHeld { continuation.resume() }
+        }
+        if let error { throw error }
+        return try await demo.call(method, params)
+    }
+
+    /// `board.show acme shop`, `session.subscribe acme since 7 deltas`.
+    private static func line(
+        _ method: ForgeWire.Method, _ params: some Encodable
+    ) throws -> String {
+        let json = try JSONSerialization.jsonObject(with: Wire.encode(params)) as? [String: Any]
+        let words: [String?] = [
+            method.rawValue, json?["factory"] as? String, json?["project"] as? String,
+            (json?["since_seq"] as? Int).map { "since \($0)" },
+            json?["deltas"] as? Bool == true ? "deltas" : nil,
+        ]
+        return words.compactMap(\.self).joined(separator: " ")
+    }
+
+    // MARK: The test's side
+
+    var connects: Int { hand.withLock(\.connects) }
+
+    /// What was asked for since the last look, in the order it was.
+    func asked() -> [String] {
+        hand.withLock { hand in
+            defer { hand.asked = [] }
+            return hand.asked
+        }
+    }
+
+    func fail(_ method: ForgeWire.Method, _ error: LinkError?) {
+        hand.withLock { $0.errors[method] = error }
+    }
+
+    func hold(_ method: ForgeWire.Method) {
+        hand.withLock { $0.held = method }
+    }
+
+    func letGo() {
+        let waiting = hand.withLock { hand in
+            defer { (hand.held, hand.waiting) = (nil, []) }
+            return hand.waiting
+        }
+        waiting.forEach { $0.resume() }
+    }
+
+    var isHolding: Bool { hand.withLock { !$0.waiting.isEmpty } }
+
+    func open() { state.yield(.open(Hello(mac: "studio-mac"))) }
+    func lose(_ why: Why) { state.yield(.closed(why)) }
+    func happen(_ event: EventRecord) { note.yield(.event(event)) }
+}
+
+/// A session on a `FakeLink`, at the mockups' time until a test moves it.
+@MainActor
+final class World {
+    let link = FakeLink()
+    let session: Session
+    private let time = Time()
+    private var seq = 900
+
+    private final class Time: Sendable {
+        let now = Mutex(Date(timeIntervalSince1970: 1_798_109_040))
+    }
+
+    init(grace: Duration = .zero) {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        let clock = WallClock(calendar: calendar) { [time] in time.now.withLock { $0 } }
+        session = Session(link: link, clock: clock, grace: grace)
+    }
+
+    static func open() async throws -> World {
+        let world = World()
+        world.session.start()
+        try await world.connect()
+        _ = world.link.asked()
+        return world
+    }
+
+    func connect() async throws {
+        link.open()
+        try await until { self.session.isOpen }
+        await session.settled()
+    }
+
+    func pass(_ seconds: TimeInterval) {
+        time.now.withLock { $0 += seconds }
+    }
+
+    var acme: FactoryStore {
+        get throws { try #require(session.stores["acme"]) }
+    }
+
+    /// Something happens in a factory; back once all it led to is done.
+    @discardableResult
+    func happen(_ kind: String, _ subject: String, in factory: String = "acme") async throws
+        -> [String]
+    {
+        _ = link.asked()
+        seq += 1
+        let event = EventRecord(seq: seq, factory: factory, kind: kind, subject: subject)
+        link.happen(event)
+        let store = try #require(session.stores[factory])
+        try await until { store.lastSeq == event.seq }
+        await session.settled()
+        return link.asked().sorted()
+    }
+
+    func until(_ isSo: () -> Bool) async throws {
+        for _ in 0..<2_000 where !isSo() {
+            try await Task.sleep(for: .milliseconds(1))
+        }
+        try #require(isSo(), "it never came")
+    }
+}

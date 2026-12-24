@@ -1,0 +1,32 @@
+// swift-tools-version: 6.4
+import PackageDescription
+
+// Everything of the iPhone app that needs no iPhone (docs/spec-ios.md §8.3).
+// It has no package from outside. macOS is here only so `swift test` runs on
+// a Mac: the app is for iPhone.
+let package = Package(
+    name: "ForgeKit",
+    defaultLocalization: "en",
+    platforms: [.iOS(.v27), .macOS(.v27)],
+    products: [
+        .library(name: "ForgeKit", targets: ["ForgeStore", "ForgeUI", "ForgeDemo"]),
+    ],
+    targets: [
+        .target(name: "ForgeWire"),
+        .target(name: "ForgeText", dependencies: ["ForgeWire"]),
+        .target(name: "ForgeLink", dependencies: ["ForgeWire"]),
+        .target(name: "ForgeStore", dependencies: ["ForgeLink", "ForgeText"]),
+        .target(
+            name: "ForgeDemo", dependencies: ["ForgeLink"],
+            resources: [.process("Factories")]),
+        .target(name: "ForgeUI", dependencies: ["ForgeStore", "ForgeText"]),
+        // The repository's own files, which the tests hold the code against.
+        .target(name: "Repository", path: "Tests/Repository"),
+        .testTarget(name: "ForgeWireTests", dependencies: ["ForgeWire", "Repository"]),
+        .testTarget(name: "ForgeTextTests", dependencies: ["ForgeText", "Repository"]),
+        .testTarget(name: "ForgeStoreTests", dependencies: ["ForgeStore", "ForgeDemo"]),
+        .testTarget(
+            name: "ForgeUITests", dependencies: ["ForgeUI", "ForgeDemo", "Repository"]),
+    ],
+    swiftLanguageModes: [.v6]
+)

@@ -1,0 +1,241 @@
+import ForgeLink
+import ForgeWire
+import Foundation
+import Observation
+
+/// The connection to a Mac, its factories, and which one is shown.
+@MainActor @Observable
+public final class Session {
+    public private(set) var factories = Loaded<[FactorySummary]>()
+    public private(set) var stores: [String: FactoryStore] = [:]
+    /// The factory on all three tabs. None until the Mac first answered.
+    public private(set) var shown: FactoryStore?
+    /// The line that says the Mac isn't reached, while it isn't.
+    public private(set) var reach: Reach?
+    public let clock: WallClock
+
+    /// How long the Mac may be gone before a screen says so.
+    private static let grace: Duration = .seconds(2)
+    /// How long forged is asked for what was missed.
+    private static let replays: TimeInterval = 7 * 24 * 60 * 60
+
+    @ObservationIgnored private let link: any Link
+    @ObservationIgnored private let grace: Duration
+    @ObservationIgnored private var listening: [Task<Void, Never>] = []
+    @ObservationIgnored private var opening: Task<Void, Never>?
+    @ObservationIgnored private var following: Task<Void, Never>?
+    @ObservationIgnored private var telling: Task<Void, Never>?
+    @ObservationIgnored private(set) var isOpen = false
+    /// When what's on screen stopped being kept up to date: from the loss of
+    /// a connection until all is loaded over the next one.
+    @ObservationIgnored private var lostAt: Date?
+    /// What the reach line says, or is about to.
+    @ObservationIgnored private var lost: Reach?
+
+    public convenience init(link: any Link, clock: WallClock) {
+        self.init(link: link, clock: clock, grace: Self.grace)
+    }
+
+    init(link: any Link, clock: WallClock, grace: Duration) {
+        self.link = link
+        self.clock = clock
+        self.grace = grace
+    }
+
+    /// Connects, and from then on keeps up with the Mac.
+    public func start() {
+        guard listening.isEmpty else { return }
+        let (states, notes) = (link.states, link.notes)
+        listening = [
+            Task { [weak self] in
+                for await state in states { self?.take(state) }
+            },
+            Task { [weak self] in
+                for await note in notes { self?.take(note) }
+            },
+        ]
+        link.connect()
+    }
+
+    /// The factory the menu shows as chosen.
+    public var shownFactory: FactorySummary? {
+        factories.value?.first { $0.id == shown?.id }
+    }
+
+    /// Whether asks wait in a factory that isn't shown.
+    public var waitsElsewhere: Bool {
+        stores.values.contains { $0.id != shown?.id && $0.waiting > 0 }
+    }
+
+    /// Shows another factory on all three tabs.
+    public func choose(_ factory: String) {
+        guard let store = stores[factory], store.id != shown?.id else { return }
+        let left = shown
+        shown = store
+        guard isOpen else { return }
+        store.isShown()
+        // Only the shown factory's replies are sent as they're written.
+        follow { [self] in
+            for store in [store, left].compactMap(\.self) where isLoaded(store.id) {
+                _ = await subscribe(store)
+            }
+        }
+    }
+
+    /// Tries again: to connect while the Mac isn't reached, else to read
+    /// what the screen shows. A factory that wasn't loaded may be by now.
+    public func retry(_ needs: Set<Need>) {
+        if !isOpen {
+            link.connect()
+        } else if let shown, isLoaded(shown.id) {
+            shown.retry(needs)
+        } else {
+            open()
+        }
+    }
+
+    /// A list was pulled down. Back once it's read.
+    public func pull(_ needs: Set<Need>) async {
+        retry(needs)
+        if isOpen {
+            await settled()
+        }
+    }
+
+    // MARK: The connection
+
+    private func take(_ state: LinkState) {
+        switch state {
+        case .connecting:
+            break
+        case .open:
+            isOpen = true
+            telling?.cancel()
+            telling = nil
+            open()
+        case .closed(let why):
+            opening?.cancel()
+            isOpen = false
+            // Tries that fail one after the other lose it once.
+            lostAt = lostAt ?? clock.now()
+            lose(why)
+        }
+    }
+
+    /// Says so once the Mac hasn't been reached for two seconds.
+    private func lose(_ why: Why) {
+        let stood = factories.value == nil ? nil : lostAt
+        lost = Reach(why, at: clock.now(), stoodAt: stood)
+        if reach != nil {
+            reach = lost
+        } else if telling == nil {
+            telling = Task {
+                try? await Task.sleep(for: grace)
+                guard !Task.isCancelled else { return }
+                telling = nil
+                reach = lost
+            }
+        }
+    }
+
+    /// The loading of docs/spec-ios.md §8.4, on every connection. The reach
+    /// line leaves once it's done.
+    private func open() {
+        opening?.cancel()
+        opening = Task {
+            await loadFactories()
+            let loaded = (factories.value ?? []).filter { isLoaded($0.id) }
+            for store in loaded.compactMap({ stores[$0.id] }) {
+                store.isCatchingUp = true
+                let last = await subscribe(store)
+                guard !Task.isCancelled else { return }
+                store.caughtUpAt = last ?? 0
+                store.isCatchingUp = false
+                store.startOver(isShown: store.id == shown?.id)
+            }
+            if let shown, !isLoaded(shown.id) {
+                shown.startOver(isShown: true)
+            }
+            await shown?.settled()
+            guard !Task.isCancelled else { return }
+            (reach, lostAt) = (nil, nil)
+        }
+    }
+
+    private func loadFactories() async {
+        do {
+            let list: [FactorySummary] = try await link.call(.factoryList, NoParams())
+            factories = Loaded(value: list)
+            for factory in list where stores[factory.id] == nil {
+                stores[factory.id] = FactoryStore(id: factory.id, link: link, clock: clock)
+            }
+            stores = stores.filter { id, _ in list.contains { $0.id == id } }
+            if shownFactory == nil {
+                let first = list.first { isLoaded($0.id) } ?? list.first
+                shown = first.flatMap { stores[$0.id] }
+            }
+        } catch LinkError.refused(let refusal) {
+            factories.problem = refusal.message
+        } catch LinkError.notConnected {
+            // The reach line says so.
+        } catch {
+            factories.problem = "Your Mac didn't answer."
+        }
+    }
+
+    private func isLoaded(_ factory: String) -> Bool {
+        factories.value?.first { $0.id == factory }?.state == .known(.ok)
+    }
+
+    // MARK: Events
+
+    /// Gives the newest event there was. None when it couldn't.
+    private func subscribe(_ store: FactoryStore) async -> Int? {
+        let away = lostAt.map { clock.now().timeIntervalSince($0) } ?? 0
+        let params = SubscribeParams(
+            factory: store.id, sinceSeq: away < Self.replays ? store.lastSeq : nil,
+            deltas: store.id == shown?.id)
+        let result: SubscribeResult? = try? await link.call(.subscribe, params)
+        if let result {
+            store.lastSeq = store.lastSeq ?? result.lastSeq
+        }
+        return result?.lastSeq
+    }
+
+    private func take(_ note: Note) {
+        // A reply as it's written comes with the chat (milestone I2).
+        guard case .event(let event) = note, let store = stores[event.factory] else { return }
+        store.take(event, isShown: store.id == shown?.id)
+        if event.kind == "factory.loaded", !store.isCatchingUp, event.seq > store.caughtUpAt {
+            follow { [self] in
+                await loadFactories()
+                store.startOver(isShown: store.id == shown?.id)
+            }
+        }
+    }
+
+    /// Does `work` after what it was last given is done.
+    private func follow(_ work: @escaping @MainActor () async -> Void) {
+        let before = following
+        following = Task {
+            await before?.value
+            await work()
+        }
+    }
+
+    /// Waits until what's going on is done.
+    func settled() async {
+        await opening?.value
+        await following?.value
+        for store in stores.values {
+            await store.settled()
+        }
+    }
+}
+
+extension FactoryStore {
+    /// How many asks wait for you here, wherever they're answered.
+    public var waiting: Int {
+        asks.value?.count ?? 0
+    }
+}

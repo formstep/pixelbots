@@ -711,7 +711,7 @@ Every mockup, what the eye lands on first, and what must not go wrong. Files are
 | `bots-states` | The avatars | Each state has its own shape: dots, `…`, `■`, or none. The names stay on one line |
 | `bots-mac-away`, `bots-relay-away`, `bots-offline` | The reach line | Nothing says "connected". "working" stands without its minutes |
 | `bots-loading`, `bots-empty`, `bots-failed` | The skeleton, the sentence, the failure | The bar and tabs are there. What's known stays under a failure |
-| `factories` | The chosen factory | A factory that isn't loaded says why and can't be chosen. Settings is last |
+| `factories` | The chosen factory | A factory that isn't loaded says why under its name, and can still be chosen. Settings is last |
 | `chat`, `chat-light` | The newest words, at the bottom | Yours in a bubble, the bot's without. Stop is red and at the trailing edge, away from send |
 | `chat-held` | "Not sent yet" under your message | A held message looks sent to nobody: it says so |
 | `chat-empty` | The one sentence | The field is on |

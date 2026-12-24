@@ -1,0 +1,72 @@
+{
+  "bot.list": [
+    {
+      "id": "writer", "name": "writer", "description": "Writes the release notes",
+      "status": "waiting", "run": 7, "notes": 0
+    }
+  ],
+  "channel.list": [{ "name": "all", "members": ["writer"], "default_bot": "writer" }],
+  "run.list": [
+    {
+      "number": 7, "id": "01JFW6ZK3T0000000000000007", "bot": "writer", "channel": "@writer",
+      "status": "waiting", "wait_reason": "budget", "authorization": "you_confirmed",
+      "mode": "interactive", "created_at_ms": 1798106400000, "updated_at_ms": 1798108200000,
+      "error": null, "tokens_in": 90000, "tokens_out": 8000, "project": null, "card": null,
+      "tainted": false, "taint_sources": [], "routine": null,
+      "asked": "Write the notes for 1.4", "said": null
+    }
+  ],
+  "approval.list": [
+    {
+      "id": 3, "status": "pending", "run": 7, "requested_by": "writer", "channel": "@writer",
+      "ask": {
+        "kind": "budget", "budget": "tool_calls",
+        "reached": "its tool-call budget (150 calls)", "more": "150 more tool calls"
+      },
+      "answer": null, "created_at_ms": 1798108200000
+    }
+  ],
+  "board.list": [
+    {
+      "project": null, "linked": true,
+      "cards": [
+        { "column": "backlog", "cards": 0 },
+        { "column": "ready", "cards": 0 },
+        { "column": "in_progress", "cards": 0 },
+        { "column": "review", "cards": 0 },
+        { "column": "done", "cards": 0 }
+      ],
+      "numbers": []
+    }
+  ],
+  "board.show": [
+    {
+      "project": null,
+      "columns": [
+        { "column": "backlog", "starts": [] },
+        { "column": "ready", "starts": ["its_bot"] },
+        { "column": "in_progress", "starts": [] },
+        { "column": "review", "starts": [] },
+        { "column": "done", "starts": [] }
+      ],
+      "cards": []
+    }
+  ],
+  "routine.list": {
+    "host": null, "here": true, "this_mac": "studio-mac", "paused_at_ms": null, "routines": []
+  },
+  "usage.summary": {
+    "daily_tokens": 2000000,
+    "today": { "tokens": 98000, "runs": 1 },
+    "by_bot": [{ "name": "writer", "tokens": 98000, "runs": 1 }],
+    "by_start": [{ "name": null, "tokens": 98000, "runs": 1 }],
+    "by_card": [{ "card": null, "title": null, "tokens": 98000, "runs": 1 }],
+    "week": [
+      { "from_ms": 1797811200000, "tokens": 0, "runs": 0 },
+      { "from_ms": 1797897600000, "tokens": 0, "runs": 0 },
+      { "from_ms": 1797984000000, "tokens": 0, "runs": 0 },
+      { "from_ms": 1798070400000, "tokens": 98000, "runs": 1 }
+    ],
+    "failed": 0, "asks": 1, "answered_in_ms": null
+  }
+}
