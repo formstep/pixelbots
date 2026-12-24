@@ -4,7 +4,7 @@ use crate::{
     ChatMessage, ChatRequest, Completion, DeltaSender, LlmError, Provider, Role, ToolCall, Usage,
 };
 use serde_json::Value;
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -69,6 +69,9 @@ fn next_call_id() -> u64 {
 #[derive(Debug)]
 pub struct FakeProvider {
     script: Mutex<VecDeque<FakeTurn>>,
+    /// Turns only one bot plays, by its name, before the script's: bots
+    /// that run at once take the script's in any order.
+    by_bot: Mutex<HashMap<String, VecDeque<FakeTurn>>>,
     requests: Mutex<Vec<ChatRequest>>,
     delay: Duration,
 }
@@ -96,6 +99,7 @@ impl FakeProvider {
     pub fn scripted(turns: impl IntoIterator<Item = FakeTurn>, delay: Duration) -> Self {
         Self {
             script: Mutex::new(turns.into_iter().collect()),
+            by_bot: Mutex::default(),
             requests: Mutex::new(Vec::new()),
             delay,
         }
@@ -111,19 +115,28 @@ impl FakeProvider {
         self.script.lock().expect("fake script lock").extend(turns);
     }
 
-    /// Scripted turns not played yet.
+    /// Add turns that only the bot named `bot` plays (its display name, as
+    /// its instructions open with it), before any of the script's.
+    pub fn push_for(&self, bot: &str, turns: impl IntoIterator<Item = FakeTurn>) {
+        let mut by_bot = self.by_bot.lock().expect("fake script lock");
+        by_bot.entry(bot.to_string()).or_default().extend(turns);
+    }
+
+    /// Scripted turns not played yet, but for those of one bot.
     pub fn remaining(&self) -> usize {
         self.script.lock().expect("fake script lock").len()
     }
 
+    fn next_turn(&self, req: &ChatRequest) -> Option<FakeTurn> {
+        let own = bot_asking(req).and_then(|bot| {
+            let mut by_bot = self.by_bot.lock().expect("fake script lock");
+            by_bot.get_mut(bot)?.pop_front()
+        });
+        own.or_else(|| self.script.lock().expect("fake script lock").pop_front())
+    }
+
     fn echo_reply(req: &ChatRequest) -> String {
-        let who = req
-            .messages
-            .iter()
-            .find(|m| m.role == Role::System)
-            .and_then(|m| m.content.lines().find_map(|l| l.strip_prefix("You are ")))
-            .and_then(|rest| rest.split([',', '.']).next())
-            .unwrap_or("a bot");
+        let who = bot_asking(req).unwrap_or("a bot");
         let last = req
             .messages
             .iter()
@@ -138,6 +151,14 @@ impl FakeProvider {
              talk to Claude."
         )
     }
+}
+
+/// The name of the bot whose request it is, as its instructions open with.
+fn bot_asking(req: &ChatRequest) -> Option<&str> {
+    let system = req.messages.iter().find(|m| m.role == Role::System)?;
+    let mut lines = system.content.lines();
+    let rest = lines.find_map(|l| l.strip_prefix("You are "))?;
+    rest.split([',', '.']).next()
 }
 
 /// A transcript message without the `author: ` or `author (shell):`
@@ -198,8 +219,7 @@ impl Provider for FakeProvider {
             .expect("fake requests lock")
             .push(req.clone());
         check_tool_results(&req.messages).map_err(LlmError::Provider)?;
-        let turn = self.script.lock().expect("fake script lock").pop_front();
-        let (chunks, tool_calls) = match turn {
+        let (chunks, tool_calls) = match self.next_turn(&req) {
             Some(FakeTurn::Fail(e)) => return Err(e),
             Some(FakeTurn::Reply { chunks, tool_calls }) => (chunks, tool_calls),
             None => (split_words(&Self::echo_reply(&req)), Vec::new()),
@@ -319,6 +339,16 @@ mod tests {
                 .text
                 .starts_with("Hi, I'm QA")
         );
+    }
+
+    #[tokio::test]
+    async fn a_bot_plays_its_own_turns_before_the_scripts() {
+        let p = FakeProvider::scripted([FakeTurn::text("anyone's")], Duration::ZERO);
+        p.push_for("QA", [FakeTurn::text("qa's")]);
+        p.push_for("Lead", [FakeTurn::text("lead's")]);
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        assert_eq!(p.stream(req(), tx.clone()).await.unwrap().text, "qa's");
+        assert_eq!(p.stream(req(), tx).await.unwrap().text, "anyone's");
     }
 
     #[tokio::test]
