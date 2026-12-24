@@ -143,9 +143,11 @@ async fn a_roll_call_is_told_when_to_speak() {
         "the person asked every bot in #all at once",
         "The bots don't see each other's answers",
         "about your own work",
-        "a result, a problem, a decision that waits for them, or an answer to what they asked",
-        "That you aren't working on anything isn't worth a message",
-        "at most 60 words, without headings and without @",
+        "a result they don't know of, a problem, or an answer to what they asked that only you",
+        "Not worth a message: that you aren't working on anything, that nothing has changed",
+        "what already waits for them, which Forge shows them in a list",
+        "When in doubt, stay silent",
+        "one or two sentences, at most 40 words, without headings and without @",
         "reply with exactly [nothing to add]",
     ] {
         assert!(told.contains(says), "{says}: {told}");
