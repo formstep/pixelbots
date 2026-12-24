@@ -199,10 +199,21 @@ fn came_of_it(app: &App, t: &Theme, said: &Said, width: usize) -> Line<'static> 
         spans.push(avatar::mark(app, t, bot));
         spans.push(Span::styled(format!(" {}", clean(bot)), name));
     }
-    let mut rest = match posted.bots.as_slice() {
-        [] => format!("It's in {place}, and starts no bot"),
-        [_] => format!(" is on it · its answer is in {place}"),
-        _ => format!(" are on it · their answers are in {place}"),
+    // Whom it only called the roll of may have nothing to say.
+    let mut rest = match (posted.bots.as_slice(), posted.asked.as_slice()) {
+        ([], []) => format!("It's in {place}, and starts no bot"),
+        ([_], []) => format!(" is on it · its answer is in {place}"),
+        (_, []) => format!(" are on it · their answers are in {place}"),
+        ([], [bot]) => format!("asked {} · any answer is in {place}", clean(bot)),
+        ([], all) => format!("asked all {} · any answers are in {place}", all.len()),
+        ([_], more) => format!(
+            " is on it · asked {} more · any answers are in {place}",
+            more.len()
+        ),
+        (_, more) => format!(
+            " are on it · asked {} more · any answers are in {place}",
+            more.len()
+        ),
     };
     if !posted.unknown.is_empty() {
         rest = format!("{rest} · {}", clean(&posted.unknown_names()));

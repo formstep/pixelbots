@@ -59,7 +59,7 @@ fn answered_on(page: App, answer: Result<Posted, String>) -> App {
 pub(crate) fn started(bots: &[&str]) -> Posted {
     Posted {
         bots: bots.iter().map(ToString::to_string).collect(),
-        unknown: Vec::new(),
+        ..Posted::default()
     }
 }
 

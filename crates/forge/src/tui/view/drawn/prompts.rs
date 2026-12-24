@@ -25,7 +25,12 @@ fn typed(page: App, text: &str) -> App {
 
 /// `page` with a message sent from it, and what came of that.
 fn sent(page: App, answer: Result<Posted, String>) -> App {
-    let mut app = typed(page, "move it to review once the tests pass");
+    sent_as(page, "move it to review once the tests pass", answer)
+}
+
+/// `page` with `text` sent from it, and what came of that.
+pub(super) fn sent_as(page: App, text: &str, answer: Result<Posted, String>) -> App {
+    let mut app = typed(page, text);
     let message = app.outgoing().expect("the lead to send it to");
     app.post(message.clone());
     app.update(Msg::Posted { message, answer });
@@ -38,7 +43,7 @@ fn sent(page: App, answer: Result<Posted, String>) -> App {
 pub(super) fn prompts(board: impl Fn() -> App, files: App, runs: App) -> Vec<(&'static str, App)> {
     let started = Posted {
         bots: vec!["lead".into()],
-        unknown: Vec::new(),
+        ..Posted::default()
     };
     let long = "file this decision under checkout, and have qa say in it which of the tests \
                 still wait for the timer and why nobody saw it before the release";

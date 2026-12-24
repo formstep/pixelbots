@@ -1,7 +1,8 @@
 //! The line that confirms the runs a message with @mentions would start
 //! (spec §6.2): `starts developer · ⏎ start · esc edit`. With the chat's
 //! details on (spec §17.1) it also gives each bot's model and marks a bot
-//! that isn't in the open channel. Under a page it says when a run would be
+//! that isn't in the open channel. The bots that `@all` alone asks are
+//! counted, not listed, as none of them does any work. Under a page it says when a run would be
 //! the card's own, as the page, and not you, named the card. It doesn't
 //! decide which runs start: forged's preview does.
 
@@ -10,78 +11,129 @@ use crate::tui::app::App;
 use crate::tui::view::text::tail_cut;
 use forge::columns::wide;
 use forge::text::clean;
+use forge_proto::PlannedRun;
 use ratatui::text::{Line, Span};
 
-/// How much a confirm line says beyond each bot's id.
-#[derive(Clone, Copy, PartialEq, Eq)]
+/// How much a confirm line says of each bot it names, from the most to the
+/// least.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Detail {
-    /// Each bot's model, and a bot outside the channel marked with why
-    /// that matters: it reads only your message.
+    /// Its model, and a bot outside the channel marked with why that
+    /// matters: it reads only your message.
     Full,
+    /// The same without the why.
     NoWhy,
-    NoModels,
-    /// The ids, the outsiders' marks and the cards, without the keys.
+    /// The outsiders' marks, and the card a run would be the own run of.
     Marked,
-    /// The ids, another project than the default one and the keys: the line
-    /// with the chat's details off.
-    Folded,
-    /// The ids alone.
-    Ids,
+    /// Its id, and the project its run would work in where that isn't the
+    /// default one: it reads and changes the files there.
+    Project,
+    /// Its id alone.
+    Id,
+}
+
+/// What the line says of the bots that `@all` alone asks (spec §6.2).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Asks {
+    /// That they only read, and answer if they have something to say.
+    Whole,
+    /// That they only read.
+    Short,
+    /// How many there are.
+    Count,
+}
+
+/// One way to write the line.
+#[derive(Clone, Copy)]
+struct Rung {
+    detail: Detail,
+    asks: Asks,
+    /// Shows the keys that act on the line.
+    keys: bool,
+}
+
+const fn rung(detail: Detail, asks: Asks, keys: bool) -> Rung {
+    Rung { detail, asks, keys }
 }
 
 /// With details on, from the most to the least: what gives way as the room
 /// shrinks, in order, is why the mark matters, then each bot's model, then
 /// the keys. The first that fits is shown.
-const SHOWN: [Detail; 4] = [
-    Detail::Full,
-    Detail::NoWhy,
-    Detail::NoModels,
-    Detail::Marked,
+const SHOWN: [Rung; 4] = [
+    rung(Detail::Full, Asks::Whole, true),
+    rung(Detail::NoWhy, Asks::Whole, true),
+    rung(Detail::Marked, Asks::Whole, true),
+    rung(Detail::Marked, Asks::Whole, false),
 ];
 
 /// With details off: each bot's id, its project if it's another than the
 /// default one and the keys, then the ids alone.
-const FOLDED: [Detail; 2] = [Detail::Folded, Detail::Ids];
+const FOLDED: [Rung; 2] = [
+    rung(Detail::Project, Asks::Whole, true),
+    rung(Detail::Id, Asks::Whole, false),
+];
 
 /// Under a page with details off. The keys go before the card does: the
 /// footer has them too, and a run that's the card's own moves the card.
-const UNDER_A_PAGE: [Detail; 3] = [Detail::NoModels, Detail::Marked, Detail::Ids];
+const UNDER_A_PAGE: [Rung; 3] = [
+    rung(Detail::Marked, Asks::Whole, true),
+    rung(Detail::Marked, Asks::Whole, false),
+    rung(Detail::Id, Asks::Whole, false),
+];
 
-impl Detail {
-    fn why(self) -> bool {
-        self == Self::Full
-    }
+/// With bots that `@all` alone asks, where the line says `most` of those
+/// you named. That the others only read outlasts the keys, which the footer
+/// has too, and how many there are is never cut.
+fn with_a_roll_call(most: Detail) -> Vec<Rung> {
+    let mut rungs = vec![
+        rung(most, Asks::Whole, true),
+        rung(most, Asks::Whole, false),
+        rung(most, Asks::Short, true),
+        rung(most, Asks::Short, false),
+    ];
+    let less = [Detail::NoWhy, Detail::Marked];
+    let less = less.into_iter().filter(|detail| *detail > most);
+    rungs.extend(less.map(|detail| rung(detail, Asks::Short, false)));
+    rungs.push(rung(most.max(Detail::Marked), Asks::Count, false));
+    rungs.push(rung(Detail::Id, Asks::Count, false));
+    rungs
+}
 
-    fn models(self) -> bool {
-        matches!(self, Self::Full | Self::NoWhy)
-    }
-
-    /// Marks a bot that isn't in the open channel, and names the card a run
-    /// would be the own run of.
-    fn marks(self) -> bool {
-        matches!(
-            self,
-            Self::Full | Self::NoWhy | Self::NoModels | Self::Marked
-        )
-    }
-
-    /// Names the project a run would work in, where it isn't the default
-    /// one: it reads and changes the files there.
-    fn project(self) -> bool {
-        self != Self::Ids
-    }
-
-    /// Shows the keys that act on the line.
-    fn keys(self) -> bool {
-        !matches!(self, Self::Marked | Self::Ids)
-    }
+/// The bots that `@all` alone asks, counted and not listed: `asks 12 more:
+/// they only read`. `alone` when the message starts no other run.
+fn asks(asked: &[&PlannedRun], alone: bool, says: Asks, t: &Theme) -> Vec<Span<'static>> {
+    let who = match asked {
+        [] => return Vec::new(),
+        [one] if alone => clean(&one.bot),
+        _ if alone => format!("all {}", asked.len()),
+        _ => format!("{} more", asked.len()),
+    };
+    let rule = match (says, asked.len()) {
+        (Asks::Whole, 1) => ": it only reads, and answers if it has something to say",
+        (Asks::Whole, _) => ": they only read, and answer if they have something to say",
+        (Asks::Short, 1) => ": it only reads",
+        (Asks::Short, _) => ": they only read",
+        (Asks::Count, _) => "",
+    };
+    let verb = if alone { "asks " } else { " · asks " };
+    vec![
+        Span::styled(verb, t.muted),
+        Span::styled(who, t.accent),
+        Span::styled(rule, t.muted),
+    ]
 }
 
 /// The runs a message with @mentions would start, to confirm, dropping
-/// detail to fit `width` columns (see [`SHOWN`] and [`FOLDED`]); only when
-/// even the least doesn't fit is it cut, ending with `…`.
+/// detail to fit `width` columns (see [`SHOWN`], [`FOLDED`] and
+/// [`with_a_roll_call`]); only when even the least doesn't fit are the
+/// names cut, ending with `…`.
 pub(super) fn line(app: &App, t: &Theme, width: usize) -> Option<Line<'static>> {
-    let runs = app.composer.runs()?;
+    let message = app.composer.confirming()?;
+    let (asked, runs): (Vec<&PlannedRun>, Vec<&PlannedRun>) = app
+        .composer
+        .runs()?
+        .iter()
+        .partition(|run| message.only_calls_the_roll_of(&run.bot));
     let here = app.members_here();
     let outside = |bot: &str| here.as_ref().is_some_and(|m| !m.iter().any(|b| b == bot));
     let place = match app.current.strip_prefix('@') {
@@ -94,11 +146,11 @@ pub(super) fn line(app: &App, t: &Theme, width: usize) -> Option<Line<'static>> 
             .iter()
             .map(|r| {
                 let mut notes: Vec<String> = Vec::new();
-                if d.models() {
+                if d <= Detail::NoWhy {
                     notes.extend(r.model.iter().cloned());
                 }
-                if d.marks() && outside(&r.bot) {
-                    notes.push(if d.why() {
+                if d <= Detail::Marked && outside(&r.bot) {
+                    notes.push(if d == Detail::Full {
                         format!("not in {place}: reads only your message")
                     } else {
                         format!("not in {place}")
@@ -108,10 +160,10 @@ pub(super) fn line(app: &App, t: &Theme, width: usize) -> Option<Line<'static>> 
                 if !notes.is_empty() {
                     who = format!("{who} ({})", notes.join("; "));
                 }
-                if let Some(card) = r.card.filter(|_| from_page && d.marks()) {
+                if let Some(card) = r.card.filter(|_| from_page && d <= Detail::Marked) {
                     who = format!("{who} on #{card} as its run");
                 }
-                match r.project.as_ref().filter(|_| d.project()) {
+                match r.project.as_ref().filter(|_| d <= Detail::Project) {
                     Some(project) => format!("{who} in {}", clean(project)),
                     None => who,
                 }
@@ -126,31 +178,49 @@ pub(super) fn line(app: &App, t: &Theme, width: usize) -> Option<Line<'static>> 
         Span::styled("esc", t.strong),
         Span::styled(" edit", t.muted),
     ];
-    let starts = Span::styled("starts ", t.muted);
-    let keys_wide: usize = keys.iter().map(|s| wide(&s.content)).sum();
-    let room = |d: Detail| {
-        let keys = if d.keys() { keys_wide } else { 0 };
-        width.saturating_sub(wide(&starts.content) + keys)
-    };
-    let ladder: &[Detail] = if app.details.shows(app.screen) {
+    let alone = runs.is_empty();
+    let starts = (!alone).then(|| Span::styled("starts ", t.muted));
+    let ladder: &[Rung] = if app.details.shows(app.screen) {
         &SHOWN
     } else if from_page {
         &UNDER_A_PAGE
     } else {
         &FOLDED
     };
-    let fits = ladder
-        .iter()
-        .map(|d| (*d, who(*d)))
-        .find(|(d, text)| wide(text) <= room(*d));
-    let (detail, text) = fits.unwrap_or_else(|| {
-        let least = *ladder.last().expect("a ladder has a rung");
-        (least, tail_cut(&who(least), room(least)))
+    let called;
+    let ladder = if asked.is_empty() {
+        ladder
+    } else {
+        called = with_a_roll_call(ladder[0].detail);
+        &called
+    };
+    // What stands after the names, which have the rest of the room.
+    let after = |rung: &Rung| {
+        let mut after = asks(&asked, alone, rung.asks, t);
+        after.extend(rung.keys.then(|| keys.clone()).into_iter().flatten());
+        after
+    };
+    let columns = |spans: &[Span<'_>]| -> usize { spans.iter().map(|s| wide(&s.content)).sum() };
+    let room = |after: &[Span<'_>]| {
+        let taken = columns(starts.as_slice()) + columns(after);
+        width.checked_sub(taken)
+    };
+    let fits = ladder.iter().find_map(|rung| {
+        let (names, after) = (who(rung.detail), after(rung));
+        let fits = room(&after).is_some_and(|room| wide(&names) <= room);
+        fits.then_some((names, after))
     });
-    let mut spans = vec![starts, Span::styled(text, t.accent)];
-    if detail.keys() {
-        spans.extend(keys);
+    let (names, after) = fits.unwrap_or_else(|| {
+        let least = ladder.last().expect("a ladder has a rung");
+        let after = after(least);
+        let room = room(&after).unwrap_or(0);
+        (tail_cut(&who(least.detail), room), after)
+    });
+    let mut spans = Vec::from_iter(starts);
+    if !alone {
+        spans.push(Span::styled(names, t.accent));
     }
+    spans.extend(after);
     Some(Line::from(spans))
 }
 
@@ -159,6 +229,7 @@ mod tests {
     use crate::tui::app::{App, Msg};
     use crate::tui::composer::Outgoing;
     use crate::tui::keys::tests::{confirm, planned};
+    use crate::tui::theme::Theme;
     use crate::tui::view::tests::{app, screen};
     use forge_proto::{ChannelInfo, PlannedRun};
 
@@ -229,6 +300,139 @@ mod tests {
             "{text}"
         );
         assert!(!text.contains("not in"), "every bot is in #all: {text}");
+    }
+
+    /// The line for `text` that would start runs of `bots`, `width` columns
+    /// wide.
+    fn line_for(app: &mut App, text: &str, bots: &[&str], width: usize) -> String {
+        app.composer = text.into();
+        confirm(app, bots);
+        let line = super::line(app, &Theme::color(), width).expect("a confirm line");
+        line.to_string()
+    }
+
+    const TEAM: [&str; 13] = [
+        "developer",
+        "qa",
+        "lead",
+        "b4",
+        "b5",
+        "b6",
+        "b7",
+        "b8",
+        "b9",
+        "b10",
+        "b11",
+        "b12",
+        "b13",
+    ];
+
+    /// None of them does any work, so none is listed.
+    #[test]
+    fn the_bots_all_asks_are_counted_and_said_to_only_read() {
+        let mut app = app();
+        let keys = "⏎ start · esc edit";
+        let only = "asks all 13: they only read";
+        let whole = format!("{only}, and answer if they have something to say");
+        for details in ["off", "on"] {
+            for (width, says) in [
+                (120, format!("{whole} · {keys}")),
+                (95, format!("{whole} · {keys}")),
+                (74, whole.clone()),
+                (55, format!("{only} · {keys}")),
+                (40, only.into()),
+                (20, "asks all 13".into()),
+            ] {
+                let line = line_for(&mut app, "@all how is it going?", &TEAM, width);
+                assert_eq!(line, says, "{width}, details {details}");
+            }
+            app.switch_details();
+        }
+    }
+
+    #[test]
+    fn a_bot_named_beside_all_is_the_one_that_starts() {
+        let mut app = app();
+        let text = "@all @developer fix the build";
+        let keys = "⏎ start · esc edit";
+        let only = "starts developer · asks 12 more: they only read";
+        let whole = format!("{only}, and answer if they have something to say");
+        for (width, says) in [
+            (130, format!("{whole} · {keys}")),
+            (100, whole.clone()),
+            (74, format!("{only} · {keys}")),
+            (55, only.into()),
+            (40, "starts developer · asks 12 more".into()),
+            (29, "starts develo… · asks 12 more".into()),
+        ] {
+            assert_eq!(line_for(&mut app, text, &TEAM, width), says, "{width}");
+        }
+    }
+
+    /// The model and the mark are the named bot's alone, and the count
+    /// outlasts both.
+    #[test]
+    fn beside_all_the_named_bots_details_give_way_and_the_count_doesnt() {
+        let mut app = app();
+        app.update(Msg::Channels(vec![channel("reviews", &["qa", "lead"])]));
+        app.switch_details();
+        app.open("reviews");
+        let asked = ["developer", "qa", "lead"];
+        let mut line = |width| line_for(&mut app, "@all @developer look", &asked, width);
+        let why = "starts developer (sonnet; not in #reviews: reads only your message)";
+        let rest = "asks 2 more: they only read";
+        assert_eq!(line(100), format!("{why} · {rest}"));
+        let marked = format!("starts developer (sonnet; not in #reviews) · {rest}");
+        assert_eq!(line(80), marked);
+        let marked = "starts developer (not in #reviews)";
+        assert_eq!(line(64), format!("{marked} · {rest}"));
+        assert_eq!(line(50), format!("{marked} · asks 2 more"));
+        assert_eq!(line(40), "starts developer · asks 2 more");
+    }
+
+    #[test]
+    fn one_bot_asked_by_all_is_told_of_as_one() {
+        let mut app = app();
+        let says = "it only reads, and answers if it has something to say · ⏎ start · esc edit";
+        let line = line_for(&mut app, "@all hi", &["qa"], 130);
+        assert_eq!(line, format!("asks qa: {says}"));
+        let text = "@all @developer hi";
+        let line = line_for(&mut app, text, &["developer", "qa"], 130);
+        assert_eq!(line, format!("starts developer · asks 1 more: {says}"));
+        let line = line_for(&mut app, text, &["developer", "qa"], 50);
+        assert_eq!(line, "starts developer · asks 1 more: it only reads");
+    }
+
+    /// `@all` in a bot's own chat is an ordinary run, and so is one for
+    /// every bot you name.
+    #[test]
+    fn with_no_roll_call_the_line_is_the_one_it_was() {
+        let mut app = app();
+        let starts = "starts developer · ⏎ start · esc edit";
+        let line = line_for(&mut app, "@all @developer go", &["developer"], 80);
+        assert_eq!(line, starts);
+        app.open("@developer");
+        let line = line_for(&mut app, "@all go", &["developer"], 80);
+        assert_eq!(line, starts);
+    }
+
+    #[test]
+    fn the_count_stands_out_and_the_rest_is_muted() {
+        let (mut app, t) = (app(), Theme::color());
+        app.composer = "@all @developer go".into();
+        confirm(&mut app, &TEAM);
+        let line = super::line(&app, &t, 130).expect("a confirm line");
+        let styled = |text: &str| {
+            let span = line.spans.iter().find(|s| s.content.trim() == text);
+            span.unwrap_or_else(|| panic!("no {text:?}")).style
+        };
+        for strong in ["developer", "12 more"] {
+            assert_eq!(styled(strong), t.accent, "{strong}");
+        }
+        for muted in ["starts", "· asks"] {
+            assert_eq!(styled(muted), t.muted, "{muted}");
+        }
+        assert_eq!(styled("⏎"), t.strong);
     }
 
     /// Its work changes the files of another project than usual.

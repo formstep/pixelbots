@@ -1,9 +1,11 @@
 //! The chat and Waiting as whole screens, beside the sketch they're built
 //! from (DESIGN.md), Files and a run's steps where they scroll, Settings
-//! (`settings`). To look at them, all or one by its test's name:
+//! (`settings`), and your `@all` (`roll_call`). To look at them, all or one
+//! by its test's name:
 //!
 //! ```sh
 //! cargo test -p forge --locked --bin forge the_chat_screens_as_drawn -- --nocapture --test-threads 1
+//! cargo test -p forge --locked --bin forge a_roll_call_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge the_settings_screens_as_drawn -- --nocapture --test-threads 1
 //! ```
 
@@ -33,6 +35,7 @@ mod mentions;
 mod pages;
 mod pointer;
 mod prompts;
+mod roll_call;
 mod settings;
 mod states;
 mod words;

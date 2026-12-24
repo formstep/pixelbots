@@ -4,7 +4,7 @@
 use crate::tui::app::Msg;
 use crate::tui::composer::{Outgoing, Posted};
 use forge::{Client, ClientError};
-use forge_proto::{PostParams, PostPreview, PostResult, method};
+use forge_proto::{PostParams, PostPreview, PostResult, RunSummary, method};
 
 fn params(factory: Option<String>, message: &Outgoing) -> PostParams {
     PostParams {
@@ -29,20 +29,54 @@ pub async fn preview(client: &Client, factory: Option<String>, message: Outgoing
 pub async fn post(client: &Client, factory: Option<String>, message: Outgoing) -> Msg {
     let params = params(factory, &message);
     let answer: Result<PostResult, ClientError> = client.call(method::CHANNEL_POST, params).await;
-    let posted = |result: PostResult| Posted {
-        bots: result.runs.into_iter().map(|run| run.bot).collect(),
-        unknown: result.unknown_mentions,
-    };
     Msg::Posted {
         message,
         answer: answer.map(posted).map_err(|e| e.to_string()),
     }
 }
 
+/// What forged says a post did, told apart by the runs' mode: a roll call
+/// may well say nothing.
+fn posted(result: PostResult) -> Posted {
+    let (asked, bots): (Vec<_>, Vec<_>) =
+        (result.runs.into_iter()).partition(|run| run.mode == "roll_call");
+    let ids = |runs: Vec<RunSummary>| runs.into_iter().map(|run| run.bot).collect();
+    Posted {
+        bots: ids(bots),
+        asked: ids(asked),
+        unknown: result.unknown_mentions,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tui::app::tests::message;
+    use crate::tui::keys::tests::run;
     use crate::tui::page_prompt::About;
+    use forge_proto::RunStatus;
+
+    #[test]
+    fn a_roll_call_is_told_apart_from_a_run_that_was_started() {
+        let of = |number, bot: &str, mode: &str| RunSummary {
+            bot: bot.into(),
+            mode: mode.into(),
+            ..run(number, "all", RunStatus::Queued)
+        };
+        let result = PostResult {
+            message: message(1, "all", "you", "you", "@all @developer look"),
+            runs: vec![
+                of(1, "developer", "interactive"),
+                of(2, "lead", "roll_call"),
+                of(3, "qa", "roll_call"),
+            ],
+            unknown_mentions: vec!["ghost".into()],
+        };
+        let posted = posted(result);
+        assert_eq!(posted.bots, ["developer"]);
+        assert_eq!(posted.asked, ["lead", "qa"]);
+        assert_eq!(posted.unknown, ["ghost"]);
+    }
 
     /// `params` makes both calls, so what forged was asked about is what
     /// it's sent, the line that says where it's from too.

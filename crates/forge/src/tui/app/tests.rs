@@ -510,12 +510,12 @@ fn what_came_of_a_post_is_said_in_the_chat_only_when_something_is_wrong() {
     };
     let started = Posted {
         bots: vec!["lead".into()],
-        unknown: Vec::new(),
+        ..Posted::default()
     };
     assert!(came(Ok(started)).is_empty());
     came(Ok(Posted {
-        bots: Vec::new(),
         unknown: vec!["ghost".into(), "qa2".into()],
+        ..Posted::default()
     }));
     assert_eq!(
         came(Err("the message is too long".into())),

@@ -5,6 +5,7 @@
 mod writing;
 
 use super::page_prompt::About;
+use forge::mentions::mentions;
 use forge_proto::PlannedRun;
 use std::ops::Range;
 pub use writing::{Breaks, Edit, Step, Writing};
@@ -41,6 +42,16 @@ impl Outgoing {
         }
     }
 
+    /// Whether it asks `bot` by `@all` in a channel alone, for a roll call
+    /// (spec §6.2): a bot it also names gets an ordinary run. The preview
+    /// doesn't say which a run would be, so this reads the message by the
+    /// rule forged does.
+    pub fn only_calls_the_roll_of(&self, bot: &str) -> bool {
+        let mentioned = mentions(&self.text);
+        let names = |who: &str| mentioned.iter().any(|(_, name)| *name == who);
+        !self.channel.starts_with('@') && names("all") && !names(bot)
+    }
+
     /// What's posted: what you wrote and, as its last line, the page it's
     /// from.
     pub fn whole(&self) -> String {
@@ -56,6 +67,9 @@ impl Outgoing {
 pub struct Posted {
     /// The bots it started, in the order asked.
     pub bots: Vec<String>,
+    /// Those it only called the roll of (spec §6.2), which answer if they
+    /// have something to say.
+    pub asked: Vec<String>,
     /// The names after `@` that are nobody's.
     pub unknown: Vec<String>,
 }

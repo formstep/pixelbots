@@ -362,6 +362,42 @@ fn after_a_message_it_says_who_is_on_it_and_where_the_answer_comes() {
     assert_eq!(nobody, "It's in lead's chat, and starts no bot");
 }
 
+/// A bot that only had its roll called may say nothing, so no answer is
+/// promised.
+#[test]
+fn after_an_all_it_says_how_many_were_asked_and_where_any_answers_come() {
+    let ids = |bots: &[&str]| bots.iter().map(ToString::to_string).collect::<Vec<_>>();
+    let said = |bots: &[&str], asked: &[&str]| {
+        let mut app = written(on_board(), "@all @developer look");
+        confirm(&mut app, &["developer", "lead"]);
+        let message = app.outgoing().expect("everyone's");
+        press(&mut app, KeyCode::Enter);
+        let (bots, asked) = (ids(bots), ids(asked));
+        let posted = Posted {
+            bots,
+            asked,
+            unknown: Vec::new(),
+        };
+        app.update(Msg::Posted {
+            message,
+            answer: Ok(posted),
+        });
+        let [rule, _] = prompt(&sized(app, BIG), &Theme::color(), BIG);
+        words(&rule).join(" | ")
+    };
+    let more = ["lead", "qa", "reviewer"];
+    assert_eq!(said(&[], &more), "asked all 3 · any answers are in #all");
+    assert_eq!(said(&[], &["qa"]), "asked qa · any answer is in #all");
+    assert_eq!(
+        said(&["developer"], &more),
+        "✢ developer is on it · asked 3 more · any answers are in #all"
+    );
+    assert_eq!(
+        said(&["lead", "developer"], &["qa"]),
+        "✹ lead, ✢ developer are on it · asked 1 more · any answers are in #all"
+    );
+}
+
 #[test]
 fn a_message_that_is_refused_says_why_as_a_failure() {
     let says = said_of(Err("can't reach forged".into()), SMALL);
