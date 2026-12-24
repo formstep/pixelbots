@@ -1,11 +1,11 @@
 /**
  * What a page says, read inside its own tab. This is the only code that Forge
- * Reader runs in a page, and it changes nothing there.
+ * Reader runs in a page it reads, and it changes nothing there.
  *
  * Chrome sends this function's source alone into the tab
  * (`chrome.scripting.executeScript`), so it uses nothing from outside itself.
  */
-export async function readPage(most) {
+export async function readPage(most, settle) {
   // Fields hold what someone typed; the others have no words to read.
   const SKIPPED = new Set(['script', 'style', 'noscript', 'template', 'iframe', 'svg', 'canvas', 'input', 'textarea', 'select'])
 
@@ -71,9 +71,11 @@ export async function readPage(most) {
   })
 
   // Some pages write their words once they've loaded: they're read when they
-  // have stayed the same for two seconds, or after ten.
+  // have stayed the same for two seconds, or after ten. One that's known to
+  // take its time is given more (`settle`).
+  const [still, longest] = settle === null ? [2, 10] : [settle, 40]
   let text = words()
-  for (let same = 0, waited = 0; !leaves && same < 2 && waited < 10; waited += 1) {
+  for (let same = 0, waited = 0; !leaves && same < still && waited < longest; waited += 1) {
     await Promise.race([leaving, new Promise((go) => setTimeout(go, 1000))])
     const now = words()
     same = now === text ? same + 1 : 0

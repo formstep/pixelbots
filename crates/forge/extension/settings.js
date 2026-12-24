@@ -1,17 +1,27 @@
-/** The settings page: which sites bots may read, and whether Forge is there. */
-import { permissionFor, siteIn, sites } from './sites.js'
+/** The settings page: which sites bots may read, where they may act, and whether Forge is there. */
+import { permissionFor, siteIn, sites, switchedOn, switchOn } from './sites.js'
 
 const at = (id) => document.getElementById(id)
 
 async function showSites() {
-  const listed = await sites()
+  const [listed, acts] = await Promise.all([sites(), switchedOn()])
   const rows = listed.map((site) => {
     const row = document.createElement('li')
+    const name = document.createElement('span')
+    name.className = 'site'
+    name.textContent = site
+    const label = document.createElement('label')
+    const act = document.createElement('input')
+    act.type = 'checkbox'
+    act.checked = acts.includes(site)
+    act.setAttribute('aria-label', `Bots may click and type on ${site}`)
+    act.addEventListener('change', () => switchOn(site, act.checked))
+    label.append(act, 'Click and type')
     const remove = document.createElement('button')
     remove.textContent = 'Remove'
     remove.setAttribute('aria-label', `Remove ${site}`)
     remove.addEventListener('click', () => chrome.permissions.remove(permissionFor(site)))
-    row.append(site, remove)
+    row.append(name, label, remove)
     return row
   })
   if (rows.length === 0) {
@@ -40,6 +50,7 @@ at('add').addEventListener('submit', async (event) => {
 
 chrome.permissions.onAdded.addListener(showSites)
 chrome.permissions.onRemoved.addListener(showSites)
+chrome.storage.onChanged.addListener(showSites)
 void showSites()
 void showState()
 setInterval(showState, 5_000)

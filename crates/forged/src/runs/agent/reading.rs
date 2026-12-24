@@ -1,5 +1,5 @@
 //! `forge browser read` (ADR 37): pages a bot has read in a Chrome of yours,
-//! on the sites you let Forge Reader open.
+//! on the sites you let the Forge extension open.
 
 use super::Agent;
 use crate::browser::shown;
@@ -27,23 +27,14 @@ impl Agent {
         let mut parts = Vec::new();
         let mut any = false;
         for url in urls {
-            let mut opened = false;
-            let read = async {
-                let page = self.daemon.reader.open(url).await?;
-                opened = true;
-                page.page().await
-            };
             let read = tokio::select! {
-                read = read => Ok(read),
+                read = self.daemon.reader.read(url, None, &mut outside) => Ok(read),
                 () = self.control.cancelled() => Err("Stopped.".to_string()),
                 () = tokio::time::sleep_until(until) => Err(format!(
                     "The rest weren't read: the pages took longer than {} s.",
                     limit.as_secs()
                 )),
             };
-            if opened {
-                outside.insert(url.host().to_string());
-            }
             match read {
                 Ok(read) => {
                     any |= read.is_ok();
@@ -92,7 +83,7 @@ mod tests {
 
     fn page(text: &str, status: u16) -> Page {
         Page {
-            url: "https://example.com/a".into(),
+            url: PageUrl::parse("https://example.com/a").unwrap(),
             title: "A".into(),
             status: Some(status),
             text: text.into(),
@@ -114,10 +105,7 @@ mod tests {
         );
         let refused = Err(ReadError::Failed(format!("no {secret}")));
         let said = told(&url, refused, &secrets, MAX_TEXT);
-        assert!(
-            said.ends_with("Chrome didn't read it: no [redacted]."),
-            "{said}"
-        );
+        assert!(said.ends_with("wasn't read: no [redacted]."), "{said}");
     }
 
     #[test]

@@ -70,3 +70,8 @@ Other ways weighed:
 - What needs a key press isn't read: ChatGPT answers only after Return.
 - Spec §11 says bots never use your Chrome profile. The words that change are proposed in
   `docs/PROGRESS.md`, under "Needs you".
+
+## Changed on 2026-12-24: it acts too, and has another name
+
+Forge Reader is the Forge extension now, set up and used with `forge chrome-extension`. On the sites
+you switch on, bots click and type (ADR 43). What's above holds for the sites you only list.

@@ -152,6 +152,8 @@ mod skill_changes;
 mod skills;
 #[path = "scenarios/starting.rs"]
 mod starting;
+#[path = "scenarios/steering.rs"]
+mod steering;
 #[path = "scenarios/tainted.rs"]
 mod tainted;
 #[path = "scenarios/templates.rs"]

@@ -3,14 +3,19 @@
 use super::cdp::CdpError;
 use super::{Browser, Done, Order, out_of_time, seen};
 use base64::Engine as _;
-use forge_core::browser::{BrowserCommand, ElementRef, Key, PageUrl};
+use forge_core::browser::{Act, BrowserCommand, ElementRef, Key, PageUrl, Step};
 use forge_core::text::hides;
 use serde_json::{Value, json};
 use std::fmt::Write as _;
 use std::time::Duration;
 
-/// The script that reads the page for `snapshot`.
-const SNAPSHOT: &str = include_str!("snapshot.js");
+/// The script that reads the page for `snapshot`, which the Forge extension runs in
+/// your Chrome too: a ref means the same in both. What's typed in a field is
+/// said here, as nobody but the bot types in the run's own browser.
+const SNAPSHOT: &str = concat!(
+    "globalThis.forgeShows = 'all';\n",
+    include_str!("../../../forge/extension/snapshot.js")
+);
 /// The longest text a command returns, in characters.
 const MAX_TEXT: usize = 40_000;
 /// The largest screenshot kept, in bytes.
@@ -22,11 +27,13 @@ const SETTLE: Duration = Duration::from_millis(300);
 
 pub(super) async fn run(b: &Browser, order: &Order<'_>) -> Done {
     let result = match order.command {
-        BrowserCommand::Goto(url) => goto(b, url, order.tainted).await,
-        BrowserCommand::Snapshot => snapshot(b).await,
-        BrowserCommand::Click(r) => click(b, *r).await,
-        BrowserCommand::Fill { target, text } => fill(b, *target, text).await,
-        BrowserCommand::Press(key) => press(b, key).await,
+        BrowserCommand::Step(step) => match step {
+            Step::Goto(url) => goto(b, url, order.tainted).await,
+            Step::Snapshot => snapshot(b).await,
+            Step::Act(Act::Click(r)) => click(b, *r).await,
+            Step::Act(Act::Fill { target, text }) => fill(b, *target, text).await,
+            Step::Act(Act::Press(key)) => press(b, key).await,
+        },
         BrowserCommand::Viewport { width, height } => viewport(b, *width, *height).await,
         BrowserCommand::Screenshot(_) => return screenshot(b, order.limit).await,
         BrowserCommand::Console => Ok(console(b)),

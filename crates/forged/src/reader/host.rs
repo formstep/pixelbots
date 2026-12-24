@@ -53,8 +53,10 @@ fn hear(from: &mut impl Read) -> anyhow::Result<Option<ReaderNextParams>> {
     anyhow::ensure!(length <= MAX_MESSAGE, "the page is too long to pass on");
     let mut message = Vec::new();
     from.take(length.into()).read_to_end(&mut message)?;
-    let asked = serde_json::from_slice(&message)
-        .context("Forge Reader is another version than Forge; run `forge reader install` and reload the extension in Chrome")?;
+    let asked = serde_json::from_slice(&message).context(
+        "the Forge extension is another version than Forge; run `forge chrome-extension \
+             install` and reload the extension in Chrome",
+    )?;
     Ok(Some(asked))
 }
 

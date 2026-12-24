@@ -1,4 +1,4 @@
-//! Forge Reader (ADR 37): a bot has pages read in a Chrome of yours with
+//! The Forge extension (ADR 37): a bot has pages read in a Chrome of yours with
 //! `forge browser read`, on the sites you let its extension open, under the
 //! bot's rules. Here the test is the extension: it talks to `forged reader`
 //! as Chrome does, and `scripts/try_reader.py` tries the real one.
@@ -31,14 +31,14 @@ secrets = [{ name = "STRIPE_TEST_KEY", commands = ["npm test"] }]
 const ONE_SECOND: &str = "\n[budgets]\ntool_timeout = \"1s\"\n";
 
 /// The extension's end of `forged reader`'s stdin and stdout.
-struct Wire {
+pub struct Wire {
     to: std::io::PipeWriter,
     from: std::io::PipeReader,
 }
 
 impl Wire {
     /// Start what Chrome starts for the extension, joined to `socket`.
-    fn start(socket: &Path) -> Self {
+    pub fn start(socket: &Path) -> Self {
         let (hears, to) = std::io::pipe().expect("a pipe");
         let (from, says) = std::io::pipe().expect("a pipe");
         let socket = socket.to_path_buf();
@@ -47,19 +47,19 @@ impl Wire {
         Self { to, from }
     }
 
-    fn say(&mut self, message: &Value) -> std::io::Result<()> {
+    pub fn say(&mut self, message: &Value) -> std::io::Result<()> {
         let message = message.to_string();
         let length = u32::try_from(message.len()).expect("a short message");
         self.to.write_all(&length.to_ne_bytes())?;
         self.to.write_all(message.as_bytes())
     }
 
-    fn hear(&mut self) -> std::io::Result<Value> {
+    pub fn hear(&mut self) -> std::io::Result<Value> {
         heard(&mut self.from)
     }
 
     /// Say `message`, and what's answered.
-    fn ask(&mut self, message: &Value) -> Value {
+    pub fn ask(&mut self, message: &Value) -> Value {
         self.say(message).expect("it's there");
         self.hear().expect("an answer")
     }
@@ -108,7 +108,7 @@ async fn extension(d: &Daemon, text: &str) -> Arc<Mutex<Vec<String>>> {
     opened
 }
 
-async fn connected(d: &Daemon) {
+pub async fn connected(d: &Daemon) {
     let client = d.client().await;
     eventually("the extension is there", async || {
         let status: ReaderStatus = call(&client, method::READER_STATUS, Value::Null).await;
@@ -159,7 +159,7 @@ async fn a_bot_reads_the_pages_it_names_at_once_and_asks_before_it_reads_more() 
     let said = &results[0];
     for part in [
         "Page: https://example.com/a\nTitle: A thread\n\nUse [redacted].\\u{200B}xxx",
-        "https://bank.test/ wasn't read: `bank.test` isn't a site Forge Reader may read",
+        "https://bank.test/ wasn't read: `bank.test` isn't a site the Forge extension may read",
         "Page: https://example.org/b\n",
         "… (cut: the rest is over 33333 characters)",
     ] {
@@ -257,7 +257,7 @@ async fn a_run_that_only_waited_in_line_isnt_marked() {
     yours.abort();
 }
 
-/// What `forge reader read` does, for you and for a factory's own server.
+/// What `forge chrome-extension read` does, for you and for a factory's own server.
 #[tokio::test(flavor = "multi_thread")]
 async fn you_read_a_page_of_your_sites_and_no_other() {
     let d = Daemon::start([]).await;
@@ -271,7 +271,10 @@ async fn you_read_a_page_of_your_sites_and_no_other() {
         why
     };
     let away = refused("https://example.com/").await;
-    assert!(away.starts_with("Forge Reader isn't connected"), "{away}");
+    assert!(
+        away.starts_with("the Forge extension isn't connected"),
+        "{away}"
+    );
 
     let opened = extension(&d, "words").await;
     let page: ReaderPage = call(
@@ -320,7 +323,7 @@ async fn the_extension_can_ask_for_its_next_page_and_nothing_else() {
     ] {
         let said = ask(message);
         assert!(
-            said.starts_with("Forge Reader is another version"),
+            said.starts_with("the Forge extension is another version"),
             "{said}"
         );
     }

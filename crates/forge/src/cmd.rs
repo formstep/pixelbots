@@ -5,6 +5,7 @@ pub mod approvals;
 pub mod cards;
 pub mod channels;
 pub mod chat;
+pub mod chrome_extension;
 #[cfg(test)]
 mod fake_forged;
 pub mod git;
@@ -12,7 +13,6 @@ pub mod github;
 pub mod mcp;
 pub mod memory;
 pub mod projects;
-pub mod reader;
 pub mod routines;
 pub mod runs;
 pub mod setups;

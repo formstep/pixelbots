@@ -82,9 +82,18 @@ dependencies() {
   cargo deny check
 }
 
-# The extension, in a Chrome of its own: no test of Rust runs its code.
-reader() {
-  cargo build --workspace --bins --locked && python3 scripts/try_reader.py
+# The extension, in a Chrome of its own: no test of Rust runs its code. Its
+# two parts mostly wait, each in a Forge and a Chrome of its own, so they do it
+# at the same time.
+extension() {
+  cargo build --workspace --bins --locked || return 1
+  local steers="$made/steers.log" pid ok=0
+  python3 scripts/try_reader.py --steer >"$steers" 2>&1 &
+  pid=$!
+  python3 scripts/try_reader.py || ok=1
+  wait "$pid" || ok=1
+  cat "$steers"
+  return "$ok"
 }
 
 # Forge Relay, inside workerd on this machine. The first install needs the network.
@@ -98,7 +107,7 @@ step "file size" file_size
 step "clippy" cargo clippy --workspace --all-targets --locked -- -D warnings
 step "test" cargo test --workspace --locked --no-fail-fast
 step "relay" relay
-step "Forge Reader" reader
+step "Forge extension" extension
 step "oldest Rust" oldest_rust
 step "dependencies (cargo-deny)" dependencies
 

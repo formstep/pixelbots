@@ -9,6 +9,14 @@
 //! where forged decides what the browser may reach, it looks again at the
 //! address Chrome itself connects to.
 
+mod chrome;
+mod sites;
+mod step;
+
+pub use chrome::ChromeCommand;
+pub use sites::Sites;
+pub use step::{Act, Step};
+
 use std::fmt;
 
 /// The built-in `browser` skill (spec §11): a bot that lists `browser`
@@ -37,6 +45,8 @@ pub enum BrowserLine {
     /// Pages of sites you let the reader open, read in a Chrome of yours
     /// (ADR 37).
     Read(Vec<PageUrl>),
+    /// Something in a tab of the run's own in that Chrome (ADR 43).
+    Chrome(ChromeCommand),
 }
 
 impl BrowserLine {
@@ -44,17 +54,24 @@ impl BrowserLine {
     pub fn parse(words: &[String]) -> Result<Self, BrowserError> {
         match words {
             [read, urls @ ..] if read == "read" => pages_to_read(urls).map(Self::Read),
+            [chrome, words @ ..] if chrome == "chrome" => {
+                ChromeCommand::parse(words).map(Self::Chrome)
+            }
             _ => BrowserCommand::parse(words).map(Self::Own),
         }
     }
 
-    /// Whether it opens a page outside this Mac. The reader's Chrome has
-    /// your sign-ins, so whatever it opens counts as outside.
-    pub fn opens_outside(&self) -> bool {
+    /// Whether it opens a page outside this Mac that you haven't settled
+    /// yet. The reader's Chrome has your sign-ins, so whatever it opens
+    /// counts as outside, except on one of the `sites` where you let bots
+    /// act: your switch there is the answer. A click or a text goes nowhere
+    /// else: it's refused on every other site.
+    pub fn opens_outside(&self, sites: &Sites) -> bool {
         match self {
-            Self::Own(BrowserCommand::Goto(url)) => !url.is_local(),
-            Self::Own(_) => false,
+            Self::Own(BrowserCommand::Step(Step::Goto(url))) => !url.is_local(),
             Self::Read(_) => true,
+            Self::Chrome(ChromeCommand::Step(Step::Goto(url))) => !sites.may_act(url),
+            Self::Own(_) | Self::Chrome(_) => false,
         }
     }
 
@@ -62,7 +79,7 @@ impl BrowserLine {
     pub fn writes(&self) -> Option<&str> {
         match self {
             Self::Own(command) => command.writes(),
-            Self::Read(_) => None,
+            Self::Read(_) | Self::Chrome(_) => None,
         }
     }
 }
@@ -71,7 +88,7 @@ impl BrowserLine {
 fn pages_to_read(words: &[String]) -> Result<Vec<PageUrl>, BrowserError> {
     if words.is_empty() || words.len() > MAX_READ {
         return Err(BrowserError::Usage {
-            command: "read",
+            command: "read".into(),
             wants: "one to 10 addresses",
         });
     }
@@ -82,17 +99,7 @@ fn pages_to_read(words: &[String]) -> Result<Vec<PageUrl>, BrowserError> {
 /// One command for the run's own browser.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BrowserCommand {
-    /// Open a page.
-    Goto(PageUrl),
-    /// The page's text, with the elements a bot can act on as refs.
-    Snapshot,
-    Click(ElementRef),
-    /// Type `text` into an element, replacing what it holds.
-    Fill {
-        target: ElementRef,
-        text: String,
-    },
-    Press(Key),
+    Step(Step),
     Viewport {
         width: u32,
         height: u32,
@@ -110,17 +117,22 @@ pub enum BrowserCommand {
 pub enum BrowserError {
     #[error(
         "`forge browser` needs a command: goto, snapshot, click, fill, press, viewport, \
-         screenshot, console, eval or read"
+         screenshot, console, eval, read or chrome"
     )]
     Missing,
     #[error(
         "`forge browser {0}` isn't a command; they are goto, snapshot, click, fill, press, \
-         viewport, screenshot, console, eval and read"
+         viewport, screenshot, console, eval, read and chrome"
     )]
     Unknown(String),
+    #[error(
+        "`forge browser chrome {0}` isn't a command; they are goto, snapshot, click, fill, press \
+         and close"
+    )]
+    NotInChrome(String),
     #[error("`forge browser {command}` takes {wants}")]
     Usage {
-        command: &'static str,
+        command: String,
         wants: &'static str,
     },
     #[error("`{0}` isn't an element: use a ref a snapshot gave, like `@e3`")]
@@ -159,7 +171,7 @@ pub enum UrlError {
     Port(String),
     #[error("`{0}`'s host has a character no host has")]
     Host(String),
-    #[error("`{0}` isn't an `https` address, and Forge Reader opens no other")]
+    #[error("`{0}` isn't an `https` address, and the Forge extension opens no other")]
     NotHttps(String),
 }
 
@@ -167,37 +179,25 @@ impl BrowserCommand {
     /// The command in `words`, the ones after `forge browser`.
     pub fn parse(words: &[String]) -> Result<Self, BrowserError> {
         let (command, rest) = words.split_first().ok_or(BrowserError::Missing)?;
-        let usage = |command, wants| BrowserError::Usage { command, wants };
-        let one = |command, wants| match rest {
-            [only] => Ok(only.as_str()),
-            _ => Err(usage(command, wants)),
+        if let Some(step) = Step::parse("", command, rest) {
+            return step.map(Self::Step);
+        }
+        let usage = |wants| BrowserError::Usage {
+            command: command.clone(),
+            wants,
         };
-        let none = |command| {
-            if rest.is_empty() {
-                Ok(())
-            } else {
-                Err(usage(command, "nothing more"))
-            }
+        let one = |wants| match rest {
+            [only] => Ok(only.as_str()),
+            _ => Err(usage(wants)),
         };
         Ok(match command.as_str() {
-            "goto" => Self::Goto(PageUrl::parse(one("goto", "one address")?)?),
-            "snapshot" => none("snapshot").map(|()| Self::Snapshot)?,
-            "click" => Self::Click(ElementRef::parse(one("click", "one element, like `@e3`")?)?),
-            "fill" => match rest {
-                [target, text @ ..] if !text.is_empty() => Self::Fill {
-                    target: ElementRef::parse(target)?,
-                    text: bounded(text.join(" "))?,
-                },
-                _ => return Err(usage("fill", "an element and the text, like `@e1 hello`")),
-            },
-            "press" => Self::Press(Key::parse(one("press", "one key, like `Enter`")?)?),
             "viewport" => {
-                let size = one("viewport", "a size, like `1280x800`")?;
+                let size = one("a size, like `1280x800`")?;
                 let (width, height) = viewport(size)?;
                 Self::Viewport { width, height }
             }
             "screenshot" => {
-                let path = one("screenshot", "the path of a `.png` in the workspace")?;
+                let path = one("the path of a `.png` in the workspace")?;
                 let png = std::path::Path::new(path)
                     .extension()
                     .is_some_and(|e| e.eq_ignore_ascii_case("png"));
@@ -206,8 +206,9 @@ impl BrowserCommand {
                 }
                 Self::Screenshot(path.to_string())
             }
-            "console" => none("console").map(|()| Self::Console)?,
-            "eval" if rest.is_empty() => return Err(usage("eval", "the JavaScript to run")),
+            "console" if rest.is_empty() => Self::Console,
+            "console" => return Err(usage("nothing more")),
+            "eval" if rest.is_empty() => return Err(usage("the JavaScript to run")),
             "eval" => Self::Eval(bounded(rest.join(" "))?),
             other => return Err(BrowserError::Unknown(other.into())),
         })
@@ -388,7 +389,7 @@ impl PageUrl {
         })
     }
 
-    /// An address Forge Reader may be given: an `https` one.
+    /// An address the Forge extension may be given: an `https` one.
     pub fn parse_https(text: &str) -> Result<Self, UrlError> {
         let url = Self::parse(text)?;
         let scheme = text.get(..8).unwrap_or_default();
@@ -457,14 +458,17 @@ mod tests {
 
     #[test]
     fn each_command_reads_its_words() {
-        assert_eq!(parse("snapshot"), Ok(BrowserCommand::Snapshot));
-        assert_eq!(parse("click @e3"), Ok(BrowserCommand::Click(ElementRef(3))));
+        assert_eq!(parse("snapshot"), Ok(BrowserCommand::Step(Step::Snapshot)));
+        assert_eq!(
+            parse("click @e3"),
+            Ok(BrowserCommand::Step(Step::Act(Act::Click(ElementRef(3)))))
+        );
         assert_eq!(
             parse("fill @e1 hello there"),
-            Ok(BrowserCommand::Fill {
+            Ok(BrowserCommand::Step(Step::Act(Act::Fill {
                 target: ElementRef(1),
                 text: "hello there".into()
-            })
+            })))
         );
         assert_eq!(
             parse("viewport 375x812"),
@@ -484,7 +488,7 @@ mod tests {
         assert_eq!(parse("press Enter").unwrap(), parse("press Enter").unwrap());
         parse("press a").unwrap();
         let goto = parse("goto http://localhost:3000/a").unwrap();
-        assert!(matches!(goto, BrowserCommand::Goto(url) if url.host() == "localhost"));
+        assert!(matches!(goto, BrowserCommand::Step(Step::Goto(url)) if url.host() == "localhost"));
         assert_eq!(parse("screenshot a.png").unwrap().writes(), Some("a.png"));
     }
 

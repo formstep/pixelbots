@@ -2,8 +2,21 @@
 // element a bot can act on named by a ref (`@e3`) that `click` and `fill`
 // take. It runs in Forge's own isolated world, so the page's scripts can't
 // see or change the refs; they last until the page is left.
+//
+// What fields hold is said as `forgeShows` has it: 'all' in the run's own
+// browser, true in your Chrome where you let bots type, and else nothing, as
+// someone may have typed it there.
 (() => {
-  const forge = (globalThis.__forge ??= { refs: new Map(), next: 1, of: new WeakMap() });
+  // A field for a password, a code or a payment card: those are for a person
+  // to fill in.
+  const forPeople = (el) =>
+    el.type === 'password' ||
+    /(?:^|\s)(?:cc-|current-password|new-password|one-time-code)/i.test(el.getAttribute('autocomplete') || '') ||
+    [el.getAttribute('name') || '', el.id].some((name) =>
+      /passw|passcode|card.?(?:num|no(?![a-z]))|cvc|cvv|security.?code|one.?time.?(?:code|pass|pin)|(?:^|[^a-z])otp(?![a-z])/i.test(name));
+  const forge = (globalThis.__forge ??= { refs: new Map(), next: 1, of: new WeakMap(), forPeople });
+  const shows = globalThis.forgeShows;
+  const tells = (el) => (shows === 'all' ? el.type !== 'password' : shows === true && !forPeople(el));
   const MAX = 40000;
   const lines = [];
   let size = 0;
@@ -11,7 +24,7 @@
     if (size > MAX) return;
     const line = '  '.repeat(Math.min(depth, 8)) + text;
     size += line.length + 1;
-    lines.push(size > MAX ? '… (the page goes on; scroll or use eval to read more)' : line);
+    lines.push(size > MAX ? '… (the page goes on: this is as much as a snapshot holds)' : line);
   };
   const clean = (s, n) => {
     s = (s || '').replace(/\s+/g, ' ').trim();
@@ -47,6 +60,8 @@
     if (el.alt) return el.alt;
     if (el.title) return el.title;
     if (el.tagName === 'INPUT' && ['submit', 'button', 'reset'].includes(el.type)) return el.value;
+    // Its text is what it holds.
+    if (el.tagName === 'TEXTAREA') return '';
     return el.innerText || el.textContent || '';
   };
   const ROLES = {
@@ -74,12 +89,13 @@
     if (role === 'checkbox' || role === 'radio' || role === 'switch') parts.push(el.checked || el.getAttribute('aria-checked') === 'true' ? 'checked' : 'unchecked');
     if (el.disabled || el.getAttribute('aria-disabled') === 'true') parts.push('disabled');
     if (el.getAttribute('aria-expanded')) parts.push(el.getAttribute('aria-expanded') === 'true' ? 'expanded' : 'collapsed');
-    if ((role === 'textbox' || role === 'searchbox' || role === 'spinbutton') && 'value' in el && el.type !== 'password') {
-      parts.push('value=' + quote(clean(el.value, 200)));
-    }
-    if (el.type === 'password' && el.value) parts.push('value=(hidden)');
+    const value = (text, n) => {
+      if (tells(el)) parts.push('value=' + quote(clean(text, n)));
+      else if (text) parts.push('value=(hidden)');
+    };
+    if (['INPUT', 'TEXTAREA'].includes(el.tagName) && ['textbox', 'searchbox', 'spinbutton', 'combobox'].includes(role)) value(el.value, 200);
     if (role === 'combobox' && el.tagName === 'SELECT') {
-      parts.push('value=' + quote(clean(el.selectedOptions[0]?.text, 100)));
+      value(el.selectedOptions[0]?.text, 100);
       parts.push('options=' + quote(Array.from(el.options).slice(0, 30).map((o) => clean(o.text, 40)).join(' | ')));
     }
     if (role === 'link' && el.href) parts.push('-> ' + clean(el.getAttribute('href'), 120));

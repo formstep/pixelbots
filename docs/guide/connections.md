@@ -140,12 +140,13 @@ or denied.
 
 ### Sites that need a sign-in
 
-Some sites show an empty browser nothing. Forge Reader, a Chrome extension of Forge's own, reads
-their pages for bots in a Chrome profile you set up for that. It opens a page, reads its words and
-closes it; it can't click, type or send. It reads only the sites you list in it.
+Some sites show an empty browser nothing. The Forge extension, a Chrome extension of Forge's own,
+reads their pages for bots in a Chrome profile you set up for that. It opens a page, reads its words
+and closes it. It reads only the sites you list in it, and clicks and types only on the ones among
+them where you switch that on.
 
 ```sh
-forge reader install
+forge chrome-extension install
 ```
 
 This writes the extension and says how to load it. Make a new Chrome profile for it, and sign in
@@ -155,8 +156,8 @@ one for your own browsing: a download that starts there while a bot's page is re
 minute after, is cancelled.
 
 ```sh
-forge reader status
-forge reader read https://example.com/
+forge chrome-extension status
+forge chrome-extension read https://example.com/
 ```
 
 Bots use `forge browser read <address> …`, up to ten `https` addresses at once. It asks you each
@@ -167,3 +168,55 @@ A page read this way marks the run too, so its next `read` asks you. Forge opens
 time and waits eight seconds between two of a site. When a site turns it away, it leaves that site
 alone for half an hour. Whether a site allows programs to read it is for you to check: the account
 in that profile is the one at risk.
+
+A page is read once its words have stayed the same for two seconds. For one that takes its time,
+say how many seconds with `--settle`, from 1 to 20.
+
+Some pages write their words only while they're in view, so a page read with `--settle` is shown in
+its window, which stays where it is. Don't minimize that window. To have it count as in view while
+other windows cover it, give the bots a Chrome of their own, started like this:
+
+```sh
+open -na "Google Chrome" --args --user-data-dir="$HOME/Library/Application Support/Forge Reader Chrome" --disable-backgrounding-occluded-windows
+```
+
+Set the extension up for that Chrome by naming its folder:
+
+```sh
+forge chrome-extension install --chrome-data "$HOME/Library/Application Support/Forge Reader Chrome"
+```
+
+#### Let bots click and type on a site
+
+In the extension's settings, each site has a switch, **Click and type**. It's off as you add a site.
+To have bots only read a part of a site they may use, like `mail.example.com`, add that one too and
+leave its switch off. When you remove `example.com`, Chrome removes the ones under it as well.
+
+**On a site you switch on, bots act without asking you, as the account that's signed in there.**
+That's so for a bot that has read pages from outside too, and a page can try to talk a bot into
+something. Switch it on only where that account has nothing to lose, and stay signed out where you
+can. The bot's own rules still come first: without one that allows it, it asks you, and `never`
+refuses.
+
+Bots use `forge browser chrome <command>`, with the commands of their own browser: `goto`,
+`snapshot`, `click`, `fill`, `press` and `close`. To allow them all, add this to the bot's
+`commands`: `{ rule = "forge browser chrome …", mode = "always" }`. The tab they use is closed with
+the run, or ten minutes after its last step.
+
+Whatever you switch on, the Forge extension:
+
+- never fills in a password, a one-time code or a payment card, and picks no file. It knows such a
+  field by its type or its name, so it can miss one that a site names oddly.
+- posts a form only to a site you switched on, and says what's typed in a field only there. A form
+  that only opens an address, as a search does, counts as opening that page.
+- keeps a bot that has read pages from outside to the sites you switched on, wherever a page or a
+  link leads. To open another one of your list, the bot asks you.
+
+Try it yourself, a line for each step:
+
+```sh
+forge chrome-extension steer
+```
+
+After an update of Forge, run `forge chrome-extension install` again and click the extension's
+reload button on `chrome://extensions`. An older extension goes on reading, but can't click or type.

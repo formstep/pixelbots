@@ -13,6 +13,7 @@ mod render;
 mod replies;
 
 use clap::{Parser, Subcommand};
+use cmd::chrome_extension::ChromeExtensionCommand;
 
 #[derive(Parser)]
 #[command(
@@ -93,9 +94,10 @@ enum Command {
     #[command(subcommand)]
     Mcp(cmd::mcp::McpCommand),
     /// Forge's own Chrome extension, which reads pages for bots on the
-    /// sites you let it.
-    #[command(subcommand)]
-    Reader(cmd::reader::ReaderCommand),
+    /// sites you let it, and clicks and types on the ones you switch on.
+    // `reader` was its name before 2026-12-24: servers of factories still use it.
+    #[command(subcommand, alias = "reader")]
+    ChromeExtension(ChromeExtensionCommand),
     /// Connect a project to its repository on GitHub (spec §9).
     #[command(subcommand)]
     Github(cmd::github::GithubCommand),
@@ -161,7 +163,7 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
     match cli.command {
         None => tui::run(factory).await,
         Some(Command::Daemon(c)) => cmd::admin::daemon(c).await,
-        Some(Command::Reader(c)) => cmd::reader::reader(c).await,
+        Some(Command::ChromeExtension(c)) => cmd::chrome_extension::run(c).await,
         Some(command) => {
             let client = launch::connect().await?;
             match command {
@@ -190,7 +192,7 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
                 Command::Setup { bot, when } => {
                     cmd::setups::setup(&client, factory, bot, when).await
                 }
-                Command::Daemon(_) | Command::Reader(_) => unreachable!("handled above"),
+                Command::Daemon(_) | Command::ChromeExtension(_) => unreachable!("handled above"),
             }
         }
     }
@@ -202,6 +204,25 @@ mod tests {
     fn a_failure_is_said_without_escapes() {
         let e = anyhow::anyhow!("github doesn't work: \u{1b}[2J\u{1b}]0;pwned\u{7}it crashed");
         assert_eq!(super::failed(&e), "forge: github doesn't work: it crashed");
+    }
+
+    /// Servers of factories were written with the extension's old name.
+    #[test]
+    fn the_extension_still_reads_by_its_old_name() {
+        use super::{ChromeExtensionCommand, Cli, Command};
+        use clap::Parser;
+        for name in ["chrome-extension", "reader"] {
+            let line = ["forge", name, "read", "--json", "https://example.com/"];
+            let read = Cli::try_parse_from(line).expect(name).command;
+            assert!(
+                matches!(
+                    read,
+                    Some(Command::ChromeExtension(ChromeExtensionCommand::Read { ref addresses, json: true, .. }))
+                        if addresses[..] == ["https://example.com/"]
+                ),
+                "{name}"
+            );
+        }
     }
 
     #[test]
