@@ -388,11 +388,11 @@ fn a_column_names_the_routines_that_are_off_in_it() {
         "{wide}"
     );
     assert!(
-        under("Draft it 1", 1).contains("draft-prospects is off"),
+        under("Draft it 1", 1).contains("off: draft-prospects"),
         "{wide}"
     );
     let small = screen(&app, 80, 24);
-    for said in ["starts a card's bot", "draft-prospects is off"] {
+    for said in ["starts a card's bot", "off: draft-prospects"] {
         assert!(small.contains(said), "{said}: {small}");
     }
     // What's off is whole also where what starts has to be cut for it.
@@ -402,18 +402,21 @@ fn a_column_names_the_routines_that_are_off_in_it() {
     ];
     app.update(Msg::Board(BoardMsg::Loaded(board.clone())));
     let small = screen(&app, 80, 24);
-    for said in ["starts writer, a", "draft-prospects is off"] {
+    for said in ["starts writer, a", "off: draft-prospects"] {
         assert!(small.contains(said), "{said}: {small}");
     }
 
+    // A name longer than the column is cut, never that it's off.
+    board.columns[1].off = vec!["draft-reddit-signals".into()];
+    app.update(Msg::Board(BoardMsg::Loaded(board.clone())));
+    let small = screen(&app, 80, 24);
+    assert!(small.contains("off: draft-reddit-"), "{small}");
+
     board.columns[1].starts = vec![forge_proto::Starts::ItsBot];
-    board.columns[1].off.push("draft-posts".into());
+    board.columns[1].off = vec!["draft-prospects".into(), "draft-posts".into()];
     app.update(Msg::Board(BoardMsg::Loaded(board)));
     let two = flat(&screen(&app, 280, 45));
-    assert!(
-        two.contains("draft-prospects, draft-posts are off"),
-        "{two}"
-    );
+    assert!(two.contains("off: draft-prospects, draft-posts"), "{two}");
 }
 
 /// What a card is about has the rows under the columns that nothing else

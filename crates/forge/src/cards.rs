@@ -196,11 +196,11 @@ pub fn starts(c: &BoardColumn) -> Option<String> {
 }
 
 /// The routines that would start something in a column and are off here:
-/// `draft-posts is off`.
+/// `off: draft-posts`. That they're off comes first, as a narrow column cuts
+/// a long name.
 pub fn off(c: &BoardColumn) -> Option<String> {
     let names: Vec<String> = c.off.iter().map(|name| one_line(name)).collect();
-    let are = if names.len() == 1 { "is" } else { "are" };
-    (!names.is_empty()).then(|| format!("{} {are} off", names.join(", ")))
+    (!names.is_empty()).then(|| format!("off: {}", names.join(", ")))
 }
 
 /// A comma-separated list, as the CLI and the board's form take labels:

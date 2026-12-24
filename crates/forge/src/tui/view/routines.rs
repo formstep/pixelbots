@@ -69,8 +69,6 @@ pub(super) fn switch_style(switch: RoutineSwitch, t: &Theme) -> Style {
 }
 
 /// How what's said of the listed routines is laid out.
-#[derive(Clone, Copy)]
-
 pub(super) struct Columns<'a> {
     tab: &'a RoutinesTab,
     /// The columns for what starts one; none where that would cut most of

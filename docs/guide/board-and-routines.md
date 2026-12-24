@@ -108,7 +108,7 @@ away, and its cards show in the first one that acts the same; put it back, and s
 
 Under each column's name the board says what a card that comes into it starts: `starts a card's
 bot`, or the bot of a routine that's on before it, `starts writer, a card's bot`. It names a
-routine that waits there and is off, too: `draft-posts is off`. Forge asks you in
+routine that waits there and is off, too: `off: draft-posts`. Forge asks you in
 Waiting before it takes a change to `boards.toml` that you didn't commit.
 
 ## Routines

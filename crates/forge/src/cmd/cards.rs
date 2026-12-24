@@ -588,7 +588,7 @@ mod tests {
         });
         assert!(text.starts_with("shop · 1 card\n"), "{text}");
         let head = "backlog 0\n\nDraft it 1 · draft-it · starts writer, workflow feature \
-                    · draft-posts is off\n";
+                    · off: draft-posts\n";
         assert!(text.contains(head), "{text}");
         assert!(text.ends_with(" unassigned\n"), "{text}");
         assert_eq!(line(&nobodys), "card #61 Ask Ada · Draft it · unassigned");
