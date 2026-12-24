@@ -1,0 +1,4 @@
+node_modules/
+.wrangler/
+# `pnpm run types` writes it: Cloudflare's types, for this wrangler and wrangler.jsonc.
+worker-configuration.d.ts

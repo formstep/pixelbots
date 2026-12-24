@@ -96,10 +96,17 @@ extension() {
   return "$ok"
 }
 
+# Forge Relay, inside workerd on this machine. The first install needs the network.
+relay() {
+  command -v pnpm >/dev/null || { echo "pnpm isn't installed"; return 1; }
+  (cd relay && pnpm install --frozen-lockfile && pnpm run check && pnpm test)
+}
+
 step "format" cargo fmt --all --check
 step "file size" file_size
 step "clippy" cargo clippy --workspace --all-targets --locked -- -D warnings
 step "test" cargo test --workspace --locked --no-fail-fast
+step "relay" relay
 step "Forge extension" extension
 step "oldest Rust" oldest_rust
 step "dependencies (cargo-deny)" dependencies
