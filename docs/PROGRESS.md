@@ -800,18 +800,15 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 
 ## Needs you
 
-- **A server whose program isn't found says so, for your review** (your "Do this task here" of
-  2026-12-24; `fix/mcp-command-path`). Birddog's `reader` never started and nothing said so: `node`
-  is only on the PATH that `~/.zshrc` sets, which Forge doesn't read. Now `forge mcp test` names the
-  program, the folders searched and what to do; `#all` says when the tools of a server you OK'd
-  can't be listed; and a bot that may use a server and is offered none of its tools is told so, in
-  Forge's words only. What starts is what started before. The spec's words (§8.2, §11) are a
-  proposal. Yours to decide:
-  - **Whether Forge reads `~/.zshrc` too** (`platform/login_env.rs`, protected; a yes needs an ADR).
-    Taking only PATH from an interactive login shell would find what your terminal finds. It runs
-    all of `~/.zshrc` without a terminal each time the environment is captured, so one that waits
-    for an answer costs up to ten seconds, and it can change which `git`, `node` or `claude` bots'
-    commands get. The alternative is what's built: Forge keeps to the login shell and says so.
+- **A server whose program isn't found says so** (your "Do this task here" and "Merge it" of
+  2026-12-24; from `fix/mcp-command-path`). Birddog's `reader` never started and nothing said so:
+  `node` is only on the PATH that `~/.zshrc` sets, which Forge doesn't read. Now `forge mcp test`
+  names the program, the folders searched and what to do; `#all` says when the tools of a server
+  you OK'd can't be listed; and a bot that may use a server and is offered none of its tools is told
+  so, in Forge's words only. What starts is what started before. Decided by you with the merge:
+  Forge goes on leaving `~/.zshrc` unread (`platform/login_env.rs`), since reading it could change
+  which `git`, `node` or `claude` bots' commands get. Yours to say: the spec's words (§8.2, §11),
+  which are a proposal.
 
 - **Read-only Forge, built for the board** (ADR 38, your words of 2026-12-23; from
   `feat/bots-change-you-ask`, in your local `main` since the same day by your "Yes. Merge and
