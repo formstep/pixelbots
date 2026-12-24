@@ -189,17 +189,15 @@ Channel *definitions* are shared through Git; channel *messages* are local.
 [[board]]
 project = "prospects"           # left out: the factory's own board
 columns = [                     # left to right
-  { name = "Found",     as = "backlog" },
-  { name = "Draft it",  as = "ready" },
-  { name = "To send",   as = "in_progress" },
-  { name = "Sent",      as = "review" },
-  { name = "Follow up", as = "review" },
-  { name = "Customer",  as = "done" },
-  { name = "Declined",  as = "done", id = "closed" },
+  { name = "Found",    as = "backlog" },
+  { name = "Draft it", as = "ready" },
+  { name = "To send",  as = "in_progress" },
+  { name = "Customer", as = "done" },
+  { name = "Declined", as = "done", id = "closed" },
 ]
 ```
 
-A board that isn't listed has the five columns of §10.1. `as` is one of those five words (`backlog`, `ready`, `in_progress`, `review`, `done`) and is all that any rule reads: who may put a card there, what starts, what is released and which permission a bot's move needs. A board has one or more columns as `backlog`, `in_progress` and `done`, exactly one as `ready` and any number as `review`, at most 8 in all. A name is one line of at most 16 characters, once on its board.
+A board that isn't listed has the five columns of §10.1. `as` is one of those five words (`backlog`, `ready`, `in_progress`, `review`, `done`) and is all that any rule reads: who may put a card there, what starts, what is released and which permission a bot's move needs. A board has one or more columns as `backlog`, `in_progress` and `done`, exactly one as `ready` and at most one as `review`, at most 5 in all, so all of them show side by side from 120 cells (§17.2). A name is one line of at most 16 characters, once on its board.
 
 A column's `id` is its name in lowercase with `-` between words, unless given; it's what a card, `move_card` and an automation name. Keep the `id` when you rename a column, and its cards stay in it. An `id` that is one of the five words must have that `as`. A card whose column is gone shows in the first column with the same `as` (for `review` with none left, the first `in_progress` one); it isn't rewritten, so it's back when the column is. A column given another `as` counts as gone, so changing the file never puts a card in Ready, starts one or releases one.
 

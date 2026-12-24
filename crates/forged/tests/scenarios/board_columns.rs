@@ -17,23 +17,30 @@ use forge_proto::{
 use serde_json::{Value, json};
 use std::path::Path;
 
-const BOARDS: &str = r#"[[board]]
-project = "app"
-columns = [
-  { name = "Found", as = "backlog" },
-  { name = "Draft it", as = "ready" },
-  { name = "Writing", as = "in_progress" },
-  { name = "To send", as = "in_progress" },
-  { name = "Sent", as = "review" },
-  { name = "Customer", as = "done" },
-  { name = "Declined", as = "done", id = "closed" },
-]
-"#;
+/// `app`'s board with a column of its own between its first three and its
+/// last: `fourth`, a name and what it acts as.
+fn boards_toml(fourth: (&str, &str)) -> String {
+    let columns = [
+        ("Found", "backlog"),
+        ("Draft it", "ready"),
+        ("To send", "in_progress"),
+        fourth,
+    ];
+    let columns =
+        columns.map(|(name, acts_as)| format!("{{ name = \"{name}\", as = \"{acts_as}\" }},\n"));
+    format!(
+        "[[board]]\nproject = \"app\"\ncolumns = [\n{}\
+         {{ name = \"Declined\", as = \"done\", id = \"closed\" }},\n]\n",
+        columns.concat()
+    )
+}
 
-/// `app`'s board with columns of its own, and lead's rules for boards.
-fn own_columns(rules: &'static str) -> impl FnOnce(&Path) {
+const SENT: (&str, &str) = ("Sent", "review");
+
+/// [`boards_toml`] with `fourth`, and lead's rules for boards.
+fn own_columns(fourth: (&'static str, &'static str), rules: &'static str) -> impl FnOnce(&Path) {
     move |factory| {
-        forge_testkit::write(factory, "boards.toml", BOARDS);
+        forge_testkit::write(factory, "boards.toml", &boards_toml(fourth));
         board_rules(factory, "lead", rules);
     }
 }
@@ -64,7 +71,7 @@ async fn move_to(client: &Client, n: u64, to: &str) -> CardInfo {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_board_shows_its_own_columns_and_you_move_cards_by_their_ids() {
-    let (d, _dir) = Daemon::start_in_app([], own_columns("")).await;
+    let (d, _dir) = Daemon::start_in_app([], own_columns(SENT, "")).await;
     let client = d.client().await;
     let made = yours(&client, "Ask Ada", json!({})).await;
     assert_eq!(
@@ -96,10 +103,8 @@ async fn a_board_shows_its_own_columns_and_you_move_cards_by_their_ids() {
         [
             ("Found", [].as_slice()),
             ("Draft it", &[Starts::ItsBot]),
-            ("Writing", &[]),
             ("To send", &[]),
             ("Sent", &[]),
-            ("Customer", &[]),
             ("Declined", &[]),
         ]
     );
@@ -107,13 +112,10 @@ async fn a_board_shows_its_own_columns_and_you_move_cards_by_their_ids() {
     let app = boards.iter().find(|b| b.project.as_deref() == Some("app"));
     let app = app.expect("app's board");
     let counts: Vec<u64> = app.cards.iter().map(|c| c.cards).collect();
-    assert_eq!(
-        (counts, &app.numbers),
-        (vec![0, 0, 0, 1, 0, 0, 1], &vec![1, 2])
-    );
+    assert_eq!((counts, &app.numbers), (vec![0, 0, 1, 0, 1], &vec![1, 2]));
     // What it says it did names the board's columns.
     let shown: CardDetail = call(&client, method::CARD_SHOW, json!({ "number": 1 })).await;
-    assert_eq!(shown.columns.len(), 7);
+    assert_eq!(shown.columns.len(), 5);
     let moved = shown.activity.iter().find(|e| e.kind == "card.moved");
     let moved = &moved.expect("its move").data;
     assert_eq!(
@@ -124,7 +126,7 @@ async fn a_board_shows_its_own_columns_and_you_move_cards_by_their_ids() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_column_the_board_doesnt_have_is_refused_with_those_it_has() {
-    let (d, _dir) = Daemon::start_in_app([], own_columns("")).await;
+    let (d, _dir) = Daemon::start_in_app([], own_columns(SENT, "")).await;
     let client = d.client().await;
     let before = yours(&client, "Ask Ada", json!({})).await;
     // The five are only another board's; so is a name for an id.
@@ -151,7 +153,7 @@ async fn a_column_the_board_doesnt_have_is_refused_with_those_it_has() {
             let (code, why) = refusal(&client, method, params).await;
             assert_eq!(code, code::INVALID_PARAMS, "{to}: {why}");
             assert!(
-                why.contains("found, draft-it, writing, to-send, sent, customer, closed"),
+                why.contains("found, draft-it, to-send, sent, closed"),
                 "{to}: {why}"
             );
         }
@@ -175,11 +177,11 @@ async fn you_may_type_in_progress_with_a_dash() {
 /// that acts as in progress.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_card_starts_what_waits_in_its_column_and_nothing_of_the_others() {
-    let to_send = into("lead", "to-send");
+    let posting = into("lead", "posting");
     let turns = ["Sent it.", "Drafted."].map(FakeTurn::text);
     let d = Daemon::start_with(turns, |f| {
-        automations::with(MAC, &[("sender", &to_send)])(f);
-        own_columns("")(f);
+        automations::with(MAC, &[("sender", &posting)])(f);
+        own_columns(("Posting", "in_progress"), "")(f);
     })
     .await;
     let dir = automations::project();
@@ -188,8 +190,8 @@ async fn a_card_starts_what_waits_in_its_column_and_nothing_of_the_others() {
     automations::looked(&d).await;
     yours(&client, "Ask Ada", json!({})).await;
     // Another that acts as in progress isn't the one it waits in.
-    move_to(&client, 1, "writing").await;
     move_to(&client, 1, "to-send").await;
+    move_to(&client, 1, "posting").await;
     let run = automations::started(&client, &mut notes, "sender").await;
     assert_eq!(
         (run.bot.as_str(), run.status.as_str()),
@@ -218,7 +220,7 @@ async fn a_card_starts_what_waits_in_its_column_and_nothing_of_the_others() {
     let moved = card(&client, 2).await;
     assert_eq!(
         moved.place().column,
-        column("writing", "Writing", CardColumn::InProgress),
+        column("to-send", "To send", CardColumn::InProgress),
         "the first that acts as in progress"
     );
 }
@@ -228,7 +230,7 @@ async fn a_card_starts_what_waits_in_its_column_and_nothing_of_the_others() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_card_moved_between_two_done_columns_starts_nothing_again() {
     let turns = ["Built.", "Again."].map(FakeTurn::text);
-    let (d, _dir) = Daemon::start_in_app(turns, own_columns("")).await;
+    let (d, _dir) = Daemon::start_in_app(turns, own_columns(("Customer", "done"), "")).await;
     let client = d.client().await;
     yours(&client, "First", json!({})).await;
     yours(
@@ -258,7 +260,7 @@ async fn a_bot_moves_a_card_by_the_boards_own_columns() {
         done(),
     ];
     let rules = "move_card = \"ask\"\nready_card = \"ask\"";
-    let (d, _dir) = Daemon::start_in_app(turns, own_columns(rules)).await;
+    let (d, _dir) = Daemon::start_in_app(turns, own_columns(SENT, rules)).await;
     let (client, mut notes) = d.watcher().await;
     yours(
         &client,
@@ -301,8 +303,8 @@ async fn a_bot_moves_a_card_by_the_boards_own_columns() {
     let results = last_results(&d);
     assert_eq!(
         results[0],
-        "There's no column `review` on project `app`'s board: name one of found, draft-it, writing, \
-         to-send, sent, customer, closed. Nothing was written."
+        "There's no column `review` on project `app`'s board: name one of found, draft-it, to-send, \
+         sent, closed. Nothing was written."
     );
     assert!(results[1].contains("from Found to Sent"), "{results:#?}");
     assert_eq!(all_approvals(&client).await.len(), 2, "none for the first");
@@ -315,12 +317,12 @@ async fn a_bot_moves_a_card_by_the_boards_own_columns() {
 /// A run that you didn't ask for can't start work by a column's other name.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_bot_nobody_asked_moves_no_card_into_a_column_that_acts_as_ready() {
-    let turns = [moving(1, "draft-it"), moving(1, "customer"), done()];
+    let turns = [moving(1, "draft-it"), moving(1, "closed"), done()];
     let rules = "move_card = \"always\"\nready_card = \"always\"";
     let sent = into("lead", "sent");
     let d = Daemon::start_with(turns, |f| {
         automations::with(MAC, &[("sent", &sent)])(f);
-        own_columns(rules)(f);
+        own_columns(SENT, rules)(f);
     })
     .await;
     let dir = automations::project();
@@ -350,11 +352,11 @@ async fn a_bot_nobody_asked_moves_no_card_into_a_column_that_acts_as_ready() {
 /// Forge waits for you (spec §8.6), and the board is as it was meanwhile.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_edit_to_boards_toml_outside_forge_waits_for_you() {
-    let (d, _dir) = Daemon::start_in_app([], own_columns("")).await;
+    let (d, _dir) = Daemon::start_in_app([], own_columns(SENT, "")).await;
     let client = d.client().await;
     yours(&client, "Ask Ada", json!({ "column": "sent" })).await;
     // Sent would start its cards' bots.
-    let edited = BOARDS
+    let edited = boards_toml(SENT)
         .replace("as = \"ready\"", "as = \"backlog\"")
         .replace("as = \"review\"", "as = \"ready\"");
     std::fs::write(d.factory_path().join("boards.toml"), edited).expect("write");
@@ -387,7 +389,7 @@ async fn an_edit_to_boards_toml_outside_forge_waits_for_you() {
 async fn a_card_a_bot_makes_goes_into_the_boards_own_backlog() {
     let args = json!({ "title": "Ask Cy" });
     let turns = [FakeTurn::call("", "create_card", &args), done()];
-    let rules = own_columns("create_card = \"always\"");
+    let rules = own_columns(SENT, "create_card = \"always\"");
     let (d, _dir) = Daemon::start_in_app(turns, rules).await;
     let (client, mut notes) = d.watcher().await;
     run_to_end(&client, &mut notes, "@lead note Cy", "completed").await;

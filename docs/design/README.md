@@ -101,7 +101,7 @@ above by [board-columns/draw.py](board-columns/draw.py)
 
 | Screen | File |
 |---|---|
-| Board with seven columns, six of them in view | [Board.html](board-columns/Board.html) |
+| Board with five columns of its own | [Board.html](board-columns/Board.html) |
 | The same at 80×24 | [BoardSmall.html](board-columns/BoardSmall.html) |
 | Ask: a bot proposes other columns, as a change to `boards.toml` | [AskColumns.html](board-columns/AskColumns.html) |
 

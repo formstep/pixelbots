@@ -86,7 +86,6 @@ columns = [
   { name = "Found", as = "backlog" },
   { name = "Draft it", as = "ready" },
   { name = "To send", as = "in_progress" },
-  { name = "Sent", as = "review" },
   { name = "Customer", as = "done" },
   { name = "Declined", as = "done", id = "closed" },
 ]
@@ -94,8 +93,9 @@ columns = [
 
 `as` says which of the five a column acts as, and that's all Forge's rules go by: a card in Draft
 it starts its bot as one in Ready does, and a card in Declined is as done as one in Customer. A
-board needs exactly one column as `ready`, one or more as `backlog`, `in_progress` and `done`,
-and any number as `review`, eight in all at most. Leave out `project` for the factory's own board.
+board needs a column as `backlog`, `ready`, `in_progress` and `done`, and has room for one more: as
+`review`, or a second of another kind but `ready`. Five is the most, so they all fit beside each
+other. Leave out `project` for the factory's own board.
 
 A column's `id` is its name in small letters with dashes, `draft-it`, unless you give one. It's
 what the shell, bots and automations name it by: `forge card move 41 draft-it`; `forge card list`
