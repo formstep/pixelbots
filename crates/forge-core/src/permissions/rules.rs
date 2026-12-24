@@ -176,6 +176,8 @@ pub fn same_program(a: &str, b: &str) -> bool {
 ///
 /// The program and up to two subcommand words, then `…` if more follows:
 /// `npx playwright test web/a.spec.ts` becomes `npx playwright test …`.
+/// `forge browser chrome` takes one more, as `chrome` says only where: a
+/// yes to reading a page there is none to clicking in it (ADR 43).
 /// Without a subcommand word the rule is the exact command, so `rm -rf
 /// target` never covers `rm -rf other`. `None` if no rule can say it: a
 /// word holding `…`, or one that is `...`, would read as "anything" in a
@@ -185,7 +187,13 @@ pub fn suggest_rule(argv: &[String]) -> Option<String> {
         return None;
     }
     let (program, rest) = argv.split_first()?;
-    let subcommands = rest.iter().take(2).take_while(|w| is_subcommand(w)).count();
+    let in_chrome = argv.starts_with(&["forge", "browser", "chrome"].map(String::from));
+    let most = if in_chrome { 3 } else { 2 };
+    let subcommands = rest
+        .iter()
+        .take(most)
+        .take_while(|w| is_subcommand(w))
+        .count();
     let text = if subcommands == 0 || subcommands == rest.len() {
         argv.iter().map(|w| quote(w)).collect::<Vec<_>>().join(" ")
     } else {
@@ -519,6 +527,30 @@ mod tests {
             ("./gradlew build", Some("./gradlew build")),
             ("'my tool' run", Some("'my tool' run")),
             ("ls", Some("ls")),
+            (
+                "forge browser goto https://a.test/",
+                Some("forge browser goto …"),
+            ),
+            (
+                "forge browser chrome goto https://a.test/",
+                Some("forge browser chrome goto …"),
+            ),
+            (
+                "forge browser chrome snapshot",
+                Some("forge browser chrome snapshot"),
+            ),
+            (
+                "forge browser chrome click @e3",
+                Some("forge browser chrome click …"),
+            ),
+            (
+                "forge browser chrome fill @e1 hello there",
+                Some("forge browser chrome fill …"),
+            ),
+            (
+                "forge browser chrome press Enter",
+                Some("forge browser chrome press …"),
+            ),
         ];
         for (line, want) in cases {
             let args = argv(line);
