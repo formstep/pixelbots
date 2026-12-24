@@ -5,16 +5,16 @@
 //! offered.
 
 use crate::harness::{
-    Daemon, alive, bot_toml, event, eventually, last_results, next_ask_of, post, reload, resolve,
-    run_detail,
+    Daemon, alive, bot_toml, event, eventually, history, last_results, next_ask_of, post, reload,
+    resolve, run_detail,
 };
 use crate::mcp_trust::{next_tools_ask, offered, open_asks, servers_toml, tools};
 use forge::Client;
 use forge_llm::FakeTurn;
 use forge_proto::{
     ApprovalKind, Ask, AskTarget, ChannelCreateParams, ChannelInfo, FactoryParams, GrantScope,
-    Keep, McpConnectParams, McpConnectReply, McpServerInfo, McpServerParams, Notification,
-    PermissionAsk, RunParams, code, method,
+    Keep, McpConnectParams, McpConnectReply, McpServerInfo, McpServerParams, McpTestReport,
+    Notification, PermissionAsk, RunParams, code, method,
 };
 use serde_json::json;
 use std::time::Duration;
@@ -128,6 +128,68 @@ async fn a_new_server_you_turned_down_isnt_asked_about_again_nor_started() {
     let (_, ask) = next_tools_ask(&client, &mut notes, id).await;
     assert!(!ask.known);
     assert_eq!(ask.tools[0].name, "echo");
+}
+
+/// A server you OK'd whose program isn't there: you're told, `mcp test`
+/// says where Forge looked and what to do, and the bot is told it has none
+/// of its tools, so it doesn't try one as a command.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_you_okd_whose_program_isnt_found_is_told_to_you_and_the_bot() {
+    let (d, client, mut notes) =
+        new_server(vec![FakeTurn::text("Hi."), FakeTurn::text("It's missing.")]).await;
+    let entry = "[[server]]\nid = \"github\"\ncommand = [\"no-such-server\", \"stdio\"]\n";
+    forge_testkit::write(d.factory_path(), "mcp/servers.toml", entry);
+    reload(&client).await;
+    let trust = next_ask_of(&client, &mut notes, ApprovalKind::Trust).await;
+    resolve(&client, trust.id, GrantScope::Once, None)
+        .await
+        .expect("trusted");
+    let number = post(&client, "all", "@developer hi").await.runs[0].number;
+    let (id, _) = next_tools_ask(&client, &mut notes, 0).await;
+    event(&mut notes, "run.completed", &format!("run:{number}")).await;
+    resolve(&client, id, GrantScope::Once, None)
+        .await
+        .expect("OK'd");
+
+    let told = "Forge couldn't list the tools of the MCP server `github`, so bots have none of \
+                them. `forge mcp test github` says why, and asks you about them once it works.";
+    eventually("you're told", async || {
+        history(&client, "all")
+            .await
+            .into_iter()
+            .find(|m| m.text == told)
+    })
+    .await;
+
+    let report: McpTestReport = client
+        .call(
+            method::MCP_TEST,
+            McpServerParams {
+                factory: None,
+                server: "github".into(),
+            },
+        )
+        .await
+        .expect("mcp.test");
+    let why = report.error.expect("why");
+    assert!(
+        why.contains("`no-such-server` isn't in any folder of the PATH")
+            && why.contains("/usr/bin:/bin"),
+        "{why}"
+    );
+
+    let number = post(&client, "all", "@developer echo").await.runs[0].number;
+    event(&mut notes, "run.completed", &format!("run:{number}")).await;
+    let requests = d.fake.requests();
+    let system = &requests.last().expect("a turn").messages[0].content;
+    assert!(
+        system.contains("You have no tools of the MCP server `github` in this run"),
+        "{system}"
+    );
+    assert!(
+        !system.contains("no-such-server"),
+        "what went wrong isn't for the model: {system}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
