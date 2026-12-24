@@ -295,7 +295,7 @@ async fn a_card_a_tainted_run_wrote_goes_into_ready_only_by_your_yes_each_time()
             "{rule}: {shown:?}"
         );
         assert_eq!(ask.keep, Keep::OnlyOnce(TAINTED.into()), "{rule}");
-        for kept in [GrantScope::Run, GrantScope::Mac] {
+        for kept in [GrantScope::Run, GrantScope::Mac, GrantScope::Team] {
             resolve(&client, id, kept, None)
                 .await
                 .expect_err("it keeps nothing");
