@@ -1,12 +1,11 @@
 //! `channel.*` and `bot.list`: reading and posting in channels and bot chats.
 //!
 //! Posting is where runs begin in M0: your message starts one run per
-//! @mentioned bot, a roll call of the channel's other bots for `@all`, and
-//! in a bot chat the bot's own when nobody is mentioned. In a shared channel a
-//! message without a mention starts nothing: every bot in it reads it the
-//! next time it runs, as in Slack (spec §6.2). Mentions written by bots
-//! never start runs. A message that's only a stop ends runs instead
-//! (`runs::stops`).
+//! @mentioned bot and a roll call of the channel's other bots for `@all`.
+//! When nobody is mentioned, the channel's default bot answers, or the
+//! factory's lead where it has none, and in a bot chat the bot itself (spec
+//! §6.2). Mentions written by bots never start runs. A message that's only a
+//! stop ends runs instead (`runs::stops`).
 
 use super::{Failure, admitting, host, message_info, run_summary};
 use crate::daemon::Daemon;
@@ -37,7 +36,11 @@ pub fn channels(daemon: &Daemon, p: &FactoryParams) -> Result<Vec<ChannelInfo>, 
     let host = host(daemon, p.factory.as_deref())?;
     let loaded = crate::rpc::loaded(&host)?;
     let f = &loaded.factory;
-    let shared = f.channels.iter().map(super::channels::info);
+    let team = f.team();
+    let shared = f
+        .channels
+        .iter()
+        .map(|channel| super::channels::info(team, channel));
     let bot_chats = f.bots.keys().map(|b| ChannelInfo {
         name: bot_chat(b.as_str()),
         members: vec![b.to_string()],
@@ -74,14 +77,14 @@ pub async fn post(daemon: &Arc<Daemon>, p: PostParams) -> Result<PostResult, Fai
         text: &text,
         from: Origin::You,
     };
-    if let Some(whom) = stop(&loaded.factory, &p.channel, &text) {
+    let you = |m: &str| daemon.me.is(m, |_| false);
+    if let Some(whom) = stop(&loaded.factory, &p.channel, &text, you) {
         return Ok(PostResult {
             message: message_info(stop_runs(daemon, &host, new, whom).await?),
             runs: Vec::new(),
             unknown_mentions: Vec::new(),
         });
     }
-    let you = |m: &str| daemon.me.is(m, |_| false);
     let asked = asked(&loaded.factory, &text, Writer::YouIn(&p.channel), you);
     let targets: Vec<_> = asked.runs().collect();
     let (message, runs) = publish(daemon, &host, new, &targets).await?;
@@ -366,15 +369,15 @@ pub async fn preview(daemon: &Daemon, p: &PostParams) -> Result<PostPreview, Fai
     let loaded = crate::rpc::loaded(&host)?;
     let f = &loaded.factory;
     check_channel(f, &p.channel)?;
+    let you = |m: &str| daemon.me.is(m, |_| false);
     // A stop starts nothing: nothing to confirm.
-    if stop(f, &p.channel, &p.text).is_some() {
+    if stop(f, &p.channel, &p.text, you).is_some() {
         return Ok(PostPreview {
             mentioned: false,
             runs: Vec::new(),
             unknown_mentions: Vec::new(),
         });
     }
-    let you = |m: &str| daemon.me.is(m, |_| false);
     let asked = asked(f, &p.text, Writer::YouIn(&p.channel), you);
     // A message that mentions only you is one with no mention: nothing to
     // confirm.

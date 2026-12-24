@@ -41,6 +41,17 @@ fn every_starter_bot_loads_alone_and_all_load_together() {
     assert!(f.is_member(RETRO_BOT, "retro"));
 }
 
+/// Its id says what it is, its name what you call it (spec §5.1).
+#[test]
+fn the_starters_lead_is_travis_and_in_every_channel() {
+    let dir = factory(BOTS);
+    let f = load_factory(dir.path()).expect("all of them");
+    let team = f.team();
+    assert!(team.lead.is_some_and(|id| id.as_str() == "lead"));
+    assert_eq!(team.called("travis", |m| m == "you"), team.lead);
+    assert!(f.is_member("lead", "retro"), "though it doesn't list it");
+}
+
 #[test]
 fn each_bot_has_both_files_and_nothing_else_is_in_it() {
     let mut paths: Vec<String> = vec!["template.toml".into(), "channels.toml".into()];

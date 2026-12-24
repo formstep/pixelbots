@@ -495,6 +495,16 @@ pub fn qa_bot(factory: &Path) {
     forge_testkit::write(factory, "bots/qa/system.md", "Test it.");
 }
 
+/// Make developer the lead, so that `#incidents` has no other bot: the lead
+/// is in every channel (spec §6.1).
+pub fn developer_leads(factory: &Path) {
+    let path = factory.join("forge.toml");
+    let text = std::fs::read_to_string(&path).expect("forge.toml");
+    let led = text.replace("default_bot = \"lead\"", "default_bot = \"developer\"");
+    assert_ne!(led, text, "it names its lead");
+    std::fs::write(path, led).expect("write forge.toml");
+}
+
 /// Append TOML to a testkit bot's `bot.toml`.
 pub fn bot_toml(factory: &Path, bot: &str, toml: &str) {
     let path = factory.join(format!("bots/{bot}/bot.toml"));

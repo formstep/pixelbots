@@ -39,7 +39,7 @@ async fn a_channel_removed_leaves_channels_toml_and_keeps_its_messages() {
     let turns = ["Noted.", "I read: rotate keys."];
     let d = Daemon::start(turns.map(FakeTurn::text)).await;
     let (client, mut notes) = d.watcher().await;
-    post(&client, "incidents", "rotate keys at noon").await;
+    post(&client, "incidents", "@you rotate keys at noon").await;
     let asked = post(&client, "incidents", "@developer got it?").await;
     event(
         &mut notes,

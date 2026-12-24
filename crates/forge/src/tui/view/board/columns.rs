@@ -98,7 +98,7 @@ pub(super) fn columns(
 
 /// What brings a board without a card one: a bot you ask.
 fn asks(app: &App, t: &Theme) -> Row {
-    let who = if app.has_lead() { "lead" } else { "a bot" };
+    let who = app.lead().map_or_else(|| "a bot".into(), clean);
     let asks = Span::styled(format!(" asks {who} for a card"), t.muted);
     Row::new(MARGIN, vec![Span::styled(ASK.0, t.strong), asks])
 }

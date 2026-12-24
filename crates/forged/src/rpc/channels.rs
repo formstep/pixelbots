@@ -25,10 +25,9 @@
 use super::{Failure, admitting, factory_edit, host};
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
-use forge_core::config::Factory;
 use forge_core::config::{
-    ChangeError, ChannelChange, ChannelToml, NewChannelError, add_channel, change_channel,
-    remove_channel,
+    ChangeError, ChannelChange, ChannelToml, Factory, NewChannelError, Team, add_channel,
+    change_channel, remove_channel,
 };
 use forge_core::routine::{Action, Routine};
 use forge_proto::{ChannelCreateParams, ChannelInfo, ChannelUpdateParams, code};
@@ -46,11 +45,11 @@ pub async fn create(daemon: &Arc<Daemon>, p: ChannelCreateParams) -> Result<Chan
         }
         let about = p.instructions.as_deref();
         let added =
-            add_channel(text, &factory.bots, &p.name, &p.bots, about).map_err(|e| refused(&e))?;
-        Ok((added.text, added.channel))
+            add_channel(text, factory.team(), &p.name, &p.bots, about).map_err(|e| refused(&e))?;
+        Ok((added.text, info(factory.team(), &added.channel)))
     })
     .await?;
-    Ok(info(&channel))
+    Ok(channel)
 }
 
 pub async fn update(daemon: &Arc<Daemon>, p: ChannelUpdateParams) -> Result<ChannelInfo, Failure> {
@@ -65,12 +64,12 @@ pub async fn update(daemon: &Arc<Daemon>, p: ChannelUpdateParams) -> Result<Chan
     let file = file_of(&host, &p.name);
     let channel = factory_edit::change(daemon, &host, &file, None, |text, factory| {
         let changed =
-            change_channel(text, &factory.bots, &p.name, &wanted).map_err(|e| unchanged(&e))?;
+            change_channel(text, factory.team(), &p.name, &wanted).map_err(|e| unchanged(&e))?;
         kept_for_routines(factory, &changed.channel)?;
-        Ok((changed.text, changed.channel))
+        Ok((changed.text, info(factory.team(), &changed.channel)))
     })
     .await?;
-    Ok(info(&channel))
+    Ok(channel)
 }
 
 /// Take the channel `name` out of the `channels.toml` it's in (spec §4.1,
@@ -84,12 +83,12 @@ async fn remove(
 ) -> Result<ChannelInfo, Failure> {
     let file = file_of(host, name);
     let channel = factory_edit::change(daemon, host, &file, None, |text, factory| {
-        let removed = remove_channel(text, &factory.bots, name).map_err(|e| unchanged(&e))?;
+        let removed = remove_channel(text, factory.team(), name).map_err(|e| unchanged(&e))?;
         unused_by_routines(factory, name)?;
-        Ok((removed.text, removed.channel))
+        Ok((removed.text, info(factory.team(), &removed.channel)))
     })
     .await?;
-    Ok(info(&channel))
+    Ok(channel)
 }
 
 /// The file the channel `name` is in as loaded; the factory's for one that
@@ -121,7 +120,10 @@ fn unused_by_routines(factory: &Factory, name: &str) -> Result<(), Failure> {
 /// isn't in it anymore.
 fn kept_for_routines(factory: &Factory, channel: &ChannelToml) -> Result<(), Failure> {
     let left = |a: &Routine| match &a.action {
-        Action::Bot(bot) => a.channel.as_ref() == Some(&channel.name) && !channel.has(bot.as_str()),
+        Action::Bot(bot) => {
+            a.channel.as_ref() == Some(&channel.name)
+                && !factory.team().is_in(channel, bot.as_str())
+        }
         Action::Workflow(_) => false,
     };
     match factory.routines.values().find(|a| left(a)) {
@@ -135,14 +137,14 @@ fn kept_for_routines(factory: &Factory, channel: &ChannelToml) -> Result<(), Fai
     }
 }
 
-/// A shared channel as clients get it. It has no default bot: in a shared
-/// channel no bot answers without an @mention (spec §6.2), whatever an old
-/// `default_bot` in its file says.
-pub(super) fn info(channel: &ChannelToml) -> ChannelInfo {
+/// A shared channel as clients get it: the bots its file lists, beside
+/// which the lead is in it too, and the bot that answers there when you
+/// name none (spec §6.2).
+pub(super) fn info(team: Team<'_>, channel: &ChannelToml) -> ChannelInfo {
     ChannelInfo {
         name: channel.name.to_string(),
         members: channel.members.iter().map(ToString::to_string).collect(),
-        default_bot: None,
+        default_bot: team.answers_in(channel).map(ToString::to_string),
         instructions: channel.instructions.clone(),
     }
 }
@@ -170,6 +172,7 @@ fn unchanged(e: &ChangeError) -> Failure {
         | ChangeError::NotIn(..)
         | ChangeError::LastBot(_)
         | ChangeError::Everyone
+        | ChangeError::Lead(_)
         | ChangeError::AllStays => code::CONFLICT,
         ChangeError::BotsChat(_)
         | ChangeError::Instructions(_)

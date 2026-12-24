@@ -421,6 +421,7 @@ pub(crate) mod tests {
         }
     }
 
+    /// The lead and developer, in `#all`.
     pub(crate) fn with_bots() -> App {
         let mut app = App::default();
         let bots = ["lead", "developer"]
@@ -435,6 +436,12 @@ pub(crate) mod tests {
             })
             .collect();
         app.update(Msg::Bots(bots));
+        app.update(Msg::Channels(vec![ChannelInfo {
+            name: "all".into(),
+            members: Vec::new(),
+            default_bot: Some("lead".into()),
+            instructions: None,
+        }]));
         app
     }
 

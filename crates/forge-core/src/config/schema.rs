@@ -78,9 +78,8 @@ impl Default for Budgets {
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct ChatSection {
-    /// From before channels worked like Slack: it answered `#all`
-    /// messages without an @mention. Still checked, answers nothing now
-    /// (spec §6.2).
+    /// The factory's lead (spec §6.1): in every channel, and who a message
+    /// of yours that names no bot is for. The bot `lead` if absent.
     pub default_bot: Option<Slug>,
 }
 
@@ -414,12 +413,12 @@ pub struct ColumnToml {
 #[serde(deny_unknown_fields)]
 pub struct ChannelToml {
     pub name: Slug,
-    /// Empty means every bot.
+    /// Empty means every bot. The lead is in it, listed or not: ask
+    /// [`Team::is_in`](super::Team::is_in).
     #[serde(default)]
     pub members: Vec<Slug>,
-    /// From before channels worked like Slack: the bot that answered
-    /// messages without an @mention. Still checked, answers nothing now
-    /// (spec §6.2); Forge writes none.
+    /// Who answers here a message of yours that names no bot, in the lead's
+    /// place (spec §6.2). Forge writes none.
     #[serde(default)]
     pub default_bot: Option<Slug>,
     /// What the channel is for, in a line or two: shown at its top and
@@ -433,11 +432,6 @@ pub struct ChannelToml {
 }
 
 impl ChannelToml {
-    /// Whether `bot` is in it: listed, or every bot is.
-    pub fn has(&self, bot: &str) -> bool {
-        self.members.is_empty() || self.members.iter().any(|m| m.as_str() == bot)
-    }
-
     /// The `channels.toml` it's in, from the factory folder.
     pub fn file(&self) -> String {
         format!(

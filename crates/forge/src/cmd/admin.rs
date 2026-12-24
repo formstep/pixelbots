@@ -30,8 +30,9 @@ pub enum FactoryCommand {
         /// Claude Code's own.
         #[arg(long)]
         model: Option<String>,
-        /// Starter bots to add at once, e.g. `developer,reviewer`, or `all`.
-        /// Without it, `forge` suggests bots the first time it opens.
+        /// Starter bots to add at once, e.g. `developer,reviewer`, or `all`;
+        /// `lead` comes with them, as every factory has one. Without
+        /// `--bots`, `forge` suggests bots the first time it opens.
         #[arg(long, value_delimiter = ',')]
         bots: Vec<String>,
     },
@@ -215,10 +216,25 @@ pub async fn factory(
     Ok(())
 }
 
-/// Add the starter bots named to the factory, every one of them for `all`:
-/// which were added, and whose setups wait for you.
-async fn add_starters(client: &Client, factory: &str, bots: Vec<String>) -> anyhow::Result<String> {
-    let bots = if bots.iter().any(|b| b == "all") {
+/// The starter's bot that leads (spec §6.1): forge.toml, which could name
+/// another, has just been made and names none.
+const LEAD: &str = "lead";
+
+/// Add the starter bots named to the factory, every one of them for `all`,
+/// and the lead, which every factory has: which were added, and whose
+/// setups wait for you.
+async fn add_starters(
+    client: &Client,
+    factory: &str,
+    mut bots: Vec<String>,
+) -> anyhow::Result<String> {
+    let all = bots.iter().any(|b| b == "all");
+    let mut leads = "";
+    if !all && !bots.iter().any(|b| b == LEAD) {
+        bots.insert(0, LEAD.into());
+        leads = " lead is there too: it answers your messages that name no bot.";
+    }
+    let bots = if all {
         let ask = forge_proto::StarterSuggestParams {
             factory: Some(factory.to_string()),
             ..Default::default()
@@ -236,7 +252,7 @@ async fn add_starters(client: &Client, factory: &str, bots: Vec<String>) -> anyh
     };
     let added: forge_proto::StarterAdded = client.call(method::STARTER_ADD, params).await?;
     Ok(format!(
-        "added {}.{}",
+        "added {}.{leads}{}",
         clean(&added.bots.join(", ")),
         forge::setups::waiting(&added.setups, "forge setup")
     ))
@@ -501,6 +517,35 @@ mod tests {
             last_used_ms: None,
         };
         assert_eq!(secret_line(&secret), "· STRIPE_TEST_KEY   · not set here");
+    }
+
+    /// Every factory has a lead, so one you leave out comes anyway, and
+    /// you're told.
+    #[tokio::test]
+    async fn the_lead_is_added_with_the_bots_you_name_and_said() {
+        let told = " lead is there too: it answers your messages that name no bot.";
+        for (named, added, says) in [
+            (&["qa"][..], &["lead", "qa"][..], told),
+            (&["qa", "lead"], &["qa", "lead"], ""),
+        ] {
+            let (client, forged) = fake_forged::start(|call| {
+                let bots = call.params["bots"].clone();
+                let bots = serde_json::from_value(bots).expect("bots");
+                let answer = forge_proto::StarterAdded {
+                    bots,
+                    files: Vec::new(),
+                    setups: Vec::new(),
+                };
+                fake_forged::ok(call, answer)
+            })
+            .await;
+            let named = named.iter().map(ToString::to_string).collect();
+            let said = add_starters(&client, "acme", named).await.expect("added");
+            assert_eq!(said, format!("added {}.{says}", added.join(", ")));
+            drop(client);
+            let calls = forged.calls().await;
+            assert_eq!(calls.last().expect("a call").method, method::STARTER_ADD);
+        }
     }
 
     /// Onur's install: the edit that repaired the factory waited, and

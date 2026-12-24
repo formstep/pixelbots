@@ -8,11 +8,8 @@
 
 use super::change::{ChangeError, broken, table_of};
 use super::read_channels;
-use crate::config::ALL_CHANNEL;
-use crate::config::Bot;
 use crate::config::schema::ChannelToml;
-use crate::ids::Slug;
-use std::collections::BTreeMap;
+use crate::config::{ALL_CHANNEL, Team};
 
 /// A channel taken out of a `channels.toml` text.
 #[derive(Debug, Clone, PartialEq)]
@@ -24,24 +21,20 @@ pub struct Removed {
 }
 
 /// Take the channel `name` out of `text`, a `channels.toml`.
-pub fn remove_channel(
-    text: &str,
-    known: &BTreeMap<Slug, Bot>,
-    name: &str,
-) -> Result<Removed, ChangeError> {
+pub fn remove_channel(text: &str, team: Team<'_>, name: &str) -> Result<Removed, ChangeError> {
     if name.starts_with('@') {
         return Err(ChangeError::BotsChat(name.to_string()));
     }
     if name == ALL_CHANNEL {
         return Err(ChangeError::AllStays);
     }
-    let mut expected = read_channels(text, known).map_err(broken)?;
+    let mut expected = read_channels(text, team).map_err(broken)?;
     let Some(at) = expected.iter().position(|c| c.name.as_str() == name) else {
         return Err(ChangeError::NoChannel(name.to_string()));
     };
     let block = table_of(text, name).ok_or_else(|| ChangeError::NoTable(name.to_string()))?;
     let text = cut(text, block);
-    let after = read_channels(&text, known).map_err(broken)?;
+    let after = read_channels(&text, team).map_err(broken)?;
     let channel = expected.remove(at);
     if after != expected {
         return Err(ChangeError::Broken(
@@ -87,8 +80,11 @@ fn cut(text: &str, block: std::ops::Range<usize>) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::super::tests::bots;
+    use super::super::tests::{bots, no_lead};
     use super::*;
+    use crate::config::Bot;
+    use crate::ids::Slug;
+    use std::collections::BTreeMap;
 
     const FILE: &str = "# Who talks where.\n[[channel]]\nname = \"all\"\ndefault_bot = \"po\"\n\n\
                         [[channel]]   # the ops room\nname = \"ops\"\nmembers = [\"ops\", \"qa\"]\n\
@@ -97,6 +93,14 @@ mod tests {
 
     fn known() -> BTreeMap<Slug, Bot> {
         bots(&["po", "ops", "qa"])
+    }
+
+    fn remove_channel(
+        text: &str,
+        known: &BTreeMap<Slug, Bot>,
+        name: &str,
+    ) -> Result<Removed, ChangeError> {
+        super::remove_channel(text, no_lead(known), name)
     }
 
     fn remove(name: &str) -> Result<Removed, ChangeError> {

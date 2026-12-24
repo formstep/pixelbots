@@ -489,8 +489,8 @@ const HELP: [&str; 8] = [
      screen, or shows it again",
     "v in a screen's list shows or hides its details: each step, numbers, paths, tokens · \
      /details does it for the chat",
-    "@bot asks a bot · a message without @ goes to the channel's bot · ! runs a command in your \
-     shell",
+    "@bot asks a bot · a message without @ goes to the bot the empty prompt names · ! runs a \
+     command in your shell",
     "/ lists the commands; keep typing to narrow them, ↑/↓ pick one, ⏎ runs it",
     "click a screen, a channel or a line to go to it, a card again to open it · the wheel \
      scrolls what it's over · drag over text to copy it, or the sidebar's edge to resize it · \

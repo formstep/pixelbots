@@ -41,6 +41,7 @@ mod settings;
 mod setups;
 mod shell;
 mod spots;
+mod team;
 mod theme;
 mod view;
 mod waiting;

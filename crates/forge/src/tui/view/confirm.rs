@@ -133,7 +133,7 @@ pub(super) fn line(app: &App, t: &Theme, width: usize) -> Option<Line<'static>> 
         .composer
         .runs()?
         .iter()
-        .partition(|run| message.only_calls_the_roll_of(&run.bot));
+        .partition(|run| message.only_calls_the_roll_of(&run.bot, |name| app.called(name)));
     let here = app.members_here();
     let outside = |bot: &str| here.as_ref().is_some_and(|m| !m.iter().any(|b| b == bot));
     let place = match app.current.strip_prefix('@') {
@@ -367,6 +367,18 @@ mod tests {
         ] {
             assert_eq!(line_for(&mut app, text, &TEAM, width), says, "{width}");
         }
+    }
+
+    #[test]
+    fn a_bot_named_by_its_name_is_one_you_named() {
+        let mut app = app();
+        let mut bots = app.bots.clone();
+        bots[0].name = "Dev".into();
+        app.update(Msg::Bots(bots));
+        let line = line_for(&mut app, "@all @dev fix it", &["developer", "qa"], 60);
+        assert_eq!(line, "starts developer · asks 1 more: it only reads");
+        let line = line_for(&mut app, "@all @nobody fix it", &["developer", "qa"], 60);
+        assert!(line.starts_with("asks all 2"), "{line}");
     }
 
     /// The model and the mark are the named bot's alone, and the count

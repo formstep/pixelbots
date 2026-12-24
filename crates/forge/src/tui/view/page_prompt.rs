@@ -234,12 +234,12 @@ pub(super) fn placeholder(app: &App, about: About) -> String {
     } else {
         ""
     };
-    if !app.has_lead() {
+    let Some(lead) = app.lead().map(clean) else {
         return format!("@ a bot to ask it{card}");
-    }
+    };
     let picked = about.picked().map(|picked| format!(" about {picked}"));
     let of = picked.unwrap_or_else(|| card.into());
-    format!("Ask lead{of} · @ another bot")
+    format!("Ask {lead}{of} · @ another bot")
 }
 
 #[cfg(test)]

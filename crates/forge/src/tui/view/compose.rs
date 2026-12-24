@@ -115,9 +115,13 @@ fn placeholder(app: &App) -> String {
     if let Some(about) = app.page_about() {
         return page_prompt::placeholder(app, about);
     }
-    match app.chat_bot() {
-        Some(bot) => format!("Ask {} for something · / commands · ! shell", clean(bot)),
-        None => "Ask for something · @ a bot · / commands · ! shell".to_string(),
+    match (app.chat_bot(), app.answers_here()) {
+        (Some(bot), _) => format!("Ask {} for something · / commands · ! shell", clean(bot)),
+        (None, Some(bot)) => format!(
+            "Ask {} for something · @ another bot · / commands · ! shell",
+            clean(bot)
+        ),
+        (None, None) => "Ask for something · @ a bot · / commands · ! shell".to_string(),
     }
 }
 
@@ -129,6 +133,7 @@ mod tests {
     use crate::tui::mouse::tests::click;
     use crate::tui::theme::Theme;
     use crate::tui::view::tests::{buffer, composer_area, cursor};
+    use forge_proto::ChannelInfo;
     use ratatui::crossterm::event::KeyCode;
     use ratatui::layout::{Position, Rect};
 
@@ -157,11 +162,39 @@ mod tests {
     #[test]
     fn what_you_could_write_loses_whole_parts_in_a_narrow_terminal() {
         let app = with_bots();
-        let all = "Ask for something · @ a bot · / commands · ! shell";
+        let all = "Ask lead for something · @ another bot · / commands · ! shell";
         assert_eq!(composer(&app, SIZE), [all]);
-        assert_eq!(composer(&app, (60, 20)), [all]);
-        let some = "Ask for something · @ a bot · / commands";
+        let some = "Ask lead for something · @ another bot · / commands";
+        assert_eq!(composer(&app, (60, 20)), [some]);
+        let some = "Ask lead for something · @ another bot";
         assert_eq!(composer(&app, (50, 24)), [some]);
+    }
+
+    /// The bot forged says answers there, whichever channel it is, and
+    /// nobody by name where it says none.
+    #[test]
+    fn a_channel_says_who_answers_a_message_without_an_at() {
+        let mut app = with_bots();
+        let channel = |name: &str, answers: Option<&str>| ChannelInfo {
+            name: name.into(),
+            members: Vec::new(),
+            default_bot: answers.map(Into::into),
+            instructions: None,
+        };
+        app.update(Msg::Channels(vec![
+            channel("all", Some("lead")),
+            channel("incidents", Some("developer")),
+            channel("quiet", None),
+        ]));
+        for (open, asks) in [
+            ("all", "Ask lead for something · @ another bot"),
+            ("incidents", "Ask developer for something · @ another bot"),
+            ("quiet", "Ask for something · @ a bot"),
+        ] {
+            app.open(open);
+            let all = format!("{asks} · / commands · ! shell");
+            assert_eq!(composer(&app, SIZE), [all], "{open}");
+        }
     }
 
     /// What you write in a bot's chat goes to it, whether its name is in it.
@@ -209,7 +242,7 @@ mod tests {
     #[test]
     fn your_text_has_a_blank_row_over_it_and_under_it_where_theres_room() {
         let mut app = with_bots();
-        let empty = "Ask for something · @ a bot · / commands · ! shell";
+        let empty = "Ask lead for something · @ another bot · / commands · ! shell";
         assert_eq!(composer(&app, TALL), ["", empty, ""]);
         assert_eq!(composer(&app, (100, 38)), ["", empty, ""]);
         assert_eq!(composer(&app, (100, 37)), [empty], "a row fewer");

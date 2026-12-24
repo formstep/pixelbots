@@ -7,7 +7,7 @@
 use super::{Listed, instructions, quoted, read_channels};
 use crate::config::ALL_CHANNEL;
 use crate::config::schema::ChannelToml;
-use crate::config::{Bot, Issue};
+use crate::config::{Bot, Issue, Team};
 use crate::ids::Slug;
 use std::collections::BTreeMap;
 
@@ -52,6 +52,13 @@ pub enum ChangeError {
     /// bots added later out of it.
     #[error("every bot is in #all; make a channel of its own for fewer (`/new-channel`)")]
     Everyone,
+    /// The lead is in every channel (spec §6.1), so taking it out of one
+    /// would change nothing.
+    #[error(
+        "{0} is the factory's lead, which is in every channel; another bot is the lead once \
+         `default_bot` under `[chat]` in forge.toml names it"
+    )]
+    Lead(String),
     /// `#all` is where every bot and you meet (spec §6.1): it stays.
     #[error("#all is every bot's and stays; only a channel made for some can be removed")]
     AllStays,
@@ -74,18 +81,18 @@ pub struct Changed {
 /// Make `change` to the channel `name` in `text`, a `channels.toml`.
 pub fn change_channel(
     text: &str,
-    known: &BTreeMap<Slug, Bot>,
+    team: Team<'_>,
     name: &str,
     change: &ChannelChange,
 ) -> Result<Changed, ChangeError> {
-    let before = read_channels(text, known).map_err(broken)?;
+    let before = read_channels(text, team).map_err(broken)?;
     let Some(at) = before.iter().position(|c| c.name.as_str() == name) else {
         return Err(ChangeError::NoChannel(name.to_string()));
     };
-    let channel = changed(&before[at], known, change)?;
+    let channel = changed(&before[at], team, change)?;
     let block = table_of(text, name).ok_or_else(|| ChangeError::NoTable(name.to_string()))?;
     let text = rewritten(text, block, &before[at], &channel);
-    let after = read_channels(&text, known).map_err(broken)?;
+    let after = read_channels(&text, team).map_err(broken)?;
     let mut expected = before;
     expected[at] = channel.clone();
     if after != expected {
@@ -99,7 +106,7 @@ pub fn change_channel(
 /// `channel` with `change` made, if it can be.
 fn changed(
     channel: &ChannelToml,
-    known: &BTreeMap<Slug, Bot>,
+    team: Team<'_>,
     change: &ChannelChange,
 ) -> Result<ChannelToml, ChangeError> {
     let mut next = channel.clone();
@@ -110,9 +117,9 @@ fn changed(
             next.instructions = Some(kept.to_string());
         }
         ChannelChange::Add(bots) => {
-            let bots = listed(known, bots)?;
+            let bots = listed(team.bots, bots)?;
             // A channel that lists nobody has every bot already.
-            if let Some(bot) = bots.iter().find(|b| channel.has(b.as_str())) {
+            if let Some(bot) = bots.iter().find(|b| team.is_in(channel, b.as_str())) {
                 return Err(ChangeError::AlreadyIn(
                     bot.to_string(),
                     channel.name.to_string(),
@@ -121,13 +128,16 @@ fn changed(
             next.members.extend(bots);
         }
         ChannelChange::Remove(bots) => {
-            let bots = listed(known, bots)?;
+            let bots = listed(team.bots, bots)?;
             if channel.name.as_str() == ALL_CHANNEL {
                 return Err(ChangeError::Everyone);
             }
+            if let Some(lead) = team.lead.filter(|lead| bots.contains(lead)) {
+                return Err(ChangeError::Lead(lead.to_string()));
+            }
             // Taking a bot out of a channel with every bot lists the rest.
             let mut members = if channel.members.is_empty() {
-                known.keys().cloned().collect()
+                team.bots.keys().cloned().collect()
             } else {
                 channel.members.clone()
             };
@@ -141,8 +151,8 @@ fn changed(
             if members.is_empty() {
                 return Err(ChangeError::LastBot(channel.name.to_string()));
             }
-            // An old default bot answers nothing (spec §6.2); one that
-            // leaves takes its line with it.
+            // A default bot that leaves takes its line with it: the lead
+            // answers there from then on (spec §6.2).
             if next.default_bot.as_ref().is_some_and(|d| bots.contains(d)) {
                 next.default_bot = None;
             }
@@ -262,7 +272,7 @@ pub(super) fn broken(issues: Vec<Issue>) -> ChangeError {
 
 #[cfg(test)]
 mod tests {
-    use super::super::tests::{bots, list};
+    use super::super::tests::{bots, list, no_lead};
     use super::*;
 
     const FILE: &str = "# Who talks where.\n[[channel]]\nname = \"all\"\ndefault_bot = \"po\"\n\n\
@@ -274,8 +284,57 @@ mod tests {
         bots(&["po", "ops", "qa"])
     }
 
+    fn change_channel(
+        text: &str,
+        known: &BTreeMap<Slug, Bot>,
+        name: &str,
+        change: &ChannelChange,
+    ) -> Result<Changed, ChangeError> {
+        super::change_channel(text, no_lead(known), name, change)
+    }
+
     fn change(name: &str, change: &ChannelChange) -> Result<Changed, ChangeError> {
         change_channel(FILE, &known(), name, change)
+    }
+
+    /// Listed or not, alone or with others, it's in every channel.
+    #[test]
+    fn the_lead_isnt_taken_out_of_a_channel_nor_added_to_one() {
+        let known = known();
+        let po = Slug::new("po").unwrap();
+        let team = Team {
+            bots: &known,
+            lead: Some(&po),
+        };
+        let everyone = format!("{FILE}\n[[channel]]\nname = \"open\"\n");
+        let change = |name: &str, change: &ChannelChange| {
+            super::change_channel(&everyone, team, name, change)
+        };
+        let remove = |bots: &[&str]| ChannelChange::Remove(list(bots));
+        for (name, bots) in [
+            ("ops", &["po"][..]),
+            ("ops", &["qa", "po"]),
+            ("wins", &["po"]),
+            ("open", &["po"]),
+        ] {
+            assert_eq!(
+                change(name, &remove(bots)),
+                Err(ChangeError::Lead("po".into())),
+                "{name}: {bots:?}"
+            );
+        }
+        assert_eq!(change("all", &remove(&["po"])), Err(ChangeError::Everyone));
+        assert_eq!(
+            change("ops", &ChannelChange::Add(list(&["po"]))),
+            Err(ChangeError::AlreadyIn("po".into(), "ops".into()))
+        );
+        // The others go, and a list with nobody on it would be every bot.
+        let left = change("ops", &remove(&["ops"])).unwrap();
+        assert_eq!(left.channel.members.len(), 1);
+        assert_eq!(
+            change("ops", &remove(&["ops", "qa"])),
+            Err(ChangeError::LastBot("ops".into()))
+        );
     }
 
     fn about(text: &str) -> ChannelChange {
@@ -327,7 +386,7 @@ mod tests {
                 removed.channel.default_bot.as_ref().map(Slug::as_str)
             ),
             (1, None),
-            "no bot answers without an @mention"
+            "the lead answers there now"
         );
         assert!(
             removed
@@ -350,7 +409,8 @@ mod tests {
                 .replace('\n', "\r\n")
         );
         let added =
-            super::super::add_channel(&crlf, &known(), "night", &list(&["qa"]), None).unwrap();
+            super::super::add_channel(&crlf, no_lead(&known()), "night", &list(&["qa"]), None)
+                .unwrap();
         assert!(
             !added.text.replace("\r\n", "").contains('\n'),
             "{:?}",
@@ -438,7 +498,7 @@ mod tests {
         }
         let toml = r#""] [[channel]] name = "sneaky" members = ["#;
         let set = change("ops", &about(toml)).unwrap();
-        let read = read_channels(&set.text, &known()).unwrap();
+        let read = read_channels(&set.text, no_lead(&known())).unwrap();
         assert_eq!(read.len(), 3, "nothing sneaked in");
         assert_eq!(read[1].instructions.as_deref(), Some(toml));
     }

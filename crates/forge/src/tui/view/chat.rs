@@ -342,10 +342,10 @@ fn title_of(app: &App, t: &Theme, width: usize) -> Line<'static> {
         let about = bot.map(|b| clean(&b.description)).unwrap_or_default();
         (id.to_string(), about)
     } else {
-        let about = match app.about.get(&app.current).map(|c| c.members.as_slice()) {
-            Some([]) => "every bot is in it".to_string(),
-            Some(bots) => format!("with {}", clean(&bots.join(", "))),
-            None => String::new(),
+        let about = match (app.about.get(&app.current), app.members_here()) {
+            (_, Some(bots)) => format!("with {}", clean(&bots.join(", "))),
+            (Some(_), None) => "every bot is in it".to_string(),
+            (None, None) => String::new(),
         };
         (format!("# {}", app.current), about)
     };

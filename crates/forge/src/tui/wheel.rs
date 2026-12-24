@@ -181,7 +181,9 @@ mod tests {
         assert!(turn(&mut app, (5, 10), 4).is_empty());
         let shown = screen(&app, 120, 24);
         assert!(shown.contains("↑ 9 more"), "{shown}");
-        assert!(!shown.contains("# all "), "{shown}");
+        // The chat's title beside it says `# all` too.
+        let mut listed = shown.lines().filter_map(|row| row.split('│').next());
+        assert!(listed.all(|row| !row.contains("# all")), "{shown}");
         click_on(&mut app, "↓ ");
         let on = screen(&app, 120, 24);
         assert!(!on.contains("↑ 9 more") && on.contains("↑ "), "{on}");

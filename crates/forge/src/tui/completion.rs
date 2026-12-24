@@ -12,6 +12,7 @@
 use super::app::{App, Composer, Focus, Screen};
 use super::commands;
 use forge::text::clean;
+use forge_proto::BotInfo;
 
 /// What an item of the list is, which is how the list draws it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -183,7 +184,8 @@ impl App {
     }
 
     /// Who the `@` word at the end of `text` could mention (spec §6.2):
-    /// the channel's bots first, then the others, then everyone and you.
+    /// the channel's bots first, then the others, then everyone and you. A
+    /// bot is found by its id and, after those, by its name.
     fn mentions_for(&self, text: &str) -> Option<(What, String, Vec<Item>)> {
         let word = text.rsplit(char::is_whitespace).next()?;
         let typed = word.strip_prefix('@')?;
@@ -195,18 +197,23 @@ impl App {
         }
         let from = text.len() - word.len();
         let wanted = typed.to_lowercase();
-        let items = self
+        let starts = |word: &str| word.to_lowercase().starts_with(&wanted);
+        let item = |(id, about, kind): (String, String, Kind)| Item {
+            from,
+            insert: format!("@{id} "),
+            label: format!("@{id}"),
+            about,
+            kind,
+        };
+        let (by_id, others): (Vec<_>, Vec<_>) = self
             .mentionable()
             .into_iter()
-            .filter(|(id, _, _)| id.to_lowercase().starts_with(&wanted))
-            .map(|(id, about, kind)| Item {
-                from,
-                insert: format!("@{id} "),
-                label: format!("@{id}"),
-                about,
-                kind,
-            })
-            .collect();
+            .partition(|(id, ..)| starts(id));
+        let name_of = |id: &str| self.bots.iter().find(|b| b.id == id).map(|b| &b.name);
+        let by_name = others
+            .into_iter()
+            .filter(|(id, ..)| name_of(id).is_some_and(|name| starts(name)));
+        let items = by_id.into_iter().chain(by_name).map(item).collect();
         Some((What::Mentions, word.to_string(), items))
     }
 
@@ -217,7 +224,7 @@ impl App {
             here.as_ref()
                 .is_none_or(|members| members.iter().any(|m| m == id))
         };
-        let bot = |b: &forge_proto::BotInfo, about: String| (b.id.clone(), about, Kind::Bot);
+        let bot = |b: &BotInfo, about: String| (b.id.clone(), with_name(b, about), Kind::Bot);
         let mut out: Vec<_> = self
             .bots
             .iter()
@@ -242,19 +249,6 @@ impl App {
             ));
         }
         out
-    }
-
-    /// The bots in the open channel; `None` when every bot is, and under a
-    /// page, from where a message goes to whoever it names.
-    pub(super) fn members_here(&self) -> Option<Vec<String>> {
-        if self.has_page_prompt() {
-            return None;
-        }
-        if let Some(bot) = self.current.strip_prefix('@') {
-            return Some(vec![bot.to_string()]);
-        }
-        let members = &self.about.get(&self.current)?.members;
-        (!members.is_empty()).then(|| members.clone())
     }
 
     /// The newest completions of the `!` line, if they're for `line` as
@@ -300,6 +294,23 @@ impl App {
         if self.completing.asked.as_deref() == Some(line.as_str()) {
             self.completing.shell = Some((line, items));
         }
+    }
+}
+
+/// `about` with the bot's name before it, unless the name only writes its
+/// id another way: `Domain expert` is `domain-expert`.
+fn with_name(bot: &BotInfo, about: String) -> String {
+    let letters = |text: &str| -> String {
+        let kept = text
+            .chars()
+            .filter(|c| !c.is_whitespace() && !"-_".contains(*c));
+        kept.flat_map(char::to_lowercase).collect()
+    };
+    let name = clean(&bot.name);
+    match (letters(&name) == letters(&bot.id), about.is_empty()) {
+        (true, _) => about,
+        (false, true) => name,
+        (false, false) => format!("{name} · {about}"),
     }
 }
 
@@ -397,13 +408,14 @@ pub fn bots_outside(app: &App, before: &[&str]) -> Vec<Item> {
     bots(app, before, |id| !here.iter().any(|m| m == id))
 }
 
-/// The bots `/remove-bot` can take out: those in the open channel, but
-/// for one that every bot is in.
+/// The bots `/remove-bot` can take out: those in the open channel but the
+/// lead, which is in every one, and none of one that every bot is in.
 pub fn bots_inside(app: &App, before: &[&str]) -> Vec<Item> {
     let Some(here) = app.members_here() else {
         return Vec::new();
     };
-    bots(app, before, |id| here.iter().any(|m| m == id))
+    let leads = |id: &str| app.lead() == Some(id);
+    bots(app, before, |id| !leads(id) && here.iter().any(|m| m == id))
 }
 
 /// The bot whose memory `/memory` opens: one of them.
@@ -517,6 +529,41 @@ mod tests {
             let mentions = app.completion().filter(|l| l.what == What::Mentions);
             assert!(mentions.is_none(), "{text}");
         }
+    }
+
+    /// Called by its name or its id, a bot is offered by its id.
+    #[test]
+    fn a_bot_is_found_by_its_name_too_after_those_found_by_id() {
+        let mut app = with_channels();
+        let mut team = app.bots.clone();
+        team[0].name = "Travis\u{1b}".into();
+        team[0].description = "Turns requests into specs".into();
+        for (id, name) in [("triage", "Bo"), ("domain-expert", "Domain expert")] {
+            let mut bot = team[1].clone();
+            (bot.id, bot.name) = (id.into(), name.into());
+            team.push(bot);
+        }
+        app.update(Msg::Bots(team));
+        let offers = |app: &App| -> Vec<(String, String)> {
+            let items = app.completion().expect("a list").items;
+            items.into_iter().map(|i| (i.label, i.about)).collect()
+        };
+        let offer = |label: &str, about: &str| (label.to_string(), about.to_string());
+        let travis = "Travis · Turns requests into specs";
+        type_text(&mut app, "@TR");
+        let found = [offer("@triage", "Bo"), offer("@lead", travis)];
+        assert_eq!(offers(&app), found, "ids first");
+        type_text(&mut app, "a");
+        assert_eq!(offers(&app), [offer("@lead", travis)]);
+        press(&mut app, KeyCode::Tab);
+        assert_eq!(app.composer.text(), "@lead ", "its id goes in");
+        app.composer = "@domain".into();
+        assert_eq!(offers(&app), [offer("@domain-expert", "")], "said once");
+
+        app.open("ops");
+        app.composer = "@tra".into();
+        let outside = "Travis · not in this channel; reads only this message";
+        assert_eq!(offers(&app), [offer("@lead", outside)]);
     }
 
     #[test]

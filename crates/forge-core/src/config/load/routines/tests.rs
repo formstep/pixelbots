@@ -6,6 +6,9 @@ use crate::config::{Issue, load_factory};
 /// `rest`.
 fn loaded(trigger: &str, rest: &str) -> Result<Routine, Vec<String>> {
     let dir = forge_testkit::temp_factory();
+    let toml = "[bot]\nid = \"stranger\"\nname = \"In #all alone\"\n";
+    forge_testkit::write(dir.path(), "bots/stranger/bot.toml", toml);
+    forge_testkit::write(dir.path(), "bots/stranger/system.md", "Look on.");
     let text = format!(
         "[routine]\nname = \"watch\"\n[trigger]\n{trigger}\n{}",
         if rest.is_empty() { ACTION } else { rest }
@@ -516,13 +519,14 @@ fn a_bot_s_runs_answer_in_a_channel_it_is_in() {
         let routine = loaded("on = \"commit\"", &to("developer", channel)).expect(channel);
         assert_eq!(routine.channel.as_ref().map(Slug::as_str), Some(channel));
     }
+    loaded("on = \"commit\"", &to("lead", "incidents")).expect("the lead is in every one");
     let mine = loaded("on = \"commit\"", ACTION).expect("its chat");
     assert_eq!(mine.channel, None);
     for (rest, why) in [
         (to("developer", "retro"), "there's no channel `retro`"),
         (
-            to("lead", "incidents"),
-            "`lead` isn't in the channel `incidents`",
+            to("stranger", "incidents"),
+            "`stranger` isn't in the channel `incidents`",
         ),
         (
             "[action]\nworkflow = \"build\"\nchannel = \"all\"".into(),

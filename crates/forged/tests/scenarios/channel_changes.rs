@@ -3,7 +3,9 @@
 //! bots join and leave, and every change is one line of `channels.toml`
 //! or nothing.
 
-use crate::harness::{Daemon, approvals, channels, channels_toml, event, post, reload, rpc};
+use crate::harness::{
+    Daemon, approvals, channels, channels_toml, event, post, qa_bot, reload, rpc,
+};
 use forge::Client;
 use forge_llm::{FakeTurn, Role};
 use forge_proto::{
@@ -75,7 +77,7 @@ const WINS: &str = "Once a week every bot reports its wins.";
 #[tokio::test(flavor = "multi_thread")]
 async fn a_channels_instructions_reach_the_bots_in_it_and_nobody_else() {
     let turns = ["Shipped the export.", "Not mine to say.", "Hello.", "Ok."];
-    let d = Daemon::start(turns.map(FakeTurn::text)).await;
+    let d = Daemon::start_with(turns.map(FakeTurn::text), qa_bot).await;
     let (client, mut notes) = d.watcher().await;
     let before = channels_toml(d.factory_path());
     let params = ChannelCreateParams {
@@ -118,7 +120,7 @@ async fn a_channels_instructions_reach_the_bots_in_it_and_nobody_else() {
         "{member}"
     );
     // A bot asked there without being in it isn't.
-    let stranger = told(&d, &client, &mut notes, "friday-wins", "@lead and yours?").await;
+    let stranger = told(&d, &client, &mut notes, "friday-wins", "@qa and yours?").await;
     assert!(!stranger.contains("reports its wins"), "{stranger}");
     // Nor is the member itself anywhere else.
     let elsewhere = told(&d, &client, &mut notes, "@developer", "hello").await;
@@ -147,8 +149,9 @@ async fn instructions_are_one_line_of_the_channels_table_set_and_taken_away() {
         .expect("set");
     assert_eq!(set.instructions.as_deref(), Some("Anything goes here."));
     assert_eq!(
-        set.default_bot, None,
-        "as channel.list says it: in #all no bot answers without @"
+        set.default_bot.as_deref(),
+        Some("lead"),
+        "as channel.list says it"
     );
     assert_eq!(
         channels_toml(d.factory_path()),
@@ -170,7 +173,7 @@ async fn instructions_are_one_line_of_the_channels_table_set_and_taken_away() {
 #[tokio::test(flavor = "multi_thread")]
 async fn bots_join_and_leave_a_channel_and_read_it_only_while_in_it() {
     let turns = ["Noted.", "I see the password.", "Who?"];
-    let d = Daemon::start(turns.map(FakeTurn::text)).await;
+    let d = Daemon::start_with(turns.map(FakeTurn::text), qa_bot).await;
     let (client, mut notes) = d.watcher().await;
     let seen = |d: &Daemon| crate::harness::chat_seen(d);
     told(
@@ -182,34 +185,27 @@ async fn bots_join_and_leave_a_channel_and_read_it_only_while_in_it() {
     )
     .await;
 
-    let joined = update(&client, "incidents", add(&["lead"]))
+    let joined = update(&client, "incidents", add(&["qa"]))
         .await
         .expect("joined");
-    assert_eq!(joined.members, ["developer", "lead"]);
+    assert_eq!(joined.members, ["developer", "qa"]);
     assert!(
         channels_toml(d.factory_path())
-            .contains("name = \"incidents\"\nmembers = [\"developer\", \"lead\"]\n")
+            .contains("name = \"incidents\"\nmembers = [\"developer\", \"qa\"]\n")
     );
-    told(
-        &d,
-        &client,
-        &mut notes,
-        "incidents",
-        "@lead what do you see?",
-    )
-    .await;
+    told(&d, &client, &mut notes, "incidents", "@qa what do you see?").await;
     assert!(
         seen(&d).contains("hunter2"),
         "in it now, it reads the channel"
     );
 
-    // The default bot leaves: the one left answers, and the one that left
-    // reads only what asks it.
+    // The default bot leaves: the lead answers, and the one that left reads
+    // only what asks it.
     let left = update(&client, "incidents", remove(&["developer"]))
         .await
         .expect("left");
-    assert_eq!(left.members, ["lead"]);
-    assert_eq!(left.default_bot, None, "no bot answers without @");
+    assert_eq!(left.members, ["qa"]);
+    assert_eq!(left.default_bot.as_deref(), Some("lead"));
     told(
         &d,
         &client,
@@ -274,7 +270,7 @@ fn refused(long: &str) -> Vec<(&'static str, ChannelChange, i64, &'static str)> 
         ),
         (
             "incidents",
-            add(&["lead", "lead"]),
+            add(&["qa", "qa"]),
             code::INVALID_PARAMS,
             "listed twice",
         ),
@@ -292,9 +288,9 @@ fn refused(long: &str) -> Vec<(&'static str, ChannelChange, i64, &'static str)> 
         ),
         (
             "incidents",
-            remove(&["lead"]),
+            remove(&["qa"]),
             code::CONFLICT,
-            "lead isn't in #incidents",
+            "qa isn't in #incidents",
         ),
         (
             "incidents",
@@ -319,7 +315,7 @@ fn refused(long: &str) -> Vec<(&'static str, ChannelChange, i64, &'static str)> 
 
 #[tokio::test(flavor = "multi_thread")]
 async fn channel_changes_that_dont_fit_are_refused_and_nothing_is_written() {
-    let d = Daemon::start([]).await;
+    let d = Daemon::start_with([], qa_bot).await;
     let client = d.client().await;
     let before = channels_toml(d.factory_path());
     let cases = refused(&"a".repeat(501));
@@ -388,7 +384,7 @@ async fn a_channel_isnt_changed_over_an_edit_that_waits_for_you() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_table_forge_cant_rewrite_line_by_line_is_left_alone() {
-    let d = Daemon::start([]).await;
+    let d = Daemon::start_with([], qa_bot).await;
     let client = d.client().await;
     let path = d.factory_path().join("channels.toml");
     // Members over several lines: trusted first, as an edit of yours.
@@ -403,7 +399,7 @@ async fn a_table_forge_cant_rewrite_line_by_line_is_left_alone() {
         .expect("trusted");
     reload(&client).await;
 
-    let refused = update(&client, "incidents", add(&["lead"]))
+    let refused = update(&client, "incidents", add(&["qa"]))
         .await
         .expect_err("can't be rewritten");
     assert_eq!(refused.code, code::CONFLICT, "{}", refused.message);
@@ -426,9 +422,10 @@ async fn a_table_forge_cant_rewrite_line_by_line_is_left_alone() {
 async fn a_bot_a_routine_answers_in_a_channel_stays_in_it() {
     let d = Daemon::start_with(Vec::<FakeTurn>::new(), |f| {
         let channels = format!(
-            "{}\n[[channel]]\nname = \"ops\"\nmembers = [\"developer\", \"lead\"]\n",
+            "{}\n[[channel]]\nname = \"ops\"\nmembers = [\"developer\", \"qa\"]\n",
             forge_testkit::CHANNELS_TOML
         );
+        qa_bot(f);
         forge_testkit::write(f, "channels.toml", &channels);
         let watch = "[trigger]\non = \"commit\"\n\n[action]\nbot = \"developer\"\n\
                      channel = \"ops\"\ninstruction = \"Look.\"\n";
@@ -446,11 +443,8 @@ async fn a_bot_a_routine_answers_in_a_channel_stays_in_it() {
         "{e:?}"
     );
     let file = channels_toml(d.factory_path());
-    assert!(
-        file.contains(r#"members = ["developer", "lead"]"#),
-        "{file}"
-    );
-    let left = update(&client, "ops", remove(&["lead"]))
+    assert!(file.contains(r#"members = ["developer", "qa"]"#), "{file}");
+    let left = update(&client, "ops", remove(&["qa"]))
         .await
         .expect("another bot may go");
     assert_eq!(left.members, ["developer"]);

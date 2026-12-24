@@ -15,6 +15,7 @@ mod narrowing;
 mod read;
 mod schema;
 mod skills;
+mod team;
 
 pub use boards::Board;
 pub use channels::{
@@ -37,6 +38,7 @@ pub use schema::{
     PermissionsSection, PolicyToml, RoutinesSection, Sandbox, SetupSection,
 };
 pub use skills::{MAX_DESCRIPTION, MAX_SKILL, Skill, SkillError, front_matter, read_skill};
+pub use team::Team;
 
 use crate::board::BoardAction;
 use crate::board::columns::Columns;
@@ -151,28 +153,36 @@ impl Factory {
         Board::columns_of(&self.boards, project)
     }
 
+    /// Its bots, with the one that leads them.
+    pub fn team(&self) -> Team<'_> {
+        Team::of(Some(&self.forge), &self.bots)
+    }
+
     /// Whether `bot` is in `channel`, and so reads its messages (spec §6.2):
-    /// a channel that lists no members has every bot, a bot's chat only its
-    /// bot, and a channel the factory doesn't have none.
+    /// a channel that lists no members has every bot, any other those it
+    /// lists and the lead, a bot's chat only its bot, and a channel the
+    /// factory doesn't have none.
     pub fn is_member(&self, bot: &str, channel: &str) -> bool {
         if let Some(owner) = bot_of_chat(channel) {
             return owner == bot;
         }
-        self.channel(channel).is_some_and(|c| c.has(bot))
+        self.channel(channel)
+            .is_some_and(|c| self.team().is_in(c, bot))
     }
 
-    /// The bot that answers a message without an @mention in `channel`:
-    /// the bot itself in its own chat. In a shared channel none does (spec
-    /// §6.2): every bot in it reads the message, and only the bots you
-    /// mention, or every one with `@all`, answer. A `default_bot` from
-    /// before is still checked when the factory loads but answers nothing.
+    /// The bot that answers a message of yours in `channel` that names none
+    /// (spec §6.2): the bot itself in its own chat; in a shared channel the
+    /// default bot it names, else the factory's lead. None in a factory with
+    /// neither.
     pub fn default_bot_for(&self, channel: &str) -> Option<&Slug> {
-        let bot = bot_of_chat(channel)?;
-        self.bots.get_key_value(bot).map(|(id, _)| id)
+        if let Some(bot) = bot_of_chat(channel) {
+            return self.bots.get_key_value(bot).map(|(id, _)| id);
+        }
+        self.team().answers_in(self.channel(channel)?)
     }
 
-    /// The bots that read `channel` (spec §6.2): its members, every bot
-    /// when it lists none, or the bot of a bot chat.
+    /// The bots that read `channel` (spec §6.2): its members and the lead,
+    /// every bot when it lists none, or the bot of a bot chat.
     pub fn members_of(&self, channel: &str) -> Vec<&Slug> {
         self.bots
             .keys()

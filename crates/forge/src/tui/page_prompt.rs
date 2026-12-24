@@ -9,10 +9,8 @@ use super::composer::{Composer, ComposerMode, Outgoing, Posted};
 use forge::mentions::mentions;
 use std::fmt;
 
-/// The bot a message that names none is for.
-const LEAD: &str = "lead";
 /// Everyone's channel, by its name; `@all` in a message names them too.
-const ALL: &str = "all";
+pub(super) const ALL: &str = "all";
 
 /// What a message written under a page is about: the page, and what's
 /// picked on it if that has a number. Its last line says so. It holds
@@ -242,14 +240,14 @@ impl App {
         // Until forged has listed the bots, it's the one to refuse a name.
         let connected = matches!(self.connection, Connection::Connected { .. });
         let unlisted = self.bots.is_empty() && !connected;
-        let is_bot = |name: &str| {
-            let listed = self.bots.iter().any(|bot| bot.id == name);
-            listed || unlisted && !is_you(name)
+        let bot = |name: &'_ str| -> Option<String> {
+            let taken = (unlisted && !is_you(name)).then_some(name);
+            self.called(name).or(taken).map(String::from)
         };
         if named.contains(&ALL) {
             return Ok(ALL.into());
         }
-        let mut bots: Vec<&str> = named.iter().copied().filter(|name| is_bot(name)).collect();
+        let mut bots: Vec<String> = named.iter().filter_map(|name| bot(name)).collect();
         bots.sort_unstable();
         bots.dedup();
         match bots.as_slice() {
@@ -258,15 +256,15 @@ impl App {
             // A name nobody has is a slip: the lead isn't who you meant.
             [] => match named.iter().find(|name| !is_you(name)) {
                 Some(nobody) => Err(format!("No bot is called @{nobody}.")),
-                None if is_bot(LEAD) => Ok(format!("@{LEAD}")),
-                None => Err("Name a bot with @: this factory has no lead.".into()),
+                None => match self.lead() {
+                    Some(lead) => Ok(format!("@{lead}")),
+                    None if self.about.is_empty() => {
+                        Err("Name a bot with @: who leads isn't loaded yet.".into())
+                    }
+                    None => Err("Name a bot with @: this factory has no lead.".into()),
+                },
             },
         }
-    }
-
-    /// Whether a message that names no bot has the lead to go to.
-    pub fn has_lead(&self) -> bool {
-        self.bots.iter().any(|bot| bot.id == LEAD)
     }
 
     /// What came of a message sent from a page: said over the prompt, or in

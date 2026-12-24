@@ -1,5 +1,6 @@
 //! Who a message mentions (spec §6.2), as the TUI marks it.
 
+use forge_proto::BotInfo;
 use std::ops::Range;
 
 /// Every `@name` in `text` that mentions someone: where it is in bytes, its
@@ -9,7 +10,7 @@ use std::ops::Range;
 /// people and bots by, so your name is marked where it reached you: the
 /// client depends on forge-proto only. A test in forged checks the two
 /// agree. A mention starts at the beginning or after whitespace or `(`, and
-/// its name is lowercase letters, digits and `-`, from a letter to no `-`.
+/// its name is letters, digits and `-`, from a letter to no `-`.
 pub fn mentions(text: &str) -> Vec<(Range<usize>, &str)> {
     let mut found = Vec::new();
     // From one `@` to the next, not character by character: the chat reads
@@ -20,14 +21,37 @@ pub fn mentions(text: &str) -> Vec<(Range<usize>, &str)> {
             continue;
         }
         let rest = &text[at + 1..];
-        let named = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-';
+        let named = |c: char| c.is_ascii_alphanumeric() || c == '-';
         let end = rest.find(|c| !named(c)).unwrap_or(rest.len());
         let name = rest[..end].trim_end_matches('-');
-        if name.starts_with(|c: char| c.is_ascii_lowercase()) {
+        if name.starts_with(|c: char| c.is_ascii_alphabetic()) {
             found.push((at..at + 1 + name.len(), name));
         }
     }
     found
+}
+
+/// The one of `bots` that `word` calls after an `@`, by its id or, in upper
+/// or lower case, its name; `handle` is yours, if you have one.
+///
+/// The client's copy of forge-core's `Team::called`, tested beside
+/// [`mentions`]: a name calls nobody if two bots have it, or if it's another
+/// bot's id or a word with a meaning of its own.
+pub fn called<'a>(word: &str, bots: &'a [BotInfo], handle: Option<&str>) -> Option<&'a str> {
+    let by_id = |id: &str| bots.iter().find(|bot| bot.id == id);
+    if let Some(bot) = by_id(word) {
+        return Some(&bot.id);
+    }
+    let name = word.to_ascii_lowercase();
+    if ["you", "all", "forge"].contains(&name.as_str()) || handle == Some(&name) {
+        return None;
+    }
+    let mut named = bots
+        .iter()
+        .filter(|bot| bot.name.eq_ignore_ascii_case(&name));
+    let (bot, another) = (named.next()?, named.next());
+    let anothers_id = by_id(&name).is_some_and(|other| other.id != bot.id);
+    (another.is_none() && !anothers_id).then_some(&bot.id)
 }
 
 #[cfg(test)]
@@ -47,10 +71,10 @@ mod tests {
                 continue;
             }
             let rest = &text[at + 1..];
-            let named = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-';
+            let named = |c: char| c.is_ascii_alphanumeric() || c == '-';
             let end = rest.find(|c| !named(c)).unwrap_or(rest.len());
             let name = rest[..end].trim_end_matches('-');
-            if name.starts_with(|c: char| c.is_ascii_lowercase()) {
+            if name.starts_with(|c: char| c.is_ascii_alphabetic()) {
                 found.push((at..at + 1 + name.len(), name));
             }
         }
@@ -78,13 +102,13 @@ mod tests {
 
     #[test]
     fn a_name_is_found_each_time_and_where_it_stands() {
-        let text = "é @you, (@onur-) and @you";
+        let text = "é @you, (@onur-) and @Travis";
         let found = mentions(text);
         let names: Vec<&str> = found.iter().map(|(_, name)| *name).collect();
-        assert_eq!(names, ["you", "onur", "you"]);
+        assert_eq!(names, ["you", "onur", "Travis"]);
         for (at, name) in found {
             assert_eq!(&text[at], format!("@{name}"));
         }
-        assert_eq!(mentions("me@you @1st @You @ you"), []);
+        assert_eq!(mentions("me@you @1st @éric @ you"), []);
     }
 }

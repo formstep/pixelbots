@@ -4,7 +4,7 @@
 
 use super::{Files, Issues, read_toml};
 use crate::board::columns::{ColumnId, Columns};
-use crate::config::{ALL_CHANNEL, Board, Bot, ChannelToml};
+use crate::config::{ALL_CHANNEL, Board, Bot, ChannelToml, Team};
 use crate::ids::Slug;
 use crate::routine::{
     Action, Branches, CardEvent, Guards, Level, OncePer, PullEvent, Routine, ToColumn, Trigger,
@@ -163,7 +163,7 @@ fn refuse_old_folder(root: &Path, top: &str, issues: &mut Issues) {
 /// What a routine may name: the factory's bots, channels, workflows,
 /// and the columns of its boards.
 pub(super) struct Named<'a> {
-    pub(super) bots: &'a BTreeMap<Slug, Bot>,
+    pub(super) team: Team<'a>,
     pub(super) channels: &'a [ChannelToml],
     pub(super) boards: &'a [Board],
     pub(super) workflows: &'a BTreeMap<Slug, Workflow>,
@@ -209,13 +209,13 @@ fn in_folder(
 
 /// The routine a file says, or everything wrong with it.
 fn check(file: RoutineToml, named: &Named<'_>) -> Result<Routine, Vec<String>> {
-    let (bots, workflows) = (named.bots, named.workflows);
+    let (bots, workflows) = (named.team.bots, named.workflows);
     let mut wrong = Vec::new();
     let on = file.trigger.on;
     let project = file.trigger.project.clone();
     let trigger = trigger(file.trigger, named, &mut wrong);
     let instruction = file.action.instruction.trim().to_string();
-    let channel = channel(&file.action, named.channels, &mut wrong);
+    let channel = channel(&file.action, named, &mut wrong);
     let action = action(file.action, on, bots, workflows, &mut wrong);
     if instruction.chars().count() > MAX_INSTRUCTION {
         wrong.push(format!(
@@ -313,7 +313,7 @@ fn action(
 
 /// The channel `[action]` names for its bot's runs: one the factory has,
 /// with the bot in it. A workflow's runs answer in `#all`.
-fn channel(file: &ActionToml, channels: &[ChannelToml], wrong: &mut Vec<String>) -> Option<Slug> {
+fn channel(file: &ActionToml, named: &Named<'_>, wrong: &mut Vec<String>) -> Option<Slug> {
     let name = file.channel.as_ref()?;
     let Some(bot) = &file.bot else {
         wrong.push(format!(
@@ -324,13 +324,13 @@ fn channel(file: &ActionToml, channels: &[ChannelToml], wrong: &mut Vec<String>)
     if name.as_str() == ALL_CHANNEL {
         return Some(name.clone());
     }
-    let Some(found) = channels.iter().find(|c| c.name == *name) else {
+    let Some(found) = named.channels.iter().find(|c| c.name == *name) else {
         wrong.push(format!(
             "action.channel: there's no channel `{name}` in channels.toml"
         ));
         return None;
     };
-    if !found.has(bot.as_str()) {
+    if !named.team.is_in(found, bot.as_str()) {
         wrong.push(format!(
             "action.channel: `{bot}` isn't in the channel `{name}`"
         ));
@@ -416,7 +416,7 @@ fn trigger(file: TriggerToml, names: &Named<'_>, wrong: &mut Vec<String>) -> Opt
         }),
         On::RunFinished => {
             if let Some(bot) = &bot
-                && !names.bots.contains_key(bot)
+                && !names.team.bots.contains_key(bot)
             {
                 wrong.push(format!("trigger.bot: `{bot}` isn't a bot in bots/"));
             }

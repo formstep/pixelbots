@@ -3,8 +3,9 @@
 //! call only reads, asks you for nothing, and says one thing or nothing.
 
 use crate::harness::{
-    Daemon, MAC, WAIT, all_approvals, all_results, asked_with, bot_toml, call, command, eventually,
-    file_permissions, history, may_write, next_event, post, runs, writes,
+    Daemon, MAC, WAIT, all_approvals, all_results, asked_with, bot_toml, call, command,
+    developer_leads, eventually, file_permissions, history, may_write, next_event, post, runs,
+    writes,
 };
 use crate::routines;
 use forge::Client;
@@ -61,6 +62,7 @@ pub async fn said(client: &Client) -> Vec<String> {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_roll_call_posts_its_last_reply_and_streams_nothing() {
     let d = Daemon::start_with([], |f| {
+        developer_leads(f);
         file_permissions(f, "developer", "read = \"always\"");
     })
     .await;
@@ -103,7 +105,7 @@ async fn the_silent_answer_is_never_posted_however_its_written() {
         ("The test fails. [nothing to add]", "The test fails."),
         ("[nothing to add]\n\nThe test fails.", "The test fails."),
     ] {
-        let d = Daemon::start([FakeTurn::text(reply)]).await;
+        let d = Daemon::start_with([FakeTurn::text(reply)], developer_leads).await;
         let (client, mut notes) = d.watcher().await;
         let called = post(&client, "incidents", ASKED).await;
         all_end(&mut notes, &called).await;
@@ -191,7 +193,10 @@ async fn the_end_of_a_roll_call_starts_no_routine() {
                  bot = \"lead\"\ninstruction = \"Go on.\"\n";
     let d = Daemon::start_with(
         std::iter::repeat_with(|| FakeTurn::text("Done.")).take(4),
-        routines::with(MAC, &[("after", after)]),
+        |f| {
+            routines::with(MAC, &[("after", after)])(f);
+            developer_leads(f);
+        },
     )
     .await;
     let (client, mut notes) = d.watcher().await;

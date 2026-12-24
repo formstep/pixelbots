@@ -69,7 +69,7 @@ async fn shared_output_taints_its_reader_and_what_that_run_wrote_taints_the_next
     // Approved after a long talk: the request, not the history, is what
     // the next run reads of it.
     for n in 0..30 {
-        post(&client, "all", &format!("note {n}")).await;
+        post(&client, "all", &format!("@you note {n}")).await;
     }
     resolve(&client, asked, GrantScope::Once, None)
         .await

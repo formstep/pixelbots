@@ -155,7 +155,10 @@ pub const REMOVE_BOT: Says = Says {
     under: |_| "They stop reading the channel. One bot has to stay.",
     nothing: |app| match app.current.as_str() {
         "all" => ALL_IN_ALL.into(),
-        here => format!("no bot is in #{here}"),
+        here => match app.lead() {
+            Some(lead) => format!("{lead} is in every channel, and no other bot is in #{here}"),
+            None => format!("no bot is in #{here}"),
+        },
     },
     act: "take the bots out",
     ready: |bots, here| format!("take {} out of #{here}", named(bots)),

@@ -328,6 +328,9 @@ mod tests {
     #[test]
     fn a_bot_in_a_channel_is_told_what_the_channel_is_for_and_no_other_bot_is() {
         let dir = forge_testkit::temp_factory();
+        let qa = "[bot]\nid = \"qa\"\nname = \"QA\"\n";
+        forge_testkit::write(dir.path(), "bots/qa/bot.toml", qa);
+        forge_testkit::write(dir.path(), "bots/qa/system.md", "Test it.");
         std::fs::write(
             dir.path().join("channels.toml"),
             "[[channel]]\nname = \"all\"\n\n[[channel]]\nname = \"friday-wins\"\n\
@@ -366,9 +369,12 @@ mod tests {
             "fenced, and the fence can't be closed from inside: {told}"
         );
         assert_eq!(told.matches("</channel-instructions>").count(), 1);
+        // The lead is in it, though it isn't listed.
+        let lead = system("lead", Some("friday-wins"));
+        assert!(lead.contains("Once a week every bot"), "{lead}");
         for (bot, channel) in [
             // Asked there without being in it: it reads none of the channel.
-            ("lead", Some("friday-wins")),
+            ("qa", Some("friday-wins")),
             // Another channel, its own chat, a card's run.
             ("developer", Some("all")),
             ("developer", Some("@developer")),

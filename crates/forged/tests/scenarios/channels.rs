@@ -2,8 +2,8 @@
 //! a channel you make with `/new-channel` is written to `channels.toml`.
 
 use crate::harness::{
-    Daemon, approvals, bot_toml, channels, channels_toml, chat_seen, event, events, git,
-    next_event, post, reload, resolve,
+    Daemon, approvals, bot_toml, channels, channels_toml, chat_seen, developer_leads, event,
+    events, git, next_event, post, qa_bot, reload, resolve,
 };
 use forge::Client;
 use forge_llm::FakeTurn;
@@ -61,18 +61,18 @@ async fn asked(
 #[tokio::test(flavor = "multi_thread")]
 async fn a_bot_reads_only_the_channels_it_is_in() {
     let turns = ["Ask the developer.", "Noted.", "Sure.", "Done."];
-    let d = Daemon::start(turns.map(FakeTurn::text)).await;
+    let d = Daemon::start_with(turns.map(FakeTurn::text), qa_bot).await;
     let (client, mut notes) = d.watcher().await;
 
-    // #incidents is the developer's alone. A message without a mention
-    // starts nothing there: the developer reads it when it's next asked.
+    // #incidents is the developer's and the lead's. A note to yourself
+    // starts nothing there: they read it when they're next asked.
     let incidents = "incidents";
-    let note = post(&client, incidents, "the db password rotates at noon").await;
+    let note = post(&client, incidents, "@you the db password rotates at noon").await;
     assert!(note.runs.is_empty(), "{note:?}");
-    // The lead isn't in it: asked there, it reads what asked it.
-    asked(&client, &mut notes, incidents, "@lead who is on call?").await;
+    // qa isn't in it: asked there, it reads what asked it.
+    asked(&client, &mut notes, incidents, "@qa who is on call?").await;
     let seen = chat_seen(&d);
-    assert!(seen.contains("you: @lead who is on call?"), "{seen}");
+    assert!(seen.contains("you: @qa who is on call?"), "{seen}");
     assert!(
         !seen.contains("password"),
         "a stranger read #incidents:\n{seen}"
@@ -81,9 +81,9 @@ async fn a_bot_reads_only_the_channels_it_is_in() {
     asked(&client, &mut notes, incidents, "@developer anything new?").await;
     let seen = chat_seen(&d);
     assert!(seen.contains("the db password rotates at noon"), "{seen}");
-    assert!(seen.contains("lead: Ask the developer."), "{seen}");
+    assert!(seen.contains("qa: Ask the developer."), "{seen}");
 
-    // A bot's chat is its bot's alone.
+    // A bot's chat is its bot's alone, and not the lead's either.
     asked(&client, &mut notes, "@developer", "my plan: ship friday").await;
     asked(&client, &mut notes, "@developer", "@lead any thoughts?").await;
     let seen = chat_seen(&d);
@@ -95,8 +95,9 @@ async fn a_bot_reads_only_the_channels_it_is_in() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn at_all_calls_the_roll_of_the_channels_bots_and_no_mention_asks_none() {
-    let d = Daemon::start(["Here.", "Here too.", "Me."].map(FakeTurn::text)).await;
+async fn at_all_calls_the_roll_of_the_channels_bots_and_a_note_to_yourself_asks_none() {
+    let turns = ["Here.", "Here too.", "Me."].map(FakeTurn::text);
+    let d = Daemon::start_with(turns, developer_leads).await;
     let (client, mut notes) = d.watcher().await;
     let ran = |posted: &forge_proto::PostResult| -> Vec<(String, String)> {
         let runs = posted.runs.iter();
@@ -106,8 +107,8 @@ async fn at_all_calls_the_roll_of_the_channels_bots_and_no_mention_asks_none() {
     };
     let run = |bot: &str, mode: &str| (bot.to_string(), mode.to_string());
 
-    // Like Slack: what you write without a mention is read, not answered.
-    let note = post(&client, "all", "the demo moved to 3pm").await;
+    // What you write to yourself is read, not answered.
+    let note = post(&client, "all", "@you the demo moved to 3pm").await;
     assert!(note.runs.is_empty(), "{note:?}");
     assert!(note.unknown_mentions.is_empty());
 
@@ -151,7 +152,7 @@ async fn at_all_calls_the_roll_of_the_channels_bots_and_no_mention_asks_none() {
         "they read the note: {seen}"
     );
 
-    // In #incidents, every bot is the developer.
+    // In #incidents, every bot is the developer, which leads here.
     let incidents = post(&client, "incidents", "@all who's on call?").await;
     assert_eq!(ran(&incidents), [run("developer", "roll_call")]);
     event(
@@ -176,7 +177,7 @@ async fn a_channel_you_make_is_in_channels_toml_and_answers_at_once() {
         ChannelInfo {
             name: "launch".into(),
             members: vec!["developer".into(), "lead".into()],
-            default_bot: None,
+            default_bot: Some("lead".into()),
             instructions: None,
         }
     );
@@ -196,9 +197,7 @@ async fn a_channel_you_make_is_in_channels_toml_and_answers_at_once() {
         .any(|e| e.kind == "channel.created" && e.subject == "channel:launch");
     assert!(created, "clients hear of it");
 
-    // Its bots read what you write there; the one you mention answers.
-    let posted = post(&client, "launch", "ready when you are").await;
-    assert!(posted.runs.is_empty(), "no bot answers without @");
+    // The one you mention answers there.
     let posted = post(&client, "launch", "@developer go?").await;
     assert_eq!(posted.runs.len(), 1);
     assert_eq!(posted.runs[0].bot, "developer");
@@ -737,18 +736,13 @@ async fn channels_made_at_once_are_all_kept() {
 async fn words_that_look_like_a_command_make_no_channel() {
     // A bot's reply that reads as a command is just text, and so is yours
     // posted as a message: commands are your TUI's, never the chat's.
-    let d = Daemon::start([FakeTurn::text("/new-channel heist developer")]).await;
+    let turn = || FakeTurn::text("/new-channel heist developer");
+    let d = Daemon::start([turn(), turn()]).await;
     let (client, mut notes) = d.watcher().await;
     let before = channels_toml(d.factory_path());
-    let posted = post(&client, "all", "/new-channel heist developer").await;
-    assert!(posted.runs.is_empty(), "a message without @ starts nothing");
-    let posted = post(&client, "all", "@developer and you?").await;
-    event(
-        &mut notes,
-        "run.completed",
-        &format!("run:{}", posted.runs[0].number),
-    )
-    .await;
+    let commanding = "/new-channel heist developer";
+    asked(&client, &mut notes, "all", commanding).await;
+    asked(&client, &mut notes, "all", "@developer and you?").await;
     assert!(channel(&client, "heist").await.is_none());
     assert_eq!(channels_toml(d.factory_path()), before);
 }

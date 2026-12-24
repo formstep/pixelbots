@@ -236,6 +236,44 @@ fn a_message_goes_to_the_one_bot_it_names_to_the_lead_or_to_all() {
     }
 }
 
+/// Whoever leads, its id is forged's to say: the prompt, what it asks and
+/// a name you call a bot by.
+#[test]
+fn a_lead_of_another_id_is_whom_the_prompt_asks() {
+    let mut app = on_board();
+    let mut bots = app.bots.clone();
+    bots[1].name = "Travis".into();
+    app.update(Msg::Bots(bots));
+    app.update(Msg::Channels(vec![forge_proto::ChannelInfo {
+        name: "all".into(),
+        members: Vec::new(),
+        default_bot: Some("developer".into()),
+        instructions: None,
+    }]));
+    for (text, goes) in [
+        ("split it", "@developer"),
+        ("@you asked for it", "@developer"),
+        ("@travis split it", "@developer"),
+        ("@Travis and @developer, split it", "@developer"),
+        ("@TRAVIS and @lead, talk", "all"),
+        ("@lead split it", "@lead"),
+    ] {
+        assert_eq!(app.page_channel(text).as_deref(), Ok(goes), "{text}");
+    }
+    let shown = crate::tui::view::tests::screen(&app, 100, 24);
+    let says = "Ask developer about #64 · @ another bot";
+    assert!(shown.contains(says), "{shown}");
+}
+
+/// Until the channels are listed nobody knows who leads.
+#[test]
+fn a_lead_that_isnt_known_yet_isnt_said_to_be_missing() {
+    let mut app = on_board();
+    app.about.clear();
+    let why = app.page_channel("split it").expect_err("no lead yet");
+    assert_eq!(why, "Name a bot with @: who leads isn't loaded yet.");
+}
+
 #[test]
 fn with_no_lead_a_message_that_names_nobody_is_refused_and_kept() {
     let mut app = on_board();

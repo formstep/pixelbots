@@ -14,7 +14,7 @@ pub use remove::{Removed, remove_channel};
 
 use super::load::{Issues, parse};
 use super::schema::{ChannelToml, ChannelsToml};
-use super::{ALL_CHANNEL, Bot, Issue};
+use super::{ALL_CHANNEL, Bot, Issue, Team};
 use crate::ids::Slug;
 use crate::text::{Lines, unseen};
 use std::collections::BTreeMap;
@@ -68,14 +68,11 @@ pub fn instructions(text: &str) -> Result<&str, &'static str> {
 }
 
 /// The channels a `channels.toml` text holds, checked as loading checks
-/// them against `bots` (`#all` included); every problem otherwise.
-pub(super) fn read_channels(
-    text: &str,
-    bots: &BTreeMap<Slug, Bot>,
-) -> Result<Vec<ChannelToml>, Vec<Issue>> {
+/// them against `team` (`#all` included); every problem otherwise.
+pub(super) fn read_channels(text: &str, team: Team<'_>) -> Result<Vec<ChannelToml>, Vec<Issue>> {
     let mut issues = Issues::default();
     let file: ChannelsToml = parse("channels.toml", text, &mut issues).unwrap_or_default();
-    let channels = check_channels(vec![(None, file)], bots, &mut issues);
+    let channels = check_channels(vec![(None, file)], team, &mut issues);
     issues.into_result(channels)
 }
 
@@ -85,7 +82,7 @@ pub(super) fn read_channels(
 /// `#all`, which is the factory's.
 pub(super) fn check_channels(
     files: Vec<(Option<Slug>, ChannelsToml)>,
-    bots: &BTreeMap<Slug, Bot>,
+    team: Team<'_>,
     issues: &mut Issues,
 ) -> Vec<ChannelToml> {
     let mut seen = BTreeMap::<Slug, String>::new();
@@ -115,7 +112,7 @@ pub(super) fn check_channels(
                 continue;
             }
             seen.insert(ch.name.clone(), rel.to_string());
-            check_channel(rel, &ch, bots, issues);
+            check_channel(rel, &ch, team, issues);
             channels.push(ch);
         }
     }
@@ -136,7 +133,7 @@ pub(super) fn check_channels(
 }
 
 /// One channel's problems, as `rel` defines it.
-fn check_channel(rel: &str, ch: &ChannelToml, bots: &BTreeMap<Slug, Bot>, issues: &mut Issues) {
+fn check_channel(rel: &str, ch: &ChannelToml, team: Team<'_>, issues: &mut Issues) {
     if ch.name.as_str() == ALL_CHANNEL && !ch.members.is_empty() {
         issues.push(
             rel,
@@ -144,7 +141,7 @@ fn check_channel(rel: &str, ch: &ChannelToml, bots: &BTreeMap<Slug, Bot>, issues
         );
     }
     for m in &ch.members {
-        if !bots.contains_key(m) {
+        if !team.bots.contains_key(m) {
             issues.push(
                 rel,
                 format!("#{}: member `{m}` isn't a bot in bots/", ch.name),
@@ -152,12 +149,12 @@ fn check_channel(rel: &str, ch: &ChannelToml, bots: &BTreeMap<Slug, Bot>, issues
         }
     }
     if let Some(d) = &ch.default_bot {
-        if !bots.contains_key(d) {
+        if !team.bots.contains_key(d) {
             issues.push(
                 rel,
                 format!("#{}: default_bot `{d}` isn't a bot in bots/", ch.name),
             );
-        } else if !ch.members.is_empty() && !ch.members.contains(d) {
+        } else if !team.is_in(ch, d.as_str()) {
             issues.push(
                 rel,
                 format!("#{}: default_bot `{d}` must be a member", ch.name),
@@ -178,24 +175,25 @@ pub struct Added {
 }
 
 /// Add the channel `name` to `text`, a `channels.toml` (empty if there's
-/// none), with `bots` as its members: each one of `known`, listed once.
-/// Only the bots a message mentions answer it (spec §6.2).
+/// none), with `bots` as its members: each one of `team`, listed once.
+///
+/// It gets no default bot, so the lead answers there (spec §6.2).
 ///
 /// `about` is what the channel is for, if you said.
 pub fn add_channel(
     text: &str,
-    known: &BTreeMap<Slug, Bot>,
+    team: Team<'_>,
     name: &str,
     bots: &[String],
     about: Option<&str>,
 ) -> Result<Added, NewChannelError> {
     let name = Slug::new(name).map_err(|_bad| NewChannelError::Name(name.to_string()))?;
-    let members = members(known, bots)?;
+    let members = members(team.bots, bots)?;
     let about = about
         .map(instructions)
         .transpose()
         .map_err(NewChannelError::Instructions)?;
-    let before = read_channels(text, known).map_err(broken)?;
+    let before = read_channels(text, team).map_err(broken)?;
     if before.iter().any(|c| c.name == name) {
         return Err(NewChannelError::Exists(name.to_string()));
     }
@@ -208,7 +206,7 @@ pub fn add_channel(
     };
     let text = appended(text, &channel);
     // The file must read back as it was, plus this channel and nothing else.
-    let after = read_channels(&text, known).map_err(broken)?;
+    let after = read_channels(&text, team).map_err(broken)?;
     let mut expected = before;
     expected.push(channel.clone());
     if after != expected {
@@ -320,6 +318,31 @@ mod tests {
             .collect()
     }
 
+    /// `known` as a factory without a lead has them.
+    pub(super) fn no_lead(known: &BTreeMap<Slug, Bot>) -> Team<'_> {
+        Team {
+            bots: known,
+            lead: None,
+        }
+    }
+
+    fn read_channels(
+        text: &str,
+        known: &BTreeMap<Slug, Bot>,
+    ) -> Result<Vec<ChannelToml>, Vec<Issue>> {
+        super::read_channels(text, no_lead(known))
+    }
+
+    fn add_channel(
+        text: &str,
+        known: &BTreeMap<Slug, Bot>,
+        name: &str,
+        bots: &[String],
+        about: Option<&str>,
+    ) -> Result<Added, NewChannelError> {
+        super::add_channel(text, no_lead(known), name, bots, about)
+    }
+
     /// A channel added without saying what it's for.
     fn add(
         text: &str,
@@ -345,9 +368,9 @@ mod tests {
             added.text,
             "# Who talks where.\n[[channel]]\nname = \"all\"\ndefault_bot = \"po\"\n\n\
              [[channel]]\nname = \"ops-room\"\nmembers = [\"ops\", \"qa\"]\n",
-            "an old default_bot above stays as it was"
+            "a default_bot above stays as it was"
         );
-        assert_eq!(added.channel.default_bot, None, "only @mentions answer");
+        assert_eq!(added.channel.default_bot, None, "the lead answers");
 
         let fresh = add("", &known, "qa", &list(&["qa"])).unwrap();
         assert_eq!(
@@ -380,18 +403,32 @@ mod tests {
         write("channels.toml", &added.text);
         let loaded = load_factory(dir.path()).unwrap();
         assert_eq!(loaded.channel("night"), Some(&added.channel));
-        assert_eq!(loaded.default_bot_for("night"), None);
-        assert_eq!(
-            loaded.default_bot_for("all"),
-            None,
-            "an old default_bot answers nothing"
-        );
+        assert_eq!(loaded.default_bot_for("night"), None, "no lead, no default");
+        let own = loaded.default_bot_for("all").map(Slug::as_str);
+        assert_eq!(own, Some("developer"), "a channel's own needs no lead");
         let members: Vec<&str> = loaded
             .members_of("night")
             .into_iter()
             .map(Slug::as_str)
             .collect();
         assert_eq!(members, ["developer"]);
+    }
+
+    /// Any other bot has to be listed to answer there.
+    #[test]
+    fn the_lead_may_be_a_channels_default_bot_without_being_listed() {
+        let known = bots(&["po", "ops", "qa"]);
+        let po = Slug::new("po").unwrap();
+        let team = Team {
+            bots: &known,
+            lead: Some(&po),
+        };
+        let text = |default: &str| {
+            format!("[[channel]]\nname = \"x\"\nmembers = [\"ops\"]\ndefault_bot = \"{default}\"\n")
+        };
+        super::read_channels(&text("po"), team).unwrap();
+        let issues = super::read_channels(&text("qa"), team).unwrap_err();
+        assert_eq!(issues[0].message, "#x: default_bot `qa` must be a member");
     }
 
     #[test]

@@ -79,6 +79,7 @@ fn the_tui_marks_the_mentions_forged_reads() {
         "@domain-expert- @a--b- @qa2 @qa_x @qaé @@you",
         "é @you ünï\t@you\n@you! (@you",
         "\"@you\" [@you] x.@you `@you` \u{3000}@you",
+        "@Travis, @QA and @qaTwo- @Éric @TRAVIS",
         "",
     ];
     for text in texts {
@@ -90,6 +91,69 @@ fn the_tui_marks_the_mentions_forged_reads() {
             }
         }
         assert_eq!(names, forge_core::chat::mentions(text), "{text:?}");
+    }
+}
+
+/// Nor does it say another bot is called than the one forged asks, on every
+/// case either refuses.
+#[test]
+fn the_tui_reads_whom_a_name_calls_as_forged_does() {
+    let named = [
+        ("lead", "Travis"),
+        ("qa", "QA"),
+        ("one", "Twin"),
+        ("two", "twin"),
+        ("three", "QA"),
+        ("four", "Lead"),
+        ("five", "You"),
+        ("six", "All"),
+        ("seven", "Forge"),
+        ("eight", "Onur"),
+        ("nine", "Domain expert"),
+        ("ten", "Ten"),
+    ];
+    let dir = forge_testkit::temp_factory();
+    std::fs::remove_dir_all(dir.path().join("bots")).expect("other bots");
+    forge_testkit::write(dir.path(), "channels.toml", "");
+    for (id, name) in named {
+        let toml = format!("[bot]\nid = \"{id}\"\nname = \"{name}\"\n");
+        forge_testkit::write(dir.path(), &format!("bots/{id}/bot.toml"), &toml);
+        forge_testkit::write(dir.path(), &format!("bots/{id}/system.md"), "Work.");
+    }
+    let factory = forge_core::config::load_factory(dir.path()).expect("a factory");
+    let bots = named.map(|(id, name)| forge_proto::BotInfo {
+        id: id.into(),
+        name: name.into(),
+        description: String::new(),
+        status: forge_proto::BotStatus::Idle,
+        run: None,
+        notes: 0,
+    });
+    for (word, calls) in [
+        ("lead", Some("lead")),
+        ("Lead", None),
+        ("TRAVIS", Some("lead")),
+        ("qa", Some("qa")),
+        ("Qa", None),
+        ("twin", None),
+        ("You", None),
+        ("you", None),
+        ("ALL", None),
+        ("Forge", None),
+        ("onur", None),
+        ("Onur", None),
+        ("Domain", None),
+        ("TEN", Some("ten")),
+        ("nobody", None),
+    ] {
+        let you = |name: &str| ["you", "onur"].contains(&name);
+        let forged = factory
+            .team()
+            .called(word, you)
+            .map(forge_core::Slug::as_str);
+        assert_eq!(forged, calls, "{word}");
+        let tui = forge::mentions::called(word, &bots, Some("onur"));
+        assert_eq!(tui, calls, "{word}");
     }
 }
 

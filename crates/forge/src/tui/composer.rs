@@ -4,7 +4,7 @@
 
 mod writing;
 
-use super::page_prompt::About;
+use super::page_prompt::{ALL, About};
 use forge::mentions::mentions;
 use forge_proto::PlannedRun;
 use std::ops::Range;
@@ -45,11 +45,18 @@ impl Outgoing {
     /// Whether it asks `bot` by `@all` in a channel alone, for a roll call
     /// (spec §6.2): a bot it also names gets an ordinary run. The preview
     /// doesn't say which a run would be, so this reads the message by the
-    /// rule forged does.
-    pub fn only_calls_the_roll_of(&self, bot: &str) -> bool {
+    /// rule forged does. `called` says which bot a name calls.
+    pub fn only_calls_the_roll_of<'a>(
+        &self,
+        bot: &str,
+        called: impl Fn(&str) -> Option<&'a str>,
+    ) -> bool {
         let mentioned = mentions(&self.text);
-        let names = |who: &str| mentioned.iter().any(|(_, name)| *name == who);
-        !self.channel.starts_with('@') && names("all") && !names(bot)
+        let all = mentioned.iter().any(|(_, name)| *name == ALL);
+        let named = mentioned
+            .iter()
+            .any(|(_, name)| *name == bot || called(name) == Some(bot));
+        !self.channel.starts_with('@') && all && !named
     }
 
     /// What's posted: what you wrote and, as its last line, the page it's

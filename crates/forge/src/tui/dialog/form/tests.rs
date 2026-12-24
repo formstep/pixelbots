@@ -25,10 +25,12 @@ fn channel(name: &str, members: &[&str]) -> ChannelInfo {
     }
 }
 
-/// In a channel `#ops` with only the developer, with a board, a running
-/// run and a stopped one: something to pick for every command.
+/// In a channel `#ops` with developer and the lead but not qa, with a board,
+/// a running run and a stopped one: something to pick for every command.
 fn busy() -> App {
     let mut app = with_bots();
+    let team = bots(&app, &["lead", "developer", "qa"].map(|id| (id, "")));
+    app.update(Msg::Bots(team));
     app.update(Msg::ChannelMade(channel("ops", &["developer"])));
     app.update(Msg::Board(BoardMsg::Loaded(board())));
     app.update(Msg::Board(BoardMsg::Workflows(workflows())));
@@ -247,7 +249,7 @@ fn the_form_sends_what_the_command_typed_in_full_would() {
 fn a_form_starts_with_what_you_typed() {
     let first_card = busy().board.info.expect("a board").cards[0].number;
     let on = |at, word: &str| Line::Choice(at, word.to_string());
-    let cases: [(&str, &[&str], Line); 9] = [
+    let cases: [(&str, &[&str], Line); 10] = [
         ("/new-channel", &[], Line::Field(0)),
         ("/new-channel #releases", &["releases"], on(1, "lead")),
         (
@@ -259,7 +261,9 @@ fn a_form_starts_with_what_you_typed() {
         ("/workflow #64", &["64"], on(1, "feature")),
         ("/cancel soon", &[], on(0, "8")),
         ("/remove-channel", &[], on(0, "ops")),
-        ("/add-bot ", &[], on(0, "lead")),
+        // The lead is in every channel: it's in neither list.
+        ("/add-bot ", &[], on(0, "qa")),
+        ("/remove-bot", &[], on(0, "developer")),
         ("/link-project", &[], Line::Field(0)),
     ];
     for (typed, words, at) in cases {
@@ -456,7 +460,7 @@ fn the_last_line_says_what_enter_does() {
         ("/cancel", "stop run #8"),
         ("/discard", "discard run #7 · asks first"),
         ("/remove-channel", "remove #ops · asks first"),
-        ("/add-bot", "add lead to #ops"),
+        ("/add-bot", "add qa to #ops"),
         ("/remove-bot", "take developer out of #ops"),
     ];
     for (typed, says) in cases {
@@ -690,6 +694,9 @@ fn with_nothing_to_pick_the_command_says_so() {
     let every: Vec<&str> = every.iter().map(String::as_str).collect();
     app.update(Msg::ChannelMade(channel("ops", &every)));
     assert_eq!(said(&mut app, "/add-bot"), "every bot is in #ops already");
+    app.update(Msg::ChannelMade(channel("ops", &["lead"])));
+    let stays = "lead is in every channel, and no other bot is in #ops";
+    assert_eq!(said(&mut app, "/remove-bot"), stays);
     app.open("@developer");
     for command in ["/add-bot", "/remove-bot", "/instructions"] {
         assert!(said(&mut app, command).starts_with("this is a bot's chat"));

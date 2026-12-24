@@ -2,8 +2,8 @@
 //! whatever its bot's rules allow, and nothing it does waits for you.
 
 use crate::harness::{
-    Daemon, all_approvals, all_results, approvals, asked, bot_toml, call, event, eventually,
-    history, next_ask, post, resolve, run_detail, run_to_end, runs,
+    Daemon, all_approvals, all_results, approvals, asked, bot_toml, call, developer_leads, event,
+    eventually, history, next_ask, post, resolve, run_detail, run_to_end, runs,
 };
 use crate::mcp_trust::{next_tools_ask, offered, open_asks, servers_toml, tools};
 use crate::roll_calls::{SILENT, all_end, said};
@@ -30,8 +30,8 @@ const EVERYTHING: &str = "[context]\nskills = [\"test-design\"]\n\n[permissions]
     propose_glossary_term = \"always\", propose_adr = \"always\" }\n\n\
     [[permissions.mcp]]\nserver = \"github\"\nmode = \"always\"";
 
-/// Call the roll in `#incidents`, whose one bot is developer, and wait for
-/// its end.
+/// Call the roll in `#incidents`, whose one bot is developer when it leads
+/// ([`developer_leads`]), and wait for its end.
 async fn roll_call(
     client: &Client,
     notes: &mut UnboundedReceiver<Notification>,
@@ -95,6 +95,7 @@ fn calls_that_do_more() -> Vec<(&'static str, Value)> {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_roll_call_only_reads_whatever_its_bots_rules_allow() {
     let d = Daemon::start_with([], |f| {
+        developer_leads(f);
         forge_testkit::write(f, "skills/test-design/SKILL.md", SKILL);
         bot_toml(f, "developer", EVERYTHING);
         tools(f, &[("echo", "Says its arguments back.")]);
@@ -164,6 +165,7 @@ const READS: [(&str, bool); 4] = [
 async fn a_read_its_rules_would_ask_about_is_refused_and_never_asked() {
     for (rule, reads) in READS {
         let d = Daemon::start_with([], |f| {
+            developer_leads(f);
             crate::harness::file_permissions(f, "developer", rule);
         })
         .await;
@@ -194,6 +196,7 @@ async fn a_read_its_rules_would_ask_about_is_refused_and_never_asked() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_new_mcp_server_isnt_asked_about_for_a_roll_call() {
     let d = Daemon::start_with([], |f| {
+        developer_leads(f);
         tools(f, &[("echo", "Says its arguments back.")]);
         servers_toml(f, "");
         bot_toml(f, "developer", EVERYTHING);
@@ -216,7 +219,7 @@ async fn a_new_mcp_server_isnt_asked_about_for_a_roll_call() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_note_left_for_a_bot_waits_through_a_roll_call_for_a_run_of_its_own() {
     const NOTE: &str = "The glossary says account now.";
-    let d = Daemon::start([]).await;
+    let d = Daemon::start_with([], developer_leads).await;
     let leave = json!({ "bot": "developer", "text": NOTE });
     d.fake.push([
         FakeTurn::call("", "leave_note", &leave),
@@ -238,7 +241,7 @@ async fn a_note_left_for_a_bot_waits_through_a_roll_call_for_a_run_of_its_own() 
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_roll_call_that_names_a_card_reads_it_and_never_works_it() {
-    let d = Daemon::start([FakeTurn::text("It's next.")]).await;
+    let d = Daemon::start_with([FakeTurn::text("It's next.")], developer_leads).await;
     let (client, mut notes) = d.watcher().await;
     let new = json!({ "title": "Export", "assignee": { "bot": "developer" } });
     let _: CardInfo = call(&client, method::CARD_CREATE, new).await;
@@ -267,6 +270,7 @@ async fn a_roll_call_that_names_a_card_reads_it_and_never_works_it() {
 /// scripted to `turn` under `toml`, and its error says `why`.
 async fn ends_failed(toml: &'static str, turns: Vec<FakeTurn>, why: &str) {
     let d = Daemon::start_with([], |f: &Path| {
+        developer_leads(f);
         if !toml.is_empty() {
             bot_toml(f, "developer", toml);
         }
@@ -302,7 +306,7 @@ async fn a_roll_call_at_a_budget_or_your_usage_limit_ends_and_asks_nothing() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_roll_call_whose_claude_code_says_nothing_ends_and_you_arent_told_to_wait() {
-    let mut d = Daemon::start([]).await;
+    let mut d = Daemon::start_with([], developer_leads).await;
     d.starts_within = Duration::from_millis(300);
     d.session_env = vec![("FORGE_FAKE_HOLD".into(), "frozen".into())];
     d.restart().await;
@@ -347,7 +351,7 @@ async fn the_names_a_roll_call_writes_are_text() {
 /// An ask left by an ordinary run isn't answered or closed by a roll call.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_roll_call_beside_a_run_that_asks_leaves_its_ask_open() {
-    let d = Daemon::start([]).await;
+    let d = Daemon::start_with([], developer_leads).await;
     let _project = d.new_project(&[]).await;
     d.fake.push([
         crate::harness::command("cargo test"),

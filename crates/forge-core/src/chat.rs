@@ -41,11 +41,16 @@ pub const YOU: &str = "you";
 /// bot may have it as its id.
 pub const EVERYONE: &str = "all";
 
-/// The `@bot-id` mentions in a message, in order, without duplicates.
+/// Forge's own name in chat, so nobody is called by it.
+pub const FORGE: &str = "forge";
+
+/// The `@name` mentions in a message as they're written, in order, without
+/// duplicates. Whom one calls, if anyone, is [`asked`]'s to say.
 ///
 /// A mention starts at the beginning or after whitespace or `(`, and is made
-/// of lowercase letters, digits and `-`. Trailing `-` and punctuation are not
-/// part of it, so `@qa,` and `@qa.` mention `qa`. Email addresses don't count.
+/// of letters, digits and `-`, from a letter on. Trailing `-` and punctuation
+/// are not part of it, so `@qa,` and `@qa.` mention `qa`. Email addresses
+/// don't count.
 pub fn mentions(text: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for (_, name) in mention_spans(text) {
@@ -67,10 +72,10 @@ fn mention_spans(text: &str) -> Vec<(Range<usize>, &str)> {
             continue;
         }
         let rest = &text[at + 1..];
-        let in_name = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-';
+        let in_name = |c: char| c.is_ascii_alphanumeric() || c == '-';
         let end = rest.find(|c| !in_name(c)).unwrap_or(rest.len());
         let name = rest[..end].trim_end_matches('-');
-        if name.starts_with(|c: char| c.is_ascii_lowercase()) {
+        if name.starts_with(|c: char| c.is_ascii_alphabetic()) {
             out.push((at..at + 1 + name.len(), name));
         }
     }
@@ -171,7 +176,8 @@ pub fn bot_of_chat(channel: &str) -> Option<&str> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Writer<'a> {
     /// You, in the channel named: `@all` calls the roll of its bots, and
-    /// with no mention a bot chat's own bot answers.
+    /// with no mention its default bot or the lead answers, or a bot chat's
+    /// own bot.
     YouIn(&'a str),
     /// You, commenting on a card: a comment has no channel, so `@all`
     /// asks nobody.
@@ -204,10 +210,21 @@ impl Asked {
         let called = self.roll_call.iter();
         named.chain(called.map(|b| (b.as_str(), RunMode::RollCall)))
     }
+
+    /// Whether they're for nobody by name: no bot, not you, and no slip
+    /// that somebody was meant by.
+    fn names_nobody(&self) -> bool {
+        self.asks_no_bot() && !self.you && self.unknown.is_empty()
+    }
+
+    fn asks_no_bot(&self) -> bool {
+        self.bots.is_empty() && self.roll_call.is_empty()
+    }
 }
 
-/// Who `text`, written by `by`, asks among `factory`'s bots; `is_you`
-/// says whether a name that's no bot's is you.
+/// Who `text`, written by `by`, asks among `factory`'s bots, called by their
+/// ids or their names ([`Team::called`](crate::config::Team::called));
+/// `is_you` says whether a name that's no bot's is you.
 pub fn asked(
     factory: &Factory,
     text: &str,
@@ -221,8 +238,8 @@ pub fn asked(
         }
     };
     for m in mentions(text) {
-        if factory.bots.contains_key(m.as_str()) {
-            ask(&m, &mut asked.bots);
+        if let Some(bot) = factory.team().called(&m, &is_you) {
+            ask(bot.as_str(), &mut asked.bots);
         } else if m == EVERYONE {
             match by {
                 Writer::YouIn(channel) => {
@@ -249,13 +266,19 @@ pub fn asked(
         bots, roll_call, ..
     } = &mut asked;
     roll_call.retain(|bot| !bots.contains(bot));
-    if let Writer::YouIn(channel) = by
-        && asked.bots.is_empty()
-        && asked.roll_call.is_empty()
-    {
-        asked
-            .bots
-            .extend(factory.default_bot_for(channel).map(ToString::to_string));
+    if let Writer::YouIn(channel) = by {
+        // A bot's chat is only its bot's to answer. In a channel a name
+        // nobody has is a slip and not for somebody else, and your own is a
+        // note to yourself.
+        let for_its_bot = match bot_of_chat(channel) {
+            Some(_) => asked.asks_no_bot(),
+            None => asked.names_nobody(),
+        };
+        let its_bot = factory
+            .default_bot_for(channel)
+            .filter(|_| for_its_bot)
+            .map(ToString::to_string);
+        asked.bots.extend(its_bot);
     }
     asked
 }
@@ -280,8 +303,26 @@ mod tests {
         );
         assert_eq!(
             ask("all", "no mention here"),
-            (vec![], vec![]),
-            "every bot reads it; none answers"
+            (names(&["lead"]), vec![]),
+            "every bot reads it; the lead answers"
+        );
+        assert_eq!(
+            ask("incidents", "no mention here"),
+            (names(&["developer"]), vec![]),
+            "it has a default bot of its own"
+        );
+        assert_eq!(ask("nowhere", "hi"), (vec![], vec![]));
+        for slip in ["ghost", "Ghost", "You", "Onur", "All", "Forge"] {
+            assert_eq!(
+                ask("all", &format!("@{slip} look")),
+                (vec![], names(&[slip])),
+                "it isn't sent to someone else"
+            );
+        }
+        assert_eq!(
+            ask("@developer", "@ghost look"),
+            (names(&["developer"]), names(&["ghost"])),
+            "a bot's chat has nobody else to answer"
         );
         assert_eq!(ask("@developer", "hi"), (names(&["developer"]), vec![]));
         assert_eq!(
@@ -324,11 +365,15 @@ mod tests {
         }
         let named = ask("incidents", "@all @developer");
         assert_eq!(
-            (named.bots, named.roll_call.len()),
-            (vec!["developer".into()], 0)
+            (named.bots, named.roll_call),
+            (vec!["developer".to_string()], vec!["lead".to_string()])
         );
         let member = ask("incidents", "@all who's on it?");
-        assert_eq!(member.roll_call, ["developer"], "only the channel's bots");
+        assert_eq!(
+            member.roll_call,
+            ["developer", "lead"],
+            "only the channel's bots, which the lead always is"
+        );
         let chat = ask("@developer", "@all hi");
         assert_eq!(chat.bots, ["developer"], "a bot's chat has no roll to call");
         assert_eq!(chat.roll_call, [] as [&str; 0]);
@@ -378,6 +423,31 @@ mod tests {
                 .bots
                 .is_empty()
         );
+    }
+
+    /// By its name a bot is asked as by its id, once, whoever writes it, and
+    /// still not by itself.
+    #[test]
+    fn a_name_asks_as_the_id_does_and_never_the_bot_that_wrote_it() {
+        let dir = forge_testkit::temp_factory();
+        let toml = "[bot]\nid = \"lead\"\nname = \"Travis\"\n";
+        forge_testkit::write(dir.path(), "bots/lead/bot.toml", toml);
+        let f = crate::config::load_factory(dir.path()).unwrap();
+        let text = "@Travis, @lead and @TRAVIS: plan it";
+        let ask = |by| asked(&f, text, by, |m| m == "you");
+        for by in [
+            Writer::YouIn("all"),
+            Writer::YouOnCard,
+            Writer::Bot("developer"),
+        ] {
+            assert_eq!(ask(by).bots, ["lead"], "{by:?}");
+            assert_eq!(ask(by).unknown, [] as [&str; 0], "{by:?}");
+        }
+        assert_eq!(ask(Writer::Bot("lead")), Asked::default());
+        let unnamed = asked(&f, "plan it", Writer::Bot("developer"), |_| false);
+        assert_eq!(unnamed, Asked::default(), "a bot's words are for nobody");
+        let on_card = asked(&f, "plan it", Writer::YouOnCard, |_| false);
+        assert_eq!(on_card, Asked::default(), "a card has no channel");
     }
 
     #[test]
@@ -449,7 +519,8 @@ mod tests {
             mentions("mail me at onur@example.com"),
             Vec::<String>::new()
         );
-        assert_eq!(mentions("@ nobody @1bad @Upper"), Vec::<String>::new());
+        assert_eq!(mentions("@ nobody @1bad @-x @é"), Vec::<String>::new());
+        assert_eq!(mentions("@Upper, @qaTwo"), ["Upper", "qaTwo"], "as written");
         assert_eq!(
             mentions("@domain-expert- what's an order?"),
             ["domain-expert"]

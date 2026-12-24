@@ -13,7 +13,7 @@ pub(super) mod workflows;
 use super::guarded::{MAX_GUARDED, is_guarded};
 use super::read::read_text;
 use super::schema::{ChannelsToml, ForgeToml};
-use super::{Factory, Issue, SCHEMA_VERSION, parse_duration};
+use super::{Factory, Issue, SCHEMA_VERSION, Team, parse_duration};
 use serde::de::DeserializeOwned;
 use std::collections::BTreeMap;
 use std::path::{Component, Path};
@@ -136,7 +136,8 @@ fn load(root: &Path, files: Files<'_>) -> Result<Factory, Vec<Issue>> {
             channel_files.push((Some(template.clone()), file));
         }
     }
-    let channels = super::channels::check_channels(channel_files, &bots, &mut issues);
+    let team = Team::of(forge.as_ref(), &bots);
+    let channels = super::channels::check_channels(channel_files, team, &mut issues);
     let boards = read_toml(root, files, "boards.toml", &mut issues).unwrap_or_default();
     let boards = super::boards::check_boards(boards, &mut issues);
     let mcp = mcp::load(root, files, &mut issues);
@@ -148,7 +149,7 @@ fn load(root: &Path, files: Files<'_>) -> Result<Factory, Vec<Issue>> {
         files,
         &templates,
         &routines::Named {
-            bots: &bots,
+            team,
             channels: &channels,
             boards: &boards,
             workflows: &workflows,
@@ -413,14 +414,11 @@ commands = [{ rule = "cargo test …", mode = "always" }]
         let po = Slug::new("lead").unwrap();
         assert_eq!(f.id().as_str(), "acme");
         assert_eq!(f.channels[0].name.as_str(), "all", "#all is always there");
-        assert_eq!(
-            f.default_bot_for("all"),
-            None,
-            "chat.default_bot is still checked but answers nothing"
-        );
+        assert_eq!(f.default_bot_for("all"), Some(&po), "the lead");
+        assert_eq!(f.default_bot_for("incidents"), Some(&po));
         assert_eq!(f.default_bot_for("@lead"), Some(&po));
         assert_eq!(f.default_bot_for("@ghost"), None);
-        assert_eq!(f.default_bot_for("incidents"), None);
+        assert_eq!(f.default_bot_for("nowhere"), None, "no such channel");
         assert_eq!(f.rules_for(&po).unwrap().commands.len(), 1);
         assert_eq!(f.bots[&po].system_prompt, "You turn requests into cards.");
 

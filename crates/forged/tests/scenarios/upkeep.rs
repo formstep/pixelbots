@@ -28,11 +28,12 @@ async fn a_factorys_database_is_copied_each_day_and_can_be_put_back() {
     let mut d = Daemon::start([]).await;
     let dir = d.factory_data();
     let backups = dir.join("backups");
-    post(&d.client().await, "all", "before the copy").await;
+    // Notes to yourself, which start no bot.
+    post(&d.client().await, "all", "@you before the copy").await;
     // It's looked at each hour, and at once when forged starts.
     d.restart().await;
     let first = copies(&backups, 1).await;
-    post(&d.client().await, "all", "after the copy").await;
+    post(&d.client().await, "all", "@you after the copy").await;
     d.clock.sleep(Duration::from_secs(24 * 60 * 60));
     let both = copies(&backups, 2).await;
     assert_eq!(both[0], first[0]);
@@ -48,5 +49,5 @@ async fn a_factorys_database_is_copied_each_day_and_can_be_put_back() {
         .into_iter()
         .map(|message| message.text)
         .collect();
-    assert_eq!(said, ["before the copy"]);
+    assert_eq!(said, ["@you before the copy"]);
 }

@@ -515,6 +515,71 @@ mod the_chat_screens_as_drawn {
         }
     }
 
+    /// Card #95: who answers a message without `@`, in the empty prompt of a
+    /// channel and of the board; the lead, last in a title that doesn't list
+    /// it; and a bot by its name in the `@` list.
+    #[test]
+    fn the_lead_screens() {
+        use forge_proto::ChannelInfo;
+        let channel = |name: &str, members: &[&str], answers: &str| ChannelInfo {
+            name: name.into(),
+            members: members.iter().map(ToString::to_string).collect(),
+            default_bot: Some(answers.into()),
+            instructions: None,
+        };
+        let with_a_lead = || {
+            let mut app = app();
+            let mut bots = app.bots.clone();
+            let mut lead = bots[0].clone();
+            (lead.id, lead.name) = ("lead".into(), "Travis".into());
+            lead.description = "Turns requests into specs".into();
+            bots.push(lead);
+            app.update(Msg::Bots(bots));
+            app.update(Msg::Channels(vec![
+                channel("all", &[], "lead"),
+                channel("incidents", &["developer", "qa"], "developer"),
+                channel("night", &["qa"], "lead"),
+            ]));
+            app
+        };
+        let shell = "· @ another bot · / commands · ! shell";
+        for (open, title, asks) in [
+            ("all", "every bot is in it", "Ask lead for something"),
+            (
+                "incidents",
+                "with developer, qa, lead",
+                "Ask developer for something",
+            ),
+            ("night", "with qa, lead", "Ask lead for something"),
+        ] {
+            let mut app = with_a_lead();
+            app.open(open);
+            for size in [SMALL_SIZE, (130, 50)] {
+                for drawn in print_whole(&format!("#{open}, nothing written"), &app, size) {
+                    assert_in_order(&drawn, &[title, &format!("{asks} {shell}")]);
+                }
+            }
+        }
+        let mut app = with_a_lead();
+        app.show(crate::tui::app::Screen::Files, Focus::Within);
+        print_whole("the files' prompt", &app, SMALL_SIZE);
+        for (open, typed, about) in [
+            ("all", "@", "Travis · Turns requests into specs"),
+            ("all", "@tra", "Travis · Turns requests into specs"),
+            ("night", "@", "Travis · Turns requests into specs"),
+        ] {
+            let mut app = with_a_lead();
+            app.open(open);
+            crate::tui::keys::tests::type_text(&mut app, typed);
+            for size in [SMALL_SIZE, (130, 50)] {
+                for drawn in print_whole(&format!("{typed} in #{open}"), &app, size) {
+                    let row = drawn.iter().find(|row| row.contains("@lead"));
+                    assert!(row.is_some_and(|row| row.contains(about)), "{row:?}");
+                }
+            }
+        }
+    }
+
     /// Card #70: a run of 107 steps, six of them failed, at its newest,
     /// paged back once, and at its first step; always with its details.
     /// `failed`'s 107 steps, six of them failed.

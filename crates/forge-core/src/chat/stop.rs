@@ -28,8 +28,14 @@ pub enum Stop {
 /// message that says anything else.
 ///
 /// It's a stop if `stop` is in it, and nothing but [`BESIDE`], mentions of
-/// `factory`'s bots or of everyone, and punctuation.
-pub fn stop(factory: &Factory, channel: &str, text: &str) -> Option<Stop> {
+/// `factory`'s bots or of everyone, and punctuation. `is_you` says whether a
+/// name is yours, and so no bot's.
+pub fn stop(
+    factory: &Factory,
+    channel: &str,
+    text: &str,
+    is_you: impl Fn(&str) -> bool,
+) -> Option<Stop> {
     let text = without_page_line(text);
     let (mut everyone, mut bots) = (false, Vec::new());
     let mut words = Vec::new();
@@ -39,10 +45,11 @@ pub fn stop(factory: &Factory, channel: &str, text: &str) -> Option<Stop> {
         from = at.end;
         if name == EVERYONE {
             everyone = true;
-        } else if !factory.bots.contains_key(name) {
-            return None;
-        } else if !bots.iter().any(|bot| bot == name) {
-            bots.push(name.to_string());
+            continue;
+        }
+        let called = factory.team().called(name, &is_you)?.as_str();
+        if !bots.iter().any(|bot| bot == called) {
+            bots.push(called.to_string());
         }
     }
     words.extend(words_of(&text[from..]));
@@ -107,7 +114,7 @@ mod tests {
     fn told(channel: &str, text: &str) -> Option<Stop> {
         let dir = forge_testkit::temp_factory();
         let factory = crate::config::load_factory(dir.path()).unwrap();
-        stop(&factory, channel, text)
+        stop(&factory, channel, text, |name| name == "you")
     }
 
     fn bots(names: &[&str]) -> Stop {
@@ -163,7 +170,9 @@ mod tests {
             "stop\u{200b}",
             "@ghost stop",
             "@you stop",
-            "@Developer stop",
+            "@Ghost stop",
+            "@All stop",
+            "@You stop",
             "mail@developer stop",
             "On card #62: stop",
             "$ stop\n[exit code 0]",
@@ -176,6 +185,8 @@ mod tests {
     fn it_ends_the_named_bots_runs_and_in_a_bots_chat_its_bots() {
         for (channel, text, whose) in [
             ("all", "@developer stop", bots(&["developer"])),
+            // By its name, `Developer`.
+            ("all", "@Developer stop", bots(&["developer"])),
             ("all", "please stop, @lead", bots(&["lead"])),
             (
                 "all",
