@@ -39,7 +39,7 @@ this order of care:
 3. **See.** The board, and the factory page that says what goes on (ADR 41).
 
 The app shows, and bots make the changes (ADR 38). It has no screen that sets anything up: what
-you'd change, you ask a bot for, in a message field that's never more than two taps away.
+you'd change, you ask a bot for, in the prompt at the foot of every screen.
 
 **Left out of the first version**, and where each goes instead:
 
@@ -62,12 +62,21 @@ you'd change, you ask a bot for, in a message field that's never more than two t
 │                            │     top right, on every screen: what waits, a sheet
 │   the tab's screen         │
 │                            │
-└── Bots ── Board ── Factory ┘     the three tabs
+│ ( +  Ask lead · @ …     ↑ )│     the prompt, on every screen
+└──── ▣ ───── ▢ ───── ▢ ─────┘     the three tabs: Bots, Board, Factory
 ```
 
-- **Three tabs: Bots, Board, Factory.** Apple's tab bar. Each tab keeps its own place: going to
-  Board and back to Bots leaves the chat you were in open. The tab bar is hidden on a chat and on
-  a card, where the message field has the bottom.
+- **Three tabs: Bots, Board, Factory,** as three symbols at the foot of every screen, the chosen
+  one marked. Each tab keeps its own place: going to Board and back to Bots leaves the chat you
+  were in open. A tap on the chosen tab goes to its first screen, and there to its top. The tabs
+  are the app's own and not Apple's tab bar, so that they're quiet under the prompt, also in a
+  chat, as in Claude's app (Onur, 2026-12-24). The app gives them what Apple's has: a name for
+  VoiceOver, a large label on a long press, and 44 points to tap.
+- **The prompt stands over the tabs,** on every screen: you write from where you are (ADR 38). In
+  a chat it writes there, on a card it comments, and anywhere else it asks lead or the bot you
+  name ([§5.4](#54-the-message-field)). While the keyboard is up the tabs are gone and the prompt
+  stands on the keyboard.
+- **A sheet, the first run, the lock and a whole picture** have neither prompt nor tabs.
 - **Channels live on the Bots tab,** under the bots. A bot's own chat and a channel are the same
   screen ([§5.3](#53-a-chat)).
 - **What waits is one mark, top right, on every screen:** `◆` and the number of asks that wait in
@@ -78,8 +87,9 @@ you'd change, you ask a bot for, in a message field that's never more than two t
 - **The factory's name, top left** on each tab's first screen, is a menu: the factories on this
   Mac, and **Settings** ([§5.13](#513-settings), [§5.14](#514-several-factories)). With one
   factory it still shows, as it's the way to Settings.
-- **No large title repeats a tab's name.** Bots and Factory have no title. Board's title is the
-  project's name, which is information.
+- **Each tab's first screen starts with its name:** Bots, Board or Factory. The tabs are symbols
+  alone, so nothing else says it. It scrolls away with the list. After "Board" stands the
+  project's name.
 - **A pushed screen** has a back button top left, its title in the middle (a bot's spark and name,
   `# channel`, or nothing where the screen's first line says it), and the Waiting mark.
 - **A sheet** (Waiting, an ask, Settings, a picture) has a close button and no Waiting mark.
@@ -421,6 +431,26 @@ Mockups: [channel.html](design/ios/channel.html),
 - **Over 100,000 characters** the send button is off and the line says "A message is at most
   100,000 characters."
 
+**The prompt on a screen that's no chat and no card** follows the Mac's prompt under a page
+([spec.md](spec.md) §17):
+
+- **It says** "Ask lead · @ another bot". At the accessibility text sizes, where that would be cut,
+  it says "Ask lead".
+- **Where it goes:** to the chat of the one bot it names with `@`; to lead's if it names none; to
+  `#all` if it names several, or `@all`. In a factory without `lead` it says "Name a bot with @",
+  and a message that names nobody isn't sent: the line above the field says so and the text stays.
+- **What's attached:** its last line says where it's from, as the Mac writes it: `from board`,
+  `from factory`, `from factory · run #152`. It has no title and no name, since those are somebody
+  else's words. A message from Bots has none.
+- **Before you send,** the line above the field says what sending starts, as in a channel, from
+  `channel.preview` of the chat it goes to. It always shows here once there's text, since you
+  don't see the chat.
+- **After you send,** the same line says "lead is on it · its answer is in lead's chat", and a tap
+  opens that chat. It goes when you write again or leave the screen. You stay where you are. A
+  message that wasn't posted says why there, and its text comes back.
+- **What you wrote and didn't send** here is one draft that follows you between these screens. A
+  chat's and a card's drafts stay their own.
+
 ### 5.5 A picture
 
 Mockups: [picture.html](design/ios/picture.html),
@@ -479,11 +509,11 @@ width, and a list keeps every title whole.
 
 | Part | Data |
 |---|---|
-| The title: the project's name ("Board" for the factory's own). With more than one board it's a menu of them | `board.list` → `project`, `linked` |
+| After the page's name, the project's (nothing for the factory's own board). With more than one board it's a menu of them | `board.list` → `project`, `linked` |
 | The columns and their counts | `board.show { project }` → `columns[].column`: one of the five words (`"ready"`), or `{ id, name, as }` for a column of the board's own |
-| A card: `#62` and its title, which wraps; under it who it's for and how it stands | `cards[]`: `number`, `title`, `place` (the column it's shown in; without one, the one of the five that `column` is), `assignee`, `run` (`bot`, `status`, `wait_reason`), `waits_for`, `priority`, `updated_at_ms` |
+| A card: its bot's spark in front (a dashed ring without a bot), `#62` and its title, which wraps; under it who it's for and how it stands | `cards[]`: `number`, `title`, `place` (the column it's shown in; without one, the one of the five that `column` is), `assignee`, `run` (`bot`, `status`, `wait_reason`), `waits_for`, `priority`, `updated_at_ms` |
 
-- **A card's second line:** the assignee's spark and name ("no bot yet" without one), then what
+- **A card's second line:** the assignee's name ("no bot yet" without one), then what
   applies, joined by ` · `: its run's state (`◆ asks you`, `● working`), `waits for #61`
   (`waits_for`), `urgent` or `high` (`priority`).
 - **A column that acts as done** (the word `done`, or `as` `done`) shows its five newest cards
@@ -536,7 +566,7 @@ your answer isn't under "Needs a look": the Waiting mark has it.
 
 | A line | First line | Second line | Opens |
 |---|---|---|---|
-| A run that goes on | what it's for: `#62` and the card's title when it has a `card`, else the routine's name, else `asked` | the bot's spark and name, its state, how long (`created_at_ms`) | the run ([§5.12](#512-runs)) |
+| A run that goes on | what it's for: `#62` and the card's title when it has a `card`, else the routine's name, else `asked` | the bot's name (its spark is in front of the line), its state, how long (`created_at_ms`) | the run ([§5.12](#512-runs)) |
 | A run that failed | "qa failed: playwright exited 1" (`bot`, `error`) | what it was for, and when | the run |
 | A routine that's off after failing | "heal-incident is off after failing" | | the routine ([§5.11](#511-routines)) |
 | A routine that's due | its name | the bot or workflow it starts (`action`), and when (`next_ms`) | the routine |
@@ -640,8 +670,9 @@ The menu under the factory's name: `factory.list` → `id`, `name`, `state`, `pr
   ([§4.4](#44-an-error)).
 - **Choosing one** shows it on all three tabs, each at its first screen. Which one was shown is
   kept.
-- **The factory's name in the bar carries a `◆`** when asks wait in a factory that isn't shown, so
-  one that waits elsewhere isn't missed.
+- **The factory's name in the bar carries a dot** when asks wait in a factory that isn't shown, so
+  one that waits elsewhere isn't missed. It's no `◆`: that is the Waiting mark's, beside it, which
+  counts this factory's. VoiceOver reads "asks wait in another factory".
 - Last in the menu, under a line: **Settings**.
 
 The app is subscribed to every loaded factory ([§8.4](#84-state-and-how-events-change-it)), so the
@@ -908,8 +939,8 @@ and what's Apple's own and what's drawn. This file doesn't repeat them.
 **The mockups** are HTML pages over one stylesheet, one for each screen and state, showing the
 same made-up factory. The folder's `render.sh` draws any of them with headless Chrome at 440, 402,
 393 (an iPhone 15 Pro, Onur's phone) or 375 points wide, in dark or light, at four text sizes. They're
-a browser's pictures: Apple's own parts (the tab bar, the bars' buttons, sheets, menus, the lock
-screen) and the SF Symbols are imitated in them.
+a browser's pictures: Apple's own parts (the bars' buttons, sheets, menus, the lock screen) and
+the SF Symbols are imitated in them.
 
 | Screen | Mockups | Section |
 |---|---|---|
@@ -1482,8 +1513,8 @@ needs. No time is given.
 
 | | What | Needs | Usable when |
 |---|---|---|---|
-| **I1** | The folder, `project.yml`, ForgeKit with `DemoLink`, the tokens of `apps/ios/DESIGN.md`, the three tabs with Bots, the board and the factory page, the factory menu, the Waiting mark | DESIGN.md | The app runs in the simulator and on Onur's phone and shows the made-up factory's three tabs in light and dark. `swift test` passes, and `check.sh` has `ios package` |
-| **I2** | A chat: the Markdown reader, `marked`, the fold, a reply as it's written, the message field, what you wrote and didn't send; the fixtures of the words | | You write to a made-up bot and its scripted reply comes in piece by piece with code and a fold. The Rust and Swift tests read the same fixtures |
+| **I1** | The folder, `project.yml`, ForgeKit with `DemoLink`, the tokens of `apps/ios/DESIGN.md`, the three tabs with Bots, the board and the factory page, the prompt over them (sending comes with I2), the factory menu, the Waiting mark | DESIGN.md | The app runs in the simulator and on Onur's phone and shows the made-up factory's three tabs in light and dark. `swift test` passes, and `check.sh` has `ios package` |
+| **I2** | A chat: the Markdown reader, `marked`, the fold, a reply as it's written, the message field, the prompt on the other screens, what you wrote and didn't send; the fixtures of the words | | You write to a made-up bot and its scripted reply comes in piece by piece with code and a fold. The Rust and Swift tests read the same fixtures |
 | **I3** | Asks: Waiting, a question, each signed kind with a software key, the asks answered on the Mac, an unknown one | | In the simulator a question is answered and a command allowed. Each row of §6.3 and §6.7 has its test |
 | **I4** | The other screens: a card, a bot, routines, runs, Settings, several factories; the reach line, empty and error states, driven by `DemoLink` | | Every screen of §5 is reached in the simulator and is beside its mockup in `shots.sh`'s pictures. The UI tests walk them |
 | **I5** | Pictures on the made-up factory: the library, the camera, making one ready, small and whole | | A photo taken on the phone shows in a made-up chat. A test proves a prepared picture holds no place |
@@ -1597,7 +1628,7 @@ is on every screen.
 | `card.comment_preview`'s answer, taken to be `channel.preview`'s | `forge-proto`'s `methods.rs`, at I7 |
 | How long the two steps add to `check.sh` | measure at I1 and I6 |
 | The export-compliance answer for an app with its own TLS | App Store Connect's questions, before the first TestFlight build |
-| Claude's iPhone app, which the look is inspired by, was seen only in its nine App Store pictures: a chat, a list of sessions, the bars' buttons, notifications. Its message field, a tab bar and a permission prompt weren't seen | a phone with the app, for the designer |
+| Claude's iPhone app, which the look is inspired by: its App Store pictures, and two of Onur's own of a list and a session, in dark. A permission prompt, the light look and the keyboard up weren't seen | a phone with the app, for the designer |
 
 Checked on 2026-12-24: Apple's page on Secure Enclave keys (P-256 only, `.privateKeyUsage`, no
 export); `biometryCurrentSet`'s page (the item is invalidated when a finger is added or removed or
