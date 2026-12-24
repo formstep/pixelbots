@@ -5,15 +5,19 @@
 //! in a bot chat the bot's own when nobody is mentioned. In a shared channel a
 //! message without a mention starts nothing: every bot in it reads it the
 //! next time it runs, as in Slack (spec §6.2). Mentions written by bots
-//! never start runs.
+//! never start runs. A message that's only a stop ends runs instead
+//! (`runs::stops`).
 
 use super::{Failure, admitting, host, message_info, run_summary};
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
 use crate::redaction;
+use crate::runs::stops::Going;
 use crate::runs::{self, Planned, Start};
 use forge_core::authz::Authorization;
-use forge_core::chat::{Visibility, Writer, asked, bot_chat, bot_of_chat, card_refs, mentions};
+use forge_core::chat::{
+    Stop, Visibility, Writer, asked, bot_chat, bot_of_chat, card_refs, mentions, stop,
+};
 use forge_core::config::Factory;
 use forge_core::run::{RunMode, RunStatus, WaitReason};
 use forge_proto::{
@@ -65,14 +69,20 @@ pub async fn post(daemon: &Arc<Daemon>, p: PostParams) -> Result<PostResult, Fai
         return Err(Failure::invalid("the message is too long"));
     }
     check_channel(&loaded.factory, &p.channel)?;
-    let you = |m: &str| daemon.me.is(m, |_| false);
-    let asked = asked(&loaded.factory, &text, Writer::YouIn(&p.channel), you);
-
     let new = Posted {
         channel: &p.channel,
         text: &text,
         from: Origin::You,
     };
+    if let Some(whom) = stop(&loaded.factory, &p.channel, &text) {
+        return Ok(PostResult {
+            message: message_info(stop_runs(daemon, &host, new, whom).await?),
+            runs: Vec::new(),
+            unknown_mentions: Vec::new(),
+        });
+    }
+    let you = |m: &str| daemon.me.is(m, |_| false);
+    let asked = asked(&loaded.factory, &text, Writer::YouIn(&p.channel), you);
     let targets: Vec<_> = asked.runs().collect();
     let (message, runs) = publish(daemon, &host, new, &targets).await?;
     Ok(PostResult {
@@ -136,6 +146,26 @@ async fn publish(
         .write(daemon.now_ms(), move |tx| said.write(tx))
         .await?;
     Ok((message, drive(daemon, host, made)))
+}
+
+/// Store a message of yours that's only a stop, and end the runs that are
+/// going on in its channel as it's stored (spec §6.2).
+async fn stop_runs(
+    daemon: &Daemon,
+    host: &FactoryHost,
+    new: Posted<'_>,
+    whom: Stop,
+) -> Result<messages::Message, Failure> {
+    let said = Said::new(daemon, host, new, &[])?;
+    let (message, going) = host
+        .write(daemon.now_ms(), move |tx| {
+            let (message, _) = said.write(tx)?;
+            let going = Going::of(tx.conn(), &message.channel, &whom)?;
+            Ok((message, going))
+        })
+        .await?;
+    going.stop(daemon, host).await?;
+    Ok(message)
 }
 
 /// A message of yours with the runs it starts, ready to be made in one
@@ -336,6 +366,14 @@ pub async fn preview(daemon: &Daemon, p: &PostParams) -> Result<PostPreview, Fai
     let loaded = crate::rpc::loaded(&host)?;
     let f = &loaded.factory;
     check_channel(f, &p.channel)?;
+    // A stop starts nothing: nothing to confirm.
+    if stop(f, &p.channel, &p.text).is_some() {
+        return Ok(PostPreview {
+            mentioned: false,
+            runs: Vec::new(),
+            unknown_mentions: Vec::new(),
+        });
+    }
     let you = |m: &str| daemon.me.is(m, |_| false);
     let asked = asked(f, &p.text, Writer::YouIn(&p.channel), you);
     // A message that mentions only you is one with no mention: nothing to

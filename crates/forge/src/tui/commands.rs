@@ -481,7 +481,7 @@ pub const COMMANDS: &[Command] = &[
 ];
 
 /// What `/help` says: the few keys everything else is reached with.
-const HELP: [&str; 7] = [
+const HELP: [&str; 8] = [
     "esc, then ←/→ change the screen (chat, board, files, factory, settings) and ↑/↓ the \
      channel or bot; \
      ⏎ or typing writes again",
@@ -495,7 +495,9 @@ const HELP: [&str; 7] = [
     "click a screen, a channel or a line to go to it, a card again to open it · the wheel \
      scrolls what it's over · drag over text to copy it, or the sidebar's edge to resize it · \
      /mouse gives the terminal its mouse back",
-    "^c stops the run here · ^q leaves forge; the bots keep working",
+    "^c stops the run here · a message that's only `stop` stops every run in its channel, \
+     `@bot stop` only that bot's",
+    "^q leaves forge; the bots keep working",
 ];
 
 /// The command `word` names, by its name or another it answers to.

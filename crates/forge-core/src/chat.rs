@@ -1,5 +1,9 @@
 //! Chat rules that don't need the daemon (spec §6).
 
+mod stop;
+
+pub use stop::{Stop, stop};
+
 use crate::config::Factory;
 use crate::run::RunMode;
 use std::ops::Range;
@@ -44,22 +48,30 @@ pub const EVERYONE: &str = "all";
 /// part of it, so `@qa,` and `@qa.` mention `qa`. Email addresses don't count.
 pub fn mentions(text: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    let chars: Vec<char> = text.chars().collect();
-    for (i, &c) in chars.iter().enumerate() {
-        if c != '@' {
+    for (_, name) in mention_spans(text) {
+        if !out.iter().any(|named| named == name) {
+            out.push(name.to_string());
+        }
+    }
+    out
+}
+
+/// Every mention in `text`, with where it is in bytes, its `@` included.
+fn mention_spans(text: &str) -> Vec<(Range<usize>, &str)> {
+    let mut out = Vec::new();
+    let mut before: Option<char> = None;
+    for (at, c) in text.char_indices() {
+        let starts = c == '@' && before.is_none_or(|b| b.is_whitespace() || b == '(');
+        before = Some(c);
+        if !starts {
             continue;
         }
-        let at_boundary = i == 0 || chars[i - 1].is_whitespace() || chars[i - 1] == '(';
-        if !at_boundary {
-            continue;
-        }
-        let name: String = chars[i + 1..]
-            .iter()
-            .take_while(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || **c == '-')
-            .collect();
-        let name = name.trim_end_matches('-').to_string();
-        if name.chars().next().is_some_and(|c| c.is_ascii_lowercase()) && !out.contains(&name) {
-            out.push(name);
+        let rest = &text[at + 1..];
+        let in_name = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-';
+        let end = rest.find(|c| !in_name(c)).unwrap_or(rest.len());
+        let name = rest[..end].trim_end_matches('-');
+        if name.starts_with(|c: char| c.is_ascii_lowercase()) {
+            out.push((at..at + 1 + name.len(), name));
         }
     }
     out

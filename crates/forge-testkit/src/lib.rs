@@ -44,6 +44,20 @@ pub const BOTS: &[(&str, &str, &str)] = &[
     ("developer", "Developer", "Write and fix code."),
 ];
 
+/// Each form of the last line the TUI adds to what you write under a page
+/// (spec §17.3). The TUI writes them and forged knows them, each tested
+/// against this list, since neither can see the other's code.
+pub const PAGE_LINES: [&str; 8] = [
+    "from board",
+    "from board · #61",
+    "from files",
+    "from factory",
+    "from factory · runs",
+    "from factory · run #152",
+    "from factory · log",
+    "from settings",
+];
+
 /// Write a small valid factory (two bots, `#all` and `#incidents`) into `dir`.
 pub fn write_factory(dir: &Path) {
     write(dir, "forge.toml", FORGE_TOML);

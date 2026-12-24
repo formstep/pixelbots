@@ -16,6 +16,7 @@ mod replies;
 pub mod roll_calls;
 mod session;
 pub mod slots;
+pub mod stops;
 pub mod trust;
 
 use crate::daemon::Daemon;

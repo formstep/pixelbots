@@ -9,6 +9,7 @@
 use crate::host::post_notice;
 use forge_core::ids::IdGen;
 use forge_core::run::{RunMode, RunStatus};
+use forge_core::text::listed;
 use forge_store::runs::Run;
 use forge_store::{StoreError, Tx, messages, runs};
 use std::borrow::Cow;
@@ -145,11 +146,8 @@ fn came_of_it(failed: &[&Run], runs: usize, quiet: bool) -> Option<String> {
     let Some(first) = failed.first() else {
         return quiet.then(|| "Nobody had anything to add.".to_string());
     };
-    let bots: Vec<&str> = failed.iter().map(|run| run.bot.as_str()).collect();
-    let names = match bots.as_slice() {
-        [rest @ .., last] if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
-        _ => first.bot.clone(),
-    };
+    let bots: Vec<String> = failed.iter().map(|run| run.bot.clone()).collect();
+    let names = listed(&bots);
     let others = if quiet && failed.len() < runs {
         " Nobody else had anything to add."
     } else {

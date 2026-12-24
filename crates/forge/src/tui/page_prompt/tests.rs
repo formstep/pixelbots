@@ -112,6 +112,26 @@ pub(crate) const PAGES: [Page; 7] = [
     ("settings", on_settings, "from settings"),
 ];
 
+/// forged tells this line from what you wrote (`forge_core::chat::stop`), so
+/// `@all stop` is a stop from a page too.
+#[test]
+fn the_line_that_says_where_a_message_is_from_is_one_forged_knows() {
+    let written = [
+        About::Board(None),
+        About::Board(Some(61)),
+        About::Files,
+        About::Factory,
+        About::Runs(None),
+        About::Runs(Some(152)),
+        About::Log,
+        About::Settings,
+    ];
+    assert_eq!(
+        written.map(|about| about.to_string()),
+        forge_testkit::PAGE_LINES
+    );
+}
+
 /// What `⏎` posts at once, or asks forged about first.
 fn asked(effects: &[Effect]) -> (&str, String) {
     match effects {

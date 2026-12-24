@@ -103,7 +103,13 @@ in the sidebar) needs no mention.
 `@all` asks every bot in the channel at once, say `@all how is it going?`. They only read, and
 only those with something to tell you write; if none has, Forge says so in one line. None of them
 does any work for it or asks you for anything, so mention the bots that should do something by
-name: `@all @docs-writer fix the build` starts docs-writer and only asks the rest. From a shell:
+name: `@all @docs-writer fix the build` starts docs-writer and only asks the rest.
+
+A message that's only `stop` ends what goes on there: `stop` or `@all stop` every run in the
+channel, `@docs-writer stop` only docs-writer's. `stop guys` and `please stop now` do too, but
+`stop using tabs` is a message like any other. Forge says in one line which runs it stopped.
+
+From a shell:
 
 ```sh
 forge say -c docs "@docs-writer the install steps changed in #41; update the README"

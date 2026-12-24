@@ -126,7 +126,7 @@ async fn cut_off_once(d: &mut Daemon, posted: &PostResult) {
 }
 
 /// Wait until each of `posted`'s sessions is held; their pids.
-async fn held(d: &Daemon, posted: &PostResult) -> Vec<String> {
+pub async fn held(d: &Daemon, posted: &PostResult) -> Vec<String> {
     let mut pids = Vec::new();
     for run in &posted.runs {
         let path = d.session_dir(&run.id).join("fake-claude.held");

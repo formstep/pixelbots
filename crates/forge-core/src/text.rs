@@ -79,6 +79,14 @@ pub fn start(text: &str, most: usize) -> String {
     }
 }
 
+/// `items` as a sentence lists them: `a`, `a and b`, `a, b and c`.
+pub fn listed(items: &[String]) -> String {
+    match items {
+        [rest @ .., last] if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+        _ => items.concat(),
+    }
+}
+
 /// Whether `c` only asks for `before` to be drawn as an emoji, as in `⚠️`:
 /// it hides nothing. No emoji is made of a control picture (`␛`), a box
 /// line or a braille pattern.
@@ -308,6 +316,16 @@ mod tests {
         assert_eq!(start("né", 2), "né");
         assert_eq!(start("née", 2), "né…");
         assert_eq!(start("", 0), "");
+    }
+
+    #[test]
+    fn a_list_has_an_and_before_its_last() {
+        let of =
+            |items: &[&str]| listed(&items.iter().map(ToString::to_string).collect::<Vec<_>>());
+        assert_eq!(of(&[]), "");
+        assert_eq!(of(&["a"]), "a");
+        assert_eq!(of(&["a", "b"]), "a and b");
+        assert_eq!(of(&["a", "b", "c"]), "a, b and c");
     }
 
     #[test]

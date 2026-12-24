@@ -47,6 +47,9 @@ Name the bot you want, and press `⏎` again when Forge asks if it should start:
 When a bot wants to do something you haven't allowed, it waits, and the top of the screen says
 `◆ 1 waiting`. Press `1` to allow it once, `2` to allow it for this run, or `n` to refuse.
 
+Write `stop` to end every run in the channel you're in, or `@developer stop` to end only
+developer's.
+
 `/` lists every command, and `/help` explains the keys. You can close the window at any time: the
 bots keep working.
 
