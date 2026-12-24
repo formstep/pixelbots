@@ -22,7 +22,8 @@ enum Detail {
     NoModels,
     /// The ids, the outsiders' marks and the cards, without the keys.
     Marked,
-    /// The ids and the keys: the line with the chat's details off.
+    /// The ids, another project than the default one and the keys: the line
+    /// with the chat's details off.
     Folded,
     /// The ids alone.
     Ids,
@@ -38,7 +39,8 @@ const SHOWN: [Detail; 4] = [
     Detail::Marked,
 ];
 
-/// With details off: each bot's id and the keys, then the ids alone.
+/// With details off: each bot's id, its project if it's another than the
+/// default one and the keys, then the ids alone.
 const FOLDED: [Detail; 2] = [Detail::Folded, Detail::Ids];
 
 /// Under a page with details off. The keys go before the card does: the
@@ -61,6 +63,12 @@ impl Detail {
             self,
             Self::Full | Self::NoWhy | Self::NoModels | Self::Marked
         )
+    }
+
+    /// Names the project a run would work in, where it isn't the default
+    /// one: it reads and changes the files there.
+    fn project(self) -> bool {
+        self != Self::Ids
     }
 
     /// Shows the keys that act on the line.
@@ -100,8 +108,11 @@ pub(super) fn line(app: &App, t: &Theme, width: usize) -> Option<Line<'static>> 
                 if !notes.is_empty() {
                     who = format!("{who} ({})", notes.join("; "));
                 }
-                match r.card.filter(|_| from_page && d.marks()) {
-                    Some(card) => format!("{who} on #{card} as its run"),
+                if let Some(card) = r.card.filter(|_| from_page && d.marks()) {
+                    who = format!("{who} on #{card} as its run");
+                }
+                match r.project.as_ref().filter(|_| d.project()) {
+                    Some(project) => format!("{who} in {project}"),
                     None => who,
                 }
             })
@@ -146,9 +157,10 @@ pub(super) fn line(app: &App, t: &Theme, width: usize) -> Option<Line<'static>> 
 #[cfg(test)]
 mod tests {
     use crate::tui::app::{App, Msg};
-    use crate::tui::keys::tests::confirm;
+    use crate::tui::composer::Outgoing;
+    use crate::tui::keys::tests::{confirm, planned};
     use crate::tui::view::tests::{app, screen};
-    use forge_proto::ChannelInfo;
+    use forge_proto::{ChannelInfo, PlannedRun};
 
     fn channel(name: &str, members: &[&str]) -> ChannelInfo {
         ChannelInfo {
@@ -217,6 +229,31 @@ mod tests {
             "{text}"
         );
         assert!(!text.contains("not in"), "every bot is in #all: {text}");
+    }
+
+    /// Its work changes the files of another project than usual.
+    #[test]
+    fn the_confirm_line_names_the_project_when_it_isnt_the_default_one() {
+        let mut app = app();
+        app.composer = "@developer fix it like #12".into();
+        confirm(&mut app, &["developer"]);
+        assert_eq!(line_of(&app, 80), "starts developer · ⏎ start · esc edit");
+        let message = Outgoing::in_chat("all", "@developer fix it like #12");
+        let run = PlannedRun {
+            project: Some("shop".into()),
+            ..planned("developer")
+        };
+        app.composer.unconfirm();
+        app.composer.confirm(message, vec![run]);
+        assert_eq!(
+            line_of(&app, 80),
+            "starts developer in shop · ⏎ start · esc edit"
+        );
+        app.switch_details();
+        assert_eq!(
+            line_of(&app, 80),
+            "starts developer (sonnet) in shop · ⏎ start · esc edit"
+        );
     }
 
     #[test]

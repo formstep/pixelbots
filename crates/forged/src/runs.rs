@@ -144,12 +144,11 @@ impl Planned {
         // Decided with the run, so two messages naming the card at once
         // give it one run.
         let work = card_to_work(tx.conn(), &self.named, bot, &self.linked)?;
-        let (project, card) = match &work {
-            Some(CardWork::Works(card, project)) => (project.clone(), Some(card.number)),
-            Some(CardWork::Cannot(..)) | None => {
-                let named = project_named(tx.conn(), &self.named, &self.linked)?;
-                (named.or_else(|| self.default.clone()), None)
-            }
+        let default = self.default.as_ref();
+        let project = works_in(tx.conn(), work.as_ref(), &self.named, &self.linked, default)?;
+        let card = match &work {
+            Some(CardWork::Works(card, _)) => Some(card.number),
+            Some(CardWork::Cannot(..)) | None => None,
         };
         let workspace = if project.is_some() {
             WorkspaceKind::Checkout
@@ -211,25 +210,59 @@ enum CardWork {
     Cannot(i64, String),
 }
 
-/// The card a run of `bot` would work if your message naming `named`
-/// started it now, for the confirm line; starting decides it again.
+/// What a run would do about the cards your message names, for the confirm
+/// line.
+#[derive(Debug, Default)]
+pub struct WouldWork {
+    /// The card it would work as the card's own run.
+    pub card: Option<u64>,
+    /// The project it would work in, if that isn't the default one.
+    pub project: Option<String>,
+}
+
+/// What a run of `bot` would work if your message naming `named` started it
+/// now; starting decides it again.
 pub async fn would_work(
     host: &FactoryHost,
     bot: &str,
     named: &[i64],
-) -> Result<Option<u64>, StoreError> {
+) -> Result<WouldWork, StoreError> {
     if named.is_empty() {
-        return Ok(None);
+        return Ok(WouldWork::default());
     }
     let (named, bot, linked) = (named.to_vec(), bot.to_string(), host.local.projects());
-    let work = host
-        .store
-        .read(move |c| card_to_work(c, &named, &bot, &linked))
-        .await?;
-    Ok(match work {
-        Some(CardWork::Works(card, _)) => u64::try_from(card.number).ok(),
-        Some(CardWork::Cannot(..)) | None => None,
-    })
+    let default = host.local.default_project();
+    host.store
+        .read(move |c| {
+            let work = card_to_work(c, &named, &bot, &linked)?;
+            let project = works_in(c, work.as_ref(), &named, &linked, default.as_ref())?;
+            Ok(WouldWork {
+                card: match work {
+                    Some(CardWork::Works(card, _)) => u64::try_from(card.number).ok(),
+                    Some(CardWork::Cannot(..)) | None => None,
+                },
+                project: project
+                    .filter(|p| default.as_ref().is_none_or(|d| d.id != p.id))
+                    .map(|p| p.id.to_string()),
+            })
+        })
+        .await
+}
+
+/// The project a run your message starts works in: its card's, else the one
+/// the message is about, else the default.
+fn works_in(
+    conn: &forge_store::Connection,
+    work: Option<&CardWork>,
+    named: &[i64],
+    linked: &[Project],
+    default: Option<&Project>,
+) -> Result<Option<Project>, StoreError> {
+    if let Some(CardWork::Works(_, project)) = work {
+        return Ok(project.clone());
+    }
+    let about = project_named(conn, named, linked)?;
+    Ok(about.or_else(|| default.cloned()))
 }
 
 /// The card a run of `bot` works, from the cards your message names: the

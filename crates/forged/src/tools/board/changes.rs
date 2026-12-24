@@ -203,8 +203,13 @@ pub fn would_move(
         ))));
     }
     let (starts, sets_off) = if column.acts_as == Column::Ready {
-        let starts = into_ready(conn, &card, to)?.map_err(|why| (Start::Ready, why));
-        (starts, starter.sets_off(conn, &card, column, to.by)?)
+        match into_ready(conn, &card, to)? {
+            Ok(starts) => {
+                let sets_off = starter.sets_off(conn, &card, column, to.by, &starts)?;
+                (Ok(starts), sets_off)
+            }
+            Err(why) => (Err((Start::Ready, why)), Vec::new()),
+        }
     } else {
         let starts = released(conn, &card, column, to)?;
         (starts.map_err(|why| (Start::Release, why)), Vec::new())

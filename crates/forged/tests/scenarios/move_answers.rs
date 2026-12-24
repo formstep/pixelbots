@@ -153,13 +153,7 @@ async fn a_run_tainted_while_its_move_waits_for_you_makes_the_move_you_said_yes_
     let (_d, client, told, _dir) = answered_after(
         "ready",
         async |client| drop(for_developer(client, "Export CSV").await),
-        async |d, _| {
-            let taint = |tx: &mut forge_store::Tx<'_>| {
-                let run = forge_store::runs::by_number(tx.conn(), 1)?.expect("lead's run");
-                forge_store::runs::taint(tx, &run.id, "a web page")
-            };
-            d.store().write(0, taint).await.expect("tainted");
-        },
+        async |d, _| tainted(d).await,
     )
     .await;
     assert_eq!(
@@ -167,6 +161,38 @@ async fn a_run_tainted_while_its_move_waits_for_you_makes_the_move_you_said_yes_
         ["Moved card #1 from Backlog to Ready: card #1 starts a run of developer."]
     );
     started_by(&client, 1).await;
+}
+
+/// Your yes to a move to Done that starts a card that waited for it holds
+/// only while the run is clean: a tainted run names no other card to start,
+/// whatever you say (ADR 15).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_tainted_while_its_move_to_done_waits_starts_no_waiting_card() {
+    let (_d, client, told, _dir) = answered_after(
+        "done",
+        async |client| {
+            yours(client, "Orders table", json!({})).await;
+            let waits = json!({ "assignee": { "bot": "developer" }, "column": "ready",
+                "blocked_by": [1] });
+            yours(client, "Import CSV", waits).await;
+        },
+        async |d, _| tainted(d).await,
+    )
+    .await;
+    assert!(
+        told[0].contains("this run read untrusted content"),
+        "{told:?}"
+    );
+    untouched_after_ask(&client).await;
+}
+
+/// lead's run reads something from outside.
+async fn tainted(d: &Daemon) {
+    let taint = |tx: &mut forge_store::Tx<'_>| {
+        let run = forge_store::runs::by_number(tx.conn(), 1)?.expect("lead's run");
+        forge_store::runs::taint(tx, &run.id, "a web page")
+    };
+    d.store().write(0, taint).await.expect("tainted");
 }
 
 /// An OK you gave for the run while it was clean says nothing about a card

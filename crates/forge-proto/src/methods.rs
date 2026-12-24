@@ -523,6 +523,10 @@ pub struct PlannedRun {
     /// as `#62` whose bot this is (spec §6.2). It moves to In progress.
     #[serde(default)]
     pub card: Option<u64>,
+    /// The project it would work in, if the cards the message names are on
+    /// another than the default one.
+    #[serde(default)]
+    pub project: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

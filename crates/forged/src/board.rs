@@ -16,17 +16,18 @@
 //! run of its bot. The spec says only "the workflow for its assigned bot"
 //! (§9.3), so this is a choice, under "Needs you" in PROGRESS.md.
 
-use crate::automations::watching;
+use crate::automations::watching::{self, Moving};
 use crate::context::{self, Place};
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, Loaded, post_notice};
 use crate::local::Project;
 use crate::runs::{self, opening::Opening};
 use crate::workflows::{Begin, StartError, Starting};
-use forge_core::approval::SetsOff;
+use forge_core::approval::{SetsOff, StartAsk};
 use forge_core::authz::Authorization;
-use forge_core::board::Column;
+use forge_core::automation::Automation;
 use forge_core::board::columns::{BoardColumn, Columns};
+use forge_core::board::{Column, Who};
 use forge_core::chat::bot_chat;
 use forge_core::config::Bot;
 use forge_core::redact::Redactor;
@@ -109,19 +110,41 @@ impl Starter {
         self.loaded.factory.columns(project)
     }
 
-    /// The automations that `by` moving `card` to `column` sets off, each
-    /// with what it starts.
+    /// The automations that `by` moving `card` into `ready` sets off, each
+    /// with what it starts; and those that Forge's own move of it sets off,
+    /// if it `starts` there now: a card at work goes on to In progress.
     pub fn sets_off(
         &self,
         conn: &Connection,
         card: &Card,
-        column: &BoardColumn,
+        ready: &BoardColumn,
         by: &Slug,
+        starts: &[StartAsk],
     ) -> Result<Vec<SetsOff>, StoreError> {
         if !self.runs_automations {
             return Ok(Vec::new());
         }
-        let all = watching::set_off(conn, &self.loaded.factory, card, column, by)?;
+        let mut moves = vec![Moving {
+            by: Who::Bot(by.clone()),
+            from: card.column,
+            to: ready,
+        }];
+        if starts.iter().any(|start| start.after.is_empty()) {
+            let columns = self.columns(card.project.as_deref());
+            moves.extend(columns.first(Column::InProgress).map(|to| Moving {
+                by: Who::Forge,
+                from: ready.acts_as,
+                to,
+            }));
+        }
+        let mut all: Vec<&Automation> = Vec::new();
+        for moving in &moves {
+            for a in watching::set_off(conn, &self.loaded.factory, card, moving)? {
+                if all.iter().all(|other| other.name != a.name) {
+                    all.push(a);
+                }
+            }
+        }
         Ok(all
             .into_iter()
             .map(|a| SetsOff {
