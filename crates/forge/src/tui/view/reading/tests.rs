@@ -29,34 +29,36 @@ fn every_row_shows_on_the_way_to_the_end() {
                 let drawn = shown(top, recent, height, from);
                 assert!(drawn.len() <= height, "{top} {recent} in {height}");
                 seen.extend(drawn);
-                from = whole(top, recent).reading(height, from).paged(true);
+                from = whole(top, recent).reading(height, from).next_page();
             }
             let all = (0..top).map(|n| format!("top-{n}"));
             for row in all.chain((0..recent).map(|n| format!("recent-{n}"))) {
                 assert!(seen.contains(&row), "{row} of {top} {recent} in {height}");
             }
             for _ in 0..60 {
-                from = whole(top, recent).reading(height, from).paged(false);
+                from = whole(top, recent).reading(height, from).page_back();
             }
             assert_eq!(from, 0, "{top} {recent} in {height}");
         }
     }
 }
 
-/// What it says is above and below, with what shows, is all there is.
+/// What it says is above and below, with what shows, is all there is, however
+/// its rows are parted.
 #[test]
 fn the_rows_that_are_cut_are_counted() {
     let count = |row: &str, words: &str| -> usize {
         let count = row.strip_prefix("… ").and_then(|r| r.strip_suffix(words));
         count.map_or(0, |n| n.parse().expect("a number"))
     };
-    for height in 3..=20 {
-        for from in 0..40 {
-            let drawn = shown(30, 0, height, from);
+    for (top, recent) in [(30, 0), (3, 12), (30, 12), (12, 1), (5, 5)] {
+        for (height, from) in (3..=45).flat_map(|h| (0..45).map(move |from| (h, from))) {
+            let drawn = shown(top, recent, height, from);
             let above: usize = drawn.iter().map(|r| count(r, " lines above · pgup")).sum();
             let below: usize = drawn.iter().map(|r| count(r, " more lines · pgdn")).sum();
-            let rows = drawn.iter().filter(|r| r.starts_with("top-")).count();
-            assert_eq!(above + rows + below, 30, "{from} in {height}: {drawn:?}");
+            let rows = drawn.iter().filter(|r| !r.starts_with('…')).count();
+            let all = above + rows + below;
+            assert_eq!(all, top + recent, "{from} in {height}: {drawn:?}");
         }
     }
 }
@@ -65,15 +67,24 @@ fn the_rows_that_are_cut_are_counted() {
 #[test]
 fn what_last_happened_shows_before_you_read_on() {
     let drawn = shown(30, 12, 10, 0);
-    assert_eq!(drawn[6], "… 24 more lines · pgdn");
+    assert_eq!(drawn[5], "top-5");
+    assert_eq!(drawn[6], "… 33 more lines · pgdn");
     assert_eq!(drawn[7..], ["recent-0", "recent-1", "recent-2"]);
+}
+
+/// Under a top that shows whole, what last happened says that it's cut.
+#[test]
+fn a_cut_history_says_how_much_more_there_is() {
+    let drawn = shown(3, 12, 10, 0);
+    assert_eq!(drawn[2..4], ["top-2", "recent-0"]);
+    assert_eq!(drawn[8..], ["recent-5", "… 6 more lines · pgdn"]);
 }
 
 #[test]
 fn what_fits_is_never_scrolled() {
     let reading = whole(5, 5).reading(10, 0);
     assert!(reading.fits());
-    assert_eq!((reading.paged(true), reading.moved(3)), (0, 0));
+    assert_eq!((reading.next_page(), reading.moved(3)), (0, 0));
     assert!(!whole(5, 6).reading(10, 0).fits());
 }
 

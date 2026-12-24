@@ -253,7 +253,9 @@ impl<'a> Detail<'a> {
         if r.tainted {
             said(&mut top, &tainted(r), t.accent);
         }
-        top.extend((0..pad).map(|_| Row::blank()));
+        if !top.is_empty() {
+            top.extend((0..pad).map(|_| Row::blank()));
+        }
         let steps = detail.map_or(&[][..], |d| &d.steps);
         match detail {
             None => match app.unread(r.number) {

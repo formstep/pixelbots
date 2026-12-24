@@ -549,7 +549,7 @@ fn the_list_is_read_again_when_something_happens() {
 /// both don't fit.
 fn long_reply((width, height): (u16, u16)) -> App {
     let mut app = on(&Item::Run(149), (width, height));
-    app.factory.open = true;
+    app.factory.open = width < 110;
     let run = app.run_numbered(149).expect("listed").clone();
     let lines = (1..=60).map(|n| format!("- finding {n} of all"));
     let said = lines.collect::<Vec<_>>().join("\n");
@@ -572,7 +572,11 @@ fn a_long_reply_is_read_to_its_end() {
         let mut app = long_reply(size);
         let top = drawn(&app);
         assert!(!top.contains("finding 60 of all"), "{size:?}: {top}");
-        assert!(hint_line(&app).contains("pgup/pgdn read"), "{size:?}");
+        let hints = hint_line(&app);
+        assert!(hints.contains("pgup/pgdn read"), "{size:?}: {hints}");
+        // In a narrow footer the way back comes first.
+        let list = size.0 < 110;
+        assert_eq!(top.contains("esc list"), list, "{size:?}: {top}");
         for _ in 0..30 {
             press(&mut app, KeyCode::PageDown);
         }

@@ -8,6 +8,7 @@
 //! to the list.
 
 use crate::tui::app::{App, Effect, Focus, Screen, board};
+use crate::tui::view::Reading;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 impl App {
@@ -100,7 +101,12 @@ impl App {
             Screen::Files => self.read_on(by),
             Screen::Board if self.board.open.is_some() => self.scroll_card(by),
             Screen::Factory if self.factory.part.is_list() => {
-                self.read_picked(|reading| reading.paged(by > 0));
+                let page = if by > 0 {
+                    Reading::next_page
+                } else {
+                    Reading::page_back
+                };
+                self.read_picked(page);
             }
             Screen::Factory if crate::tui::view::steps_scroll(self) => {
                 self.steps_from = crate::tui::view::steps_paged(self, by > 0);

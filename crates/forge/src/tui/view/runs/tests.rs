@@ -595,3 +595,21 @@ fn a_projects_own_channel_is_named_once() {
     assert!(!text.contains("#shop · shop"), "{text}");
     assert!(text.contains("from #all · shop"), "{text}");
 }
+
+/// With nothing to say of a run but its steps, they start beside its line's
+/// first row, not a blank one under it.
+#[test]
+fn a_run_without_facts_starts_with_its_steps() {
+    let mut app = app();
+    app.open_part(Part::Runs);
+    app.update(Msg::Runs(vec![run(5, "all", RunStatus::Running)]));
+    let text = screen(&app, 164, 44);
+    let beside = |row: &str| {
+        row.split_once('│')
+            .map(|(_, detail)| detail.trim().to_owned())
+    };
+    let detail: Vec<String> = text.lines().filter_map(beside).collect();
+    let first = detail.iter().position(|row| !row.is_empty());
+    assert_eq!(first, Some(1), "under the pane's own blank row: {text}");
+    assert_eq!(detail[1], "loading its steps…", "{text}");
+}

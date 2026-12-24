@@ -25,16 +25,12 @@ impl Whole {
 
     /// Which of its rows show in `height` of them, read on to row `from`.
     pub fn reading(&self, height: usize, from: usize) -> Reading {
-        let (top_room, recent_room) = self.rooms(height);
-        let start = if self.top.len() > top_room {
-            top_room.saturating_sub(1)
-        } else {
-            self.top.len() + recent_room
-        };
+        let (top, recent) = self.start(height);
+        let on = if top == self.top.len() { recent } else { 0 };
         let reading = Reading {
-            len: self.top.len() + self.recent.len(),
+            len: self.len(),
             height,
-            start,
+            start: top + on,
             from: 0,
         };
         Reading {
@@ -43,15 +39,27 @@ impl Whole {
         }
     }
 
-    /// The rows its two parts get at its start: what last happened gets what
-    /// the top leaves, and at least its heading and the newest where the top
-    /// keeps two rows over them.
-    fn rooms(&self, height: usize) -> (usize, usize) {
+    fn len(&self) -> usize {
+        self.top.len() + self.recent.len()
+    }
+
+    /// How many rows of its two parts show before it's read on. Where they
+    /// don't all fit, a row says so under the part that's cut: under what
+    /// last happened, unless that would leave it without its heading and the
+    /// newest. Then the top is cut, as long as a row of it stays.
+    fn start(&self, height: usize) -> (usize, usize) {
         const LEAST: usize = 3;
-        let left = height.saturating_sub(self.top.len());
-        let least = if height >= LEAST + 2 { LEAST } else { 0 };
-        let recent = self.recent.len().min(left.max(least));
-        (height.saturating_sub(recent), recent)
+        let (top, recent) = (self.top.len(), self.recent.len());
+        if self.len() <= height {
+            return (top, recent);
+        }
+        let room = height.saturating_sub(1);
+        let least = recent.min(LEAST);
+        if least > 0 && top + least <= room {
+            return (top, room - top);
+        }
+        let least = if room > least { least } else { 0 };
+        (top.min(room - least), least)
     }
 
     /// It in `height` rows `width` columns wide, read on to row `from`. A row
@@ -62,26 +70,28 @@ impl Whole {
         let cut = |words: String, by: isize| {
             Row::text(0, tail_cut(&words, width), t.muted).on(Target::More(by))
         };
-        let below = |rows: usize| cut(format!("… {rows} more lines · pgdn"), page);
+        let below = |more: usize| {
+            let row = cut(format!("… {more} more lines · pgdn"), page);
+            (more > 0).then_some(row)
+        };
+        let mut rows = Vec::new();
         if reading.from > 0 {
-            let whole: Vec<Row> = self.top.into_iter().chain(self.recent).collect();
-            let shown = reading.from..reading.to();
-            let more = whole.len() - shown.end;
-            let above = format!("… {} lines above · pgup", reading.from);
-            let mut rows = vec![cut(above, -page)];
-            rows.extend(whole.into_iter().take(shown.end).skip(shown.start));
-            rows.extend((more > 0).then(|| below(more)));
-            rows.truncate(height);
-            return rows;
+            let to = reading.to();
+            let more = self.len() - to;
+            rows.push(cut(format!("… {} lines above · pgup", reading.from), -page));
+            let whole = self.top.into_iter().chain(self.recent);
+            rows.extend(whole.take(to).skip(reading.from));
+            rows.extend(below(more));
+        } else {
+            let (top, recent) = self.start(height);
+            let mut more = below(self.len() - top - recent);
+            let is_cut = top < self.top.len();
+            rows.extend(self.top.into_iter().take(top));
+            rows.extend(more.take_if(|_| is_cut));
+            rows.extend(self.recent.into_iter().take(recent));
+            rows.extend(more);
         }
-        let (top_room, recent_room) = self.rooms(height);
-        let mut rows = self.top;
-        if rows.len() > top_room {
-            let more = rows.len() - reading.start;
-            rows.truncate(reading.start);
-            rows.extend((top_room > 0).then(|| below(more)));
-        }
-        rows.extend(self.recent.into_iter().take(recent_room));
+        rows.truncate(height);
         rows
     }
 }
@@ -134,11 +144,13 @@ impl Reading {
         shown.saturating_sub(1).max(1)
     }
 
-    /// The first row shown a page on (`down`) or back.
-    pub fn paged(self, down: bool) -> usize {
-        if down {
-            return self.at(self.from + self.page());
-        }
+    /// The first row shown a page on.
+    pub fn next_page(self) -> usize {
+        self.at(self.from + self.page())
+    }
+
+    /// The first row shown a page back.
+    pub fn page_back(self) -> usize {
         let page = self.height.saturating_sub(3).max(1);
         self.at(self.from.saturating_sub(page))
     }

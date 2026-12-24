@@ -280,13 +280,15 @@ fn lines_that_read_the_same_say_their_run() {
 fn a_line_beside_the_detail_keeps_its_words() {
     let mut app = page((120, 40));
     let mut runs = app.runs.clone();
+    let sentence = "The commit does all the card asks.";
     for run in &mut runs {
         run.tainted = run.number == 151;
+        run.said = Some(sentence.into());
     }
     app.update(Msg::Runs(runs));
     let asks = line(&app, "designer");
-    assert!(asks.contains("#62 Export"), "{asks}");
+    assert!(asks.contains("#62 Export button"), "{asks}");
     assert!(asks.contains("asks you · ! tainted"), "{asks}");
     let came = line(&app, "reviewer");
-    assert!(came.contains("The commit is fine as it is."), "{came}");
+    assert!(came.contains(sentence), "{came}");
 }
