@@ -230,6 +230,12 @@ fn the_key_that_switches_a_routine_never_switches_the_next_one() {
     let heal = || "heal-incident".to_string();
     let line = Item::Routine(heal());
     let mut app = on(&line, WIDE);
+    // It's the first line, not one you went to.
+    app.factory.picked = None;
+    let mut runs = app.runs.clone();
+    runs.retain(|r| r.status != RunStatus::Failed);
+    app.update(Msg::Runs(runs));
+    assert_eq!(app.factory_item().as_ref(), Some(&line));
     let switched = |app: &mut App, call: RoutineCall, to, note: &str| {
         let mut list = app.routines.list.clone().expect("listed");
         let routine = list.routines.iter_mut().find(|a| a.name == heal());
@@ -284,6 +290,14 @@ fn a_run_you_read_stays_whatever_else_is_done() {
     app.show(Screen::Board, Focus::Within);
     app.show(Screen::Factory, Focus::Within);
     assert_ne!(app.factory_item(), Some(line), "it was only there for you");
+    // A routine that trips over it doesn't take its place.
+    let failed = Item::Run(150);
+    let mut app = on(&failed, WIDE);
+    let mut runs = app.runs.clone();
+    let run = runs.iter_mut().find(|r| r.number == 150);
+    run.expect("listed").routine = Some("heal-incident".into());
+    app.update(Msg::Runs(runs));
+    assert_eq!(app.factory_item(), Some(failed));
 }
 
 /// `space` and `r` are a routine's keys: on anything else they do

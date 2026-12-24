@@ -123,17 +123,29 @@ fn a_run_that_waits_says_what_for() {
 /// it's tainted is whole.
 #[test]
 fn a_tainted_run_says_so_whole_in_a_small_window() {
-    let mut app = with(152, |run| {
-        run.tainted = true;
-        run.status = RunStatus::Waiting;
-        run.wait_reason = Some(WaitReason::Start);
-    });
-    let (width, height) = (60, 20);
-    app.update(Msg::Resized { width, height });
-    app.pick_item_of_factory(Item::Run(152));
-    let line = line(&app, "developer");
-    assert!(line.ends_with(" · ! tainted"), "{line}");
-    assert!(line.contains(" Claude Code does"), "{line}");
+    let small = |why, width| {
+        let mut app = with(152, |run| {
+            run.tainted = true;
+            run.status = RunStatus::Waiting;
+            run.wait_reason = Some(why);
+        });
+        app.update(Msg::Resized { width, height: 20 });
+        app.pick_item_of_factory(Item::Run(152));
+        app
+    };
+    let mut app = small(WaitReason::Start, 60);
+    let said = line(&app, "developer");
+    assert!(said.contains(" developer Claude Code doesn"), "{said}");
+    assert!(said.ends_with(" · ! tainted"), "{said}");
+    // No card's number stands there to click.
+    click_on(&mut app, "Claude Code doesn");
+    assert_eq!(app.screen, crate::tui::app::Screen::Factory);
+    // Nor what nothing but its `…` has room for.
+    for width in 50..=64 {
+        let said = line(&small(WaitReason::Provider, width), "developer");
+        assert!(!said.contains("developer … "), "{width}: {said}");
+        assert!(said.ends_with(" · ! tainted"), "{width}: {said}");
+    }
 }
 
 /// What a run is for is its card, else its routine, else what it was asked,
