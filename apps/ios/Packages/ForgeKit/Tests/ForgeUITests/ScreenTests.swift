@@ -227,3 +227,34 @@ private func drawn(_ line: SecondLine?) -> String? {
         #expect(frames == Sparks.spin + Sparks.spin.prefix(1))
     }
 }
+
+/// A bot, a routine or a message can be named by anyone: whatever hides or
+/// turns text in one is marked in every line that says it.
+@MainActor
+@Test func noLineOfAFactoryHidesAnything() async throws {
+    let seen = try await Demo().seen()
+    let bad = "a\u{202E}b"
+    let bot = BotInfo(id: bad, name: bad, description: bad, status: .known(.idle))
+    var run = RunSummary(
+        number: 1, bot: bad, channel: bad, status: .known(.failed), createdAtMs: 0,
+        updatedAtMs: 0, error: bad)
+    let nameless = run
+    run.asked = bad
+    let asked = run
+    run.routine = bad
+    let started = run
+    run.status = .known(.completed)
+    run.said = bad
+    let routine = { (action: RoutineAction) in
+        RoutineInfo(name: bad, action: action, switch: .known(.on))
+    }
+    let lines: [Overview.Line] = [
+        .failed(nameless), .going(nameless), .going(asked), .going(started), .ended(started),
+        .ended(run), .tripped(routine(.bot(bad))), .due(routine(.bot(bad)), atMs: 0),
+        .due(routine(.workflow(bad)), atMs: 0), .due(routine(.other(bad)), atMs: 0),
+    ]
+    let told = lines.map(seen.told).flatMap { [$0.title, $0.second?.spoken].compactMap(\.self) }
+    for words in told + [seen.second(of: bot).spoken] {
+        #expect(words.contains("a⟨U+202E⟩b") && !words.unicodeScalars.contains("\u{202E}"))
+    }
+}

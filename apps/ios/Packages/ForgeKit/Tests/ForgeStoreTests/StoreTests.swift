@@ -83,6 +83,35 @@ import Testing
         await world.session.settled()
     }
 
+    @Test func whatIsReplayedLateIsntReadAgain() async throws {
+        let world = try await World.open()
+        world.link.lose(.macAway)
+        try await world.until { !world.session.isOpen }
+        world.link.newest(903)
+        try await world.connect()
+        // The replay comes after forged's answer and the reads: 901 to 903.
+        for _ in 901...903 {
+            #expect(try await world.happen("run.started", "run:9") == [])
+        }
+        let asked = try await world.happen("run.started", "run:9")
+        #expect(asked == ["bot.list acme", "run.list acme"], "904 is new")
+    }
+
+    @Test func aReplayCutShortIsAskedForAgain() async throws {
+        let world = try await World.open()
+        try await world.happen("message.posted", "channel:@ops")
+        world.link.lose(.macAway)
+        try await world.until { !world.session.isOpen }
+        world.link.newest(905)
+        try await world.connect()
+        // Gone again before any of 902 to 905 came.
+        world.link.lose(.macAway)
+        try await world.until { !world.session.isOpen }
+        _ = world.link.asked()
+        try await world.connect()
+        #expect(world.link.asked().contains("session.subscribe acme since 901 deltas"))
+    }
+
     @Test func theReachLineSaysWhyAndHowOldTheScreenIs() async throws {
         let world = try await World.open()
         let calendar = world.session.clock.calendar

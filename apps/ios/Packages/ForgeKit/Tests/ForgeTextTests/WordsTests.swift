@@ -145,6 +145,7 @@ func aTimeIsAsShortAsItStaysTrue(at: String, said: String) {
         (.permission(.tool), "to call a tool"),
         (.budget, "to go on"),
         (.runStart(bot: "reviewer"), "to start reviewer"),
+        (.runStart(bot: "q\u{202E}a"), "to start q⟨U+202E⟩a"),
         (.gate, "at a gate"),
         (.question(about: "which\u{200B} mock"), "which⟨U+200B⟩ mock"),
         (.permission(.file(.other("rename"))), nil),
