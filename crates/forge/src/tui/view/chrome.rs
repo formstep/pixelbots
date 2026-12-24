@@ -419,20 +419,20 @@ pub(super) fn edge(frame: &mut Frame<'_>, t: &Theme, area: Rect, grip: Grip) {
 mod tests {
     use super::super::tests::{app, buffer, flat, screen};
     use super::*;
-    use crate::tui::app::{Effect, Msg};
+    use crate::tui::app::{Effect, Msg, Part};
 
     #[test]
     fn the_header_marks_the_screen_the_arrows_move_while_you_navigate() {
         let mut app = app();
         let typing = screen(&app, 100, 24);
         assert!(
-            typing.starts_with("   forge   chat  board  files  runs"),
+            typing.starts_with("   forge   chat  board  files  factory"),
             "{typing}"
         );
         app.focus = Focus::Navigating;
         let text = screen(&app, 100, 24);
         assert!(
-            text.starts_with("   forge  ‹chat› board  files  runs"),
+            text.starts_with("   forge  ‹chat› board  files  factory"),
             "{text}"
         );
         assert!(text.contains("› # all"), "the open chat is marked: {text}");
@@ -443,13 +443,13 @@ mod tests {
                 .starts_with("   ←/→ screens   ↑/↓ channels, bots, waiting   ⏎ or type to write  "),
             "{text}"
         );
-        app.screen = Screen::Runs;
+        app.screen = Screen::Factory;
         let text = screen(&app, 100, 24);
         assert!(
-            text.starts_with("   forge   chat  board  files ‹runs›"),
+            text.starts_with("   forge   chat  board  files ‹factory›"),
             "nothing else moves: {text}"
         );
-        assert!(text.lines().nth(1).unwrap().contains("─━━━━─"), "{text}");
+        assert!(text.lines().nth(1).unwrap().contains("─━━━━━━━─"), "{text}");
         let plain = buffer(&app, &Theme::plain(), 100, 24);
         assert!(
             plain[(31, 0)]
@@ -471,7 +471,7 @@ mod tests {
             app.focus = focus;
             let header = screen(&app, 120, 24).lines().next().unwrap().to_string();
             assert!(!header.contains("git"), "{header}");
-            assert!(header.contains("files  runs"), "{header}");
+            assert!(header.contains("files  factory"), "{header}");
         }
         assert!(!Screen::ALL.iter().any(|s| s.name() == "git"));
         app.focus = Focus::Typing;
@@ -573,7 +573,7 @@ mod tests {
         use crate::tui::keys::asks::tests::{ask, show};
         let mut app = app();
         show(&mut app, vec![ask(7, "all", "cargo test", &["cargo test"])]);
-        app.show(Screen::Runs, Focus::Within);
+        app.open_part(Part::Runs);
         let text = screen(&app, 164, 40);
         assert!(text.lines().next().unwrap().contains("◆ 1 waiting"));
         let footer = text.lines().last().unwrap();

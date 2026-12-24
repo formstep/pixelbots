@@ -269,7 +269,7 @@ fn removal(name: &str) -> Request {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::tui::app::{Focus, Msg, Screen};
+    use crate::tui::app::{Msg, Part};
     use crate::tui::keys::tests::{press, run, type_text, with_bots};
     use crate::tui::memory::tests::{listed, memory};
     use crate::tui::mouse::tests::click;
@@ -310,7 +310,7 @@ pub(crate) mod tests {
     pub fn discarding() -> App {
         let mut app = with_channel("ops");
         app.update(Msg::Runs(vec![run(7, "all", RunStatus::Interrupted)]));
-        app.show(Screen::Runs, Focus::Within);
+        app.open_part(Part::Runs);
         assert!(
             press(&mut app, KeyCode::Char('d')).is_empty(),
             "it asks first"

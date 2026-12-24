@@ -195,7 +195,7 @@ mod tests {
     fn arrows_pick_and_enter_runs_the_picked_command() {
         let mut app = with_bots();
         type_text(&mut app, "/");
-        for _ in 0..4 {
+        for _ in 0..5 {
             press(&mut app, KeyCode::Down);
         }
         press(&mut app, KeyCode::Up);
@@ -208,7 +208,7 @@ mod tests {
 
         type_text(&mut app, "/ru");
         press(&mut app, KeyCode::Enter);
-        assert_eq!(app.screen, Screen::Runs, "a word it starts is enough");
+        assert_eq!(app.screen, Screen::Factory, "a word it starts is enough");
     }
 
     #[test]
@@ -236,7 +236,7 @@ mod tests {
             (Screen::Chat, Focus::Typing),
             "/ opens the palette from any screen"
         );
-        for _ in 0..4 {
+        for _ in 0..5 {
             press(&mut app, KeyCode::Down);
         }
         type_text(&mut app, "r");

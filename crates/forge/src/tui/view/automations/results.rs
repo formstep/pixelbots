@@ -1,10 +1,11 @@
-//! What came of a key on the automations tab (card #88): of `space` or `r`
-//! under the line of the automation it's about, and what's about all of
-//! them held above the list; on screen whatever the list's length and
-//! whichever line is picked, and gone when it should be.
+//! What came of a key on one of the factory page's automations (card #88):
+//! of `space` or `r` under the line of the one it's about, and what's about
+//! all of them held above the list; on screen whatever the list's length
+//! and whichever line is picked, and gone when it should be.
 
-use crate::tui::app::{App, Effect, Focus, Msg, RunsTab, Screen};
+use crate::tui::app::{App, Effect, Focus, Msg, Part, Screen};
 use crate::tui::automations::{AutomationCall, AutomationsMsg};
+use crate::tui::factory::Item;
 use crate::tui::keys::tests::{press, run};
 use crate::tui::mouse::tests::click_on;
 use crate::tui::settings::lines::Line;
@@ -23,8 +24,10 @@ use ratatui::style::Modifier;
 pub(in crate::tui::view) const UNREACHED: &str =
     "forge: can't reach forged: No such file or directory (os error 2)";
 
-/// The column a result starts in.
-const FROM: u16 = 25;
+/// The column a result starts in: the one after the names.
+const FROM: u16 = 22;
+/// What stands above everything the page lists.
+const TOP: &str = "acme · 2 bots · 1 working";
 const SIZES: [(u16, u16); 3] = [(60, 20), (80, 24), (130, 50)];
 
 pub(in crate::tui::view) fn name(n: usize) -> String {
@@ -61,15 +64,14 @@ fn listed() -> AutomationList {
     }
 }
 
-/// The tab in a terminal `size` big, with the keys on number `picked` of
-/// 15 automations.
+/// The factory page in a terminal `size` big, with the keys on number
+/// `picked` of 15 automations.
 pub(in crate::tui::view) fn fifteen((width, height): (u16, u16), picked: usize) -> App {
     let mut app = app();
     app.update(Msg::Resized { width, height });
-    app.runs_tab = RunsTab::Automations;
-    app.show(Screen::Runs, Focus::Within);
+    app.open_part(Part::Overview);
     list(&mut app, |_| {});
-    app.automations.pick(&name(picked));
+    app.pick_item_of_factory(Item::Automation(name(picked)));
     // As it's drawn before a key is pressed on it.
     pane(&app);
     app
@@ -121,10 +123,11 @@ fn across(drawn: &Buffer) -> u16 {
     }
 }
 
-/// The rows of the list's pane, the first under the tabs.
+/// The rows of the list's pane, the first under the header, down to the
+/// prompt's rule.
 fn rows(app: &App, theme: &Theme) -> (Buffer, u16, Vec<String>) {
     let drawn = buffer(app, theme, app.panes.width, app.panes.height);
-    let first = if app.panes.height >= 34 { 6 } else { 4 };
+    let first = if app.panes.height >= 34 { 3 } else { 2 };
     let row = |y| -> String {
         let cells = (0..across(&drawn)).map(|x| drawn[(x, y)].symbol());
         cells.collect::<String>().trim_end().to_string()
@@ -138,24 +141,20 @@ fn pane(app: &App) -> Vec<String> {
     rows(app, &Theme::plain()).2
 }
 
-/// The list's pane in words, however they wrapped.
+/// The list's pane in words, however they wrapped, after [`TOP`].
 fn words(app: &App) -> String {
     let rows = pane(app).join(" ");
-    rows.split_whitespace().collect::<Vec<_>>().join(" ")
+    let words = rows.split_whitespace().collect::<Vec<_>>().join(" ");
+    let after = words.strip_prefix(TOP).unwrap_or(&words);
+    after.trim_start().to_string()
 }
 
 /// Where the line of automation `n` stands in `pane`, and how many rows
 /// under it are its result.
 fn own(pane: &[String], n: usize) -> Option<(usize, usize)> {
     let starts = format!("{} ", name(n));
-    let at = pane
-        .iter()
-        .position(|row| row.get(3..).is_some_and(|r| r.starts_with(&starts)))
-        .or_else(|| {
-            // `›` takes more bytes than the blank it stands for.
-            let picked = format!(" › {starts}");
-            pane.iter().position(|row| row.starts_with(&picked))
-        })?;
+    let named = |row: &String| row.trim_start_matches([' ', '›']).starts_with(&starts);
+    let at = pane.iter().position(named)?;
     let blank = |row: &&String| row.len() - row.trim_start().len() == usize::from(FROM);
     Some((at, pane[at + 1..].iter().take_while(blank).count()))
 }
@@ -224,21 +223,6 @@ fn a_one_row_result_adds_one_row() {
     assert_eq!(after, before + 1);
 }
 
-#[test]
-fn the_pane_grows_for_a_long_reason_and_leaves_the_rule_its_row() {
-    // Under the tabs are 14 rows at 60×22, and half of them are the list's.
-    for n in [1, 8, 15] {
-        let mut app = fifteen((60, 22), n);
-        assert_eq!(pane(&app).len(), 7);
-        failed(&mut app, off(n), &long(6));
-        let said = format!("× {}", long(6).replace('\n', " "));
-        assert_eq!(result(&app, n), Some(said), "{n}");
-        let shown = pane(&app);
-        assert_eq!(shown.len(), 8, "one above, the line and six rows");
-        assert_eq!(own(&shown, n), Some((1, 6)), "{n}");
-    }
-}
-
 /// It says that it's cut, on a row lit like the ones above it; one that
 /// just fits is whole.
 #[test]
@@ -246,37 +230,47 @@ fn a_reason_taller_than_the_pane_ends_in_an_ellipsis() {
     for n in [1, 8, 15] {
         let mut app = fifteen((60, 22), n);
         failed(&mut app, off(n), &long(40));
+        let last = pane(&app).len() - 1;
         for theme in [Theme::color(), Theme::plain()] {
             let (drawn, first, shown) = rows(&app, &theme);
-            assert_eq!(shown.len(), 13, "all but the rule's row");
-            assert_eq!(own(&shown, n), Some((0, 12)), "its line first");
-            assert!(shown[11].ends_with("part-11-of-a-longer-reason"), "{n}");
-            assert_eq!(shown[12].trim(), "…", "{n}");
-            assert!((first..first + 13).all(|y| lit(&drawn, &theme, y)), "{n}");
+            assert_eq!(own(&shown, n), Some((0, last)), "its line first");
+            let cut = format!("part-{:02}-of-a-longer-reason", last - 1);
+            assert!(shown[last - 1].ends_with(&cut), "{n}: {shown:?}");
+            assert_eq!(shown[last].trim(), "…", "{n}");
+            let end = first + u16::try_from(last).expect("a row");
+            assert!((first..=end).all(|y| lit(&drawn, &theme, y)), "{n}");
             let fg = theme.muted.fg.unwrap_or_default();
-            assert_eq!(drawn[(FROM, first + 12)].fg, fg, "{n}");
+            assert_eq!(drawn[(FROM, end)].fg, fg, "{n}");
         }
         app.focus = Focus::Navigating;
         click_on(&mut app, "   …");
         assert!(app.focus == Focus::Within, "the list has the keys");
 
-        failed(&mut app, off(n), &long(12));
+        failed(&mut app, off(n), &long(last));
         let shown = pane(&app);
-        assert!(shown[12].ends_with("part-12-of-a-longer-reason"), "{n}");
+        let whole = format!("part-{last:02}-of-a-longer-reason");
+        assert!(shown[last].ends_with(&whole), "{n}: {shown:?}");
     }
 }
 
-/// With a single row for the list, the line picked is worth more than
-/// that its result is cut.
+/// With little room for the list, the line picked is worth more than what's
+/// above it or that its result is cut.
 #[test]
-fn a_pane_of_one_row_shows_the_picked_line() {
+fn a_pane_of_a_few_rows_shows_the_picked_line() {
     let mut app = fifteen((60, 22), 15);
-    failed(&mut app, off(15), &long(3));
-    app.update(Msg::Resized {
-        width: 60,
-        height: 10,
-    });
-    assert_eq!(own(&pane(&app), 15), Some((0, 0)), "{:?}", pane(&app));
+    failed(&mut app, off(15), &long(12));
+    let mut least = usize::MAX;
+    for height in 6..14 {
+        app.update(Msg::Resized { width: 60, height });
+        let shown = pane(&app);
+        if shown.is_empty() {
+            continue;
+        }
+        let (at, more) = own(&shown, 15).unwrap_or_else(|| panic!("{height}: {shown:?}"));
+        assert_eq!((at, more), (0, shown.len() - 1), "{height}: {shown:?}");
+        least = least.min(shown.len());
+    }
+    assert_eq!(least, 1, "down to a single row");
 }
 
 /// What's about all of them is in view, and the picked line too.
@@ -333,25 +327,28 @@ fn a_pause_that_worked_leaves_other_reasons_none_starts() {
 }
 
 #[test]
-fn what_is_held_stands_in_order_with_one_blank_row_after() {
-    let mut app = fifteen((80, 24), 15);
-    failed(&mut app, AutomationCall::ResumeAll, "not resumed");
-    list(&mut app, |l| l.paused_at_ms = Some(5));
-    failed(&mut app, AutomationCall::Load, "not listed");
-    let shown = pane(&app);
-    let held = [
-        "   × not listed",
-        "   × not resumed",
-        "   None starts anything here: paused, all of them, until you let them start",
-        "   again.",
-        "",
-    ];
-    assert_eq!(shown[..5], held);
-    assert!(!shown[5].is_empty(), "one blank row");
-    let theme = Theme::color();
-    let (drawn, first, _) = rows(&app, &theme);
-    let colors = [0, 1, 2].map(|y| Some(drawn[(3, first + y)].fg));
-    assert_eq!(colors, [theme.bad.fg, theme.bad.fg, theme.accent.fg]);
+fn what_is_held_stands_in_order_over_the_list() {
+    // A tall page has a blank row under the header, and one before the list.
+    for (size, tall) in [((80, 24), false), ((80, 50), true)] {
+        let mut app = fifteen(size, 15);
+        failed(&mut app, AutomationCall::ResumeAll, "not resumed");
+        list(&mut app, |l| l.paused_at_ms = Some(5));
+        failed(&mut app, AutomationCall::Load, "not listed");
+        let shown = pane(&app);
+        let held = [
+            &format!("   {TOP}"),
+            "   × not listed",
+            "   × not resumed",
+            "   None starts anything here: paused, all of them, until you let them start",
+            "   again.",
+        ];
+        assert_eq!(shown[..5], held);
+        assert_eq!(shown[5].is_empty(), tall, "{shown:?}");
+        let theme = Theme::color();
+        let (drawn, first, _) = rows(&app, &theme);
+        let colors = [1, 2, 3].map(|y| Some(drawn[(3, first + y)].fg));
+        assert_eq!(colors, [theme.bad.fg, theme.bad.fg, theme.accent.fg]);
+    }
 }
 
 /// With no room for both, what's held gives way: no key acts on a line
@@ -362,17 +359,24 @@ fn what_is_held_never_takes_the_picked_lines_rows() {
     failed(&mut app, off(15), &long(3));
     failed(&mut app, AutomationCall::Load, &long(30));
     let shown = pane(&app);
-    assert_eq!(shown.len(), 13);
-    assert_eq!(own(&shown, 15), Some((9, 3)), "{shown:?}");
-    assert_eq!(shown[8], "   …", "it says it's cut");
-    assert!(shown[7].contains("part-08"), "{shown:?}");
+    let at = shown.len() - 4;
+    assert_eq!(own(&shown, 15), Some((at, 3)), "{shown:?}");
+    assert_eq!(shown[at - 1], "   …", "it says it's cut");
+    assert!(shown[at - 2].contains("-of-a-longer-reason"), "{shown:?}");
 
-    // With no list there's no line to leave room for.
+    // The bots stay listed where the automations can't be.
     let mut app = fifteen((60, 22), 15);
     app.automations.list = None;
     failed(&mut app, AutomationCall::Load, &long(30));
     let shown = pane(&app);
-    assert_eq!((shown.len(), shown[12].as_str()), (13, "   …"));
+    let [.., cut, picked] = shown.as_slice() else {
+        panic!("{shown:?}");
+    };
+    assert_eq!(cut, "   …");
+    assert!(
+        picked.starts_with(" ›") && picked.contains("developer"),
+        "{picked}"
+    );
 }
 
 /// Automation 8 switched off with the keys on it, and `said` of it.
@@ -408,10 +412,13 @@ fn a_result_stays_until_the_next_space_or_r() {
 type Opens = fn(&mut App) -> Vec<Effect>;
 
 #[test]
-fn a_result_goes_when_the_tab_opens_and_what_is_about_all_does_not() {
+fn a_result_goes_when_the_page_opens_and_what_is_about_all_does_not() {
     let opens: [(&str, Opens); 3] = [
-        ("the screen", |app| app.show(Screen::Runs, Focus::Within)),
-        ("the tab", |app| app.show_runs_tab(RunsTab::Automations)),
+        ("the screen", |app| app.show(Screen::Factory, Focus::Within)),
+        ("back from the runs", |app| {
+            app.show_part(Part::Runs);
+            app.show_part(Part::Overview)
+        }),
         ("/automations", App::open_automations),
     ];
     for (how, open) in opens {
@@ -433,7 +440,7 @@ fn a_switch_in_settings_ends_a_result_here() {
     app.show(Screen::Settings, Focus::Within);
     app.settings.selected = Line::Automation(name(3));
     assert_eq!(press(&mut app, KeyCode::Enter).len(), 1, "it asks");
-    app.show(Screen::Runs, Focus::Within);
+    app.show(Screen::Factory, Focus::Within);
     assert_eq!(result(&app, 8).as_deref(), Some(""));
 }
 
@@ -461,13 +468,13 @@ fn a_result_about_one_that_is_gone_stands_above_the_list() {
     failed(&mut app, off(3), "no such automation");
     assert_eq!(result(&app, 15).as_deref(), Some(""));
     list(&mut app, |l| l.automations.retain(|a| a.name != name(3)));
-    assert_held(&app, "× no such automation automation-", "gone");
+    assert_held(&app, "× no such automation", "gone");
     press(&mut app, KeyCode::Up);
     assert!(words(&app).starts_with("× no such"), "moving leaves it");
 
     app.automations.list = None;
     let shown = pane(&app);
-    assert_eq!(shown, ["   × no such automation"], "nothing listed yet");
+    assert_eq!(shown[1], "   × no such automation", "nothing listed yet");
 }
 
 /// What forged says can hold a file's or a program's words.
@@ -485,7 +492,7 @@ fn a_click_on_a_result_picks_its_automation() {
     let mut app = fifteen((80, 24), 8);
     failed(&mut app, off(8), UNREACHED);
     press(&mut app, KeyCode::Down);
-    click_on(&mut app, "directory (os error 2)");
+    click_on(&mut app, "(os error 2)");
     let current = app.automations.current().map(|a| a.name.clone());
     assert_eq!(current, Some(name(8)));
 }
@@ -499,8 +506,8 @@ fn windows_of_a_few_cells_are_drawn() {
     pause(&mut held);
     failed(&mut held, AutomationCall::Load, UNREACHED);
     for app in [&mut app, &mut held] {
-        for tab in [RunsTab::Automations, RunsTab::Runs] {
-            app.runs_tab = tab;
+        for part in [Part::Overview, Part::Runs, Part::Log] {
+            app.factory.part = part;
             for width in (1..40).chain([110, 111]) {
                 for height in 1..12 {
                     buffer(app, &Theme::plain(), width, height);

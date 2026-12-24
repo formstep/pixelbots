@@ -1,31 +1,24 @@
-//! The keys of the Runs screen: from tab to tab, its runs tab and its log
-//! tab (spec §10.4).
+//! The keys of the factory page (spec §10.4, §17.3): its list's are
+//! `factory`'s; here are those of the two pages that list opens, the runs
+//! and the log.
 
-use crate::tui::app::{App, Effect, Focus, Request, RunsTab, Screen};
+use crate::tui::app::{App, Effect, Focus, Part, Request};
 use forge_proto::RunSummary;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 impl App {
-    pub(super) fn runs_key(&mut self, key: KeyEvent) -> Vec<Effect> {
-        let way = match key.code {
-            // Letters are the search's while you write one.
-            _ if self.log.typing.is_some() => None,
-            KeyCode::Char('h') | KeyCode::Left => Some(-1),
-            KeyCode::Char('l') | KeyCode::Right => Some(1),
-            _ => None,
-        };
-        if let Some(way) = way {
-            let beside = self.runs_tab.beside(way);
-            return beside.map_or_else(Vec::new, |tab| self.show_runs_tab(tab));
+    pub(super) fn factory_key(&mut self, key: KeyEvent) -> Vec<Effect> {
+        match self.factory.part {
+            Part::Overview => self.overview_key(key),
+            Part::Runs => self.runs_key(key),
+            Part::Log => self.log_key(key),
         }
-        match self.runs_tab {
-            RunsTab::Runs => {}
-            RunsTab::Automations => return self.automations_key(key),
-            RunsTab::Log => return self.log_key(key),
-        }
+    }
+
+    fn runs_key(&mut self, key: KeyEvent) -> Vec<Effect> {
         let selected = self.runs.get(self.run_cursor).map(|r| r.number);
         match key.code {
-            KeyCode::Esc => self.step_out(),
+            KeyCode::Esc => return self.show_part(Part::Overview),
             // Up from the first run is the header again.
             KeyCode::Char('k') | KeyCode::Up if self.run_cursor == 0 => self.step_out(),
             KeyCode::Char('j') | KeyCode::Down => {
@@ -49,7 +42,7 @@ impl App {
     /// The runs, listed anew. The selection is a run, not a row, as newer
     /// ones come above it; it's the newest until you go to the list.
     pub(in crate::tui) fn runs_listed(&mut self, runs: Vec<RunSummary>) -> Vec<Effect> {
-        let in_it = self.screen == Screen::Runs && self.focus != Focus::Navigating;
+        let in_it = self.on_runs() && self.focus != Focus::Navigating;
         let chosen = self.run_cursor > 0 || in_it;
         let selected = self.runs.get(self.run_cursor).filter(|_| chosen);
         let selected = selected.map(|r| r.number);
@@ -75,23 +68,7 @@ impl App {
         self.load_detail()
     }
 
-    /// Show a tab of the Runs screen; the log loads the first time.
-    pub(in crate::tui) fn show_runs_tab(&mut self, tab: RunsTab) -> Vec<Effect> {
-        self.runs_tab = tab;
-        match tab {
-            RunsTab::Log if !self.log.loaded => {
-                vec![Effect::Request(Request::LoadLog(self.log.search.clone()))]
-            }
-            RunsTab::Log => Vec::new(),
-            RunsTab::Runs => vec![Effect::Request(Request::LoadRuns)],
-            RunsTab::Automations => {
-                self.automations.opened();
-                vec![Self::load_automations()]
-            }
-        }
-    }
-
-    /// The log tab: move, and `f` to search (spec §10.4, §17.3).
+    /// The log: move, and `f` to search (spec §10.4, §17.3).
     fn log_key(&mut self, key: KeyEvent) -> Vec<Effect> {
         if let Some(typed) = &mut self.log.typing {
             match key.code {
@@ -117,7 +94,7 @@ impl App {
                 self.log.search.clear();
                 return vec![Effect::Request(Request::LoadLog(String::new()))];
             }
-            KeyCode::Esc => self.step_out(),
+            KeyCode::Esc => return self.show_part(Part::Overview),
             _ => {}
         }
         Vec::new()
@@ -126,35 +103,37 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use crate::tui::app::{Effect, Focus, Msg, Request, RunsTab, Screen};
+    use crate::tui::app::{Effect, Focus, Msg, Part, Request, Screen};
+    use crate::tui::factory::Item;
     use crate::tui::keys::tests::{hint_line, press, type_text, with_bots};
     use ratatui::crossterm::event::KeyCode;
 
+    /// The log is read once: after that, new events are added to it.
     #[test]
-    fn the_log_tab_loads_once_and_searches() {
+    fn the_log_loads_once_and_searches() {
         let mut app = with_bots();
-        type_text(&mut app, "/runs");
-        press(&mut app, KeyCode::Enter);
-        assert_eq!(app.focus, Focus::Within, "a command lands in the list");
-        press(&mut app, KeyCode::Right);
-        assert_eq!(app.runs_tab, RunsTab::Automations);
-        assert_eq!(
-            press(&mut app, KeyCode::Right),
-            [Effect::Request(Request::LoadLog(String::new()))]
-        );
-        assert_eq!(app.runs_tab, RunsTab::Log);
+        let all = Effect::Request(Request::LoadLog(String::new()));
+        app.show(Screen::Factory, Focus::Within);
+        app.pick_item_of_factory(Item::Log);
+        assert_eq!(press(&mut app, KeyCode::Enter), std::slice::from_ref(&all));
+        assert_eq!(app.factory.part, Part::Log);
         app.update(Msg::Log {
             search: String::new(),
             events: Vec::new(),
         });
-        press(&mut app, KeyCode::Left);
-        assert_eq!(press(&mut app, KeyCode::Right), [], "loaded already");
+        press(&mut app, KeyCode::Esc);
+        assert_eq!(
+            (app.focus, app.factory.part, app.factory_item()),
+            (Focus::Within, Part::Overview, Item::Log),
+            "esc goes back to its line"
+        );
+        assert_eq!(press(&mut app, KeyCode::Enter), [], "loaded already");
+        assert_eq!(app.factory.part, Part::Log);
 
         press(&mut app, KeyCode::Char('f'));
         press(&mut app, KeyCode::Left);
-        assert_eq!(app.runs_tab, RunsTab::Log, "not while you write there");
         type_text(&mut app, "cargo hl");
-        assert_eq!(app.screen, Screen::Runs, "they're typed");
+        assert_eq!(app.screen, Screen::Factory, "they're typed");
         press(&mut app, KeyCode::Backspace);
         press(&mut app, KeyCode::Backspace);
         assert_eq!(
@@ -163,14 +142,16 @@ mod tests {
         );
         assert_eq!(
             hint_line(&app),
-            "←/→ tabs · ↑/↓ move · tab write · ⇧tab hide · f find · esc clear search · \
+            "↑/↓ move · tab write · ⇧tab hide · f find · esc clear search · \
              / commands · ! shell"
         );
-        assert_eq!(
-            press(&mut app, KeyCode::Esc),
-            [Effect::Request(Request::LoadLog(String::new()))]
-        );
+        assert_eq!(press(&mut app, KeyCode::Esc), [all]);
+        assert_eq!(app.factory.part, Part::Log, "it only ends the search");
         press(&mut app, KeyCode::Esc);
-        assert_eq!((app.screen, app.focus), (Screen::Runs, Focus::Navigating));
+        press(&mut app, KeyCode::Esc);
+        assert_eq!(
+            (app.screen, app.focus),
+            (Screen::Factory, Focus::Navigating)
+        );
     }
 }

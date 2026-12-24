@@ -14,7 +14,7 @@ pub use args::{Arg, Args, Takes};
 pub use says::{ADD_BOT, WORKFLOW};
 pub use says::{Says, Title};
 
-use super::app::{App, Effect, Focus, Request, Screen};
+use super::app::{App, Effect, Focus, Part, Request, Screen};
 use super::channels;
 use super::completion::{self, Offers};
 use super::projects;
@@ -164,13 +164,22 @@ pub const COMMANDS: &[Command] = &[
         run: App::name_workflow,
     },
     Command {
+        name: "factory",
+        also: &[],
+        args: Args::None,
+        about: "open the factory: bots, automations, usage",
+        group: Group::Runs,
+        offers: None,
+        run: |app, _| Ok(app.open_part(Part::Overview)),
+    },
+    Command {
         name: "runs",
         also: &[],
         args: Args::None,
         about: "open runs",
         group: Group::Runs,
         offers: None,
-        run: |app, _| Ok(app.show(Screen::Runs, Focus::Within)),
+        run: |app, _| Ok(app.open_part(Part::Runs)),
     },
     Command {
         name: "asks",

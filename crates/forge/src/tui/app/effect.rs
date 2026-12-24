@@ -77,7 +77,9 @@ pub enum Request {
     LoadChannels,
     LoadBots,
     LoadRuns,
-    /// Load one run with its steps, for the Runs screen's detail.
+    /// Load what the factory's runs used, for its page.
+    LoadUsage,
+    /// Load one run with its steps, for the runs' page.
     LoadRun(u64),
     /// Load the project interactive runs work on, for the header.
     LoadProject,
@@ -141,7 +143,7 @@ pub enum Request {
     /// The Files screen's list, a file's text, or a pin.
     Files(FilesCall),
     Board(BoardCall),
-    /// The Runs screen's automations: listed, switched, started, paused.
+    /// The factory's automations: listed, switched, started, paused.
     Automations(AutomationCall),
     /// `/install`'s form: a template previewed, or installed.
     Template(TemplateCall),

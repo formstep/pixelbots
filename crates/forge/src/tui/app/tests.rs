@@ -299,7 +299,7 @@ fn the_runs_screen_loads_the_selected_runs_steps_and_drops_another_runs() {
     let mut app = App::default();
     let listed = Msg::Runs(vec![first.clone(), second.clone()]);
     assert!(app.update(listed.clone()).is_empty(), "not while in chat");
-    app.show(Screen::Runs, Focus::Within);
+    app.open_part(Part::Runs);
     let load = |n| vec![Effect::Request(Request::LoadRun(n))];
     assert_eq!(app.update(listed), load(2));
     app.update(detail(&second));
@@ -467,7 +467,7 @@ fn runs_that_start_while_you_are_elsewhere_leave_the_newest_selected() {
         run(8, "all", RunStatus::Running),
         run(7, "all", RunStatus::Completed),
     ]));
-    app.show(Screen::Runs, Focus::Within);
+    app.open_part(Part::Runs);
     assert_eq!(app.selected_run().map(|r| r.number), Some(8));
 }
 
@@ -482,7 +482,8 @@ fn the_selected_run_stays_selected_when_another_starts() {
         Msg::Runs(runs.collect())
     };
     let mut app = App::default();
-    app.show(Screen::Runs, Focus::Navigating);
+    app.open_part(Part::Runs);
+    app.focus = Focus::Navigating;
     app.update(list(&[2, 1]));
     app.update(list(&[3, 2, 1]));
     assert_eq!(app.run_cursor, 0, "the newest, until you go to the list");

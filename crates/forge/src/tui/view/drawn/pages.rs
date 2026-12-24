@@ -8,6 +8,7 @@ use crate::tui::first_launch::tests as launch;
 use crate::tui::new_factory::tests as new_factory;
 use crate::tui::new_factory::{Field, Made};
 use crate::tui::settings::lines::tests::on_factory;
+use crate::tui::view::factory::tests::acme;
 use ratatui::buffer::Cell;
 use ratatui::style::Color;
 use std::fmt::Write as _;
@@ -158,7 +159,6 @@ pub(super) fn screens() -> Vec<(&'static str, App)> {
         ("board-empty-column", review),
         ("card", card),
         ("files", files()),
-        ("runs", on(Screen::Runs)),
         ("settings", prompts::with_lead(on_factory())),
         ("warning", crate::tui::dialog::tests::removing()),
         ("warning-run", crate::tui::dialog::tests::discarding()),
@@ -188,7 +188,8 @@ pub(super) fn screens() -> Vec<(&'static str, App)> {
     ];
     screens.extend(states::states());
     screens.extend(asks::asked());
-    screens.extend(prompts::prompts(on_board, files(), on(Screen::Runs)));
+    screens.extend(states::factory());
+    screens.extend(prompts::prompts(on_board, files(), acme()));
     screens.extend(prompts::hidden(on_board(), talked()));
     screens
 }

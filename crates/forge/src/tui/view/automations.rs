@@ -1,22 +1,18 @@
-//! The automations tab of the Runs screen (spec §10.4, mockup
-//! `Automations`): every automation under what starts it, and the selected
-//! one's trigger and recent events, with its file, what its run may do,
-//! its guards and the lines of forge.toml that would make a Mac run them:
-//! the Runs screen always shows its details (spec §17.1).
+//! The factory page's automations (spec §10.4, mockup
+//! `read-only/Factory`): what's said of each on its line, what's about all
+//! of them, and the picked one's trigger and recent events, with its file,
+//! what its run may do and its guards.
 
 use super::rows::Row;
-use super::runs::Listing;
 use super::text::{cell, tail_cut, wrap};
-use super::{MARGIN, PICKED, Theme};
+use super::{MARGIN, Theme};
 use crate::tui::app::App;
-use crate::tui::automations::{AutomationsTab, KINDS, Said};
-use crate::tui::spots::Listed;
-use forge::automations::{came_of, near, none_start, starts, switch, times};
+use crate::tui::automations::{AutomationsTab, Said};
+use crate::tui::spots::Target;
+use forge::automations::{came_of, near, none_start, switch};
 use forge::columns::wide;
 use forge::text::{clean, one_line};
-use forge_proto::{
-    AutomationAction, AutomationFire, AutomationInfo, AutomationList, AutomationSwitch,
-};
+use forge_proto::{AutomationAction, AutomationInfo, AutomationList, AutomationSwitch};
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::Span;
@@ -24,77 +20,8 @@ use ratatui::text::Span;
 #[cfg(test)]
 pub(super) mod results;
 
-/// The columns of an automation's line before its times.
-const NAME: usize = 22;
-const BOT: usize = 14;
-/// The column what came of a key on an automation starts in, under its
-/// line: the one after its name, as the ones after that can move.
-const RESULT: u16 = MARGIN + 22;
 /// The column a detail's values start in.
 const LABEL: usize = 9;
-
-/// The list in a pane `width` wide: what's about all the automations held
-/// above it, and what came of `space` or `r` under the line of the one it's
-/// about.
-pub(super) fn listing(app: &App, t: &Theme, width: u16) -> Listing {
-    let tab = &app.automations;
-    let inner = usize::from(width.saturating_sub(MARGIN * 2));
-    let held = about_all(tab, t, inner);
-    let Some(list) = &tab.list else {
-        let loading = Row::text(MARGIN, "Loading the automations…", t.muted);
-        let rows = if held.is_empty() {
-            vec![loading]
-        } else {
-            Vec::new()
-        };
-        return Listing::unpicked(held, rows);
-    };
-    if list.automations.is_empty() {
-        let empty = "No automations yet. Each is a file in the factory's automations/ that says \
-                     what starts which bot.";
-        return Listing::unpicked(held, wrapped(MARGIN, empty, inner, t.muted));
-    }
-    let now = jiff::Timestamp::now().as_millisecond();
-    let (shown, current) = (tab.shown(), tab.current());
-    let mut rows: Vec<Row> = Vec::new();
-    let mut picked = 0..0;
-    let mut cut = None;
-    for (i, (kind, heading)) in KINDS.iter().enumerate() {
-        let mut of_kind = shown.iter().filter(|a| a.on == *kind).peekable();
-        if of_kind.peek().is_none() {
-            continue;
-        }
-        if i > 0 && rows.last().is_some_and(|row| row.line.width() > 0) {
-            rows.push(Row::blank());
-        }
-        rows.push(Row::text(MARGIN, *heading, t.muted));
-        for a in of_kind {
-            let mut own = vec![line(a, t, inner, now)];
-            if let Some(said) = tab.said_of(&a.name) {
-                let (text, style) = came_of_it(said, t);
-                own.extend(wrapped(RESULT, &text, inner.saturating_sub(NAME), style));
-            }
-            let on = Listed::Automation(a.name.clone());
-            if current.is_some_and(|c| c.name == a.name) {
-                picked = rows.len()..rows.len() + own.len();
-                own[0] = own[0].clone().marked(PICKED, t.accent);
-                let fill = |row: Row| row.fill(0, width, t.picked);
-                own = own.into_iter().map(fill).collect();
-                cut = Some(fill(Row::text(RESULT, "…", t.muted)).on(on.clone()));
-            }
-            rows.extend(own.into_iter().map(|row| row.on(on.clone())));
-        }
-    }
-    // The picked line whole, with the heading or the line above it.
-    let needs = 1 + picked.len();
-    Listing {
-        held,
-        rows,
-        picked,
-        needs,
-        cut,
-    }
-}
 
 /// `text` in rows `width` wide after `indent` blank columns.
 fn wrapped(indent: u16, text: &str, width: usize, style: Style) -> Vec<Row> {
@@ -118,7 +45,7 @@ pub(super) fn failure(why: &str, t: &Theme) -> (String, Style) {
 /// What's about all the automations: why they can't be listed, what came
 /// of pausing them or letting them go on, and why none starts here, which
 /// a pause just made has said already.
-fn about_all(tab: &AutomationsTab, t: &Theme, inner: usize) -> Vec<Row> {
+pub(super) fn about_all(tab: &AutomationsTab, t: &Theme, inner: usize) -> Vec<Row> {
     let unlisted = tab.unlisted().map(|why| failure(why, t));
     let came = tab.said_of_all().map(|said| came_of_it(said, t));
     let told = |list: &&AutomationList| list.paused_at_ms.is_some() && tab.says_paused();
@@ -141,51 +68,70 @@ pub(super) fn switch_style(switch: AutomationSwitch, t: &Theme) -> Style {
     }
 }
 
-/// `review-on-commit  reviewer  on   last 11:17`
-fn line(a: &AutomationInfo, t: &Theme, width: usize, now_ms: i64) -> Row {
-    let style = switch_style(a.switch, t);
-    // Short in the list, which gives the time the room; the detail says
-    // it in full.
-    let state = match a.switch {
-        AutomationSwitch::Tripped => "off, failed  ".to_string(),
-        _ => format!("{}  ", switch(a)),
-    };
-    let room = |bot: bool| width.saturating_sub(NAME + if bot { BOT } else { 0 } + wide(&state));
-    // The times before the bot, which the detail names; when it's next
-    // before when it was last, which the detail tells.
-    let last = |said: &str| {
-        let at = |fire: &AutomationFire| format!("{said}{}", near(fire.fired_at_ms, now_ms));
-        a.last.as_ref().map(at)
-    };
-    // One that failed isn't due, and when it last ran is when it failed.
-    let all = match a.switch {
-        AutomationSwitch::Tripped => last("").unwrap_or_default(),
-        _ => times(a, now_ms),
-    };
-    let bot = wide(&all) <= room(true);
-    let times = if bot || wide(&all) <= room(false) {
-        all
-    } else {
-        let next = a.next_ms.map(|next| format!("next {}", near(next, now_ms)));
-        next.or_else(|| last("last ")).unwrap_or_default()
-    };
-    let room = room(bot);
-    let mut spans = vec![Span::styled(cell(&clean(&a.name), NAME), t.strong)];
-    if bot {
-        spans.push(Span::styled(cell(&starts(a), BOT), t.muted));
+/// How an automation is now, in a few words: when it starts next, or when
+/// it last did, or that it's off.
+fn state(a: &AutomationInfo, now_ms: i64) -> String {
+    let last = a.last.as_ref().map(|fire| near(fire.fired_at_ms, now_ms));
+    match (a.switch, a.next_ms, last) {
+        (AutomationSwitch::Tripped, ..) => "off after failing".into(),
+        (AutomationSwitch::Off, ..) => "off".into(),
+        (AutomationSwitch::On, Some(next), _) => format!("next {}", near(next, now_ms)),
+        (AutomationSwitch::On, None, Some(last)) => format!("last {last}"),
+        (AutomationSwitch::On, None, None) => "on".into(),
     }
-    spans.push(Span::styled(state, style));
-    spans.push(Span::styled(tail_cut(&times, room), t.muted));
-    Row::new(MARGIN, spans)
+}
+
+/// How what's said of the listed automations is laid out.
+pub(super) struct Columns {
+    /// The columns for what starts one; none where that would cut most of
+    /// them short, as the detail says it whole.
+    when: Option<usize>,
+    /// The columns for how one is now.
+    state: usize,
+    now_ms: i64,
+}
+
+impl Columns {
+    /// Those for `shown` in `room` columns.
+    pub fn of(shown: &[&AutomationInfo], room: usize, now_ms: i64) -> Self {
+        /// What's enough to know most of them by.
+        const ENOUGH: usize = 21;
+        let states = shown.iter().map(|a| wide(&state(a, now_ms)));
+        let state = states.max().unwrap_or_default().min(room);
+        let whens = shown.iter().map(|a| wide(&when(a)) + 2);
+        let widest = whens.max().unwrap_or_default();
+        let left = (room - state).min(widest);
+        Self {
+            when: Some(left).filter(|left| *left >= widest.min(ENOUGH)),
+            state,
+            now_ms,
+        }
+    }
+
+    /// What starts `a`, and how it is now.
+    pub fn said(&self, a: &AutomationInfo, t: &Theme) -> Vec<Span<'static>> {
+        let style = match a.switch {
+            AutomationSwitch::On => t.text,
+            AutomationSwitch::Off => t.muted,
+            AutomationSwitch::Tripped => t.bad,
+        };
+        let when = self.when.map(|width| cell(&when(a), width));
+        let when = when.map(|when| Span::styled(when, t.muted));
+        let state = tail_cut(&state(a, self.now_ms), self.state);
+        when.into_iter()
+            .chain([Span::styled(state, style)])
+            .collect()
+    }
+}
+
+fn when(a: &AutomationInfo) -> String {
+    one_line(&clean(&a.when))
 }
 
 /// The selected automation: its file, when it starts its bot and to do
 /// what, what its run may do, what holds it back and what last happened
 /// to it.
-pub(super) fn detail_rows(app: &App, t: &Theme, area: Rect) -> Vec<Row> {
-    let Some(a) = app.automations.current() else {
-        return Vec::new();
-    };
+pub(super) fn detail_rows(app: &App, a: &AutomationInfo, t: &Theme, area: Rect) -> Vec<Row> {
     let width = usize::from(area.width).max(LABEL + 10);
     let name = clean(&a.name);
     let mut rows = vec![Row::text(0, format!("{name} · {}", switch(a)), t.strong)];
@@ -242,7 +188,7 @@ pub(super) fn detail_rows(app: &App, t: &Theme, area: Rect) -> Vec<Row> {
 /// `top` and then `recent` in `height` rows: what last happened gets what
 /// `top` leaves, and at least its heading and the newest where `top` keeps
 /// two rows over them; `top` is cut short with `…` if it doesn't fit.
-fn fitted(mut top: Vec<Row>, recent: Vec<Row>, height: usize, t: &Theme) -> Vec<Row> {
+pub(super) fn fitted(mut top: Vec<Row>, recent: Vec<Row>, height: usize, t: &Theme) -> Vec<Row> {
     const LEAST: usize = 3;
     let left = height.saturating_sub(top.len());
     let least = if height >= LEAST + 2 { LEAST } else { 0 };
@@ -271,13 +217,17 @@ fn recent_rows(app: &App, t: &Theme, width: usize) -> Vec<Row> {
         Some(Ok(fires)) => rows.extend(fires.iter().map(|fire| {
             let at = cell(&near(fire.fired_at_ms, now), 16);
             let came = one_line(&came_of(fire));
-            Row::new(
+            let row = Row::new(
                 0,
                 vec![
                     Span::styled(at, t.muted),
                     Span::styled(tail_cut(&came, width.saturating_sub(16)), t.text),
                 ],
-            )
+            );
+            match fire.run {
+                Some(run) => row.on(Target::Run(run.number)),
+                None => row,
+            }
         })),
     }
     rows
@@ -285,7 +235,7 @@ fn recent_rows(app: &App, t: &Theme, width: usize) -> Vec<Row> {
 
 #[cfg(test)]
 mod tests {
-    use crate::tui::app::{App, Effect, Focus, Msg, Request, RunsTab, Screen};
+    use crate::tui::app::{App, Effect, Focus, Msg, Request, Screen};
     use crate::tui::automations::{AutomationCall, AutomationsMsg};
     use crate::tui::keys::tests::hint_line;
     use crate::tui::view::tests::{app, flat, screen};
@@ -330,10 +280,20 @@ mod tests {
 
     fn on_automations(list: AutomationList) -> App {
         let mut app = app();
-        app.show(Screen::Runs, Focus::Within);
-        app.runs_tab = RunsTab::Automations;
+        app.show(Screen::Factory, Focus::Within);
         app.update(Msg::Automations(AutomationsMsg::Listed(list)));
+        app.open_automations();
         app
+    }
+
+    /// The picked one's detail, which takes the list's place in a narrow
+    /// window.
+    fn opened(app: &mut App, width: u16, height: u16) -> String {
+        app.update(Msg::Resized { width, height });
+        app.factory.open = !crate::tui::view::beside(app);
+        let text = screen(app, width, height);
+        app.factory.open = false;
+        text
     }
 
     fn press(app: &mut App, code: KeyCode) -> Vec<Effect> {
@@ -345,7 +305,7 @@ mod tests {
     }
 
     #[test]
-    fn automations_are_listed_under_what_starts_them_with_the_selected_ones_events() {
+    fn automations_are_listed_with_what_starts_them_and_the_picked_ones_events() {
         let mut app = on_automations(listed(None));
         app.update(Msg::Automations(AutomationsMsg::Happened(
             "review".into(),
@@ -360,14 +320,21 @@ mod tests {
                 fired_at_ms: 0,
             }],
         )));
+        let text = screen(&app, 164, 40);
+        for said in [
+            "automations",
+            "1 on · 1 off",
+            "45 17 * * 1-5",
+            "off after failing",
+        ] {
+            assert!(text.contains(said), "{said}: {text}");
+        }
+        let at = |what: &str| text.find(what).unwrap_or(usize::MAX);
+        assert!(at("  review ") < at("  board-summary "), "{text}");
+        assert!(!text.contains("None starts"), "{text}");
         for (width, height) in [(164, 40), (90, 34)] {
-            let text = screen(&app, width, height);
+            let text = opened(&mut app, width, height);
             for said in [
-                "automations",
-                "1 on",
-                "on commit",
-                "on schedule",
-                "off, failed",
                 "review · on",
                 "defined in automations/review.toml",
                 "on a commit to main",
@@ -376,9 +343,6 @@ mod tests {
             ] {
                 assert!(text.contains(said), "{said}: {text}");
             }
-            let at = |what: &str| text.find(what).unwrap_or(usize::MAX);
-            assert!(at("on commit") < at("on schedule"), "{text}");
-            assert!(!text.contains("None starts"), "{text}");
         }
     }
 
@@ -487,30 +451,31 @@ mod tests {
             "review".into(),
             fires,
         )));
-        let text = screen(&app, 80, 26);
+        let text = opened(&mut app, 80, 26);
         assert!(text.contains("when     on a commit to main"), "{text}");
         assert!(text.contains("recent"), "{text}");
         assert!(
             text.contains("commit 1d0e5ed · run #17 completed"),
             "{text}"
         );
+        app.update(Msg::Resized {
+            width: 120,
+            height: 30,
+        });
         let text = screen(&app, 120, 30);
         let next = format!("next {}", forge::automations::near(tomorrow_noon, now));
-        assert!(text.contains(&format!("on  {next}")), "{next}: {text}");
+        assert!(text.contains(&format!("review         {next} ")), "{text}");
+        assert!(text.contains("board-summary  off after failing"), "{text}");
         let was = forge::automations::near(yesterday, now);
-        assert!(
-            text.contains(&format!("off, failed  {was}")),
-            "{was}: {text}"
-        );
+        assert!(text.contains(&format!("{was} commit 1d0e5ed")), "{text}");
     }
 
-    /// What forged says to what you asked is on the tab, where you asked:
+    /// What forged says to what you asked is on the page, where you asked:
     /// a refusal, or why the list can't be read.
     #[test]
-    fn what_forged_says_is_on_the_tab() {
+    fn what_forged_says_is_on_the_page() {
         let mut app = app();
-        app.show(Screen::Runs, Focus::Within);
-        app.runs_tab = RunsTab::Automations;
+        app.show(Screen::Factory, Focus::Within);
         let failed = "forge: this factory can't be used: forge.toml is broken";
         let unlisted = || AutomationsMsg::Failed(AutomationCall::Load, failed.into());
         app.update(Msg::Automations(unlisted()));
@@ -553,12 +518,12 @@ mod tests {
             call,
             unread.into(),
         )));
-        let text = screen(&app, 80, 24);
+        let text = opened(&mut app, 80, 24);
         let recent = text.find("recent").expect("recent shown");
         let at = text.find("can't be read").expect("said");
         assert!(at > recent, "{text}");
         press(&mut app, KeyCode::Down);
-        assert!(!screen(&app, 80, 24).contains("can't be read"));
+        assert!(!opened(&mut app, 80, 24).contains("can't be read"));
 
         let mut app = on_automations(listed(None));
         let refused = "forge: this Mac isn't the factory's automation host";
@@ -590,7 +555,7 @@ mod tests {
             list.automations[1].project = project;
             let app = on_automations(list.clone());
             let text = screen(&app, 164, 40);
-            assert!(text.contains("never edit, commit"), "{text}");
+            assert!(text.contains("never edit,"), "{text}");
         }
     }
 
@@ -621,13 +586,13 @@ mod tests {
             "on a commit to main",
             "reviewer",
             "Review the diff.",
-            "off, failed",
+            "off after failing",
             "commit c41e7a2 · run #17 completed",
             "None starts anything here: no Mac runs them yet",
         ];
         let machinery = [
             "defined in automations/review.toml",
-            "never edit, commit",
+            "commit or push; anything else it asks you for",
             "once for each event",
             "`[automations]`",
         ];
@@ -663,8 +628,7 @@ mod tests {
             calls(AutomationCall::SwitchOn(next))
         );
         press(&mut app, KeyCode::Up);
-        press(&mut app, KeyCode::Up);
-        assert_eq!(app.focus, Focus::Navigating, "up from the first");
+        assert!(hint_line(&app).contains("space switch off"));
     }
 
     #[test]

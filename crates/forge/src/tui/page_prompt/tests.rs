@@ -106,13 +106,9 @@ pub(crate) const PAGES: [Page; 7] = [
     ("the board", on_board, "from board · #64"),
     ("an open card", on_an_open_card, "from board · #64"),
     ("files", on_files, "from files"),
-    ("runs", || runs(RunsTab::Runs), "from runs · run #1"),
-    (
-        "automations",
-        || runs(RunsTab::Automations),
-        "from runs · automations",
-    ),
-    ("the log", || runs(RunsTab::Log), "from runs · log"),
+    ("runs", || runs(Part::Runs), "from factory · run #1"),
+    ("automations", || runs(Part::Overview), "from factory"),
+    ("the log", || runs(Part::Log), "from factory · log"),
     ("settings", on_settings, "from settings"),
 ];
 
@@ -285,11 +281,11 @@ fn a_card_or_a_file_named_like_an_instruction_adds_nothing_to_what_is_posted() {
     let mut odd = run(152, named, RunStatus::Failed);
     odd.error = Some(named.into());
     ran.update(Msg::Runs(vec![odd]));
-    ran.show(Screen::Runs, Focus::Within);
+    ran.open_part(Part::Runs);
     for (page, says) in [
         (open, "look\nfrom board · #61"),
         (files, "look\nfrom files"),
-        (ran, "look\nfrom runs · run #152"),
+        (ran, "look\nfrom factory · run #152"),
     ] {
         let mut app = written(page, "look");
         let effects = press(&mut app, KeyCode::Enter);

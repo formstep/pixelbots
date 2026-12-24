@@ -143,7 +143,7 @@ Space is counted in cells across and rows down.
   command or file, a file's change, the named rows. Below that, words come before space: a
   card's facts follow one another in a line (`in the project · as you`) where that takes fewer rows,
   and in the chat an ask that needs it has the blank row under the channel's name too. The board's
-  detail has one on each side of its rule, and the tabs on Runs one under them. The prompt has one
+  detail has one on each side of its rule, and the factory page one between its parts. The prompt has one
   over what you write and one under it in a terminal of 38 rows or more, where the screen above
   keeps its own. The rows your text grows by never take a screen's blank ones, so nothing jumps.
 - **The terminal's size decides:** from 60×20 up, every screen at 80×24. The sidebar is 30 cells in
@@ -238,16 +238,16 @@ column, so nothing a bot wrote starts a row where a name does.
 - **Choice:** `[ ]` and `[x]` where you may pick several, `( )` and `(x)` where you pick one. A bot has
   its spark before its name.
 - **Status:** a glyph and a word, the same pair everywhere.
-- **What came of a key on a line** (`⏎` in Settings, `space` or `r` on Runs' automations) stands on
-  the line it's about: in Settings last in the value column, on Runs under the line, from the column
-  after the name. It's muted, or `×` and why in coral, and lit with its line. It wraps there and
-  stays when you move, until the next such key in that part or until the screen or tab opens again.
-  The help under a list, and then the other lines, give way to it. It's cut only where it alone is
-  taller than the pane on Runs, and its last row is then `…`.
-- **What's about all the automations** on Runs (why they can't be listed, what came of pausing them
-  or letting them go on, why none starts) stands above their list and doesn't scroll with it. Where
-  it and the picked line don't both fit, the picked line and its result keep their rows, and this is
-  cut: its last row is then `…`.
+- **What came of a key on a line** (`⏎` in Settings, `space` or `r` on an automation) stands on
+  the line it's about: in Settings last in the value column, on the factory page under the line,
+  from the column after the name. It's muted, or `×` and why in coral, and lit with its line. It
+  wraps there and stays when you move, until the next such key in that part or until the screen
+  opens again. The help under a list, and then the other lines, give way to it. It's cut only where
+  it alone is taller than the factory page's list, and its last row is then `…`.
+- **What's about all the automations** (why they can't be listed, what came of pausing them or
+  letting them go on, why none starts) stands above the factory page's list and doesn't scroll with
+  it. Where it and the picked line don't both fit, the picked line and its result keep their rows,
+  and this is cut: its last row is then `…`.
 - **Spark:** made from the bot's id; spins while it works, still otherwise.
 
 ## Do's and Don'ts

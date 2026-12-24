@@ -415,7 +415,7 @@ pub fn a_bot(app: &App, before: &[&str]) -> Vec<Item> {
 }
 
 /// The channels `/remove-channel` can take out: every channel but `#all`,
-/// and, as far as the Runs screen has listed them, those no automation
+/// and, as far as the factory page has listed them, those no automation
 /// posts in. forged refuses the rest anyway.
 pub fn channels_to_remove(app: &App, before: &[&str]) -> Vec<Item> {
     if !before.is_empty() {
@@ -700,7 +700,7 @@ mod tests {
             Some(What::Commands),
             "one channel at a time"
         );
-        // One an automation posts in, as the Runs screen listed it, stays.
+        // One an automation posts in, as the factory page listed it, stays.
         let mut watch = crate::tui::settings::lines::tests::automation(
             "watch",
             forge_proto::AutomationSwitch::On,

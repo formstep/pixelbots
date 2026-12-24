@@ -1,5 +1,5 @@
 //! Automations in words (spec §9.1), the same in `forge automation` and on
-//! the Runs screen: how one is on this Mac, what last happened to it and
+//! the factory page: how one is on this Mac, what last happened to it and
 //! when it's due next.
 
 use crate::text::clean;

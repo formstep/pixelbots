@@ -1,19 +1,17 @@
 //! The chat and Waiting as whole screens, beside the sketch they're built
 //! from (DESIGN.md), Files and a run's steps where they scroll, Settings
-//! (`settings`) and the automations tab (`automations`). To look at them,
-//! all or one by its test's name:
+//! (`settings`). To look at them, all or one by its test's name:
 //!
 //! ```sh
 //! cargo test -p forge --locked --bin forge the_chat_screens_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge the_settings_screens_as_drawn -- --nocapture --test-threads 1
-//! cargo test -p forge --locked --bin forge the_automations_tab_as_drawn -- --nocapture --test-threads 1
 //! ```
 
 use super::tests::{app, buffer};
 use super::text::clock;
 use crate::tui::activity::tests::{call, event};
 use crate::tui::app::tests::{message, posted};
-use crate::tui::app::{App, Focus, Msg, Screen};
+use crate::tui::app::{App, Focus, Msg, Part, Screen};
 use crate::tui::board::BoardMsg;
 use crate::tui::board::tests::board;
 use crate::tui::files::FilesMsg;
@@ -30,7 +28,6 @@ use ratatui::crossterm::event::KeyCode;
 use ratatui::style::Modifier;
 
 mod asks;
-mod automations;
 mod forms;
 mod mentions;
 mod pages;
@@ -547,7 +544,7 @@ mod the_chat_screens_as_drawn {
             run(40, "all", RunStatus::Completed),
             run(39, "@developer", RunStatus::Completed),
         ]));
-        app.show(Screen::Runs, Focus::Within);
+        app.open_part(Part::Runs);
         app.update(Msg::Run(Box::new(of_107_steps(&failed))));
         let summary = "steps 58, 83, 85, 86, 87, 97 failed";
         for size in [SMALL_SIZE, (130, 50)] {
@@ -588,7 +585,7 @@ mod the_chat_screens_as_drawn {
         let mut runs = vec![tainted.clone()];
         runs.extend((34..=40).rev().map(|n| run(n, "all", RunStatus::Completed)));
         app.update(Msg::Runs(runs));
-        app.show(Screen::Runs, Focus::Within);
+        app.open_part(Part::Runs);
         app.update(Msg::Run(Box::new(of_107_steps(&tainted))));
         let size = SMALL_SIZE;
         app.update(Msg::Resized {

@@ -14,6 +14,7 @@ mod confirm;
 mod dialog;
 #[cfg(test)]
 mod drawn;
+pub(super) mod factory;
 mod field;
 mod files;
 mod first_launch;
@@ -24,6 +25,7 @@ mod memory;
 mod new_factory;
 mod page_prompt;
 mod palette;
+mod panes;
 mod rows;
 mod runs;
 mod secrets;
@@ -76,8 +78,14 @@ fn inside(area: Rect) -> Rect {
 }
 
 /// The width from which a screen's detail stands beside its list, not
-/// under it.
+/// under it or in its place.
 const BESIDE: u16 = 110;
+
+/// Whether a page's detail stands beside its list, as the screen is laid
+/// out now.
+pub fn beside(app: &App) -> bool {
+    page(app).width >= BESIDE
+}
 
 /// A list `width` columns wide, the rule after it and the detail beside
 /// them, in a screen's `area`. The list starts where the screen's `body`
@@ -146,7 +154,7 @@ pub fn install_window(app: &App) -> (usize, usize) {
     chat::install_window(app, page(app))
 }
 
-/// Whether the Runs tab shows the selected run's steps only in part, so
+/// Whether the runs' page shows the selected run's steps only in part, so
 /// pgup/pgdn scroll them.
 pub fn steps_scroll(app: &App) -> bool {
     runs::window(app, page(app)).is_some_and(|w| !w.fits())
@@ -176,14 +184,14 @@ pub fn form_width(app: &App) -> usize {
 }
 
 /// The first of the selected run's steps shown a page on (`down`) or
-/// back, as the Runs tab is laid out now; `None` for the newest at the
+/// back, as the runs' page is laid out now; `None` for the newest at the
 /// bottom, which then follows new steps.
 pub fn steps_paged(app: &App, down: bool) -> Option<usize> {
     runs::window(app, page(app)).and_then(|w| w.paged(down))
 }
 
 /// The first of the selected run's steps shown `by` steps on, or back when
-/// it's less than 0, as the Runs tab is laid out now; `None` as in
+/// it's less than 0, as the runs' page is laid out now; `None` as in
 /// [`steps_paged`].
 pub fn steps_moved(app: &App, by: isize) -> Option<usize> {
     runs::window(app, page(app)).and_then(|w| w.moved(by))
@@ -298,7 +306,7 @@ fn draw_page(frame: &mut Frame<'_>, app: &App, t: &Theme) {
     page_prompt::over(frame, app, t, body, |frame, page| match app.screen {
         Screen::Chat => chat::chat(frame, app, t, page),
         Screen::Board => board::board(frame, app, t, page),
-        Screen::Runs => runs::runs(frame, app, t, page),
+        Screen::Factory => factory::factory(frame, app, t, page),
         Screen::Files => files::files(frame, app, t, page),
         Screen::Waiting => waiting::waiting(frame, app, t, page),
         Screen::Memory => memory::memory(frame, app, t, page),
@@ -311,7 +319,7 @@ pub(crate) mod tests {
     use super::*;
     use crate::tui::activity::tests::{call, called, event};
     use crate::tui::app::tests::{delta, message, posted};
-    use crate::tui::app::{Focus, Msg, RunsTab};
+    use crate::tui::app::{Focus, Msg, Part};
     use crate::tui::keys::asks::tests::{ask, budget_ask, show, trust_ask};
     use crate::tui::keys::tests::run;
     use crate::tui::spots::Target;
@@ -502,7 +510,7 @@ pub(crate) mod tests {
         let text = screen(&app, 80, 24);
         let rows: Vec<&str> = text.lines().collect();
         assert!(
-            rows[0].starts_with("   forge   chat  board  files  runs  settings"),
+            rows[0].starts_with("   forge   chat  board  files  factory  settings"),
             "{}",
             rows[0]
         );
@@ -562,7 +570,7 @@ pub(crate) mod tests {
             vec![ask(7, "all", "cargo test", &["cargo test"])],
         );
         let mut runs = app();
-        runs.show(Screen::Runs, Focus::Within);
+        runs.open_part(Part::Runs);
         runs.update(Msg::Runs(vec![run(1, "all", RunStatus::Interrupted)]));
         let board = board::tests::on_board();
         for app in [&chat, &runs, &board] {
@@ -790,8 +798,8 @@ pub(crate) mod tests {
     #[test]
     fn the_log_tab_shows_events_in_words() {
         let mut app = app();
-        app.show(Screen::Runs, Focus::Within);
-        app.runs_tab = RunsTab::Log;
+        app.open_part(Part::Runs);
+        app.factory.part = Part::Log;
         assert!(screen(&app, 80, 24).contains("Loading the log"));
         let failed = forge_proto::ToolCalled {
             run: 3,

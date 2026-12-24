@@ -11,7 +11,7 @@ pub(crate) mod palette;
 mod runs;
 mod writing;
 
-use super::app::{App, ComposerMode, Effect, Focus, Request, Screen};
+use super::app::{App, ComposerMode, Effect, Focus, Part, Request, Screen};
 use super::commands;
 use forge_proto::RunStatus;
 pub(super) use mode::KeyMode;
@@ -67,7 +67,7 @@ impl App {
                     prompt.paste(&line);
                 }
             }
-            KeyMode::Entering(Screen::Runs) if self.log.typing.is_some() => {
+            KeyMode::Entering(Screen::Factory) if self.log.typing.is_some() => {
                 if let Some(typed) = &mut self.log.typing {
                     typed.push_str(&line);
                 }
@@ -214,7 +214,7 @@ impl App {
             // first.
             KeyMode::Within(screen) | KeyMode::Entering(screen) => match screen {
                 Screen::Board => self.board_key(key),
-                Screen::Runs => self.runs_key(key),
+                Screen::Factory => self.factory_key(key),
                 Screen::Memory => self.memory_key(key),
                 Screen::Settings => self.settings_key(key),
                 Screen::Files => self.files_key(key),
@@ -355,12 +355,12 @@ impl App {
             .collect()
     }
 
-    /// The run ^c stops: the selected one on the runs screen, the selected
+    /// The run ^c stops: the selected one on the runs' page, the selected
     /// card's on the board, else the newest live run in the open channel.
     pub(super) fn run_to_stop(&self) -> Option<u64> {
         let run = match self.screen {
-            Screen::Runs => {
-                let selected = self.runs.get(self.run_cursor);
+            Screen::Factory if self.factory.part == Part::Runs => {
+                let selected = self.selected_run();
                 selected.filter(|run| run.status.is_active())
             }
             Screen::Board => return self.board.live_run(),
@@ -372,7 +372,7 @@ impl App {
                 Some(crate::tui::waiting::Item::Starting(n)) => return Some(n),
                 _ => None,
             },
-            Screen::Files | Screen::Settings | Screen::Memory => None,
+            Screen::Factory | Screen::Files | Screen::Settings | Screen::Memory => None,
         };
         run.map(|r| r.number)
     }
@@ -398,6 +398,7 @@ pub(crate) mod tests {
     use super::*;
     use crate::tui::app::Msg;
     use crate::tui::composer::Outgoing;
+    use crate::tui::factory::Item;
     use forge_proto::{BotInfo, BotStatus, ChannelInfo, PlannedRun, PostPreview, RunSummary};
 
     /// The footer's hints on one line, `key label · key label`.
@@ -603,7 +604,7 @@ pub(crate) mod tests {
         );
         type_text(&mut app, "/runs");
         press(&mut app, KeyCode::Enter);
-        assert_eq!(app.screen, Screen::Runs);
+        assert_eq!(app.screen, Screen::Factory);
     }
 
     #[test]
@@ -706,7 +707,7 @@ pub(crate) mod tests {
             [
                 Screen::Board,
                 Screen::Files,
-                Screen::Runs,
+                Screen::Factory,
                 Screen::Settings,
                 Screen::Settings
             ],
@@ -751,14 +752,21 @@ pub(crate) mod tests {
         for _ in 0..3 {
             press(&mut app, KeyCode::Right);
         }
-        assert_eq!((app.screen, app.focus), (Screen::Runs, Focus::Navigating));
+        assert_eq!(
+            (app.screen, app.focus),
+            (Screen::Factory, Focus::Navigating)
+        );
         assert_eq!(
             press(&mut app, KeyCode::Char('d')),
             [],
             "not from the header"
         );
         press(&mut app, KeyCode::Down);
-        assert_eq!((app.focus, app.run_cursor), (Focus::Within, 0));
+        assert_eq!(app.focus, Focus::Within);
+        // The runs have a page of their own in it, one more step in.
+        app.pick_item_of_factory(Item::Runs);
+        press(&mut app, KeyCode::Enter);
+        assert_eq!((app.factory.part, app.run_cursor), (Part::Runs, 0));
         press(&mut app, KeyCode::Down);
         assert_eq!(app.run_cursor, 1);
         press(&mut app, KeyCode::Up);
@@ -769,13 +777,22 @@ pub(crate) mod tests {
         press(&mut app, KeyCode::Up);
         assert_eq!(app.focus, Focus::Navigating, "up from the first run");
         press(&mut app, KeyCode::Enter);
+        assert_eq!(app.factory.part, Part::Runs, "it's still what's open");
         press(&mut app, KeyCode::Esc);
-        assert_eq!((app.screen, app.focus), (Screen::Runs, Focus::Navigating));
+        assert_eq!(
+            (app.focus, app.factory.part, app.factory_item()),
+            (Focus::Within, Part::Overview, Item::Runs)
+        );
+        press(&mut app, KeyCode::Esc);
+        assert_eq!(
+            (app.screen, app.focus),
+            (Screen::Factory, Focus::Navigating)
+        );
     }
 
     #[test]
     fn slash_opens_the_commands_from_every_screen_and_from_inside_its_list() {
-        // Board and runs lists, the log tab, and each screen's header.
+        // Board and factory lists, the factory's second line, and each screen's header.
         let reach: [(usize, &[KeyCode]); 6] = [
             (1, &[]),
             (1, &[KeyCode::Down]),

@@ -144,10 +144,7 @@ pub(super) fn automations(page: &mut Page, app: &App, t: &Theme, line: &Line) {
         let file = format!("automations/{}.toml", clean(&a.name));
         rows.extend(page.said(&file, t.muted));
     }
-    rows.extend(page.said(
-        "The Runs screen's automations tab shows what it did.",
-        t.muted,
-    ));
+    rows.extend(page.said("The factory page shows what it did.", t.muted));
     page.under(rows);
 }
 

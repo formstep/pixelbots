@@ -816,6 +816,13 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     assigned to it" of a card that `draft-prospects` then gave to `writer`. An ask to move a card
     elsewhere still says nothing of them.
 
+- **The factory page, in the place of Runs** (ADR 38, point 3, your "I still see "runs" as page." of
+  2026-12-24; on `feat/factory-page`, not in `main`). One list of the bots, the automations, the
+  runs and the log, the connections and what the day used, with what's picked in full beside it.
+  It reads one new call, `usage.summary`, which a bot's session is refused. Yours to say, as the
+  drawing had them otherwise: the runs and the log are lines under `history`; a message from the
+  page says `from factory` and names nothing; `p` pauses every automation there.
+
 - **Each board's own columns** (ADR 39, your "Accept it" of 2026-12-24; on `feat/board-columns`,
   not in `main`). It changes the code that limits bots, so read these before you merge it:
   `forge-core/src/{board/columns.rs, approval/cards.rs, config/{boards,guarded}.rs, automation.rs}`,

@@ -11,7 +11,7 @@ The spec (§17) decides behavior where a mockup differs; screens arrive with the
 | Core screens | Files › glossary | [Files.html](Files.html) |
 | Core screens | Git | [Git.html](Git.html) |
 | Core screens | Chat: #all | [Main.html](Main.html) |
-| Core screens | Runs | [Runs.html](Runs.html) |
+| Core screens | Runs, a page `factory` opens | [Runs.html](Runs.html) |
 | Core screens | Waiting for you | [Waiting.html](Waiting.html) |
 | Bots and tools | Mail, with shell | [Mail.html](Mail.html) |
 | Bots and tools | Command palette | [Palette.html](Palette.html) |
@@ -32,7 +32,11 @@ the stops (an automation's on/off, pause all, cancel), a comment on a card, secr
 answers. `factory` takes the place of `runs`, and a prompt stands under every page. These
 are drawn on the TUI's own grid of cells by [read-only/draw.py](read-only/draw.py)
 (`python3 docs/design/read-only/draw.py docs/design/read-only`), so nothing in them is anything a
-terminal can't show. The screens above still show what's built.
+terminal can't show. The screens above still show what's built, but for Runs, whose place the
+factory page has taken: its list of runs and its log are pages that one opens. Where the page
+differs from its drawing: the list names each bot and automation in full, the runs and the log are
+lines of it, under `history`, and the line a message carries is `from factory` with no name, as the
+names there are somebody else's words (spec §17.3).
 
 | Screen | File |
 |---|---|

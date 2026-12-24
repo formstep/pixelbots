@@ -249,7 +249,7 @@ fn detail(
                 place(&run.channel)
             );
             let resuming = "Resuming goes on from its last finished step; a step that may have \
-                            run shows as unknown on the runs screen. Discarding ends it.";
+                            run shows as unknown on the factory's runs. Discarding ends it.";
             let mut rows = said(&stopped, t.strong, width);
             rows.extend(said(resuming, t.muted, width));
             rows

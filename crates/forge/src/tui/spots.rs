@@ -4,8 +4,9 @@
 //! where each list was scrolled to, so that it stays still while what you
 //! pick in it is in view.
 
-use super::app::{RunsTab, Screen};
+use super::app::{Part, Screen};
 use super::dialog::form::Line as FormLine;
+use super::factory;
 use super::settings::lines::Line;
 use super::waiting::Item;
 use ratatui::layout::{Position, Rect};
@@ -25,7 +26,7 @@ pub enum Target {
     Channel(String),
     /// A card named somewhere, by its number: it opens.
     Link(u64),
-    /// The run a card started, by its number, on the Runs screen.
+    /// The run a card started, by its number, on the factory page.
     Run(u64),
     /// Another project's board, by the project's name.
     Board(String),
@@ -56,14 +57,16 @@ pub enum Target {
 /// What a screen's own list holds, where the keys can be.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Listed {
-    RunsTab(RunsTab),
+    /// The factory page's list, or a page that list opens.
+    Part(Part),
+    /// A line of the factory page's list.
+    Factory(factory::Item),
     Item(Item),
     /// A column of the board, from the left.
     Column(usize),
     Card(u64),
     File(u64),
     Run(u64),
-    Automation(String),
     /// An event in the log, by its sequence number.
     Event(i64),
     Memory(i64),
@@ -97,12 +100,12 @@ pub enum Pane {
 /// A list longer than its place on the screen can be.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum List {
-    Automations,
     /// The cards of a column of the board, from the left.
     Cards(usize),
     /// The rows of the field with this number of the open form, or of what it
     /// offers.
     Choices(usize),
+    Factory,
     Files,
     /// The lines of the form open over the page.
     Form,

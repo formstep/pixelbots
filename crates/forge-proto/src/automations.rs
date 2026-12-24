@@ -1,5 +1,5 @@
 //! `automation.*`: what starts bots without you typing (spec §9.1), as the
-//! Runs screen's automations tab and `forge automation` show it, and
+//! factory page and `forge automation` show it, and
 //! switching it on and off on this Mac. Yours alone: a bot's session can't
 //! call them.
 

@@ -6,7 +6,7 @@
 
 use super::Hint;
 use super::hints::WRITE;
-use crate::tui::app::{self, App, Effect, Focus, Request, Screen};
+use crate::tui::app::{self, App, Effect, Focus, Request};
 use crate::tui::board::{Awaiting, BoardCall, Prompt};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
@@ -105,7 +105,7 @@ impl App {
         Some(effects)
     }
 
-    /// `o`: the Runs screen, on the run the card started.
+    /// `o`: the runs' page, on the run the card started.
     fn open_run(&mut self) -> Vec<Effect> {
         let Some(n) = self.board.run_of() else {
             self.board.notice = Some(crate::tui::board::Notice::refusal(
@@ -114,17 +114,6 @@ impl App {
             return Vec::new();
         };
         self.go_to_run(n)
-    }
-
-    /// The Runs screen, on run `n`.
-    pub(in crate::tui) fn go_to_run(&mut self, n: u64) -> Vec<Effect> {
-        let mut effects = self.show(Screen::Runs, Focus::Within);
-        self.runs_tab = crate::tui::app::RunsTab::Runs;
-        if let Some(at) = self.runs.iter().position(|r| r.number == n) {
-            self.run_cursor = at;
-            effects.extend(self.load_detail());
-        }
-        effects
     }
 
     fn prompt_key(&mut self, key: KeyEvent) -> Vec<Effect> {
@@ -238,7 +227,7 @@ pub fn hints(app: &App) -> Vec<Hint> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::tui::app::{Msg, RunsTab};
+    use crate::tui::app::{Msg, Part, Screen};
     use crate::tui::board::tests::{board as cards, card, running, workflows};
     use crate::tui::board::{BoardMsg, Commented, Hold, shown_tests};
     use crate::tui::keys::tests::{ctrl, hint_line, planned, press, run, type_text, with_bots};
@@ -673,8 +662,8 @@ pub(crate) mod tests {
         assert_eq!(ctrl(&mut app, 'c'), [Effect::Request(Request::Cancel(152))]);
         let opened = press(&mut app, KeyCode::Char('o'));
         assert_eq!(
-            (app.screen, app.runs_tab, app.run_cursor),
-            (Screen::Runs, RunsTab::Runs, 1)
+            (app.screen, app.factory.part, app.run_cursor),
+            (Screen::Factory, Part::Runs, 1)
         );
         // Shown as any screen is, the runs load; then the run's steps.
         assert_eq!(

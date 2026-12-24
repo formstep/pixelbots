@@ -1,6 +1,6 @@
 use super::super::tests::{app, detail, flat, screen, step};
 use super::Window;
-use crate::tui::app::{Focus, Msg, Screen};
+use crate::tui::app::{Msg, Part};
 use crate::tui::keys::tests::{hint_line, press, run};
 use forge_proto::{RunStatus, StepKind, StepStatus, WaitReason};
 use ratatui::crossterm::event::KeyCode;
@@ -8,7 +8,7 @@ use ratatui::crossterm::event::KeyCode;
 #[test]
 fn runs_screen_lists_runs_by_day_with_the_selected_runs_steps() {
     let mut app = app();
-    app.show(Screen::Runs, Focus::Within);
+    app.open_part(Part::Runs);
     let mut interrupted = run(7, "@developer", RunStatus::Interrupted);
     interrupted.tokens_in = 2_449;
     interrupted.project = Some("shop".into());
@@ -28,11 +28,7 @@ fn runs_screen_lists_runs_by_day_with_the_selected_runs_steps() {
             text.lines().next().unwrap().contains("◆ 1 waiting"),
             "{text}"
         );
-        assert!(text.contains("  runs  automations  log"), "{text}");
-        assert!(
-            text.contains("  ━━━━"),
-            "the open tab is underlined: {text}"
-        );
+        assert!(text.contains("   factory · runs"), "{text}");
         assert!(
             text.contains("run #7    developer       ■ interrupted"),
             "{text}"
@@ -117,7 +113,7 @@ fn steps(wrong: &[(u32, StepStatus)]) -> Vec<forge_proto::StepInfo> {
 #[test]
 fn an_unknown_outcome_is_shown_among_steps_that_dont_fit() {
     let mut app = app();
-    app.show(Screen::Runs, Focus::Within);
+    app.open_part(Part::Runs);
     let resumed = run(7, "@developer", RunStatus::Completed);
     app.update(Msg::Runs(vec![resumed.clone()]));
     let mut d = detail(&resumed);
@@ -142,14 +138,14 @@ fn an_unknown_outcome_is_shown_among_steps_that_dont_fit() {
     assert!(!text.contains("unknown"), "{text}");
 }
 
-/// The Runs screen always shows each step: `v` changes nothing there.
+/// The runs' page always shows each step: `v` changes nothing there.
 /// Over the steps a line names every step that failed or whose outcome is
 /// unknown, however many there are; pgup and pgdn scroll them a page at a
 /// time, and a line says what's cut at either end.
 #[test]
 fn steps_scroll_under_a_line_naming_each_failed_and_unknown_step() {
     let mut app = app();
-    app.show(Screen::Runs, Focus::Within);
+    app.open_part(Part::Runs);
     let resumed = run(7, "@developer", RunStatus::Completed);
     app.update(Msg::Runs(vec![resumed.clone()]));
     let mut d = detail(&resumed);
@@ -177,10 +173,7 @@ fn steps_scroll_under_a_line_naming_each_failed_and_unknown_step() {
 
     // The app's terminal is 80×24, as drawn.
     let hints = hint_line(&app);
-    assert!(
-        hints.starts_with("←/→ tabs · ↑/↓ run · pgup/pgdn steps · "),
-        "{hints}"
-    );
+    assert!(hints.starts_with("↑/↓ run · pgup/pgdn steps · "), "{hints}");
     press(&mut app, KeyCode::PageUp);
     let back = screen(&app, 80, 24);
     assert!(flat(&back).contains(named), "it stays: {back}");
@@ -195,7 +188,7 @@ fn steps_scroll_under_a_line_naming_each_failed_and_unknown_step() {
     assert!(first.contains("1   read     a"), "{first}");
     assert!(!first.contains("earlier steps"), "{first}");
     assert!(
-        first.contains("… 34 later steps · 3 outcome unknown"),
+        first.contains("… 33 later steps · 2 outcome unknown"),
         "what went wrong under the cut: {first}"
     );
 
@@ -203,12 +196,9 @@ fn steps_scroll_under_a_line_naming_each_failed_and_unknown_step() {
     crate::tui::mouse::tests::click_on(&mut app, "later steps");
     let on = app.steps_from.expect("not at the newest yet");
     assert!(on > 0);
-    // Cut on both sides a page is a row shorter, so it takes two back.
-    for back_to in [3, 0] {
-        screen(&app, 80, 24);
-        crate::tui::mouse::tests::click_on(&mut app, "earlier steps");
-        assert_eq!(app.steps_from, Some(back_to));
-    }
+    screen(&app, 80, 24);
+    crate::tui::mouse::tests::click_on(&mut app, "earlier steps");
+    assert_eq!(app.steps_from, Some(0), "and back");
 
     // Scrolled back, new steps don't move it.
     d.steps.push(step(
@@ -254,7 +244,7 @@ fn steps_scroll_under_a_line_naming_each_failed_and_unknown_step() {
 #[test]
 fn a_short_terminal_gives_the_steps_more_rows() {
     let mut app = app();
-    app.show(Screen::Runs, Focus::Within);
+    app.open_part(Part::Runs);
     let selected = run(9, "all", RunStatus::Completed);
     let mut runs = vec![selected.clone()];
     runs.extend((1..=8).rev().map(|n| run(n, "all", RunStatus::Completed)));
@@ -269,21 +259,21 @@ fn a_short_terminal_gives_the_steps_more_rows() {
     };
 
     let (text, lines) = lines_of(80, 24);
-    // The header and its rule, the tabs and their underline, then the list.
+    // The header and its rule, where you are in the factory, then the list.
     let rule = lines
         .iter()
-        .skip(4)
+        .skip(3)
         .position(|l| l.starts_with('─'))
         .unwrap();
-    assert_eq!(rule, 5, "a third of the page's 16 rows: {text}");
+    assert_eq!(rule, 5, "a third of the page's 17 rows: {text}");
     let heading = lines
         .iter()
         .position(|l| l.contains("40 steps, saved as they ran"))
         .unwrap();
     assert!(!lines[heading - 1].trim().is_empty(), "no blank: {text}");
     let shown = lines.iter().filter(|l| l.contains("read     a")).count();
-    // 10 rows: the run's 3 lines, the heading, a cut line and 5 steps.
-    assert_eq!(shown, 5, "{text}");
+    // 11 rows: the run's 3 lines, the heading, a cut line and 6 steps.
+    assert_eq!(shown, 6, "{text}");
 
     let (text, lines) = lines_of(80, 40);
     let rule = lines
@@ -291,7 +281,7 @@ fn a_short_terminal_gives_the_steps_more_rows() {
         .skip(5)
         .position(|l| l.starts_with('─'))
         .unwrap();
-    assert_eq!(rule, 15, "half of the page's 28 rows: {text}");
+    assert_eq!(rule, 14, "half of the page's 28 rows: {text}");
     let heading = lines
         .iter()
         .position(|l| l.contains("40 steps, saved as they ran"))
@@ -299,20 +289,20 @@ fn a_short_terminal_gives_the_steps_more_rows() {
     assert!(lines[heading - 1].trim().is_empty(), "a blank: {text}");
 }
 
-/// The automations' list grows for a result; the runs' never does, however
+/// The runs' list never takes more than its third, however
 /// few rows a third of the body is.
 #[test]
 fn the_runs_list_keeps_to_its_third_in_a_tiny_window() {
     let mut app = app();
-    app.show(Screen::Runs, Focus::Within);
+    app.open_part(Part::Runs);
     let rule_at = |app: &_, height| {
         let text = screen(app, 80, height);
-        text.lines().skip(4).position(|l| l.starts_with('─'))
+        text.lines().skip(3).position(|l| l.starts_with('─'))
     };
-    assert_eq!(rule_at(&app, 10), Some(0), "none of 2 rows, with no runs");
+    assert_eq!(rule_at(&app, 9), Some(0), "none of 2 rows, with no runs");
     app.update(Msg::Runs(vec![run(1, "all", RunStatus::Completed)]));
-    assert_eq!(rule_at(&app, 10), Some(0), "none of 2 rows");
-    assert_eq!(rule_at(&app, 11), Some(1), "one of 3");
+    assert_eq!(rule_at(&app, 9), Some(0), "none of 2 rows");
+    assert_eq!(rule_at(&app, 10), Some(1), "one of 3");
 }
 
 #[test]
@@ -431,7 +421,7 @@ fn the_number_column_fits_the_largest_step_number() {
 fn what_a_run_names_is_drawn_clean() {
     let odd = |word: &str| format!("{word}\u{1b}[2J");
     let mut app = app();
-    app.show(Screen::Runs, Focus::Within);
+    app.open_part(Part::Runs);
     let mut named = run(7, &odd("all"), RunStatus::Completed);
     named.bot = odd("dev");
     named.project = Some(odd("shop"));

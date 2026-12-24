@@ -3,7 +3,7 @@
 //! leaves a list and never changes what the keys act for, so turning it
 //! can't make a letter you type an answer.
 
-use super::app::{App, Effect, RunsTab, Screen};
+use super::app::{App, Effect, Part, Screen};
 use super::keys::KeyMode;
 use super::spots::{List, Pane};
 use super::view::{self, SettingsWalk};
@@ -79,7 +79,7 @@ impl App {
                 Some(Pane::Column(column)) => self.board.step_in(column, by),
                 _ => self.board.step_card(by),
             },
-            Screen::Runs => return self.wheel_runs(by, pane),
+            Screen::Factory => return self.wheel_factory(by, pane),
             Screen::Files if pane == Some(Pane::Text) => self.read_on(by * NOTCH),
             Screen::Files => return self.step_file(by),
             Screen::Waiting if pane == Some(Pane::List) => return self.pick(by),
@@ -91,15 +91,17 @@ impl App {
         Vec::new()
     }
 
-    fn wheel_runs(&mut self, by: isize, pane: Option<Pane>) -> Vec<Effect> {
-        match self.runs_tab {
-            RunsTab::Runs if pane == Some(Pane::Text) => {
+    fn wheel_factory(&mut self, by: isize, pane: Option<Pane>) -> Vec<Effect> {
+        match self.factory.part {
+            // What's picked, which its keys act on, stays while you read it.
+            Part::Overview if pane == Some(Pane::Text) => {}
+            Part::Overview => return self.step_factory(by),
+            Part::Runs if pane == Some(Pane::Text) => {
                 self.steps_from = view::steps_moved(self, by * NOTCH);
             }
-            RunsTab::Runs => return self.step_run(by),
-            RunsTab::Automations => return self.automations.step(by),
+            Part::Runs => return self.step_run(by),
             // An event is a row of text.
-            RunsTab::Log => self.log.step(by * NOTCH),
+            Part::Log => self.log.step(by * NOTCH),
         }
         Vec::new()
     }
@@ -238,7 +240,7 @@ mod tests {
             .map(|n| run(n, "all", RunStatus::Completed))
             .collect();
         app.update(Msg::Runs(runs));
-        app.show(Screen::Runs, Focus::Within);
+        app.open_part(Part::Runs);
         let mut app = sized(app, 164, 40);
         assert_eq!(
             turn(&mut app, (10, 20), 3),

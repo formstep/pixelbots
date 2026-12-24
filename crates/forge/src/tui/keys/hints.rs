@@ -3,10 +3,12 @@
 
 use super::board;
 use super::mode::KeyMode;
-use crate::tui::app::{App, ComposerMode, Connection, Focus, RunsTab, Screen};
+use crate::tui::app::{App, ComposerMode, Connection, Focus, Part, Screen};
+use crate::tui::automations::AutomationCall;
 use crate::tui::commands::Takes;
 use crate::tui::completion::What;
 use crate::tui::dialog::{Dialog, form};
+use crate::tui::factory;
 use crate::tui::mentions::{Stands, mention};
 use crate::tui::new_factory::{Field, Stage};
 use crate::tui::secrets::Item as SecretItem;
@@ -131,7 +133,7 @@ pub fn hints(app: &App) -> Vec<Hint> {
         KeyMode::Navigating(screen) => navigating(app, screen),
         KeyMode::Within(screen) | KeyMode::Entering(screen) => match screen {
             Screen::Board => board::hints(app),
-            Screen::Runs => runs(app),
+            Screen::Factory => factory(app),
             Screen::Memory => memory(app),
             Screen::Settings => settings(app),
             Screen::Files => files(app),
@@ -262,7 +264,7 @@ fn navigating(app: &App, screen: Screen) -> Vec<Hint> {
             ("⏎", "or type to write"),
         ]),
         Screen::Board => keys.push(("↓", "cards")),
-        Screen::Runs => keys.push(("↓", "runs")),
+        Screen::Factory => keys.push(("↓", app.factory.part.name())),
         Screen::Files => keys.push(("↓", "files")),
         Screen::Settings => keys.push(("↓", "settings")),
         Screen::Waiting => return passing_waiting(app),
@@ -318,7 +320,6 @@ fn settings(app: &App) -> Vec<Hint> {
         keys.push(("esc", "screens"));
         return fixed(&keys);
     }
-    let on_off = |on: bool| if on { "switch off" } else { "switch on" };
     let line = app.settings_line();
     match (&line, page.find(&line)) {
         (Line::Mac(Setting::Details(screen)), _) => {
@@ -500,51 +501,74 @@ fn files(app: &App) -> Vec<Hint> {
     fixed(&keys)
 }
 
-/// On the Runs screen's automations.
-fn automations(app: &App) -> Vec<Hint> {
-    let mut keys = vec![TABS, ("↑/↓", "automation"), WRITE];
-    if let Some(current) = app.automations.current() {
-        keys.push(match current.switch {
-            AutomationSwitch::On => ("space", "switch off"),
-            AutomationSwitch::Off | AutomationSwitch::Tripped => ("space", "switch on"),
-        });
+/// What a key does to what's switched `on`, or off.
+fn on_off(on: bool) -> &'static str {
+    if on { "switch off" } else { "switch on" }
+}
+
+/// In the factory page's list: what `⏎` opens, and an automation's keys.
+fn overview(app: &App) -> Vec<Hint> {
+    let item = app.factory_item();
+    let mut keys = vec![("↑/↓", "pick")];
+    let opens = match item {
+        factory::Item::Runs => Some("runs"),
+        factory::Item::Log => Some("log"),
+        _ if !crate::tui::view::beside(app) && !app.factory.open => Some("open"),
+        _ => app.newest_run().map(|_| "newest run"),
+    };
+    keys.extend(opens.map(|what| ("⏎", what)));
+    if app.factory.open {
+        // The way back stays in a narrow footer, which it's drawn in.
+        keys.push(("esc", "list"));
+    }
+    keys.push(WRITE);
+    if let factory::Item::Automation(_) = item
+        && let Some(current) = app.automations.current()
+    {
+        keys.push(("space", on_off(current.switch == AutomationSwitch::On)));
         keys.push(("r", "run now"));
     }
-    keys.push(("esc", "screens"));
+    if let Some(call) = app.pausing() {
+        let what = match call {
+            AutomationCall::ResumeAll => "let all start",
+            _ => "pause all",
+        };
+        keys.push(("p", what));
+    }
+    if !app.factory.open {
+        keys.push(("esc", "screens"));
+    }
     fixed(&keys)
 }
 
-/// What moves from one of the Runs screen's tabs to another.
-const TABS: (&str, &str) = ("←/→", "tabs");
-
-/// On one of the Runs screen's tabs.
-fn runs(app: &App) -> Vec<Hint> {
-    fixed(match app.runs_tab {
-        RunsTab::Automations => return automations(app),
-        RunsTab::Log if app.log.typing.is_some() => &[("⏎", "search"), ("esc", "cancel")],
-        RunsTab::Log => {
+/// On the factory page, or on the runs or the log that it opens.
+fn factory(app: &App) -> Vec<Hint> {
+    fixed(match app.factory.part {
+        Part::Overview => return overview(app),
+        Part::Log if app.log.typing.is_some() => &[("⏎", "search"), ("esc", "cancel")],
+        Part::Log => {
             let esc = if app.log.search.is_empty() {
-                "screens"
+                "factory"
             } else {
                 "clear search"
             };
-            return fixed(&[TABS, ("↑/↓", "move"), WRITE, ("f", "find"), ("esc", esc)]);
+            return fixed(&[("↑/↓", "move"), WRITE, ("f", "find"), ("esc", esc)]);
         }
-        RunsTab::Runs => {
-            let mut keys = vec![TABS, ("↑/↓", "run")];
+        Part::Runs => {
+            let mut keys = vec![("↑/↓", "run")];
             // Where the move keys stay in a narrow footer.
             if crate::tui::view::steps_scroll(app) {
                 keys.push(("pgup/pgdn", "steps"));
             }
             keys.push(WRITE);
-            match app.runs.get(app.run_cursor).map(|run| run.status) {
+            match app.selected_run().map(|run| run.status) {
                 Some(RunStatus::Interrupted) => {
                     keys.extend([("r", "resume"), ("d", "discard")]);
                 }
                 Some(status) if status.is_active() => keys.push(("^c", "stop")),
                 _ => {}
             }
-            keys.push(("esc", "screens"));
+            keys.push(("esc", "factory"));
             return fixed(&keys);
         }
     })
@@ -664,7 +688,7 @@ fn answers(ask: &Ask) -> Vec<Hint> {
 
 #[cfg(test)]
 mod tests {
-    use crate::tui::app::Msg;
+    use crate::tui::app::{Msg, Part};
     use crate::tui::keys::tests::{hint_line, run, with_bots};
     use forge_proto::RunStatus;
 
@@ -701,9 +725,8 @@ mod tests {
 
     #[test]
     fn a_run_offers_only_the_keys_its_state_takes() {
-        use crate::tui::app::{Focus, Screen};
         let mut app = with_bots();
-        app.show(Screen::Runs, Focus::Within);
+        app.open_part(Part::Runs);
         let interrupted = "r resume · d discard · ";
         for (status, keys) in [
             (RunStatus::Interrupted, interrupted),
@@ -714,7 +737,7 @@ mod tests {
         ] {
             app.update(Msg::Runs(vec![run(1, "all", status)]));
             let all = format!(
-                "←/→ tabs · ↑/↓ run · tab write · ⇧tab hide · {keys}esc screens · \
+                "↑/↓ run · tab write · ⇧tab hide · {keys}esc factory · \
                  / commands · ! shell"
             );
             assert_eq!(hint_line(&app), all, "{status:?}");

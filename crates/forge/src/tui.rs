@@ -18,6 +18,7 @@ mod composer;
 mod details;
 mod dialog;
 mod editor;
+mod factory;
 mod files;
 mod first_launch;
 mod install;

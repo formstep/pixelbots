@@ -290,8 +290,8 @@ fn the_settings_screen_lists_this_macs_display() {
     let mut app = on_settings();
     let text = screen(&app, 80, 24);
     assert!(
-        text.starts_with("   forge   chat  board  files  runs  settings"),
-        "a tab after runs: {text}"
+        text.starts_with("   forge   chat  board  files  factory  settings"),
+        "a tab after the factory: {text}"
     );
     assert!(has_row(&text, "  This Mac"), "{text}");
     for (mark, name, value) in [
@@ -313,28 +313,28 @@ fn the_settings_screen_lists_this_macs_display() {
         "the runs always show them"
     );
     assert!(!text.contains("tui.toml"), "where it's kept is a detail");
-    // At 62 columns the five tabs fit 2 apart beside what waits on
+    // At 65 columns the five tabs fit 2 apart beside what waits on
     // you; narrower, they close up so that it still fits.
     for (focus, width, tabs) in [
         (
             Focus::Within,
-            62,
-            "   forge   chat  board  files  runs  settings   ◆ 0 waiting",
+            65,
+            "   forge   chat  board  files  factory  settings   ◆ 0 waiting",
         ),
         (
             Focus::Navigating,
-            62,
-            "   forge   chat  board  files  runs ‹settings›  ◆ 0 waiting",
+            65,
+            "   forge   chat  board  files  factory ‹settings›  ◆ 0 waiting",
         ),
         (
             Focus::Within,
             60,
-            "   forge   chat board files runs settings     ◆ 0 waiting",
+            "   forge   chat board files factory settings  ◆ 0 waiting",
         ),
         (
             Focus::Navigating,
             60,
-            "   forge   chat board files runs‹settings›    ◆ 0 waiting",
+            "   forge   chat board files factory‹settings›  ◆ 0 waiting",
         ),
     ] {
         app.focus = focus;
@@ -517,7 +517,7 @@ fn settings_shows_the_factorys_settings_in_words_and_where_they_are_changed() {
         "what went wrong never folds: {text}"
     );
     assert!(
-        words.contains("On a commit to main, it starts reviewer. The Runs screen's"),
+        words.contains("On a commit to main, it starts reviewer. The factory page"),
         "{text}"
     );
     assert!(!text.contains(".toml"), "its file is a detail: {text}");

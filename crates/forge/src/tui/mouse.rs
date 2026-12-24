@@ -6,7 +6,7 @@
 //! bot, so a stray one never does anything you'd regret. What's where is
 //! what the views noted as they drew it (`spots`).
 
-use super::app::{App, Effect, Focus, Screen};
+use super::app::{App, Effect, Focus, Part, Screen};
 use super::keys::KeyMode;
 use super::panes::{SIDEBAR_MAX, SIDEBAR_MIN};
 use super::selection::Click;
@@ -67,6 +67,12 @@ impl App {
             Target::Edge | Target::Covered => {}
             // An open card is over the board you clicked.
             Target::Screen(Screen::Board) if self.screen == Screen::Board && self.close_card() => {}
+            // Its name leads back to its list from the pages that opens.
+            Target::Screen(Screen::Factory) if self.screen == Screen::Factory => {
+                self.focus = Focus::Navigating;
+                self.factory.open = false;
+                return self.show_part(Part::Overview);
+            }
             Target::Screen(Screen::Chat) => return self.show(Screen::Chat, Focus::Typing),
             Target::Screen(screen) => return self.show(screen, Focus::Navigating),
             Target::Waiting => return self.go_to_waiting(),
@@ -93,7 +99,14 @@ impl App {
     fn click_listed(&mut self, listed: Listed, y: u16) -> Vec<Effect> {
         let was = std::mem::replace(&mut self.focus, Focus::Within);
         match listed {
-            Listed::RunsTab(tab) => return self.show_runs_tab(tab),
+            Listed::Part(part) => return self.show_part(part),
+            Listed::Factory(item) => {
+                // Clicked again, it opens, as `⏎` opens it.
+                if was == Focus::Within && self.factory_item() == item {
+                    return self.open_factory_item();
+                }
+                return self.pick_item_of_factory(item);
+            }
             Listed::Item(item) => self.pick_item(item),
             Listed::Column(column) => self.board.step_in(column, 0),
             Listed::Card(card) => {
@@ -106,7 +119,6 @@ impl App {
             }
             Listed::File(file) => return self.pick_file(file),
             Listed::Run(run) => return self.pick_run(run),
-            Listed::Automation(name) => return self.automations.pick(&name),
             Listed::Event(seq) => self.log.pick(seq),
             Listed::Memory(id) => self.memory.selected = Some(id),
             Listed::Setting(line) => {
@@ -146,7 +158,8 @@ impl App {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::tui::app::{Msg, Request, RunsTab};
+    use crate::tui::app::{Msg, Request};
+    use crate::tui::factory;
     use crate::tui::files::{FilesCall, FilesMsg, tests::knowledge};
     use crate::tui::keys::asks::tests::{ask, settle, show};
     use crate::tui::keys::tests::{press, run, type_text, with_bots};
@@ -320,11 +333,18 @@ pub(crate) mod tests {
                 .map(|n| run(n, "all", RunStatus::Completed))
                 .collect(),
         ));
-        click_target(&mut app, Target::Screen(Screen::Runs));
+        click_target(&mut app, Target::Screen(Screen::Factory));
+        click_target(&mut app, Listed::Factory(factory::Item::Runs));
+        assert_eq!(app.factory.part, Part::Overview, "it's only picked");
+        click_target(&mut app, Listed::Factory(factory::Item::Runs));
+        assert_eq!(app.factory.part, Part::Runs);
         click_on(&mut app, "run #3");
         assert_eq!(app.runs[app.run_cursor].number, 3);
-        click_target(&mut app, Listed::RunsTab(RunsTab::Log));
-        assert_eq!(app.runs_tab, RunsTab::Log);
+        click_target(&mut app, Target::Screen(Screen::Factory));
+        assert_eq!(app.factory.part, Part::Overview, "the header goes back");
+        click_target(&mut app, Listed::Factory(factory::Item::Log));
+        click_target(&mut app, Listed::Factory(factory::Item::Log));
+        assert_eq!(app.factory.part, Part::Log);
 
         let mut app = drawn(crate::tui::keys::board::tests::on_board(), 164, 40);
         let cards = app.board.info.as_ref().expect("a board").cards.clone();
@@ -359,7 +379,10 @@ pub(crate) mod tests {
 
         app.update(Msg::Runs(vec![run(152, "all", RunStatus::Running)]));
         let effects = click_on(&mut app, "● working");
-        assert_eq!((app.screen, app.runs_tab), (Screen::Runs, RunsTab::Runs));
+        assert_eq!(
+            (app.screen, app.factory.part),
+            (Screen::Factory, Part::Runs)
+        );
         let loads = [Request::LoadRuns, Request::LoadRun(152)].map(Effect::Request);
         assert_eq!(effects, loads);
     }

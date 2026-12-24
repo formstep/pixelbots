@@ -16,7 +16,7 @@ use crate::tui::setups::SetupMsg;
 use forge::folders::Here;
 use forge_proto::{
     ApprovalInfo, BotInfo, ChannelChange, ChannelInfo, Check, EventRecord, MemoryList, PostPreview,
-    ProjectInfo, RunDelta, RunDetail, RunSummary,
+    ProjectInfo, RunDelta, RunDetail, RunSummary, UsageSummary,
 };
 use std::path::PathBuf;
 
@@ -64,6 +64,8 @@ pub enum Msg {
     Bots(Vec<BotInfo>),
     Runs(Vec<RunSummary>),
     Run(Box<RunDetail>),
+    /// What the factory's runs used, or why forged couldn't say.
+    Usage(Result<UsageSummary, String>),
     /// The factory's default project, if it has one.
     Project(Option<String>),
     /// The factory's projects and their folders, or why forged couldn't

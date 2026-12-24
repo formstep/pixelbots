@@ -372,7 +372,7 @@ mod tests {
             ("another channel", Box::new(|app| drop(app.open("@qa")))),
             (
                 "another screen",
-                Box::new(|app| drop(app.show(Screen::Runs, Focus::Navigating))),
+                Box::new(|app| drop(app.show(Screen::Factory, Focus::Navigating))),
             ),
         ];
         for (what, end) in ways {

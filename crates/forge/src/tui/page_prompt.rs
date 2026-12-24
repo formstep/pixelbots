@@ -1,10 +1,10 @@
 //! The prompt under a page (spec §17.3): the composer the chat has, under
-//! the board, the files, the runs and the settings, so that you can ask a
+//! the board, the files, the factory and the settings, so that you can ask a
 //! bot from wherever you are. Here is where such a message goes, what it
 //! says it's about, and what came of it. Its keys are the composer's
 //! (`keys`), and it's drawn by `view::page_prompt`.
 
-use super::app::{App, Connection, Focus, RunsTab, Screen};
+use super::app::{App, Connection, Focus, Part, Screen};
 use super::composer::{Composer, ComposerMode, Outgoing, Posted};
 use forge::mentions::mentions;
 use std::fmt;
@@ -23,9 +23,11 @@ pub enum About {
     /// The card that's open or picked.
     Board(Option<u64>),
     Files,
+    /// The factory page's list, whatever is picked in it: a bot or an
+    /// automation has a name and no number.
+    Factory,
     /// The picked run.
     Runs(Option<u64>),
-    Automations,
     Log,
     Settings,
 }
@@ -37,7 +39,7 @@ impl About {
             Self::Board(card) => card.map(|n| format!("#{n}")),
             // `run` before it: `#152` alone would be a card's number.
             Self::Runs(run) => run.map(|n| format!("run #{n}")),
-            Self::Files | Self::Automations | Self::Log | Self::Settings => None,
+            Self::Files | Self::Factory | Self::Log | Self::Settings => None,
         }
     }
 
@@ -45,7 +47,7 @@ impl About {
         match self {
             Self::Board(_) => Screen::Board,
             Self::Files => Screen::Files,
-            Self::Runs(_) | Self::Automations | Self::Log => Screen::Runs,
+            Self::Factory | Self::Runs(_) | Self::Log => Screen::Factory,
             Self::Settings => Screen::Settings,
         }
     }
@@ -55,7 +57,7 @@ impl fmt::Display for About {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "from {}", self.screen().name())?;
         match self {
-            Self::Automations => f.write_str(" · automations"),
+            Self::Runs(None) => f.write_str(" · runs"),
             Self::Log => f.write_str(" · log"),
             _ => match self.picked() {
                 Some(picked) => write!(f, " · {picked}"),
@@ -144,20 +146,19 @@ impl App {
         if self.connection == Connection::NoFactory {
             return None;
         }
-        match (self.screen, self.runs_tab) {
-            (Screen::Chat | Screen::Waiting | Screen::Memory, _) => None,
-            (Screen::Board, _) => {
+        match self.screen {
+            Screen::Chat | Screen::Waiting | Screen::Memory => None,
+            Screen::Board => {
                 let card = self.board.current().map(|card| card.number);
                 Some(About::Board(self.board.open.or(card)))
             }
-            (Screen::Files, _) => Some(About::Files),
-            (Screen::Runs, RunsTab::Runs) => {
-                let run = self.runs.get(self.run_cursor);
-                Some(About::Runs(run.map(|run| run.number)))
-            }
-            (Screen::Runs, RunsTab::Automations) => Some(About::Automations),
-            (Screen::Runs, RunsTab::Log) => Some(About::Log),
-            (Screen::Settings, _) => Some(About::Settings),
+            Screen::Files => Some(About::Files),
+            Screen::Factory => Some(match self.factory.part {
+                Part::Overview => About::Factory,
+                Part::Runs => About::Runs(self.selected_run().map(|run| run.number)),
+                Part::Log => About::Log,
+            }),
+            Screen::Settings => Some(About::Settings),
         }
     }
 

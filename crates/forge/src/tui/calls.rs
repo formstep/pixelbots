@@ -104,6 +104,7 @@ fn unsent(request: &Request, why: String) -> Msg {
         Request::Starter(call) => Msg::Starter(StarterMsg::Failed(call.clone(), why)),
         Request::Setup(_) => Msg::Setup(SetupMsg::Failed(why)),
         Request::LoadProjects => Msg::Projects(Err(why)),
+        Request::LoadUsage => Msg::Usage(Err(why)),
         Request::MakeDefault(_) => Msg::DefaultProject(Err(why)),
         Request::LoadOlder { channel, .. } => Msg::Older {
             channel: channel.clone(),
@@ -146,6 +147,7 @@ async fn call(
                 .await?,
         ),
         Request::LoadRuns => runs(client, factory).await?,
+        Request::LoadUsage => usage(client, factory).await,
         Request::LoadRun(n) => Msg::Run(Box::new(client.call(method::RUN_GET, run(n)).await?)),
         Request::LoadProject => project(client, factory).await?,
         Request::LoadProjects => projects(client, factory).await,
@@ -497,7 +499,7 @@ async fn template(client: &Client, factory: Option<String>, call: TemplateCall) 
     reply.unwrap_or_else(|e| TemplateMsg::Failed(asked, format!("forge: {e}")))
 }
 
-/// A call for the Runs screen's automations. What it changes comes back as
+/// A call for the factory's automations. What it changes comes back as
 /// an event, which lists them again; what forged refuses is said on the
 /// tab, where you asked.
 async fn automations(
@@ -607,6 +609,13 @@ async fn runs(client: &Client, factory: Option<String>) -> Result<Msg, forge::Cl
         limit: 200,
     };
     Ok(Msg::Runs(client.call(method::RUN_LIST, params).await?))
+}
+
+/// What the factory's runs used; its page says why it can't be read, as
+/// where an older forged can't say.
+async fn usage(client: &Client, factory: Option<String>) -> Msg {
+    let asked = client.call(method::USAGE_SUMMARY, FactoryParams { factory });
+    Msg::Usage(asked.await.map_err(|e| e.to_string()))
 }
 
 /// The newest messages of a channel.

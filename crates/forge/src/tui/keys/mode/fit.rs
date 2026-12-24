@@ -7,7 +7,7 @@
 //! listed in [`HIDDEN`], and the test fails once an entry no longer holds.
 
 use super::tests::{FIXTURES, Fixture, keys, on, runs};
-use crate::tui::app::{App, Focus, Msg, RunsTab, Screen};
+use crate::tui::app::{App, Focus, Msg, Part, Screen};
 use crate::tui::files::FilesMsg;
 use crate::tui::files::tests::{file, knowledge};
 use crate::tui::keys::hints;
@@ -545,7 +545,7 @@ fn long_card() -> App {
 fn many_runs() -> App {
     use crate::tui::view::tests::{detail, step};
     use forge_proto::{RunStatus, StepKind, StepStatus};
-    let mut app = runs(RunsTab::Runs);
+    let mut app = runs(Part::Runs);
     let all: Vec<_> = (1..=40)
         .rev()
         .map(|n| run(n, "all", RunStatus::Completed))
@@ -571,7 +571,7 @@ fn many_runs() -> App {
 fn many_automations() -> App {
     use crate::tui::automations::AutomationsMsg;
     use forge_proto::{AutomationAction, AutomationInfo, AutomationList, AutomationSwitch};
-    let mut app = runs(RunsTab::Automations);
+    let mut app = runs(Part::Overview);
     let automation = |n| AutomationInfo {
         name: format!("review-{n}"),
         on: forge_proto::TriggerKind::Commit,
@@ -598,7 +598,7 @@ fn many_automations() -> App {
 }
 
 fn long_log() -> App {
-    let mut app = runs(RunsTab::Log);
+    let mut app = runs(Part::Log);
     // A minute apart, so no two rows read the same.
     let event = |seq| forge_proto::EventRecord {
         seq,

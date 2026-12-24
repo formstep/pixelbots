@@ -5,10 +5,11 @@
 
 use super::*;
 use crate::tui::activity::tests::called;
-use crate::tui::app::RunsTab;
-use crate::tui::automations::AutomationsMsg;
+use crate::tui::automations::AutomationCall;
+use crate::tui::factory::Item;
 use crate::tui::memory::tests::{listed, memory};
-use crate::tui::view::automations::results::{fifteen, fired, name};
+use crate::tui::view::automations::results::{UNREACHED, failed, fifteen, pause};
+use crate::tui::view::factory::tests::{acme, on};
 use crate::tui::view::tests::step;
 use forge_proto::{
     BoardInfo, BotInfo, BotStatus, EventRecord, RunDetail, RunSummary, StepKind, StepStatus,
@@ -120,7 +121,7 @@ fn day_of_runs() -> App {
         of(37, "developer", "all", RunStatus::Completed, None),
         of(36, "lead", "all", RunStatus::Cancelled, None),
     ]));
-    app.show(Screen::Runs, Focus::Within);
+    app.open_part(Part::Runs);
     let does = [
         ("run_command", "cargo test --workspace", StepStatus::Failed),
         ("read_file", "src/checkout/retry.rs", StepStatus::Finished),
@@ -157,10 +158,10 @@ fn day_of_runs() -> App {
     app
 }
 
-/// The log tab with a run's events.
+/// The log with a run's events.
 fn logged() -> App {
     let mut app = day_of_runs();
-    app.show_runs_tab(RunsTab::Log);
+    app.show_part(Part::Log);
     let about = serde_json::json!({
         "bot": "developer", "channel": "all", "author": "developer", "text": "On it.",
         "requested_by": "developer", "kind": "permission", "status": "allowed",
@@ -238,12 +239,39 @@ fn many() -> App {
     app
 }
 
-/// The automations tab with one picked and what last happened to it.
-fn automated() -> App {
-    let mut app = fifteen((164, 44), 3);
-    let happened = AutomationsMsg::Happened(name(3), vec![fired()]);
-    app.update(Msg::Automations(happened));
-    app
+/// The factory page with each kind of line picked, as it opens, and one
+/// just made.
+pub(super) fn factory() -> Vec<(&'static str, App)> {
+    let big = (164, 44);
+    let automation = || Item::Automation("review-on-commit".into());
+    let mut opened = on(&automation(), (80, 24));
+    press(&mut opened, KeyCode::Enter);
+    let mut refused = on(&automation(), big);
+    failed(
+        &mut refused,
+        AutomationCall::SwitchOff("review-on-commit".into()),
+        UNREACHED,
+    );
+    let mut paused = on(&automation(), big);
+    pause(&mut paused);
+    let mut new = super::prompts::with_lead(app());
+    new.open_part(Part::Overview);
+    vec![
+        ("factory", acme()),
+        ("factory-bot", on(&Item::Bot("developer".into()), big)),
+        ("factory-automation", on(&automation(), big)),
+        ("factory-opened", opened),
+        ("factory-refused", refused),
+        ("factory-paused", paused),
+        ("factory-runs", on(&Item::Runs, big)),
+        (
+            "factory-connection",
+            on(&Item::Connection("sentry".into()), big),
+        ),
+        ("factory-usage", on(&Item::Usage, big)),
+        ("factory-new", new),
+        ("factory-many", fifteen(big, 15)),
+    ]
 }
 
 /// More asks than Waiting has rows for.
@@ -292,7 +320,6 @@ pub(super) fn states() -> Vec<(&'static str, App)> {
         ("chat-runs-opened", opened),
         ("chat-crowded", many()),
         ("runs-day", day_of_runs()),
-        ("runs-automations", automated()),
         ("runs-log", logged()),
         ("memory", remembered()),
         ("waiting-many", long_waiting()),
@@ -305,6 +332,6 @@ pub(super) fn states() -> Vec<(&'static str, App)> {
             "files-empty",
             empty(Screen::Files, Msg::Files(FilesMsg::Listed(Vec::new()))),
         ),
-        ("runs-empty", empty(Screen::Runs, Msg::Runs(Vec::new()))),
+        ("runs-empty", empty(Screen::Factory, Msg::Runs(Vec::new()))),
     ]
 }

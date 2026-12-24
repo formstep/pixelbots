@@ -1,26 +1,27 @@
-//! The automations tab of the Runs screen (spec §10.4): every automation
-//! under what starts it, and the selected one's guards and what last
-//! happened to it. `space` switches it on or off on this Mac, `r` starts
-//! its bot now; `/automate pause-all` is the kill switch. The Settings
-//! screen lists the same automations and switches them the same way.
+//! The factory page's automations (spec §10.4): every one of them, and the
+//! selected one's guards and what last happened to it. `space` switches it
+//! on or off on this Mac, `r` starts its bot now; `p` and `/automate
+//! pause-all` are the kill switch. The Settings screen lists the same
+//! automations and switches them the same way.
 
-use crate::tui::app::{App, Effect, Request, Screen};
+use crate::tui::app::{App, Effect, Request};
 use crate::tui::commands::{Ran, Refusal};
-use crate::tui::screens::{Focus, RunsTab};
+use crate::tui::factory::Item;
+use crate::tui::screens::Part;
 use forge_proto::{AutomationFire, AutomationInfo, AutomationList, AutomationSwitch, TriggerKind};
-use ratatui::crossterm::event::{KeyCode, KeyEvent};
+use ratatui::crossterm::event::KeyCode;
 
-/// What starts automations, in the order the tab shows them, as headings.
-pub const KINDS: [(TriggerKind, &str); 6] = [
-    (TriggerKind::Commit, "on commit"),
-    (TriggerKind::PullRequest, "on pull request"),
-    (TriggerKind::ErrorSource, "watching"),
-    (TriggerKind::Schedule, "on schedule"),
-    (TriggerKind::Card, "on board"),
-    (TriggerKind::RunFinished, "on event"),
+/// What starts automations, in the order the page lists them.
+const KINDS: [TriggerKind; 6] = [
+    TriggerKind::Commit,
+    TriggerKind::PullRequest,
+    TriggerKind::ErrorSource,
+    TriggerKind::Schedule,
+    TriggerKind::Card,
+    TriggerKind::RunFinished,
 ];
 
-/// What the tab shows.
+/// What the page shows of them.
 #[derive(Debug, Clone, Default)]
 pub struct AutomationsTab {
     /// What forged listed, once it has.
@@ -33,8 +34,8 @@ pub struct AutomationsTab {
     /// Why the automations can't be listed: until they are.
     unlisted: Option<String>,
     /// What you last asked here and what forged said to that. About one
-    /// automation, it stays until the next `space` or `r` or until the tab
-    /// opens again; about all of them, until your next key on the tab.
+    /// automation, it stays until the next `space` or `r` or until the page
+    /// opens again; about all of them, until your next key on the page.
     said: Option<(AutomationCall, Said)>,
     /// The automation last switched and what forged said to that, which
     /// Settings shows on its line: until you switch another, or until
@@ -49,7 +50,7 @@ pub enum Said {
     Failed(String),
 }
 
-/// What forged said for the tab.
+/// What forged said of them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AutomationsMsg {
     Listed(AutomationList),
@@ -61,7 +62,7 @@ pub enum AutomationsMsg {
     Failed(AutomationCall, String),
 }
 
-/// A call to forged for the tab.
+/// A call to forged about them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AutomationCall {
     Load,
@@ -87,13 +88,13 @@ impl AutomationCall {
 }
 
 impl AutomationsTab {
-    /// The automations as the tab shows them: under what starts them.
+    /// The automations as the page lists them: by what starts them.
     pub fn shown(&self) -> Vec<&AutomationInfo> {
         let all = self.list.iter().flat_map(|l| &l.automations);
         let all: Vec<&AutomationInfo> = all.collect();
         KINDS
             .iter()
-            .flat_map(|(kind, _)| all.iter().copied().filter(move |a| a.on == *kind))
+            .flat_map(|kind| all.iter().copied().filter(move |a| a.on == *kind))
             .collect()
     }
 
@@ -150,18 +151,12 @@ impl AutomationsTab {
         self.said.take_if(|(call, _)| call.about().is_some());
     }
 
-    /// How many are switched on here.
-    pub fn on(&self) -> usize {
-        let all = self.shown();
-        all.iter()
-            .filter(|a| a.switch == AutomationSwitch::On)
-            .count()
-    }
-
-    /// Move `by` automations in the list, stopping at its ends.
-    pub(super) fn step(&mut self, by: isize) -> Vec<Effect> {
-        let last = self.shown().len().saturating_sub(1);
-        self.select(self.at().saturating_add_signed(by).min(last))
+    /// A key on the page: what came of one on an automation stays while you
+    /// move; what's said of all of them, until any key.
+    pub(super) fn keyed(&mut self, key: KeyCode) {
+        let acts = matches!(key, KeyCode::Char(' ' | 'r'));
+        self.said
+            .take_if(|(call, _)| acts || call.about().is_none());
     }
 
     /// Select the one named `name`, if it's listed.
@@ -205,10 +200,13 @@ fn call(call: AutomationCall) -> Effect {
 }
 
 impl App {
-    /// Open the Runs screen on its automations (`/automations`).
+    /// Open the factory page on its automations (`/automations`).
     pub fn open_automations(&mut self) -> Vec<Effect> {
-        self.runs_tab = RunsTab::Automations;
-        self.show(Screen::Runs, Focus::Within)
+        let mut effects = self.open_part(Part::Overview);
+        if let Some(name) = self.automations.current().map(|a| a.name.clone()) {
+            effects.extend(self.pick_item_of_factory(Item::Automation(name)));
+        }
+        effects
     }
 
     pub(super) fn load_automations() -> Effect {
@@ -239,7 +237,7 @@ impl App {
         Vec::new()
     }
 
-    /// What forged said to `call`: the tab shows it whatever you asked,
+    /// What forged said to `call`: the page shows it whatever you asked,
     /// Settings only what came of a switch.
     fn automations_answered(&mut self, call: AutomationCall, said: Said) {
         if let AutomationCall::SwitchOn(name) | AutomationCall::SwitchOff(name) = &call {
@@ -257,7 +255,7 @@ impl App {
         }
     }
 
-    /// `/automate`: the kill switch, or the tab.
+    /// `/automate`: the kill switch, or the page.
     pub fn automate(&mut self, args: &[&str]) -> Ran {
         match args {
             [] => Ok(self.open_automations()),
@@ -267,28 +265,12 @@ impl App {
         }
     }
 
-    pub(super) fn automations_key(&mut self, key: KeyEvent) -> Vec<Effect> {
-        // What came of a key on one stays while you move; what's said of
-        // all of them, until any key.
-        let acts = matches!(key.code, KeyCode::Char(' ' | 'r'));
-        let said = &mut self.automations.said;
-        said.take_if(|(call, _)| acts || call.about().is_none());
-        let at = self.automations.at();
-        let current = self.automations.current().map(|a| a.name.clone());
-        match (key.code, current) {
-            (KeyCode::Esc, _) => self.step_out(),
-            // Up from the first one is the header again.
-            (KeyCode::Char('k') | KeyCode::Up, _) if at == 0 => self.step_out(),
-            (KeyCode::Char('k') | KeyCode::Up, _) => return self.automations.step(-1),
-            (KeyCode::Char('j') | KeyCode::Down, _) => {
-                return self.automations.step(1);
-            }
-            (KeyCode::Char(' '), Some(name)) => return self.automations.switch(&name),
-            (KeyCode::Char('r'), Some(name)) => {
-                return vec![call(AutomationCall::RunNow(name))];
-            }
-            _ => {}
+    /// `space` or `r` on the automation named `name`.
+    pub(super) fn automation_key(&mut self, key: KeyCode, name: &str) -> Vec<Effect> {
+        match key {
+            KeyCode::Char(' ') => self.automations.switch(name),
+            KeyCode::Char('r') => vec![call(AutomationCall::RunNow(name.into()))],
+            _ => Vec::new(),
         }
-        Vec::new()
     }
 }

@@ -89,7 +89,7 @@ const AUTOMATION: &str =
  › heal-incident               off after failing
 
    On a commit to main, it starts reviewer.
-   The Runs screen's automations tab shows what it did.";
+   The factory page shows what it did.";
 
 const PROJECT: &str = "   Projects
    The code the bots work on, each in its folder on this Mac. When a message
@@ -162,7 +162,7 @@ const PROJECT_HELP_60: &str = "
    project.";
 const AUTOMATION_HELP: &str = "
    On a commit to main, it starts reviewer.
-   The Runs screen's automations tab shows what it did.";
+   The factory page shows what it did.";
 
 /// The rows of the lines `of` a list not picked, each with `value`.
 fn others(name: &str, of: std::ops::RangeInclusive<usize>, value: &str) -> String {

@@ -1,4 +1,4 @@
-//! The log tab of the Runs screen (spec §10.4): every event on a line, in
+//! The log, a page the factory page opens (spec §10.4): every event on a line, in
 //! words, newest at the bottom, the selected one on a highlighted row.
 
 use super::rows::{Row, paint, paint_targets};

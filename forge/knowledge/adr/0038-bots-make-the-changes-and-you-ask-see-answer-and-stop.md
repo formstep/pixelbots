@@ -104,7 +104,8 @@ the rest.
    bot is told to say so in its reply. Nothing waits in **◆ waiting** for an unasked start yet.
 2. Where a bot's instructions, permissions and memory are read, now that no form edits them.
 3. The `runs` screen becoming `factory`, and the Git screen, are drawn with the same mockups but
-   are their own decisions.
+   are their own decisions. *Settled for `factory`:* Onur asked for it in the place of `runs` on
+   2026-12-24, and it's built. The Git screen is still open.
 4. **Who gets a message that names no bot.** The mockups send it to lead. Onur hasn't said.
    *Built as:* lead, in lead's chat; a factory without a lead refuses it and keeps the text.
 5. **Archiving.** ADR 29 records Onur asking for a key that takes a card in Done off the board.

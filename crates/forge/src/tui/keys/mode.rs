@@ -2,7 +2,7 @@
 //! (`App::handle`) and the footer (`hints`) both match on it, so they can't
 //! disagree on which keys are live.
 
-use crate::tui::app::{App, ComposerMode, Focus, RunsTab, Screen};
+use crate::tui::app::{App, ComposerMode, Focus, Part, Screen};
 use crate::tui::completion::What;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -115,7 +115,7 @@ impl App {
     fn entering(&self) -> bool {
         match self.screen {
             Screen::Board => self.board.prompt.is_some(),
-            Screen::Runs => self.runs_tab == RunsTab::Log && self.log.typing.is_some(),
+            Screen::Factory => self.factory.part == Part::Log && self.log.typing.is_some(),
             Screen::Settings => self.secrets.entering.is_some() || self.settings.resizing.is_some(),
             Screen::Chat | Screen::Waiting | Screen::Files | Screen::Memory => false,
         }
@@ -135,7 +135,7 @@ pub(crate) mod tests {
     //! apps, drawn at 80×24, show those keys and fit, with color or without.
 
     use super::KeyMode;
-    use crate::tui::app::{App, ComposerMode, Focus, Msg, RunsTab, Screen};
+    use crate::tui::app::{App, ComposerMode, Focus, Msg, Part, Screen};
     use crate::tui::completion::What;
     use crate::tui::files::FilesMsg;
     use crate::tui::files::tests::knowledge;
@@ -225,7 +225,7 @@ pub(crate) mod tests {
         app
     }
 
-    pub(crate) fn runs(tab: RunsTab) -> App {
+    pub(crate) fn runs(tab: Part) -> App {
         let mut app = with_bots();
         let mut running = run(1, "all", RunStatus::Running);
         running.tainted = true;
@@ -233,12 +233,12 @@ pub(crate) mod tests {
             running.clone(),
             run(2, "all", RunStatus::Completed),
         ]));
-        app.show(Screen::Runs, Focus::Within);
+        app.open_part(Part::Runs);
         // Its steps, a failed one and one whose outcome is unknown too.
         let detail = crate::tui::view::tests::detail(&running);
         app.update(Msg::Run(Box::new(detail)));
-        app.show_runs_tab(tab);
-        if tab == RunsTab::Automations {
+        app.show_part(tab);
+        if tab == Part::Overview {
             // One with its file, rules and guards, and no Mac to run it.
             use crate::tui::automations::AutomationsMsg;
             use forge_proto::{AutomationAction, AutomationInfo, AutomationList};
@@ -264,8 +264,9 @@ pub(crate) mod tests {
                 paused_at_ms: None,
                 automations: vec![review],
             })));
+            app.open_automations();
         }
-        if tab == RunsTab::Log {
+        if tab == Part::Log {
             let event = |seq| forge_proto::EventRecord {
                 seq,
                 factory: "acme".into(),
@@ -469,13 +470,13 @@ pub(crate) mod tests {
             prompts::written(files(Focus::Within), "split it")
         }),
         ("under the runs, a message", || {
-            prompts::written(runs(RunsTab::Runs), "again")
+            prompts::written(runs(Part::Runs), "again")
         }),
         ("under the automations, a message", || {
-            prompts::written(runs(RunsTab::Automations), "again")
+            prompts::written(runs(Part::Overview), "again")
         }),
         ("under the log, a message", || {
-            prompts::written(runs(RunsTab::Log), "again")
+            prompts::written(runs(Part::Log), "again")
         }),
         ("under the settings, a message", || {
             prompts::written(on_settings(), "again")
@@ -492,7 +493,7 @@ pub(crate) mod tests {
             on(Screen::Board, Focus::Navigating)
         }),
         ("navigating files", || files(Focus::Navigating)),
-        ("navigating runs", || on(Screen::Runs, Focus::Navigating)),
+        ("navigating runs", || on(Screen::Factory, Focus::Navigating)),
         ("navigating settings", || {
             on(Screen::Settings, Focus::Navigating)
         }),
@@ -542,9 +543,9 @@ pub(crate) mod tests {
             app
         }),
         ("in files", || files(Focus::Within)),
-        ("in the runs", || runs(RunsTab::Runs)),
+        ("in the runs", || runs(Part::Runs)),
         ("in the runs, a run of 40 steps", || {
-            let mut app = runs(RunsTab::Runs);
+            let mut app = runs(Part::Runs);
             let mut d = app.detail.clone().expect("its steps");
             let first = d.steps[0].clone();
             let numbered = |n| forge_proto::StepInfo { n, ..first.clone() };
@@ -552,10 +553,10 @@ pub(crate) mod tests {
             app.update(Msg::Run(Box::new(d)));
             app
         }),
-        ("in the automations", || runs(RunsTab::Automations)),
-        ("in the log", || runs(RunsTab::Log)),
+        ("in the automations", || runs(Part::Overview)),
+        ("in the log", || runs(Part::Log)),
         ("searching the log", || {
-            let mut app = runs(RunsTab::Log);
+            let mut app = runs(Part::Log);
             press(&mut app, KeyCode::Char('f'));
             type_text(&mut app, "x");
             app
@@ -982,14 +983,14 @@ pub(crate) mod tests {
         for screen in [
             Screen::Board,
             Screen::Files,
-            Screen::Runs,
+            Screen::Factory,
             Screen::Settings,
             Screen::Waiting,
             Screen::Memory,
         ] {
             assert!(modes.contains(&KeyMode::Within(screen)), "{screen:?}");
         }
-        for screen in [Screen::Board, Screen::Runs, Screen::Settings] {
+        for screen in [Screen::Board, Screen::Factory, Screen::Settings] {
             assert!(modes.contains(&KeyMode::Entering(screen)), "{screen:?}");
         }
     }

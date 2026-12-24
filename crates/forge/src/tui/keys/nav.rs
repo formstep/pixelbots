@@ -7,13 +7,30 @@
 //! writes in the prompt under it (`page_prompt`), and esc there goes back
 //! to the list.
 
-use crate::tui::app::{App, Effect, Focus, Request, RunsTab, Screen, board};
+use crate::tui::app::{App, Effect, Focus, Screen, board};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 impl App {
     /// Show `screen` with the keys on `focus`, or on the nearest focus that
     /// screen has; what it shows is loaded.
     pub(crate) fn show(&mut self, screen: Screen, focus: Focus) -> Vec<Effect> {
+        let from = self.turn_to(screen, focus);
+        match screen {
+            Screen::Board => board(self.board.visit()),
+            Screen::Factory => {
+                if from != Screen::Factory {
+                    self.factory.opened();
+                }
+                self.show_part(self.factory.part)
+            }
+            Screen::Files => vec![Self::load_files()],
+            Screen::Settings => self.load_settings(),
+            Screen::Chat | Screen::Waiting | Screen::Memory => Vec::new(),
+        }
+    }
+
+    /// Turn to `screen`, with nothing loaded yet; the screen you were on.
+    pub(in crate::tui) fn turn_to(&mut self, screen: Screen, focus: Focus) -> Screen {
         // A sidebar width not kept with ⏎ is put back when you leave, and
         // Settings shows its selected line again when you come back.
         self.settings.resizing = None;
@@ -23,19 +40,8 @@ impl App {
         if self.screen != screen {
             self.left_page();
         }
-        self.screen = screen;
         self.focus = screen.focus(focus);
-        match screen {
-            Screen::Board => board(self.board.visit()),
-            Screen::Runs if self.runs_tab == RunsTab::Automations => {
-                self.automations.opened();
-                vec![Effect::Request(Request::LoadRuns), Self::load_automations()]
-            }
-            Screen::Runs => vec![Effect::Request(Request::LoadRuns)],
-            Screen::Files => vec![Self::load_files()],
-            Screen::Settings => self.load_settings(),
-            Screen::Chat | Screen::Waiting | Screen::Memory => Vec::new(),
-        }
+        std::mem::replace(&mut self.screen, screen)
     }
 
     /// A key while navigating.
@@ -82,7 +88,7 @@ impl App {
 
     /// `pgup`/`pgdn` from anywhere: the text the screen shows, `by` lines
     /// on (down) or back (up): the file on the Files screen, the selected
-    /// run's steps a page at a time on the Runs tab, the card open on the
+    /// run's steps a page at a time on the runs' page, the card open on the
     /// board, else the chat.
     pub(super) fn page(&mut self, by: isize) -> Vec<Effect> {
         if self.install_settled() {
@@ -92,7 +98,7 @@ impl App {
         match self.screen {
             Screen::Files => self.read_on(by),
             Screen::Board if self.board.open.is_some() => self.scroll_card(by),
-            Screen::Runs if crate::tui::view::steps_scroll(self) => {
+            Screen::Factory if crate::tui::view::steps_scroll(self) => {
                 self.steps_from = crate::tui::view::steps_paged(self, by > 0);
             }
             _ => return self.scroll_chat(by),

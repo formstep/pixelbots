@@ -8,7 +8,9 @@ pub enum Screen {
     Board,
     /// What there is to read (spec §10.2).
     Files,
-    Runs,
+    /// The factory's bots, automations, runs and connections, and what the
+    /// day's work used (spec §17.2).
+    Factory,
     /// This Mac's display, which the TUI keeps, and the factory's settings
     /// that forged reports, the secrets among them (spec §17.2).
     Settings,
@@ -26,7 +28,7 @@ impl Screen {
         Self::Chat,
         Self::Board,
         Self::Files,
-        Self::Runs,
+        Self::Factory,
         Self::Settings,
     ];
 
@@ -35,7 +37,7 @@ impl Screen {
             Self::Chat => "chat",
             Self::Board => "board",
             Self::Files => "files",
-            Self::Runs => "runs",
+            Self::Factory => "factory",
             Self::Settings => "settings",
             Self::Waiting => "waiting",
             Self::Memory => "memory",
@@ -52,7 +54,12 @@ impl Screen {
     pub fn has_list(self) -> bool {
         matches!(
             self,
-            Self::Board | Self::Files | Self::Runs | Self::Settings | Self::Waiting | Self::Memory
+            Self::Board
+                | Self::Files
+                | Self::Factory
+                | Self::Settings
+                | Self::Waiting
+                | Self::Memory
         )
     }
 
@@ -74,31 +81,23 @@ impl Screen {
     }
 }
 
-/// The Runs screen's tabs (spec §10.4).
+/// What the factory page shows: all of the factory in one list, or one of
+/// the two that list opens (spec §10.4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum RunsTab {
+pub enum Part {
     #[default]
+    Overview,
     Runs,
-    Automations,
     Log,
 }
 
-impl RunsTab {
-    /// The tabs in the order they stand on screen.
-    pub const ALL: [Self; 3] = [Self::Runs, Self::Automations, Self::Log];
-
+impl Part {
     pub fn name(self) -> &'static str {
         match self {
+            Self::Overview => "factory",
             Self::Runs => "runs",
-            Self::Automations => "automations",
             Self::Log => "log",
         }
-    }
-
-    /// The tab left (`-1`) or right (`1`) of this one; none past the ends.
-    pub fn beside(self, by: isize) -> Option<Self> {
-        let at = Self::ALL.iter().position(|tab| *tab == self)?;
-        Self::ALL.get(at.checked_add_signed(by)?).copied()
     }
 }
 

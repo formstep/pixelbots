@@ -25,6 +25,7 @@ fn reads(effect: &Effect) -> bool {
                 | Request::LoadProjects
                 | Request::LoadRun(_)
                 | Request::LoadRuns
+                | Request::LoadUsage
                 | Request::Board(
                     BoardCall::Load(_)
                         | BoardCall::Boards
@@ -54,8 +55,8 @@ fn kept(app: &App) -> String {
 
 /// Where the keys are.
 fn keys_at(app: &App) -> String {
-    let place = (app.screen, app.focus, app.runs_tab, &app.current);
-    format!("{place:?} {:?}", app.board.open)
+    let place = (app.screen, app.focus, app.factory.part, &app.current);
+    format!("{place:?} {:?} {:?}", app.board.open, app.factory.open)
 }
 
 fn cells(width: u16, height: u16) -> impl Iterator<Item = Position> {

@@ -1,26 +1,25 @@
-//! The Runs screen (spec §10.4, mockup `Runs`): its tabs, the runs by day,
-//! and the selected run with its steps beside them, or under them where the
-//! terminal is narrow. It always shows its details (spec §17.1): each step,
-//! where a run works, its tokens and the log tab. Steps that don't fit
-//! scroll under a line that names each one that went wrong. The log tab is
-//! drawn by `log`, the automations tab by `automations`.
+//! The factory page's runs (spec §10.4, mockup `Runs`): all of them by day,
+//! and the selected one with its steps beside them, or under them where the
+//! terminal is narrow. They always show their details (spec §17.1): each
+//! step, where a run works and its tokens. Steps that don't fit scroll
+//! under a line that names each one that went wrong.
 
-use super::chrome::{Grip, TAB_GAP, edge, hrule, note_tabs, tabs};
-use super::rows::{Row, paint, paint_targets};
+use super::factory;
+use super::panes::{Listing, Panes};
+use super::rows::Row;
 use super::text::{clock, day, day_label, short_count, tail_cut, tilde_home, wrap};
-use super::{BESIDE, MARGIN, PICKED, Theme, inside, list_and_detail};
+use super::{MARGIN, PICKED, Theme};
 use crate::tui::activity::words;
-use crate::tui::app::{App, RunsTab};
-use crate::tui::spots::{List, Listed, Pane, Target};
+use crate::tui::app::App;
+use crate::tui::spots::{List, Listed, Target};
 use crate::tui::wheel;
 use forge::columns::wide;
 use forge::text::clean;
 use forge_proto::{RunDetail, RunStatus, RunSummary, StepInfo, StepKind, StepStatus};
 use ratatui::Frame;
-use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::text::{Line, Span};
+use ratatui::layout::Rect;
+use ratatui::text::Span;
 use std::fmt::Write as _;
-use std::ops::Range;
 
 /// The list's width when the detail stands beside it.
 const LIST: u16 = 60;
@@ -29,243 +28,17 @@ const NUMBER: usize = 10;
 const BOT: usize = 16;
 const STATUS: usize = 15;
 
+/// The runs' own page (spec §10.4), under the way back to the factory's.
 pub(super) fn runs(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
-    let (head, panes) = Panes::new(app, area);
-    tab_row(frame, app, t, inside(head));
-    match app.runs_tab {
-        RunsTab::Log => super::log::log(frame, app, t, panes.body),
-        RunsTab::Runs => panes.for_steps().draw(
-            frame,
-            app,
-            t,
-            List::Runs,
-            |t, width| listing(app, t, width),
-            |area| detail_rows(app, t, area, panes.pad),
-        ),
-        RunsTab::Automations => panes.draw(
-            frame,
-            app,
-            t,
-            List::Automations,
-            |t, width| super::automations::listing(app, t, width),
-            |area| super::automations::detail_rows(app, t, area),
-        ),
-    }
-}
-
-/// A tab's list, as its pane draws it.
-pub(super) struct Listing {
-    /// What stands above the list and doesn't scroll with it.
-    pub held: Vec<Row>,
-    /// The list, which scrolls.
-    pub rows: Vec<Row>,
-    /// The rows of the picked line in it, to keep in view.
-    pub picked: Range<usize>,
-    /// How many of the list's rows the pane makes room for under what's
-    /// held, though that's more than the tab gives it otherwise.
-    pub needs: usize,
-    /// What the pane ends in where the picked line alone is taller than it;
-    /// none if that needs no saying.
-    pub cut: Option<Row>,
-}
-
-impl Listing {
-    /// `rows` with none to pick, all of them needed.
-    pub fn unpicked(held: Vec<Row>, rows: Vec<Row>) -> Self {
-        let needs = rows.len();
-        Self {
-            held,
-            rows,
-            picked: 0..0,
-            needs,
-            cut: None,
-        }
-    }
-
-    /// The rows above the list: what's held, and a blank one after it.
-    fn above(&self) -> usize {
-        let gap = !self.held.is_empty() && !self.rows.is_empty();
-        self.held.len() + usize::from(gap)
-    }
-
-    /// What's held, in a pane `height` tall: the picked line keeps its
-    /// rows, so that the keys never act on one you can't see, and `…` says
-    /// where the rest is cut.
-    fn held_in(&self, height: usize, t: &Theme) -> Vec<Row> {
-        let room = height.saturating_sub(self.picked.len());
-        let mut held = self.held.clone();
-        if held.len() > room {
-            held.truncate(room.saturating_sub(1));
-            held.extend((room > 0).then(|| Row::text(MARGIN, "…", t.muted)));
-        }
-        held.resize(self.above().min(room), Row::blank());
-        held
-    }
-
-    /// The rows to keep in view in `room` rows: the picked line's, with
-    /// the one under a line of one row, and the heading or the line above
-    /// it if that still fits.
-    fn keep(&self, room: usize) -> Range<usize> {
-        let Range { start, end } = self.picked;
-        let end = end.max(start + 2);
-        start.saturating_sub(usize::from(room > end - start))..end
-    }
-
-    /// The list from row `start` on, in `room` rows.
-    fn rows_in(&self, start: usize, room: usize) -> Vec<Row> {
-        let mut rows = self.rows[start..].to_vec();
-        // In a single row the line itself says more than that it's cut.
-        if let Some(cut) = self.cut.as_ref()
-            && (2..self.picked.len()).contains(&room)
-        {
-            rows.truncate(room - 1);
-            rows.push(cut.clone());
-        }
-        rows
-    }
-}
-
-/// Where a tab draws its list and the detail of what's selected in it.
-#[derive(Clone, Copy)]
-struct Panes {
-    /// All of the screen, and what's under the tabs.
-    area: Rect,
-    body: Rect,
-    pad: u16,
-    /// The most rows the list keeps when the detail is under it.
-    most: u16,
-}
-
-impl Panes {
-    /// The screen's `area` as the tabs' row and the panes under it, the
-    /// list keeping up to half of them when the detail is under it.
-    fn new(app: &App, area: Rect) -> (Rect, Self) {
-        let pad = u16::from(super::roomy(app, area));
-        let [_, head, body] = Layout::vertical([
-            Constraint::Length(pad),
-            Constraint::Length(2 + pad),
-            Constraint::Min(0),
-        ])
-        .areas(area);
-        let most = body.height / 2;
-        (
-            head,
-            Self {
-                area,
-                body,
-                pad,
-                most,
-            },
-        )
-    }
-
-    /// The panes for a run and its steps: on a short terminal the list
-    /// keeps up to a third, so a step and its cut line still fit under
-    /// many runs and a taint line.
-    fn for_steps(self) -> Self {
-        let most = if self.pad > 0 {
-            self.most
-        } else {
-            self.body.height / 3
-        };
-        Self { most, ..self }
-    }
-
-    /// Whether the detail stands beside the list, not under it.
-    fn side_by_side(&self) -> bool {
-        self.area.width >= BESIDE
-    }
-
-    /// Where the list goes, the rule between, and the detail, without its
-    /// margins: beside the list, or under it where the terminal is narrow,
-    /// the `list` keeping the rows it has, up to `most` or to what it
-    /// needs, and always leaving the rule its row.
-    fn areas(&self, list: impl Fn(u16) -> Listing) -> [Rect; 3] {
-        let Self {
-            area,
-            body,
-            pad,
-            most,
-        } = *self;
-        let [list, rule, detail] = if self.side_by_side() {
-            list_and_detail(area, body, pad, LIST)
-        } else {
-            let list = list(body.width);
-            let rows = |n: usize| u16::try_from(n).unwrap_or(u16::MAX);
-            let needs = rows(list.above() + list.needs);
-            let most = most.max(needs).min(body.height.saturating_sub(1));
-            Layout::vertical([
-                Constraint::Length(rows(list.above() + list.rows.len()).min(most)),
-                Constraint::Length(1),
-                Constraint::Min(0),
-            ])
-            .areas(body)
-        };
-        [list, rule, inside(detail)]
-    }
-
-    /// The list, with its picked line in view under what's held above it,
-    /// and the detail.
-    fn draw(
-        &self,
-        frame: &mut Frame<'_>,
-        app: &App,
-        t: &Theme,
-        kind: List,
-        list: impl Fn(&Theme, u16) -> Listing,
-        detail: impl Fn(Rect) -> Vec<Row>,
-    ) {
-        let [list_area, rule, detail_area] = self.areas(|width| list(t, width));
-        let list = list(t, list_area.width);
-        let height = usize::from(list_area.height);
-        let mut rows = list.held_in(height, t);
-        let room = height.saturating_sub(rows.len());
-        let keep = list.keep(room);
-        let start = app.spots.top(kind, keep, list.rows.len(), room);
-        rows.extend(list.rows_in(start, room));
-        paint_targets(frame, &app.spots, list_area, &rows);
-        if self.side_by_side() {
-            edge(frame, t, rule, Grip::Free);
-        } else {
-            hrule(frame, t, rule);
-        }
-        paint_targets(frame, &app.spots, detail_area, &detail(detail_area));
-        app.spots.pane(list_area, Pane::List);
-        app.spots.pane(detail_area, Pane::Text);
-    }
-}
-
-/// The tabs, the current one underlined, and the log's search beside them.
-fn tab_row(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
-    let names = RunsTab::ALL.map(RunsTab::name);
-    let at = RunsTab::ALL.iter().position(|tab| *tab == app.runs_tab);
-    let (mut spans, (from, width)) = tabs(&names, at.unwrap_or_default(), t);
-    let spots = RunsTab::ALL.map(|tab| (tab.name(), Listed::RunsTab(tab).into()));
-    note_tabs(app, area, 0, TAB_GAP, spots);
-    if app.runs_tab == RunsTab::Automations && app.automations.list.is_some() {
-        spans.push(Span::styled(
-            format!("   {} on", app.automations.on()),
-            t.muted,
-        ));
-    }
-    if app.runs_tab == RunsTab::Log {
-        match (&app.log.typing, app.log.search.as_str()) {
-            (Some(typed), _) => {
-                spans.push(Span::styled("   find: ", t.muted));
-                spans.push(Span::styled(format!("{typed}▍"), t.text));
-            }
-            (None, "") => {}
-            (None, search) => spans.push(Span::styled(format!("   find: {search}"), t.muted)),
-        }
-    }
-    let under = Line::from(vec![
-        Span::raw(" ".repeat(from)),
-        Span::styled("━".repeat(usize::from(width)), t.accent),
-    ]);
-    paint(
+    let (head, panes) = Panes::new(app, area, 1, LIST);
+    factory::crumb(frame, app, t, head);
+    panes.draw(
         frame,
-        area,
-        &[Row::line(Line::from(spans)), Row::line(under)],
+        app,
+        t,
+        List::Runs,
+        |width| listing(app, t, width),
+        |area| detail_rows(app, t, area, panes.pad),
     );
 }
 
@@ -273,10 +46,7 @@ fn tab_row(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
 fn listing(app: &App, t: &Theme, width: u16) -> Listing {
     if app.runs.is_empty() {
         let empty = "No runs yet. Ask a bot something in the chat.";
-        return Listing {
-            needs: 0,
-            ..Listing::unpicked(Vec::new(), vec![Row::text(MARGIN, empty, t.muted)])
-        };
+        return Listing::unpicked(vec![Row::text(MARGIN, empty, t.muted)]);
     }
     let today = day(jiff::Timestamp::now().as_millisecond());
     let inner = usize::from(width.saturating_sub(MARGIN * 2));
@@ -317,8 +87,6 @@ fn listing(app: &App, t: &Theme, width: u16) -> Listing {
         held: Vec::new(),
         rows,
         picked: selected..selected + 2,
-        // The steps need the room more: the list never grows for a run.
-        needs: 0,
         cut: None,
     }
 }
@@ -385,15 +153,14 @@ fn detail_rows(app: &App, t: &Theme, area: Rect, pad: u16) -> Vec<Row> {
     Detail::of(app, t, area, pad).map_or_else(Vec::new, |d| d.rows(t, app.steps_from))
 }
 
-/// Which of the selected run's steps the Runs tab shows in a screen body
-/// `area`, as it's laid out now; none on another tab, or with no run.
+/// Which of the selected run's steps the runs' page shows in a screen body
+/// `area`, as it's laid out now; none on another page, or with no run.
 pub(super) fn window(app: &App, area: Rect) -> Option<Window> {
-    if app.runs_tab != RunsTab::Runs {
+    if !app.on_runs() {
         return None;
     }
     let t = Theme::plain();
-    let (_, panes) = Panes::new(app, area);
-    let panes = panes.for_steps();
+    let (_, panes) = Panes::new(app, area, 1, LIST);
     let [_, _, detail] = panes.areas(|width| listing(app, &t, width));
     Detail::of(app, &t, detail, panes.pad).map(|d| d.window(app.steps_from))
 }
