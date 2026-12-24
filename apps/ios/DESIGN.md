@@ -685,7 +685,7 @@ command breaks inside a word when a word is longer than the line; nothing is cut
 
 | What | Stands now | Who decides |
 |---|---|---|
-| The app's icon | The mockups' mark: an amber diamond on `panel`. Recommended for the icon: the diamond on `canvas`, nothing else. Not a starburst, which would read as another company's mark | Onur |
+| The app's icon | Settled by Onur: the amber diamond on `canvas`, nothing else (the mockups' mark has it on `panel`). Not a starburst, which would read as another company's mark. Not drawn yet | The designer, on its own card |
 | Increase Contrast | Not designed | The designer, on its own card |
 | The sparks' face on iOS | Unconfirmed, see [Sparks and avatars](#sparks-and-avatars) | `ios-developer` checks, the designer decides |
 | The safe area's numbers, a sheet's corner radius, the tab bar's size | Mockup guesses. The system's own in the app | Nobody: never copied |

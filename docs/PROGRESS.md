@@ -298,6 +298,41 @@ Started on `draft/m7`, whose copy of this file says what's built.
       build-feature, and nothing can auto-merge yet.
   - Not met: 14 (M7, M8).
 
+## Forge on the iPhone (ADR 42, [spec-relay.md](spec-relay.md), [spec-ios.md](spec-ios.md))
+
+Not part of 1.0. Accepted by Onur on 2026-12-24. What each step holds and when it's usable is in the
+specs' milestones; two tracks, side by side until I6.
+
+The relay and Forge's side (`developer`):
+
+- [ ] R1: the relay alone, in `relay/`, with the cases both sides pass
+- [ ] R2: `forge-phone`, the keys and TLS, and a fake phone
+- [ ] R3: pairing and reading: `forge phone pair`, `list`, `remove`
+- [ ] R4: the hosted relay, deployed by Onur
+- [ ] R5: writes from a phone
+- [ ] R6: `ask_you`, a bot's question to you
+- [ ] R7: Phones in the settings
+- [ ] R8: pictures both ways
+- [ ] R9: signed answers
+- [ ] R10: the Swift package
+- [ ] R11: notifications
+- [ ] R12: hosting your own
+
+The app (`ios-developer`, after `ios-designer`'s mockups):
+
+- [ ] I1: the three tabs on a made-up factory
+- [ ] I2: a chat
+- [ ] I3: asks
+- [ ] I4: the other screens
+- [ ] I5: pictures
+- [ ] I6: pairing and the real factory (needs R2, R3, R10)
+- [ ] I7: writes (R5, R6)
+- [ ] I8: pictures for real (R8)
+- [ ] I9: signed answers (R9, R7)
+- [ ] I10: what's kept, the app lock, Forget (R3)
+- [ ] I11: notifications (R11)
+- [ ] I12: before others use it (R4, R12)
+
 ## Nice to have, after 1.0
 
 Ideas to come back to. Not part of 1.0, not designed, and nothing here is decided.
@@ -318,9 +353,6 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 - **An insights page** (Onur, 2026-12-16): the tokens spent, and other metrics. The spec has a
   `usage.summary` call for it (§14) but no page. *To settle:* which numbers, and over what time
   (per bot, run, day).
-- **An iOS app** (Onur, 2026-12-16), rather than notifications to a phone alone: hear that a bot
-  needs you, and chat with the bots from it. A bigger job, not now. *To settle:* how a phone
-  reaches a daemon that today listens only on this Mac.
 
 ## Follow-ups found along the way
 
@@ -803,6 +835,10 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     folder it began in, as the guide says of runs.
 
 ## Needs you
+
+- **For the iPhone app** ([ios-setup.md](ios-setup.md) has the whole list): the app's id, under a
+  domain you own, and the Apple Developer Program, both before the app shows your real factory (I6).
+  Before that, your login to Cloudflare for the first deploy of the relay (R4).
 
 - **A card from outside goes into Ready by your yes, for your review** (your "Allow it" of
   2026-12-24; ADR 15, "Changed on 2026-12-24"; from `feat/ready-by-your-yes`). lead moves a find

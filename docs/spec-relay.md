@@ -1,6 +1,6 @@
 # Forge Relay and the phone's way into Forge: specification
 
-Status: proposed, 2026-12-24. It stands under
+Status: accepted, 2026-12-24. It stands under
 [ADR 42](../forge/knowledge/adr/0042-a-phone-reaches-forge-through-a-relay-that-cant-read-it.md),
 beside [docs/spec-ios.md](spec-ios.md) (the app) and [docs/spec.md](spec.md) (Forge itself; a
 number such as §14.2 without a link points there, one such as [§4.2](#42-the-connection) here).
@@ -941,7 +941,7 @@ log and in `forge phone list`.
   the Mac awake with `caffeinate -s`, which holds only on mains power. Without it a notification
   would lead to a Mac that went to sleep meanwhile. On battery the Mac sleeps as before and the ask
   waits. §14.1 has such a rule for a run that works (`caffeinate -i`); no code holds either yet, so
-  this is built with it, in `platform`. It's Onur's to confirm ([§16](#16-open-questions)).
+  this is built with it, in `platform`. Onur said yes to it ([§16](#16-settled-questions)).
 - **An `open` by a door forged doesn't know,** which only a relay that errs or lies sends, is
   answered with `close`.
 
@@ -1998,7 +1998,7 @@ Listed for when this is built. None is made now.
   `deny.toml` doesn't allow. The workspace's list stays as it is. `apps/ios/phone/deny.toml` is a
   copy of it with `"MPL-2.0"` added and with `targets = ["aarch64-apple-ios",
   "aarch64-apple-ios-sim", "aarch64-apple-darwin"]`, and only that crate is checked against it. No
-  crate of the workspace may depend on `uniffi`. It's Onur's to allow ([§16](#16-open-questions)).
+  crate of the workspace may depend on `uniffi`. Onur allowed it ([§16](#16-settled-questions)).
 
 ### 13.4 docs/ios-setup.md
 
@@ -2046,7 +2046,7 @@ the app's spec has to know all of them. The ADR says the ones that change its ow
    again; drop its keys when a pairing's hello gets no answer.
 10. **New words:** place, door, relay pass, pairing code, phone surface, signed answer.
 11. **A new error code,** `TOO_MANY` (8), and forged holding the Mac awake on mains power while an
-    ask a phone may answer waits ([§16](#16-open-questions)).
+    ask a phone may answer waits ([§16](#16-settled-questions)).
 
 ---
 
@@ -2078,25 +2078,21 @@ traits Swift implements; Apple's hosts, headers, 4,096-byte payload, token rules
 
 ---
 
-## 16. Open questions
+## 16. Settled questions
 
-For Onur. Each has what this file assumes until they say otherwise.
+Onur said yes to each on 2026-12-24 (ADR 42, "Settled").
 
-1. **May a picture show a secret?** (ADR 42, "To settle".) forged can't look into pictures. A
-   screenshot a bot posts goes to your phone as it is, and a picture a bot views goes to Anthropic
-   as it is. **Recommended: accept it,** as §16.9 accepts that a command's output goes to Anthropic.
-2. **May forged keep the Mac awake for an ask?** On mains power only, while a run waits on an ask
-   a phone may answer ([§5.2](#52-the-connection-out)). Without it, "A bot needs you" often leads
-   to a Mac that fell asleep. **Recommended: yes.**
-3. **Which asks ring the phone?** This file: every question, mention, permission, budget, run
-   start and gate that still waits after 20 seconds, whoever started the run. The Mac's own
-   notifier tells only of runs a routine or a workflow started, so with this rule the phone also
-   rings when you leave an ask of your own chat unanswered at the Mac. **Recommended: as written;**
-   the 20 seconds and "one until you open the app" keep it quiet.
-4. **How long are pictures kept?** This file: 180 days, as long as events.
-   **Recommended: 180 days.**
-5. **May the app's Rust depend on UniFFI, whose license is MPL-2.0?** `deny.toml` doesn't allow
-   that license today. It asks that UniFFI's own files stay open, which they are, and nothing of
-   Forge's code. **Recommended: allow it for `apps/ios/phone` alone**
-   ([§13.3](#133-agentsmd-never_paths-and-the-rules)). Otherwise the bridge to Swift is written by
-   hand in C, with `unsafe` of Forge's own.
+1. **A picture may show a secret.** forged can't look into pictures. A screenshot a bot posts goes
+   to your phone as it is, and a picture a bot views goes to Anthropic as it is. Accepted, as
+   §16.9 accepts that a command's output goes to Anthropic.
+2. **forged keeps the Mac awake for an ask,** on mains power only, while a run waits on an ask a
+   phone may answer ([§5.2](#52-the-connection-out)). Without it, "A bot needs you" often leads to
+   a Mac that fell asleep.
+3. **Which asks ring the phone:** every question, mention, permission, budget, run start and gate
+   that still waits after 20 seconds, whoever started the run. The Mac's own notifier tells only
+   of runs a routine or a workflow started, so the phone also rings when you leave an ask of your
+   own chat unanswered at the Mac. "One until you open the app" keeps it quiet.
+4. **Pictures are kept 180 days,** as long as events.
+5. **The app's Rust may depend on UniFFI,** whose license is MPL-2.0, for `apps/ios/phone` alone
+   ([§13.3](#133-agentsmd-never_paths-and-the-rules)). It asks that UniFFI's own files stay open,
+   which they are, and nothing of Forge's code.

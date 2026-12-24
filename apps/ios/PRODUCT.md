@@ -92,8 +92,4 @@ How each of these is met is in [DESIGN.md](DESIGN.md#accessibility).
 
 ## Open
 
-Onur decides these. Until then the design goes with the recommendation in DESIGN.md.
-
-- **The app's icon.** DESIGN.md recommends the amber diamond on the canvas color.
-- **Whether a notification may ever name a bot.** Today it never does (the relay's spec).
-- **Who the App Store listing speaks to.** Not written yet.
+- **Who the App Store listing speaks to.** Onur decides. Not written yet.

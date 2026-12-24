@@ -1,7 +1,7 @@
 # 42. A phone reaches Forge through a relay that can't read it
 
-Date: 2026-12-24 · Status: proposed. The points marked **Onur** are their words or their choice
-(2026-12-24); the rest is this record's proposal and waits for their yes. Changes spec §16.7.
+Date: 2026-12-24 · Status: accepted (Onur, 2026-12-24, with both specs and the app's design). The
+points marked **Onur** are their words or their choice. Changes spec §16.7 as each part is built.
 
 The two specs it stands over: [docs/spec-relay.md](../../../docs/spec-relay.md) (the relay, pairing,
 notifications, and all that changes in Forge on the Mac) and
@@ -126,7 +126,7 @@ app's spec: the app, its design, what it keeps, how it's built, tested and worke
   do when you ask. The list of methods limits the phone, not what you ask bots for. That's why the
   app can be locked with Face ID, and why a lost phone has to be removed on the Mac.
 - forged can take secrets it knows out of text, not out of a picture. A screenshot a bot sends may
-  show one, and goes to your own phone. Proposed as an accepted risk (§16.9).
+  show one, and goes to your own phone. An accepted risk (§16.9; "Settled").
 - `relay/`, `crates/forge-phone/**` and `crates/forged/src/phone/**` decide who reaches bots: a test
   for every case they refuse, Onur's review, never auto-merged (AGENTS.md).
 - Before other people use the hosted relay: Cloudflare's written word that its terms allow it (they
@@ -145,6 +145,19 @@ with two skills written for this app (`ios-design`, `ios-design-review`) and not
 keeps `apps/ios/PRODUCT.md`, `apps/ios/DESIGN.md` and `docs/design/ios`. developer stays the one for
 everything in Rust and the relay, so neither it nor designer gets another name.
 
-## To settle
+Onur also said yes on 2026-12-24 to what both specs assumed:
 
-A picture may show a secret (above). Proposed: accept it, as it goes only to a phone you paired.
+- A picture may show a secret (above): it goes only to a phone you paired, and to Anthropic when a
+  bot views it.
+- While an ask a phone may answer waits, forged keeps the Mac awake, on mains power only.
+- Every ask a phone may answer rings it once it has waited 20 seconds, whoever started the run. A
+  notification never names the bot or says what it asks.
+- Pictures are kept 180 days.
+- Opening the app needs Face ID from the start; a switch in its settings turns that off.
+- One Mac for a phone, for now.
+- UniFFI (MPL-2.0) is allowed for `apps/ios/phone` alone.
+- The app's icon is an amber diamond on the canvas color.
+- `ios-developer` asks before it runs Xcode, until the app has scripts of its own for it.
+
+Still Onur's to give: the app's id, under a domain they own, and the Apple Developer Program, both by
+I6 of the app's spec.

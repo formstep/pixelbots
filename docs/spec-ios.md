@@ -1,6 +1,6 @@
 # Forge for iPhone: specification
 
-Status: proposed, 2026-12-24. It stands under
+Status: accepted, 2026-12-24. It stands under
 [ADR 42](../forge/knowledge/adr/0042-a-phone-reaches-forge-through-a-relay-that-cant-read-it.md),
 beside [docs/spec-relay.md](spec-relay.md) (the relay, pairing, notifications, and all that changes
 in Forge on the Mac; "the relay's spec" below, its sections written as R§5.4) and
@@ -651,7 +651,7 @@ counts are true while it's connected.
 
 Mockup: [locked.html](design/ios/locked.html).
 
-"Face ID to open Forge" is on from the first pairing ([§18](#18-open-questions)). While it's on,
+"Face ID to open Forge" is on from the first pairing ([§18](#18-questions)). While it's on,
 the app asks for Face ID (`LAContext`, `.deviceOwnerAuthentication`, so the phone's passcode works
 when Face ID doesn't) at a cold start and when it comes back after more than 60 seconds away.
 Until then it shows the app's mark and **Unlock**, and nothing of your factory. It connects only
@@ -1451,7 +1451,7 @@ Mac (R§11.4); building it for a device is `ios app`'s. How long the two steps t
 
 **Now,** while only Onur uses it:
 
-- **The app's id** ([§18](#18-open-questions)). It's also the gateway's `APNS_TOPIC` (R§13.4), and
+- **The app's id** ([§18](#18-questions)). It's also the gateway's `APNS_TOPIC` (R§13.4), and
   a later change makes a new app that pairs anew.
 - **Without the Apple Developer Program** a build from Xcode runs on Onur's phone for 7 days and
   then must be installed again, and it can't have notifications. Everything up to I10 works so;
@@ -1607,20 +1607,21 @@ generation and later); UniFFI's page on `uniffi-bindgen-swift`; on this Mac: Xco
 
 ---
 
-## 18. Open questions
+## 18. Questions
 
-For Onur. Each has what this file assumes until they say otherwise.
+**Settled** by Onur on 2026-12-24 (ADR 42, "Settled"):
 
-1. **The app's id, and its name in the store.** The id is needed before I6 and is the gateway's
-   topic too. **Recommended:** an id under a domain you own, ending in `.forge`, chosen once and
-   kept; "Forge" as the name on the phone; the store's name decided at I12, when it's known
-   whether "Forge" is free there.
-2. **Is "Face ID to open Forge" on from the start?** This file: on. It costs a glance each time
-   you come back after a minute, and keeps your chats from whoever picks up your unlocked phone.
-   **Recommended: on,** with the switch in Settings.
-3. **One Mac for a phone, for now?** This file: yes. Pairing with a second asks to forget the
-   first. **Recommended: yes;** several Macs need a place in the factory menu and can come when
-   someone has two.
-4. **When to join the Apple Developer Program.** Notifications (I11) need it, and until then the
-   app must be installed again every 7 days. **Recommended: at I6,** when the app first shows your
-   real factory and you'll want to keep it on the phone.
+1. **"Face ID to open Forge" is on from the start,** with the switch in Settings. It costs a glance
+   each time you come back after a minute, and keeps your chats from whoever picks up your
+   unlocked phone.
+2. **One Mac for a phone, for now.** Pairing with a second asks to forget the first. Several Macs
+   need a place in the factory menu and can come when someone has two.
+
+**Still Onur's to give,** both by I6:
+
+3. **The app's id.** It's the gateway's topic too, chosen once and kept. **Recommended:** an id
+   under a domain you own, ending in `.forge`; "Forge" as the name on the phone; the store's name
+   decided at I12, when it's known whether "Forge" is free there.
+4. **The Apple Developer Program.** Notifications (I11) need it, and until then the app must be
+   installed again every 7 days. **Recommended: at I6,** when the app first shows your real factory
+   and you'll want to keep it on the phone.
