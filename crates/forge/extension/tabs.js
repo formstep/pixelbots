@@ -12,10 +12,8 @@ const LOAD_MS = 30_000
 
 /** Each open tab's id and when it was last used, by its name. */
 const open = new Map()
-
-export function isSteered(tab) {
-  return [...open.values()].some((one) => one.tab === tab)
-}
+/** The tab a step is taken in now. */
+let stepping = null
 
 export function steeredTabs() {
   return [...open.values()].map(({ tab }) => tab)
@@ -37,7 +35,7 @@ export async function closeTabs(names) {
 /** Close every tab, the ones of before Chrome stopped this extension too. */
 export async function closeAll() {
   const { steered = [] } = await chrome.storage.session.get('steered')
-  await Promise.all(steered.filter((tab) => !isSteered(tab)).map((tab) => chrome.tabs.remove(tab).catch(() => undefined)))
+  await Promise.all(steered.filter((tab) => !steeredTabs().includes(tab)).map((tab) => chrome.tabs.remove(tab).catch(() => undefined)))
   await closeTabs([...open.keys()])
 }
 
@@ -51,19 +49,28 @@ export function closeIdle() {
  * of it. `into` hears what the tab's sites answer meanwhile; `newTab` opens a
  * blank tab that Chrome keeps to your sites.
  */
-export async function takeStep({ tab: name, what }, into, newTab) {
+export async function takeStep(step, into, newTab) {
+  try {
+    return await take(step, into, newTab)
+  } finally {
+    stepping = null
+  }
+}
+
+async function take({ tab: name, what }, into, newTab) {
   const own = open.get(name)
   if (what.goto !== undefined) {
     into.tab = own?.tab ?? (await newTab())
     open.set(name, { tab: into.tab, used: Date.now() })
     await keepNote()
-    await chrome.tabs.update(into.tab, { url: what.goto.url })
+    await chrome.tabs.update(into.tab, { url: what.goto.url, active: true })
     await loaded(into.tab)
     return where(into, '')
   }
   if (own === undefined) throw new Error('There’s no page open in Chrome any more: `goto` one.')
   own.used = Date.now()
-  into.tab = own.tab
+  into.tab = stepping = own.tab
+  await chrome.tabs.update(into.tab, { active: true })
   // On another site Chrome runs none of this extension's code.
   await where(into, '')
   if (what === 'snapshot') return where(into, await inPage(into.tab, { files: ['snapshot.js'] }))
@@ -102,7 +109,9 @@ chrome.tabs.onRemoved.addListener((tab) => {
   for (const [name, one] of open) if (one.tab === tab) open.delete(name)
   void keepNote()
 })
-// A tab that a steered page opens isn't kept to your sites, so it's closed.
+// A tab that a page opens as a bot clicks isn't kept to your sites, so it's
+// closed. One you open yourself names the tab in front as its opener too, so
+// that's all that counts; what a page opens by itself, Chrome blocks.
 chrome.tabs.onCreated.addListener(({ id, openerTabId }) => {
-  if (isSteered(openerTabId)) chrome.tabs.remove(id).catch(() => undefined)
+  if (stepping !== null && openerTabId === stepping) chrome.tabs.remove(id).catch(() => undefined)
 })

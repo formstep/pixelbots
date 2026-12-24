@@ -62,7 +62,7 @@ async function hear(port, { error, page, step, close = [] }) {
     await ask(port)
     return
   }
-  const outcome = page === null ? await stepped(step) : await read(page.url, page.settle)
+  const outcome = page === null ? await stepped(step) : await read(page.url, page.settle ?? null)
   await ask(port, { id, outcome })
   // Forge went meanwhile, and may be back.
   if (forge === null) connect()
@@ -108,7 +108,7 @@ async function stepped(step) {
   const into = watched()
   try {
     const page = await inTime(takeStep(step, into, async () => {
-      const tab = await blankTab()
+      const tab = await blankTab(true)
       await keepToSites(tab)
       return tab
     }))
@@ -148,7 +148,7 @@ async function read(url, settle) {
 
 /** Read the page at `url`, and the ones it goes on to by itself: the last one counts. */
 async function words(url, settle, into) {
-  into.tab = await blankTab()
+  into.tab = await blankTab(settle !== null)
   await keepToSites(into.tab)
   // The blank page loads too, and doesn't count.
   while ((await chrome.tabs.get(into.tab)).status !== 'complete') await new Promise((go) => setTimeout(go, 50))
@@ -171,7 +171,7 @@ async function words(url, settle, into) {
 }
 
 /** What the page in `tab` says; nothing when it went before it was read. */
-async function said(tab, settle = null) {
+async function said(tab, settle) {
   try {
     const [read] = await chrome.scripting.executeScript({ target: { tabId: tab }, func: readPage, args: [MOST, settle] })
     return read?.result
@@ -180,12 +180,16 @@ async function said(tab, settle = null) {
   }
 }
 
-/** A new tab behind the others. */
-async function blankTab() {
+/**
+ * A new tab: behind the others, or `shown` in its window, for a page that
+ * writes its words only while it's in view. Neither brings the window forward.
+ */
+async function blankTab(shown) {
   const blank = { url: 'about:blank' }
-  const [window] = await chrome.windows.getAll({ windowTypes: ['normal'] })
-  if (window !== undefined) return (await chrome.tabs.create({ ...blank, windowId: window.id, active: false })).id
-  return (await chrome.windows.create({ ...blank, state: 'minimized' })).tabs[0].id
+  const windows = await chrome.windows.getAll({ windowTypes: ['normal'] })
+  const window = windows.find(({ state }) => !shown || state !== 'minimized')
+  if (window !== undefined) return (await chrome.tabs.create({ ...blank, windowId: window.id, active: shown })).id
+  return (await chrome.windows.create({ ...blank, ...(shown ? { focused: false } : { state: 'minimized' }) })).tabs[0].id
 }
 
 /** Have Chrome open nothing in `tab`, nor in the ones bots steer, but your sites, wherever a page sends it. */

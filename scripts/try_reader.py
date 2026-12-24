@@ -80,6 +80,7 @@ let counted = 0
 document.getElementById('count').onclick = () => say(`counted ${{++counted}}`)
 document.getElementById('opens').onclick = () => window.open('https://{OTHER}/window')
 document.getElementById('away').onmousedown = () => history.pushState(null, '', '/moved')
+document.getElementById('talks').onclick = () => requestAnimationFrame(() => say('drawn'))
 // As frameworks do it: the field's own words are what the page heard of, and Enter is the page's.
 let heard = ''
 search.addEventListener('input', () => {{ heard = search.value }})
@@ -146,7 +147,9 @@ class Pages(http.server.BaseHTTPRequestHandler):
         elif self.path in ("/form", "/moved"):
             body = FORM
         elif self.path == "/thinks":
-            body = "<title>Thinks</title><p id=said>Searching</p><script>setTimeout(() => { said.textContent = 'the answer' }, 5000)</script>"
+            # Some pages write their words only while they're in view.
+            body = ("<title>Thinks</title><p id=said>Searching</p><script>const write = () => document.hidden || (said.textContent = 'the answer');"
+                    "setTimeout(() => { write(); document.onvisibilitychange = write }, 5000)</script>")
         elif self.path == "/saved":
             body = self.saved.read_text()
         elif host.endswith(OTHER):
@@ -296,6 +299,10 @@ def steering(chrome, env, settings, read):
     said = lambda: [line for line in own.do("snapshot")["text"].splitlines() if line.startswith("text:")][-1]
     assert own.do("click " + own.ref("Count"))["text"].startswith("Clicked @e")
     assert said() == 'text: "counted 1"', said()
+    own.do("click " + own.ref("Talks"))
+    assert said() == 'text: "drawn"', said()
+    moved = own.do("click " + own.ref("Goes away"))
+    assert moved["text"].endswith(f"The page is now https://{SITE}/moved (A form)."), moved
     own.do(f"fill {own.ref('Search')} two words")
     assert own.do("press Enter")["text"] == "Pressed Enter."
     assert said() == 'text: "searched two words"', said()

@@ -172,6 +172,14 @@ in that profile is the one at risk.
 A page is read once its words have stayed the same for two seconds. For one that takes its time,
 say how many seconds with `--settle`, from 1 to 20.
 
+Some pages write their words only while they're in view, so a page read with `--settle` is shown in
+its window, which stays where it is. Don't minimize that window. To have it count as in view while
+other windows cover it, give the bots a Chrome of their own, started like this:
+
+```sh
+open -na "Google Chrome" --args --user-data-dir="$HOME/Library/Application Support/Forge Reader Chrome" --disable-backgrounding-occluded-windows
+```
+
 #### Let bots click and type on a site
 
 In the extension's settings, each site has a switch, **Click and type**. It's off as you add a site.

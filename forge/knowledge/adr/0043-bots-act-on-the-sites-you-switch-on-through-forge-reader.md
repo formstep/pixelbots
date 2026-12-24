@@ -43,6 +43,11 @@ So Birddog needs no acting; it needs a read that waits longer, and to be told wh
   a field holds, as before.
 - **One tab.** A link or form that would open another one opens in the same tab, which Chrome keeps
   to your sites. One that a page opens anyway is closed.
+- **It's shown in its window while it's used**, and so is a page read with `--settle`: some pages
+  write their words only while they're in view (ChatGPT holds its answer back). The window isn't
+  brought forward. Chrome counts one that other windows cover as out of view unless it was started
+  with `--disable-backgrounding-occluded-windows`, and a minimized one always. No page is told that
+  it's in view when it isn't.
 - **A tab ends with its run**, after ten minutes without a step, and when forged goes.
 - **No `eval`, `console`, `viewport` or `screenshot` there.** The first runs a bot's code where you're
   signed in; the others need `chrome.debugger`.
