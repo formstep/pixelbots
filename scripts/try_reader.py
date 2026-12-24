@@ -97,6 +97,7 @@ editor.addEventListener('beforeinput', (e) => {{ e.preventDefault(); setTimeout(
 class Pages(http.server.BaseHTTPRequestHandler):
     asked = []
     sent = []
+    told = threading.Event()
 
     def note(self):
         """Keep what the sites were asked; Chrome's own calls to Google end here too."""
@@ -144,9 +145,11 @@ class Pages(http.server.BaseHTTPRequestHandler):
         elif self.path == "/leaves":
             body = f"<title>Leaves</title>its words<script>setTimeout(() => location = 'https://{OTHER}/left', 500)</script>"
         elif self.path in ("/goes-second", "/goes-under"):
-            # It goes on by itself, once whoever opened it takes it for loaded.
+            # It goes on by itself, once the step that opened it is over.
             to = SECOND if self.path == "/goes-second" else UNDER
-            body = f"<title>Goes on</title>its words<script>setTimeout(() => location = 'https://{to}/form', 2500)</script>"
+            body = f"<title>Goes on</title>its words<script>fetch('/when-told').then(() => location = 'https://{to}/form')</script>"
+        elif self.path == "/when-told":
+            self.told.wait(30)
         elif self.path == "/redirects-second":
             status, headers = 302, {"Location": f"https://{SECOND}/form"}
         elif self.path == "/hangs":
@@ -387,6 +390,18 @@ def steering(chrome, env, settings, read, add):
     own.refused("click " + own.ref("Count"), "bots may read `second.test` but not click or type there")
     print("✓ where a link leads to a site you only listed, it reads and does nothing")
 
+    def goes_on(steers, path):
+        """Open a page of SITE, and have it go on by itself afterwards."""
+        Pages.told.clear()
+        opened = steers.do(f"goto https://{SITE}{path}")
+        assert opened.get("url") == f"https://{SITE}{path}", opened
+        Pages.told.set()
+        end = time.time() + 10
+        while opened["url"] in chrome.tabs():
+            assert time.time() < end, chrome.tabs()
+            time.sleep(0.2)
+        time.sleep(0.5)
+
     # As for a run that has read pages from outside: Chrome itself keeps its tab from the sites you only listed.
     Pages.asked.clear()
     strict = Steering(env, "--switched-on")
@@ -396,8 +411,7 @@ def steering(chrome, env, settings, read, add):
     strict.refused(f"goto https://{SITE}/redirects-second", f"that leads to `{SECOND}`")
     strict.refused("snapshot", "The tab shows no page")
     for path in ("/goes-second", "/goes-under"):
-        assert strict.do(f"goto https://{SITE}{path}")["url"] == f"https://{SITE}{path}"
-        time.sleep(4)
+        goes_on(strict, path)
         strict.refused("snapshot", "The tab shows no page")
     assert {host for _, host, _ in Pages.asked} == {SITE}, Pages.asked
     strict.end()
@@ -405,8 +419,7 @@ def steering(chrome, env, settings, read, add):
 
     # Forge takes the tab for where the last step left it, and may not have heard of a switch: the extension looks again.
     for path, there in (("/goes-second", SECOND), ("/goes-under", UNDER)):
-        own.do(f"goto https://{SITE}{path}")
-        time.sleep(4)
+        goes_on(own, path)
         own.refused("press a", f"bots may not click or type on {there}")
     own.do(f"goto https://{SITE}/form")
     count = own.ref("Count")
