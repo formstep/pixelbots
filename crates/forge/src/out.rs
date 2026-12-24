@@ -45,12 +45,17 @@ fn to(out: &mut impl Write, text: Arguments<'_>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::net::Shutdown;
+    use std::os::unix::net::UnixStream;
 
+    /// Shut down, not a pipe whose reader is dropped: a program that another
+    /// test starts just then has a copy of the reader and keeps it open.
     #[test]
     fn a_pipe_nobody_reads_is_no_error() {
-        let (reader, mut writer) = io::pipe().expect("a pipe");
-        drop(reader);
-        writer.write_all(b"x").expect_err("nobody reads it");
+        let (mut writer, _reader) = UnixStream::pair().expect("a pair");
+        writer.shutdown(Shutdown::Write).expect("no more to read");
+        let broken = writer.write_all(b"x").expect_err("nobody reads it");
+        assert_eq!(broken.kind(), io::ErrorKind::BrokenPipe);
         to(&mut writer, format_args!("one\n"));
     }
 
