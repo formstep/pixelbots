@@ -10,27 +10,27 @@
 <body>
 <div class="screen">
   <div class="statusbar"><span class="time">10:44</span><span class="island"></span><span class="right"><span class="cell"><i></i><i></i><i></i><i></i></span><span class="battery"></span></span></div>
-  <div class="bar"><span class="bar-button factory-button" aria-label="Factory acme. Factories and settings"><span class="name">acme</span><i class="sym sym-chevron-down"></i></span><span class="bar-button waiting-mark" aria-label="4 wait for you"><i class="sym sym-diamond-fill"></i>4</span></div>
-  <div class="content">
-    <div class="group">
-      <p class="column">Next</p>
-      <div class="item" role="button"><span class="row-lead"><span class="avatar bot-sky" aria-hidden="true"><i></i><b>✹</b><i></i></span></span><span class="row-main"><span class="row-title">board-summary</span><span class="row-sub wrap">lead</span></span><span class="when">17:45</span></div>
-      <div class="item" role="button"><span class="row-lead"><span class="avatar bot-teal" aria-hidden="true"><i></i><b>✺</b><i></i></span></span><span class="row-main"><span class="row-title">nightly-e2e</span><span class="row-sub wrap">qa</span></span><span class="when">tomorrow 02:00</span></div>
-    </div>
-    <div class="group">
-      <p class="column">Done lately</p>
-      <div class="item" role="button"><span class="row-lead"><span class="avatar bot-sky" aria-hidden="true"><i></i><b>✹</b><i></i></span></span><span class="row-main"><span class="row-title">The board has 2 cards in progress and nothing blocked.</span><span class="row-sub wrap">lead · board-summary</span></span><span class="when">yesterday 17:45</span></div>
-      <div class="item" role="button"><span class="row-lead"><span class="avatar bot-lime" aria-hidden="true"><i></i><b>✢</b><i></i></span></span><span class="row-main"><span class="row-title">Paginated GET /orders, with 3 tests.</span><span class="row-sub wrap">developer</span></span><span class="when">yesterday 15:20</span></div>
-    </div>
-    <div class="group">
-      <p class="column">Factory</p>
-      <div class="row no-lead one-line"><span class="row-main"><span class="row-title">Routines</span></span><span class="row-tail">3<i class="sym sym-chevron-right"></i></span></div>
-      <div class="row no-lead one-line"><span class="row-main"><span class="row-title">Runs</span></span><span class="row-tail"><i class="sym sym-chevron-right"></i></span></div>
-      <div class="row no-lead last"><span class="row-main"><span class="row-title">Tokens today</span><span class="meter" role="img" aria-label="412 thousand of 2 million"><i class="third"></i></span></span><span class="row-tail">412k of 2M</span></div>
+  <div class="bar"><span class="bar-button factory-button" role="button" aria-label="Factory acme. Factories and settings"><span class="name">acme</span><i class="sym sym-chevron-down"></i></span><span class="bar-button waiting-mark" role="button" aria-label="4 wait for you"><i class="sym sym-diamond-fill"></i>4</span></div>
+  <div class="edge-top"></div>
+  <div class="content above-dock scrolled">
+    <div class="list">
+      <p class="section-label">Next</p>
+      <div class="row" role="button"><span class="row-lead"><span class="spark bot-sky" aria-hidden="true">✹</span></span><span class="row-main"><span class="row-title two">board-summary</span><span class="row-sub wrap">lead · 17:45</span></span></div>
+      <div class="row" role="button"><span class="row-lead"><span class="spark bot-teal" aria-hidden="true">✺</span></span><span class="row-main"><span class="row-title two">nightly-e2e</span><span class="row-sub wrap">qa · tomorrow 02:00</span></span></div>
+      <p class="section-label">Done lately</p>
+      <div class="row" role="button"><span class="row-lead"><span class="spark bot-sky" aria-hidden="true">✹</span></span><span class="row-main"><span class="row-title two">The board has 2 cards in progress and nothing blocked.</span><span class="row-sub wrap">lead · board-summary · yesterday 17:45</span></span></div>
+      <div class="row" role="button"><span class="row-lead"><span class="spark bot-lime" aria-hidden="true">✢</span></span><span class="row-main"><span class="row-title two">Paginated GET /orders, with 3 tests.</span><span class="row-sub wrap">developer · yesterday 15:20</span></span></div>
+      <div class="group">
+        <div class="row no-lead" role="button"><span class="row-main"><span class="row-title">Routines</span></span><span class="row-tail"><span>3</span><i class="sym sym-chevron-right"></i></span></div>
+        <div class="row no-lead" role="button"><span class="row-main"><span class="row-title">Runs</span></span><span class="row-tail"><i class="sym sym-chevron-right"></i></span></div>
+        <div class="row no-lead"><span class="row-main"><span class="row-title">Tokens today</span><span class="meter" role="img" aria-label="412 thousand of 2 million"><i class="third"></i></span></span><span class="row-tail"><span>412k of 2M</span></span></div>
+      </div>
     </div>
   </div>
-  <div class="edge-bottom"></div>
-  <nav class="tabbar" aria-label="Tabs"><span class="tab"><i class="sym sym-bubble-left-and-bubble-right-fill"></i>Bots</span><span class="tab"><i class="sym sym-rectangle-split-3x1-fill"></i>Board</span><span class="tab on" aria-current="page"><i class="sym sym-gearshape-2-fill"></i>Factory</span></nav>
+  <div class="dock">
+    <div class="field"><div class="line"><span class="field-button" role="button" aria-label="Add a picture"><i class="disc"><i class="sym sym-plus"></i></i></span><span class="words" role="textbox" aria-label="Ask lead, or another bot with @">Ask lead<span class="more"> · @ another bot</span></span><span class="field-button send" role="button" aria-label="Send" aria-disabled="true"><i class="disc"><i class="sym sym-arrow-up"></i></i></span></div></div>
+    <nav class="tabs" aria-label="Tabs"><span class="tab" role="button" aria-label="Bots"><i class="sym sym-bubble-left-and-bubble-right"></i></span><span class="tab" role="button" aria-label="Board"><i class="sym sym-rectangle-split-3x1"></i></span><span class="tab on" role="button" aria-label="Factory" aria-current="page"><i class="sym sym-building-2-fill"></i></span></nav>
+  </div>
   <div class="home"></div>
 </div>
 </body>

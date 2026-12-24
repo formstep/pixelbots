@@ -356,8 +356,8 @@ Mockups: [bots.html](design/ios/bots.html), [bots-light.html](design/ios/bots-li
 A tap opens the chat: the channel `@<bot id>` for a bot, the channel's name for a channel. A row
 shows no last message and no count: `channel.list` carries neither, and the state line says more.
 
-- **Empty:** "This factory has no bots yet. Run `forge` on your Mac to set them up." Without
-  channels, the label isn't shown.
+- **Empty:** "This factory has no bots yet. Run `forge` on your Mac to set them up." There's no
+  prompt then, as nobody would get what's sent. Without channels, the label isn't shown.
 
 ### 5.3 A chat
 
@@ -432,6 +432,9 @@ Mockups: [channel.html](design/ios/channel.html),
 - **Over 100,000 characters** the send button is off and the line says "A message is at most
   100,000 characters."
 
+Mockups of what comes next: [bots-writing.html](design/ios/bots-writing.html),
+[bots-sent.html](design/ios/bots-sent.html).
+
 **The prompt on a screen that's no chat and no card** follows the Mac's prompt under a page
 ([spec.md](spec.md) §17):
 
@@ -448,7 +451,9 @@ Mockups: [channel.html](design/ios/channel.html),
   don't see the chat.
 - **After you send,** the same line says "lead is on it · its answer is in lead's chat", and a tap
   opens that chat. It goes when you write again or leave the screen. You stay where you are. A
-  message that wasn't posted says why there, and its text comes back.
+  message that wasn't posted says why there, and its text comes back. While the Mac is away it's
+  held in that chat ([§10.2](#102-what-you-send)), and the line says "Not sent yet · it's in lead's
+  chat".
 - **What you wrote and didn't send** here is one draft that follows you between these screens. A
   chat's and a card's drafts stay their own.
 
@@ -502,7 +507,7 @@ The mark in the bar counts every row, both groups: it's what waits, wherever it'
 ### 5.7 The board
 
 Mockups: [board.html](design/ios/board.html), [board-long.html](design/ios/board-long.html),
-[board-empty.html](design/ios/board-empty.html).
+[board-empty.html](design/ios/board-empty.html), [boards.html](design/ios/boards.html).
 
 One list from top to bottom: each column is a heading with its name and its number of cards, in
 the board's own order (ADR 39), and under it its cards. Columns side by side don't fit a phone's
@@ -510,7 +515,7 @@ width, and a list keeps every title whole.
 
 | Part | Data |
 |---|---|
-| After the page's name, the project's (nothing for the factory's own board). With more than one board it's a menu of them | `board.list` → `project`, `linked` |
+| After the page's name, the project's (nothing for the factory's own board). With more than one board it's a menu of them, where the factory's own has the factory's name | `board.list` → `project`, `linked` |
 | The columns and their counts | `board.show { project }` → `columns[].column`: one of the five words (`"ready"`), or `{ id, name, as }` for a column of the board's own |
 | A card: its bot's spark in front (a dashed ring without a bot), `#62` and its title, which wraps; under it who it's for and how it stands | `cards[]`: `number`, `title`, `place` (the column it's shown in; without one, the one of the five that `column` is), `assignee`, `run` (`bot`, `status`, `wait_reason`), `waits_for`, `priority`, `updated_at_ms` |
 
@@ -560,7 +565,7 @@ A group with nothing in it isn't listed, and nothing is listed twice. Data: `run
 | **Now** | runs that haven't ended: those at work in the order they were made, then the others, newest first | 12 |
 | **Next** | routines a schedule starts next, the first one first (`switch` `on`, `next_ms`); none while `paused_at_ms` is set or `here` is false | 5 |
 | **Done lately** | runs that ended in the last 24 hours, newest first | 8 |
-| **Factory** | **Routines** and how many; **Runs**; **Tokens today**, as `412k of 2M` with a meter | |
+| No label | **Routines** and how many; **Runs**; **Tokens today**, as `412k of 2M` with a meter | |
 
 A group that leaves some out ends with "12 more", which opens Runs or Routines. What waits for
 your answer isn't under "Needs a look": the Waiting mark has it.
@@ -940,13 +945,13 @@ and what's Apple's own and what's drawn. This file doesn't repeat them.
 **The mockups** are HTML pages over one stylesheet, one for each screen and state, showing the
 same made-up factory. The folder's `render.sh` draws any of them with headless Chrome at 440, 402,
 393 (an iPhone 15 Pro, Onur's phone) or 375 points wide, in dark or light, at four text sizes. They're
-a browser's pictures: Apple's own parts (the bars' buttons, sheets, menus, the lock screen) and
+a browser's pictures: Apple's own parts (the top bar's buttons, sheets, menus, the keyboard, the lock screen) and
 the SF Symbols are imitated in them.
 
 | Screen | Mockups | Section |
 |---|---|---|
 | First run | [welcome](design/ios/welcome.html), [welcome-failed](design/ios/welcome-failed.html), [pair-scan](design/ios/pair-scan.html), [pair-camera-off](design/ios/pair-camera-off.html), [pair-paste](design/ios/pair-paste.html), [pair-confirm](design/ios/pair-confirm.html), [pair-wrong-mac](design/ios/pair-wrong-mac.html), [notifications-ask](design/ios/notifications-ask.html) | [§5.1](#51-first-run), [§11.1](#111-asking) |
-| Bots | [bots](design/ios/bots.html), [bots-light](design/ios/bots-light.html), [bots-states](design/ios/bots-states.html), [bots-mac-away](design/ios/bots-mac-away.html), [bots-relay-away](design/ios/bots-relay-away.html), [bots-offline](design/ios/bots-offline.html), [bots-empty](design/ios/bots-empty.html), [bots-loading](design/ios/bots-loading.html), [bots-failed](design/ios/bots-failed.html) | [§5.2](#52-bots), [§4](#4-rules-every-screen-follows) |
+| Bots | [bots](design/ios/bots.html), [bots-light](design/ios/bots-light.html), [bots-states](design/ios/bots-states.html), [bots-mac-away](design/ios/bots-mac-away.html), [bots-relay-away](design/ios/bots-relay-away.html), [bots-offline](design/ios/bots-offline.html), [bots-empty](design/ios/bots-empty.html), [bots-loading](design/ios/bots-loading.html), [bots-failed](design/ios/bots-failed.html), [bots-writing](design/ios/bots-writing.html), [bots-sent](design/ios/bots-sent.html) | [§5.2](#52-bots), [§4](#4-rules-every-screen-follows) |
 | A chat | [chat](design/ios/chat.html), [chat-light](design/ios/chat-light.html), [chat-ask](design/ios/chat-ask.html), [chat-long](design/ios/chat-long.html), [chat-held](design/ios/chat-held.html), [chat-failed](design/ios/chat-failed.html), [chat-empty](design/ios/chat-empty.html) | [§5.3](#53-a-chat), [§10.2](#102-what-you-send) |
 | A channel, the message field | [channel](design/ios/channel.html), [channel-mention](design/ios/channel-mention.html), [channel-pictures](design/ios/channel-pictures.html) | [§5.4](#54-the-message-field) |
 | A picture | [picture](design/ios/picture.html), [picture-outside](design/ios/picture-outside.html) | [§5.5](#55-a-picture) |
@@ -954,7 +959,7 @@ the SF Symbols are imitated in them.
 | A question | [ask-question](design/ios/ask-question.html), [ask-question-words](design/ios/ask-question-words.html) | [§6.2](#62-a-question) |
 | A signed ask | [ask-command](design/ios/ask-command.html), [ask-command-light](design/ios/ask-command-light.html), [ask-command-long](design/ios/ask-command-long.html), [ask-command-away](design/ios/ask-command-away.html), [ask-command-mac-only](design/ios/ask-command-mac-only.html), [ask-command-refused](design/ios/ask-command-refused.html), [ask-answered](design/ios/ask-answered.html), [ask-file](design/ios/ask-file.html), [ask-file-more](design/ios/ask-file-more.html), [ask-card](design/ios/ask-card.html), [ask-tool](design/ios/ask-tool.html), [ask-budget](design/ios/ask-budget.html), [ask-run-start](design/ios/ask-run-start.html), [ask-gate](design/ios/ask-gate.html) | [§6.3](#63-a-signed-ask), [§6.4](#64-what-each-signed-kind-shows), [§6.8](#68-answering) |
 | The other asks | [ask-mention](design/ios/ask-mention.html), [ask-on-mac](design/ios/ask-on-mac.html), [ask-unknown](design/ios/ask-unknown.html) | [§6.5](#65-a-mention), [§6.6](#66-an-ask-answered-on-the-mac), [§6.7](#67-an-ask-the-app-doesnt-know) |
-| The board, a card | [board](design/ios/board.html), [board-long](design/ios/board-long.html), [board-empty](design/ios/board-empty.html), [card](design/ios/card.html), [card-gone](design/ios/card-gone.html) | [§5.7](#57-the-board), [§5.8](#58-a-card) |
+| The board, a card | [board](design/ios/board.html), [board-long](design/ios/board-long.html), [board-empty](design/ios/board-empty.html), [boards](design/ios/boards.html), [card](design/ios/card.html), [card-gone](design/ios/card-gone.html) | [§5.7](#57-the-board), [§5.8](#58-a-card) |
 | The factory | [factory](design/ios/factory.html), [factory-end](design/ios/factory-end.html), [factory-empty](design/ios/factory-empty.html) | [§5.9](#59-the-factory) |
 | A bot, routines, runs | [bot](design/ios/bot.html), [routines](design/ios/routines.html), [routine](design/ios/routine.html), [runs](design/ios/runs.html), [run](design/ios/run.html), [run-failed](design/ios/run-failed.html) | [§5.10](#510-a-bot), [§5.11](#511-routines), [§5.12](#512-runs) |
 | Settings, several factories | [settings](design/ios/settings.html), [settings-forget](design/ios/settings-forget.html), [factories](design/ios/factories.html) | [§5.13](#513-settings), [§5.14](#514-several-factories) |

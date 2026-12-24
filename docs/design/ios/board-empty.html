@@ -10,12 +10,15 @@
 <body>
 <div class="screen">
   <div class="statusbar"><span class="time">10:44</span><span class="island"></span><span class="right"><span class="cell"><i></i><i></i><i></i><i></i></span><span class="battery"></span></span></div>
-  <div class="bar"><span class="bar-button factory-button" aria-label="Factory acme. Factories and settings"><span class="name">acme</span><i class="sym sym-chevron-down"></i></span><span class="bar-title after-factory">shop</span><span class="bar-gap"></span></div>
-  <div class="content">
+  <div class="bar"><span class="bar-button factory-button" role="button" aria-label="Factory acme. Factories and settings"><span class="name">acme</span><i class="sym sym-chevron-down"></i></span><span class="bar-gap"></span></div>
+  <div class="content above-dock">
+    <h1 class="page-name">Board <span class="of">shop</span></h1>
     <p class="empty">No cards yet. Tell a bot what you want built.</p>
   </div>
-  <div class="edge-bottom"></div>
-  <nav class="tabbar" aria-label="Tabs"><span class="tab"><i class="sym sym-bubble-left-and-bubble-right-fill"></i>Bots</span><span class="tab on" aria-current="page"><i class="sym sym-rectangle-split-3x1-fill"></i>Board</span><span class="tab"><i class="sym sym-gearshape-2-fill"></i>Factory</span></nav>
+  <div class="dock">
+    <div class="field"><div class="line"><span class="field-button" role="button" aria-label="Add a picture"><i class="disc"><i class="sym sym-plus"></i></i></span><span class="words" role="textbox" aria-label="Ask lead, or another bot with @">Ask lead<span class="more"> · @ another bot</span></span><span class="field-button send" role="button" aria-label="Send" aria-disabled="true"><i class="disc"><i class="sym sym-arrow-up"></i></i></span></div></div>
+    <nav class="tabs" aria-label="Tabs"><span class="tab" role="button" aria-label="Bots"><i class="sym sym-bubble-left-and-bubble-right"></i></span><span class="tab on" role="button" aria-label="Board" aria-current="page"><i class="sym sym-rectangle-split-3x1-fill"></i></span><span class="tab" role="button" aria-label="Factory"><i class="sym sym-building-2"></i></span></nav>
+  </div>
   <div class="home"></div>
 </div>
 </body>

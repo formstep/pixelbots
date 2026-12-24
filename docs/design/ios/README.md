@@ -5,11 +5,15 @@ looks is decided in [apps/ios/DESIGN.md](../../../apps/ios/DESIGN.md), whose nam
 stylesheet carries. What each screen does and says is in [docs/spec-ios.md](../../spec-ios.md).
 
 - **The HTML is the source.** No generator stands behind a page: change the page.
-- **A page is a drawing in a browser,** not the app. The status bar, the bars' glass, the tab
-  bar, sheets, menus and the lock screen are stand-ins for Apple's own parts, and the symbols
-  are masks drawn for these pages, each named after the SF Symbol it stands for.
+- **A page is a drawing in a browser,** not the app. The status bar, the top bar's glass, sheets,
+  menus, the keyboard and the lock screen are stand-ins for Apple's own parts, and the symbols are
+  masks drawn for these pages, each named after the SF Symbol it stands for. The prompt and the
+  tabs under it are the app's own.
 - **Every page shows the same made-up factory:** acme, its project shop, six bots, at 10:44.
 - **A sheet stands over the screen it came from,** and is as tall as what it holds.
+- **Still in the old look, in the new colors, until their milestone:** every page under First run,
+  Outside the app, and Waiting and asks; under A chat all but `chat`; `card`, `card-gone`, `bot`,
+  `routines`, `routine`, `runs`, `run`, `run-failed`, `settings` and `settings-forget`.
 
 | File | What it is |
 |---|---|
@@ -67,10 +71,12 @@ How to write a page is in the designer's skill,
 | Page | Shows |
 |---|---|
 | [bots](bots.html), [bots-light](bots-light.html) | The Bots tab |
+| [bots-writing](bots-writing.html) | Writing to a bot from the Bots tab, with the keyboard up |
+| [bots-sent](bots-sent.html) | After sending from a tab: who is on it and where the answer comes |
 | [bots-mac-away](bots-mac-away.html) | The reach line over a list: the Mac isn't connected |
 | [bots-relay-away](bots-relay-away.html) | The reach line: the relay isn't answering |
 | [bots-offline](bots-offline.html) | The reach line: the phone is offline |
-| [bots-states](bots-states.html) | Every state an avatar shows: idle, asking, queued, interrupted, working |
+| [bots-states](bots-states.html) | Every state of a bot: idle, asking, queued, interrupted, working |
 | [bots-loading](bots-loading.html) | First load |
 | [bots-empty](bots-empty.html) | A factory without bots |
 | [bots-failed](bots-failed.html) | The list couldn't be read again |
@@ -124,7 +130,8 @@ How to write a page is in the designer's skill,
 |---|---|
 | [board](board.html) | The board |
 | [board-empty](board-empty.html) | No cards |
-| [board-long](board-long.html) | A long title, an empty column, Done cut to its newest |
+| [board-long](board-long.html) | The end of a long board: a long title, an empty column, Done cut to its newest |
+| [boards](boards.html) | The menu of boards, when there are several |
 | [card](card.html) | A card with an ask that waits |
 | [card-gone](card-gone.html) | A card that isn't there any more |
 

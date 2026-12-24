@@ -3,29 +3,34 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Forge for iPhone: a board with several boards behind its title, priorities, and a long done column</title>
+<title>Forge for iPhone: the end of a long board: a long title, an empty column, done cut to its newest</title>
 <link rel="stylesheet" href="ios.css">
 <script src="ios.js"></script>
 </head>
 <body>
 <div class="screen">
   <div class="statusbar"><span class="time">10:44</span><span class="island"></span><span class="right"><span class="cell"><i></i><i></i><i></i><i></i></span><span class="battery"></span></span></div>
-  <div class="bar"><span class="bar-button factory-button" aria-label="Factory acme. Factories and settings"><span class="name">acme</span><i class="sym sym-chevron-down"></i></span><span class="bar-title after-factory">shop <i class="sym sym-chevron-down"></i></span><span class="bar-button waiting-mark" aria-label="4 wait for you"><i class="sym sym-diamond-fill"></i>4</span></div>
-  <div class="content">
-    <p class="column">In progress <span class="n">2</span></p>
-    <div class="row no-lead"><span class="row-main"><span class="row-title wrap"><span class="num">#71</span> Refunds over the limit need a second approval from someone in finance before they go out</span><span class="row-sub wrap"><span class="spark bot-lime" aria-hidden="true">✢</span>developer · <span class="status works"><i class="sym sym-circle-fill"></i>working</span> · urgent</span></span><span class="row-tail"><i class="sym sym-chevron-right"></i></span></div>
-    <div class="row no-lead last"><span class="row-main"><span class="row-title wrap"><span class="num">#72</span> Invoice PDF</span><span class="row-sub wrap"><span class="spark bot-violet" aria-hidden="true">❋</span>designer · waits for #71 · high</span></span><span class="row-tail"><i class="sym sym-chevron-right"></i></span></div>
-    <p class="column none">Review <span class="n">0</span></p>
-    <p class="column">Done <span class="n">37</span></p>
-    <div class="row no-lead"><span class="row-main"><span class="row-title wrap"><span class="num">#70</span> Paginate GET /orders</span><span class="row-sub wrap"><span class="spark bot-lime" aria-hidden="true">✢</span>developer</span></span><span class="row-tail"><i class="sym sym-chevron-right"></i></span></div>
-    <div class="row no-lead"><span class="row-main"><span class="row-title wrap"><span class="num">#69</span> Export button</span><span class="row-sub wrap"><span class="spark bot-violet" aria-hidden="true">❋</span>designer</span></span><span class="row-tail"><i class="sym sym-chevron-right"></i></span></div>
-    <div class="row no-lead"><span class="row-main"><span class="row-title wrap"><span class="num">#68</span> Export endpoint GET /orders.csv</span><span class="row-sub wrap"><span class="spark bot-lime" aria-hidden="true">✢</span>developer</span></span><span class="row-tail"><i class="sym sym-chevron-right"></i></span></div>
-    <div class="row no-lead"><span class="row-main"><span class="row-title wrap"><span class="num">#67</span> Document the CSV columns</span><span class="row-sub wrap"><span class="spark bot-lime" aria-hidden="true">✢</span>developer</span></span><span class="row-tail"><i class="sym sym-chevron-right"></i></span></div>
-    <div class="row no-lead last"><span class="row-main"><span class="row-title wrap"><span class="num">#66</span> Rotate JWT signing keys</span><span class="row-sub wrap"><span class="spark bot-rose" aria-hidden="true">✷</span>ops</span></span><span class="row-tail"><i class="sym sym-chevron-right"></i></span></div>
-    <div class="show-more" role="button">Show all 37</div>
+  <div class="bar"><span class="bar-button factory-button" role="button" aria-label="Factory acme. Factories and settings"><span class="name">acme</span><i class="sym sym-chevron-down"></i></span><span class="bar-button waiting-mark" role="button" aria-label="4 wait for you"><i class="sym sym-diamond-fill"></i>4</span></div>
+  <div class="edge-top"></div>
+  <div class="content above-dock scrolled">
+    <div class="list">
+      <p class="section-label">In progress 2</p>
+      <div class="row" role="button"><span class="row-lead"><span class="spark bot-lime" aria-hidden="true">✶</span></span><span class="row-main"><span class="row-title wrap"><span class="num">#71</span> Paginate GET /orders</span><span class="row-sub wrap">developer · <span class="status works"><i class="sym sym-circle-fill"></i>working</span> · urgent</span></span></div>
+      <div class="row" role="button"><span class="row-lead"><span class="spark bot-violet" aria-hidden="true">❋</span></span><span class="row-main"><span class="row-title wrap"><span class="num">#72</span> Invoice PDF</span><span class="row-sub wrap">designer · waits for #71 · high</span></span></div>
+      <p class="section-label">Review 0</p>
+      <p class="section-label">Done 37</p>
+      <div class="row" role="button"><span class="row-lead"><span class="spark bot-lime" aria-hidden="true">✢</span></span><span class="row-main"><span class="row-title wrap"><span class="num">#70</span> Refunds over the limit need a second approval from someone in finance before they go out</span><span class="row-sub wrap">developer</span></span></div>
+      <div class="row" role="button"><span class="row-lead"><span class="spark bot-violet" aria-hidden="true">❋</span></span><span class="row-main"><span class="row-title wrap"><span class="num">#69</span> Export button</span><span class="row-sub wrap">designer</span></span></div>
+      <div class="row" role="button"><span class="row-lead"><span class="spark bot-lime" aria-hidden="true">✢</span></span><span class="row-main"><span class="row-title wrap"><span class="num">#68</span> Export endpoint GET /orders.csv</span><span class="row-sub wrap">developer</span></span></div>
+      <div class="row" role="button"><span class="row-lead"><span class="spark bot-lime" aria-hidden="true">✢</span></span><span class="row-main"><span class="row-title wrap"><span class="num">#67</span> Document the CSV columns</span><span class="row-sub wrap">developer</span></span></div>
+      <div class="row" role="button"><span class="row-lead"><span class="spark bot-rose" aria-hidden="true">✷</span></span><span class="row-main"><span class="row-title wrap"><span class="num">#66</span> Rotate JWT signing keys</span><span class="row-sub wrap">ops</span></span></div>
+      <div class="show-more in-list" role="button">Show all 37</div>
+    </div>
   </div>
-  <div class="edge-bottom"></div>
-  <nav class="tabbar" aria-label="Tabs"><span class="tab"><i class="sym sym-bubble-left-and-bubble-right-fill"></i>Bots</span><span class="tab on" aria-current="page"><i class="sym sym-rectangle-split-3x1-fill"></i>Board</span><span class="tab"><i class="sym sym-gearshape-2-fill"></i>Factory</span></nav>
+  <div class="dock">
+    <div class="field"><div class="line"><span class="field-button" role="button" aria-label="Add a picture"><i class="disc"><i class="sym sym-plus"></i></i></span><span class="words" role="textbox" aria-label="Ask lead, or another bot with @">Ask lead<span class="more"> · @ another bot</span></span><span class="field-button send" role="button" aria-label="Send" aria-disabled="true"><i class="disc"><i class="sym sym-arrow-up"></i></i></span></div></div>
+    <nav class="tabs" aria-label="Tabs"><span class="tab" role="button" aria-label="Bots"><i class="sym sym-bubble-left-and-bubble-right"></i></span><span class="tab on" role="button" aria-label="Board" aria-current="page"><i class="sym sym-rectangle-split-3x1-fill"></i></span><span class="tab" role="button" aria-label="Factory"><i class="sym sym-building-2"></i></span></nav>
+  </div>
   <div class="home"></div>
 </div>
 </body>
