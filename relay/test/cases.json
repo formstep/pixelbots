@@ -424,7 +424,7 @@
         { "from": "null", "text": "null" },
         { "closed": "null", "code": 4400, "word": "bad_frame" },
         { "mac": "a list" },
-        { "from": "a list", "say": ["doors"] },
+        { "from": "a list", "say": ["close", 1] },
         { "closed": "a list", "code": 4400, "word": "bad_frame" },
         { "mac": "unknown" },
         { "from": "unknown", "say": { "t": "open", "ch": 1, "door": "{door:a}" } },

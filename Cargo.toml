@@ -43,6 +43,7 @@ regex = { version = "1", default-features = false, features = ["std", "perf", "u
 # forge-mcp names them to sign requests in, and forged reaches GitHub with it.
 reqwest = { version = "0.13", default-features = false }
 futures-core = "0.3"
+futures-util = { version = "0.3", default-features = false }
 http = "1"
 sse-stream = "0.2"
 rpassword = "7"
@@ -55,6 +56,8 @@ similar = "3"
 tempfile = "3"
 thiserror = "2"
 tokio = { version = "1", default-features = false }
+# WebSockets: how a Mac and a phone reach Forge Relay (docs/spec-relay.md §3.3).
+tokio-tungstenite = { version = "0.30", default-features = false }
 tokio-util = { version = "0.7", default-features = false }
 toml = "0.9"
 toml_edit = "0.23"
