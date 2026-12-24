@@ -120,6 +120,10 @@ pub(super) fn screens() -> Vec<(&'static str, App)> {
         board.board.column = 2;
         board
     };
+    let mut own_columns = on_board();
+    own_columns.update(Msg::Board(BoardMsg::Loaded(
+        crate::tui::view::board::tests::prospects(),
+    )));
     let mut review = on_board();
     review.board.step_column(1);
     let mut card = on(Screen::Board);
@@ -147,6 +151,7 @@ pub(super) fn screens() -> Vec<(&'static str, App)> {
         ("ask-file", file_asking()),
         ("waiting", waiting()),
         ("board", on_board()),
+        ("board-own-columns", own_columns),
         ("board-empty-column", review),
         ("card", card),
         ("files", files()),

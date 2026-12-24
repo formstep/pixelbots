@@ -51,7 +51,7 @@ fn the_other_projects_boards_are_named_around_the_one_shown() {
 }
 
 /// The board of prospects of the mockup `board-columns/Board`.
-fn prospects() -> BoardInfo {
+pub(in crate::tui::view) fn prospects() -> BoardInfo {
     let columns = [
         ("found", "Found", CardColumn::Backlog, vec![]),
         ("draft-it", "Draft it", CardColumn::Ready, vec!["writer"]),

@@ -61,6 +61,10 @@ Closed after nine thermo-nuclear reviews; what they suggested is under "Follow-u
 - [x] Board: boards, columns, cards, comments, activity; Ready starts the assigned bot; bots
   make cards and comment under `[permissions.board]` (e83520a..247e63a, 66f56c6..179e0f0,
   `scenarios/ready.rs`)
+- [x] A board's own columns from `boards.toml` (ADR 39): moves, automations, the board screen
+  (`scenarios/board_columns.rs`)
+- [ ] A bot proposes a change to `boards.toml` as a diff you accept (ADR 39,
+  `docs/design/board-columns/AskColumns.html`)
 - [x] Waiting screen and approvals of every kind; bot-written and external @mentions go there
   (91a5184, e821be8; `scenarios/requests.rs`, `scenarios/comment_mentions.rs`)
 - [x] Memory: `save_memory`, full-text search, taint marks, Memory tab, 500 per bot
@@ -799,6 +803,20 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     folder it began in, as the guide says of runs.
 
 ## Needs you
+
+- **Each board's own columns** (ADR 39, your "Accept it" of 2026-12-24; on `feat/board-columns`,
+  not in `main`). It changes the code that limits bots, so read these before you merge it:
+  `forge-core/src/{board/columns.rs, approval/cards.rs, config/{boards,guarded}.rs, automation.rs}`,
+  `forged/src/tools/board/changes.rs`, `forged/src/runs/agent/board.rs` and `forge-proto`. What a
+  bot may do still goes by what a column acts as, never by its name: a move into any column that
+  acts as Ready is starting work, and `scenarios/board_columns.rs` has the refusals with own names.
+  Yours to decide:
+  - **On a narrower terminal the five columns show four, not three**, from 96 to 119 cells: as many
+    as fit at 24 cells, as the ADR says of any board.
+  - **An ask to make a card in Ready still says "in Ready"** on a board that calls it something
+    else; an ask to move one says the board's name.
+  - **A bot can't propose a change to `boards.toml` yet**, so you, or a Claude Code session of
+    yours, write it.
 
 - **A server whose program isn't found says so** (your "Do this task here" and "Merge it" of
   2026-12-24; from `fix/mcp-command-path`). Birddog's `reader` never started and nothing said so:

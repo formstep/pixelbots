@@ -2,7 +2,8 @@
 
 ## Cards
 
-Each project has a board of cards in five columns: Backlog, Ready, In progress, Review, Done.
+Each project has a board of cards in five columns: Backlog, Ready, In progress, Review, Done, or
+in [columns of its own](#columns-of-your-own).
 Open it with the Board tab in the TUI (`/board`). To add, move, assign or edit a card, ask a
 bot: press `tab` and write under the board what you want done with the card you're on. The Board
 tab opens on the default project's board; `p` shows the next project's and `P` the one before.
@@ -72,6 +73,39 @@ add it. A policy doesn't add it either: a policy's `ask` only turns an `always` 
 Moves and edits that start nothing work without a line of their own: Forge asks you each time,
 and `move_card = "always"` and `edit_card = "always"` let lead make them at once.
 
+### Columns of your own
+
+Where the five don't fit a project's work, list its board's columns in `boards.toml`, left to
+right, and commit it:
+
+```toml
+# boards.toml
+[[board]]
+project = "prospects"
+columns = [
+  { name = "Found", as = "backlog" },
+  { name = "Draft it", as = "ready" },
+  { name = "To send", as = "in_progress" },
+  { name = "Sent", as = "review" },
+  { name = "Customer", as = "done" },
+  { name = "Declined", as = "done", id = "closed" },
+]
+```
+
+`as` says which of the five a column acts as, and that's all Forge's rules go by: a card in Draft
+it starts its bot as one in Ready does, and a card in Declined is as done as one in Customer. A
+board needs exactly one column as `ready`, one or more as `backlog`, `in_progress` and `done`,
+and any number as `review`, eight in all at most. Leave out `project` for the factory's own board.
+
+A column's `id` is its name in small letters with dashes, `draft-it`, unless you give one. It's
+what the shell, bots and automations name it by: `forge card move 41 draft-it`; `forge card list`
+shows them. To rename a column, give it the `id` it had, and its cards stay in it. Take a column
+away, and its cards show in the first one that acts the same; put it back, and so are they.
+
+Under each column's name the board says what a card that comes into it starts: `starts its bot`,
+or the bot of an automation that's on, `starts writer`. Forge asks you in Waiting before it takes
+a change to `boards.toml` that you didn't commit.
+
 ## Automations
 
 An automation starts a bot, or a workflow, when something happens. It's a file in
@@ -106,7 +140,7 @@ Each trigger and what it takes besides `on`:
 |---|---|---|
 | `"commit"` | a branch of a linked project has a new commit | `branches` (`*` for any text), `project` |
 | `"schedule"` | the time comes, on this Mac's clock | `cron` (five fields) or `at` (`2026-12-24T09:00`) |
-| `"card"` | a card is created, moved or assigned | `events`, `column` |
+| `"card"` | a card is created, moved or assigned | `events`, `column`, `project` |
 | `"run_finished"` | a run ends | `bot`, `status` (`completed` if left out) |
 | `"pull_request"` | a pull request on GitHub is opened, updated, reviewed, merged or closed | `events` |
 | `"error_source"` | nothing yet: no error source reports to Forge | `levels` |
@@ -131,6 +165,10 @@ instruction = "Look back at this card's runs. Propose one change that would have
 [guards]
 once_per = "card"
 ```
+
+`column` takes one of the five, or the `id` of [a board's own](#columns-of-your-own) together with
+its `project`. One of the five means every column that acts as it, and a card moved from one of
+those to another starts nothing again.
 
 Automations run on one Mac, the host, so your teammates' Macs don't start the same ones. Until
 `forge.toml` names it, none starts; `forge automation list` then says this Mac's name:
