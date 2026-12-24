@@ -12,7 +12,7 @@ use super::avatar;
 use super::board::{facts, labeled};
 use super::links::{linked, note_links};
 use super::rows::{Row, paint, paint_targets};
-use super::text::{clock, tail_cut, wrap_whole};
+use super::text::{clock, tail_cut, wrap, wrap_whole};
 use super::words::{EDGE, HANG, Words, bar, mine};
 use crate::tui::app::{App, Screen};
 use crate::tui::markup::Reply;
@@ -128,18 +128,14 @@ fn describer<'a>(card: &'a CardInfo, detail: Option<&'a CardDetail>) -> Option<&
 fn rows(app: &App, card: &CardInfo, t: &Theme, width: u16) -> Vec<Row> {
     let room = usize::from(width).saturating_sub(12);
     let text = |s: String| vec![Span::styled(tail_cut(&s, room), t.text)];
-    let mut rows = vec![
-        Row::new(
-            0,
-            vec![
-                Span::styled(format!("#{} ", card.number), t.strong),
-                Span::styled(clean(&card.title), t.strong),
-            ],
-        ),
+    let title = format!("#{} {}", card.number, clean(&card.title));
+    let title = wrap(&title, usize::from(width).max(1)).into_iter();
+    let mut rows: Vec<Row> = title.map(|line| Row::text(0, line, t.strong)).collect();
+    rows.extend([
         Row::blank(),
         labeled("column", text(column(&card.place().column)), t),
         labeled("assignee", text(assignee(card)), t),
-    ];
+    ]);
     if card.priority != CardPriority::Normal {
         rows.push(labeled("priority", text(card.priority.to_string()), t));
     }

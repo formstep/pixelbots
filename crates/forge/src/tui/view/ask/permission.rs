@@ -18,7 +18,7 @@ use forge_proto::{
 /// A board as an ask names it.
 fn board(project: Option<&str>) -> String {
     match project {
-        Some(project) => format!("project {project}'s board"),
+        Some(project) => format!("the {project} board"),
         None => "the factory's board".to_string(),
     }
 }

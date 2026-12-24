@@ -182,11 +182,12 @@ pub fn column(c: &ColumnInfo) -> String {
     name
 }
 
-/// What a card that comes into a column starts, if anything: `starts its
-/// bot`, `starts writer, workflow feature, its bot`.
+/// What a card that comes into a column starts, if anything: `starts a
+/// card's bot`, `starts writer, workflow feature, a card's bot`. Whose bot
+/// it is is said, as this stands under the column's name.
 pub fn starts(c: &BoardColumn) -> Option<String> {
     let each = c.starts.iter().map(|starts| match starts {
-        Starts::ItsBot => "its bot".to_string(),
+        Starts::ItsBot => "a card's bot".to_string(),
         Starts::Bot(bot) => one_line(bot),
         Starts::Workflow(workflow) => format!("workflow {}", one_line(workflow)),
     });

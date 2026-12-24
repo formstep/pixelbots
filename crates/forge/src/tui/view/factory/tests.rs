@@ -364,6 +364,31 @@ fn what_others_named_is_drawn_clean() {
     }
 }
 
+/// In a small terminal the list's end is out of view: its last row says how
+/// much more there is, and a click there goes on to it.
+#[test]
+fn a_list_taller_than_its_pane_counts_the_rest() {
+    use crate::tui::mouse::tests::click_on;
+    let mut app = on(&Item::Bot("lead".into()), (80, 24));
+    app.update(Msg::Resized {
+        width: 80,
+        height: 24,
+    });
+    let text = screen(&app, 80, 24);
+    says(&text, &["↓ 3 more"]);
+    assert!(!text.contains("sentry"), "{text}");
+    for _ in 0..12 {
+        if !screen(&app, 80, 24).contains("↓") {
+            break;
+        }
+        click_on(&mut app, " more");
+    }
+    let text = screen(&app, 80, 24);
+    says(&text, &["sentry", "today", "↑ "]);
+    let roomy = screen(&app, WIDE.0, WIDE.1);
+    assert!(!roomy.contains(" more"), "{roomy}");
+}
+
 /// A new factory has a word on what goes where, and no empty connections.
 #[test]
 fn an_empty_factory_says_what_goes_where() {

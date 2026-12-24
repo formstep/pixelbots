@@ -107,7 +107,13 @@ pub(super) fn waiting(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
         ..inner
     };
     app.spots.pane(list.intersection(inner), Pane::List);
-    rows.push(Row::blank());
+    // A list too short to spare a row for the count has the gap's.
+    let uncounted = shown < items.len() && !counted;
+    rows.push(if uncounted {
+        rest(&items, from..from + shown, t)
+    } else {
+        Row::blank()
+    });
     rows.extend(full);
     rows.truncate(height);
     paint_targets(frame, &app.spots, inner, &rows);
@@ -377,6 +383,24 @@ mod tests {
             click_on(&mut app, " more");
             assert_ne!(app.waiting_selected(), before, "{count}");
         }
+    }
+
+    /// Two asks in a small terminal: the other one is counted in the gap
+    /// above the selected one's card.
+    #[test]
+    fn a_list_with_no_row_to_spare_still_says_theres_more() {
+        let asks = |id| ask(id, "all", &format!("cargo test {id}"), &["cargo test …"]);
+        let mut app = waiting(vec![asks(1), asks(2)], &[]);
+        for (picked, more) in [(1, "↓ 1 more"), (2, "↑ 1 more")] {
+            let shown = screen(&app, 80, 17);
+            let at = |text: &str| shown.lines().position(|row| row.contains(text));
+            let list = at(&format!("run `cargo test {picked}`"));
+            assert_eq!(at(more), list.map(|row| row + 1), "{shown}");
+            assert!(shown.contains("n  deny"), "its answers:\n{shown}");
+            crate::tui::keys::tests::press(&mut app, ratatui::crossterm::event::KeyCode::Down);
+        }
+        let roomy = screen(&app, 120, 40);
+        assert!(!roomy.contains(" more"), "both show:\n{roomy}");
     }
 
     #[test]

@@ -106,8 +106,8 @@ what the shell, bots and routines name it by: `forge card move 41 draft-it`; `fo
 shows them. To rename a column, give it the `id` it had, and its cards stay in it. Take a column
 away, and its cards show in the first one that acts the same; put it back, and so are they.
 
-Under each column's name the board says what a card that comes into it starts: `starts its bot`,
-or the bot of a routine that's on before it, `starts writer, its bot`. Forge asks you in
+Under each column's name the board says what a card that comes into it starts: `starts a card's
+bot`, or the bot of a routine that's on before it, `starts writer, a card's bot`. Forge asks you in
 Waiting before it takes a change to `boards.toml` that you didn't commit.
 
 ## Routines

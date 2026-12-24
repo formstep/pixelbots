@@ -166,6 +166,7 @@ impl Lines<'_> {
             let lines = wrap(text, self.room().max(1)).into_iter();
             own.extend(lines.map(|l| Row::text(under, l, *style)));
         }
+        self.list.starts.push(self.list.rows.len());
         let on = Listed::Factory(item.clone());
         if *item == self.picked {
             let at = self.list.rows.len();

@@ -122,6 +122,39 @@ fn a_mention_shows_what_the_bot_said_without_escapes() {
     );
 }
 
+/// Its answers are about what it asks: whether Forge starts the server.
+#[test]
+fn an_ask_about_a_server_is_answered_with_whether_it_starts() {
+    let mut app = app();
+    let asked = forge_proto::ApprovalInfo {
+        id: 12,
+        status: forge_proto::ApprovalStatus::Pending,
+        run: None,
+        requested_by: "forge".into(),
+        channel: Some("all".into()),
+        ask: Ask::McpTools(forge_proto::McpToolsAsk {
+            server: "reddit".into(),
+            reach: "npx reddit-mcp".into(),
+            settings: Vec::new(),
+            known: false,
+            tools: Vec::new(),
+        }),
+        written: None,
+        answer: None,
+        created_at_ms: 0,
+    };
+    show(&mut app, vec![asked]);
+    let flat = flat(&screen(&app, 120, 30));
+    for said in [
+        "to OK before Forge starts it",
+        "y start it",
+        "n leave it off",
+    ] {
+        assert!(flat.contains(said), "{said}:\n{flat}");
+    }
+    assert!(!flat.contains("offer them"), "{flat}");
+}
+
 #[test]
 fn an_mcp_tools_ask_shows_each_tool_in_the_servers_words_without_escapes() {
     let mut app = app();
@@ -330,7 +363,7 @@ fn a_board_ask_shows_what_the_bot_would_write_as_itself() {
             ready,
             vec![
                 "qa wants to create a card, which starts work",
-                "in Ready of project shop's board for developer as qa",
+                "in Ready of the shop board for developer as qa",
                 "card Export CSV",
                 "starts workflow feature",
             ],
@@ -409,7 +442,7 @@ fn a_move_that_starts_work_shows_what_and_the_whole_card() {
         "labels api",
         "priority high",
         "for developer",
-        "on project shop's board",
+        "on the shop board",
         "starts developer on #4; developer on #5 once #6 and #7 are done",
         "as qa",
         "if kept covers every card qa starts later on your own message",
@@ -513,7 +546,7 @@ fn an_edit_shows_what_changes_and_what_it_was() {
         "was nobody",
         "+ GET /orders.csv",
         "3 more changed lines",
-        "on project shop's board",
+        "on the shop board",
         "as qa",
     ] {
         assert!(shown.contains(said), "{said}:\n{shown}");

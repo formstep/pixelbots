@@ -7,10 +7,15 @@ use super::chrome::{Grip, edge, hrule};
 use super::rows::{Row, paint_targets};
 use super::{BESIDE, MARGIN, Theme, inside, list_and_detail};
 use crate::tui::app::App;
-use crate::tui::spots::{List, Pane};
+use crate::tui::spots::{List, Pane, Target};
+use crate::tui::wheel;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use std::ops::Range;
+
+/// The fewest rows beside the picked line's that spare one to count what's
+/// out of view.
+const COUNTED: usize = 6;
 
 /// A list, as its pane draws it.
 pub(super) struct Listing {
@@ -23,6 +28,9 @@ pub(super) struct Listing {
     /// What the pane ends in where the picked line alone is taller than it;
     /// none if that needs no saying.
     pub cut: Option<Row>,
+    /// The row each line starts at, where those out of view are counted in
+    /// the pane's last row; none in a list that only goes back in time.
+    pub starts: Vec<usize>,
 }
 
 impl Listing {
@@ -33,6 +41,7 @@ impl Listing {
             rows,
             picked: 0..0,
             cut: None,
+            starts: Vec::new(),
         }
     }
 
@@ -71,13 +80,35 @@ impl Listing {
         rows
     }
 
+    /// `↑ 2 more · ↓ 3 more`: the lines not whole in the rows `shown`. A
+    /// click on it goes on to them.
+    fn rest(&self, shown: Range<usize>, t: &Theme) -> Row {
+        let ends = self.starts.iter().skip(1).copied();
+        let lines = self.starts.iter().zip(ends.chain([self.rows.len()]));
+        let above = lines.clone().filter(|(from, _)| **from < shown.start);
+        let below = lines.filter(|(_, to)| *to > shown.end);
+        let counts = [("↑", above.count()), ("↓", below.count())];
+        let said = counts.iter().filter(|(_, n)| *n > 0);
+        let said: Vec<String> = said.map(|(way, n)| format!("{way} {n} more")).collect();
+        let page = wheel::page(shown.len());
+        let page = if counts[1].1 > 0 { page } else { -page };
+        Row::text(MARGIN, said.join(" · "), t.muted).on(Target::More(page))
+    }
+
     /// Draw it in `area`, its picked line in view under what's held.
     pub fn draw(&self, frame: &mut Frame<'_>, app: &App, t: &Theme, kind: List, area: Rect) {
         let height = usize::from(area.height);
         let mut rows = self.held_in(height, t);
         let room = height.saturating_sub(rows.len());
+        // The picked line's own rows go first.
+        let spare = room.saturating_sub(self.picked.len());
+        let counted = !self.starts.is_empty() && self.rows.len() > room && spare >= COUNTED;
+        let room = room - usize::from(counted);
         let start = app.spots.top(kind, self.keep(room), self.rows.len(), room);
-        rows.extend(self.rows_in(start, room));
+        rows.extend(self.rows_in(start, room).into_iter().take(room));
+        if counted {
+            rows.push(self.rest(start..start + room, t));
+        }
         paint_targets(frame, &app.spots, area, &rows);
         app.spots.pane(area, Pane::List);
     }

@@ -73,8 +73,15 @@ impl App {
         if !written {
             self.board.prompt = None;
         }
+        // A card a card names, opened here, still leads back there.
+        let back_to = match self.screen {
+            Screen::Chat | Screen::Waiting => Some((self.screen, self.focus)),
+            _ => self.board.back_to,
+        };
         // Arriving at the board loads it and the open card with it.
-        self.show(Screen::Board, Focus::Within)
+        let effects = self.show(Screen::Board, Focus::Within);
+        self.board.back_to = back_to;
+        effects
     }
 
     /// What the `#` word at the end of `text` could be: a channel by the
@@ -258,6 +265,40 @@ mod tests {
         press(&mut app, KeyCode::Char('c'));
         app.open_card(6);
         assert_eq!((app.board.open, &app.board.prompt), (Some(6), &None));
+    }
+
+    /// A card opened from what you read leads back there with `esc`; one
+    /// opened on the board leads back to the board.
+    #[test]
+    fn esc_goes_back_to_where_a_card_was_opened() {
+        use crate::tui::keys::tests::hint_line;
+        let mut app = with_cards();
+        for (screen, focus, back) in [
+            (Screen::Chat, Focus::Typing, "esc chat"),
+            (Screen::Chat, Focus::Navigating, "esc chat"),
+            (Screen::Waiting, Focus::Navigating, "esc waiting"),
+        ] {
+            app.show(screen, focus);
+            let focus = app.focus;
+            app.open_card(61);
+            // A card it names still leads back there.
+            app.open_card(63);
+            assert!(hint_line(&app).contains(back), "{}", hint_line(&app));
+            press(&mut app, KeyCode::Esc);
+            assert_eq!((app.screen, app.focus), (screen, focus));
+            assert_eq!(app.board.open, None);
+        }
+
+        // Once you went elsewhere, or opened it there, it's the board.
+        app.open_card(61);
+        app.show(Screen::Files, Focus::Navigating);
+        app.show(Screen::Board, Focus::Within);
+        assert!(hint_line(&app).contains("esc board"), "{}", hint_line(&app));
+        press(&mut app, KeyCode::Esc);
+        assert_eq!((app.screen, app.board.open), (Screen::Board, None));
+        press(&mut app, KeyCode::Enter);
+        press(&mut app, KeyCode::Esc);
+        assert_eq!((app.screen, app.board.open), (Screen::Board, None));
     }
 
     /// Every linked project's cards are links, whichever board is shown.

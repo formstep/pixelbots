@@ -344,9 +344,18 @@ fn row(c: &CardInfo, rest: &str) -> String {
     format!("  #{:<4} {title} {rest}", c.number)
 }
 
+/// `1 card`, `17 cards`.
+fn counted(cards: u64) -> String {
+    let what = if cards == 1 { "card" } else { "cards" };
+    format!("{cards} {what}")
+}
+
 fn board_text(board: &BoardInfo) -> String {
     let name = board_name(board.project.as_deref());
-    let mut lines = vec![format!("{name} · {} cards", board.cards.len())];
+    let mut lines = vec![format!(
+        "{name} · {}",
+        counted(u64::try_from(board.cards.len()).unwrap_or(u64::MAX))
+    )];
     for col in &board.columns {
         let id = &col.column.id;
         let cards: Vec<&CardInfo> = board.cards.iter().filter(|c| c.column_id() == id).collect();
@@ -407,7 +416,7 @@ fn found_text(found: &[CardInfo]) -> String {
 /// Each board on a line, with how many cards it has in each column.
 fn boards_text(boards: &[BoardSummary]) -> String {
     let lines = boards.iter().map(|b| {
-        let mut facts = vec![format!("{} cards", b.total())];
+        let mut facts = vec![counted(b.total())];
         let count = |c: &ColumnCount| format!("{} {}", column(&c.column), c.cards);
         facts.extend(b.cards.iter().map(count));
         if !b.linked {
@@ -568,7 +577,7 @@ mod tests {
             cards: vec![waiting, started],
         });
         assert!(text.starts_with("shop · 2 cards\n\nbacklog 0\n"), "{text}");
-        assert!(text.contains("ready 1 · starts its bot\n"), "{text}");
+        assert!(text.contains("ready 1 · starts a card's bot\n"), "{text}");
         assert!(text.contains("#63   Document the CSV columns"), "{text}");
         assert!(text.contains("developer · waits for #61"), "{text}");
         assert!(text.contains("#61   Export endpoint"), "{text}");
@@ -600,6 +609,7 @@ mod tests {
             columns: vec![CardColumn::Backlog.into(), draft],
             cards: vec![nobodys.clone()],
         });
+        assert!(text.starts_with("shop · 1 card\n"), "{text}");
         let head = "backlog 0\n\nDraft it 1 · draft-it · starts writer, workflow feature\n";
         assert!(text.contains(head), "{text}");
         assert!(text.ends_with(" unassigned\n"), "{text}");

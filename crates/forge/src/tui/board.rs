@@ -13,6 +13,7 @@ mod workflows;
 pub(crate) use shown::tests as shown_tests;
 pub use workflows::{Hold, words as workflow_words};
 
+use crate::tui::app::{Focus, Screen};
 use forge::text::{clean, one_line};
 use forge_proto::{
     BoardColumn, BoardInfo, BoardSummary, CardColumn, CardDetail, CardEditParams, CardInfo,
@@ -153,6 +154,9 @@ pub struct Board {
     /// loaded of it.
     pub open: Option<u64>,
     pub detail: Option<CardDetail>,
+    /// The chat or Waiting, where the open card was opened from there, and
+    /// the focus you had: `esc` goes back to it.
+    pub back_to: Option<(Screen, Focus)>,
     /// Lines scrolled down in the open card.
     pub scroll: usize,
     pub prompt: Option<Prompt>,
@@ -316,8 +320,16 @@ impl Board {
     }
 
     /// The board as loaded: the keys stay on the same card wherever it went.
+    /// On a board that wasn't shown before they start where its first card
+    /// is, so its summary isn't of an empty column.
     pub fn loaded(&mut self, info: BoardInfo) {
+        let same = |shown: &BoardInfo| shown.project == info.project;
+        let new = !self.info.as_ref().is_some_and(same);
         self.info = Some(info);
+        if new && self.selected.is_none() && self.cards_in(self.column).is_empty() {
+            let holds = |&at: &usize| !self.cards_in(at).is_empty();
+            self.column = (0..self.columns().len()).find(holds).unwrap_or(self.column);
+        }
         let selected = self.selected.and_then(|n| self.card(n));
         if let Some(column) = selected.and_then(|c| self.column_of(c)) {
             self.column = column;
@@ -608,6 +620,28 @@ pub(crate) mod tests {
         assert_eq!(b.column, IN_PROGRESS);
         assert_eq!(b.current().map(|c| c.number), Some(63));
         assert_eq!(b.waiting_on(61), [63]);
+    }
+
+    /// A board opens where its first card is, so what's said under the
+    /// columns is about a card; after that the keys stay where you put them.
+    #[test]
+    fn a_board_opens_on_the_first_column_with_a_card() {
+        let mut b = Board::default();
+        let mut only = board();
+        only.cards.retain(|c| c.number == 61);
+        b.loaded(only.clone());
+        assert_eq!((b.column, b.selected), (IN_PROGRESS, Some(61)));
+        b.step_column(-1);
+        b.loaded(only.clone());
+        assert_eq!((b.column, b.selected), (READY, None), "loaded again");
+        only.project = Some("web".into());
+        b.loaded(only.clone());
+        assert_eq!(b.selected, Some(61), "another board");
+
+        only.cards.clear();
+        let mut empty = Board::default();
+        empty.loaded(only);
+        assert_eq!((empty.column, empty.selected), (0, None));
     }
 
     #[test]

@@ -689,6 +689,21 @@ pub(crate) mod tests {
         );
     }
 
+    /// What you write in a bot's own chat goes to it without its name.
+    #[test]
+    fn an_empty_chat_says_who_reads_what_you_write() {
+        let mut app = app();
+        let text = flat(&screen(&app, 120, 32));
+        assert!(
+            text.contains("@bot asks a bot, @all asks every bot."),
+            "{text}"
+        );
+        app.open("@developer");
+        let text = flat(&screen(&app, 120, 32));
+        let says = "Nothing here yet. What you write here goes to developer.";
+        assert!(text.contains(says), "{text}");
+    }
+
     #[test]
     fn a_bar_is_a_background_with_no_character_on_it() {
         let mut app = app();

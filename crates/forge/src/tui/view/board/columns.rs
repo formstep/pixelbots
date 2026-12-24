@@ -30,8 +30,8 @@ const AT_LEAST: u16 = 3;
 const THREE_FROM: u16 = 60;
 /// The most rows of a title where there's room.
 const TITLE: usize = 2;
-/// The rows of a column's name and of what being in it does.
-const HEADING: u16 = 2;
+/// The most rows of what being in a column does, where there's room.
+const STARTS: usize = 2;
 /// The blank column right of a column's text: its words end a cell inside
 /// its own lit card and a cell before the next column's.
 const ASIDE: u16 = 1;
@@ -50,6 +50,11 @@ pub(super) fn columns(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect, p
         return;
     }
     let (even, spare) = (area.width / count, area.width % count);
+    // As many under every name, so the cards of all start on one row.
+    let narrowest = text(even);
+    let each = shown.clone().map(|at| does(&all[at], narrowest).len());
+    let most = if pad > 0 { STARTS } else { 1 };
+    let starts = each.max().unwrap_or(1).clamp(1, most);
     let mut x = area.x;
     for (i, at) in (0..count).zip(shown.clone()) {
         let width = even + u16::from(i < spare);
@@ -64,13 +69,14 @@ pub(super) fn columns(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect, p
             width,
             height: rect.height,
             pad: usize::from(pad),
+            starts,
         };
         app.spots.note(rect, Listed::Column(at));
         paint_targets(frame, &app.spots, rect, &column(app, t, at, &place));
         app.spots.pane(rect, Pane::Column(at));
     }
     if app.board.info.as_ref().is_some_and(|b| b.cards.is_empty()) {
-        let down = HEADING + pad;
+        let down = 1 + u16::try_from(starts).unwrap_or(1) + pad;
         let under = Rect {
             y: area.y.saturating_add(down),
             height: area.height.saturating_sub(down),
@@ -107,18 +113,30 @@ struct Place {
     width: u16,
     height: u16,
     pad: usize,
+    /// The rows that what a column does has, under its name.
+    starts: usize,
 }
 
 impl Place {
     /// The columns a card's text has.
     fn text(&self) -> usize {
-        usize::from(self.width.saturating_sub(MARGIN + ASIDE))
+        text(self.width)
     }
 
     /// `row` lit as the chosen one, across the column.
     fn lit(&self, row: Row, t: &Theme) -> Row {
         row.fill(0, self.width, t.picked)
     }
+}
+
+/// The columns a card's text has in a column `width` wide.
+fn text(width: u16) -> usize {
+    usize::from(width.saturating_sub(MARGIN + ASIDE))
+}
+
+/// What being in `col` does, in rows `width` wide.
+fn does(col: &BoardColumn, width: usize) -> Vec<String> {
+    starts(col).map_or_else(Vec::new, |starts| wrap(&starts, width.max(1)))
 }
 
 /// The rows of the column that stands at `at`: its name and count, then its
@@ -210,8 +228,13 @@ fn heading(col: &BoardColumn, cards: usize, t: &Theme, place: &Place) -> Vec<Row
     if right {
         head.push(Span::styled(" ›", t.muted));
     }
-    let under = tail_cut(&starts(col).unwrap_or_default(), place.text());
-    let mut rows = vec![Row::new(MARGIN, head), Row::text(MARGIN, under, t.muted)];
+    let mut rows = vec![Row::new(MARGIN, head)];
+    let mut under = does(col, place.text());
+    if under.len() > place.starts {
+        under = vec![tail_cut(&under.join(" "), place.text())];
+    }
+    under.resize(place.starts, String::new());
+    rows.extend(under.into_iter().map(|row| Row::text(MARGIN, row, t.muted)));
     rows.extend(vec![Row::blank(); place.pad]);
     rows
 }

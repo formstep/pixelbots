@@ -178,9 +178,15 @@ fn waiting(app: &App, t: &Theme) -> Vec<Span<'static>> {
     }
 }
 
-/// The factory, and the project runs work on if there is one.
+/// The factory, and the project runs work on if there is one; on the board
+/// the project it shows, which may be another.
 fn place(app: &App) -> String {
-    match (&app.connection, &app.project) {
+    let shown = app.board.info.as_ref().map(|board| board.project.clone());
+    let project = match shown {
+        Some(project) if app.screen == Screen::Board => project,
+        _ => app.project.clone(),
+    };
+    match (&app.connection, &project) {
         (Connection::Connected { factory, .. }, Some(project)) => format!("{factory} / {project}"),
         (Connection::Connected { factory, .. }, None) => factory.clone(),
         _ => String::new(),
@@ -457,6 +463,22 @@ mod tests {
                 .contains(ratatui::style::Modifier::REVERSED),
             "without color the tab is reversed"
         );
+    }
+
+    /// The board shows one project's cards, which may not be the project
+    /// runs work on: the header names the one on screen.
+    #[test]
+    fn on_the_board_the_header_names_the_boards_project() {
+        use crate::tui::board::{BoardMsg, tests::board};
+        let mut app = app();
+        app.screen = Screen::Board;
+        let mut other = board();
+        other.project = Some("web".into());
+        app.update(Msg::Board(BoardMsg::Loaded(other)));
+        let header = |app: &_| screen(app, 120, 32).lines().next().unwrap().to_string();
+        assert!(header(&app).ends_with("acme / web"), "{}", header(&app));
+        app.screen = Screen::Files;
+        assert!(header(&app).ends_with("acme / shop"), "{}", header(&app));
     }
 
     /// Spec §17.2: the git tab shows once Git is built; until then `/git`

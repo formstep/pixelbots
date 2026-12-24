@@ -168,7 +168,12 @@ pub async fn resolve(
             proposed::answer(daemon, &host, &approval, file, &p).await
         }
         Ask::McpTools(ask) => {
-            let yes = yes_no(&p, "MCP tools", "offer them to bots", "leave them out")?;
+            let (yes, no) = if ask.server_only() {
+                ("start it", "leave it off")
+            } else {
+                ("offer them to bots", "leave them out")
+            };
+            let yes = yes_no(&p, "MCP tools", yes, no)?;
             mcp_tools::answer(daemon, &host, &approval, ask, yes).await
         }
         Ask::Gate(ask) => {

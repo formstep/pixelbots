@@ -262,7 +262,7 @@ fn in_a_small_waiting_its_message_is_cut() {
     let app = in_waiting(mention(SAYS), SMALL_SIZE);
     let cut = drawn("a mention in Waiting", &app, SMALL_SIZE);
     let sketch = "\
-│
+│       ↑ 1 more
 │   ✢ developer 01:00
 │   │ Two ways to fix #61
 │   │ The retry races the timer. I see two fixes:

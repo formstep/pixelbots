@@ -322,7 +322,7 @@ const FILE: &str = r"│     ◆ developer wants to write a file
 │       n  deny
 │";
 
-const SMALL_FILE: &str = r"│
+const SMALL_FILE: &str = r"│       ↑ 1 more
 │     ◆ developer wants to write a file
 │     src/checkout/retry.rs
 │       12   fn retry() {

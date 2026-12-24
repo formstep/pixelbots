@@ -368,6 +368,7 @@ pub fn answers(ask: &Ask) -> Vec<Answer> {
         | Ask::Brief(_)
         | Ask::Term(_)
         | Ask::Decision(_) => yes_no("accept it".into(), "reject it"),
+        Ask::McpTools(m) if m.server_only() => yes_no("start it".into(), "leave it off"),
         Ask::McpTools(_) => yes_no("offer them to bots".into(), "leave them out"),
         Ask::Gate(_) => yes_no("pass it".into(), "stop it there"),
         Ask::Trust(t) => {

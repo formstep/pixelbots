@@ -1,4 +1,4 @@
-use super::super::tests::{app, buffer, screen};
+use super::super::tests::{app, buffer, flat, screen};
 use super::*;
 use crate::tui::app::{Focus, Msg};
 use crate::tui::board::BoardMsg;
@@ -152,7 +152,7 @@ fn the_board_shows_five_columns_with_each_cards_title_and_state() {
     .collect();
     assert!(at.is_sorted(), "{heads}");
     assert!(shown.contains("shop · 5 cards"), "{shown}");
-    assert!(shown.contains("starts its bot"));
+    assert!(shown.contains("starts a card's bot"));
     assert!(shown.contains("› #64 Rotate JWT signing keys"), "{shown}");
     assert!(
         shown.contains(" ✢  developer · waits for #61"),
@@ -325,6 +325,46 @@ fn a_narrow_board_shows_the_current_column_and_its_neighbors() {
     assert!(
         small.contains("shop · 5 cards") && small.contains("#58 Paginate GET /orders"),
         "{small}"
+    );
+}
+
+/// A title longer than the page goes on in the next row, whole.
+#[test]
+fn an_open_cards_title_is_never_cut() {
+    let mut app = on_board();
+    let title = "Answer the thread on moving two hundred clients off spreadsheets by spring";
+    app.update(Msg::Board(BoardMsg::Loaded(BoardInfo {
+        project: Some("shop".into()),
+        columns: crate::tui::board::tests::five(),
+        cards: vec![card(61, forge_proto::CardColumn::Backlog, title)],
+    })));
+    app.board.open = Some(61);
+    let shown = screen(&app, 64, 24);
+    assert!(!shown.contains(title), "it has two rows: {shown}");
+    assert!(
+        flat(&shown).contains(&format!("#61 {title} column")),
+        "{shown}"
+    );
+}
+
+/// What a column starts goes on in a second row where the board is roomy,
+/// and the cards of every column still start on one row.
+#[test]
+fn what_a_column_starts_is_whole_where_theres_room() {
+    let mut app = on_board();
+    let mut board = prospects();
+    board.columns[1].starts.push(forge_proto::Starts::ItsBot);
+    app.update(Msg::Board(BoardMsg::Loaded(board)));
+    let shown = screen(&app, 120, 40);
+    let rows: Vec<&str> = shown.lines().collect();
+    let at = |text: &str| rows.iter().position(|row| row.contains(text));
+    let first = at("starts writer, a").unwrap_or_else(|| panic!("{shown}"));
+    assert!(rows[first + 1].contains("card's bot"), "{shown}");
+    assert_eq!(at("#47 "), at("#42 "), "{shown}");
+    let small = screen(&app, 80, 24);
+    assert!(
+        small.contains("starts writer, a card'…"),
+        "one row: {small}"
     );
 }
 

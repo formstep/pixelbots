@@ -6,7 +6,7 @@
 
 use super::Hint;
 use super::hints::WRITE;
-use crate::tui::app::{self, App, Effect, Focus, Request};
+use crate::tui::app::{self, App, Effect, Focus, Request, Screen};
 use crate::tui::board::{Awaiting, BoardCall, Prompt};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
@@ -22,7 +22,11 @@ impl App {
         if self.board.open.is_some() {
             match key.code {
                 KeyCode::Esc => {
+                    let back_to = self.board.back_to;
                     self.close_card();
+                    if let Some((screen, focus)) = back_to {
+                        return self.show(screen, focus);
+                    }
                 }
                 KeyCode::Char('j') | KeyCode::Down => self.scroll_card(1),
                 KeyCode::Char('k') | KeyCode::Up => self.scroll_card(-1),
@@ -52,6 +56,7 @@ impl App {
             return Vec::new();
         };
         self.board.open = Some(n);
+        self.board.back_to = None;
         self.board.detail = None;
         self.board.scroll = 0;
         board(BoardCall::Open(n))
@@ -61,6 +66,7 @@ impl App {
     /// whether one was open.
     pub(in crate::tui) fn close_card(&mut self) -> bool {
         self.board.detail = None;
+        self.board.back_to = None;
         let was_open = self.board.open.take().is_some();
         if was_open {
             self.focus = Focus::Within;
@@ -182,7 +188,16 @@ pub fn hints(app: &App) -> Vec<Hint> {
         Some(prompt) if prompt.confirm.is_some() => &[("⏎", "comment and start"), ("esc", "edit")],
         Some(_) => &[("⏎", "comment"), ("esc", "cancel"), ("^u", "clear")],
         None if app.board.open.is_some() => {
-            &[WRITE, ("c", "comment"), ("o", "open run"), ("esc", "board")]
+            let back = app
+                .board
+                .back_to
+                .map_or(Screen::Board, |(screen, _)| screen);
+            &[
+                WRITE,
+                ("c", "comment"),
+                ("o", "open run"),
+                ("esc", back.name()),
+            ]
         }
         None if app.board.current().is_none() => &[("←/→", "column"), WRITE, ("esc", "screens")],
         None => &[
@@ -227,7 +242,7 @@ pub fn hints(app: &App) -> Vec<Hint> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::tui::app::{Msg, Part, Screen};
+    use crate::tui::app::{Msg, Part};
     use crate::tui::board::tests::{board as cards, card, running, workflows};
     use crate::tui::board::{BoardMsg, Commented, Hold, shown_tests};
     use crate::tui::keys::tests::{ctrl, hint_line, planned, press, run, type_text, with_bots};
