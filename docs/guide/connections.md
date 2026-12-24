@@ -142,7 +142,8 @@ or denied.
 
 Some sites show an empty browser nothing. Forge Reader, a Chrome extension of Forge's own, reads
 their pages for bots in a Chrome profile you set up for that. It opens a page, reads its words and
-closes it; it can't click, type or send. It reads only the sites you list in it.
+closes it. It reads only the sites you list in it, and clicks and types only on the ones among them
+where you switch that on.
 
 ```sh
 forge reader install
@@ -167,3 +168,31 @@ A page read this way marks the run too, so its next `read` asks you. Forge opens
 time and waits eight seconds between two of a site. When a site turns it away, it leaves that site
 alone for half an hour. Whether a site allows programs to read it is for you to check: the account
 in that profile is the one at risk.
+
+A page is read once its words have stayed the same for two seconds. For one that takes its time,
+say how many seconds with `--settle`, from 1 to 20.
+
+#### Let bots click and type on a site
+
+In the extension's settings, each site has a switch, **Click and type**. It's off as you add a site.
+
+**On a site you switch on, bots act without asking you, as the account that's signed in there.**
+That's so for a bot that has read pages from outside too, and a page can try to talk a bot into
+something. Switch it on only where that account has nothing to lose, and stay signed out where you
+can. The bot's own rules still come first: without one that allows it, it asks you, and `never`
+refuses.
+
+Bots use `forge browser chrome <command>`, with the commands of their own browser: `goto`,
+`snapshot`, `click`, `fill`, `press` and `close`. To allow them all, add this to the bot's
+`commands`: `{ rule = "forge browser chrome …", mode = "always" }`. The tab they use is closed with
+the run, or ten minutes after its last step. Forge Reader never fills in a password or a payment
+card, and picks no file.
+
+Try it yourself, a line for each step:
+
+```sh
+forge reader steer
+```
+
+After an update of Forge, run `forge reader install` again and click the extension's reload button
+on `chrome://extensions`. An older extension goes on reading, but can't click or type.

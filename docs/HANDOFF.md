@@ -39,6 +39,10 @@ each time.
   limits bots with it (1bf6c851, d200058e). `draft/m7` will conflict with it. Since 4db8966e, which
   `main` has on Onur's Mac, it holds Forge Reader (ADR 37) and fixes to unlinking a project, both
   waiting for Onur's yes; most of it is code that limits bots.
+- `feat/reader-acts`: **bots click and type on the sites you switch on in Forge Reader** (ADR 43,
+  2026-12-24), from `main` at 9d880efa, in the worktree `.claude/worktrees/reader-acts`. It waits
+  for Onur's yes ("Needs you" in PROGRESS.md) and changes the code that limits bots.
+  `scripts/try_reader.py` and its `--steer` try the extension in a throwaway Chrome.
 - `feat/bots-change-you-ask`: **read-only Forge, built for the board** (ADR 38; in `main` on
   Onur's Mac since 2026-12-23, by his yes to merging it; its worktree is
   `.claude/worktrees/autonomy`). Bots move and edit cards (`move_card`, `edit_card`,

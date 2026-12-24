@@ -102,7 +102,10 @@ Closed by the thermo-nuclear review of 80603a1..244afff and its re-read; what it
   Mac taints its run (ADR 7; `browser/tests.rs`, `scenarios/browser.rs`)
 - [x] Forge Reader: sites that need a sign-in, read by Forge's own Chrome extension in a profile you
   set up, `forge browser read` for bots and `forge reader` for you (ADR 37; `reader/tests.rs`,
-  `scenarios/reader.rs`, `scripts/try_reader.py`). Its first read of a real site is still to come.
+  `scenarios/reader.rs`, `scripts/try_reader.py`)
+- [x] Bots click and type on the sites you switch on in Forge Reader: `forge browser chrome` for
+  bots, `forge reader steer` for you (ADR 43; `reader/steps/tests.rs`, `scenarios/steering.rs`,
+  `scripts/try_reader.py --steer`)
 - [x] Secrets for bots' commands (ADR 8): granted to command rules, never to the bot; the
   Secrets page (2d3ac17, 7e1eb8d, `scenarios/secrets.rs`)
 - [x] Usable when: qa screenshots a page at two widths with `forge browser` and reads them,
@@ -804,6 +807,19 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 
 ## Needs you
 
+- **Bots click and type on the sites you switch on in Forge Reader** (what you asked for on
+  2026-12-24, with your answer "Act without asking"; ADR 43, from `feat/reader-acts`). Built and
+  tried in a throwaway Chrome, not merged. It loosens code that limits bots: a run that has read
+  untrusted content opens pages, clicks and types without asking on a site you switched on. Yours:
+  - **The merge, then the install.** After it, run `forge reader install` and click Forge Reader's
+    reload button on `chrome://extensions` in the bots' Chrome. Until then the old one goes on
+    reading. No site is switched on until you do it.
+  - **The spec's words**, a proposal. §11, after "…a tainted run asks before it opens one": "In a
+    Chrome profile you set up for bots, Forge Reader reads pages of the sites you list there
+    (`forge browser read`), and bots click and type on the ones you switch on
+    (`forge browser chrome`)." §16.1, after "…it can't send anything outside (email, comments on
+    other repos) without asking": "except on a site you switched on in Forge Reader, where you gave
+    that permission beforehand".
 - **A card from outside goes into Ready by your yes, for your review** (your "Allow it" of
   2026-12-24; ADR 15, "Changed on 2026-12-24"; from `feat/ready-by-your-yes`). lead moves a find
   into Ready when you ask, and Forge asks you each time, also with `ready_card = "always"`. A run
