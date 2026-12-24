@@ -200,15 +200,15 @@ impl FactoryHost {
             .collect();
         names.extend(factory.bots.keys().map(|b| (bot_chat(b.as_str()), "bot")));
         let snap = snapshot.clone();
-        let in_force = self.loaded().ok().map(|loaded| loaded.snapshot.clone());
         let bots = factory.bots.len();
         let stored = self
             .write(daemon.now_ms(), move |tx| {
                 // A new load's `factory.loaded` announces the channels it
                 // makes too: each one's `channel.created` says so. Going
-                // back to files it had before is a new load too.
-                let stored = snapshots::put(tx, &snap, &body)?;
-                let new = stored || in_force.is_some_and(|was| was != snap);
+                // back to files it had before is a new load too, also after
+                // some that couldn't be loaded.
+                snapshots::put(tx, &snap, &body)?;
+                let new = last_loaded(tx.conn())?.as_ref() != Some(&snap);
                 let loaded = new.then_some(snap.as_str());
                 for (name, source) in &names {
                     channels::ensure_in(tx, name, source, loaded)?;
@@ -392,6 +392,18 @@ pub fn post_approval_notice(
     };
     messages::insert(tx, message)?;
     Ok(())
+}
+
+/// The snapshot the log's newest `factory.loaded` is of.
+fn last_loaded(conn: &forge_store::Connection) -> Result<Option<String>, StoreError> {
+    let newest = events::Find {
+        kind: Some("factory.loaded"),
+        limit: 1,
+        ..events::Find::default()
+    };
+    let found = events::find(conn, &newest)?;
+    let last = found.first().and_then(|e| e.data["snapshot"].as_str());
+    Ok(last.map(String::from))
 }
 
 /// A notice from forge, with the factory's trust and about no approval.

@@ -100,9 +100,11 @@ Onur, asked whether "a bot may put a find in Draft it when you ask, with your ye
   written from outside content marks the ask as such a card does.
 - Unchanged: automations of yours start on whatever else a tainted run does to a card (it makes one,
   assigns one, moves one into a column that isn't Ready), without an ask where a rule allows it. You
-  wrote them, and their runs are tainted by the card. Whether that should ask too is Onur's to say.
+  wrote them, and their runs are tainted if the card is, or a comment on it. Whether that should
+  ask too is Onur's to say.
 - Refused as before in a tainted run: making a card in Ready, whose words the run itself would
   write, and moving one to Done that lets another card start.
 - Refused as before whatever you'd say: a bot with no `ready_card` rule or a `never`, and a run
   that an automation, a workflow, a card or another run led to. You aren't asked.
-- A yes to a move holds if its run is tainted while it waits: what it read came after it asked.
+- A yes to a move into Ready holds if its run is tainted while it waits: what it read came after it
+  asked. One to a move to Done that lets another card start doesn't.

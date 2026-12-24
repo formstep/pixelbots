@@ -392,15 +392,23 @@ async fn an_edit_to_boards_toml_outside_forge_waits_for_you() {
 
 /// Say `text` is `boards.toml` now, edited outside Forge, and trust it.
 async fn edited(d: &Daemon, client: &Client, text: &str) {
-    std::fs::write(d.factory_path().join("boards.toml"), text).expect("write");
+    trusted(d, client, text).await;
     reload(client).await;
+}
+
+/// `boards.toml` as `text`, trusted: whether it loads is another matter.
+async fn trusted(d: &Daemon, client: &Client, text: &str) {
+    std::fs::write(d.factory_path().join("boards.toml"), text).expect("write");
+    // Refused while the files in force are ones that don't load.
+    let _ = client
+        .call::<_, Value>(method::FACTORY_RELOAD, json!({}))
+        .await;
     let waiting = approvals(client).await;
     let trust = |a: &&ApprovalInfo| matches!(&a.ask, Ask::Trust(t) if t.path == "boards.toml");
     let ask = waiting.iter().find(trust).expect("the ask").id;
     resolve(client, ask, GrantScope::Once, None)
         .await
         .expect("trusted");
-    reload(client).await;
 }
 
 /// A yes is to the move as you were shown it: if the column is something
@@ -470,6 +478,17 @@ async fn columns_put_back_as_they_were_are_a_new_load() {
     assert_eq!(loads().await, before + 2);
     reload(&client).await;
     assert_eq!(loads().await, before + 2, "nothing changed");
+
+    // Put back after some that can't be loaded, with nothing in force.
+    edited(&d, &client, &boards_toml(("Mailed", "review"))).await;
+    trusted(&d, &client, &boards_toml(("Mailed", "sideways"))).await;
+    client
+        .call::<_, Value>(method::FACTORY_RELOAD, json!({}))
+        .await
+        .expect_err("nothing acts as `sideways`");
+    assert_eq!(loads().await, before + 3);
+    edited(&d, &client, &boards_toml(SENT)).await;
+    assert_eq!(loads().await, before + 4);
 }
 
 /// A card a bot makes is in the board's own backlog, called what it is.
