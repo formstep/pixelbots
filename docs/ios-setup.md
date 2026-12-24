@@ -1,8 +1,8 @@
 # Before building the relay and the iOS app: Onur's checklist
 
 What only Onur can do before work on [the relay](spec-relay.md) and [the app](spec-ios.md) starts.
-Checked on Onur's Mac on 2026-12-24: macOS 27.2.1, Node 24, pnpm, Rust, `gh` and Chrome are there;
-Xcode isn't.
+Checked on Onur's Mac on 2026-12-24: macOS 27.2.1, Xcode 27.3 with the iOS 27.3 simulator, Node 24,
+pnpm, Rust, `gh` and Chrome are there.
 
 ## Start today, because it can take days
 
@@ -14,9 +14,9 @@ Xcode isn't.
 
 ## On the Mac
 
-- [ ] **Install Xcode** from the App Store (27.3 or newer), open it once and let it install the iOS
+- [x] **Install Xcode** from the App Store (27.3 or newer), open it once and let it install the iOS
       parts.
-- [ ] **Make it the one the command line uses.** It asks for your password:
+- [x] **Make it the one the command line uses.** It asks for your password:
 
       ```sh
       sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
