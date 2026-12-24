@@ -81,7 +81,7 @@ its board's **columns** (the usual five unless you give it its own).
 - **Backlog holds ideas.** A card counts as open once it's in Ready, and until it's in Done. `4 left` in the
   sidebar counts the open ones.
 - **It leaves the sidebar by itself** when none of its cards is open and nothing was written there for
-  three days. A new message, or a card in Ready, brings it back. The list's last line, `12 finished`,
+  three days. A new message, or a card in Ready, brings it back. The list's last line, `12 quiet`,
   opens the others. The main project always stays. Nothing is stored for this, and nothing has to be
   closed.
 - **You change one by asking Travis:** "add qa to csv-export".
@@ -117,6 +117,9 @@ command that makes each project. The dogfood is moved that way in step 3, Birddo
 
 ## What you see
 
+designer drew each screen in [project-screens.md](project-screens.md); where the two differ in how something
+looks, that one holds.
+
 **The sidebar** has `#all`, then the projects, then the bots of what's picked and what each is doing. A
 click on a bot opens its page.
 
@@ -128,7 +131,7 @@ click on a bot opens its page.
    shop           8 left  │
    csv-export     2 left  │   ✹ Travis 14:02
    ios-pairing  asks you  │   │ Put on #82 and #83. #80 isn't touched by it.
-   12 finished            │
+   12 quiet               │
                           │     ✓ #80 done · ✢ developer: Exports 200k rows in 3 s.
    in csv-export          │     ◆ #82 finished · ❋ qa: The header row is missing.
     ✢ developer    on #83 │
