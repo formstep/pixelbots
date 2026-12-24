@@ -308,7 +308,8 @@ Each step works by itself, and Forge's own bots build it.
 | 6 | Travis's message when a project is done | The last card is done, and he says what came of it |
 | 7 | A copy of the repository for each card (its own spec first) | Two features in one repository are built at the same time |
 
-Steps 2 to 7 change the protocol, the database or what bots may do, and wait for Onur's review.
+Steps 1 to 7 change the protocol, the database, or what bots may do or how they start, and wait for
+Onur's review before `main`.
 
 **Cards that are open now**
 

@@ -11,7 +11,8 @@ The spec (docs/spec.md §3) is where these terms were first defined.
 | Template | A folder in a Git repository of bots, skills, channels and routines that `/install` copies into the factory's `templates/<name>/`, pinned to a commit in `forge.lock` (spec §13.2, ADR 21). Its names are the factory's names; its routines start switched off. Updating it to a newer commit takes each file the template changed, keeps each you changed, and keeps a file you both changed unless you take the template's by name (ADR 26). | `forge_core::template`, `templates/<name>/template.toml`, `rpc/templates/update.rs` |
 | Channel | A shared conversation. `#all` always exists. Defined in the factory's `channels.toml` (`/new-channel` appends one); its messages stay on your Mac. | `channels` table, `config::ChannelToml`, `channel.create` |
 | Member (of a channel) | A bot in a channel: listed in its `members`, or any bot when none are listed; a bot chat's only member is its bot. Members read the channel's messages; a bot asked there that isn't one reads only the message that asked it (spec §6.2). | `Factory::is_member`, `runs::conversation` |
-| Default bot | In a bot chat, its bot: it answers what you write there without an @mention. A shared channel has none: only the bots you @mention answer (spec §6.2); an old `default_bot` key is checked and answers nothing. | `Factory::default_bot_for` |
+| Lead | The bot that answers what you write in a channel without naming a bot, and is in every channel (spec §6.1, ADR 47): the one `[chat] default_bot` in `forge.toml` names, else the bot `lead`. This factory's is called Travis. | `config::Team::lead` |
+| Default bot | In a bot chat, its bot: it answers what you write there without an @mention. In a channel, the bot its own `default_bot` names, in the lead's place, else the lead (spec §6.1). | `config::Team::answers_in` |
 | Command palette | What `/` shows in the TUI's composer: the slash commands that work today, grouped as spec §6.4 lists them, narrowed as you type; Enter runs the picked one. Only your typing reaches it. It is the completion list while it lists commands. | `forge::tui::commands::COMMANDS`, `tui::keys::palette` |
 | Completion list | The one list above the TUI's composer that says what you're typing could become (spec §17.3): commands and their arguments after `/`, bots and people after `@`, channels and cards after `#`, and programs, paths and shell history after `!`. `↑`/`↓` pick, `tab` fills in. A `!` line completes on this Mac only, runs nothing and is never sent to forged. | `tui::completion`, `tui::shell::complete`, `tui::view::palette` |
 | Page prompt | The prompt at the foot of the Board, Files, Factory and Settings screens: the chat's own composer, for a message to a bot from there (spec §17.3). `tab` hands it the keys. `⇧tab` hides the prompt on every screen, or shows it again. The message goes to the chat of the one bot it names, to lead's if it names none, or to `#all` for several, and its last line says where it's from in numbers only (`from board · #61`). | `tui::page_prompt`, `tui::view::page_prompt` |
@@ -115,3 +116,19 @@ The spec (docs/spec.md §3) is where these terms were first defined.
 | Round | A workflow run's count of resumes: each time you resume it, its steps get their attempts again. | `WorkflowRun::round`, `Tried::round` |
 | Check (workflow step) | A step forged runs and reads itself, never a bot's word (spec §16.3): `tests` runs the step's commands in the sandbox on the branch's commit, and puts the worktree back after. A failure goes back to the step `on_fail` names, fenced and tainting. | `forge_core::workflow::Check`, `forged::workflows::check` |
 | Regression proof | The check that the new test fails without the fix and passes with it (spec §16.3, ADR 20). The new test is what the steps the check `needs` committed; forged runs the step's commands on the base alone (they must pass), on the base with the new test (they must fail) and on the head (they must pass), moving no ref. | `Check::RegressionProof`, `workflows/check/proof.rs` |
+
+## Words that change with projects
+
+Accepted with ADR 46 and [docs/design/projects.md](../../docs/design/projects.md), built step by step. Until a
+word's step is built, the table above says what the code does. The step that builds one moves it there.
+
+| Term | Will mean | Step |
+|---|---|---|
+| Place | Where something is written: `#all`, a project, a card (`#80`) or a bot's page (`@qa`). An answer comes where the question was asked. | 2 |
+| Note (on a card) | Your message on a card whose work hasn't begun, or that's done. It starts nobody; the card's bot reads it when the card starts. Not a run's notes. | 2 |
+| Project | One piece of work: a name, what it's about, its bots, a folder, its board's columns, and a chat of its own. It takes the place of a channel, a board in `boards.toml` and a linked project. Several may work in one folder. | 3 |
+| Main project | The project made with the factory, for the app itself and what needs no project of its own. It takes the place of the default project. | 3 |
+| Forge's line | The one plain line a project's chat has for a card: finished, done, failed, stopped or can't start. Given to no bot. | 3 |
+| Finished | A card's run ended by itself. Forge knows that, and not whether the work is good. | 3 |
+| Done | A person said the card's work is good. Only then do the cards that wait for it start. | 4 |
+| Plan | A project and its first cards, proposed by the lead and made whole with your yes. | 5 |
