@@ -1,7 +1,9 @@
 //! Routines you switch off, pause or start yourself (spec §9.1).
 
 use crate::harness::{self, Daemon, MAC, history, next_event, runs};
-use crate::routines::{MANY_LOOKS, REVIEW, commit, name_host, project, seen, started, with};
+use crate::routines::{
+    MANY_LOOKS, REVIEW, commit, name_host, project, seen, seen_commit, started, with,
+};
 use forge::Client;
 use forge_llm::FakeTurn;
 use forge_proto::{
@@ -57,8 +59,8 @@ async fn you_switch_routines_off_pause_them_and_start_one_by_hand() {
         .await
         .expect("off");
     assert_eq!(off.switch, RoutineSwitch::Off);
-    commit(dir.path(), "src/lib.rs", "fn two() {}\n");
-    tokio::time::sleep(MANY_LOOKS).await;
+    let sha = commit(dir.path(), "src/lib.rs", "fn two() {}\n");
+    seen_commit(&d, &sha).await;
     let on: RoutineInfo = client
         .call(method::ROUTINE_ENABLE, name.clone())
         .await
@@ -99,10 +101,10 @@ async fn you_switch_routines_off_pause_them_and_start_one_by_hand() {
     let list = listed(&client).await;
     assert!(list.paused_at_ms.is_some());
     assert!(list.routines.iter().all(|a| a.next_ms.is_none()));
-    commit(dir.path(), "src/lib.rs", "fn three() {}\n");
+    let sha = commit(dir.path(), "src/lib.rs", "fn three() {}\n");
     let refused = by_hand(&client, "review").await.expect_err("paused");
     assert!(refused.contains("resume-all"), "{refused}");
-    tokio::time::sleep(MANY_LOOKS).await;
+    seen_commit(&d, &sha).await;
     let () = client
         .call(method::ROUTINE_RESUME_ALL, none)
         .await

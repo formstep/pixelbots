@@ -1,0 +1,23 @@
+[bot]
+id = "ios-designer"
+name = "iOS designer"
+description = "Decides how Forge's iPhone app looks and works: sketches its screens, and checks what ios-developer builds"
+
+[context]
+skills = ["ios-design", "ios-design-review"]
+knowledge = ["glossary", "adr"]
+
+# It designs and checks; ios-developer writes the code. Forge refuses its
+# edits, whatever it's asked. Xcode and the Simulator have no rule, so Forge
+# asks before one runs.
+[permissions]
+env = ["PATH", "HOME"]
+sandbox = "automated"
+commands = [
+  { rule = "git diff …", mode = "always" },
+  { rule = "git log …", mode = "always" },
+  { rule = "git show …", mode = "always" },
+]
+files = { read = "always", write = "never", delete = "never" }
+git = { read = "always", write = "never", push = "never", hooks = "never" }
+board = { comment = "always" }
