@@ -97,8 +97,13 @@ you've confirmed it in Waiting (see [asks.md](asks.md)). More bots come from the
 ## Ask a bot
 
 In a channel, mention the bots you want; only they answer. Forge first shows
-`starts docs-writer · ⏎ start · esc edit`: Enter starts them. `@all` asks every bot in the
-channel. A bot's own chat (`@docs-writer` in the sidebar) needs no mention. From a shell:
+`starts docs-writer · ⏎ start · esc edit`: Enter starts them. A bot's own chat (`@docs-writer`
+in the sidebar) needs no mention.
+
+`@all` asks every bot in the channel at once, say `@all how is it going?`. They only read, and
+only those with something to tell you write; if none has, Forge says so in one line. None of them
+does any work for it or asks you for anything, so mention the bots that should do something by
+name: `@all @docs-writer fix the build` starts docs-writer and only asks the rest. From a shell:
 
 ```sh
 forge say -c docs "@docs-writer the install steps changed in #41; update the README"
