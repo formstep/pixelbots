@@ -50,7 +50,13 @@ impl App {
         let at = self.runs.iter().position(|r| Some(r.number) == selected);
         let last = self.runs.len().saturating_sub(1);
         self.run_cursor = at.unwrap_or(self.run_cursor.min(last));
-        self.load_detail()
+        self.keep_to_run();
+        let effects = self.load_detail();
+        if self.selected_run().is_some() {
+            return effects;
+        }
+        // The factory page may have another line picked now.
+        self.relisted()
     }
 
     /// Move `by` runs in the list, stopping at its ends.

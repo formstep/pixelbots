@@ -263,11 +263,26 @@ impl App {
     /// The lists were loaded again, which may have changed what's picked:
     /// what its detail shows is loaded, but for a run's that's there.
     pub(super) fn relisted(&mut self) -> Vec<Effect> {
-        let loaded = self.detail.as_ref().map(|d| d.run.number);
-        match self.factory_item() {
-            _ if self.screen != Screen::Factory => Vec::new(),
-            Some(Item::Run(run)) if loaded == Some(run) => Vec::new(),
-            _ => self.load_picked(),
+        if self.screen != Screen::Factory {
+            return Vec::new();
+        }
+        self.keep_to_run();
+        let loaded = self.detail.as_ref().map(|d| Item::Run(d.run.number));
+        if loaded.is_some() && loaded == self.factory_item() {
+            return Vec::new();
+        }
+        self.load_picked()
+    }
+
+    /// A run at work that's picked as the first line is picked for good: a
+    /// key stops it, and once it has ended that key must not find the pick
+    /// on the next run.
+    pub(super) fn keep_to_run(&mut self) {
+        let picked = self.selected_run().filter(|run| run.status.is_active());
+        if let Some(number) = picked.map(|run| run.number)
+            && self.factory.part == Part::Overview
+        {
+            self.factory.picked = Some(Item::Run(number));
         }
     }
 

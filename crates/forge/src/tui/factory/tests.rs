@@ -1,9 +1,9 @@
-use super::Item;
+use super::{FactoryPage, Item};
 use crate::tui::app::{App, Effect, Focus, Msg, Part, Request, Screen};
 use crate::tui::keys::tests::{hint_line, press, with_bots};
 use crate::tui::mouse::tests::click_on;
 use crate::tui::routines::{RoutineCall, RoutinesMsg};
-use crate::tui::secrets::SecretCall;
+use crate::tui::secrets::{SecretCall, SecretsMsg};
 use crate::tui::view::factory::tests::{acme, on};
 use crate::tui::view::tests::screen;
 use forge_proto::{RoutineList, RunStatus};
@@ -176,6 +176,30 @@ fn a_picked_run_is_loaded_stopped_and_asked_about() {
     let effects = app.update(Msg::Runs(runs));
     assert_eq!(effects, [steps(152)], "what it came to is read");
     assert_eq!(app.factory_item(), Some(Item::Run(152)));
+}
+
+/// A run that ends as you press the key that stops it isn't the first line
+/// any more: the pick goes with it, and the key stops no other.
+#[test]
+fn the_key_that_stops_a_run_never_stops_the_next_one() {
+    let mut app = on(&Item::Runs, WIDE);
+    app.update(Msg::Secrets(SecretsMsg::Listed(Vec::new(), Vec::new())));
+    app.update(Msg::Routines(RoutinesMsg::Listed(RoutineList {
+        routines: Vec::new(),
+        ..app.routines.list.clone().expect("listed")
+    })));
+    let mut runs = app.runs.clone();
+    runs.retain(|r| r.status.is_active());
+    app.factory = FactoryPage::default();
+    app.update(Msg::Runs(runs.clone()));
+    let first = app.selected_run().expect("a run").number;
+    let ended = runs.iter_mut().find(|r| r.number == first);
+    ended.expect("listed").status = RunStatus::Completed;
+    app.update(Msg::Runs(runs));
+    assert_eq!(app.factory_item(), Some(Item::Run(first)));
+    let stop = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
+    let stops = |effect: &Effect| matches!(effect, Effect::Request(Request::Cancel(_)));
+    assert!(!app.key(stop).iter().any(stops), "it has ended");
 }
 
 /// `space` and `r` are a routine's keys: on anything else they do
