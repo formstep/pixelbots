@@ -811,15 +811,16 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   It loosens code that limits bots, and changes two scenarios that held the old refusal. Yours to
   say: the spec's words (§6.2, §7.1, §8.1, §10.1, §16.1), which are a proposal.
   - **A message about a card runs on that card's project**, where it ran on the default one: a bot
-    changes only the board of its run, so "move it" under any other board was refused.
+    changes only the board of its run, so "move it" under any other board was refused. The line
+    that confirms the run says so: `starts lead in shop`.
   - **The ask names the automations a move into Ready sets off.** It said "starts nothing: no bot is
     assigned to it" of a card that `draft-prospects` then gave to `writer`. So does an ask to move
-    a card elsewhere, and both count what Forge's own move to In progress sets off.
+    a card elsewhere, and both count what Forge's own move to In progress sets off. An ask to make
+    a card in Ready still says nothing of them.
   - **Your automations still start on what a run that read something from outside does to a card**:
     makes it, assigns it, or moves it to a column that isn't Ready, with no ask where the bot's rule
     allows that. It was so before; §16.1 said such a run "can't start other bots", and now says this.
     The other way is that a change by such a run sets off none, or asks: say if you want it.
-  - **The confirm line names the project a run works on** when it isn't the default one.
 
 - **Each board's own columns** (ADR 39, your "Accept it" of 2026-12-24; on `feat/board-columns`,
   not in `main`). It changes the code that limits bots, so read these before you merge it:

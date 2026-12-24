@@ -237,7 +237,7 @@ fn a_run_on_another_project_than_the_default_names_it_where_you_confirm_it() {
     app.composer.confirm(message, vec![run]);
     let app = sized(app, SMALL);
     let shown = words(&prompt(&app, &Theme::color(), SMALL)[0]);
-    assert_eq!(shown, ["starts lead (in shop) · ⏎ start · esc edit", "#64"]);
+    assert_eq!(shown, ["starts lead in shop · ⏎ start · esc edit", "#64"]);
 }
 
 /// The number is what you'd miss: a message about a card you can't see
