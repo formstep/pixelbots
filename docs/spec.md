@@ -17,15 +17,15 @@ Forge runs a team of AI bots that build, test, review, document and repair your 
 2. **Bots are identities, not prompts.** Each bot has a stable ID, an avatar made from it, instructions, skills, knowledge, memory and its own permissions.
 3. **Permissions are enforced by Forge, never by the model.** A skill or an instruction can describe a tool but cannot grant it.
 4. **Everything a bot does is recorded.** Every step of every run is saved before the next one starts, so runs survive restarts and can be audited.
-5. **Definitions live in Git, activity lives in the database.** Bots, skills, automations, workflows and templates are files in the factory repo, shared with the team through Git. Chats, runs, memories and the board stay local.
-6. **Autonomy is explicit.** Bots act on their own only inside workflows and automations that are written down in the factory repo, with limits.
+5. **Definitions live in Git, activity lives in the database.** Bots, skills, routines, workflows and templates are files in the factory repo, shared with the team through Git. Chats, runs, memories and the board stay local.
+6. **Autonomy is explicit.** Bots act on their own only inside workflows and routines that are written down in the factory repo, with limits.
 7. **Start small.** v1 is one person on one Mac. Every design choice keeps the path to a shared, always-on daemon open.
 
 ---
 
 ## 2. Scope of v1
 
-**In v1.0:** one user per daemon on macOS (teammates share the factory repo and run their own daemons); `forged` under launchd with TUI and CLI clients; any number of factories; bots with permissions, memory and skills; channels and bot chats; slash commands and `!` shell; native Kanban board; Files, Git, Runs and Waiting screens; MCP (local stdio and remote with OAuth), each server set up once and shared by the bots allowed to use it; a browser for bots (`forge browser`); GitHub and Sentry as built-in integrations; automations and workflows including self-healing; templates; first-launch onboarding; models through Claude Code on your Claude subscription.
+**In v1.0:** one user per daemon on macOS (teammates share the factory repo and run their own daemons); `forged` under launchd with TUI and CLI clients; any number of factories; bots with permissions, memory and skills; channels and bot chats; slash commands and `!` shell; native Kanban board; Files, Git, Runs and Waiting screens; MCP (local stdio and remote with OAuth), each server set up once and shared by the bots allowed to use it; a browser for bots (`forge browser`); GitHub and Sentry as built-in integrations; routines and workflows including self-healing; templates; first-launch onboarding; models through Claude Code on your Claude subscription.
 
 **v1.1:** mail (inbox over MCP), Datadog, argument-level MCP rules.
 
@@ -39,7 +39,7 @@ Forge runs a team of AI bots that build, test, review, document and repair your 
 
 | Term | Meaning |
 |---|---|
-| **Factory** | A Git repo with bot definitions, skills, knowledge, automations, workflows, channels and templates. One daemon can serve many factories. |
+| **Factory** | A Git repo with bot definitions, skills, knowledge, routines, workflows, channels and templates. One daemon can serve many factories. |
 | **Project** | A product codebase the factory works on, mapped to a local repo path in daemon config (paths differ per person, so they are not in Git). |
 | **Bot** | A configured AI worker: ID, name, model, instructions, skills, knowledge, permissions, memory. |
 | **Channel** | A shared conversation. `#all` always exists. Every bot in a channel reads it; only the bots you @mention answer, and `@all` asks every one. |
@@ -47,20 +47,20 @@ Forge runs a team of AI bots that build, test, review, document and repair your 
 | **Run** | One execution of one bot: the model/tool loop for a single request. Called *invocation* in the v1.0 spec. |
 | **Step** | One saved unit inside a run: a model reply, a tool call or a question. |
 | **Workflow** | A written sequence of steps across bots (e.g. `heal-incident`). Steps start each other. |
-| **Automation** | A trigger that starts a run or workflow without you typing: a commit, a PR, a schedule, a log pattern or a board event. |
+| **Routine** | A trigger that starts a run or workflow without you typing: a commit, a PR, a schedule, a log pattern or a board event. |
 | **Permission rule** | What a bot may do: run a command, use an MCP tool, change files, use git. Each rule is *always*, *ask each time* or *never*. |
 | **Grant** | Your answer to a permission ask: once, for this run, always for this bot on this Mac, or always and shared with the team. |
 | **Waiting item** | Something that needs you (an *approval*): a run start you must confirm, a permission ask, a workflow gate, a question, a proposal, an interrupted run, a bot that mentioned you. Listed under **◆ waiting**. |
 | **Authorization** | The one recorded reason a run was allowed to start (§7.5). Every run has exactly one. |
-| **Automation host** | The one Mac whose daemon runs a factory's automations and workflows, so teammates' daemons don't all fire. |
+| **Routine host** | The one Mac whose daemon runs a factory's routines and workflows, so teammates' daemons don't all fire. |
 | **Worktree** | A separate checkout on its own branch where automated work happens, so your checkout is never touched. |
-| **Proposal** | A change a bot suggests to a shared file (skill, glossary term, ADR, permission, automation), shown as a diff and applied only when you accept it. |
+| **Proposal** | A change a bot suggests to a shared file (skill, glossary term, ADR, permission, routine), shown as a diff and applied only when you accept it. |
 | **Question** | A bot asking another bot something. Starts an answer-only run; needs no approval. |
 | **Note** | A message from one bot to another bot's next run. Never starts a run by itself. |
 | **Skill** | A reusable instruction package in the Agent Skills format: `SKILL.md` with `name` and `description` front matter, plus optional `references/` and `scripts/`. Shared through Git, and readable by other coding agents too. |
 | **Knowledge** | Shared documents bots may read if their config lists them, e.g. the glossary, ADRs, briefs. |
 | **Memory** | A bot's private notes, saved by the bot during runs, visible and editable by you. Local only. |
-| **Template** | A Git folder that bundles bots, skills, channels, automations and MCP needs, installed with `/install`. |
+| **Template** | A Git folder that bundles bots, skills, channels, routines and MCP needs, installed with `/install`. |
 
 ---
 
@@ -74,7 +74,7 @@ my-factory/
 ├── skills/<id>/SKILL.md        Agent Skills format, + references/, scripts/
 ├── channels.toml               channels, members, what each is for
 ├── boards.toml                 a board's own columns, where the five don't fit
-├── automations/<name>.toml     triggers
+├── routines/<name>.toml     triggers
 ├── workflows/<name>.toml       multi-bot pipelines
 ├── knowledge/GLOSSARY.md       shared glossary (maintained by domain-expert)
 ├── knowledge/adr/NNNN-*.md     decisions
@@ -88,7 +88,7 @@ my-factory/
 
 No secrets, no chats, no memories, no run history ever go into this repo. Paths in any file must resolve inside the factory root; anything else is rejected at load time. Bots never write to the factory checkout directly (§8.6): every change to it is a proposal you accept, or a form you fill in.
 
-Machine-specific settings live outside Git, in the daemon's `local.toml`: project paths, which project is the default, personal grants, which automations you switched off locally, and the trust records for factory files (§8.6).
+Machine-specific settings live outside Git, in the daemon's `local.toml`: project paths, which project is the default, personal grants, which routines you switched off locally, and the trust records for factory files (§8.6).
 
 ### 4.1 `forge.toml`
 
@@ -96,7 +96,7 @@ Machine-specific settings live outside Git, in the daemon's `local.toml`: projec
 [factory]
 id = "acme-software"
 name = "ACME Software Factory"
-schema_version = 2
+schema_version = 3
 minimum_forge_version = "0.1.0"
 
 [defaults]
@@ -109,8 +109,8 @@ run_tool_calls = 150
 run_wall_time = "45m"
 daily_tokens = 3_000_000            # whole factory; automated runs stop when reached
 
-[automations]
-host = "erik-mbp"                   # the one daemon that runs automations (§9.1)
+[routines]
+host = "erik-mbp"                   # the one daemon that runs routines (§9.1)
 
 [auto_merge]                        # §9.5
 enabled = true
@@ -118,7 +118,7 @@ after_human_merges = 3              # earned: first N workflow PRs need you
 max_files = 5
 max_lines = 200
 max_per_day = 1
-never_paths = ["bots/**", "policies/**", "automations/**", "workflows/**", "mcp/**",
+never_paths = ["bots/**", "policies/**", "routines/**", "workflows/**", "mcp/**",
                ".github/**", "**/migrations/**", "Cargo.lock", "package-lock.json"]
 ```
 
@@ -199,7 +199,7 @@ columns = [                     # left to right
 
 A board that isn't listed has the five columns of §10.1. `as` is one of those five words (`backlog`, `ready`, `in_progress`, `review`, `done`) and is all that any rule reads: who may put a card there, what starts, what is released and which permission a bot's move needs. A board has one or more columns as `backlog`, `in_progress` and `done`, exactly one as `ready` and at most one as `review`, at most 5 in all, so all of them show side by side from 120 cells (§17.2). A name is one line of at most 16 characters, once on its board.
 
-A column's `id` is its name in lowercase with `-` between words, unless given; it's what a card, `move_card` and an automation name. Keep the `id` when you rename a column, and its cards stay in it. An `id` that is one of the five words must have that `as`. A card whose column is gone shows in the first column with the same `as` (for `review` with none left, the first `in_progress` one); it isn't rewritten, so it's back when the column is. A column given another `as` counts as gone, so changing the file never puts a card in Ready, starts one or releases one.
+A column's `id` is its name in lowercase with `-` between words, unless given; it's what a card, `move_card` and a routine name. Keep the `id` when you rename a column, and its cards stay in it. An `id` that is one of the five words must have that `as`. A card whose column is gone shows in the first column with the same `as` (for `review` with none left, the first `in_progress` one); it isn't rewritten, so it's back when the column is. A column given another `as` counts as gone, so changing the file never puts a card in Ready, starts one or releases one.
 
 ---
 
@@ -248,7 +248,7 @@ Bots save memories with the `memory.save` tool; you can view, edit and delete th
 
 ### 6.1 Channels and bot chats
 
-The sidebar lists channels, then bots (with avatar and one-line status). `#all` always exists and has every bot. A channel works like one in Slack: every bot in it reads what's written there, and only the bots you @mention answer; `@all` asks every bot in the channel. A message without a mention starts nothing, and the bots read it the next time they're asked there. In a bot chat, its bot answers everything. `/new-channel <name> <bots…>` creates a channel. The name is a slug no channel has yet, and at least one bot is listed, each a bot of the factory and listed once; the channel is appended to `channels.toml`, uncommitted until `/commit`, and only you can make one. A channel can say what it's for: its **instructions**, one paragraph of plain text set with `/new-channel <name> <bots…> : <text>` or later with `/instructions <text>` (`/instructions clear` takes them away). They show at the top of the channel, and a bot answering in a channel it's in is given them, fenced and named as the channel's purpose; they change none of its rules or permissions, a bot asked there without being in the channel isn't given them, and they schedule nothing (a weekly report is an automation, §9.1). `/add-bot <bots…>` and `/remove-bot <bots…>` change the open channel's bots: a channel keeps at least one, `#all` keeps every bot, and when its default bot leaves, the first one left becomes the default. Each of these rewrites only that channel's lines in `channels.toml`; a table Forge can't rewrite that way (a key spread over several lines) is refused, to edit by hand. `channels.toml` decides which bots read a channel, so its changes wait for your trust like a permission file's (§8.6): what Forge writes there is trusted as yours, and while a change made outside Forge waits for your answer, or after you refused one, Forge doesn't write the file (that would trust the change unseen) and says so.
+The sidebar lists channels, then bots (with avatar and one-line status). `#all` always exists and has every bot. A channel works like one in Slack: every bot in it reads what's written there, and only the bots you @mention answer; `@all` asks every bot in the channel. A message without a mention starts nothing, and the bots read it the next time they're asked there. In a bot chat, its bot answers everything. `/new-channel <name> <bots…>` creates a channel. The name is a slug no channel has yet, and at least one bot is listed, each a bot of the factory and listed once; the channel is appended to `channels.toml`, uncommitted until `/commit`, and only you can make one. A channel can say what it's for: its **instructions**, one paragraph of plain text set with `/new-channel <name> <bots…> : <text>` or later with `/instructions <text>` (`/instructions clear` takes them away). They show at the top of the channel, and a bot answering in a channel it's in is given them, fenced and named as the channel's purpose; they change none of its rules or permissions, a bot asked there without being in the channel isn't given them, and they schedule nothing (a weekly report is a routine, §9.1). `/add-bot <bots…>` and `/remove-bot <bots…>` change the open channel's bots: a channel keeps at least one, `#all` keeps every bot, and when its default bot leaves, the first one left becomes the default. Each of these rewrites only that channel's lines in `channels.toml`; a table Forge can't rewrite that way (a key spread over several lines) is refused, to edit by hand. `channels.toml` decides which bots read a channel, so its changes wait for your trust like a permission file's (§8.6): what Forge writes there is trusted as yours, and while a change made outside Forge waits for your answer, or after you refused one, Forge doesn't write the file (that would trust the change unseen) and says so.
 
 ### 6.2 Mentions
 
@@ -273,11 +273,11 @@ A bot is in a channel when `channels.toml` lists it as a member (a channel that 
 
 **Mentioning you.** `@you` is you, the person; so is your handle, if you set one (`forge me <handle>`, kept on this Mac in forged's folder, never in a factory, since each teammate has their own). A handle is a slug that isn't `you`, `forge` or a bot's id; if a bot with that id arrives later, a mention of it is the bot's, and `@you` still reaches you. No bot may have the id `you`. Bots are told both, and to use them only when they need you. A bot that mentions you in what it says puts that message in Waiting, once per run however often it does, with a notice in its channel; the run goes on and ends as it would. Answering marks it seen (`y`) or dismisses it (`n`); either only clears it, and nothing starts. You mentioning yourself starts nothing either: like a message with no mention, it's read, not answered.
 
-### 6.3 Setup routines
+### 6.3 Setting up a bot
 
 When a bot is added, it runs its setup skill once. Bots set up one after another so you are asked one question at a time, and you can postpone any of them (`/setup <bot>` later).
 - domain-expert reads the code, lists candidate terms and conflicts, interviews you, and proposes `GLOSSARY.md` and ADRs; each answer you give becomes an accepted entry.
-- qa asks how, when and what to test and what to be careful about, then proposes its automations and saves memories.
+- qa asks how, when and what to test and what to be careful about, then proposes its routines and saves memories.
 - ops asks you to connect an error source (MCP).
 
 ### 6.4 Slash commands
@@ -286,7 +286,7 @@ Every action on every screen is also a command. The palette (`/`) groups them:
 
 - **bots:** `/new-bot`, `/edit-bot`, `/bots`, `/remember`, `/setup`
 - **board:** `/workflow`
-- **runs and automations:** `/factory`, `/runs`, `/approve`, `/reject`, `/resume`, `/cancel`, `/schedule`, `/automate`
+- **runs and routines:** `/factory`, `/runs`, `/approve`, `/reject`, `/resume`, `/cancel`, `/schedule`, `/routines`
 - **git:** `/diff`, `/commit`, `/push`, `/pull`, `/revert`
 - **files and mail:** `/open`, `/reply`, `/send`
 - **forge:** `/status`, `/reload`, `/factory`, `/new-channel`, `/instructions`, `/add-bot`, `/remove-bot`, `/install`, `/connect`, `/secrets`, `/settings`, `/details`, `/doctor`, `/mouse`, `/help`
@@ -349,10 +349,10 @@ Every run records exactly one authorization. Bots can never create one.
 |---|---|---|
 | `you_confirmed` | you pressing Enter on your own message | `@developer fix this` in chat |
 | `you_approved` | you approving a waiting item | a mention written by a bot or found in an email |
-| `standing_policy` | an automation file you trust (§8.6), on the automation host | review-on-commit, sentry-errors |
+| `standing_policy` | a routine file you trust (§8.6), on the routine host | review-on-commit, sentry-errors |
 | `workflow` | a workflow run that itself has an authorization | qa's step in build-feature |
 | `question` | another bot's question; answer-only | developer asks domain-expert |
-| `system` | forged itself | setup routines after you add a bot, merge and revert steps |
+| `system` | forged itself | the setup of a bot you added, merge and revert steps |
 
 ### 7.6 Reproducibility
 
@@ -397,7 +397,7 @@ In automated runs nobody is at the keyboard: the ask goes to Waiting, you get a 
 
 ### 8.6 Rules that can't be bypassed
 
-**The factory repo is a privilege boundary.** No bot tool may write to or run commands inside the factory checkout. Bots change factory files only through proposals you accept. Permission, automation, workflow, MCP, channel (`channels.toml`) and board (`boards.toml`) files take effect only if they match the factory's last commit (so `git pull` still applies team changes, as decided) or were written by a Forge form; an edit made any other way waits for a one-key confirm, which shows what changed since the version in force. Changes to these paths are never auto-merged.
+**The factory repo is a privilege boundary.** No bot tool may write to or run commands inside the factory checkout. Bots change factory files only through proposals you accept. Permission, routine, workflow, MCP, channel (`channels.toml`) and board (`boards.toml`) files take effect only if they match the factory's last commit (so `git pull` still applies team changes, as decided) or were written by a Forge form; an edit made any other way waits for a one-key confirm, which shows what changed since the version in force. Changes to these paths are never auto-merged.
 
 **Git is open, with a safety net.** Bots may use git freely in project repos (commit, branch, push, reset), except: `git config`, `-c` options, aliases, `rebase --exec` and `filter-branch` are refused; hooks don't run unless the bot has `hooks = "always"`; Forge forces safe settings through the environment (no `core.fsmonitor`, no external diff or filter drivers, no credential helpers). Git runs by its name only (`./git` may be a script a bot wrote). A repository named by its path is refused (`protocol.file.allow=never`): git starts the other end of a local push, fetch or clone without Forge's settings, under that repository's own config and hooks, so a bot could plant one. A remote that is a folder on your Mac therefore doesn't work for bots; you use it yourself. A file git opens itself (`commit -F`, `apply`, `notes add -F`) is checked on disk like a file tool's, from the folder the command runs in and from the repository's top, since some git commands read from there (so in a project that is a folder inside a larger repository, git can't open files for bots); such a command runs on its own, not in a pipeline. Forge keeps what a bot's git commands lose, as the repository shows it, not as their words say. Before a pipeline with a git command that may change the repository (anything but a read like `status`, `log` or `diff`), Forge records every local ref (all but `refs/remotes/` and its own `refs/forge/`), every stash entry and the commits in each branch's reflog, and keeps them reachable in a pending snapshot ref while it runs, so a `gc` beside the command can't take them. After it, the snapshot keeps only what was lost: each ref deleted, made symbolic, or moved where its reflog doesn't keep the commit it held (a branch renamed, whose commit and reflog a new branch holds, loses nothing); each stash entry no longer in the stash; and the commits a reflog kept that none keeps now (a deleted branch's, or one `branch -M` replaced). If nothing was lost, the snapshot goes and nothing is said. A pipeline that was stopped, or after which the refs can't be read, keeps it whole; if the refs can't be read, a restore puts back every ref and stash entry it recorded. Where any of its commands can discard files (`reset --hard`, `clean`, `checkout -- .` with changes), the snapshot also holds the whole worktree, untracked files included; a force push keeps the remote-tracking branches it overwrites. `/git restore` puts back only what that command changed: every ref the snapshot kept, each at its commit (a moved annotated tag comes back as a lightweight one), the stash entries no longer in the stash (a commit in the stash's reflog that isn't a stash entry stays in the snapshot only), and, if it holds files, the branch and the files. It first checks that it can do all of it, then saves what is there as a snapshot of its own, those refs included, and only then changes anything, so a restore can be undone too. If the refs can't be listed first, the command doesn't run. A ref that leads to an object that's gone, the stash's newest entry included, can't be kept: beside one (any ref git lists), a command whose words put refs at risk (a branch, tag or stash entry it deletes or moves) doesn't run, nor does a restore that moves refs, and another write goes on with a note. A stash git can't read (a config `git log` refuses) stops every git write. Reflogs that can't be read are noted: the snapshot then keeps the refs, not what only their reflogs kept. Outside a repository a command that can lose work doesn't run. A Mac's disk ignores case while git compares packed refs byte for byte: a ref a command names is found in any case (`refs/TAGS/v1` is `refs/tags/v1`, `refs/Stash` the stash), and a packed ref that a loose one in another case hides counts as lost. The disk also takes some other letters for ASCII ones (`ſ` for `s`), so a bot can't write or delete a ref whose name isn't ASCII (a fetch's destination, given or configured, `update-ref`, `symbolic-ref`, `tag`, `branch`, a new branch's name, what a push names). Where an option lets a command through a check (`branch --list`, `restore --staged`), it counts as git reads it: the last one given wins and `--no-…` cancels it; where one makes a check refuse, any mention counts (`fetch --prune --no-prune` is refused). What a snapshot can't bring back is refused: `clean -ff` (nested repositories), `worktree remove --force`, `fetch`/`pull --prune` or `--prune-tags` that delete local branches or tags (`tag <pattern>` included), a fetch, pull or `submodule update` that makes a repository shallow (`--depth`, `--deepen`, `--shallow-since`, `--shallow-exclude`, `--update-shallow`), and `reflog expire`, `delete` and `drop`. Pruning that a git config turns on (`fetch.prune`, `fetch.pruneTags`, `remote.<name>.prune`, `remote.<name>.pruneTags`) is off for bots: a fetch prunes only when told to. The refspecs and tag option in your config (`remote.<name>.fetch`, `remote.<name>.tagOpt`), which git follows on every fetch, are checked like given ones before a fetch, pull, `remote update` or `remote prune` runs: a tag they move by force is saved first, and pruning by one that writes local refs, or any fetch by one that writes into `refs/forge/`, is refused. Reflog entries never expire for bots (`gc.reflogExpire` and `gc.reflogExpireUnreachable` are `never`, and a config's `gc.<pattern>.` forms become `never`) and every branch keeps a reflog (`core.logAllRefUpdates`), since that is what keeps the commits a reset, a rebase or `branch -f` moves a branch off.
 
@@ -411,14 +411,14 @@ In automated runs nobody is at the keyboard: the ask goes to Waiting, you get a 
 
 ---
 
-## 9. Automations and workflows
+## 9. Routines and workflows
 
-### 9.1 Automations
+### 9.1 Routines
 
-An automation is a file in `automations/` that starts a bot or a workflow on a trigger:
+A routine is a file in `routines/` that starts a bot or a workflow on a trigger:
 
 ```toml
-[automation]
+[routine]
 name = "review-on-commit"
 
 [trigger]
@@ -435,13 +435,13 @@ daily_tokens = 200_000
 skip_if_author = ["reviewer"]
 ```
 
-**Where they run.** Only the **automation host** named in `forge.toml` runs automations and workflows; other teammates' daemons show them but don't fire them. Event keys are deterministic (commit SHA, PR number and head, Sentry issue ID), and branch names derive from them, so a duplicate can be detected on GitHub too.
+**Where they run.** Only the **routine host** named in `forge.toml` runs routines and workflows; other teammates' daemons show them but don't fire them. Event keys are deterministic (commit SHA, PR number and head, Sentry issue ID), and branch names derive from them, so a duplicate can be detected on GitHub too.
 
-**Trust.** Automation files follow the factory-file rule (§8.6): a file that matches the factory's last commit applies, including after a `git pull`; a file changed any other way waits for a one-key confirm. You can switch any automation off on your Mac (`space`).
+**Trust.** Routine files follow the factory-file rule (§8.6): a file that matches the factory's last commit applies, including after a `git pull`; a file changed any other way waits for a one-key confirm. You can switch any routine off on your Mac (`space`).
 
 **Triggers in v1:** commit (forged watches the project's refs), pull request and review events (GitHub), schedule (cron or one-off, stored as wall-clock times so a sleeping Mac doesn't drift), error source (Sentry issues matching a rule), board events (card moved, created, assigned), run or workflow finished. A card trigger's `column` is one of the five words, for every column with that `as` (§4.4), or the `id` of one column of the board of the `project` it then has to name. With one of the five words, a move starts it only when the card comes from another `as`: from Customer to Declined isn't reaching Done again.
 
-**Guards:** one run per event key; daily token budget; skip events caused by its own bot; every run started from an automation carries a root id and depth, and the total depth is capped at 3 outside workflows; after the Mac wakes, one catch-up run for the newest missed event; **circuit breaker:** after 5 failures in a row the automation switches itself off and posts in its channel; **kill switch:** `/automate pause-all`.
+**Guards:** one run per event key; daily token budget; skip events caused by its own bot; every run started from a routine carries a root id and depth, and the total depth is capped at 3 outside workflows; after the Mac wakes, one catch-up run for the newest missed event; **circuit breaker:** after 5 failures in a row the routine switches itself off and posts in its channel; **kill switch:** `/automate pause-all`.
 
 Automated runs start with read and comment permissions only; anything more must be in the bot's `always` rules.
 
@@ -462,7 +462,7 @@ A workflow is a file in `workflows/` with typed steps (example in Appendix B). A
 
 ### 9.4 `heal-incident`
 
-1. The `sentry-errors` automation (a deterministic error-source rule, not a bot) opens incident INC-n and starts the workflow.
+1. The `sentry-errors` routine (a deterministic error-source rule, not a bot) opens incident INC-n and starts the workflow.
 2. ops writes a **structured incident record**: error type, location, counts, first-seen time, release, a redacted sample. Raw log text never reaches developer.
 3. developer finds the cause without changing anything; if it is a code problem, fixes it in the worktree.
 4. qa adds a regression test. forged proves it: the test fails on the commit before the fix and passes after; the full suite passes.
@@ -492,9 +492,9 @@ Native Kanban: boards, columns, cards (title, description, priority, labels, ass
 
 A card starts when a change brings it into Ready (it's made there, moved there, or its assignee or blocked-by changes while it's there) or when the last card it's blocked by reaches Done, and only if its assignee is a bot, every card it's blocked by is done, and no run it started is still going; so moving it out and back while its run goes starts nothing, and a card left in Ready after its run ended stays put until you move it again. A card that can't start says why (`waits for #61`, `assign a bot to start it`). A card whose project isn't linked on this Mac, or whose bot left the factory, doesn't start: a change of yours that would start it is refused with the reason, and one released by the card it waited for stays in Ready while `#all` is told why. Starting is decided in the same transaction as the change, so two racing changes start it once; a change names the card's version and a stale one is refused. Until workflows (M5), starting is one run of the assignee in its own chat (`@bot`), under your confirmation (moving the card is it), in the card's project checkout; its task is the card's title and description, taken when it starts, and what a bot wrote there is marked untrusted (§16.1). Forge then moves the card to In progress (the board's first column as `in_progress`). When the run ends, the card stays where it is and shows how the run ended; moving it on is yours. A card can also be worked from chat: `#62` in a message to its bot makes that run the card's (§6.2).
 
-A bot writes on the board as itself, only on its run's board (its project's, or the factory's own when the run has none, so its board tools are offered even without a project folder). `create_card` makes a card from a title, description, labels and priority only: the card lands in Backlog (the board's first column as `backlog`) with no assignee, due date or blockers. `move_card` moves a card to another column, named by its `id` on the run's board (another is refused before anything is asked, with the board's columns named), and `edit_card` changes the title, description, labels, priority or assignee (a bot of the factory, you or nobody) it's given; not what a card waits for, its workflow or its due date. In Ready, a card's title, description and assignee are yours alone to change, so what starts there is what you put there. A move that starts work, into Ready or to Done with a card in Ready waiting only for it, is `ready_card`'s (§8.1): only in a run you started with your own message, that no automation, workflow, card or other run led to, checked before you're asked and again as it's written. If that run has read something untrusted, as one that reads a card written from outside content has, it makes no card in Ready and lets no waiting card start, and moves a card into Ready only by your yes to that very move, whatever its rule. The ask names what starts: the card's bot or workflow, and each automation that's on and that the move sets off, or that Forge's own move of a started card to In progress does, with what it starts. It marks a card written from outside content, and one with a comment written from it when an automation starts, since that reads the comments. An ask to move a card into any other column names the automations too; with a rule that allows the move, there's no ask, and they start. One that's switched on or off while you're asked makes it another move, which isn't made. What it starts is in that run's chain (§9.1). A bot is told the reason for each refusal, and what it can do instead. A move or an edit that changes nothing writes nothing.
+A bot writes on the board as itself, only on its run's board (its project's, or the factory's own when the run has none, so its board tools are offered even without a project folder). `create_card` makes a card from a title, description, labels and priority only: the card lands in Backlog (the board's first column as `backlog`) with no assignee, due date or blockers. `move_card` moves a card to another column, named by its `id` on the run's board (another is refused before anything is asked, with the board's columns named), and `edit_card` changes the title, description, labels, priority or assignee (a bot of the factory, you or nobody) it's given; not what a card waits for, its workflow or its due date. In Ready, a card's title, description and assignee are yours alone to change, so what starts there is what you put there. A move that starts work, into Ready or to Done with a card in Ready waiting only for it, is `ready_card`'s (§8.1): only in a run you started with your own message, that no routine, workflow, card or other run led to, checked before you're asked and again as it's written. If that run has read something untrusted, as one that reads a card written from outside content has, it makes no card in Ready and lets no waiting card start, and moves a card into Ready only by your yes to that very move, whatever its rule. The ask names what starts: the card's bot or workflow, and each routine that's on and that the move sets off, or that Forge's own move of a started card to In progress does, with what it starts. It marks a card written from outside content, and one with a comment written from it when a routine starts, since that reads the comments. An ask to move a card into any other column names the routines too; with a rule that allows the move, there's no ask, and they start. One that's switched on or off while you're asked makes it another move, which isn't made. What it starts is in that run's chain (§9.1). A bot is told the reason for each refusal, and what it can do instead. A move or an edit that changes nothing writes nothing.
 
-Each change a bot makes names its run, so an automation it starts leads on from that run (§9.1). A title or description it replaces is kept in the card's activity, cleared of secrets; what it wrote is a bot's words from then on, for every bot that reads the card and on your screen, and if its run had read untrusted content, a run that reads the card is marked so too (§16.1). Its comments are trusted as a bot's; only you write what is trusted as yours. What it writes is cleared of secrets and must fit the limits yours does, and what can't be written (an unknown card, another board's card, an assignee that isn't a bot of the factory, a title or comment too long) is refused before anything is asked.
+Each change a bot makes names its run, so a routine it starts leads on from that run (§9.1). A title or description it replaces is kept in the card's activity, cleared of secrets; what it wrote is a bot's words from then on, for every bot that reads the card and on your screen, and if its run had read untrusted content, a run that reads the card is marked so too (§16.1). Its comments are trusted as a bot's; only you write what is trusted as yours. What it writes is cleared of secrets and must fit the limits yours does, and what can't be written (an unknown card, another board's card, an assignee that isn't a bot of the factory, a title or comment too long) is refused before anything is asked.
 
 ### 10.2 Files
 
@@ -506,7 +506,7 @@ A lazygit-style screen for the current project: branches and worktrees (with the
 
 ### 10.4 The factory page and Waiting
 
-- **The factory page** lists all the factory has, with what's picked in full beside it: the **bots** (what each is doing and on which card, its newest runs, what its day used, the automations that start it), the **automations** (what starts each, on/off on this Mac, when it's due, breaker state, what last happened to it), the **runs** and the **log**, the **connections** (each MCP server: whether bots can use it from this Mac, its tools) and what the day's work **used** against the daily budget (by bot, by what started it, by card, by day; how many asks waited for you and how long; what failed). It changes nothing: what's yours by key there are an automation's switch, starting one now, and pausing them all.
+- **The factory page** lists all the factory has, with what's picked in full beside it: the **bots** (what each is doing and on which card, its newest runs, what its day used, the routines that start it), the **routines** (what starts each, on/off on this Mac, when it's due, breaker state, what last happened to it), the **runs** and the **log**, the **connections** (each MCP server: whether bots can use it from this Mac, its tools) and what the day's work **used** against the daily budget (by bot, by what started it, by card, by day; how many asks waited for you and how long; what failed). It changes nothing: what's yours by key there are a routine's switch, starting one now, and pausing them all.
 - **Runs** and **log** are pages it opens: today's runs, a run's steps, what changed since an interruption, resume or discard; and one searchable timeline of every event (runs, tool calls, permission decisions, grants, memory saves, config reloads, restarts).
 - **Waiting** lists everything that needs you, grouped by kind, each with its source, context and exactly what would be allowed.
 
@@ -545,7 +545,7 @@ Forge opens straight into `#all`, with no bots yet, and forge interviews you:
 2. It asks what the bots should help with.
 3. It suggests bots from the built-in `starter` template, each with its job and main permissions. Bots you don't seem to need start unticked, with the reason.
 4. You tick the ones you want, adjust permissions (`p`) and add them, or use `/install` for a template instead.
-5. The new bots run their setup routines one at a time (§6.3).
+5. The new bots are set up one at a time (§6.3).
 
 ### 13.2 Templates
 
@@ -557,16 +557,16 @@ retro/
 ├── bots/retro-bot/        bot.toml + system.md
 ├── skills/retro/
 ├── channels.toml          channels it needs
-└── automations/           optional
+└── routines/           optional
 ```
 
 `template.toml` lists `requires.mcp` (connections the template needs) and `requires.forge` (minimum version). Templates never contain secrets.
 
 `/install <git url>`:
 1. Fetches the template **pinned to a commit**.
-2. Shows exactly what will be added: bots with their permissions, channels, skills, automations, MCP needs. The full text of every file is one key away (`v`).
+2. Shows exactly what will be added: bots with their permissions, channels, skills, routines, MCP needs. The full text of every file is one key away (`v`).
 3. Lets you adjust permissions (`p`) before installing.
-4. Copies it to `templates/<name>/` in the factory repo, uncommitted until `/commit`. Its **automations are installed switched off**; you switch them on yourself.
+4. Copies it to `templates/<name>/` in the factory repo, uncommitted until `/commit`. Its **routines are installed switched off**; you switch them on yourself.
 
 Bot or channel names that clash with existing ones are refused with a suggestion to rename. Updating a template means installing a newer commit; Forge shows the diff first. Templates and their skills are treated as untrusted code: they can't grant anything beyond what you approve at install.
 
@@ -581,13 +581,13 @@ Bot or channel names that clash with existing ones are refused with a suggestion
    ratatui, clap,                                       one FactoryHost per factory:
    your `!` shell (PTY)                                   store actor · config manager
                                                           run supervisor + Claude Code sessions
-                                                          automation engine · workflow engine
+                                                          routine engine · workflow engine
                                                           MCP manager · worktree manager
                                                           GitHub · Sentry · scheduler
 ```
 
 - **forged** is one process on a multi-threaded tokio runtime, installed as a **launchd LaunchAgent** (`KeepAlive`, starts at login) on first use of `forge`. It serves any number of factories; each has its own host whose subsystems are supervised tasks that restart with backoff. A failing factory is marked *degraded* without affecting the others.
-- **Runs** are tokio tasks with a cancel token, an inbox and a status channel. Panics are caught at the task boundary and fail the run. Limits: 6 runs at once in total and `max_concurrent_runs` per factory; a run waiting for you holds no slot. Interactive runs are scheduled before workflows, and workflows before automations.
+- **Runs** are tokio tasks with a cancel token, an inbox and a status channel. Panics are caught at the task boundary and fail the run. Limits: 6 runs at once in total and `max_concurrent_runs` per factory; a run waiting for you holds no slot. Interactive runs are scheduled before workflows, and workflows before routines.
 - **Child processes** (commands, MCP servers) each get their own process group, recorded with pid and start time. Stop is SIGTERM to the group, then SIGKILL after 5 s. On startup, stale groups are reaped (matching pid *and* start time).
 - **Power:** while a run or a post-deploy watch is active, forged holds `caffeinate -i` so the Mac doesn't idle-sleep; it is released when idle.
 - **Shutdown:** on SIGTERM, forged stops admitting runs, lets running ones stop at their next step boundary (at most 20 s) as *suspended*, then exits.
@@ -614,7 +614,7 @@ Method groups (`group.verb`, paginated lists):
 | card | create, update, move, comment, comment_preview (what a comment would start), assign, search (and board.list) |
 | artifact | list, get, pin |
 | proposal | list, get, accept, reject, edit |
-| automation | list, get, create, update, enable, disable, run_now, history, pause_all |
+| routine | list, get, create, update, enable, disable, run_now, history, pause_all |
 | workflow | list, runs, get_run, start, pause, resume, cancel |
 | mcp | servers, connect, disconnect, tools, test |
 | git | status, log, diff, show, snapshots, restore_snapshot, commit, push |
@@ -634,7 +634,7 @@ Eight crates, not sixteen:
 | `forge-store` | rusqlite store actor, migrations, repositories, event log, consumer offsets, blob store, full-text search | core |
 | `forge-llm` | chat and tool-call types; the fake model (scripted turns, served to the fake `claude` over a socket) and replay | core |
 | `forge-mcp` | wrapper over the official Rust MCP SDK: stdio and HTTP clients, OAuth, supervisor, schema hashing | core |
-| `forged` | daemon: RPC server, factory hosts, run supervisor and Claude Code sessions (`forged mcp` bridges a session to its tools), native tools (files, command runner, browser, git, board, memory, notes, questions, proposals), automations and scheduler, workflows, worktrees, GitHub and Sentry, macOS platform layer (Keychain, launchd, notifications, Seatbelt, caffeinate) | all of the above |
+| `forged` | daemon: RPC server, factory hosts, run supervisor and Claude Code sessions (`forged mcp` bridges a session to its tools), native tools (files, command runner, browser, git, board, memory, notes, questions, proposals), routines and scheduler, workflows, worktrees, GitHub and Sentry, macOS platform layer (Keychain, launchd, notifications, Seatbelt, caffeinate) | all of the above |
 | `forge` | client binary: CLI, TUI, RPC client, your `!` shell | proto only |
 | `forge-testkit` | fake model scripts, fake MCP server, git fixtures, daemon harness, GitHub and Sentry fakes | dev only |
 
@@ -647,7 +647,7 @@ Main dependencies: tokio, serde, toml_edit (keeps formatting when Forge edits `b
 ├── forged.sock           socket (0600)
 ├── daemon.toml           registered factories, global limits
 └── factories/<id>/
-    ├── local.toml        project paths, which one is the default, personal grants, local automation switches, trust hashes
+    ├── local.toml        project paths, which one is the default, personal grants, local routine switches, trust hashes
     ├── forge.db          SQLite (WAL)
     ├── blobs/            content-addressed outputs, diffs, attachments
     ├── worktrees/        workflow worktrees
@@ -663,7 +663,7 @@ Main dependencies: tokio, serde, toml_edit (keeps formatting when Forge edits `b
 
 - One SQLite database per factory, opened only by forged (exclusive lock). WAL mode, foreign keys on, `busy_timeout` 5 s.
 - **One writer:** each database has a single write connection owned by a store actor on its own thread; every change is a transaction (`BEGIN IMMEDIATE`). Reads use a small pool of read-only connections.
-- **Events are the outbox and the audit log.** Every state change appends to `events` in the same transaction. Consumers (dispatcher, automation matcher, workflow engine, notifier, retro detector) keep their own offset and advance it in the same transaction as their own changes, so internal effects happen exactly once. External effects use idempotency keys (§16.4).
+- **Events are the outbox and the audit log.** Every state change appends to `events` in the same transaction. Consumers (dispatcher, routine matcher, workflow engine, notifier, retro detector) keep their own offset and advance it in the same transaction as their own changes, so internal effects happen exactly once. External effects use idempotency keys (§16.4).
 - Large content goes to the blob store, never into SQLite. Unreferenced blobs are swept weekly.
 - Migrations run with a backup first (`VACUUM INTO`); a daily backup is kept for 7 days. Events are kept 180 days.
 - Timestamps are UTC milliseconds; ids are UUIDv7; human-readable numbers (run #152, card #61, INC-7, PR numbers come from GitHub) come from counters.
@@ -678,7 +678,7 @@ Main dependencies: tokio, serde, toml_edit (keeps formatting when Forge edits `b
 | Things waiting on you | `approvals`, `proposals` |
 | Bots together | `notes`, `memories` (+ full-text index) |
 | Workspace | `boards`, `columns`, `cards`, `comments`, `artifacts` |
-| Automations and workflows | `automation_state`, `automation_fires` (unique per automation and event key), `workflow_runs`, `workflow_steps`, `worktrees`, `pull_requests`, `incidents` |
+| Routines and workflows | `routine_state`, `routine_fires` (unique per routine and event key), `workflow_runs`, `workflow_steps`, `worktrees`, `pull_requests`, `incidents` |
 | Integrations and infrastructure | `mcp_servers`, `mcp_tools`, `processes`, `events`, `consumer_offsets`, `usage_daily` |
 
 Columns are listed in Appendix A. Memories have no automatic expiry in v1; each bot keeps at most 500, and the Memory tab offers the least-used ones for pruning.
@@ -692,7 +692,7 @@ Forge assumes that anything a bot reads can contain instructions written to stee
 ### 16.1 Untrusted input
 
 - Every piece of content carries a trust label: **you** (typed by you), **factory** (committed definitions), **bot** (written by a bot), **external** (email, web, MCP results, logs, production errors, installed templates before you approve them).
-- A run that has read external content is marked **tainted**. Its memories carry the `!` mark, its proposals are marked as tainted, it can't widen any permission, it can't send anything outside (email, comments on other repos) without asking, and it can't start other bots itself except as a workflow step, or by your yes to moving a card into Ready (§10.1). An automation of yours still starts on what such a run does to a card, as on any change (§9.1), and its run is tainted if the card is, or a comment it's given.
+- A run that has read external content is marked **tainted**. Its memories carry the `!` mark, its proposals are marked as tainted, it can't widen any permission, it can't send anything outside (email, comments on other repos) without asking, and it can't start other bots itself except as a workflow step, or by your yes to moving a card into Ready (§10.1). A routine of yours still starts on what such a run does to a card, as on any change (§9.1), and its run is tainted if the card is, or a comment it's given.
 - ops passes developer a **structured incident record** (error type, location, counts, first-seen time, a redacted sample), never raw log text.
 - Mentions found in external content go to Waiting; they never start runs directly.
 
@@ -719,13 +719,13 @@ Every side effect (commit, push, PR, merge, revert, email, MCP call that changes
 
 ### 16.5 Circuit breakers
 
-- An automation that fails 5 times in a row switches itself off and posts in its channel.
+- A routine that fails 5 times in a row switches itself off and posts in its channel.
 - A factory-wide daily budget (tokens, and optionally a cost limit) stops new automated runs when reached; interactive runs ask first.
 - Repeated identical failures in a workflow step stop the workflow after its attempts.
 
 ### 16.6 Templates and skills from others
 
-Installed templates and skills are untrusted code: pinned to a commit, shown in full before install, automations installed switched off, permissions exactly as you approved them at install.
+Installed templates and skills are untrusted code: pinned to a commit, shown in full before install, routines installed switched off, permissions exactly as you approved them at install.
 
 ### 16.7 The local socket
 
@@ -763,11 +763,11 @@ The layout follows the terminal's size, from 60×20 up. Text shares one left edg
 `chat · board · files · git · factory · settings`, plus **◆ waiting** in the header on every screen. The `git` tab shows once Git is built.
 
 - **chat:** sidebar with ◆ waiting, channels (`# all`, `# incidents`, `# retro`, custom ones), **inbox** when a mail connection exists, then bots in a fixed order with a one-line avatar and, unless idle, what they're doing in words. Bot statuses: idle (a still spark and no words), `working` (`run #N` with details on, §17.1), `asking you`, `interrupted`, `queued` (`run #N queued` with details on), `× failed`, `watching`, `! needs <connection>`, optional ` · 1 note`. In the sidebar a status's glyph is the avatar's own shape (§17.4), so the words beside it don't repeat one; a card on the board has no badge on its spark when the card's words say the same. Scrolling up to the oldest loaded message loads the ones before it, up to the channel's first. What you're reading stays where it is when messages arrive above or below it.
-- **board:** columns backlog · ready (starts the assigned bot) · in progress · review · done, or the board's own (§4.4): as many as fit at 24 cells each, at least three from 60 cells and one below, with `‹` and `›` where there are more. Under a column's name stands what coming into it starts: the bots and workflows of the automations that are on for it, and in Ready the card's own bot: `starts its bot`, `starts writer, its bot`. Each card is two lines: its number and title, then its assignee's avatar and its run's status or why it hasn't started (a card with no bot says nothing in Ready where an automation starts one). No key moves, adds, edits or assigns a card, and the one command that changes one is `/workflow`, which names the workflow it starts in ready: for the rest you ask a bot, in the prompt under the board (§17.3). What stays yours by key is a comment (`c`), the stops (`^c` for its run, `space` for its workflow run) and looking: `⏎` opens a card, `o` its run, `p` the next project's board. A board with no card says how to ask for one.
+- **board:** columns backlog · ready (starts the assigned bot) · in progress · review · done, or the board's own (§4.4): as many as fit at 24 cells each, at least three from 60 cells and one below, with `‹` and `›` where there are more. Under a column's name stands what coming into it starts: the bots and workflows of the routines that are on for it, and in Ready the card's own bot: `starts its bot`, `starts writer, its bot`. Each card is two lines: its number and title, then its assignee's avatar and its run's status or why it hasn't started (a card with no bot says nothing in Ready where a routine starts one). No key moves, adds, edits or assigns a card, and the one command that changes one is `/workflow`, which names the workflow it starts in ready: for the rest you ask a bot, in the prompt under the board (§17.3). What stays yours by key is a comment (`c`), the stops (`^c` for its run, `space` for its workflow run) and looking: `⏎` opens a card, `o` its run, `p` the next project's board. A board with no card says how to ask for one.
 - **files:** collections (§10.2); the glossary lives here.
 - **git:** branches and worktrees, pull requests with their checks, commits with authors and runs, diffs.
-- **factory:** one list (§10.4): the factory in a line (`acme · 6 bots · 1 working · 1 asking you`), then `bots`, `automations`, `history` (`runs` and `log`), `connections` if there are any, and `usage`. From 110 columns what's picked stands in full beside the list; in a narrower terminal the list has the page, `⏎` shows what's picked in its place and `esc` brings the list back. `⏎` on a bot or an automation shown in full goes to its newest run; on `runs` or `log` it opens that page, which says where it is (`factory · runs`), and `esc` or a click on `factory` goes back to the same line. What stands above the list and doesn't scroll with it is what's about every automation: why none starts, what came of pausing them.
-- **settings:** this Mac's display (details per screen, colors, the mouse, whether the prompt shows, the sidebar's width), kept by the TUI in a file of its own, with `NO_COLOR` still winning; and the factory's settings that forged reports, each with where to change it: projects and which is the default on this Mac (`⏎` on another makes it the default; runs already started and cards already made keep their project), automations on this Mac (`⏎` switches one), MCP servers and secrets. The default model, budgets and each bot's model and permissions name the file to open.
+- **factory:** one list (§10.4): the factory in a line (`acme · 6 bots · 1 working · 1 asking you`), then `bots`, `routines`, `history` (`runs` and `log`), `connections` if there are any, and `usage`. From 110 columns what's picked stands in full beside the list; in a narrower terminal the list has the page, `⏎` shows what's picked in its place and `esc` brings the list back. `⏎` on a bot or a routine shown in full goes to its newest run; on `runs` or `log` it opens that page, which says where it is (`factory · runs`), and `esc` or a click on `factory` goes back to the same line. What stands above the list and doesn't scroll with it is what's about every routine: why none starts, what came of pausing them.
+- **settings:** this Mac's display (details per screen, colors, the mouse, whether the prompt shows, the sidebar's width), kept by the TUI in a file of its own, with `NO_COLOR` still winning; and the factory's settings that forged reports, each with where to change it: projects and which is the default on this Mac (`⏎` on another makes it the default; runs already started and cards already made keep their project), routines on this Mac (`⏎` switches one), MCP servers and secrets. The default model, budgets and each bot's model and permissions name the file to open.
 - **waiting:** everything waiting on you, grouped by kind (permission, run start, gate, question, proposal, interrupted run), oldest first in each group; each item is also posted where it arose. It opens from the chat, `↑` above the sidebar's first channel, where **◆ waiting** heads the sidebar, and the arrows go on navigating there: `↓` is the first channel again and `←`/`→` change the screen. `⏎` steps into the items, `↑`/`↓` pick one then, and `↑` from the first steps back out. The selected item shows in full under the list with its keys, which act either way: an ask is answered with its card's keys, an interrupted run resumed (`r`) or discarded (`d`), and `o` opens the channel it arose in (a permission ask's command is edited there). `esc` goes back to the chat. The selection is held by item, so an item answered elsewhere never moves a key onto another, and an item that takes the selected one's place settles before it takes a key.
 
 A bot's own page has tabs `chat · instructions · permissions · skills · knowledge · memory`. `/new-bot` opens the same form empty.
@@ -804,7 +804,7 @@ A `/` command or a `!` line written there opens the chat, where what comes of it
 | back, cancel, later | `esc` | comment | `c` |
 | help / quit | `/help` / `^q` | approve, allow, accept | `y` |
 | complete | `tab` (`↑` / `↓` choose) | resize the sidebar | drag its edge |
-| write under a page | `tab` | pause every automation | `p` on the factory page |
+| write under a page | `tab` | pause every routine | `p` on the factory page |
 | hide / show the prompt | `⇧tab` | reject, deny | `n` |
 | pick an option | `1`–`9` | bot permissions | `p` |
 | run, resume | `r` | send | `s` |
@@ -841,9 +841,9 @@ Each milestone ends with a test of what "usable" means. Sizes assume 2–3 engin
 | **M1** | Bots that change code safely (5 wk): file tools with the stale-write check, command parser and runner, environment capture, permission engine with all ask scopes and personal and team rules, git safety net and snapshot refs, your `!` shell, the log tab, run budgets, factory-file trust | developer fixes a failing test in your checkout after one ask for `cargo test`. `cargo test && rm -rf x` is refused. A `bot.toml` edited by a command isn't applied until you confirm. A bot's `reset --hard` can be restored. |
 | **M2** | Workspace (4 wk): board, mentions, Waiting, memory with taint, notes, questions, custom channels, Files, proposals | You @qa from a card comment and press Enter. developer's @qa lands in Waiting. qa's skill change shows as a diff and applies only when you accept it. |
 | **M3** | MCP, the browser and secrets (4 wk): stdio and HTTP, OAuth with Keychain, trust for new servers and changed tools, permission mapping, per-run instances; `forge browser` with a headless Chrome per run; secrets for bots' commands and the Secrets page | qa screenshots a page at two widths with `forge browser` and reads them, with `forge browser eval` asking. A remote OAuth server survives a daemon restart. qa's `npm test` gets a test key that the run's model, chat and journal know only by name. |
-| **M4** | Automations and worktrees (5 wk): automation files and all triggers, guards and breaker, automation host, local trust, worktree manager, Seatbelt for automated commands, waiting asks with notifications, native GitHub | review-on-commit posts once per commit, even after a restart. Closing the lid across a scheduled time gives exactly one catch-up run. A teammate's daemon that isn't the host doesn't fire. |
+| **M4** | Routines and worktrees (5 wk): routine files and all triggers, guards and breaker, routine host, local trust, worktree manager, Seatbelt for automated commands, waiting asks with notifications, native GitHub | review-on-commit posts once per commit, even after a restart. Closing the lid across a scheduled time gives exactly one catch-up run. A teammate's daemon that isn't the host doesn't fire. |
 | **M5** | Workflows and build-feature (4 wk): workflow engine (bot, check and system steps, attempts, gates), plan → Ready → workflow, lead intake, designer gate, PRs from worktrees with your merge | "Customers want CSV export" becomes a spec and 3 cards; Ready produces a PR with tests while your checkout stays untouched. Killing the daemon in step 3 resumes at step 3. |
-| **M6** | First launch, setup, templates, retro (3 wk) | On a fresh repo, a new user goes from `forge` to a working team with a glossary in under 20 minutes. `/install <url>` previews everything and lands uncommitted, automations off. A retro proposal opens the right form. |
+| **M6** | First launch, setup, templates, retro (3 wk) | On a fresh repo, a new user goes from `forge` to a working team with a glossary in under 20 minutes. `/install <url>` previews everything and lands uncommitted, routines off. A retro proposal opens the right form. |
 | **M7** | heal-incident with your merge (3 wk): Sentry error source, incidents, structured records, regression proof, PR with a human merge, wait for deploy, watch, revert as a proposal | In a staging drill, a seeded error produces INC-n and a PR whose new test fails on the base and passes on the head. After you merge, an injected error spike produces a revert proposal within 5 minutes. |
 | **M8** | Earned autonomy (2 wk): auto-merge with every §9.5 rule, auto-revert once per incident, power assertion during watch, caps and kill switch | The drill auto-merges a qualifying fix, sends a fix that touches a migration to you, and auto-reverts a bad deploy exactly once, fully audited. |
 | **GA** | Hardening (3 wk): migration and chaos tests, signed and notarized release (unsigned builds trigger Keychain prompts that block a background daemon), docs | All acceptance criteria pass; every M-build database upgrades cleanly. |
@@ -863,7 +863,7 @@ Each milestone ends with a test of what "usable" means. Sizes assume 2–3 engin
 9. A daemon crash mid-run never repeats a side effect; unknown outcomes are shown.
 10. Memories, notes, questions and skill proposals work as specified, with taint marks.
 11. MCP servers connect (stdio and OAuth), set up once and shared by the bots allowed to use them, and their tools are gated by permissions. Bots browse with `forge browser`, each run in a browser of its own.
-12. Automations fire once per event on the automation host only, catch up once after sleep, and trip their breaker after 5 failures.
+12. Routines fire once per event on the routine host only, catch up once after sleep, and trip their breaker after 5 failures.
 13. build-feature turns a request into a spec, cards and a reviewed PR in a worktree.
 14. heal-incident turns a Sentry issue into a PR with a proven regression test; auto-merge happens only under every §9.5 rule; a regression after deploy is reverted once.
 15. retro-bot posts a retro after Done or a finished workflow; accepting a proposal opens the matching form.
@@ -877,7 +877,7 @@ Each milestone ends with a test of what "usable" means. Sizes assume 2–3 engin
 
 **Confirmed:** forged runs under launchd and starts at login, so schedules and self-healing work after a reboot.
 
-**Kept as you decided:** automation files apply on `git pull` like other team changes; lead's cards start as soon as it creates them.
+**Kept as you decided:** routine files apply on `git pull` like other team changes; lead's cards start as soon as it creates them.
 
 **Waiting for your decision** (the spec uses these defaults until you choose; each came from the architecture and research reviews):
 1. **Auto-merge is earned and limited** (§9.5): first 3 workflow PRs merged by you, at most 5 files and 200 lines, no factory files, CI, migrations or lock files, one per day. The alternative is your original decision: merge whenever all checks pass.
@@ -896,7 +896,7 @@ Forge is developed with Forge as soon as it can carry the work. Using it on itse
 
 - **The Forge you run is always an installed, signed release.** Bots never work on the binary or configuration that runs them. They work on the Forge source repo like any other project, in worktrees.
 - **Upgrades are yours.** A merge produces a build; you decide when to switch to it (`forge upgrade`). The previous release stays installed (`forge rollback`), so a broken build never leaves you without the tool you'd use to fix it. The daemon never upgrades itself from its own merges.
-- **A factory of its own.** The Forge source repo is the project of a separate factory, `forge-dev`, whose bots, skills and automations are kept apart from the built-in `starter` template that ships to users. It lives in the repo's `forge/` folder; its skills are also linked from `.claude/skills`, so people using other coding agents follow the same rules as the bots.
+- **A factory of its own.** The Forge source repo is the project of a separate factory, `forge-dev`, whose bots, skills and routines are kept apart from the built-in `starter` template that ships to users. It lives in the repo's `forge/` folder; its skills are also linked from `.claude/skills`, so people using other coding agents follow the same rules as the bots.
 - **The rules it works by.** `forge-rust-style` (house rules), Microsoft's Pragmatic Rust Guidelines and Apollo's Rust best practices for writing code; the thermo-nuclear code quality review for every change before merge. reviewer runs the review; retro-bot proposes changes to the skills.
 
 ### 22.2 Protecting the code that controls bots
@@ -952,14 +952,14 @@ Timestamps are UTC milliseconds. Ids are UUIDv7. Large content is a `blob_ref`.
 - `permission_decisions(id, run_id, step_seq, capability, target, outcome allow|deny|ask|pause, matched_rule, scope, decided_by, at)`
 - `run_grants(run_id, rule_json)`
 - `approvals(id, kind run_start|permission|gate|interrupted|proposal|skill_change|trust|reconnect|escalation|budget|mention, status pending|approved|rejected|expired|superseded, run_id, workflow_run_id, requested_by, payload_json, resolution_json, resolved_by, resolved_at, created_at)`
-- `proposals(id, kind skill|glossary_term|adr|automation|permission|bot|retro, target_path, diff_ref, origin_run_id, tainted, status, approval_id)`
+- `proposals(id, kind skill|glossary_term|adr|routine|permission|bot|retro, target_path, diff_ref, origin_run_id, tainted, status, approval_id)`
 - `notes(id, from_bot, to_bot, body, origin_run_id, status sent|delivered|applied|expired, delivered_run_id, created_at, applied_at)`
 - `memories(id, bot_id, user_actor_id, body, tags, source_run_id, tainted, created_by, last_used_at, use_count, deleted_at)` + `memories_fts`
 - `cards(number, project, column_key, column_id, title, description, priority, labels_json, assignee_actor_id, workflow_id, blocked_by_json, incident_id, version, created_by, created_at, updated_at)`
 - `comments(id, card_id, author_actor_id, body, trust, created_at)`
 - `artifacts(id, kind brief|design|report|attachment|image|log, title, blob_ref|repo_path, origin_type, origin_id, pinned, created_at)`
-- `automation_state(automation_id PK, local_enabled, trusted_hash, next_fire_at, last_fired_at, last_success_at, consecutive_failures, tokens_today, day)`
-- `automation_fires(id, automation_id, event_key, status, run_id, workflow_run_id, fired_at, UNIQUE(automation_id, event_key))`
+- `routine_state(routine_id PK, local_enabled, trusted_hash, next_fire_at, last_fired_at, last_success_at, consecutive_failures, tokens_today, day)`
+- `routine_fires(id, routine_id, event_key, status, run_id, workflow_run_id, fired_at, UNIQUE(routine_id, event_key))`
 - `workflow_runs(id, number, workflow_id, version, config_hash, inputs_json, status, card_id, incident_id, worktree_id, authorization_kind, authorization_ref, root_id, depth, budget_json, started_at, ended_at)`
 - `workflow_steps(workflow_run_id, step_key, attempt, status, run_id, outputs_json, started_at, ended_at)`
 - `worktrees(id, project_id, path, branch, base_sha, head_sha, owner_kind, owner_id, state active|done|failed|orphaned|removed, created_at, remove_after)`

@@ -2,11 +2,11 @@
 //! reach the model, the chat or the log, and an ask never shows or keeps
 //! one.
 
-use crate::automations;
 use crate::harness::{
     Daemon, MAC, all_approvals, approval, bot_toml, command, events, file_permissions,
     last_results, next_ask, permission, post, resolve, run_to_end, stored_asks,
 };
+use crate::routines;
 use forge_llm::FakeTurn;
 use forge_proto::{ApprovalParams, AskTarget, FileOp, GrantScope, Keep, code, method};
 use serde_json::json;
@@ -71,15 +71,15 @@ async fn secrets_never_reach_the_model_the_chat_or_the_log() {
     }
 }
 
-/// An automation's run works in a copy of the commit, without the `.env`
+/// A routine's run works in a copy of the commit, without the `.env`
 /// that Git ignores; a command there can still read your checkout's.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_run_in_a_copy_is_shown_no_secret_of_your_checkout() {
-    let dir = automations::project();
+    let dir = routines::project();
     let dotenv = dir.path().join(".env");
     let read = command(&format!("cat '{}'", dotenv.display()));
     let d = Daemon::start_with([read, FakeTurn::text("Read it.")], |f| {
-        automations::with(MAC, &[("review-on-commit", automations::REVIEW)])(f);
+        routines::with(MAC, &[("review-on-commit", routines::REVIEW)])(f);
         bot_toml(
             f,
             "developer",
@@ -88,11 +88,11 @@ async fn a_run_in_a_copy_is_shown_no_secret_of_your_checkout() {
     })
     .await;
     d.link(dir.path()).await;
-    automations::seen(&d).await;
+    routines::seen(&d).await;
     let (client, mut notes) = d.watcher().await;
     std::fs::write(&dotenv, format!("DB_PASSWORD={DOTENV}\n")).expect("write .env");
-    automations::commit(dir.path(), ".gitignore", ".env\n");
-    automations::started(&client, &mut notes, "review-on-commit").await;
+    routines::commit(dir.path(), ".gitignore", ".env\n");
+    routines::started(&client, &mut notes, "review-on-commit").await;
     let seen = sent(&d);
     assert!(seen.contains("DB_PASSWORD=[redacted]"), "{seen}");
 }

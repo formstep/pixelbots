@@ -6,7 +6,6 @@
 mod activity;
 mod app;
 mod asks;
-mod automations;
 mod board;
 mod calls;
 mod cards;
@@ -34,6 +33,7 @@ mod notices;
 mod page_prompt;
 mod panes;
 mod projects;
+mod routines;
 mod screens;
 mod secrets;
 mod selection;

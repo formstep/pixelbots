@@ -358,9 +358,9 @@ pub fn git_words(_: &App, before: &[&str]) -> Vec<Item> {
     first_word(before, "restore", "put a snapshot back, by its number")
 }
 
-/// `/automate pause-all` and `resume-all`.
-pub fn automation_words(app: &App, before: &[&str]) -> Vec<Item> {
-    let list = app.automations.list.as_ref();
+/// `/routines pause-all` and `resume-all`.
+pub fn routine_words(app: &App, before: &[&str]) -> Vec<Item> {
+    let list = app.routines.list.as_ref();
     if list.is_some_and(|l| l.paused_at_ms.is_some()) {
         first_word(before, "resume-all", "let them start their bots again")
     } else {
@@ -415,18 +415,14 @@ pub fn a_bot(app: &App, before: &[&str]) -> Vec<Item> {
 }
 
 /// The channels `/remove-channel` can take out: every channel but `#all`,
-/// and, as far as the factory page has listed them, those no automation
+/// and, as far as the factory page has listed them, those no routine
 /// posts in. forged refuses the rest anyway.
 pub fn channels_to_remove(app: &App, before: &[&str]) -> Vec<Item> {
     if !before.is_empty() {
         return Vec::new();
     }
-    let automations = app.automations.list.iter().flat_map(|l| &l.automations);
-    let posted_in = |name: &str| {
-        automations
-            .clone()
-            .any(|a| a.channel.as_deref() == Some(name))
-    };
+    let routines = app.routines.list.iter().flat_map(|l| &l.routines);
+    let posted_in = |name: &str| routines.clone().any(|a| a.channel.as_deref() == Some(name));
     app.channels
         .iter()
         .filter(|name| *name != "all" && !posted_in(name))
@@ -700,18 +696,16 @@ mod tests {
             Some(What::Commands),
             "one channel at a time"
         );
-        // One an automation posts in, as the factory page listed it, stays.
-        let mut watch = crate::tui::settings::lines::tests::automation(
-            "watch",
-            forge_proto::AutomationSwitch::On,
-        );
+        // One a routine posts in, as the factory page listed it, stays.
+        let mut watch =
+            crate::tui::settings::lines::tests::routine("watch", forge_proto::RoutineSwitch::On);
         watch.channel = Some("ops".into());
-        app.automations.list = Some(forge_proto::AutomationList {
+        app.routines.list = Some(forge_proto::RoutineList {
             host: None,
             here: true,
             this_mac: None,
             paused_at_ms: None,
-            automations: vec![watch],
+            routines: vec![watch],
         });
         app.composer = "/remove-channel ".into();
         assert_eq!(app.completion().map(|l| l.what), Some(What::Commands));

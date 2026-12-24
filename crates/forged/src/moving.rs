@@ -1,5 +1,5 @@
 //! The runs with a command line under way, whose moves of refs aren't
-//! written yet (ADR 13). The automation engine reads them after it lists a
+//! written yet (ADR 13). The routine engine reads them after it lists a
 //! project's branches: a move no written one explains is such a run's.
 
 use std::collections::HashMap;

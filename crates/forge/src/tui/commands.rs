@@ -34,7 +34,7 @@ impl Group {
     pub fn title(self) -> &'static str {
         match self {
             Self::Board => "board",
-            Self::Runs => "runs and automations",
+            Self::Runs => "runs and routines",
             Self::Git => "git",
             Self::Forge => "forge",
         }
@@ -167,7 +167,7 @@ pub const COMMANDS: &[Command] = &[
         name: "factory",
         also: &[],
         args: Args::None,
-        about: "open the factory: bots, automations, usage",
+        about: "open the factory: bots, routines, usage",
         group: Group::Runs,
         offers: None,
         run: |app, _| Ok(app.open_part(Part::Overview)),
@@ -221,22 +221,13 @@ pub const COMMANDS: &[Command] = &[
         run: |app, args| Ok(app.warn_of_discard(run_number(args)?)),
     },
     Command {
-        name: "automations",
-        also: &[],
-        args: Args::None,
-        about: "what starts bots without you; on or off",
-        group: Group::Runs,
-        offers: None,
-        run: |app, _| Ok(app.open_automations()),
-    },
-    Command {
-        name: "automate",
+        name: "routines",
         also: &[],
         args: Args::May("pause-all | resume-all"),
-        about: "pause every automation, or start them again",
+        about: "what starts bots without you, or pause it all",
         group: Group::Runs,
-        offers: Some(completion::automation_words),
-        run: App::automate,
+        offers: Some(completion::routine_words),
+        run: App::routines_command,
     },
     Command {
         name: "git",
@@ -692,7 +683,7 @@ mod tests {
         assert_eq!(names("").len(), COMMANDS.len());
         assert_eq!(
             names("r"),
-            ["runs", "resume", "remove-channel", "remove-bot"]
+            ["runs", "resume", "routines", "remove-channel", "remove-bot"]
         );
         assert_eq!(names("h"), ["help"]);
         assert_eq!(names("q"), ["quit"], "by another name too");

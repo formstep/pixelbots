@@ -417,7 +417,7 @@ mod tests {
         let count = format!("{} commands · type to filter", COMMANDS.len());
         for want in [
             count.as_str(),
-            "runs and automations",
+            "runs and routines",
             "/resume [run]",
             "resume a stopped run",
             "forge",

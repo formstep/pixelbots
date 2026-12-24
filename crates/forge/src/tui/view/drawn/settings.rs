@@ -14,7 +14,7 @@ use crate::tui::settings::lines::Line;
 use crate::tui::settings::lines::tests::{on_factory, select};
 use crate::tui::settings::tests::on_settings;
 use crate::tui::view::settings::tests::results::{
-    OLDER, UNREACHED, answer, ask, automation_line, fifteen_of_each, project_line,
+    OLDER, UNREACHED, answer, ask, fifteen_of_each, project_line, routine_line,
 };
 
 /// The factory the sketch shows: as `on_factory`, its secret not set here.
@@ -71,7 +71,7 @@ const WIDTH: &str = "   the prompt                  shown
 
    Projects";
 
-const AUTOMATION: &str =
+const ROUTINE: &str =
     "   or a card names no project, bots work in the default, which you can change
    here.
    /link-project <folder> links one, named after its folder; `forge project
@@ -80,7 +80,7 @@ const AUTOMATION: &str =
    shop                        default
    docs
 
-   Automations on this Mac
+   Routines on this Mac
    Work that starts on its own when something happens, such as a commit to
    main. Each is a file in the factory's routines/; switching one here
    changes this Mac only.
@@ -124,7 +124,7 @@ const LAST: &str = "   MCP servers
    lead                        bots/lead/bot.toml · model, permissions
    developer                   bots/developer/bot.toml · model, permissions";
 
-const WIDE: &str = "   Automations on this Mac
+const WIDE: &str = "   Routines on this Mac
    Work that starts on its own when something happens, such as a commit to main. Each is a file in the
    factory's routines/; switching one here changes this Mac only.
 
@@ -160,7 +160,7 @@ const PROJECT_HELP_60: &str = "
    it.
    Runs already started and cards already made keep their
    project.";
-const AUTOMATION_HELP: &str = "
+const ROUTINE_HELP: &str = "
    On a commit to main, it starts reviewer.
    The factory page shows what it did.";
 
@@ -217,45 +217,45 @@ mod the_settings_screens_as_drawn {
         print("the last of 15 projects, failed", &mut app, (130, 50));
     }
 
-    /// The sketch's frames of an automation, as those of a project.
+    /// The sketch's frames of a routine, as those of a project.
     #[test]
-    fn what_came_of_enter_on_the_last_of_15_automations() {
-        let worked = " › automation-15               off
-                               automation-15 is off on this Mac";
-        let worked_60 = " › automation-15               off
-                               automation-15 is off on
-                               this Mac";
-        let failed = " › automation-15               on
+    fn what_came_of_enter_on_the_last_of_15_routines() {
+        let worked = " › routine-15                  off
+                               routine-15 is off on this Mac";
+        let worked_60 = " › routine-15                  off
+                               routine-15 is off on this
+                               Mac";
+        let failed = " › routine-15                  on
                                × forge: can't reach forged: No such file or
                                directory (os error 2)";
-        let failed_60 = " › automation-15               on
+        let failed_60 = " › routine-15                  on
                                × forge: can't reach
                                forged: No such file or
                                directory (os error 2)";
-        let list = |of| others("automation", of, "on");
+        let list = |of| others("routine", of, "on");
         for (came, size, body) in [
             (
                 Ok(()),
                 (80, 24),
-                [&list(2..=14), worked, AUTOMATION_HELP].join("\n"),
+                [&list(2..=14), worked, ROUTINE_HELP].join("\n"),
             ),
             (
                 Err(UNREACHED),
                 (80, 24),
-                [&list(3..=14), failed, AUTOMATION_HELP].join("\n"),
+                [&list(3..=14), failed, ROUTINE_HELP].join("\n"),
             ),
             (
                 Ok(()),
                 (60, 20),
-                [&list(7..=14), worked_60, AUTOMATION_HELP].join("\n"),
+                [&list(7..=14), worked_60, ROUTINE_HELP].join("\n"),
             ),
             (
                 Err(UNREACHED),
                 (60, 20),
-                [&list(8..=14), failed_60, AUTOMATION_HELP].join("\n"),
+                [&list(8..=14), failed_60, ROUTINE_HELP].join("\n"),
             ),
         ] {
-            came_on(&automation_line(15), came, size, &body);
+            came_on(&routine_line(15), came, size, &body);
         }
     }
 
@@ -268,14 +268,14 @@ mod the_settings_screens_as_drawn {
         });
         ask(&mut app, line);
         answer(&mut app, line, came);
-        if let (Line::Automation(name), Ok(())) = (line, came) {
+        if let (Line::Routine(name), Ok(())) = (line, came) {
             // As the list forged's event has loaded again says.
-            let mut list = app.automations.list.clone().expect("listed");
-            for a in list.automations.iter_mut().filter(|a| a.name == *name) {
-                a.switch = forge_proto::AutomationSwitch::Off;
+            let mut list = app.routines.list.clone().expect("listed");
+            for a in list.routines.iter_mut().filter(|a| a.name == *name) {
+                a.switch = forge_proto::RoutineSwitch::Off;
             }
-            let listed = crate::tui::automations::AutomationsMsg::Listed(list);
-            app.update(Msg::Automations(listed));
+            let listed = crate::tui::routines::RoutinesMsg::Listed(list);
+            app.update(Msg::Routines(listed));
         }
         let what = if came.is_ok() { "worked" } else { "failed" };
         for drawn in print(&format!("⏎ on {line:?} {what}"), &mut app, size) {
@@ -414,7 +414,7 @@ mod the_settings_screens_as_drawn {
             let mut app = sketched();
             let only = crate::tui::settings::lines::tests::projects()[..1].to_vec();
             app.update(Msg::Projects(Ok(only)));
-            select(&mut app, &Line::Automation("review-on-commit".into()));
+            select(&mut app, &Line::Routine("review-on-commit".into()));
             for drawn in print("one project only", &mut app, size) {
                 let row = "   shop                        default";
                 assert!(has(&drawn, row), "{}", drawn.join("\n"));
@@ -425,14 +425,14 @@ mod the_settings_screens_as_drawn {
     }
 
     #[test]
-    fn an_automation_picked_scrolls_past_the_projects() {
+    fn a_routine_picked_scrolls_past_the_projects() {
         let mut app = sketched();
-        select(&mut app, &Line::Automation("heal-incident".into()));
-        for drawn in print("an automation picked", &mut app, (80, 24)) {
-            assert_holds(&drawn, AUTOMATION, "an automation");
+        select(&mut app, &Line::Routine("heal-incident".into()));
+        for drawn in print("a routine picked", &mut app, (80, 24)) {
+            assert_holds(&drawn, ROUTINE, "a routine");
         }
-        for drawn in print("an automation picked", &mut app, (130, 50)) {
-            assert_holds(&drawn, WIDE, "an automation, wide");
+        for drawn in print("a routine picked", &mut app, (130, 50)) {
+            assert_holds(&drawn, WIDE, "a routine, wide");
             assert!(has(&drawn, "   This Mac"), "from the top");
         }
     }
@@ -470,8 +470,8 @@ mod the_settings_screens_as_drawn {
         for drawn in print("the mouse picked", &mut app, (60, 20)) {
             assert_holds(&drawn, SMALL, "60×20");
         }
-        select(&mut app, &Line::Automation("review-on-commit".into()));
-        print("an automation picked", &mut app, (60, 20));
+        select(&mut app, &Line::Routine("review-on-commit".into()));
+        print("a routine picked", &mut app, (60, 20));
     }
 
     #[test]

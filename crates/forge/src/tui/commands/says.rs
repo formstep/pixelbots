@@ -111,7 +111,7 @@ pub const REMOVE_CHANNEL: Says = Says {
     title: Title::Plain("Remove a channel"),
     under: |_| "You're asked once more before it goes.",
     nothing: |_| {
-        "there's no channel to remove: #all stays, and so does one an automation posts in".into()
+        "there's no channel to remove: #all stays, and so does one a routine posts in".into()
     },
     act: "remove the channel",
     ready: |words, _| format!("remove #{} · asks first", words.concat()),

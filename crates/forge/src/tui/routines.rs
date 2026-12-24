@@ -1,17 +1,17 @@
-//! The factory page's automations (spec §10.4): every one of them, and the
+//! The factory page's routines (spec §10.4): every one of them, and the
 //! selected one's guards and what last happened to it. `space` switches it
-//! on or off on this Mac, `r` starts its bot now; `p` and `/automate
+//! on or off on this Mac, `r` starts its bot now; `p` and `/routines
 //! pause-all` are the kill switch. The Settings screen lists the same
-//! automations and switches them the same way.
+//! routines and switches them the same way.
 
 use crate::tui::app::{App, Effect, Request};
 use crate::tui::commands::{Ran, Refusal};
 use crate::tui::factory::Item;
 use crate::tui::screens::Part;
-use forge_proto::{AutomationFire, AutomationInfo, AutomationList, AutomationSwitch, TriggerKind};
+use forge_proto::{RoutineFire, RoutineInfo, RoutineList, RoutineSwitch, TriggerKind};
 use ratatui::crossterm::event::KeyCode;
 
-/// What starts automations, in the order the page lists them.
+/// What starts routines, in the order the page lists them.
 const KINDS: [TriggerKind; 6] = [
     TriggerKind::Commit,
     TriggerKind::PullRequest,
@@ -23,21 +23,21 @@ const KINDS: [TriggerKind; 6] = [
 
 /// What the page shows of them.
 #[derive(Debug, Clone, Default)]
-pub struct AutomationsTab {
+pub struct RoutinesTab {
     /// What forged listed, once it has.
-    pub list: Option<AutomationList>,
+    pub list: Option<RoutineList>,
     /// The one selected, by name.
     selected: Option<String>,
-    /// What last happened to an automation, by its name, or why it can't
+    /// What last happened to a routine, by its name, or why it can't
     /// be read.
-    happened: Option<(String, Result<Vec<AutomationFire>, String>)>,
-    /// Why the automations can't be listed: until they are.
+    happened: Option<(String, Result<Vec<RoutineFire>, String>)>,
+    /// Why the routines can't be listed: until they are.
     unlisted: Option<String>,
     /// What you last asked here and what forged said to that. About one
-    /// automation, it stays until the next `space` or `r` or until the page
+    /// routine, it stays until the next `space` or `r` or until the page
     /// opens again; about all of them, until your next key on the page.
-    said: Option<(AutomationCall, Said)>,
-    /// The automation last switched and what forged said to that, which
+    said: Option<(RoutineCall, Said)>,
+    /// The routine last switched and what forged said to that, which
     /// Settings shows on its line: until you switch another, or until
     /// Settings opens again.
     pub switched: Option<(String, Said)>,
@@ -52,19 +52,19 @@ pub enum Said {
 
 /// What forged said of them.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum AutomationsMsg {
-    Listed(AutomationList),
+pub enum RoutinesMsg {
+    Listed(RoutineList),
     /// What last happened to the one named.
-    Happened(String, Vec<AutomationFire>),
+    Happened(String, Vec<RoutineFire>),
     /// It did what you asked, as this note says.
-    Did(AutomationCall, String),
+    Did(RoutineCall, String),
     /// What was asked wasn't done, as this says.
-    Failed(AutomationCall, String),
+    Failed(RoutineCall, String),
 }
 
 /// A call to forged about them.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum AutomationCall {
+pub enum RoutineCall {
     Load,
     LoadHappened(String),
     SwitchOn(String),
@@ -74,8 +74,8 @@ pub enum AutomationCall {
     ResumeAll,
 }
 
-impl AutomationCall {
-    /// The automation it's about; none if it's about all of them.
+impl RoutineCall {
+    /// The routine it's about; none if it's about all of them.
     fn about(&self) -> Option<&str> {
         match self {
             Self::LoadHappened(name)
@@ -87,11 +87,11 @@ impl AutomationCall {
     }
 }
 
-impl AutomationsTab {
-    /// The automations as the page lists them: by what starts them.
-    pub fn shown(&self) -> Vec<&AutomationInfo> {
-        let all = self.list.iter().flat_map(|l| &l.automations);
-        let all: Vec<&AutomationInfo> = all.collect();
+impl RoutinesTab {
+    /// The routines as the page lists them: by what starts them.
+    pub fn shown(&self) -> Vec<&RoutineInfo> {
+        let all = self.list.iter().flat_map(|l| &l.routines);
+        let all: Vec<&RoutineInfo> = all.collect();
         KINDS
             .iter()
             .flat_map(|kind| all.iter().copied().filter(move |a| a.on == *kind))
@@ -99,7 +99,7 @@ impl AutomationsTab {
     }
 
     /// The one the keys act on: the one selected, or the first.
-    pub fn current(&self) -> Option<&AutomationInfo> {
+    pub fn current(&self) -> Option<&RoutineInfo> {
         self.shown().get(self.at()).copied()
     }
 
@@ -114,13 +114,13 @@ impl AutomationsTab {
 
     /// What last happened to the one selected, or why it can't be read,
     /// once forged has said.
-    pub fn happened(&self) -> Option<Result<&[AutomationFire], &str>> {
+    pub fn happened(&self) -> Option<Result<&[RoutineFire], &str>> {
         let (of, fires) = self.happened.as_ref()?;
         let current = self.current()?;
         (*of == current.name).then(|| fires.as_deref().map_err(String::as_str))
     }
 
-    /// Why the automations can't be listed, until they are.
+    /// Why the routines can't be listed, until they are.
     pub fn unlisted(&self) -> Option<&str> {
         self.unlisted.as_deref()
     }
@@ -142,16 +142,16 @@ impl AutomationsTab {
 
     /// Whether what's said now is that all of them were paused.
     pub fn says_paused(&self) -> bool {
-        matches!(self.said, Some((AutomationCall::PauseAll, Said::Did(_))))
+        matches!(self.said, Some((RoutineCall::PauseAll, Said::Did(_))))
     }
 
-    /// The tab opens: what came of a key on one automation goes. What came
+    /// The tab opens: what came of a key on one routine goes. What came
     /// of pausing or resuming them all stays, as that's typed in the chat.
     pub(super) fn opened(&mut self) {
         self.said.take_if(|(call, _)| call.about().is_some());
     }
 
-    /// A key on the page: what came of one on an automation stays while you
+    /// A key on the page: what came of one on a routine stays while you
     /// move; what's said of all of them, until any key.
     pub(super) fn keyed(&mut self, key: KeyCode) {
         let acts = matches!(key, KeyCode::Char(' ' | 'r'));
@@ -181,56 +181,56 @@ impl AutomationsTab {
         };
         let name = found.name.clone();
         vec![call(match found.switch {
-            AutomationSwitch::On => AutomationCall::SwitchOff(name),
-            AutomationSwitch::Off | AutomationSwitch::Tripped => AutomationCall::SwitchOn(name),
+            RoutineSwitch::On => RoutineCall::SwitchOff(name),
+            RoutineSwitch::Off | RoutineSwitch::Tripped => RoutineCall::SwitchOn(name),
         })]
     }
 
     fn load_happened(&self) -> Vec<Effect> {
         let current = self.current().map(|a| a.name.clone());
         current
-            .map(|name| call(AutomationCall::LoadHappened(name)))
+            .map(|name| call(RoutineCall::LoadHappened(name)))
             .into_iter()
             .collect()
     }
 }
 
-fn call(call: AutomationCall) -> Effect {
-    Effect::Request(Request::Automations(call))
+fn call(call: RoutineCall) -> Effect {
+    Effect::Request(Request::Routines(call))
 }
 
 impl App {
-    /// Open the factory page on its automations (`/automations`).
-    pub fn open_automations(&mut self) -> Vec<Effect> {
+    /// Open the factory page on its routines (`/routines`).
+    pub fn open_routines(&mut self) -> Vec<Effect> {
         let mut effects = self.open_part(Part::Overview);
-        if let Some(name) = self.automations.current().map(|a| a.name.clone()) {
-            effects.extend(self.pick_item_of_factory(Item::Automation(name)));
+        if let Some(name) = self.routines.current().map(|a| a.name.clone()) {
+            effects.extend(self.pick_item_of_factory(Item::Routine(name)));
         }
         effects
     }
 
-    pub(super) fn load_automations() -> Effect {
-        call(AutomationCall::Load)
+    pub(super) fn load_routines() -> Effect {
+        call(RoutineCall::Load)
     }
 
-    pub(super) fn automations_msg(&mut self, msg: AutomationsMsg) -> Vec<Effect> {
+    pub(super) fn routines_msg(&mut self, msg: RoutinesMsg) -> Vec<Effect> {
         match msg {
-            AutomationsMsg::Listed(list) => {
-                self.automations.unlisted = None;
-                self.automations.list = Some(list);
-                return self.automations.load_happened();
+            RoutinesMsg::Listed(list) => {
+                self.routines.unlisted = None;
+                self.routines.list = Some(list);
+                return self.routines.load_happened();
             }
-            AutomationsMsg::Happened(of, fires) => self.happened(of, Ok(fires)),
-            AutomationsMsg::Did(call, note) => {
+            RoutinesMsg::Happened(of, fires) => self.happened(of, Ok(fires)),
+            RoutinesMsg::Did(call, note) => {
                 self.note(&note);
-                self.automations_answered(call, Said::Did(note));
+                self.routines_answered(call, Said::Did(note));
             }
-            AutomationsMsg::Failed(call, why) => {
+            RoutinesMsg::Failed(call, why) => {
                 self.note(&why);
                 match call {
-                    AutomationCall::Load => self.automations.unlisted = Some(why),
-                    AutomationCall::LoadHappened(of) => self.happened(of, Err(why)),
-                    call => self.automations_answered(call, Said::Failed(why)),
+                    RoutineCall::Load => self.routines.unlisted = Some(why),
+                    RoutineCall::LoadHappened(of) => self.happened(of, Err(why)),
+                    call => self.routines_answered(call, Said::Failed(why)),
                 }
             }
         }
@@ -239,37 +239,37 @@ impl App {
 
     /// What forged said to `call`: the page shows it whatever you asked,
     /// Settings only what came of a switch.
-    fn automations_answered(&mut self, call: AutomationCall, said: Said) {
-        if let AutomationCall::SwitchOn(name) | AutomationCall::SwitchOff(name) = &call {
+    fn routines_answered(&mut self, call: RoutineCall, said: Said) {
+        if let RoutineCall::SwitchOn(name) | RoutineCall::SwitchOff(name) = &call {
             let switched = Some((name.clone(), said.clone()));
-            self.keep_line_shown(|app| app.automations.switched = switched);
+            self.keep_line_shown(|app| app.routines.switched = switched);
         }
-        self.automations.said = Some((call, said));
+        self.routines.said = Some((call, said));
     }
 
     /// What happened to `of`, if it's still the one selected: a late answer
     /// for one selected before would take the place of the selected one's.
-    fn happened(&mut self, of: String, fires: Result<Vec<AutomationFire>, String>) {
-        if self.automations.current().is_some_and(|a| a.name == of) {
-            self.automations.happened = Some((of, fires));
+    fn happened(&mut self, of: String, fires: Result<Vec<RoutineFire>, String>) {
+        if self.routines.current().is_some_and(|a| a.name == of) {
+            self.routines.happened = Some((of, fires));
         }
     }
 
-    /// `/automate`: the kill switch, or the page.
-    pub fn automate(&mut self, args: &[&str]) -> Ran {
+    /// `/routines`: the page, or the kill switch.
+    pub fn routines_command(&mut self, args: &[&str]) -> Ran {
         match args {
-            [] => Ok(self.open_automations()),
-            ["pause-all"] => Ok(vec![call(AutomationCall::PauseAll)]),
-            ["resume-all"] => Ok(vec![call(AutomationCall::ResumeAll)]),
+            [] => Ok(self.open_routines()),
+            ["pause-all"] => Ok(vec![call(RoutineCall::PauseAll)]),
+            ["resume-all"] => Ok(vec![call(RoutineCall::ResumeAll)]),
             _ => Err(Refusal::Words),
         }
     }
 
-    /// `space` or `r` on the automation named `name`.
-    pub(super) fn automation_key(&mut self, key: KeyCode, name: &str) -> Vec<Effect> {
+    /// `space` or `r` on the routine named `name`.
+    pub(super) fn routine_key(&mut self, key: KeyCode, name: &str) -> Vec<Effect> {
         match key {
-            KeyCode::Char(' ') => self.automations.switch(name),
-            KeyCode::Char('r') => vec![call(AutomationCall::RunNow(name.into()))],
+            KeyCode::Char(' ') => self.routines.switch(name),
+            KeyCode::Char('r') => vec![call(RoutineCall::RunNow(name.into()))],
             _ => Vec::new(),
         }
     }

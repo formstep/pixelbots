@@ -103,7 +103,7 @@ impl fmt::Display for ColumnId {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "Written", into = "Written")]
 pub struct BoardColumn {
-    /// What a card, `move_card` and an automation name it by.
+    /// What a card, `move_card` and a routine name it by.
     pub id: ColumnId,
     pub name: String,
     /// All that a rule reads.

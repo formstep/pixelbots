@@ -20,7 +20,7 @@ pub async fn summary(daemon: &Daemon, p: FactoryParams) -> Result<UsageSummary, 
         let week = days.into_iter().map(day).collect::<Result<Vec<_>, _>>()?;
         let today = week.last().map_or(0, |day| day.from_ms);
         let by_bot = usage::by_bot(c, today)?.into_iter();
-        let by_start = usage::by_automation(c, today)?.into_iter();
+        let by_start = usage::by_routine(c, today)?.into_iter();
         let by_card = usage::by_card(c, today)?.into_iter();
         let (asks, answered_in_ms) = usage::asks(c, today)?;
         let by = |(name, spent)| UsedBy {

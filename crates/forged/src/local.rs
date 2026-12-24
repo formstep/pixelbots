@@ -1,7 +1,7 @@
 //! `local.toml`: a factory's settings that belong to this Mac, not to Git
 //! (spec §4, §8.5, §14.4): project paths and their GitHub repositories,
 //! because they differ per person, which project is the default here, and
-//! personal grants, which are never shared. Later also local automation
+//! personal grants, which are never shared. Later also local routine
 //! switches and trust records.
 //!
 //! The daemon owns the file: it reads it when the factory opens and writes it

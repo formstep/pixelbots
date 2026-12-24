@@ -113,18 +113,18 @@ pub mod method {
 
     /// What starts bots without you typing (spec §9.1), and how each is on
     /// this Mac. Yours alone; a bot's session can't call them.
-    pub const AUTOMATION_LIST: &str = "automation.list";
-    pub const AUTOMATION_GET: &str = "automation.get";
+    pub const ROUTINE_LIST: &str = "routine.list";
+    pub const ROUTINE_GET: &str = "routine.get";
     /// What last happened to one.
-    pub const AUTOMATION_HISTORY: &str = "automation.history";
+    pub const ROUTINE_HISTORY: &str = "routine.history";
     /// Switch one on or off on this Mac.
-    pub const AUTOMATION_ENABLE: &str = "automation.enable";
-    pub const AUTOMATION_DISABLE: &str = "automation.disable";
+    pub const ROUTINE_ENABLE: &str = "routine.enable";
+    pub const ROUTINE_DISABLE: &str = "routine.disable";
     /// Start one's bot now, whatever it waits for.
-    pub const AUTOMATION_RUN_NOW: &str = "automation.run_now";
+    pub const ROUTINE_RUN_NOW: &str = "routine.run_now";
     /// Pause them all (the kill switch), and let them start again.
-    pub const AUTOMATION_PAUSE_ALL: &str = "automation.pause_all";
-    pub const AUTOMATION_RESUME_ALL: &str = "automation.resume_all";
+    pub const ROUTINE_PAUSE_ALL: &str = "routine.pause_all";
+    pub const ROUTINE_RESUME_ALL: &str = "routine.resume_all";
 
     /// Workflow runs (spec §9.2). Yours alone; a bot's session can't call
     /// them. Start one of the factory's workflows.

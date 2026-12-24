@@ -24,7 +24,7 @@ pub struct ForgeToml {
     #[serde(default)]
     pub chat: ChatSection,
     #[serde(default, rename = "routines")]
-    pub automations: AutomationsSection,
+    pub routines: RoutinesSection,
     #[serde(default)]
     pub auto_merge: AutoMerge,
 }
@@ -86,8 +86,8 @@ pub struct ChatSection {
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
-pub struct AutomationsSection {
-    /// The one daemon that runs automations and workflows (spec §9.1).
+pub struct RoutinesSection {
+    /// The one daemon that runs routines and workflows (spec §9.1).
     pub host: Option<String>,
 }
 

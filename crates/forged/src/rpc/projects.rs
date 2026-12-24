@@ -12,7 +12,7 @@ use forge_core::workflow::WorkflowStatus;
 use forge_proto::{
     FactoryParams, ProjectDefaultParams, ProjectInfo, ProjectLinkParams, ProjectUnlinkParams,
 };
-use forge_store::{Connection, StoreError, automations, runs, workflow_runs};
+use forge_store::{Connection, StoreError, routines, runs, workflow_runs};
 use serde_json::json;
 use std::path::Path;
 
@@ -54,9 +54,9 @@ pub async fn link(daemon: &Daemon, p: ProjectLinkParams) -> Result<ProjectInfo, 
         json!({ "project": project.id.as_str(), "path": project.path.display().to_string() });
     let named = project.id.to_string();
     host.write(daemon.now_ms(), move |tx| {
-        // Its automations start for what's committed from now on: this may be
+        // Its routines start for what's committed from now on: this may be
         // another folder than before.
-        automations::forget_refs(tx, &named)?;
+        routines::forget_refs(tx, &named)?;
         tx.event("project.linked", "factory", data)?;
         Ok(())
     })
@@ -99,7 +99,7 @@ pub async fn unlink(daemon: &Daemon, p: ProjectUnlinkParams) -> Result<ProjectIn
     let named = project.id.to_string();
     host.write(daemon.now_ms(), move |tx| {
         // Nor, once it's linked again, those made until then.
-        automations::forget_refs(tx, &named)?;
+        routines::forget_refs(tx, &named)?;
         tx.event("project.unlinked", "factory", data)?;
         Ok(())
     })

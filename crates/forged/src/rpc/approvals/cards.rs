@@ -23,7 +23,7 @@ pub(super) fn moved(asked: &MoveAsk, secrets: &Redactor) -> forge_proto::MoveAsk
         after: s.after.iter().map(|n| wire(*n)).collect(),
     };
     let sets_off = |s: &forge_core::approval::SetsOff| forge_proto::SetsOff {
-        automation: name_shown(s.routine.as_str(), secrets),
+        routine: name_shown(s.routine.as_str(), secrets),
         starts: one(&s.starts),
     };
     forge_proto::MoveAsk {

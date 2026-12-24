@@ -50,8 +50,8 @@ pub fn migrate(conn: &mut Connection, backup_dir: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::automations as routines;
-    use forge_core::automation::Switch;
+    use crate::routines;
+    use forge_core::routine::Switch;
 
     /// Upgraded, gone back from, worked with and upgraded again, the backup
     /// is of the second time.
@@ -371,7 +371,7 @@ mod tests {
         assert_eq!(crate::events::offset(&conn, "routines").unwrap(), 4);
 
         let run = crate::runs::get(&conn, "r").unwrap().unwrap();
-        assert_eq!(run.automation.as_deref(), Some("review"));
+        assert_eq!(run.routine.as_deref(), Some("review"));
         let one = |sql: &str| conn.query_row(sql, [], |r| r.get::<_, String>(0)).unwrap();
         assert_eq!(one("SELECT routine FROM workflow_runs"), "heal");
         assert_eq!(

@@ -4,8 +4,8 @@
 //! Notifications (events and model deltas) arrive on a separate channel.
 
 use forge_proto::{
-    HelloParams, HelloResult, Incoming, Notification, OLDEST_FORGED, PROTOCOL_VERSION, Request,
-    Response, RpcError, code, decode, encode, method,
+    HelloParams, HelloResult, Incoming, Notification, PROTOCOL_VERSION, Request, Response,
+    RpcError, code, decode, encode, method,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -80,23 +80,12 @@ impl Client {
         Ok(client)
     }
 
-    /// Say hello in this build's protocol, or the oldest it speaks to a
-    /// forged that refuses it as too new. One that refuses both is
-    /// answered with what it said of the first.
+    /// Say hello in this build's protocol; a forged that doesn't speak it
+    /// says so, and what to do.
     async fn hello(&self) -> Result<HelloResult, ClientError> {
-        match self.hello_in(PROTOCOL_VERSION).await {
-            Err(ClientError::Rpc(refused)) if refused.code == code::VERSION_MISMATCH => self
-                .hello_in(OLDEST_FORGED)
-                .await
-                .map_err(|_also_refused| ClientError::Rpc(refused)),
-            answered => answered,
-        }
-    }
-
-    async fn hello_in(&self, protocol: u32) -> Result<HelloResult, ClientError> {
         let hello = HelloParams {
             client: concat!("forge ", env!("CARGO_PKG_VERSION")).into(),
-            protocol,
+            protocol: PROTOCOL_VERSION,
             session: None,
         };
         self.call(method::HELLO, hello).await
@@ -213,23 +202,16 @@ mod tests {
         (served.await.expect("served"), connected)
     }
 
-    /// The bots' own Forge may run a forged of before this build.
     #[tokio::test]
-    async fn a_forged_one_protocol_back_is_spoken_to_in_its_own() {
-        let (asked, connected) = connected_to(OLDEST_FORGED).await;
-        assert_eq!(asked, [PROTOCOL_VERSION, OLDEST_FORGED].map(u64::from));
-        connected.expect("connected");
+    async fn a_forged_of_another_protocol_refuses_with_its_own_words() {
         let (asked, connected) = connected_to(PROTOCOL_VERSION).await;
-        assert_eq!(asked, [u64::from(PROTOCOL_VERSION)], "asked once");
+        assert_eq!(asked, [u64::from(PROTOCOL_VERSION)]);
         connected.expect("connected");
-    }
-
-    #[tokio::test]
-    async fn a_forged_too_old_or_new_refuses_with_its_own_words() {
-        let (_, connected) = connected_to(OLDEST_FORGED - 1).await;
+        let (asked, connected) = connected_to(PROTOCOL_VERSION - 1).await;
+        assert_eq!(asked, [u64::from(PROTOCOL_VERSION)], "asked once");
         let refused = connected.expect_err("refused");
-        let first = format!("protocol {PROTOCOL_VERSION} isn't supported");
-        assert_eq!(refused.to_string(), first);
+        let why = format!("protocol {PROTOCOL_VERSION} isn't supported");
+        assert_eq!(refused.to_string(), why);
     }
 
     #[test]

@@ -1,11 +1,11 @@
-//! The factory page (spec §17.2): the factory's bots, its automations, its
+//! The factory page (spec §17.2): the factory's bots, its routines, its
 //! runs and log, its connections and what the day's work used, in one list,
 //! with what's picked in full beside it. `⏎` goes on to its newest run.
 //! Nothing here changes the factory: what's yours by key are the stops,
-//! an automation's switch and pausing them all.
+//! a routine's switch and pausing them all.
 
 use super::app::{App, Effect, Focus, Request, Screen};
-use super::automations::AutomationCall;
+use super::routines::RoutineCall;
 use super::screens::Part;
 use super::secrets::SecretCall;
 use super::view;
@@ -17,8 +17,8 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent};
 pub enum Item {
     /// A bot, by its id.
     Bot(String),
-    /// An automation, by its name.
-    Automation(String),
+    /// A routine, by its name.
+    Routine(String),
     /// Every run, and every event, each on a page of its own.
     Runs,
     Log,
@@ -58,9 +58,9 @@ impl App {
     /// The lines of the page's list, from the top.
     pub fn factory_items(&self) -> Vec<Item> {
         let bots = self.bots.iter().map(|b| Item::Bot(b.id.clone()));
-        let automations = self.automations.shown().into_iter();
+        let routines = self.routines.shown().into_iter();
         let servers = self.secrets.servers.iter();
-        bots.chain(automations.map(|a| Item::Automation(a.name.clone())))
+        bots.chain(routines.map(|a| Item::Routine(a.name.clone())))
             .chain([Item::Runs, Item::Log])
             .chain(servers.map(|s| Item::Connection(s.id.clone())))
             .chain([Item::Usage])
@@ -94,7 +94,7 @@ impl App {
         if self.turn_to(Screen::Factory, Focus::Within) != Screen::Factory {
             self.factory.opened();
             // Where esc goes back to: the line that opens it. A run opened
-            // on the page itself goes back to its bot or its automation.
+            // on the page itself goes back to its bot or its routine.
             if part == Part::Runs {
                 self.factory.picked = Some(Item::Runs);
             }
@@ -111,10 +111,10 @@ impl App {
         self.factory.part = part;
         match part {
             Part::Overview => {
-                self.automations.opened();
+                self.routines.opened();
                 vec![
                     Effect::Request(Request::LoadRuns),
-                    Self::load_automations(),
+                    Self::load_routines(),
                     Effect::Request(Request::LoadUsage),
                     Effect::Request(Request::Secrets(SecretCall::Load)),
                 ]
@@ -143,7 +143,7 @@ impl App {
             return Vec::new();
         }
         let effects = match &item {
-            Item::Automation(name) => self.automations.pick(name),
+            Item::Routine(name) => self.routines.pick(name),
             _ => Vec::new(),
         };
         self.factory.picked = Some(item);
@@ -182,13 +182,13 @@ impl App {
         run.map_or_else(Vec::new, |run| self.go_to_run(run))
     }
 
-    /// The newest run of the bot or of the automation that's picked, if the
+    /// The newest run of the bot or of the routine that's picked, if the
     /// runs' page lists it.
     pub fn newest_run(&self) -> Option<u64> {
         let run = match self.factory_item() {
             Item::Bot(bot) => self.runs_of(&bot).next().map(|r| r.number),
-            Item::Automation(_) => {
-                let fires = self.automations.happened()?.ok()?;
+            Item::Routine(_) => {
+                let fires = self.routines.happened()?.ok()?;
                 fires.iter().find_map(|fire| fire.run.map(|r| r.number))
             }
             Item::Runs | Item::Log | Item::Connection(_) | Item::Usage => None,
@@ -198,7 +198,7 @@ impl App {
 
     /// A key in the page's list.
     pub(super) fn overview_key(&mut self, key: KeyEvent) -> Vec<Effect> {
-        self.automations.keyed(key.code);
+        self.routines.keyed(key.code);
         match key.code {
             KeyCode::Esc if self.factory.open => self.factory.open = false,
             KeyCode::Esc => self.step_out(),
@@ -212,12 +212,12 @@ impl App {
             KeyCode::Enter => return self.open_factory_item(),
             KeyCode::Char('p') => {
                 let call = self.pausing();
-                let request = call.map(|call| Effect::Request(Request::Automations(call)));
+                let request = call.map(|call| Effect::Request(Request::Routines(call)));
                 return request.into_iter().collect();
             }
             KeyCode::Char(' ' | 'r') => {
-                if let Item::Automation(name) = self.factory_item() {
-                    return self.automation_key(key.code, &name);
+                if let Item::Routine(name) = self.factory_item() {
+                    return self.routine_key(key.code, &name);
                 }
             }
             _ => {}
@@ -226,33 +226,30 @@ impl App {
     }
 
     /// What `p` asks: the kill switch, or its end; nothing where there are
-    /// no automations.
-    pub fn pausing(&self) -> Option<AutomationCall> {
-        let list = self.automations.list.as_ref()?;
+    /// no routines.
+    pub fn pausing(&self) -> Option<RoutineCall> {
+        let list = self.routines.list.as_ref()?;
         let pause = match list.paused_at_ms {
-            None => AutomationCall::PauseAll,
-            Some(_) => AutomationCall::ResumeAll,
+            None => RoutineCall::PauseAll,
+            Some(_) => RoutineCall::ResumeAll,
         };
-        (!list.automations.is_empty()).then_some(pause)
+        (!list.routines.is_empty()).then_some(pause)
     }
 
     /// What the page's list loads again for an event of `kind`.
     pub(super) fn factory_heard(kind: &str) -> Vec<Effect> {
         match kind {
             "factory.loaded" => vec![
-                Self::load_automations(),
+                Self::load_routines(),
                 Effect::Request(Request::LoadUsage),
                 Effect::Request(Request::Secrets(SecretCall::Load)),
             ],
-            // A run that ends changes what's said of the automation that
+            // A run that ends changes what's said of the routine that
             // started it, and what the day used.
             kind if kind.starts_with("run.") => {
-                vec![
-                    Self::load_automations(),
-                    Effect::Request(Request::LoadUsage),
-                ]
+                vec![Self::load_routines(), Effect::Request(Request::LoadUsage)]
             }
-            kind if kind.starts_with("routine.") => vec![Self::load_automations()],
+            kind if kind.starts_with("routine.") => vec![Self::load_routines()],
             kind if kind.starts_with("approval.") => vec![Effect::Request(Request::LoadUsage)],
             _ => Vec::new(),
         }

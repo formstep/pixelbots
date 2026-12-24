@@ -5,7 +5,6 @@
 
 mod approvals;
 mod artifacts;
-mod automations;
 mod board;
 mod channels;
 mod chat;
@@ -20,6 +19,7 @@ mod me;
 mod memory;
 mod projects;
 mod reader;
+mod routines;
 mod runs;
 mod secrets;
 mod setup;
@@ -189,14 +189,14 @@ pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value) -> Rep
         method::MCP_CONNECT_WAIT => ok(mcp::connect_wait(daemon, params(p)?).await?),
         method::MCP_DISCONNECT => ok(mcp::disconnect(daemon, params(p)?).await?),
 
-        method::AUTOMATION_LIST => ok(automations::list(daemon, params(p)?).await?),
-        method::AUTOMATION_GET => ok(automations::get(daemon, params(p)?).await?),
-        method::AUTOMATION_HISTORY => ok(automations::history(daemon, params(p)?).await?),
-        method::AUTOMATION_ENABLE => ok(automations::enable(daemon, params(p)?).await?),
-        method::AUTOMATION_DISABLE => ok(automations::disable(daemon, params(p)?).await?),
-        method::AUTOMATION_RUN_NOW => ok(automations::run_now(daemon, params(p)?).await?),
-        method::AUTOMATION_PAUSE_ALL => ok(automations::pause_all(daemon, params(p)?).await?),
-        method::AUTOMATION_RESUME_ALL => ok(automations::resume_all(daemon, params(p)?).await?),
+        method::ROUTINE_LIST => ok(routines::list(daemon, params(p)?).await?),
+        method::ROUTINE_GET => ok(routines::get(daemon, params(p)?).await?),
+        method::ROUTINE_HISTORY => ok(routines::history(daemon, params(p)?).await?),
+        method::ROUTINE_ENABLE => ok(routines::enable(daemon, params(p)?).await?),
+        method::ROUTINE_DISABLE => ok(routines::disable(daemon, params(p)?).await?),
+        method::ROUTINE_RUN_NOW => ok(routines::run_now(daemon, params(p)?).await?),
+        method::ROUTINE_PAUSE_ALL => ok(routines::pause_all(daemon, params(p)?).await?),
+        method::ROUTINE_RESUME_ALL => ok(routines::resume_all(daemon, params(p)?).await?),
         method::USAGE_SUMMARY => ok(usage::summary(daemon, params(p)?).await?),
 
         other => more(daemon, other, p).await,

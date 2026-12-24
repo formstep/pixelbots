@@ -69,18 +69,18 @@ pub struct Begin {
     pub channel: String,
     pub card: Option<i64>,
     /// The pull request it starts from, for a workflow that starts from
-    /// one: only an automation on one gives it.
+    /// one: only a routine on one gives it.
     pub pull_request: Option<u64>,
     pub authorization: Authorization,
     /// The chain it's in, as its root's id and its depth: a run's, whose
-    /// bot's card started it (ADR 15), or that did what started an
-    /// automation; its own when `None`.
+    /// bot's card started it (ADR 15), or that did what started a
+    /// routine; its own when `None`.
     pub chain: Option<(String, i64)>,
-    /// What an automation that starts it was told happened.
+    /// What a routine that starts it was told happened.
     pub told: Option<Told>,
 }
 
-/// What happened, as the automation that starts a workflow run was told
+/// What happened, as the routine that starts a workflow run was told
 /// it, and each of its steps is told too.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Told {
@@ -127,7 +127,7 @@ pub async fn start(
 }
 
 /// What starting a workflow run reads first, so that a transaction (a
-/// card's, an automation's) can start one.
+/// card's, a routine's) can start one.
 #[derive(Debug)]
 pub struct Starting {
     loaded: Arc<Loaded>,
@@ -217,7 +217,7 @@ impl Starting {
                 .as_ref()
                 .map(|(root, depth)| (root.as_str(), *depth)),
             budget_tokens: i64::try_from(budget).unwrap_or(i64::MAX),
-            automation: begin.told.as_ref().map(|t| t.routine.as_str()),
+            routine: begin.told.as_ref().map(|t| t.routine.as_str()),
         };
         Ok(workflow_runs::insert(tx, new)?)
     }
@@ -235,7 +235,7 @@ fn input_refused(
     let takes_pull = workflow.input == Input::PullRequest;
     let why = match (takes_pull, begin.pull_request) {
         (true, None) => {
-            format!("`{id}` starts from a pull request, which only an automation on one gives")
+            format!("`{id}` starts from a pull request, which only a routine on one gives")
         }
         (false, Some(_)) => format!("`{id}` doesn't start from a pull request"),
         _ if workflow.input == Input::Incident => {
@@ -516,7 +516,7 @@ impl Engine {
             project: run.project.as_deref(),
             workspace_path: run.worktree_path.as_deref(),
             card: run.card,
-            automation: None,
+            routine: None,
             at_commit: None,
             workflow: Some(run),
         };
@@ -635,7 +635,7 @@ impl Engine {
             }
             None => None,
         };
-        // What the automation that started it was told, as it was told.
+        // What the routine that started it was told, as it was told.
         if let Some(started) = &ready.told {
             opening.read(started.sources.clone());
         }
@@ -673,11 +673,11 @@ struct Ready<'w> {
     /// The tokens the workflow run has left.
     left: i64,
     workspace: WorkspaceKind,
-    /// What the automation that started the run was told.
+    /// What the routine that started the run was told.
     told: Option<Told>,
 }
 
-/// What the automation that started a run with `inputs` was told, if one
+/// What the routine that started a run with `inputs` was told, if one
 /// did; why not, if what it was told can't be read, rather than tell a
 /// step less, and taint it less, than it was.
 fn told(inputs: &Value) -> Result<Option<Told>, String> {
@@ -686,7 +686,7 @@ fn told(inputs: &Value) -> Result<Option<Told>, String> {
     };
     serde_json::from_value(told.clone())
         .map(Some)
-        .map_err(|e| format!("what the automation that started it was told can't be read: {e}"))
+        .map_err(|e| format!("what the routine that started it was told can't be read: {e}"))
 }
 
 impl Engine {
@@ -860,10 +860,10 @@ fn definition(
 mod tests {
     use super::*;
 
-    /// A run no automation started has nothing to tell; one whose telling
+    /// A run no routine started has nothing to tell; one whose telling
     /// can't be read can't go on as if it had none.
     #[test]
-    fn what_an_automation_was_told_is_read_whole_or_not_at_all() {
+    fn what_a_routine_was_told_is_read_whole_or_not_at_all() {
         let none = json!({ "commit": null, "card": null });
         assert_eq!(told(&none), Ok(None));
         assert_eq!(told(&json!({ "told": null })), Ok(None));

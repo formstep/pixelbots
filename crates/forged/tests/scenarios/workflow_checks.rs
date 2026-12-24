@@ -3,8 +3,8 @@
 //! and reads how they ended. What they said goes back to the step that
 //! mends it, fenced and tainting, and the worktree is put back after.
 
-use crate::automations::project;
 use crate::harness::{self, Daemon, alive, eventually, git, worktree, worktree_made};
+use crate::routines::project;
 use crate::workflows::{begin, start, tried, until, workflow};
 use forge_llm::FakeTurn;
 use forge_proto::{AttemptStatus, WorkflowRunInfo, WorkflowStatus};
@@ -156,7 +156,7 @@ const WAITS: &str = r#"["sh -c 'test -f stray.txt && exit 1; test -f ignored/go 
 /// A project whose `ignored/` git ignores.
 fn ignoring() -> tempfile::TempDir {
     let dir = project();
-    crate::automations::commit(dir.path(), ".gitignore", "ignored/\n");
+    crate::routines::commit(dir.path(), ".gitignore", "ignored/\n");
     dir
 }
 
@@ -251,7 +251,7 @@ async fn a_cancelled_workflow_run_stops_its_check() {
         (!alive(&pid)).then_some(())
     })
     .await;
-    tokio::time::sleep(crate::automations::MANY_LOOKS).await;
+    tokio::time::sleep(crate::routines::MANY_LOOKS).await;
     let after = crate::workflows::get(&client, n).await;
     assert_eq!(after.status, WorkflowStatus::Cancelled);
     assert_eq!(

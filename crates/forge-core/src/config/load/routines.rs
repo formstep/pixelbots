@@ -1,14 +1,14 @@
 //! `routines/<name>.toml`: what starts a bot without you typing (spec
-//! §9.1). A trusted file is checked whole when the factory loads, so an
-//! automation that's there can fire.
+//! §9.1). A trusted file is checked whole when the factory loads, so a
+//! routine that's there can fire.
 
 use super::{Files, Issues, read_toml};
-use crate::automation::{
-    Action, Automation, Branches, CardEvent, Guards, Level, OncePer, PullEvent, ToColumn, Trigger,
-};
 use crate::board::columns::{ColumnId, Columns};
 use crate::config::{ALL_CHANNEL, Board, Bot, ChannelToml};
 use crate::ids::Slug;
+use crate::routine::{
+    Action, Branches, CardEvent, Guards, Level, OncePer, PullEvent, Routine, ToColumn, Trigger,
+};
 use crate::run::RunStatus;
 use crate::schedule::{Cron, Schedule};
 use crate::workflow::{Input, Workflow};
@@ -19,9 +19,9 @@ use std::path::Path;
 /// One file, as written.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct AutomationToml {
+pub struct RoutineToml {
     #[serde(rename = "routine")]
-    pub automation: AutomationSection,
+    pub routine: RoutineSection,
     pub trigger: TriggerToml,
     pub action: ActionToml,
     #[serde(default)]
@@ -30,7 +30,7 @@ pub struct AutomationToml {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct AutomationSection {
+pub struct RoutineSection {
     /// The file's name without `.toml`.
     pub name: Slug,
 }
@@ -113,7 +113,7 @@ pub struct GuardsToml {
 /// The longest instruction, in characters.
 const MAX_INSTRUCTION: usize = 20_000;
 
-/// The factory's automations by name; one with any issue isn't one (its
+/// The factory's routines by name; one with any issue isn't one (its
 /// issues are recorded).
 pub(super) fn load(
     root: &Path,
@@ -121,30 +121,30 @@ pub(super) fn load(
     templates: &[Slug],
     named: &Named<'_>,
     issues: &mut Issues,
-) -> BTreeMap<Slug, Automation> {
-    let mut all = BTreeMap::<Slug, (String, Automation)>::new();
+) -> BTreeMap<Slug, Routine> {
+    let mut all = BTreeMap::<Slug, (String, Routine)>::new();
     for template in std::iter::once(None).chain(templates.iter().map(Some)) {
         let top = crate::template::top(template);
         refuse_old_folder(root, &top, issues);
         let dir = format!("{top}routines");
-        for (rel, mut automation) in in_folder(root, files, &dir, named, issues) {
-            let name = automation.name.clone();
+        for (rel, mut routine) in in_folder(root, files, &dir, named, issues) {
+            let name = routine.name.clone();
             if let Some((first, _)) = all.get(&name) {
                 let suggest = template.map_or_else(String::new, |t| format!(" (`{t}-{name}`)"));
                 issues.push(
                     &rel,
-                    format!("automation `{name}` is also {first}: rename this one{suggest}"),
+                    format!("routine `{name}` is also {first}: rename this one{suggest}"),
                 );
                 continue;
             }
-            automation.template = template.cloned();
-            all.insert(name, (rel, automation));
+            routine.template = template.cloned();
+            all.insert(name, (rel, routine));
         }
     }
     all.into_iter().map(|(name, (_, a))| (name, a)).collect()
 }
 
-/// Routines were automations until schema 3. A file left in the old folder
+/// Routines were routines until schema 3. A file left in the old folder
 /// is in no version in force, so it would start nothing and nobody would
 /// be told: it's an issue instead.
 fn refuse_old_folder(root: &Path, top: &str, issues: &mut Issues) {
@@ -161,7 +161,7 @@ fn refuse_old_folder(root: &Path, top: &str, issues: &mut Issues) {
     }
 }
 
-/// What an automation may name: the factory's bots, channels, workflows,
+/// What a routine may name: the factory's bots, channels, workflows,
 /// and the columns of its boards.
 pub(super) struct Named<'a> {
     pub(super) bots: &'a BTreeMap<Slug, Bot>,
@@ -170,33 +170,33 @@ pub(super) struct Named<'a> {
     pub(super) workflows: &'a BTreeMap<Slug, Workflow>,
 }
 
-/// The automations in the folder `dir`, each with its file.
+/// The routines in the folder `dir`, each with its file.
 fn in_folder(
     root: &Path,
     files: Files<'_>,
     dir: &str,
     named: &Named<'_>,
     issues: &mut Issues,
-) -> Vec<(String, Automation)> {
+) -> Vec<(String, Routine)> {
     files
         .tomls_in(root, dir)
         .into_iter()
         .filter_map(|name| {
             let rel = format!("{dir}/{name}");
-            let file: AutomationToml = read_toml(root, files, &rel, issues)?;
+            let file: RoutineToml = read_toml(root, files, &rel, issues)?;
             let stem = Path::new(&name).file_stem().unwrap_or_default();
-            if *stem != *file.automation.name.as_str() {
+            if *stem != *file.routine.name.as_str() {
                 issues.push(
                     &rel,
                     format!(
                         "routine.name `{}` must match its file name",
-                        file.automation.name
+                        file.routine.name
                     ),
                 );
                 return None;
             }
             match check(file, named) {
-                Ok(automation) => Some((rel, automation)),
+                Ok(routine) => Some((rel, routine)),
                 Err(found) => {
                     for problem in found {
                         issues.push(&rel, problem);
@@ -208,8 +208,8 @@ fn in_folder(
         .collect()
 }
 
-/// The automation a file says, or everything wrong with it.
-fn check(file: AutomationToml, named: &Named<'_>) -> Result<Automation, Vec<String>> {
+/// The routine a file says, or everything wrong with it.
+fn check(file: RoutineToml, named: &Named<'_>) -> Result<Routine, Vec<String>> {
     let (bots, workflows) = (named.bots, named.workflows);
     let mut wrong = Vec::new();
     let on = file.trigger.on;
@@ -235,8 +235,8 @@ fn check(file: AutomationToml, named: &Named<'_>) -> Result<Automation, Vec<Stri
         }
     }
     match (trigger, action) {
-        (Some(trigger), Some(action)) if wrong.is_empty() => Ok(Automation {
-            name: file.automation.name,
+        (Some(trigger), Some(action)) if wrong.is_empty() => Ok(Routine {
+            name: file.routine.name,
             project,
             trigger,
             action,

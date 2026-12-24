@@ -9,7 +9,7 @@ use crate::tui::view::avatar;
 use crate::tui::view::rows::Row;
 use crate::tui::view::text::{cell, day, short_count, tail_cut, wrap};
 use forge::text::clean;
-use forge_proto::{AutomationSwitch, UsageSummary, Used};
+use forge_proto::{RoutineSwitch, UsageSummary, Used};
 use ratatui::text::Span;
 
 /// The columns of a table after what each row is of.
@@ -40,7 +40,7 @@ pub(super) fn rows(app: &App, t: &Theme, width: usize) -> Vec<Row> {
     say(&(of + &share.unwrap_or_default()), t.muted);
     if budget > 0 && today >= budget {
         say(
-            "Automations start nothing more today: the budget is used.",
+            "Routines start nothing more today: the budget is used.",
             t.accent,
         );
     }
@@ -97,14 +97,14 @@ fn took(ms: i64) -> String {
 
 fn wrong(app: &App, usage: &UsageSummary) -> String {
     let failed = usize::try_from(usage.failed).unwrap_or(usize::MAX);
-    let shown = app.automations.shown().into_iter();
-    let tripped = shown.filter(|a| a.switch == AutomationSwitch::Tripped);
+    let shown = app.routines.shown().into_iter();
+    let tripped = shown.filter(|a| a.switch == RoutineSwitch::Tripped);
     let tripped = tripped.count();
     let mut parts = Vec::new();
     parts.extend((failed > 0).then(|| format!("{} failed", counted(failed, "run"))));
     parts.extend((tripped > 0).then(|| {
         let itself = if tripped == 1 { "itself" } else { "themselves" };
-        format!("{} switched {itself} off", counted(tripped, "automation"))
+        format!("{} switched {itself} off", counted(tripped, "routine"))
     }));
     if parts.is_empty() {
         return "nothing today".into();

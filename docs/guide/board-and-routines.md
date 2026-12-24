@@ -1,4 +1,4 @@
-# The board and automations
+# The board and routines
 
 ## Cards
 
@@ -56,7 +56,7 @@ one there, and moving a card to Done when that starts a card in Ready that waite
 does any of these only if all of this is so:
 
 - Its own `ready_card` rule is `ask` or `always`. Without one it's refused; Forge doesn't ask.
-- You started its run with a message you typed. A run that an automation, a workflow, another
+- You started its run with a message you typed. A run that a routine, a workflow, another
   bot or a card started is refused.
 - Nothing it starts has changed since you were asked.
 
@@ -102,17 +102,17 @@ board needs a column as `backlog`, `ready`, `in_progress` and `done`, and has ro
 other. Leave out `project` for the factory's own board.
 
 A column's `id` is its name in small letters with dashes, `draft-it`, unless you give one. It's
-what the shell, bots and automations name it by: `forge card move 41 draft-it`; `forge card list`
+what the shell, bots and routines name it by: `forge card move 41 draft-it`; `forge card list`
 shows them. To rename a column, give it the `id` it had, and its cards stay in it. Take a column
 away, and its cards show in the first one that acts the same; put it back, and so are they.
 
 Under each column's name the board says what a card that comes into it starts: `starts its bot`,
-or the bot of an automation that's on before it, `starts writer, its bot`. Forge asks you in
+or the bot of a routine that's on before it, `starts writer, its bot`. Forge asks you in
 Waiting before it takes a change to `boards.toml` that you didn't commit.
 
-## Automations
+## Routines
 
-An automation starts a bot, or a workflow, when something happens. It's a file in
+A routine starts a bot, or a workflow, when something happens. It's a file in
 `routines/`, named after the file:
 
 ```toml
@@ -135,7 +135,7 @@ daily_tokens = 200000
 skip_if_author = ["docs-writer"]
 ```
 
-Without `channel`, the bot answers in its own chat. A commit by the automation's own bot, or by
+Without `channel`, the bot answers in its own chat. A commit by the routine's own bot, or by
 a bot in `skip_if_author`, starts nothing. `daily_tokens` caps what its runs spend in a day.
 
 Each trigger and what it takes besides `on`:
@@ -174,8 +174,8 @@ once_per = "card"
 its `project`. One of the five means every column that acts as it, and a card moved from one of
 those to another starts nothing again.
 
-Automations run on one Mac, the host, so your teammates' Macs don't start the same ones. Until
-`forge.toml` names it, none starts; `forge automation list` then says this Mac's name:
+Routines run on one Mac, the host, so your teammates' Macs don't start the same ones. Until
+`forge.toml` names it, none starts; `forge routine list` then says this Mac's name:
 
 ```toml
 # forge.toml
@@ -189,24 +189,24 @@ host = "my-mac"
 ```
 
 What's there when Forge first looks, up to 5 seconds later, starts nothing: a commit trigger
-goes by the commits after that. An automation starts once for each event; a schedule missed while your Mac slept runs once
+goes by the commits after that. A routine starts once for each event; a schedule missed while your Mac slept runs once
 when it wakes. Its runs' commands run in the macOS sandbox, and their asks come as
 notifications. macOS shows one for a few seconds and then keeps it in Notification Center; what
-waits is in `forge approval list` too. After 5 failures in a row an automation switches itself off.
+waits is in `forge approval list` too. After 5 failures in a row a routine switches itself off.
 Switching is per Mac:
 
 ```sh
-forge automation list
-forge automation show review
-forge automation off review
-forge automation on review
-forge automation run retro
-forge automation pause-all
-forge automation resume-all
+forge routine list
+forge routine show review
+forge routine off review
+forge routine on review
+forge routine run retro
+forge routine pause-all
+forge routine resume-all
 ```
 
 `run` starts it now. `resume-all` doesn't start what was missed while paused. A template's
-automations come switched off.
+routines come switched off.
 
 ## Workflows
 

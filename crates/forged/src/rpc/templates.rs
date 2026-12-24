@@ -16,8 +16,8 @@ use crate::inside::ReadError;
 use crate::platform::login_env;
 use crate::setups;
 use forge_core::Slug;
-use forge_core::automation::{Automation, Switch};
 use forge_core::config::{BotToml, Factory, narrowing_taken};
+use forge_core::routine::{Routine, Switch};
 use forge_core::template::{
     self, ForgeLock, Locked, Source, TEMPLATE_TOML, TemplateToml, check_at, check_folder,
 };
@@ -25,7 +25,7 @@ use forge_proto::{
     TemplateBot, TemplateFile, TemplateInfo, TemplateInstallParams, TemplateInstalled,
     TemplateListParams, TemplateMcp, TemplatePreview, TemplatePreviewParams,
 };
-use forge_store::automations;
+use forge_store::routines;
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -111,7 +111,7 @@ pub async fn install(
     };
     let waiting = setups::added(&super::loaded(&host)?.factory, &loaded);
     let written = write(&host, &read).await?;
-    let switched_off: Vec<String> = ours(&loaded.automations, &read)
+    let switched_off: Vec<String> = ours(&loaded.routines, &read)
         .map(ToString::to_string)
         .collect();
     let (wrote, off, wait) = (read.in_factory(), switched_off.clone(), waiting.clone());
@@ -121,7 +121,7 @@ pub async fn install(
         trust_yours(tx, &wrote, &[])?;
         // On this Mac even where it kept a switch for one of that name.
         for name in &off {
-            automations::switch(tx, name, Switch::Off)?;
+            routines::switch(tx, name, Switch::Off)?;
         }
         for bot in &wait {
             crate::setups::added_waits(tx, bot)?;
@@ -389,10 +389,8 @@ fn shown(
             .map(|c| c.name.to_string())
             .collect()
     });
-    let automations = loaded.map_or_else(Vec::new, |f| {
-        ours(&f.automations, read)
-            .map(ToString::to_string)
-            .collect()
+    let routines = loaded.map_or_else(Vec::new, |f| {
+        ours(&f.routines, read).map(ToString::to_string).collect()
     });
     let mut skills: Vec<String> = read
         .files
@@ -424,7 +422,7 @@ fn shown(
         bots,
         channels,
         skills,
-        automations,
+        routines,
         mcp,
         files: read
             .files
@@ -438,8 +436,8 @@ fn shown(
     }
 }
 
-/// The automations in `all` that are `read`'s.
-fn ours<'a>(all: &'a BTreeMap<Slug, Automation>, read: &'a Read) -> impl Iterator<Item = &'a Slug> {
+/// The routines in `all` that are `read`'s.
+fn ours<'a>(all: &'a BTreeMap<Slug, Routine>, read: &'a Read) -> impl Iterator<Item = &'a Slug> {
     all.iter()
         .filter(|(_, a)| a.template.as_ref() == Some(&read.about.template.name))
         .map(|(name, _)| name)

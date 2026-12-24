@@ -1,4 +1,4 @@
-//! The pull requests forged watches for automations (spec §9.1): what it saw of
+//! The pull requests forged watches for routines (spec §9.1): what it saw of
 //! each when it last looked at its repository, and where that look left off.
 //!
 //! A repository never looked at has no cursor: its first look only writes down

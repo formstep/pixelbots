@@ -10,8 +10,8 @@
 //! `←`/`→` and is kept only on `⏎`, and nothing acts on a line `↑`/`↓`
 //! have read past. Its parts and lines are `lines`', and how it's drawn is
 //! `view::settings`'s. The factory's settings that forged reports are read
-//! only here, beyond what their own modules do: switching an automation on
-//! this Mac (`automations`), which project is the default (`projects`) and
+//! only here, beyond what their own modules do: switching a routine on
+//! this Mac (`routines`), which project is the default (`projects`) and
 //! a secret's value or a server's connection (`secrets`).
 
 pub mod lines;
@@ -350,8 +350,8 @@ impl App {
             (KeyCode::Enter | KeyCode::Char(' '), Line::Project(id)) => {
                 return self.keep_line_shown(|app| app.ask_for_default(id));
             }
-            (KeyCode::Enter | KeyCode::Char(' '), Line::Automation(name)) => {
-                return self.keep_line_shown(|app| app.automations.switch(name));
+            (KeyCode::Enter | KeyCode::Char(' '), Line::Routine(name)) => {
+                return self.keep_line_shown(|app| app.routines.switch(name));
             }
             (KeyCode::Enter | KeyCode::Char('s'), Line::Secret(_) | Line::Server(_)) => {
                 return self.set_secret(&line);
@@ -712,7 +712,7 @@ pub(crate) mod tests {
                     assert_eq!(space, (Vec::new(), before(on_factory, &line)));
                     continue;
                 }
-                Line::Mac(_) | Line::Project(_) | Line::Automation(_) => KeyCode::Char(' '),
+                Line::Mac(_) | Line::Project(_) | Line::Routine(_) => KeyCode::Char(' '),
                 Line::Secret(_) | Line::Server(_) => KeyCode::Char('s'),
             };
             assert_eq!(after(on_factory, &line, second), enter, "{line:?}");
@@ -833,11 +833,11 @@ pub(crate) mod tests {
                 "↑/↓ setting   tab write   ⏎ make it the default   esc screens",
             ),
             (
-                Line::Automation("review-on-commit".into()),
+                Line::Routine("review-on-commit".into()),
                 "↑/↓ setting   tab write   ⏎ switch off   esc screens",
             ),
             (
-                Line::Automation("heal-incident".into()),
+                Line::Routine("heal-incident".into()),
                 "↑/↓ setting   tab write   ⏎ switch on   esc screens",
             ),
             (

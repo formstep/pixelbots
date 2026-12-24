@@ -1,9 +1,9 @@
 //! Pull requests and their reviews (spec §9.1).
 //!
-//! forged looks at the GitHub repository of each project an automation
+//! forged looks at the GitHub repository of each project a routine
 //! watches for them, about once a minute, and compares each pull request
 //! GitHub says changed with what it wrote down when it last looked: what
-//! happened in between is what starts automations. The first look only
+//! happened in between is what starts routines. The first look only
 //! writes down what is; a pull request opened before it was there all
 //! along, whether that look read it or not: what happens to one it didn't
 //! read is told only once it's merged or closed. A repository that can't be
@@ -17,13 +17,13 @@ use crate::github::{Github, PullRequest, Seen as Since, fetch, token};
 use crate::host::{FactoryHost, Loaded};
 use crate::local::Project;
 use forge_core::Slug;
-use forge_core::automation::{Event, PullEvent, Trigger, What};
 use forge_core::github::{self as core, PullState, Repo, Watched, happened};
+use forge_core::routine::{Event, PullEvent, Trigger, What};
 use forge_store::pulls::{self, Cursor};
 use forge_store::{StoreError, Tx};
 use jiff::Timestamp;
 
-/// Whether a look reads the reviews of what changed: only if an automation
+/// Whether a look reads the reviews of what changed: only if a routine
 /// starts on one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ReadsReviews {
@@ -43,7 +43,7 @@ pub(super) struct Pulls {
     news: bool,
 }
 
-/// The repositories an automation watches for pull requests, each as it
+/// The repositories a routine watches for pull requests, each as it
 /// is now.
 pub(super) async fn see(
     daemon: &Daemon,
@@ -55,7 +55,7 @@ pub(super) async fn see(
         return Ok((Vec::new(), listing));
     };
     let starts_on = |project: &Project, wanted: &dyn Fn(&[PullEvent]) -> bool| {
-        loaded.factory.automations.values().any(|a| {
+        loaded.factory.routines.values().any(|a| {
             let Trigger::PullRequest { on } = &a.trigger else {
                 return false;
             };

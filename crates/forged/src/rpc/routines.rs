@@ -1,35 +1,35 @@
-//! `automation.*` (spec §9.1): the factory's automations and how each is on
+//! `routine.*` (spec §9.1): the factory's routines and how each is on
 //! this Mac, switching them on and off, starting one by hand, and the kill
 //! switch.
 
 use super::{Failure, admitting, host, loaded, run_status, run_summary, wire};
-use crate::automations::{self, ByHandError, Here, Started};
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
+use crate::routines::{self, ByHandError, Here, Started};
 use forge_core::Slug;
-use forge_core::automation::{self, Action, Automation, Switch, Trigger};
+use forge_core::routine::{self, Action, Routine, Switch, Trigger};
 use forge_proto::{
-    AutomationAction, AutomationFire, AutomationHistoryParams, AutomationInfo, AutomationList,
-    AutomationParams, AutomationStarted, AutomationSwitch, AutomationsPaused, FactoryParams,
-    FireOutcome, FiredRun, FiredWorkflowRun, TriggerKind,
+    FactoryParams, FireOutcome, FiredRun, FiredWorkflowRun, RoutineAction, RoutineFire,
+    RoutineHistoryParams, RoutineInfo, RoutineList, RoutineParams, RoutineStarted, RoutineSwitch,
+    RoutinesPaused, TriggerKind,
 };
-use forge_store::automations::{Fire, State};
-use forge_store::{StoreError, automations as store};
+use forge_store::routines::{Fire, State};
+use forge_store::{StoreError, routines as store};
 use std::sync::Arc;
 
-/// How each automation is here: its switch, and what last happened to it.
-type Now = (Automation, State, Option<Fire>);
+/// How each routine is here: its switch, and what last happened to it.
+type Now = (Routine, State, Option<Fire>);
 
-pub async fn list(daemon: &Daemon, p: FactoryParams) -> Result<AutomationList, Failure> {
+pub async fn list(daemon: &Daemon, p: FactoryParams) -> Result<RoutineList, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
     let loaded = loaded(&host)?;
     let here = &daemon.cfg.here;
-    let named = loaded.factory.forge.automations.host.as_deref();
-    let all: Vec<Automation> = loaded.factory.automations.values().cloned().collect();
+    let named = loaded.factory.forge.routines.host.as_deref();
+    let all: Vec<Routine> = loaded.factory.routines.values().cloned().collect();
     let (paused, all) = host
         .store
         .read(move |c| {
-            let now = |a: Automation| {
+            let now = |a: Routine| {
                 let name = a.name.as_str();
                 let state = store::state(c, name, a.first_switch())?;
                 let mut last = store::fires(c, name, 1)?;
@@ -41,26 +41,26 @@ pub async fn list(daemon: &Daemon, p: FactoryParams) -> Result<AutomationList, F
         .await?;
     let runs_here = here.is(named);
     let starts = |switch| runs_here && paused.is_none() && switch == Switch::On;
-    Ok(AutomationList {
+    Ok(RoutineList {
         host: named.map(Into::into),
         here: runs_here,
         this_mac: here.name.clone(),
         paused_at_ms: paused,
-        automations: all
+        routines: all
             .into_iter()
-            .map(|(automation, state, last)| {
+            .map(|(routine, state, last)| {
                 let next = starts(state.switch)
-                    .then(|| next(&automation, here, daemon.now_ms()))
+                    .then(|| next(&routine, here, daemon.now_ms()))
                     .flatten();
-                info(&automation, state.switch, last.as_ref(), next)
+                info(&routine, state.switch, last.as_ref(), next)
             })
             .collect(),
     })
 }
 
-pub async fn get(daemon: &Daemon, p: AutomationParams) -> Result<AutomationInfo, Failure> {
+pub async fn get(daemon: &Daemon, p: RoutineParams) -> Result<RoutineInfo, Failure> {
     let params = FactoryParams { factory: p.factory };
-    let all = list(daemon, params).await?.automations;
+    let all = list(daemon, params).await?.routines;
     all.into_iter()
         .find(|a| a.name == p.name)
         .ok_or_else(|| unknown(&p.name))
@@ -68,8 +68,8 @@ pub async fn get(daemon: &Daemon, p: AutomationParams) -> Result<AutomationInfo,
 
 pub async fn history(
     daemon: &Daemon,
-    p: AutomationHistoryParams,
-) -> Result<Vec<AutomationFire>, Failure> {
+    p: RoutineHistoryParams,
+) -> Result<Vec<RoutineFire>, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
     let name = named(&host, &p.name)?.name;
     let limit = p.limit.min(500);
@@ -80,19 +80,15 @@ pub async fn history(
     Ok(fires.iter().map(fire).collect())
 }
 
-pub async fn enable(daemon: &Daemon, p: AutomationParams) -> Result<AutomationInfo, Failure> {
+pub async fn enable(daemon: &Daemon, p: RoutineParams) -> Result<RoutineInfo, Failure> {
     switch(daemon, p, Switch::On).await
 }
 
-pub async fn disable(daemon: &Daemon, p: AutomationParams) -> Result<AutomationInfo, Failure> {
+pub async fn disable(daemon: &Daemon, p: RoutineParams) -> Result<RoutineInfo, Failure> {
     switch(daemon, p, Switch::Off).await
 }
 
-async fn switch(
-    daemon: &Daemon,
-    p: AutomationParams,
-    to: Switch,
-) -> Result<AutomationInfo, Failure> {
+async fn switch(daemon: &Daemon, p: RoutineParams, to: Switch) -> Result<RoutineInfo, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
     let name = named(&host, &p.name)?.name;
     host.write(daemon.now_ms(), move |tx| {
@@ -102,33 +98,30 @@ async fn switch(
     get(daemon, p).await
 }
 
-/// Start an automation's bot by hand, on the Mac that runs them.
-pub async fn run_now(
-    daemon: &Arc<Daemon>,
-    p: AutomationParams,
-) -> Result<AutomationStarted, Failure> {
+/// Start a routine's bot by hand, on the Mac that runs them.
+pub async fn run_now(daemon: &Arc<Daemon>, p: RoutineParams) -> Result<RoutineStarted, Failure> {
     admitting(daemon)?;
     let host = host(daemon, p.factory.as_deref())?;
-    let automation = named(&host, &p.name)?;
+    let routine = named(&host, &p.name)?;
     let loaded = loaded(&host)?;
     let here = &daemon.cfg.here;
-    let runs_them = loaded.factory.forge.automations.host.as_deref();
+    let runs_them = loaded.factory.forge.routines.host.as_deref();
     if !here.is(runs_them) {
         let why = match runs_them {
-            Some(other) => format!("the factory's automations run on {other}, not on this Mac"),
+            Some(other) => format!("the factory's routines run on {other}, not on this Mac"),
             None => format!(
-                "no Mac runs the factory's automations. Name one in forge.toml, with \
+                "no Mac runs the factory's routines. Name one in forge.toml, with \
                  `[routines]` and `host = \"{}\"` for this one",
                 here.name.as_deref().unwrap_or("its name")
             ),
         };
         return Err(Failure::conflict(why));
     }
-    match automations::by_hand(daemon, &host, loaded, automation).await {
-        Ok(Started::Run(run)) => Ok(AutomationStarted::Run {
+    match routines::by_hand(daemon, &host, loaded, routine).await {
+        Ok(Started::Run(run)) => Ok(RoutineStarted::Run {
             run: Box::new(run_summary(&run)),
         }),
-        Ok(Started::Workflow(run)) => Ok(AutomationStarted::WorkflowRun {
+        Ok(Started::Workflow(run)) => Ok(RoutineStarted::WorkflowRun {
             number: wire(run.number),
             workflow: run.workflow,
         }),
@@ -138,12 +131,12 @@ pub async fn run_now(
 }
 
 /// The kill switch: nothing starts by itself until you say so again. What
-/// automations started already goes on, for you to cancel.
+/// routines started already goes on, for you to cancel.
 ///
 /// The pause is kept first, on its own: it holds whatever listing what's
 /// under way does. If that can't be listed, the answer is the failure,
 /// which says so: an empty list would say nothing goes on.
-pub async fn pause_all(daemon: &Daemon, p: FactoryParams) -> Result<AutomationsPaused, Failure> {
+pub async fn pause_all(daemon: &Daemon, p: FactoryParams) -> Result<RoutinesPaused, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
     host.write(daemon.now_ms(), store::pause_all).await?;
     let listed = host
@@ -152,12 +145,12 @@ pub async fn pause_all(daemon: &Daemon, p: FactoryParams) -> Result<AutomationsP
         .await;
     let (under_way, workflow_runs) = listed.map_err(|e| {
         let why = format!(
-            "every automation is paused, but what they started that still goes on can't be \
+            "every routine is paused, but what they started that still goes on can't be \
              listed: {e}"
         );
         Failure::internal(why)
     })?;
-    Ok(AutomationsPaused {
+    Ok(RoutinesPaused {
         under_way: under_way.into_iter().map(wire).collect(),
         workflow_runs: workflow_runs.into_iter().map(wire).collect(),
     })
@@ -169,23 +162,23 @@ pub async fn resume_all(daemon: &Daemon, p: FactoryParams) -> Result<(), Failure
     Ok(())
 }
 
-/// The automation called `name`, of those in force.
-fn named(host: &FactoryHost, name: &str) -> Result<Automation, Failure> {
+/// The routine called `name`, of those in force.
+fn named(host: &FactoryHost, name: &str) -> Result<Routine, Failure> {
     let loaded = loaded(host)?;
     Slug::new(name)
         .ok()
-        .and_then(|name| loaded.factory.automations.get(&name).cloned())
+        .and_then(|name| loaded.factory.routines.get(&name).cloned())
         .ok_or_else(|| unknown(name))
 }
 
 fn unknown(name: &str) -> Failure {
     Failure::not_found(format!(
-        "there's no automation `{name}` in force. `forge automation list` shows those there are"
+        "there's no routine `{name}` in force. `forge routine list` shows those there are"
     ))
 }
 
-fn next(automation: &Automation, here: &Here, now_ms: i64) -> Option<i64> {
-    let Trigger::Schedule(schedule) = &automation.trigger else {
+fn next(routine: &Routine, here: &Here, now_ms: i64) -> Option<i64> {
+    let Trigger::Schedule(schedule) = &routine.trigger else {
         return None;
     };
     let now = jiff::Timestamp::from_millisecond(now_ms).ok()?;
@@ -194,31 +187,31 @@ fn next(automation: &Automation, here: &Here, now_ms: i64) -> Option<i64> {
 }
 
 fn info(
-    automation: &Automation,
+    routine: &Routine,
     switch: Switch,
     last: Option<&Fire>,
     next_ms: Option<i64>,
-) -> AutomationInfo {
-    AutomationInfo {
-        name: automation.name.to_string(),
-        on: kind(&automation.trigger),
-        when: automation.trigger.words(),
-        project: automation.project.as_ref().map(ToString::to_string),
-        action: match &automation.action {
-            Action::Bot(bot) => AutomationAction::Bot {
+) -> RoutineInfo {
+    RoutineInfo {
+        name: routine.name.to_string(),
+        on: kind(&routine.trigger),
+        when: routine.trigger.words(),
+        project: routine.project.as_ref().map(ToString::to_string),
+        action: match &routine.action {
+            Action::Bot(bot) => RoutineAction::Bot {
                 bot: bot.to_string(),
             },
-            Action::Workflow(workflow) => AutomationAction::Workflow {
+            Action::Workflow(workflow) => RoutineAction::Workflow {
                 workflow: workflow.to_string(),
             },
         },
-        channel: automation.channel.as_ref().map(ToString::to_string),
-        instruction: automation.instruction.clone(),
-        guards: automation.guards.words(&automation.action),
+        channel: routine.channel.as_ref().map(ToString::to_string),
+        instruction: routine.instruction.clone(),
+        guards: routine.guards.words(&routine.action),
         switch: match switch {
-            Switch::On => AutomationSwitch::On,
-            Switch::Off => AutomationSwitch::Off,
-            Switch::Tripped => AutomationSwitch::Tripped,
+            Switch::On => RoutineSwitch::On,
+            Switch::Off => RoutineSwitch::Off,
+            Switch::Tripped => RoutineSwitch::Tripped,
         },
         last: last.map(fire),
         next_ms,
@@ -236,10 +229,10 @@ fn kind(trigger: &Trigger) -> TriggerKind {
     }
 }
 
-fn fire(f: &Fire) -> AutomationFire {
-    use forge_core::automation::FireOutcome as D;
-    AutomationFire {
-        event: automation::happened(&f.event_key),
+fn fire(f: &Fire) -> RoutineFire {
+    use forge_core::routine::FireOutcome as D;
+    RoutineFire {
+        event: routine::happened(&f.event_key),
         outcome: match f.outcome {
             D::Started => FireOutcome::Started,
             D::OverBudget => FireOutcome::OverBudget,
@@ -266,13 +259,13 @@ mod tests {
     use crate::testing::{forged_with_factory, new_run};
     use forge_store::runs::{self, NewRun};
 
-    /// A run an automation started, its status set to the SQL `status`.
+    /// A run a routine started, its status set to the SQL `status`.
     async fn a_run_in_status(host: &FactoryHost, status: &'static str) {
         let made = host.write(1, move |tx| {
             forge_store::snapshots::put(tx, "snap", "{}")?;
             forge_store::channels::ensure(tx, "all", "factory")?;
             let run = NewRun {
-                automation: Some("nightly"),
+                routine: Some("nightly"),
                 ..new_run("r", "developer", "all")
             };
             runs::insert(tx, run)?;
@@ -284,7 +277,7 @@ mod tests {
     }
 
     /// The kill switch holds though what's under way can't be listed: a
-    /// run an automation started has a status that isn't text, or one a
+    /// run a routine started has a status that isn't text, or one a
     /// later Forge wrote, which this one can't tell from a run that ended.
     /// The answer is the failure, which says that everything is paused.
     #[tokio::test]
@@ -297,7 +290,7 @@ mod tests {
 
             let failed = answer.expect_err("the list can't be read").into_rpc();
             assert!(
-                failed.message.starts_with("every automation is paused"),
+                failed.message.starts_with("every routine is paused"),
                 "{status}: {}",
                 failed.message
             );

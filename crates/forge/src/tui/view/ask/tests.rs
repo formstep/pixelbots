@@ -465,24 +465,24 @@ fn a_move_of_a_card_from_outside_warns_when_it_starts_work() {
     }
 }
 
-/// An automation that waits in Ready starts its bot on a card that's
+/// A routine that waits in Ready starts its bot on a card that's
 /// nobody's: the ask says so, and warns of a card from outside.
 #[test]
-fn a_move_that_sets_off_an_automation_says_what_that_starts() {
-    let automation = forge_proto::SetsOff {
-        automation: "draft-replies".into(),
+fn a_move_that_sets_off_a_routine_says_what_that_starts() {
+    let routine = forge_proto::SetsOff {
+        routine: "draft-replies".into(),
         starts: "writer".into(),
     };
     let shown = said_of(AskTarget::Move(Box::new(forge_proto::MoveAsk {
         assignee: None,
-        sets_off: vec![automation],
+        sets_off: vec![routine],
         tainted: true,
         ..moving(CardColumn::Ready, Vec::new())
     })));
     for said in [
         "qa wants to move card #4, which starts work",
         "for nobody",
-        "starts writer by the automation `draft-replies`",
+        "starts writer by the routine `draft-replies`",
         "what it starts counts as having read it too",
     ] {
         assert!(shown.contains(said), "{said}:\n{shown}");

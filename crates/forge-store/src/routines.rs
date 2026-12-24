@@ -1,18 +1,18 @@
-//! Automations on this Mac (spec §9.1).
+//! Routines on this Mac (spec §9.1).
 //!
 //! Whether each is switched on (`routine_state`), what started it
 //! (`routine_fires`), the commits the watched refs had when they were
 //! last looked at (`watched_refs`), and whether all of them are paused.
 
 use crate::{Result, Tx, named, named_if_any};
-use forge_core::automation::{FireOutcome, Switch};
+use forge_core::routine::{FireOutcome, Switch};
 use forge_core::run::RunStatus;
 use forge_core::workflow::WorkflowStatus;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::json;
 use std::collections::BTreeMap;
 
-/// An automation as this Mac keeps it.
+/// A routine as this Mac keeps it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct State {
     pub switch: Switch,
@@ -21,14 +21,14 @@ pub struct State {
     pub looked_until_ms: Option<i64>,
 }
 
-/// How this Mac keeps `automation`; one it never switched is `first`
-/// (on, or off for a template's: `Automation::first_switch`).
-pub fn state(conn: &Connection, automation: &str, first: Switch) -> Result<State> {
+/// How this Mac keeps `routine`; one it never switched is `first`
+/// (on, or off for a template's: `Routine::first_switch`).
+pub fn state(conn: &Connection, routine: &str, first: Switch) -> Result<State> {
     Ok(conn
         .query_row(
             "SELECT switched, switched_at, looked_until FROM routine_state
              WHERE routine = ?1",
-            [automation],
+            [routine],
             |r| {
                 Ok(State {
                     switch: named(r, 0, "switch", Switch::parse)?,
@@ -44,10 +44,10 @@ pub fn state(conn: &Connection, automation: &str, first: Switch) -> Result<State
         }))
 }
 
-/// Switch an automation on or off on this Mac. What was due while it was
+/// Switch a routine on or off on this Mac. What was due while it was
 /// off isn't caught up with. One never looked at here stays so: the Mac
 /// that becomes the host starts nothing old.
-pub fn switch(tx: &mut Tx<'_>, automation: &str, to: Switch) -> Result<()> {
+pub fn switch(tx: &mut Tx<'_>, routine: &str, to: Switch) -> Result<()> {
     tx.conn().execute(
         "INSERT INTO routine_state (routine, switched, switched_at)
          VALUES (?1, ?2, ?3)
@@ -55,31 +55,31 @@ pub fn switch(tx: &mut Tx<'_>, automation: &str, to: Switch) -> Result<()> {
              SET switched = excluded.switched, switched_at = excluded.switched_at,
                  looked_until = CASE WHEN looked_until IS NULL THEN NULL
                                      ELSE excluded.switched_at END",
-        params![automation, to.as_str(), tx.now_ms()],
+        params![routine, to.as_str(), tx.now_ms()],
     )?;
     tx.event(
         "routine.switched",
-        &subject(automation),
-        json!({ "routine": automation, "to": to.as_str() }),
+        &subject(routine),
+        json!({ "routine": routine, "to": to.as_str() }),
     )?;
     Ok(())
 }
 
 /// Its schedule was looked at up to `until_ms`. One this Mac never
 /// switched keeps `first`: looking switches nothing.
-pub fn looked(tx: &mut Tx<'_>, automation: &str, until_ms: i64, first: Switch) -> Result<()> {
+pub fn looked(tx: &mut Tx<'_>, routine: &str, until_ms: i64, first: Switch) -> Result<()> {
     tx.conn().execute(
         "INSERT INTO routine_state (routine, switched, looked_until) VALUES (?1, ?3, ?2)
          ON CONFLICT(routine) DO UPDATE SET looked_until = excluded.looked_until",
-        params![automation, until_ms, first.as_str()],
+        params![routine, until_ms, first.as_str()],
     )?;
     Ok(())
 }
 
-/// What an event did to an automation.
+/// What an event did to a routine.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Fire {
-    pub automation: String,
+    pub routine: String,
     pub event_key: String,
     pub outcome: FireOutcome,
     /// The number of the run it started, and how that is now.
@@ -96,21 +96,21 @@ pub enum Started<'a> {
     WorkflowRun(&'a str),
 }
 
-/// Whether the event `key` has already been answered by `automation`.
-pub fn has_fired(conn: &Connection, automation: &str, key: &str) -> Result<bool> {
+/// Whether the event `key` has already been answered by `routine`.
+pub fn has_fired(conn: &Connection, routine: &str, key: &str) -> Result<bool> {
     Ok(conn.query_row(
         "SELECT EXISTS (SELECT 1 FROM routine_fires WHERE routine = ?1 AND event_key = ?2)",
-        [automation, key],
+        [routine, key],
         |r| r.get(0),
     )?)
 }
 
-/// Record what the event `key` did to `automation`. An event does something
+/// Record what the event `key` did to `routine`. An event does something
 /// once: a second record of it is an error, and undoes the transaction that
 /// would have started a second run.
 pub fn fired(
     tx: &mut Tx<'_>,
-    automation: &str,
+    routine: &str,
     key: &str,
     outcome: FireOutcome,
     started: Option<Started<'_>>,
@@ -125,7 +125,7 @@ pub fn fired(
              (routine, event_key, outcome, run_id, workflow_run_id, fired_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
         params![
-            automation,
+            routine,
             key,
             outcome.as_str(),
             run_id,
@@ -135,9 +135,9 @@ pub fn fired(
     )?;
     tx.event(
         "routine.fired",
-        &subject(automation),
+        &subject(routine),
         json!({
-            "routine": automation,
+            "routine": routine,
             "event_key": key,
             "outcome": outcome.as_str(),
             "run_id": run_id,
@@ -147,8 +147,8 @@ pub fn fired(
     Ok(())
 }
 
-/// What last happened to an automation, newest first.
-pub fn fires(conn: &Connection, automation: &str, limit: u32) -> Result<Vec<Fire>> {
+/// What last happened to a routine, newest first.
+pub fn fires(conn: &Connection, routine: &str, limit: u32) -> Result<Vec<Fire>> {
     let mut st = conn.prepare_cached(
         "SELECT f.routine, f.event_key, f.outcome, r.number, r.status, f.fired_at,
                 w.number, w.status
@@ -156,7 +156,7 @@ pub fn fires(conn: &Connection, automation: &str, limit: u32) -> Result<Vec<Fire
               LEFT JOIN workflow_runs w ON w.id = f.workflow_run_id
          WHERE f.routine = ?1 ORDER BY f.id DESC LIMIT ?2",
     )?;
-    let rows = st.query_map(params![automation, limit], fire)?;
+    let rows = st.query_map(params![routine, limit], fire)?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
@@ -170,7 +170,7 @@ fn fire(r: &Row<'_>) -> rusqlite::Result<Fire> {
         None => None,
     };
     Ok(Fire {
-        automation: r.get(0)?,
+        routine: r.get(0)?,
         event_key: r.get(1)?,
         outcome: named(r, 2, "fire outcome", FireOutcome::parse)?,
         run,
@@ -179,15 +179,15 @@ fn fire(r: &Row<'_>) -> rusqlite::Result<Fire> {
     })
 }
 
-/// The tokens used since `since_ms` by the runs an automation started and
+/// The tokens used since `since_ms` by the runs a routine started and
 /// those they led to, and by the steps of the workflow runs it started.
-pub fn tokens_since(conn: &Connection, automation: &str, since_ms: i64) -> Result<u64> {
+pub fn tokens_since(conn: &Connection, routine: &str, since_ms: i64) -> Result<u64> {
     let used: i64 = conn.query_row(
         "SELECT COALESCE(SUM(tokens_in + tokens_out), 0) FROM runs
          WHERE (routine = ?1
                 OR workflow_run IN (SELECT id FROM workflow_runs WHERE routine = ?1))
            AND created_at >= ?2",
-        params![automation, since_ms],
+        params![routine, since_ms],
         |r| r.get(0),
     )?;
     Ok(used.unsigned_abs())
@@ -203,7 +203,7 @@ pub fn all_tokens_since(conn: &Connection, since_ms: i64) -> Result<u64> {
     Ok(used.unsigned_abs())
 }
 
-/// The numbers of the runs automations started that haven't ended.
+/// The numbers of the runs routines started that haven't ended.
 pub fn under_way(conn: &Connection) -> Result<Vec<i64>> {
     let mut st = conn.prepare_cached(
         "SELECT number, status FROM runs WHERE routine IS NOT NULL ORDER BY number",
@@ -221,7 +221,7 @@ pub fn under_way(conn: &Connection) -> Result<Vec<i64>> {
     Ok(numbers)
 }
 
-/// The numbers of the workflow runs automations started that haven't
+/// The numbers of the workflow runs routines started that haven't
 /// ended.
 pub fn workflows_under_way(conn: &Connection) -> Result<Vec<i64>> {
     let mut st = conn.prepare_cached(
@@ -243,12 +243,12 @@ pub fn workflows_under_way(conn: &Connection) -> Result<Vec<i64>> {
     Ok(numbers)
 }
 
-/// How many of the runs an automation started last failed, one after the
+/// How many of the runs a routine started last failed, one after the
 /// other, since it was switched on. One still going doesn't count yet, and
 /// one you cancelled says nothing about it.
-pub fn failures_in_a_row(conn: &Connection, automation: &str) -> Result<u32> {
+pub fn failures_in_a_row(conn: &Connection, routine: &str) -> Result<u32> {
     // When it was switched, whatever it was first.
-    let since = state(conn, automation, Switch::On)?
+    let since = state(conn, routine, Switch::On)?
         .switched_at_ms
         .unwrap_or(0);
     let mut st = conn.prepare_cached(
@@ -258,7 +258,7 @@ pub fn failures_in_a_row(conn: &Connection, automation: &str) -> Result<u32> {
     )?;
     let ended = st.query_map(
         params![
-            automation,
+            routine,
             since,
             RunStatus::Failed.as_str(),
             RunStatus::Completed.as_str()
@@ -275,14 +275,14 @@ pub fn failures_in_a_row(conn: &Connection, automation: &str) -> Result<u32> {
     Ok(failures)
 }
 
-/// When you paused every automation; `None` while they run.
+/// When you paused every routine; `None` while they run.
 pub fn paused_at(conn: &Connection) -> Result<Option<i64>> {
     Ok(conn
         .query_row("SELECT paused_at FROM routines_paused", [], |r| r.get(0))
         .optional()?)
 }
 
-/// Pause every automation (spec §9.1, the kill switch).
+/// Pause every routine (spec §9.1, the kill switch).
 pub fn pause_all(tx: &mut Tx<'_>) -> Result<()> {
     tx.conn().execute(
         "INSERT INTO routines_paused (id, paused_at) VALUES (1, ?1) ON CONFLICT(id) DO NOTHING",
@@ -342,7 +342,7 @@ pub fn forget_refs(tx: &mut Tx<'_>, project: &str) -> Result<()> {
 }
 
 /// Forget all that was seen, so the next look starts anew and nothing that
-/// happened before it starts an automation: this Mac doesn't run them now.
+/// happened before it starts a routine: this Mac doesn't run them now.
 pub fn forget_seen(tx: &mut Tx<'_>) -> Result<()> {
     tx.conn().execute("DELETE FROM watched_refs", [])?;
     crate::pulls::forget(tx)?;
@@ -351,8 +351,8 @@ pub fn forget_seen(tx: &mut Tx<'_>) -> Result<()> {
     Ok(())
 }
 
-fn subject(automation: &str) -> String {
-    format!("routine:{automation}")
+fn subject(routine: &str) -> String {
+    format!("routine:{routine}")
 }
 
 #[cfg(test)]
@@ -378,7 +378,7 @@ mod tests {
         Ok(())
     }
 
-    /// A template's automation is off on a Mac that never switched it
+    /// A template's routine is off on a Mac that never switched it
     /// (ADR 21), and looking at its schedule doesn't switch it on.
     #[tokio::test]
     async fn one_first_off_stays_off_until_its_switched_on() {
@@ -408,7 +408,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_automation_is_on_until_its_switched() {
+    async fn a_routine_is_on_until_its_switched() {
         let (_dir, store) = store().await;
         let nightly = |c: &Connection| state(c, "nightly", Switch::On);
         assert_eq!(store.read(nightly).await.unwrap(), State::default());
@@ -448,7 +448,7 @@ mod tests {
     /// A second record of an event takes back all its transaction did, the
     /// run it would have started too.
     #[tokio::test]
-    async fn an_event_starts_an_automation_once() {
+    async fn an_event_starts_a_routine_once() {
         let (_dir, store) = store().await;
         let start = |id: &'static str| {
             move |tx: &mut Tx<'_>| {
@@ -474,9 +474,9 @@ mod tests {
                 .await
                 .unwrap()
         );
-        for (automation, key) in [("review", "commit:app:def"), ("audit", "commit:app:abc")] {
-            let fired = store.read(move |c| has_fired(c, automation, key)).await;
-            assert!(!fired.unwrap(), "{automation} {key}");
+        for (routine, key) in [("review", "commit:app:def"), ("audit", "commit:app:abc")] {
+            let fired = store.read(move |c| has_fired(c, routine, key)).await;
+            assert!(!fired.unwrap(), "{routine} {key}");
         }
         let fires = store.read(|c| fires(c, "review", 10)).await.unwrap();
         assert_eq!(fires.len(), 1);
@@ -488,13 +488,13 @@ mod tests {
     #[tokio::test]
     async fn a_days_tokens_are_those_of_the_runs_it_led_to() {
         let (_dir, store) = store().await;
-        let used = |automation: Option<&'static str>, id: &'static str, tokens: i64| {
+        let used = |routine: Option<&'static str>, id: &'static str, tokens: i64| {
             move |tx: &mut Tx<'_>| {
                 insert_run(tx, id)?;
                 tx.conn().execute(
                     "UPDATE runs SET routine = ?2, tokens_in = ?3, tokens_out = 1
                      WHERE id = ?1",
-                    params![id, automation, tokens],
+                    params![id, routine, tokens],
                 )?;
                 Ok(())
             }
@@ -525,8 +525,8 @@ mod tests {
         assert_eq!(all, 154, "yours too");
     }
 
-    /// A workflow run an automation started is its fire, and what its
-    /// steps use is the automation's, though they're no run of its.
+    /// A workflow run a routine started is its fire, and what its
+    /// steps use is the routine's, though they're no run of its.
     #[tokio::test]
     async fn a_workflow_run_it_started_is_its_and_so_are_its_steps_tokens() {
         let (_dir, store) = store().await;
@@ -547,7 +547,7 @@ mod tests {
                     authorization: forge_core::authz::Authorization::StandingPolicy,
                     chain: None,
                     budget_tokens: 1000,
-                    automation: Some("heal-errors"),
+                    routine: Some("heal-errors"),
                 };
                 crate::workflow_runs::insert(tx, new)?;
                 let fire = Some(Started::WorkflowRun("w"));
@@ -571,7 +571,7 @@ mod tests {
         assert_eq!(fires[0].run, None);
         let started = store.read(|c| crate::workflow_runs::get(c, "w")).await;
         let started = started.unwrap().expect("its run");
-        assert_eq!(started.automation.as_deref(), Some("heal-errors"));
+        assert_eq!(started.routine.as_deref(), Some("heal-errors"));
         let going = store.read(workflows_under_way).await.unwrap();
         assert_eq!(going, [1]);
         store
@@ -621,7 +621,7 @@ mod tests {
                     authorization: forge_core::authz::Authorization::StandingPolicy,
                     chain: None,
                     budget_tokens: 1000,
-                    automation: Some("heal-errors"),
+                    routine: Some("heal-errors"),
                 };
                 crate::workflow_runs::insert(tx, new)?;
                 tx.conn()

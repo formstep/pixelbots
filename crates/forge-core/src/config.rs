@@ -24,23 +24,20 @@ pub use channels::{
 pub use duration::parse_duration;
 pub use grants::{GrantError, grant_in_bot_toml};
 pub use guarded::{Found, MAX_GUARDED, guarded_files, is_guarded, read_guarded};
-pub use load::automations::{
-    ActionToml, AutomationSection, AutomationToml, GuardsToml, On, TriggerToml,
-};
 pub use load::mcp::{Auth, Instances, McpServer, Reach, ServerToml, ServersToml};
+pub use load::routines::{ActionToml, GuardsToml, On, RoutineSection, RoutineToml, TriggerToml};
 pub use load::workflows::{StepToml, WorkflowSection, WorkflowToml};
 pub use load::{Verified, load_factory, load_factory_with};
 pub use narrowing::{narrowed, taken as narrowing_taken, widenings};
 pub use read::{Unread, read_bytes, read_text};
 pub use schema::{
-    AutoMerge, AutomationsSection, BoardModes, BoardToml, BoardsToml, BotBudgets, BotSection,
-    BotToml, Budgets, ChannelToml, ChannelsToml, ChatSection, ColumnToml, CommandRuleToml,
-    ContextSection, Defaults, FactorySection, FileModes, FilePerms, ForgeToml, GitPerms,
-    McpRuleToml, ModelSection, PermissionsSection, PolicyToml, Sandbox, SetupSection,
+    AutoMerge, BoardModes, BoardToml, BoardsToml, BotBudgets, BotSection, BotToml, Budgets,
+    ChannelToml, ChannelsToml, ChatSection, ColumnToml, CommandRuleToml, ContextSection, Defaults,
+    FactorySection, FileModes, FilePerms, ForgeToml, GitPerms, McpRuleToml, ModelSection,
+    PermissionsSection, PolicyToml, RoutinesSection, Sandbox, SetupSection,
 };
 pub use skills::{MAX_DESCRIPTION, MAX_SKILL, Skill, SkillError, front_matter, read_skill};
 
-use crate::automation::Automation;
 use crate::board::BoardAction;
 use crate::board::columns::Columns;
 use crate::chat::bot_of_chat;
@@ -49,6 +46,7 @@ use crate::ids::Slug;
 use crate::permissions::{
     BoardRule, CommandRule, FileRule, GitRule, McpRule, RuleError, RuleSet, RuleSource,
 };
+use crate::routine::Routine;
 use crate::run::FileOp;
 use crate::secret::{SecretGrants, SecretName};
 use serde::Serialize;
@@ -107,7 +105,7 @@ pub struct Factory {
     /// `mcp/servers.toml`'s servers, by id.
     pub mcp: BTreeMap<Slug, McpServer>,
     /// `routines/<name>.toml`, by name.
-    pub automations: BTreeMap<Slug, Automation>,
+    pub routines: BTreeMap<Slug, Routine>,
     /// `workflows/<id>.toml`, by id.
     pub workflows: BTreeMap<Slug, crate::workflow::Workflow>,
 }

@@ -1,8 +1,8 @@
 //! The factory page (spec §17.2, mockup `read-only/Factory`): one list of
-//! the bots, the automations, the connections, the runs and the log, and
+//! the bots, the routines, the connections, the runs and the log, and
 //! what the day used, with what's picked in full beside it, or in its place
 //! where the terminal is narrow. What's picked is drawn by `picked`, and by
-//! `automations` and `usage`; the runs and the log on their own pages by
+//! `routines` and `usage`; the runs and the log on their own pages by
 //! `runs` and `log`.
 
 use super::avatar;
@@ -15,7 +15,7 @@ use crate::tui::factory::Item;
 use crate::tui::spots::{List, Listed};
 use forge::columns::wide;
 use forge::text::clean;
-use forge_proto::{AutomationSwitch, BotInfo, BotStatus, McpServerInfo, RunStatus, RunSummary};
+use forge_proto::{BotInfo, BotStatus, McpServerInfo, RoutineSwitch, RunStatus, RunSummary};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
@@ -182,7 +182,7 @@ impl Lines<'_> {
 
 /// The list in a pane `width` wide, a blank row between its parts if
 /// there's a `gap`: under what stands above it all, which is the factory in
-/// a line and what's about every automation.
+/// a line and what's about every routine.
 fn listing(app: &App, t: &Theme, width: u16, gap: bool) -> Listing {
     let names = app.factory_items();
     let names = names.iter().map(|item| wide(&clean(name(item))));
@@ -197,13 +197,13 @@ fn listing(app: &App, t: &Theme, width: u16, gap: bool) -> Listing {
     };
     let inner = lines.inner();
     let mut held = vec![Row::text(MARGIN, tail_cut(&in_a_line(app), inner), t.text)];
-    held.extend(super::automations::about_all(&app.automations, t, inner));
+    held.extend(super::routines::about_all(&app.routines, t, inner));
     if gap {
         held.push(Row::blank());
     }
     lines.list.held = held;
     bots(&mut lines, app);
-    automations(&mut lines, app);
+    routines(&mut lines, app);
     history(&mut lines, app);
     connections(&mut lines, app);
     used(&mut lines, app);
@@ -213,7 +213,7 @@ fn listing(app: &App, t: &Theme, width: u16, gap: bool) -> Listing {
 /// What a line of the list is called.
 fn name(item: &Item) -> &str {
     match item {
-        Item::Bot(name) | Item::Automation(name) | Item::Connection(name) => name,
+        Item::Bot(name) | Item::Routine(name) | Item::Connection(name) => name,
         Item::Runs => "runs",
         Item::Log => "log",
         Item::Usage => "today",
@@ -300,36 +300,36 @@ fn work(app: &App, run: &RunSummary) -> String {
     }
 }
 
-fn automations(lines: &mut Lines<'_>, app: &App) {
-    let tab = &app.automations;
+fn routines(lines: &mut Lines<'_>, app: &App) {
+    let tab = &app.routines;
     let shown = tab.shown();
     let count = |switch| shown.iter().filter(|a| a.switch == switch).count();
-    let off = shown.len() - count(AutomationSwitch::On);
+    let off = shown.len() - count(RoutineSwitch::On);
     let mut counts = Vec::new();
     if !shown.is_empty() {
-        counts.push(format!("{} on", count(AutomationSwitch::On)));
+        counts.push(format!("{} on", count(RoutineSwitch::On)));
         counts.extend((off > 0).then(|| format!("{off} off")));
     }
-    lines.heading("automations", &counts.join(" · "));
+    lines.heading("routines", &counts.join(" · "));
     if tab.list.is_none() && tab.unlisted().is_none() {
-        lines.say("Loading the automations…");
+        lines.say("Loading the routines…");
     } else if tab.list.is_some() && shown.is_empty() {
         lines.say(
-            "No automations yet. Each is a file in the factory's routines/ that says what \
+            "No routines yet. Each is a file in the factory's routines/ that says what \
              starts which bot.",
         );
     }
     let now = jiff::Timestamp::now().as_millisecond();
-    let columns = super::automations::Columns::of(&shown, lines.room(), now);
+    let columns = super::routines::Columns::of(&shown, lines.room(), now);
     for a in shown {
         let said = columns.said(a, lines.t);
         let mark = match a.switch {
-            AutomationSwitch::Tripped => vec![Span::styled(" ×", lines.t.bad)],
-            AutomationSwitch::On | AutomationSwitch::Off => Vec::new(),
+            RoutineSwitch::Tripped => vec![Span::styled(" ×", lines.t.bad)],
+            RoutineSwitch::On | RoutineSwitch::Off => Vec::new(),
         };
         let came = tab.said_of(&a.name);
-        let came = came.map(|said| super::automations::came_of_it(said, lines.t));
-        let item = Item::Automation(a.name.clone());
+        let came = came.map(|said| super::routines::came_of_it(said, lines.t));
+        let item = Item::Routine(a.name.clone());
         lines.line(&item, mark, said, came.as_slice());
     }
 }

@@ -4,7 +4,6 @@
 //! on this crate only, never on the daemon's internals.
 
 mod approvals;
-mod automations;
 mod board;
 mod columns;
 mod events;
@@ -18,6 +17,7 @@ mod notices;
 pub mod paths;
 mod program;
 mod reader;
+mod routines;
 mod secrets;
 mod setups;
 mod status;
@@ -32,10 +32,6 @@ pub use approvals::{
     AskedWrite, BriefAsk, BudgetAsk, DecisionAsk, DiffKind, DiffLine, EditAsk, GateAsk, GivenTo,
     Keep, MentionAsk, MoveAsk, PermissionAsk, ProposalAsk, ProposalEditParams, ProposalText,
     ReadyAsk, RunStartAsk, SetsOff, SkillChangeAsk, StartAsk, TermAsk, TrustAsk, Was, Written,
-};
-pub use automations::{
-    AutomationAction, AutomationFire, AutomationHistoryParams, AutomationInfo, AutomationList,
-    AutomationParams, AutomationStarted, AutomationsPaused, FiredRun, FiredWorkflowRun,
 };
 pub use board::{
     Actor, BoardInfo, BoardParams, BoardSummary, CardCommentParams, CardCreateParams, CardDetail,
@@ -73,14 +69,18 @@ pub use reader::{
     ReaderAsked, ReaderDone, ReaderNext, ReaderNextParams, ReaderOutcome, ReaderPage,
     ReaderReadParams, ReaderStatus,
 };
+pub use routines::{
+    FiredRun, FiredWorkflowRun, RoutineAction, RoutineFire, RoutineHistoryParams, RoutineInfo,
+    RoutineList, RoutineParams, RoutineStarted, RoutinesPaused,
+};
 pub use secrets::{SecretInfo, SecretNameParams, SecretSetParams, SecretUse};
 pub use setups::{
     SetupInfo, SetupLaterParams, SetupList, SetupListParams, SetupStartParams, SetupStarted,
     SetupState,
 };
 pub use status::{
-    ApprovalKind, ApprovalStatus, ArtifactKind, AttemptStatus, AutomationSwitch, BotStatus, Budget,
-    CardColumn, CardPriority, CheckStatus, FactoryState, FileOp, FireOutcome, GrantScope,
+    ApprovalKind, ApprovalStatus, ArtifactKind, AttemptStatus, BotStatus, Budget, CardColumn,
+    CardPriority, CheckStatus, FactoryState, FileOp, FireOutcome, GrantScope, RoutineSwitch,
     RunStatus, SnapshotKind, StepKind, StepStatus, TriggerKind, Trust, TrustChange, Visibility,
     WaitReason, WorkflowStatus,
 };
@@ -98,20 +98,13 @@ pub use workflows::{
     WorkflowStartParams,
 };
 
-/// Bumped on any incompatible change to methods, params or notifications,
-/// and on an addition a client does without from an older forged.
-///
-/// A client that forged refuses for its version says hello again as
-/// [`OLDEST_FORGED`].
-pub const PROTOCOL_VERSION: u32 = 20;
-/// The protocol of the oldest forged a client of this build still speaks to.
-///
-/// What 18, 19 and 20 added is only in what forged tells, so a client does
-/// without it from one of before, whose boards have the five columns and
-/// which knows them by their words alone.
-pub const OLDEST_FORGED: u32 = 17;
+/// Bumped on any change to methods, params or notifications that a client
+/// or a forged of before can't do without.
+pub const PROTOCOL_VERSION: u32 = 21;
 /// The protocol of the oldest client this build's forged still serves.
 ///
+/// 21: routines are routines, in every name on the wire: `routine.*`, the
+/// events, and what an ask says a move sets off.
 /// 20: a board may have columns of its own (`columns`, a card's `place`,
 /// the columns of a move a bot asks to make), which an older client can't
 /// read or name to `card.move`.
@@ -166,7 +159,7 @@ pub const OLDEST_FORGED: u32 = 17;
 /// write on the board, which an older client can't read.
 /// 4: bots run in Claude Code: `tool.*` for their sessions, and a factory
 /// or a planned run names a model, no provider.
-pub const MIN_PROTOCOL_VERSION: u32 = 20;
+pub const MIN_PROTOCOL_VERSION: u32 = 21;
 
 /// Error codes. Negative codes are JSON-RPC's own; positive ones are Forge's.
 pub mod code {

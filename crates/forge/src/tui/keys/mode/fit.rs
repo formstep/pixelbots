@@ -326,16 +326,16 @@ const WALKED: &[Fixture] = &[
     ("settings, nothing listed yet", on_settings),
     ("settings, a few of each part", on_factory),
     ("settings with 12 of each part", full_settings),
-    // The first automation's view starts at it, below its part's text.
-    ("settings, 30 automations", || {
+    // The first routine's view starts at it, below its part's text.
+    ("settings, 30 routines", || {
         let mut app = on_factory();
-        let list = app.automations.list.as_mut().expect("automations listed");
-        let first = list.automations[0].clone();
-        let named = |n| forge_proto::AutomationInfo {
+        let list = app.routines.list.as_mut().expect("routines listed");
+        let first = list.routines[0].clone();
+        let named = |n| forge_proto::RoutineInfo {
             name: format!("review-{n}"),
             ..first.clone()
         };
-        list.automations = (1..=30).map(named).collect();
+        list.routines = (1..=30).map(named).collect();
         app
     }),
     // The project has text to bring into view above it and below it.
@@ -451,7 +451,7 @@ const TALL_FIXTURES: &[Fixture] = &[
     ("a board of 40 cards", full_board),
     ("a card with a long description and 30 comments", long_card),
     ("40 runs, one of 40 steps", many_runs),
-    ("30 automations", many_automations),
+    ("30 routines", many_routines),
     ("a log of 60 events", long_log),
     ("40 files", many_files),
     ("40 memories", many_memories),
@@ -535,7 +535,7 @@ fn long_card() -> App {
     app.update(Msg::Board(BoardMsg::Opened(Box::new(CardDetail {
         columns: Vec::new(),
         card: card.clone(),
-        description_by: Some(card.created_by.clone()),
+        description_by: card.created_by.clone(),
         comments: (1..=30).map(comment).collect(),
         activity: (1..=30).map(event).collect(),
     }))));
@@ -568,31 +568,31 @@ fn many_runs() -> App {
     app
 }
 
-fn many_automations() -> App {
-    use crate::tui::automations::AutomationsMsg;
-    use forge_proto::{AutomationAction, AutomationInfo, AutomationList, AutomationSwitch};
+fn many_routines() -> App {
+    use crate::tui::routines::RoutinesMsg;
+    use forge_proto::{RoutineAction, RoutineInfo, RoutineList, RoutineSwitch};
     let mut app = runs(Part::Overview);
-    let automation = |n| AutomationInfo {
+    let routine = |n| RoutineInfo {
         name: format!("review-{n}"),
         on: forge_proto::TriggerKind::Commit,
         when: "on a commit to main".into(),
         project: None,
-        action: AutomationAction::Bot {
+        action: RoutineAction::Bot {
             bot: "reviewer".into(),
         },
         channel: None,
         instruction: long(n),
         guards: vec!["once for each event".into()],
-        switch: AutomationSwitch::On,
+        switch: RoutineSwitch::On,
         last: None,
         next_ms: None,
     };
-    app.update(Msg::Automations(AutomationsMsg::Listed(AutomationList {
+    app.update(Msg::Routines(RoutinesMsg::Listed(RoutineList {
         host: Some("erik-mbp".into()),
         here: true,
         this_mac: Some("erik-mbp".into()),
         paused_at_ms: None,
-        automations: (1..=30).map(automation).collect(),
+        routines: (1..=30).map(routine).collect(),
     })));
     app
 }
@@ -660,13 +660,13 @@ fn many_memories() -> App {
     app
 }
 
-/// Settings with 12 projects, automations, secrets and servers each.
+/// Settings with 12 projects, routines, secrets and servers each.
 fn full_settings() -> App {
-    use crate::tui::automations::AutomationsMsg;
+    use crate::tui::routines::RoutinesMsg;
     use crate::tui::secrets::SecretsMsg;
     use crate::tui::secrets::tests::{secret, server};
-    use crate::tui::settings::lines::tests::automation;
-    use forge_proto::{AutomationList, AutomationSwitch, McpConnect, ProjectInfo};
+    use crate::tui::settings::lines::tests::routine;
+    use forge_proto::{McpConnect, ProjectInfo, RoutineList, RoutineSwitch};
     let mut app = on_factory();
     let project = |n| ProjectInfo {
         id: format!("project-{n}"),
@@ -674,13 +674,13 @@ fn full_settings() -> App {
         default: n == 1,
     };
     app.update(Msg::Projects(Ok((1..=12).map(project).collect())));
-    let automations = (1..=12).map(|n| automation(&format!("review-{n}"), AutomationSwitch::On));
-    app.update(Msg::Automations(AutomationsMsg::Listed(AutomationList {
+    let routines = (1..=12).map(|n| routine(&format!("review-{n}"), RoutineSwitch::On));
+    app.update(Msg::Routines(RoutinesMsg::Listed(RoutineList {
         host: Some("erik-mbp".into()),
         here: true,
         this_mac: Some("erik-mbp".into()),
         paused_at_ms: None,
-        automations: automations.collect(),
+        routines: routines.collect(),
     })));
     let secrets = (1..=12).map(|n| secret(&format!("SECRET_{n}"), n % 2 == 0));
     let servers = (1..=12).map(|n| server(&format!("server-{n}"), McpConnect::Token));

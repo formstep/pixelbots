@@ -1,15 +1,15 @@
-//! An automation that starts a workflow (spec §9.1): what happened starts a
+//! A routine that starts a workflow (spec §9.1): what happened starts a
 //! run of it, from what the event gives, in the chain of the run that did
 //! it; each step is told what happened, and the workflow's own work never
 //! starts it again.
 
-use crate::automations::{MANY_LOOKS, commit, looked, project, seen, with};
 use crate::harness::{self, Daemon, MAC, asked, eventually, git, history, may_write, writes};
+use crate::routines::{MANY_LOOKS, commit, looked, project, seen, with};
 use crate::workflows::{ONE, get, until, workflow};
 use forge::Client;
 use forge_llm::FakeTurn;
 use forge_proto::{
-    AutomationFire, AutomationStarted, CardInfo, FireOutcome, FiredWorkflowRun, PostResult,
+    CardInfo, FireOutcome, FiredWorkflowRun, PostResult, RoutineFire, RoutineStarted,
     ShellRecordParams, WorkflowStatus, method,
 };
 use serde_json::json;
@@ -32,17 +32,17 @@ events = ["created"]
 workflow = "card"
 "#;
 
-async fn fires(client: &Client, name: &str) -> Vec<AutomationFire> {
+async fn fires(client: &Client, name: &str) -> Vec<RoutineFire> {
     let params = json!({ "name": name, "limit": 10 });
     client
-        .call(method::AUTOMATION_HISTORY, params)
+        .call(method::ROUTINE_HISTORY, params)
         .await
         .expect("what happened to it")
 }
 
-/// Wait until the automation `name` has started a workflow run: the run,
-/// and everything that happened to the automation by then, newest first.
-async fn workflow_started(client: &Client, name: &str) -> (FiredWorkflowRun, Vec<AutomationFire>) {
+/// Wait until the routine `name` has started a workflow run: the run,
+/// and everything that happened to the routine by then, newest first.
+async fn workflow_started(client: &Client, name: &str) -> (FiredWorkflowRun, Vec<RoutineFire>) {
     eventually("it starts the workflow", async || {
         let fired = fires(client, name).await;
         let run = fired.iter().find_map(|f| f.workflow_run)?;
@@ -81,13 +81,13 @@ async fn a_commit_starts_its_workflow_from_it_and_the_workflow_s_own_never_does(
     let told = asked(&d, 0);
     assert!(
         told.contains(&format!(
-            "The automation `build-on-commit` started this workflow run: the branch `side` of \
+            "The routine `build-on-commit` started this workflow run: the branch `side` of \
              the project `app` has a new commit, {sha}."
         )),
         "{told}"
     );
     // forged committed the step's work on the run's branch: a commit the
-    // automation sees, and doesn't start for.
+    // routine sees, and doesn't start for.
     let tip = git(dir.path(), &["rev-parse", "forge/one-1"]);
     assert_ne!(tip, sha);
     tokio::time::sleep(MANY_LOOKS).await;
@@ -96,7 +96,7 @@ async fn a_commit_starts_its_workflow_from_it_and_the_workflow_s_own_never_does(
     assert_eq!(fired[0].outcome, FireOutcome::Started);
     let said = history(&client, "all").await;
     let started = format!(
-        "the automation `build-on-commit` started the workflow `one` as workflow run #1: the \
+        "the routine `build-on-commit` started the workflow `one` as workflow run #1: the \
          branch `side` of the project `app` has a new commit, {sha}."
     );
     assert!(said.iter().any(|m| m.text == started), "{said:#?}");
@@ -118,23 +118,23 @@ async fn by_hand_it_starts_a_workflow_run_or_says_why_it_can_t() {
 
     // No project is linked: there's none to make its branch in.
     let refused = client
-        .call::<_, AutomationStarted>(method::AUTOMATION_RUN_NOW, params.clone())
+        .call::<_, RoutineStarted>(method::ROUTINE_RUN_NOW, params.clone())
         .await
         .expect_err("no project");
     assert!(
         refused.to_string().contains(
-            "the automation `nightly` didn't start the workflow `one`: `one` works in a branch \
+            "the routine `nightly` didn't start the workflow `one`: `one` works in a branch \
              of a project: name the project."
         ),
         "{refused}"
     );
     let dir = project();
     d.link(dir.path()).await;
-    let started: AutomationStarted = client
-        .call(method::AUTOMATION_RUN_NOW, params)
+    let started: RoutineStarted = client
+        .call(method::ROUTINE_RUN_NOW, params)
         .await
         .expect("it starts");
-    let AutomationStarted::WorkflowRun { number, workflow } = started else {
+    let RoutineStarted::WorkflowRun { number, workflow } = started else {
         panic!("{started:?}");
     };
     // One that can't start takes no number.
@@ -185,14 +185,14 @@ async fn a_card_starts_its_workflow_on_it_or_is_written_down_why_not() {
     let told = asked(&d, 0);
     assert!(told.contains("It works on card #3."), "{told}");
     assert!(
-        told.contains("The automation `on-card` started this workflow run: card #3 was made."),
+        told.contains("The routine `on-card` started this workflow run: card #3 was made."),
         "{told}"
     );
     let refused = fired.iter().filter(|f| f.outcome == FireOutcome::Refused);
     let refused: Vec<_> = refused.map(|f| f.event.as_str()).collect();
     assert_eq!(refused, ["card #2", "card #1"], "{fired:#?}");
     let said = history(&client, "all").await;
-    let why = "the automation `on-card` didn't start the workflow `card`: `card` works in a \
+    let why = "the routine `on-card` didn't start the workflow `card`: `card` works in a \
                branch of a project: name the project.";
     let times = said.iter().filter(|m| m.text == why).count();
     assert_eq!(times, 1, "said once a day: {said:#?}");
@@ -243,7 +243,7 @@ async fn a_tainted_card_taints_each_step_of_the_workflow_it_starts() {
     assert_eq!(done.card, None, "`look` doesn't start from a card");
     let told = asked(&d, 2);
     assert!(
-        told.contains("The automation `on-any-card` started this workflow run: card #1 was made."),
+        told.contains("The routine `on-any-card` started this workflow run: card #1 was made."),
         "{told}"
     );
     assert!(told.contains("Export CSV"), "{told}");
@@ -270,12 +270,12 @@ async fn a_tainted_card_taints_each_step_of_the_workflow_it_starts() {
         .expect("read")
         .expect("its run");
     assert_eq!((flow.root_id, flow.depth), (po.root_id, po.depth + 1));
-    assert_eq!(flow.automation.as_deref(), Some("on-any-card"));
+    assert_eq!(flow.routine.as_deref(), Some("on-any-card"));
 }
 
 /// The branch forged makes for a workflow run starts nothing: it's made
 /// where a branch already was, at the commit the run starts from, so it
-/// has no new commit (`branches::moved`), and the automation that started
+/// has no new commit (`branches::moved`), and the routine that started
 /// the run isn't started again by it.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_branch_forged_makes_for_its_workflow_run_never_starts_it_again() {
@@ -289,14 +289,14 @@ async fn the_branch_forged_makes_for_its_workflow_run_never_starts_it_again() {
     seen(&d).await;
     let client = d.client().await;
 
-    let started: AutomationStarted = client
+    let started: RoutineStarted = client
         .call(
-            method::AUTOMATION_RUN_NOW,
+            method::ROUTINE_RUN_NOW,
             json!({ "name": "build-on-commit" }),
         )
         .await
         .expect("it starts");
-    let AutomationStarted::WorkflowRun { number, .. } = started else {
+    let RoutineStarted::WorkflowRun { number, .. } = started else {
         panic!("{started:?}");
     };
     until(&client, number, WorkflowStatus::Completed).await;
@@ -307,7 +307,7 @@ async fn the_branch_forged_makes_for_its_workflow_run_never_starts_it_again() {
     assert_eq!(fired[0].event, "by hand");
 }
 
-/// A card a step of its workflow run makes doesn't start the automation
+/// A card a step of its workflow run makes doesn't start the routine
 /// that started the run again: the card's run is a step of it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_card_its_own_workflow_run_makes_never_starts_it_again() {
@@ -364,17 +364,17 @@ async fn by_hand_a_workflow_that_starts_from_a_pull_request_or_an_incident_doesn
     for (name, why) in [
         (
             "on-pull",
-            "the automation `on-pull` didn't start the workflow `review`: `review` starts from a \
-             pull request, which only an automation on one gives.",
+            "the routine `on-pull` didn't start the workflow `review`: `review` starts from a \
+             pull request, which only a routine on one gives.",
         ),
         (
             "on-error",
-            "the automation `on-error` didn't start the workflow `heal`: `heal` starts from an \
+            "the routine `on-error` didn't start the workflow `heal`: `heal` starts from an \
              incident, and Forge opens none yet.",
         ),
     ] {
         let refused = client
-            .call::<_, AutomationStarted>(method::AUTOMATION_RUN_NOW, json!({ "name": name }))
+            .call::<_, RoutineStarted>(method::ROUTINE_RUN_NOW, json!({ "name": name }))
             .await
             .expect_err(name);
         assert!(refused.to_string().contains(why), "{refused}");

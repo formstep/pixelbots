@@ -1,7 +1,6 @@
 //! What the app asks of the runtime: calls to forged, and what only a
 //! terminal, an editor or a browser can do.
 
-use crate::tui::automations::AutomationCall;
 use crate::tui::board::BoardCall;
 use crate::tui::composer::Outgoing;
 use crate::tui::files::FilesCall;
@@ -9,6 +8,7 @@ use crate::tui::first_launch::StarterCall;
 use crate::tui::install::TemplateCall;
 use crate::tui::memory::{MemoryCall, MemoryEdit};
 use crate::tui::new_factory::Plan;
+use crate::tui::routines::RoutineCall;
 use crate::tui::secrets::SecretCall;
 use crate::tui::setups::SetupCall;
 use forge_proto::{ChannelChange, GrantScope};
@@ -143,8 +143,8 @@ pub enum Request {
     /// The Files screen's list, a file's text, or a pin.
     Files(FilesCall),
     Board(BoardCall),
-    /// The factory's automations: listed, switched, started, paused.
-    Automations(AutomationCall),
+    /// The factory's routines: listed, switched, started, paused.
+    Routines(RoutineCall),
     /// `/install`'s form: a template previewed, or installed.
     Template(TemplateCall),
     /// First launch's form: starter bots suggested, checked or added.

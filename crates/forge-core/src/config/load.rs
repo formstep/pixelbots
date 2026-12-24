@@ -3,10 +3,10 @@
 //! Every path must stay inside the factory root after symlinks are resolved;
 //! a file that points elsewhere is an issue, never followed.
 
-pub(super) mod automations;
 mod bots;
 pub(super) mod mcp;
 mod policies;
+pub(super) mod routines;
 mod templates;
 pub(super) mod workflows;
 
@@ -143,11 +143,11 @@ fn load(root: &Path, files: Files<'_>) -> Result<Factory, Vec<Issue>> {
     mcp::check_bots_rules(&bots, &mcp, &mut issues);
     let policies = policies::load(root, files, &bots, &mcp, &mut issues);
     let workflows = workflows::load(root, files, &bots, &mut issues);
-    let automations = automations::load(
+    let routines = routines::load(
         root,
         files,
         &templates,
-        &automations::Named {
+        &routines::Named {
             bots: &bots,
             channels: &channels,
             boards: &boards,
@@ -175,7 +175,7 @@ fn load(root: &Path, files: Files<'_>) -> Result<Factory, Vec<Issue>> {
             boards,
             policies,
             mcp,
-            automations,
+            routines,
             workflows,
         }),
         _ => Err(issues.0),

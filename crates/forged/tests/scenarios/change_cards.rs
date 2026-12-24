@@ -4,19 +4,19 @@
 //! and loses nothing you wrote. A move that starts work is in
 //! [`crate::move_cards`].
 
-use crate::automation_lineage::lineage;
-use crate::automations::{self, MANY_LOOKS, project};
 use crate::harness::{
     Daemon, MAC, all_approvals, all_results, approval, board_rules, call, event, events, history,
     last_results, next_ask, next_event, permission, post, resolve, run_detail, run_to_end, runs,
     stored_asks,
 };
+use crate::routine_lineage::lineage;
+use crate::routines::{self, MANY_LOOKS, project};
 use crate::workflows::{until, workflow};
 use forge::client::Client;
 use forge_llm::FakeTurn;
 use forge_proto::{
-    Actor, AskTarget, AskedWrite, AutomationFire, CardColumn, CardDetail, CardInfo, CardPriority,
-    DiffKind, DiffLine, EditAsk, EventRecord, GrantScope, Keep, MoveAsk, ProposalText, Was,
+    Actor, AskTarget, AskedWrite, CardColumn, CardDetail, CardInfo, CardPriority, DiffKind,
+    DiffLine, EditAsk, EventRecord, GrantScope, Keep, MoveAsk, ProposalText, RoutineFire, Was,
     WorkflowStatus, method,
 };
 use serde_json::{Value, json};
@@ -594,7 +594,7 @@ async fn a_bots_edit_keeps_what_it_replaced_and_is_never_taken_for_yours() {
     let shown = shown(&client, 1).await;
     assert_eq!(
         (shown.card.created_by, shown.description_by),
-        (Actor::You, Some(Actor::Bot("lead".into())))
+        (Actor::You, Actor::Bot("lead".into()))
     );
     let version = shown.card.version;
     let ready = json!({ "number": 1, "version": version, "column": "ready" });
@@ -673,7 +673,7 @@ async fn a_tainted_runs_move_labels_and_assignee_taint_no_card() {
     assert_eq!(stored.assignee, Some(forge_core::board::Who::You));
 }
 
-/// An automation that has `bot` move a card to `to` when one comes into
+/// A routine that has `bot` move a card to `to` when one comes into
 /// `column`.
 fn on_moved(bot: &str, column: &str) -> String {
     format!(
@@ -682,10 +682,10 @@ fn on_moved(bot: &str, column: &str) -> String {
     )
 }
 
-/// A bot's move is its run's: two automations that move a card to and fro
+/// A bot's move is its run's: two routines that move a card to and fro
 /// lead on from each other, and end three deep.
 #[tokio::test(flavor = "multi_thread")]
-async fn bots_moves_dont_loop_the_automations_they_start() {
+async fn bots_moves_dont_loop_the_routines_they_start() {
     let (to, fro) = (
         on_moved("lead", "review"),
         on_moved("developer", "in_progress"),
@@ -700,13 +700,13 @@ async fn bots_moves_dont_loop_the_automations_they_start() {
         ]
     });
     let d = Daemon::start_with(turns, |f| {
-        automations::with(MAC, &[("to", &to), ("fro", &fro)])(f);
+        routines::with(MAC, &[("to", &to), ("fro", &fro)])(f);
         board_rules(f, "lead", OPEN);
         board_rules(f, "developer", OPEN);
     })
     .await;
     let (client, mut notes) = d.watcher().await;
-    automations::looked(&d).await;
+    routines::looked(&d).await;
     yours(&client, json!({ "title": "Export CSV" })).await;
     let review = json!({ "number": 1, "version": 1, "column": "review" });
     let _: CardInfo = call(&client, method::CARD_MOVE, review).await;
@@ -733,7 +733,7 @@ async fn bots_moves_dont_loop_the_automations_they_start() {
     );
 }
 
-/// The same for the bot a bot's edit assigns: what an automation starts
+/// The same for the bot a bot's edit assigns: what a routine starts
 /// for it leads on from the edit's run.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_bots_edit_leads_on_to_what_it_starts() {
@@ -745,22 +745,22 @@ async fn a_bots_edit_leads_on_to_what_it_starts() {
         done(),
     ];
     let d = Daemon::start_with(turns, |f| {
-        automations::with(MAC, &[("assigned", assigned)])(f);
+        routines::with(MAC, &[("assigned", assigned)])(f);
         board_rules(f, "lead", OPEN);
     })
     .await;
     let (client, mut notes) = d.watcher().await;
-    automations::looked(&d).await;
+    routines::looked(&d).await;
     yours(&client, json!({ "title": "Export CSV" })).await;
     let lead = post(&client, "all", "@lead who takes #1?").await.runs[0].clone();
-    let started = automations::started(&client, &mut notes, "assigned").await;
+    let started = routines::started(&client, &mut notes, "assigned").await;
     assert_eq!(
         lineage(&d, started.number).await,
         (1, Some(lead.id.clone()))
     );
 }
 
-/// A step of a workflow that moves the card doesn't start the automation
+/// A step of a workflow that moves the card doesn't start the routine
 /// that started its workflow run again.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_move_by_a_workflows_step_never_starts_it_again() {
@@ -769,18 +769,18 @@ async fn a_move_by_a_workflows_step_never_starts_it_again() {
     let sort = "[[step]]\nkey = \"sort\"\nkind = \"bot\"\nbot = \"lead\"\n\
                 instruction = \"Sort it.\"\n";
     let d = Daemon::start_with([moving(1, "review"), done()], |f| {
-        automations::with(MAC, &[("sort-cards", on_any)])(f);
+        routines::with(MAC, &[("sort-cards", on_any)])(f);
         workflow(f, "sort", sort);
         board_rules(f, "lead", OPEN);
     })
     .await;
-    automations::looked(&d).await;
+    routines::looked(&d).await;
     let client = d.client().await;
     yours(&client, json!({ "title": "Export CSV" })).await;
     let begun = json!({ "number": 1, "version": 1, "column": "in_progress" });
     let _: CardInfo = call(&client, method::CARD_MOVE, begun).await;
     let one = crate::harness::eventually("it starts the workflow", async || {
-        let fired: Vec<AutomationFire> = fires(&client).await;
+        let fired: Vec<RoutineFire> = fires(&client).await;
         fired.iter().find_map(|f| f.workflow_run)
     })
     .await;
@@ -791,9 +791,9 @@ async fn a_move_by_a_workflows_step_never_starts_it_again() {
     assert_eq!(fired.len(), 1, "{fired:#?}");
 }
 
-async fn fires(client: &Client) -> Vec<AutomationFire> {
+async fn fires(client: &Client) -> Vec<RoutineFire> {
     let params = json!({ "name": "sort-cards", "limit": 10 });
-    call(client, method::AUTOMATION_HISTORY, params).await
+    call(client, method::ROUTINE_HISTORY, params).await
 }
 
 /// An unattended run changes cards only by a rule of the team's: with none
@@ -808,14 +808,14 @@ async fn an_unattended_run_changes_cards_only_as_the_teams_rules_say() {
         done(),
     ];
     let d = Daemon::start_with(turns, |f| {
-        automations::with(MAC, &[("sort", on_card)])(f);
+        routines::with(MAC, &[("sort", on_card)])(f);
         board_rules(f, "lead", "move_card = \"always\"");
     })
     .await;
     let dir = project();
     d.link(dir.path()).await;
     let (client, mut notes) = d.watcher().await;
-    automations::looked(&d).await;
+    routines::looked(&d).await;
     yours(&client, json!({ "title": "Export CSV" })).await;
     let id = next_ask(&mut notes).await;
     let shown = approval(&client, id).await;

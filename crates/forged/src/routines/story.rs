@@ -1,4 +1,4 @@
-//! What a run a card's automation starts is given of the card's story
+//! What a run a card's routine starts is given of the card's story
 //! besides its title and description: the runs that worked on it and its
 //! comments, so a retro (spec §5.4, ADR 25) has something to look back on.
 //!

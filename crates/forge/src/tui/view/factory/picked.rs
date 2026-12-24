@@ -1,6 +1,6 @@
 //! What's picked in the factory page's list, in full: a bot and what it did
-//! last, the newest runs or events, and a connection. An automation is
-//! drawn by `automations`, what the day used by `usage`.
+//! last, the newest runs or events, and a connection. A routine is
+//! drawn by `routines`, what the day used by `usage`.
 
 use super::{connected, counted, doing, usage, work};
 use crate::tui::app::App;
@@ -9,11 +9,11 @@ use crate::tui::log::describe;
 use crate::tui::spots::Target;
 use crate::tui::view::rows::Row;
 use crate::tui::view::text::{cell, clock_seconds, short_count, tail_cut, wrap};
-use crate::tui::view::{Theme, automations, avatar};
-use forge::automations::near;
+use crate::tui::view::{Theme, avatar, routines};
 use forge::columns::wide;
+use forge::routines::near;
 use forge::text::{clean, one_line};
-use forge_proto::{AutomationAction, BotInfo, McpConnect, McpServerInfo, RunSummary};
+use forge_proto::{BotInfo, McpConnect, McpServerInfo, RoutineAction, RunSummary};
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::Span;
@@ -27,10 +27,10 @@ pub(super) fn rows(app: &App, t: &Theme, area: Rect) -> Vec<Row> {
     let width = usize::from(area.width).max(LABEL + 10);
     let height = usize::from(area.height);
     let (top, recent) = match app.factory_item() {
-        Item::Automation(name) => {
-            let shown = app.automations.shown();
+        Item::Routine(name) => {
+            let shown = app.routines.shown();
             return match shown.into_iter().find(|a| a.name == name) {
-                Some(a) => automations::detail_rows(app, a, t, area),
+                Some(a) => routines::detail_rows(app, a, t, area),
                 None => Vec::new(),
             };
         }
@@ -57,7 +57,7 @@ pub(super) fn rows(app: &App, t: &Theme, area: Rect) -> Vec<Row> {
             None => return Vec::new(),
         },
     };
-    automations::fitted(top, recent, height, t)
+    routines::fitted(top, recent, height, t)
 }
 
 /// `rows` in `height` rows, `…` in the last where they don't fit.
@@ -124,11 +124,11 @@ fn about_bot(app: &App, bot: &BotInfo, t: &Theme, width: usize) -> Vec<Row> {
         );
         rows.extend(labelled(t, width, "today", &today));
     }
-    let starts = |action: &AutomationAction| match action {
-        AutomationAction::Bot { bot: started } => *started == bot.id,
-        AutomationAction::Workflow { .. } => false,
+    let starts = |action: &RoutineAction| match action {
+        RoutineAction::Bot { bot: started } => *started == bot.id,
+        RoutineAction::Workflow { .. } => false,
     };
-    let by = app.automations.shown().into_iter();
+    let by = app.routines.shown().into_iter();
     let by = by.filter(|a| starts(&a.action)).map(|a| a.name.as_str());
     let by: Vec<&str> = by.collect();
     if !by.is_empty() {

@@ -1,4 +1,4 @@
-//! The factory page's automations (spec §10.4, mockup
+//! The factory page's routines (spec §10.4, mockup
 //! `read-only/Factory`): what's said of each on its line, what's about all
 //! of them, and the picked one's trigger and recent events, with its file,
 //! what its run may do and its guards.
@@ -7,12 +7,12 @@ use super::rows::Row;
 use super::text::{cell, tail_cut, wrap};
 use super::{MARGIN, Theme};
 use crate::tui::app::App;
-use crate::tui::automations::{AutomationsTab, Said};
+use crate::tui::routines::{RoutinesTab, Said};
 use crate::tui::spots::Target;
-use forge::automations::{came_of, near, none_start, switch};
 use forge::columns::wide;
+use forge::routines::{came_of, near, none_start, switch};
 use forge::text::{clean, one_line};
-use forge_proto::{AutomationAction, AutomationInfo, AutomationList, AutomationSwitch};
+use forge_proto::{RoutineAction, RoutineInfo, RoutineList, RoutineSwitch};
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::Span;
@@ -42,13 +42,13 @@ pub(super) fn failure(why: &str, t: &Theme) -> (String, Style) {
     (format!("× {}", clean(why)), t.bad)
 }
 
-/// What's about all the automations: why they can't be listed, what came
+/// What's about all the routines: why they can't be listed, what came
 /// of pausing them or letting them go on, and why none starts here, which
 /// a pause just made has said already.
-pub(super) fn about_all(tab: &AutomationsTab, t: &Theme, inner: usize) -> Vec<Row> {
+pub(super) fn about_all(tab: &RoutinesTab, t: &Theme, inner: usize) -> Vec<Row> {
     let unlisted = tab.unlisted().map(|why| failure(why, t));
     let came = tab.said_of_all().map(|said| came_of_it(said, t));
-    let told = |list: &&AutomationList| list.paused_at_ms.is_some() && tab.says_paused();
+    let told = |list: &&RoutineList| list.paused_at_ms.is_some() && tab.says_paused();
     let list = tab.list.as_ref().filter(|list| !told(list));
     let none = list.and_then(none_start).map(|why| {
         let text = format!("None starts anything here: {}.", clean(&why));
@@ -59,29 +59,29 @@ pub(super) fn about_all(tab: &AutomationsTab, t: &Theme, inner: usize) -> Vec<Ro
         .collect()
 }
 
-/// How an automation's switch is lit: on, off, or off after failing.
-pub(super) fn switch_style(switch: AutomationSwitch, t: &Theme) -> Style {
+/// How a routine's switch is lit: on, off, or off after failing.
+pub(super) fn switch_style(switch: RoutineSwitch, t: &Theme) -> Style {
     match switch {
-        AutomationSwitch::On => t.good,
-        AutomationSwitch::Off => t.muted,
-        AutomationSwitch::Tripped => t.bad,
+        RoutineSwitch::On => t.good,
+        RoutineSwitch::Off => t.muted,
+        RoutineSwitch::Tripped => t.bad,
     }
 }
 
-/// How an automation is now, in a few words: when it starts next, or when
+/// How a routine is now, in a few words: when it starts next, or when
 /// it last did, or that it's off.
-fn state(a: &AutomationInfo, now_ms: i64) -> String {
+fn state(a: &RoutineInfo, now_ms: i64) -> String {
     let last = a.last.as_ref().map(|fire| near(fire.fired_at_ms, now_ms));
     match (a.switch, a.next_ms, last) {
-        (AutomationSwitch::Tripped, ..) => "off after failing".into(),
-        (AutomationSwitch::Off, ..) => "off".into(),
-        (AutomationSwitch::On, Some(next), _) => format!("next {}", near(next, now_ms)),
-        (AutomationSwitch::On, None, Some(last)) => format!("last {last}"),
-        (AutomationSwitch::On, None, None) => "on".into(),
+        (RoutineSwitch::Tripped, ..) => "off after failing".into(),
+        (RoutineSwitch::Off, ..) => "off".into(),
+        (RoutineSwitch::On, Some(next), _) => format!("next {}", near(next, now_ms)),
+        (RoutineSwitch::On, None, Some(last)) => format!("last {last}"),
+        (RoutineSwitch::On, None, None) => "on".into(),
     }
 }
 
-/// How what's said of the listed automations is laid out.
+/// How what's said of the listed routines is laid out.
 pub(super) struct Columns {
     /// The columns for what starts one; none where that would cut most of
     /// them short, as the detail says it whole.
@@ -93,7 +93,7 @@ pub(super) struct Columns {
 
 impl Columns {
     /// Those for `shown` in `room` columns.
-    pub fn of(shown: &[&AutomationInfo], room: usize, now_ms: i64) -> Self {
+    pub fn of(shown: &[&RoutineInfo], room: usize, now_ms: i64) -> Self {
         /// What's enough to know most of them by.
         const ENOUGH: usize = 21;
         let states = shown.iter().map(|a| wide(&state(a, now_ms)));
@@ -109,11 +109,11 @@ impl Columns {
     }
 
     /// What starts `a`, and how it is now.
-    pub fn said(&self, a: &AutomationInfo, t: &Theme) -> Vec<Span<'static>> {
+    pub fn said(&self, a: &RoutineInfo, t: &Theme) -> Vec<Span<'static>> {
         let style = match a.switch {
-            AutomationSwitch::On => t.text,
-            AutomationSwitch::Off => t.muted,
-            AutomationSwitch::Tripped => t.bad,
+            RoutineSwitch::On => t.text,
+            RoutineSwitch::Off => t.muted,
+            RoutineSwitch::Tripped => t.bad,
         };
         let when = self.when.map(|width| cell(&when(a), width));
         let when = when.map(|when| Span::styled(when, t.muted));
@@ -124,14 +124,14 @@ impl Columns {
     }
 }
 
-fn when(a: &AutomationInfo) -> String {
+fn when(a: &RoutineInfo) -> String {
     one_line(&clean(&a.when))
 }
 
-/// The selected automation: its file, when it starts its bot and to do
+/// The selected routine: its file, when it starts its bot and to do
 /// what, what its run may do, what holds it back and what last happened
 /// to it.
-pub(super) fn detail_rows(app: &App, a: &AutomationInfo, t: &Theme, area: Rect) -> Vec<Row> {
+pub(super) fn detail_rows(app: &App, a: &RoutineInfo, t: &Theme, area: Rect) -> Vec<Row> {
     let width = usize::from(area.width).max(LABEL + 10);
     let name = clean(&a.name);
     let mut rows = vec![Row::text(0, format!("{name} · {}", switch(a)), t.strong)];
@@ -158,21 +158,21 @@ pub(super) fn detail_rows(app: &App, a: &AutomationInfo, t: &Theme, area: Rect) 
         say("project", project);
     }
     let may = match &a.action {
-        AutomationAction::Bot { bot } => {
+        RoutineAction::Bot { bot } => {
             say("bot", bot);
             if let Some(channel) = &a.channel {
                 say("in", &format!("#{channel}"));
             }
             say("does", &a.instruction);
             // As forged decides (`Permissions::automated`): a run that has
-            // a project, the event's or the automation's, works in a copy
+            // a project, the event's or the routine's, works in a copy
             // of its commit, which it may not change; one that has none
             // has no files.
             "read a copy of its project, if it has one; comment, leave notes; never \
              edit, commit or push; anything else it asks you for, unless the bot's \
              `always` rules allow it"
         }
-        AutomationAction::Workflow { workflow } => {
+        RoutineAction::Workflow { workflow } => {
             say("starts", &format!("a run of the workflow {workflow}"));
             "what the workflow's file says each step does"
         }
@@ -202,11 +202,11 @@ pub(super) fn fitted(mut top: Vec<Row>, recent: Vec<Row>, height: usize, t: &The
     top
 }
 
-/// What last happened to the selected automation, newest first.
+/// What last happened to the selected routine, newest first.
 fn recent_rows(app: &App, t: &Theme, width: usize) -> Vec<Row> {
     let mut rows = vec![Row::blank(), Row::text(0, "recent", t.muted)];
     let now = jiff::Timestamp::now().as_millisecond();
-    match app.automations.happened() {
+    match app.routines.happened() {
         None => rows.push(Row::text(0, "loading…", t.muted)),
         Some(Err(why)) => rows.extend(
             wrap(&format!("can't be read: {}", clean(why)), width)
@@ -236,53 +236,53 @@ fn recent_rows(app: &App, t: &Theme, width: usize) -> Vec<Row> {
 #[cfg(test)]
 mod tests {
     use crate::tui::app::{App, Effect, Focus, Msg, Request, Screen};
-    use crate::tui::automations::{AutomationCall, AutomationsMsg};
     use crate::tui::keys::tests::hint_line;
+    use crate::tui::routines::{RoutineCall, RoutinesMsg};
     use crate::tui::view::tests::{app, flat, screen};
     use forge_proto::{
-        AutomationAction, AutomationFire, AutomationInfo, AutomationList, AutomationSwitch,
-        FireOutcome, FiredRun, RunStatus, TriggerKind,
+        FireOutcome, FiredRun, RoutineAction, RoutineFire, RoutineInfo, RoutineList, RoutineSwitch,
+        RunStatus, TriggerKind,
     };
     use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
-    fn automation(name: &str, on: TriggerKind, when: &str) -> AutomationInfo {
-        AutomationInfo {
+    fn routine(name: &str, on: TriggerKind, when: &str) -> RoutineInfo {
+        RoutineInfo {
             name: name.into(),
             on,
             when: when.into(),
             project: None,
-            action: AutomationAction::Bot {
+            action: RoutineAction::Bot {
                 bot: "reviewer".into(),
             },
             channel: None,
             instruction: "Review the diff.".into(),
             guards: vec!["once for each event".into()],
-            switch: AutomationSwitch::On,
+            switch: RoutineSwitch::On,
             last: None,
             next_ms: None,
         }
     }
 
-    fn listed(paused_at_ms: Option<i64>) -> AutomationList {
-        let mut off = automation("board-summary", TriggerKind::Schedule, "45 17 * * 1-5");
-        off.switch = AutomationSwitch::Tripped;
-        AutomationList {
+    fn listed(paused_at_ms: Option<i64>) -> RoutineList {
+        let mut off = routine("board-summary", TriggerKind::Schedule, "45 17 * * 1-5");
+        off.switch = RoutineSwitch::Tripped;
+        RoutineList {
             host: Some("erik-mbp".into()),
             here: true,
             this_mac: Some("erik-mbp".into()),
             paused_at_ms,
-            automations: vec![
+            routines: vec![
                 off,
-                automation("review", TriggerKind::Commit, "on a commit to main"),
+                routine("review", TriggerKind::Commit, "on a commit to main"),
             ],
         }
     }
 
-    fn on_automations(list: AutomationList) -> App {
+    fn on_routines(list: RoutineList) -> App {
         let mut app = app();
         app.show(Screen::Factory, Focus::Within);
-        app.update(Msg::Automations(AutomationsMsg::Listed(list)));
-        app.open_automations();
+        app.update(Msg::Routines(RoutinesMsg::Listed(list)));
+        app.open_routines();
         app
     }
 
@@ -300,16 +300,16 @@ mod tests {
         app.key(KeyEvent::from(code))
     }
 
-    fn calls(call: AutomationCall) -> Vec<Effect> {
-        vec![Effect::Request(Request::Automations(call))]
+    fn calls(call: RoutineCall) -> Vec<Effect> {
+        vec![Effect::Request(Request::Routines(call))]
     }
 
     #[test]
-    fn automations_are_listed_with_what_starts_them_and_the_picked_ones_events() {
-        let mut app = on_automations(listed(None));
-        app.update(Msg::Automations(AutomationsMsg::Happened(
+    fn routines_are_listed_with_what_starts_them_and_the_picked_ones_events() {
+        let mut app = on_routines(listed(None));
+        app.update(Msg::Routines(RoutinesMsg::Happened(
             "review".into(),
-            vec![AutomationFire {
+            vec![RoutineFire {
                 event: "commit c41e7a2".into(),
                 outcome: FireOutcome::Started,
                 run: Some(FiredRun {
@@ -322,7 +322,7 @@ mod tests {
         )));
         let text = screen(&app, 164, 40);
         for said in [
-            "automations",
+            "routines",
             "1 on · 1 off",
             "45 17 * * 1-5",
             "off after failing",
@@ -346,36 +346,36 @@ mod tests {
         }
     }
 
-    /// An automation's name is its file's: it's drawn without the letters
+    /// A routine's name is its file's: it's drawn without the letters
     /// of an escape, in the list and beside it.
     #[test]
-    fn an_automations_name_is_drawn_clean() {
+    fn a_routines_name_is_drawn_clean() {
         let mut list = listed(None);
-        list.automations[1].name = "re\u{1b}[2Jview".into();
-        let text = screen(&on_automations(list), 164, 40);
+        list.routines[1].name = "re\u{1b}[2Jview".into();
+        let text = screen(&on_routines(list), 164, 40);
         assert!(text.contains("review "), "{text}");
         assert!(text.contains("defined in routines/review.toml"), "{text}");
         assert!(!text.contains("[2J"), "{text}");
     }
 
-    /// An automation whose runs answer in a channel says which.
+    /// A routine whose runs answer in a channel says which.
     #[test]
-    fn the_channel_an_automation_answers_in_is_shown() {
+    fn the_channel_a_routine_answers_in_is_shown() {
         let mut list = listed(None);
-        for a in &mut list.automations {
+        for a in &mut list.routines {
             a.channel = Some("retro".into());
         }
-        let text = screen(&on_automations(list), 164, 40);
+        let text = screen(&on_routines(list), 164, 40);
         assert!(text.contains("#retro"), "{text}");
-        assert!(!screen(&on_automations(listed(None)), 164, 40).contains("#retro"));
+        assert!(!screen(&on_routines(listed(None)), 164, 40).contains("#retro"));
     }
 
     /// The answer for one selected before, late, doesn't take the place of
     /// the selected one's.
     #[test]
     fn a_late_answer_for_another_is_dropped() {
-        let mut app = on_automations(listed(None));
-        let fire = |event: &str| AutomationFire {
+        let mut app = on_routines(listed(None));
+        let fire = |event: &str| RoutineFire {
             event: event.into(),
             outcome: FireOutcome::Started,
             run: Some(FiredRun {
@@ -385,26 +385,26 @@ mod tests {
             workflow_run: None,
             fired_at_ms: 0,
         };
-        app.update(Msg::Automations(AutomationsMsg::Happened(
+        app.update(Msg::Routines(RoutinesMsg::Happened(
             "review".into(),
             vec![fire("commit c41e7a2")],
         )));
-        app.update(Msg::Automations(AutomationsMsg::Happened(
+        app.update(Msg::Routines(RoutinesMsg::Happened(
             "board-summary".into(),
             vec![fire("due at 17:45")],
         )));
-        let shown = app.automations.happened().expect("the selected one's");
+        let shown = app.routines.happened().expect("the selected one's");
         let shown = shown.expect("read");
         assert_eq!(shown[0].event, "commit c41e7a2");
     }
 
-    /// At 80×24 what last happened is on screen, with seven automations
-    /// listed; in the wide layout an automation's times are whole.
+    /// At 80×24 what last happened is on screen, with seven routines
+    /// listed; in the wide layout a routine's times are whole.
     #[test]
     fn what_last_happened_and_the_times_fit() {
         let now = jiff::Timestamp::now().as_millisecond();
         let yesterday = now - 24 * 3_600_000;
-        let fire = AutomationFire {
+        let fire = RoutineFire {
             event: "commit c41e7a2".into(),
             outcome: FireOutcome::Started,
             run: Some(FiredRun {
@@ -430,24 +430,21 @@ mod tests {
         let mut list = listed(None);
         for n in 0..5 {
             let name = format!("nightly-{n}");
-            list.automations
-                .push(automation(&name, TriggerKind::Schedule, "0 2 * * *"));
+            list.routines
+                .push(routine(&name, TriggerKind::Schedule, "0 2 * * *"));
         }
-        for a in &mut list.automations {
+        for a in &mut list.routines {
             a.last = Some(fire.clone());
             // As forged says: one switched off isn't due.
-            if a.switch == AutomationSwitch::On {
+            if a.switch == RoutineSwitch::On {
                 a.next_ms = Some(tomorrow_noon);
             }
             a.guards.push("at most 200000 tokens a day".into());
         }
-        let mut app = on_automations(list);
+        let mut app = on_routines(list);
         let mut fires = vec![fire.clone(); 20];
         fires[0].event = "commit 1d0e5ed".into();
-        app.update(Msg::Automations(AutomationsMsg::Happened(
-            "review".into(),
-            fires,
-        )));
+        app.update(Msg::Routines(RoutinesMsg::Happened("review".into(), fires)));
         let text = opened(&mut app, 80, 26);
         assert!(text.contains("when     on a commit to main"), "{text}");
         assert!(text.contains("recent"), "{text}");
@@ -460,10 +457,10 @@ mod tests {
             height: 30,
         });
         let text = screen(&app, 120, 30);
-        let next = format!("next {}", forge::automations::near(tomorrow_noon, now));
+        let next = format!("next {}", forge::routines::near(tomorrow_noon, now));
         assert!(text.contains(&format!("review         {next} ")), "{text}");
         assert!(text.contains("board-summary  off after failing"), "{text}");
-        let was = forge::automations::near(yesterday, now);
+        let was = forge::routines::near(yesterday, now);
         assert!(text.contains(&format!("{was} commit 1d0e5ed")), "{text}");
     }
 
@@ -474,8 +471,8 @@ mod tests {
         let mut app = app();
         app.show(Screen::Factory, Focus::Within);
         let failed = "forge: this factory can't be used: forge.toml is broken";
-        let unlisted = || AutomationsMsg::Failed(AutomationCall::Load, failed.into());
-        app.update(Msg::Automations(unlisted()));
+        let unlisted = || RoutinesMsg::Failed(RoutineCall::Load, failed.into());
+        app.update(Msg::Routines(unlisted()));
         let text = screen(&app, 80, 24);
         assert!(text.contains("forge.toml is broken"), "{text}");
         assert!(!text.contains("Loading"), "{text}");
@@ -484,15 +481,15 @@ mod tests {
         press(&mut app, KeyCode::Down);
         assert!(screen(&app, 80, 24).contains("forge.toml is broken"));
         for _ in 0..2 {
-            app.update(Msg::Automations(AutomationsMsg::Listed(listed(None))));
+            app.update(Msg::Routines(RoutinesMsg::Listed(listed(None))));
             assert!(!screen(&app, 80, 24).contains("forge.toml is broken"));
-            app.update(Msg::Automations(unlisted()));
+            app.update(Msg::Routines(unlisted()));
             assert!(screen(&app, 80, 24).contains("forge.toml is broken"));
         }
         // Nor does what you did next: it's said beside it.
-        app.update(Msg::Automations(unlisted()));
-        app.update(Msg::Automations(AutomationsMsg::Did(
-            AutomationCall::PauseAll,
+        app.update(Msg::Routines(unlisted()));
+        app.update(Msg::Routines(RoutinesMsg::Did(
+            RoutineCall::PauseAll,
             "all paused".into(),
         )));
         let text = screen(&app, 80, 24);
@@ -508,13 +505,10 @@ mod tests {
 
         // Why what happened to one can't be read is said of it, under
         // "recent", not of the list; selecting another ends it.
-        let mut app = on_automations(listed(None));
+        let mut app = on_routines(listed(None));
         let unread = "the event log can't be read";
-        let call = AutomationCall::LoadHappened("review".into());
-        app.update(Msg::Automations(AutomationsMsg::Failed(
-            call,
-            unread.into(),
-        )));
+        let call = RoutineCall::LoadHappened("review".into());
+        app.update(Msg::Routines(RoutinesMsg::Failed(call, unread.into())));
         let text = opened(&mut app, 80, 24);
         let recent = text.find("recent").expect("recent shown");
         let at = text.find("can't be read").expect("said");
@@ -522,52 +516,51 @@ mod tests {
         press(&mut app, KeyCode::Down);
         assert!(!opened(&mut app, 80, 24).contains("can't be read"));
 
-        let mut app = on_automations(listed(None));
-        let refused = "forge: this Mac isn't the factory's automation host";
-        let not_run =
-            AutomationsMsg::Failed(AutomationCall::RunNow("review".into()), refused.into());
-        app.update(Msg::Automations(not_run));
+        let mut app = on_routines(listed(None));
+        let refused = "forge: this Mac isn't the factory's routine host";
+        let not_run = RoutinesMsg::Failed(RoutineCall::RunNow("review".into()), refused.into());
+        app.update(Msg::Routines(not_run));
         let text = screen(&app, 80, 24);
         assert!(
-            flat(&text).contains("× forge: this Mac isn't the factory's automation host"),
+            flat(&text).contains("× forge: this Mac isn't the factory's routine host"),
             "{text}"
         );
         assert!(text.contains("review"), "{text}");
         // Listed again or moved on from, it's still said; the next `space`
         // or `r` ends it.
-        app.update(Msg::Automations(AutomationsMsg::Listed(listed(None))));
-        assert!(flat(&screen(&app, 80, 24)).contains("automation host"));
+        app.update(Msg::Routines(RoutinesMsg::Listed(listed(None))));
+        assert!(flat(&screen(&app, 80, 24)).contains("routine host"));
         press(&mut app, KeyCode::Down);
-        assert!(flat(&screen(&app, 80, 24)).contains("automation host"));
+        assert!(flat(&screen(&app, 80, 24)).contains("routine host"));
         press(&mut app, KeyCode::Char('r'));
-        assert!(!flat(&screen(&app, 80, 24)).contains("automation host"));
+        assert!(!flat(&screen(&app, 80, 24)).contains("routine host"));
     }
 
-    /// Whatever its project, the event's or its own, an automation's run
+    /// Whatever its project, the event's or its own, a routine's run
     /// changes nothing: it works in a copy, or has no files.
     #[test]
-    fn what_an_automations_run_may_do_is_said() {
+    fn what_a_routines_run_may_do_is_said() {
         let mut list = listed(None);
         for project in [None, Some("shop".to_string())] {
-            list.automations[1].project = project;
-            let app = on_automations(list.clone());
+            list.routines[1].project = project;
+            let app = on_routines(list.clone());
             let text = screen(&app, 164, 40);
             assert!(text.contains("never edit,"), "{text}");
         }
     }
 
-    /// An automation shows what it does and what came of it, and always
+    /// A routine shows what it does and what came of it, and always
     /// its file, what its run may do, its guards and the lines of
     /// forge.toml that would make a Mac run them: `v` folds nothing here.
     #[test]
-    fn an_automations_file_rules_and_guards_always_show() {
+    fn a_routines_file_rules_and_guards_always_show() {
         let mut list = listed(None);
         list.here = false;
         list.host = None;
-        let mut app = on_automations(list);
-        app.update(Msg::Automations(AutomationsMsg::Happened(
+        let mut app = on_routines(list);
+        app.update(Msg::Routines(RoutinesMsg::Happened(
             "review".into(),
-            vec![AutomationFire {
+            vec![RoutineFire {
                 event: "commit c41e7a2".into(),
                 outcome: FireOutcome::Started,
                 run: Some(FiredRun {
@@ -603,26 +596,26 @@ mod tests {
 
     #[test]
     fn space_switches_the_selected_one_and_r_starts_it() {
-        let mut app = on_automations(listed(None));
+        let mut app = on_routines(listed(None));
         let name = || "review".to_string();
         assert!(hint_line(&app).contains("space switch off"));
         assert_eq!(
             press(&mut app, KeyCode::Char(' ')),
-            calls(AutomationCall::SwitchOff(name()))
+            calls(RoutineCall::SwitchOff(name()))
         );
         assert_eq!(
             press(&mut app, KeyCode::Char('r')),
-            calls(AutomationCall::RunNow(name()))
+            calls(RoutineCall::RunNow(name()))
         );
         let next = "board-summary".to_string();
         assert_eq!(
             press(&mut app, KeyCode::Down),
-            calls(AutomationCall::LoadHappened(next.clone()))
+            calls(RoutineCall::LoadHappened(next.clone()))
         );
         assert!(hint_line(&app).contains("space switch on"));
         assert_eq!(
             press(&mut app, KeyCode::Char(' ')),
-            calls(AutomationCall::SwitchOn(next))
+            calls(RoutineCall::SwitchOn(next))
         );
         press(&mut app, KeyCode::Up);
         assert!(hint_line(&app).contains("space switch off"));
@@ -630,14 +623,14 @@ mod tests {
 
     #[test]
     fn why_none_starts_is_said_over_them() {
-        let app = on_automations(listed(Some(5)));
+        let app = on_routines(listed(Some(5)));
         let text = screen(&app, 90, 30);
         assert!(text.contains("None starts anything here: paused"), "{text}");
-        let mut app = on_automations(AutomationList {
-            automations: Vec::new(),
+        let mut app = on_routines(RoutineList {
+            routines: Vec::new(),
             ..listed(None)
         });
-        assert!(screen(&app, 90, 30).contains("No automations yet"));
+        assert!(screen(&app, 90, 30).contains("No routines yet"));
         assert!(press(&mut app, KeyCode::Char(' ')).is_empty());
     }
 }

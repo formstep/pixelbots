@@ -74,13 +74,13 @@ pub fn starts_who(m: &MoveAsk) -> Option<String> {
     Some(each.join("; "))
 }
 
-/// ``writer by the automation `draft` ``.
+/// ``writer by the routine `draft` ``.
 fn set_off_words(s: &SetsOff) -> String {
-    let (starts, automation) = (one_line(&s.starts), one_line(&s.automation));
-    format!("{starts} by the automation `{automation}`")
+    let (starts, routine) = (one_line(&s.starts), one_line(&s.routine));
+    format!("{starts} by the routine `{routine}`")
 }
 
-/// Whether a move starts no work: neither a card's bot nor an automation.
+/// Whether a move starts no work: neither a card's bot nor a routine.
 pub fn starts_nothing(m: &MoveAsk) -> bool {
     m.starts.is_empty() && m.sets_off.is_empty()
 }

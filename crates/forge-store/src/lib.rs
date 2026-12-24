@@ -8,12 +8,11 @@
 //! The modules are the tables they own: [`events`], [`channels`],
 //! [`messages`], [`runs`], [`run_messages`], [`run_grants`], [`steps`],
 //! [`file_changes`], [`approvals`], [`permission_decisions`], [`counters`],
-//! [`automations`] and [`snapshots`]. Their write functions take a [`Tx`];
+//! [`routines`] and [`snapshots`]. Their write functions take a [`Tx`];
 //! read functions take a `&Connection`.
 
 pub mod approvals;
 pub mod artifacts;
-pub mod automations;
 mod backups;
 pub mod cards;
 pub mod channels;
@@ -31,6 +30,7 @@ pub mod permission_decisions;
 pub mod proposals;
 pub mod pulls;
 pub mod questions;
+pub mod routines;
 pub mod run_grants;
 pub mod run_messages;
 pub mod run_moves;
@@ -311,7 +311,7 @@ pub(crate) mod testing {
                 workspace_path: Some("/p"),
                 budget: None,
                 card: None,
-                automation: None,
+                routine: None,
                 at_commit: None,
                 workflow: None,
             },

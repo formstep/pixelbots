@@ -1,4 +1,4 @@
-//! This Mac, as automations see it: its name, its clock and where it is.
+//! This Mac, as routines see it: its name, its clock and where it is.
 
 use crate::platform::process;
 use forge_core::{Clock, SystemClock};
@@ -11,7 +11,7 @@ const LOOKS_EVERY: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone)]
 pub struct Here {
-    /// This Mac's name, by which a factory says it runs its automations
+    /// This Mac's name, by which a factory says it runs its routines
     /// (`[routines] host` in `forge.toml`).
     pub name: Option<String>,
     pub clock: Arc<dyn Clock>,

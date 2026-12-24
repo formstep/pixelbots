@@ -8,8 +8,8 @@ use serde::{Deserialize, Serialize};
 /// column acts as; the id is what `card.move` takes, and the name is shown.
 ///
 /// On the wire one of the five that a board has without columns of its own
-/// is its word, `"ready"`, as from a forged before protocol 20; any other
-/// is `{"id": "draft-it", "name": "Draft it", "as": "ready"}`.
+/// is its word, `"ready"`; any other is
+/// `{"id": "draft-it", "name": "Draft it", "as": "ready"}`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(from = "OnTheWire", into = "OnTheWire")]
 pub struct ColumnInfo {
@@ -91,9 +91,9 @@ pub struct BoardColumn {
 pub enum Starts {
     /// The bot it's assigned to; one without waits for you to assign it.
     ItsBot,
-    /// This bot, by an automation that's on.
+    /// This bot, by a routine that's on.
     Bot(String),
-    /// This workflow, by an automation that's on.
+    /// This workflow, by a routine that's on.
     Workflow(String),
 }
 
@@ -112,15 +112,6 @@ impl From<CardColumn> for BoardColumn {
             starts,
         }
     }
-}
-
-/// The columns of a board that doesn't name its own, as a forged before
-/// protocol 20 has every board.
-pub(crate) fn five() -> Vec<BoardColumn> {
-    CardColumn::ALL
-        .iter()
-        .map(|&column| column.into())
-        .collect()
 }
 
 #[cfg(test)]

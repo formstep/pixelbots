@@ -3,7 +3,6 @@
 //! and each part every screen shares has its own module.
 
 mod ask;
-mod automations;
 mod avatar;
 mod board;
 mod card;
@@ -26,6 +25,7 @@ mod new_factory;
 mod page_prompt;
 mod palette;
 mod panes;
+mod routines;
 mod rows;
 mod runs;
 mod secrets;

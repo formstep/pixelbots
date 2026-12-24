@@ -48,7 +48,7 @@ pub struct MoveAsk {
     /// Always stored, also when it's none: a move that doesn't say isn't
     /// taken for one that starts nothing.
     pub starts: Vec<StartAsk>,
-    /// The automations it sets off, whether or not the card has a bot. They
+    /// The routines it sets off, whether or not the card has a bot. They
     /// decide no rule: you wrote them, and a bot's move sets them off as
     /// yours does.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -78,7 +78,7 @@ impl MoveAsk {
     }
 }
 
-/// An automation a bot's move would set off.
+/// A routine a bot's move would set off.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SetsOff {

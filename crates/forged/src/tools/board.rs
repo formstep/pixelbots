@@ -496,8 +496,8 @@ fn requester(conn: &Connection, run: &Run) -> Result<Requester, StoreError> {
 /// How `run` came to be, from the first that holds; `trigger` is the
 /// message that started it, if there is one.
 fn cause(run: &Run, trigger: Option<&messages::Message>) -> Cause {
-    if run.automation.is_some() {
-        Cause::Automation
+    if run.routine.is_some() {
+        Cause::Routine
     } else if run.workflow_run.is_some() {
         Cause::WorkflowStep
     } else if run.parent_id.is_some() {
@@ -746,7 +746,7 @@ mod tests {
             budget: None,
             running_ms: 0,
             card: None,
-            automation: None,
+            routine: None,
             at_commit: None,
             workflow_run: None,
         }
@@ -881,7 +881,7 @@ mod tests {
 
     /// Each way a run comes to be, as it decides starting a card: only a
     /// message you typed makes it your own request, and anything that
-    /// came between, an automation, a workflow, another run or a card,
+    /// came between, a routine, a workflow, another run or a card,
     /// counts first, whatever message there is (ADR 15).
     #[test]
     fn a_run_is_your_request_only_from_a_message_you_typed_and_nothing_between() {
@@ -900,10 +900,10 @@ mod tests {
         let between = [
             (
                 Run {
-                    automation: Some("nightly".into()),
+                    routine: Some("nightly".into()),
                     ..yours()
                 },
-                Cause::Automation,
+                Cause::Routine,
             ),
             (
                 Run {
@@ -928,13 +928,13 @@ mod tests {
             ),
             (
                 Run {
-                    automation: Some("nightly".into()),
+                    routine: Some("nightly".into()),
                     workflow_run: Some("w".into()),
                     parent_id: Some("p".into()),
                     card: Some(3),
                     ..yours()
                 },
-                Cause::Automation,
+                Cause::Routine,
             ),
         ];
         for (run, expected) in between {

@@ -160,7 +160,7 @@ pub async fn card(daemon: &Daemon, p: CardParams) -> Result<CardDetail, Failure>
     Ok(CardDetail {
         columns: columns.iter().map(columns::info).collect(),
         card,
-        description_by: Some(actor(&authors.description)),
+        description_by: actor(&authors.description),
         comments: comments.iter().map(comment_info).collect(),
         activity: activity
             .into_iter()

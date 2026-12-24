@@ -8,14 +8,6 @@ mod agent;
 mod ask_names;
 #[path = "scenarios/asks.rs"]
 mod asks;
-#[path = "scenarios/automation_lineage.rs"]
-mod automation_lineage;
-#[path = "scenarios/automation_workflows.rs"]
-mod automation_workflows;
-#[path = "scenarios/automations.rs"]
-mod automations;
-#[path = "scenarios/automations_by_hand.rs"]
-mod automations_by_hand;
 #[path = "scenarios/backstop.rs"]
 mod backstop;
 #[path = "scenarios/board.rs"]
@@ -132,6 +124,14 @@ mod restore;
 mod retros;
 #[path = "scenarios/review7.rs"]
 mod review7;
+#[path = "scenarios/routine_lineage.rs"]
+mod routine_lineage;
+#[path = "scenarios/routine_workflows.rs"]
+mod routine_workflows;
+#[path = "scenarios/routines.rs"]
+mod routines;
+#[path = "scenarios/routines_by_hand.rs"]
+mod routines_by_hand;
 #[path = "scenarios/runtime_data.rs"]
 mod runtime_data;
 #[path = "scenarios/secret_asks.rs"]

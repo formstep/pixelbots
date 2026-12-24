@@ -25,7 +25,7 @@ fn new_workflow<'a>(
         authorization: Authorization::Workflow,
         chain,
         budget_tokens: 2_000_000,
-        automation: None,
+        routine: None,
     }
 }
 
@@ -45,7 +45,7 @@ fn step_run<'a>(id: &'a str, workflow: &'a WorkflowRun) -> NewRun<'a> {
         workspace_path: None,
         budget: None,
         card: None,
-        automation: None,
+        routine: None,
         at_commit: None,
         workflow: Some(workflow),
     }

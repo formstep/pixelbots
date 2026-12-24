@@ -577,7 +577,7 @@ mod tests {
     }
 
     /// A board's own columns as it names them, with the id `card move`
-    /// takes, and a card in one that an automation starts isn't told to
+    /// takes, and a card in one that a routine starts isn't told to
     /// have a bot.
     #[test]
     fn a_board_prints_its_own_columns() {

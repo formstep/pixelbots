@@ -1,8 +1,8 @@
 //! The factory files that decide what bots may do (spec §8.6): forge.toml,
-//! each bot's bot.toml, policies, automations, workflows, MCP servers,
+//! each bot's bot.toml, policies, routines, workflows, MCP servers,
 //! channels.toml, which decides which bots read a channel, and boards.toml,
 //! which decides which column of a board starts a card's bot; and in each
-//! installed template (ADR 21), its bots' bot.toml, its automations and its
+//! installed template (ADR 21), its bots' bot.toml, its routines and its
 //! channels.toml.
 //! A change to one applies only once it's trusted: forged reads them here,
 //! decides which version is in force and hands those bytes to

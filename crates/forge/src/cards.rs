@@ -94,7 +94,7 @@ pub fn shown(status: RunStatus, wait: Option<WaitReason>) -> RunStatus {
 /// What shows under a card, if anything.
 ///
 /// In Ready it's a run that still goes, else what it waits for, else that
-/// it has no bot, unless an automation starts one there; elsewhere its
+/// it has no bot, unless a routine starts one there; elsewhere its
 /// newest run, and what a card not yet started waits for.
 pub fn state(card: &CardInfo) -> Option<State> {
     let run = card.run.as_ref().map(|r| State::Run {
@@ -386,7 +386,7 @@ mod tests {
         }
     }
 
-    /// Where an automation starts a bot, a card needs none of its own.
+    /// Where a routine starts a bot, a card needs none of its own.
     #[test]
     fn a_card_with_no_bot_says_so_only_where_its_bot_would_start() {
         let mut nobodys = card(CardColumn::Ready, None);

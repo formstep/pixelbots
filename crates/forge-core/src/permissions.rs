@@ -363,7 +363,7 @@ impl RuleSet {
         self.mcp.extend(other.mcp);
     }
 
-    /// What every run an automation started may do without asking (spec
+    /// What every run a routine started may do without asking (spec
     /// §9.1): read and comment. In a snapshot it may change no file, nor
     /// the repository, which the copy shares with your checkout: such a
     /// change would go nowhere, or where nobody asked for it.

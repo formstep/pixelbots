@@ -61,7 +61,7 @@ Closed after nine thermo-nuclear reviews; what they suggested is under "Follow-u
 - [x] Board: boards, columns, cards, comments, activity; Ready starts the assigned bot; bots
   make cards and comment under `[permissions.board]` (e83520a..247e63a, 66f56c6..179e0f0,
   `scenarios/ready.rs`)
-- [x] A board's own columns from `boards.toml` (ADR 39): moves, automations, the board screen
+- [x] A board's own columns from `boards.toml` (ADR 39): moves, routines, the board screen
   (`scenarios/board_columns.rs`)
 - [ ] A bot proposes a change to `boards.toml` as a diff you accept (ADR 39,
   `docs/design/board-columns/AskColumns.html`)
@@ -112,13 +112,13 @@ Closed by the thermo-nuclear review of 80603a1..244afff and its re-read; what it
 
 Closed after the thermo-nuclear review and its re-reads; what they left is under "Follow-ups".
 
-## M4: Automations and worktrees (spec §9.1, §7.1, §8.6)
+## M4: Routines and worktrees (spec §9.1, §7.1, §8.6)
 
 Merged into `main` on 2026-12-22, with M5 and M6 as far as they are, once Onur accepted
 `candidate/0.1`.
 
-- [ ] Automation files, all v1 triggers, guards, circuit breaker, kill switch, automation host,
-  catch-up after sleep, local switches. Built and tested (`automation.rs`, the breaker, the
+- [ ] Routine files, all v1 triggers, guards, circuit breaker, kill switch, routine host,
+  catch-up after sleep, local switches. Built and tested (`routine.rs`, the breaker, the
   switches, the host, catch-up, the depth cap, budgets); skipping a commit its own bot made is
   built on `draft/m5` (ADR 13). Left: `error_source` has no events until M7's Sentry source.
 - [ ] Worktree manager (create, share per workflow run, remove, sweep orphans). Built: a
@@ -142,7 +142,7 @@ On `main`. Each part rests on an ADR accepted for 0.x, which may change.
 
 - [x] Which run moved a ref (ADR 13): forged lists the refs around every command line that can
   move them (`run_moves`, migration 30); a commit or pull request event is caused by the run
-  that moved it, and that bot's own automations skip it. Not yet tested: the cap reached
+  that moved it, and that bot's own routines skip it. Not yet tested: the cap reached
   through commits.
 - [ ] Workflow engine: bot, check and system steps, attempts, gates, outputs, resume at a step.
   Built, each refusal toggled:
@@ -157,14 +157,14 @@ On `main`. Each part rests on an ADR accepted for 0.x, which may change.
     Onur for;
   - `workflow.*` and `forge workflow` (protocol 16, `workflow_control.rs`); a card in Ready
     starts its workflow (`card_workflows.rs`); lead's cards in Ready (ADR 15,
-    `ready_cards.rs`; no bot has the rule until it's accepted); an automation starts a
-    workflow (ADR 16, `automation_workflows.rs`; none on `pull_request` may start one whose
+    `ready_cards.rs`; no bot has the rule until it's accepted); a routine starts a
+    workflow (ADR 16, `routine_workflows.rs`; none on `pull_request` may start one whose
     check runs the pull request's code); the board's workflows in the TUI
     (`board/workflows.rs`); gates (ADR 17, `gates.rs`); a workflow run's worktree is swept a
     week after the run ends.
   - Not yet: a Workflows tab or screen (under "Needs you"); where a card goes as its workflow
     run opens a pull request or ends (§9.3 doesn't say; it stays put); an end-to-end test of
-    a `pull_request` automation's workflow; anything tripping a workflow automation's circuit
+    a `pull_request` routine's workflow; anything tripping a workflow routine's circuit
     breaker; reviewer approving a gate, and "if the card needs design" (ADR 17).
 - [ ] build-feature: lead's intake → spec in `knowledge/briefs/` → cards in Ready → worktree →
   developer, qa, reviewer, wording check → PR with your merge; designer gate
@@ -189,12 +189,12 @@ On `main`.
   spec's words are under "Needs you")
 - [x] domain-expert's glossary terms and ADRs as proposals, applied only when you accept them
   (ADR 24; `propose_glossary_term`, `propose_adr`, `knowledge_proposals.rs`)
-- [x] Setup routines, one bot at a time, postponable (ADR 23; `/setup`, `forge setup`,
+- [x] Bots' setups, one bot at a time, postponable (ADR 23; `/setup`, `forge setup`,
   `scenarios/setups.rs`). No starter bot has a `[setup]` yet: domain-expert's, qa's and ops's
   come with what their setups need.
-- [ ] Templates: `/install <url>` pinned to a commit, full preview, automations off, `forge.lock`
+- [ ] Templates: `/install <url>` pinned to a commit, full preview, routines off, `forge.lock`
   - Built (ADR 21): what a template may hold and `forge.lock` (`forge_core::template`); a
-    factory loads `templates/<name>/` with its automations off on every Mac until switched on
+    factory loads `templates/<name>/` with its routines off on every Mac until switched on
     (`scenarios/templates.rs`); forged reads a template's commit over `https://`, or walled on
     this Mac (`git/template.rs`); `template.preview|install|list` (`scenarios/installing.rs`),
     `forge template`, `/install` in the TUI (`tui::install`) with `p` to narrow a bot's
@@ -202,15 +202,15 @@ On `main`.
     `scenarios/updating.rs`).
   - Left: `/update` in the TUI (the CLI's only for now).
 - [ ] retro-bot retros and proposals that open the right form
-  - Built (ADR 25): a retro is an automation on a card coming into Done, answering in `#retro`
-    and given the card's story (`automations/story.rs`, `scenarios/retros.rs`).
-  - Left: the starter writing the retro automation (off at first), a finished workflow as a
+  - Built (ADR 25): a retro is a routine on a card coming into Done, answering in `#retro`
+    and given the card's story (`routines/story.rs`, `scenarios/retros.rs`).
+  - Left: the starter writing the retro routine (off at first), a finished workflow as a
     trigger, and proposals: `/new-skill` and `/edit-bot` don't exist, retro-bot has no skills
     to change, and what a numbered proposal is and what inviting the bots concerned asks are
     open (ADR 25, under "Needs you").
 - [ ] Usable when: on a fresh repo, a new user goes from `forge` to a working team with a
   glossary in under 20 minutes; `/install` previews everything and lands uncommitted with
-  automations off; a retro proposal opens the right form
+  routines off; a retro proposal opens the right form
 
 ## M7: heal-incident with your merge (spec §9.4)
 
@@ -280,14 +280,14 @@ Started on `draft/m7`, whose copy of this file says what's built.
       (`an_unknown_outcome_is_shown_among_steps_that_dont_fit`) is drawn only from a run built by
       hand, and a command a kill cut goes on, as nothing reaps it.
     - 12: `review_on_commit_posts_once_for_each_commit_even_after_a_restart`,
-      `a_mac_that_slept_catches_up_once`, `an_automation_that_keeps_failing_switches_itself_off`;
+      `a_mac_that_slept_catches_up_once`, `a_routine_that_keeps_failing_switches_itself_off`;
       two Forge homes on one Mac both count as its host, and nothing trips a workflow
-      automation's breaker.
+      routine's breaker.
     - 13: build-feature reaches its `pr` step; pushing waits on ADR 14.
     - 15: a retro after Done (ADR 25); no finished-workflow trigger, no proposal forms.
     - 16: `nothing_kept_at_runtime_is_written_in_the_factorys_folder`,
       `a_clone_of_the_factory_runs_the_same_bots_channels_and_skills`,
-      `a_workflow_an_automation_starts_leaves_a_factory_in_its_project_as_committed`,
+      `a_workflow_a_routine_starts_leaves_a_factory_in_its_project_as_committed`,
       `redaction.rs`, `secrets.rs`; a `.env` value a bot writes can probe another (under "Needs
       you").
     - 17: `every_mode_fits_80_by_24_and_draws_no_color_when_color_is_off` draws every screen,
@@ -309,7 +309,7 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     integrations, and perhaps pages.
   - *A second kind* changes Forge itself: themes, settings, fun extras, and existing behavior.
   - *Start simple.* Perhaps only bots, channels and instructions, with no pages.
-  - *Already planned:* templates (§13.2, M6) bundle bots, skills, channels, automations and MCP
+  - *Already planned:* templates (§13.2, M6) bundle bots, skills, channels, routines and MCP
     needs, installed with `/install` after a full preview, and the spec's v2 list has a template
     registry (§2). So the first version may be templates plus a place to find them.
   - *To settle:* whether a plugin and a template are one thing, whether pages belong in it, and
@@ -418,7 +418,7 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     the gate decides the call again and refuses first; a start that changed or can't happen
     between that decision and the write isn't tested, and 6895bb1's message, which says every
     refusal is toggled, overstates those two;
-  - an automation's workflow (ADR 16): a step's run ending doesn't start it again, untested end
+  - a routine's workflow (ADR 16): a step's run ending doesn't start it again, untested end
     to end;
   - a check's commands sharing the plant list (`Sandbox::keeping`) isn't toggled alone: each
     command's own list and the take-out after the last catch all but a plant landing between
@@ -762,14 +762,14 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   - *The ask still offers "always on this Mac"* to an automated run (it's refused when given):
     a `Keep` that leaves one answer out is a protocol change.
   - *Engine:* both daily budgets count only tokens spent, so many events at once start many runs
-    (count what runs under way may still use); a `run_finished` automation on its own bot can
+    (count what runs under way may still use); a `run_finished` routine on its own bot can
     never fire but loads; a look that ends during a drain may start runs; an automated run at
     depth 3 can't ask a question, which it isn't told.
     Code: `Look` is both a look's findings and the context for starting runs; event keys are
     strings parsed back for display, event kinds and fields read by string; the engine and the
     notifier each consume the log their own way.
   - *GitHub:* an answer over 8 MiB (pages of 100 pull requests with long bodies) fails every
-    look of that repository for good; its looks run inside the automations' tick, and a rate
+    look of that repository for good; its looks run inside the routines' tick, and a rate
     limit's wait (`GithubError::Limited`) isn't kept to; a refused fetch (`http.postBuffer` in
     the project's config counts, as any `http.*`) still starts a run that fails, and five trip
     the breaker (holding the event needs a new outcome); two projects tied to one repository
@@ -784,10 +784,10 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     `walled::programs` runs `git --exec-path` unwalled on the async runtime once, and checks
     PATH folders, not git's real path; `Sandbox::plants()` makes a list silently when
     `keeping` wasn't called; `planted::quarantine` repeats `beneath`.
-  - *TUI:* the switch state and a fired run's status are words in colour, no glyph; `/automate`'s
+  - *TUI:* the switch state and a fired run's status are words in colour, no glyph; `/routines`'
     completion reloads only with the tab open;
-    `forge::automations::{near, day}` repeat `view/text.rs`; the switch notes are written twice
-    (`cmd/automations.rs`, `tui/calls.rs`); `keys/runs.rs` steps back by `step(2)`, true of
+    `forge::routines::{near, day}` repeat `view/text.rs`; the switch notes are written twice
+    (`cmd/routines.rs`, `tui/calls.rs`); `keys/runs.rs` steps back by `step(2)`, true of
     three tabs only; `MIN_PROTOCOL_VERSION` went to 15 for additions alone.
 - The plant scan reads the whole run folder after each pipeline, `node_modules` and `target`
   included: on a large worktree that is a cost per command, unmeasured. The quarantine folder
@@ -813,25 +813,33 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   - **A message about a card runs on that card's project**, where it ran on the default one: a bot
     changes only the board of its run, so "move it" under any other board was refused. The line
     that confirms the run says so: `starts lead in shop`.
-  - **The ask names the automations a move into Ready sets off.** It said "starts nothing: no bot is
+  - **The ask names the routines a move into Ready sets off.** It said "starts nothing: no bot is
     assigned to it" of a card that `draft-prospects` then gave to `writer`. So does an ask to move
     a card elsewhere, and both count what Forge's own move to In progress sets off. An ask to make
     a card in Ready still says nothing of them.
-  - **Your automations still start on what a run that read something from outside does to a card**:
+  - **Your routines still start on what a run that read something from outside does to a card**:
     makes it, assigns it, or moves it to a column that isn't Ready, with no ask where the bot's rule
     allows that. It was so before; §16.1 said such a run "can't start other bots", and now says this.
     The other way is that a change by such a run sets off none, or asks: say if you want it.
 
+- **Automations are called routines** (ADR 40, your "rename automation to routines" of 2026-12-24; on
+  `feat/factory-page`, not in `main`). It renames guarded paths, so it's yours to read before you
+  merge it: `forge-core/src/{config/guarded.rs, config/load/routines.rs, template.rs}`,
+  `forged/src/rpc/trial.rs`, migration 39 in `forge-store/src/migrations/steps.rs`, and `forge-proto`,
+  now protocol 21. A factory from before is refused until its folder is moved, its two tables are
+  renamed and `schema_version` is 3; Forge names each. Forge's own (`forge/forge.toml`) is changed
+  here, so the daemon that serves it has to be of this build once this is in `main`.
+
 - **The factory page, in the place of Runs** (ADR 38, point 3, your "I still see "runs" as page." of
-  2026-12-24; on `feat/factory-page`, not in `main`). One list of the bots, the automations, the
+  2026-12-24; on `feat/factory-page`, not in `main`). One list of the bots, the routines, the
   runs and the log, the connections and what the day used, with what's picked in full beside it.
   It reads one new call, `usage.summary`, which a bot's session is refused. Yours to say, as the
   drawing had them otherwise: the runs and the log are lines under `history`; a message from the
-  page says `from factory` and names nothing; `p` pauses every automation there.
+  page says `from factory` and names nothing; `p` pauses every routine there.
 
 - **Each board's own columns** (ADR 39, your "Accept it" of 2026-12-24; on `feat/board-columns`,
   not in `main`). It changes the code that limits bots, so read these before you merge it:
-  `forge-core/src/{board/columns.rs, approval/cards.rs, config/{boards,guarded}.rs, automation.rs}`,
+  `forge-core/src/{board/columns.rs, approval/cards.rs, config/{boards,guarded}.rs, routine.rs}`,
   `forged/src/tools/board/changes.rs`, `forged/src/runs/agent/board.rs` and `forge-proto`. What a
   bot may do still goes by what a column acts as, never by its name: a move into any column that
   acts as Ready is starting work, and `scenarios/board_columns.rs` has the refusals with own names.
@@ -1120,8 +1128,8 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     with the folder alone deciding the group.
     A project's `PRODUCT.md` and `DESIGN.md` listed there too, skills on the bot's own page: you
     agreed to that split on 2026-12-20, so only the rest of the ADR is still to say yes to.
-  - **ADR 31, automations:** in the header in place of runs; shown on their channel; one switch
-    that makes an automation wait for your OK. A bot as the one who approves is left out, since
+  - **ADR 31, routines:** in the header in place of runs; shown on their channel; one switch
+    that makes a routine wait for your OK. A bot as the one who approves is left out, since
     §7.5 says bots never can, and so is email, which the spec has in 1.1. *Recommended:* the
     header now, the rest after M6 is merged.
   - *Not in an ADR:* the page for tokens and metrics stays under "Nice to have, after 1.0".
@@ -1201,7 +1209,7 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   takes a new change, `remove`, which forged answers by cutting the channel's own table from the
   `channels.toml` it's in, uncommitted and asking no trust; `forge channel remove <name>` does
   the same from the shell. Refused, each saying why: `#all`, a bot's chat, a channel that isn't
-  there, one an automation posts in (naming its file), and a bot's session. A forged from before
+  there, one a routine posts in (naming its file), and a bot's session. A forged from before
   refuses it, and the CLI and TUI say to restart it. Checks: gate on `90e390c` 2022 tests, 0
   failed; each of the 8 refusals and moves, switched off, fails a test; designer: "looks right".
   The TUI and CLI parts had my read only, not a second reviewer's. It found one gap, fixed in
@@ -1212,7 +1220,7 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   - The spec sentence, yours from the card, isn't in `docs/spec.md` yet (§4.1, after `/add-bot`
     and `/remove-bot`): "`/remove-channel <name>` takes a channel out of `channels.toml`,
     uncommitted until `/commit`, and only you can; `#all` and a bot's chat can't be removed, nor
-    a channel an automation posts to, which Forge names. Its messages stay in Forge's data, and
+    a channel a routine posts to, which Forge names. Its messages stay in Forge's data, and
     a channel made later under that name shows them again." Say yes or reword.
   - A channel made again under a removed one's name shows its old messages to whoever is in it
     then, a bot never in the old channel included. The developer asked; I kept it, since §4.1
@@ -1237,7 +1245,7 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   always sandboxed); a push of a commit to a URL rather than a named remote isn't seen, so a
   pull request it updates has no cause (*recommended*: leave it, or refuse bots' pushes to a
   URL); and a commit of yours made while an interactive bot's command runs in your checkout
-  is taken for that run's, so that bot's own automations skip it (*recommended*: keep it, it
+  is taken for that run's, so that bot's own routines skip it (*recommended*: keep it, it
   errs toward fewer runs; the other way is to pause looks while such a command runs).
 
 - **ADR 14: forged commits a workflow step's work; the step's bot doesn't** (M5, `draft/m5`;
@@ -1248,21 +1256,21 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   workflow run. It also asks for the GitHub token for forged's `git push` of a workflow's
   branch, handed over as for its fetches (ADR 10's answer covered fetching only).
 
-- **ADR 16: an automation that starts a workflow** (M5, `draft/m5`; accept, or say what to
-  change). §9.1 says only that an automation may start a workflow; the ADR decides which
+- **ADR 16: a routine that starts a workflow** (M5, `draft/m5`; accept, or say what to
+  change). §9.1 says only that a routine may start a workflow; the ADR decides which
   trigger gives which workflow input, that a workflow action takes no `instruction`, what
   steps are told, that a workflow's own work doesn't start it again, and that it tells in
   `#all`. Two things to say beside it:
-  - Its breaker: §9.1 switches an automation off after 5 failures in a row, but a workflow run
+  - Its breaker: §9.1 switches a routine off after 5 failures in a row, but a workflow run
     doesn't fail, it pauses for you (§9.2), so nothing trips it. Say whether a paused workflow
     run counts (*recommended*: yes, once it has waited a day) or not (as built; `daily_tokens`
     and the depth cap still hold it).
-  - A pull request's code: an automation on `pull_request` can't start a workflow with a
+  - A pull request's code: a routine on `pull_request` can't start a workflow with a
     `tests` or `regression_proof` check (refused at load), as the check would run anyone's
     code unasked where the sandbox reads your files and reaches the network. Say if a pull
     request from the repository itself (not a fork) may, or if such a check should ask you
     first.
-  - A workflow automation `on = "card"` starts from any card made, a bot's Backlog card too, so
+  - A workflow routine `on = "card"` starts from any card made, a bot's Backlog card too, so
     a bot can start a workflow run without your request (a shell-started lead did, in
     `a_tainted_card_taints_each_step_of_the_workflow_it_starts`). §9.1 allows it, as you trust
     the file; it's the one way besides ADR 15's that a bot's card starts work. Say if it should
@@ -1295,13 +1303,13 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 
 - **ADR 21: a template is installed from a commit you previewed** (M6, `draft/m6`; accept, or
   say what to change). §13.2 and Appendix B don't say how a template in a repository is named,
-  which URLs and credentials a fetch may use, what keeps a template's automations off on a
+  which URLs and credentials a fetch may use, what keeps a template's routines off on a
   teammate's Mac, or what installing trusts. Proposed: `https` and local URLs only and never a
   credential (a private template is installed from your clone); a bare fetch of one commit read
   without a checkout; only §13.2's layout, with size caps and no secrets; names kept and clashes
   refused, so Appendix B's internal `<template>/<bot>` ids aren't built (a `/` in an id would
   reach every place a bot's name is a folder, a branch or a mention); installing trusts what it
-  writes on this Mac; and a template's automations start off on every Mac. A local repository is
+  writes on this Mac; and a template's routines start off on every Mac. A local repository is
   read in place, walled, not fetched, and its path on your Mac is what `forge.lock` records (in
   a file the team shares). A template whose bot names an MCP server the factory lacks is
   refused, as any bot's rule for one is. Built as M6 says. `p` takes only a narrowing, as ADR 21
@@ -1337,14 +1345,14 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   template where only it changed, kept where only you did, and kept where you both did unless
   you take the template's by name; lines are never merged, as a `[permissions]` merged from two
   would be rules nobody wrote. "As a proposal" is read as a preview you apply, as installing
-  is, not a row in Asks; an automation the update adds or changes ends switched off. Say if a
+  is, not a row in Asks; a routine the update adds or changes ends switched off. Say if a
   proposal should wait in Asks instead, or if lines should merge where they can.
 
-- **ADR 25: a retro is an automation on a card coming into Done** (M6, `draft/m6`; accept, or
+- **ADR 25: a retro is a routine on a card coming into Done** (M6, `draft/m6`; accept, or
   say what to change). §5.4 doesn't say how a retro starts or what retro-bot reads. Proposed:
-  the automation matcher starts it (once a card), `[action] channel` sends it to `#retro`,
-  and a card automation's run is given the card's runs and comments. Three things are yours:
-  whether adding retro-bot from the starter writes that automation, off at first (each card
+  the routine matcher starts it (once a card), `[action] channel` sends it to `#retro`,
+  and a card routine's run is given the card's runs and comments. Three things are yours:
+  whether adding retro-bot from the starter writes that routine, off at first (each card
   done would be a Claude run); what a retro's numbered proposal is and which forms it opens,
   as `/new-skill` and `/edit-bot` don't exist yet; and what "invites the bots concerned"
   should ask.
@@ -1424,9 +1432,9 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     none for them). *Recommended*: a fourth Runs tab, `workflows`, with each run's steps and
     attempts and `r` to resume one that asks you, as `/resume` does a run.
 
-- **Two Forge homes on one Mac both count as its automation host** (§9.1; say which): the
+- **Two Forge homes on one Mac both count as its routine host** (§9.1; say which): the
   host is named by the Mac's `LocalHostName`, so a development daemon (`FORGE_HOME`) and yours,
-  or the separate homes of the dogfooding trial, both fire a factory's automations if the same
+  or the separate homes of the dogfooding trial, both fire a factory's routines if the same
   factory is linked in both; so do two Macs given the same name. *Recommended*: name the host
   as the Mac and the home (`studio/onur`) in `forge.toml`, so a second home is never it unless
   named; or keep it and say so where the host is set.

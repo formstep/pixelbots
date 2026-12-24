@@ -6,7 +6,7 @@
 //! sidebar's width in a terminal too narrow for a sidebar. Moving in it,
 //! what it loads and listens for, and `/secrets` landing on its secrets
 //! are here. What a line's own keys do is its part's module's (`settings`
-//! for This Mac, `projects`, `automations`, `secrets`); drawing it is
+//! for This Mac, `projects`, `routines`, `secrets`); drawing it is
 //! `view::settings`'.
 
 use super::Setting;
@@ -21,8 +21,8 @@ pub enum Part {
     Mac,
     /// The factory's projects that aren't the default on this Mac.
     Projects,
-    /// The factory's automations, as they're switched on this Mac.
-    Automations,
+    /// The factory's routines, as they're switched on this Mac.
+    Routines,
     Secrets,
     /// The MCP servers that need connecting on this Mac.
     Servers,
@@ -33,7 +33,7 @@ pub enum Part {
 pub enum Line {
     Mac(Setting),
     Project(String),
-    Automation(String),
+    Routine(String),
     Secret(String),
     Server(String),
 }
@@ -50,7 +50,7 @@ impl Line {
         match self {
             Self::Mac(_) => Part::Mac,
             Self::Project(_) => Part::Projects,
-            Self::Automation(_) => Part::Automations,
+            Self::Routine(_) => Part::Routines,
             Self::Secret(_) => Part::Secrets,
             Self::Server(_) => Part::Servers,
         }
@@ -73,12 +73,12 @@ impl App {
     pub fn settings_lines(&self) -> Vec<Line> {
         let mac = Setting::ALL.into_iter().filter(|s| self.changeable(*s));
         let projects = self.projects_to_pick();
-        let automations = self.automations.shown().into_iter();
+        let routines = self.routines.shown().into_iter();
         let secrets = self.secrets.secrets().iter();
         let servers = self.secrets.servers.iter().filter(|s| connectable(s));
         mac.map(Line::Mac)
             .chain(projects.map(|p| Line::Project(p.id.clone())))
-            .chain(automations.map(|a| Line::Automation(a.name.clone())))
+            .chain(routines.map(|a| Line::Routine(a.name.clone())))
             .chain(secrets.map(|s| Line::Secret(s.name.clone())))
             .chain(servers.map(|s| Line::Server(s.id.clone())))
             .collect()
@@ -124,32 +124,32 @@ impl App {
     }
 
     /// What the Settings screen shows, asked for again. A value half
-    /// typed is dropped: you left it. What came of `⏎` on a project or an
-    /// automation goes too.
+    /// typed is dropped: you left it. What came of `⏎` on a project or a
+    /// routine goes too.
     pub(in crate::tui) fn load_settings(&mut self) -> Vec<Effect> {
         self.secrets.entering = None;
         self.settings.default_project.said = None;
-        self.automations.switched = None;
+        self.routines.switched = None;
         vec![
             Effect::Request(Request::LoadProjects),
-            Self::load_automations(),
+            Self::load_routines(),
             Effect::Request(Request::Secrets(SecretCall::Load)),
         ]
     }
 
     /// What the Settings screen loads again for an event of `kind`: a
-    /// factory load may change the automations, the secrets bots are
+    /// factory load may change the routines, the secrets bots are
     /// granted and the servers; a link or another default, the projects.
     pub(in crate::tui) fn settings_heard(kind: &str) -> Vec<Effect> {
         match kind {
             "factory.loaded" => vec![
-                Self::load_automations(),
+                Self::load_routines(),
                 Effect::Request(Request::Secrets(SecretCall::Load)),
             ],
             kind if kind.starts_with("project.") => {
                 vec![Effect::Request(Request::LoadProjects)]
             }
-            kind if kind.starts_with("routine.") => vec![Self::load_automations()],
+            kind if kind.starts_with("routine.") => vec![Self::load_routines()],
             _ => Vec::new(),
         }
     }
@@ -175,24 +175,24 @@ impl App {
 pub(crate) mod tests {
     use super::*;
     use crate::tui::app::{Focus, Msg, Screen};
-    use crate::tui::automations::{AutomationCall, AutomationsMsg};
     use crate::tui::keys::tests::{press, type_text, with_bots};
+    use crate::tui::routines::{RoutineCall, RoutinesMsg};
     use crate::tui::secrets::SecretsMsg;
     use crate::tui::secrets::tests::{secret, server};
     use crate::tui::settings::tests::on_settings;
     use forge_proto::{
-        AutomationAction, AutomationInfo, AutomationList, AutomationSwitch, EventRecord,
-        McpConnect, ProjectInfo, TriggerKind,
+        EventRecord, McpConnect, ProjectInfo, RoutineAction, RoutineInfo, RoutineList,
+        RoutineSwitch, TriggerKind,
     };
     use ratatui::crossterm::event::KeyCode;
 
-    pub(crate) fn automation(name: &str, switch: AutomationSwitch) -> AutomationInfo {
-        AutomationInfo {
+    pub(crate) fn routine(name: &str, switch: RoutineSwitch) -> RoutineInfo {
+        RoutineInfo {
             name: name.into(),
             on: TriggerKind::Commit,
             when: "on a commit to main".into(),
             project: Some("shop".into()),
-            action: AutomationAction::Bot {
+            action: RoutineAction::Bot {
                 bot: "reviewer".into(),
             },
             channel: None,
@@ -220,21 +220,21 @@ pub(crate) mod tests {
     }
 
     /// The Settings screen with every part of the factory's listed: two
-    /// projects, an automation on and one switched off after failing, a
+    /// projects, a routine on and one switched off after failing, a
     /// secret, a server that failed and one that needs nothing.
     pub(crate) fn on_factory() -> App {
         let mut app = with_bots();
         type_text(&mut app, "/settings");
         press(&mut app, KeyCode::Enter);
         app.update(Msg::Projects(Ok(projects())));
-        app.update(Msg::Automations(AutomationsMsg::Listed(AutomationList {
+        app.update(Msg::Routines(RoutinesMsg::Listed(RoutineList {
             host: Some("erik-mbp".into()),
             here: true,
             this_mac: Some("erik-mbp".into()),
             paused_at_ms: None,
-            automations: vec![
-                automation("review-on-commit", AutomationSwitch::On),
-                automation("heal-incident", AutomationSwitch::Tripped),
+            routines: vec![
+                routine("review-on-commit", RoutineSwitch::On),
+                routine("heal-incident", RoutineSwitch::Tripped),
             ],
         })));
         let mut failed = server("github", McpConnect::Token);
@@ -267,8 +267,8 @@ pub(crate) mod tests {
             lines[Setting::ALL.len()..],
             [
                 Line::Project("docs".into()),
-                Line::Automation("review-on-commit".into()),
-                Line::Automation("heal-incident".into()),
+                Line::Routine("review-on-commit".into()),
+                Line::Routine("heal-incident".into()),
                 Line::Secret("STRIPE_TEST_KEY".into()),
                 Line::Server("github".into()),
             ],
@@ -311,7 +311,7 @@ pub(crate) mod tests {
             effects,
             [
                 Effect::Request(Request::LoadProjects),
-                App::load_automations(),
+                App::load_routines(),
                 Effect::Request(Request::Secrets(SecretCall::Load)),
             ]
         );
@@ -319,24 +319,24 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn enter_and_space_switch_the_selected_automation_on_this_mac() {
+    fn enter_and_space_switch_the_selected_routine_on_this_mac() {
         for key in [KeyCode::Enter, KeyCode::Char(' ')] {
             let switched = |name: &str| {
                 let mut app = on_factory();
-                select(&mut app, &Line::Automation(name.into()));
+                select(&mut app, &Line::Routine(name.into()));
                 press(&mut app, key)
             };
             assert_eq!(
                 switched("review-on-commit"),
-                [Effect::Request(Request::Automations(
-                    AutomationCall::SwitchOff("review-on-commit".into())
-                ))]
+                [Effect::Request(Request::Routines(RoutineCall::SwitchOff(
+                    "review-on-commit".into()
+                )))]
             );
             assert_eq!(
                 switched("heal-incident"),
-                [Effect::Request(Request::Automations(
-                    AutomationCall::SwitchOn("heal-incident".into())
-                ))],
+                [Effect::Request(Request::Routines(RoutineCall::SwitchOn(
+                    "heal-incident".into()
+                )))],
                 "one off after failing switches on again"
             );
         }
@@ -357,7 +357,7 @@ pub(crate) mod tests {
         app.update(Msg::Secrets(SecretsMsg::Listed(Vec::new(), Vec::new())));
         assert_eq!(
             app.settings_line(),
-            Line::Automation("heal-incident".into()),
+            Line::Routine("heal-incident".into()),
             "none after it: the last line"
         );
 
@@ -390,13 +390,13 @@ pub(crate) mod tests {
             }))
         };
         let effects = heard(&mut app, "factory.loaded");
-        assert!(effects.contains(&App::load_automations()), "{effects:?}");
+        assert!(effects.contains(&App::load_routines()), "{effects:?}");
         assert!(
             effects.contains(&Effect::Request(Request::Secrets(SecretCall::Load))),
             "{effects:?}"
         );
         let effects = heard(&mut app, "routine.disabled");
-        assert!(effects.contains(&App::load_automations()), "{effects:?}");
+        assert!(effects.contains(&App::load_routines()), "{effects:?}");
         for kind in ["project.linked", "project.default_set", "project.unlinked"] {
             let effects = heard(&mut app, kind);
             // The list here, the header, and the folder `!` runs in.
@@ -410,6 +410,6 @@ pub(crate) mod tests {
         }
         app.show(Screen::Board, Focus::Navigating);
         let effects = heard(&mut app, "routine.disabled");
-        assert!(!effects.contains(&App::load_automations()), "{effects:?}");
+        assert!(!effects.contains(&App::load_routines()), "{effects:?}");
     }
 }

@@ -208,7 +208,7 @@ impl Board {
     /// An event, if it changes what the board shows: a card's, a run's,
     /// which may be a card's run, or a workflow run's, which may be a
     /// card's work. A new version of the factory may change its workflows
-    /// and its boards' columns, and an automation switched on or off what
+    /// and its boards' columns, and a routine switched on or off what
     /// a card that comes into one starts.
     pub fn heard(&mut self, e: &EventRecord) -> Vec<BoardCall> {
         if !self.visited {
@@ -229,7 +229,7 @@ impl Board {
             return Vec::new();
         }
         // A card's run is queued with `card.started`; the board reloads on
-        // that, and on the run an automation fired for.
+        // that, and on the run a routine fired for.
         if ["run.queued", "routine.fired"].contains(&e.kind.as_str()) {
             return Vec::new();
         }

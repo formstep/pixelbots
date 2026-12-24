@@ -14,7 +14,7 @@ skills/<id>/SKILL.md    instructions a bot reads when the work fits them
 knowledge/GLOSSARY.md   your words for things, which bots may be given
 policies/*.toml         limits for every bot (see asks.md)
 routines/*.toml      what starts bots without you typing
-workflows/*.toml        steps a card or an automation runs through
+workflows/*.toml        steps a card or a routine runs through
 mcp/servers.toml        MCP servers bots may use
 ```
 

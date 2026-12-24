@@ -1,7 +1,7 @@
 //! Templates (spec §13.2, ADR 21), and `forge.lock`, which pins them.
 //!
 //! A template is a folder in a Git repository with bots, skills, channels
-//! and automations, installed into a factory's `templates/<name>/`; the
+//! and routines, installed into a factory's `templates/<name>/`; the
 //! factory's `forge.lock` pins each installed one to its commit.
 //!
 //! What a template may hold is decided here, by path, before anything of
@@ -124,7 +124,7 @@ pub enum Part {
     /// A file in `skills/<id>/`.
     Skill(Slug),
     /// `routines/<name>.toml`.
-    Automation(Slug),
+    Routine(Slug),
 }
 
 impl Part {
@@ -143,7 +143,7 @@ impl Part {
             ["bots", id, "system.md"] => slug(id).map(Self::Instructions),
             ["skills", id, _, ..] => slug(id).map(Self::Skill),
             ["routines", file] => match file.strip_suffix(".toml") {
-                Some(name) => slug(name).map(Self::Automation),
+                Some(name) => slug(name).map(Self::Routine),
                 None => Err(format!("`{path}`: a routine is a `.toml` file")),
             },
             _ => Err(format!(

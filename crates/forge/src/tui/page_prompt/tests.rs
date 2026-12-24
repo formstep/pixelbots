@@ -107,7 +107,7 @@ pub(crate) const PAGES: [Page; 7] = [
     ("an open card", on_an_open_card, "from board · #64"),
     ("files", on_files, "from files"),
     ("runs", || runs(Part::Runs), "from factory · run #1"),
-    ("automations", || runs(Part::Overview), "from factory"),
+    ("routines", || runs(Part::Overview), "from factory"),
     ("the log", || runs(Part::Log), "from factory · log"),
     ("settings", on_settings, "from settings"),
 ];

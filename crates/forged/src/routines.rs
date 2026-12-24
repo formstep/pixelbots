@@ -1,4 +1,4 @@
-//! Automations (spec §9.1): what happened since forged last looked, and the
+//! Routines (spec §9.1): what happened since forged last looked, and the
 //! bots that starts.
 //!
 //! forged looks every few seconds, and compares what is with what it wrote
@@ -8,7 +8,7 @@
 //!
 //! What it saw and the runs that starts are written in one transaction, so
 //! however forged stops, nothing starts twice and nothing is missed. What
-//! happens while an automation is off, or all are paused, starts nothing
+//! happens while a routine is off, or all are paused, starts nothing
 //! later. Only the Mac the factory names starts anything at all; another
 //! forgets what it saw, so that becoming it starts nothing old.
 
@@ -28,16 +28,16 @@ use crate::workflows::Starting;
 use crate::worktrees;
 pub(crate) use fire::Started;
 use fire::{Cause, Happened};
-use forge_core::automation::{Automation, CardEvent, Event, PullEvent, Trigger, What};
 use forge_core::board::Who;
 use forge_core::config::Factory;
 use forge_core::redact::Redactor;
+use forge_core::routine::{CardEvent, Event, PullEvent, Routine, Trigger, What};
 use forge_core::run::{RunMode, RunStatus};
 use forge_core::{IdGen, Slug};
 use forge_store::events::{self, Event as Logged};
 use forge_store::run_moves::Looked;
 use forge_store::runs::Run;
-use forge_store::{Connection, StoreError, Tx, automations, cards, workflow_runs};
+use forge_store::{Connection, StoreError, Tx, cards, routines, workflow_runs};
 pub use here::Here;
 use jiff::Timestamp;
 use movers::{Listing, Movers};
@@ -77,7 +77,7 @@ pub async fn keep_looking(daemon: Arc<Daemon>) {
         };
         for host in daemon.hosts() {
             if let Err(e) = look(&daemon, &host, github).await {
-                tracing::error!(factory = %host.id, error = %e, "automations can't look");
+                tracing::error!(factory = %host.id, error = %e, "routines can't look");
             }
             if sweeps && let Err(e) = worktrees::sweep(&daemon, &host).await {
                 tracing::error!(factory = %host.id, error = %e, "worktrees can't be swept");
@@ -97,7 +97,7 @@ pub enum Github {
 }
 
 /// See what happened in `host`'s factory since the last look, and start the
-/// bots whose automations that's for.
+/// bots whose routines that's for.
 pub async fn look(
     daemon: &Arc<Daemon>,
     host: &Arc<FactoryHost>,
@@ -144,7 +144,7 @@ pub async fn look(
     Ok(())
 }
 
-/// Set going what an automation started.
+/// Set going what a routine started.
 fn go(daemon: &Arc<Daemon>, host: &Arc<FactoryHost>, started: Started) {
     match started {
         Started::Run(run) => runs::spawn(Arc::clone(daemon), Arc::clone(host), run),
@@ -152,7 +152,7 @@ fn go(daemon: &Arc<Daemon>, host: &Arc<FactoryHost>, started: Started) {
     }
 }
 
-/// Why you can't start an automation by hand.
+/// Why you can't start a routine by hand.
 #[derive(Debug, thiserror::Error)]
 pub enum ByHandError {
     #[error("{0}")]
@@ -161,19 +161,19 @@ pub enum ByHandError {
     Store(#[from] StoreError),
 }
 
-/// Start what `automation`, one of `loaded`'s, starts, because you said
+/// Start what `routine`, one of `loaded`'s, starts, because you said
 /// so: a bot's run or a workflow run.
 pub async fn by_hand(
     daemon: &Arc<Daemon>,
     host: &Arc<FactoryHost>,
     loaded: Arc<Loaded>,
-    automation: Automation,
+    routine: Routine,
 ) -> Result<Started, ByHandError> {
     let look = Look::new(daemon, host, loaded, Vec::new());
     let secrets = crate::redaction::for_factory(daemon, host).await;
     let started = host
         .write(daemon.now_ms(), move |tx| {
-            look.by_hand(tx, &automation, &secrets)
+            look.by_hand(tx, &routine, &secrets)
         })
         .await?;
     let started = started.map_err(ByHandError::HeldBack)?;
@@ -181,7 +181,7 @@ pub async fn by_hand(
     Ok(started)
 }
 
-/// This Mac doesn't run the factory's automations: forget what was seen
+/// This Mac doesn't run the factory's routines: forget what was seen
 /// when it did.
 async fn forget(daemon: &Daemon, host: &FactoryHost) -> Result<(), StoreError> {
     let looked = host.store.read(|c| events::offset(c, CONSUMER)).await?;
@@ -190,7 +190,7 @@ async fn forget(daemon: &Daemon, host: &FactoryHost) -> Result<(), StoreError> {
     }
     host.write(daemon.now_ms(), |tx| {
         events::set_offset(tx, CONSUMER, 0)?;
-        automations::forget_seen(tx)
+        routines::forget_seen(tx)
     })
     .await
 }
@@ -213,7 +213,7 @@ impl Seen {
     }
 }
 
-/// The branches of each linked project an automation watches for commits.
+/// The branches of each linked project a routine watches for commits.
 /// One that can't be read now is looked at again next time.
 async fn see_branches(
     daemon: &Daemon,
@@ -221,7 +221,7 @@ async fn see_branches(
     loaded: &Loaded,
 ) -> Result<(Vec<Seen>, Listing), StoreError> {
     let watched = |project: &Project| {
-        loaded.factory.automations.values().any(|a| {
+        loaded.factory.routines.values().any(|a| {
             matches!(a.trigger, Trigger::Commit { .. })
                 && a.project.as_ref().is_none_or(|p| *p == project.id)
         })
@@ -232,7 +232,7 @@ async fn see_branches(
         let id = project.id.to_string();
         let before = host
             .store
-            .read(move |c| automations::watched_refs(c, &id))
+            .read(move |c| routines::watched_refs(c, &id))
             .await?;
         let env = worktrees::git_env(daemon, &project.path).await;
         let seen = async {
@@ -312,10 +312,9 @@ impl Look {
         if events::offset(conn, CONSUMER)? != last || news {
             return Ok(false);
         }
-        for automation in self.scheduled() {
-            let state =
-                automations::state(conn, automation.name.as_str(), automation.first_switch())?;
-            if state.looked_until_ms.is_none() || self.due(automation, state).is_some() {
+        for routine in self.scheduled() {
+            let state = routines::state(conn, routine.name.as_str(), routine.first_switch())?;
+            if state.looked_until_ms.is_none() || self.due(routine, state).is_some() {
                 return Ok(false);
             }
         }
@@ -326,13 +325,13 @@ impl Look {
     fn take(&self, tx: &mut Tx<'_>, secrets: &Redactor) -> Result<Vec<Started>, StoreError> {
         let happened = self.happened(tx)?;
         let mut started = Vec::new();
-        for (automation, key, cause) in happened {
-            started.extend(self.fire(tx, automation, &key, &cause, secrets)?);
+        for (routine, key, cause) in happened {
+            started.extend(self.fire(tx, routine, &key, &cause, secrets)?);
         }
         Ok(started)
     }
 
-    /// What happened since the last look, for each automation it's for.
+    /// What happened since the last look, for each routine it's for.
     fn happened(&self, tx: &mut Tx<'_>) -> Result<Vec<Happened<'_>>, StoreError> {
         let mut causes = self.logged(tx)?;
         for seen in self.seen.iter().filter(|s| s.is_news()) {
@@ -340,7 +339,7 @@ impl Look {
             // You unlinked it since they were listed, or linked it again, to
             // another folder maybe: the next look is the first there.
             if !self.host.local.projects().contains(&seen.project)
-                || automations::watched_refs(tx.conn(), project.as_str())? != seen.before
+                || routines::watched_refs(tx.conn(), project.as_str())? != seen.before
             {
                 continue;
             }
@@ -348,7 +347,7 @@ impl Look {
                 let by = self.movers.of_commit(tx, project, moved)?;
                 causes.push(commit(project, moved, by));
             }
-            automations::refs_looked_at(tx, project.as_str(), &seen.now)?;
+            routines::refs_looked_at(tx, project.as_str(), &seen.now)?;
         }
         for pulls in &self.pulls {
             let project = pulls.project();
@@ -367,36 +366,36 @@ impl Look {
             }
         }
         self.movers.settle(tx)?;
-        let all = &self.loaded.factory.automations;
+        let all = &self.loaded.factory.routines;
         let mut happened = Vec::new();
         for (mut event, cause) in causes {
             event.workflow_of = workflow_of(tx.conn(), cause.by_run())?;
-            let matched: Vec<(&Automation, String)> = all
+            let matched: Vec<(&Routine, String)> = all
                 .values()
                 .filter_map(|a| Some((a, a.key(&event)?)))
                 .collect();
             if matched.is_empty() {
                 continue;
             }
-            // A card's story is read only for an automation it starts.
+            // A card's story is read only for a routine it starts.
             let cause = match cause.card_number() {
                 Some(number) => cause.with_story(story::of(tx.conn(), number)?),
                 None => cause,
             };
-            for (automation, key) in matched {
-                happened.push((automation, key, cause.clone()));
+            for (routine, key) in matched {
+                happened.push((routine, key, cause.clone()));
             }
         }
-        for automation in self.scheduled() {
-            let (name, first) = (automation.name.as_str(), automation.first_switch());
-            let state = automations::state(tx.conn(), name, first)?;
-            let due = self.due(automation, state);
+        for routine in self.scheduled() {
+            let (name, first) = (routine.name.as_str(), routine.first_switch());
+            let state = routines::state(tx.conn(), name, first)?;
+            let due = self.due(routine, state);
             if let Some(at) = &due {
                 let key = format!("schedule:{}", at.timestamp());
-                happened.push((automation, key, Cause::due(self.project(automation), at)));
+                happened.push((routine, key, Cause::due(self.project(routine), at)));
             }
             if due.is_some() || state.looked_until_ms.is_none() {
-                automations::looked(tx, name, self.now.as_millisecond(), first)?;
+                routines::looked(tx, name, self.now.as_millisecond(), first)?;
             }
         }
         Ok(happened)
@@ -427,14 +426,14 @@ impl Look {
         Ok(causes)
     }
 
-    fn scheduled(&self) -> impl Iterator<Item = &Automation> {
-        let all = self.loaded.factory.automations.values();
+    fn scheduled(&self) -> impl Iterator<Item = &Routine> {
+        let all = self.loaded.factory.routines.values();
         all.filter(|a| matches!(a.trigger, Trigger::Schedule(_)))
     }
 
-    /// The newest time `automation` was due since it was last looked at.
-    fn due(&self, automation: &Automation, state: automations::State) -> Option<jiff::Zoned> {
-        let Trigger::Schedule(schedule) = &automation.trigger else {
+    /// The newest time `routine` was due since it was last looked at.
+    fn due(&self, routine: &Routine, state: routines::State) -> Option<jiff::Zoned> {
+        let Trigger::Schedule(schedule) = &routine.trigger else {
             return None;
         };
         let after = Timestamp::from_millisecond(state.looked_until_ms?).ok()?;
@@ -443,9 +442,9 @@ impl Look {
 
     /// The project a schedule's run works in: the one its file names, else
     /// your default one.
-    fn project(&self, automation: &Automation) -> Option<Slug> {
+    fn project(&self, routine: &Routine) -> Option<Slug> {
         let default = || self.default.as_ref().map(|p| p.id.clone());
-        automation.project.clone().or_else(default)
+        routine.project.clone().or_else(default)
     }
 }
 
@@ -463,7 +462,7 @@ fn commit(project: &Slug, moved: &branches::Moved, by: Option<Run>) -> (Event, C
     (event, Cause::commit(project, moved, by))
 }
 
-/// The automation that started the workflow run `by` is a step of, or
+/// The routine that started the workflow run `by` is a step of, or
 /// whose step led to it, if one did.
 pub fn workflow_of(conn: &Connection, by: Option<&Run>) -> Result<Option<Slug>, StoreError> {
     let Some(id) = by.and_then(|run| run.workflow_run.as_deref()) else {
@@ -471,7 +470,7 @@ pub fn workflow_of(conn: &Connection, by: Option<&Run>) -> Result<Option<Slug>, 
     };
     let run = workflow_runs::get(conn, id)?;
     Ok(run
-        .and_then(|run| run.automation)
+        .and_then(|run| run.routine)
         .and_then(|name| Slug::new(&name).ok()))
 }
 
@@ -480,7 +479,7 @@ fn bot(by: Option<&Run>) -> Option<Who> {
     by.and_then(|run| Slug::new(&run.bot).ok()).map(Who::Bot)
 }
 
-/// What a logged event did to a card, if an automation can ask for it.
+/// What a logged event did to a card, if a routine can ask for it.
 fn of_card(
     tx: &Tx<'_>,
     event: &Logged,
@@ -591,7 +590,7 @@ instruction = "Review it."
     }
 
     /// A look at the project `app` in `/a`, where `main` had `before` and has
-    /// a new commit now: how many automations that's for.
+    /// a new commit now: how many routines that's for.
     async fn look_at_a(daemon: &Daemon, host: &Arc<FactoryHost>, before: Option<&str>) -> usize {
         let seen = Seen {
             project: Project {
@@ -611,7 +610,7 @@ instruction = "Review it."
     }
 
     async fn known(host: &FactoryHost) -> Option<Branches> {
-        let read = |c: &forge_store::Connection| automations::watched_refs(c, "app");
+        let read = |c: &forge_store::Connection| routines::watched_refs(c, "app");
         host.store.read(read).await.unwrap()
     }
 
@@ -630,13 +629,13 @@ instruction = "Review it."
         };
         link("/a");
         let old = refs("old");
-        let written = host.write(1, move |tx| automations::refs_looked_at(tx, "app", &old));
+        let written = host.write(1, move |tx| routines::refs_looked_at(tx, "app", &old));
         written.await.unwrap();
         assert_eq!(look_at_a(&daemon, &host, Some("old")).await, 1);
         assert_eq!(known(&host).await, Some(refs("new")));
 
         // To the same folder.
-        let forget = || host.write(3, |tx| automations::forget_refs(tx, "app"));
+        let forget = || host.write(3, |tx| routines::forget_refs(tx, "app"));
         forget().await.unwrap();
         assert_eq!(look_at_a(&daemon, &host, Some("old")).await, 0);
         assert_eq!(known(&host).await, None);

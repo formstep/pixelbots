@@ -238,13 +238,13 @@ column, so nothing a bot wrote starts a row where a name does.
 - **Choice:** `[ ]` and `[x]` where you may pick several, `( )` and `(x)` where you pick one. A bot has
   its spark before its name.
 - **Status:** a glyph and a word, the same pair everywhere.
-- **What came of a key on a line** (`⏎` in Settings, `space` or `r` on an automation) stands on
+- **What came of a key on a line** (`⏎` in Settings, `space` or `r` on a routine) stands on
   the line it's about: in Settings last in the value column, on the factory page under the line,
   from the column after the name. It's muted, or `×` and why in coral, and lit with its line. It
   wraps there and stays when you move, until the next such key in that part or until the screen
   opens again. The help under a list, and then the other lines, give way to it. It's cut only where
   it alone is taller than the factory page's list, and its last row is then `…`.
-- **What's about all the automations** (why they can't be listed, what came of pausing them or
+- **What's about all the routines** (why they can't be listed, what came of pausing them or
   letting them go on, why none starts) stands above the factory page's list and doesn't scroll with
   it. Where it and the picked line don't both fit, the picked line and its result keep their rows,
   and this is cut: its last row is then `…`.

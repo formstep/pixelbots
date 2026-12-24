@@ -9,7 +9,7 @@ they differ, the spec decides. How it looks is in [DESIGN.md](DESIGN.md).
 ## Positioning
 
 **Forge is a terminal app where a team of AI bots builds, tests, reviews and repairs your software.**
-You talk to the team in a chat. The bots have the tools a team has: a board, files, automations and
+You talk to the team in a chat. The bots have the tools a team has: a board, files, routines and
 channels where they work together. You follow what happens and step in where they need your yes.
 
 ## Where it's going
@@ -20,7 +20,7 @@ yes, and stops what should stop. Everything else is a bot's job, and a change to
 the work is made by a bot that was asked in chat, from whatever screen the person is on (ADR 38).
 
 So a screen shows; it doesn't edit. What stays a person's own key is short: writing to a bot,
-answering an ask, the stops (an automation's on/off, pause all, cancel a run), a comment on a
+answering an ask, the stops (a routine's on/off, pause all, cancel a run), a comment on a
 card, a secret's value, and this Mac's display.
 
 This is where Forge is going, not all of what's built. The board is there: no key moves, adds,

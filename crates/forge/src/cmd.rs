@@ -2,7 +2,6 @@
 
 pub mod admin;
 pub mod approvals;
-pub mod automations;
 pub mod cards;
 pub mod channels;
 pub mod chat;
@@ -14,6 +13,7 @@ pub mod mcp;
 pub mod memory;
 pub mod projects;
 pub mod reader;
+pub mod routines;
 pub mod runs;
 pub mod setups;
 pub mod templates;

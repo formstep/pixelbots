@@ -1,4 +1,4 @@
-//! When a scheduled automation is due (spec §9.1): a cron line or one time,
+//! When a scheduled routine is due (spec §9.1): a cron line or one time,
 //! both wall-clock times where the Mac is, so a sleeping Mac or a change of
 //! summer time doesn't drift them.
 //!
@@ -16,7 +16,7 @@ use std::str::FromStr;
 /// within eight years.
 const AHEAD_DAYS: i64 = 8 * 366 + 1;
 
-/// When an automation is due. Serialized as it's shown.
+/// When a routine is due. Serialized as it's shown.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(into = "String")]
 pub enum Schedule {

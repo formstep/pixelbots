@@ -240,31 +240,31 @@ pub(crate) mod tests {
         app.show_part(tab);
         if tab == Part::Overview {
             // One with its file, rules and guards, and no Mac to run it.
-            use crate::tui::automations::AutomationsMsg;
-            use forge_proto::{AutomationAction, AutomationInfo, AutomationList};
-            let review = AutomationInfo {
+            use crate::tui::routines::RoutinesMsg;
+            use forge_proto::{RoutineAction, RoutineInfo, RoutineList};
+            let review = RoutineInfo {
                 name: "review".into(),
                 on: forge_proto::TriggerKind::Commit,
                 when: "on a commit to main".into(),
                 project: None,
-                action: AutomationAction::Bot {
+                action: RoutineAction::Bot {
                     bot: "reviewer".into(),
                 },
                 channel: None,
                 instruction: "Review the diff.".into(),
                 guards: vec!["once for each event".into()],
-                switch: forge_proto::AutomationSwitch::On,
+                switch: forge_proto::RoutineSwitch::On,
                 last: None,
                 next_ms: None,
             };
-            app.update(Msg::Automations(AutomationsMsg::Listed(AutomationList {
+            app.update(Msg::Routines(RoutinesMsg::Listed(RoutineList {
                 host: None,
                 here: false,
                 this_mac: Some("erik-mbp".into()),
                 paused_at_ms: None,
-                automations: vec![review],
+                routines: vec![review],
             })));
-            app.open_automations();
+            app.open_routines();
         }
         if tab == Part::Log {
             let event = |seq| forge_proto::EventRecord {
@@ -347,7 +347,7 @@ pub(crate) mod tests {
             forge_proto::CardDetail {
                 columns: Vec::new(),
                 card: card.clone(),
-                description_by: Some(card.created_by.clone()),
+                description_by: card.created_by.clone(),
                 comments: Vec::new(),
                 activity: vec![event(1, "card.created"), event(2, "card.started")],
             },
@@ -472,7 +472,7 @@ pub(crate) mod tests {
         ("under the runs, a message", || {
             prompts::written(runs(Part::Runs), "again")
         }),
-        ("under the automations, a message", || {
+        ("under the routines, a message", || {
             prompts::written(runs(Part::Overview), "again")
         }),
         ("under the log, a message", || {
@@ -553,7 +553,7 @@ pub(crate) mod tests {
             app.update(Msg::Run(Box::new(d)));
             app
         }),
-        ("in the automations", || runs(Part::Overview)),
+        ("in the routines", || runs(Part::Overview)),
         ("in the log", || runs(Part::Log)),
         ("searching the log", || {
             let mut app = runs(Part::Log);
@@ -607,11 +607,11 @@ pub(crate) mod tests {
         ("in the settings, on a project", || {
             on_factory_line(&Line::Project("docs".into()))
         }),
-        ("in the settings, on an automation", || {
-            on_factory_line(&Line::Automation("review-on-commit".into()))
+        ("in the settings, on a routine", || {
+            on_factory_line(&Line::Routine("review-on-commit".into()))
         }),
         ("in the settings, on one off after failing", || {
-            on_factory_line(&Line::Automation("heal-incident".into()))
+            on_factory_line(&Line::Routine("heal-incident".into()))
         }),
         ("in the settings, on a server that failed", || {
             on_factory_line(&Line::Server("github".into()))

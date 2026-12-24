@@ -4,19 +4,19 @@
 use super::board;
 use super::mode::KeyMode;
 use crate::tui::app::{App, ComposerMode, Connection, Focus, Part, Screen};
-use crate::tui::automations::AutomationCall;
 use crate::tui::commands::Takes;
 use crate::tui::completion::What;
 use crate::tui::dialog::{Dialog, form};
 use crate::tui::factory;
 use crate::tui::mentions::{Stands, mention};
 use crate::tui::new_factory::{Field, Stage};
+use crate::tui::routines::RoutineCall;
 use crate::tui::secrets::Item as SecretItem;
 use crate::tui::settings::Setting;
 use crate::tui::settings::lines::Line;
 use crate::tui::waiting::Item;
 use forge::asks::{Act, Answer};
-use forge_proto::{Ask, AutomationSwitch, GrantScope, RunStatus};
+use forge_proto::{Ask, GrantScope, RoutineSwitch, RunStatus};
 use std::borrow::Cow;
 
 /// The first hints a narrow footer leaves out, so how to move and what the
@@ -337,14 +337,10 @@ fn settings(app: &App) -> Vec<Hint> {
             }
         }
         (Line::Project(_), _) => keys.push(("⏎", "make it the default")),
-        (Line::Automation(name), _) => {
-            let on = app
-                .automations
-                .shown()
-                .into_iter()
-                .find(|a| a.name == *name);
+        (Line::Routine(name), _) => {
+            let on = app.routines.shown().into_iter().find(|a| a.name == *name);
             if let Some(a) = on {
-                keys.push(("⏎", on_off(a.switch == AutomationSwitch::On)));
+                keys.push(("⏎", on_off(a.switch == RoutineSwitch::On)));
             }
         }
         (_, Some(SecretItem::Secret(s))) if s.set => {
@@ -506,7 +502,7 @@ fn on_off(on: bool) -> &'static str {
     if on { "switch off" } else { "switch on" }
 }
 
-/// In the factory page's list: what `⏎` opens, and an automation's keys.
+/// In the factory page's list: what `⏎` opens, and a routine's keys.
 fn overview(app: &App) -> Vec<Hint> {
     let item = app.factory_item();
     let mut keys = vec![("↑/↓", "pick")];
@@ -522,15 +518,15 @@ fn overview(app: &App) -> Vec<Hint> {
         keys.push(("esc", "list"));
     }
     keys.push(WRITE);
-    if let factory::Item::Automation(_) = item
-        && let Some(current) = app.automations.current()
+    if let factory::Item::Routine(_) = item
+        && let Some(current) = app.routines.current()
     {
-        keys.push(("space", on_off(current.switch == AutomationSwitch::On)));
+        keys.push(("space", on_off(current.switch == RoutineSwitch::On)));
         keys.push(("r", "run now"));
     }
     if let Some(call) = app.pausing() {
         let what = match call {
-            AutomationCall::ResumeAll => "let all start",
+            RoutineCall::ResumeAll => "let all start",
             _ => "pause all",
         };
         keys.push(("p", what));

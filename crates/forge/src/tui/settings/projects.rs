@@ -6,7 +6,7 @@
 
 use super::lines::Line;
 use crate::tui::app::{App, Effect, Request};
-use crate::tui::automations::Said;
+use crate::tui::routines::Said;
 use forge_proto::ProjectInfo;
 
 /// Which project is the default, as it's changed here.

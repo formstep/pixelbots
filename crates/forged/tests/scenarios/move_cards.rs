@@ -5,11 +5,11 @@
 //! and what starts. Every other run is refused, whatever its rules. What
 //! your answer to the ask covers is in [`crate::move_answers`].
 
-use crate::automations::{self, project};
 use crate::harness::{
     Daemon, MAC, all_approvals, all_results, approval, board_rules, call, eventually, history,
     next_ask, next_ask_id, permission, post, resolve, run_detail,
 };
+use crate::routines::{self, project};
 use crate::workflows::{self, workflow};
 use forge::client::Client;
 use forge_llm::FakeTurn;
@@ -647,20 +647,20 @@ async fn refused_for(client: &Client, d: &Daemon, why: &str) {
 const OPEN: &str = "ready_card = \"always\"\nmove_card = \"always\"";
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_run_an_automation_started_starts_no_card() {
+async fn a_run_a_routine_started_starts_no_card() {
     let on_card = "[trigger]\non = \"card\"\nevents = [\"created\"]\n\n[action]\nbot = \"lead\"\n\
                    instruction = \"Start it.\"\n";
     let d = Daemon::start_with([moving(1, "ready"), done()], |f| {
-        automations::with(MAC, &[("start-cards", on_card)])(f);
+        routines::with(MAC, &[("start-cards", on_card)])(f);
         board_rules(f, "lead", OPEN);
     })
     .await;
     let dir = project();
     d.link(dir.path()).await;
     let client = d.client().await;
-    automations::looked(&d).await;
+    routines::looked(&d).await;
     for_developer(&client, "Export CSV").await;
-    refused_for(&client, &d, "an automation started this run").await;
+    refused_for(&client, &d, "a routine started this run").await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

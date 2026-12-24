@@ -19,7 +19,7 @@ Runs already started and cards already made keep their project.
 
 When you no longer need a project here, `forge project unlink shop` takes its board off the
 Board screen. Its folder, cards and runs stay, and linking it again under the same name brings the
-board back. Its connection to GitHub goes: make it again with `forge github connect`. Automations
+board back. Its connection to GitHub goes: make it again with `forge github connect`. Routines
 start only for what's committed after you link a project, the first time or again.
 
 Forge refuses while one of its runs or workflow runs hasn't ended, and unlinks the default project
@@ -41,8 +41,8 @@ forge github disconnect
 
 Without `acme/shop`, Forge takes the repository the checkout's `origin` names. `disconnect`
 forgets the token and every project's repository. Forge then looks
-at the repository about once a minute, so automations on `pull_request` start (see
-[board-and-automations.md](board-and-automations.md)). Opening and merging pull requests isn't
+at the repository about once a minute, so routines on `pull_request` start (see
+[board-and-routines.md](board-and-routines.md)). Opening and merging pull requests isn't
 built yet: workflows stop before it.
 
 ## MCP servers

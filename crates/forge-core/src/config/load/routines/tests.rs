@@ -4,7 +4,7 @@ use crate::config::{Issue, load_factory};
 
 /// The factory with `routines/watch.toml`: `[trigger]` and, after it,
 /// `rest`.
-fn loaded(trigger: &str, rest: &str) -> Result<Automation, Vec<String>> {
+fn loaded(trigger: &str, rest: &str) -> Result<Routine, Vec<String>> {
     let dir = forge_testkit::temp_factory();
     let text = format!(
         "[routine]\nname = \"watch\"\n[trigger]\n{trigger}\n{}",
@@ -12,17 +12,17 @@ fn loaded(trigger: &str, rest: &str) -> Result<Automation, Vec<String>> {
     );
     forge_testkit::write(dir.path(), "routines/watch.toml", &text);
     match load_factory(dir.path()) {
-        Ok(mut factory) => Ok(factory.automations.remove("watch").expect("it's there")),
+        Ok(mut factory) => Ok(factory.routines.remove("watch").expect("it's there")),
         Err(issues) => Err(issues.into_iter().map(|i: Issue| i.message).collect()),
     }
 }
 
 const ACTION: &str = "[action]\nbot = \"developer\"\ninstruction = \"Look at it.\"\n";
 
-/// An automation runs as the versions you trust say: one edited on disk
+/// A routine runs as the versions you trust say: one edited on disk
 /// since runs as it was, one added isn't there, and one deleted still is.
 #[test]
-fn automations_are_only_the_verified_versions() {
+fn routines_are_only_the_verified_versions() {
     use crate::config::{Verified, guarded_files, load_factory_with};
     let dir = forge_testkit::temp_factory();
     let file = |name: &str, instruction: &str| {
@@ -46,14 +46,14 @@ fn automations_are_only_the_verified_versions() {
     forge_testkit::write(dir.path(), "routines/added.toml", &file("added", "Added."));
     std::fs::remove_file(dir.path().join("routines/gone.toml")).expect("deleted");
     let factory = load_factory_with(dir.path(), &verified).expect("it loads");
-    let names: Vec<&str> = factory.automations.keys().map(Slug::as_str).collect();
+    let names: Vec<&str> = factory.routines.keys().map(Slug::as_str).collect();
     assert_eq!(names, ["gone", "kept"]);
-    assert_eq!(factory.automations["kept"].instruction, "As trusted.");
+    assert_eq!(factory.routines["kept"].instruction, "As trusted.");
 
     verified.remove("routines/kept.toml");
     let factory = load_factory_with(dir.path(), &verified).expect("it loads");
     assert!(
-        !factory.automations.contains_key("kept"),
+        !factory.routines.contains_key("kept"),
         "on disk isn't enough"
     );
 }
@@ -284,7 +284,7 @@ columns = [
         );
         forge_testkit::write(dir.path(), "routines/watch.toml", &text);
         match load_factory(dir.path()) {
-            Ok(factory) => Ok(factory.automations["watch"].trigger.clone()),
+            Ok(factory) => Ok(factory.routines["watch"].trigger.clone()),
             Err(issues) => Err(issues.into_iter().map(|i| i.message).collect::<Vec<_>>()),
         }
     };
@@ -331,7 +331,7 @@ columns = [
 
 /// The factory with `workflows/heal.toml`, which starts from `input`,
 /// and `routines/watch.toml` on `trigger` starting it with `rest`.
-fn starting(input: &str, trigger: &str, rest: &str) -> Result<Automation, Vec<String>> {
+fn starting(input: &str, trigger: &str, rest: &str) -> Result<Routine, Vec<String>> {
     let look = "[[step]]\nkey = \"look\"\nkind = \"bot\"\nbot = \"developer\"\n\
                 instruction = \"Look.\"\n";
     starting_with(input, look, trigger, rest)
@@ -342,7 +342,7 @@ fn starting_with(
     steps: &str,
     trigger: &str,
     rest: &str,
-) -> Result<Automation, Vec<String>> {
+) -> Result<Routine, Vec<String>> {
     let dir = forge_testkit::temp_factory();
     let workspace = if input == "none" { "none" } else { "branch" };
     let heal = format!(
@@ -356,7 +356,7 @@ fn starting_with(
     );
     forge_testkit::write(dir.path(), "routines/watch.toml", &text);
     match load_factory(dir.path()) {
-        Ok(mut factory) => Ok(factory.automations.remove("watch").expect("it's there")),
+        Ok(mut factory) => Ok(factory.routines.remove("watch").expect("it's there")),
         Err(issues) => Err(issues.into_iter().map(|i: Issue| i.message).collect()),
     }
 }
@@ -364,7 +364,7 @@ fn starting_with(
 /// A workflow starts from what its trigger gives, and its file says
 /// what each step does.
 #[test]
-fn an_automation_starts_a_workflow_that_starts_from_what_it_gives() {
+fn a_routine_starts_a_workflow_that_starts_from_what_it_gives() {
     let heal = Action::Workflow(Slug::new("heal").expect("an id"));
     for (input, on) in [
         ("none", "on = \"schedule\"\ncron = \"0 9 * * *\""),
@@ -416,7 +416,7 @@ fn an_automation_starts_a_workflow_that_starts_from_what_it_gives() {
     );
 }
 
-/// A pull request's commit may be anyone's: no automation on one starts
+/// A pull request's commit may be anyone's: no routine on one starts
 /// a workflow whose check would run their code unasked. On a commit, or
 /// with only bots' steps, whose commands are ruled, it starts.
 #[test]
@@ -505,8 +505,8 @@ fn a_bot_s_runs_answer_in_a_channel_it_is_in() {
         format!("[action]\nbot = \"{bot}\"\nchannel = \"{channel}\"\ninstruction = \"x\"")
     };
     for channel in ["incidents", "all"] {
-        let automation = loaded("on = \"commit\"", &to("developer", channel)).expect(channel);
-        assert_eq!(automation.channel.as_ref().map(Slug::as_str), Some(channel));
+        let routine = loaded("on = \"commit\"", &to("developer", channel)).expect(channel);
+        assert_eq!(routine.channel.as_ref().map(Slug::as_str), Some(channel));
     }
     let mine = loaded("on = \"commit\"", ACTION).expect("its chat");
     assert_eq!(mine.channel, None);

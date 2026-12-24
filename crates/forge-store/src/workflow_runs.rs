@@ -37,8 +37,8 @@ pub struct WorkflowRun {
     pub ended_at_ms: Option<i64>,
     /// Each time you resume it, its steps get their attempts again.
     pub round: u32,
-    /// The automation that started it, if one did.
-    pub automation: Option<String>,
+    /// The routine that started it, if one did.
+    pub routine: Option<String>,
 }
 
 /// A workflow run to start.
@@ -62,8 +62,8 @@ pub struct NewWorkflowRun<'a> {
     /// if none.
     pub chain: Option<(&'a str, i64)>,
     pub budget_tokens: i64,
-    /// The automation that starts it, if one does.
-    pub automation: Option<&'a str>,
+    /// The routine that starts it, if one does.
+    pub routine: Option<&'a str>,
 }
 
 /// Where a workflow run works: its worktree, made before its first step,
@@ -138,7 +138,7 @@ fn from_row(r: &Row<'_>) -> rusqlite::Result<WorkflowRun> {
         updated_at_ms: r.get(19)?,
         ended_at_ms: r.get(20)?,
         round: r.get(21)?,
-        automation: r.get(22)?,
+        routine: r.get(22)?,
     })
 }
 
@@ -178,7 +178,7 @@ pub fn insert(tx: &mut Tx<'_>, new: NewWorkflowRun<'_>) -> Result<WorkflowRun> {
             tree.map(|t| t.path),
             tree.map(|t| t.branch),
             None::<&str>,
-            new.automation,
+            new.routine,
         ],
     )?;
     let subject = format!("workflow:{number}");

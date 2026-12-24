@@ -136,7 +136,7 @@ async fn store(
             // run's (spec §9.1): kept, it would widen yours alone.
             if waiting.unattended() && resolution.answer == GrantScope::Mac {
                 return Err(StoreError::Conflict(
-                    "an automation or a workflow started this run, and what you allow on this \
+                    "a routine or a workflow started this run, and what you allow on this \
                      Mac isn't its: allow it once, for this run, or propose it to the team"
                         .into(),
                 ));

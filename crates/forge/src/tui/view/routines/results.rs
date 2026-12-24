@@ -1,20 +1,19 @@
-//! What came of a key on one of the factory page's automations (card #88):
+//! What came of a key on one of the factory page's routines (card #88):
 //! of `space` or `r` under the line of the one it's about, and what's about
 //! all of them held above the list; on screen whatever the list's length
 //! and whichever line is picked, and gone when it should be.
 
 use crate::tui::app::{App, Effect, Focus, Msg, Part, Screen};
-use crate::tui::automations::{AutomationCall, AutomationsMsg};
 use crate::tui::factory::Item;
 use crate::tui::keys::tests::{press, run};
 use crate::tui::mouse::tests::click_on;
+use crate::tui::routines::{RoutineCall, RoutinesMsg};
 use crate::tui::settings::lines::Line;
-use crate::tui::settings::lines::tests::automation;
+use crate::tui::settings::lines::tests::routine;
 use crate::tui::theme::Theme;
 use crate::tui::view::tests::{app, buffer};
 use forge_proto::{
-    AutomationFire, AutomationList, AutomationSwitch, AutomationsPaused, FireOutcome, FiredRun,
-    RunStatus,
+    FireOutcome, FiredRun, RoutineFire, RoutineList, RoutineSwitch, RoutinesPaused, RunStatus,
 };
 use ratatui::buffer::Buffer;
 use ratatui::crossterm::event::KeyCode;
@@ -25,18 +24,18 @@ pub(in crate::tui::view) const UNREACHED: &str =
     "forge: can't reach forged: No such file or directory (os error 2)";
 
 /// The column a result starts in: the one after the names.
-const FROM: u16 = 22;
+const FROM: u16 = 21;
 /// What stands above everything the page lists.
 const TOP: &str = "acme · 2 bots · 1 working";
 const SIZES: [(u16, u16); 3] = [(60, 20), (80, 24), (130, 50)];
 
 pub(in crate::tui::view) fn name(n: usize) -> String {
-    format!("automation-{n}")
+    format!("routine-{n}")
 }
 
-/// What last happened to each automation, now.
-pub(in crate::tui::view) fn fired() -> AutomationFire {
-    AutomationFire {
+/// What last happened to each routine, now.
+pub(in crate::tui::view) fn fired() -> RoutineFire {
+    RoutineFire {
         event: "commit c41e7a2".into(),
         outcome: FireOutcome::Started,
         run: Some(FiredRun {
@@ -48,62 +47,62 @@ pub(in crate::tui::view) fn fired() -> AutomationFire {
     }
 }
 
-/// 15 automations started by a commit, all on.
-fn listed() -> AutomationList {
+/// 15 routines started by a commit, all on.
+fn listed() -> RoutineList {
     let on = |n| {
-        let mut on = automation(&name(n), AutomationSwitch::On);
+        let mut on = routine(&name(n), RoutineSwitch::On);
         on.last = Some(fired());
         on
     };
-    AutomationList {
+    RoutineList {
         host: Some("erik-mbp".into()),
         here: true,
         this_mac: Some("erik-mbp".into()),
         paused_at_ms: None,
-        automations: (1..=15).map(on).collect(),
+        routines: (1..=15).map(on).collect(),
     }
 }
 
 /// The factory page in a terminal `size` big, with the keys on number
-/// `picked` of 15 automations.
+/// `picked` of 15 routines.
 pub(in crate::tui::view) fn fifteen((width, height): (u16, u16), picked: usize) -> App {
     let mut app = app();
     app.update(Msg::Resized { width, height });
     app.open_part(Part::Overview);
     list(&mut app, |_| {});
-    app.pick_item_of_factory(Item::Automation(name(picked)));
+    app.pick_item_of_factory(Item::Routine(name(picked)));
     // As it's drawn before a key is pressed on it.
     pane(&app);
     app
 }
 
-/// Lists the automations again, after `change`.
-pub(in crate::tui::view) fn list(app: &mut App, change: impl FnOnce(&mut AutomationList)) {
-    let mut list = app.automations.list.clone().unwrap_or_else(listed);
+/// Lists the routines again, after `change`.
+pub(in crate::tui::view) fn list(app: &mut App, change: impl FnOnce(&mut RoutineList)) {
+    let mut list = app.routines.list.clone().unwrap_or_else(listed);
     change(&mut list);
-    app.update(Msg::Automations(AutomationsMsg::Listed(list)));
+    app.update(Msg::Routines(RoutinesMsg::Listed(list)));
 }
 
-pub(in crate::tui::view) fn did(app: &mut App, call: AutomationCall, note: &str) {
-    app.update(Msg::Automations(AutomationsMsg::Did(call, note.into())));
+pub(in crate::tui::view) fn did(app: &mut App, call: RoutineCall, note: &str) {
+    app.update(Msg::Routines(RoutinesMsg::Did(call, note.into())));
 }
 
-pub(in crate::tui::view) fn failed(app: &mut App, call: AutomationCall, why: &str) {
-    app.update(Msg::Automations(AutomationsMsg::Failed(call, why.into())));
+pub(in crate::tui::view) fn failed(app: &mut App, call: RoutineCall, why: &str) {
+    app.update(Msg::Routines(RoutinesMsg::Failed(call, why.into())));
 }
 
-/// `/automate pause-all` done, and the list as it's loaded again.
+/// `/routines pause-all` done, and the list as it's loaded again.
 pub(in crate::tui::view) fn pause(app: &mut App) {
-    let note = forge::automations::paused(&AutomationsPaused {
+    let note = forge::routines::paused(&RoutinesPaused {
         under_way: Vec::new(),
         workflow_runs: Vec::new(),
     });
-    did(app, AutomationCall::PauseAll, &note);
+    did(app, RoutineCall::PauseAll, &note);
     list(app, |l| l.paused_at_ms = Some(5));
 }
 
-fn off(n: usize) -> AutomationCall {
-    AutomationCall::SwitchOff(name(n))
+fn off(n: usize) -> RoutineCall {
+    RoutineCall::SwitchOff(name(n))
 }
 
 /// A reason of `rows` rows at 60 columns, under a line or above the list.
@@ -149,7 +148,7 @@ fn words(app: &App) -> String {
     after.trim_start().to_string()
 }
 
-/// Where the line of automation `n` stands in `pane`, and how many rows
+/// Where the line of routine `n` stands in `pane`, and how many rows
 /// under it are its result.
 fn own(pane: &[String], n: usize) -> Option<(usize, usize)> {
     let starts = format!("{} ", name(n));
@@ -159,7 +158,7 @@ fn own(pane: &[String], n: usize) -> Option<(usize, usize)> {
     Some((at, pane[at + 1..].iter().take_while(blank).count()))
 }
 
-/// The result under the line of automation `n`, its rows joined.
+/// The result under the line of routine `n`, its rows joined.
 fn result(app: &App, n: usize) -> Option<String> {
     let pane = pane(app);
     let (at, more) = own(&pane, n)?;
@@ -183,7 +182,7 @@ fn the_picked_line_and_its_whole_result_are_on_screen_lit_at_every_size() {
             for (call, came, said) in [
                 (off(n), Ok("it is off on this Mac"), "it is off on this Mac"),
                 (
-                    AutomationCall::RunNow(name(n)),
+                    RoutineCall::RunNow(name(n)),
                     Ok("reviewer started as run #212"),
                     "reviewer started as run #212",
                 ),
@@ -218,7 +217,7 @@ fn the_picked_line_and_its_whole_result_are_on_screen_lit_at_every_size() {
 fn a_one_row_result_adds_one_row() {
     let mut app = fifteen((130, 50), 15);
     let before = pane(&app).iter().filter(|r| !r.is_empty()).count();
-    did(&mut app, off(8), "automation-8 is off on this Mac");
+    did(&mut app, off(8), "routine-8 is off on this Mac");
     let after = pane(&app).iter().filter(|r| !r.is_empty()).count();
     assert_eq!(after, before + 1);
 }
@@ -285,7 +284,7 @@ fn what_is_about_all_of_them_stands_above_the_list_whatever_is_picked() {
     for size in SIZES {
         let mut app = fifteen(size, 15);
         pause(&mut app);
-        let told = "No automation starts anything until you let them again (`resume-all`).";
+        let told = "No routine starts anything until you let them again (`resume-all`).";
         assert_held(&app, told, "paused");
         assert!(!words(&app).contains("None starts"), "it says the same");
         press(&mut app, KeyCode::Down);
@@ -294,15 +293,15 @@ fn what_is_about_all_of_them_stands_above_the_list_whatever_is_picked() {
         assert_held(&app, none, "the next key");
         assert!(!words(&app).contains(told));
 
-        did(&mut app, AutomationCall::ResumeAll, "They start again.");
+        did(&mut app, RoutineCall::ResumeAll, "They start again.");
         list(&mut app, |l| l.paused_at_ms = None);
         assert_held(&app, "They start again.", "resumed");
         assert!(!words(&app).contains("None starts"), "resumed");
 
-        failed(&mut app, AutomationCall::PauseAll, "forge: no");
+        failed(&mut app, RoutineCall::PauseAll, "forge: no");
         assert_held(&app, "× forge: no", "not paused");
         press(&mut app, KeyCode::Down);
-        failed(&mut app, AutomationCall::Load, "forge: broken");
+        failed(&mut app, RoutineCall::Load, "forge: broken");
         assert_held(&app, "× forge: broken", "unreadable");
     }
 }
@@ -311,7 +310,7 @@ fn what_is_about_all_of_them_stands_above_the_list_whatever_is_picked() {
 fn a_pause_that_worked_leaves_other_reasons_none_starts() {
     let mut app = fifteen((80, 24), 15);
     let none = "None starts anything here: they run on kari-mbp";
-    did(&mut app, AutomationCall::PauseAll, "All paused.");
+    did(&mut app, RoutineCall::PauseAll, "All paused.");
     list(&mut app, |l| {
         l.host = Some("kari-mbp".into());
         l.here = false;
@@ -321,7 +320,7 @@ fn a_pause_that_worked_leaves_other_reasons_none_starts() {
         &format!("All paused. {none}"),
         "not paused in the list",
     );
-    failed(&mut app, AutomationCall::PauseAll, "no");
+    failed(&mut app, RoutineCall::PauseAll, "no");
     list(&mut app, |l| l.paused_at_ms = Some(5));
     assert_held(&app, "× no None starts anything here: paused", "it failed");
 }
@@ -331,9 +330,9 @@ fn what_is_held_stands_in_order_over_the_list() {
     // A tall page has a blank row under the header, and one before the list.
     for (size, tall) in [((80, 24), false), ((80, 50), true)] {
         let mut app = fifteen(size, 15);
-        failed(&mut app, AutomationCall::ResumeAll, "not resumed");
+        failed(&mut app, RoutineCall::ResumeAll, "not resumed");
         list(&mut app, |l| l.paused_at_ms = Some(5));
-        failed(&mut app, AutomationCall::Load, "not listed");
+        failed(&mut app, RoutineCall::Load, "not listed");
         let shown = pane(&app);
         let held = [
             &format!("   {TOP}"),
@@ -357,17 +356,17 @@ fn what_is_held_stands_in_order_over_the_list() {
 fn what_is_held_never_takes_the_picked_lines_rows() {
     let mut app = fifteen((60, 22), 15);
     failed(&mut app, off(15), &long(3));
-    failed(&mut app, AutomationCall::Load, &long(30));
+    failed(&mut app, RoutineCall::Load, &long(30));
     let shown = pane(&app);
     let at = shown.len() - 4;
     assert_eq!(own(&shown, 15), Some((at, 3)), "{shown:?}");
     assert_eq!(shown[at - 1], "   …", "it says it's cut");
     assert!(shown[at - 2].contains("-of-a-longer-reason"), "{shown:?}");
 
-    // The bots stay listed where the automations can't be.
+    // The bots stay listed where the routines can't be.
     let mut app = fifteen((60, 22), 15);
-    app.automations.list = None;
-    failed(&mut app, AutomationCall::Load, &long(30));
+    app.routines.list = None;
+    failed(&mut app, RoutineCall::Load, &long(30));
     let shown = pane(&app);
     let [.., cut, picked] = shown.as_slice() else {
         panic!("{shown:?}");
@@ -379,7 +378,7 @@ fn what_is_held_never_takes_the_picked_lines_rows() {
     );
 }
 
-/// Automation 8 switched off with the keys on it, and `said` of it.
+/// Routine 8 switched off with the keys on it, and `said` of it.
 fn on_eight() -> App {
     let mut app = fifteen((130, 50), 8);
     failed(&mut app, off(8), "no");
@@ -419,14 +418,14 @@ fn a_result_goes_when_the_page_opens_and_what_is_about_all_does_not() {
             app.show_part(Part::Runs);
             app.show_part(Part::Overview)
         }),
-        ("/automations", App::open_automations),
+        ("/routines", App::open_routines),
     ];
     for (how, open) in opens {
         let mut app = on_eight();
         open(&mut app);
         assert_eq!(result(&app, 8).as_deref(), Some(""), "{how}");
 
-        did(&mut app, AutomationCall::ResumeAll, "They start again.");
+        did(&mut app, RoutineCall::ResumeAll, "They start again.");
         open(&mut app);
         assert!(words(&app).starts_with("They start again."), "{how}");
         press(&mut app, KeyCode::Down);
@@ -438,7 +437,7 @@ fn a_result_goes_when_the_page_opens_and_what_is_about_all_does_not() {
 fn a_switch_in_settings_ends_a_result_here() {
     let mut app = on_eight();
     app.show(Screen::Settings, Focus::Within);
-    app.settings.selected = Line::Automation(name(3));
+    app.settings.selected = Line::Routine(name(3));
     assert_eq!(press(&mut app, KeyCode::Enter).len(), 1, "it asks");
     app.show(Screen::Factory, Focus::Within);
     assert_eq!(result(&app, 8).as_deref(), Some(""));
@@ -449,10 +448,10 @@ fn a_late_answer_stands_where_you_asked_and_the_keys_stay() {
     let mut app = fifteen((80, 24), 8);
     press(&mut app, KeyCode::Char(' '));
     press(&mut app, KeyCode::Down);
-    did(&mut app, off(8), "automation-8 is off on this Mac");
-    let current = app.automations.current().map(|a| a.name.clone());
+    did(&mut app, off(8), "routine-8 is off on this Mac");
+    let current = app.routines.current().map(|a| a.name.clone());
     assert_eq!(current, Some(name(9)));
-    let said = "automation-8 is off on this Mac";
+    let said = "routine-8 is off on this Mac";
     assert_eq!(result(&app, 8).as_deref(), Some(said));
     assert_eq!(result(&app, 9).as_deref(), Some(""));
     let theme = Theme::plain();
@@ -465,16 +464,16 @@ fn a_late_answer_stands_where_you_asked_and_the_keys_stay() {
 #[test]
 fn a_result_about_one_that_is_gone_stands_above_the_list() {
     let mut app = fifteen((80, 24), 15);
-    failed(&mut app, off(3), "no such automation");
+    failed(&mut app, off(3), "no such routine");
     assert_eq!(result(&app, 15).as_deref(), Some(""));
-    list(&mut app, |l| l.automations.retain(|a| a.name != name(3)));
-    assert_held(&app, "× no such automation", "gone");
+    list(&mut app, |l| l.routines.retain(|a| a.name != name(3)));
+    assert_held(&app, "× no such routine", "gone");
     press(&mut app, KeyCode::Up);
     assert!(words(&app).starts_with("× no such"), "moving leaves it");
 
-    app.automations.list = None;
+    app.routines.list = None;
     let shown = pane(&app);
-    assert_eq!(shown[1], "   × no such automation", "nothing listed yet");
+    assert_eq!(shown[1], "   × no such routine", "nothing listed yet");
 }
 
 /// What forged says can hold a file's or a program's words.
@@ -488,12 +487,12 @@ fn no_control_codes_are_drawn_with_what_forged_said() {
 }
 
 #[test]
-fn a_click_on_a_result_picks_its_automation() {
+fn a_click_on_a_result_picks_its_routine() {
     let mut app = fifteen((80, 24), 8);
     failed(&mut app, off(8), UNREACHED);
     press(&mut app, KeyCode::Down);
     click_on(&mut app, "(os error 2)");
-    let current = app.automations.current().map(|a| a.name.clone());
+    let current = app.routines.current().map(|a| a.name.clone());
     assert_eq!(current, Some(name(8)));
 }
 
@@ -504,7 +503,7 @@ fn windows_of_a_few_cells_are_drawn() {
     failed(&mut app, off(15), &long(3));
     let mut held = fifteen((80, 24), 15);
     pause(&mut held);
-    failed(&mut held, AutomationCall::Load, UNREACHED);
+    failed(&mut held, RoutineCall::Load, UNREACHED);
     for app in [&mut app, &mut held] {
         for part in [Part::Overview, Part::Runs, Part::Log] {
             app.factory.part = part;

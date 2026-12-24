@@ -1,7 +1,6 @@
 //! What the app is told: what forged answered or sent, and what the
 //! runtime saw of the terminal and the clock.
 
-use crate::tui::automations::AutomationsMsg;
 use crate::tui::board::BoardMsg;
 use crate::tui::completion::Item;
 use crate::tui::composer::{Outgoing, Posted};
@@ -11,6 +10,7 @@ use crate::tui::first_launch::StarterMsg;
 use crate::tui::install::TemplateMsg;
 use crate::tui::messages::Page;
 use crate::tui::new_factory::Made;
+use crate::tui::routines::RoutinesMsg;
 use crate::tui::secrets::SecretsMsg;
 use crate::tui::setups::SetupMsg;
 use forge::folders::Here;
@@ -129,7 +129,7 @@ pub enum Msg {
     },
     Board(BoardMsg),
     Files(FilesMsg),
-    Automations(AutomationsMsg),
+    Routines(RoutinesMsg),
     /// What forged said for `/install`'s form.
     Template(TemplateMsg),
     /// What forged said for first launch's form.

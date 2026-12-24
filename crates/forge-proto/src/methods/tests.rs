@@ -325,11 +325,8 @@ fn params_and_asks_refuse_fields_they_dont_know() {
         json!({ "server": "github", "values": { "token": "t" } }),
         "token",
     );
-    both::<crate::automations::AutomationParams>(json!({ "name": "review" }), "on");
-    both::<crate::automations::AutomationHistoryParams>(
-        json!({ "name": "review", "limit": 5 }),
-        "since",
-    );
+    both::<crate::routines::RoutineParams>(json!({ "name": "review" }), "on");
+    both::<crate::routines::RoutineHistoryParams>(json!({ "name": "review", "limit": 5 }), "since");
     // Inside an ask too, where its kind is a field.
     for (kind, mut fields) in [
         ("proposal", proposal),
@@ -361,16 +358,16 @@ fn what_connect_gives_a_server_is_tagged_with_its_names_beside() {
 }
 
 #[test]
-fn an_automation_starts_a_bot_or_a_workflow_tagged_by_its_kind() {
+fn a_routine_starts_a_bot_or_a_workflow_tagged_by_its_kind() {
     for (action, wire) in [
         (
-            AutomationAction::Bot {
+            RoutineAction::Bot {
                 bot: "reviewer".into(),
             },
             json!({ "kind": "bot", "bot": "reviewer" }),
         ),
         (
-            AutomationAction::Workflow {
+            RoutineAction::Workflow {
                 workflow: "heal".into(),
             },
             json!({ "kind": "workflow", "workflow": "heal" }),
@@ -378,7 +375,7 @@ fn an_automation_starts_a_bot_or_a_workflow_tagged_by_its_kind() {
     ] {
         assert_eq!(serde_json::to_value(&action).unwrap(), wire);
         assert_eq!(
-            serde_json::from_value::<AutomationAction>(wire).unwrap(),
+            serde_json::from_value::<RoutineAction>(wire).unwrap(),
             action
         );
     }
@@ -388,35 +385,35 @@ fn an_automation_starts_a_bot_or_a_workflow_tagged_by_its_kind() {
         json!({ "kind": "workflow", "workflow": "heal", "bot": "qa" }),
         json!({ "bot": "reviewer" }),
     ] {
-        serde_json::from_value::<AutomationAction>(bad.clone()).expect_err(&bad.to_string());
+        serde_json::from_value::<RoutineAction>(bad.clone()).expect_err(&bad.to_string());
     }
-    let flow = AutomationStarted::WorkflowRun {
+    let flow = RoutineStarted::WorkflowRun {
         number: 3,
         workflow: "heal".into(),
     };
     let wire = json!({ "kind": "workflow_run", "number": 3, "workflow": "heal" });
     assert_eq!(serde_json::to_value(&flow).unwrap(), wire);
     assert_eq!(
-        serde_json::from_value::<AutomationStarted>(wire).unwrap(),
+        serde_json::from_value::<RoutineStarted>(wire).unwrap(),
         flow
     );
     let run = json!({ "number": 1, "id": "r", "bot": "qa", "channel": "@qa",
         "status": "queued", "authorization": "standing_policy", "mode": "automated",
         "created_at_ms": 0, "updated_at_ms": 0, "tokens_in": 0, "tokens_out": 0 });
     let started = json!({ "kind": "run", "run": run });
-    let read: AutomationStarted = serde_json::from_value(started).unwrap();
-    assert!(matches!(read, AutomationStarted::Run { run } if run.bot == "qa"));
+    let read: RoutineStarted = serde_json::from_value(started).unwrap();
+    assert!(matches!(read, RoutineStarted::Run { run } if run.bot == "qa"));
     for bad in [
         json!({ "kind": "workflow_run", "number": 3 }),
         json!({ "kind": "workflow_run", "number": 3, "workflow": "heal", "card": 1 }),
         json!({ "kind": "flow", "number": 3, "workflow": "heal" }),
     ] {
-        serde_json::from_value::<AutomationStarted>(bad.clone()).expect_err(&bad.to_string());
+        serde_json::from_value::<RoutineStarted>(bad.clone()).expect_err(&bad.to_string());
     }
     // A fire from before protocol 16 has no workflow run.
     let fire = json!({ "event": "commit c41e7a2", "outcome": "started",
         "run": { "number": 4, "status": "completed" }, "fired_at_ms": 0 });
-    let read: AutomationFire = serde_json::from_value(fire).unwrap();
+    let read: RoutineFire = serde_json::from_value(fire).unwrap();
     assert_eq!(read.workflow_run, None);
 }
 

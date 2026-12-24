@@ -3,8 +3,8 @@
 //! but yes or no is taken. A no pauses the run, and resuming it asks again;
 //! a cancelled run closes its ask; a restarted forged finds it waiting.
 
-use crate::automations::{MANY_LOOKS, project};
 use crate::harness::{self, Daemon};
+use crate::routines::{MANY_LOOKS, project};
 use crate::workflows::{begin, get, start, tried, until, workflow};
 use forge::Client;
 use forge_llm::FakeTurn;

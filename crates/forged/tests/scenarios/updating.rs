@@ -9,7 +9,7 @@ use crate::templates::{RETRO, switched};
 use forge::Client;
 use forge_core::template::ForgeLock;
 use forge_proto::{
-    Ask, AutomationInfo, AutomationSwitch, ChangedBy, SetupList, SetupListParams, SetupState,
+    Ask, ChangedBy, RoutineInfo, RoutineSwitch, SetupList, SetupListParams, SetupState,
     TemplateInstalled, TemplateUpdate, TemplateUpdateParams, code, method,
 };
 use serde_json::json;
@@ -106,8 +106,8 @@ async fn an_update_takes_the_templates_changes_and_keeps_yours() {
     )
     .await;
     let first = locked(&d);
-    let _: AutomationInfo = client
-        .call(method::AUTOMATION_ENABLE, json!({ "name": "look-back" }))
+    let _: RoutineInfo = client
+        .call(method::ROUTINE_ENABLE, json!({ "name": "look-back" }))
         .await
         .expect("switched on");
     forge_testkit::write(
@@ -138,8 +138,8 @@ async fn an_update_takes_the_templates_changes_and_keeps_yours() {
     assert_eq!(
         sorted(&u),
         [
-            (LOOK_BACK, ChangedBy::Theirs, true),
             (SYSTEM, ChangedBy::Yours, false),
+            (LOOK_BACK, ChangedBy::Theirs, true),
             ("skills/notes/SKILL.md", ChangedBy::Theirs, true),
             (SKILL, ChangedBy::Theirs, true),
             (OLD, ChangedBy::Theirs, true),
@@ -151,7 +151,7 @@ async fn an_update_takes_the_templates_changes_and_keeps_yours() {
     // Shown only: nothing written.
     assert_eq!(in_factory(&d, OLD).as_deref(), Some("Old notes."));
     assert_eq!(locked(&d), first);
-    assert_eq!(switched(&client, "look-back").await, AutomationSwitch::On);
+    assert_eq!(switched(&client, "look-back").await, RoutineSwitch::On);
 
     let done = apply(&client, &u, &[]).await.expect("applied");
     assert!(done.applied);
@@ -182,9 +182,9 @@ async fn an_update_takes_the_templates_changes_and_keeps_yours() {
     assert_eq!(in_factory(&d, SYSTEM).as_deref(), Some("Mine."));
     assert_eq!(in_factory(&d, OLD), None);
     assert_eq!(locked(&d), next);
-    // A changed automation runs again only when you switch it on, and
+    // A changed routine runs again only when you switch it on, and
     // nothing Forge wrote waits for your trust.
-    assert_eq!(switched(&client, "look-back").await, AutomationSwitch::Off);
+    assert_eq!(switched(&client, "look-back").await, RoutineSwitch::Off);
     let asks = approvals(&client).await;
     assert!(
         !asks.iter().any(|a| matches!(a.ask, Ask::Trust(_))),
@@ -383,7 +383,7 @@ async fn an_update_the_factory_wouldnt_load_with_is_refused() {
     let answers = "[routine]\nname = \"answers\"\n[trigger]\non = \"commit\"\n\
                    [action]\nbot = \"retro-bot\"\nchannel = \"retro\"\ninstruction = \"Say.\"\n";
     let (d, client) = installed(repo.path(), &[("routines/answers.toml", answers)]).await;
-    // Its channels gone while an automation still answers in #retro: a
+    // Its channels gone while a routine still answers in #retro: a
     // guarded file removed isn't in force any more.
     commit(repo.path(), &[], &["channels.toml"]);
     let u = shown(&client, &[]).await;
@@ -465,7 +465,7 @@ async fn a_guarded_file_the_template_removes_asks_nothing_after() {
     );
 }
 
-/// What you kept is still yours at the next update, and an automation an
+/// What you kept is still yours at the next update, and a routine an
 /// update doesn't change keeps its switch.
 #[tokio::test(flavor = "multi_thread")]
 async fn what_you_kept_stays_yours_at_the_next_update() {
@@ -479,8 +479,8 @@ async fn what_you_kept_stays_yours_at_the_next_update() {
     commit(repo.path(), &[("skills/retro/steps.md", "1. Look.")], &[]);
     let u = shown(&client, &[]).await;
     apply(&client, &u, &[]).await.expect("applied");
-    let _: AutomationInfo = client
-        .call(method::AUTOMATION_ENABLE, json!({ "name": "look-back" }))
+    let _: RoutineInfo = client
+        .call(method::ROUTINE_ENABLE, json!({ "name": "look-back" }))
         .await
         .expect("switched on");
     commit(
@@ -498,7 +498,7 @@ async fn what_you_kept_stays_yours_at_the_next_update() {
     );
     assert_eq!(again.switched_off, Vec::<String>::new());
     apply(&client, &again, &[]).await.expect("applied");
-    assert_eq!(switched(&client, "look-back").await, AutomationSwitch::On);
+    assert_eq!(switched(&client, "look-back").await, RoutineSwitch::On);
     assert_eq!(in_factory(&d, SYSTEM).as_deref(), Some("Mine."));
 }
 
@@ -526,10 +526,10 @@ async fn a_copy_that_has_the_templates_changes_already_is_pinned() {
     assert_eq!(sorted(&again), [(SYSTEM, ChangedBy::Theirs, true)]);
 }
 
-/// An automation keeps running only as you switched it on: one whose
+/// A routine keeps running only as you switched it on: one whose
 /// bot the update changes is switched off too, the factory's own as well.
 #[tokio::test(flavor = "multi_thread")]
-async fn an_automation_whose_bot_the_update_changes_is_switched_off() {
+async fn a_routine_whose_bot_the_update_changes_is_switched_off() {
     let repo = tempfile::tempdir().unwrap();
     let (d, client) = installed(repo.path(), &[]).await;
     let (client, mut notes) = {
@@ -541,17 +541,17 @@ async fn an_automation_whose_bot_the_update_changes_is_switched_off() {
                 [action]\nbot = \"retro-bot\"\ninstruction = \"Look.\"\n";
     let path = d.factory_path().join("routines/mine.toml");
     crate::secrets::trusted(&client, &mut notes, &path, mine).await;
-    let _: AutomationInfo = client
-        .call(method::AUTOMATION_ENABLE, json!({ "name": "look-back" }))
+    let _: RoutineInfo = client
+        .call(method::ROUTINE_ENABLE, json!({ "name": "look-back" }))
         .await
         .expect("switched on");
-    assert_eq!(switched(&client, "mine").await, AutomationSwitch::On);
+    assert_eq!(switched(&client, "mine").await, RoutineSwitch::On);
     commit(repo.path(), &[(SYSTEM, "Run retros, every day.")], &[]);
     let u = shown(&client, &[]).await;
     assert_eq!(u.switched_off, ["look-back", "mine"]);
     apply(&client, &u, &[]).await.expect("applied");
-    assert_eq!(switched(&client, "look-back").await, AutomationSwitch::Off);
-    assert_eq!(switched(&client, "mine").await, AutomationSwitch::Off);
+    assert_eq!(switched(&client, "look-back").await, RoutineSwitch::Off);
+    assert_eq!(switched(&client, "mine").await, RoutineSwitch::Off);
 }
 
 /// A bot the update adds with a setup waits for it, as one installed does.

@@ -1,7 +1,7 @@
-//! Whose run a commit is, when bots commit and automations watch (ADR 13).
+//! Whose run a commit is, when bots commit and routines watch (ADR 13).
 
-use crate::automations::{MANY_LOOKS, commit, seen, seen_in, started, with};
 use crate::harness::{self, Daemon, MAC, command, event, eventually, git, next_event, runs};
+use crate::routines::{MANY_LOOKS, commit, seen, seen_in, started, with};
 use forge_llm::FakeTurn;
 use forge_proto::{EventRecord, ProjectInfo, ProjectLinkParams, RunStatus, method};
 
@@ -12,7 +12,7 @@ const LONG: &str = "touch begun && sleep 3";
 const LONG_OK: &str = "[{ rule = \"touch …\", mode = \"always\" }, \
                        { rule = \"sleep …\", mode = \"always\" }]";
 
-/// Two automations on commit, one for each of two bots, and a developer
+/// Two routines on commit, one for each of two bots, and a developer
 /// that may commit, and run `sleep`, whose first turn runs `line`.
 async fn two_reviewers(line: &str) -> Daemon {
     let on_commit = |bot: &str| {
@@ -46,7 +46,7 @@ pub async fn lineage(d: &Daemon, number: u64) -> (i64, Option<String>) {
 }
 
 /// A commit a bot's run made is that run's (ADR 13), whatever its words:
-/// an automation of the same bot skips it, and another bot's run is a
+/// a routine of the same bot skips it, and another bot's run is a
 /// child of it, one deeper. One of yours starts both, as roots.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_commit_a_run_made_leads_on_from_it() {

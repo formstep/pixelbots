@@ -1,6 +1,6 @@
 //! The permission rules in force for a run (spec §8.3, §8.5): the factory's
 //! (team rules and policies), your personal grants on this Mac, and the
-//! run's own grants; for a run an automation or a workflow started, what those may do
+//! run's own grants; for a run a routine or a workflow started, what those may do
 //! instead of what you granted on this Mac (§9.1). They are gathered again for every call, so a grant
 //! given while the run waits applies to its next call.
 
@@ -38,8 +38,8 @@ pub async fn for_run(
     }
 }
 
-/// The rules in force for a run an automation started: the team said what
-/// its automations may do, and you didn't when you let your own runs do
+/// The rules in force for a run a routine started: the team said what
+/// its routines may do, and you didn't when you let your own runs do
 /// more on this Mac. What you never allow stays so.
 fn automated(
     rules: RuleSet,

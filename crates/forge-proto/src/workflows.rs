@@ -139,7 +139,7 @@ mod tests {
         );
         refused::<WorkflowStartParams>(json!({}));
         // What a run is allowed and how much it may spend isn't the caller's.
-        for extra in ["authorization", "budget_tokens", "inputs", "automation"] {
+        for extra in ["authorization", "budget_tokens", "inputs", "routine"] {
             let mut start = json!({ "workflow": "ship" });
             start[extra] = json!("x");
             refused::<WorkflowStartParams>(start);

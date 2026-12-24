@@ -262,7 +262,7 @@ fn insert(tx: &mut Tx<'_>, c: &NewCard<'_>, by: &Who) -> Result<Card> {
         "title": c.title,
         "assignee": c.assignee.map(Who::to_text),
         "by": by.to_text(),
-        // What an automation it starts leads on from (spec §9.1).
+        // What a routine it starts leads on from (spec §9.1).
         "run": c.run,
     });
     names(&mut data, "column", &place);

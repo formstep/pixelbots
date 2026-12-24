@@ -1,8 +1,8 @@
 //! GitHub (spec §9.1, §16.2): a project connected to its repository with
-//! your token, and the pull requests that start automations.
+//! your token, and the pull requests that start routines.
 
-use crate::automations::{MANY_LOOKS, commit, project, started, with};
 use crate::harness::{self, Daemon, MAC, eventually, git, runs};
+use crate::routines::{MANY_LOOKS, commit, project, started, with};
 use crate::unlinking::unlink;
 use forge_llm::FakeTurn;
 use forge_proto::{GithubConnectParams, GithubConnected, GithubDisconnectParams, method};
@@ -150,7 +150,7 @@ async fn a_pull_request_starts_a_review_once_for_each_change_even_after_a_restar
 /// connected again, after `forge github disconnect` and after its project
 /// was unlinked. Giving the token again misses nothing.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_repository_connected_again_starts_no_automation_for_what_was_opened_meanwhile() {
+async fn a_repository_connected_again_starts_no_routine_for_what_was_opened_meanwhile() {
     let fake = FakeGithub::start("acme/shop", TOKEN).await;
     let dir = project();
     let turns = ["One.", "Two."].map(FakeTurn::text);
@@ -199,7 +199,7 @@ async fn a_repository_connected_again_starts_no_automation_for_what_was_opened_m
 
 /// Who pushed to a pull request isn't known: a commit's `Forge-Run`
 /// trailer is anyone's to write, so a push naming the bot's own run still
-/// starts it (spec §16.1), and no one can silence an automation with it.
+/// starts it (spec §16.1), and no one can silence a routine with it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_push_naming_the_bots_run_still_starts_it() {
     let fake = FakeGithub::start("acme/shop", TOKEN).await;
@@ -232,7 +232,7 @@ async fn a_push_naming_the_bots_run_still_starts_it() {
 }
 
 /// A pull request whose head a run's command line committed is that run's
-/// (ADR 13): its own bot's automation skips it. A review of it, and your
+/// (ADR 13): its own bot's routine skips it. A review of it, and your
 /// push to it, start it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_pull_request_a_runs_commit_heads_is_its_runs() {

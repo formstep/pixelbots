@@ -4,11 +4,11 @@
 //! Every other run is refused, whatever its rules, and so is a card that
 //! can't start; its ask says what it starts, and an OK keeps `ready_card`.
 
-use crate::automations::project;
 use crate::harness::{
     Daemon, all_approvals, all_results, approval, board_rules, call, event, eventually, history,
     next_ask, next_ask_id, permission, post, reload, resolve,
 };
+use crate::routines::project;
 use crate::workflows::{until, workflow};
 use forge::client::Client;
 use forge_llm::FakeTurn;

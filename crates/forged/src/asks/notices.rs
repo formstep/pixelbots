@@ -130,7 +130,7 @@ fn moving(asked: &MoveAsk, secrets: &Redactor) -> String {
     let mut each: Vec<String> = starts.map(|s| starting(s, card.number, secrets)).collect();
     each.extend(asked.sets_off.iter().map(|s| {
         let starts = secrets.redact(&s.starts);
-        format!("{starts} by the automation `{}`", s.routine)
+        format!("{starts} by the routine `{}`", s.routine)
     }));
     if each.is_empty() {
         said.push_str(", which starts nothing: no bot is assigned to it");
@@ -378,7 +378,7 @@ mod tests {
             says(AskTarget::Move(Box::new(drafted))),
             format!(
                 "{head} Ready on project `app`'s board, which starts a run of developer, writer \
-                 by the automation `draft`"
+                 by the routine `draft`"
             )
         );
         let edited = AskTarget::Edit(Box::new(EditAsk {

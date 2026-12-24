@@ -2,13 +2,13 @@
 //! board goes from those shown, and its folder, cards and runs stay. Never
 //! while its work goes on, and the default goes last. What bots committed
 //! there is asked about as before (`trust.rs`), and its `.env` values stay
-//! hidden. Linked again, it starts anew for automations.
+//! hidden. Linked again, it starts anew for routines.
 
-use crate::automations::{self, MANY_LOOKS, REVIEW, commit, project, seen, started};
 use crate::harness::{
     Daemon, MAC, bot_toml, call, chat_seen, command, event, eventually, git, last_results,
     next_ask, post, refusal, resolve, run_detail, run_to_end, runs,
 };
+use crate::routines::{self, MANY_LOOKS, REVIEW, commit, project, seen, started};
 use crate::workflows::{until, workflow};
 use forge::client::Client;
 use forge_llm::FakeTurn;
@@ -210,18 +210,18 @@ async fn a_run_whose_project_went_meanwhile_doesnt_work_in_its_folder() {
 }
 
 /// What was committed while it was unlinked is old by the time it's linked
-/// again: only what comes after starts an automation.
+/// again: only what comes after starts a routine.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_project_linked_again_starts_no_automation_for_what_was_already_there() {
+async fn a_project_linked_again_starts_no_routine_for_what_was_already_there() {
     let turns = [FakeTurn::text("Fine.")];
     let review = [("review-on-commit", REVIEW)];
-    let d = Daemon::start_with(turns, automations::with(MAC, &review)).await;
+    let d = Daemon::start_with(turns, routines::with(MAC, &review)).await;
     let dir = project();
     d.link(dir.path()).await;
     seen(&d).await;
     let (client, mut notes) = d.watcher().await;
     unlink(&client, "app").await;
-    let kept = |c: &forge_store::Connection| forge_store::automations::watched_refs(c, "app");
+    let kept = |c: &forge_store::Connection| forge_store::routines::watched_refs(c, "app");
     let kept = d.store().read(kept).await.expect("read");
     assert_eq!(kept, None, "what was seen of it is forgotten");
     commit(dir.path(), "src/lib.rs", "fn while_unlinked() {}\n");
@@ -237,19 +237,19 @@ async fn a_project_linked_again_starts_no_automation_for_what_was_already_there(
 }
 
 /// Linked to another folder, what's there is as old: nothing of it starts
-/// an automation.
+/// a routine.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_project_linked_to_another_folder_starts_no_automation_for_what_is_there() {
+async fn a_project_linked_to_another_folder_starts_no_routine_for_what_is_there() {
     let review = [("review-on-commit", REVIEW)];
     let turns = [FakeTurn::text("Fine.")];
-    let d = Daemon::start_with(turns, automations::with(MAC, &review)).await;
+    let d = Daemon::start_with(turns, routines::with(MAC, &review)).await;
     let (first, second) = (project(), project());
     let old = commit(second.path(), "src/other.rs", "fn other() {}\n");
     d.link(first.path()).await;
     seen(&d).await;
     let (client, mut notes) = d.watcher().await;
     link(&client, "app", second.path()).await;
-    let there = |c: &forge_store::Connection| forge_store::automations::watched_refs(c, "app");
+    let there = |c: &forge_store::Connection| forge_store::routines::watched_refs(c, "app");
     eventually("it looks there", async || {
         let seen = d.store().read(there).await.expect("read")?;
         seen.values().any(|sha| *sha == old).then_some(())

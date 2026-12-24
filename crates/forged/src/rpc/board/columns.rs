@@ -3,16 +3,16 @@
 //! one a request names.
 
 use super::card_column;
-use crate::automations::watching;
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, Loaded};
+use crate::routines::watching;
 use crate::rpc::approvals::as_shown;
 use crate::rpc::{Failure, wire};
-use forge_core::automation::{Action, Automation};
 use forge_core::board::Column;
 use forge_core::board::columns::{BoardColumn, Columns};
 use forge_core::config::Factory;
 use forge_core::redact::Redactor;
+use forge_core::routine::{Action, Routine};
 use forge_core::text::Lines;
 use forge_proto::{ColumnCount, ColumnInfo, Starts};
 use forge_store::cards::{Card, Count};
@@ -26,9 +26,9 @@ use std::sync::Arc;
 #[derive(Clone)]
 pub(super) struct Boards {
     loaded: Option<Arc<Loaded>>,
-    /// Whether this Mac runs the factory's automations: on another they
+    /// Whether this Mac runs the factory's routines: on another they
     /// start nothing for a card of this one's.
-    runs_automations: bool,
+    runs_routines: bool,
 }
 
 impl Boards {
@@ -36,7 +36,7 @@ impl Boards {
         let loaded = host.loaded().ok();
         let runs_here = |l: &Arc<Loaded>| watching::run_here(daemon, &l.factory);
         Self {
-            runs_automations: loaded.as_ref().is_some_and(runs_here),
+            runs_routines: loaded.as_ref().is_some_and(runs_here),
             loaded,
         }
     }
@@ -52,7 +52,7 @@ impl Boards {
     /// into it starts.
     pub fn starting(&self, conn: &Connection, project: Option<&str>) -> Result<Shown, StoreError> {
         let on = match &self.loaded {
-            Some(loaded) if self.runs_automations => {
+            Some(loaded) if self.runs_routines => {
                 watching::on_board(conn, &loaded.factory, project)?
             }
             _ => Vec::new(),
@@ -125,9 +125,9 @@ impl Shown {
     }
 }
 
-/// What a card that comes into `column` starts: the automations that wait
+/// What a card that comes into `column` starts: the routines that wait
 /// for one there and, in the column that acts as Ready, its own bot.
-fn starts(column: &BoardColumn, on: &[&Automation]) -> Vec<Starts> {
+fn starts(column: &BoardColumn, on: &[&Routine]) -> Vec<Starts> {
     let mut all: Vec<Starts> = Vec::new();
     for a in on.iter().filter(|a| a.trigger.waits_at(column)) {
         let said = match &a.action {

@@ -1,7 +1,7 @@
 //! The GitHub repository of a project, and what happened to its pull
 //! requests between two looks.
 
-use crate::automation::PullEvent;
+use crate::routine::PullEvent;
 use serde::{Deserialize, Serialize};
 
 /// A repository on GitHub, `owner/name`.

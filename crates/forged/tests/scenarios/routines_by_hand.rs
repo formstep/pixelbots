@@ -1,32 +1,32 @@
-//! Automations you switch off, pause or start yourself (spec §9.1).
+//! Routines you switch off, pause or start yourself (spec §9.1).
 
-use crate::automations::{MANY_LOOKS, REVIEW, commit, name_host, project, seen, started, with};
 use crate::harness::{self, Daemon, MAC, history, next_event, runs};
+use crate::routines::{MANY_LOOKS, REVIEW, commit, name_host, project, seen, started, with};
 use forge::Client;
 use forge_llm::FakeTurn;
 use forge_proto::{
-    AutomationFire, AutomationInfo, AutomationList, AutomationStarted, AutomationSwitch,
-    AutomationsPaused, FactoryParams, FireOutcome, UsageSummary, method,
+    FactoryParams, FireOutcome, RoutineFire, RoutineInfo, RoutineList, RoutineStarted,
+    RoutineSwitch, RoutinesPaused, UsageSummary, method,
 };
 use serde_json::json;
 
-async fn listed(client: &Client) -> AutomationList {
+async fn listed(client: &Client) -> RoutineList {
     let params = FactoryParams { factory: None };
     client
-        .call(method::AUTOMATION_LIST, params)
+        .call(method::ROUTINE_LIST, params)
         .await
-        .expect("the automations")
+        .expect("the routines")
 }
 
 /// Start `name` by hand.
-async fn by_hand(client: &Client, name: &str) -> Result<AutomationStarted, String> {
+async fn by_hand(client: &Client, name: &str) -> Result<RoutineStarted, String> {
     let params = json!({ "name": name });
-    let run = client.call(method::AUTOMATION_RUN_NOW, params).await;
+    let run = client.call(method::ROUTINE_RUN_NOW, params).await;
     run.map_err(|e| e.to_string())
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn you_switch_automations_off_pause_them_and_start_one_by_hand() {
+async fn you_switch_routines_off_pause_them_and_start_one_by_hand() {
     let nightly = "[trigger]\non = \"schedule\"\ncron = \"0 2 * * *\"\n\n[action]\n\
                    bot = \"developer\"\ninstruction = \"Run the suite.\"\n";
     let files = [("review", REVIEW), ("nightly", nightly)];
@@ -42,28 +42,28 @@ async fn you_switch_automations_off_pause_them_and_start_one_by_hand() {
 
     let list = listed(&client).await;
     assert!(list.here, "{list:?}");
-    let [on_schedule, review] = list.automations.as_slice() else {
+    let [on_schedule, review] = list.routines.as_slice() else {
         panic!("{list:?}");
     };
     assert_eq!(review.when, "on a commit to any branch");
-    assert_eq!((review.switch, &review.last), (AutomationSwitch::On, &None));
+    assert_eq!((review.switch, &review.last), (RoutineSwitch::On, &None));
     assert!(review.next_ms.is_none() && on_schedule.next_ms.is_some());
 
     // Off, a commit starts nothing, then or once it's on again; by hand it
     // starts all the same.
     let name = json!({ "name": "review" });
-    let off: AutomationInfo = client
-        .call(method::AUTOMATION_DISABLE, name.clone())
+    let off: RoutineInfo = client
+        .call(method::ROUTINE_DISABLE, name.clone())
         .await
         .expect("off");
-    assert_eq!(off.switch, AutomationSwitch::Off);
+    assert_eq!(off.switch, RoutineSwitch::Off);
     commit(dir.path(), "src/lib.rs", "fn two() {}\n");
     tokio::time::sleep(MANY_LOOKS).await;
-    let on: AutomationInfo = client
-        .call(method::AUTOMATION_ENABLE, name.clone())
+    let on: RoutineInfo = client
+        .call(method::ROUTINE_ENABLE, name.clone())
         .await
         .expect("on");
-    assert_eq!(on.switch, AutomationSwitch::On);
+    assert_eq!(on.switch, RoutineSwitch::On);
     tokio::time::sleep(MANY_LOOKS).await;
     assert!(runs(&client).await.is_empty());
     by_hand(&client, "review").await.expect("a run");
@@ -78,8 +78,8 @@ async fn you_switch_automations_off_pause_them_and_start_one_by_hand() {
     assert_eq!((used.today.runs, by), (1, vec![Some("review")]), "{used:?}");
     assert!(used.today.tokens > 0, "{used:?}");
     let params = json!({ "name": "review", "limit": 5 });
-    let history: Vec<AutomationFire> = client
-        .call(method::AUTOMATION_HISTORY, params)
+    let history: Vec<RoutineFire> = client
+        .call(method::ROUTINE_HISTORY, params)
         .await
         .expect("what happened to it");
     assert_eq!(history.len(), 1, "{history:?}");
@@ -91,20 +91,20 @@ async fn you_switch_automations_off_pause_them_and_start_one_by_hand() {
 
     // Paused, nothing starts: not by itself, not by hand, not later.
     let none = FactoryParams { factory: None };
-    let paused: AutomationsPaused = client
-        .call(method::AUTOMATION_PAUSE_ALL, none.clone())
+    let paused: RoutinesPaused = client
+        .call(method::ROUTINE_PAUSE_ALL, none.clone())
         .await
         .expect("paused");
     assert_eq!(paused.under_way, [0; 0]);
     let list = listed(&client).await;
     assert!(list.paused_at_ms.is_some());
-    assert!(list.automations.iter().all(|a| a.next_ms.is_none()));
+    assert!(list.routines.iter().all(|a| a.next_ms.is_none()));
     commit(dir.path(), "src/lib.rs", "fn three() {}\n");
     let refused = by_hand(&client, "review").await.expect_err("paused");
     assert!(refused.contains("resume-all"), "{refused}");
     tokio::time::sleep(MANY_LOOKS).await;
     let () = client
-        .call(method::AUTOMATION_RESUME_ALL, none)
+        .call(method::ROUTINE_RESUME_ALL, none)
         .await
         .expect("resumed");
     tokio::time::sleep(MANY_LOOKS).await;
@@ -114,7 +114,7 @@ async fn you_switch_automations_off_pause_them_and_start_one_by_hand() {
     assert!(harness::chat_seen(&d).contains(&sha));
 
     let unknown = by_hand(&client, "revue").await.expect_err("no such one");
-    assert!(unknown.contains("no automation `revue`"), "{unknown}");
+    assert!(unknown.contains("no routine `revue`"), "{unknown}");
 }
 
 /// On a Mac that doesn't run them you see them, but start none.
@@ -122,7 +122,7 @@ async fn you_switch_automations_off_pause_them_and_start_one_by_hand() {
 async fn a_mac_that_isnt_the_host_starts_none_by_hand_either() {
     for (host, why) in [
         ("another-mac", "run on another-mac"),
-        ("", "no Mac runs the factory's automations"),
+        ("", "no Mac runs the factory's routines"),
     ] {
         let d = Daemon::start_with([FakeTurn::text("Fine.")], |factory| {
             if !host.is_empty() {
@@ -134,7 +134,7 @@ async fn a_mac_that_isnt_the_host_starts_none_by_hand_either() {
         .await;
         let client = d.client().await;
         let list = listed(&client).await;
-        assert!(!list.here && list.automations.len() == 1, "{list:?}");
+        assert!(!list.here && list.routines.len() == 1, "{list:?}");
         assert_eq!(list.this_mac.as_deref(), Some(MAC));
         let refused = by_hand(&client, "review").await.expect_err(why);
         assert!(refused.contains(why), "{refused}");
@@ -145,7 +145,7 @@ async fn a_mac_that_isnt_the_host_starts_none_by_hand_either() {
 /// Over the factory's tokens of the day nothing starts by itself, whoever
 /// used them.
 #[tokio::test(flavor = "multi_thread")]
-async fn automations_stop_when_the_factory_used_its_tokens_of_the_day() {
+async fn routines_stop_when_the_factory_used_its_tokens_of_the_day() {
     let d = Daemon::start_with(
         [FakeTurn::text("Hi."), FakeTurn::text("Fine.")],
         |factory| {

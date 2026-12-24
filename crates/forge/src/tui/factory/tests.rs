@@ -1,8 +1,8 @@
 use super::Item;
 use crate::tui::app::{App, Effect, Focus, Msg, Part, Request, Screen};
-use crate::tui::automations::{AutomationCall, AutomationsMsg};
 use crate::tui::keys::tests::{hint_line, press, with_bots};
 use crate::tui::mouse::tests::click_on;
+use crate::tui::routines::{RoutineCall, RoutinesMsg};
 use crate::tui::secrets::SecretCall;
 use crate::tui::view::factory::tests::{acme, on};
 use crate::tui::view::tests::screen;
@@ -16,11 +16,11 @@ fn bot(id: &str) -> Item {
 }
 
 fn review() -> Item {
-    Item::Automation("review-on-commit".into())
+    Item::Routine("review-on-commit".into())
 }
 
-fn asked(call: AutomationCall) -> Effect {
-    Effect::Request(Request::Automations(call))
+fn asked(call: RoutineCall) -> Effect {
+    Effect::Request(Request::Routines(call))
 }
 
 /// Where the keys are on the page.
@@ -33,7 +33,7 @@ fn opening_the_page_asks_for_all_it_lists() {
     let mut app = with_bots();
     let asks = [
         Effect::Request(Request::LoadRuns),
-        asked(AutomationCall::Load),
+        asked(RoutineCall::Load),
         Effect::Request(Request::LoadUsage),
         Effect::Request(Request::Secrets(SecretCall::Load)),
     ];
@@ -112,22 +112,22 @@ fn enter_does_nothing_where_there_is_no_run() {
     }
 }
 
-/// `space` and `r` are an automation's keys: on anything else they do
-/// nothing, and never to an automation you left.
+/// `space` and `r` are a routine's keys: on anything else they do
+/// nothing, and never to a routine you left.
 #[test]
-fn only_a_picked_automation_is_switched_or_run() {
+fn only_a_picked_routine_is_switched_or_run() {
     let mut app = on(&review(), WIDE);
     let name = || "review-on-commit".to_string();
     assert_eq!(
         press(&mut app, KeyCode::Char(' ')),
-        [asked(AutomationCall::SwitchOff(name()))]
+        [asked(RoutineCall::SwitchOff(name()))]
     );
     assert_eq!(
         press(&mut app, KeyCode::Char('r')),
-        [asked(AutomationCall::RunNow(name()))]
+        [asked(RoutineCall::RunNow(name()))]
     );
     for item in app.factory_items() {
-        if matches!(item, Item::Automation(_)) {
+        if matches!(item, Item::Routine(_)) {
             continue;
         }
         app.pick_item_of_factory(item.clone());
@@ -141,18 +141,18 @@ fn only_a_picked_automation_is_switched_or_run() {
 /// The kill switch is there whatever is picked, and not while there's
 /// nothing it would stop.
 #[test]
-fn p_pauses_every_automation_and_lets_them_start_again() {
+fn p_pauses_every_routine_and_lets_them_start_again() {
     let mut app = on(&bot("lead"), WIDE);
     assert!(hint_line(&app).contains("p pause all"));
     let press_p = |app: &mut App| press(app, KeyCode::Char('p'));
-    assert_eq!(press_p(&mut app), [asked(AutomationCall::PauseAll)]);
-    let mut list = app.automations.list.clone().expect("listed");
+    assert_eq!(press_p(&mut app), [asked(RoutineCall::PauseAll)]);
+    let mut list = app.routines.list.clone().expect("listed");
     list.paused_at_ms = Some(5);
-    app.update(Msg::Automations(AutomationsMsg::Listed(list.clone())));
+    app.update(Msg::Routines(RoutinesMsg::Listed(list.clone())));
     assert!(hint_line(&app).contains("p let all start"));
-    assert_eq!(press_p(&mut app), [asked(AutomationCall::ResumeAll)]);
-    list.automations.clear();
-    app.update(Msg::Automations(AutomationsMsg::Listed(list)));
+    assert_eq!(press_p(&mut app), [asked(RoutineCall::ResumeAll)]);
+    list.routines.clear();
+    app.update(Msg::Routines(RoutinesMsg::Listed(list)));
     assert!(!hint_line(&app).contains("p let all start"));
     assert_eq!(press_p(&mut app), []);
 }
@@ -170,7 +170,7 @@ fn a_click_on_the_page_above_goes_back_to_the_list() {
     }
 }
 
-/// What's picked is a thing, not a row: bots and automations come and go
+/// What's picked is a thing, not a row: bots and routines come and go
 /// above it. Once it's gone itself, the first line is picked.
 #[test]
 fn the_picked_line_stays_while_the_list_changes() {
@@ -178,9 +178,9 @@ fn the_picked_line_stays_while_the_list_changes() {
     let fewer = app.bots.iter().skip(2).cloned().collect();
     app.update(Msg::Bots(fewer));
     assert_eq!(app.factory_item(), review());
-    let mut list = app.automations.list.clone().expect("listed");
-    list.automations.retain(|a| a.name != "review-on-commit");
-    app.update(Msg::Automations(AutomationsMsg::Listed(list)));
+    let mut list = app.routines.list.clone().expect("listed");
+    list.routines.retain(|a| a.name != "review-on-commit");
+    app.update(Msg::Routines(RoutinesMsg::Listed(list)));
     assert_eq!(app.factory_item(), bot("designer"));
 }
 
@@ -188,15 +188,15 @@ fn the_picked_line_stays_while_the_list_changes() {
 #[test]
 fn the_list_is_read_again_when_something_happens() {
     let usage = Effect::Request(Request::LoadUsage);
-    let automations = asked(AutomationCall::Load);
+    let routines = asked(RoutineCall::Load);
     for (kind, reads) in [
-        ("run.completed", vec![automations.clone(), usage.clone()]),
-        ("routine.disabled", vec![automations.clone()]),
+        ("run.completed", vec![routines.clone(), usage.clone()]),
+        ("routine.disabled", vec![routines.clone()]),
         ("approval.resolved", vec![usage.clone()]),
         (
             "factory.loaded",
             vec![
-                automations,
+                routines,
                 usage,
                 Effect::Request(Request::Secrets(SecretCall::Load)),
             ],

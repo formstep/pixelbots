@@ -1,4 +1,4 @@
-//! Automations (spec §9.1): what starts one, once, on the Mac the factory
+//! Routines (spec §9.1): what starts one, once, on the Mac the factory
 //! names, whatever forged was doing meanwhile.
 
 use crate::harness::{
@@ -15,8 +15,8 @@ use tokio::sync::mpsc::UnboundedReceiver;
 /// Long enough for many looks.
 pub const MANY_LOOKS: Duration = Duration::from_millis(600);
 
-/// A setup that names `host` the factory's automation host and adds the
-/// automations in `files`, each a name and its file after `[routine]`.
+/// A setup that names `host` the factory's routine host and adds the
+/// routines in `files`, each a name and its file after `[routine]`.
 pub fn with<'a>(host: &'a str, files: &'a [(&'a str, &'a str)]) -> impl FnOnce(&Path) + 'a {
     move |factory| {
         name_host(factory, host);
@@ -67,15 +67,14 @@ pub async fn seen(d: &Daemon) {
 /// [`seen`] for the project `project`.
 pub async fn seen_in(d: &Daemon, project: &'static str) {
     let store = d.store();
-    let refs =
-        move |c: &forge_store::Connection| forge_store::automations::watched_refs(c, project);
+    let refs = move |c: &forge_store::Connection| forge_store::routines::watched_refs(c, project);
     eventually("it looks at the branches", async || {
         store.read(refs).await.expect("read")
     })
     .await;
 }
 
-/// Wait until forged's automations have looked at the event log once: the
+/// Wait until forged's routines have looked at the event log once: the
 /// first look takes none of what is already there (a card made before it
 /// starts nothing), and each look after it takes what is new.
 pub async fn looked(d: &Daemon) {
@@ -87,14 +86,14 @@ pub async fn looked(d: &Daemon) {
     .await;
 }
 
-/// The run the next automation to fire starts, once it has ended.
+/// The run the next routine to fire starts, once it has ended.
 pub async fn started(
     client: &Client,
     notes: &mut UnboundedReceiver<Notification>,
-    automation: &str,
+    routine: &str,
 ) -> RunSummary {
-    let queued = next_event(notes, "run of an automation", |e: &EventRecord| {
-        e.kind == "run.queued" && e.data["routine"] == automation
+    let queued = next_event(notes, "run of a routine", |e: &EventRecord| {
+        e.kind == "run.queued" && e.data["routine"] == routine
     })
     .await;
     let number = queued.data["run"].as_u64().expect("its number");
@@ -254,7 +253,7 @@ async fn a_mac_that_isnt_the_host_starts_nothing_nor_what_is_old_once_it_is() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn an_automation_that_keeps_failing_switches_itself_off() {
+async fn a_routine_that_keeps_failing_switches_itself_off() {
     let broken = || FakeTurn::Fail(LlmError::Provider("it broke".into()));
     let d = Daemon::start_with(
         std::iter::repeat_with(broken).take(6),
@@ -283,7 +282,7 @@ async fn an_automation_that_keeps_failing_switches_itself_off() {
 
 /// Two that start on each other's end: three deep, and no deeper.
 #[tokio::test(flavor = "multi_thread")]
-async fn automations_that_start_each_other_come_to_an_end() {
+async fn routines_that_start_each_other_come_to_an_end() {
     let after = |bot: &str, other: &str| {
         format!(
             "[trigger]\non = \"run_finished\"\nbot = \"{other}\"\n\n[action]\nbot = \"{bot}\"\n\
@@ -303,8 +302,8 @@ async fn automations_that_start_each_other_come_to_an_end() {
     let (client, mut notes) = d.watcher().await;
     looked(&d).await;
     harness::post(&client, "all", "@developer hi").await;
-    for automation in ["to-po", "to-dev", "to-po"] {
-        started(&client, &mut notes, automation).await;
+    for routine in ["to-po", "to-dev", "to-po"] {
+        started(&client, &mut notes, routine).await;
     }
     tokio::time::sleep(MANY_LOOKS).await;
     let depths: Vec<_> = runs(&client).await.iter().map(|r| r.bot.clone()).collect();
@@ -316,7 +315,7 @@ async fn automations_that_start_each_other_come_to_an_end() {
 /// Two whose bots make cards for each other: a card a run made leads on
 /// from it, three deep and no deeper, as a run's end does (spec §9.1).
 #[tokio::test(flavor = "multi_thread")]
-async fn automations_that_make_cards_for_each_other_come_to_an_end() {
+async fn routines_that_make_cards_for_each_other_come_to_an_end() {
     let on_card = |bot: &str| {
         format!(
             "[trigger]\non = \"card\"\nevents = [\"created\"]\n\n[action]\nbot = \"{bot}\"\n\
@@ -473,7 +472,7 @@ files = { write = "always" }
     assert!(read.contains("fn two()"), "{read}");
     assert!(log.contains("change src/lib.rs"), "{log}");
     // Its rules say always; an automated run commits and pushes nothing,
-    // so no automation's commit starts another's.
+    // so no routine's commit starts another's.
     for refused in [write, commit, push] {
         assert!(refused.contains("the rules of automated runs"), "{refused}");
     }
@@ -492,7 +491,7 @@ files = { write = "always" }
     let why = refused.expect_err("not on this Mac");
     assert!(
         why.message
-            .contains("an automation or a workflow started this run"),
+            .contains("a routine or a workflow started this run"),
         "{why:?}"
     );
     harness::resolve(&client, asked, GrantScope::Once, None)

@@ -4,8 +4,8 @@
 //! pass. The new test is what the steps the check needs committed; the
 //! base runs move no ref.
 
-use crate::automations::{commit, project};
 use crate::harness::{self, Daemon, eventually, git, worktree, worktree_made};
+use crate::routines::{commit, project};
 use crate::workflow_checks::run_it;
 use crate::workflows::{begin, start, tried, until, workflow};
 use forge_llm::FakeTurn;

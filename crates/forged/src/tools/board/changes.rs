@@ -215,7 +215,7 @@ pub fn would_move(
         Err((start, why)) => return Ok(Ok(Would::Stuck(start, why))),
     };
     let sets_off = starter.sets_off(conn, &card, column, to.by, &starts)?;
-    // What an automation starts reads the card's comments too.
+    // What a routine starts reads the card's comments too.
     let tainted = card.tainted
         || (!sets_off.is_empty()
             && cards::comments(conn, card.number)?
@@ -524,7 +524,7 @@ fn move_said(asked: &MoveAsk) -> String {
         asked
             .sets_off
             .iter()
-            .map(|s| format!("the automation `{}` starts {}", s.routine, s.starts)),
+            .map(|s| format!("the routine `{}` starts {}", s.routine, s.starts)),
     );
     if each.is_empty() {
         return format!("{moved}: no bot is assigned to it, so it starts nothing.");

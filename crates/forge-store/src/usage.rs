@@ -1,6 +1,6 @@
-//! What a factory's runs used since a moment: by bot, by the automation
+//! What a factory's runs used since a moment: by bot, by the routine
 //! that started the work, and by card. A run counts from when it was made,
-//! with all it used, as the budgets in `automations` count it.
+//! with all it used, as the budgets in `routines` count it.
 
 use crate::Result;
 use forge_core::approval::ApprovalStatus;
@@ -43,9 +43,9 @@ pub fn by_bot(conn: &Connection, since_ms: i64) -> Result<Vec<(String, Used)>> {
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-/// By the automation that started the work since `since_ms`, itself or as
+/// By the routine that started the work since `since_ms`, itself or as
 /// a workflow run, the most first; none for what you started.
-pub fn by_automation(conn: &Connection, since_ms: i64) -> Result<Vec<(Option<String>, Used)>> {
+pub fn by_routine(conn: &Connection, since_ms: i64) -> Result<Vec<(Option<String>, Used)>> {
     let sql = format!(
         "SELECT COALESCE(r.routine, w.routine) AS started, {USED}
          FROM runs r LEFT JOIN workflow_runs w ON w.id = r.workflow_run
@@ -100,7 +100,7 @@ mod tests {
 
     const DAY: i64 = 86_400_000;
 
-    fn run<'a>(id: &'a str, bot: &'a str, automation: Option<&'a str>) -> crate::runs::NewRun<'a> {
+    fn run<'a>(id: &'a str, bot: &'a str, routine: Option<&'a str>) -> crate::runs::NewRun<'a> {
         crate::runs::NewRun {
             id,
             bot,
@@ -116,7 +116,7 @@ mod tests {
             workspace_path: None,
             budget: None,
             card: None,
-            automation,
+            routine,
             at_commit: None,
             workflow: None,
         }
@@ -150,7 +150,7 @@ mod tests {
                     authorization: Authorization::StandingPolicy,
                     chain: None,
                     budget_tokens: 1000,
-                    automation: Some("heal-errors"),
+                    routine: Some("heal-errors"),
                 };
                 crate::workflow_runs::insert(tx, workflow)?;
                 for new in [
@@ -178,7 +178,7 @@ mod tests {
                     between(c, 0, DAY)?,
                     between(c, DAY, 2 * DAY)?,
                     by_bot(c, DAY)?,
-                    by_automation(c, DAY)?,
+                    by_routine(c, DAY)?,
                     by_card(c, DAY)?,
                     failed(c, DAY)?,
                 ))
@@ -202,7 +202,7 @@ mod tests {
                 (Some("heal-errors".into()), spent(11, 1)),
                 (Some("review".into()), spent(11, 1)),
             ],
-            "a workflow's steps are its automation's"
+            "a workflow's steps are its routine's"
         );
         let gone = (Some(7), None);
         assert_eq!(

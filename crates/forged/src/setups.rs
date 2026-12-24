@@ -83,7 +83,7 @@ impl Starting {
                 project: project.map(|p| p.id.as_str()),
                 workspace_path: project.and_then(|p| p.path.to_str()),
                 card: None,
-                automation: None,
+                routine: None,
                 at_commit: None,
                 workflow: None,
             },
@@ -143,11 +143,11 @@ fn one_at_a_time(tx: &mut Tx<'_>, factory: &Factory, bot: &str) -> Result<(), St
 
 /// Whether `run` may be part of its bot's setup: in the bot's own chat, a
 /// run you talk to, started by forged's setup or by your message there.
-/// Automations, questions, workflow steps and a card's work never are.
+/// Routines, questions, workflow steps and a card's work never are.
 pub fn may_be_part(run: &Run) -> bool {
     run.channel == bot_chat(&run.bot)
         && run.card.is_none()
-        && run.automation.is_none()
+        && run.routine.is_none()
         && run.mode == RunMode::Interactive
         && matches!(
             run.authorization,
@@ -418,7 +418,7 @@ mod tests {
             budget: None,
             running_ms: 0,
             card: None,
-            automation: None,
+            routine: None,
             at_commit: None,
             workflow_run: None,
         };
@@ -446,16 +446,16 @@ mod tests {
                 ("@qa", RunMode::Interactive, Authorization::System),
             ]
         );
-        // A card's work, or an automation's, in its chat isn't either.
+        // A card's work, or a routine's, in its chat isn't either.
         let yours = run("@qa", RunMode::Interactive, Authorization::YouConfirmed);
         let card = Run {
             card: Some(4),
             ..yours.clone()
         };
-        let automation = Run {
-            automation: Some("nightly".into()),
+        let routine = Run {
+            routine: Some("nightly".into()),
             ..yours
         };
-        assert!(!may_be_part(&card) && !may_be_part(&automation));
+        assert!(!may_be_part(&card) && !may_be_part(&routine));
     }
 }

@@ -119,9 +119,7 @@ fn comment(app: &App, c: &CommentInfo, t: &Theme, wide: usize) -> Vec<Row> {
 /// of a card changed since it was made.
 fn describer<'a>(card: &'a CardInfo, detail: Option<&'a CardDetail>) -> Option<&'a Actor> {
     match detail {
-        Some(d) if d.card.version >= card.version => {
-            Some(d.description_by.as_ref().unwrap_or(&d.card.created_by))
-        }
+        Some(d) if d.card.version >= card.version => Some(&d.description_by),
         _ if card.version == 1 => Some(&card.created_by),
         _ => None,
     }

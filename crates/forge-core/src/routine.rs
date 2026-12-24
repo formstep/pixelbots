@@ -1,7 +1,7 @@
-//! Automations (spec §9.1): what starts a bot without you typing.
+//! Routines (spec §9.1): what starts a bot without you typing.
 //!
-//! An [`Automation`] is a checked `routines/<name>.toml`. Forge tells it
-//! what happened (an [`Event`]), and [`Automation::key`] says whether that
+//! A [`Routine`] is a checked `routines/<name>.toml`. Forge tells it
+//! what happened (an [`Event`]), and [`Routine::key`] says whether that
 //! starts it and which event it counts as: the same key never starts it
 //! twice. A schedule has no event; it's due by the clock.
 
@@ -12,11 +12,11 @@ use crate::run::RunStatus;
 use crate::schedule::Schedule;
 use serde::Serialize;
 
-/// Failures in a row after which an automation switches itself off.
+/// Failures in a row after which a routine switches itself off.
 pub const BREAKER: u32 = 5;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct Automation {
+pub struct Routine {
     pub name: Slug,
     /// The project it watches, every linked one if none is named; on a
     /// schedule, the one it works in, your default one if none is named.
@@ -34,7 +34,7 @@ pub struct Automation {
     pub template: Option<Slug>,
 }
 
-impl Automation {
+impl Routine {
     /// How it's switched on a Mac that has never switched it: on, or off
     /// if it's a template's, which you switch on yourself (spec §13.2,
     /// ADR 21).
@@ -47,7 +47,7 @@ impl Automation {
     }
 }
 
-/// What an automation starts (spec §9.1).
+/// What a routine starts (spec §9.1).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub enum Action {
     Bot(Slug),
@@ -105,7 +105,7 @@ pub enum ToColumn {
     /// Every column that acts as this one, on any board: a move into it
     /// comes from one that acts as another.
     As(Column),
-    /// This one, on the board of the automation's project.
+    /// This one, on the board of the routine's project.
     One(ColumnId),
 }
 
@@ -129,7 +129,7 @@ pub struct Guards {
 }
 
 impl Guards {
-    /// What holds `action` back, in words, the breaker every automation
+    /// What holds `action` back, in words, the breaker every routine
     /// has among them.
     pub fn words(&self, action: &Action) -> Vec<String> {
         let mut words = Vec::new();
@@ -195,7 +195,7 @@ str_enum!(
 );
 
 str_enum!(
-    /// Whether an automation runs on this Mac.
+    /// Whether a routine runs on this Mac.
     #[derive(Default)]
     Switch {
         #[default]
@@ -208,7 +208,7 @@ str_enum!(
 );
 
 str_enum!(
-    /// What an event did to an automation it's for.
+    /// What an event did to a routine it's for.
     FireOutcome {
         /// It started a run.
         Started => "started",
@@ -258,7 +258,7 @@ impl Branches {
     }
 }
 
-/// Something that happened, which may start an automation.
+/// Something that happened, which may start a routine.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Event {
     /// The project it's about; none for the factory's own board and runs
@@ -266,7 +266,7 @@ pub struct Event {
     pub project: Option<Slug>,
     /// Who did it, as far as Forge can tell.
     pub by: Option<Who>,
-    /// The automation whose workflow run did it, if a step of one did.
+    /// The routine whose workflow run did it, if a step of one did.
     pub workflow_of: Option<Slug>,
     pub what: What,
 }
@@ -330,7 +330,7 @@ pub fn happened(key: &str) -> String {
     }
 }
 
-impl Automation {
+impl Routine {
     /// The key `event` starts it under; none if it doesn't start it.
     pub fn key(&self, event: &Event) -> Option<String> {
         if self.project.is_some() && self.project != event.project {
@@ -507,8 +507,8 @@ mod tests {
         Slug::new(s).expect(s)
     }
 
-    fn automation(trigger: Trigger) -> Automation {
-        Automation {
+    fn routine(trigger: Trigger) -> Routine {
+        Routine {
             name: slug("watch"),
             project: None,
             trigger,
@@ -532,8 +532,8 @@ mod tests {
         }
     }
 
-    fn on_branches(patterns: &[&str]) -> Automation {
-        automation(Trigger::Commit {
+    fn on_branches(patterns: &[&str]) -> Routine {
+        routine(Trigger::Commit {
             branches: patterns.iter().map(|p| Branches::new(*p)).collect(),
         })
     }
@@ -605,14 +605,14 @@ mod tests {
     fn its_own_workflow_runs_work_never_starts_it() {
         let mut flow = on_branches(&["*"]);
         flow.action = Action::Workflow(slug("heal"));
-        let of = |automation: &str| Event {
+        let of = |routine: &str| Event {
             by: Some(Who::Bot(slug("developer"))),
-            workflow_of: Some(slug(automation)),
+            workflow_of: Some(slug(routine)),
             ..commit("main", "abc")
         };
         assert_eq!(flow.key(&of("watch")), None);
         assert!(flow.key(&of("other")).is_some());
-        // A bot's automation goes by its bot, as before.
+        // A bot's routine goes by its bot, as before.
         let mut bots = on_branches(&["*"]);
         bots.action = Action::Bot(slug("qa"));
         assert!(bots.key(&of("watch")).is_some());
@@ -624,7 +624,7 @@ mod tests {
 
     #[test]
     fn a_card_starts_it_for_each_change_or_once() {
-        let mut ready = automation(Trigger::Card {
+        let mut ready = routine(Trigger::Card {
             on: vec![CardEvent::Moved],
             to: Some(ToColumn::As(Column::Review)),
         });
@@ -675,9 +675,9 @@ mod tests {
                 what,
             }
         };
-        let at = |to| Automation {
+        let at = |to| Routine {
             project: Some(slug("prospects")),
-            ..automation(Trigger::Card {
+            ..routine(Trigger::Card {
                 on: vec![CardEvent::Moved],
                 to,
             })
@@ -751,7 +751,7 @@ mod tests {
 
     #[test]
     fn a_pull_request_starts_it_for_each_push_or_once() {
-        let mut pulls = automation(Trigger::PullRequest {
+        let mut pulls = routine(Trigger::PullRequest {
             on: vec![PullEvent::Opened, PullEvent::Updated],
         });
         let happened = |head: &str, on, review| Event {
@@ -773,7 +773,7 @@ mod tests {
         assert_ne!(pulls.key(&first), pulls.key(&again));
         assert_eq!(pulls.key(&pushed("def", PullEvent::Merged)), None);
         // Two reviews of one commit are two events.
-        let mut reviewed = automation(Trigger::PullRequest {
+        let mut reviewed = routine(Trigger::PullRequest {
             on: vec![PullEvent::Reviewed],
         });
         let review = |id| happened("def", PullEvent::Reviewed, Some(id));
@@ -819,7 +819,7 @@ mod tests {
                 ended,
             },
         };
-        let after_dev = automation(Trigger::RunFinished {
+        let after_dev = routine(Trigger::RunFinished {
             bot: Some(slug("developer")),
             ended: vec![RunStatus::Completed],
         });
@@ -831,7 +831,7 @@ mod tests {
         );
         assert_eq!(after_dev.key(&finished("qa", RunStatus::Completed)), None);
 
-        let errors = automation(Trigger::ErrorSource {
+        let errors = routine(Trigger::ErrorSource {
             levels: vec![Level::Error, Level::Fatal],
         });
         let issue = |level| Event {

@@ -5,10 +5,10 @@
 //! unless you take the template's by name. Shown first, nothing written;
 //! applied only as shown.
 //!
-//! Applying switches off the automations it adds or changes before it
+//! Applying switches off the routines it adds or changes before it
 //! writes anything, then writes and removes files one at a time (each
 //! whole), then `forge.lock`, then trusts the guarded files it wrote. A
-//! crash between leaves automations off, or files nobody trusted, which the
+//! crash between leaves routines off, or files nobody trusted, which the
 //! next load asks about; updating again finishes it, since what's written
 //! already is the same on both sides.
 
@@ -20,14 +20,14 @@ use crate::host::FactoryHost;
 use crate::inside::ReadError;
 use crate::inside::folder::parted;
 use crate::setups;
-use forge_core::automation::{Action, Switch};
 use forge_core::config::{Factory, is_guarded};
+use forge_core::routine::{Action, Switch};
 use forge_core::template::update::{Changed, sort, update_digest};
 use forge_core::template::{self, Locked, check_at};
 use forge_proto::{
     ChangedBy, TemplateBotChange, TemplateChange, TemplateUpdate, TemplateUpdateParams,
 };
-use forge_store::automations;
+use forge_store::routines;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::Path;
@@ -257,20 +257,20 @@ async fn checked(daemon: &Daemon, host: &FactoryHost, plan: &mut Plan) -> Result
     let before = before.as_ref().map(|l| &l.factory);
     plan.bots = bots_changed(&plan.locked.name, before, tried.as_ref());
     if let Some(after) = &tried {
-        plan.switched_off = changed_automations(plan, after);
+        plan.switched_off = changed_routines(plan, after);
         plan.setups = before.map_or_else(Vec::new, |b| setups::added(b, after));
     }
     Ok(())
 }
 
-/// The automations, in `after`, that the update adds or changes: the
+/// The routines, in `after`, that the update adds or changes: the
 /// template's whose file it writes, and any (the factory's own too) whose
 /// bot is the template's and has its `bot.toml` or `system.md` written.
-fn changed_automations(plan: &Plan, after: &Factory) -> Vec<String> {
+fn changed_routines(plan: &Plan, after: &Factory) -> Vec<String> {
     let ours = |template: &Option<forge_core::Slug>| template.as_ref() == Some(&plan.locked.name);
     let written = |path: String| plan.writes.contains_key(&path);
     after
-        .automations
+        .routines
         .values()
         .filter(|a| {
             let own = ours(&a.template) && written(format!("routines/{}.toml", a.name));
@@ -372,7 +372,7 @@ async fn applied(
     let (off, wait) = (plan.switched_off.clone(), plan.setups.clone());
     host.write(daemon.now_ms(), move |tx| {
         for name in &off {
-            automations::switch(tx, name, Switch::Off)?;
+            routines::switch(tx, name, Switch::Off)?;
         }
         for bot in &wait {
             crate::setups::added_waits(tx, bot)?;

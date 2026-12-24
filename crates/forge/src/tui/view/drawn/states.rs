@@ -5,11 +5,11 @@
 
 use super::*;
 use crate::tui::activity::tests::called;
-use crate::tui::automations::AutomationCall;
 use crate::tui::factory::Item;
 use crate::tui::memory::tests::{listed, memory};
-use crate::tui::view::automations::results::{UNREACHED, failed, fifteen, pause};
+use crate::tui::routines::RoutineCall;
 use crate::tui::view::factory::tests::{acme, on};
+use crate::tui::view::routines::results::{UNREACHED, failed, fifteen, pause};
 use crate::tui::view::tests::step;
 use forge_proto::{
     BoardInfo, BotInfo, BotStatus, EventRecord, RunDetail, RunSummary, StepKind, StepStatus,
@@ -243,23 +243,23 @@ fn many() -> App {
 /// just made.
 pub(super) fn factory() -> Vec<(&'static str, App)> {
     let big = (164, 44);
-    let automation = || Item::Automation("review-on-commit".into());
-    let mut opened = on(&automation(), (80, 24));
+    let routine = || Item::Routine("review-on-commit".into());
+    let mut opened = on(&routine(), (80, 24));
     press(&mut opened, KeyCode::Enter);
-    let mut refused = on(&automation(), big);
+    let mut refused = on(&routine(), big);
     failed(
         &mut refused,
-        AutomationCall::SwitchOff("review-on-commit".into()),
+        RoutineCall::SwitchOff("review-on-commit".into()),
         UNREACHED,
     );
-    let mut paused = on(&automation(), big);
+    let mut paused = on(&routine(), big);
     pause(&mut paused);
     let mut new = super::prompts::with_lead(app());
     new.open_part(Part::Overview);
     vec![
         ("factory", acme()),
         ("factory-bot", on(&Item::Bot("developer".into()), big)),
-        ("factory-automation", on(&automation(), big)),
+        ("factory-routine", on(&routine(), big)),
         ("factory-opened", opened),
         ("factory-refused", refused),
         ("factory-paused", paused),

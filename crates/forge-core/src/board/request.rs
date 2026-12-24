@@ -9,12 +9,12 @@ use crate::authz::Authorization;
 use crate::run::RunMode;
 
 /// How a run came to be, as far as its bot starting work on a card goes,
-/// from the first that holds: an automation, a workflow, another run, a
+/// from the first that holds: a routine, a workflow, another run, a
 /// card, then the message that started it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Cause {
-    /// An automation started it.
-    Automation,
+    /// A routine started it.
+    Routine,
     /// It's a step of a workflow run.
     WorkflowStep,
     /// Another run led to it: a question, or a card that run made.
@@ -113,7 +113,7 @@ impl YourRequest {
     /// starts, so what was read can't choose it for you.
     pub fn of(r: &Requester, start: Start) -> Result<Self, NotYours> {
         let why = match r.cause {
-            Cause::Automation => "an automation started this run",
+            Cause::Routine => "a routine started this run",
             Cause::WorkflowStep => "this run is a step of a workflow",
             Cause::Run => "another run led to this one",
             Cause::Card => "this run works on a card",
@@ -185,10 +185,10 @@ mod tests {
                 Requester {
                     authorization: Authorization::StandingPolicy,
                     mode: RunMode::Automated,
-                    cause: Cause::Automation,
+                    cause: Cause::Routine,
                     ..YOURS
                 },
-                "an automation started this run",
+                "a routine started this run",
             ),
             (
                 Requester {

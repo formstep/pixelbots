@@ -2,11 +2,11 @@
 //! do: moved in a commit, each is as it was on this Mac and nothing is
 //! asked; moved without one, none applies until you trust it.
 
-use crate::automations::{REVIEW, with};
 use crate::harness::{Daemon, MAC, all_approvals, git, reload, trust};
-use forge_core::automation::Switch;
-use forge_proto::{ApprovalStatus, AutomationList, AutomationSwitch, FactoryParams, method};
-use forge_store::automations;
+use crate::routines::{REVIEW, with};
+use forge_core::routine::Switch;
+use forge_proto::{ApprovalStatus, FactoryParams, RoutineList, RoutineSwitch, method};
+use forge_store::routines;
 use std::path::Path;
 
 const NAMES: [&str; 2] = ["nightly", "review"];
@@ -23,8 +23,8 @@ async fn from_before() -> Daemon {
     .await;
     d.store()
         .write(0, |tx| {
-            automations::switch(tx, "nightly", Switch::On)?;
-            automations::switch(tx, "review", Switch::Off)
+            routines::switch(tx, "nightly", Switch::On)?;
+            routines::switch(tx, "review", Switch::Off)
         })
         .await
         .expect("as before");
@@ -35,13 +35,13 @@ fn moved(factory: &Path) {
     with(MAC, &NAMES.map(|name| (name, REVIEW)))(factory);
 }
 
-async fn switches(client: &forge::Client) -> Vec<(String, AutomationSwitch)> {
-    let list: AutomationList = client
-        .call(method::AUTOMATION_LIST, FactoryParams { factory: None })
+async fn switches(client: &forge::Client) -> Vec<(String, RoutineSwitch)> {
+    let list: RoutineList = client
+        .call(method::ROUTINE_LIST, FactoryParams { factory: None })
         .await
         .expect("the list");
-    let of = |a: forge_proto::AutomationInfo| (a.name, a.switch);
-    list.automations.into_iter().map(of).collect()
+    let of = |a: forge_proto::RoutineInfo| (a.name, a.switch);
+    list.routines.into_iter().map(of).collect()
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -53,8 +53,8 @@ async fn moved_in_a_commit_each_keeps_its_switch_and_nothing_is_asked() {
     git(d.factory_path(), &["commit", "-qm", "routines"]);
     reload(&client).await;
     let as_before = [
-        ("nightly".to_string(), AutomationSwitch::On),
-        ("review".to_string(), AutomationSwitch::Off),
+        ("nightly".to_string(), RoutineSwitch::On),
+        ("review".to_string(), RoutineSwitch::Off),
     ];
     assert_eq!(switches(&client).await, as_before);
     let asked = all_approvals(&client).await;

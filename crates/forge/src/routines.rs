@@ -1,21 +1,21 @@
-//! Automations in words (spec §9.1), the same in `forge automation` and on
+//! Routines in words (spec §9.1), the same in `forge routine` and on
 //! the factory page: how one is on this Mac, what last happened to it and
 //! when it's due next.
 
 use crate::text::clean;
 use forge_proto::{
-    AutomationAction, AutomationFire, AutomationInfo, AutomationList, AutomationStarted,
-    AutomationSwitch, AutomationsPaused, FireOutcome,
+    FireOutcome, RoutineAction, RoutineFire, RoutineInfo, RoutineList, RoutineStarted,
+    RoutineSwitch, RoutinesPaused,
 };
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
 
 /// What letting them all start again did.
-pub const RESUMED: &str = "Automations start their bots again.";
+pub const RESUMED: &str = "Routines start their bots again.";
 
 /// What pausing them all did, with the runs it left going.
-pub fn paused(paused: &AutomationsPaused) -> String {
-    let what = "No automation starts anything until you let them again (`resume-all`)";
+pub fn paused(paused: &RoutinesPaused) -> String {
+    let what = "No routine starts anything until you let them again (`resume-all`)";
     let numbers = |all: &[u64]| all.iter().map(|n| format!("#{n}")).collect::<Vec<_>>();
     let mut going = Vec::new();
     if !paused.under_way.is_empty() {
@@ -36,7 +36,7 @@ pub fn paused(paused: &AutomationsPaused) -> String {
 
 /// Why none of them starts anything here, if none does, and what to do
 /// about it.
-pub fn none_start(list: &AutomationList) -> Option<String> {
+pub fn none_start(list: &RoutineList) -> Option<String> {
     let (why, how) = why_none_start(list)?;
     Some(match how {
         Some(how) => format!("{why}, {how}"),
@@ -46,13 +46,13 @@ pub fn none_start(list: &AutomationList) -> Option<String> {
 
 /// [`none_start`] without the lines of forge.toml it names, for a screen
 /// that shows the work without its details.
-pub fn none_start_briefly(list: &AutomationList) -> Option<String> {
+pub fn none_start_briefly(list: &RoutineList) -> Option<String> {
     why_none_start(list).map(|(why, _)| why)
 }
 
 /// Why none of them starts anything here, and the lines of forge.toml
 /// that would make one Mac run them, when none does.
-fn why_none_start(list: &AutomationList) -> Option<(String, Option<String>)> {
+fn why_none_start(list: &RoutineList) -> Option<(String, Option<String>)> {
     if list.paused_at_ms.is_some() {
         return Some((
             "paused, all of them, until you let them start again".into(),
@@ -78,46 +78,46 @@ fn why_none_start(list: &AutomationList) -> Option<(String, Option<String>)> {
 }
 
 /// What it starts, in words: `reviewer`, `workflow heal`.
-pub fn starts(automation: &AutomationInfo) -> String {
-    match &automation.action {
-        AutomationAction::Bot { bot } => clean(bot),
-        AutomationAction::Workflow { workflow } => format!("workflow {}", clean(workflow)),
+pub fn starts(routine: &RoutineInfo) -> String {
+    match &routine.action {
+        RoutineAction::Bot { bot } => clean(bot),
+        RoutineAction::Workflow { workflow } => format!("workflow {}", clean(workflow)),
     }
 }
 
 /// What starting it by hand started: `reviewer started as run #17`.
-pub fn started(started: &AutomationStarted) -> String {
+pub fn started(started: &RoutineStarted) -> String {
     match started {
-        AutomationStarted::Run { run } => {
+        RoutineStarted::Run { run } => {
             format!("{} started as run #{}", clean(&run.bot), run.number)
         }
-        AutomationStarted::WorkflowRun { number, workflow } => {
+        RoutineStarted::WorkflowRun { number, workflow } => {
             format!("{} started as workflow run #{number}", clean(workflow))
         }
     }
 }
 
 /// What switching it on did.
-pub fn switched_on(automation: &AutomationInfo) -> String {
-    format!("{} is on", clean(&automation.name))
+pub fn switched_on(routine: &RoutineInfo) -> String {
+    format!("{} is on", clean(&routine.name))
 }
 
 /// What switching it off did.
-pub fn switched_off(automation: &AutomationInfo) -> String {
-    format!("{} is off on this Mac", clean(&automation.name))
+pub fn switched_off(routine: &RoutineInfo) -> String {
+    format!("{} is off on this Mac", clean(&routine.name))
 }
 
 /// Whether it's switched on here.
-pub fn switch(automation: &AutomationInfo) -> &'static str {
-    match automation.switch {
-        AutomationSwitch::On => "on",
-        AutomationSwitch::Off => "off",
-        AutomationSwitch::Tripped => "off after failing",
+pub fn switch(routine: &RoutineInfo) -> &'static str {
+    match routine.switch {
+        RoutineSwitch::On => "on",
+        RoutineSwitch::Off => "off",
+        RoutineSwitch::Tripped => "off after failing",
     }
 }
 
 /// What an event did to it: `commit c41e7a2 · run #17 completed`.
-pub fn came_of(fire: &AutomationFire) -> String {
+pub fn came_of(fire: &RoutineFire) -> String {
     let came = match (fire.outcome, fire.run, fire.workflow_run) {
         (FireOutcome::Started, Some(run), _) => format!("run #{} {}", run.number, run.status),
         (FireOutcome::Started, None, Some(run)) => {
@@ -129,7 +129,7 @@ pub fn came_of(fire: &AutomationFire) -> String {
             "not started: the factory is over its daily tokens".into()
         }
         (FireOutcome::TooDeep, ..) => {
-            "not started: automations started each other too many times".into()
+            "not started: routines started each other too many times".into()
         }
         (FireOutcome::NoProject, ..) => "not started: its project isn't linked here".into(),
         (FireOutcome::Refused, ..) => "not started: its workflow couldn't start".into(),
@@ -138,12 +138,12 @@ pub fn came_of(fire: &AutomationFire) -> String {
 }
 
 /// When it last started or will next: `last 11:17 · next tomorrow 02:00`.
-pub fn times(automation: &AutomationInfo, now_ms: i64) -> String {
+pub fn times(routine: &RoutineInfo, now_ms: i64) -> String {
     let mut parts = Vec::new();
-    if let Some(last) = &automation.last {
+    if let Some(last) = &routine.last {
         parts.push(format!("last {}", near(last.fired_at_ms, now_ms)));
     }
-    if let Some(next) = automation.next_ms {
+    if let Some(next) = routine.next_ms {
         parts.push(format!("next {}", near(next, now_ms)));
     }
     parts.join(" · ")
@@ -199,7 +199,7 @@ mod tests {
 
     #[test]
     fn what_came_of_an_event_says_the_run_or_why_there_is_none() {
-        let fire = |outcome, run: Option<u64>| AutomationFire {
+        let fire = |outcome, run: Option<u64>| RoutineFire {
             event: "commit c41e7a2".into(),
             outcome,
             run: run.map(|number| FiredRun {
@@ -224,7 +224,7 @@ mod tests {
     #[test]
     fn pausing_says_the_runs_and_workflow_runs_still_going() {
         let paused = |under_way: &[u64], workflow_runs: &[u64]| {
-            paused(&AutomationsPaused {
+            paused(&RoutinesPaused {
                 under_way: under_way.to_vec(),
                 workflow_runs: workflow_runs.to_vec(),
             })
@@ -239,13 +239,13 @@ mod tests {
     }
 
     #[test]
-    fn what_an_automation_started_is_a_run_or_a_workflow_run() {
-        let flow = AutomationStarted::WorkflowRun {
+    fn what_a_routine_started_is_a_run_or_a_workflow_run() {
+        let flow = RoutineStarted::WorkflowRun {
             number: 3,
             workflow: "heal".into(),
         };
         assert_eq!(started(&flow), "heal started as workflow run #3");
-        let fire = AutomationFire {
+        let fire = RoutineFire {
             event: "commit c41e7a2".into(),
             outcome: FireOutcome::Started,
             run: None,
@@ -260,8 +260,8 @@ mod tests {
 
     /// A bot's and a workflow's names are from the factory's files.
     #[test]
-    fn what_an_automation_starts_is_said_without_escapes() {
-        let flow = AutomationStarted::WorkflowRun {
+    fn what_a_routine_starts_is_said_without_escapes() {
+        let flow = RoutineStarted::WorkflowRun {
             number: 3,
             workflow: "he\u{1b}[2Jal".into(),
         };
@@ -270,15 +270,15 @@ mod tests {
 
     #[test]
     fn none_start_where_they_are_paused_or_run_elsewhere() {
-        let list = |host: Option<&str>, here, paused| AutomationList {
+        let list = |host: Option<&str>, here, paused| RoutineList {
             host: host.map(Into::into),
             here,
             this_mac: Some("erik-mbp".into()),
             paused_at_ms: paused,
-            automations: Vec::new(),
+            routines: Vec::new(),
         };
         assert_eq!(none_start(&list(Some("erik-mbp"), true, None)), None);
-        let said = |l: AutomationList| none_start(&l).expect("none start");
+        let said = |l: RoutineList| none_start(&l).expect("none start");
         assert!(said(list(Some("erik-mbp"), true, Some(5))).contains("paused"));
         assert!(said(list(Some("kari-mbp"), false, None)).contains("they run on kari-mbp"));
         assert!(said(list(None, false, None)).contains("host = \"erik-mbp\""));
@@ -286,12 +286,12 @@ mod tests {
 
     #[test]
     fn briefly_none_start_says_why_without_the_lines_of_forge_toml() {
-        let list = AutomationList {
+        let list = RoutineList {
             host: None,
             here: false,
             this_mac: Some("erik-mbp".into()),
             paused_at_ms: None,
-            automations: Vec::new(),
+            routines: Vec::new(),
         };
         assert_eq!(
             none_start_briefly(&list).as_deref(),
@@ -304,7 +304,7 @@ mod tests {
                  `host = \"erik-mbp\"` for this one"
             )
         );
-        let paused = AutomationList {
+        let paused = RoutineList {
             paused_at_ms: Some(5),
             ..list
         };

@@ -1,13 +1,13 @@
 //! Boards that name their own columns in `boards.toml` (spec §4.4, §10.1,
 //! ADR 39): what a card does in one goes by what it acts as, and everything
-//! that names one, you, a bot or an automation, names the board's own.
+//! that names one, you, a bot or a routine, names the board's own.
 
-use crate::automations::{self, MANY_LOOKS};
 use crate::harness::{
     self, Daemon, MAC, all_approvals, approval, approvals, board_rules, call, last_results,
     next_ask, permission, post, refusal, reload, resolve, run_detail, run_to_end, runs,
 };
 use crate::move_cards::{card, done, moving, started_by, yours};
+use crate::routines::{self, MANY_LOOKS};
 use forge::client::Client;
 use forge_llm::FakeTurn;
 use forge_proto::{
@@ -48,7 +48,7 @@ pub fn own_columns(
     }
 }
 
-/// An automation that starts `bot` on a card that comes into `column` of
+/// A routine that starts `bot` on a card that comes into `column` of
 /// `app`'s board.
 pub fn into(bot: &str, column: &str) -> String {
     format!(
@@ -175,7 +175,7 @@ async fn you_may_type_in_progress_with_a_dash() {
     assert_eq!(moved.place(), CardColumn::InProgress.into());
 }
 
-/// The whole way of a card: a bot of an automation takes it from one of the
+/// The whole way of a card: a bot of a routine takes it from one of the
 /// board's columns, one that Forge starts for it lands in the board's first
 /// that acts as in progress.
 #[tokio::test(flavor = "multi_thread")]
@@ -183,19 +183,19 @@ async fn a_card_starts_what_waits_in_its_column_and_nothing_of_the_others() {
     let posting = into("lead", "posting");
     let turns = ["Sent it.", "Drafted."].map(FakeTurn::text);
     let d = Daemon::start_with(turns, |f| {
-        automations::with(MAC, &[("sender", &posting)])(f);
+        routines::with(MAC, &[("sender", &posting)])(f);
         own_columns(("Posting", "in_progress"), "")(f);
     })
     .await;
-    let dir = automations::project();
+    let dir = routines::project();
     d.link(dir.path()).await;
     let (client, mut notes) = d.watcher().await;
-    automations::looked(&d).await;
+    routines::looked(&d).await;
     yours(&client, "Ask Ada", json!({})).await;
     // Another that acts as in progress isn't the one it waits in.
     move_to(&client, 1, "to-send").await;
     move_to(&client, 1, "posting").await;
-    let run = automations::started(&client, &mut notes, "sender").await;
+    let run = routines::started(&client, &mut notes, "sender").await;
     assert_eq!(
         (run.bot.as_str(), run.status.as_str()),
         ("lead", "completed")
@@ -208,7 +208,7 @@ async fn a_card_starts_what_waits_in_its_column_and_nothing_of_the_others() {
     let lead = [Starts::Bot("lead".into())];
     assert_eq!(starts[1..4], [[Starts::ItsBot].as_slice(), &[], &lead]);
     assert_eq!(card(&client, 1).await.place().starts, lead);
-    let _: Value = call(&client, method::AUTOMATION_PAUSE_ALL, json!({})).await;
+    let _: Value = call(&client, method::ROUTINE_PAUSE_ALL, json!({})).await;
     assert_eq!(
         card(&client, 1).await.place().starts,
         [],
@@ -327,14 +327,14 @@ async fn a_bot_nobody_asked_moves_no_card_into_a_column_that_acts_as_ready() {
     let rules = "move_card = \"always\"\nready_card = \"always\"";
     let sent = into("lead", "sent");
     let d = Daemon::start_with(turns, |f| {
-        automations::with(MAC, &[("sent", &sent)])(f);
+        routines::with(MAC, &[("sent", &sent)])(f);
         own_columns(SENT, rules)(f);
     })
     .await;
-    let dir = automations::project();
+    let dir = routines::project();
     d.link(dir.path()).await;
     let (client, mut notes) = d.watcher().await;
-    automations::looked(&d).await;
+    routines::looked(&d).await;
     let theirs = json!({ "assignee": { "bot": "developer" } });
     yours(&client, "Ask Ada", theirs.clone()).await;
     let mut waiting = theirs;
@@ -342,7 +342,7 @@ async fn a_bot_nobody_asked_moves_no_card_into_a_column_that_acts_as_ready() {
     waiting["column"] = "draft-it".into();
     yours(&client, "Ask Bo", waiting).await;
     move_to(&client, 1, "sent").await;
-    let run = automations::started(&client, &mut notes, "sent").await;
+    let run = routines::started(&client, &mut notes, "sent").await;
     assert_eq!(run.status.as_str(), "completed", "{run:?}");
     let results = last_results(&d);
     assert_eq!(results.len(), 2, "{results:#?}");

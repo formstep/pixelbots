@@ -1,6 +1,6 @@
 //! `usage.summary`: what the factory's runs used (spec §14.2), for the
 //! factory page. A run counts on the day it was made, with all it used,
-//! as the budgets that stop automations count it.
+//! as the budgets that stop routines count it.
 
 use serde::{Deserialize, Serialize};
 
@@ -8,13 +8,13 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct UsageSummary {
-    /// The tokens a day that automations start nothing over
+    /// The tokens a day that routines start nothing over
     /// (`daily_tokens` in `forge.toml`).
     pub daily_tokens: u64,
     pub today: Used,
     /// Today's by bot, the most first, as the lists below.
     pub by_bot: Vec<UsedBy>,
-    /// Today's by the automation that started the work; none for yours.
+    /// Today's by the routine that started the work; none for yours.
     pub by_start: Vec<UsedBy>,
     /// Today's by the card worked on.
     pub by_card: Vec<UsedOnCard>,
@@ -35,10 +35,10 @@ pub struct Used {
     pub runs: u32,
 }
 
-/// What one bot's runs used, or those one automation started.
+/// What one bot's runs used, or those one routine started.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UsedBy {
-    /// Its id; none for what no automation started.
+    /// Its id; none for what no routine started.
     pub name: Option<String>,
     #[serde(flatten)]
     pub used: Used,

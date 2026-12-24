@@ -44,8 +44,8 @@ pub struct DaemonConfig {
     /// Which Chrome runs' browsers use, and (tests only) names their
     /// proxies look up themselves.
     pub browser: crate::browser::BrowserConfig,
-    /// This Mac's name, clock and time zone, by which automations start.
-    pub here: crate::automations::Here,
+    /// This Mac's name, clock and time zone, by which routines start.
+    pub here: crate::routines::Here,
     /// Where notifications go: macOS for your installed Forge only.
     pub notices: crate::platform::notify::Notices,
     /// Where GitHub is: none unless this is your installed Forge, or a
@@ -71,7 +71,7 @@ impl DaemonConfig {
             session_env: Vec::new(),
             login_env: None,
             browser: crate::browser::BrowserConfig::default(),
-            here: crate::automations::Here::default(),
+            here: crate::routines::Here::default(),
             notices: crate::platform::notify::Notices::default(),
             github: crate::github::GithubConfig::default(),
             log: None,

@@ -6,8 +6,8 @@
 //! tall, and what's read of its layout is read of that shorter screen.
 //! Hidden (`App::prompt_shown`), the screen has all of the body.
 
-use super::automations::failure;
 use super::chrome::hrule;
+use super::routines::failure;
 use super::text::tail_cut;
 use super::{Theme, avatar, chat, compose, confirm, inside, palette};
 use crate::tui::app::{App, Focus};

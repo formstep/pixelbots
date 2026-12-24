@@ -8,7 +8,7 @@ pub enum Screen {
     Board,
     /// What there is to read (spec §10.2).
     Files,
-    /// The factory's bots, automations, runs and connections, and what the
+    /// The factory's bots, routines, runs and connections, and what the
     /// day's work used (spec §17.2).
     Factory,
     /// This Mac's display, which the TUI keeps, and the factory's settings

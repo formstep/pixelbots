@@ -10,7 +10,7 @@ rest. Its rules are the `[permissions]` of its `bot.toml` (see [bots.md](bots.md
 | `commands` | a command: exact words, or the words it starts with and then `…` | ask |
 | `files` | `read`, `write`, `delete` in the project's checkout | ask |
 | `git` | `read`, `write`, `push`, and `hooks` (git hooks running) | ask; `hooks` never |
-| `board` | `create_card`, `comment`, `move_card`, `edit_card`, `ready_card` and proposals (see [board-and-automations.md](board-and-automations.md#ask-a-bot-to-change-a-card)) | ask; `ready_card` and proposals never |
+| `board` | `create_card`, `comment`, `move_card`, `edit_card`, `ready_card` and proposals (see [board-and-routines.md](board-and-routines.md#ask-a-bot-to-change-a-card)) | ask; `ready_card` and proposals never |
 | `mcp` | an MCP server's tools (see [connections.md](connections.md)) | ask |
 
 Forge reads every command itself and checks each part: in `cargo test && rm -rf build`, the
@@ -73,7 +73,7 @@ board = { ready_card = "never" }
 
 ## Changes to the factory's files
 
-Forge uses a `bot.toml`, `forge.toml`, `channels.toml`, policy, automation, workflow or MCP
+Forge uses a `bot.toml`, `forge.toml`, `channels.toml`, policy, routine, workflow or MCP
 file only in a version it trusts: the one in your last commit, one Forge wrote for you, or one
 you confirmed. Edit one by hand and it waits in Waiting as a trust ask; until you say yes, the
 version before stays in force. Commit the change and run `forge factory reload` instead, and

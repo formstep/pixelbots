@@ -4,11 +4,10 @@
 //! Who made a change is never a param: forged knows it from the caller, so
 //! a client can't write as a bot or as you.
 
-use crate::columns::{BoardColumn, ColumnInfo, five};
+use crate::columns::{BoardColumn, ColumnInfo};
 use crate::events::EventRecord;
 use crate::status::{CardColumn, CardPriority, RunStatus, Trust, WaitReason};
-use serde::{Deserialize, Deserializer, Serialize};
-use std::collections::HashMap;
+use serde::{Deserialize, Serialize};
 
 /// Who did something on the board, or is responsible for a card. On the
 /// wire: `"you"`, `"forge"` or `{"bot": "qa"}`.
@@ -58,7 +57,6 @@ pub struct BoardInfo {
     /// The project whose board it is; `None`: the factory's own.
     pub project: Option<String>,
     /// Its columns, left to right.
-    #[serde(default = "five")]
     pub columns: Vec<BoardColumn>,
     /// Column by column, each in its order.
     pub cards: Vec<CardInfo>,
@@ -70,8 +68,8 @@ pub struct CardInfo {
     pub project: Option<String>,
     /// What the column it's in acts as, which says what it does there.
     pub column: CardColumn,
-    /// The column of its board it's shown in ([`CardInfo::place`]). `None`
-    /// only from a forged before protocol 20, whose boards have the five.
+    /// The column of its board it's shown in ([`CardInfo::place`]). `None`:
+    /// the one of the five that `column` is.
     #[serde(default)]
     pub place: Option<BoardColumn>,
     pub title: String,
@@ -155,10 +153,7 @@ pub struct CardParams {
 pub struct CardDetail {
     pub card: CardInfo,
     /// Who wrote its description: the bot, if any of it may be a bot's.
-    /// `None` only from a forged before protocol 19, which doesn't say: its
-    /// bots change no cards, so it's the card's maker.
-    #[serde(default)]
-    pub description_by: Option<Actor>,
+    pub description_by: Actor,
     /// The columns of its board, whose ids its activity names.
     #[serde(default)]
     pub columns: Vec<ColumnInfo>,
@@ -286,11 +281,9 @@ pub struct BoardSummary {
     /// always is): a project that isn't keeps its cards.
     pub linked: bool,
     /// How many cards each of its columns holds, left to right.
-    #[serde(deserialize_with = "counted")]
     pub cards: Vec<ColumnCount>,
     /// The numbers of its cards, so one named in a chat is found on
-    /// whichever board it is. Empty from a forged before protocol 20.
-    #[serde(default)]
+    /// whichever board it is.
     pub numbers: Vec<u64>,
 }
 
@@ -307,27 +300,6 @@ impl BoardSummary {
 pub struct ColumnCount {
     pub column: ColumnInfo,
     pub cards: u64,
-}
-
-/// The counts as they are, or as a forged before protocol 20 tells them: a
-/// number for each of the five.
-fn counted<'de, D: Deserializer<'de>>(wire: D) -> Result<Vec<ColumnCount>, D::Error> {
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum Counts {
-        Each(Vec<ColumnCount>),
-        Five(HashMap<CardColumn, u64>),
-    }
-    Ok(match Counts::deserialize(wire)? {
-        Counts::Each(counts) => counts,
-        Counts::Five(five) => CardColumn::ALL
-            .iter()
-            .map(|column| ColumnCount {
-                column: (*column).into(),
-                cards: five.get(column).copied().unwrap_or(0),
-            })
-            .collect(),
-    })
 }
 
 #[cfg(test)]
@@ -396,27 +368,6 @@ mod tests {
         }
     }
 
-    /// A client still opens a card of a forged from before protocol 19
-    /// ([`crate::OLDEST_FORGED`]).
-    #[test]
-    fn an_open_card_says_who_described_it_and_one_from_before_reads_without() {
-        let shown = json!({
-            "card": {
-                "number": 61, "project": null, "column": "ready", "title": "x",
-                "description": "", "priority": "normal", "labels": [], "assignee": null,
-                "due": null, "blocked_by": [], "version": 2, "created_by": "you",
-                "created_at_ms": 0, "updated_at_ms": 0,
-            },
-            "comments": [], "activity": [],
-        });
-        let old: CardDetail = serde_json::from_value(shown.clone()).expect("a card from before");
-        assert_eq!(old.description_by, None);
-        let mut said = shown;
-        said["description_by"] = json!({ "bot": "lead" });
-        let said: CardDetail = serde_json::from_value(said).expect("a card");
-        assert_eq!(said.description_by, Some(Actor::Bot("lead".into())));
-    }
-
     /// Which columns there are is the board's to say, so forged refuses an
     /// unknown one.
     #[test]
@@ -429,24 +380,6 @@ mod tests {
         ] {
             serde_json::from_value::<CardMoveParams>(bad.clone()).expect_err(&bad.to_string());
         }
-    }
-
-    /// As a forged before protocol 20 tells them ([`crate::OLDEST_FORGED`]).
-    #[test]
-    fn a_board_and_its_cards_from_before_columns_have_the_five() {
-        let old: BoardInfo = serde_json::from_value(json!({
-            "project": "shop",
-            "cards": [{
-                "number": 61, "project": "shop", "column": "in_progress", "title": "x",
-                "description": "", "priority": "normal", "labels": [], "assignee": null,
-                "due": null, "blocked_by": [], "version": 1, "created_by": "you",
-                "created_at_ms": 0, "updated_at_ms": 0,
-            }],
-        }))
-        .expect("a board from before");
-        let names: Vec<&str> = old.columns.iter().map(|c| c.column.name.as_str()).collect();
-        assert_eq!(names, ["Backlog", "Ready", "In progress", "Review", "Done"]);
-        assert_eq!(old.cards[0].place(), CardColumn::InProgress.into());
     }
 
     #[test]
@@ -505,12 +438,5 @@ mod tests {
                 "numbers": [4, 7, 8, 9, 12],
             }),
         );
-        let old: BoardSummary = serde_json::from_value(json!({
-            "project": "shop", "linked": true,
-            "cards": { "backlog": 0, "ready": 0, "in_progress": 3, "review": 0, "done": 4 },
-        }))
-        .expect("a board from before");
-        let counted: Vec<u64> = old.cards.iter().map(|c| c.cards).collect();
-        assert_eq!((counted, old.numbers), (vec![0, 0, 3, 0, 4], Vec::new()));
     }
 }

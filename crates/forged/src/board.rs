@@ -16,12 +16,12 @@
 //! run of its bot. The spec says only "the workflow for its assigned bot"
 //! (§9.3), so this is a choice, under "Needs you" in PROGRESS.md.
 
-use crate::automations;
-use crate::automations::watching::{self, Coming};
 use crate::context::{self, Place};
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, Loaded, post_notice};
 use crate::local::Project;
+use crate::routines;
+use crate::routines::watching::{self, Coming};
 use crate::runs::{self, opening::Opening};
 use crate::workflows::{Begin, StartError, Starting};
 use forge_core::approval::{SetsOff, StartAsk};
@@ -58,8 +58,8 @@ pub struct Starter {
     secrets: Redactor,
     /// What starts a card's workflow.
     flows: Starting,
-    /// Whether this Mac runs the factory's automations.
-    runs_automations: bool,
+    /// Whether this Mac runs the factory's routines.
+    runs_routines: bool,
     /// The run whose bot starts the cards, for your request (ADR 15):
     /// what they start is in its chain, one deeper.
     by: Option<Run>,
@@ -71,7 +71,7 @@ impl Starter {
     pub fn new(daemon: &Daemon, host: &FactoryHost, secrets: Redactor) -> Result<Self, String> {
         let loaded = host.loaded()?;
         Ok(Self {
-            runs_automations: watching::run_here(daemon, &loaded.factory),
+            runs_routines: watching::run_here(daemon, &loaded.factory),
             loaded,
             projects: host.local.projects(),
             ids: Arc::clone(&daemon.ids),
@@ -110,7 +110,7 @@ impl Starter {
         self.loaded.factory.columns(project)
     }
 
-    /// The automations that `by` moving `card` to `column` sets off, each
+    /// The routines that `by` moving `card` to `column` sets off, each
     /// once, with what it starts: by the move, and by what it `starts` now,
     /// since Forge moves a card it starts to In progress.
     pub fn sets_off(
@@ -121,7 +121,7 @@ impl Starter {
         by: &Slug,
         starts: &[StartAsk],
     ) -> Result<Vec<SetsOff>, StoreError> {
-        if !self.runs_automations {
+        if !self.runs_routines {
             return Ok(Vec::new());
         }
         let factory = &self.loaded.factory;
@@ -130,7 +130,7 @@ impl Starter {
             from: card.place().acts_as(),
             to: column,
             by: Who::Bot(by.clone()),
-            workflow_of: automations::workflow_of(conn, self.by.as_ref())?,
+            workflow_of: routines::workflow_of(conn, self.by.as_ref())?,
         };
         let mut all = watching::set_off(conn, factory, moved)?;
         for start in starts.iter().filter(|s| s.after.is_empty()) {
@@ -378,7 +378,7 @@ impl Starter {
             project: project.map(|p| p.id.as_str()),
             workspace_path: project.and_then(|p| p.path.to_str()),
             card: Some(card.number),
-            automation: None,
+            routine: None,
             at_commit: None,
             workflow: None,
         };

@@ -170,7 +170,7 @@ pub fn remove(app: &mut App, args: &[&str]) -> Ran {
 
 /// `/remove-channel <channel>`: take a channel out, `#ops` or `ops`, once
 /// you've said yes to a warning. forged refuses `#all`, a bot's chat and a
-/// channel an automation posts in, and says why.
+/// channel a routine posts in, and says why.
 pub fn remove_channel(app: &mut App, args: &[&str]) -> Ran {
     let [name] = args else {
         return Err(Refusal::Words);

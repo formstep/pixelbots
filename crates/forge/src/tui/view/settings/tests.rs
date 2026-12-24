@@ -1,8 +1,8 @@
 pub(in crate::tui::view) mod results;
 
 use crate::tui::app::{App, Focus, Msg, Screen};
-use crate::tui::automations::{AutomationCall, AutomationsMsg};
 use crate::tui::keys::tests::press;
+use crate::tui::routines::{RoutineCall, RoutinesMsg};
 use crate::tui::secrets::SecretsMsg;
 use crate::tui::settings::lines::Line;
 use crate::tui::settings::lines::tests::{on_factory, projects, select as select_line};
@@ -10,7 +10,7 @@ use crate::tui::settings::tests::{on_settings, select};
 use crate::tui::settings::{Display, Setting};
 use crate::tui::theme::Theme;
 use crate::tui::view::tests::{flat, screen};
-use forge_proto::{AutomationList, ProjectInfo};
+use forge_proto::{ProjectInfo, RoutineList};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::crossterm::event::KeyCode;
@@ -38,12 +38,12 @@ fn has_row(drawn: &str, wanted: &str) -> bool {
 pub(in crate::tui::view) fn fresh() -> App {
     let mut app = on_settings();
     app.update(Msg::Projects(Ok(projects()[..1].to_vec())));
-    app.update(Msg::Automations(AutomationsMsg::Listed(AutomationList {
+    app.update(Msg::Routines(RoutinesMsg::Listed(RoutineList {
         host: Some("erik-mbp".into()),
         here: true,
         this_mac: Some("erik-mbp".into()),
         paused_at_ms: None,
-        automations: Vec::new(),
+        routines: Vec::new(),
     })));
     app.update(Msg::Secrets(SecretsMsg::Listed(Vec::new(), Vec::new())));
     app
@@ -501,9 +501,9 @@ fn settings_shows_the_factorys_settings_in_words_and_where_they_are_changed() {
     assert!(has_row(&text, "› docs"), "{text}");
     assert!(!text.contains("/code/"), "a folder is a detail: {text}");
 
-    let text = drawn_on(&mut app, &Line::Automation("heal-incident".into()));
+    let text = drawn_on(&mut app, &Line::Routine("heal-incident".into()));
     let words = flat(&text);
-    assert!(has_row(&text, "  Automations on this Mac"), "{text}");
+    assert!(has_row(&text, "  Routines on this Mac"), "{text}");
     assert!(
         words.contains("switching one here changes this Mac only."),
         "{text}"
@@ -575,7 +575,7 @@ fn with_details_on_settings_shows_folders_files_and_how_servers_run() {
     press(&mut app, KeyCode::Char('v'));
     assert!(app.details.shows(Screen::Settings));
 
-    let text = drawn_on(&mut app, &Line::Automation("heal-incident".into()));
+    let text = drawn_on(&mut app, &Line::Routine("heal-incident".into()));
     assert!(text.contains("default · /code/shop"), "{text}");
     assert!(text.contains("/code/docs"), "{text}");
     assert!(
@@ -657,11 +657,11 @@ fn a_long_name_takes_its_own_row_and_its_value_the_next() {
 fn a_part_that_cant_be_listed_says_why() {
     let mut app = on_factory();
     app.update(Msg::Projects(Err("no factory `acme`".into())));
-    app.update(Msg::Automations(AutomationsMsg::Failed(
-        AutomationCall::Load,
+    app.update(Msg::Routines(RoutinesMsg::Failed(
+        RoutineCall::Load,
         "forge: refused".into(),
     )));
-    app.automations.list = None;
+    app.routines.list = None;
     let text = drawn_on(&mut app, &Line::Secret("STRIPE_TEST_KEY".into()));
     let words = flat(&text);
     assert!(

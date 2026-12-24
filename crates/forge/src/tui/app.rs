@@ -9,7 +9,6 @@ pub use self::effect::{Editing, Effect, Request};
 pub use self::msg::Msg;
 use super::activity::Activity;
 use super::asks::Asks;
-use super::automations::AutomationsTab;
 use super::board::{Board, BoardCall};
 use super::completion::Completing;
 pub use super::composer::{Composer, ComposerMode};
@@ -25,6 +24,7 @@ use super::messages::{ChannelLog, Place};
 use super::new_factory::NewFactory;
 use super::page_prompt::PagePrompt;
 use super::panes::Panes;
+use super::routines::RoutinesTab;
 pub use super::screens::{Focus, Part, Screen};
 use super::secrets::SecretsPage;
 use super::selection::Selection;
@@ -111,9 +111,9 @@ pub struct App {
     pub steps_from: Option<usize>,
     /// What bots did with their tools, by run.
     pub activity: Activity,
-    /// The factory page, and the automations on it.
+    /// The factory page, and the routines on it.
     pub factory: FactoryPage,
-    pub automations: AutomationsTab,
+    pub routines: RoutinesTab,
     /// The log: every event, searchable.
     pub log: EventLog,
     pub composer: Composer,
@@ -199,7 +199,7 @@ impl Default for App {
             steps_from: None,
             activity: Activity::default(),
             factory: FactoryPage::default(),
-            automations: AutomationsTab::default(),
+            routines: RoutinesTab::default(),
             log: EventLog::default(),
             composer: Composer::default(),
             page_prompt: PagePrompt::default(),
@@ -315,7 +315,7 @@ impl App {
             Msg::Memories { bot, list } => self.memories_listed(&bot, list),
             Msg::Secrets(msg) => self.secrets_msg(msg),
             Msg::Files(msg) => self.files_msg(msg),
-            Msg::Automations(msg) => self.automations_msg(msg),
+            Msg::Routines(msg) => self.routines_msg(msg),
             Msg::Template(msg) => self.template_msg(msg),
             Msg::Starter(msg) => self.starter_msg(msg),
             Msg::Setup(msg) => self.setup_msg(msg),

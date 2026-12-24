@@ -4,6 +4,8 @@ Static HTML mockups of the Forge TUI, one file per screen (open in a browser; 12
 come from the design canvas made with Onur on claude.ai and show the intended look: one
 monospace size, two weights, one accent (`#D9A55B`), green and coral for status only.
 The spec (§17) decides behavior where a mockup differs; screens arrive with their milestones.
+What they call an automation is a routine now
+([ADR 40](../../forge/knowledge/adr/0040-automations-are-called-routines.md)).
 
 | Group | Screen | File |
 |---|---|---|

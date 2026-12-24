@@ -3,22 +3,22 @@
 //! nothing.
 
 use crate::tui::app::{App, Msg, Part};
-use crate::tui::automations::AutomationsMsg;
 use crate::tui::factory::Item;
 use crate::tui::keys::tests::run;
+use crate::tui::routines::RoutinesMsg;
 use crate::tui::secrets::SecretsMsg;
 use crate::tui::view::tests::{bot, flat, screen};
 use crate::tui::view::{Theme, tests::buffer};
 use forge_proto::{
-    AutomationAction, AutomationFire, AutomationInfo, AutomationList, AutomationSwitch, BotStatus,
-    FireOutcome, FiredRun, McpConnect, McpServerInfo, RunStatus, TriggerKind, UsageSummary, Used,
-    UsedBy, UsedInDay, UsedOnCard,
+    BotStatus, FireOutcome, FiredRun, McpConnect, McpServerInfo, RoutineAction, RoutineFire,
+    RoutineInfo, RoutineList, RoutineSwitch, RunStatus, TriggerKind, UsageSummary, Used, UsedBy,
+    UsedInDay, UsedOnCard,
 };
 
 const HOUR: i64 = 3_600_000;
 
-fn started(run: u64, at_ms: i64) -> AutomationFire {
-    AutomationFire {
+fn started(run: u64, at_ms: i64) -> RoutineFire {
+    RoutineFire {
         event: "commit 4db8966".into(),
         outcome: FireOutcome::Started,
         run: Some(FiredRun {
@@ -30,57 +30,57 @@ fn started(run: u64, at_ms: i64) -> AutomationFire {
     }
 }
 
-fn automation(name: &str, on: TriggerKind, when: &str, bot: &str) -> AutomationInfo {
-    AutomationInfo {
+fn routine(name: &str, on: TriggerKind, when: &str, bot: &str) -> RoutineInfo {
+    RoutineInfo {
         name: name.into(),
         on,
         when: when.into(),
         project: Some("shop".into()),
-        action: AutomationAction::Bot { bot: bot.into() },
+        action: RoutineAction::Bot { bot: bot.into() },
         channel: None,
         instruction: "Review the diff against the coding standards and the card's spec.".into(),
         guards: vec!["once for each commit".into()],
-        switch: AutomationSwitch::On,
+        switch: RoutineSwitch::On,
         last: None,
         next_ms: None,
     }
 }
 
-fn automations(now: i64) -> AutomationList {
-    let mut review = automation(
+fn routines(now: i64) -> RoutineList {
+    let mut review = routine(
         "review-on-commit",
         TriggerKind::Commit,
         "on a commit to main",
         "reviewer",
     );
     review.last = Some(started(153, now));
-    let mut nightly = automation(
+    let mut nightly = routine(
         "nightly-e2e",
         TriggerKind::Schedule,
         "every night at 02:00",
         "qa",
     );
     nightly.next_ms = Some(now + 26 * HOUR);
-    let mut off = automation(
+    let mut off = routine(
         "board-summary",
         TriggerKind::Schedule,
         "weekdays at 17:45",
         "lead",
     );
-    off.switch = AutomationSwitch::Off;
-    let mut failing = automation(
+    off.switch = RoutineSwitch::Off;
+    let mut failing = routine(
         "heal-incident",
         TriggerKind::ErrorSource,
         "on a Sentry error",
         "ops",
     );
-    failing.switch = AutomationSwitch::Tripped;
-    AutomationList {
+    failing.switch = RoutineSwitch::Tripped;
+    RoutineList {
         host: Some("erik-mbp".into()),
         here: true,
         this_mac: Some("erik-mbp".into()),
         paused_at_ms: None,
-        automations: vec![review, nightly, off, failing],
+        routines: vec![review, nightly, off, failing],
     }
 }
 
@@ -173,7 +173,7 @@ pub(in crate::tui) fn acme() -> App {
         of(149, "developer", RunStatus::Completed, None),
     ]));
     app.open_part(Part::Overview);
-    app.update(Msg::Automations(AutomationsMsg::Listed(automations(now))));
+    app.update(Msg::Routines(RoutinesMsg::Listed(routines(now))));
     app.update(Msg::Secrets(SecretsMsg::Listed(
         Vec::new(),
         vec![server("github", true), server("sentry", false)],
@@ -187,11 +187,11 @@ pub(in crate::tui) fn on(item: &Item, (width, height): (u16, u16)) -> App {
     let mut app = acme();
     app.update(Msg::Resized { width, height });
     app.pick_item_of_factory(item.clone());
-    if let Item::Automation(name) = item {
+    if let Item::Routine(name) = item {
         let now = jiff::Timestamp::now().as_millisecond();
         let fires = vec![started(153, now), started(149, now)];
-        let happened = AutomationsMsg::Happened(name.clone(), fires);
-        app.update(Msg::Automations(happened));
+        let happened = RoutinesMsg::Happened(name.clone(), fires);
+        app.update(Msg::Routines(happened));
     }
     assert_eq!(app.factory_item(), *item, "it's listed");
     app
@@ -234,7 +234,7 @@ fn the_list_has_the_whole_factory_each_with_what_it_is_doing() {
         "designer asking you · #62 Export button on the orders page",
         "qa 2 notes",
         "ops × run #150 failed",
-        "automations 2 on · 2 off",
+        "routines 2 on · 2 off",
         "review-on-commit on a commit to main",
         "× heal-incident on a Sentry error off after failing",
         "nightly-e2e every night at 02:00",
@@ -323,7 +323,7 @@ fn what_the_day_used_is_told_apart() {
                 "no card 190k 46%",
                 "today 412k 21%",
                 "needed you 3 asks today, answered in 4 min on average",
-                "went wrong 2 runs failed · 1 automation switched itself off",
+                "went wrong 2 runs failed · 1 routine switched itself off",
             ],
         );
     }
@@ -335,7 +335,7 @@ fn a_used_up_budget_and_an_unread_one_say_so() {
     let mut all = usage();
     all.today.tokens = all.daily_tokens;
     app.update(Msg::Usage(Ok(all)));
-    let used_up = "Automations start nothing more today: the budget is used.";
+    let used_up = "Routines start nothing more today: the budget is used.";
     says(&screen(&app, WIDE.0, WIDE.1), &[used_up]);
 
     app.update(Msg::Usage(Err("forged is older than this".into())));
@@ -371,17 +371,17 @@ fn an_empty_factory_says_what_goes_where() {
     app.update(Msg::Bots(Vec::new()));
     app.open_part(Part::Overview);
     let text = screen(&app, 80, 24);
-    says(&text, &["Loading the automations…", "today loading…"]);
-    let mut none = automations(0);
-    none.automations.clear();
-    app.update(Msg::Automations(AutomationsMsg::Listed(none)));
+    says(&text, &["Loading the routines…", "today loading…"]);
+    let mut none = routines(0);
+    none.routines.clear();
+    app.update(Msg::Routines(RoutinesMsg::Listed(none)));
     let text = screen(&app, 80, 24);
     says(
         &text,
         &[
             "0 bots",
             "No bots yet. Each is a folder in the factory's bots/.",
-            "No automations yet.",
+            "No routines yet.",
             "runs none yet",
         ],
     );

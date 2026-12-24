@@ -63,7 +63,7 @@ pub fn new_run<'a>(id: &'a str, bot: &'a str, channel: &'a str) -> NewRun<'a> {
         project: None,
         workspace_path: None,
         card: None,
-        automation: None,
+        routine: None,
         at_commit: None,
         workflow: None,
     }

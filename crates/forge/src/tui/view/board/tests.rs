@@ -111,7 +111,7 @@ fn a_board_shows_the_columns_it_names_itself() {
     let under = under.expect("a row under the names");
     assert_eq!(under.matches("starts writer").count(), 2, "{under}");
     assert_eq!(under.find("starts writer"), heads.find("Draft it"));
-    // Its automation starts a card with no bot.
+    // Its routine starts a card with no bot.
     assert!(!shown.contains("assign a bot"), "{shown}");
 
     let four = screen(&app, 108, 40);
@@ -357,7 +357,7 @@ fn an_open_card_shows_its_comments_and_activity_in_words() {
     })));
     app.update(Msg::Board(BoardMsg::Opened(Box::new(CardDetail {
         columns: Vec::new(),
-        description_by: Some(open.created_by.clone()),
+        description_by: open.created_by.clone(),
         card: open,
         comments: vec![CommentInfo {
             id: 1,
@@ -512,7 +512,7 @@ pub(in crate::tui::view) fn open_with(app: &mut App, description: &str) {
     };
     app.update(Msg::Board(BoardMsg::Opened(Box::new(CardDetail {
         columns: Vec::new(),
-        description_by: Some(open.created_by.clone()),
+        description_by: open.created_by.clone(),
         card: open,
         comments: vec![
             said(
@@ -587,12 +587,7 @@ fn a_description_a_bot_changed_isnt_drawn_as_yours() {
         })))
     };
     let lead = forge_proto::Actor::Bot("lead".into());
-    for (by, drawn) in [
-        (Some(lead), a_bots),
-        (Some(forge_proto::Actor::You), yours),
-        // A forged whose bots change no cards doesn't say.
-        (None, yours),
-    ] {
+    for (by, drawn) in [(lead, a_bots), (forge_proto::Actor::You, yours)] {
         app.update(known(by));
         row(&app, drawn);
     }
@@ -630,7 +625,7 @@ fn a_cards_activity_shows_what_a_bot_wrote_over() {
     };
     app.update(Msg::Board(BoardMsg::Opened(Box::new(CardDetail {
         columns: Vec::new(),
-        description_by: Some(open.created_by.clone()),
+        description_by: open.created_by.clone(),
         card: open,
         comments: Vec::new(),
         activity: vec![changed],

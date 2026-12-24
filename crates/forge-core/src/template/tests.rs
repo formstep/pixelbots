@@ -18,7 +18,7 @@ fn each_file_of_the_layout_is_its_part() {
         ("skills/retro/references/how.md", Part::Skill(slug("retro"))),
         (
             "routines/after-done.toml",
-            Part::Automation(slug("after-done")),
+            Part::Routine(slug("after-done")),
         ),
     ];
     for (path, part) in parts {

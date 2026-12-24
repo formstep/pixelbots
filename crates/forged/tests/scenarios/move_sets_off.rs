@@ -1,20 +1,20 @@
-//! What an ask to move a card says of the automations it sets off (spec
+//! What an ask to move a card says of the routines it sets off (spec
 //! §8.4, §9.1): they start a bot whether or not the card has one, so your
 //! yes is to them too.
 
-use crate::automations;
 use crate::board_columns::{SENT, into, own_columns};
 use crate::harness::{
     Daemon, MAC, all_results, approval, call, eventually, next_ask, permission, post, resolve,
     run_detail, runs,
 };
 use crate::move_cards::{card, completed, done, for_developer, mark_tainted, moving, yours};
+use crate::routines;
 use forge::client::Client;
 use forge_llm::FakeTurn;
 use forge_proto::{AskTarget, CardColumn, CardInfo, GrantScope, Keep, MoveAsk, SetsOff, method};
 use serde_json::{Value, json};
 
-/// `app` with columns of its own, `host` running its automations: `draft`
+/// `app` with columns of its own, `host` running its routines: `draft`
 /// starts developer on a card that comes into Ready, `mine` starts lead,
 /// and `off` is switched off. Card 1 is nobody's, and from outside.
 async fn found(host: &str, turns: Vec<FakeTurn>) -> (Daemon, Client, tempfile::TempDir) {
@@ -26,21 +26,16 @@ async fn found(host: &str, turns: Vec<FakeTurn>) -> (Daemon, Client, tempfile::T
     ];
     let d = Daemon::start_with(turns, |f| {
         own_columns(SENT, "ready_card = \"ask\"")(f);
-        automations::with(host, &files)(f);
+        routines::with(host, &files)(f);
     })
     .await;
-    // What an automation starts works on a commit.
-    let dir = automations::project();
+    // What a routine starts works on a commit.
+    let dir = routines::project();
     d.link(dir.path()).await;
     let client = d.client().await;
-    let _: Value = call(
-        &client,
-        method::AUTOMATION_DISABLE,
-        json!({ "name": "off" }),
-    )
-    .await;
+    let _: Value = call(&client, method::ROUTINE_DISABLE, json!({ "name": "off" })).await;
     if host == MAC {
-        automations::looked(&d).await;
+        routines::looked(&d).await;
     }
     yours(&client, "Ask Ada", json!({})).await;
     mark_tainted(&d).await;
@@ -62,10 +57,10 @@ async fn asked(d: &Daemon, client: &Client) -> (u64, MoveAsk) {
 }
 
 /// You write "draft it" under a find nobody has: the ask names the
-/// automation that takes it from there, not lead's own nor one that's off,
+/// routine that takes it from there, not lead's own nor one that's off,
 /// and your yes starts it.
 #[tokio::test(flavor = "multi_thread")]
-async fn an_ask_into_ready_names_the_automation_that_starts_and_your_yes_starts_it() {
+async fn an_ask_into_ready_names_the_routine_that_starts_and_your_yes_starts_it() {
     let turns = vec![moving(1, "draft-it"), done(), done()];
     let (d, client, _dir) = found(MAC, turns).await;
     let po = post(&client, "all", "@lead draft it\nfrom board · #1")
@@ -76,7 +71,7 @@ async fn an_ask_into_ready_names_the_automation_that_starts_and_your_yes_starts_
     assert_eq!(ask.to.name, "Draft it");
     assert!(ask.tainted && ask.starts.is_empty(), "{ask:?}");
     let draft = SetsOff {
-        automation: "draft".into(),
+        routine: "draft".into(),
         starts: "developer".into(),
     };
     assert_eq!(ask.sets_off, [draft]);
@@ -85,7 +80,7 @@ async fn an_ask_into_ready_names_the_automation_that_starts_and_your_yes_starts_
         .await
         .expect("the answer is taken");
     completed(&client, po).await;
-    let drafting = eventually("the automation starts developer", async || {
+    let drafting = eventually("the routine starts developer", async || {
         let all = runs(&client).await;
         all.iter().find(|r| r.bot == "developer").map(|r| r.number)
     })
@@ -94,20 +89,20 @@ async fn an_ask_into_ready_names_the_automation_that_starts_and_your_yes_starts_
     assert!(run_detail(&client, drafting).await.run.tainted);
     assert_eq!(
         all_results(&d),
-        ["Moved card #1 from Found to Draft it: the automation `draft` starts developer."]
+        ["Moved card #1 from Found to Draft it: the routine `draft` starts developer."]
     );
     assert_eq!(runs(&client).await.len(), 2, "and nothing else");
 }
 
-/// What starts is part of what you said yes to: an automation switched on or
+/// What starts is part of what you said yes to: a routine switched on or
 /// off meanwhile, or all of them paused, makes it another move, which isn't
 /// made.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_yes_to_a_move_doesnt_cover_automations_that_changed_since() {
+async fn a_yes_to_a_move_doesnt_cover_routines_that_changed_since() {
     for (what, params) in [
-        (method::AUTOMATION_ENABLE, json!({ "name": "off" })),
-        (method::AUTOMATION_DISABLE, json!({ "name": "draft" })),
-        (method::AUTOMATION_PAUSE_ALL, json!({})),
+        (method::ROUTINE_ENABLE, json!({ "name": "off" })),
+        (method::ROUTINE_DISABLE, json!({ "name": "draft" })),
+        (method::ROUTINE_PAUSE_ALL, json!({})),
     ] {
         let (d, client, _dir) = found(MAC, vec![moving(1, "draft-it"), done()]).await;
         let po = post(&client, "all", "@lead draft it\nfrom board · #1")
@@ -130,11 +125,11 @@ async fn a_yes_to_a_move_doesnt_cover_automations_that_changed_since() {
     }
 }
 
-/// What it leaves out starts nothing: an automation that skips lead's own
+/// What it leaves out starts nothing: a routine that skips lead's own
 /// moves, one that had its one start for this card, and one of another
 /// project's board.
 #[tokio::test(flavor = "multi_thread")]
-async fn an_ask_leaves_out_only_automations_the_move_doesnt_set_off() {
+async fn an_ask_leaves_out_only_routines_the_move_doesnt_set_off() {
     let draft = into("developer", "ready");
     let skips = format!("{draft}\n[guards]\nskip_if_author = [\"lead\"]\n");
     let once = format!("{draft}\n[guards]\nonce_per = \"card\"\n");
@@ -147,32 +142,32 @@ async fn an_ask_leaves_out_only_automations_the_move_doesnt_set_off() {
     ];
     let d = Daemon::start_with([moving(1, "draft-it"), done(), done()], |f| {
         own_columns(SENT, "ready_card = \"ask\"")(f);
-        automations::with(MAC, &files)(f);
+        routines::with(MAC, &files)(f);
     })
     .await;
-    let dir = automations::project();
+    let dir = routines::project();
     d.link(dir.path()).await;
     let client = d.client().await;
-    automations::looked(&d).await;
+    routines::looked(&d).await;
     yours(&client, "Ask Ada", json!({})).await;
     d.store()
         .write(0, |tx| {
-            let started = forge_core::automation::FireOutcome::Started;
-            forge_store::automations::fired(tx, "once", "card:1", started, None)
+            let started = forge_core::routine::FireOutcome::Started;
+            forge_store::routines::fired(tx, "once", "card:1", started, None)
         })
         .await
         .expect("its one start is used");
 
     post(&client, "all", "@lead draft the first one").await;
     let (id, ask) = asked(&d, &client).await;
-    let named: Vec<&str> = ask.sets_off.iter().map(|s| s.automation.as_str()).collect();
+    let named: Vec<&str> = ask.sets_off.iter().map(|s| s.routine.as_str()).collect();
     assert_eq!(named, ["draft"]);
 
     // What it left out starts nothing either.
     resolve(&client, id, GrantScope::Once, None)
         .await
         .expect("the answer is taken");
-    let drafting = eventually("the automation starts developer", async || {
+    let drafting = eventually("the routine starts developer", async || {
         let all = runs(&client).await;
         all.iter().find(|r| r.bot == "developer").map(|r| r.number)
     })
@@ -182,7 +177,7 @@ async fn an_ask_leaves_out_only_automations_the_move_doesnt_set_off() {
 }
 
 /// A card with a bot goes on to In progress by Forge's own hand. What that
-/// sets off starts by your yes too, lead's own automation included, as it
+/// sets off starts by your yes too, lead's own routine included, as it
 /// isn't lead that moves the card there. One that takes any column is named
 /// once and starts for both moves.
 #[tokio::test(flavor = "multi_thread")]
@@ -198,13 +193,13 @@ async fn an_ask_names_what_forge_moving_the_card_on_sets_off_and_all_of_it_start
     turns.extend((0..6).map(|_| done()));
     let d = Daemon::start_with(turns, |f| {
         own_columns(SENT, "ready_card = \"ask\"")(f);
-        automations::with(MAC, &files)(f);
+        routines::with(MAC, &files)(f);
     })
     .await;
-    let dir = automations::project();
+    let dir = routines::project();
     d.link(dir.path()).await;
     let client = d.client().await;
-    automations::looked(&d).await;
+    routines::looked(&d).await;
     for_developer(&client, "Ask Ada").await;
     mark_tainted(&d).await;
 
@@ -240,10 +235,10 @@ async fn an_ask_names_nothing_set_off_later_for_a_card_that_waits() {
     let next = into("lead", "to-send");
     let d = Daemon::start_with([moving(1, "draft-it"), done()], |f| {
         own_columns(SENT, "ready_card = \"ask\"")(f);
-        automations::with(MAC, &[("next", next.as_str())])(f);
+        routines::with(MAC, &[("next", next.as_str())])(f);
     })
     .await;
-    let dir = automations::project();
+    let dir = routines::project();
     d.link(dir.path()).await;
     let client = d.client().await;
     let card = for_developer(&client, "Ask Ada").await;
@@ -257,17 +252,17 @@ async fn an_ask_names_nothing_set_off_later_for_a_card_that_waits() {
     assert_eq!(ask.sets_off, []);
 }
 
-/// On a Mac that doesn't run the factory's automations the same move starts
+/// On a Mac that doesn't run the factory's routines the same move starts
 /// nothing, and the ask doesn't say it does.
 #[tokio::test(flavor = "multi_thread")]
-async fn an_ask_on_a_mac_that_runs_no_automations_names_none() {
+async fn an_ask_on_a_mac_that_runs_no_routines_names_none() {
     let (d, client, _dir) = found("another-mac", vec![moving(1, "draft-it"), done()]).await;
     post(&client, "all", "@lead draft it\nfrom board · #1").await;
     let (_, ask) = asked(&d, &client).await;
     assert!(ask.starts.is_empty() && ask.sets_off.is_empty(), "{ask:?}");
 }
 
-/// lead's ask to move card 1 to `to`, with `files` as the automations and
+/// lead's ask to move card 1 to `to`, with `files` as the routines and
 /// after `prepare`.
 async fn asked_with(
     files: &[(&str, &str)],
@@ -277,13 +272,13 @@ async fn asked_with(
     let turns = [moving(1, to), done(), done(), done(), done()];
     let d = Daemon::start_with(turns, |f| {
         own_columns(SENT, "ready_card = \"ask\"\nmove_card = \"ask\"")(f);
-        automations::with(MAC, files)(f);
+        routines::with(MAC, files)(f);
     })
     .await;
-    let dir = automations::project();
+    let dir = routines::project();
     d.link(dir.path()).await;
     let client = d.client().await;
-    automations::looked(&d).await;
+    routines::looked(&d).await;
     prepare(&d, &client).await;
     post(&client, "all", "@lead move the export").await;
     let (_listening, mut notes) = d.watcher().await;
@@ -296,7 +291,7 @@ async fn asked_with(
 
 fn sets_off(ask: &MoveAsk) -> Vec<(&str, &str)> {
     let each = ask.sets_off.iter();
-    each.map(|s| (s.automation.as_str(), s.starts.as_str()))
+    each.map(|s| (s.routine.as_str(), s.starts.as_str()))
         .collect()
 }
 
@@ -322,10 +317,10 @@ async fn an_ask_into_another_column_names_what_waits_there() {
     );
 }
 
-/// What an automation starts reads the card's comments: one a tainted run
+/// What a routine starts reads the card's comments: one a tainted run
 /// wrote marks the ask, also if it comes while you're asked.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_comment_from_outside_marks_the_ask_that_sets_off_an_automation() {
+async fn a_comment_from_outside_marks_the_ask_that_sets_off_a_routine() {
     let draft = into("developer", "ready");
     let files = [("draft", draft.as_str())];
     let (d, client, id, ask, _dir) = asked_with(&files, "draft-it", async |_, client| {

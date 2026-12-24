@@ -1,7 +1,7 @@
 //! Who changes a card: you, forged, or a bot in its run (spec §8.1, §9.3).
 //!
-//! A bot's change names its run, as its card and its comment do: what an
-//! automation it starts leads on from (spec §9.1), and whose taint what it
+//! A bot's change names its run, as its card and its comment do: what a
+//! routine it starts leads on from (spec §9.1), and whose taint what it
 //! writes takes (§16.1).
 
 use super::{Card, current, moved};

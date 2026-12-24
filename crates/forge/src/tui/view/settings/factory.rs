@@ -1,24 +1,24 @@
 //! The factory's settings that forged reports, as the Settings screen
 //! draws them (spec §17.2), each part with what it is and where it's
-//! changed: the projects and which is the default, and the automations as
+//! changed: the projects and which is the default, and the routines as
 //! they're switched on this Mac, which Settings can change;
 //! and what it doesn't show (the default model, budgets, each bot's model
 //! and permissions) with the file that holds it. With details on, a
-//! project's folder, an automation's file and the keys inside each file
-//! show; an automation switched off after failing says so either way. What
-//! came of `⏎` on a project or an automation stands last in its row's
+//! project's folder, a routine's file and the keys inside each file
+//! show; a routine switched off after failing says so either way. What
+//! came of `⏎` on a project or a routine stands last in its row's
 //! value, so scrolling to the row shows it. The secrets and servers are
 //! `view::secrets`'.
 
 use super::{Page, Value};
 use crate::tui::app::{App, Screen};
-use crate::tui::automations::Said;
 use crate::tui::details::Level;
+use crate::tui::routines::Said;
 use crate::tui::settings::lines::Line;
 use crate::tui::view::Theme;
-use crate::tui::view::automations::{came_of_it, switch_style};
+use crate::tui::view::routines::{came_of_it, switch_style};
 use crate::tui::view::text::tilde_home;
-use forge::automations::{none_start, none_start_briefly, starts, switch};
+use forge::routines::{none_start, none_start_briefly, starts, switch};
 use forge::text::clean;
 
 /// The projects: what one is, which is the default and that another can
@@ -87,25 +87,25 @@ fn came_of(t: &Theme, said: Option<&(String, Said)>, name: &str) -> Option<Value
     Some(came_of_it(said, t))
 }
 
-/// The automations, each as it's switched on this Mac; why none starts
+/// The routines, each as it's switched on this Mac; why none starts
 /// anything here, if none does.
-pub(super) fn automations(page: &mut Page, app: &App, t: &Theme, line: &Line) {
+pub(super) fn routines(page: &mut Page, app: &App, t: &Theme, line: &Line) {
     page.heading(
         t,
-        "Automations on this Mac",
+        "Routines on this Mac",
         &[
             "Work that starts on its own when something happens, such as a commit to main. \
            Each is a file in the factory's routines/; switching one here changes this Mac \
            only.",
         ],
     );
-    let tab = &app.automations;
+    let tab = &app.routines;
     if let Some(why) = tab.unlisted() {
         page.say(&format!("× can't list them: {}", clean(why)), t.bad);
     }
     let Some(list) = &tab.list else {
         if tab.unlisted().is_none() {
-            page.say("Loading the automations…", t.muted);
+            page.say("Loading the routines…", t.muted);
         }
         return;
     };
@@ -120,12 +120,12 @@ pub(super) fn automations(page: &mut Page, app: &App, t: &Theme, line: &Line) {
             t.accent,
         );
     }
-    if list.automations.is_empty() {
-        page.say("No automations yet.", t.muted);
+    if list.routines.is_empty() {
+        page.say("No routines yet.", t.muted);
     }
     for a in tab.shown() {
         let style = switch_style(a.switch, t);
-        let line = Line::Automation(a.name.clone());
+        let line = Line::Routine(a.name.clone());
         let value: Vec<Value> = std::iter::once((switch(a).to_string(), style))
             .chain(came_of(t, tab.switched.as_ref(), &a.name))
             .collect();
@@ -134,7 +134,7 @@ pub(super) fn automations(page: &mut Page, app: &App, t: &Theme, line: &Line) {
     let Some(a) = tab
         .shown()
         .into_iter()
-        .find(|a| *line == Line::Automation(a.name.clone()))
+        .find(|a| *line == Line::Routine(a.name.clone()))
     else {
         return;
     };
