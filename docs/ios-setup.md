@@ -32,8 +32,8 @@ pnpm, Rust, `gh` and Chrome are there.
 
 - [x] **Its model and iOS version:** an iPhone 15 Pro on iOS 27.0, read from the Mac. The oldest iOS
       the app supports has to include it.
-- [ ] **Connect it to the Mac with a cable** and tap Trust.
-- [ ] **Turn on Developer Mode:** Settings › Privacy & Security › Developer Mode, which shows once
+- [x] **Connect it to the Mac with a cable** and tap Trust.
+- [x] **Turn on Developer Mode:** Settings › Privacy & Security › Developer Mode, which shows once
       you started pairing the phone with the Mac in Xcode. The phone restarts; then swipe up, tap
       Enable and enter its passcode.
 
