@@ -26,6 +26,13 @@ pub fn one_line(s: &str) -> String {
     clean(s).replace('\n', "␊").replace('\t', "␉")
 }
 
+/// Prose on one line, cleaned: a line break in it is a space, as where a
+/// paragraph wraps.
+pub fn flowing(s: &str) -> String {
+    let s = clean(s);
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 /// The number of a card, a run or a snapshot as you'd write it: `7` or `#7`.
 pub fn number(typed: &str) -> Option<u64> {
     typed.trim_start_matches('#').parse().ok()
@@ -264,6 +271,13 @@ mod tests {
         assert_eq!(super::short("a1c4e02"), "a1c4e02");
         // Not a hash: its twelfth byte is inside an `é`.
         assert_eq!(super::short("aééééééé"), "aééééééé");
+    }
+
+    #[test]
+    fn prose_flows_over_its_line_breaks_and_has_no_escapes() {
+        let said = "\u{1b}[31mexited 1:\u{1b}[0m\n\n  no\tsuch file\n";
+        assert_eq!(super::flowing(said), "exited 1: no such file");
+        assert_eq!(super::flowing(" \n "), "");
     }
 
     /// The client doesn't use forge-core, so its list is a copy.

@@ -177,7 +177,7 @@ impl App {
                 self.secrets.servers = servers;
                 self.land_on_secrets();
                 let Some(id) = self.secrets.connecting.take() else {
-                    return Vec::new();
+                    return self.relisted();
                 };
                 let servers = &self.secrets.servers;
                 let found = servers.iter().find(|s| s.id == id && connectable(s));

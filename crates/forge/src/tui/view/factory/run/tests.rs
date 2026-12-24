@@ -1,0 +1,150 @@
+//! A run that's picked on the factory page.
+
+use crate::tui::app::{App, Msg};
+use crate::tui::factory::Item;
+use crate::tui::keys::asks::tests::ask;
+use crate::tui::mouse::tests::click_on;
+use crate::tui::view::factory::tests::{NARROW, REVIEWED, WIDE, in_order, on, says};
+use crate::tui::view::tests::{flat, screen, step};
+use forge_proto::{RunDetail, StepInfo, StepKind, StepStatus};
+
+/// The page with run `number` picked, and in full where it's narrow, its
+/// `steps` read and its whole reply.
+fn read(number: u64, size: (u16, u16), steps: Vec<StepInfo>, said: Option<&str>) -> App {
+    let mut app = on(&Item::Run(number), size);
+    app.factory.open = true;
+    let run = app.run_numbered(number).expect("listed").clone();
+    app.update(Msg::Run(Box::new(RunDetail {
+        run,
+        steps,
+        config_snapshot: "a1c4e02".into(),
+        workspace: None,
+        said: said.map(Into::into),
+    })));
+    app
+}
+
+fn drawn(app: &App) -> String {
+    screen(app, app.panes.width, app.panes.height)
+}
+
+fn tested(times: u32) -> Vec<StepInfo> {
+    let run = |n| {
+        let does = format!("run_command cargo test -p part-{n}");
+        let kind = StepKind::ToolCall;
+        step(n, kind, Some("run_command"), &does, StepStatus::Failed)
+    };
+    (1..=times).map(run).collect()
+}
+
+/// Why it failed, what it was asked and what it did last, the newest first.
+#[test]
+fn a_failed_run_says_why_and_what_it_did_last() {
+    let app = read(150, NARROW, tested(12), None);
+    let text = drawn(&app);
+    in_order(
+        &text,
+        &[
+            "ops · run #150 failed",
+            "asked put the docs online",
+            "took 12 min",
+            "cargo test exited 101",
+            "newest steps",
+            "cargo test -p part-12",
+            "cargo test -p part-11",
+            "cargo test -p part-5",
+        ],
+    );
+    assert!(
+        !text.contains("part-4"),
+        "all of them are a key away: {text}"
+    );
+    let wide = drawn(&read(150, WIDE, tested(2), None));
+    says(&wide, &["run #150 asked put the docs online"]);
+}
+
+/// Until its steps are read, that they're being read.
+#[test]
+fn a_run_not_yet_read_says_so() {
+    let mut app = on(&Item::Run(150), WIDE);
+    app.detail = None;
+    says(&drawn(&app), &["newest steps loading…"]);
+    let app = read(150, WIDE, Vec::new(), None);
+    assert!(!drawn(&app).contains("newest steps"), "it did none");
+}
+
+/// What came of a run is its bot's own words: all of them where its line
+/// isn't there to say the first ones.
+#[test]
+fn a_done_run_goes_on_where_its_line_stops() {
+    let whole = format!("{REVIEWED}\n- It's documented.");
+    let steps = || tested(1);
+    let wide = drawn(&read(153, WIDE, steps(), Some(&whole)));
+    says(
+        &wide,
+        &[
+            "routine review-on-commit",
+            "has a test now.",
+            "It's documented.",
+        ],
+    );
+    assert_eq!(wide.matches("The commit is").count(), 1, "{wide}");
+    assert!(!wide.contains("newest steps"), "it's done: {wide}");
+    let narrow = drawn(&read(153, NARROW, steps(), Some(&whole)));
+    in_order(
+        &narrow,
+        &[
+            "reviewer · run #153 completed",
+            "The commit is fine as it is.",
+            "It's documented.",
+        ],
+    );
+}
+
+/// What a waiting run asks of you, so that you know before you go there.
+#[test]
+fn a_run_that_asks_you_says_what() {
+    let mut app = read(151, WIDE, Vec::new(), None);
+    let mut asked = ask(7, "all", "git push origin", &[]);
+    asked.run = Some(151);
+    let mut others = ask(8, "all", "rm -r docs", &[]);
+    others.run = Some(152);
+    app.update(Msg::Asks(vec![others, asked]));
+    let text = flat(&drawn(&app));
+    assert!(text.contains("asks to"), "{text}");
+    assert!(text.contains("git push origin"), "{text}");
+    assert!(!text.contains("rm -r docs"), "another run's: {text}");
+}
+
+/// What it read from outside, and which card it's for, a click from it.
+#[test]
+fn a_run_says_what_tainted_it_and_opens_its_card() {
+    let mut app = on(&Item::Run(150), WIDE);
+    let mut runs = app.runs.clone();
+    runs[3].tainted = true;
+    runs[3].taint_sources = vec!["a web page".into()];
+    runs[3].card = Some(61);
+    app.update(Msg::Runs(runs));
+    says(&drawn(&app), &["a web page", "card #61 Export endpoint"]);
+    click_on(&mut app, "card     #61");
+    assert_eq!(app.screen, crate::tui::app::Screen::Board);
+}
+
+/// None of what it says is an escape the terminal acts on.
+#[test]
+fn what_a_run_says_is_drawn_clean() {
+    for size in [WIDE, NARROW] {
+        for number in [149, 150] {
+            let mut app = read(number, size, tested(1), Some("a\u{1b}[2Jb. c\u{1b}[2Jd"));
+            let mut runs = app.runs.clone();
+            for run in &mut runs {
+                run.asked = Some("do\u{1b}[2J it".into());
+                run.error = Some("no\u{1b}[2J way".into());
+                run.routine = Some("x\u{1b}[2Jy".into());
+            }
+            app.update(Msg::Runs(runs));
+            let text = drawn(&app);
+            assert!(!text.contains('\u{1b}') && !text.contains("[2J"), "{text}");
+        }
+    }
+}

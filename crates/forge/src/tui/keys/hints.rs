@@ -502,33 +502,44 @@ fn on_off(on: bool) -> &'static str {
     if on { "switch off" } else { "switch on" }
 }
 
-/// In the factory page's list: what `⏎` opens, and a routine's keys.
-fn overview(app: &App) -> Vec<Hint> {
+/// In one of the factory page's lists: what `⏎` opens, and a routine's keys
+/// or a run's.
+fn list(app: &App) -> Vec<Hint> {
     let item = app.factory_item();
     let mut keys = vec![("↑/↓", "pick")];
-    let opens = match item {
-        factory::Item::Runs => Some("runs"),
-        factory::Item::Log => Some("log"),
-        _ if !crate::tui::view::beside(app) && !app.factory.open => Some("open"),
-        _ => app.newest_run().map(|_| "newest run"),
+    let run = app.run_of_item();
+    let opens = match &item {
+        None => None,
+        Some(factory::Item::Bots) => Some("bots"),
+        Some(factory::Item::Routines) => Some("routines"),
+        Some(factory::Item::Connections) => Some("connections"),
+        Some(factory::Item::Runs) => Some("runs"),
+        Some(factory::Item::Log) => Some("log"),
+        Some(_) if !crate::tui::view::beside(app) && !app.factory.open => Some("open"),
+        Some(factory::Item::Run(_)) => run.map(|_| "all steps"),
+        Some(_) => run.map(|_| "newest run"),
     };
     keys.extend(opens.map(|what| ("⏎", what)));
+    let page = app.factory.part != Part::Overview;
     if app.factory.open {
         // The way back stays in a narrow footer, which it's drawn in.
         keys.push(("esc", "list"));
     }
     keys.push(ASK);
-    if let factory::Item::Routine(_) = item
-        && let Some(current) = app.routines.current()
+    if let Some(factory::Item::Routine(name)) = &item
+        && let Some(picked) = app.routines.named(name)
     {
-        keys.push(("space", on_off(current.switch == RoutineSwitch::On)));
+        keys.push(("space", on_off(picked.switch == RoutineSwitch::On)));
         keys.push(("r", "run now"));
+    }
+    if app.selected_run().is_some_and(|run| run.status.is_active()) {
+        keys.push(("^c", "stop"));
     }
     if app.can_pause() {
         keys.push(("p", "pause all"));
     }
     if !app.factory.open {
-        keys.push(("esc", "screens"));
+        keys.push(("esc", if page { "factory" } else { "screens" }));
     }
     fixed(&keys)
 }
@@ -536,7 +547,7 @@ fn overview(app: &App) -> Vec<Hint> {
 /// On the factory page, or on the runs or the log that it opens.
 fn factory(app: &App) -> Vec<Hint> {
     fixed(match app.factory.part {
-        Part::Overview => return overview(app),
+        Part::Overview | Part::Bots | Part::Routines | Part::Connections => return list(app),
         Part::Log if app.log.typing.is_some() => &[("⏎", "search"), ("esc", "cancel")],
         Part::Log => {
             let esc = if app.log.search.is_empty() {
@@ -560,7 +571,7 @@ fn factory(app: &App) -> Vec<Hint> {
                 Some(status) if status.is_active() => keys.push(("^c", "stop")),
                 _ => {}
             }
-            keys.push(("esc", "factory"));
+            keys.push(("esc", app.factory.back.name()));
             return fixed(&keys);
         }
     })

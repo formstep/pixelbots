@@ -147,7 +147,8 @@ fn on_a_line(error: &str) -> String {
     clean(error).replace('\n', " ")
 }
 
-fn place(channel: &str) -> String {
+/// Where a run answers, in words: `#all`, `lead chat`.
+pub(super) fn place(channel: &str) -> String {
     match channel.strip_prefix('@') {
         Some(bot) => format!("{} chat", clean(bot)),
         None => format!("#{}", clean(channel)),
@@ -374,7 +375,7 @@ impl Window {
 }
 
 /// What tainted a run (spec §16.1), and what that means for it.
-fn tainted(r: &RunSummary) -> String {
+pub(super) fn tainted(r: &RunSummary) -> String {
     let read = if r.taint_sources.is_empty() {
         "untrusted content".to_string()
     } else {
@@ -389,7 +390,7 @@ fn tainted(r: &RunSummary) -> String {
 
 /// What became of a run and when, after `run #N`: `failed at 23:41`. When
 /// one that hasn't ended or stopped started, its line in the list says.
-fn became(r: &RunSummary) -> String {
+pub(super) fn became(r: &RunSummary) -> String {
     let at = clock(r.updated_at_ms);
     match r.status {
         RunStatus::Proposed => "is proposed".into(),
@@ -468,14 +469,14 @@ fn cut(steps: &[StepInfo], which: &str, t: &Theme) -> Row {
 
 /// The step number column: the largest number and a blank, at least 4
 /// cells, so the verbs line up and step 1000 doesn't run into its verb.
-fn number_width(steps: &[StepInfo]) -> usize {
+pub(super) fn number_width(steps: &[StepInfo]) -> usize {
     let largest = steps.iter().map(|s| s.n).max().unwrap_or_default();
     (largest.to_string().len() + 1).max(4)
 }
 
 /// A step: its number in a column `number` wide, what kind of thing it
 /// did, and to what.
-fn step(s: &StepInfo, t: &Theme, number: usize, width: usize) -> Row {
+pub(super) fn step(s: &StepInfo, t: &Theme, number: usize, width: usize) -> Row {
     let summary = s.summary.as_deref().unwrap_or_default();
     let (verb, target, style) = match s.kind {
         StepKind::ToolCall => {

@@ -166,7 +166,11 @@ impl App {
             }
             Screen::Files => Some(About::Files),
             Screen::Factory => Some(match self.factory.part {
-                Part::Overview => About::Factory,
+                Part::Overview => match self.selected_run() {
+                    Some(run) => About::Runs(Some(run.number)),
+                    None => About::Factory,
+                },
+                Part::Bots | Part::Routines | Part::Connections => About::Factory,
                 Part::Runs => About::Runs(self.selected_run().map(|run| run.number)),
                 Part::Log => About::Log,
             }),

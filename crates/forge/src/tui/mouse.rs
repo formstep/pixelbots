@@ -70,7 +70,7 @@ impl App {
             // Its name leads back to its list from the pages that opens.
             Target::Screen(Screen::Factory) if self.screen == Screen::Factory => {
                 self.focus = Focus::Navigating;
-                self.factory.open = false;
+                self.factory.opened();
                 return self.show_part(Part::Overview);
             }
             Target::Screen(Screen::Chat) => return self.show(Screen::Chat, Focus::Typing),
@@ -102,7 +102,7 @@ impl App {
             Listed::Part(part) => return self.show_part(part),
             Listed::Factory(item) => {
                 // Clicked again, it opens, as `⏎` opens it.
-                if was == Focus::Within && self.factory_item() == item {
+                if was == Focus::Within && self.factory_item().as_ref() == Some(&item) {
                     return self.open_factory_item();
                 }
                 return self.pick_item_of_factory(item);

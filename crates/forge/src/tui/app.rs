@@ -14,7 +14,7 @@ use super::completion::Completing;
 pub use super::composer::{Composer, ComposerMode};
 use super::composer::{Outgoing, Posted};
 use super::details::Details;
-use super::factory::FactoryPage;
+use super::factory::{self, FactoryPage};
 use super::files::FilesTab;
 use super::first_launch::LaunchForm;
 use super::install::InstallForm;
@@ -268,7 +268,7 @@ impl App {
             Msg::Runs(runs) => self.runs_listed(runs),
             Msg::Usage(usage) => {
                 self.factory.usage = Some(usage);
-                Vec::new()
+                self.relisted()
             }
             Msg::Run(detail) => {
                 // You may have moved on while it loaded.
@@ -625,7 +625,7 @@ impl App {
             Screen::Settings => Self::settings_heard(kind),
             // A run that ends changes what's said of the one that started
             // it, and what the day used.
-            Screen::Factory if self.factory.part == Part::Overview => Self::factory_heard(kind),
+            Screen::Factory if self.factory.part.is_list() => Self::factory_heard(kind),
             Screen::Chat
             | Screen::Board
             | Screen::Factory
@@ -649,9 +649,17 @@ impl App {
         self.replies.writing().filter(|s| s.channel == self.current)
     }
 
-    /// The run the runs' page is on.
+    /// The run the runs' page is on, or the one picked in the factory page's
+    /// list.
     pub fn selected_run(&self) -> Option<&RunSummary> {
-        self.runs.get(self.run_cursor)
+        match self.factory.part {
+            Part::Runs => self.runs.get(self.run_cursor),
+            Part::Overview => match self.factory_item()? {
+                factory::Item::Run(number) => self.run_numbered(number),
+                _ => None,
+            },
+            Part::Bots | Part::Routines | Part::Connections | Part::Log => None,
+        }
     }
 
     /// Whether the factory page shows its runs, on whichever.
@@ -659,12 +667,12 @@ impl App {
         self.screen == Screen::Factory && self.factory.part == Part::Runs
     }
 
-    /// Whether the runs' page shows run `number`.
+    /// Whether the factory page shows run `number` in full.
     fn showing_run(&self, number: u64) -> bool {
-        self.on_runs() && self.selected_run().is_some_and(|r| r.number == number)
+        self.screen == Screen::Factory && self.selected_run().is_some_and(|r| r.number == number)
     }
 
-    /// Ask for the selected run's steps while the runs' page shows them;
+    /// Ask for the selected run's steps while the factory page shows them;
     /// another run's are dropped at once, so they never show under its name,
     /// and its steps start at the newest.
     pub fn load_detail(&mut self) -> Vec<Effect> {
@@ -674,7 +682,9 @@ impl App {
             self.steps_from = None;
         }
         match selected {
-            Some(n) if self.on_runs() => vec![Effect::Request(Request::LoadRun(n))],
+            Some(n) if self.screen == Screen::Factory => {
+                vec![Effect::Request(Request::LoadRun(n))]
+            }
             _ => Vec::new(),
         }
     }

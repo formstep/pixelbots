@@ -69,6 +69,15 @@ pub(super) fn switch_style(switch: RoutineSwitch, t: &Theme) -> Style {
     }
 }
 
+/// What's said of how a routine is now.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum State {
+    /// Whether it's on, and when it starts next, at this moment.
+    At(i64),
+    /// Only whether it's on.
+    Switch,
+}
+
 /// How what's said of the listed routines is laid out.
 pub(super) struct Columns<'a> {
     tab: &'a RoutinesTab,
@@ -76,56 +85,39 @@ pub(super) struct Columns<'a> {
     /// them short, as the detail says it whole.
     when: Option<usize>,
     /// The columns for how one is now.
-    state: usize,
-    /// Whether that says when one that's on last started, too: where all
-    /// of what starts them has room beside it, as the detail says both.
-    lasts: bool,
-    now_ms: i64,
+    width: usize,
+    state: State,
 }
 
 impl<'a> Columns<'a> {
     /// Those for the routines of `tab` in `room` columns.
-    pub fn of(tab: &'a RoutinesTab, room: usize, now_ms: i64) -> Self {
+    pub fn of(tab: &'a RoutinesTab, room: usize, state: State) -> Self {
         /// What's enough to know most of them by.
         const ENOUGH: usize = 21;
         let shown = tab.shown();
         let whens = shown.iter().map(|a| wide(&when(a)) + 2);
         let widest = whens.max().unwrap_or_default();
-        let laid = |lasts| {
-            let mut columns = Self {
-                tab,
-                when: None,
-                state: room,
-                lasts,
-                now_ms,
-            };
-            let states = shown.iter().map(|a| wide(&columns.now(a)));
-            columns.state = states.max().unwrap_or_default().min(room);
-            let left = (room - columns.state).min(widest);
-            columns.when = Some(left).filter(|left| *left >= widest.min(ENOUGH));
-            columns
+        let mut columns = Self {
+            tab,
+            when: None,
+            width: room,
+            state,
         };
-        let whole = laid(true);
-        if whole.when == Some(widest) {
-            whole
-        } else {
-            laid(false)
-        }
+        let states = shown.iter().map(|a| wide(&columns.now(a)));
+        columns.width = states.max().unwrap_or_default().min(room);
+        let left = (room - columns.width).min(widest);
+        columns.when = Some(left).filter(|left| *left >= widest.min(ENOUGH));
+        columns
     }
 
-    /// How a routine is now, in a few words: that it's off or paused, when
-    /// it starts next, or that it's on.
+    /// How a routine is now, in a few words. When it last started, its
+    /// detail says.
     fn now(&self, a: &RoutineInfo) -> String {
-        let word = self.tab.switch_word(a);
-        if a.switch != RoutineSwitch::On || self.tab.paused() {
-            return word.into();
-        }
-        match (a.next_ms, &a.last) {
-            (Some(next), _) => format!("next {}", near(next, self.now_ms)),
-            (None, Some(last)) if self.lasts => {
-                format!("{word} · last {}", near(last.fired_at_ms, self.now_ms))
-            }
-            (None, _) => word.into(),
+        let starts = a.switch == RoutineSwitch::On && !self.tab.paused();
+        match (self.state, a.next_ms.filter(|_| starts)) {
+            (State::At(now), Some(next)) => format!("next {}", near(next, now)),
+            (State::Switch, _) if a.switch == RoutineSwitch::Tripped => "off".into(),
+            _ => self.tab.switch_word(a).into(),
         }
     }
 
@@ -138,7 +130,7 @@ impl<'a> Columns<'a> {
         };
         let when = self.when.map(|width| cell(&when(a), width));
         let when = when.map(|when| Span::styled(when, t.muted));
-        let state = tail_cut(&self.now(a), self.state);
+        let state = tail_cut(&self.now(a), self.width);
         when.into_iter()
             .chain([Span::styled(state, style)])
             .collect()
@@ -193,7 +185,9 @@ pub(super) fn detail_rows(
     }
     let may = match &a.action {
         RoutineAction::Bot { bot } => {
-            say("bot", bot);
+            if !shown.says(&clean(bot)) {
+                say("bot", bot);
+            }
             if let Some(channel) = &a.channel {
                 say("in", &format!("#{channel}"));
             }

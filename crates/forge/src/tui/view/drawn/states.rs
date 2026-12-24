@@ -240,6 +240,51 @@ fn many() -> App {
     app
 }
 
+/// The factory page with run `number` picked and its steps read.
+fn read(number: u64) -> App {
+    let mut app = on(&Item::Run(number), (164, 44));
+    let run = app.run_numbered(number).expect("listed").clone();
+    let does = [
+        (
+            StepKind::ModelCall,
+            None,
+            "Claude Code (sonnet)",
+            StepStatus::Finished,
+        ),
+        (
+            StepKind::ToolCall,
+            Some("read_file"),
+            "read_file src/export.rs",
+            StepStatus::Finished,
+        ),
+        (
+            StepKind::ToolCall,
+            Some("edit_file"),
+            "edit_file src/export.rs",
+            StepStatus::Finished,
+        ),
+        (
+            StepKind::ToolCall,
+            Some("run_command"),
+            "run_command cargo test",
+            StepStatus::Failed,
+        ),
+    ];
+    let steps = does.into_iter().zip(1..);
+    let steps = steps.map(|((kind, tool, what, status), n)| step(n, kind, tool, what, status));
+    let steps = steps.collect();
+    let said = run.said.clone();
+    let read = RunDetail {
+        run,
+        steps,
+        config_snapshot: "a1c4e02".into(),
+        workspace: Some("/shop".into()),
+        said,
+    };
+    app.update(Msg::Run(Box::new(read)));
+    app
+}
+
 /// The factory page with each kind of line picked, as it opens, and one
 /// just made.
 pub(super) fn factory() -> Vec<(&'static str, App)> {
@@ -259,6 +304,17 @@ pub(super) fn factory() -> Vec<(&'static str, App)> {
     new.open_part(Part::Overview);
     vec![
         ("factory", acme()),
+        ("factory-failed", read(150)),
+        ("factory-working", read(152)),
+        ("factory-asking", read(151)),
+        ("factory-done", read(153)),
+        (
+            "factory-next",
+            on(&Item::Routine("nightly-e2e".into()), big),
+        ),
+        ("factory-bots", on(&Item::Bots, big)),
+        ("factory-routines", on(&Item::Routines, big)),
+        ("factory-connections", on(&Item::Connections, big)),
         ("factory-bot", on(&Item::Bot("developer".into()), big)),
         ("factory-routine", on(&routine(), big)),
         ("factory-opened", opened),

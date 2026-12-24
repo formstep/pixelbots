@@ -81,20 +81,35 @@ impl Screen {
     }
 }
 
-/// What the factory page shows: all of the factory in one list, or one of
-/// the two that list opens (spec §10.4).
+/// What the factory page shows: what goes on in the factory, or one of the
+/// lists that opens (spec §10.4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Part {
     #[default]
     Overview,
+    Bots,
+    Routines,
+    Connections,
     Runs,
     Log,
 }
 
 impl Part {
+    /// Whether it's a list with what's picked in full beside it, whose lines
+    /// are the factory page's.
+    pub fn is_list(self) -> bool {
+        match self {
+            Self::Overview | Self::Bots | Self::Routines | Self::Connections => true,
+            Self::Runs | Self::Log => false,
+        }
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Self::Overview => "factory",
+            Self::Bots => "bots",
+            Self::Routines => "routines",
+            Self::Connections => "connections",
             Self::Runs => "runs",
             Self::Log => "log",
         }

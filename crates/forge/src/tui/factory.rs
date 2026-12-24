@@ -1,8 +1,13 @@
-//! The factory page (spec §17.2): the factory's bots, its routines, its
-//! runs and log, its connections and what the day's work used, in one list,
-//! with what's picked in full beside it. `⏎` goes on to its newest run.
-//! Nothing here changes the factory: what's yours by key are the stops,
-//! a routine's switch and pausing them all.
+//! The factory page (spec §10.4, §17.2): what goes on in the factory, in one
+//! list with what's picked in full beside it, and the lists that opens: the
+//! bots, the routines and the connections. The runs and the log, which it
+//! opens too, have keys of their own. Which lines the first list has is
+//! `overview`'s. Nothing here changes the factory: what's yours by key are
+//! the stops, a routine's switch and pausing them all.
+
+mod overview;
+
+pub use overview::{Group, Grouped, is_spent};
 
 use super::app::{App, Effect, Focus, Request, Screen};
 use super::routines::RoutineCall;
@@ -12,27 +17,69 @@ use super::view;
 use forge_proto::{McpServerInfo, RunSummary, UsageSummary};
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
-/// A line of the page's list.
+/// A line of one of the page's lists.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Item {
+    /// A run, by its number.
+    Run(u64),
     /// A bot, by its id.
     Bot(String),
     /// A routine, by its name.
     Routine(String),
-    /// Every run, and every event, each on a page of its own.
-    Runs,
-    Log,
     /// An MCP server, by its id.
     Connection(String),
     Usage,
+    /// All there are of each, on a page of its own.
+    Bots,
+    Routines,
+    Connections,
+    Runs,
+    Log,
+}
+
+impl Item {
+    /// The page the line opens.
+    fn opens(&self) -> Option<Part> {
+        match self {
+            Self::Bots => Some(Part::Bots),
+            Self::Routines => Some(Part::Routines),
+            Self::Connections => Some(Part::Connections),
+            Self::Runs => Some(Part::Runs),
+            Self::Log => Some(Part::Log),
+            Self::Run(_) | Self::Bot(_) | Self::Routine(_) | Self::Connection(_) | Self::Usage => {
+                None
+            }
+        }
+    }
+
+    /// The page that lists it with all the others.
+    fn listed_on(&self) -> Option<Part> {
+        match self {
+            Self::Bot(_) => Some(Part::Bots),
+            Self::Routine(_) => Some(Part::Routines),
+            Self::Connection(_) => Some(Part::Connections),
+            Self::Run(_)
+            | Self::Usage
+            | Self::Bots
+            | Self::Routines
+            | Self::Connections
+            | Self::Runs
+            | Self::Log => None,
+        }
+    }
 }
 
 /// What the page shows and keeps.
 #[derive(Debug, Default)]
 pub struct FactoryPage {
     pub part: Part,
-    /// What's picked, while it's listed.
+    /// What's picked in the page's first list, while it's listed.
     picked: Option<Item>,
+    /// What's picked in the list of bots, routines or connections that's
+    /// open.
+    within: Option<Item>,
+    /// The list the runs were opened from, which esc goes back to.
+    pub back: Part,
     /// Whether what's picked shows in the list's place, in a terminal too
     /// narrow for both.
     pub open: bool,
@@ -42,9 +89,10 @@ pub struct FactoryPage {
 }
 
 impl FactoryPage {
-    /// The page as it opens from another screen: its list.
+    /// The page as it opens from another screen: its first list.
     pub(super) fn opened(&mut self) {
         self.part = Part::Overview;
+        self.back = Part::Overview;
         self.open = false;
     }
 
@@ -55,32 +103,57 @@ impl FactoryPage {
 }
 
 impl App {
-    /// The lines of the page's list, from the top.
+    /// The lines of the list the page shows, from the top.
     pub fn factory_items(&self) -> Vec<Item> {
-        let bots = self.bots.iter().map(|b| Item::Bot(b.id.clone()));
-        let routines = self.routines.shown().into_iter();
-        let servers = self.secrets.servers.iter();
-        bots.chain(routines.map(|a| Item::Routine(a.name.clone())))
-            .chain([Item::Runs, Item::Log])
-            .chain(servers.map(|s| Item::Connection(s.id.clone())))
-            .chain([Item::Usage])
-            .collect()
+        self.items_of(self.factory.part)
+    }
+
+    /// The lines of the list that `part` is; none of the runs and the log,
+    /// whose lines aren't the page's.
+    pub fn items_of(&self, part: Part) -> Vec<Item> {
+        match part {
+            Part::Overview => {
+                let now = jiff::Timestamp::now().as_millisecond();
+                let groups = self.overview(now).into_iter();
+                groups.flat_map(|group| group.items).collect()
+            }
+            Part::Bots => {
+                let bots = self.bots.iter();
+                bots.map(|b| Item::Bot(b.id.clone())).collect()
+            }
+            Part::Routines => {
+                let routines = self.routines.shown().into_iter();
+                routines.map(|a| Item::Routine(a.name.clone())).collect()
+            }
+            Part::Connections => {
+                let servers = self.secrets.servers.iter();
+                servers.map(|s| Item::Connection(s.id.clone())).collect()
+            }
+            Part::Runs | Part::Log => Vec::new(),
+        }
     }
 
     /// The line that's picked: the first until you pick one, or when the
-    /// one you picked is gone.
-    pub fn factory_item(&self) -> Item {
+    /// one you picked is gone. None in a list without lines.
+    pub fn factory_item(&self) -> Option<Item> {
         let items = self.factory_items();
-        let picked = self.factory.picked.as_ref();
-        let listed = picked.filter(|item| items.contains(item)).cloned();
-        listed
-            .or_else(|| items.into_iter().next())
-            .unwrap_or(Item::Runs)
+        let picked = match self.factory.part {
+            Part::Overview => &self.factory.picked,
+            Part::Bots | Part::Routines | Part::Connections => &self.factory.within,
+            Part::Runs | Part::Log => &None,
+        };
+        let listed = picked.as_ref().filter(|item| items.contains(item));
+        listed.cloned().or_else(|| items.into_iter().next())
     }
 
     /// The MCP server `id`, as it is now.
     pub fn connection(&self, id: &str) -> Option<&McpServerInfo> {
         self.secrets.servers.iter().find(|s| s.id == id)
+    }
+
+    /// The run `number`, if it's one of the newest.
+    pub fn run_numbered(&self, number: u64) -> Option<&RunSummary> {
+        self.runs.iter().find(|r| r.number == number)
     }
 
     /// The runs of `bot` among the newest, newest first.
@@ -93,14 +166,18 @@ impl App {
     pub(super) fn open_part(&mut self, part: Part) -> Vec<Effect> {
         if self.turn_to(Screen::Factory, Focus::Within) != Screen::Factory {
             self.factory.opened();
-            // Where esc goes back to: the line that opens it. A run opened
-            // on the page itself goes back to its bot or its routine.
+            // Where esc goes back to: the line that opens it.
             if part == Part::Runs {
                 self.factory.picked = Some(Item::Runs);
             }
+        } else if part == Part::Runs && self.factory.part.is_list() {
+            // A run opened on the page itself goes back to its line.
+            self.factory.back = self.factory.part;
         }
-        if part == Part::Log {
-            self.factory.picked = Some(Item::Log);
+        match part {
+            Part::Bots | Part::Routines | Part::Connections => return self.open_list(part, None),
+            Part::Log => self.factory.picked = Some(Item::Log),
+            Part::Overview | Part::Runs => {}
         }
         self.show_part(part)
     }
@@ -110,7 +187,7 @@ impl App {
     pub(super) fn show_part(&mut self, part: Part) -> Vec<Effect> {
         self.factory.part = part;
         match part {
-            Part::Overview => {
+            Part::Overview | Part::Bots | Part::Routines | Part::Connections => {
                 self.routines.opened();
                 vec![
                     Effect::Request(Request::LoadRuns),
@@ -129,6 +206,26 @@ impl App {
         }
     }
 
+    /// Open the list `part` with `item` picked in it, or its first line.
+    fn open_list(&mut self, part: Part, item: Option<Item>) -> Vec<Effect> {
+        self.factory.open = false;
+        self.factory.within = item;
+        let mut effects = self.show_part(part);
+        effects.extend(self.load_picked());
+        effects
+    }
+
+    /// Back from a page to the one that opened it.
+    pub(super) fn leave_part(&mut self) -> Vec<Effect> {
+        let back = match self.factory.part {
+            Part::Runs => std::mem::take(&mut self.factory.back),
+            _ => Part::Overview,
+        };
+        let mut effects = self.show_part(back);
+        effects.extend(self.load_picked());
+        effects
+    }
+
     /// The runs' page, on run `number`, from wherever you are.
     pub(super) fn go_to_run(&mut self, number: u64) -> Vec<Effect> {
         if let Some(at) = self.runs.iter().position(|r| r.number == number) {
@@ -137,17 +234,41 @@ impl App {
         self.open_part(Part::Runs)
     }
 
-    /// Pick `item`, if it's listed.
+    /// Pick `item`, in the list that's open if it's in it, or else in the
+    /// one that lists all of its kind, which opens.
     pub(super) fn pick_item_of_factory(&mut self, item: Item) -> Vec<Effect> {
         if !self.factory_items().contains(&item) {
-            return Vec::new();
+            return match item.listed_on() {
+                Some(part) => self.open_list(part, Some(item)),
+                None => Vec::new(),
+            };
         }
-        let effects = match &item {
-            Item::Routine(name) => self.routines.pick(name),
-            _ => Vec::new(),
+        let picked = match self.factory.part {
+            Part::Overview => &mut self.factory.picked,
+            _ => &mut self.factory.within,
         };
-        self.factory.picked = Some(item);
-        effects
+        *picked = Some(item);
+        self.load_picked()
+    }
+
+    /// Load what the picked line's detail shows of it.
+    fn load_picked(&mut self) -> Vec<Effect> {
+        match self.factory_item() {
+            Some(Item::Run(_)) => self.load_detail(),
+            Some(Item::Routine(name)) => self.routines.pick(&name),
+            _ => Vec::new(),
+        }
+    }
+
+    /// The lists were loaded again, which may have changed what's picked:
+    /// what its detail shows is loaded, but for a run's that's there.
+    pub(super) fn relisted(&mut self) -> Vec<Effect> {
+        let loaded = self.detail.as_ref().map(|d| d.run.number);
+        match self.factory_item() {
+            _ if self.screen != Screen::Factory => Vec::new(),
+            Some(Item::Run(run)) if loaded == Some(run) => Vec::new(),
+            _ => self.load_picked(),
+        }
     }
 
     /// Move `by` lines in the list, stopping at its ends.
@@ -162,45 +283,57 @@ impl App {
 
     fn at_in(&self, items: &[Item]) -> usize {
         let picked = self.factory_item();
-        items.iter().position(|i| *i == picked).unwrap_or(0)
+        let at = items.iter().position(|i| Some(i) == picked.as_ref());
+        at.unwrap_or(0)
     }
 
-    /// `⏎` on what's picked: what it is in full where that doesn't stand
-    /// beside the list, then the newest of its runs.
+    /// `⏎` on what's picked: the page it opens, or what it is in full where
+    /// that doesn't stand beside the list, and then its run, or the newest
+    /// of its runs.
     pub(super) fn open_factory_item(&mut self) -> Vec<Effect> {
-        let item = self.factory_item();
-        match item {
-            Item::Runs => return self.show_part(Part::Runs),
-            Item::Log => return self.show_part(Part::Log),
-            _ if !view::beside(self) && !self.factory.open => {
+        let Some(item) = self.factory_item() else {
+            return Vec::new();
+        };
+        match item.opens() {
+            Some(part @ (Part::Runs | Part::Log)) => return self.show_part(part),
+            Some(part) => return self.open_list(part, None),
+            None if !view::beside(self) && !self.factory.open => {
                 self.factory.open = true;
                 return Vec::new();
             }
-            _ => {}
+            None => {}
         }
-        let run = self.newest_run();
+        let run = self.run_of_item();
         run.map_or_else(Vec::new, |run| self.go_to_run(run))
     }
 
-    /// The newest run of the bot or of the routine that's picked, if the
-    /// runs' page lists it.
-    pub fn newest_run(&self) -> Option<u64> {
-        let run = match self.factory_item() {
+    /// The run that's picked, or the newest of the picked bot or routine,
+    /// if the runs' page lists it.
+    pub fn run_of_item(&self) -> Option<u64> {
+        let run = match self.factory_item()? {
+            Item::Run(run) => Some(run),
             Item::Bot(bot) => self.runs_of(&bot).next().map(|r| r.number),
             Item::Routine(_) => {
                 let fires = self.routines.happened()?.ok()?;
                 fires.iter().find_map(|fire| fire.run.map(|r| r.number))
             }
-            Item::Runs | Item::Log | Item::Connection(_) | Item::Usage => None,
+            Item::Connection(_)
+            | Item::Usage
+            | Item::Bots
+            | Item::Routines
+            | Item::Connections
+            | Item::Runs
+            | Item::Log => None,
         };
-        run.filter(|n| self.runs.iter().any(|r| r.number == *n))
+        run.filter(|n| self.run_numbered(*n).is_some())
     }
 
-    /// A key in the page's list.
-    pub(super) fn overview_key(&mut self, key: KeyEvent) -> Vec<Effect> {
+    /// A key in one of the page's lists.
+    pub(super) fn list_key(&mut self, key: KeyEvent) -> Vec<Effect> {
         self.routines.keyed(key.code);
         match key.code {
             KeyCode::Esc if self.factory.open => self.factory.open = false,
+            KeyCode::Esc if self.factory.part != Part::Overview => return self.leave_part(),
             KeyCode::Esc => self.step_out(),
             // Up from the first one is the header again.
             KeyCode::Char('k') | KeyCode::Up if self.at_in(&self.factory_items()) == 0 => {
@@ -214,7 +347,7 @@ impl App {
                 return vec![Effect::Request(Request::Routines(RoutineCall::PauseAll))];
             }
             KeyCode::Char(' ' | 'r') => {
-                if let Item::Routine(name) = self.factory_item() {
+                if let Some(Item::Routine(name)) = self.factory_item() {
                     return self.routine_key(key.code, &name);
                 }
             }
@@ -231,17 +364,17 @@ impl App {
         list.is_none_or(|l| l.paused_at_ms.is_none() && !l.routines.is_empty())
     }
 
-    /// What the page's list loads again once forged is back: what couldn't
+    /// What the page's lists load again once forged is back: what couldn't
     /// be read while it was away.
     pub(super) fn factory_reconnected(&self) -> Vec<Effect> {
-        if self.screen == Screen::Factory && self.factory.part == Part::Overview {
+        if self.screen == Screen::Factory && self.factory.part.is_list() {
             Self::factory_heard("factory.loaded")
         } else {
             Vec::new()
         }
     }
 
-    /// What the page's list loads again for an event of `kind`.
+    /// What the page's lists load again for an event of `kind`.
     pub(super) fn factory_heard(kind: &str) -> Vec<Effect> {
         match kind {
             "factory.loaded" => vec![

@@ -748,7 +748,7 @@ mod tests {
         app.show(Screen::Factory, Focus::Within);
         app.factory.open = true;
         assert!(!counts(&app, 164, 40), "the list beside what's picked");
-        assert!(counts(&app, 100, 40), "what's picked has the page");
+        assert!(counts(&app, 109, 40), "what's picked has the page");
         // The last of many is below the sidebar's foot.
         app.show(Screen::Chat, Focus::Typing);
         let mut many: Vec<BotInfo> = (1..=30)

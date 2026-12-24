@@ -5,11 +5,12 @@
 
 use super::counted;
 use crate::tui::app::App;
+use crate::tui::factory::is_spent;
 use crate::tui::view::Theme;
 use crate::tui::view::avatar;
 use crate::tui::view::panes::Shown;
 use crate::tui::view::rows::Row;
-use crate::tui::view::text::{cell, day, short_count, tail_cut, wrap};
+use crate::tui::view::text::{cell, day, lasted, short_count, tail_cut, wrap};
 use forge::text::clean;
 use forge_proto::{RoutineSwitch, UsageSummary, Used, UsedInDay};
 use ratatui::text::Span;
@@ -36,8 +37,8 @@ pub(super) fn rows(app: &App, t: &Theme, width: usize, shown: &Shown) -> (Vec<Ro
         }
         Some(Ok(usage)) => usage,
     };
-    let (today, budget) = (usage.today.tokens, usage.daily_tokens);
-    if budget > 0 && today >= budget {
+    let today = usage.today.tokens;
+    if is_spent(usage) {
         say(
             "Routines start nothing more today: the budget is used.",
             t.accent,
@@ -92,18 +93,9 @@ fn percent(part: u64, whole: u64) -> Option<String> {
 
 fn needed(usage: &UsageSummary) -> String {
     let asks = usize::try_from(usage.asks).unwrap_or(usize::MAX);
-    let answered = usage.answered_in_ms.map(took);
-    let answered = answered.map(|took| format!(", answered in {took} on average"));
+    let answered = usage.answered_in_ms.map(lasted);
+    let answered = answered.map(|after| format!(", answered in {after} on average"));
     format!("{} today", counted(asks, "ask")) + &answered.unwrap_or_default()
-}
-
-/// A length of time in its biggest unit: `40 s`, `4 min`, `3 h`.
-fn took(ms: i64) -> String {
-    match ms / 1_000 {
-        s @ ..60 => format!("{} s", s.max(0)),
-        s @ 60..3_600 => format!("{} min", s / 60),
-        s => format!("{} h", s / 3_600),
-    }
 }
 
 fn wrong(app: &App, usage: &UsageSummary) -> String {

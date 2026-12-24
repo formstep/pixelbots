@@ -1,6 +1,6 @@
-//! The factory page as drawn: a factory with something in every part of
-//! its list, what's picked in full beside it, and what stands where there's
-//! nothing.
+//! The factory page as drawn: a factory with something in every part of it,
+//! the lists of all it has with what's picked in full, and what stands where
+//! there's nothing. What goes on in it is `overview`'s, a run is `run`'s.
 
 use crate::tui::app::{App, Msg, Part};
 use crate::tui::factory::Item;
@@ -11,8 +11,8 @@ use crate::tui::view::tests::{bot, flat, screen};
 use crate::tui::view::{Theme, tests::buffer};
 use forge_proto::{
     BotStatus, FireOutcome, FiredRun, McpConnect, McpServerInfo, RoutineAction, RoutineFire,
-    RoutineInfo, RoutineList, RoutineSwitch, RunStatus, TriggerKind, UsageSummary, Used, UsedBy,
-    UsedInDay, UsedOnCard,
+    RoutineInfo, RoutineList, RoutineSwitch, RunStatus, RunSummary, TriggerKind, UsageSummary,
+    Used, UsedBy, UsedInDay, UsedOnCard,
 };
 
 const HOUR: i64 = 3_600_000;
@@ -140,7 +140,49 @@ pub(in crate::tui) fn usage() -> UsageSummary {
     }
 }
 
-/// A factory at work, the keys in its page's list.
+/// What the bots of [`acme`] did today: one run went wrong, one is under
+/// way, one asks and two are done.
+fn day_of_work(now: i64) -> Vec<RunSummary> {
+    const MIN: i64 = 60_000;
+    let of = |number, by: &str, status, ended: i64| {
+        let mut run = run(number, "all", status);
+        run.bot = by.into();
+        run.created_at_ms = now - ended - 12 * MIN;
+        run.updated_at_ms = now - ended;
+        run
+    };
+    vec![
+        RunSummary {
+            routine: Some("review-on-commit".into()),
+            said: Some(REVIEWED.into()),
+            ..of(153, "reviewer", RunStatus::Completed, MIN)
+        },
+        RunSummary {
+            card: Some(61),
+            asked: Some("@developer build it".into()),
+            ..of(152, "developer", RunStatus::Running, 0)
+        },
+        RunSummary {
+            card: Some(62),
+            ..of(151, "designer", RunStatus::Waiting, 0)
+        },
+        RunSummary {
+            asked: Some("@ops put the docs online".into()),
+            error: Some("cargo test exited 101".into()),
+            ..of(150, "ops", RunStatus::Failed, 2 * MIN)
+        },
+        RunSummary {
+            asked: Some("@developer why is the test red?".into()),
+            said: Some("Hi! Two tests were wrong. Both are fixed.".into()),
+            ..of(149, "developer", RunStatus::Completed, 3 * MIN)
+        },
+    ]
+}
+
+/// What the newest run came to, as its bot wrote it.
+pub(super) const REVIEWED: &str = "The commit is **fine** as it is.\n\n- `core.rs` has a test now.";
+
+/// A factory at work, the keys in its page's first list.
 pub(in crate::tui) fn acme() -> App {
     let now = jiff::Timestamp::now().as_millisecond();
     let mut app = crate::tui::view::tests::app();
@@ -158,20 +200,7 @@ pub(in crate::tui) fn acme() -> App {
         qa,
         bot("ops", BotStatus::Idle, None),
     ]));
-    let of = |number, by: &str, status, card| {
-        let mut run = run(number, "all", status);
-        run.bot = by.into();
-        run.card = card;
-        run.created_at_ms = now;
-        run
-    };
-    app.update(Msg::Runs(vec![
-        of(153, "reviewer", RunStatus::Completed, None),
-        of(152, "developer", RunStatus::Running, Some(61)),
-        of(151, "designer", RunStatus::Waiting, Some(62)),
-        of(150, "ops", RunStatus::Failed, None),
-        of(149, "developer", RunStatus::Completed, None),
-    ]));
+    app.update(Msg::Runs(day_of_work(now)));
     app.open_part(Part::Overview);
     app.update(Msg::Routines(RoutinesMsg::Listed(routines(now))));
     app.update(Msg::Secrets(SecretsMsg::Listed(
@@ -182,7 +211,8 @@ pub(in crate::tui) fn acme() -> App {
     app
 }
 
-/// [`acme`] in a terminal `size` big, with `item` picked.
+/// [`acme`] in a terminal `size` big, with `item` picked, in the list that
+/// has it.
 pub(in crate::tui) fn on(item: &Item, (width, height): (u16, u16)) -> App {
     let mut app = acme();
     app.update(Msg::Resized { width, height });
@@ -193,61 +223,84 @@ pub(in crate::tui) fn on(item: &Item, (width, height): (u16, u16)) -> App {
         let happened = RoutinesMsg::Happened(name.clone(), fires);
         app.update(Msg::Routines(happened));
     }
-    assert_eq!(app.factory_item(), *item, "it's listed");
+    assert_eq!(app.factory_item().as_ref(), Some(item), "it's listed");
     app
 }
 
-const WIDE: (u16, u16) = (164, 44);
-const NARROW: (u16, u16) = (80, 40);
+pub(super) const WIDE: (u16, u16) = (164, 44);
+pub(super) const NARROW: (u16, u16) = (80, 40);
 
 fn bot_named(id: &str) -> Item {
     Item::Bot(id.into())
 }
 
 /// The page with `item` picked, and in its detail's place if it's narrow.
-fn detail(item: &Item, size: (u16, u16)) -> String {
+pub(super) fn detail(item: &Item, size: (u16, u16)) -> String {
     let mut app = on(item, size);
     app.factory.open = true;
     screen(&app, size.0, size.1)
 }
 
-fn says(text: &str, all: &[&str]) {
+pub(super) fn says(text: &str, all: &[&str]) {
     let flat = flat(text);
     for said in all {
         assert!(flat.contains(said), "{said}: {text}");
     }
 }
 
+/// All there is of each is on a page of its own, under the way back.
 #[test]
-fn the_list_has_the_whole_factory_each_with_what_it_is_doing() {
-    let app = on(&bot_named("lead"), NARROW);
-    let text = screen(&app, NARROW.0, NARROW.1);
+fn each_list_has_all_there_are_with_what_each_is_doing() {
+    for (part, lines) in [
+        (
+            Part::Bots,
+            vec![
+                "factory · bots",
+                "lead Plans the work and hands it on.",
+                "developer working · Writes the code",
+                "designer asking you",
+                "qa 2 notes",
+                "ops",
+            ],
+        ),
+        (
+            Part::Routines,
+            vec![
+                "factory · routines",
+                "review-on-commit on a commit to main on",
+                "× heal-incident on a Sentry error off after failing",
+                "nightly-e2e every night at 02:00 next",
+                "board-summary weekdays at 17:45 off",
+            ],
+        ),
+        (
+            Part::Connections,
+            vec![
+                "factory · connections",
+                "github running",
+                "! sentry needs connecting on this Mac",
+            ],
+        ),
+    ] {
+        for size in [NARROW, WIDE] {
+            let mut app = acme();
+            let (width, height) = size;
+            app.update(Msg::Resized { width, height });
+            app.open_part(part);
+            let text = screen(&app, width, height);
+            in_order(&text, &lines);
+        }
+    }
+}
+
+/// Each of `all` stands on a row of `text` under the one before it.
+pub(super) fn in_order(text: &str, all: &[&str]) {
     let rows: Vec<String> = text
         .lines()
         .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
         .collect();
     let mut from = 0;
-    for said in [
-        "bots",
-        "developer working",
-        "designer asking you",
-        "qa 2 notes",
-        "ops × run #150 failed",
-        "routines",
-        "review-on-commit on a commit to main",
-        "× heal-incident on a Sentry error off after failing",
-        "nightly-e2e every night at 02:00",
-        "board-summary weekdays at 17:45 off",
-        "history",
-        "runs newest #153 reviewer · ✓ completed",
-        "log everything that happened",
-        "connections",
-        "github running",
-        "sentry ! needs connecting on this Mac",
-        "usage",
-        "today 412k of 2M tokens",
-        "2.9M this week",
-    ] {
+    for said in all {
         let at = rows[from..].iter().position(|row| row.contains(said));
         from += at.unwrap_or_else(|| panic!("no {said:?} after row {from}: {text}")) + 1;
     }
@@ -302,24 +355,6 @@ fn the_days_total_goes_on_top_only_where_its_own_row_is_cut() {
     assert!(on_top > 0, "it's cut in none of them");
 }
 
-/// The parts of the list have their names alone, and its lines say the rest.
-/// The factory's own name stands over it only where the header can't say it.
-#[test]
-fn the_list_sums_nothing_up_and_names_the_factory_if_the_header_cant() {
-    let app = on(&bot_named("lead"), NARROW);
-    let named = |width| {
-        let text = screen(&app, width, 40);
-        let mut lines = text.lines().map(str::trim);
-        for part in ["bots", "routines", "history", "connections", "usage"] {
-            assert!(lines.any(|line| line == part), "{part}: {text}");
-        }
-        let header = text.lines().next().expect("a header").contains("acme");
-        (header, text.lines().any(|line| line.trim() == "acme"))
-    };
-    assert_eq!(named(62), (false, true));
-    assert_eq!(named(80), (true, false));
-}
-
 /// What the day used in all is said where the table that ends in it is cut,
 /// and only if the list isn't there to say it.
 #[test]
@@ -355,8 +390,6 @@ fn a_picked_bot_shows_its_work_and_its_newest_runs() {
         assert!(!text.contains("238k"), "usage says it of each: {text}");
         let starts = detail(&bot_named("reviewer"), size);
         says(&starts, &["routines review-on-commit"]);
-        let switched = flat(&starts).contains("review-on-commit (on)");
-        assert_eq!(switched, size == NARROW, "else its own line says it");
         says(&detail(&bot_named("lead"), size), &["nothing yet"]);
         let notes = flat(&detail(&bot_named("qa"), size));
         let beside = "its line in the list says how many wait";
@@ -368,34 +401,12 @@ fn a_picked_bot_shows_its_work_and_its_newest_runs() {
     }
 }
 
-/// Where a list is too narrow for all of it, what starts a routine stays
-/// whole and when it last started goes: that it's on is always said.
-#[test]
-fn a_routine_that_has_run_is_still_said_to_be_on() {
-    let mut app = on(&bot_named("lead"), NARROW);
-    let mut list = app.routines.list.clone().expect("listed");
-    list.routines.retain(|a| a.on != TriggerKind::Schedule);
-    list.routines[1].switch = RoutineSwitch::Off;
-    list.routines[0].when = "on a card moved, into ready".into();
-    app.update(Msg::Routines(RoutinesMsg::Listed(list)));
-    for (width, shown) in [
-        (80, "on a card moved, into ready  on · last "),
-        (62, "on a card moved, into ready  on "),
-        (120, "on a card moved, into ready  on "),
-    ] {
-        app.update(Msg::Resized { width, height: 40 });
-        let text = screen(&app, width, 40);
-        let row = text.lines().find(|row| row.contains("review-on-commit"));
-        let row = format!("{} ", row.unwrap_or_default());
-        assert!(row.contains(shown), "{width}: {text}");
-    }
-}
-
 /// While they're all paused, one that's on isn't said to be on or due, on
-/// its line, in its detail, in its bot's, or where they're counted.
+/// its line or in its detail.
 #[test]
 fn a_paused_routine_isnt_said_to_be_on() {
     let mut app = on(&Item::Routine("nightly-e2e".into()), WIDE);
+    app.open_part(Part::Routines);
     // As it's drawn: the list and the detail stand side by side.
     let shows = |app: &App, all: &[&str]| {
         let text = screen(app, WIDE.0, WIDE.1);
@@ -404,21 +415,15 @@ fn a_paused_routine_isnt_said_to_be_on() {
         }
         text
     };
-    shows(&app, &["on · last", "next "]);
+    shows(&app, &["on a commit to main   on ", "next "]);
     let mut list = app.routines.list.clone().expect("listed");
     list.paused_at_ms = Some(5);
     app.update(Msg::Routines(RoutinesMsg::Listed(list)));
     let paused = ["every night at 02:00  paused", "off after failing"];
     let text = shows(&app, &paused);
-    for gone in ["on · last", "next "] {
+    for gone in ["on a commit to main   on ", "next "] {
         assert!(!text.contains(gone), "{gone}: {text}");
     }
-    app.pick_item_of_factory(bot_named("reviewer"));
-    let text = shows(&app, &["│   routines review-on-commit"]);
-    assert!(!text.contains("(paused)"), "its own line says it: {text}");
-    let opened = &["routines review-on-commit (paused)"];
-    app.factory.open = true;
-    says(&screen(&app, NARROW.0, NARROW.1), opened);
 }
 
 /// A server that's set up and that nothing uses now isn't running.
@@ -516,57 +521,38 @@ fn what_others_named_is_drawn_clean() {
     }
 }
 
-/// In a small terminal the list's end is out of view: its last row says how
-/// much more there is, and a click there goes on to it.
-#[test]
-fn a_list_taller_than_its_pane_counts_the_rest() {
-    use crate::tui::mouse::tests::click_on;
-    let mut app = on(&Item::Bot("lead".into()), (80, 24));
-    let text = screen(&app, 80, 24);
-    says(&text, &["↓ 2 more"]);
-    assert!(!text.contains("sentry"), "{text}");
-    for _ in 0..12 {
-        // Not the footer's `↑/↓`.
-        let shown = screen(&app, 80, 24);
-        let below = |row: &str| row.contains("↓ ") && row.ends_with(" more");
-        if !shown.lines().any(below) {
-            break;
-        }
-        click_on(&mut app, " more");
-    }
-    let text = screen(&app, 80, 24);
-    says(&text, &["sentry", "today", "↑ "]);
-    let roomy = screen(&app, WIDE.0, WIDE.1);
-    assert!(!roomy.contains(" more"), "{roomy}");
-}
-
-/// A new factory has a word on what goes where, and no empty connections.
+/// A new factory has a word on what goes where, and no empty groups.
 #[test]
 fn an_empty_factory_says_what_goes_where() {
     let mut app = crate::tui::view::tests::app();
     app.update(Msg::Bots(Vec::new()));
+    app.update(Msg::Resized {
+        width: WIDE.0,
+        height: WIDE.1,
+    });
     app.open_part(Part::Overview);
-    let text = screen(&app, 80, 24);
-    says(&text, &["Loading the routines…", "today loading…"]);
+    let shown = |app: &App| screen(app, WIDE.0, WIDE.1);
+    in_order(&shown(&app), &["factory", "bots", "usage loading…", "log"]);
+    let none = "No bots yet. Each is a folder in the factory's bots/.";
+    says(&shown(&app), &[none]);
+    app.pick_item_of_factory(Item::Routines);
+    says(&shown(&app), &["Loading the routines…"]);
     let mut none = routines(0);
     none.routines.clear();
     app.update(Msg::Routines(RoutinesMsg::Listed(none)));
-    let text = screen(&app, 80, 24);
-    says(
-        &text,
-        &[
-            "No bots yet. Each is a folder in the factory's bots/.",
-            "No routines yet.",
-            "runs none yet",
-        ],
-    );
-    assert!(!text.contains("connections"), "{text}");
+    says(&shown(&app), &["No routines yet."]);
+    for part in ["needs a look", "now", "next", "done lately", "connections"] {
+        let row = |line: &str| line.trim_start_matches([' ', '›']).starts_with(part);
+        assert!(!shown(&app).lines().any(row), "{part}");
+    }
 }
 
 #[test]
 fn the_page_is_drawn_in_a_window_of_a_few_cells() {
-    let items = acme().factory_items();
-    for item in items {
+    let items = acme().factory_items().into_iter();
+    let bot = bot_named("developer");
+    let server = Item::Connection("github".into());
+    for item in items.chain([bot, server]) {
         let mut app = on(&item, WIDE);
         for open in [false, true] {
             app.factory.open = open;

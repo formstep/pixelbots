@@ -6,12 +6,14 @@
 //! on screen is the view's to decide, not this module's.
 
 mod fence;
+mod gist;
 mod inline;
 mod link;
 mod syntax;
 mod table;
 
 pub use fence::Fence;
+pub use gist::gist;
 pub use syntax::{Part, Reader as Syntax};
 pub use table::{Align, Table};
 

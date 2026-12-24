@@ -66,7 +66,7 @@ fn listed() -> RoutineList {
 pub(in crate::tui::view) fn fifteen((width, height): (u16, u16), picked: usize) -> App {
     let mut app = app();
     app.update(Msg::Resized { width, height });
-    app.open_part(Part::Overview);
+    app.open_part(Part::Routines);
     list(&mut app, |_| {});
     app.pick_item_of_factory(Item::Routine(name(picked)));
     // As it's drawn before a key is pressed on it.
@@ -123,15 +123,18 @@ fn across(drawn: &Buffer) -> u16 {
     }
 }
 
-/// The rows of the list's pane, the first under the header, down to the
-/// prompt's rule.
+/// The rows of the list's pane, the first under the header and the way
+/// back, down to the prompt's rule.
 fn rows(app: &App, theme: &Theme) -> (Buffer, u16, Vec<String>) {
     let drawn = buffer(app, theme, app.panes.width, app.panes.height);
-    let first = if app.panes.height >= 34 { 3 } else { 2 };
     let row = |y| -> String {
         let cells = (0..across(&drawn)).map(|x| drawn[(x, y)].symbol());
         cells.collect::<String>().trim_end().to_string()
     };
+    let tall = u16::from(app.panes.height >= 34);
+    let head = 2 + tall;
+    let way_back = row(head).starts_with("   factory · ");
+    let first = head + if way_back { 1 + tall } else { 0 };
     let body = (first..app.panes.height - 2).map(row);
     let rows = body.take_while(|row| !row.starts_with('─')).collect();
     (drawn, first, rows)
@@ -274,9 +277,7 @@ fn a_pane_of_a_few_rows_shows_the_picked_line() {
 /// What's about all of them is in view, and the picked line too.
 fn assert_held(app: &App, said: &str, at: &str) {
     let shown = words(app);
-    // Under the factory's name, where the header has no room for that.
-    let held = shown.strip_prefix("acme ").unwrap_or(&shown);
-    assert!(held.starts_with(said), "{at}: {shown}");
+    assert!(shown.starts_with(said), "{at}: {shown}");
     assert!(own(&pane(app), 15).is_some(), "{at}: {shown}");
 }
 
@@ -363,19 +364,16 @@ fn what_is_held_never_takes_the_picked_lines_rows() {
     assert_eq!(shown[at - 1], "   …", "it says it's cut");
     assert!(shown[at - 2].contains("-of-a-longer-reason"), "{shown:?}");
 
-    // The bots stay listed where the routines can't be.
+    // Where no routine can be listed, it has all the rows there are.
     let mut app = fifteen((60, 22), 15);
     app.routines.list = None;
     failed(&mut app, RoutineCall::Load, &long(30));
     let shown = pane(&app);
-    let [.., cut, picked] = shown.as_slice() else {
+    let [.., last, cut] = shown.as_slice() else {
         panic!("{shown:?}");
     };
     assert_eq!(cut, "   …");
-    assert!(
-        picked.starts_with(" ›") && picked.contains("developer"),
-        "{picked}"
-    );
+    assert!(last.contains("-of-a-longer-reason"), "{shown:?}");
 }
 
 /// Routine 8 switched off with the keys on it, and `said` of it.
@@ -389,12 +387,15 @@ fn on_eight() -> App {
 #[test]
 fn a_result_stays_until_the_next_space_or_r() {
     let mut app = on_eight();
-    for key in [KeyCode::Up, KeyCode::Down, KeyCode::Down, KeyCode::Esc] {
+    for key in [KeyCode::Up, KeyCode::Down, KeyCode::Down] {
         press(&mut app, key);
         assert_eq!(result(&app, 8).as_deref(), Some("× no"), "{key:?}");
     }
     list(&mut app, |_| {});
     assert_eq!(result(&app, 8).as_deref(), Some("× no"), "listed again");
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(app.factory.part, Part::Overview);
+    assert_eq!(app.routines.said_of(&name(8)), None, "another page");
 
     for key in [KeyCode::Char(' '), KeyCode::Char('r')] {
         for moved in [false, true] {
@@ -423,7 +424,7 @@ fn a_result_goes_when_the_page_opens_and_what_is_about_all_does_not() {
     for (how, open) in opens {
         let mut app = on_eight();
         open(&mut app);
-        assert_eq!(result(&app, 8).as_deref(), Some(""), "{how}");
+        assert_eq!(app.routines.said_of(&name(8)), None, "{how}");
 
         did(&mut app, RoutineCall::ResumeAll, "They start again.");
         open(&mut app);
@@ -439,7 +440,7 @@ fn a_switch_in_settings_ends_a_result_here() {
     app.show(Screen::Settings, Focus::Within);
     app.settings.selected = Line::Routine(name(3));
     assert_eq!(press(&mut app, KeyCode::Enter).len(), 1, "it asks");
-    app.show(Screen::Factory, Focus::Within);
+    app.open_routines();
     assert_eq!(result(&app, 8).as_deref(), Some(""));
 }
 
@@ -449,8 +450,7 @@ fn a_late_answer_stands_where_you_asked_and_the_keys_stay() {
     press(&mut app, KeyCode::Char(' '));
     press(&mut app, KeyCode::Down);
     did(&mut app, off(8), "routine-8 is off on this Mac");
-    let current = app.routines.current().map(|a| a.name.clone());
-    assert_eq!(current, Some(name(9)));
+    assert_eq!(app.factory_item(), Some(Item::Routine(name(9))));
     let said = "routine-8 is off on this Mac";
     assert_eq!(result(&app, 8).as_deref(), Some(said));
     assert_eq!(result(&app, 9).as_deref(), Some(""));
@@ -492,8 +492,7 @@ fn a_click_on_a_result_picks_its_routine() {
     failed(&mut app, off(8), UNREACHED);
     press(&mut app, KeyCode::Down);
     click_on(&mut app, "(os error 2)");
-    let current = app.routines.current().map(|a| a.name.clone());
-    assert_eq!(current, Some(name(8)));
+    assert_eq!(app.factory_item(), Some(Item::Routine(name(8))));
 }
 
 #[test]

@@ -10,7 +10,7 @@ pub(crate) mod palette;
 mod runs;
 mod writing;
 
-use super::app::{App, ComposerMode, Effect, Focus, Part, Request, Screen};
+use super::app::{App, ComposerMode, Effect, Focus, Request, Screen};
 use super::commands;
 use forge_proto::RunStatus;
 pub(super) use mode::KeyMode;
@@ -354,11 +354,11 @@ impl App {
             .collect()
     }
 
-    /// The run ^c stops: the selected one on the runs' page, the selected
+    /// The run ^c stops: the selected one on the factory page, the selected
     /// card's on the board, else the newest live run in the open channel.
     pub(super) fn run_to_stop(&self) -> Option<u64> {
         let run = match self.screen {
-            Screen::Factory if self.factory.part == Part::Runs => {
+            Screen::Factory => {
                 let selected = self.selected_run();
                 selected.filter(|run| run.status.is_active())
             }
@@ -371,7 +371,7 @@ impl App {
                 Some(crate::tui::waiting::Item::Starting(n)) => return Some(n),
                 _ => None,
             },
-            Screen::Factory | Screen::Files | Screen::Settings | Screen::Memory => None,
+            Screen::Files | Screen::Settings | Screen::Memory => None,
         };
         run.map(|r| r.number)
     }
@@ -396,7 +396,7 @@ pub use hints::{Goes, Hint, goes, hints};
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::tui::app::Msg;
+    use crate::tui::app::{Msg, Part};
     use crate::tui::composer::Outgoing;
     use crate::tui::factory::Item;
     use forge_proto::{BotInfo, BotStatus, ChannelInfo, PlannedRun, PostPreview, RunSummary};
@@ -785,7 +785,7 @@ pub(crate) mod tests {
         press(&mut app, KeyCode::Esc);
         assert_eq!(
             (app.focus, app.factory.part, app.factory_item()),
-            (Focus::Within, Part::Overview, Item::Runs)
+            (Focus::Within, Part::Overview, Some(Item::Runs))
         );
         press(&mut app, KeyCode::Esc);
         assert_eq!(

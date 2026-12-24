@@ -1,29 +1,32 @@
-//! The factory page (spec §17.2, mockup `read-only/Factory`): one list of
-//! the bots, the routines, the connections, the runs and the log, and
-//! what the day used, with what's picked in full beside it, or in its place
-//! where the terminal is narrow. What's picked is drawn by `picked`, and by
-//! `routines` and `usage`; the runs and the log on their own pages by
-//! `runs` and `log`.
+//! The factory page (spec §10.4, §17.2): what goes on in the factory, and
+//! the lists of bots, routines and connections that opens, each with what's
+//! picked in full beside it, or in its place where the terminal is narrow.
+//! The lines are `overview`'s and `setup`'s, what's picked is drawn by
+//! `picked`; the runs and the log on their own pages by `runs` and `log`.
 
 use super::avatar;
 use super::chrome::place;
 use super::panes::{Listing, Panes, Shown, draw_detail};
 use super::rows::{Row, paint_targets};
-use super::text::{cell, clock, short_count, tail_cut, wrap};
+use super::runs::place as place_of;
+use super::text::{cell, wrap};
 use super::{MARGIN, PICKED, Theme, inside};
 use crate::tui::app::{App, Connection, Part};
 use crate::tui::factory::Item;
-use crate::tui::spots::{List, Listed};
+use crate::tui::spots::{List, Listed, Target};
 use forge::columns::wide;
-use forge::text::clean;
-use forge_proto::{BotInfo, BotStatus, McpServerInfo, RoutineSwitch, RunStatus, RunSummary};
+use forge::text::{clean, flowing};
+use forge_proto::RunSummary;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::Span;
 use std::ops::Range;
 
+mod overview;
 mod picked;
+mod run;
+mod setup;
 mod usage;
 
 /// The columns a line's name starts after: a bot's spark, or a mark.
@@ -33,7 +36,9 @@ const NAMES: Range<usize> = 14..24;
 
 pub(super) fn factory(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     match app.factory.part {
-        Part::Overview => overview(frame, app, t, area),
+        Part::Overview | Part::Bots | Part::Routines | Part::Connections => {
+            list_page(frame, app, t, area);
+        }
         Part::Runs => super::runs::runs(frame, app, t, area),
         Part::Log => {
             let (head, panes) = Panes::new(app, area, 1, 0);
@@ -43,15 +48,23 @@ pub(super) fn factory(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     }
 }
 
-fn overview(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
+/// One of the page's lists, under the way back to the first one if it's
+/// another.
+fn list_page(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
+    let part = app.factory.part;
     // The wider the terminal, the more of it the list takes, up to what
     // its lines need.
     let list = (area.width / 20 * 9).clamp(60, 76);
-    let (_, panes) = Panes::new(app, area, 0, list);
+    // In a single row the picked line says more than where it is.
+    let head = u16::from(part != Part::Overview && area.height > 1);
+    let (head, panes) = Panes::new(app, area, head, list);
+    crumb(frame, app, t, head);
     let gap = panes.pad > 0;
     let list = |width| {
-        let mut list = listing(app, t, width, gap);
-        list.held.splice(0..0, named(app, t, area.width, gap));
+        let mut list = listing(app, t, part, width, gap);
+        if part == Part::Overview {
+            list.held.splice(0..0, named(app, t, area.width, gap));
+        }
         list
     };
     if panes.side_by_side() {
@@ -84,16 +97,17 @@ fn named(app: &App, t: &Theme, width: u16, gap: bool) -> Vec<Row> {
 /// `factory · runs` over a page the factory's list opens, a click on
 /// `factory` going back to it, and what the log is searched for.
 pub(super) fn crumb(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
-    let (page, search) = match app.factory.part {
+    let part = app.factory.part;
+    let search = match part {
         Part::Overview => return,
-        Part::Runs => ("runs", None),
-        Part::Log => ("log", log_search(app, t)),
+        Part::Log => log_search(app, t),
+        Part::Bots | Part::Routines | Part::Connections | Part::Runs => None,
     };
-    let back = "factory";
+    let back = Part::Overview.name();
     let mut spans = vec![
         Span::styled(back, t.muted),
         Span::styled(" · ", t.muted),
-        Span::styled(page, t.strong),
+        Span::styled(part.name(), t.strong),
     ];
     spans.extend(search.into_iter().flatten());
     let wide = u16::try_from(wide(back)).unwrap_or(u16::MAX);
@@ -113,22 +127,72 @@ fn log_search(app: &App, t: &Theme) -> Option<Vec<Span<'static>>> {
     }
 }
 
-/// The list as it's put together, `width` columns wide.
+/// A line of a list, before it's laid out.
+struct Line {
+    item: Item,
+    /// What stands before its name, up to [`MARK`] columns.
+    mark: Vec<Span<'static>>,
+    said: Vec<Span<'static>>,
+    /// The card its words begin with, whose number a click opens it from.
+    card: Option<u64>,
+    /// What stands under it, where its words start.
+    more: Option<(String, Style)>,
+}
+
+impl Line {
+    fn new(item: Item, said: Vec<Span<'static>>) -> Self {
+        Self {
+            item,
+            mark: Vec::new(),
+            said,
+            card: None,
+            more: None,
+        }
+    }
+
+    fn marked(self, glyph: &str, style: Style) -> Self {
+        Self {
+            mark: vec![Span::styled(format!(" {glyph}"), style)],
+            ..self
+        }
+    }
+}
+
+/// A list as it's put together, `width` columns wide.
 struct Lines<'a> {
+    app: &'a App,
     t: &'a Theme,
     width: u16,
+    /// The columns its text is set in by, on both sides.
+    margin: u16,
     /// Whether a blank row stands between its parts.
     gap: bool,
     /// The columns the names take.
     names: usize,
-    picked: Item,
+    picked: Option<Item>,
     list: Listing,
 }
 
-impl Lines<'_> {
+impl<'a> Lines<'a> {
+    /// A list that will have `items`.
+    fn of(app: &'a App, t: &'a Theme, items: &[Item], width: u16, margin: u16) -> Self {
+        let names = items.iter().map(|item| wide(&name(app, item)));
+        let widest = names.max().unwrap_or_default() + 2;
+        Self {
+            app,
+            t,
+            width,
+            margin,
+            gap: false,
+            names: widest.clamp(NAMES.start, NAMES.end),
+            picked: None,
+            list: Listing::unpicked(Vec::new()),
+        }
+    }
+
     /// The columns a line has between its margins.
     fn inner(&self) -> usize {
-        usize::from(self.width.saturating_sub(MARGIN * 2))
+        usize::from(self.width.saturating_sub(self.margin * 2))
     }
 
     /// The columns a line has after its name.
@@ -142,46 +206,50 @@ impl Lines<'_> {
         if self.gap && !self.list.rows.is_empty() {
             self.list.rows.push(Row::blank());
         }
-        self.list.rows.push(Row::text(MARGIN, name, self.t.muted));
+        self.list
+            .rows
+            .push(Row::text(self.margin, name, self.t.muted));
     }
 
     /// Words in a part's place, where it has no line.
     fn say(&mut self, text: &str) {
-        let indent = MARGIN + u16::try_from(MARK).unwrap_or_default();
+        let indent = self.margin + u16::try_from(MARK).unwrap_or_default();
         let lines = wrap(text, self.inner().saturating_sub(MARK));
         let rows = lines.into_iter();
         let rows = rows.map(|l| Row::text(indent, l, self.t.muted));
         self.list.rows.extend(rows);
     }
 
-    /// The line of `item`: its mark, [`MARK`] columns wide, its name and
-    /// what's said of it, and under it `more`, where its words start.
-    fn line(
-        &mut self,
-        item: &Item,
-        mark: Vec<Span<'static>>,
-        said: Vec<Span<'static>>,
-        more: &[(String, Style)],
-    ) {
+    fn line(&mut self, line: Line) {
         let t = self.t;
+        let Line {
+            item,
+            mut mark,
+            said,
+            card,
+            more,
+        } = line;
+        let marked: usize = mark.iter().map(Span::width).sum();
+        mark.push(Span::raw(" ".repeat(MARK.saturating_sub(marked))));
         let mut spans = mark;
-        let marked: usize = spans.iter().map(Span::width).sum();
-        spans.push(Span::raw(" ".repeat(MARK.saturating_sub(marked))));
-        spans.push(Span::styled(cell(&clean(name(item)), self.names), t.strong));
+        spans.push(Span::styled(
+            cell(&name(self.app, &item), self.names),
+            t.strong,
+        ));
         spans.extend(said);
-        let mut own = vec![Row::new(MARGIN, spans)];
-        if let Item::Bot(bot) = item {
+        let mut own = vec![Row::new(self.margin, spans)];
+        if let Some(bot) = at_work(self.app, &item) {
             own[0] = std::mem::take(&mut own[0]).saying_work_of(bot);
         }
         let under = u16::try_from(MARK + self.names).unwrap_or(u16::MAX);
-        let under = MARGIN.saturating_add(under);
-        for (text, style) in more {
-            let lines = wrap(text, self.room().max(1)).into_iter();
-            own.extend(lines.map(|l| Row::text(under, l, *style)));
+        let under = self.margin.saturating_add(under);
+        if let Some((text, style)) = more {
+            let lines = wrap(&text, self.room().max(1)).into_iter();
+            own.extend(lines.map(|l| Row::text(under, l, style)));
         }
         self.list.starts.push(self.list.rows.len());
         let on = Listed::Factory(item.clone());
-        if *item == self.picked {
+        if self.picked.as_ref() == Some(&item) {
             let at = self.list.rows.len();
             self.list.picked = at..at + own.len();
             own[0] = own[0].clone().marked(PICKED, t.accent);
@@ -189,46 +257,64 @@ impl Lines<'_> {
             own = own.into_iter().map(fill).collect();
             self.list.cut = Some(fill(Row::text(under, "…", t.muted)).on(on.clone()));
         }
+        let at = self.list.rows.len();
         let own = own.into_iter().map(|row| row.on(on.clone()));
         self.list.rows.extend(own);
+        if let Some(card) = card {
+            let number = u16::try_from(format!("#{card}").len()).unwrap_or(u16::MAX);
+            let first = &mut self.list.rows[at];
+            *first = std::mem::take(first).on_part(under, number, Target::Link(card));
+        }
     }
 }
 
-/// The list in a pane `width` wide, a blank row between its parts if
-/// there's a `gap`, under what's about every routine, if anything is.
-fn listing(app: &App, t: &Theme, width: u16, gap: bool) -> Listing {
-    let names = app.factory_items();
-    let names = names.iter().map(|item| wide(&clean(name(item))));
-    let widest = names.max().unwrap_or_default() + 2;
-    let mut lines = Lines {
-        t,
-        width,
-        gap,
-        names: widest.clamp(NAMES.start, NAMES.end),
-        picked: app.factory_item(),
-        list: Listing::unpicked(Vec::new()),
-    };
-    let inner = lines.inner();
-    let mut held = super::routines::about_all(&app.routines, t, inner);
-    if gap && !held.is_empty() {
-        held.push(Row::blank());
+/// The bot whose work a line tells of: a bot's own, or that of a run it's
+/// at.
+fn at_work<'a>(app: &'a App, item: &'a Item) -> Option<&'a str> {
+    match item {
+        Item::Bot(bot) => Some(bot),
+        Item::Run(run) => {
+            let run = app.run_numbered(*run)?;
+            run.status.is_active().then_some(run.bot.as_str())
+        }
+        _ => None,
     }
-    lines.list.held = held;
-    bots(&mut lines, app);
-    routines(&mut lines, app);
-    history(&mut lines, app);
-    connections(&mut lines, app);
-    used(&mut lines, app);
+}
+
+/// The list of `part` in a pane `width` wide, a blank row between its parts
+/// if there's a `gap`, under what's about every routine, where that shows.
+fn listing(app: &App, t: &Theme, part: Part, width: u16, gap: bool) -> Listing {
+    let mut lines = Lines::of(app, t, &app.factory_items(), width, MARGIN);
+    lines.gap = gap;
+    lines.picked = app.factory_item();
+    if matches!(part, Part::Overview | Part::Routines) {
+        let mut held = super::routines::about_all(&app.routines, t, lines.inner());
+        if gap && !held.is_empty() {
+            held.push(Row::blank());
+        }
+        lines.list.held = held;
+    }
+    match part {
+        Part::Overview => overview::groups(&mut lines),
+        part => setup::list(&mut lines, part),
+    }
     lines.list
 }
 
-/// What a line of the list is called.
-fn name(item: &Item) -> &str {
+/// What a line of a list is called: a run by its bot.
+fn name(app: &App, item: &Item) -> String {
     match item {
-        Item::Bot(name) | Item::Routine(name) | Item::Connection(name) => name,
-        Item::Runs => "runs",
-        Item::Log => "log",
-        Item::Usage => "today",
+        Item::Run(run) => {
+            let run = app.run_numbered(*run);
+            run.map(|run| clean(&run.bot)).unwrap_or_default()
+        }
+        Item::Bot(name) | Item::Routine(name) | Item::Connection(name) => clean(name),
+        Item::Usage => "usage".into(),
+        Item::Bots => Part::Bots.name().into(),
+        Item::Routines => Part::Routines.name().into(),
+        Item::Connections => Part::Connections.name().into(),
+        Item::Runs => Part::Runs.name().into(),
+        Item::Log => Part::Log.name().into(),
     }
 }
 
@@ -237,141 +323,38 @@ fn counted(n: usize, what: &str) -> String {
     format!("{n} {what}{}", if n == 1 { "" } else { "s" })
 }
 
-fn bots(lines: &mut Lines<'_>, app: &App) {
-    lines.heading("bots");
-    if app.bots.is_empty() {
-        lines.say("No bots yet. Each is a folder in the factory's bots/.");
-    }
-    for bot in &app.bots {
-        let (words, style) = doing(app, bot, lines.t);
-        let said = Span::styled(tail_cut(&words, lines.room()), style);
-        let mark = avatar::line(app, lines.t, &bot.id);
-        lines.line(&Item::Bot(bot.id.clone()), mark, vec![said], &[]);
-    }
-}
-
-/// What a bot is doing in words: nothing for an idle one, but that its last
-/// run failed or that notes wait for it. What it works on, its detail says.
-fn doing(app: &App, bot: &BotInfo, t: &Theme) -> (String, Style) {
-    let tone = t.tone(forge::glyphs::bot(bot.status).tone);
-    let (words, style) = match bot.status {
-        BotStatus::Running => ("working".into(), tone),
-        BotStatus::Queued => ("queued".into(), tone),
-        BotStatus::Waiting => ("asking you".into(), tone),
-        BotStatus::Interrupted => ("interrupted".into(), tone),
-        BotStatus::Idle => match app.runs_of(&bot.id).next() {
-            Some(run) if run.status == RunStatus::Failed => {
-                let at = clock(run.created_at_ms);
-                (format!("× run #{} failed, {at}", run.number), t.bad)
-            }
-            _ => (String::new(), t.muted),
-        },
-    };
-    let notes = usize::try_from(bot.notes).unwrap_or(usize::MAX);
-    let notes = (notes > 0).then(|| counted(notes, "note"));
-    let said = [(!words.is_empty()).then_some(words), notes];
-    let words = said.into_iter().flatten().collect::<Vec<_>>().join(" · ");
-    (words, style)
-}
-
-/// What a run works on: its card, by its title where it's known, or else
-/// the run's own number.
-fn work(app: &App, run: &RunSummary) -> String {
-    let Some(card) = run.card else {
-        return format!("run #{}", run.number);
-    };
+/// A card a run works on, by its title where that's known.
+fn card(app: &App, card: u64) -> String {
     let today = app.factory.used().into_iter().flat_map(|u| &u.by_card);
-    let mut titled = today.filter(|used| used.card == Some(card));
-    match titled.find_map(|used| used.title.as_deref()) {
-        Some(title) => format!("#{card} {}", clean(title)),
+    let mut used = today.filter(|used| used.card == Some(card));
+    let used = used.find_map(|used| used.title.as_deref());
+    let title = used.or_else(|| app.board.card(card).map(|c| c.title.as_str()));
+    match title {
+        Some(title) => format!("#{card} {}", flowing(title)),
         None => format!("#{card}"),
     }
 }
 
-fn routines(lines: &mut Lines<'_>, app: &App) {
-    let tab = &app.routines;
-    let shown = tab.shown();
-    lines.heading("routines");
-    if tab.list.is_none() && tab.unlisted().is_none() {
-        lines.say("Loading the routines…");
-    } else if tab.list.is_some() && shown.is_empty() {
-        lines.say(
-            "No routines yet. Each is a file in the factory's routines/ that says what \
-             starts which bot.",
-        );
+/// What a run is for, in a few words on a line: its card, the routine that
+/// started it, or what it was asked.
+fn work(app: &App, run: &RunSummary) -> String {
+    if let Some(number) = run.card {
+        return card(app, number);
     }
-    let now = jiff::Timestamp::now().as_millisecond();
-    let columns = super::routines::Columns::of(tab, lines.room(), now);
-    for a in shown {
-        let said = columns.said(a, lines.t);
-        let mark = match a.switch {
-            RoutineSwitch::Tripped => vec![Span::styled(" ×", lines.t.bad)],
-            RoutineSwitch::On | RoutineSwitch::Off => Vec::new(),
-        };
-        let came = tab.said_of(&a.name);
-        let came = came.map(|said| super::routines::came_of_it(said, lines.t));
-        let item = Item::Routine(a.name.clone());
-        lines.line(&item, mark, said, came.as_slice());
+    if let Some(routine) = &run.routine {
+        return clean(routine);
     }
+    let asked = asked_of(run);
+    let first = asked.as_deref().and_then(|asked| asked.lines().next());
+    first.map_or_else(|| format!("from {}", place_of(&run.channel)), flowing)
 }
 
-fn history(lines: &mut Lines<'_>, app: &App) {
-    lines.heading("history");
-    let newest = app.runs.first().map(|run| {
-        let look = forge::glyphs::run(forge::cards::shown(run.status, run.wait_reason));
-        let who = format!("#{} {}", run.number, clean(&run.bot));
-        format!("newest {who} · {} {}", look.glyph, run.status)
-    });
-    let t = lines.t;
-    let room = lines.room();
-    let mut line = |item, said: &str| {
-        let said = Span::styled(tail_cut(said, room), t.muted);
-        lines.line(item, Vec::new(), vec![said], &[]);
-    };
-    line(&Item::Runs, newest.as_deref().unwrap_or("none yet"));
-    line(&Item::Log, "everything that happened");
-}
-
-fn connections(lines: &mut Lines<'_>, app: &App) {
-    if app.secrets.servers.is_empty() {
-        return;
-    }
-    lines.heading("connections");
-    for server in &app.secrets.servers {
-        let (words, style) = connected(server, lines.t);
-        let said = Span::styled(tail_cut(words, lines.room()), style);
-        let item = Item::Connection(server.id.clone());
-        lines.line(&item, Vec::new(), vec![said], &[]);
-    }
-}
-
-/// Whether bots can use a server from this Mac, in words: one that's
-/// ready is started when a run needs it, as its detail says.
-fn connected(server: &McpServerInfo, t: &Theme) -> (&'static str, Style) {
-    match (&server.last_error, server.connected) {
-        (_, false) => ("! needs connecting on this Mac", t.accent),
-        (Some(_), true) => ("× failed", t.bad),
-        (None, true) if server.running => ("running", t.muted),
-        (None, true) => ("ready", t.muted),
-    }
-}
-
-fn used(lines: &mut Lines<'_>, app: &App) {
-    lines.heading("usage");
-    let t = lines.t;
-    let (said, week) = match &app.factory.usage {
-        None => (Span::styled("loading…", t.muted), None),
-        Some(Err(_)) => (Span::styled("× can't be read", t.bad), None),
-        Some(Ok(usage)) => {
-            let week = usage.week.iter().map(|day| day.used.tokens).sum();
-            let week = format!("{} this week", short_count(week));
-            (
-                Span::styled(usage::total(usage), t.text),
-                Some((week, t.muted)),
-            )
-        }
-    };
-    lines.line(&Item::Usage, Vec::new(), vec![said], week.as_slice());
+/// What a run was asked, without the name of the bot it was asked of.
+fn asked_of(run: &RunSummary) -> Option<String> {
+    let asked = clean(run.asked.as_deref()?);
+    let named = asked.trim_start().strip_prefix(&format!("@{}", run.bot));
+    let named = named.filter(|rest| rest.starts_with(char::is_whitespace));
+    Some(named.unwrap_or(&asked).trim().into()).filter(|asked: &String| !asked.is_empty())
 }
 
 #[cfg(test)]

@@ -6,7 +6,6 @@
 
 use crate::tui::app::{App, Effect, Request};
 use crate::tui::commands::{Ran, Refusal};
-use crate::tui::factory::Item;
 use crate::tui::screens::Part;
 use forge_proto::{RoutineFire, RoutineInfo, RoutineList, RoutineSwitch, TriggerKind};
 use ratatui::crossterm::event::KeyCode;
@@ -26,11 +25,8 @@ const KINDS: [TriggerKind; 6] = [
 pub struct RoutinesTab {
     /// What forged listed, once it has.
     pub list: Option<RoutineList>,
-    /// The one selected, by name.
+    /// The one whose detail shows, by name.
     selected: Option<String>,
-    /// You asked for them before they were listed: the first one is picked
-    /// once they are, unless you've pressed a key since.
-    awaited: bool,
     /// What last happened to a routine, by its name, or why it can't
     /// be read.
     happened: Option<(String, Result<Vec<RoutineFire>, String>)>,
@@ -101,26 +97,18 @@ impl RoutinesTab {
             .collect()
     }
 
-    /// The one the keys act on: the one selected, or the first.
-    pub fn current(&self) -> Option<&RoutineInfo> {
-        self.shown().get(self.at()).copied()
-    }
-
-    fn at(&self) -> usize {
-        let selected = self.selected.as_deref();
-        let at = self
-            .shown()
-            .iter()
-            .position(|a| Some(a.name.as_str()) == selected);
-        at.unwrap_or(0)
+    /// The one named `name`, if it's listed.
+    pub fn named(&self, name: &str) -> Option<&RoutineInfo> {
+        let mut all = self.list.iter().flat_map(|l| &l.routines);
+        all.find(|a| a.name == name)
     }
 
     /// What last happened to the one selected, or why it can't be read,
     /// once forged has said.
     pub fn happened(&self) -> Option<Result<&[RoutineFire], &str>> {
         let (of, fires) = self.happened.as_ref()?;
-        let current = self.current()?;
-        (*of == current.name).then(|| fires.as_deref().map_err(String::as_str))
+        let selected = self.selected.as_ref()?;
+        (of == selected).then(|| fires.as_deref().map_err(String::as_str))
     }
 
     /// Why the routines can't be listed, until they are.
@@ -167,28 +155,21 @@ impl RoutinesTab {
     /// The tab opens: what came of a key on one routine goes. What came
     /// of pausing or resuming them all stays, as that's typed in the chat.
     pub(super) fn opened(&mut self) {
-        self.awaited = false;
         self.said.take_if(|(call, _)| call.about().is_some());
     }
 
     /// A key on the page: what came of one on a routine stays while you
     /// move; what's said of all of them, until any key.
     pub(super) fn keyed(&mut self, key: KeyCode) {
-        self.awaited = false;
         let acts = matches!(key, KeyCode::Char(' ' | 'r'));
         self.said
             .take_if(|(call, _)| acts || call.about().is_none());
     }
 
-    /// Select the one named `name`, if it's listed.
+    /// Select the one named `name`, and ask what last happened to it.
     pub(super) fn pick(&mut self, name: &str) -> Vec<Effect> {
-        let at = self.shown().iter().position(|a| a.name == name);
-        at.map_or_else(Vec::new, |at| self.select(at))
-    }
-
-    fn select(&mut self, at: usize) -> Vec<Effect> {
-        self.selected = self.shown().get(at).map(|a| a.name.clone());
-        self.load_happened()
+        self.selected = Some(name.into());
+        vec![call(RoutineCall::LoadHappened(name.into()))]
     }
 
     /// `space` on the one named `name`: switch it off on this Mac if it's
@@ -206,14 +187,6 @@ impl RoutinesTab {
             RoutineSwitch::Off | RoutineSwitch::Tripped => RoutineCall::SwitchOn(name),
         })]
     }
-
-    fn load_happened(&self) -> Vec<Effect> {
-        let current = self.current().map(|a| a.name.clone());
-        current
-            .map(|name| call(RoutineCall::LoadHappened(name)))
-            .into_iter()
-            .collect()
-    }
 }
 
 fn call(call: RoutineCall) -> Effect {
@@ -223,12 +196,7 @@ fn call(call: RoutineCall) -> Effect {
 impl App {
     /// Open the factory page on its routines (`/routines`).
     pub fn open_routines(&mut self) -> Vec<Effect> {
-        let mut effects = self.open_part(Part::Overview);
-        if let Some(name) = self.routines.current().map(|a| a.name.clone()) {
-            effects.extend(self.pick_item_of_factory(Item::Routine(name)));
-        }
-        self.routines.awaited = self.routines.list.is_none();
-        effects
+        self.open_part(Part::Routines)
     }
 
     pub(super) fn load_routines() -> Effect {
@@ -240,12 +208,7 @@ impl App {
             RoutinesMsg::Listed(list) => {
                 self.routines.unlisted = None;
                 self.routines.list = Some(list);
-                if std::mem::take(&mut self.routines.awaited)
-                    && let Some(name) = self.routines.current().map(|a| a.name.clone())
-                {
-                    return self.pick_item_of_factory(Item::Routine(name));
-                }
-                return self.routines.load_happened();
+                return self.relisted();
             }
             RoutinesMsg::Happened(of, fires) => self.happened(of, Ok(fires)),
             RoutinesMsg::Did(call, note) => {
@@ -277,7 +240,7 @@ impl App {
     /// What happened to `of`, if it's still the one selected: a late answer
     /// for one selected before would take the place of the selected one's.
     fn happened(&mut self, of: String, fires: Result<Vec<RoutineFire>, String>) {
-        if self.routines.current().is_some_and(|a| a.name == of) {
+        if self.routines.selected.as_ref() == Some(&of) {
             self.routines.happened = Some((of, fires));
         }
     }
@@ -291,7 +254,7 @@ impl App {
             ["resume-all"] => RoutineCall::ResumeAll,
             _ => return Err(Refusal::Words),
         };
-        let mut effects = self.open_part(Part::Overview);
+        let mut effects = self.open_routines();
         effects.push(call(all));
         Ok(effects)
     }

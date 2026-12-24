@@ -1,6 +1,6 @@
-//! The keys of the factory page (spec §10.4, §17.3): its list's are
-//! `factory`'s; here are those of the two pages that list opens, the runs
-//! and the log.
+//! The keys of the factory page (spec §10.4, §17.3): its lists' are
+//! `factory`'s; here are those of the two pages with keys of their own, the
+//! runs and the log.
 
 use crate::tui::app::{App, Effect, Focus, Part, Request};
 use forge_proto::RunSummary;
@@ -9,7 +9,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 impl App {
     pub(super) fn factory_key(&mut self, key: KeyEvent) -> Vec<Effect> {
         match self.factory.part {
-            Part::Overview => self.overview_key(key),
+            Part::Overview | Part::Bots | Part::Routines | Part::Connections => self.list_key(key),
             Part::Runs => self.runs_key(key),
             Part::Log => self.log_key(key),
         }
@@ -18,7 +18,7 @@ impl App {
     fn runs_key(&mut self, key: KeyEvent) -> Vec<Effect> {
         let selected = self.runs.get(self.run_cursor).map(|r| r.number);
         match key.code {
-            KeyCode::Esc => return self.show_part(Part::Overview),
+            KeyCode::Esc => return self.leave_part(),
             // Up from the first run is the header again.
             KeyCode::Char('k') | KeyCode::Up if self.run_cursor == 0 => self.step_out(),
             KeyCode::Char('j') | KeyCode::Down => {
@@ -94,7 +94,7 @@ impl App {
                 self.log.search.clear();
                 return vec![Effect::Request(Request::LoadLog(String::new()))];
             }
-            KeyCode::Esc => return self.show_part(Part::Overview),
+            KeyCode::Esc => return self.leave_part(),
             _ => {}
         }
         Vec::new()
@@ -124,7 +124,7 @@ mod tests {
         press(&mut app, KeyCode::Esc);
         assert_eq!(
             (app.focus, app.factory.part, app.factory_item()),
-            (Focus::Within, Part::Overview, Item::Log),
+            (Focus::Within, Part::Overview, Some(Item::Log)),
             "esc goes back to its line"
         );
         assert_eq!(press(&mut app, KeyCode::Enter), [], "loaded already");
