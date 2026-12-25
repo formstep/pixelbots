@@ -275,6 +275,8 @@ struct ForgeLine: View {
             .type(.footnote)
             .foregroundStyle(Paint.muted)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityLabel(
+                Text(verbatim: [standing?.word, words].compactMap(\.self).joined(separator: ", ")))
     }
 
     private var line: Text {
@@ -347,7 +349,7 @@ struct LiveLine: View {
         let isLarge = size.isAccessibilitySize
         // Alone, Stop keeps to its edge at every size.
         let side = isLarge && standing != nil
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.m))
             : AnyLayout(HStackLayout(spacing: Space.m))
         side {
             words

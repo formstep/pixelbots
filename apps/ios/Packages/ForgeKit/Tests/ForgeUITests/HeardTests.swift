@@ -41,6 +41,11 @@ import Testing
         }
         all += try await heard(.projects, "csv-export")
         try #require(all.count > 40)
+        let chats = try await heardChats()
+        for words in ["failed, run", "stopped, you stopped it", "4 wait for you", "asks to run"] {
+            #expect(chats.contains { $0.label.contains(words) }, "\(words)")
+        }
+        all += chats
         let isPrivate = { (text: String) in
             text.unicodeScalars.contains { (0xE000...0xF8FF).contains($0.value) }
         }
@@ -49,6 +54,37 @@ import Testing
         }
         let line = SecondLine(.words("ops"), .status(Standing(.failed, "failed", .bad)))
         #expect(line.spoken == "ops, failed")
+    }
+
+    /// The chats, with their folds open and what came back.
+    private func heardChats() async throws -> [Stage.Heard] {
+        let link = StagedLink()
+        let demo = try await Demo(link: link)
+        link.refuse(.channelPost, "try in a moment")
+        _ = await demo.store.send("Once more.", to: .project("csv-export"))
+        // What it had written stays, with Forge's line under it.
+        let run = try #require(demo.store.runs(in: .lead).first { $0.isActive })
+        _ = await demo.store.stop(run)
+        await demo.session.settled()
+        let places: [Place] = [
+            .chat("csv-export"), .card(61), .card(62), .card(63), .bot("qa"), .old("qa"),
+        ]
+        var all: [Stage.Heard] = []
+        for place in [nil] + places.map(Optional.some) {
+            let whereabouts = Whereabouts()
+            if place != nil { whereabouts.tap(.projects) }
+            let screen = Group {
+                if let place {
+                    PushedScreen(session: demo.session, place: place, tab: .projects)
+                } else {
+                    FirstScreen(session: demo.session, tab: .lead)
+                }
+            }
+            let stage = try await Stage(screen, of: demo.session, .dark, whereabouts, at: place)
+            for fold in try await stage.heard() where fold.value == "closed" { fold.press() }
+            all += try await stage.heard()
+        }
+        return all
     }
 
     @Test func aRowIsOneButtonThatReadsWhole() async throws {

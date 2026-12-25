@@ -126,7 +126,7 @@ private struct LineView: View {
                 }
             }
         }
-        .reads()
+        .type(.reading)
         .tint(Paint.markLink)
         .padding(.leading, CGFloat(level) * Space.xl)
         .padding(.leading, CGFloat(line.quote?.levels ?? 0) * Space.m)
@@ -188,9 +188,8 @@ struct Ink {
 
     /// `trims` drops the space after a list item's marker.
     func words(
-        _ pieces: [Markup.Piece], trims: Bool = false, in face: Typeface = .body
+        _ pieces: [Markup.Piece], trims: Bool = false, in face: Typeface = .reading
     ) -> AttributedString {
-        let font = environment.measures.font(face)
         var out = AttributedString()
         for (at, piece) in pieces.enumerated() {
             var text = markup.text(piece.at)
@@ -200,7 +199,7 @@ struct Ink {
             // look.
             if piece.look.voice == .ticks || text == "~~" { continue }
             var part = AttributedString(held(text))
-            part.font = Self.font(font, piece.look)
+            part.font = font(face, piece.look)
             if piece.look.struck { part.strikethroughStyle = .single }
             switch piece.look.voice {
             case .words, .heading: part = naming(part, in: text)
@@ -219,9 +218,11 @@ struct Ink {
         return out
     }
 
-    private static func font(_ font: Font, _ look: Markup.Look) -> Font {
-        let font = look.bold ? font.weight(.semibold) : font
-        return look.italic ? font.italic() : font
+    /// The sans has no italic here, so a table's words stand upright.
+    private func font(_ face: Typeface, _ look: Markup.Look) -> Font {
+        let measures = environment.measures
+        let font = look.bold ? measures.strong(face) : measures.font(face)
+        return look.italic && face.isSerif ? font.italic() : font
     }
 
     /// Where the link that `at` is of points, if Safari can open it: to the

@@ -38,7 +38,7 @@ enum Typeface: CaseIterable {
 
     /// The system's serif, New York, where words are read at length and for
     /// a page's name. Everything else is the sans.
-    fileprivate var isSerif: Bool {
+    var isSerif: Bool {
         self == .reading || self == .title2
     }
 }
@@ -102,7 +102,8 @@ enum Fixed {
     /// width it takes at most.
     static let bubbleWords: CGFloat = 10
     static let bubbleShare: CGFloat = 0.8
-    /// What a line of a chat is higher than one of a list.
+    /// What a line that's read, as a chat's is, is higher than a row's: 24
+    /// for 22 at Large.
     static let chatLeading: CGFloat = 2
     /// Code in a line, against the text around it, and what a step acted on.
     static let codeShare: CGFloat = 0.9
@@ -174,15 +175,11 @@ struct Measures {
         footnote = Scale(size: between([13, 19, 33, 44]), line: between([18, 24, 40, 52]))
     }
 
-    /// What a line of text that's read at length has more than a row's: 24
-    /// for 22 at Large.
-    private static let readingRoom: CGFloat = 2
-
     func scale(_ face: Typeface) -> Scale {
         switch face {
         case .title2: title2
         case .headline, .body: body
-        case .reading: Scale(size: body.size, line: body.line + Self.readingRoom)
+        case .reading: Scale(size: body.size, line: body.line + Fixed.chatLeading)
         case .subheadline, .subheadlineSemibold: subheadline
         case .footnote: footnote
         }
@@ -192,15 +189,24 @@ struct Measures {
     /// don't grow, so there, where only tests run, it's drawn at the size a
     /// phone has.
     func font(_ face: Typeface) -> Font {
+        font(face, face.weight)
+    }
+
+    /// A style's words that stand out in it: bold in Markdown, a heading.
+    func strong(_ face: Typeface) -> Font {
+        font(face, .semibold)
+    }
+
+    private func font(_ face: Typeface, _ weight: Font.Weight) -> Font {
         if face.isSerif {
             let font =
                 isPhone
                 ? Font.system(face.style, design: .serif)
                 : .system(size: scale(face).size, design: .serif)
-            return font.weight(face.weight)
+            return font.weight(weight)
         }
         Faces.register()
-        let name = Faces.name(face.weight, isBold: isBold)
+        let name = Faces.name(weight, isBold: isBold)
         // It grows as the system's text style does.
         return isPhone
             ? .custom(name, size: Measures(.large).scale(face).size, relativeTo: face.style)
@@ -216,9 +222,14 @@ struct Measures {
             : .custom(name, fixedSize: scale(face).size * share)
     }
 
-    /// Text that lines up, as code and what a step acted on.
+    /// What a machine reads, as code and what a step acted on, in the
+    /// system's monospaced face: the sans has none.
     func mono(_ face: Typeface, share: CGFloat = 1) -> Font {
-        font(face).scaled(by: share).monospaced()
+        let font =
+            isPhone
+            ? Font.system(face.style, design: .monospaced)
+            : .system(size: scale(face).size, design: .monospaced)
+        return font.weight(face.weight).scaled(by: share)
     }
 
     /// The face of a spark, in the terminal's cell.
@@ -268,8 +279,8 @@ extension View {
         modifier(SetIn(face: face))
     }
 
-    /// Text that's read rather than looked through, as a chat's is: its
-    /// lines stand a little further apart.
+    /// Your words in a chat: in the sans, their lines as far apart as those
+    /// of a bot's, which are `.reading`.
     func reads() -> some View {
         modifier(SetIn(face: .body, more: Fixed.chatLeading))
     }

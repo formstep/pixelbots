@@ -242,8 +242,10 @@ One scale. A distance is one of these or a sum of two.
   are the mockups' guesses. Never write them in code.
 - **Reading order is the layout.** A screen is one column. Two columns exist only as a row's
   lead, text and trailing part, and as the facts' names and values.
-- **A list starts at the top.** A chat starts at the bottom, newest last;
-  Travis's, while something waits, as [What waits](#what-waits-waits) says.
+- **A list starts at the top.** In a chat the newest is last. One that fits between the bar and the
+  dock starts at the top, whoever works on it, with what waits right after its last message; the
+  room left over is at the foot. A longer one opens at its newest line; Travis's, while something
+  waits, as [What waits](#what-waits-waits) says.
 - **Four depths, no more, down from a tab:** its first screen, what a row opens, what that opens (a
   project's chat or a card), and a sheet. A link in a chat and a row of a run open on the tab you're on.
 - **Travis's chat is only ever his tab's first screen.** Whatever opens it, the Waiting mark, a line, a
@@ -260,7 +262,7 @@ under the top bar's buttons, sheets and menus. The app adds none of its own.
 | Screen | Leading | Middle | Trailing |
 |---|---|---|---|
 | A tab's first screen | The factory's name with `caret-down`: a menu of factories, then Settings | Travis's tab: his spark and name, as his chat has no page's name. The others: nothing, the page says its own | The Waiting mark. In Travis's chat only while what waits is out of view |
-| A pushed screen | The system's back button, symbol only | A project and its chat: `number` and its name. A card: its number, `#61`. A list: its name. A bot, a run: nothing, the page's own head says it | The Waiting mark |
+| A pushed screen | The system's back button, symbol only | A project and its chat: `hash` and its name. A card: its number, `#61`. A list: its name. A bot, a run: nothing, the page's own head says it | The Waiting mark |
 | A sheet | One button: `xmark` | A project's name over its instructions, in Headline as a pushed screen's. An ask has none | Nothing |
 | A picture, whole | `xmark` | Nothing | `square.and.arrow.up` |
 
@@ -320,7 +322,8 @@ whole picture: [the prompt](#the-prompt-dock-field), `space-m` under it the thre
   correct.
 - **A menu** is the system's `Menu`. In the factory menu a row's subtitle says "4 wait for you", or
   why the factory isn't loaded, with `exclamationmark`. The chosen one has the check.
-  **A confirmation** ("Stop ops's run?") is the system's `confirmationDialog`. The app has no alert
+  **A confirmation** ("Stop ops's run?") is the system's `confirmationDialog`. It's attached to what
+  was tapped: for a link, the paragraph, list item or table cell that holds it. The app has no alert
   for an error: an error stands where it happened.
 
 **Where content scrolls under the top bar and the dock** it fades into the canvas. What the fades
@@ -578,7 +581,8 @@ rows' text does (`.in-list`).
 ### Chat (`.chat`)
 
 Messages `space-2xl` apart, the parts of one message `space-m`. Text is Body with 24 a line, also
-where a line holds code. Built on a `ScrollView` with a `LazyVStack`, anchored at the bottom.
+where a line holds code. Built on a `ScrollView` with a `LazyVStack`, at the top while it fits, else
+anchored at the bottom.
 
 | Part | Class | Look |
 |---|---|---|
@@ -590,14 +594,14 @@ where a line holds code. Built on a `ScrollView` with a `LazyVStack`, anchored a
 | Forge's line about a card, in its project | `.card-line` in `.card-lines` | One line in Subheadline, muted: the card and its state as a [status](#status-status), " · ", the bot. Under it how its bot's last words begin, Body, two lines at most. `space-2xl` apart. The whole entry opens the card |
 | Forge's line when instructions change | `.card-line` | "instructions changed", and under it each line that went or came after "−" or "+", two at most. Opens the instructions |
 | Forge's other lines | `.forge-line` | Footnote, muted, with the state's mark if there's one: "stopped · you stopped it at 10:46" |
-| A bot's Markdown | `.md-heading`, `code`, `a`, `ul`, `.table` | A heading is Body semibold in `text`. A table is Subheadline, a cell one line unless it's wider than the screen's text. A table wider than the screen runs to the screen's edge and scrolls sideways by itself. Bullets are muted and hang. Code in a line is monospaced on a chip of `panel`. A link is `mark-link`, underlined |
+| A bot's Markdown | `.md-heading`, `code`, `a`, `ul`, `.table` | A heading is Reading, semibold, in `text`: New York, as the words under it. A table is Subheadline, in Figtree, which has no italic here, so a word in italics stands upright in a table; a cell one line unless it's wider than the screen's text. A table wider than the screen runs to the screen's edge and scrolls sideways by itself. Bullets are muted and hang. Code in a line is monospaced on a chip of `panel`. A link is `mark-link`, underlined |
 | A code block | `.code-block` | Footnote monospaced on `panel`, `r-box`, no outline, its language in muted over it. It wraps, and where a line goes on it's set in by two characters. Past 40 lines, "Show all 212 lines" |
 | A reply being written | `.caret`, `.live` | It stands where it began, and stays there when it's finished. A block caret after the last character, in code too, never on a line alone. Under it the bot's status at the leading edge and Stop at the trailing edge, one such line for each run. A run with no words yet has its line at the chat's end, over what waits, and there it begins with the bot's spark and name |
 | An ask where it arose | `.ask-notice` | A `panel` row, `r-box`, at least `control` high: `tray` in `accent-fill`, the ask's head, `caret-right`. It opens the ask's sheet |
 | Pictures | `.pictures`, `.picture` | 132 by 96, `r-picture`, at most four. Yours at the trailing edge over your bubble, a bot's under its words |
 | A picture's note | `.picture-note` | Footnote, muted: "from outside" |
-| A picture not kept | `.picture.gone` | `photo` and "no longer kept" on `raised` |
-| To the newest | `.to-newest` | A round glass button with `arrow.down`, centered, `space-m` over the prompt, only when you've scrolled up. Not in Travis's chat while something waits: the Waiting mark goes to the same place |
+| A picture not kept | `.picture.gone` | `image` and "no longer kept" on `raised` |
+| To the newest | `.to-newest` | A round glass button with `arrow-down`, centered, `space-m` over the prompt, only when you've scrolled up. Not in Travis's chat while something waits: the Waiting mark goes to the same place |
 
 - **Your bubble is `panel`, not amber.** Amber is what you're about to send, not what you sent.
 - **A bot's words are never in a bubble,** and yours never out of one.
@@ -895,7 +899,8 @@ Draw and build each for every screen. A screen isn't done without them.
   where the content allows. An ask's answers follow its content, which comes first for safety.
 
 **At the accessibility sizes** what stood side by side stacks: a row's tail and a time go
-under its text, the facts' names go over their values, "Stop" goes under the status. A first-run
+under its text, the facts' names go over their values, "Stop" goes under the status, `space-m`
+below it, at the leading edge. A first-run
 screen drops its mark and scrolls, with its buttons after the words and no longer pinned. A
 command breaks inside a word when a word is longer than the line; nothing is cut but your own
 draft while the prompt rests.

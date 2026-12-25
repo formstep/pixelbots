@@ -239,6 +239,8 @@ final class Stage {
         var isSelected: Bool
         /// From the screen's top left.
         var frame: CGRect
+        /// Does what a tap on it does.
+        var press: @MainActor () -> Void
     }
 
     /// What's on the screen, from the top down.
@@ -277,7 +279,9 @@ final class Stage {
         let isSelected = element.isAccessibilitySelected()
         let value = element.accessibilityValue() as? String
         return [
-            Heard(role: role, label: label, value: value, isSelected: isSelected, frame: turned)
+            Heard(
+                role: role, label: label, value: value, isSelected: isSelected, frame: turned
+            ) { _ = element.accessibilityPerformPress() }
         ] + below
     }
 }
