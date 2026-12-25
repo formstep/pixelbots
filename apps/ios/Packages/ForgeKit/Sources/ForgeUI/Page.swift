@@ -41,7 +41,7 @@ struct Page<Name: View, Content: View>: View {
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: Self.tick)) { _ in
-            Scrolling(session: session, tab: tab) {
+            Scrolling(session: session, tab: tab, hint: Hint(bots: store.bots.value)) {
                 name
                 if let problem {
                     FailureLine(words: problem) { session.retry(needs) }
@@ -73,6 +73,8 @@ struct Page<Name: View, Content: View>: View {
 struct Scrolling<Content: View>: View {
     let session: Session
     let tab: Tabs
+    /// None where there's no prompt.
+    let hint: Hint?
     @ViewBuilder let content: Content
 
     @State private var position = ScrollPosition()
@@ -101,6 +103,7 @@ struct Scrolling<Content: View>: View {
                 if isPinned { reach.padding(.horizontal, Space.margin) }
             }
         }
+        .docked(hint)
         .background(Paint.canvas)
         .animation(isStill ? nil : Motion.fade, value: session.reach == nil)
         .onChange(of: whereabouts.toTop[tab]) {

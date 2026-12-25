@@ -194,6 +194,8 @@ private struct Rule {
     #expect(try Rule(".unread").points("width") == [Fixed.unread])
     #expect(try Rule(".elsewhere").points("width") == [Fixed.elsewhere])
     #expect(try Rule(".meter").points("height") == [Fixed.meter])
+    #expect(try Rule(".field-button .disc").points("width") == [Fixed.disc])
+    #expect(try Rule(".tabs .tab").points("width") == [Fixed.tab])
 }
 
 /// A size or a color belongs in the tokens: a view has none of its own.

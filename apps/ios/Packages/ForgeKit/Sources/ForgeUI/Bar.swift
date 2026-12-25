@@ -36,7 +36,7 @@ struct WaitingLabel: View {
     var body: some View {
         HStack(spacing: Space.xs) {
             Symbol.asks.image
-                .font(measures.font(.headline).scaled(by: Symbol.asks.share))
+                .font(Symbol.asks.font(beside: .headline, measures))
                 .foregroundStyle(Paint.accentFill)
             Text(verbatim: "\(count)")
                 .font(measures.font(.headline))
@@ -124,7 +124,7 @@ struct FactoryLabel: View {
                     .frame(width: Fixed.elsewhere, height: Fixed.elsewhere)
             }
             Symbol.menu.image
-                .font(measures.font(.headline).scaled(by: Symbol.menu.share))
+                .font(Symbol.menu.font(beside: .headline, measures))
                 .foregroundStyle(Paint.muted)
         }
     }

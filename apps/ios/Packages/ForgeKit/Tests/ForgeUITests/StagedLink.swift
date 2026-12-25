@@ -2,6 +2,7 @@ import ForgeDemo
 import ForgeText
 import ForgeWire
 import Foundation
+import Synchronization
 import Testing
 
 @testable import ForgeLink
@@ -17,20 +18,21 @@ final class StagedLink: Link {
     private let state: AsyncStream<LinkState>.Continuation
     private let demo = DemoLink()
     private let answers: [Method: String]
-    private let refused: [Method: String]
     private let held: Set<Method>
+    private let refused = Mutex<[Method: String]>([:])
 
-    /// `answers` are JSON as it is on the wire; `refused` has forged's words.
-    init(answers: [Method: String] = [:], refused: [Method: String] = [:], held: Set<Method> = [])
-    {
+    /// `answers` are JSON as it is on the wire.
+    init(answers: [Method: String] = [:], held: Set<Method> = []) {
         (states, state) = AsyncStream.makeStream()
         notes = demo.notes
-        (self.answers, self.refused, self.held) = (answers, refused, held)
+        (self.answers, self.held) = (answers, held)
     }
 
     func connect() { state.yield(.open(Hello(mac: "studio-mac"))) }
     func close() { state.yield(.closed(.left)) }
     func lose(_ why: Why) { state.yield(.closed(why)) }
+    /// From now on forged refuses it, in these words.
+    func refuse(_ method: Method, _ words: String) { refused.withLock { $0[method] = words } }
 
     func call<P: Encodable & Sendable, R: Decodable & Sendable>(
         _ method: Method, _ params: P
@@ -38,7 +40,7 @@ final class StagedLink: Link {
         if held.contains(method) {
             try await Task.sleep(for: .seconds(3_600))
         }
-        if let words = refused[method] {
+        if let words = refused.withLock({ $0[method] }) {
             throw LinkError.refused(RpcError(code: RpcError.invalidFactory, message: words))
         }
         if let answer = answers[method] {

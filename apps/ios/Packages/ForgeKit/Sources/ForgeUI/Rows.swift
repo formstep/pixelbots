@@ -66,7 +66,7 @@ struct Opens: View {
     var body: some View {
         if !size.isAccessibilitySize {
             Symbol.opens.image
-                .font(measures.font(.subheadline).scaled(by: Symbol.opens.share))
+                .font(Symbol.opens.font(beside: .subheadline, measures))
                 .foregroundStyle(Paint.muted)
                 .opacity(0.6)
                 .accessibilityHidden(true)
@@ -87,7 +87,8 @@ struct LeadSymbol: View {
 
     var body: some View {
         symbol.image
-            .font(.system(size: measures.leadSize * Self.share))
+            // They share a column with bold sparks.
+            .font(.system(size: measures.leadSize * Self.share, weight: .semibold))
             .foregroundStyle(paint)
             .frame(width: measures.lead, height: measures.line)
             .accessibilityHidden(true)

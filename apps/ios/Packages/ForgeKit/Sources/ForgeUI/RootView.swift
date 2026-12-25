@@ -31,25 +31,19 @@ public struct RootView: View {
     }
 
     public var body: some View {
+        // It keeps each tab as it was left. Its own bar never shows: the
+        // dock on each screen has the tabs.
         let tab = Binding(get: { whereabouts.tab }, set: { whereabouts.tap($0) })
         TabView(selection: tab) {
             ForEach(Tabs.allCases, id: \.self) { tab in
-                Tab(value: tab) {
-                    stack(tab)
-                } label: {
-                    Label {
-                        Text(verbatim: tab.rawValue)
-                    } icon: {
-                        tab.symbol(isChosen: tab == whereabouts.tab).image
-                    }
-                }
+                Tab(value: tab) { stack(tab) }
             }
         }
         .monospacedDigit()
         .tint(Paint.text)
         .sheet(item: $sheet) { SheetView(session: session, kind: $0) }
         .environment(whereabouts)
-        .onChange(of: session.shown?.id) { whereabouts.startOver() }
+        .onChange(of: session.shown?.id, initial: true) { _, shown in whereabouts.show(shown) }
         .onChange(of: session.reach) { _, reach in say(reach) }
         .task { session.start() }
     }
@@ -73,11 +67,12 @@ public struct RootView: View {
                     }
                     waiting
                 }
+                .hidesSystemTabs()
                 .navigationDestination(for: Place.self) { _ in
                     NotBuilt()
                         .toolbarTitleDisplayMode(.inline)
                         .toolbar { waiting }
-                        .hidesTabs()
+                        .hidesSystemTabs()
                 }
         }
     }
@@ -115,7 +110,9 @@ private struct BeforeFactories: View {
     let tab: Tabs
 
     var body: some View {
-        Scrolling(session: session, tab: tab) {
+        // Once it's known that there's no factory, nobody would get it.
+        let hint: Hint? = session.factories.value == nil ? .askLead : nil
+        Scrolling(session: session, tab: tab, hint: hint) {
             PageName(tab: tab)
             if let problem = session.factories.problem {
                 FailureLine(words: flowing(problem)) { session.retry([]) }
@@ -131,13 +128,15 @@ private struct BeforeFactories: View {
     }
 }
 
-/// Stands for each screen a later milestone builds.
+/// Stands for each screen a later milestone builds. Each brings its own
+/// prompt.
 private struct NotBuilt: View {
     var body: some View {
         ScrollView {
             EmptyLine("This screen isn't built yet.")
                 .padding(.horizontal, Space.margin)
         }
+        .docked(nil)
         .background(Paint.canvas)
     }
 }

@@ -27,15 +27,21 @@ struct TopEdge<Content: View>: View {
 /// The canvas under the dock and `space-s` over it, and a fade above that,
 /// clear at `space-2xl`. Whatever height the dock has, it stands on it.
 struct BottomEdge: View {
+    /// What's free between the bar and the dock, when it's too little to
+    /// show any of the list: then all of it is canvas.
+    var over: CGFloat?
+
     var body: some View {
         VStack(spacing: 0) {
-            Fade(from: .bottom)
-                .frame(height: Space.xxl - Space.s)
+            if over == nil {
+                Fade(from: .bottom)
+                    .frame(height: Space.xxl - Space.s)
+            }
             Rectangle()
                 .fill(Paint.canvas)
                 .ignoresSafeArea(edges: [.bottom, .horizontal])
         }
-        .padding(.top, -Space.xxl)
+        .padding(.top, -(over ?? Space.xxl))
         // What's under it can still be tapped.
         .allowsHitTesting(false)
     }

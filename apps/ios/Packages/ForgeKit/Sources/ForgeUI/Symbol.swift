@@ -24,6 +24,8 @@ enum Symbol: String, CaseIterable {
     case offline = "wifi.slash"
     case tooMany = "clock"
     case settings = "gearshape"
+    case add = "plus"
+    case send = "arrow.up"
 
     init(_ mark: Standing.Mark) {
         self =
@@ -51,12 +53,28 @@ enum Symbol: String, CaseIterable {
         Image(systemName: rawValue)
     }
 
+    /// A symbol made of lines looks thinner than the words beside it at
+    /// their weight. The others have the text's.
+    private var weight: Font.Weight? {
+        switch self {
+        case .failed, .done, .opens, .menu: .semibold
+        default: nil
+        }
+    }
+
+    /// As it's drawn beside words of that style.
+    func font(beside face: Typeface, _ measures: Measures) -> Font {
+        let font = measures.font(face).scaled(by: share)
+        return weight.map(font.weight) ?? font
+    }
+
     /// How large it's drawn in a line of text, against the text: a line that
     /// makes a mark needs more room than a filled one.
-    var share: CGFloat {
+    private var share: CGFloat {
         switch self {
         case .failed, .done: 0.74
-        case .opens: 0.8
+        case .opens: 0.6
+        case .menu: 0.48
         case .goes: 0.43
         case .stopped: 0.5
         default: 0.6
@@ -68,6 +86,7 @@ enum Symbol: String, CaseIterable {
     var rise: CGFloat {
         switch self {
         case .goes, .stopped: 0.13
+        case .menu: 0.09
         default: 0
         }
     }

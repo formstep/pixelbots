@@ -66,6 +66,16 @@ enum Fixed {
     /// Asks wait in a factory that isn't shown.
     static let elsewhere: CGFloat = 6
     static let meter: CGFloat = 6
+    /// The prompt's height with one line.
+    static let prompt: CGFloat = 56
+    /// Over and under the prompt's words.
+    static let promptWords: CGFloat = 11
+    /// The disc of a button in the prompt, and the symbol on it.
+    static let disc: CGFloat = 36
+    static let discSymbol: CGFloat = 17
+    /// How wide a tab is, and the size of its symbol.
+    static let tab: CGFloat = 64
+    static let tabSymbol: CGFloat = 17
 }
 
 /// What grows with the text, as the stylesheet has it at Large, xxxLarge,

@@ -240,8 +240,47 @@ extension StagedLink {
         whereabouts.tap(.board)
         #expect(whereabouts.toTop == [.board: 1])
         #expect(whereabouts.open[.bots] == [.chat("@ops")])
-        whereabouts.startOver()
+        whereabouts.show("acme")
         #expect(whereabouts.open == [:])
+    }
+
+    @Test func whatIsWrittenFollowsYouBetweenTheTabsAndStaysWithItsFactory() {
+        let whereabouts = Whereabouts()
+        whereabouts.draft = "@ops"
+        whereabouts.show("acme")
+        #expect(whereabouts.draft == "@ops", "written before the first factory came")
+        whereabouts.tap(.board)
+        whereabouts.push(.card(62))
+        #expect(whereabouts.draft == "@ops")
+        whereabouts.show("notes-app")
+        #expect(whereabouts.draft == "")
+        whereabouts.draft = "@writer"
+        whereabouts.show("acme")
+        #expect(whereabouts.draft == "@ops")
+        whereabouts.show("notes-app")
+        #expect(whereabouts.draft == "@writer")
+    }
+
+    @Test func thePromptSaysWhomItWritesTo() async throws {
+        let bots = try #require(try await Demo().store.bots.value)
+        #expect(Hint(bots: nil) == .askLead, "until they're read")
+        #expect(Hint(bots: bots) == .askLead)
+        #expect(Hint(bots: Array(bots.dropFirst())) == .nameABot)
+        #expect(Hint(bots: []) == nil, "nobody would get it")
+        #expect(Hint.askLead.shown(isLarge: false) == "Ask lead · @ another bot")
+        #expect(Hint.askLead.shown(isLarge: true) == "Ask lead")
+    }
+
+    @Test func thePromptGrowsToSixLinesOrAsFarAsTheBar() {
+        let lines = { (room: CGFloat, size: DynamicTypeSize) in
+            Prompt.lines(in: room, Measures(size), isStacked: size.isAccessibilitySize)
+        }
+        #expect(lines(.infinity, .large) == 6)
+        #expect(lines(424, .large) == 6)
+        // 50 around the words, so four lines of 22 need 138.
+        #expect(lines(138, .large) == 4 && lines(137, .large) == 3)
+        #expect(lines(402, .accessibility3) == 6 && lines(330, .accessibility3) == 4)
+        #expect(lines(10, .large) == 1)
     }
 }
 

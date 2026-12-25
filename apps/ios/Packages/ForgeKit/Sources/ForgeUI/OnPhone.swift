@@ -12,8 +12,8 @@ let isPhone: Bool = {
 }()
 
 extension View {
-    /// A pushed screen has a back button and no tabs.
-    func hidesTabs() -> some View {
+    /// The tabs are the dock's, on every screen.
+    func hidesSystemTabs() -> some View {
         #if os(iOS)
             toolbarVisibility(.hidden, for: .tabBar)
         #else

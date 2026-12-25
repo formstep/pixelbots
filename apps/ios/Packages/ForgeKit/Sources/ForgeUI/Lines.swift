@@ -71,11 +71,13 @@ struct ProjectButton: View {
 
     var body: some View {
         let line = measures.title2.line
+        let rise = measures.title2.size * Symbol.menu.rise
         HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
             Text(verbatim: name)
                 .type(.title2Regular)
             Symbol.menu.image
-                .font(measures.font(.title2Regular).scaled(by: Symbol.menu.share))
+                .font(Symbol.menu.font(beside: .title2Regular, measures))
+                .alignmentGuide(.firstTextBaseline) { $0[.firstTextBaseline] + rise }
         }
         .foregroundStyle(Paint.muted)
         .contentShape(.rect.inset(by: min(0, (line - Space.tap) / 2)))

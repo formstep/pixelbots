@@ -266,6 +266,10 @@ whole picture: [the prompt](#the-prompt-dock-field), `space-m` under it the thre
 - **With the keyboard up the tabs are gone** and the prompt stands `space-s` over the keyboard.
 - **The symbols don't grow with the text,** as a tab bar's don't. The prompt does.
 - **The chosen tab changes at once:** the capsule doesn't slide.
+- **The tabs stand on the system's safe area,** or `space-s` over the screen's edge on a phone
+  without one.
+- **A tap on the chosen tab** from a pushed screen goes to the first screen where you left it; the
+  next tap goes to its top.
 
 **What comes over a screen:**
 
@@ -278,26 +282,32 @@ whole picture: [the prompt](#the-prompt-dock-field), `space-m` under it the thre
   with `presentationDetents` on a measured height. **Unconfirmed:** that a measured height
   follows a change smoothly on iOS 27. If it doesn't, the sheet takes medium when everything fits
   in it and large otherwise, and nothing else changes.
-- **A menu** is the system's `Menu`. **A confirmation** ("Stop ops's run?") is the system's
-  `confirmationDialog`. The app has no alert for an error: an error stands where it happened.
+- **A menu** is the system's `Menu`. In the factory menu a row's subtitle says "4 wait for you", or
+  why the factory isn't loaded, with `exclamationmark`. The chosen one has the check.
+  **A confirmation** ("Stop ops's run?") is the system's `confirmationDialog`. The app has no alert
+  for an error: an error stands where it happened.
 
 **Where content scrolls under the top bar and the dock** it fades into the canvas. What the fades
-must do; their height and curve are iOS's (the system's scroll edge effect, where it does this):
+must do; on the tabs' first screens the app draws them and the system's scroll edge effect is off.
+At the top: solid to the lower edge of the bar, or of the reach line under it, and clear `space-l`
+below. Over the dock: solid `space-s` above it, clear at `space-2xl`:
 
 - **At the top,** nothing shows through behind the bar's title or between its buttons. What
   scrolls away is gone by the bar's lower edge.
 - **Over the dock,** what scrolls is gone before the prompt begins, however tall the prompt has
   grown and also with a line over it. No part of a line stands at the prompt's edge, and nothing
   shows beside or under the prompt and the tabs.
+- **When the prompt has grown so tall** that less than one `line` is free between the bar and what
+  stands over the keyboard, nothing of the list shows there: it's plain canvas.
 - **A list's last line** can be scrolled `space-2xl` clear of the dock.
 - **With Reduce Transparency** both are solid.
 
 ## Symbols
 
-SF Symbols by name, in the text's weight and size (`Image(systemName:)` with the text style's
-font), never a picture file. Each name was found in the SF Symbols list of this Mac's system on
-2026-12-24. A mockup draws each as a mask in a class named after it: `.sym-chevron-left` stands
-for `chevron.left`.
+SF Symbols by name, sized by the text beside them (`Image(systemName:)`), never a picture file.
+The tabs and the prompt's discs have a fixed size. Each name was found in the SF Symbols list of
+this Mac's system on 2026-12-24. A mockup draws each as a mask in a class named after it:
+`.sym-chevron-left` stands for `chevron.left`.
 
 | Use | Symbol |
 |---|---|
@@ -334,12 +344,16 @@ for `chevron.left`.
 | Settings | `gearshape` |
 | Try again | `arrow.clockwise` |
 
+- **Weight:** semibold for a symbol in a row's lead, a chevron, `plus` and `arrow.up` on the
+  prompt's discs, and `xmark` and `checkmark` in a line of text. Medium for the tabs, chosen or
+  not. Any other symbol has the weight of the text beside it. At regular, SF Symbols look thinner
+  than the sparks and words around them.
 - **A tab is filled when it's chosen** and an outline when it isn't, in the same shape. Elsewhere
   the plain form, except the marks of a state, which are filled so they read at a small size.
 - **Factory has buildings, not gears:** without a word under them, gears read as Settings.
 - **A symbol never stands alone** where it carries meaning: a word is beside it. The exceptions
-  are the tabs, whose page says its name, the dashed ring, whose row says "no bot yet", and the
-  system's own (back, close, share, send, add). Each has a VoiceOver label.
+  are the tabs, whose page says its name, the dashed ring, whose row says who it's for or "no bot
+  yet", and the system's own (back, close, share, send, add). Each has a VoiceOver label.
 
 ### Sparks
 
@@ -383,6 +397,9 @@ or a `Button` in a `LazyVStack`.
 - **Parts:** lead (`.row-lead`, `lead` wide and centered on the first line: a spark, a channel's
   `#`, or a symbol at 0.66 of `--lead-size`), main (`.row-title` in Body over `.row-sub` in
   Subheadline, muted, `space-xs` between), tail (`.row-tail`: an unread dot, a count).
+- **A lead without a bot:** a card for you, for Forge or for a word the app doesn't know has
+  `circle.dashed`, and its second line says who. A line of the Factory tab that starts a workflow,
+  or has no bot, has an empty lead; its text stays where every row's is.
 - **Size:** `space-m` above and below: 70 high with two lines, 46 with one.
 - **A row is one button.** The whole row is tapped, and it has one job. A row never holds a
   second control.
