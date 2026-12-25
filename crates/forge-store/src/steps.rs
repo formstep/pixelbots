@@ -21,6 +21,8 @@ pub struct Step {
     pub side_effect: bool,
     pub idempotency_key: Option<String>,
     pub summary: Option<String>,
+    /// What came of it. A tool call's is the message that gave the model its
+    /// result, read from the run's conversation: it's stored only there.
     pub output: Option<String>,
     pub started_at_ms: i64,
     pub finished_at_ms: Option<i64>,
@@ -40,7 +42,9 @@ pub struct NewStep<'a> {
     pub summary: Option<&'a str>,
 }
 
-const COLUMNS: &str = "run_id, n, kind, status, side_effect, idempotency_key, summary, output, \
+const COLUMNS: &str = "run_id, n, kind, status, side_effect, idempotency_key, summary, \
+    COALESCE(output, (SELECT m.content FROM run_messages m \
+        WHERE m.run_id = run_steps.run_id AND m.seq = run_steps.result)), \
     started_at, finished_at, tool, args, secrets";
 
 fn from_row(r: &Row<'_>) -> rusqlite::Result<Step> {
@@ -131,7 +135,8 @@ pub fn secrets_last_used(conn: &Connection) -> Result<std::collections::BTreeMap
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-/// Record how a started step ended.
+/// Record how a started step ended, and in `output` what there is to say of
+/// it. A tool call that has its result is [`answered`].
 pub fn finish(
     tx: &mut Tx<'_>,
     run_id: &str,
@@ -139,10 +144,32 @@ pub fn finish(
     status: StepStatus,
     output: Option<&str>,
 ) -> Result<()> {
+    end(tx, run_id, n, status, (output, None))
+}
+
+/// Record how a started tool call ended, its result being message `result`
+/// of the run's conversation.
+pub fn answered(
+    tx: &mut Tx<'_>,
+    run_id: &str,
+    n: i64,
+    status: StepStatus,
+    result: i64,
+) -> Result<()> {
+    end(tx, run_id, n, status, (None, Some(result)))
+}
+
+fn end(
+    tx: &mut Tx<'_>,
+    run_id: &str,
+    n: i64,
+    status: StepStatus,
+    (output, result): (Option<&str>, Option<i64>),
+) -> Result<()> {
     let changed = tx.conn().execute(
-        "UPDATE run_steps SET status = ?3, output = ?4, finished_at = ?5
+        "UPDATE run_steps SET status = ?3, output = ?4, result = ?5, finished_at = ?6
          WHERE run_id = ?1 AND n = ?2 AND status = 'started'",
-        params![run_id, n, status.as_str(), output, tx.now_ms()],
+        params![run_id, n, status.as_str(), output, result, tx.now_ms()],
     )?;
     if changed == 0 {
         return Err(StoreError::Conflict(format!(
@@ -249,5 +276,44 @@ mod tests {
             .unwrap();
         let used = store.read(secrets_last_used).await.unwrap();
         assert_eq!(used.get("DATABASE_URL"), Some(&5));
+    }
+
+    #[tokio::test]
+    async fn a_calls_result_is_stored_once_and_read_with_its_step() {
+        use crate::run_messages::{self, NewRunMessage};
+        use forge_core::run::MessageRole;
+        let (_dir, store) = store().await;
+        let call = NewStep {
+            run_id: "r1",
+            kind: StepKind::ToolCall,
+            tool: Some("read_file"),
+            args: Some("{}"),
+            side_effect: false,
+            idempotency_key: Some("r1/1/0"),
+            summary: None,
+        };
+        store
+            .write(5, move |tx| {
+                insert_run(tx, "r1")?;
+                let n = start(tx, call)?;
+                let result = NewRunMessage {
+                    role: MessageRole::Tool,
+                    content: "the file's text",
+                    tool_calls: None,
+                    tool_call_id: Some("c1"),
+                };
+                let seq = run_messages::append(tx, "r1", result)?;
+                answered(tx, "r1", n, StepStatus::Finished, seq)
+            })
+            .await
+            .unwrap();
+        let read = |c: &Connection| {
+            let own = "SELECT output FROM run_steps WHERE run_id = 'r1'";
+            let own: Option<String> = c.query_row(own, [], |r| r.get(0))?;
+            Ok((own, by_key(c, "r1", "r1/1/0")?))
+        };
+        let (own, step) = store.read(read).await.unwrap();
+        assert_eq!(own, None, "the step has no copy");
+        assert_eq!(step.unwrap().output.as_deref(), Some("the file's text"));
     }
 }

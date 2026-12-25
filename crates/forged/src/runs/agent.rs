@@ -543,8 +543,9 @@ impl Agent {
                 } else {
                     StepStatus::Failed
                 };
+                let result = journal::append(tx, &run_id, &message)?;
                 if let Some(step) = step {
-                    steps::finish(tx, &run_id, step.n, status, Some(&message.content))?;
+                    steps::answered(tx, &run_id, step.n, status, result)?;
                     // The log's line for it (spec §10.4), and chat's under
                     // the bot's message.
                     let called = ToolCalled {
@@ -569,7 +570,6 @@ impl Agent {
                     let repo = snap.repo.display().to_string();
                     git_snapshots::record(tx, &snap.to_store(&repo, Some(&run_id), &project))?;
                 }
-                journal::append(tx, &run_id, &message)?;
                 // Whatever tainted it: what it read, or a question's answer.
                 let tainted = runs::tainted(tx.conn(), &run_id)?;
                 Ok(((message, ok, tainted), queued))

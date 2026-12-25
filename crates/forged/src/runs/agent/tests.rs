@@ -156,4 +156,5 @@ async fn what_a_call_did_before_its_run_ended_stays_on_record() {
     let step = agent.host.store.read(|c| steps::by_key(c, "r", "r/1/0"));
     let step = step.await.expect("read").expect("a step");
     assert_eq!(step.status, StepStatus::Finished);
+    assert_eq!(step.output.as_deref(), Some("Wrote a."));
 }
