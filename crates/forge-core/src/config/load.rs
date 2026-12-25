@@ -127,6 +127,7 @@ fn load(root: &Path, files: Files<'_>) -> Result<Factory, Vec<Issue>> {
     templates::check_skills(root, &templates, &mut issues);
     let bots = bots::load(root, files, &templates, &mut issues);
     issues.0.extend(super::left_boards(root, None));
+    issues.0.extend(super::left_channels(root, None));
     let mcp = mcp::load(root, files, &mut issues);
     mcp::check_bots_rules(&bots, &mcp, &mut issues);
     let policies = policies::load(root, files, &bots, &mcp, &mut issues);
@@ -708,6 +709,7 @@ commands = [{ rule = "npm test && rm -rf x", mode = "always" }]
             ("bots/dev/bot.toml", "[bot]\nid = \"dev\"\nname = \"Dev\"\n"),
             ("bots/you/bot.toml", "[bot]\nid = \"you\"\nname = \"You\"\n"),
             ("bots/all/bot.toml", "[bot]\nid = \"all\"\nname = \"All\"\n"),
+            ("channels.toml", "[[channel]]\nname = \"ops\"\n"),
         ]);
         let msgs = messages(&dir).join("\n");
         for expected in [
@@ -721,6 +723,7 @@ commands = [{ rule = "npm test && rm -rf x", mode = "always" }]
             "bots/dev/system.md: is missing",
             "bots/you/bot.toml: bot.id `you` is kept for you, the person",
             "bots/all/bot.toml: bot.id `all` is kept for @all",
+            "channels.toml: isn't read any more",
         ] {
             assert!(msgs.contains(expected), "missing {expected:?} in:\n{msgs}");
         }

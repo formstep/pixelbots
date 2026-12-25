@@ -15,9 +15,9 @@ pub use awaited::{
 };
 pub use calls::{
     all_approvals, approval, approval_notices, approvals, asked_by_runs, assert_refused, budget,
-    call, edit_proposal, events, history, incidents, link_folder, make_project, not_done,
-    permission, post, project_of, projects, refusal, reload, resolve, restore, rpc, run_detail,
-    runs, snapshots, stored_asks, tainted, trust, works_in,
+    call, edit_proposal, events, history, incidents, link_folder, load_refused, make_project,
+    not_done, permission, post, project_of, projects, refusal, reload, resolve, restore, rpc,
+    run_detail, runs, snapshots, stored_asks, tainted, trust, works_in,
 };
 pub use model::{
     all_results, asked, asked_with, chat_seen, command, last_results, resume_note, saying,

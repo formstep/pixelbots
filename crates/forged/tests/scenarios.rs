@@ -96,6 +96,8 @@ mod moved_routines;
 mod not_starting;
 #[path = "scenarios/notes.rs"]
 mod notes;
+#[path = "scenarios/old_channels.rs"]
+mod old_channels;
 #[path = "scenarios/older_factory.rs"]
 mod older_factory;
 #[path = "scenarios/on_cards.rs"]

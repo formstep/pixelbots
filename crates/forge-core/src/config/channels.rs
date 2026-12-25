@@ -150,6 +150,7 @@ fn bots(root: &Path) -> Vec<Slug> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::{Verified, load_factory, load_factory_with};
 
     const ALL: &str = "[[channel]]\nname = \"all\"\ndefault_bot = \"lead\"\n";
     const OPS: &str = "\n[[channel]]\nname = \"ops\"\nmembers = [\"developer\"]\n\
@@ -260,5 +261,32 @@ mod tests {
         assert_eq!(issues[0].file, file);
         let next = "delete the file and its line in forge.lock";
         assert!(issues[0].message.contains(next), "{issues:?}");
+    }
+
+    /// On disk is enough, though nobody trusted it, and gone from disk is
+    /// gone, though somebody did.
+    #[test]
+    fn a_factory_is_refused_while_the_file_is_there() {
+        let dir = forge_testkit::temp_factory();
+        let mut verified: Verified = guarded_files(dir.path())
+            .into_iter()
+            .filter_map(|(rel, found)| match found {
+                crate::config::Found::Bytes(bytes) => Some((rel, bytes)),
+                crate::config::Found::TooBig(_) => None,
+            })
+            .collect();
+        load_factory_with(dir.path(), &verified).expect("it loads");
+        forge_testkit::write(dir.path(), FILE, OPS);
+        let refused = [
+            load_factory(dir.path()),
+            load_factory_with(dir.path(), &verified),
+        ];
+        for refused in refused.map(|loaded| loaded.expect_err("refused")) {
+            assert_eq!(refused.len(), 1, "{refused:?}");
+            assert_eq!(refused[0].file, FILE);
+        }
+        verified.insert(FILE.into(), OPS.as_bytes().to_vec());
+        std::fs::remove_file(dir.path().join(FILE)).expect("deleted");
+        load_factory_with(dir.path(), &verified).expect("it loads again");
     }
 }

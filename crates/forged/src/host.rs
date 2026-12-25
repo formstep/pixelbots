@@ -14,7 +14,9 @@ use crate::workplaces::Workplaces;
 use forge_core::Slug;
 use forge_core::approval::Notice;
 use forge_core::chat::{EVERYONE, bot_chat};
-use forge_core::config::{Budgets, Factory, Issue, left_boards, load_factory, load_factory_with};
+use forge_core::config::{
+    Budgets, Factory, Issue, Made, left_boards, left_channels, load_factory, load_factory_with,
+};
 use forge_core::digest::sha256_hex;
 use forge_core::project::first_name;
 use forge_core::run::{RunMode, RunStatus};
@@ -273,7 +275,16 @@ impl FactoryHost {
     /// with the commands that make what it said.
     fn left_files(&self) -> impl Iterator<Item = Issue> {
         let projects = self.projects();
-        left_boards(&self.path, Some(&projects.main().name)).into_iter()
+        let main = projects.main();
+        let names: Vec<Slug> = projects.iter().map(|p| p.name.clone()).collect();
+        let made = Made {
+            names: &names,
+            folder: main.folder.as_ref(),
+        };
+        let boards = left_boards(&self.path, Some(&main.name));
+        boards
+            .into_iter()
+            .chain(left_channels(&self.path, Some(made)))
     }
 
     fn check_id(&self, factory: Factory) -> Result<Factory, Vec<Issue>> {

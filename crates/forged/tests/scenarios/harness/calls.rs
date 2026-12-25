@@ -6,9 +6,9 @@ use forge::client::{Client, ClientError};
 use forge_proto::{
     ApprovalInfo, ApprovalKind, ApprovalListParams, ApprovalNotice, ApprovalParams,
     ApprovalResolveParams, EventQueryParams, EventRecord, FactoryParams, FolderInfo,
-    GitRestoreParams, GitSnapshotsParams, GrantScope, HistoryParams, MessageInfo, PostParams,
-    PostResult, ProjectInfo, ProposalEditParams, RestoreResult, RpcError, RunDetail, RunListParams,
-    RunParams, RunSummary, SnapshotInfo, method,
+    GitRestoreParams, GitSnapshotsParams, GrantScope, HistoryParams, Issue, MessageInfo,
+    PostParams, PostResult, ProjectInfo, ProposalEditParams, RestoreResult, RpcError, RunDetail,
+    RunListParams, RunParams, RunSummary, SnapshotInfo, method,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -283,6 +283,17 @@ pub async fn refusal(client: &Client, method: &str, params: Value) -> (i64, Stri
         Err(ClientError::Rpc(e)) => (e.code, e.message),
         other => panic!("{method} {params} wasn't refused: {other:?}"),
     }
+}
+
+/// Load the factory, which must be refused: what's wrong, each with its file.
+pub async fn load_refused(client: &Client) -> String {
+    let params = FactoryParams { factory: None };
+    let loaded = client.call::<_, Value>(method::FACTORY_RELOAD, params);
+    let refused = rpc(loaded.await.expect_err("it loaded"));
+    let issues = refused.data.expect("the issues");
+    let issues: Vec<Issue> = serde_json::from_value(issues).expect("issues");
+    let each = issues.iter().map(|i| format!("{}: {}", i.file, i.message));
+    each.collect::<Vec<_>>().join("\n")
 }
 
 /// `e` is `code`, and says `says`.
