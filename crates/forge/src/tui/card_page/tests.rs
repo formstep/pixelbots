@@ -526,6 +526,16 @@ fn a_card_no_run_has_started_opens_at_what_it_asks_for() {
     assert_shows(&app, SMALL, "On it.");
 }
 
+/// In the smallest terminal even a short text is one to open at its top.
+#[test]
+fn at_60_by_20_a_card_no_run_has_started_opens_at_its_top_too() {
+    let mut app = in_backlog();
+    resize(&mut app, (60, 20));
+    reopen(&mut app);
+    assert_shows(&app, (60, 20), "✹ lead 09:12");
+    assert_shows(&app, (60, 20), "↓ newer messages end");
+}
+
 /// A run that only answered a question there hasn't begun the card, but its
 /// work as the card's own, or as a step of its workflow, has.
 #[test]

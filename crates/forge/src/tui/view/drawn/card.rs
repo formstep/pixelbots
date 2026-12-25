@@ -86,6 +86,11 @@ fn drawn(name: &str, size: Size, t: &Theme) -> Vec<String> {
     let state = STATES.iter().find(|(state, _)| *state == name);
     let (_, state) = state.expect("a state");
     let mut app = state();
+    let open = app.card_page().expect("a card");
+    if !app.has_started(open) {
+        // Where it opens goes by whether the text fits in this size.
+        app.board.place = None;
+    }
     resize(&mut app, size);
     let clicks = CLICKS.iter().filter(|(state, _)| *state == name);
     for line in clicks.flat_map(|(_, lines)| *lines) {
