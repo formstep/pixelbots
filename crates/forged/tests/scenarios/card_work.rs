@@ -210,6 +210,33 @@ async fn a_message_that_names_a_card_and_no_bot_stays_in_its_channel() {
     assert_eq!(history(&client, "#1").await, []);
 }
 
+/// It goes to a card only if it names that card, its bot and nothing else:
+/// each bot it asks then answers where it's written, and works no card.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_with_another_bot_or_card_in_it_stays_in_its_channel() {
+    let (d, _dir) = Daemon::start_in_app([], |_| {}).await;
+    let client = d.client().await;
+    export(&client).await;
+    for_developer(&client, "Import CSV").await;
+    for (text, asked) in [
+        ("@developer @lead begin with #1", 2),
+        ("@developer begin with #1 and #2", 1),
+        ("@developer begin with #1, @nobody", 1),
+    ] {
+        d.fake.push(vec![FakeTurn::text("Read."); asked]);
+        assert_eq!(preview(&client, "all", text).await.channel, "all");
+        let posted = post(&client, "all", text).await;
+        assert_eq!(
+            (&*posted.message.channel, posted.runs.len()),
+            ("all", asked)
+        );
+        for run in posted.runs {
+            assert_eq!((&*run.channel, run.card), ("all", None), "{text}");
+        }
+    }
+    assert_eq!(history(&client, "#1").await, []);
+}
+
 /// Its replies, the run its question starts and what it asks you are on the
 /// card, and in nobody's chat.
 #[tokio::test(flavor = "multi_thread")]
