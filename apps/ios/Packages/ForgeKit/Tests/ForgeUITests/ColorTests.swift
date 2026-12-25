@@ -182,6 +182,7 @@ private struct Rule {
         for (scale, name) in [
             (measures.title2, "title2"), (measures.body, "body"),
             (measures.subheadline, "subheadline"), (measures.footnote, "footnote"),
+            (measures.scale(.reading), "reading"),
         ] {
             #expect(try [scale.size, scale.line] == rule.points("--\(name)"), "\(name), \(size)")
         }

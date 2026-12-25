@@ -170,7 +170,7 @@ struct About: View {
         VStack(alignment: .leading, spacing: Space.l) {
             ForEach(Array(project.paragraphs.enumerated()), id: \.offset) { _, words in
                 Text(verbatim: words)
-                    .type(.body)
+                    .type(.reading)
                     .foregroundStyle(Paint.text)
             }
             Facts(facts: facts)

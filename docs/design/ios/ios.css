@@ -15,6 +15,9 @@
    never from the numbers here. Symbols are drawn as masks and named after the SF Symbol they
    stand for (.sym-chevron-left is chevron.left). */
 
+/* The app's sans, from the app's own file: its license lies beside it. */
+@font-face { font-family: "Figtree"; font-weight: 300 900; src: url("../../../apps/ios/Packages/ForgeKit/Sources/ForgeUI/Fonts/Figtree/Figtree[wght].ttf") format("truetype"); }
+
 :root {
   /* color, dark */
   --canvas: #181818;
@@ -54,12 +57,14 @@
   --shadow: 0 6px 24px rgba(0, 0, 0, 0.28);
 
   /* type: Apple's text styles at the size "large" */
-  --sans: -apple-system, "SF Pro Text", system-ui, "Helvetica Neue", sans-serif;
+  --sans: "Figtree", -apple-system, "SF Pro Text", system-ui, "Helvetica Neue", sans-serif;
+  --serif: "New York", ui-serif, "Iowan Old Style", Georgia, serif;   /* a page's name, and what's read at length */
   --mono: ui-monospace, "SF Mono", Menlo, monospace;
   --spark: Menlo, ui-monospace, monospace;   /* the face of a bot's spark: the terminal's cell, bold */
   --largetitle: 34px/41px;
   --title1: 28px/34px;
   --title2: 22px/28px;
+  --reading: 17px/24px;
   --title3: 20px/25px;
   --body: 17px/22px;
   --callout: 16px/21px;
@@ -136,9 +141,9 @@
   --shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
 }
 
-[data-size="xxxl"] { --largetitle: 40px/48px; --title2: 28px/34px; --title3: 26px/32px; --body: 23px/29px; --callout: 22px/28px; --subheadline: 21px/28px; --footnote: 19px/24px; --caption: 18px/23px; --title1: 34px/41px; --line: 29px; --lead-size: 36px; --lead: 24px; }
-[data-size="ax3"]  { --largetitle: 52px/61px; --title2: 44px/52px; --title3: 43px/51px; --body: 40px/48px; --callout: 38px/46px; --subheadline: 36px/43px; --footnote: 33px/40px; --caption: 32px/39px; --title1: 48px/57px; --line: 48px; --lead-size: 48px; --lead: 32px; }
-[data-size="ax5"]  { --largetitle: 60px/70px; --title2: 56px/66px; --title3: 55px/65px; --body: 53px/62px; --callout: 51px/60px; --subheadline: 49px/58px; --footnote: 44px/52px; --caption: 43px/51px; --title1: 58px/68px; --line: 62px; --lead-size: 56px; --lead: 38px; }
+[data-size="xxxl"] { --largetitle: 40px/48px; --title2: 28px/34px; --title3: 26px/32px; --body: 23px/29px; --reading: 23px/31px; --callout: 22px/28px; --subheadline: 21px/28px; --footnote: 19px/24px; --caption: 18px/23px; --title1: 34px/41px; --line: 29px; --lead-size: 36px; --lead: 24px; }
+[data-size="ax3"]  { --largetitle: 52px/61px; --title2: 44px/52px; --title3: 43px/51px; --body: 40px/48px; --reading: 40px/50px; --callout: 38px/46px; --subheadline: 36px/43px; --footnote: 33px/40px; --caption: 32px/39px; --title1: 48px/57px; --line: 48px; --lead-size: 48px; --lead: 32px; }
+[data-size="ax5"]  { --largetitle: 60px/70px; --title2: 56px/66px; --title3: 55px/65px; --body: 53px/62px; --reading: 53px/64px; --callout: 51px/60px; --subheadline: 49px/58px; --footnote: 44px/52px; --caption: 43px/51px; --title1: 58px/68px; --line: 62px; --lead-size: 56px; --lead: 38px; }
 
 * { box-sizing: border-box; }
 
@@ -162,10 +167,11 @@ b, strong { font-weight: 600; }
 
 .largetitle  { font: 700 var(--largetitle) var(--sans); }
 .title1      { font: 700 var(--title1) var(--sans); text-wrap: balance; letter-spacing: -0.01em; }
-.title2      { font: 700 var(--title2) var(--sans); text-wrap: balance; }
+.title2      { font: 700 var(--title2) var(--serif); text-wrap: balance; }
 .title3      { font: 600 var(--title3) var(--sans); text-wrap: balance; }
 .headline    { font: 600 var(--body) var(--sans); }
 .body        { font: 400 var(--body) var(--sans); }
+.reading     { font: 400 var(--reading) var(--serif); }
 .callout     { font: 400 var(--callout) var(--sans); }
 .subheadline { font: 400 var(--subheadline) var(--sans); }
 .footnote    { font: 400 var(--footnote) var(--sans); }
@@ -666,7 +672,7 @@ b, strong { font-weight: 600; }
 .tabs .tab.on { color: var(--text); background: var(--raised); }
 
 /* The page's name, in the page. */
-.page-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-s); padding: var(--space-m) 0 var(--space-s); font: 700 var(--title2) var(--sans); }
+.page-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-s); padding: var(--space-m) 0 var(--space-s); font: 700 var(--title2) var(--serif); }
 .page-name + .section-label { margin-top: var(--space-m); }
 
 /* A list's lead is one cell: the spark, or a place's # in the same face. */

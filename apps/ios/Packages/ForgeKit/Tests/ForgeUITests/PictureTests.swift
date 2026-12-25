@@ -125,7 +125,7 @@ struct Scene: Equatable, CustomTestStringConvertible {
             $0.size = .accessibility5
         }
         for (setting, lines) in [
-            (Setting.dark, 1), (.narrow, 1), (.largest, 2), (.ax5, 2), (tightest, 3),
+            (Setting.dark, 1), (.narrow, 1), (.largest, 2), (.ax5, 3), (tightest, 3),
         ] as [(Setting, CGFloat)] {
             let drawn = try await stage(.projects, session, setting).picture()
             let high = drawn.promptHeight(setting.scheme)
@@ -606,7 +606,7 @@ struct Scene: Equatable, CustomTestStringConvertible {
                 // list, which would only be scraps.
                 if name == "writing-long", setting.size != .large {
                     let free = CGRect(
-                        x: 0, y: Stage.bar, width: setting.screen.width, height: 33)
+                        x: 0, y: Stage.bar, width: setting.screen.width, height: Self.leftFree)
                     #expect(drawn.isOnly(.canvas, in: free, setting.scheme))
                 }
             }
@@ -627,7 +627,7 @@ struct Scene: Equatable, CustomTestStringConvertible {
             while ContinuousClock.now < end {}
         }
         try await stage.write()
-        let free = CGRect(x: 0, y: Stage.bar, width: setting.screen.width, height: 33)
+        let free = CGRect(x: 0, y: Stage.bar, width: setting.screen.width, height: Self.leftFree)
         #expect(try stage.picture().isOnly(.canvas, in: free))
     }
 
@@ -822,6 +822,11 @@ struct Scene: Equatable, CustomTestStringConvertible {
             #expect(abs(off) <= 0.5, "\(mark) at \(size): \(off) too low")
         }
     }
+
+    /// What a prompt of six lines leaves under the bar at the largest text
+    /// drawn here, less what its own edge takes: a line of the app's face is
+    /// a point higher on a Mac than one of the system's was.
+    private static let leftFree: CGFloat = 28
 
     private static let noCards = """
         {"columns": [{"column": "backlog", "starts": []}], "cards": []}

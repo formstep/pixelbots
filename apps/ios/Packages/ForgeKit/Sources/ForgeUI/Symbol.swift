@@ -102,6 +102,6 @@ enum Symbol: String, CaseIterable {
     }
 
     /// Half of how high a small letter and a capital are, against the text.
-    private static let smallMiddle: CGFloat = 0.255
+    private static let smallMiddle: CGFloat = 0.245
     private static let capitalMiddle: CGFloat = 0.352
 }

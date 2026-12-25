@@ -15,12 +15,14 @@ enum Typeface: CaseIterable {
     case subheadlineSemibold
     /// Forge's words under what they're about.
     case footnote
+    /// What was written to be read: a project's instructions, a bot's reply.
+    case reading
 
     fileprivate var style: Font.TextStyle {
         switch self {
         case .title2: .title2
         case .headline: .headline
-        case .body: .body
+        case .body, .reading: .body
         case .subheadline, .subheadlineSemibold: .subheadline
         case .footnote: .footnote
         }
@@ -30,8 +32,14 @@ enum Typeface: CaseIterable {
         switch self {
         case .title2: .bold
         case .headline, .subheadlineSemibold: .semibold
-        case .body, .subheadline, .footnote: .regular
+        case .body, .subheadline, .footnote, .reading: .regular
         }
+    }
+
+    /// The system's serif, New York, where words are read at length and for
+    /// a page's name. Everything else is the sans.
+    fileprivate var isSerif: Bool {
+        self == .reading || self == .title2
     }
 }
 
@@ -113,10 +121,14 @@ struct Measures {
     let subheadline: Scale
     let footnote: Scale
 
+    /// Whether Bold Text is on: each face is then the next heavier one.
+    let isBold: Bool
+
     /// The height of a line of Body, which a row's lead is centered on.
     var line: CGFloat { body.line }
 
-    init(_ size: DynamicTypeSize) {
+    init(_ size: DynamicTypeSize, isBold: Bool = false) {
+        self.isBold = isBold
         let sizes = DynamicTypeSize.allCases
         let at = sizes.firstIndex(of: size) ?? 0
         let known: [DynamicTypeSize] = [.large, .xxxLarge, .accessibility3, .accessibility5]
@@ -135,10 +147,15 @@ struct Measures {
         footnote = Scale(size: between([13, 19, 33, 44]), line: between([18, 24, 40, 52]))
     }
 
+    /// What a line of text that's read at length has more than a row's: 24
+    /// for 22 at Large.
+    private static let readingRoom: CGFloat = 2
+
     func scale(_ face: Typeface) -> Scale {
         switch face {
         case .title2: title2
         case .headline, .body: body
+        case .reading: Scale(size: body.size, line: body.line + Self.readingRoom)
         case .subheadline, .subheadlineSemibold: subheadline
         case .footnote: footnote
         }
@@ -148,8 +165,19 @@ struct Measures {
     /// don't grow, so there, where only tests run, it's drawn at the size a
     /// phone has.
     func font(_ face: Typeface) -> Font {
-        let font = isPhone ? Font.system(face.style) : .system(size: scale(face).size)
-        return font.weight(face.weight)
+        if face.isSerif {
+            let font =
+                isPhone
+                ? Font.system(face.style, design: .serif)
+                : .system(size: scale(face).size, design: .serif)
+            return font.weight(face.weight)
+        }
+        Faces.register()
+        let name = Faces.name(face.weight, isBold: isBold)
+        // It grows as the system's text style does.
+        return isPhone
+            ? .custom(name, size: Measures(.large).scale(face).size, relativeTo: face.style)
+            : .custom(name, fixedSize: scale(face).size)
     }
 
     /// The face of a spark, in the terminal's cell.
@@ -170,7 +198,7 @@ struct Measures {
 
 extension EnvironmentValues {
     var measures: Measures {
-        Measures(dynamicTypeSize)
+        Measures(dynamicTypeSize, isBold: legibilityWeight == .bold)
     }
 }
 

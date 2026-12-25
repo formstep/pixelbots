@@ -44,8 +44,9 @@ and the tabs under it are ours, and are built as drawn.
    it and neither one easier than the other.
 
 Taken from the Claude app, as ideas only: a prompt over tabs that are symbols alone, neutral
-greys, few weights, generous rows, your words in a bubble and the reply as plain text. Not taken:
-its mark, its orange, its typeface, its words.
+greys, few weights, generous rows, your words in a bubble and the reply as plain text, and, as
+Onur asked on 2026-12-25, type of its kind: a warm sans for the interface and a book serif for
+what's read. Not taken: its mark, its orange, its own typefaces, its icons, its words.
 
 ## Color
 
@@ -138,19 +139,31 @@ own controls and keeps these values. It's listed under [Not settled](#not-settle
 
 ## Type
 
-The system's font, by the system's text styles, so every size follows Dynamic Type. No size is
-written as a number in code. San Francisco for everything Forge or a person says; the system's
-monospaced face (`.monospaced` design) for what a machine reads: a command, a path, a branch,
-code, a change.
+Three faces, by the system's text styles, so every size follows Dynamic Type. No size is written
+as a number in a view.
+
+- **Figtree** (`--sans`) for everything Forge or a person says: rows, labels, bars, buttons, the
+  prompt. It's a file of the app, under the SIL Open Font License 1.1, which lies beside it in
+  `Packages/ForgeKit/Sources/ForgeUI/Fonts/Figtree`: `Figtree[wght].ttf` as Google Fonts has it
+  at commit `ba5b6e57`, unchanged. Set with `Font.custom(_:size:relativeTo:)` at the style's size
+  at Large, so it grows as the style does. With Bold Text each weight is the next heavier one.
+- **New York** (`--serif`), the system's serif (`.serif` design), for a page's name and for what's
+  read at length (`.reading`): a project's instructions, a bot's reply.
+- **The system's monospaced face** (`--mono`, `.monospaced` design) for what a machine reads: a
+  command, a path, a branch, code, a change. The sparks are Menlo ([Sparks](#sparks)).
+
+What the system draws stays San Francisco: a menu's rows, the back button's menu, the keyboard, a
+confirmation.
 
 | Style (class) | At "Large" | Weight | Used for |
 |---|---|---|---|
 | Large Title (`.largetitle`) | 34/41 | bold | Nothing but the six digits of pairing, monospaced |
 | Title 1 (`.title1`) | 28/34 | bold | The one line of the welcome screen |
-| Title 2 (`.title2`, `.page-name`) | 22/28 | bold | A page's name: Projects, Factory. The one line of a screen that stands alone. A bot's name on its page |
+| Title 2 (`.title2`, `.page-name`) | 22/28 | bold | Serif. A page's name: Projects, Factory. The one line of a screen that stands alone. A bot's name on its page |
 | Title 3 (`.title3`) | 20/25 | semibold | An ask's head. Nothing else |
 | Headline (`.headline`) | 17/22 | semibold | A bar's title. A card's title at the top of its chat. A button's label |
-| Body (`.body`) | 17/22 | regular | A row's first line. A section label, muted. The prompt. What a bot or you wrote, at 24 a line. What's in an ask's box |
+| Body (`.body`) | 17/22 | regular | A row's first line. A section label, muted. The prompt. What you wrote, at 24 a line. What's in an ask's box |
+| Reading (`.reading`) | 17/24 | regular | Serif. A project's instructions in their sheet. What a bot wrote in a chat |
 | Callout (`.callout`) | 16/21 | regular | A command in an ask, monospaced |
 | Subheadline (`.subheadline`) | 15/20 | regular | A row's second line. Facts. A status. A fold. What sending starts. A text button (semibold) |
 | Footnote (`.footnote`) | 13/18 | regular | A day. Forge's line in a chat. Under the answers. A code block and a change, monospaced |
@@ -160,7 +173,9 @@ Sizes are Apple's, read from
 [Typography](https://developer.apple.com/design/human-interface-guidelines/typography) on
 2026-12-24, which also gives the sizes the mockups use for `data-size` `xxxl`, `ax3` and `ax5`.
 
-- **Three weights:** regular, semibold, and bold for Title 1, Title 2 and Large Title. A name in a
+- **Three weights:** regular, semibold, and bold for Title 1, Title 2 and Large Title: the faces
+  `Figtree-Regular`, `-SemiBold` and `-Bold` of the one file (`-SemiBold`, `-Bold` and
+  `-ExtraBold` with Bold Text). A name in a
   list is regular: its place and its spark set it apart. Semibold is for a bar's title, a button,
   a text button, a bot's name over a message, and the bot you name with @. Never a whole
   paragraph.
@@ -168,7 +183,7 @@ Sizes are Apple's, read from
 - **Lower case stays lower case** where it's the Mac's own word: a bot's name (`developer`), a
   project (`csv-export`), a state (`working`, `asks you`), a fact's name (`covers`). This is
   where the phone leaves the terminal, whose labels are all lower case.
-- **Numbers line up:** tabular figures everywhere (`monospacedDigit()`).
+- **Numbers line up:** tabular figures everywhere (`monospacedDigit()`, the face's `tnum`).
 - **Lines aren't cut to fit** where they're content. A row's first line may end in "…" at the
   default sizes only when the row opens the whole thing; at the accessibility sizes it wraps.
 - **A word longer than the line** breaks at the line's end with nothing added: no hyphen, in any
@@ -243,7 +258,7 @@ under the top bar's buttons, sheets and menus. The app adds none of its own.
 |---|---|---|---|
 | A tab's first screen | The factory's name with `chevron.down`: a menu of factories, then Settings | Travis's tab: his spark and name, as his chat has no page's name. The others: nothing, the page says its own | The Waiting mark. In Travis's chat only while what waits is out of view |
 | A pushed screen | The system's back button, symbol only | A project and its chat: `number` and its name. A card: its number, `#61`. A list: its name. A bot, a run: nothing, the page's own head says it | The Waiting mark |
-| A sheet | One button: `xmark` | A project's name over its instructions. An ask has none | Nothing |
+| A sheet | One button: `xmark` | A project's name over its instructions, in Headline as a pushed screen's. An ask has none | Nothing |
 | A picture, whole | `xmark` | Nothing | `square.and.arrow.up` |
 
 - **The Waiting mark** is `diamond.fill` in `accent-fill` and the count in `text`, on the system's
@@ -542,7 +557,7 @@ where a line holds code. Built on a `ScrollView` with a `LazyVStack`, anchored a
 | A day | `.day` | Footnote, muted, centered: "Today", "12 June" |
 | Your message | `.mine` and `.bubble` | Body on `panel`, `r-bubble`, at the trailing edge, at most 80% wide |
 | Under your message | `.under` | Footnote, muted: "Not sent yet". A refusal in `bad` with `xmark`, then "Send again" and "Delete" |
-| A bot's message | `.says` | Body, full width, no bubble. `.who` over it, in every chat: spark, name in the bot's hue (Subheadline semibold), time muted |
+| A bot's message | `.says` | Reading, full width, no bubble. `.who` over it, in every chat: spark, name in the bot's hue (Subheadline semibold), time muted |
 | What a bot did | `.fold` | 44 high to tap. `chevron.right`, "read 3 files, ran 1 command"; Subheadline, muted. Open: `.steps`, one line each, a failed one with `xmark` in `bad` |
 | Forge's line about a card, in its project | `.card-line` in `.card-lines` | One line in Subheadline, muted: the card and its state as a [status](#status-status), " · ", the bot. Under it how its bot's last words begin, Body, two lines at most. `space-2xl` apart. The whole entry opens the card |
 | Forge's line when instructions change | `.card-line` | "instructions changed", and under it each line that went or came after "−" or "+", two at most. Opens the instructions |
