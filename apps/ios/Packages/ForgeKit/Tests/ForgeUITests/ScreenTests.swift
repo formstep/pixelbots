@@ -282,6 +282,16 @@ extension StagedLink {
         #expect(lines(402, .accessibility3) == 6 && lines(330, .accessibility3) == 4)
         #expect(lines(10, .large) == 1)
     }
+
+    /// Where on the prompt a drag may start is the system's hit testing,
+    /// which a Mac's test can't reach: it's tried in the Simulator.
+    @Test func onlyADragDownClosesTheKeyboard() {
+        let closes = { (across: CGFloat, down: CGFloat) in
+            Prompt.closesKeyboard(CGSize(width: across, height: down))
+        }
+        #expect(closes(0, 10) && closes(-9, 10))
+        #expect(!closes(0, -10) && !closes(10, 0) && !closes(-10, 10))
+    }
 }
 
 /// Which frame of a spark shows when.

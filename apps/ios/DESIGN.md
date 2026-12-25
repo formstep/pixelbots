@@ -171,6 +171,8 @@ Sizes are Apple's, read from
 - **Numbers line up:** tabular figures everywhere (`monospacedDigit()`).
 - **Lines aren't cut to fit** where they're content. A row's first line may end in "…" at the
   default sizes only when the row opens the whole thing; at the accessibility sizes it wraps.
+- **A word longer than the line** breaks at the line's end with nothing added: no hyphen, in any
+  text that shows the Mac's, a bot's or the person's words.
 - **Text under 11 points is never used.**
 
 ## Space and shape
@@ -297,8 +299,9 @@ below. Over the dock: solid `space-s` above it, clear at `space-2xl`:
 - **Over the dock,** what scrolls is gone before the prompt begins, however tall the prompt has
   grown and also with a line over it. No part of a line stands at the prompt's edge, and nothing
   shows beside or under the prompt and the tabs.
-- **When the prompt has grown so tall** that less than one `line` is free between the bar and what
-  stands over the keyboard, nothing of the list shows there: it's plain canvas.
+- **When the prompt has grown so tall** that less than one `line` is left clear between the two
+  fades (the free height less `space-l` and `space-2xl`), nothing of the list shows there: it's
+  plain canvas. A drag on it still closes the keyboard.
 - **A list's last line** can be scrolled `space-2xl` clear of the dock.
 - **With Reduce Transparency** both are solid.
 
@@ -542,7 +545,9 @@ sending does (`.starts`): the bot's spark, then "Sending starts" in muted and th
   it goes to. In a channel it's there too. In a bot's own chat only when it names a card or a bot
   nobody knows.
 - **After "@"** the bots that can be named stand over the prompt as chips (`.chip`, `tap` high).
-- **Dragging the list down** closes the keyboard. Your words stay in the prompt.
+- **Dragging the list down** closes the keyboard, and so does a downward drag on the prompt that
+  starts outside its words and its two buttons. Your words stay in the prompt. A drag on the words
+  scrolls or selects them.
 
 **After sending from a tab** the keyboard goes, the tabs are back, and the same line says "lead
 is on it · its answer is in lead's chat" with `chevron.right` (`.starts.sent`). The whole line is
@@ -785,9 +790,7 @@ command breaks inside a word when a word is longer than the line; nothing is cut
 | The app's icon | Settled by Onur: the amber diamond on `canvas`, nothing else (the mockups' mark has it on `panel`). Not a starburst, which would read as another company's mark. Not drawn yet | The designer, on its own card |
 | Increase Contrast | Not designed | The designer, on its own card |
 | The safe area's numbers, a sheet's corner radius, the keyboard's height | Mockup guesses. The system's own in the app | Nobody: never copied |
-| The fades' height and curve | What they must do is under [Bars and materials](#bars-and-materials) | `ios-developer` builds, the designer checks in the Simulator |
 | The chats, asks, Waiting, a card, a bot, routines, runs, settings and first run in the new look | Their mockups have the new colors and the old layout. This file holds where they differ | The designer, with their milestones |
-| Whether iOS 27 runs on a 375 wide phone | The spec says yes (its §8.1). The mockups hold at 375 either way | |
 
 ## The screens
 
