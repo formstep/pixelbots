@@ -17,6 +17,7 @@ use super::details::Details;
 use super::factory::{self, FactoryPage};
 use super::files::FilesTab;
 use super::first_launch::LaunchForm;
+use super::folds::Folds;
 use super::install::InstallForm;
 use super::log::EventLog;
 use super::memory::MemoryTab;
@@ -87,8 +88,8 @@ pub struct App {
     /// The first of the sidebar's channels' and bots' rows in view, once you
     /// turned the wheel over them; until then they follow the open chat.
     pub(super) sidebar_from: Option<usize>,
-    /// The runs whose steps you opened in the chat.
-    pub(super) opened: HashSet<String>,
+    /// Which runs stand whole in a chat, and which show their steps.
+    pub(super) folds: Folds,
     pub connection: Connection,
     /// Shared channels in sidebar order (`all` first).
     pub channels: Vec<String>,
@@ -186,7 +187,7 @@ impl Default for App {
             focus: Focus::Typing,
             details: Details::default(),
             sidebar_from: None,
-            opened: HashSet::new(),
+            folds: Folds::default(),
             connection: Connection::Connecting,
             channels: vec!["all".into()],
             about: HashMap::new(),

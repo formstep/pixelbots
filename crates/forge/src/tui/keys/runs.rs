@@ -46,6 +46,7 @@ impl App {
         let chosen = self.run_cursor > 0 || in_it;
         let selected = self.runs.get(self.run_cursor).filter(|_| chosen);
         let selected = selected.map(|r| r.number);
+        self.follow_ends(&runs);
         self.runs = runs;
         let at = self.runs.iter().position(|r| Some(r.number) == selected);
         let last = self.runs.len().saturating_sub(1);

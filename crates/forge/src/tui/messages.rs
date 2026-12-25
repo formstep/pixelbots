@@ -6,6 +6,7 @@
 //! up, is the chat view's.
 
 use super::app::{App, Effect, Request, Screen};
+use super::folds::Line;
 use super::keys::KeyMode;
 use super::{notices, view};
 use crate::replies::Reply;
@@ -91,6 +92,11 @@ pub enum Spot {
     Message(i64),
     /// A bot's reply: the same one while it's written and once it's stored.
     Reply(Reply),
+    /// Where a run that wrote nothing stands, by its id.
+    Run(String),
+    /// The line that counts what a run did. It keeps the row it's on, though
+    /// the messages under it end above the pane's last row.
+    Steps(Box<Line>),
 }
 
 /// Where the open chat is scrolled to.
@@ -316,6 +322,7 @@ impl App {
     /// Open a channel or bot chat at its newest message, loading its
     /// history the first time.
     pub fn open(&mut self, channel: &str) -> Vec<Effect> {
+        self.folds.left();
         self.current = channel.to_string();
         self.sidebar_from = None;
         self.show_newest();

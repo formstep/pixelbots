@@ -40,6 +40,7 @@ impl App {
         self.sought = None;
         if self.screen != screen {
             self.left_page();
+            self.folds.left();
             self.board.back_to = None;
         }
         self.focus = screen.focus(focus);

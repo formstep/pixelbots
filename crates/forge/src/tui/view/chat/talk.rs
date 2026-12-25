@@ -6,12 +6,13 @@
 //! pane shows [`flow`](super::flow)'s.
 
 use super::flow::Flow;
-use super::message::Page;
+use super::message::{Block, Page};
+use super::runs::{Runs, Stands};
 use super::{HANG, Theme, steps};
 use crate::tui::app::{App, Screen};
+use crate::tui::folds::Line;
 use crate::tui::messages::{Author, Entry, Older, Spot};
 use crate::tui::roll_call;
-use crate::tui::spots::Target;
 use crate::tui::view::rows::Row;
 use crate::tui::view::text::wrap;
 use forge_proto::{RunStatus, RunSummary};
@@ -36,7 +37,8 @@ pub(super) fn message_rows(app: &App, t: &Theme, width: u16) -> Flow {
         width,
         level,
     };
-    let mut talk = Talk::on(page);
+    let runs = Runs::of(app, &app.current, app.entries());
+    let mut talk = Talk::on(page, runs);
     talk.flow.older(app.older(), t, width);
     talk.messages(app.entries());
     talk.at_work();
@@ -123,16 +125,23 @@ impl<'a> Last<'a> {
 
 /// What a run did under one name in the chat: its steps from the first of
 /// the messages there, before the next one elsewhere.
-#[derive(Clone, Copy)]
 struct Did<'a> {
     run: &'a str,
     from: i64,
     until: Option<i64>,
+    /// How many of its messages came before the last, where that one stands
+    /// for them all.
+    earlier: usize,
+    /// It's the last the run did here.
+    ends: bool,
+    /// The message it's said under.
+    under: Option<Spot>,
 }
 
 /// The rows so far, and what the next ones go by.
 struct Talk<'a> {
     page: Page<'a>,
+    runs: Runs<'a>,
     flow: Flow,
     last: Last<'a>,
     /// What the run that wrote last did, not said yet.
@@ -140,9 +149,10 @@ struct Talk<'a> {
 }
 
 impl<'a> Talk<'a> {
-    fn on(page: Page<'a>) -> Self {
+    fn on(page: Page<'a>, runs: Runs<'a>) -> Self {
         Self {
             page,
+            runs,
             flow: Flow::default(),
             last: Last::Nothing,
             did: None,
@@ -156,42 +166,116 @@ impl<'a> Talk<'a> {
         }
     }
 
+    /// The messages `entries`, and among them the runs that ended without
+    /// one, each from when it began.
     fn messages(&mut self, entries: &'a [Entry]) {
-        let spans = spans(entries, self.page.app.older());
-        for (i, e) in entries.iter().enumerate() {
-            self.message(i, e, spans[i]);
+        let older = self.page.app.older();
+        let parts = parts(entries, older);
+        let silent = self.runs.silent(older, entries.first().map(|e| e.ts_ms));
+        let mut next = silent.iter().peekable();
+        for (i, (e, part)) in entries.iter().zip(&parts).enumerate() {
+            while let Some(run) = next.next_if(|run| run.created_at_ms < e.ts_ms) {
+                self.silent(run);
+            }
+            match e.kind {
+                Author::Bot => self.reply(e, part),
+                Author::You => self.put(e, self.page.yours(e)),
+                Author::Shell => self.put(e, self.page.shell(e)),
+                Author::Forge if self.runs.says_it(e, &silent) => {}
+                Author::Forge | Author::Local => self.put(e, self.page.notice(i, e)),
+            }
+        }
+        for run in next {
+            self.silent(run);
         }
     }
 
-    /// The message `e`, the `i`th of its place, whose run did what's between
-    /// `from` and `until` after it.
-    fn message(&mut self, i: usize, e: &'a Entry, (from, until): (i64, Option<i64>)) {
-        // With details on each message says when it came and in which run.
-        let goes_on = !self.page.details() && self.last.goes_on(e);
-        let block = match e.kind {
-            Author::Forge | Author::Local => self.page.notice(i, e),
-            Author::You => self.page.yours(e),
-            Author::Shell => self.page.shell(e),
-            Author::Bot => self.page.reply(e, (from, until), goes_on),
-        };
+    /// `block`, the rows of `e`, after what the last run did.
+    fn put(&mut self, e: &'a Entry, block: Block) {
         if !block.rows.is_empty() {
-            if !goes_on {
-                self.tell();
-            }
-            let now = if goes_on { self.last } else { Last::of(e) };
+            self.tell();
+            let now = Last::of(e);
             // Notices are one line each and stand together; messages stand
             // apart.
-            let together = now == Last::Notice && self.last == Last::Notice;
-            if !together {
+            if now != Last::Notice || self.last != Last::Notice {
                 self.gap();
             }
             self.last = now;
         }
         self.flow.push(e.spot(), block);
-        if let (Author::Bot, Some(run)) = (e.kind, e.run_id.as_deref()) {
-            let from = self.did.map_or(from, |did| did.from);
-            self.did = Some(Did { run, from, until });
+    }
+
+    /// The bot's message `e`, which is `part` of its run.
+    fn reply(&mut self, e: &'a Entry, part: &Part) {
+        let app = self.page.app;
+        let stands = self.runs.stands(e);
+        let run = e.run_id.as_deref().filter(|_| stands != Stands::Elsewhere);
+        let open = self.page.details() || run.is_some_and(|run| app.folds.is_open(run));
+        if stands == Stands::AsOne && !part.is_last && !open {
+            // It has no rows, and keeps the place of who reads there.
+            return self.flow.push(e.spot(), Vec::new().into());
         }
+        let calls: Vec<_> = run
+            .filter(|_| open)
+            .into_iter()
+            .flat_map(|run| app.activity.between(run, part.from, part.until))
+            .collect();
+        // With details on each message says when it came and in which run.
+        let goes_on = run.is_some() && !self.page.details() && self.last.goes_on(e);
+        let block = self.page.reply(e, &calls, goes_on);
+        if goes_on {
+            self.gap();
+            self.flow.push(e.spot(), block);
+        } else {
+            self.put(e, block);
+        }
+        let Some(run) = run else {
+            // What the same run writes next has a head of its own.
+            self.last = Last::Other;
+            return;
+        };
+        let did = match stands {
+            Stands::AsOne if !part.is_last => return,
+            Stands::AsOne => Did {
+                run,
+                from: i64::MIN,
+                until: None,
+                earlier: part.earlier,
+                ends: true,
+                under: e.spot(),
+            },
+            Stands::Whole | Stands::Elsewhere => Did {
+                run,
+                from: self.did.take().map_or(part.from, |did| did.from),
+                until: part.until,
+                earlier: 0,
+                ends: part.is_last,
+                under: e.spot(),
+            },
+        };
+        self.did = Some(did);
+    }
+
+    /// `run`, which ended without a word here.
+    fn silent(&mut self, run: &'a RunSummary) {
+        self.tell();
+        self.gap();
+        let app = self.page.app;
+        let open = self.page.details() || app.folds.is_open(&run.id);
+        let calls: Vec<_> = app.activity.between(&run.id, i64::MIN, None).collect();
+        let shown = if open { calls.as_slice() } else { &[] };
+        let spot = Spot::Run(run.id.clone());
+        let block = self.page.silent(run, shown);
+        self.flow.push(Some(spot.clone()), block);
+        self.did = Some(Did {
+            run: &run.id,
+            from: i64::MIN,
+            until: None,
+            earlier: 0,
+            ends: true,
+            under: Some(spot),
+        });
+        self.last = Last::Other;
     }
 
     /// The replies being written, the bots at work that aren't writing, and
@@ -222,49 +306,78 @@ impl<'a> Talk<'a> {
         }
     }
 
-    /// With details off, what the run that wrote last did in one line under
-    /// the last of its messages in a row, and each step under that once
-    /// you've opened it.
+    /// What the run that wrote last did: with details off, what's folded of
+    /// it in one line under the last of its messages in a row, and how the
+    /// run ended if it didn't by itself.
     fn tell(&mut self) {
+        let Some(did) = self.did.take() else {
+            return;
+        };
         let Page { app, t, width, .. } = self.page;
-        let did = self.did.take().filter(|_| !self.page.details());
-        let Some(Did { run, from, until }) = did else {
-            return;
-        };
-        let calls: Vec<_> = app.activity.between(run, from, until).collect();
-        let Some(line) = steps::told(&calls, t, width) else {
-            return;
-        };
-        self.flow.under([line.on(Target::Steps(run.to_string()))]);
-        if app.opened.contains(run) {
-            self.flow.under(steps::each(&calls, t, 2 * HANG, width));
+        if let Some(under) = did.under.filter(|_| !self.page.details()) {
+            let calls = app.activity.between(did.run, did.from, did.until);
+            let calls: Vec<_> = calls.collect();
+            if let Some(row) = steps::told(&calls, did.earlier, t, width) {
+                let run = did.run.to_string();
+                self.flow.count(Line { run, under }, row);
+            }
+        }
+        let run = self.runs.get(did.run).filter(|_| did.ends);
+        if let Some(run) = run.filter(|run| Runs::end_is_said(run)) {
+            self.flow.under(self.page.ended(run));
         }
     }
 }
 
-/// For each of `entries`, the time from a bot's message to its run's next
-/// message here: what the run did in between belongs under this one. The
-/// run's first message also takes what it did before writing anything; with
-/// `older` messages not loaded, only its number tells that it's the first,
-/// so the message keeps its rows when they come. In one pass: a chat of
-/// thousands of messages is laid out at every frame.
-fn spans(entries: &[Entry], older: &Older) -> Vec<(i64, Option<i64>)> {
-    let mut spans = vec![(0, None); entries.len()];
+/// What a bot's message is of its run's.
+#[derive(Debug, Clone, Copy, Default)]
+struct Part {
+    /// The time from the message to its run's next one here: what the run
+    /// did in between belongs under this one.
+    from: i64,
+    until: Option<i64>,
+    /// How many of its run's messages came before it.
+    earlier: usize,
+    is_last: bool,
+}
+
+/// What each of `entries` is of its run, if a run wrote it. The run's first
+/// message also takes what it did before writing anything; with `older`
+/// messages not loaded, only its number tells that it's the first, so the
+/// message keeps its rows when they come. In one pass: a chat of thousands
+/// of messages is laid out at every frame.
+fn parts(entries: &[Entry], older: &Older) -> Vec<Part> {
+    let mut parts = vec![Part::default(); entries.len()];
     let mut last_of: HashMap<&str, usize> = HashMap::new();
     for (index, e) in entries.iter().enumerate() {
         let (Author::Bot, Some(run)) = (e.kind, e.run_id.as_deref()) else {
             continue;
         };
         let before = last_of.insert(run, index);
+        let mut loaded = 0;
         if let Some(before) = before {
-            spans[before].1 = Some(e.ts_ms);
+            parts[before].until = Some(e.ts_ms);
+            parts[before].is_last = false;
+            loaded = parts[before].earlier + 1;
         }
         let all_here = *older == Older::None || e.reply == Some(0);
         let first = all_here && before.is_none();
-        spans[index].0 = if first { i64::MIN } else { e.ts_ms };
+        parts[index] = Part {
+            from: if first { i64::MIN } else { e.ts_ms },
+            until: None,
+            // Its number counts those that aren't loaded too.
+            earlier: e
+                .reply
+                .and_then(|n| usize::try_from(n).ok())
+                .map_or(loaded, |n| n.max(loaded)),
+            is_last: true,
+        };
     }
-    spans
+    parts
 }
+
+#[cfg(test)]
+mod folded;
 
 #[cfg(test)]
 mod tests {
@@ -276,7 +389,7 @@ mod tests {
     use forge_proto::RunStatus;
 
     /// developer says `text` in run `run_id`, `ts_ms` after the start.
-    fn says(app: &mut App, seq: i64, run_id: &str, ts_ms: i64, text: &str) {
+    pub fn says(app: &mut App, seq: i64, run_id: &str, ts_ms: i64, text: &str) {
         let mut said = message(seq, "all", "developer", "bot", text);
         said.run_id = Some(run_id.into());
         said.ts_ms = ts_ms;
@@ -284,7 +397,7 @@ mod tests {
     }
 
     /// The chat's own rows, from under the channel's name to the composer.
-    fn drawn(app: &App) -> Vec<String> {
+    pub fn drawn(app: &App) -> Vec<String> {
         let text = screen(app, 120, 32);
         let composer = composer_area(app, 120, 32).expect("a composer");
         let above = text.lines().take(usize::from(composer.y));

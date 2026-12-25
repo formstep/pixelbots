@@ -7,6 +7,7 @@
 use super::app::{Part, Screen};
 use super::dialog::form::Line as FormLine;
 use super::factory;
+use super::folds;
 use super::settings::lines::Line;
 use super::waiting::Item;
 use ratatui::layout::{Position, Rect};
@@ -30,8 +31,8 @@ pub enum Target {
     Run(u64),
     /// Another project's board, by the project's name.
     Board(String),
-    /// The line a run's steps are folded in, by the run's id.
-    Steps(String),
+    /// The line that counts what a run did.
+    Steps(folds::Line),
     /// The chat's newest message, from above it.
     Newest,
     /// What's out of view here: the wheel turned this many notches brings

@@ -7,6 +7,7 @@
 mod flow;
 mod laid;
 mod message;
+mod runs;
 mod shell;
 mod steps;
 mod talk;
@@ -22,6 +23,7 @@ use super::text::{tail_cut, wrap};
 use super::words::HANG;
 use super::{MARGIN, Theme, inside};
 use crate::tui::app::{App, Screen};
+use crate::tui::folds::Line as Steps;
 use crate::tui::mentions::{Stands, mention};
 use crate::tui::messages::{Place, Spot};
 use crate::tui::panes::sidebar_width;
@@ -89,6 +91,24 @@ pub(in crate::tui) fn place_of(app: &App, area: Rect, spot: &Spot) -> Place {
     let (flow, height) = flow_in(app, area);
     let place = flow.place_at(spot, height);
     place.unwrap_or_else(|| app.place.clone())
+}
+
+/// The row of the pane the `line` about a run's steps is on, if it's here.
+pub(in crate::tui) fn row_of_steps(app: &App, area: Rect, line: &Steps) -> Option<isize> {
+    let (flow, height) = flow_in(app, area);
+    flow.row_of_steps(line, app.chat_place(), height)
+}
+
+/// The place with the `line` about a run's steps on `row` of the pane, or
+/// the last one of its run.
+pub(in crate::tui) fn place_with_steps(
+    app: &App,
+    area: Rect,
+    line: &Steps,
+    row: isize,
+) -> Option<Place> {
+    let (flow, height) = flow_in(app, area);
+    flow.place_with_steps(line, row, height)
 }
 
 /// The place with the first row of what's loaded at the top of the chat.

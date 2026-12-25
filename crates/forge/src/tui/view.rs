@@ -43,6 +43,7 @@ pub(in crate::tui) use text::day;
 pub(in crate::tui) use self::chat::Laid;
 use self::rows::Row;
 use super::app::{App, Screen};
+use super::folds::Line as Steps;
 use super::messages::{Place, Spot};
 use super::selection::Taken;
 use super::settings::lines::Line;
@@ -128,6 +129,18 @@ pub fn held_place(app: &App) -> Place {
 /// now.
 pub fn place_of(app: &App, spot: &Spot) -> Place {
     chat::place_of(app, page(app), spot)
+}
+
+/// The row of the chat's pane the `line` about a run's steps is on, from
+/// its top; less than 0 above it. None where it isn't in the chat.
+pub fn row_of_steps(app: &App, line: &Steps) -> Option<isize> {
+    chat::row_of_steps(app, page(app), line)
+}
+
+/// The place with the `line` about a run's steps on `row` of the chat's
+/// pane, or the last such line of its run if that one isn't there anymore.
+pub fn place_with_steps(app: &App, line: &Steps, row: isize) -> Option<Place> {
+    chat::place_with_steps(app, page(app), line, row)
 }
 
 /// The place with the first row of what's loaded at the top of the chat.

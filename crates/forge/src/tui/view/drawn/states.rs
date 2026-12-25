@@ -371,7 +371,7 @@ pub(super) fn states() -> Vec<(&'static str, App)> {
     let mut detailed = ran();
     detailed.switch_details();
     let mut opened = ran();
-    opened.open_steps("r1".into());
+    opened.folds.switch("r1");
     let mut nothing_waits = app();
     nothing_waits.open_waiting();
     vec![

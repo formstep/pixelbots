@@ -5,6 +5,7 @@
 
 use super::message::Block;
 use super::{HANG, Theme};
+use crate::tui::folds::Line;
 use crate::tui::messages::{Older, Place, Spot};
 use crate::tui::spots::Target;
 use crate::tui::view::rows::Row;
@@ -126,6 +127,8 @@ struct Placed {
 pub(super) struct Flow {
     rows: Stack,
     blocks: Vec<Placed>,
+    /// The lines that count what a run did, each with its row.
+    steps: Vec<(Line, usize)>,
     /// The first row with words about older messages.
     older_from: usize,
 }
@@ -200,6 +203,40 @@ impl Flow {
         self.rows.extend(rows);
     }
 
+    /// The `line` that counts what a run did, which `row` says: a click on
+    /// it opens the run.
+    pub fn count(&mut self, line: Line, row: Row) {
+        self.steps.push((line.clone(), self.rows.len()));
+        self.rows.push(row.on(Target::Steps(line)));
+    }
+
+    /// The `line` with its row, or the last one of its run: a run that has
+    /// ended has one where it had several.
+    fn steps(&self, line: &Line) -> Option<&(Line, usize)> {
+        let same = self.steps.iter().find(|(here, _)| here == line);
+        same.or_else(|| self.steps.iter().rfind(|(here, _)| here.run == line.run))
+    }
+
+    /// The row of a pane at `place` that `line` is on, from its top.
+    pub fn row_of_steps(&self, line: &Line, place: &Place, height: usize) -> Option<isize> {
+        let (_, row) = self.steps(line)?;
+        Some(signed(*row) - self.top(place, height))
+    }
+
+    /// The place with `line` on `row` of a pane. Where what's under it ends
+    /// above the pane's last row, it's held by the line itself.
+    pub fn place_with_steps(&self, line: &Line, row: isize, height: usize) -> Option<Place> {
+        let (line, at) = self.steps(line)?;
+        let top = signed(*at) - row;
+        if top <= self.last(height) {
+            return Some(self.place(top, height));
+        }
+        Some(Place::At {
+            spot: Some(Spot::Steps(Box::new(line.clone()))),
+            lines: -row,
+        })
+    }
+
     /// The top row of a pane `height` rows tall at the newest message.
     fn last(&self, height: usize) -> isize {
         signed(self.rows.len().saturating_sub(height))
@@ -214,6 +251,10 @@ impl Flow {
         };
         let start = match spot {
             None => Some(0),
+            Some(Spot::Steps(line)) => {
+                let at = self.steps(line).map(|(_, row)| signed(*row));
+                return at.map_or(last, |at| at.saturating_add(*lines));
+            }
             Some(spot) => {
                 let block = self.blocks.iter().find(|b| b.spot == *spot);
                 block.map(|b| signed(b.words))
@@ -242,7 +283,11 @@ impl Flow {
 
     /// `place` by the message on top, even at the newest.
     pub fn held(&self, place: &Place, height: usize) -> Place {
-        self.at(self.top(place, height))
+        let top = self.top(place, height);
+        if top > self.last(height) {
+            return place.clone();
+        }
+        self.at(top)
     }
 
     fn at(&self, top: isize) -> Place {
@@ -255,9 +300,10 @@ impl Flow {
     }
 
     /// `place` scrolled `by` rows down, or up when negative. Blank rows
-    /// above the first one go as they scroll out, and never come back.
+    /// above the first one go as they scroll out, and those under the last
+    /// one at once; neither comes back.
     pub fn scrolled(&self, place: &Place, height: usize, by: isize) -> Scrolled {
-        let from = self.top(place, height);
+        let from = self.top(place, height).min(self.last(height));
         let to = from
             .saturating_add(by)
             .min(self.last(height))
@@ -304,10 +350,12 @@ impl Flow {
         self.rows.len() > height
     }
 
-    /// The place without blank rows above the first one, if `place` has
-    /// any.
+    /// The place without the blank rows that kept a message or a line on
+    /// its row, above the first one or under the last, if `place` has any.
     pub fn without_blanks(&self, place: &Place, height: usize) -> Option<Place> {
-        (self.top(place, height) < 0).then(|| self.place(0, height))
+        let top = self.top(place, height);
+        let filled = top.clamp(0, self.last(height));
+        (top != filled).then(|| self.place(filled, height))
     }
 
     /// The rows `area` shows at `place`, and the part of it they're in.

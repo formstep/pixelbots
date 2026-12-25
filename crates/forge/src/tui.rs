@@ -20,6 +20,7 @@ mod editor;
 mod factory;
 mod files;
 mod first_launch;
+mod folds;
 mod install;
 mod keys;
 mod log;

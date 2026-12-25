@@ -60,7 +60,7 @@ impl App {
             Target::Link(card) => return self.open_card(card),
             Target::Run(run) => return self.go_to_run(run),
             Target::Board(project) => return self.go_to_board(&project),
-            Target::Steps(run) => self.open_steps(run),
+            Target::Steps(line) => self.open_steps(&line),
             Target::Newest => self.show_newest(),
             Target::More(notches) => return self.wheel(Turn { at, notches }),
             Target::Offer(insert) => self.completing.picked = Some(insert),

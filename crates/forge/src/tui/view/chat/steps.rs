@@ -64,17 +64,19 @@ const KINDS: [Kind; 3] = [
     },
 ];
 
-/// The calls in one muted line, `· 2 edits · 3 commands · 1 failed`, or
-/// only how many there were where that's wider than `width`; nothing when
-/// there are none.
-pub(super) fn told(calls: &[&ToolCall], t: &Theme, width: usize) -> Option<Row> {
-    if calls.is_empty() {
-        return None;
-    }
+/// What stands folded in one muted line: the `earlier` messages of its run,
+/// then the calls, `· 2 edits · 3 commands · 1 failed`, or only how many
+/// there were where that's wider than `width`; nothing when there's none of
+/// either.
+pub(super) fn told(calls: &[&ToolCall], earlier: usize, t: &Theme, width: usize) -> Option<Row> {
     let count = |n: usize, one: &str, many: &str| match n {
         1 => format!("· 1 {one}"),
         n => format!("· {n} {many}"),
     };
+    let earlier = (earlier > 0).then(|| count(earlier, "earlier message", "earlier messages"));
+    if calls.is_empty() {
+        return earlier.map(|said| Row::text(HANG, said, t.muted));
+    }
     let mut said = Vec::new();
     let mut rest = calls.len();
     for kind in &KINDS {
@@ -96,9 +98,13 @@ pub(super) fn told(calls: &[&ToolCall], t: &Theme, width: usize) -> Option<Row> 
         0 => String::new(),
         n => format!(" · {n} failed"),
     };
-    let said = said.join(" ");
+    let with_earlier = |said: String| match &earlier {
+        Some(earlier) => format!("{earlier} {said}"),
+        None => said,
+    };
+    let said = with_earlier(said.join(" "));
     let said = if wide(&said) + wide(&failed) > width {
-        all
+        with_earlier(all)
     } else {
         said
     };
@@ -169,14 +175,19 @@ mod tests {
         assert!(!text.contains("1 command"), "{text}");
     }
 
-    /// A click on the line shows that run's steps and no other's, without
-    /// the chat's details; the line stays where it is, so a second click
-    /// there folds them again.
+    /// A click on the line shows that run's steps above it and no other's,
+    /// without the chat's details; the line stays where it is, so a second
+    /// click there folds them again. In a chat with room under its last
+    /// message too.
     #[test]
     fn a_click_on_the_line_opens_that_runs_steps_and_another_folds_them() {
         use crate::tui::messages::Place;
         use crate::tui::mouse::tests::click_on;
         let mut app = did(&[("run_command", "cargo test", true)]);
+        app.update(Msg::Runs(vec![
+            run(2, "all", RunStatus::Completed),
+            run(1, "all", RunStatus::Running),
+        ]));
         let mut theirs = message(40, "all", "qa", "bot", "I'll look too.");
         theirs.run_id = Some("r2".into());
         app.update(posted(40, &theirs));
@@ -196,20 +207,19 @@ mod tests {
         let at = row_of(&app, "· 60 reads");
         assert!(click_on(&mut app, "· 60 reads").is_empty());
         assert_eq!(row_of(&app, "· 60 reads"), at, "it stays");
-        assert_eq!(row_of(&app, "read     src/100.rs"), at + 1);
+        assert_eq!(row_of(&app, "read     src/159.rs"), at - 1);
         assert!(!screen(&app, 120, 32).contains("cargo test"), "not theirs");
-        assert_ne!(app.place, Place::Newest, "there's more below");
         assert_eq!(app.display(), kept, "a click changes no setting");
 
         click_on(&mut app, "· 60 reads");
         assert_eq!(row_of(&app, "· 60 reads"), at);
-        assert!(!screen(&app, 120, 32).contains("src/100.rs"));
+        assert!(!screen(&app, 120, 32).contains("src/159.rs"));
         assert_eq!(app.place, Place::Newest, "it follows what comes again");
     }
 
     #[test]
     fn a_fold_says_in_words_what_the_calls_came_to() {
-        let folded = |calls: &[(&str, bool)], width: usize| -> Vec<String> {
+        let with = |earlier: usize, calls: &[(&str, bool)], width: usize| -> Vec<String> {
             let calls: Vec<ToolCall> = calls
                 .iter()
                 .zip(1..)
@@ -225,9 +235,10 @@ mod tests {
                 })
                 .collect();
             let calls: Vec<&ToolCall> = calls.iter().collect();
-            let row = told(&calls, &Theme::plain(), width);
+            let row = told(&calls, earlier, &Theme::plain(), width);
             row.iter().map(|row| row.line.to_string()).collect()
         };
+        let folded = |calls: &[(&str, bool)], width| with(0, calls, width);
         for (calls, said) in [
             (vec![("read_file", false)], "  · 1 read"),
             (vec![("save_memory", false)], "  · 1 step"),
@@ -264,6 +275,12 @@ mod tests {
         assert_eq!(folded(&many, wide(whole) - 2), [whole]);
         let short = "  · 3 steps · 1 failed";
         assert_eq!(folded(&many, wide(whole) - 3), [short], "a column less");
+
+        let whole = "  · 6 earlier messages · 1 command · 1 read · 1 other step · 1 failed";
+        assert_eq!(with(6, &many, wide(whole) - 2), [whole]);
+        let short = "  · 6 earlier messages · 3 steps · 1 failed";
+        assert_eq!(with(6, &many, wide(whole) - 3), [short]);
+        assert_eq!(with(1, &[], 80), ["  · 1 earlier message"], "no steps");
     }
 
     #[test]

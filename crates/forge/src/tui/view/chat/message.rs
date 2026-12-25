@@ -8,6 +8,7 @@ use super::flow::Stack;
 use super::laid::Said;
 use super::{HANG, Theme, shell, steps};
 use crate::replies::Stream;
+use crate::tui::activity::ToolCall;
 use crate::tui::app::App;
 use crate::tui::details::Level;
 use crate::tui::markup::Reply;
@@ -16,7 +17,8 @@ use crate::tui::view::avatar;
 use crate::tui::view::rows::Row;
 use crate::tui::view::text::{clock, wrap};
 use crate::tui::view::words::{Words, mine};
-use forge_proto::RunSummary;
+use forge::text::one_line;
+use forge_proto::{RunStatus, RunSummary};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::Span;
 use std::rc::Rc;
@@ -137,35 +139,71 @@ impl Page<'_> {
         ]
     }
 
+    /// The head over what `bot` wrote or did in the run numbered `run`.
+    fn head_of_run(&self, bot: &str, ts_ms: i64, run: Option<u64>) -> Row {
+        let mut head = self.head(bot, ts_ms).to_vec();
+        if let Some(n) = run.filter(|_| self.details()) {
+            head.push(Span::styled(format!(" · run #{n}"), self.t.muted));
+        }
+        Row::new(0, head)
+    }
+
     /// A bot's message: its spark and its name, when and in which run,
-    /// unless it `goes_on` from the one above, then what it wrote and, with
-    /// details on, what it did with its tools from `from` on and before
-    /// `until`.
-    pub fn reply(&self, e: &Entry, (from, until): (i64, Option<i64>), goes_on: bool) -> Block {
-        let t = self.t;
-        let run = e.run_id.as_deref();
+    /// unless it `goes_on` from the one above, then what it wrote and the
+    /// `calls` it made after that, which are the ones to show.
+    pub fn reply(&self, e: &Entry, calls: &[&ToolCall], goes_on: bool) -> Block {
         let mut rows = Stack::default();
         if !goes_on {
-            let mut head = self.head(&e.author, e.ts_ms).to_vec();
-            let number = run.and_then(|id| self.app.run_number(id));
-            if let Some(n) = number.filter(|_| self.details()) {
-                head.push(Span::styled(format!(" · run #{n}"), t.muted));
-            }
-            rows.push(Row::new(0, head));
+            let run = e.run_id.as_deref();
+            let run = run.and_then(|id| self.app.run_number(id));
+            rows.push(self.head_of_run(&e.author, e.ts_ms, run));
         }
         let head = rows.len();
         let says = !e.text.trim().is_empty();
         if says {
             rows.share(self.said(&e.text, Said::ByBot(Reply::Whole)));
         }
-        if let Some(run) = run.filter(|_| self.details()) {
-            let calls: Vec<_> = self.app.activity.between(run, from, until).collect();
-            if says && !calls.is_empty() {
-                rows.push(Row::blank());
-            }
-            rows.extend(steps::each(&calls, t, HANG, self.width));
+        if says && !calls.is_empty() {
+            rows.push(Row::blank());
         }
+        rows.extend(steps::each(calls, self.t, HANG, self.width));
         Block { rows, head }
+    }
+
+    /// A run that ended without a word: whose and since when, and the
+    /// `calls` to show.
+    pub fn silent(&self, run: &RunSummary, calls: &[&ToolCall]) -> Block {
+        let head = self.head_of_run(&run.bot, run.created_at_ms, Some(run.number));
+        let mut rows = Stack::from(vec![head]);
+        rows.extend(steps::each(calls, self.t, HANG, self.width));
+        Block { rows, head: 0 }
+    }
+
+    /// How `run` ended where it didn't by itself, as Forge says it under
+    /// what the run wrote: that it failed and why, or that it was stopped.
+    pub fn ended(&self, run: &RunSummary) -> Vec<Row> {
+        let at = clock(run.updated_at_ms);
+        let (how, rest) = match (run.status, &run.error) {
+            (RunStatus::Failed, Some(why)) => ("× failed", format!(" {at} · {}", one_line(why))),
+            (RunStatus::Failed, None) => ("× failed", format!(" {at}")),
+            _ => ("■ stopped", format!(" {at}")),
+        };
+        // The rows after its first are set in under it.
+        let width = self.width.saturating_sub(usize::from(HANG));
+        let lines = wrap(&format!("{how}{rest}"), width).into_iter();
+        lines
+            .enumerate()
+            .map(|(i, line)| match line.strip_prefix(how) {
+                Some(rest) if i == 0 => {
+                    let how = Span::styled(how, self.t.bad);
+                    Row::new(
+                        HANG,
+                        vec![how, Span::styled(rest.to_string(), self.t.muted)],
+                    )
+                }
+                _ => Row::text(HANG * 2, line, self.t.muted),
+            })
+            .collect()
     }
 
     /// A reply being written: its bot's spark spins, as in the sidebar.

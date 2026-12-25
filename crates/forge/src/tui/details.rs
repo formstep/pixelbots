@@ -10,7 +10,6 @@
 
 use super::app::{App, Screen};
 use super::commands::{Ran, Refusal};
-use super::view;
 use std::collections::HashSet;
 
 /// Which screens show their details now.
@@ -84,17 +83,6 @@ impl App {
     /// `v`: show or hide the details of the screen on show.
     pub(in crate::tui) fn switch_details(&mut self) {
         self.switch_details_of(self.screen);
-    }
-
-    /// Show the steps of run `run` under the line that counts them in the
-    /// chat, or fold them away again: the details of that run alone. The
-    /// line stays where it is on screen.
-    pub(in crate::tui) fn open_steps(&mut self, run: String) {
-        self.place = view::held_place(self);
-        if !self.opened.remove(&run) {
-            self.opened.insert(run);
-        }
-        self.place = view::scroll_chat(self, 0).place;
     }
 
     /// Show or hide `screen`'s details.
