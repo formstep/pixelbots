@@ -128,6 +128,7 @@ private struct LineView: View {
         }
         .type(.reading)
         .tint(Paint.markLink)
+        .modifier(AsksToOpen())
         .padding(.leading, CGFloat(level) * Space.xl)
         .padding(.leading, CGFloat(line.quote?.levels ?? 0) * Space.m)
         .overlay(alignment: .leading) {
@@ -182,7 +183,12 @@ struct Ink {
     let environment: EnvironmentValues
 
     /// What a tap on a card's number opens, as an address.
-    static let card = "forge-card"
+    private static let card = "forge-card"
+
+    /// The card an address made here is of.
+    static func card(of url: URL) -> Int? {
+        url.scheme == card ? Int(url.absoluteString.dropFirst(card.count + 1)) : nil
+    }
 
     private func color(_ paint: Paint) -> Color { paint.resolve(in: environment) }
 
@@ -260,6 +266,32 @@ extension AttributedString {
     ) -> Range<AttributedString.Index>? {
         let from = AttributedString.Index(at.lowerBound, within: self)
         return from.flatMap { self[$0...].range(of: String(found)) }
+    }
+}
+
+/// Asks before an address in it is opened, with the whole address, by what
+/// was tapped (docs/spec-ios.md §8.6).
+private struct AsksToOpen: ViewModifier {
+    @State private var asked: URL?
+    @Environment(\.openURL) private var openURL
+
+    func body(content: Content) -> some View {
+        content
+            .environment(
+                \.openURL,
+                OpenURLAction { url in
+                    if Ink.card(of: url) == nil { asked = url } else { openURL(url) }
+                    return .handled
+                }
+            )
+            .confirmationDialog(
+                Text(verbatim: "Open \(asked?.absoluteString ?? "")?"),
+                isPresented: Binding(get: { asked != nil }, set: { if !$0 { asked = nil } }),
+                titleVisibility: .visible, presenting: asked
+            ) { url in
+                Button("Open in Safari") { openURL(url) }
+                Button("Cancel", role: .cancel) {}
+            }
     }
 }
 
@@ -437,6 +469,7 @@ private struct TableView: View {
                 Narrowed(width: max(wide - Space.margin - Space.margin, 0)) {
                     Text(ink.words(at < cells.count ? cells[at] : [], in: .subheadline))
                 }
+                .modifier(AsksToOpen())
                 .padding(.vertical, Fixed.cell)
                 .gridColumnAlignment(HorizontalAlignment(align))
             }

@@ -29,14 +29,11 @@ struct ChatScreen: View {
     @State private var wide: CGFloat = 0
     /// What the Mac said of a stop it didn't do.
     @State private var notStopped: String?
-    /// The address a tap asks about.
-    @State private var asked: URL?
 
     @Environment(Whereabouts.self) private var whereabouts
     @Environment(\.measures) private var measures
     @Environment(\.dynamicTypeSize) private var size
     @Environment(\.accessibilityReduceMotion) private var isStill
-    @Environment(\.openURL) private var openURL
 
     private static let longest = 12_000
     /// How much of a message is in view once it's seen: it may be higher than
@@ -52,14 +49,6 @@ struct ChatScreen: View {
         }
         .modifier(KeptUp(store: store, needs: needs))
         .onChange(of: news, initial: true) { store.opened(talk) }
-        .confirmationDialog(
-            Text(verbatim: "Open \(asked?.absoluteString ?? "")?"),
-            isPresented: Binding(get: { asked != nil }, set: { if !$0 { asked = nil } }),
-            titleVisibility: .visible, presenting: asked
-        ) { url in
-            Button("Open in Safari") { openURL(url) }
-            Button("Cancel", role: .cancel) {}
-        }
     }
 
     // MARK: What it's made of
@@ -134,6 +123,7 @@ struct ChatScreen: View {
             .padding(.bottom, Space.xxl)
         }
         .defaultScrollAnchor(startsAtTop ? .top : .bottom)
+        // HERE
         .scrollPosition($position)
         .scrollDismissesKeyboard(.immediately)
         .scrollEdgeEffectHidden(true, for: [.top, .bottom])
@@ -203,12 +193,10 @@ struct ChatScreen: View {
         withAnimation(isStill ? nil : .default) { position.scrollTo(edge: .bottom) }
     }
 
+    /// A card's number opens the card. An address was asked about by then.
     private func open(_ url: URL) -> OpenURLAction.Result {
-        if url.scheme == Ink.card, let number = Int(url.absoluteString.dropFirst(Ink.card.count + 1)) {
-            if talk != .card(number) { whereabouts.push(.card(number)) }
-        } else {
-            asked = url
-        }
+        guard let number = Ink.card(of: url) else { return .systemAction }
+        if talk != .card(number) { whereabouts.push(.card(number)) }
         return .handled
     }
 
@@ -268,9 +256,9 @@ struct ChatScreen: View {
                     view(line, lines, messages, seen)
                 }
             }
-            // What it opens with is one row, laid out whole: where a lazy
-            // stack guesses the height of long messages, a chat that opens
-            // at its end can open on nothing.
+            // What it opens with is one row, laid out whole: a lazy stack
+            // guesses a long message's height from the short ones, and a
+            // chat that opens at its end then opens on nothing.
             VStack(alignment: .leading, spacing: Space.xxl) {
                 newest(Array(lines[from...])) { line in
                     view(line, lines, messages, seen)
