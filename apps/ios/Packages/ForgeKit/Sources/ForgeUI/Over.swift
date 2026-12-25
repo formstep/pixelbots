@@ -126,7 +126,7 @@ struct Over: View {
                     } label: {
                         Chip(bot: bot, look: sparks[bot])
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(Tapped())
                 }
             }
             .padding(.horizontal, Space.l)
@@ -255,6 +255,15 @@ struct InlineSpark: View {
             // Menlo's line is higher than the words' one.
             .frame(height: measures.scale(face).line)
             .accessibilityHidden(true)
+    }
+}
+
+/// A button that's tapped though it moves under the finger: a touch can
+/// bring the keyboard back, which lifts the dock, and the system's own
+/// styles take a finger that's no longer over them for one that left.
+private struct Tapped: PrimitiveButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.onTapGesture(perform: configuration.trigger)
     }
 }
 
