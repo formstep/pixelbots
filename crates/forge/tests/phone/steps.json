@@ -1,0 +1,200 @@
+[
+  {
+    "on": "docs/A.md: a b",
+    "summary": "read_file docs/A.md: a b ",
+    "tool": "read_file",
+    "verb": "read"
+  },
+  {
+    "on": "docs/A.md: a b",
+    "summary": "list_files docs/A.md: a b ",
+    "tool": "list_files",
+    "verb": "list"
+  },
+  {
+    "on": "docs/A.md: a b",
+    "summary": "search_files docs/A.md: a b ",
+    "tool": "search_files",
+    "verb": "search"
+  },
+  {
+    "on": "docs/A.md: a b",
+    "summary": "write_file docs/A.md: a b ",
+    "tool": "write_file",
+    "verb": "write"
+  },
+  {
+    "on": "docs/A.md: a b",
+    "summary": "edit_file docs/A.md: a b ",
+    "tool": "edit_file",
+    "verb": "edit"
+  },
+  {
+    "on": "docs/A.md: a b",
+    "summary": "delete_file docs/A.md: a b ",
+    "tool": "delete_file",
+    "verb": "delete"
+  },
+  {
+    "on": "docs/A.md: a b",
+    "summary": "run_command docs/A.md: a b ",
+    "tool": "run_command",
+    "verb": "run"
+  },
+  {
+    "on": "card docs/A.md: a b",
+    "summary": "create_card docs/A.md: a b ",
+    "tool": "create_card",
+    "verb": "create"
+  },
+  {
+    "on": "Ready card docs/A.md: a b",
+    "summary": "create_ready_card docs/A.md: a b ",
+    "tool": "create_ready_card",
+    "verb": "create"
+  },
+  {
+    "on": "on docs/A.md: a b",
+    "summary": "comment_on_card docs/A.md: a b ",
+    "tool": "comment_on_card",
+    "verb": "comment"
+  },
+  {
+    "on": "card docs/A.md: a b",
+    "summary": "move_card docs/A.md: a b ",
+    "tool": "move_card",
+    "verb": "move"
+  },
+  {
+    "on": "card docs/A.md: a b",
+    "summary": "edit_card docs/A.md: a b ",
+    "tool": "edit_card",
+    "verb": "edit"
+  },
+  {
+    "on": "skill docs/A.md: a b",
+    "summary": "read_skill docs/A.md: a b ",
+    "tool": "read_skill",
+    "verb": "read"
+  },
+  {
+    "on": "change to skill docs/A.md: a b",
+    "summary": "propose_skill_change docs/A.md: a b ",
+    "tool": "propose_skill_change",
+    "verb": "propose"
+  },
+  {
+    "on": "brief docs/A.md: a b",
+    "summary": "propose_brief docs/A.md: a b ",
+    "tool": "propose_brief",
+    "verb": "propose"
+  },
+  {
+    "on": "term a b",
+    "summary": "propose_glossary_term docs/A.md: a b ",
+    "tool": "propose_glossary_term",
+    "verb": "propose"
+  },
+  {
+    "on": "decision docs/A.md: a b",
+    "summary": "propose_adr docs/A.md: a b ",
+    "tool": "propose_adr",
+    "verb": "propose"
+  },
+  {
+    "on": "memory: docs/A.md: a b",
+    "summary": "save_memory docs/A.md: a b ",
+    "tool": "save_memory",
+    "verb": "save"
+  },
+  {
+    "on": "note docs/A.md: a b",
+    "summary": "leave_note docs/A.md: a b ",
+    "tool": "leave_note",
+    "verb": "leave"
+  },
+  {
+    "on": "docs/A.md: a b",
+    "summary": "ask_bot docs/A.md: a b ",
+    "tool": "ask_bot",
+    "verb": "ask"
+  },
+  {
+    "on": "how the factory is",
+    "summary": "factory_overview docs/A.md: a b ",
+    "tool": "factory_overview",
+    "verb": "read"
+  },
+  {
+    "on": "setup",
+    "summary": "finish_setup docs/A.md: a b ",
+    "tool": "finish_setup",
+    "verb": "finish"
+  },
+  {
+    "on": "github create__issue docs/A.md: a b",
+    "summary": "github__create__issue docs/A.md: a b ",
+    "tool": "github__create__issue",
+    "verb": "call"
+  },
+  {
+    "on": "mcp_tool docs/A.md: a b",
+    "summary": "mcp_tool docs/A.md: a b ",
+    "tool": "mcp_tool",
+    "verb": "use"
+  },
+  {
+    "on": "read_file src/lib.rs",
+    "summary": "read_file src/lib.rs",
+    "tool": "",
+    "verb": ""
+  },
+  {
+    "on": "how the factory is",
+    "summary": "factory_overview",
+    "tool": "factory_overview",
+    "verb": "read"
+  },
+  {
+    "on": "the boards",
+    "summary": "factory_overview board",
+    "tool": "factory_overview",
+    "verb": "read"
+  },
+  {
+    "on": "the runs",
+    "summary": "factory_overview runs",
+    "tool": "factory_overview",
+    "verb": "read"
+  },
+  {
+    "on": "what waits for you",
+    "summary": "factory_overview waiting",
+    "tool": "factory_overview",
+    "verb": "read"
+  },
+  {
+    "on": "what's next",
+    "summary": "factory_overview next",
+    "tool": "factory_overview",
+    "verb": "read"
+  },
+  {
+    "on": "cargo test",
+    "summary": "cargo test",
+    "tool": "run_command",
+    "verb": "run"
+  },
+  {
+    "on": "cargo test",
+    "summary": "run_command cargo\ntest",
+    "tool": "run_command",
+    "verb": "run"
+  },
+  {
+    "on": "term Order",
+    "summary": "propose_glossary_term Order",
+    "tool": "propose_glossary_term",
+    "verb": "propose"
+  }
+]

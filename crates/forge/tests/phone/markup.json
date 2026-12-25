@@ -1,0 +1,3758 @@
+[
+  {
+    "text": "",
+    "whole": [
+      "line 0 0: "
+    ],
+    "writing": [
+      "line 0 0: "
+    ]
+  },
+  {
+    "text": "One line.\n\nAnother, with `code` and **bold**.\n",
+    "whole": [
+      "line 0 0: words 0..9",
+      "line 0 0: ",
+      "line 0 0: words 11..25, ticks 25..26, code 26..30, ticks 30..31, words 31..36, words 38..42 bold, words 44..45",
+      "line 0 0: "
+    ],
+    "writing": [
+      "line 0 0: words 0..9",
+      "line 0 0: ",
+      "line 0 0: words 11..25, ticks 25..26, code 26..30, ticks 30..31, words 31..36, words 38..42 bold, words 44..45",
+      "line 0 0: "
+    ]
+  },
+  {
+    "text": "# First\n## Second *one*\n### Third **b** c\n#61 #\n    # in",
+    "whole": [
+      "line 0 0 under: heading 2..7 bold",
+      "line 0 0: heading 11..18 bold, heading 19..22 bold italic",
+      "line 0 0: heading 28..34 bold italic, heading 36..37 bold italic, heading 39..41 bold italic",
+      "line 0 0: words 42..47",
+      "line 4 4: words 52..56"
+    ],
+    "writing": [
+      "line 0 0 under: heading 2..7 bold",
+      "line 0 0: heading 11..18 bold, heading 19..22 bold italic",
+      "line 0 0: heading 28..34 bold italic, heading 36..37 bold italic, heading 39..41 bold italic",
+      "line 0 0: words 42..47",
+      "line 4 4: words 52..56"
+    ]
+  },
+  {
+    "text": "---\n***\n___\n--\n    ---\n--- a",
+    "whole": [
+      "line 0 0 across: ",
+      "line 0 0 across: ",
+      "line 0 0 across: ",
+      "line 0 0: words 12..14",
+      "line 4 4: words 19..22",
+      "line 0 0: words 23..28"
+    ],
+    "writing": [
+      "line 0 0 across: ",
+      "line 0 0 across: ",
+      "line 0 0 across: ",
+      "line 0 0: words 12..14",
+      "line 4 4: words 19..22",
+      "line 0 0: words 23..28"
+    ]
+  },
+  {
+    "text": "> a **b**\n>> c\n> > d\n>\n>e",
+    "whole": [
+      "line 0 0 quote 0 1: words 2..4, words 6..7 bold",
+      "line 0 0 quote 0 2: words 13..14",
+      "line 0 0 quote 0 2: words 19..20",
+      "line 0 0 quote 0 1: ",
+      "line 0 0: words 23..25"
+    ],
+    "writing": [
+      "line 0 0 quote 0 1: words 2..4, words 6..7 bold",
+      "line 0 0 quote 0 2: words 13..14",
+      "line 0 0 quote 0 2: words 19..20",
+      "line 0 0 quote 0 1: ",
+      "line 0 0: words 23..25"
+    ]
+  },
+  {
+    "text": "> ```\n> **a**\n> ```\n> **b**\n> - x\n>   on",
+    "whole": [
+      "line 0 0 quote 0 1: words 2..5",
+      "line 0 0 quote 0 1: words 8..13",
+      "line 0 0 quote 0 1: words 16..19",
+      "line 0 0 quote 0 1: words 24..25 bold",
+      "line 0 2 quote 0 1: marker 30..31, words 31..33",
+      "line 2 2 quote 0 1: words 38..40"
+    ],
+    "writing": [
+      "line 0 0 quote 0 1: words 2..5",
+      "line 0 0 quote 0 1: words 8..13",
+      "line 0 0 quote 0 1: words 16..19",
+      "line 0 0 quote 0 1: words 24..25 bold",
+      "line 0 2 quote 0 1: marker 30..31, words 31..33",
+      "line 2 2 quote 0 1: words 38..40"
+    ]
+  },
+  {
+    "text": "- [x] done\n- [ ] open **b**\n  on\n1. one\n   - [X] two\n12) far",
+    "whole": [
+      "line 0 6: marker 0..1, words 1..2, mark 2..5, words 5..10",
+      "line 0 6: marker 11..12, words 12..13, mark 13..16, words 16..22, words 24..25 bold",
+      "line 6 6: words 30..32",
+      "line 0 3: marker 33..35, words 35..39",
+      "line 3 9: marker 43..44, words 44..45, mark 45..48, words 48..52",
+      "line 0 4: marker 53..56, words 56..60"
+    ],
+    "writing": [
+      "line 0 6: marker 0..1, words 1..2, mark 2..5, words 5..10",
+      "line 0 6: marker 11..12, words 12..13, mark 13..16, words 16..22, words 24..25 bold",
+      "line 6 6: words 30..32",
+      "line 0 3: marker 33..35, words 35..39",
+      "line 3 9: marker 43..44, words 44..45, mark 45..48, words 48..52",
+      "line 0 4: marker 53..56, words 56..60"
+    ]
+  },
+  {
+    "text": "- a\n\n  on\nnot\n  plain\n      code\n\tcode",
+    "whole": [
+      "line 0 2: marker 0..1, words 1..3",
+      "line 0 0: ",
+      "line 2 2: words 7..9",
+      "line 0 0: words 10..13",
+      "line 2 2: words 16..21",
+      "line 6 6: words 28..32",
+      "line 4 4: words 34..38"
+    ],
+    "writing": [
+      "line 0 2: marker 0..1, words 1..3",
+      "line 0 0: ",
+      "line 2 2: words 7..9",
+      "line 0 0: words 10..13",
+      "line 2 2: words 16..21",
+      "line 6 6: words 28..32",
+      "line 4 4: words 34..38"
+    ]
+  },
+  {
+    "text": "```rust\nfn main() {}\n  let a;\n```\nafter",
+    "whole": [
+      "fence 3..7 closed: 8..20, 21..29",
+      "line 0 0: words 34..39"
+    ],
+    "writing": [
+      "fence 3..7 closed: 8..20, 21..29",
+      "line 0 0: words 34..39"
+    ]
+  },
+  {
+    "text": "  ~~~ py title\n  a\n    b\n c\n  ~~~~",
+    "whole": [
+      "fence 6..14 closed: 17..18, 21..24, 26..27"
+    ],
+    "writing": [
+      "fence 6..14 closed: 17..18, 21..24, 26..27"
+    ]
+  },
+  {
+    "text": "```\nnever closed\n",
+    "whole": [
+      "fence 3..3 open: 4..16, 17..17"
+    ],
+    "writing": [
+      "fence 3..3 open: 4..16, 17..17"
+    ]
+  },
+  {
+    "text": "``` a`b\n```",
+    "whole": [
+      "line 0 0: words 0..7",
+      "fence 11..11 open: "
+    ],
+    "writing": [
+      "line 0 0: words 0..7",
+      "fence 11..11 open: "
+    ]
+  },
+  {
+    "text": "| Suite | Tests |\n|:--|--:|\n| unit | **214** |\n| a \\| b | `x | y` | more |\nafter",
+    "whole": [
+      "table 0 [left, right, left]: words 2..7 bold | words 10..15 bold / words 30..34 | words 39..42 bold / words 49..55 | ticks 58..59, code 59..64, ticks 64..65 | words 68..72",
+      "line 0 0: words 75..80"
+    ],
+    "writing": [
+      "table 0 [left, right, left]: words 2..7 bold | words 10..15 bold / words 30..34 | words 39..42 bold / words 49..55 | ticks 58..59, code 59..64, ticks 64..65 | words 68..72",
+      "line 0 0: words 75..80"
+    ]
+  },
+  {
+    "text": "  | a |\n  |:-:|\n  | [x](/y) |",
+    "whole": [
+      "table 2 [center]: words 4..5 bold / link 21..22, blank 22..23, address 23..27"
+    ],
+    "writing": [
+      "table 2 [center]: words 4..5 bold / ",
+      "line 2 2: words 18..29"
+    ]
+  },
+  {
+    "text": "| a | b |\n|---|\n| c |",
+    "whole": [
+      "line 0 0: words 0..9",
+      "line 0 0: words 10..15",
+      "line 0 0: words 16..21"
+    ],
+    "writing": [
+      "line 0 0: words 0..9",
+      "line 0 0: words 10..15",
+      "line 0 0: words 16..21"
+    ]
+  },
+  {
+    "text": "|\n|",
+    "whole": [
+      "line 0 0: words 0..1",
+      "line 0 0: words 2..3"
+    ],
+    "writing": [
+      "line 0 0: words 0..1",
+      "line 0 0: words 2..3"
+    ]
+  },
+  {
+    "text": "Read [the plan](docs/plan.md) or [docs/a.md](docs/a.md), ![x](/y), [a][b], [a](b).",
+    "whole": [
+      "line 0 0: words 0..5, link 6..14, blank 14..15, address 15..29, words 29..33, link 34..43, words 55..82"
+    ],
+    "writing": [
+      "line 0 0: words 0..5, link 6..14, blank 14..15, address 15..29, words 29..33, link 34..43, words 55..82"
+    ]
+  },
+  {
+    "text": "[a [b](/c) d](/e) [ a](/b) [a](/b (c)) \\[a](/b)",
+    "whole": [
+      "line 0 0: words 0..3, link 4..5, blank 5..6, address 6..10, words 10..27, link 28..29, blank 29..30, address 30..38, words 38..47"
+    ],
+    "writing": [
+      "line 0 0: words 0..3, link 4..5, blank 5..6, address 6..10, words 10..27, link 28..29, blank 29..30, address 30..38, words 38..47"
+    ]
+  },
+  {
+    "text": "[a]: https://a.b\n[^1]: a note\n[a]: b\n[]: /a",
+    "whole": [
+      "line 0 0: words 0..16",
+      "line 0 0: words 17..29",
+      "line 0 0: words 30..36",
+      "line 0 0: words 37..43"
+    ],
+    "writing": [
+      "line 0 0: words 0..16",
+      "line 0 0: words 17..29",
+      "line 0 0: words 30..36",
+      "line 0 0: words 37..43"
+    ]
+  },
+  {
+    "text": "**bold** *it* ***both*** ~~gone~~ **a *b* c** **a *b***",
+    "whole": [
+      "line 0 0: words 2..6 bold, words 8..9, words 10..12 italic, words 13..14, words 17..21 bold italic, words 24..25, mark 25..27, words 27..31 struck, mark 31..33, words 33..34, words 36..38 bold, words 39..40 bold italic, words 41..43 bold, words 45..46, words 48..50 bold, words 51..52 bold italic"
+    ],
+    "writing": [
+      "line 0 0: words 2..6 bold, words 8..9, words 10..12 italic, words 13..14, words 17..21 bold italic, words 24..25, mark 25..27, words 27..31 struck, mark 31..33, words 33..34, words 36..38 bold, words 39..40 bold italic, words 41..43 bold, words 45..46, words 48..50 bold, words 51..52 bold italic"
+    ]
+  },
+  {
+    "text": "** a** *a * 2*3*4 a*b* (*a*) \"**a**\" ~a~ ****a****",
+    "whole": [
+      "line 0 0: words 0..7, words 8..21 italic, words 22..24, words 25..26 italic, words 27..30, words 32..33 bold, words 35..50"
+    ],
+    "writing": [
+      "line 0 0: words 0..7, words 8..21 italic, words 22..24, words 25..26 italic, words 27..30, words 32..33 bold, words 35..50"
+    ]
+  },
+  {
+    "text": "\\*a\\* \\`b` \\\\`c` \\é `a`` b` ``a ` b``",
+    "whole": [
+      "line 0 0: words 0..9, ticks 9..10, code 10..13, ticks 13..14, words 14..15, ticks 15..16, code 16..21, ticks 21..22, words 22..23, ticks 23..25, code 25..29, ticks 29..31, words 31..38"
+    ],
+    "writing": [
+      "line 0 0: words 0..9, ticks 9..10, code 10..13, ticks 13..14, words 14..15, ticks 15..16, code 16..21, ticks 21..22, words 22..23, ticks 23..25, code 25..29, ticks 29..31, words 31..33, ticks 33..34, code 34..38"
+    ]
+  },
+  {
+    "text": "é **ü** 👩‍💻 *日本* ①*a* a *b*",
+    "whole": [
+      "line 0 0: words 0..3, words 5..7 bold, words 9..22, words 23..29 italic, words 30..41, words 42..43 italic"
+    ],
+    "writing": [
+      "line 0 0: words 0..3, words 5..7 bold, words 9..22, words 23..29 italic, words 30..41, words 42..43 italic"
+    ]
+  },
+  {
+    "text": "<b>**a**</b> <a href=\"*\">*b*</a> a < b *c* > <https://a.b/*c*> <!-- *a* --> *d*",
+    "whole": [
+      "line 0 0: words 0..39, words 40..41 italic, words 42..63, words 63..75, words 75..76, words 77..78 italic"
+    ],
+    "writing": [
+      "line 0 0: words 0..39, words 40..41 italic, words 42..63, words 63..75, words 75..76, words 77..78 italic"
+    ]
+  },
+  {
+    "text": "<!-- one\n**two**\n--> **three**",
+    "whole": [
+      "line 0 0: words 0..8",
+      "line 0 0: words 9..16",
+      "line 0 0: words 17..20, words 20..21, words 23..28 bold"
+    ],
+    "writing": [
+      "line 0 0: words 0..8",
+      "line 0 0: words 9..16",
+      "line 0 0: words 17..20, words 20..21, words 23..28 bold"
+    ]
+  },
+  {
+    "text": "a <!-- one\ntwo --> *b*\n\na <!-- b\n\n--> *c*",
+    "whole": [
+      "line 0 0: words 0..2, words 2..10",
+      "line 0 0: words 11..18, words 18..19, words 20..21 italic",
+      "line 0 0: ",
+      "line 0 0: words 24..32",
+      "line 0 0: ",
+      "line 0 0: words 34..38, words 39..40 italic"
+    ],
+    "writing": [
+      "line 0 0: words 0..2, words 2..10",
+      "line 0 0: words 11..18, words 18..19, words 20..21 italic",
+      "line 0 0: ",
+      "line 0 0: words 24..32",
+      "line 0 0: ",
+      "line 0 0: words 34..38, words 39..40 italic"
+    ]
+  },
+  {
+    "text": "a\r\n**b**\r\n- c\r",
+    "whole": [
+      "line 0 0: words 0..2",
+      "line 0 0: words 5..6 bold, words 8..9",
+      "line 0 2: marker 10..11, words 11..14"
+    ],
+    "writing": [
+      "line 0 0: words 0..2",
+      "line 0 0: words 5..6 bold, words 8..9",
+      "line 0 2: marker 10..11, words 11..14"
+    ]
+  },
+  {
+    "text": "'<\na",
+    "whole": [
+      "line 0 0: words 0..2",
+      "line 0 0: words 3..4"
+    ],
+    "writing": [
+      "line 0 0: words 0..2",
+      "line 0 0: words 3..4"
+    ]
+  },
+  {
+    "text": "..  \n|---|:-:|\na`a.",
+    "whole": [
+      "line 0 0: words 0..4",
+      "line 0 0: words 5..14",
+      "line 0 0: words 15..19"
+    ],
+    "writing": [
+      "line 0 0: words 0..4",
+      "line 0 0: words 5..14",
+      "line 0 0: words 15..16, ticks 16..17, code 17..19"
+    ]
+  },
+  {
+    "text": "é\"<!---->-->### \n\n\n\n<",
+    "whole": [
+      "line 0 0: words 0..3, words 3..10, words 10..17",
+      "line 0 0: ",
+      "line 0 0: ",
+      "line 0 0: ",
+      "line 0 0: words 21..22"
+    ],
+    "writing": [
+      "line 0 0: words 0..3, words 3..10, words 10..17",
+      "line 0 0: ",
+      "line 0 0: ",
+      "line 0 0: ",
+      "line 0 0: words 21..22"
+    ]
+  },
+  {
+    "text": ">:]: ]\n\n--># (`/x:     ***",
+    "whole": [
+      "line 0 0: words 0..6",
+      "line 0 0: ",
+      "line 0 0: words 8..26"
+    ],
+    "writing": [
+      "line 0 0: words 0..6",
+      "line 0 0: ",
+      "line 0 0: words 8..14, ticks 14..15, code 15..26"
+    ]
+  },
+  {
+    "text": "<:~~ \n|---|:-:|\n . ",
+    "whole": [
+      "line 0 0: words 0..5",
+      "line 0 0: words 6..15",
+      "line 1 1: words 17..19"
+    ],
+    "writing": [
+      "line 0 0: words 0..5",
+      "line 0 0: words 6..15",
+      "line 1 1: words 17..19"
+    ]
+  },
+  {
+    "text": "<!--\n# --- ",
+    "whole": [
+      "line 0 0: words 0..4",
+      "line 0 0 under: heading 7..10 bold"
+    ],
+    "writing": [
+      "line 0 0: words 0..4",
+      "line 0 0: heading 7..10 bold"
+    ]
+  },
+  {
+    "text": "<!--\t\n|---|:-:|\n<.<!--.---\t",
+    "whole": [
+      "line 0 0: words 0..5",
+      "line 0 0: words 6..15",
+      "line 0 0: words 16..27"
+    ],
+    "writing": [
+      "line 0 0: words 0..5",
+      "line 0 0: words 6..15",
+      "line 0 0: words 16..27"
+    ]
+  },
+  {
+    "text": "/x>*<b>'~~~-->```](日**|",
+    "whole": [
+      "line 0 0: words 0..25"
+    ],
+    "writing": [
+      "line 0 0: words 0..14, ticks 14..17, code 17..25"
+    ]
+  },
+  {
+    "text": "~~\n\t**",
+    "whole": [
+      "line 0 0: words 0..2",
+      "line 4 4: words 4..6"
+    ],
+    "writing": [
+      "line 0 0: words 0..2",
+      "line 4 4: "
+    ]
+  },
+  {
+    "text": ".> [a](/b)",
+    "whole": [
+      "line 0 0: words 0..3, link 4..5, blank 5..6, address 6..10"
+    ],
+    "writing": [
+      "line 0 0: words 0..3, link 4..5, blank 5..6, address 6..10"
+    ]
+  },
+  {
+    "text": "(]: 1. <\n\n",
+    "whole": [
+      "line 0 0: words 0..8",
+      "line 0 0: ",
+      "line 0 0: "
+    ],
+    "writing": [
+      "line 0 0: words 0..8",
+      "line 0 0: ",
+      "line 0 0: "
+    ]
+  },
+  {
+    "text": "<b>``>[b ca![*  - b c\t'é(",
+    "whole": [
+      "line 0 0: words 0..26"
+    ],
+    "writing": [
+      "line 0 0: words 0..3, ticks 3..5, code 5..26"
+    ]
+  },
+  {
+    "text": "- **a- ~~~***",
+    "whole": [
+      "line 0 2: marker 0..1, words 1..13"
+    ],
+    "writing": [
+      "line 0 2: marker 0..1, words 1..2, words 4..10 bold"
+    ]
+  },
+  {
+    "text": "*<b>'.( ](:```",
+    "whole": [
+      "line 0 0: words 0..14"
+    ],
+    "writing": [
+      "line 0 0: words 0..11, ticks 11..14"
+    ]
+  },
+  {
+    "text": "~~/xé",
+    "whole": [
+      "line 0 0: words 0..6"
+    ],
+    "writing": [
+      "line 0 0: words 0..6"
+    ]
+  },
+  {
+    "text": " ``> .(![a",
+    "whole": [
+      "line 1 1: words 1..10"
+    ],
+    "writing": [
+      "line 1 1: ticks 1..3, code 3..10"
+    ]
+  },
+  {
+    "text": "``)---***![[a](/b)",
+    "whole": [
+      "line 0 0: words 0..11, link 12..13, blank 13..14, address 14..18"
+    ],
+    "writing": [
+      "line 0 0: ticks 0..2, code 2..18"
+    ]
+  },
+  {
+    "text": "'  1. ### ~~# ",
+    "whole": [
+      "line 0 0: words 0..14"
+    ],
+    "writing": [
+      "line 0 0: words 0..10, mark 10..12, words 12..14 struck"
+    ]
+  },
+  {
+    "text": "/x]![  ]: ]'[x] [",
+    "whole": [
+      "line 0 0: words 0..17"
+    ],
+    "writing": [
+      "line 0 0: words 0..17"
+    ]
+  },
+  {
+    "text": "![~~- ](\\> | a | b |",
+    "whole": [
+      "line 0 0: words 0..20"
+    ],
+    "writing": [
+      "line 0 0: words 0..20"
+    ]
+  },
+  {
+    "text": "<!--</x`](`<!--*** ```###   ### ](### (~~",
+    "whole": [
+      "line 0 0: words 0..7, ticks 7..8, code 8..10, ticks 10..11, words 11..41"
+    ],
+    "writing": [
+      "line 0 0: words 0..7, ticks 7..8, code 8..10, ticks 10..11, words 11..19, ticks 19..22, code 22..41"
+    ]
+  },
+  {
+    "text": "> ()>](]: \nb c-->|<    ### :",
+    "whole": [
+      "line 0 0 quote 0 1: words 2..10",
+      "line 0 0: words 11..28"
+    ],
+    "writing": [
+      "line 0 0 quote 0 1: words 2..10",
+      "line 0 0: words 11..28"
+    ]
+  },
+  {
+    "text": "b c  \\\">[    <-->]~~***<[x] ![..",
+    "whole": [
+      "line 0 0: words 0..32"
+    ],
+    "writing": [
+      "line 0 0: words 0..32"
+    ]
+  },
+  {
+    "text": "`---# |> ~~~a:",
+    "whole": [
+      "line 0 0: words 0..14"
+    ],
+    "writing": [
+      "line 0 0: ticks 0..1, code 1..14"
+    ]
+  },
+  {
+    "text": "-->`> ~~:---~~1. ",
+    "whole": [
+      "line 0 0: words 0..17"
+    ],
+    "writing": [
+      "line 0 0: words 0..3, ticks 3..4, code 4..17"
+    ]
+  },
+  {
+    "text": "1. - - é### /x> ']: \"--><b>)]: 日    (|",
+    "whole": [
+      "line 0 3: marker 0..2, words 2..41"
+    ],
+    "writing": [
+      "line 0 3: marker 0..2, words 2..41"
+    ]
+  },
+  {
+    "text": "~~-->(",
+    "whole": [
+      "line 0 0: words 0..6"
+    ],
+    "writing": [
+      "line 0 0: words 0..6"
+    ]
+  },
+  {
+    "text": "- ***    (**\"`| a | b ||\n    )***",
+    "whole": [
+      "line 0 2: marker 0..1, words 1..24",
+      "line 2 2: words 29..33"
+    ],
+    "writing": [
+      "line 0 2: marker 0..1, words 1..24",
+      "line 2 2: words 29..33"
+    ]
+  },
+  {
+    "text": "a\n<b><b>***\n\n```<!--### # ``    ``- \n| a | b |",
+    "whole": [
+      "line 0 0: words 0..1",
+      "line 0 0: words 2..11",
+      "line 0 0: ",
+      "line 0 0: words 13..26, ticks 26..28, code 28..32, ticks 32..34, words 34..36",
+      "line 0 0: words 37..46"
+    ],
+    "writing": [
+      "line 0 0: words 0..1",
+      "line 0 0: words 2..11",
+      "line 0 0: ",
+      "line 0 0: words 13..26, ticks 26..28, code 28..32, ticks 32..34, words 34..36",
+      "line 0 0: words 37..46"
+    ]
+  },
+  {
+    "text": "~~`[:   >",
+    "whole": [
+      "line 0 0: words 0..9"
+    ],
+    "writing": [
+      "line 0 0: mark 0..2, ticks 2..3, code 3..9 struck"
+    ]
+  },
+  {
+    "text": " é']: - 日](--></x日1. - \\",
+    "whole": [
+      "line 1 1: words 1..29"
+    ],
+    "writing": [
+      "line 1 1: words 1..29"
+    ]
+  },
+  {
+    "text": ".*\"*![*:|***\"-  \n\n",
+    "whole": [
+      "line 0 0: words 0..16",
+      "line 0 0: ",
+      "line 0 0: "
+    ],
+    "writing": [
+      "line 0 0: words 0..16",
+      "line 0 0: ",
+      "line 0 0: "
+    ]
+  },
+  {
+    "text": "``[x] <!--[a](/b)![(# )-->a.:    ",
+    "whole": [
+      "line 0 0: words 0..6, words 6..26, words 26..33"
+    ],
+    "writing": [
+      "line 0 0: ticks 0..2, code 2..33"
+    ]
+  },
+  {
+    "text": "](\\***\n|---|:-:|\n ]: .\n|---|:-:|\n``    # \\***\n\n",
+    "whole": [
+      "line 0 0: words 0..6",
+      "line 0 0: words 7..16",
+      "line 1 1: words 18..22",
+      "line 0 0: words 23..32",
+      "line 0 0: words 33..45",
+      "line 0 0: ",
+      "line 0 0: "
+    ],
+    "writing": [
+      "line 0 0: words 0..6",
+      "line 0 0: words 7..16",
+      "line 1 1: words 18..22",
+      "line 0 0: words 23..32",
+      "line 0 0: words 33..45",
+      "line 0 0: ",
+      "line 0 0: "
+    ]
+  },
+  {
+    "text": "\"***日### <!--[(> \n|---|:-:|\n-->/x> ```",
+    "whole": [
+      "line 0 0: words 0..19",
+      "line 0 0: words 20..29",
+      "line 0 0: words 30..40"
+    ],
+    "writing": [
+      "line 0 0: words 0..19",
+      "line 0 0: words 20..29",
+      "line 0 0: words 30..37, ticks 37..40"
+    ]
+  },
+  {
+    "text": "]:      [a](/b)![``~~~'<](**[x] .# ",
+    "whole": [
+      "line 0 0: words 0..8, link 9..10, blank 10..11, address 11..15, words 15..35"
+    ],
+    "writing": [
+      "line 0 0: words 0..8, link 9..10, blank 10..11, address 11..15, words 15..17, ticks 17..19, code 19..35"
+    ]
+  },
+  {
+    "text": "``]: <b>",
+    "whole": [
+      "line 0 0: words 0..8"
+    ],
+    "writing": [
+      "line 0 0: ticks 0..2, code 2..8"
+    ]
+  },
+  {
+    "text": "```]: - \t[a](/b)*# ***![[a](/b)1. ](    ]日",
+    "whole": [
+      "fence 3..44 open: "
+    ],
+    "writing": [
+      "fence 3..44 open: "
+    ]
+  },
+  {
+    "text": "a\"<[x] <!--> `~~~/x| a | b |---(-->",
+    "whole": [
+      "line 0 0: words 0..7, words 7..35"
+    ],
+    "writing": [
+      "line 0 0: words 0..7, words 7..35"
+    ]
+  },
+  {
+    "text": "](-->\"\n|---|:-:|\n",
+    "whole": [
+      "line 0 0: words 0..6",
+      "line 0 0: words 7..16",
+      "line 0 0: "
+    ],
+    "writing": [
+      "line 0 0: words 0..6",
+      "line 0 0: words 7..16",
+      "line 0 0: "
+    ]
+  },
+  {
+    "text": "]: '> ***]: .<!--.*---\t",
+    "whole": [
+      "line 0 0: words 0..23"
+    ],
+    "writing": [
+      "line 0 0: words 0..23"
+    ]
+  },
+  {
+    "text": ":\n<` \n|---|:-:|\n\"]: \n|---|:-:|\n]: ",
+    "whole": [
+      "line 0 0: words 0..1",
+      "line 0 0: words 2..5",
+      "line 0 0: words 6..15",
+      "line 0 0: words 16..20",
+      "line 0 0: words 21..30",
+      "line 0 0: words 31..34"
+    ],
+    "writing": [
+      "line 0 0: words 0..1",
+      "line 0 0: words 2..5",
+      "line 0 0: words 6..15",
+      "line 0 0: words 16..20",
+      "line 0 0: words 21..30",
+      "line 0 0: words 31..34"
+    ]
+  },
+  {
+    "text": "(é\n\"~~-->aa\n\nb c***---- > \n- ",
+    "whole": [
+      "line 0 0: words 0..3",
+      "line 0 0: words 4..12",
+      "line 0 0: ",
+      "line 0 0: words 14..27",
+      "line 0 0: words 28..30"
+    ],
+    "writing": [
+      "line 0 0: words 0..3",
+      "line 0 0: words 4..12",
+      "line 0 0: ",
+      "line 0 0: words 14..27",
+      "line 0 0: words 28..30"
+    ]
+  },
+  {
+    "text": "  \"\n||[(```[x]   ](> ###   \n\n### ",
+    "whole": [
+      "line 2 2: words 2..3",
+      "line 0 0: words 4..27",
+      "line 0 0: ",
+      "line 0 0: words 29..33"
+    ],
+    "writing": [
+      "line 2 2: words 2..3",
+      "line 0 0: words 4..27",
+      "line 0 0: ",
+      "line 0 0: words 29..33"
+    ]
+  },
+  {
+    "text": "<!--|日~~(|",
+    "whole": [
+      "line 0 0: words 0..12"
+    ],
+    "writing": [
+      "line 0 0: words 0..12"
+    ]
+  },
+  {
+    "text": "\\1. -->\t~~]: | a | b |]: ***\t\n![<b>",
+    "whole": [
+      "line 0 0: words 0..29",
+      "line 0 0: words 30..35"
+    ],
+    "writing": [
+      "line 0 0: words 0..29",
+      "line 0 0: words 30..35"
+    ]
+  },
+  {
+    "text": "'\\ (日",
+    "whole": [
+      "line 0 0: words 0..7"
+    ],
+    "writing": [
+      "line 0 0: words 0..7"
+    ]
+  },
+  {
+    "text": "*****`````<!--### ~~\n",
+    "whole": [
+      "line 0 0: words 0..20",
+      "line 0 0: "
+    ],
+    "writing": [
+      "line 0 0: words 0..20",
+      "line 0 0: "
+    ]
+  },
+  {
+    "text": "](```a### > (` ",
+    "whole": [
+      "line 0 0: words 0..15"
+    ],
+    "writing": [
+      "line 0 0: words 0..2, ticks 2..5, code 5..15"
+    ]
+  },
+  {
+    "text": "\n---`[a](/b)",
+    "whole": [
+      "line 0 0: ",
+      "line 0 0: words 1..12"
+    ],
+    "writing": [
+      "line 0 0: ",
+      "line 0 0: words 1..4, ticks 4..5, code 5..12"
+    ]
+  },
+  {
+    "text": "![)> # **# 日<b>日.a[a](/b)```)*** '",
+    "whole": [
+      "line 0 0: words 0..38"
+    ],
+    "writing": [
+      "line 0 0: words 0..7, words 9..29 bold, ticks 29..32, code 32..38"
+    ]
+  },
+  {
+    "text": "a.[](\n\n### >\n\n---]: ",
+    "whole": [
+      "line 0 0: words 0..5",
+      "line 0 0: ",
+      "line 0 0: heading 11..12 bold italic",
+      "line 0 0: ",
+      "line 0 0: words 14..20"
+    ],
+    "writing": [
+      "line 0 0: words 0..5",
+      "line 0 0: ",
+      "line 0 0: heading 11..12 bold italic",
+      "line 0 0: ",
+      "line 0 0: words 14..20"
+    ]
+  },
+  {
+    "text": ".a| a | b |### /x---]: **])\n### ",
+    "whole": [
+      "line 0 0: words 0..27",
+      "line 0 0: words 28..32"
+    ],
+    "writing": [
+      "line 0 0: words 0..27",
+      "line 0 0: words 28..32"
+    ]
+  },
+  {
+    "text": "\\- </x| a | b |\t> ",
+    "whole": [
+      "line 0 0: words 0..18"
+    ],
+    "writing": [
+      "line 0 0: words 0..18"
+    ]
+  },
+  {
+    "text": "\tb c)",
+    "whole": [
+      "line 4 4: words 1..5"
+    ],
+    "writing": [
+      "line 4 4: words 1..5"
+    ]
+  },
+  {
+    "text": "-->> b c``<b>.\n```\"[-->)日-  **[x] \"",
+    "whole": [
+      "line 0 0: words 0..14",
+      "fence 18..37 open: "
+    ],
+    "writing": [
+      "line 0 0: words 0..14",
+      "fence 18..37 open: "
+    ]
+  },
+  {
+    "text": "]: >\"\\~~  ",
+    "whole": [
+      "line 0 0: words 0..10"
+    ],
+    "writing": [
+      "line 0 0: words 0..10"
+    ]
+  },
+  {
+    "text": "| a | b |~~<b>.\t[a](/b)\t![/x'~~'(<!--\n|---|:-:|\n[x] .",
+    "whole": [
+      "line 0 0: words 0..37",
+      "line 0 0: words 38..47",
+      "line 0 0: words 48..53"
+    ],
+    "writing": [
+      "line 0 0: words 0..37",
+      "line 0 0: words 38..47",
+      "line 0 0: words 48..53"
+    ]
+  },
+  {
+    "text": "### **|]:*\nb c---  '***' ",
+    "whole": [
+      "line 0 0: heading 4..10 bold italic",
+      "line 0 0: words 11..25"
+    ],
+    "writing": [
+      "line 0 0: heading 4..10 bold italic",
+      "line 0 0: words 11..20, words 23..25 bold italic"
+    ]
+  },
+  {
+    "text": "\n\n`\\> >  [a](/b)  /x~~# ",
+    "whole": [
+      "line 0 0: ",
+      "line 0 0: ",
+      "line 0 0: words 2..9, link 10..11, blank 11..12, address 12..16, words 16..24"
+    ],
+    "writing": [
+      "line 0 0: ",
+      "line 0 0: ",
+      "line 0 0: ticks 2..3, code 3..24"
+    ]
+  },
+  {
+    "text": "- .]<b>]:](]:  /x ",
+    "whole": [
+      "line 0 2: marker 0..1, words 1..18"
+    ],
+    "writing": [
+      "line 0 2: marker 0..1, words 1..18"
+    ]
+  },
+  {
+    "text": "日<!--```",
+    "whole": [
+      "line 0 0: words 0..10"
+    ],
+    "writing": [
+      "line 0 0: words 0..7, ticks 7..10"
+    ]
+  },
+  {
+    "text": "| a | b |\n\n---é\n    a]: <éé<b>`*(",
+    "whole": [
+      "line 0 0: words 0..9",
+      "line 0 0: ",
+      "line 0 0: words 11..16",
+      "line 4 4: words 21..36"
+    ],
+    "writing": [
+      "line 0 0: words 0..9",
+      "line 0 0: ",
+      "line 0 0: words 11..16",
+      "line 4 4: words 21..33, ticks 33..34, code 34..36"
+    ]
+  },
+  {
+    "text": "/x![[[a](/b))# <b>](><-->]: [a](/b)]  [x] 日é",
+    "whole": [
+      "line 0 0: words 0..5, link 6..7, blank 7..8, address 8..12, words 12..28, link 29..30, blank 30..31, address 31..35, words 35..47"
+    ],
+    "writing": [
+      "line 0 0: words 0..5, link 6..7, blank 7..8, address 8..12, words 12..28, link 29..30, blank 30..31, address 31..35, words 35..47"
+    ]
+  },
+  {
+    "text": "*\n|---|:-:|\n<b>>### - ```[a](/b)  > <~~]```### \n] ",
+    "whole": [
+      "line 0 0: words 0..1",
+      "line 0 0: words 2..11",
+      "line 0 0: words 12..22, ticks 22..25, code 25..40, ticks 40..43, words 43..47",
+      "line 0 0: words 48..50"
+    ],
+    "writing": [
+      "line 0 0: words 0..1",
+      "line 0 0: words 2..11",
+      "line 0 0: words 12..22, ticks 22..25, code 25..40, ticks 40..43, words 43..47",
+      "line 0 0: words 48..50"
+    ]
+  },
+  {
+    "text": "`    \"<!-- >  /x/x    |  |-->",
+    "whole": [
+      "line 0 0: words 0..6, words 6..29"
+    ],
+    "writing": [
+      "line 0 0: ticks 0..1, code 1..29"
+    ]
+  },
+  {
+    "text": ":\n|---|:-:|\n日|***\n\nb ca",
+    "whole": [
+      "line 0 0: words 0..1",
+      "line 0 0: words 2..11",
+      "line 0 0: words 12..19",
+      "line 0 0: ",
+      "line 0 0: words 21..25"
+    ],
+    "writing": [
+      "line 0 0: words 0..1",
+      "line 0 0: words 2..11",
+      "line 0 0: words 12..19",
+      "line 0 0: ",
+      "line 0 0: words 21..25"
+    ]
+  },
+  {
+    "text": "~~~# |",
+    "whole": [
+      "fence 3..6 open: "
+    ],
+    "writing": [
+      "fence 3..6 open: "
+    ]
+  },
+  {
+    "text": "  <b>  <b>.~~~~\n\n)***\\```>'  ]",
+    "whole": [
+      "line 2 2: words 2..15",
+      "line 0 0: ",
+      "line 0 0: words 17..30"
+    ],
+    "writing": [
+      "line 2 2: words 2..15",
+      "line 0 0: ",
+      "line 0 0: words 17..23, ticks 23..25, code 25..30"
+    ]
+  },
+  {
+    "text": "``1. '![*\nb c[a](/b)---\"",
+    "whole": [
+      "line 0 0: words 0..9",
+      "line 0 0: words 10..24"
+    ],
+    "writing": [
+      "line 0 0: words 0..9",
+      "line 0 0: words 10..24"
+    ]
+  },
+  {
+    "text": " 1.  ~~~ > |### a\"<[a](/b)~~ ![",
+    "whole": [
+      "line 1 5: marker 1..3, words 3..31"
+    ],
+    "writing": [
+      "line 1 5: marker 1..3, words 3..31"
+    ]
+  },
+  {
+    "text": "<b>\\|](| a | b |",
+    "whole": [
+      "line 0 0: words 0..16"
+    ],
+    "writing": [
+      "line 0 0: words 0..16"
+    ]
+  },
+  {
+    "text": "\n\n ### )***)# [x] [a](/b)  )\"<b>    ",
+    "whole": [
+      "line 0 0: ",
+      "line 0 0: ",
+      "line 1 1: heading 7..18 bold italic, link 19..20 bold italic, blank 20..21, address 21..25, heading 25..32 bold italic"
+    ],
+    "writing": [
+      "line 0 0: ",
+      "line 0 0: ",
+      "line 1 1: heading 7..18 bold italic, link 19..20 bold italic, blank 20..21, address 21..25, heading 25..32 bold italic"
+    ]
+  },
+  {
+    "text": "[x] (***<[![\t:> ",
+    "whole": [
+      "line 0 0: words 0..16"
+    ],
+    "writing": [
+      "line 0 0: words 0..16"
+    ]
+  },
+  {
+    "text": "---``a:\t",
+    "whole": [
+      "line 0 0: words 0..8"
+    ],
+    "writing": [
+      "line 0 0: words 0..3, ticks 3..5, code 5..8"
+    ]
+  },
+  {
+    "text": "/xb c/x![)  /x",
+    "whole": [
+      "line 0 0: words 0..14"
+    ],
+    "writing": [
+      "line 0 0: words 0..14"
+    ]
+  },
+  {
+    "text": "[a](/b)[ ~~~        [x] .# 1. | a | b | '- ",
+    "whole": [
+      "line 0 0: link 1..2, blank 2..3, address 3..7, words 7..43"
+    ],
+    "writing": [
+      "line 0 0: link 1..2, blank 2..3, address 3..7, words 7..43"
+    ]
+  },
+  {
+    "text": "```\n|---|:-:|\n:~~\n|---|:-:|\n\n<!--/x`日```[```é`**",
+    "whole": [
+      "fence 3..3 open: 4..13, 14..17, 18..27, 28..28, 29..51"
+    ],
+    "writing": [
+      "fence 3..3 open: 4..13, 14..17, 18..27, 28..28, 29..51"
+    ]
+  },
+  {
+    "text": "~~<b>(<!--[x]     | >``~~~[a](/b))~~```![[- ",
+    "whole": [
+      "line 0 0: words 0..44"
+    ],
+    "writing": [
+      "line 0 0: words 0..21, ticks 21..23, code 23..44"
+    ]
+  },
+  {
+    "text": "::  )日.a<!----># [x] ~~~\n  ]><!--",
+    "whole": [
+      "line 0 0: words 0..10, words 10..17, words 17..26",
+      "line 2 2: words 29..35"
+    ],
+    "writing": [
+      "line 0 0: words 0..10, words 10..17, words 17..26",
+      "line 2 2: words 29..35"
+    ]
+  },
+  {
+    "text": "'| a | b |\".a\n|---|:-:|\n  ]\\    - \n\n\">[x] b c~~![",
+    "whole": [
+      "line 0 0: words 0..13",
+      "line 0 0: words 14..23",
+      "line 2 2: words 26..34",
+      "line 0 0: ",
+      "line 0 0: words 36..49"
+    ],
+    "writing": [
+      "line 0 0: words 0..13",
+      "line 0 0: words 14..23",
+      "line 2 2: words 26..34",
+      "line 0 0: ",
+      "line 0 0: words 36..49"
+    ]
+  },
+  {
+    "text": "[x] a[\t~~~\\[x] - b c ",
+    "whole": [
+      "line 0 0: words 0..21"
+    ],
+    "writing": [
+      "line 0 0: words 0..21"
+    ]
+  },
+  {
+    "text": "  \n|---|:-:|\n\n\n``\\\n\n]-->![~~",
+    "whole": [
+      "line 0 0: ",
+      "line 0 0: words 3..12",
+      "line 0 0: ",
+      "line 0 0: ",
+      "line 0 0: words 15..18",
+      "line 0 0: ",
+      "line 0 0: words 20..28"
+    ],
+    "writing": [
+      "line 0 0: ",
+      "line 0 0: words 3..12",
+      "line 0 0: ",
+      "line 0 0: ",
+      "line 0 0: words 15..18",
+      "line 0 0: ",
+      "line 0 0: words 20..28"
+    ]
+  },
+  {
+    "text": "`**:| a | b |>]: !['\n/x\n---\t",
+    "whole": [
+      "line 0 0: words 0..20",
+      "line 0 0: words 21..23",
+      "line 0 0 across: "
+    ],
+    "writing": [
+      "line 0 0: words 0..20",
+      "line 0 0: words 21..23",
+      "line 0 0: words 24..28"
+    ]
+  },
+  {
+    "text": "\n[a](/b)><!--# *  ",
+    "whole": [
+      "line 0 0: ",
+      "line 0 0: link 2..3, blank 3..4, address 4..8, words 8..18"
+    ],
+    "writing": [
+      "line 0 0: ",
+      "line 0 0: link 2..3, blank 3..4, address 4..8, words 8..18"
+    ]
+  },
+  {
+    "text": "[-->(*",
+    "whole": [
+      "line 0 0: words 0..6"
+    ],
+    "writing": [
+      "line 0 0: words 0..5"
+    ]
+  },
+  {
+    "text": "[x] ]a](",
+    "whole": [
+      "line 0 0: words 0..8"
+    ],
+    "writing": [
+      "line 0 0: words 0..8"
+    ]
+  },
+  {
+    "text": "\n|---|:-:|\n\")[x] *[   *### ",
+    "whole": [
+      "line 0 0: ",
+      "line 0 0: words 1..10",
+      "line 0 0: words 11..27"
+    ],
+    "writing": [
+      "line 0 0: ",
+      "line 0 0: words 1..10",
+      "line 0 0: words 11..22, words 23..27 italic"
+    ]
+  },
+  {
+    "text": "*é**#  > ",
+    "whole": [
+      "line 0 0: words 0..10"
+    ],
+    "writing": [
+      "line 0 0: words 1..10 italic"
+    ]
+  },
+  {
+    "text": ")# ~~\n\n('   ![",
+    "whole": [
+      "line 0 0: words 0..5",
+      "line 0 0: ",
+      "line 0 0: words 7..14"
+    ],
+    "writing": [
+      "line 0 0: words 0..5",
+      "line 0 0: ",
+      "line 0 0: words 7..14"
+    ]
+  },
+  {
+    "text": "***](/x",
+    "whole": [
+      "line 0 0: words 0..7"
+    ],
+    "writing": [
+      "line 0 0: words 0..7"
+    ]
+  },
+  {
+    "text": "]: `[a](/b)| a | b |\t]`    \n\"> \n[a](/b)b c",
+    "whole": [
+      "line 0 0: words 0..3, ticks 3..4, code 4..22, ticks 22..23, words 23..27",
+      "line 0 0: words 28..31",
+      "line 0 0: link 33..34, blank 34..35, address 35..39, words 39..42"
+    ],
+    "writing": [
+      "line 0 0: words 0..3, ticks 3..4, code 4..22, ticks 22..23, words 23..27",
+      "line 0 0: words 28..31",
+      "line 0 0: link 33..34, blank 34..35, address 35..39, words 39..42"
+    ]
+  },
+  {
+    "text": "\t[x] .![a  *`[\n|---|:-:|\n:![:",
+    "whole": [
+      "line 4 4: words 1..14",
+      "line 0 0: words 15..24",
+      "line 0 0: words 25..29"
+    ],
+    "writing": [
+      "line 4 4: words 1..14",
+      "line 0 0: words 15..24",
+      "line 0 0: words 25..29"
+    ]
+  },
+  {
+    "text": "[x] \n|---|:-:|\n[a](/b)\t**---é",
+    "whole": [
+      "line 0 0: words 0..4",
+      "line 0 0: words 5..14",
+      "line 0 0: link 16..17, blank 17..18, address 18..22, words 22..30"
+    ],
+    "writing": [
+      "line 0 0: words 0..4",
+      "line 0 0: words 5..14",
+      "line 0 0: link 16..17, blank 17..18, address 18..22, words 22..30"
+    ]
+  },
+  {
+    "text": ".\"<b>(/x~~ > é[   ",
+    "whole": [
+      "line 0 0: words 0..19"
+    ],
+    "writing": [
+      "line 0 0: words 0..19"
+    ]
+  },
+  {
+    "text": "-->'  :# ``> ]: ```[|[x] - ### a",
+    "whole": [
+      "line 0 0: words 0..32"
+    ],
+    "writing": [
+      "line 0 0: words 0..9, ticks 9..11, code 11..32"
+    ]
+  },
+  {
+    "text": "1.  **[a](/b)>\n\n\\.|[",
+    "whole": [
+      "line 0 4: marker 0..2, words 2..6, link 7..8, blank 8..9, address 9..13, words 13..14",
+      "line 0 0: ",
+      "line 0 0: words 16..20"
+    ],
+    "writing": [
+      "line 0 4: marker 0..2, words 2..6, link 7..8, blank 8..9, address 9..13, words 13..14",
+      "line 0 0: ",
+      "line 0 0: words 16..20"
+    ]
+  },
+  {
+    "text": "<!--1. ```> | a | b |.```]: <日| ",
+    "whole": [
+      "line 0 0: words 0..7, ticks 7..10, code 10..22, ticks 22..25, words 25..34"
+    ],
+    "writing": [
+      "line 0 0: words 0..7, ticks 7..10, code 10..22, ticks 22..25, words 25..34"
+    ]
+  },
+  {
+    "text": "日\\é- ~~~/x<b>[x] <!--[x] \na'\t ",
+    "whole": [
+      "line 0 0: words 0..28",
+      "line 0 0: words 29..33"
+    ],
+    "writing": [
+      "line 0 0: words 0..28",
+      "line 0 0: words 29..33"
+    ]
+  },
+  {
+    "text": ">````é-->\n***[x] 日 \n|---|:-:|\na~~```(",
+    "whole": [
+      "line 0 0: words 0..10",
+      "line 0 0: words 11..22",
+      "line 0 0: words 23..32",
+      "line 0 0: words 33..40"
+    ],
+    "writing": [
+      "line 0 0: words 0..10",
+      "line 0 0: words 11..22",
+      "line 0 0: words 23..32",
+      "line 0 0: words 33..36, ticks 36..39, code 39..40"
+    ]
+  },
+  {
+    "text": " (| a | b || a | b |:~~~``日  \t  \né    ~~\n***",
+    "whole": [
+      "line 1 1: words 1..34",
+      "line 0 0: words 35..43",
+      "line 0 0 across: "
+    ],
+    "writing": [
+      "line 1 1: words 1..34",
+      "line 0 0: words 35..43",
+      "line 0 0: "
+    ]
+  },
+  {
+    "text": "\t\")*]: \n\n###         ",
+    "whole": [
+      "line 4 4: words 1..7",
+      "line 0 0: ",
+      "line 0 0: words 9..21"
+    ],
+    "writing": [
+      "line 4 4: words 1..7",
+      "line 0 0: ",
+      "line 0 0: words 9..21"
+    ]
+  },
+  {
+    "text": "\":![)](",
+    "whole": [
+      "line 0 0: words 0..7"
+    ],
+    "writing": [
+      "line 0 0: words 0..7"
+    ]
+  },
+  {
+    "text": " \"\n|---|:-:|\n1. <b>\\<'b ca)\n    |<",
+    "whole": [
+      "line 1 1: words 1..2",
+      "line 0 0: words 3..12",
+      "line 0 3: marker 13..15, words 15..27",
+      "line 3 3: words 32..34"
+    ],
+    "writing": [
+      "line 1 1: words 1..2",
+      "line 0 0: words 3..12",
+      "line 0 3: marker 13..15, words 15..27",
+      "line 3 3: words 32..34"
+    ]
+  },
+  {
+    "text": "\\\n```<\né~~\n* [a](/b)['~~~### <b>.",
+    "whole": [
+      "line 0 0: words 0..1",
+      "fence 5..6 open: 7..11, 12..34"
+    ],
+    "writing": [
+      "line 0 0: words 0..1",
+      "fence 5..6 open: 7..11, 12..34"
+    ]
+  },
+  {
+    "text": ".`\n|---|:-:|\n|\n|---|:-:|\n\n    .",
+    "whole": [
+      "line 0 0: words 0..2",
+      "line 0 0: words 3..12",
+      "line 0 0: words 13..14",
+      "line 0 0: words 15..24",
+      "line 0 0: ",
+      "line 4 4: words 30..31"
+    ],
+    "writing": [
+      "line 0 0: words 0..2",
+      "line 0 0: words 3..12",
+      "line 0 0: words 13..14",
+      "line 0 0: words 15..24",
+      "line 0 0: ",
+      "line 4 4: words 30..31"
+    ]
+  },
+  {
+    "text": "1.     <b>",
+    "whole": [
+      "line 0 7: marker 0..2, words 2..10"
+    ],
+    "writing": [
+      "line 0 7: marker 0..2, words 2..10"
+    ]
+  },
+  {
+    "text": "--- :# 日`b c---",
+    "whole": [
+      "line 0 0: words 0..17"
+    ],
+    "writing": [
+      "line 0 0: words 0..10, ticks 10..11, code 11..17"
+    ]
+  },
+  {
+    "text": "\t> ---```---``]-->\t",
+    "whole": [
+      "line 4 4: words 1..19"
+    ],
+    "writing": [
+      "line 4 4: words 1..6, ticks 6..9, code 9..19"
+    ]
+  },
+  {
+    "text": "'~~- \"[x] \\",
+    "whole": [
+      "line 0 0: words 0..11"
+    ],
+    "writing": [
+      "line 0 0: words 0..11"
+    ]
+  },
+  {
+    "text": "``` ***]: > /x~~~\t日\n|---|:-:|\n\t",
+    "whole": [
+      "fence 4..21 open: 22..31, 32..33"
+    ],
+    "writing": [
+      "fence 4..21 open: 22..31, 32..33"
+    ]
+  },
+  {
+    "text": "[](b c/x['***",
+    "whole": [
+      "line 0 0: words 0..13"
+    ],
+    "writing": [
+      "line 0 0: words 0..10"
+    ]
+  },
+  {
+    "text": "<-->1. ~~~```",
+    "whole": [
+      "line 0 0: words 0..13"
+    ],
+    "writing": [
+      "line 0 0: words 0..10, ticks 10..13"
+    ]
+  },
+  {
+    "text": "b c <!--[``````| a | b |---1. \\",
+    "whole": [
+      "line 0 0: words 0..31"
+    ],
+    "writing": [
+      "line 0 0: words 0..9, ticks 9..15, code 15..31"
+    ]
+  },
+  {
+    "text": "# [x] */x)\"``` '[x] <b>日>]: /x:](> ",
+    "whole": [
+      "line 0 0 under: heading 2..36 bold"
+    ],
+    "writing": [
+      "line 0 0: heading 2..11 bold, ticks 11..14, code 14..36"
+    ]
+  },
+  {
+    "text": "é|\n~~[x] <b>1. <b> |",
+    "whole": [
+      "line 0 0: words 0..3",
+      "line 0 0: words 4..21"
+    ],
+    "writing": [
+      "line 0 0: words 0..3",
+      "line 0 0: words 4..21"
+    ]
+  },
+  {
+    "text": "é|[a](/b)`](<!--1.     ]<!-----# ---](\\ 日",
+    "whole": [
+      "line 0 0: words 0..44"
+    ],
+    "writing": [
+      "line 0 0: words 0..10, ticks 10..11, code 11..44"
+    ]
+  },
+  {
+    "text": "![\n1. <|  ",
+    "whole": [
+      "line 0 0: words 0..2",
+      "line 0 3: marker 3..5, words 5..10"
+    ],
+    "writing": [
+      "line 0 0: words 0..2",
+      "line 0 3: marker 3..5, words 5..10"
+    ]
+  },
+  {
+    "text": "*[]<b>*- \n\n ",
+    "whole": [
+      "line 0 0: words 0..9",
+      "line 0 0: ",
+      "line 0 0: "
+    ],
+    "writing": [
+      "line 0 0: words 0..9",
+      "line 0 0: ",
+      "line 0 0: "
+    ]
+  },
+  {
+    "text": "\n])*\\.    # ---`/x\n1. ]]:a",
+    "whole": [
+      "line 0 0: ",
+      "line 0 0: words 1..18",
+      "line 0 3: marker 19..21, words 21..26"
+    ],
+    "writing": [
+      "line 0 0: ",
+      "line 0 0: words 1..18",
+      "line 0 3: marker 19..21, words 21..26"
+    ]
+  },
+  {
+    "text": "\n(-->[a](/b)~~/x- *[",
+    "whole": [
+      "line 0 0: ",
+      "line 0 0: words 1..20"
+    ],
+    "writing": [
+      "line 0 0: ",
+      "line 0 0: words 1..20"
+    ]
+  },
+  {
+    "text": "- |```|[]\"[[- <b>### ",
+    "whole": [
+      "line 0 2: marker 0..1, words 1..21"
+    ],
+    "writing": [
+      "line 0 2: marker 0..1, words 1..3, ticks 3..6, code 6..21"
+    ]
+  },
+  {
+    "text": "\n\n  ---    |***>",
+    "whole": [
+      "line 0 0: ",
+      "line 0 0: ",
+      "line 2 2: words 4..16"
+    ],
+    "writing": [
+      "line 0 0: ",
+      "line 0 0: ",
+      "line 2 2: words 4..16"
+    ]
+  },
+  {
+    "text": "-  ![<b>é",
+    "whole": [
+      "line 0 3: marker 0..1, words 1..10"
+    ],
+    "writing": [
+      "line 0 3: marker 0..1, words 1..10"
+    ]
+  },
+  {
+    "text": "~~> ](<```](`\n|---|:-:|\n",
+    "whole": [
+      "line 0 0: words 0..13",
+      "line 0 0: words 14..23",
+      "line 0 0: "
+    ],
+    "writing": [
+      "line 0 0: words 0..13",
+      "line 0 0: words 14..23",
+      "line 0 0: "
+    ]
+  },
+  {
+    "text": "<~~~~~](",
+    "whole": [
+      "line 0 0: words 0..8"
+    ],
+    "writing": [
+      "line 0 0: words 0..8"
+    ]
+  },
+  {
+    "text": "**.\n| a | b |(",
+    "whole": [
+      "line 0 0: words 0..3",
+      "line 0 0: words 4..14"
+    ],
+    "writing": [
+      "line 0 0: words 0..3",
+      "line 0 0: words 4..14"
+    ]
+  },
+  {
+    "text": "\n|---|:-:|\n> | a | b |<> 1. ---`1. *\n|---|:-:|\n[a](/b)]: ![)]",
+    "whole": [
+      "line 0 0: ",
+      "line 0 0: words 1..10",
+      "line 0 0 quote 0 1: words 13..36",
+      "line 0 0: words 37..46",
+      "line 0 0: link 48..49, blank 49..50, address 50..54, words 54..61"
+    ],
+    "writing": [
+      "line 0 0: ",
+      "line 0 0: words 1..10",
+      "line 0 0 quote 0 1: words 13..36",
+      "line 0 0: words 37..46",
+      "line 0 0: link 48..49, blank 49..50, address 50..54, words 54..61"
+    ]
+  },
+  {
+    "text": ".- ])*\".1. ",
+    "whole": [
+      "line 0 0: words 0..11"
+    ],
+    "writing": [
+      "line 0 0: words 0..11"
+    ]
+  },
+  {
+    "text": "\n)](|~~~<b>\n\n[x] .\n/x\n\n/x:日",
+    "whole": [
+      "line 0 0: ",
+      "line 0 0: words 1..11",
+      "line 0 0: ",
+      "line 0 0: words 13..18",
+      "line 0 0: words 19..21",
+      "line 0 0: ",
+      "line 0 0: words 23..29"
+    ],
+    "writing": [
+      "line 0 0: ",
+      "line 0 0: words 1..11",
+      "line 0 0: ",
+      "line 0 0: words 13..18",
+      "line 0 0: words 19..21",
+      "line 0 0: ",
+      "line 0 0: words 23..29"
+    ]
+  },
+  {
+    "text": "\t>\n---é~~~> ",
+    "whole": [
+      "line 4 4: words 1..2",
+      "line 0 0: words 3..13"
+    ],
+    "writing": [
+      "line 4 4: words 1..2",
+      "line 0 0: words 3..13"
+    ]
+  },
+  {
+    "text": "a*****/x\n:# ![\\\n\n***# <!--<!--<b>",
+    "whole": [
+      "line 0 0: words 0..8",
+      "line 0 0: words 9..15",
+      "line 0 0: ",
+      "line 0 0: words 17..33"
+    ],
+    "writing": [
+      "line 0 0: words 0..8",
+      "line 0 0: words 9..15",
+      "line 0 0: ",
+      "line 0 0: words 20..33 bold italic"
+    ]
+  },
+  {
+    "text": "<]: |![\n|---|:-:|\n\t\n|---|:-:|\n***~~~",
+    "whole": [
+      "line 0 0: words 0..7",
+      "line 0 0: words 8..17",
+      "line 0 0: ",
+      "line 0 0: words 20..29",
+      "line 0 0: words 30..36"
+    ],
+    "writing": [
+      "line 0 0: words 0..7",
+      "line 0 0: words 8..17",
+      "line 0 0: ",
+      "line 0 0: words 20..29",
+      "line 0 0: words 30..36"
+    ]
+  },
+  {
+    "text": "\n<b>]*](**```**\"",
+    "whole": [
+      "line 0 0: ",
+      "line 0 0: words 1..8, words 10..13 bold, words 15..16"
+    ],
+    "writing": [
+      "line 0 0: ",
+      "line 0 0: words 1..8, ticks 10..13, code 13..16"
+    ]
+  },
+  {
+    "text": "***\"a| a | b |<\t(<!--",
+    "whole": [
+      "line 0 0: words 0..21"
+    ],
+    "writing": [
+      "line 0 0: words 3..21 bold italic"
+    ]
+  },
+  {
+    "text": "***`a!['***~~~~~[x] ***\\- -->](",
+    "whole": [
+      "line 0 0: words 3..8 bold italic, words 11..31"
+    ],
+    "writing": [
+      "line 0 0: ticks 3..4, code 4..31"
+    ]
+  },
+  {
+    "text": "<!--a**```<b>\n-->  <!--  [x] ](    \n\n:``(",
+    "whole": [
+      "line 0 0: words 0..13",
+      "line 0 0: words 14..17, words 17..35",
+      "line 0 0: ",
+      "line 0 0: words 37..41"
+    ],
+    "writing": [
+      "line 0 0: words 0..13",
+      "line 0 0: words 14..17, words 17..35",
+      "line 0 0: ",
+      "line 0 0: words 37..38, ticks 38..40, code 40..41"
+    ]
+  },
+  {
+    "text": "]: - <!--'~~~ <!--aé~~~~~",
+    "whole": [
+      "line 0 0: words 0..26"
+    ],
+    "writing": [
+      "line 0 0: words 0..26"
+    ]
+  },
+  {
+    "text": "[(\\  ](é)| a | b |]: 日 ```\n\n",
+    "whole": [
+      "line 0 0: words 0..29",
+      "line 0 0: ",
+      "line 0 0: "
+    ],
+    "writing": [
+      "line 0 0: words 0..29",
+      "line 0 0: ",
+      "line 0 0: "
+    ]
+  },
+  {
+    "text": "a\n\n******> \t",
+    "whole": [
+      "line 0 0: words 0..1",
+      "line 0 0: ",
+      "line 0 0: words 3..12"
+    ],
+    "writing": [
+      "line 0 0: words 0..1",
+      "line 0 0: ",
+      "line 0 0: words 3..12"
+    ]
+  },
+  {
+    "text": "\\é![*``> \">     \n|---|:-:|\n>    >",
+    "whole": [
+      "line 0 0: words 0..17",
+      "line 0 0: words 18..27",
+      "line 0 0 quote 0 2: "
+    ],
+    "writing": [
+      "line 0 0: words 0..17",
+      "line 0 0: words 18..27",
+      "line 0 0 quote 0 2: "
+    ]
+  },
+  {
+    "text": "---: \n\n|---|:-:|\n\\\n",
+    "whole": [
+      "line 0 0: words 0..5",
+      "line 0 0: ",
+      "line 0 0: words 7..16",
+      "line 0 0: words 17..18",
+      "line 0 0: "
+    ],
+    "writing": [
+      "line 0 0: words 0..5",
+      "line 0 0: ",
+      "line 0 0: words 7..16",
+      "line 0 0: words 17..18",
+      "line 0 0: "
+    ]
+  },
+  {
+    "text": "a``**![é\n日 [a](/b)- ",
+    "whole": [
+      "line 0 0: words 0..9",
+      "line 0 0: words 10..14, link 15..16, blank 16..17, address 17..21, words 21..23"
+    ],
+    "writing": [
+      "line 0 0: words 0..9",
+      "line 0 0: words 10..14, link 15..16, blank 16..17, address 17..21, words 21..23"
+    ]
+  },
+  {
+    "text": "-->a ]***](~~~1. <!--### )[| a | b |\\b c<!--é",
+    "whole": [
+      "line 0 0: words 0..46"
+    ],
+    "writing": [
+      "line 0 0: words 0..46"
+    ]
+  },
+  {
+    "text": "> > a# '\n*```b c",
+    "whole": [
+      "line 0 0 quote 0 2: words 4..8",
+      "line 0 0: words 9..16"
+    ],
+    "writing": [
+      "line 0 0 quote 0 2: words 4..8",
+      "line 0 0: ticks 10..13, code 13..16"
+    ]
+  },
+  {
+    "text": "[~~(` :-->]: \né/x<!--~~[a](/b)```[a](/b)é",
+    "whole": [
+      "line 0 0: words 0..13",
+      "line 0 0: words 14..43"
+    ],
+    "writing": [
+      "line 0 0: words 0..13",
+      "line 0 0: words 14..31, ticks 31..34, code 34..43"
+    ]
+  },
+  {
+    "text": "é\\***:          ",
+    "whole": [
+      "line 0 0: words 0..17"
+    ],
+    "writing": [
+      "line 0 0: words 0..17"
+    ]
+  },
+  {
+    "text": "a```1. ",
+    "whole": [
+      "line 0 0: words 0..7"
+    ],
+    "writing": [
+      "line 0 0: words 0..1, ticks 1..4, code 4..7"
+    ]
+  },
+  {
+    "text": "](```.](](| a | b |-->---\n```[x] ]: \t  ",
+    "whole": [
+      "line 0 0: words 0..25",
+      "fence 29..35 open: "
+    ],
+    "writing": [
+      "line 0 0: words 0..25",
+      "fence 29..35 open: "
+    ]
+  },
+  {
+    "text": "***[a](/b)  \n:**-->>\"\n\n\t[x] ~~~*/x",
+    "whole": [
+      "line 0 0: words 0..3, link 4..5, blank 5..6, address 6..10, words 10..12",
+      "line 0 0: words 13..21",
+      "line 0 0: ",
+      "line 4 4: words 24..34"
+    ],
+    "writing": [
+      "line 0 0: words 0..3, link 4..5, blank 5..6, address 6..10, words 10..12",
+      "line 0 0: words 13..21",
+      "line 0 0: ",
+      "line 4 4: words 24..34"
+    ]
+  },
+  {
+    "text": "~~:é]1. ",
+    "whole": [
+      "line 0 0: words 0..9"
+    ],
+    "writing": [
+      "line 0 0: words 0..9"
+    ]
+  },
+  {
+    "text": "\n|---|:-:|\n ]: \") |(![(~~---\t\n\n[a](/b)- ``",
+    "whole": [
+      "line 0 0: ",
+      "line 0 0: words 1..10",
+      "line 1 1: words 12..29",
+      "line 0 0: ",
+      "line 0 0: link 32..33, blank 33..34, address 34..38, words 38..42"
+    ],
+    "writing": [
+      "line 0 0: ",
+      "line 0 0: words 1..10",
+      "line 1 1: words 12..29",
+      "line 0 0: ",
+      "line 0 0: link 32..33, blank 33..34, address 34..38, words 38..40, ticks 40..42"
+    ]
+  },
+  {
+    "text": "\t\n| a | b |---é",
+    "whole": [
+      "line 0 0: ",
+      "line 0 0: words 2..16"
+    ],
+    "writing": [
+      "line 0 0: ",
+      "line 0 0: words 2..16"
+    ]
+  },
+  {
+    "text": ":[]: ~~\t| a | b |**\n\n ---*日>  -->",
+    "whole": [
+      "line 0 0: words 0..19",
+      "line 0 0: ",
+      "line 1 1: words 22..35"
+    ],
+    "writing": [
+      "line 0 0: words 0..19",
+      "line 0 0: ",
+      "line 1 1: words 22..35"
+    ]
+  },
+  {
+    "text": "**\n|---|:-:|\n[a](/b)/xb c`<!--|",
+    "whole": [
+      "line 0 0: words 0..2",
+      "line 0 0: words 3..12",
+      "line 0 0: link 14..15, blank 15..16, address 16..20, words 20..31"
+    ],
+    "writing": [
+      "line 0 0: words 0..2",
+      "line 0 0: words 3..12",
+      "line 0 0: link 14..15, blank 15..16, address 16..20, words 20..25, ticks 25..26, code 26..31"
+    ]
+  },
+  {
+    "text": "`-->](1. \n\n| a | b |# ]\\[a](/b)'**",
+    "whole": [
+      "line 0 0: words 0..9",
+      "line 0 0: ",
+      "line 0 0: words 11..34"
+    ],
+    "writing": [
+      "line 0 0: words 0..9",
+      "line 0 0: ",
+      "line 0 0: words 11..34"
+    ]
+  },
+  {
+    "text": "<b>é<!--b c<# ![1. ~~# >\n\n|a]: ",
+    "whole": [
+      "line 0 0: words 0..25",
+      "line 0 0: ",
+      "line 0 0: words 27..32"
+    ],
+    "writing": [
+      "line 0 0: words 0..25",
+      "line 0 0: ",
+      "line 0 0: words 27..32"
+    ]
+  },
+  {
+    "text": "~~  >a \\[a](/b)~~~/x)\n|---|:-:|\n",
+    "whole": [
+      "line 0 0: words 0..21",
+      "line 0 0: words 22..31",
+      "line 0 0: "
+    ],
+    "writing": [
+      "line 0 0: words 0..21",
+      "line 0 0: words 22..31",
+      "line 0 0: "
+    ]
+  },
+  {
+    "text": "> \n### [[a](/b)### **\\``~~~---a](> ### **日\t",
+    "whole": [
+      "line 0 0 quote 0 1: ",
+      "line 0 0: heading 7..8 bold italic, link 9..10 bold italic, blank 10..11, address 11..15, heading 15..44 bold italic"
+    ],
+    "writing": [
+      "line 0 0 quote 0 1: ",
+      "line 0 0: heading 7..8 bold italic, link 9..10 bold italic, blank 10..11, address 11..15, heading 15..23 bold italic, ticks 23..24, code 24..44"
+    ]
+  },
+  {
+    "text": "``- <\t](é/xé",
+    "whole": [
+      "line 0 0: words 0..14"
+    ],
+    "writing": [
+      "line 0 0: ticks 0..2, code 2..14"
+    ]
+  },
+  {
+    "text": "| a | b || a | b |**(    `\n\n'1. `````]<b>[a](/b)",
+    "whole": [
+      "line 0 0: words 0..26",
+      "line 0 0: ",
+      "line 0 0: words 28..48"
+    ],
+    "writing": [
+      "line 0 0: words 0..26",
+      "line 0 0: ",
+      "line 0 0: words 28..32, ticks 32..37, code 37..48"
+    ]
+  },
+  {
+    "text": "| a | b |(# ](>\n-->~~~])[a](/b)\n\n# ~~~```\n[x] `",
+    "whole": [
+      "line 0 0: words 0..15",
+      "line 0 0: words 16..31",
+      "line 0 0: ",
+      "line 0 0 under: heading 35..41 bold",
+      "line 0 0: words 42..47"
+    ],
+    "writing": [
+      "line 0 0: words 0..15",
+      "line 0 0: words 16..31",
+      "line 0 0: ",
+      "line 0 0 under: heading 35..41 bold",
+      "line 0 0: words 42..46, ticks 46..47"
+    ]
+  },
+  {
+    "text": " \"-->****|-->\na\\a <!--    ]b c",
+    "whole": [
+      "line 1 1: words 1..13",
+      "line 0 0: words 14..30"
+    ],
+    "writing": [
+      "line 1 1: words 1..13",
+      "line 0 0: words 14..30"
+    ]
+  },
+  {
+    "text": "[x] é\n\n\"> ```*)| > éb c  ",
+    "whole": [
+      "line 0 0: words 0..6",
+      "line 0 0: ",
+      "line 0 0: words 8..27"
+    ],
+    "writing": [
+      "line 0 0: words 0..6",
+      "line 0 0: ",
+      "line 0 0: words 8..11, ticks 11..14, code 14..27"
+    ]
+  },
+  {
+    "text": "a](|.\"\t```[a](/b)~~>> # /x",
+    "whole": [
+      "line 0 0: words 0..26"
+    ],
+    "writing": [
+      "line 0 0: words 0..7, ticks 7..10, code 10..26"
+    ]
+  },
+  {
+    "text": "`~~~### ",
+    "whole": [
+      "line 0 0: words 0..8"
+    ],
+    "writing": [
+      "line 0 0: ticks 0..1, code 1..8"
+    ]
+  },
+  {
+    "text": "\n\n[a](/b)\n\n\n).--><<!--",
+    "whole": [
+      "line 0 0: ",
+      "line 0 0: ",
+      "line 0 0: link 3..4, blank 4..5, address 5..9",
+      "line 0 0: ",
+      "line 0 0: ",
+      "line 0 0: words 12..22"
+    ],
+    "writing": [
+      "line 0 0: ",
+      "line 0 0: ",
+      "line 0 0: link 3..4, blank 4..5, address 5..9",
+      "line 0 0: ",
+      "line 0 0: ",
+      "line 0 0: words 12..22"
+    ]
+  },
+  {
+    "text": "### [a](/b)``a]: é[a](/b)<b>>é![***",
+    "whole": [
+      "line 0 0: link 5..6 bold italic, blank 6..7, address 7..11, heading 11..37 bold italic"
+    ],
+    "writing": [
+      "line 0 0: link 5..6 bold italic, blank 6..7, address 7..11, ticks 11..13, code 13..37"
+    ]
+  },
+  {
+    "text": "  )/x1. :/x/x-->",
+    "whole": [
+      "line 2 2: words 2..16"
+    ],
+    "writing": [
+      "line 2 2: words 2..16"
+    ]
+  },
+  {
+    "text": " )~~~<a**",
+    "whole": [
+      "line 1 1: words 1..9"
+    ],
+    "writing": [
+      "line 1 1: words 1..9"
+    ]
+  },
+  {
+    "text": "\"[a](/b)#  - | a | b |é(b c\t[x] 1. ```~~***\n|---|:-:|\n<!--",
+    "whole": [
+      "line 0 0: words 0..1, link 2..3, blank 3..4, address 4..8, words 8..44",
+      "line 0 0: words 45..54",
+      "line 0 0: words 55..59"
+    ],
+    "writing": [
+      "line 0 0: words 0..1, link 2..3, blank 3..4, address 4..8, words 8..44",
+      "line 0 0: words 45..54",
+      "line 0 0: words 55..59"
+    ]
+  },
+  {
+    "text": ">]:     \n()[\\>\\---| a | b || a | b |<!--<<- \n|---|:-:|\n",
+    "whole": [
+      "line 0 0: words 0..8",
+      "line 0 0: words 9..44",
+      "line 0 0: words 45..54",
+      "line 0 0: "
+    ],
+    "writing": [
+      "line 0 0: words 0..8",
+      "line 0 0: words 9..44",
+      "line 0 0: words 45..54",
+      "line 0 0: "
+    ]
+  },
+  {
+    "text": "```/x\t",
+    "whole": [
+      "fence 3..5 open: "
+    ],
+    "writing": [
+      "fence 3..5 open: "
+    ]
+  },
+  {
+    "text": "*é<b>```<[a](/b)日\\`~~~~[x] (**/x",
+    "whole": [
+      "line 0 0: words 0..35"
+    ],
+    "writing": [
+      "line 0 0: words 1..6 italic, ticks 6..9, code 9..35"
+    ]
+  },
+  {
+    "text": "\n|---|:-:|\n]: .'(![",
+    "whole": [
+      "line 0 0: ",
+      "line 0 0: words 1..10",
+      "line 0 0: words 11..19"
+    ],
+    "writing": [
+      "line 0 0: ",
+      "line 0 0: words 1..10",
+      "line 0 0: words 11..19"
+    ]
+  },
+  {
+    "text": ">**](['a<!--\t\n![\n\n",
+    "whole": [
+      "line 0 0: words 0..13",
+      "line 0 0: words 14..16",
+      "line 0 0: ",
+      "line 0 0: "
+    ],
+    "writing": [
+      "line 0 0: words 0..13",
+      "line 0 0: words 14..16",
+      "line 0 0: ",
+      "line 0 0: "
+    ]
+  },
+  {
+    "text": " é\n|---|:-:|\n日``éa[x] > :]\\~~\n\n---",
+    "whole": [
+      "line 1 1: words 1..3",
+      "line 0 0: words 4..13",
+      "line 0 0: words 14..33",
+      "line 0 0: ",
+      "line 0 0 across: "
+    ],
+    "writing": [
+      "line 1 1: words 1..3",
+      "line 0 0: words 4..13",
+      "line 0 0: words 14..33",
+      "line 0 0: ",
+      "line 0 0: words 35..38"
+    ]
+  },
+  {
+    "text": "~~~> ### .(a./x    | a | b |- [x] --><b>",
+    "whole": [
+      "fence 3..40 open: "
+    ],
+    "writing": [
+      "fence 3..40 open: "
+    ]
+  },
+  {
+    "text": "[\n\n\t| a | b |> < >\n\n**> *- ** .b c",
+    "whole": [
+      "line 0 0: words 0..1",
+      "line 0 0: ",
+      "line 4 4: words 4..18",
+      "line 0 0: ",
+      "line 0 0: words 20..34"
+    ],
+    "writing": [
+      "line 0 0: words 0..1",
+      "line 0 0: ",
+      "line 4 4: words 4..18",
+      "line 0 0: ",
+      "line 0 0: words 20..34"
+    ]
+  },
+  {
+    "text": "- )(\"",
+    "whole": [
+      "line 0 2: marker 0..1, words 1..5"
+    ],
+    "writing": [
+      "line 0 2: marker 0..1, words 1..5"
+    ]
+  },
+  {
+    "text": ":(    ### 日---日(`~~~![/x[[",
+    "whole": [
+      "line 0 0: words 0..30"
+    ],
+    "writing": [
+      "line 0 0: words 0..20, ticks 20..21, code 21..30"
+    ]
+  },
+  {
+    "text": "]: (-->    | a | b |\n|---|:-:|\n",
+    "whole": [
+      "line 0 0: words 0..20",
+      "line 0 0: words 21..30",
+      "line 0 0: "
+    ],
+    "writing": [
+      "line 0 0: words 0..20",
+      "line 0 0: words 21..30",
+      "line 0 0: "
+    ]
+  },
+  {
+    "text": " ###   ]:](- [.",
+    "whole": [
+      "line 1 1: heading 7..15 bold italic"
+    ],
+    "writing": [
+      "line 1 1: heading 7..15 bold italic"
+    ]
+  },
+  {
+    "text": "[ -->\"`\n```a",
+    "whole": [
+      "line 0 0: words 0..7",
+      "fence 11..12 open: "
+    ],
+    "writing": [
+      "line 0 0: words 0..7",
+      "fence 11..12 open: "
+    ]
+  },
+  {
+    "text": "\\***`\t<b> b c-->    ```]: # ***~~`a",
+    "whole": [
+      "line 0 0: words 0..4, ticks 4..5, code 5..33, ticks 33..34, words 34..35"
+    ],
+    "writing": [
+      "line 0 0: words 0..4, ticks 4..5, code 5..33, ticks 33..34, words 34..35"
+    ]
+  },
+  {
+    "text": ")<!--]\n\naa:---  ",
+    "whole": [
+      "line 0 0: words 0..6",
+      "line 0 0: ",
+      "line 0 0: words 8..16"
+    ],
+    "writing": [
+      "line 0 0: words 0..6",
+      "line 0 0: ",
+      "line 0 0: words 8..16"
+    ]
+  },
+  {
+    "text": "**. ``",
+    "whole": [
+      "line 0 0: words 0..6"
+    ],
+    "writing": [
+      "line 0 0: words 0..4, ticks 4..6"
+    ]
+  },
+  {
+    "text": "\n\n```:>\n\n>  [a](/b)1. [*[`",
+    "whole": [
+      "line 0 0: ",
+      "line 0 0: ",
+      "fence 5..7 open: 8..8, 9..26"
+    ],
+    "writing": [
+      "line 0 0: ",
+      "line 0 0: ",
+      "fence 5..7 open: 8..8, 9..26"
+    ]
+  },
+  {
+    "text": "# ]: ### \\### '># [### ### \n|---|:-:|\n  ",
+    "whole": [
+      "line 0 0 under: heading 2..26 bold",
+      "line 0 0: words 28..37",
+      "line 0 0: "
+    ],
+    "writing": [
+      "line 0 0 under: heading 2..26 bold",
+      "line 0 0: words 28..37",
+      "line 0 0: "
+    ]
+  },
+  {
+    "text": "*| a | b |```~~~~~1. \t( ``]: `<!--``b c<b>]: `",
+    "whole": [
+      "line 0 0: words 0..24, ticks 24..26, code 26..34, ticks 34..36, words 36..46"
+    ],
+    "writing": [
+      "line 0 0: words 0..10, ticks 10..13, code 13..46"
+    ]
+  },
+  {
+    "text": "  [![```*** \"/x> **\n\n",
+    "whole": [
+      "line 2 2: words 2..19",
+      "line 0 0: ",
+      "line 0 0: "
+    ],
+    "writing": [
+      "line 2 2: words 2..19",
+      "line 0 0: ",
+      "line 0 0: "
+    ]
+  },
+  {
+    "text": "# |***<!-- ``- ``]",
+    "whole": [
+      "line 0 0 under: heading 2..11 bold, ticks 11..13, code 13..15, ticks 15..17, heading 17..18 bold"
+    ],
+    "writing": [
+      "line 0 0: heading 2..11 bold, ticks 11..13, code 13..15, ticks 15..17, heading 17..18 bold"
+    ]
+  },
+  {
+    "text": ").[a](/b)### >     *)\n",
+    "whole": [
+      "line 0 0: words 0..21",
+      "line 0 0: "
+    ],
+    "writing": [
+      "line 0 0: words 0..21",
+      "line 0 0: "
+    ]
+  },
+  {
+    "text": ".**<b>",
+    "whole": [
+      "line 0 0: words 0..6"
+    ],
+    "writing": [
+      "line 0 0: words 0..6"
+    ]
+  },
+  {
+    "text": "a> 日a':.~~]: # ((",
+    "whole": [
+      "line 0 0: words 0..19"
+    ],
+    "writing": [
+      "line 0 0: words 0..19"
+    ]
+  },
+  {
+    "text": "# \"\t-->![\n\n~~",
+    "whole": [
+      "line 0 0 under: heading 2..9 bold",
+      "line 0 0: ",
+      "line 0 0: words 11..13"
+    ],
+    "writing": [
+      "line 0 0 under: heading 2..9 bold",
+      "line 0 0: ",
+      "line 0 0: words 11..13"
+    ]
+  },
+  {
+    "text": "\">>     \\\\\n|---|:-:|\nb c[a](/b)",
+    "whole": [
+      "line 0 0: words 0..10",
+      "line 0 0: words 11..20",
+      "line 0 0: words 21..31"
+    ],
+    "writing": [
+      "line 0 0: words 0..10",
+      "line 0 0: words 11..20",
+      "line 0 0: words 21..31"
+    ]
+  },
+  {
+    "text": "é    > - *a| a | b |)|:'-->/xa\n >",
+    "whole": [
+      "line 0 0: words 0..31",
+      "line 0 0 quote 1 1: "
+    ],
+    "writing": [
+      "line 0 0: words 0..31",
+      "line 0 0 quote 1 1: "
+    ]
+  },
+  {
+    "text": "![\n- ](``b c<b>|1.   \\    )",
+    "whole": [
+      "line 0 0: words 0..2",
+      "line 0 2: marker 3..4, words 4..27"
+    ],
+    "writing": [
+      "line 0 0: words 0..2",
+      "line 0 2: marker 3..4, words 4..7, ticks 7..9, code 9..27"
+    ]
+  },
+  {
+    "text": "~~<b>\n]: ~~~:é[x] \n![",
+    "whole": [
+      "line 0 0: words 0..5",
+      "line 0 0: words 6..19",
+      "line 0 0: words 20..22"
+    ],
+    "writing": [
+      "line 0 0: words 0..5",
+      "line 0 0: words 6..19",
+      "line 0 0: words 20..22"
+    ]
+  },
+  {
+    "text": "b c`![",
+    "whole": [
+      "line 0 0: words 0..6"
+    ],
+    "writing": [
+      "line 0 0: words 0..3, ticks 3..4, code 4..6"
+    ]
+  },
+  {
+    "text": "    \n|---|:-:|\n\n](### ~~~`'b c<!--)\n|---|:-:|\n***# ***\"",
+    "whole": [
+      "line 0 0: ",
+      "line 0 0: words 5..14",
+      "line 0 0: ",
+      "line 0 0: words 16..35",
+      "line 0 0: words 36..45",
+      "line 0 0: words 46..55"
+    ],
+    "writing": [
+      "line 0 0: ",
+      "line 0 0: words 5..14",
+      "line 0 0: ",
+      "line 0 0: words 16..35",
+      "line 0 0: words 36..45",
+      "line 0 0: words 49..55 bold italic"
+    ]
+  },
+  {
+    "text": "[a](/b)<!--]: ### <')> \t  ### [<!--~~~|~~",
+    "whole": [
+      "line 0 0: link 1..2, blank 2..3, address 3..7, words 7..41"
+    ],
+    "writing": [
+      "line 0 0: link 1..2, blank 2..3, address 3..7, words 7..41"
+    ]
+  },
+  {
+    "text": "\\-->](```**/x\n\n# ]: ### --># [a](/b)",
+    "whole": [
+      "line 0 0: words 0..13",
+      "line 0 0: ",
+      "line 0 0 under: heading 17..29 bold, link 30..31 bold, blank 31..32, address 32..36"
+    ],
+    "writing": [
+      "line 0 0: words 0..13",
+      "line 0 0: ",
+      "line 0 0: heading 17..29 bold, link 30..31 bold, blank 31..32, address 32..36"
+    ]
+  },
+  {
+    "text": "``### ~~~\n|---|:-:|\n",
+    "whole": [
+      "line 0 0: words 0..9",
+      "line 0 0: words 10..19",
+      "line 0 0: "
+    ],
+    "writing": [
+      "line 0 0: words 0..9",
+      "line 0 0: words 10..19",
+      "line 0 0: "
+    ]
+  },
+  {
+    "text": "```***###  [### \n\n",
+    "whole": [
+      "fence 3..15 open: 17..17, 18..18"
+    ],
+    "writing": [
+      "fence 3..15 open: 17..17, 18..18"
+    ]
+  },
+  {
+    "text": ".``](\"]**\t(\n|---|:-:|\n",
+    "whole": [
+      "line 0 0: words 0..11",
+      "line 0 0: words 12..21",
+      "line 0 0: "
+    ],
+    "writing": [
+      "line 0 0: words 0..11",
+      "line 0 0: words 12..21",
+      "line 0 0: "
+    ]
+  },
+  {
+    "text": "\n[x] ### ``",
+    "whole": [
+      "line 0 0: ",
+      "line 0 0: words 1..11"
+    ],
+    "writing": [
+      "line 0 0: ",
+      "line 0 0: words 1..9, ticks 9..11"
+    ]
+  },
+  {
+    "text": " # - [\té---",
+    "whole": [
+      "line 1 1 under: heading 3..12 bold"
+    ],
+    "writing": [
+      "line 1 1: heading 3..12 bold"
+    ]
+  },
+  {
+    "text": "[x] - >  > ]: ]**(.(# ",
+    "whole": [
+      "line 0 0: words 0..22"
+    ],
+    "writing": [
+      "line 0 0: words 0..22"
+    ]
+  },
+  {
+    "text": "\\```]:   ![---```)~~.| a | b |",
+    "whole": [
+      "line 0 0: words 0..30"
+    ],
+    "writing": [
+      "line 0 0: words 0..2, ticks 2..4, code 4..30"
+    ]
+  },
+  {
+    "text": "\\  )*-->",
+    "whole": [
+      "line 0 0: words 0..8"
+    ],
+    "writing": [
+      "line 0 0: words 0..8"
+    ]
+  },
+  {
+    "text": "### <b>.b c:[a](/b)a",
+    "whole": [
+      "line 0 0: heading 4..20 bold italic"
+    ],
+    "writing": [
+      "line 0 0: heading 4..20 bold italic"
+    ]
+  },
+  {
+    "text": "*/xa``",
+    "whole": [
+      "line 0 0: words 0..6"
+    ],
+    "writing": [
+      "line 0 0: words 0..4, ticks 4..6"
+    ]
+  },
+  {
+    "text": "~~~[a](/b):```\\)<!--> .---(](`a[.*",
+    "whole": [
+      "fence 3..34 open: "
+    ],
+    "writing": [
+      "fence 3..34 open: "
+    ]
+  },
+  {
+    "text": "    \t# ```[x] ***",
+    "whole": [
+      "line 8 8: words 5..17"
+    ],
+    "writing": [
+      "line 8 8: words 5..7, ticks 7..10, code 10..17"
+    ]
+  },
+  {
+    "text": ")][x] -->日",
+    "whole": [
+      "line 0 0: words 0..12"
+    ],
+    "writing": [
+      "line 0 0: words 0..12"
+    ]
+  },
+  {
+    "text": "-->:[x]  [[\\`- ]: \n\n-->]é",
+    "whole": [
+      "line 0 0: words 0..18",
+      "line 0 0: ",
+      "line 0 0: words 20..26"
+    ],
+    "writing": [
+      "line 0 0: words 0..18",
+      "line 0 0: ",
+      "line 0 0: words 20..26"
+    ]
+  },
+  {
+    "text": "[![``]| a | b |(\n    é",
+    "whole": [
+      "line 0 0: words 0..16",
+      "line 4 4: words 21..23"
+    ],
+    "writing": [
+      "line 0 0: words 0..16",
+      "line 4 4: words 21..23"
+    ]
+  },
+  {
+    "text": "\":é]``- \n|---|:-:|\n][x] [x] ",
+    "whole": [
+      "line 0 0: words 0..9",
+      "line 0 0: words 10..19",
+      "line 0 0: words 20..29"
+    ],
+    "writing": [
+      "line 0 0: words 0..9",
+      "line 0 0: words 10..19",
+      "line 0 0: words 20..29"
+    ]
+  },
+  {
+    "text": "\né# ### '~~~`)    \nb c:(",
+    "whole": [
+      "line 0 0: ",
+      "line 0 0: words 1..19",
+      "line 0 0: words 20..25"
+    ],
+    "writing": [
+      "line 0 0: ",
+      "line 0 0: words 1..19",
+      "line 0 0: words 20..25"
+    ]
+  },
+  {
+    "text": "| a | b |> \"\n|---|:-:|\n>",
+    "whole": [
+      "line 0 0: words 0..12",
+      "line 0 0: words 13..22",
+      "line 0 0 quote 0 1: "
+    ],
+    "writing": [
+      "line 0 0: words 0..12",
+      "line 0 0: words 13..22",
+      "line 0 0 quote 0 1: "
+    ]
+  },
+  {
+    "text": "]([a](/b)\tb c",
+    "whole": [
+      "line 0 0: words 0..2, link 3..4, blank 4..5, address 5..9, words 9..13"
+    ],
+    "writing": [
+      "line 0 0: words 0..2, link 3..4, blank 4..5, address 5..9, words 9..13"
+    ]
+  },
+  {
+    "text": "***\n|---|:-:|\n  (",
+    "whole": [
+      "line 0 0 across: ",
+      "line 0 0: words 4..13",
+      "line 2 2: words 16..17"
+    ],
+    "writing": [
+      "line 0 0 across: ",
+      "line 0 0: words 4..13",
+      "line 2 2: words 16..17"
+    ]
+  },
+  {
+    "text": "| a | b |\\/x\n\n1. ``````[a](/b)(# )\n\n~~~*****\n",
+    "whole": [
+      "line 0 0: words 0..12",
+      "line 0 0: ",
+      "line 0 3: marker 14..16, words 16..34",
+      "line 0 0: ",
+      "fence 39..44 open: 45..45"
+    ],
+    "writing": [
+      "line 0 0: words 0..12",
+      "line 0 0: ",
+      "line 0 3: marker 14..16, words 16..34",
+      "line 0 0: ",
+      "fence 39..44 open: 45..45"
+    ]
+  },
+  {
+    "text": "-->1. '](b c\n]( ",
+    "whole": [
+      "line 0 0: words 0..12",
+      "line 0 0: words 13..16"
+    ],
+    "writing": [
+      "line 0 0: words 0..12",
+      "line 0 0: words 13..16"
+    ]
+  },
+  {
+    "text": "|: -->/xé\n\n",
+    "whole": [
+      "line 0 0: words 0..10",
+      "line 0 0: ",
+      "line 0 0: "
+    ],
+    "writing": [
+      "line 0 0: words 0..10",
+      "line 0 0: ",
+      "line 0 0: "
+    ]
+  },
+  {
+    "text": "![# )> .[a](/b)1. [a](/b)",
+    "whole": [
+      "line 0 0: words 0..18, link 19..20, blank 20..21, address 21..25"
+    ],
+    "writing": [
+      "line 0 0: words 0..18, link 19..20, blank 20..21, address 21..25"
+    ]
+  },
+  {
+    "text": "<b>> ](``---# |)",
+    "whole": [
+      "line 0 0: words 0..16"
+    ],
+    "writing": [
+      "line 0 0: words 0..7, ticks 7..9, code 9..16"
+    ]
+  },
+  {
+    "text": "<b>>/x\n|---|:-:|\n\n(~~~(\\] ./x```<b>(> ",
+    "whole": [
+      "line 0 0: words 0..6",
+      "line 0 0: words 7..16",
+      "line 0 0: ",
+      "line 0 0: words 18..38"
+    ],
+    "writing": [
+      "line 0 0: words 0..6",
+      "line 0 0: words 7..16",
+      "line 0 0: ",
+      "line 0 0: words 18..29, ticks 29..32, code 32..38"
+    ]
+  },
+  {
+    "text": "    *\n|---|:-:|\n[a](/b)\n\n\n**](   ~~ ~~<!--***| a | b |",
+    "whole": [
+      "line 4 4: words 4..5",
+      "line 0 0: words 6..15",
+      "line 0 0: link 17..18, blank 18..19, address 19..23",
+      "line 0 0: ",
+      "line 0 0: ",
+      "line 0 0: words 26..54"
+    ],
+    "writing": [
+      "line 4 4: words 4..5",
+      "line 0 0: words 6..15",
+      "line 0 0: link 17..18, blank 18..19, address 19..23",
+      "line 0 0: ",
+      "line 0 0: ",
+      "line 0 0: words 26..54"
+    ]
+  },
+  {
+    "text": "\t:.|]<!--- ```",
+    "whole": [
+      "line 4 4: words 1..14"
+    ],
+    "writing": [
+      "line 4 4: words 1..11, ticks 11..14"
+    ]
+  },
+  {
+    "text": ":| a | b |[--><!--é)]: ",
+    "whole": [
+      "line 0 0: words 0..24"
+    ],
+    "writing": [
+      "line 0 0: words 0..24"
+    ]
+  },
+  {
+    "text": "\\]: **[a](/b)- >' ",
+    "whole": [
+      "line 0 0: words 0..6, link 7..8, blank 8..9, address 9..13, words 13..18"
+    ],
+    "writing": [
+      "line 0 0: words 0..4, link 7..8 bold, blank 8..9, address 9..13, words 13..18 bold"
+    ]
+  },
+  {
+    "text": "*---***# | a | b |:'1. -->",
+    "whole": [
+      "line 0 0: words 0..26"
+    ],
+    "writing": [
+      "line 0 0: words 0..26"
+    ]
+  },
+  {
+    "text": "[a](/b)><\n### [:",
+    "whole": [
+      "line 0 0: link 1..2, blank 2..3, address 3..7, words 7..9",
+      "line 0 0: heading 14..16 bold italic"
+    ],
+    "writing": [
+      "line 0 0: link 1..2, blank 2..3, address 3..7, words 7..9",
+      "line 0 0: heading 14..16 bold italic"
+    ]
+  },
+  {
+    "text": ">b c]: ![.| a | b |[a](/b)]: \"> ",
+    "whole": [
+      "line 0 0: words 0..32"
+    ],
+    "writing": [
+      "line 0 0: words 0..32"
+    ]
+  },
+  {
+    "text": "-->b c*",
+    "whole": [
+      "line 0 0: words 0..7"
+    ],
+    "writing": [
+      "line 0 0: words 0..7"
+    ]
+  },
+  {
+    "text": "|:-->~~    `~~\n\n\\    <!--",
+    "whole": [
+      "line 0 0: words 0..14",
+      "line 0 0: ",
+      "line 0 0: words 16..25"
+    ],
+    "writing": [
+      "line 0 0: words 0..14",
+      "line 0 0: ",
+      "line 0 0: words 16..25"
+    ]
+  },
+  {
+    "text": "*![<b>![](",
+    "whole": [
+      "line 0 0: words 0..10"
+    ],
+    "writing": [
+      "line 0 0: words 0..10"
+    ]
+  },
+  {
+    "text": "](<!-- ] \":\n\n)**日<!--[a](/b)\n|---|:-:|\n",
+    "whole": [
+      "line 0 0: words 0..11",
+      "line 0 0: ",
+      "line 0 0: words 13..30",
+      "line 0 0: words 31..40",
+      "line 0 0: "
+    ],
+    "writing": [
+      "line 0 0: words 0..11",
+      "line 0 0: ",
+      "line 0 0: words 13..30",
+      "line 0 0: words 31..40",
+      "line 0 0: "
+    ]
+  },
+  {
+    "text": "[a](/b)/x    ",
+    "whole": [
+      "line 0 0: link 1..2, blank 2..3, address 3..7, words 7..13"
+    ],
+    "writing": [
+      "line 0 0: link 1..2, blank 2..3, address 3..7, words 7..13"
+    ]
+  },
+  {
+    "text": "[\n\"``| a | b |``",
+    "whole": [
+      "line 0 0: words 0..1",
+      "line 0 0: words 2..3, ticks 3..5, code 5..14, ticks 14..16"
+    ],
+    "writing": [
+      "line 0 0: words 0..1",
+      "line 0 0: words 2..3, ticks 3..5, code 5..14, ticks 14..16"
+    ]
+  },
+  {
+    "text": "-->\n|---|:-:|\n)>``|a\t<\n|---|:-:|\n.`",
+    "whole": [
+      "line 0 0: words 0..3",
+      "line 0 0: words 4..13",
+      "line 0 0: words 14..22",
+      "line 0 0: words 23..32",
+      "line 0 0: words 33..35"
+    ],
+    "writing": [
+      "line 0 0: words 0..3",
+      "line 0 0: words 4..13",
+      "line 0 0: words 14..22",
+      "line 0 0: words 23..32",
+      "line 0 0: words 33..34, ticks 34..35"
+    ]
+  },
+  {
+    "text": "---``~~\na",
+    "whole": [
+      "line 0 0: words 0..7",
+      "line 0 0: words 8..9"
+    ],
+    "writing": [
+      "line 0 0: words 0..7",
+      "line 0 0: words 8..9"
+    ]
+  },
+  {
+    "text": "b c**<-->/x    ](b c )**é",
+    "whole": [
+      "line 0 0: words 0..26"
+    ],
+    "writing": [
+      "line 0 0: words 0..26"
+    ]
+  },
+  {
+    "text": "\n1. (\n\n",
+    "whole": [
+      "line 0 0: ",
+      "line 0 3: marker 1..3, words 3..5",
+      "line 0 0: ",
+      "line 0 0: "
+    ],
+    "writing": [
+      "line 0 0: ",
+      "line 0 3: marker 1..3, words 3..5",
+      "line 0 0: ",
+      "line 0 0: "
+    ]
+  },
+  {
+    "text": ".<!--]((1. /x:<**)*<!--",
+    "whole": [
+      "line 0 0: words 0..23"
+    ],
+    "writing": [
+      "line 0 0: words 0..23"
+    ]
+  },
+  {
+    "text": "1. b c---",
+    "whole": [
+      "line 0 3: marker 0..2, words 2..9"
+    ],
+    "writing": [
+      "line 0 3: marker 0..2, words 2..9"
+    ]
+  },
+  {
+    "text": "b c| a | b |é-->### ###     ]:[a](/b)```**# a  ``",
+    "whole": [
+      "line 0 0: words 0..50"
+    ],
+    "writing": [
+      "line 0 0: words 0..38, ticks 38..41, code 41..50"
+    ]
+  },
+  {
+    "text": "\n\n]日 *** 1. b c***>",
+    "whole": [
+      "line 0 0: ",
+      "line 0 0: ",
+      "line 0 0: words 2..21"
+    ],
+    "writing": [
+      "line 0 0: ",
+      "line 0 0: ",
+      "line 0 0: words 2..21"
+    ]
+  },
+  {
+    "text": "\n> >]: \n(>   ~~***> | a | b |/x:](日[x] ",
+    "whole": [
+      "line 0 0: ",
+      "line 0 0 quote 0 1: words 3..7",
+      "line 0 0: words 8..41"
+    ],
+    "writing": [
+      "line 0 0: ",
+      "line 0 0 quote 0 1: words 3..7",
+      "line 0 0: words 8..41"
+    ]
+  },
+  {
+    "text": "``(***\t###     ***",
+    "whole": [
+      "line 0 0: words 0..18"
+    ],
+    "writing": [
+      "line 0 0: ticks 0..2, code 2..18"
+    ]
+  },
+  {
+    "text": "]: **   - ",
+    "whole": [
+      "line 0 0: words 0..10"
+    ],
+    "writing": [
+      "line 0 0: words 0..10"
+    ]
+  },
+  {
+    "text": ".](]~~~|日![~~~`\n\n\n1. > |](~~~- ",
+    "whole": [
+      "line 0 0: words 0..17",
+      "line 0 0: ",
+      "line 0 0: ",
+      "line 0 3: marker 20..22, words 22..33"
+    ],
+    "writing": [
+      "line 0 0: words 0..17",
+      "line 0 0: ",
+      "line 0 0: ",
+      "line 0 3: marker 20..22, words 22..33"
+    ]
+  },
+  {
+    "text": "<>b c`:|<\">>",
+    "whole": [
+      "line 0 0: words 0..12"
+    ],
+    "writing": [
+      "line 0 0: words 0..5, ticks 5..6, code 6..12"
+    ]
+  },
+  {
+    "text": "\\|`  > <]: 1. é~~~",
+    "whole": [
+      "line 0 0: words 0..19"
+    ],
+    "writing": [
+      "line 0 0: words 0..2, ticks 2..3, code 3..19"
+    ]
+  },
+  {
+    "text": ")>:[\n\n|---|:-:|\n\n\n<- ### \n\n(- *  ",
+    "whole": [
+      "line 0 0: words 0..4",
+      "line 0 0: ",
+      "line 0 0: words 6..15",
+      "line 0 0: ",
+      "line 0 0: ",
+      "line 0 0: words 18..25",
+      "line 0 0: ",
+      "line 0 0: words 27..33"
+    ],
+    "writing": [
+      "line 0 0: words 0..4",
+      "line 0 0: ",
+      "line 0 0: words 6..15",
+      "line 0 0: ",
+      "line 0 0: ",
+      "line 0 0: words 18..25",
+      "line 0 0: ",
+      "line 0 0: words 27..33"
+    ]
+  },
+  {
+    "text": "\n(日",
+    "whole": [
+      "line 0 0: ",
+      "line 0 0: words 1..5"
+    ],
+    "writing": [
+      "line 0 0: ",
+      "line 0 0: words 1..5"
+    ]
+  },
+  {
+    "text": "# ![---\t*a```--># <b> )    \"a/x# |",
+    "whole": [
+      "line 0 0 under: heading 2..34 bold"
+    ],
+    "writing": [
+      "line 0 0: heading 2..8 bold, heading 9..10 bold italic, ticks 10..13, code 13..34"
+    ]
+  },
+  {
+    "text": "<b> **[a](/b)\n[a](/b)![\"",
+    "whole": [
+      "line 0 0: words 0..6, link 7..8, blank 8..9, address 9..13",
+      "line 0 0: link 15..16, blank 16..17, address 17..21, words 21..24"
+    ],
+    "writing": [
+      "line 0 0: words 0..6, link 7..8, blank 8..9, address 9..13",
+      "line 0 0: link 15..16, blank 16..17, address 17..21, words 21..24"
+    ]
+  },
+  {
+    "text": "```. )[:***.\"<!--é\n    ",
+    "whole": [
+      "fence 3..19 open: 20..24"
+    ],
+    "writing": [
+      "fence 3..19 open: 20..24"
+    ]
+  },
+  {
+    "text": "    a |日a",
+    "whole": [
+      "line 4 4: words 4..11"
+    ],
+    "writing": [
+      "line 4 4: words 4..11"
+    ]
+  },
+  {
+    "text": "| a | b |-->~~**\n\n(]`**]: ",
+    "whole": [
+      "line 0 0: words 0..16",
+      "line 0 0: ",
+      "line 0 0: words 18..26"
+    ],
+    "writing": [
+      "line 0 0: words 0..16",
+      "line 0 0: ",
+      "line 0 0: words 18..20, ticks 20..21, code 21..26"
+    ]
+  },
+  {
+    "text": "    )\\]: [a](/b)~~)[x] /x",
+    "whole": [
+      "line 4 4: words 4..9, link 10..11, blank 11..12, address 12..16, words 16..25"
+    ],
+    "writing": [
+      "line 4 4: words 4..9, link 10..11, blank 11..12, address 12..16, words 16..25"
+    ]
+  },
+  {
+    "text": "\n---| a | b |<)|",
+    "whole": [
+      "line 0 0: ",
+      "line 0 0: words 1..16"
+    ],
+    "writing": [
+      "line 0 0: ",
+      "line 0 0: words 1..16"
+    ]
+  },
+  {
+    "text": "---日a\n### ***[]: `日\n.'",
+    "whole": [
+      "line 0 0: words 0..7",
+      "line 0 0: heading 12..23 bold italic",
+      "line 0 0: words 24..26"
+    ],
+    "writing": [
+      "line 0 0: words 0..7",
+      "line 0 0: heading 12..23 bold italic",
+      "line 0 0: words 24..26"
+    ]
+  },
+  {
+    "text": "[a](/b)(>\\    [ \n\n`[x] > | a | b |### | a | b |",
+    "whole": [
+      "line 0 0: link 1..2, blank 2..3, address 3..7, words 7..16",
+      "line 0 0: ",
+      "line 0 0: words 18..47"
+    ],
+    "writing": [
+      "line 0 0: link 1..2, blank 2..3, address 3..7, words 7..16",
+      "line 0 0: ",
+      "line 0 0: ticks 18..19, code 19..47"
+    ]
+  },
+  {
+    "text": "| a | b |1.  `",
+    "whole": [
+      "line 0 0: words 0..14"
+    ],
+    "writing": [
+      "line 0 0: words 0..14"
+    ]
+  },
+  {
+    "text": "日.<!--| a | b |-->**    | a | b |\n]: <b>1. /x> *<b>",
+    "whole": [
+      "line 0 0: words 0..4, words 4..20, words 20..35",
+      "line 0 0: words 36..53"
+    ],
+    "writing": [
+      "line 0 0: words 0..4, words 4..20, words 20..35",
+      "line 0 0: words 36..53"
+    ]
+  },
+  {
+    "text": "/x\n:",
+    "whole": [
+      "line 0 0: words 0..2",
+      "line 0 0: words 3..4"
+    ],
+    "writing": [
+      "line 0 0: words 0..2",
+      "line 0 0: words 3..4"
+    ]
+  },
+  {
+    "text": "### ]([]: | a | b |`\n",
+    "whole": [
+      "line 0 0: heading 4..20 bold italic",
+      "line 0 0: "
+    ],
+    "writing": [
+      "line 0 0: heading 4..20 bold italic",
+      "line 0 0: "
+    ]
+  },
+  {
+    "text": "---    ~~~",
+    "whole": [
+      "line 0 0: words 0..10"
+    ],
+    "writing": [
+      "line 0 0: words 0..10"
+    ]
+  },
+  {
+    "text": "> \n    ]: |-->````---> ---1. \n '",
+    "whole": [
+      "line 0 0 quote 0 1: ",
+      "line 4 4: words 7..29",
+      "line 1 1: words 31..32"
+    ],
+    "writing": [
+      "line 0 0 quote 0 1: ",
+      "line 4 4: words 7..29",
+      "line 1 1: words 31..32"
+    ]
+  },
+  {
+    "text": "![\"    \" ~~-->~~    >-->*",
+    "whole": [
+      "line 0 0: words 0..25"
+    ],
+    "writing": [
+      "line 0 0: words 0..25"
+    ]
+  },
+  {
+    "text": "---*- <!--### ](# ~~-->    .[***[``*-->",
+    "whole": [
+      "line 0 0: words 0..6, words 6..23, words 23..39"
+    ],
+    "writing": [
+      "line 0 0: words 0..6, words 6..23, words 23..33, ticks 33..35, code 35..39"
+    ]
+  },
+  {
+    "text": "<b>-->[a*** `\n|---|:-:|\n |***# [<b> ---",
+    "whole": [
+      "line 0 0: words 0..13",
+      "line 0 0: words 14..23",
+      "line 1 1: words 25..39"
+    ],
+    "writing": [
+      "line 0 0: words 0..13",
+      "line 0 0: words 14..23",
+      "line 1 1: words 25..39"
+    ]
+  },
+  {
+    "text": "é[a](/b)\n\n*    \n\"",
+    "whole": [
+      "line 0 0: words 0..9",
+      "line 0 0: ",
+      "line 0 0: words 11..16",
+      "line 0 0: words 17..18"
+    ],
+    "writing": [
+      "line 0 0: words 0..9",
+      "line 0 0: ",
+      "line 0 0: words 11..16",
+      "line 0 0: words 17..18"
+    ]
+  },
+  {
+    "text": "a\n\n[~~~\n\n``<(\t|\"",
+    "whole": [
+      "line 0 0: words 0..1",
+      "line 0 0: ",
+      "line 0 0: words 3..7",
+      "line 0 0: ",
+      "line 0 0: words 9..16"
+    ],
+    "writing": [
+      "line 0 0: words 0..1",
+      "line 0 0: ",
+      "line 0 0: words 3..7",
+      "line 0 0: ",
+      "line 0 0: ticks 9..11, code 11..16"
+    ]
+  },
+  {
+    "text": "]](<b><!--*\\# ]: -->~~~---\t",
+    "whole": [
+      "line 0 0: words 0..6, words 6..20, words 20..27"
+    ],
+    "writing": [
+      "line 0 0: words 0..6, words 6..20, words 20..27"
+    ]
+  },
+  {
+    "text": "]日-->/x<!--)[a~~~~~***",
+    "whole": [
+      "line 0 0: words 0..24"
+    ],
+    "writing": [
+      "line 0 0: words 0..24"
+    ]
+  },
+  {
+    "text": "[x] 1.   <:``.  ",
+    "whole": [
+      "line 0 0: words 0..16"
+    ],
+    "writing": [
+      "line 0 0: words 0..11, ticks 11..13, code 13..16"
+    ]
+  },
+  {
+    "text": "-->(\n\n\t\n\n*[a](/b)    ]: *<!--</x",
+    "whole": [
+      "line 0 0: words 0..4",
+      "line 0 0: ",
+      "line 0 0: ",
+      "line 0 0: ",
+      "line 0 0: words 9..10, link 11..12, blank 12..13, address 13..17, words 17..32"
+    ],
+    "writing": [
+      "line 0 0: words 0..4",
+      "line 0 0: ",
+      "line 0 0: ",
+      "line 0 0: ",
+      "line 0 0: link 11..12 italic, blank 12..13, address 13..17, words 17..32 italic"
+    ]
+  },
+  {
+    "text": "1. (    [***]éa\n/x<# >> é`:`",
+    "whole": [
+      "line 0 3: marker 0..2, words 2..16",
+      "line 0 0: words 17..27, ticks 27..28, code 28..29, ticks 29..30"
+    ],
+    "writing": [
+      "line 0 3: marker 0..2, words 2..16",
+      "line 0 0: words 17..27, ticks 27..28, code 28..29, ticks 29..30"
+    ]
+  },
+  {
+    "text": "[a](/b)[x] ***\n![\t\n|```\n|---|:-:|\n\\.``![]",
+    "whole": [
+      "line 0 0: link 1..2, blank 2..3, address 3..7, words 7..14",
+      "line 0 0: words 15..18",
+      "line 0 0: words 19..23",
+      "line 0 0: words 24..33",
+      "line 0 0: words 34..41"
+    ],
+    "writing": [
+      "line 0 0: link 1..2, blank 2..3, address 3..7, words 7..14",
+      "line 0 0: words 15..18",
+      "line 0 0: words 19..23",
+      "line 0 0: words 24..33",
+      "line 0 0: words 34..36, ticks 36..38, code 38..41"
+    ]
+  },
+  {
+    "text": "<!--### **> \n\n)[日",
+    "whole": [
+      "line 0 0: words 0..12",
+      "line 0 0: ",
+      "line 0 0: words 14..19"
+    ],
+    "writing": [
+      "line 0 0: words 0..12",
+      "line 0 0: ",
+      "line 0 0: words 14..19"
+    ]
+  },
+  {
+    "text": "日/x| a | b |:(~~~---*/x|> ",
+    "whole": [
+      "line 0 0: words 0..28"
+    ],
+    "writing": [
+      "line 0 0: words 0..28"
+    ]
+  },
+  {
+    "text": "a[](\n\n日\n- **](",
+    "whole": [
+      "line 0 0: words 0..4",
+      "line 0 0: ",
+      "line 0 0: words 6..9",
+      "line 0 2: marker 10..11, words 11..16"
+    ],
+    "writing": [
+      "line 0 0: words 0..4",
+      "line 0 0: ",
+      "line 0 0: words 6..9",
+      "line 0 2: marker 10..11, words 11..16"
+    ]
+  },
+  {
+    "text": "``- \n```1. ",
+    "whole": [
+      "line 0 0: words 0..4",
+      "fence 8..10 open: "
+    ],
+    "writing": [
+      "line 0 0: words 0..4",
+      "fence 8..10 open: "
+    ]
+  },
+  {
+    "text": "[a](/b)>``    [a](/b)<b>- > ]",
+    "whole": [
+      "line 0 0: link 1..2, blank 2..3, address 3..7, words 7..14, link 15..16, blank 16..17, address 17..21, words 21..29"
+    ],
+    "writing": [
+      "line 0 0: link 1..2, blank 2..3, address 3..7, words 7..8, ticks 8..10, code 10..29"
+    ]
+  },
+  {
+    "text": "1. ### /xéa ### <b>a`\n|---|:-:|\n<!--<b>]: ]: > | a | b |日",
+    "whole": [
+      "line 0 3: marker 0..2, words 2..22",
+      "line 0 0: words 23..32",
+      "line 0 0: words 33..60"
+    ],
+    "writing": [
+      "line 0 3: marker 0..2, words 2..22",
+      "line 0 0: words 23..32",
+      "line 0 0: words 33..60"
+    ]
+  },
+  {
+    "text": "<b>[a](/b)# | a | b |](]( ",
+    "whole": [
+      "line 0 0: words 0..26"
+    ],
+    "writing": [
+      "line 0 0: words 0..26"
+    ]
+  },
+  {
+    "text": "---\n|---|:-:|\n日>  \n.\n~~~| a | b |>  <!--b c",
+    "whole": [
+      "line 0 0 across: ",
+      "line 0 0: words 4..13",
+      "line 0 0: words 14..20",
+      "line 0 0: words 21..22",
+      "fence 26..45 open: "
+    ],
+    "writing": [
+      "line 0 0 across: ",
+      "line 0 0: words 4..13",
+      "line 0 0: words 14..20",
+      "line 0 0: words 21..22",
+      "fence 26..45 open: "
+    ]
+  },
+  {
+    "text": "\n\t| a | b |/x](- é\"a<!--### ---(~~~`b c",
+    "whole": [
+      "line 0 0: ",
+      "line 4 4: words 2..40"
+    ],
+    "writing": [
+      "line 0 0: ",
+      "line 4 4: words 2..40"
+    ]
+  },
+  {
+    "text": "\"\\<***### /x| a | b |é|| a | b | | a | b |-->",
+    "whole": [
+      "line 0 0: words 0..46"
+    ],
+    "writing": [
+      "line 0 0: words 0..46"
+    ]
+  },
+  {
+    "text": "]: 1. 1. >",
+    "whole": [
+      "line 0 0: words 0..10"
+    ],
+    "writing": [
+      "line 0 0: words 0..10"
+    ]
+  },
+  {
+    "text": "****-->\n\n![| a | b |***<",
+    "whole": [
+      "line 0 0: words 0..7",
+      "line 0 0: ",
+      "line 0 0: words 9..24"
+    ],
+    "writing": [
+      "line 0 0: words 0..7",
+      "line 0 0: ",
+      "line 0 0: words 9..24"
+    ]
+  },
+  {
+    "text": "\"]: ***(]# ",
+    "whole": [
+      "line 0 0: words 0..11"
+    ],
+    "writing": [
+      "line 0 0: words 0..4, words 7..11 bold italic"
+    ]
+  },
+  {
+    "text": "<!--'~~a\n|---|:-:|\n>``\\\t**",
+    "whole": [
+      "line 0 0: words 0..8",
+      "line 0 0: words 9..18",
+      "line 0 0: words 19..26"
+    ],
+    "writing": [
+      "line 0 0: words 0..8",
+      "line 0 0: words 9..18",
+      "line 0 0: words 19..20, ticks 20..22, code 22..26"
+    ]
+  },
+  {
+    "text": "|***``\n```***:---`*",
+    "whole": [
+      "line 0 0: words 0..6",
+      "line 0 0: words 7..19"
+    ],
+    "writing": [
+      "line 0 0: words 0..6",
+      "line 0 0: ticks 7..10, code 10..19"
+    ]
+  }
+]

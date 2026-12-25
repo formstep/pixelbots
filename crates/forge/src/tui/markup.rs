@@ -9,6 +9,8 @@ mod fence;
 mod gist;
 mod inline;
 mod link;
+#[cfg(test)]
+mod phone;
 mod syntax;
 mod table;
 

@@ -229,6 +229,59 @@ pub(crate) mod tests {
         );
     }
 
+    /// What `Step.words` in apps/ios says too: its test reads this
+    /// (docs/spec-ios.md §8.9).
+    #[test]
+    fn the_iphone_app_says_what_a_step_did_the_same() {
+        let tools = [
+            "read_file",
+            "list_files",
+            "search_files",
+            "write_file",
+            "edit_file",
+            "delete_file",
+            "run_command",
+            "create_card",
+            "create_ready_card",
+            "comment_on_card",
+            "move_card",
+            "edit_card",
+            "read_skill",
+            "propose_skill_change",
+            "propose_brief",
+            "propose_glossary_term",
+            "propose_adr",
+            "save_memory",
+            "leave_note",
+            "ask_bot",
+            "factory_overview",
+            "finish_setup",
+            "github__create__issue",
+            "mcp_tool",
+        ];
+        let named = tools
+            .iter()
+            .map(|tool| (*tool, format!("{tool} docs/A.md: a b ")));
+        let odd = [
+            ("", "read_file src/lib.rs"),
+            ("factory_overview", "factory_overview"),
+            ("factory_overview", "factory_overview board"),
+            ("factory_overview", "factory_overview runs"),
+            ("factory_overview", "factory_overview waiting"),
+            ("factory_overview", "factory_overview next"),
+            ("run_command", "cargo test"),
+            ("run_command", "run_command cargo\ntest"),
+            ("propose_glossary_term", "propose_glossary_term Order"),
+        ];
+        let odd = odd.map(|(tool, summary)| (tool, summary.to_string()));
+        let cases = named.chain(odd).map(|(tool, summary)| {
+            let (verb, target) = words(tool, &summary);
+            serde_json::json!({ "tool": tool, "summary": summary, "verb": verb, "on": target })
+        });
+        let file = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/phone/steps.json");
+        forge_testkit::phone::fixture(file.as_ref(), &cases.collect());
+    }
+
     #[test]
     fn a_call_reads_as_a_verb_and_what_it_acted_on() {
         for (tool, on, says) in [
