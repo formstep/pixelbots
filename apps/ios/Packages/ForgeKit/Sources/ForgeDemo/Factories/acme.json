@@ -42,7 +42,7 @@
       "mode": "interactive", "created_at_ms": 1798108920000, "updated_at_ms": 1798108925000,
       "error": null, "tokens_in": 18000, "tokens_out": 2000, "project": "shop", "card": null,
       "tainted": false, "taint_sources": [], "routine": null,
-      "asked": "The docs site shows a 404 on /export, see the picture. Find out why.",
+      "asked": "The docs site shows a 404 on /export. Find out why.",
       "said": null
     },
     {

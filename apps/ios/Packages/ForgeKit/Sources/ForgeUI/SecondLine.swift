@@ -6,8 +6,6 @@ struct SecondLine: Hashable {
     enum Part: Hashable {
         case words(String)
         case status(Standing)
-        /// A bot's name with its spark before it.
-        case bot(String, Look?)
     }
 
     var parts: [Part]
@@ -16,13 +14,12 @@ struct SecondLine: Hashable {
         self.parts = parts.compactMap(\.self)
     }
 
-    /// As it's read aloud: a status by its word, a spark not at all.
+    /// As it's read aloud: a status by its word.
     var spoken: String {
         parts.map { part in
             switch part {
             case .words(let words): words
             case .status(let standing): standing.word
-            case .bot(let bot, _): inALine(bot)
             }
         }
         .joined(separator: ", ")
@@ -36,8 +33,7 @@ struct SecondLineView: View {
 
     var body: some View {
         text
-            .font(Typeface.subheadline)
-            .lineHeight(.exact(points: measures.subLine))
+            .type(.subheadline)
             .foregroundStyle(Paint.muted)
     }
 
@@ -49,23 +45,40 @@ struct SecondLineView: View {
 
     private func text(_ part: SecondLine.Part) -> Text {
         switch part {
-        case .words(let words): Text(verbatim: words)
-        case .status(let standing): Text.status(standing)
-        case .bot(let bot, let look):
-            Text("\(Text.spark(look, measures))\(Text(verbatim: inALine(bot)))")
+        case .words(let words): Text(verbatim: held(words))
+        case .status(let standing): Text.status(standing, measures)
         }
     }
 }
 
 extension Text {
     /// A mark and a word, or for a word the app doesn't know the word alone.
-    static func status(_ standing: Standing) -> Text {
-        let word = Text(verbatim: standing.word)
-        guard let mark = standing.mark else {
-            return word.foregroundStyle(Paint(standing.tone))
-        }
+    /// Only the mark has the state's color.
+    static func status(_ standing: Standing, _ measures: Measures) -> Text {
+        let word = Text(verbatim: standing.word).foregroundStyle(Paint(wordOf: standing.tone))
+        guard let mark = standing.mark else { return word }
         let symbol = Symbol(mark)
-        let image = Text(symbol.image).font(Typeface.subheadline.scaled(by: symbol.share))
-        return Text("\(image) \(word)").foregroundStyle(Paint(standing.tone))
+        let image = Text(symbol.image)
+            .font(measures.font(.subheadline).scaled(by: symbol.share))
+            .baselineOffset(measures.subheadline.size * symbol.rise)
+            .foregroundStyle(Paint(markOf: standing.tone))
+        return Text("\(image) \(word)")
     }
+}
+
+/// `line` with each slash that starts a word held to what follows it, so
+/// that `/export` never breaks after its slash. What holds it is drawn as
+/// nothing and put in here, after `marked`, and only where a line is drawn.
+func held(_ line: String) -> String {
+    let holds: Unicode.Scalar = "\u{2060}"
+    var out = String.UnicodeScalarView()
+    var starts = true
+    for scalar in line.unicodeScalars {
+        out.append(scalar)
+        if starts, scalar == "/" {
+            out.append(holds)
+        }
+        starts = scalar.properties.isWhitespace || scalar == "("
+    }
+    return String(out)
 }

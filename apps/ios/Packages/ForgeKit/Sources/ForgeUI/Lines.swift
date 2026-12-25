@@ -3,21 +3,96 @@ import SwiftUI
 
 // What stands where a list would, or over it (docs/spec-ios.md §4.1 to §4.4).
 
-/// One sentence that says what would be here.
-struct EmptyLine: View {
-    let words: Text
-
-    init(_ words: LocalizedStringKey) {
-        self.words = Text(words)
+/// A page's name, first on each tab's first screen. After "Board" stands
+/// whose it is, as a menu when there are several to choose from.
+struct PageName: View {
+    struct Choice {
+        let name: String
+        let isChosen: Bool
+        let choose: () -> Void
     }
 
-    init(_ words: Text) {
+    let tab: Tabs
+    var of: String?
+    var choices: [Choice] = []
+
+    @Environment(\.measures) private var measures
+
+    var body: some View {
+        // On one line where they fit, else under each other.
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: Space.s) { parts }
+            VStack(alignment: .leading, spacing: 0) { parts }
+        }
+        .padding(.top, Space.m)
+        .padding(.bottom, Space.s)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder private var parts: some View {
+        Text(verbatim: tab.rawValue)
+            .type(.title2)
+            .foregroundStyle(Paint.text)
+            .accessibilityAddTraits(.isHeader)
+        if !choices.isEmpty {
+            menu
+        } else if let of {
+            name(of)
+        }
+    }
+
+    private func name(_ of: String) -> some View {
+        Text(verbatim: of)
+            .type(.title2Regular)
+            .foregroundStyle(Paint.muted)
+    }
+
+    private var menu: some View {
+        Menu {
+            ForEach(Array(choices.enumerated()), id: \.offset) { _, choice in
+                Toggle(isOn: Binding(get: { choice.isChosen }, set: { _ in choice.choose() })) {
+                    Text(verbatim: choice.name)
+                }
+            }
+        } label: {
+            ProjectButton(name: of ?? choices.first { $0.isChosen }?.name ?? "")
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(verbatim: "\(of ?? ""), other boards"))
+    }
+}
+
+/// The project after "Board" when it opens the menu of boards: 44 to tap, in
+/// the room of its line.
+struct ProjectButton: View {
+    let name: String
+
+    @Environment(\.measures) private var measures
+
+    var body: some View {
+        let line = measures.title2.line
+        HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
+            Text(verbatim: name)
+                .type(.title2Regular)
+            Symbol.menu.image
+                .font(measures.font(.title2Regular).scaled(by: Symbol.menu.share))
+        }
+        .foregroundStyle(Paint.muted)
+        .contentShape(.rect.inset(by: min(0, (line - Space.tap) / 2)))
+    }
+}
+
+/// One sentence that says what would be here.
+struct EmptyLine: View {
+    let words: LocalizedStringKey
+
+    init(_ words: LocalizedStringKey) {
         self.words = words
     }
 
     var body: some View {
-        words
-            .font(Typeface.body)
+        Text(words)
+            .type(.body)
             .foregroundStyle(Paint.muted)
             .padding(.vertical, Space.m)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -30,34 +105,43 @@ struct FailureLine: View {
     let words: String
     let retry: () -> Void
 
+    @Environment(\.measures) private var measures
     @Environment(\.dynamicTypeSize) private var size
 
     var body: some View {
-        let stacks = size.isAccessibilitySize
-        let layout =
-            stacks
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
-            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: Space.m))
-        layout {
-            HStack(alignment: .firstTextBaseline, spacing: Space.m) {
-                Symbol.failed.image
-                    .foregroundStyle(Paint.bad)
-                    .accessibilityHidden(true)
-                Text(verbatim: words)
-                    .foregroundStyle(Paint.text)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+        let line = measures.subheadline.line
+        HStack(alignment: .top, spacing: Space.m) {
+            LeadSymbol(symbol: .failed, paint: .bad)
+                .frame(height: line)
+            if size.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 0) {
+                    said
+                    tryAgain.frame(minHeight: Space.tap)
+                }
+            } else {
+                said
+                // 44 to tap, in the room of one line.
+                tryAgain.contentShape(.rect.inset(by: (line - Space.tap) / 2))
             }
-            Button(action: retry) {
-                Text("Try again")
-                    .font(Typeface.textButton)
-                    .foregroundStyle(Paint.text)
-                    .frame(minHeight: stacks ? Space.tap : nil)
-                    .contentShape(.rect.inset(by: -Space.m))
-            }
-            .buttonStyle(.plain)
         }
-        .font(Typeface.subheadline)
         .padding(.vertical, Space.m)
+    }
+
+    private var said: some View {
+        Text(verbatim: words)
+            .type(.subheadline)
+            .foregroundStyle(Paint.text)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var tryAgain: some View {
+        Button(action: retry) {
+            Text("Try again")
+                .type(.subheadlineSemibold)
+                .foregroundStyle(Paint.text)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -66,78 +150,64 @@ struct ReachLine: View {
     let reach: Reach
     let calendar: Calendar
 
-    @Environment(\.measures) private var measures
-
     var body: some View {
-        HStack(alignment: .top, spacing: Space.m) {
+        let words = reach.words(in: calendar)
+        Row {
             LeadSymbol(symbol: Symbol(reach.kind), paint: .text)
-                .frame(width: measures.lead)
-            VStack(alignment: .leading, spacing: 0) {
-                Text(verbatim: reach.head)
-                    .fontWeight(.semibold)
-                    .foregroundStyle(Paint.text)
-                let words = reach.words(in: calendar)
-                if !words.isEmpty {
-                    Text(verbatim: words)
-                        .foregroundStyle(Paint.muted)
-                }
-            }
-            .font(Typeface.subheadline)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        } main: {
+            RowText(
+                title: Text(verbatim: reach.head),
+                second: words.isEmpty ? nil : SecondLine(.words(words)))
+        } tail: {
         }
-        .padding(.top, Space.xs)
-        .padding(.bottom, Space.m)
-        .overlay(alignment: .bottom) {
-            Hairline().padding(.horizontal, -Space.margin)
-        }
-        .padding(.bottom, Space.xs)
         .accessibilityElement(children: .combine)
     }
 }
 
 /// Three still rows of a list's own shape, once a first load takes long
-/// enough to be seen.
+/// enough to be seen. VoiceOver passes over them.
 struct Skeleton: View {
-    var hasLead = true
+    /// How long the list's place stays empty first.
+    var pause: Duration = .milliseconds(400)
     @State private var isShown = false
 
     @Environment(\.measures) private var measures
 
-    private static let pause: Duration = .milliseconds(400)
     /// The two lines of each row, as shares of the width.
     private static let rows: [(CGFloat, CGFloat)] = [(0.34, 0.62), (0.44, 0.50), (0.28, 0.70)]
 
     var body: some View {
         VStack(spacing: 0) {
             ForEach(Self.rows, id: \.0) { first, second in
-                HStack(spacing: Space.m) {
-                    if hasLead {
-                        Circle()
-                            .frame(width: Space.xxl, height: Space.xxl)
-                            .frame(width: measures.lead)
-                    }
-                    VStack(alignment: .leading, spacing: Space.s) {
-                        bar(first)
-                        bar(second)
-                    }
+                Row {
+                    Circle().padding(measures.lead / 20)
+                } main: {
+                    bar(first, 0.64).frame(height: measures.line)
+                    bar(second, 0.6).frame(height: measures.subheadline.line)
+                } tail: {
                 }
-                .frame(minHeight: Space.row)
             }
         }
         .foregroundStyle(Paint.raised)
-        .opacity(isShown ? 1 : 0)
-        .accessibilityElement()
-        .accessibilityLabel("Loading")
+        .opacity(isShown || pause == .zero ? 1 : 0)
+        .animation(Motion.fade, value: isShown)
+        .accessibilityHidden(true)
         .task {
-            try? await Task.sleep(for: Self.pause)
+            try? await Task.sleep(for: pause)
             isShown = !Task.isCancelled
         }
     }
 
-    private func bar(_ share: CGFloat) -> some View {
+    private func bar(_ width: CGFloat, _ height: CGFloat) -> some View {
         GeometryReader { space in
-            Capsule().frame(width: space.size.width * share)
+            Capsule()
+                .frame(width: space.size.width * width, height: space.size.height * height)
+                .frame(maxHeight: .infinity)
         }
-        .frame(height: Space.m)
     }
+}
+
+enum Motion {
+    /// What comes, goes, or takes another's place in a list.
+    static let fade = Animation.easeInOut(duration: 0.2)
 }

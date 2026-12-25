@@ -1,9 +1,7 @@
 {
   "sourceLanguage": "en",
   "strings": {
-    "Channels": {},
     "Close": {},
-    "Loading": {},
     "No cards yet. Tell a bot what you want built.": {},
     "No factory yet. Run %@ on your Mac to make one.": {},
     "Nothing is going on. Write to a bot to start something.": {},

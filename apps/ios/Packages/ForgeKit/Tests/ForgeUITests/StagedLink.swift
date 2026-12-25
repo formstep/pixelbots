@@ -1,0 +1,84 @@
+import ForgeDemo
+import ForgeText
+import ForgeWire
+import Foundation
+import Testing
+
+@testable import ForgeLink
+@testable import ForgeStore
+@testable import ForgeUI
+
+/// The made-up factory with some answers changed, refused or never given.
+final class StagedLink: Link {
+    typealias Method = ForgeWire.Method
+
+    let states: AsyncStream<LinkState>
+    let notes: AsyncStream<Note>
+    private let state: AsyncStream<LinkState>.Continuation
+    private let demo = DemoLink()
+    private let answers: [Method: String]
+    private let refused: [Method: String]
+    private let held: Set<Method>
+
+    /// `answers` are JSON as it is on the wire; `refused` has forged's words.
+    init(answers: [Method: String] = [:], refused: [Method: String] = [:], held: Set<Method> = [])
+    {
+        (states, state) = AsyncStream.makeStream()
+        notes = demo.notes
+        (self.answers, self.refused, self.held) = (answers, refused, held)
+    }
+
+    func connect() { state.yield(.open(Hello(mac: "studio-mac"))) }
+    func close() { state.yield(.closed(.left)) }
+    func lose(_ why: Why) { state.yield(.closed(why)) }
+
+    func call<P: Encodable & Sendable, R: Decodable & Sendable>(
+        _ method: Method, _ params: P
+    ) async throws -> R {
+        if held.contains(method) {
+            try await Task.sleep(for: .seconds(3_600))
+        }
+        if let words = refused[method] {
+            throw LinkError.refused(RpcError(code: RpcError.invalidFactory, message: words))
+        }
+        if let answer = answers[method] {
+            return try Wire.decode(R.self, from: Data(answer.utf8))
+        }
+        return try await demo.call(method, params)
+    }
+}
+
+/// The app on the made-up factory, as it stands in the mockups.
+@MainActor
+struct Demo {
+    let session: Session
+    let store: FactoryStore
+
+    init(factory: String = "acme", link: any Link = DemoLink()) async throws {
+        session = Session(link: link, clock: .demo(), grace: .zero)
+        session.start()
+        try await until { [session] in
+            session.shown?.hasNews(in: "csv-export") == true
+        }
+        await session.settled()
+        session.choose(factory)
+        store = try #require(session.shown)
+        store.show([.boards, .board(project: store.openBoard), .routines, .usage])
+        await session.settled()
+        store.show(store.boardsOfRuns)
+        await session.settled()
+    }
+
+    func seen(isAway: Bool = false) -> Seen {
+        let clock = session.clock
+        return Seen(store, at: Moment(clock.now(), calendar: clock.calendar), isAway: isAway)
+    }
+}
+
+@MainActor
+func until(_ isSo: () -> Bool) async throws {
+    for _ in 0..<2_000 where !isSo() {
+        try await Task.sleep(for: .milliseconds(1))
+    }
+    try #require(isSo(), "it never came")
+}

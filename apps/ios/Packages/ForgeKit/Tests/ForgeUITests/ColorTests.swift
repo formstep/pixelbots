@@ -20,19 +20,26 @@ private func names(_ cell: String) -> [String] {
     cell.matches(of: /`([^`]+)`/).map { String($0.1) }
 }
 
+/// A color as DESIGN.md writes it: `#181818`, or "white at 24%".
+private func written(_ hex: UInt32, _ cover: Double) -> String {
+    guard cover < 1 else { return "#" + String(format: "%06X", hex) }
+    let name = [0xFFFFFF: "white", 0: "black"][hex] ?? "?"
+    return "\(name) at \(Int((cover * 100).rounded()))%"
+}
+
 @Test func theColorsAreDesignMds() throws {
     var seen: [String] = []
     for row in try rows(after: "## Color", until: "**What a color means") {
         let roles = names(row[0])
         // `stage`, `on-stage` are one row and the same in both.
-        let isStage = roles.first == "stage"
-        let dark = names(row[1])
-        let light = isStage ? dark : names(row[2])
-        for (role, hexes) in zip(roles, zip(dark, light)) {
+        let cells = { (cell: String) in names(cell).isEmpty ? [cell] : names(cell) }
+        let dark = cells(row[1])
+        let light = row[2] == "the same" ? dark : cells(row[2])
+        try #require(dark.count == roles.count && light.count == roles.count, "\(row)")
+        for (role, said) in zip(roles, zip(dark, light)) {
             let paint = try #require(Paint(rawValue: role), "\(role)")
-            let hex = { (value: UInt32) in "#" + String(format: "%06X", value) }
-            #expect(hex(paint.values.dark) == hexes.0, "\(role), dark")
-            #expect(hex(paint.values.light) == hexes.1, "\(role), light")
+            #expect(written(paint.values.dark, paint.cover.dark) == said.0, "\(role), dark")
+            #expect(written(paint.values.light, paint.cover.light) == said.1, "\(role), light")
             seen.append(role)
         }
     }
@@ -81,19 +88,25 @@ private func contrast(_ a: UInt32, _ b: UInt32) -> Double {
         }
         checked.insert(paint)
     }
-    // Grounds and the hairline have none of their own.
-    let without: Set<Paint> = [.canvas, .panel, .raised, .rule, .stage]
+    // Grounds have none of their own, and the prompt is found without its
+    // outline.
+    let without: Set<Paint> = [.canvas, .panel, .raised, .field, .fieldEdge, .stage]
     #expect(checked == Set(Paint.allCases).subtracting(without))
 }
 
 @Test func aColorIsDrawnAsItsValue() {
     var environment = EnvironmentValues()
-    environment.colorScheme = .dark
-    let dark = Paint.accent.resolve(in: environment).resolve(in: environment)
+    let drawn = { (paint: Paint, scheme: ColorScheme) in
+        environment.colorScheme = scheme
+        return paint.resolve(in: environment).resolve(in: environment)
+    }
+    let dark = drawn(.accentFill, .dark)
     #expect(abs(dark.red - 0xD9 / 255) < 0.002 && abs(dark.blue - 0x5B / 255) < 0.002)
-    environment.colorScheme = .light
-    let light = Paint.accent.resolve(in: environment).resolve(in: environment)
-    #expect(abs(light.red - 0x85 / 255) < 0.002 && abs(light.green - 0x53 / 255) < 0.002)
+    let light = drawn(.accentFill, .light)
+    #expect(abs(light.red - 0xB8 / 255) < 0.002 && abs(light.green - 0x79 / 255) < 0.002)
+    #expect(dark.opacity == 1)
+    #expect(abs(drawn(.fieldEdge, .dark).opacity - 0.24) < 0.002)
+    #expect(abs(drawn(.fieldEdge, .light).opacity - 0.18) < 0.002)
 }
 
 @Test func theSymbolsAreDesignMdsAndThisSystemsOwn() throws {
@@ -104,26 +117,93 @@ private func contrast(_ a: UInt32, _ b: UInt32) -> Double {
     }
 }
 
-@Test func whatGrowsWithTheTextIsTheStylesheets() throws {
-    let css = try Repository.text("docs/design/ios/ios.css")
-    let sizes: [(DynamicTypeSize, String)] = [
-        (.large, ":root {"), (.xxxLarge, "[data-size=\"xxxl\"]"),
-        (.accessibility3, "[data-size=\"ax3\"]"), (.accessibility5, "[data-size=\"ax5\"]"),
+/// Every space and shape of DESIGN.md is in the code by its number, and the
+/// code has no other.
+@Test func theSpacesAndShapesAreDesignMds() throws {
+    let code: [String: CGFloat] = [
+        "space-xs": Space.xs, "space-s": Space.s, "space-m": Space.m, "space-l": Space.l,
+        "space-xl": Space.xl, "space-2xl": Space.xxl, "space-3xl": Space.xxxl,
+        "margin": Space.margin, "lead": Measures(.large).lead, "line": Measures(.large).line,
+        "tap": Space.tap, "control": Space.control, "r-box": Corner.box,
+        "r-picture": Corner.picture, "r-bubble": Corner.bubble, "r-field": Corner.field,
+        "hair": Space.hair,
     ]
-    for (size, block) in sizes {
-        let start = try #require(css.range(of: block))
-        let rest = css[start.upperBound...]
-        let text = String(rest[..<(try #require(rest.firstIndex(of: "}")))])
-        let points = { (name: String) throws -> CGFloat in
-            let found = try #require(text.range(of: "--\(name): "))
-            return CGFloat(try #require(Double(text[found.upperBound...].prefix { $0.isNumber })))
-        }
-        let measures = Measures(size)
-        #expect(measures.lead == (try points("lead")), "\(size)")
-        #expect(measures.leadSize == (try points("lead-size")), "\(size)")
-        #expect(measures.line == (try points("line")), "\(size)")
-        #expect(measures.subSize == (try points("subheadline")), "\(size)")
+    let table = try rows(after: "## Space and shape", until: "- **Rhythm:**")
+    let design = try table.map { row in
+        (try #require(names(row[0]).first), CGFloat(try #require(Double(row[1]))))
     }
-    #expect(Measures(.xSmall).lead == 48)
-    #expect(Measures(.accessibility1).lead == 56)
+    #expect(design.count == code.count)
+    for (name, points) in design {
+        #expect(code[name] == points, "\(name)")
+    }
+    // The list above can't tell of a number that was added beside it.
+    let source = try Repository.text(
+        "apps/ios/Packages/ForgeKit/Sources/ForgeUI/Tokens.swift")
+    let numbers = { (name: String) throws -> Int in
+        let start = try #require(source.range(of: "enum \(name) {"))
+        let rest = source[start.upperBound...]
+        return rest[..<(try #require(rest.range(of: "\n}")).lowerBound)]
+            .matches(of: /static let/).count
+    }
+    // `lead` and `line` grow, so they're in `Measures`.
+    #expect(try numbers("Space") + numbers("Corner") + 2 == design.count)
+}
+
+/// The numbers of a rule of the mockups' stylesheet.
+private struct Rule {
+    let text: Substring
+
+    init(_ selector: String) throws {
+        let css = try Repository.text("docs/design/ios/ios.css")
+        let start = try #require(css.range(of: "\n\(selector) {"), "\(selector)")
+        let rest = css[start.upperBound...]
+        text = rest[..<(try #require(rest.firstIndex(of: "}")))]
+    }
+
+    /// The first number after `name:`; of `17px/22px` both.
+    func points(_ name: String) throws -> [CGFloat] {
+        let found = try #require(text.range(of: " \(name): "), "\(name)")
+        let value = text[found.upperBound...].prefix { $0 != ";" }
+        return value.matches(of: /([0-9.]+)px/).compactMap { Double($0.1).map { CGFloat($0) } }
+    }
+}
+
+@Test func whatGrowsWithTheTextIsTheStylesheets() throws {
+    let sizes: [(DynamicTypeSize, String)] = [
+        (.large, ":root"), (.xxxLarge, "[data-size=\"xxxl\"]"),
+        (.accessibility3, "[data-size=\"ax3\"] "), (.accessibility5, "[data-size=\"ax5\"] "),
+    ]
+    for (size, selector) in sizes {
+        let rule = try Rule(selector)
+        let measures = Measures(size)
+        #expect(try [measures.lead] == rule.points("--lead"), "\(size)")
+        #expect(try [measures.leadSize] == rule.points("--lead-size"), "\(size)")
+        #expect(try [measures.line] == rule.points("--line"), "\(size)")
+        for (scale, name) in [
+            (measures.title2, "title2"), (measures.body, "body"),
+            (measures.subheadline, "subheadline"),
+        ] {
+            #expect(try [scale.size, scale.line] == rule.points("--\(name)"), "\(name), \(size)")
+        }
+    }
+    #expect(Measures(.xSmall).lead == 20)
+    #expect(Measures(.accessibility1).lead == 27)
+}
+
+@Test func whatDoesntGrowIsTheStylesheets() throws {
+    #expect(try Rule(".unread").points("width") == [Fixed.unread])
+    #expect(try Rule(".elsewhere").points("width") == [Fixed.elsewhere])
+    #expect(try Rule(".meter").points("height") == [Fixed.meter])
+}
+
+/// A size or a color belongs in the tokens: a view has none of its own.
+@Test func noViewHasANumberOfItsOwn() throws {
+    let files = try Repository.swift(under: "apps/ios/Packages/ForgeKit/Sources/ForgeUI")
+    let own = /(padding|spacing|width|height|cornerRadius|lineSpacing|size)\(?[^\n]*[:,] ?-?([1-9][0-9]*|0\.5)\)/
+    for (path, text) in files where !["Tokens.swift", "Paint.swift"].contains(path) {
+        for line in text.split(separator: "\n") {
+            #expect(line.firstMatch(of: own) == nil, "\(path): \(line)")
+            #expect(!line.contains("Color(") && !line.contains("0x"), "\(path): \(line)")
+        }
+    }
 }

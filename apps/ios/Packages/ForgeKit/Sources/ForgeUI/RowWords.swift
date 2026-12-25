@@ -1,6 +1,7 @@
 import ForgeStore
 import ForgeText
 import ForgeWire
+import SwiftUI
 
 // What a row says, worked out apart from how it's drawn, so a test reads it
 // (docs/spec-ios.md §5.2, §5.7, §5.9).
@@ -45,80 +46,98 @@ struct Seen {
         }
     }
 
+    func lead(of bot: BotInfo) -> Lead {
+        spark(bot.id, works: bot.status == .known(.running))
+    }
+
+    /// A bot's spark, which spins while the bot is known to work: with the
+    /// Mac away nobody knows.
+    private func spark(_ bot: String, works: Bool = false) -> Lead {
+        .spark(Spark(look: sparks[bot], works: works && !isAway))
+    }
+
     // MARK: The board
 
     /// Who a card is for, how its run stands, and what holds it.
     func second(of card: CardInfo) -> SecondLine {
-        var line = SecondLine(assignee(card.assignee), card.standing.map(SecondLine.Part.status))
+        var line = SecondLine(
+            .words(assignee(card.assignee)), card.standing.map(SecondLine.Part.status))
         line.parts += card.notes.map(SecondLine.Part.words)
         return line
     }
 
-    private func assignee(_ actor: Actor?) -> SecondLine.Part {
+    private func assignee(_ actor: Actor?) -> String {
         switch actor {
-        case nil: .words("no bot yet")
-        case .bot(let bot): .bot(bot, sparks[bot])
-        case .you: .words("you")
-        case .forge: .words("Forge")
-        case .other(let word): .words(inALine(word))
+        case nil: "no bot yet"
+        case .bot(let bot): inALine(bot)
+        case .you: "you"
+        case .forge: "Forge"
+        case .other(let word): inALine(word)
         }
+    }
+
+    /// Its bot's spark, or a dashed ring for a card that's no bot's.
+    func lead(of card: CardInfo) -> Lead {
+        guard case .bot(let bot) = card.assignee else { return .symbol(.noBot, .muted) }
+        return spark(bot, works: card.run?.status == .known(.running))
     }
 
     // MARK: The factory's page
 
     /// A line of the factory's page.
     struct Told {
-        enum Lead {
-            case symbol(Symbol)
-            case avatar(Avatar)
-            /// A workflow's line: no bot of its own.
-            case none
-        }
-
         var lead: Lead
         /// The card's number, before the title.
         var number: Int?
         var title: String
         var second: SecondLine?
-        var when: String?
         /// None opens nothing.
         var opens: Place?
         /// Whether it's a sentence of Forge's, shown whole.
         var isWhole = false
+
+        /// The title as it's read aloud.
+        var name: String {
+            number.map { "#\($0) \(title)" } ?? title
+        }
     }
 
     func told(_ line: Overview.Line) -> Told {
         switch line {
         case .spent:
             Told(
-                lead: .symbol(.warns),
+                lead: .symbol(.warns, .bad),
                 title: "Today's tokens are used. Routines start nothing more today.",
                 isWhole: true)
         case .failed(let run):
             Told(
-                lead: .symbol(.failed), title: run.failure,
-                second: SecondLine(.words(words(of: run))),
-                when: moment.when(run.updatedAtMs), opens: .run(run.number))
+                lead: .symbol(.failed, .bad), title: run.failure,
+                second: SecondLine(.words(words(of: run)), .words(moment.when(run.updatedAtMs))),
+                opens: .run(run.number))
         case .tripped(let routine):
             Told(
-                lead: .symbol(.failed),
+                lead: .symbol(.failed, .bad),
                 title: "\(inALine(routine.name)) is off after failing",
                 opens: .routine(routine.name))
-        case .going(let run): going(run)
+        case .going(let run):
+            told(
+                run, works: run.status == .known(.running),
+                SecondLine(
+                    .words(inALine(run.bot)), .status(run.standing),
+                    lasted(since: run.createdAtMs).map(SecondLine.Part.words)))
         case .due(let routine, let at):
             Told(
                 lead: starter(of: routine), title: inALine(routine.name),
-                second: SecondLine(.words(routine.starts)), when: moment.when(at),
+                second: SecondLine(.words(routine.starts), .words(moment.when(at))),
                 opens: .routine(routine.name))
         case .ended(let run): ended(run)
         }
     }
 
-    private func going(_ run: RunSummary) -> Told {
+    private func told(_ run: RunSummary, works: Bool, _ second: SecondLine) -> Told {
         var told = Told(
-            lead: avatar(run.bot, run.status), title: words(of: run),
-            second: SecondLine(.words(inALine(run.bot)), .status(run.standing)),
-            when: lasted(since: run.createdAtMs), opens: .run(run.number))
+            lead: spark(run.bot, works: works), title: words(of: run), second: second,
+            opens: .run(run.number))
         if case .card(let number, let title) = work(of: run) {
             told.number = number
             told.title = title ?? ""
@@ -130,15 +149,14 @@ struct Seen {
     /// so, as its first line can't.
     private func ended(_ run: RunSummary) -> Told {
         let isDone = run.status == .known(.completed)
-        var told = going(run)
+        var told = told(
+            run, works: false,
+            SecondLine(
+                .words(inALine(run.bot)), run.routine.map { .words(inALine($0)) },
+                isDone ? nil : .status(run.standing), .words(moment.when(run.updatedAtMs))))
         if let outcome = run.outcome {
             (told.number, told.title) = (nil, outcome)
         }
-        told.lead = avatar(run.bot, nil)
-        told.second = SecondLine(
-            .words(inALine(run.bot)), run.routine.map { .words(inALine($0)) },
-            isDone ? nil : .status(run.standing))
-        told.when = moment.when(run.updatedAtMs)
         return told
     }
 
@@ -154,21 +172,30 @@ struct Seen {
         }
     }
 
-    private func starter(of routine: RoutineInfo) -> Told.Lead {
-        if case .bot(let bot) = routine.action { avatar(bot, nil) } else { .none }
+    private func starter(of routine: RoutineInfo) -> Lead {
+        if case .bot(let bot) = routine.action { spark(bot) } else { .none }
     }
+}
 
-    /// A bot's avatar with the shape of what a run of it does. Of a run
-    /// that's over, or yet to come, the bot alone.
-    private func avatar(_ bot: String, _ status: Word<RunStatus>?) -> Told.Lead {
-        let shape: BotStatus =
-            switch status {
-            case .known(.running): .running
-            case .known(.queued): .queued
-            case .known(.interrupted): .interrupted
-            default: .idle
-            }
-        return .avatar(Avatar(sparks[bot], .known(shape)))
+/// What stands before a row's text.
+enum Lead: Hashable {
+    case spark(Spark)
+    case channel
+    case symbol(Symbol, Paint)
+    /// A line without a bot, as a workflow's. Its place stays empty.
+    case none
+}
+
+struct LeadView: View {
+    let lead: Lead
+
+    var body: some View {
+        switch lead {
+        case .spark(let spark): SparkView(spark: spark)
+        case .channel: ChannelLead()
+        case .symbol(let symbol, let paint): LeadSymbol(symbol: symbol, paint: paint)
+        case .none: Color.clear
+        }
     }
 }
 
