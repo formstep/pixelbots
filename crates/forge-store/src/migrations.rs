@@ -626,6 +626,67 @@ mod tests {
         assert_eq!((why(2), why(3)), (None, None));
     }
 
+    /// A step's copy goes only where its call's result has the same text;
+    /// what its output reads as is the same before and after.
+    #[test]
+    fn a_result_from_before_is_kept_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = Connection::open(dir.path().join("x.db")).unwrap();
+        for sql in &MIGRATIONS[..45] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 45).unwrap();
+        // Bare rows, without the run they belong to.
+        conn.pragma_update(None, "foreign_keys", "OFF").unwrap();
+        conn.execute_batch(TOLD_TWICE).unwrap();
+        migrate(&mut conn, &dir.path().join("backups")).unwrap();
+        let kept: Vec<(i64, Option<String>, Option<i64>)> = conn
+            .prepare("SELECT n, output, result FROM run_steps ORDER BY n")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        let own = |text: &str| Some(text.to_string());
+        assert_eq!(
+            kept,
+            [
+                (1, None, Some(3)),
+                // The bot spoke, and another call's result came between.
+                (2, None, Some(7)),
+                (3, own("not what it was told"), None),
+                (4, own("only before its call"), None),
+                (5, own("said by the bot"), None),
+                (6, own("in another run"), None),
+                (7, own("stopped"), None),
+                (8, None, None),
+            ]
+        );
+        let steps = crate::steps::list(&conn, "r").unwrap();
+        let read: Vec<_> = steps.iter().map(|s| s.output.as_deref()).collect();
+        assert_eq!(read[..2], [Some("ok"), Some("ok")]);
+        assert!(dir.path().join("backups/before-schema-46.db").exists());
+    }
+
+    const TOLD_TWICE: &str = "
+        INSERT INTO run_messages (run_id, seq, role, content, created_at) VALUES
+            ('r', 1, 'tool', 'only before its call', 1),
+            ('r', 2, 'assistant', '', 1), ('r', 3, 'tool', 'ok', 1),
+            ('r', 4, 'assistant', '', 1), ('r', 5, 'assistant', 'said by the bot', 1),
+            ('r', 6, 'tool', 'other', 1), ('r', 7, 'tool', 'ok', 1),
+            ('q', 9, 'tool', 'in another run', 1);
+        INSERT INTO run_steps (run_id, n, kind, status, idempotency_key, output, started_at)
+        VALUES
+            ('r', 1, 'tool_call', 'finished', 'r/2/0', 'ok', 1),
+            ('r', 2, 'tool_call', 'failed', 'r/4/0', 'ok', 1),
+            ('r', 3, 'tool_call', 'finished', 'r/4/1', 'not what it was told', 1),
+            ('r', 4, 'tool_call', 'finished', 'r/4/2', 'only before its call', 1),
+            ('r', 5, 'tool_call', 'finished', 'r/4/3', 'said by the bot', 1),
+            ('r', 6, 'tool_call', 'finished', 'r/4/4', 'in another run', 1),
+            ('r', 7, 'model_call', 'failed', NULL, 'stopped', 1),
+            ('r', 8, 'tool_call', 'unknown', 'r/4/5', NULL, 1);
+    ";
+
     #[test]
     fn refuses_a_newer_database() {
         let dir = tempfile::tempdir().unwrap();

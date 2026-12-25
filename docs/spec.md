@@ -1065,7 +1065,7 @@ Timestamps are UTC milliseconds. Ids are UUIDv7. Large content is a `blob_ref`.
 - `messages(id, channel_id, thread_root_id, author_actor_id, kind text|shell|system|run_card|approval|note|question, body|blob_ref, visibility everyone|humans, trust, run_id, reply, created_at)`
 - `runs(id, number, bot_id, user_actor_id, mode interactive|automated|workflow_step|question|setup|onboarding|roll_call, status, authorization_kind, authorization_ref, source_type, source_id, instruction, project, workspace_kind checkout|snapshot|branch|none, worktree_id, config_hash, parent_run_id, root_id, depth, workflow_run_id, step_key, attempt, tainted, taint_sources_json, limits_json, tokens_in, tokens_cached, tokens_out, cost_micros, created_at, started_at, ended_at, error)`
 - `run_messages(run_id, seq, role, content|blob_ref, tool_call_id, created_at)`
-- `run_steps(run_id, seq, kind model_call|tool_call|compaction|note_delivered|system, status started|finished|unknown|failed, tool, args_json, result_ref, decision_id, usage_json, started_at, finished_at)`
+- `run_steps(run_id, seq, kind model_call|tool_call|compaction|note_delivered|system, status started|finished|unknown|failed, tool, args_json, output, result, decision_id, usage_json, started_at, finished_at)` (`result` is the `seq` of the run's message with a tool call's result, which is stored only there; `output` is what else there is to say of a step, such as why it failed)
 - `file_changes(id, run_id, project, path, op, before_hash, after_hash, at)`
 - `permission_decisions(id, run_id, step_seq, capability, target, outcome allow|deny|ask|pause, matched_rule, scope, decided_by, at)`
 - `run_grants(run_id, rule_json)`

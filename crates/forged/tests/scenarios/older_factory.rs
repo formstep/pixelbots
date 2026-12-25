@@ -24,6 +24,7 @@ const AS_BEFORE: &str = "
     ALTER TABLE file_changes DROP COLUMN shown;
     ALTER TABLE file_changes DROP COLUMN added;
     ALTER TABLE file_changes DROP COLUMN removed;
+    ALTER TABLE run_steps DROP COLUMN result;
     PRAGMA user_version = 40;
 ";
 
