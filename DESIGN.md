@@ -176,6 +176,9 @@ column, so nothing a bot wrote starts a row where a name does.
   pick` once an answer is picked), then the state gets shorter, then an ask's answers go, all at
   once, as its card has each by its key, then the other keys, from the end.
 - **Message:** the bot's spark and name, the time, then its words on the text edge, then what it did.
+- **A card's page:** its title and one line of facts stay at the top. What it asks for is the first
+  message under them, and all that was said and done on it follows, drawn as in the chat. It opens at
+  the newest message, or at its top while no run has started.
 - **Roll call's line:** while bots read for your `@all`, one muted line stands last in the chat, on
   the text's edge: `9 bots haven't finished reading`. It names no bot, not even the last, and has no
   spark and no time. It goes when the last has finished.
@@ -211,7 +214,8 @@ column, so nothing a bot wrote starts a row where a name does.
   answers are in #all`. One alone is named. While you confirm, the wording, the keys and the named
   bots' details give way before the count, which is never cut. At the right, in bold, is the number
   a message from this page is about (`#61`, `run #152`) while you write. It never gives way: the
-  words at the left are cut first. It names no screen, since the header does. In the chat, `↓ newer
+  words at the left are cut first. It names no screen, since the header does. On a card's own page it
+  isn't there: the title says it. In the chat, `↓ newer
   messages` stands on the same rule.
 - **Under a page** the empty prompt says whom you'd ask and about what (`Ask lead about #61 · @
   another bot`). In a channel it names the bot that answers a message without `@` (`Ask lead for

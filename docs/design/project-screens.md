@@ -1,13 +1,15 @@
 # The screens for projects
 
-Status: designer's sketch for card #109 (2026-12-25). Nothing here is built. It draws what
-[projects.md](projects.md) decides. Sentences for the spec are proposed and wait for Onur's word.
+Status: designer's sketch for card #109 (2026-12-25). Part 1 is built (card #114); nothing else here is. It
+draws what [projects.md](projects.md) decides. Sentences for the spec are proposed and wait for Onur's word.
 
 Taken as drawn by the operator on 2026-12-25, with one word changed as designer proposed: the sidebar's
 last row says `12 quiet` and not `12 finished`, since a card is finished when its run has ended. Where this
 and projects.md differ in how something looks, this holds.
 
-The drawings are made by hand. In color, the `│` beside the sidebar is only space.
+Part 1's drawings are printed by a test, in every state at 80×24 and 120×40, with color and without
+(`cargo test -p forge --locked --bin forge a_cards_page_as_drawn -- --nocapture --test-threads 1`). The
+others are made by hand. In color, the `│` beside the sidebar is only space.
 Where 120×40 isn't drawn, it has the same rows with the blank ones DESIGN.md gives a tall terminal.
 
 ## 1. A card's page
@@ -23,7 +25,7 @@ everything else is one text in time order. What the card asks for is its first m
    #84 Export button on the orders page
    backlog · ✢ developer · waits for #83
 
-   ✹ Travis 09:12
+   ✹ lead 09:12
    │ A button over the list of orders that downloads what the list shows,
    │ with its filters.
    │
@@ -41,7 +43,7 @@ everything else is one text in time order. What the card asks for is its first m
 ────────────────────────────────────────────────────────────────────────────────
    Leave a note: developer reads it once the card starts · @ a bot to ask it
 ────────────────────────────────────────────────────────────────────────────────
-   tab write   esc board   / commands           ● Forge is on · 1 bot working
+   tab write   esc board   / commands          ● Forge is on · no bot working
 ```
 
 While you write, the prompt's rule says what comes of it:
@@ -50,7 +52,7 @@ While you write, the prompt's rule says what comes of it:
 ── a note: it starts nobody ────────────────────────────────────────────────────
    And on the tablet it's an icon.
 ────────────────────────────────────────────────────────────────────────────────
-   ⏎ send   esc back to the page                ● Forge is on · 1 bot working
+   ⏎ send   esc back to the page               ● Forge is on · no bot working
 ```
 
 ### b. At work
@@ -63,7 +65,7 @@ The bot's steps are folded, and your message waits until its run ends:
    #83 Semicolons, not commas
    in progress · ✢ developer · then #84 starts
 
-   ✹ Travis 14:03
+   ✹ lead 14:03
    │ Excel in German and Norwegian opens a CSV with commas as one column.
    │ Shops there need semicolons; the others keep their commas.
 
@@ -73,10 +75,11 @@ The bot's steps are folded, and your message waits until its run ends:
    │ The separator is an argument of the writer, so that's one line. The
    │ quotes are the real work: an address has commas in it.
      · 2 edits · 3 commands · 9 reads
-   ✶ working…
+   ✢ working…
 
    ▌ you 14:20 · developer reads it when its run ends
    ▌ Keep the comma for the API: only the download changes.
+
 ────────────────────────────────────────────────────────────────────────────────
    Write to developer: it reads it when its run ends · @ another bot
 ────────────────────────────────────────────────────────────────────────────────
@@ -91,6 +94,7 @@ With an ask, which stands where it stands in the chat:
    #83 Semicolons, not commas
    in progress · ✢ developer · then #84 starts
    … what it asks for is above · home
+
    ▌ you 14:20 · developer reads it when its run ends
    ▌ Keep the comma for the API: only the download changes.
 
@@ -98,7 +102,6 @@ With an ask, which stands where it stands in the chat:
      $ cargo test -p export --locked
      in       /code/shop
      reason   check the quotes against the files shops have now
-     as       you, on this Mac
        1  allow once
        2  allow for this run · recommended
        3  always allow `cargo test …` for developer, on this Mac
@@ -109,7 +112,49 @@ With an ask, which stands where it stands in the chat:
 ────────────────────────────────────────────────────────────────────────────────
    Write to developer: it reads it when its run ends · @ another bot
 ────────────────────────────────────────────────────────────────────────────────
-   ↑/↓ pick   1–4 allow   n deny   e edit the command first   esc later  ● on
+   ↑/↓ pick   1–4 allow   n deny   e edit command   esc later   ● Forge is on
+```
+
+Its run ended while you read. Nothing you read goes, and your message has been read:
+
+```
+   ✢ developer 14:06
+   │ I'll start with how the writer quotes a field today.
+
+   │ The separator is an argument of the writer, so that's one line. The
+   │ quotes are the real work: an address has commas in it.
+     · 2 edits · 3 commands · 9 reads
+
+   ▌ you 14:20
+   ▌ Keep the comma for the API: only the download changes.
+
+
+────────────────────────────────────────────────────────────────────────────────
+   Write to developer, and it works on · @ another bot
+────────────────────────────────────────────────────────────────────────────────
+   tab write   v steps   esc board   o open run   / commands    ● Forge is on
+```
+
+A click on its line opens the steps, as for a run that goes, and the next one folds it to its last
+message, the line still on its row:
+
+```
+   #83 Semicolons, not commas
+   in progress · ✢ developer · then #84 starts
+
+
+
+   ✹ lead 14:03
+   │ Excel in German and Norwegian opens a CSV with commas as one column.
+   │ Shops there need semicolons; the others keep their commas.
+
+   ✢ developer 14:08
+   │ The separator is an argument of the writer, so that's one line. The
+   │ quotes are the real work: an address has commas in it.
+     · 1 earlier message · 2 edits · 3 commands · 9 reads
+
+   ▌ you 14:20
+   ▌ Keep the comma for the API: only the download changes.
 ```
 
 ### c. A run ended, and one before it
@@ -168,7 +213,7 @@ above it:
    #80 Export endpoint GET /orders.csv
    in progress · ✢ developer · then #83 starts
 
-   ✹ Travis 09:05
+   ✹ lead 09:05
    │ Shops ask for their orders in a file their bookkeeping can open. GET /orders.csv gives the owner the
    │ orders of a month.
    │
@@ -210,7 +255,15 @@ Forge's line stands right under the run it's about. The rest of the page is as i
    ✢ developer 14:31
    │ I'll run the whole suite once more before I write it up.
      · 3 earlier messages · 1 edit · 4 commands
-     ■ stopped 14:40 · by you
+     ■ stopped 14:40
+```
+
+One that wrote nothing has its bot's head, with the time it started:
+
+```
+   ✢ developer 14:05
+     · 3 reads
+     × failed 14:40 · claude exited with 1
 ```
 
 ### e. A long text over a long conversation
@@ -229,7 +282,7 @@ What beats what when the card opens:
    #83 Semicolons, not commas
    in progress · ✢ developer · then #84 starts
 
-   ✹ Travis 14:03
+   ✹ lead 14:03
    │ Excel in German and Norwegian opens a CSV with commas as one column.
    │ Shops there need semicolons; the others keep their commas.
    │
@@ -294,16 +347,16 @@ stand a few rows about the picked one. Both stay so.
 | Begun, and nobody's at work | `Write to developer, and it works on · @ another bot` | `developer works on` |
 | At work | `Write to developer: it reads it when its run ends · @ another bot` | `developer reads it when its run ends` |
 
-- With no bot on a card that hasn't begun it's `its bot reads it`. On one that has begun, Travis stands
-  in the bot's place.
+- With no bot on a card that hasn't begun it's `its bot reads it`. On one that has begun, the lead
+  stands in the bot's place.
 - One `⏎` sends each of these, as the rule has said what it does. Naming a bot is confirmed as today.
 - The card's number at the right end of the rule goes on this page: the title says it.
 - Where it doesn't fit, `· @ …` goes first.
 
 **60×20:** the same. The facts take two rows more often, and `v steps` and `o open run` leave the footer
 before `esc board`.
-**Loading:** `loading what was said…`, muted, under the facts. **Nothing said yet:** what the card asks for
-alone. **No text at all:** `It has only its title.`, muted.
+**Loading:** `loading what was said…`, muted, under the facts, until all of the card is here. **Nothing said
+yet:** what the card asks for alone. **No text at all:** `It has only its title.`, muted.
 
 ### What the build does, and which sentences change
 

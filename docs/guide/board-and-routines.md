@@ -23,7 +23,8 @@ stays in In progress and shows how the run ended; moving it on is yours, or a bo
 
 Writing `#41` in a message gives each bot you ask that card to read.
 
-**You can write on a card,** with `c` in the TUI or from a shell:
+**You can write on a card.** In the TUI, open it with `⏎` and press `tab`: the prompt says whether your
+message starts somebody before you send it. Or from a shell:
 
 ```sh
 forge say --card 41 "@qa does the export cope with an empty order?"
