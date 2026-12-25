@@ -16,7 +16,7 @@ import Testing
         #expect(
             asked.sorted() == [
                 "approval.list acme", "approval.list notes-app", "bot.list acme",
-                "channel.list acme", "factory.list", "run.list acme",
+                "factory.list", "project.list acme", "run.list acme",
                 "session.subscribe acme deltas", "session.subscribe notes-app",
             ])
         #expect(world.session.shownFactory?.name == "acme")
@@ -185,10 +185,23 @@ import Testing
     @Test(arguments: [
         ("message.posted", "channel:all", []),
         ("run.started", "run:152", ["bot.list acme", "run.list acme"]),
-        ("approval.requested", "approval:45", ["approval.list acme"]),
-        ("card.moved", "card:62", ["board.show acme shop"]),
-        ("card.created", "card:66", ["board.list acme", "board.show acme shop"]),
-        ("channel.updated", "channel:all", ["channel.list acme"]),
+        ("message.posted", "channel:csv-export", []),
+        ("message.posted", "channel:csv-import", ["project.list acme"]),
+        ("approval.requested", "approval:45", ["approval.list acme", "project.list acme"]),
+        ("card.moved", "card:62", ["board.show acme all", "project.list acme"]),
+        (
+            "card.moved", "card:59",
+            ["board.show acme all", "board.show acme shop", "project.list acme"]
+        ),
+        (
+            "card.created", "card:67",
+            [
+                "board.list acme", "board.show acme all", "board.show acme shop",
+                "project.list acme",
+            ]
+        ),
+        ("project.changed", "factory", ["board.list acme", "project.list acme"]),
+        ("channel.created", "channel:@qa", []),
         ("routine.fired", "routine:nightly-e2e", ["routine.list acme"]),
         ("artifact.saved", "artifact:1", []),
         ("memory.saved", "memory:1", []),
@@ -196,7 +209,11 @@ import Testing
     ])
     func anEventLeadsToTheRightRequest(kind: String, subject: String, asks: [String]) async throws {
         let world = try await World.open()
-        try world.acme.show([.runs, .routines, .usage, .boards, .board(project: nil)])
+        let store = try world.acme
+        store.show([.runs, .routines, .usage, .boards, .board(project: nil)])
+        await world.session.settled()
+        // Another board was open for a while.
+        store.show([.runs, .board(project: BoardParams.all)])
         await world.session.settled()
         #expect(try await world.happen(kind, subject) == asks)
     }
@@ -205,7 +222,7 @@ import Testing
         let world = try await World.open()
         #expect(
             try await world.happen("factory.loaded", "factory") == [
-                "approval.list acme", "bot.list acme", "channel.list acme", "factory.list",
+                "approval.list acme", "bot.list acme", "factory.list", "project.list acme",
                 "run.list acme",
             ])
     }
@@ -213,7 +230,7 @@ import Testing
     @Test func whatNoScreenHasShownIsntAskedFor() async throws {
         let world = try await World.open()
         #expect(try await world.happen("routine.fired", "routine:x") == [])
-        #expect(try await world.happen("card.moved", "card:62") == [])
+        #expect(try await world.happen("card.moved", "card:62") == ["project.list acme"])
     }
 
     @Test func aFactoryThatIsntShownOnlyKeepsItsAsks() async throws {
@@ -233,10 +250,11 @@ import Testing
             world.link.happen(event)
         }
         try await world.until { store.lastSeq == 905 && world.link.isHolding }
-        #expect(world.link.asked() == ["approval.list acme"])
+        let asks = { world.link.asked().count { $0 == "approval.list acme" } }
+        #expect(asks() == 1)
         world.link.letGo()
         await store.settled()
-        #expect(world.link.asked() == ["approval.list acme"])
+        #expect(asks() == 1)
     }
 
     @Test func aChatHasNewsUntilItsOpened() async throws {
@@ -250,6 +268,18 @@ import Testing
         #expect(!store.hasNews(in: "@ops"))
         try await world.happen("message.posted", "channel:@ops")
         #expect(store.hasNews(in: "@ops"))
+        #expect(!store.hasNewsInLeadsChat)
+    }
+
+    /// The Mac still has two places for it.
+    @Test(arguments: ["all", "@lead"])
+    func theLeadsChatHasNewsFromBothItsPlaces(place: String) async throws {
+        let world = try await World.open()
+        let store = try world.acme
+        try await world.happen("message.posted", "channel:\(place)")
+        #expect(store.hasNewsInLeadsChat)
+        store.opened(chat: place)
+        #expect(!store.hasNewsInLeadsChat)
     }
 }
 
@@ -295,13 +325,54 @@ import Testing
         await store.settled()
         #expect(world.link.asked().sorted() == ["board.list acme", "board.show acme"])
         #expect(store.openBoard == "shop")
-        #expect(store.openableBoards == ["shop"])
-        #expect(store[board: "shop"].value?.cards.count == 6)
+        #expect(store[board: "shop"].value?.cards.count == 4)
         store.show([.boards, .board(project: store.openBoard)])
         await store.settled()
         #expect(world.link.asked() == [], "it's the same board")
+        #expect(store.title(ofCard: 59) == "Retry a failed payment")
+        #expect(store.boardsOfRuns == [.board(project: "csv-export")])
+        #expect(store.title(ofCard: 62) == nil, "until that board is read")
+        store.show(store.boardsOfRuns)
+        await store.settled()
         #expect(store.title(ofCard: 62) == "Export button")
-        #expect(store.boardsOfRuns == [.board(project: "shop")])
+    }
+
+    @Test func theMenuOfBoardsHasAllAndWhatIsntQuiet() async throws {
+        let store = try await World.open().acme
+        #expect(store.openableBoards == ["all", "shop", "csv-export", "order-search"])
+        store.open(board: "invoice-pdf")
+        #expect(store.openableBoards.last == "invoice-pdf", "a quiet one stays while it's open")
+        #expect(store.openableBoards.count == 5)
+        store.open(board: "all")
+        #expect(store.openableBoards.count == 4)
+    }
+
+    @Test func projectsStandAsTheMacHasThem() async throws {
+        let store = try await World.open().acme
+        #expect(
+            store.busyProjects.map(\.name) == ["shop", "csv-export", "order-search"],
+            "the main one, then the newest")
+        #expect(
+            store.quietProjects.map(\.name)
+                == ["csv-import", "checkout-retry", "new-shop-page", "invoice-pdf"],
+            "the last used first")
+    }
+
+    @Test func theBoardOfAllHasEveryProjectsCards() async throws {
+        let store = try await World.open().acme
+        store.show([.boards, .board(project: BoardParams.all)])
+        await store.settled()
+        #expect(store[board: BoardParams.all].value?.cards.count == 8)
+        // The made-up factory agrees with itself.
+        for project in store.projects.value ?? [] {
+            store.show([.board(project: project.name)])
+            await store.settled()
+            let cards = try #require(store[board: project.name].value?.cards)
+            let open: [Word<CardColumn>] = [.known(.ready), .known(.inProgress), .known(.review)]
+            #expect(cards.count { open.contains($0.column) } == project.open, "\(project.name)")
+            let listed = store.boards.value?.first { $0.project == project.name }
+            #expect(cards.map(\.number).sorted() == listed?.numbers, "\(project.name)")
+        }
     }
 
     @Test func aBotsRunAndItsAskAreFound() async throws {
@@ -324,7 +395,7 @@ import Testing
         // Its asks were kept; the pieces of its replies come from now on.
         #expect(
             world.link.asked().sorted() == [
-                "bot.list notes-app", "channel.list notes-app", "run.list notes-app",
+                "bot.list notes-app", "project.list notes-app", "run.list notes-app",
                 "session.subscribe acme since 901", "session.subscribe notes-app since 900 deltas",
             ])
     }

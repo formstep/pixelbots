@@ -4,7 +4,8 @@ import Foundation
 
 /// The made-up factory of the mockups behind `Link`, for a look without a
 /// Mac, for tests and for pictures. Its answers are the files in
-/// `Factories/`, in the wire's shape and read by the wire's types.
+/// `Factories/`, in the wire's shape and read by the wire's types. Only the
+/// boards are made here, each of the factory's one list of cards.
 public final class DemoLink: Link {
     public let states: AsyncStream<LinkState>
     public let notes: AsyncStream<Note>
@@ -92,16 +93,14 @@ public final class DemoLink: Link {
     }
 
     /// Sends what happened in acme just after the phone came: something new
-    /// in two of its chats. Gives the newest event there was before.
+    /// in one of its projects. Gives the newest event there was before.
     private func news(of factory: String, after seq: Int) -> Int {
         guard factory == "acme" else { return seq }
-        let new = ["@ops", "csv-export"].enumerated().map { at, channel in
-            EventRecord(
-                seq: Self.before + 1 + at, factory: factory, kind: "message.posted",
-                subject: "channel:\(channel)")
-        }
-        for event in new where event.seq > seq {
-            note.yield(.event(event))
+        let new = EventRecord(
+            seq: Self.before + 1, factory: factory, kind: "message.posted",
+            subject: "channel:csv-export")
+        if new.seq > seq {
+            note.yield(.event(new))
         }
         return seq
     }
@@ -122,17 +121,26 @@ public final class DemoLink: Link {
             let file = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         else { return [:] }
         var answers = file.compactMapValues { try? JSONSerialization.data(withJSONObject: $0) }
-        let boards = file["board.show"] as? [[String: Any]] ?? []
-        // Without a project it's the default project's: the first.
-        for (at, shown) in boards.enumerated() {
-            let data = try? JSONSerialization.data(withJSONObject: shown)
-            answers[board(shown["project"] as? String)] = data
-            if at == 0 {
-                answers[board(nil)] = data
+        let boards = file[Method.boardShow.rawValue] as? [String: Any] ?? [:]
+        let cards = boards["cards"] as? [[String: Any]] ?? []
+        let show = { (project: String, cards: [[String: Any]]) in
+            let shown = boards.merging(["project": project, "cards": cards]) { $1 }
+            return try? JSONSerialization.data(withJSONObject: shown)
+        }
+        answers[board(BoardParams.all)] = show(BoardParams.all, cards)
+        for project in file[Method.projectList.rawValue] as? [[String: Any]] ?? [] {
+            guard let name = project["name"] as? String else { continue }
+            let shown = show(name, cards.filter { $0["project"] as? String == name })
+            answers[board(name)] = shown
+            // Without a project it's the main one's.
+            if project["main"] as? Bool == true {
+                answers[board(nil)] = shown
             }
         }
         return answers
     }
+
+    private typealias Method = ForgeWire.Method
 }
 
 extension WallClock {

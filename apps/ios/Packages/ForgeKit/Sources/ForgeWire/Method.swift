@@ -1,10 +1,11 @@
 /// The methods the app calls. Each is on the list of what a phone may call
-/// (docs/spec-relay.md §5.4, ADR 42); a test reads this file against it.
+/// (docs/spec-relay.md §5.4, ADR 42 as ADR 46 changed it); a test reads this
+/// file against it.
 public enum Method: String, Sendable, CaseIterable {
     case factoryList = "factory.list"
     case subscribe = "session.subscribe"
     case botList = "bot.list"
-    case channelList = "channel.list"
+    case projectList = "project.list"
     case runList = "run.list"
     case approvalList = "approval.list"
     case boardList = "board.list"
@@ -51,8 +52,11 @@ public struct ListParams: Codable, Hashable, Sendable {
 }
 
 public struct BoardParams: Codable, Hashable, Sendable {
+    /// Names every project's cards on one board. No project is called so.
+    public static let all = "all"
+
     public var factory: String
-    /// None is the default project's board.
+    /// None is the main project's board.
     public var project: String?
 
     public init(factory: String, project: String?) {

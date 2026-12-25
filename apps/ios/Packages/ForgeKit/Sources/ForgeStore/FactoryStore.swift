@@ -6,8 +6,8 @@ import Observation
 
 /// Something a screen shows, and one request to forged.
 public enum Need: Hashable, Sendable {
-    case bots, channels, runs, asks, boards, routines, usage
-    /// None is the board forged shows without a project's name.
+    case bots, projects, runs, asks, boards, routines, usage
+    /// One project's, or `BoardParams.all`; none is the main one's.
     case board(project: String?)
 
     /// Whether it changes without an event that says so: what the day used,
@@ -16,7 +16,7 @@ public enum Need: Hashable, Sendable {
     var goesStale: Bool {
         switch self {
         case .usage, .board: true
-        case .bots, .channels, .runs, .asks, .boards, .routines: false
+        case .bots, .projects, .runs, .asks, .boards, .routines: false
         }
     }
 }
@@ -29,7 +29,8 @@ public final class FactoryStore: Identifiable {
     public nonisolated let id: String
 
     public private(set) var bots = Loaded<[BotInfo]>()
-    public private(set) var channels = Loaded<[ChannelInfo]>()
+    /// The oldest first, as forged lists them.
+    public private(set) var projects = Loaded<[ProjectInfo]>()
     public private(set) var runs = Loaded<[RunSummary]>()
     /// What waits for you here.
     public private(set) var asks = Loaded<[ApprovalInfo]>()
@@ -37,8 +38,8 @@ public final class FactoryStore: Identifiable {
     public private(set) var routines = Loaded<RoutineList>()
     public private(set) var usage = Loaded<UsageSummary>()
     private var shownBoards: [String?: Loaded<BoardInfo>] = [:]
-    /// The project whose board is open; none until forged says which it
-    /// shows first, and for the factory's own.
+    /// The project whose board is open, or `BoardParams.all`; none until
+    /// forged says which it shows first.
     public private(set) var openBoard: String?
 
     /// The newest message in each chat this phone was told of, and the
@@ -93,22 +94,53 @@ public final class FactoryStore: Identifiable {
         openBoard = project
     }
 
-    /// The projects whose boards can be opened. The factory's own (none)
-    /// is only shown where no project has one: asked for no project, forged
-    /// shows the default project's.
-    public var openableBoards: [String?] {
-        let boards = boards.value ?? []
-        let named = boards.filter { $0.project != nil }
-        return (named.isEmpty ? boards : named).map(\.project)
+    /// What the menu of boards holds: every project's on one, then each
+    /// project's that isn't quiet. A quiet one stays while it's open, last.
+    /// Empty where there's nothing to choose.
+    public var openableBoards: [String] {
+        guard let all = projects.value, all.count > 1 else { return [] }
+        let open = quietProjects.filter { $0.name == openBoard }
+        return [BoardParams.all] + (busyProjects + open).map(\.name)
+    }
+
+    /// The projects on the first tab: the main one, then the newest.
+    public var busyProjects: [ProjectInfo] {
+        let busy = (projects.value ?? []).reversed().filter { !$0.quiet }
+        return busy.filter(\.main) + busy.filter { !$0.main }
+    }
+
+    /// Those where nothing goes on, the last used first.
+    public var quietProjects: [ProjectInfo] {
+        (projects.value ?? []).filter(\.quiet).sorted { $0.lastAtMs > $1.lastAtMs }
+    }
+
+    public var leader: Leader {
+        Leader(projects: projects.value, bots: bots.value)
+    }
+
+    /// The bot that leads, once it's known.
+    public var lead: BotInfo? {
+        if case .bot(let bot) = leader { bot } else { nil }
+    }
+
+    /// Whether something that arose in the lead's chat waits for you,
+    /// whoever asked.
+    public var asksInLeadsChat: Bool {
+        let leader = leader
+        return (asks.value ?? []).contains { $0.channel.map(leader.isChat) ?? false }
+    }
+
+    /// Whether the lead's chat has something new since it was last open.
+    public var hasNewsInLeadsChat: Bool {
+        let leader = leader
+        return news.keys.contains { leader.isChat($0) && hasNews(in: $0) }
     }
 
     /// The boards that hold the cards the runs are for, for their titles.
     public var boardsOfRuns: Set<Need> {
         let cards = Set((runs.value ?? []).compactMap(\.card))
         let holding = (boards.value ?? []).filter { !cards.isDisjoint(with: $0.numbers) }
-        let openable = openableBoards
-        return Set(
-            holding.map(\.project).filter(openable.contains).map { Need.board(project: $0) })
+        return Set(holding.map { Need.board(project: $0.project) })
     }
 
     /// A card's title, once its board is there.
@@ -146,12 +178,12 @@ public final class FactoryStore: Identifiable {
         readAt = [:]
         ask(.asks)
         guard isShown else { return }
-        front.union([.bots, .channels, .runs]).subtracting([.asks]).forEach(ask)
+        front.union([.bots, .projects, .runs]).subtracting([.asks]).forEach(ask)
     }
 
     /// The factory is shown now: what went stale meanwhile is asked for.
     func isShown() {
-        for need in front.union([.bots, .channels, .runs, .asks]) where !isFresh(need) {
+        for need in front.union([.bots, .projects, .runs, .asks]) where !isFresh(need) {
             ask(need)
         }
     }
@@ -173,9 +205,13 @@ public final class FactoryStore: Identifiable {
     private func changed(by event: EventRecord, _ kind: Substring) -> Set<Need> {
         switch kind {
         case "run": [.bots, .runs]
-        case "approval": [.asks]
-        case "card": boards(ofCard: event.about("card").flatMap { Int($0) })
-        case "channel": [.channels]
+        // A project says how many of its cards are left, and whether
+        // something in it waits for you.
+        case "approval": [.asks, .projects]
+        case "card": boards(ofCard: event.about("card").flatMap { Int($0) }).union([.projects])
+        case "project": [.projects, .boards]
+        // What's written in a quiet one wakes it.
+        case "message": quietProjects.contains { $0.name == event.about("channel") } ? [.projects] : []
         case "routine": [.routines]
         default: []
         }
@@ -188,7 +224,7 @@ public final class FactoryStore: Identifiable {
             boards.value?.first { $0.numbers.contains(number) }
         }
         if let holding {
-            return [.board(project: holding.project)]
+            return [.board(project: holding.project), .board(project: BoardParams.all)]
         }
         return Set(shownBoards.keys.map { Need.board(project: $0) }).union([.boards])
     }
@@ -230,7 +266,7 @@ public final class FactoryStore: Identifiable {
         let list = ListParams(factory: id, limit: Self.most)
         switch need {
         case .bots: await load(need, \.bots) { try await $0.call(.botList, factory) }
-        case .channels: await load(need, \.channels) { try await $0.call(.channelList, factory) }
+        case .projects: await load(need, \.projects) { try await $0.call(.projectList, factory) }
         case .runs: await load(need, \.runs) { try await $0.call(.runList, list) }
         case .asks: await load(need, \.asks) { try await $0.call(.approvalList, list) }
         case .boards: await load(need, \.boards) { try await $0.call(.boardList, factory) }

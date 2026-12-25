@@ -4,6 +4,9 @@ public struct ApprovalInfo: Decodable, Hashable, Sendable {
     public var run: Int?
     /// A bot's id, or `forge`.
     public var requestedBy: String
+    /// The place it arose in, as a run's. None for what's nobody's place,
+    /// such as a changed file.
+    public var channel: String?
     public var ask: Ask
     public var createdAtMs: Int
 }

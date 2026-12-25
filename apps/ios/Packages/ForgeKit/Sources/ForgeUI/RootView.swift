@@ -4,14 +4,14 @@ import ForgeWire
 import SwiftUI
 
 enum Tabs: String, CaseIterable {
-    case bots = "Bots"
+    case chats = "Chats"
     case board = "Board"
     case factory = "Factory"
 
     /// Filled when it's the one in front.
     func symbol(isChosen: Bool) -> Symbol {
         switch self {
-        case .bots: isChosen ? .botsChosen : .bots
+        case .chats: isChosen ? .chatsChosen : .chats
         case .board: isChosen ? .boardChosen : .board
         case .factory: isChosen ? .factoryChosen : .factory
         }
@@ -24,7 +24,7 @@ public struct RootView: View {
     let session: Session
 
     @State private var whereabouts = Whereabouts()
-    @State private var sheet: SheetKind?
+    @State private var showsSettings = false
 
     public init(session: Session) {
         self.session = session
@@ -41,7 +41,7 @@ public struct RootView: View {
         }
         .monospacedDigit()
         .tint(Paint.text)
-        .sheet(item: $sheet) { SheetView(session: session, kind: $0) }
+        .sheet(isPresented: $showsSettings) { SettingsSheet(session: session) }
         .environment(whereabouts)
         .onChange(of: session.shown?.id, initial: true) { _, shown in whereabouts.show(shown) }
         .onChange(of: session.reach) { _, reach in say(reach) }
@@ -63,15 +63,24 @@ public struct RootView: View {
                 .toolbarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .navigation) {
-                        FactoryMenu(session: session) { sheet = .settings }
+                        FactoryMenu(session: session) { showsSettings = true }
                     }
                     waiting
                 }
                 .hidesSystemTabs()
-                .navigationDestination(for: Place.self) { _ in
-                    NotBuilt()
+                .navigationDestination(for: Place.self) { place in
+                    let title = session.shown.flatMap { BarTitle(place, in: $0) }
+                    PushedScreen(session: session, place: place, tab: tab)
+                        // What the back button's own menu calls it.
+                        .navigationTitle(Text(verbatim: title?.words ?? ""))
                         .toolbarTitleDisplayMode(.inline)
-                        .toolbar { waiting }
+                        .toolbar {
+                            if let title {
+                                ToolbarItem(placement: .principal) { BarTitleView(title: title) }
+                            }
+                            // It would open the chat it stands in.
+                            if place != .lead { waiting }
+                        }
                         .hidesSystemTabs()
                 }
         }
@@ -80,7 +89,7 @@ public struct RootView: View {
     @ToolbarContentBuilder private var waiting: some ToolbarContent {
         if let count = session.shown?.waiting, count > 0 {
             ToolbarItem(placement: .primaryAction) {
-                WaitingMark(count: count) { sheet = .waiting }
+                WaitingMark(count: count) { whereabouts.openLead() }
             }
         }
     }
@@ -94,12 +103,27 @@ struct FirstScreen: View {
     var body: some View {
         if let store = session.shown {
             switch tab {
-            case .bots: BotsScreen(session: session, store: store)
+            case .chats: ChatsScreen(session: session, store: store)
             case .board: BoardScreen(session: session, store: store)
             case .factory: FactoryScreen(session: session, store: store)
             }
         } else {
             BeforeFactories(session: session, tab: tab)
+        }
+    }
+}
+
+/// What a row opens.
+struct PushedScreen: View {
+    let session: Session
+    let place: Place
+    let tab: Tabs
+
+    var body: some View {
+        if place == .quiet, let store = session.shown {
+            QuietScreen(session: session, store: store, tab: tab)
+        } else {
+            NotBuilt()
         }
     }
 }
@@ -111,7 +135,7 @@ private struct BeforeFactories: View {
 
     var body: some View {
         // Once it's known that there's no factory, nobody would get it.
-        let hint: Hint? = session.factories.value == nil ? .askLead : nil
+        let hint = session.factories.value == nil ? Hint(.unknown, bots: nil) : nil
         Scrolling(session: session, tab: tab, hint: hint) {
             PageName(tab: tab)
             if let problem = session.factories.problem {
@@ -141,16 +165,8 @@ private struct NotBuilt: View {
     }
 }
 
-enum SheetKind: String, Identifiable {
-    case waiting = "Waiting"
-    case settings = "Settings"
-
-    var id: Self { self }
-}
-
-private struct SheetView: View {
+private struct SettingsSheet: View {
     let session: Session
-    let kind: SheetKind
 
     @Environment(\.dismiss) private var dismiss
 
@@ -165,7 +181,7 @@ private struct SheetView: View {
                 }
                 .padding(.horizontal, Space.margin)
             }
-            .navigationTitle(Text(verbatim: kind.rawValue))
+            .navigationTitle("Settings")
             .toolbarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

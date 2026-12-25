@@ -2,8 +2,8 @@ import ForgeWire
 
 extension Ask {
     /// What stands after "asks you" on a bot's row: `to run a command`
-    /// (docs/spec-ios.md §5.2). None for what the app can't name.
-    public func inAFewWords(card: Int?) -> String? {
+    /// (docs/spec-ios.md §5.9). None for what the app can't name.
+    public func inAFewWords(card: Int?, _ leader: Leader) -> String? {
         switch self {
         case .question(let about):
             inALine(about) + (card.map { " for #\($0)" } ?? "")
@@ -12,7 +12,7 @@ extension Ask {
         case .permission(.card): "to change a card"
         case .permission(.tool): "to call a tool"
         case .budget: "to go on"
-        case .runStart(let bot): "to start \(inALine(bot))"
+        case .runStart(let bot): "to start \(leader.shown(bot))"
         case .gate: "at a gate"
         case .permission(.file(.other)), .permission(.other), .other: nil
         }

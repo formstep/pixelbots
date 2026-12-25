@@ -41,10 +41,22 @@ struct Seen {
         let run = store.run(of: bot)
         return switch bot.status {
         case .known(.running), .known(.queued): run.flatMap { lasted(since: $0.createdAtMs) }
-        case .known(.waiting): store.ask(of: bot)?.ask.inAFewWords(card: run?.card)
+        case .known(.waiting):
+            store.ask(of: bot)?.ask.inAFewWords(card: run?.card, store.leader)
         case .known(.idle), .known(.interrupted), .other: nil
         }
     }
+
+    /// The lead's on the first tab, where its row is its chat's: only what
+    /// was asked there asks you, and another bot may have. Its own state is
+    /// on its row under Bots.
+    func second(ofLead lead: BotInfo) -> SecondLine {
+        if store.asksInLeadsChat { return SecondLine(Self.asks) }
+        if lead.status == .known(.running) { return second(of: lead) }
+        return SecondLine(.words(inALine(lead.description)))
+    }
+
+    private static let asks = Standing.of(bot: .known(.waiting)).map(SecondLine.Part.status)
 
     func lead(of bot: BotInfo) -> Lead {
         spark(bot.id, works: bot.status == .known(.running))
@@ -56,20 +68,39 @@ struct Seen {
         .spark(Spark(look: sparks[bot], works: works && !isAway))
     }
 
+    // MARK: Projects
+
+    /// What waits there and how many cards are left; what it's about when
+    /// there's neither. None when there's nothing to say.
+    func second(of project: ProjectInfo) -> SecondLine? {
+        let line = SecondLine(
+            project.waits ? Self.asks : nil,
+            (project.left ?? (project.waits ? nil : project.start)).map(SecondLine.Part.words))
+        return line.parts.isEmpty ? nil : line
+    }
+
+    /// When it was last used, and what it's about.
+    func second(ofQuiet project: ProjectInfo) -> SecondLine {
+        SecondLine(
+            .words(moment.day(project.lastAtMs)), project.start.map(SecondLine.Part.words))
+    }
+
     // MARK: The board
 
-    /// Who a card is for, how its run stands, and what holds it.
-    func second(of card: CardInfo) -> SecondLine {
+    /// Who a card is for, how its run stands, what holds it, and among the
+    /// cards of all projects whose it is.
+    func second(of card: CardInfo, amongAll: Bool = false) -> SecondLine {
         var line = SecondLine(
             .words(assignee(card.assignee)), card.standing.map(SecondLine.Part.status))
         line.parts += card.notes.map(SecondLine.Part.words)
+        if amongAll { line.parts.append(.words(inALine(card.project))) }
         return line
     }
 
     private func assignee(_ actor: Actor?) -> String {
         switch actor {
         case nil: "no bot yet"
-        case .bot(let bot): inALine(bot)
+        case .bot(let bot): store.leader.shown(bot)
         case .you: "you"
         case .forge: "Forge"
         case .other(let word): inALine(word)
@@ -111,7 +142,7 @@ struct Seen {
                 isWhole: true)
         case .failed(let run):
             Told(
-                lead: .symbol(.failed, .bad), title: run.failure,
+                lead: .symbol(.failed, .bad), title: run.failure(store.leader),
                 second: SecondLine(.words(words(of: run)), .words(moment.when(run.updatedAtMs))),
                 opens: .run(run.number))
         case .tripped(let routine):
@@ -123,12 +154,12 @@ struct Seen {
             told(
                 run, works: run.status == .known(.running),
                 SecondLine(
-                    .words(inALine(run.bot)), .status(run.standing),
+                    .words(store.leader.shown(run.bot)), .status(run.standing),
                     lasted(since: run.createdAtMs).map(SecondLine.Part.words)))
         case .due(let routine, let at):
             Told(
                 lead: starter(of: routine), title: inALine(routine.name),
-                second: SecondLine(.words(routine.starts), .words(moment.when(at))),
+                second: SecondLine(.words(routine.starts(store.leader)), .words(moment.when(at))),
                 opens: .routine(routine.name))
         case .ended(let run): ended(run)
         }
@@ -152,7 +183,7 @@ struct Seen {
         var told = told(
             run, works: false,
             SecondLine(
-                .words(inALine(run.bot)), run.routine.map { .words(inALine($0)) },
+                .words(store.leader.shown(run.bot)), run.routine.map { .words(inALine($0)) },
                 isDone ? nil : .status(run.standing), .words(moment.when(run.updatedAtMs))))
         if let outcome = run.outcome {
             (told.number, told.title) = (nil, outcome)
@@ -161,7 +192,7 @@ struct Seen {
     }
 
     private func work(of run: RunSummary) -> Work {
-        Work(run, title: store.title)
+        Work(run, store.leader, title: store.title)
     }
 
     /// What a run is for, in one piece: `#62 Export button`.
@@ -180,7 +211,7 @@ struct Seen {
 /// What stands before a row's text.
 enum Lead: Hashable {
     case spark(Spark)
-    case channel
+    case project
     case symbol(Symbol, Paint)
     /// A line without a bot, as a workflow's. Its place stays empty.
     case none
@@ -192,7 +223,7 @@ struct LeadView: View {
     var body: some View {
         switch lead {
         case .spark(let spark): SparkView(spark: spark)
-        case .channel: ChannelLead()
+        case .project: ProjectLead()
         case .symbol(let symbol, let paint): LeadSymbol(symbol: symbol, paint: paint)
         case .none: Color.clear
         }
@@ -201,8 +232,14 @@ struct LeadView: View {
 
 /// A screen a row opens.
 enum Place: Hashable {
-    case chat(String)
+    /// The lead's chat.
+    case lead
+    /// A project's, by its name.
+    case project(String)
+    case quiet
     case card(Int)
+    /// By its id.
+    case bot(String)
     case run(Int)
     case routine(String)
     case routines

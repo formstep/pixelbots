@@ -14,8 +14,12 @@ struct Setting {
     var screen = CGSize(width: 402, height: 874)
     /// The screen's safe foot: the home indicator's, none, or the keyboard.
     var foot: CGFloat = 34
+    /// The status bar's room.
+    var head = Stage.statusBar
     var isSolid = false
-    var isStill = false
+    /// With Reduce Motion, as a turning spark never comes to rest. The prompt
+    /// moves all the same.
+    var isStill = true
 
     static let keyboard: CGFloat = 336
 
@@ -24,6 +28,12 @@ struct Setting {
     static let largest = Setting(
         name: "ax3", size: .accessibility3, screen: CGSize(width: 393, height: 852))
     static let all = [dark, light, largest]
+    /// The other two the mockups are drawn at: the narrowest phone, which has
+    /// no home indicator, and the largest text there is.
+    static let narrow = Setting(
+        name: "375", screen: CGSize(width: 375, height: 667), foot: 0, head: 20)
+    static let ax5 = Setting(name: "ax5", size: .accessibility5)
+    static let drawn = all + [narrow, ax5]
 
     /// How high the prompt is with one line of text.
     var prompt: CGFloat { Fixed.prompt + Measures(size).line - Measures(.large).line }
@@ -40,16 +50,20 @@ struct Setting {
 /// picture beside the mockups.
 private struct Phone<Screen: View>: View {
     let session: Session
-    let foot: CGFloat
+    let setting: Setting
+    /// What a row opened. None on a tab's first screen.
+    let place: Place?
     @ViewBuilder let screen: Screen
 
     var body: some View {
         screen
-            .safeAreaPadding(.bottom, foot)
-            .safeAreaPadding(.top, Stage.bar)
+            .safeAreaPadding(.bottom, setting.foot)
+            .safeAreaPadding(.top, setting.head + Stage.bar - Stage.statusBar)
             .overlay(alignment: .top) {
                 HStack {
-                    if let shown = session.shownFactory {
+                    if place != nil {
+                        glass { Image(systemName: "chevron.left") }
+                    } else if let shown = session.shownFactory {
                         glass {
                             FactoryLabel(
                                 name: shown.name, waitsElsewhere: session.waitsElsewhere)
@@ -60,14 +74,19 @@ private struct Phone<Screen: View>: View {
                         glass { WaitingLabel(count: count) }
                     }
                 }
+                .overlay {
+                    if let place, let store = session.shown, let title = BarTitle(place, in: store) {
+                        BarTitleView(title: title)
+                    }
+                }
                 .dynamicTypeSize(.large)
                 .padding(.horizontal, Space.l)
-                .padding(.top, Stage.statusBar)
+                .padding(.top, setting.head)
                 .accessibilityHidden(true)
             }
             .overlay(alignment: .bottom) {
-                if foot == Setting.keyboard {
-                    Rectangle().fill(Paint.panel).frame(height: foot)
+                if setting.foot == Setting.keyboard {
+                    Rectangle().fill(Paint.panel).frame(height: setting.foot)
                 }
             }
     }
@@ -89,7 +108,7 @@ private final class SharpWindow: NSWindow {
 /// A screen in a window that's never put on the Mac's own screen.
 @MainActor
 final class Stage {
-    static let statusBar: CGFloat = 62
+    nonisolated static let statusBar: CGFloat = 62
     /// The top bar's lower edge.
     static let bar: CGFloat = 114
 
@@ -98,9 +117,9 @@ final class Stage {
 
     init(
         _ screen: some View, of session: Session, _ setting: Setting = .dark,
-        _ whereabouts: Whereabouts = Whereabouts()
+        _ whereabouts: Whereabouts = Whereabouts(), at place: Place? = nil
     ) async throws {
-        let page = Phone(session: session, foot: setting.foot) { screen }
+        let page = Phone(session: session, setting: setting, place: place) { screen }
             .frame(width: setting.screen.width, height: setting.screen.height)
             .background(Paint.canvas)
             .ignoresSafeArea()
@@ -126,12 +145,25 @@ final class Stage {
         window.close()
     }
 
-    /// What's measured on the screen is laid out once more, and what fades
-    /// is done.
-    func settle(for wait: Duration = .milliseconds(300)) async throws {
-        host.layoutSubtreeIfNeeded()
-        try await Task.sleep(for: wait)
-        host.layoutSubtreeIfNeeded()
+    /// How many pictures in a row are the same once nothing moves, and the
+    /// time between two of them. While the prompt moves two are at most.
+    private static let atRest = 5
+    private static let turn: Duration = .milliseconds(25)
+
+    /// Back once nothing on the screen moves: what's measured was laid out
+    /// again, and what fades or springs is done. A time says nothing of that.
+    /// All these tests share the main thread, and while another holds it no
+    /// frame is drawn: a prompt has been seen to move 1,100 ms after the tap.
+    /// So it's turns of that thread that count.
+    func settle() async throws {
+        var (last, same) = (try shot(scale: 1), 1)
+        for _ in 0..<800 where same < Self.atRest {
+            try await Task.sleep(for: Self.turn)
+            let next = try shot(scale: 1)
+            same = next.isSame(as: last) ? same + 1 : 1
+            last = next
+        }
+        try #require(same == Self.atRest, "it never came to rest")
     }
 
     private func views<Kind: NSView>(_ kind: Kind.Type, in view: NSView? = nil) -> [Kind] {
@@ -147,14 +179,17 @@ final class Stage {
         let list = try #require(views(NSScrollView.self).first)
         let clip = list.contentView
         let start = clip.bounds.minY
-        // Rows are made as they come on screen, and the end moves with them.
-        for _ in 0..<6 {
+        let end = {
             let high = try #require(list.documentView).frame.height
-            let end = high - clip.bounds.height + list.contentInsets.bottom
-            clip.scroll(to: CGPoint(x: 0, y: min(start + points, end)))
-            list.reflectScrolledClipView(clip)
-            try await settle(for: .milliseconds(60))
+            return min(start + points, high - clip.bounds.height + list.contentInsets.bottom)
         }
+        // Rows are made as they come on screen, and the end moves with them.
+        for _ in 0..<12 where try abs(clip.bounds.minY - end()) >= Space.hair {
+            clip.scroll(to: CGPoint(x: 0, y: try end()))
+            list.reflectScrolledClipView(clip)
+            try await settle()
+        }
+        try #require(try abs(clip.bounds.minY - end()) < Space.hair, "it never came there")
     }
 
     /// Taps the prompt.
@@ -168,16 +203,21 @@ final class Stage {
     // MARK: What there is to see and hear
 
     func picture() throws -> Drawn {
+        try Drawn(#require(try shot(scale: Drawn.scale).cgImage))
+    }
+
+    private func shot(scale: Int) throws -> NSBitmapImageRep {
+        host.layoutSubtreeIfNeeded()
         let size = host.bounds.size
         let made = NSBitmapImageRep(
-            bitmapDataPlanes: nil, pixelsWide: Int(size.width) * Drawn.scale,
-            pixelsHigh: Int(size.height) * Drawn.scale, bitsPerSample: 8, samplesPerPixel: 4,
+            bitmapDataPlanes: nil, pixelsWide: Int(size.width) * scale,
+            pixelsHigh: Int(size.height) * scale, bitsPerSample: 8, samplesPerPixel: 4,
             hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0,
             bitsPerPixel: 0)
         let bitmap = try #require(made?.retagging(with: .sRGB))
         bitmap.size = size
         host.cacheDisplay(in: host.bounds, to: bitmap)
-        return try Drawn(#require(bitmap.cgImage))
+        return bitmap
     }
 
     /// One thing VoiceOver stops at.
@@ -198,7 +238,12 @@ final class Stage {
             NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true,
             with: "AXEnhancedUserInterface")
         try await settle()
-        return heard(in: host).sorted { $0.frame.minY < $1.frame.minY }
+        var heard = heard(in: host)
+        try await until {
+            if heard.isEmpty { heard = self.heard(in: host) }
+            return !heard.isEmpty
+        }
+        return heard.sorted { $0.frame.minY < $1.frame.minY }
     }
 
     private func heard(in any: Any) -> [Heard] {
@@ -224,5 +269,13 @@ final class Stage {
         return [
             Heard(role: role, label: label, value: value, isSelected: isSelected, frame: turned)
         ] + below
+    }
+}
+
+extension NSBitmapImageRep {
+    /// Whether two pictures of one size are the same to the last pixel.
+    fileprivate func isSame(as other: NSBitmapImageRep) -> Bool {
+        guard let a = bitmapData, let b = other.bitmapData else { return false }
+        return memcmp(a, b, bytesPerRow * pixelsHigh) == 0
     }
 }

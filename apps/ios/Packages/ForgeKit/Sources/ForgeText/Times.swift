@@ -36,6 +36,11 @@ public struct Moment: Sendable {
         }
     }
 
+    /// `12 December`
+    public func day(_ atMs: Int) -> String {
+        day(date(atMs))
+    }
+
     /// `10:46`
     public func clock(_ atMs: Int) -> String {
         let parts = calendar.dateComponents([.hour, .minute], from: date(atMs))

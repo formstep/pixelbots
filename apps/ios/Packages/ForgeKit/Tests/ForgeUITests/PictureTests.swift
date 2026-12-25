@@ -14,23 +14,130 @@ import Testing
 /// pictures for looking.
 @MainActor
 @Suite(.serialized) struct Pictures {
-    @Test(arguments: Tabs.allCases)
-    func eachTabIsDrawnInItsColors(tab: Tabs) async throws {
-        let session = try await Demo().session
-        let paints: [Paint] =
-            switch tab {
-            case .bots: [.good, .botSky, .botLime, .botViolet, .botOrchid, .botTeal, .botRose]
-            case .board: [.botSky, .botLime, .botViolet]
-            case .factory: [.bad, .good, .botLime, .botViolet, .botRose]
-            }
-        for setting in Setting.all {
-            let drawn = try await draw(tab, session, setting, tab.rawValue.lowercased())
+    /// By their mockup's name, each with the board that's open in it.
+    @Test(arguments: [
+        ("projects", Tabs.chats, nil, [Paint.botSky]),
+        ("board", .board, "csv-export", [.botLime, .botViolet]),
+        ("board-all", .board, "all", [.botSky, .botLime, .botViolet]),
+        ("factory", .factory, nil, [.bad, .good, .botLime, .botViolet, .botRose]),
+    ] as [(String, Tabs, String?, [Paint])])
+    func eachTabIsDrawnInItsColors(
+        name: String, tab: Tabs, board: String?, paints: [Paint]
+    ) async throws {
+        let session = try await Demo(board: board).session
+        for setting in Setting.drawn {
+            let drawn = try await draw(tab, session, setting, name)
             // The largest text leaves room for the first rows only.
-            let all = setting.size == .large ? paints : []
+            let all = setting.size == .large && setting.name != "375" ? paints : []
             let missing = ([.canvas, .text, .muted, .accentFill, .field, .raised] + all)
                 .filter { !drawn.has($0, setting.scheme) }
-            #expect(missing == [], "\(tab), \(setting.name)")
+            #expect(missing == [], "\(name), \(setting.name)")
             expectOneLine(drawn, setting, tab)
+        }
+    }
+
+    /// Pushed from the first tab: its title is in the bar, and its first row
+    /// starts right under that.
+    @Test func theQuietProjectsAreAPageOfTheirOwn() async throws {
+        let session = try await Demo().session
+        for setting in Setting.drawn {
+            let stage = try await Stage(
+                PushedScreen(session: session, place: .quiet, tab: .chats), of: session, setting,
+                at(.chats), at: .quiet)
+            let heard = try await stage.heard()
+            let rows = heard.filter { $0.role == "AXButton" && $0.frame.minX == Space.margin }
+            #expect(
+                rows.first?.label
+                    == "csv-import, 18 December, Shops bring their orders from another system")
+            #expect(rows.first?.frame.minY == setting.head + Stage.bar - Stage.statusBar)
+            if setting.size == .large {
+                #expect(rows.map(\.frame.height) == [70, 70, 70, 70], "\(setting.name)")
+            }
+            let drawn = try stage.picture()
+            expectOneLine(drawn, setting, .chats)
+            try drawn.keep("projects-quiet-\(setting.name)")
+        }
+    }
+
+    /// The Mac allows it still: no row for a lead, and nothing says there is
+    /// one. Its one project has nothing to say.
+    @Test func aFactoryWithoutALeadSaysSoNowhere() async throws {
+        let session = try await Demo(factory: "notes-app").session
+        for (tab, says) in [
+            (Tabs.chats, ["Chats", "Projects", "notes-app"]),
+            (.board, ["Board", "notes-app", "No cards yet."]),
+        ] {
+            for setting in Setting.all {
+                let stage = try await stage(tab, session, setting)
+                let heard = try await stage.heard()
+                #expect(heard.prefix(says.count).map(\.label) == says, "\(tab)")
+                #expect(heard.contains { $0.label == "Name a bot with @" })
+                #expect(!heard.contains { $0.role == "AXMenuButton" }, "one project is no choice")
+                if tab == .chats, setting.size == .large {
+                    #expect(heard[2].frame.height == 46, "a row of one line")
+                    // `space-m` over the first label, as under any page's name.
+                    #expect(heard[1].frame.minY - heard[0].frame.maxY == Space.s + Space.m)
+                }
+                try stage.picture().keep("\(shot(tab))-no-lead-\(setting.name)")
+            }
+        }
+    }
+
+    /// Where the hint doesn't fit on a line, the prompt grows by one.
+    @Test func aHintIsNeverCut() async throws {
+        let session = try await Demo(factory: "notes-app").session
+        for (setting, lines) in [
+            (Setting.dark, 1), (.narrow, 1), (.largest, 2), (.ax5, 2),
+        ] as [(Setting, CGFloat)] {
+            let drawn = try await stage(.chats, session, setting).picture()
+            let high = drawn.promptHeight(setting.scheme)
+            // A Mac's line of Body is up to 2 lower than a phone's.
+            let line = Measures(setting.size).line
+            #expect(abs(high - setting.prompt - (lines - 1) * line) <= 2 * lines, "\(setting.name)")
+            try drawn.keep("projects-no-lead-hint-\(setting.name)")
+        }
+    }
+
+    @Test func theBotsComeLastInEveryState() async throws {
+        let bot = { (id: String, name: String, does: String, status: String, run: Int?) in
+            """
+            {"id": "\(id)", "name": "\(name)", "description": "\(does)", "status": "\(status)",
+             "run": \(run.map { "\($0)" } ?? "null"), "notes": 0}
+            """
+        }
+        let bots = [
+            bot("lead", "Travis", "Plans the work and writes the cards", "idle", nil),
+            bot("developer", "developer", "Builds what the cards say", "waiting", 151),
+            bot("designer", "designer", "Draws the screens", "queued", 153),
+            bot("reviewer", "reviewer", "Reads every change", "interrupted", 140),
+            bot("qa", "qa", "Tests what the others built", "idle", nil),
+            bot("ops", "ops", "Keeps the site up", "running", 152),
+            bot("writer", "writer", "Writes the docs and the release notes", "idle", nil),
+            bot("ios-developer", "ios-developer", "Builds the app", "running", 151),
+            bot("retro-bot", "retro-bot", "Looks back after finished work", "idle", nil),
+        ]
+        let link = StagedLink(answers: [.botList: "[\(bots.joined(separator: ","))]"])
+        let session = try await Demo(link: link).session
+        for setting in Setting.drawn {
+            let stage = try await stage(.factory, session, setting)
+            try await stage.scroll()
+            let heard = try await stage.heard()
+            let said = heard.filter { $0.role == "AXButton" }.map(\.label)
+            let last = try #require(said.firstIndex(of: "retro-bot, Looks back after finished work"))
+            #expect(said[last + 1] == "Add a picture", "nothing comes after them")
+            if setting.size == .large, setting.name != "375" {
+                #expect(
+                    Array(said[...last].suffix(9)) == [
+                        "Travis, Plans the work and writes the cards",
+                        "developer, asks you, to run a command", "designer, queued",
+                        "reviewer, interrupted", "qa, Tests what the others built",
+                        "ops, working, 2 min", "writer, Writes the docs and the release notes",
+                        "ios-developer, working, 13 min",
+                        "retro-bot, Looks back after finished work",
+                    ])
+                #expect(heard.contains { $0.role == "AXHeading" && $0.label == "Bots" })
+            }
+            try stage.picture().keep("factory-bots-\(setting.name)")
         }
     }
 
@@ -41,7 +148,7 @@ import Testing
                 let stage = try await stage(tab, session, setting)
                 try await stage.scroll()
                 let drawn = try stage.picture()
-                try drawn.keep("\(tab.rawValue.lowercased())-end-\(setting.name)")
+                try drawn.keep("\(shot(tab))-end-\(setting.name)")
                 // The dock begins 146 from the foot with one line of text.
                 let dock = setting.screen.height - setting.foot - Space.tap - Space.m
                     - setting.prompt
@@ -53,7 +160,9 @@ import Testing
     }
 
     @Test func aFirstLoadHasItsNameAndTheDockAtOnceAndThenThreeRows() async throws {
-        let held: Set<StagedLink.Method> = [.botList, .approvalList, .boardShow, .runList]
+        let held: Set<StagedLink.Method> = [
+            .botList, .projectList, .approvalList, .boardShow, .runList,
+        ]
         let session = Session(link: StagedLink(held: held), clock: .demo(), grace: .zero)
         session.start()
         try await until { session.shown != nil }
@@ -65,74 +174,95 @@ import Testing
                 if setting.size == .large {
                     #expect(try stage.picture().isOnly(.canvas, in: list, setting.scheme))
                 }
-                try await stage.settle(for: .milliseconds(500))
-                let drawn = try stage.picture()
+                var drawn = try stage.picture()
+                for _ in 0..<50 {
+                    guard drawn.isOnly(.canvas, in: list, setting.scheme) else { break }
+                    try await stage.settle()
+                    drawn = try stage.picture()
+                }
                 #expect(!drawn.isOnly(.canvas, in: list, setting.scheme))
                 #expect(drawn.has(.text, setting.scheme))
                 expectOneLine(drawn, setting, tab)
-                try drawn.keep("\(tab.rawValue.lowercased())-loading-\(setting.name)")
+                #expect(!drawn.has(.accentFill, setting.scheme), "no Waiting mark until it's known")
+                let hint = try await stage.heard().first { $0.role == "AXTextField" }
+                #expect(hint?.label == "Ask the lead, or another bot with @")
+                try drawn.keep("\(shot(tab))-loading-\(setting.name)")
             }
         }
     }
 
-    @Test func anEmptyTabSaysWhatWouldBeThere() async throws {
+    @Test func anEmptyBoardAndFactorySayWhomToTell() async throws {
+        let project = """
+            [{"name": "shop", "about": "The web shop", "bots": [], "answers": "lead", "open": 0,
+              "waits": false, "last_at_ms": 0, "quiet": false, "main": true}]
+            """
         let link = StagedLink(answers: [
-            .botList: "[]", .channelList: "[]", .runList: "[]", .approvalList: "[]",
-            .boardShow: """
-            {"project": "shop", "columns": [{"column": "backlog", "starts": []}], "cards": []}
+            .botList: """
+            [{"id": "lead", "name": "Travis", "description": "Plans the work and writes the cards",
+              "status": "idle", "run": null, "notes": 0},
+             {"id": "developer", "name": "developer", "description": "Builds what the cards say",
+              "status": "idle", "run": null, "notes": 0}]
             """,
-            .routineList: """
-            {"host": null, "here": true, "this_mac": "m", "paused_at_ms": null, "routines": []}
-            """,
+            .projectList: project, .runList: "[]", .approvalList: "[]", .routineList: Self.noRoutines,
+            .boardShow: Self.noCards,
         ])
         let session = try await Demo(link: link).session
-        for (tab, said) in [
-            (Tabs.bots, "This factory has no bots yet."), (.board, "No cards yet."),
-            (.factory, "Nothing is going on."),
+        for (tab, name, says) in [
+            (Tabs.board, "board-empty",
+             ["Board", "shop", "No cards yet. Tell Travis what you want built."]),
+            (.factory, "factory-empty",
+             ["Factory", "Nothing is going on. Tell Travis what you want built.", "Routines, 0"]),
+            // It's never empty: only the main project, and none that's quiet.
+            (.chats, "projects-one",
+             ["Chats", "Travis, Plans the work and writes the cards", "Projects",
+              "shop, The web shop"]),
         ] {
-            for setting in Setting.all {
+            for setting in Setting.drawn {
                 let stage = try await stage(tab, session, setting)
-                let heard = try await stage.heard()
-                #expect(heard.contains { $0.label.hasPrefix(said) }, "\(tab)")
+                let heard = try await stage.heard().filter { $0.role != "AXTabGroup" }
+                #expect(heard.prefix(says.count).map(\.label) == says, "\(tab), \(setting.name)")
+                #expect(!heard.contains { $0.label.contains("quiet") }, "no line for none")
+                #expect(!heard.contains { $0.role == "AXMenuButton" }, "one project is no choice")
                 let drawn = try stage.picture()
-                #expect(!drawn.has(.field, setting.scheme), "nobody would get what's written")
                 #expect(!drawn.has(.accentFill, setting.scheme), "nothing waits")
-                try drawn.keep("\(tab.rawValue.lowercased())-empty-\(setting.name)")
+                expectOneLine(drawn, setting, tab)
+                try drawn.keep("\(name)-\(setting.name)")
             }
         }
     }
 
-    @Test func anEmptyBoardAndFactoryWithBotsKeepThePrompt() async throws {
-        let link = StagedLink(answers: [
-            .runList: "[]", .approvalList: "[]",
-            .boardShow: """
-            {"project": "shop", "columns": [{"column": "backlog", "starts": []}], "cards": []}
-            """,
-            .routineList: """
-            {"host": null, "here": true, "this_mac": "m", "paused_at_ms": null, "routines": []}
-            """,
-        ])
+    @Test func theMiddleOfTheFactoryTabGoesOnToTheBots() async throws {
+        let session = try await Demo().session
+        for setting in [Setting.dark, .light] {
+            let stage = try await stage(.factory, session, setting)
+            // As far as its mockup is.
+            try await stage.scroll(by: 590)
+            let heads = try await stage.heard()
+                .filter { $0.role == "AXHeading" && $0.frame.minY > Stage.bar }
+            #expect(heads.map(\.label) == ["Done lately", "Bots"])
+            try stage.picture().keep("factory-middle-\(setting.name)")
+        }
+    }
+
+    /// Nobody would get what's written.
+    @Test func aFactoryWithoutBotsHasNoPrompt() async throws {
+        let link = StagedLink(answers: [.botList: "[]", .runList: "[]"])
         let session = try await Demo(link: link).session
-        for (tab, said) in [(Tabs.board, "No cards yet."), (.factory, "Nothing is going on.")] {
-            for setting in Setting.all {
-                let stage = try await stage(tab, session, setting)
-                let heard = try await stage.heard()
-                #expect(heard.contains { $0.label.hasPrefix(said) }, "\(tab)")
-                let drawn = try stage.picture()
-                expectOneLine(drawn, setting, tab)
-                try drawn.keep("\(tab.rawValue.lowercased())-empty-bots-\(setting.name)")
-            }
+        for tab in Tabs.allCases {
+            let stage = try await stage(tab, session, .dark)
+            #expect(try !stage.picture().has(.field, .dark), "\(tab)")
+            #expect(try await !stage.heard().contains { $0.label == "Bots" }, "no label over nothing")
         }
     }
 
     @Test func aFailedReadStandsOverWhatWasThere() async throws {
         let link = StagedLink()
-        let demo = try await Demo(link: link)
+        let demo = try await Demo(board: "csv-export", link: link)
         let words = "the factory acme is being loaded again; try in a moment"
-        for method in [StagedLink.Method.botList, .boardShow, .runList] {
+        for method in [StagedLink.Method.projectList, .boardShow, .runList] {
             link.refuse(method, words)
         }
-        demo.store.retry([.bots, .board(project: "shop"), .runs])
+        demo.store.retry([.projects, .board(project: "csv-export"), .runs])
         await demo.session.settled()
         for tab in Tabs.allCases {
             for setting in Setting.all {
@@ -146,9 +276,10 @@ import Testing
                 }
                 let drawn = try stage.picture()
                 expectOneLine(drawn, setting, tab)
-                #expect(drawn.has(.bad, setting.scheme) && drawn.has(.botLime, setting.scheme)
+                let stays: Paint = tab == .chats ? .botSky : .botLime
+                #expect(drawn.has(.bad, setting.scheme) && drawn.has(stays, setting.scheme)
                     || setting.size != .large)
-                try drawn.keep("\(tab.rawValue.lowercased())-failed-\(setting.name)")
+                try drawn.keep("\(shot(tab))-failed-\(setting.name)")
             }
         }
     }
@@ -156,10 +287,10 @@ import Testing
     @Test(arguments: [Why.macAway, .relayAway, .offline, .tooMany])
     func theReachLineStandsOverEverything(why: Why) async throws {
         let link = StagedLink()
-        let session = try await Demo(link: link).session
+        let session = try await Demo(board: "csv-export", link: link).session
         link.lose(why)
         try await until { session.reach != nil }
-        for tab in why == .macAway ? Tabs.allCases : [.bots] {
+        for tab in why == .macAway ? Tabs.allCases : [.chats] {
             for setting in Setting.all {
                 let stage = try await stage(tab, session, setting)
                 let head = try #require(session.reach).head
@@ -167,7 +298,8 @@ import Testing
                 #expect(heard.first?.label.hasPrefix(head) == true, "\(tab)")
                 let drawn = try stage.picture()
                 expectOneLine(drawn, setting, tab)
-                try drawn.keep("\(tab.rawValue.lowercased())-\(why)-\(setting.name)")
+                let state = why == .macAway ? "mac-away" : "\(why)"
+                try drawn.keep("\(shot(tab))-\(state)-\(setting.name)")
             }
         }
     }
@@ -208,8 +340,8 @@ import Testing
         }
     }
 
-    @Test func severalBoardsShowTheirMenusButton() async throws {
-        let session = try await Demo(link: StagedLink.twoBoards).session
+    @Test func severalProjectsShowTheirMenusButton() async throws {
+        let session = try await Demo(board: "csv-export").session
         for setting in Setting.all {
             let stage = try await stage(.board, session, setting)
             let heard = try await stage.heard()
@@ -267,15 +399,15 @@ import Testing
         ]
         for (name, text) in texts {
             for setting in Setting.all.map({ $0.with { $0.foot = Setting.keyboard } }) {
-                let whereabouts = at(.bots)
+                let whereabouts = at(.chats)
                 whereabouts.draft = text
                 let stage = try await Stage(
-                    FirstScreen(session: session, tab: .bots), of: session, setting, whereabouts)
+                    FirstScreen(session: session, tab: .chats), of: session, setting, whereabouts)
                 try await stage.write()
                 let heard = try await stage.heard()
                 #expect(!heard.contains { $0.role == "AXTabGroup" }, "\(setting.name)")
                 let drawn = try stage.picture()
-                try drawn.keep("bots-\(name)-\(setting.name)")
+                try drawn.keep("projects-\(name)-\(setting.name)")
                 let foot = setting.screen.height - Setting.keyboard
                 let under = CGRect(x: 0, y: foot - 7, width: setting.screen.width, height: 6)
                 #expect(drawn.isOnly(.canvas, in: under, setting.scheme), "8 over the keyboard")
@@ -291,6 +423,24 @@ import Testing
                 }
             }
         }
+    }
+
+    /// What failed here now and then: another test held the main thread, and
+    /// the prompt was still on its way when the picture was taken.
+    @Test func aPictureWaitsForThePromptHoweverLateItMoves() async throws {
+        let session = try await Demo().session
+        let setting = Setting.largest.with { $0.foot = Setting.keyboard }
+        let whereabouts = at(.chats)
+        whereabouts.draft = String(repeating: "one line of words and more\n", count: 12)
+        let stage = try await Stage(
+            FirstScreen(session: session, tab: .chats), of: session, setting, whereabouts)
+        Task { @MainActor in
+            let end = ContinuousClock.now + .milliseconds(900)
+            while ContinuousClock.now < end {}
+        }
+        try await stage.write()
+        let free = CGRect(x: 0, y: Stage.bar, width: setting.screen.width, height: 33)
+        #expect(try stage.picture().isOnly(.canvas, in: free))
     }
 
     /// A line of the list that would only show in the two fades is no line:
@@ -310,13 +460,13 @@ import Testing
                 $0.size = isAway ? .xxxLarge : .accessibility3
                 if isAway { $0.screen = CGSize(width: 393, height: 852) }
             }
-            let whereabouts = at(.bots)
+            let whereabouts = at(.chats)
             whereabouts.draft = String(repeating: "one line of words\n", count: 12)
             let stage = try await Stage(
-                FirstScreen(session: session, tab: .bots), of: session, setting, whereabouts)
+                FirstScreen(session: session, tab: .chats), of: session, setting, whereabouts)
             try await stage.write()
             let drawn = try stage.picture()
-            try drawn.keep("bots-full-\(setting.name)")
+            try drawn.keep("projects-full-\(setting.name)")
             let line = Measures(setting.size).line
             let prompt = 6 * line + 2 * Fixed.promptWords + Fixed.prompt - Space.tap
                 + (setting.size.isAccessibilitySize ? Space.tap : 0)
@@ -354,12 +504,12 @@ import Testing
             for setting in [Setting.dark, .largest, narrow] {
                 let isLarge = setting.size.isAccessibilitySize
                 let line = Measures(setting.size).line
-                let whereabouts = at(.bots)
+                let whereabouts = at(.chats)
                 whereabouts.draft = draft
                 let stage = try await Stage(
-                    FirstScreen(session: session, tab: .bots), of: session, setting, whereabouts)
+                    FirstScreen(session: session, tab: .chats), of: session, setting, whereabouts)
                 let drawn = try stage.picture()
-                try drawn.keep("bots-rest-\(grown)-\(setting.name)")
+                try drawn.keep("projects-rest-\(grown)-\(setting.name)")
                 let lines = CGFloat(isLarge ? atRest : grown)
                 let high = setting.prompt + (lines - 1) * line + (isLarge ? Space.tap : 0)
                 let measured = try height(drawn, setting)
@@ -458,7 +608,19 @@ import Testing
         }
     }
 
+    private static let noCards = """
+        {"project": "shop", "columns": [{"column": "backlog", "starts": []}], "cards": []}
+        """
+    private static let noRoutines = """
+        {"host": null, "here": true, "this_mac": "m", "paused_at_ms": null, "routines": []}
+        """
+
     // MARK: Drawing
+
+    /// What the mockups call a tab.
+    private func shot(_ tab: Tabs) -> String {
+        tab == .chats ? "projects" : tab.rawValue.lowercased()
+    }
 
     /// An empty prompt has the height of one line, whatever was drawn before.
     private func expectOneLine(_ drawn: Drawn, _ setting: Setting, _ tab: Tabs) {

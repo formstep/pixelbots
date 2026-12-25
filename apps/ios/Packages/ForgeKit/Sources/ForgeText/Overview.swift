@@ -130,7 +130,7 @@ public enum Work: Hashable, Sendable {
     case card(Int, title: String?)
     case words(String)
 
-    public init(_ run: RunSummary, title: (Int) -> String?) {
+    public init(_ run: RunSummary, _ leader: Leader, title: (Int) -> String?) {
         if let card = run.card {
             self = .card(card, title: title(card).map(inALine))
         } else if let routine = run.routine {
@@ -138,8 +138,7 @@ public enum Work: Hashable, Sendable {
         } else if let asked = Self.asked(run) {
             self = .words(asked)
         } else {
-            let place = run.channel.hasPrefix("@") ? run.channel : "#\(run.channel)"
-            self = .words("from \(inALine(place))")
+            self = .words("from \(leader.chat(run.channel))")
         }
     }
 
@@ -158,25 +157,30 @@ public enum Work: Hashable, Sendable {
 
 extension RunSummary {
     /// `qa failed: playwright exited 1`
-    public var failure: String {
+    public func failure(_ leader: Leader) -> String {
         let why = error.map(flowing) ?? ""
-        return "\(inALine(bot)) failed" + (why.isEmpty ? "" : ": \(why)")
+        return "\(leader.shown(bot)) failed" + (why.isEmpty ? "" : ": \(why)")
     }
 
     /// What came of a run that's done, as its bot said it. A run that ended
     /// otherwise says nothing of that.
     public var outcome: String? {
         guard status == .known(.completed), let said else { return nil }
-        let first = said.split(whereSeparator: \.isNewline).lazy.map { flowing(String($0)) }
-        return first.first { !$0.isEmpty }
+        return start(of: said)
     }
+}
+
+/// The first line of `text` that has words.
+func start(of text: String) -> String? {
+    let lines = text.split(whereSeparator: \.isNewline).lazy.map { flowing(String($0)) }
+    return lines.first { !$0.isEmpty }
 }
 
 extension RoutineInfo {
     /// What it starts: `reviewer`, `workflow heal`.
-    public var starts: String {
+    public func starts(_ leader: Leader) -> String {
         switch action {
-        case .bot(let bot): inALine(bot)
+        case .bot(let bot): leader.shown(bot)
         case .workflow(let workflow): "workflow \(inALine(workflow))"
         case .other(let kind): inALine(kind)
         }

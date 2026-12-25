@@ -95,7 +95,7 @@ struct LeadSymbol: View {
     }
 }
 
-/// Names a part of a list: "Channels", a board's column with its count, a
+/// Names a part of a list: "Projects", a board's column with its count, a
 /// group of the factory's page.
 struct SectionLabel: View {
     let name: String

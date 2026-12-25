@@ -57,12 +57,3 @@ extension CardInfo {
         return notes
     }
 }
-
-extension ChannelInfo {
-    /// Who's in it: `lead, developer`, or `every bot`.
-    public func who(among bots: [BotInfo]) -> String {
-        let everyone =
-            members.isEmpty || !bots.isEmpty && bots.allSatisfy { members.contains($0.id) }
-        return everyone ? "every bot" : members.map(inALine).joined(separator: ", ")
-    }
-}

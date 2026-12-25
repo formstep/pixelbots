@@ -1,5 +1,5 @@
-// What forged says of a factory: its bots, channels, runs, routines and
-// tokens. Only the fields the app shows are here (docs/spec-ios.md §8.9).
+// What forged says of a factory: its bots, projects, runs, routines
+// and tokens. Only the fields the app shows are here (docs/spec-ios.md §8.9).
 
 public struct FactorySummary: Decodable, Hashable, Sendable {
     public var id: String
@@ -17,15 +17,30 @@ public struct BotInfo: Decodable, Hashable, Sendable {
     public var run: Int?
 }
 
-public struct ChannelInfo: Decodable, Hashable, Sendable {
+public struct ProjectInfo: Decodable, Hashable, Sendable {
     public var name: String
-    /// Empty when every bot is in it.
-    public var members: [String]
+    /// Its instructions, which every bot follows there.
+    public var about: String
+    /// The bot that answers what names none, the same in every project: the
+    /// lead, if the factory has one.
+    public var answers: String?
+    /// How many of its cards are in Ready or later and not done.
+    public var open: Int
+    /// Whether something in its chat or on one of its cards waits for you.
+    public var waits: Bool
+    /// When it was last used.
+    public var lastAtMs: Int
+    /// Whether nothing goes on there.
+    public var quiet: Bool
+    /// The one that work which names none is for. One is, always.
+    public var main: Bool
 }
 
 public struct RunSummary: Decodable, Hashable, Sendable {
     public var number: Int
     public var bot: String
+    /// The place it's in: `all`, a project's name, a bot's chat as `@qa`, or
+    /// a card as `#62`.
     public var channel: String
     public var status: Word<RunStatus>
     public var waitReason: Word<WaitReason>?

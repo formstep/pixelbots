@@ -420,6 +420,11 @@ or a `Button` in a `LazyVStack`.
 - **A project's second line** is "asks you" with its mark if something in it waits, then "3 cards
   left". With no card left it's how its instructions begin. The quiet projects are one line at the
   list's end, "4 quiet" (`.show-more.in-list`), which opens a page of them.
+- **A project with nothing to say** (no card left, no instructions, nothing that asks) is one
+  line, 46 high.
+- **Before the lead's name is known** he's "the lead": "Ask the lead · @ another bot", "from the
+  lead's chat". A factory without a lead has no row for him, its prompt says "Name a bot with @",
+  and his chat is "#all".
 - **Unread** is an 8 point dot in `text` at the trailing edge. It isn't amber: unread isn't "waits
   for you".
 - **Without leads** (`.no-lead`, for a whole group) the text starts at `margin`.
