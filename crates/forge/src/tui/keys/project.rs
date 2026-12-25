@@ -54,12 +54,12 @@ impl App {
     }
 
     /// `⏎` on the list: into the card or the ask in the project's chat; from
-    /// the name it writes there, and from what counts the rest of a column
-    /// it brings that in.
+    /// the name it writes there, and from what counts the rest of a group it
+    /// brings that in.
     pub(in crate::tui) fn enter_lit(&mut self) -> Vec<Effect> {
         match self.lit().clone() {
-            Lit::More(column) => {
-                self.open_rest(&column);
+            Lit::More(group) => {
+                self.open_rest(group);
                 Vec::new()
             }
             Lit::Name if self.card().is_none() => {
@@ -75,7 +75,7 @@ impl App {
 
     /// A click on `lit` in the list, with the keys on `was` before it: it's
     /// lit and has the keys, and clicked again it's `⏎`. The project's name
-    /// and what counts a column's rest have nothing to read first.
+    /// and what counts a group's rest have nothing to read first.
     pub(in crate::tui) fn click_row(&mut self, lit: Lit, was: Focus) -> Vec<Effect> {
         let again = was == Focus::Within && *self.lit() == lit;
         let at_once = !matches!(lit, Lit::Card(_));

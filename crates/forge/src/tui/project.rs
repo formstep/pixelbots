@@ -33,9 +33,16 @@ pub enum Lit {
     #[default]
     Name,
     Card(u64),
-    /// The row that counts the rest of a column, by the column's id. The
-    /// project's chat stands at the right.
-    More(String),
+    /// The row that counts the rest of this group. The project's chat stands
+    /// at the right.
+    More(Group),
+}
+
+/// A part of a project's list that is cut where it's long.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Group {
+    /// The cards of a column, by its id.
+    Column(String),
 }
 
 /// What stands at the right of a project's list, by what's lit there.
@@ -53,9 +60,8 @@ struct Kept {
     lit: Lit,
     /// Where that stood among what can be lit, for when it's gone.
     at: usize,
-    /// The columns whose rest you asked for, by their ids, until you leave
-    /// the project.
-    opened: HashSet<String>,
+    /// The groups whose rest you asked for, until you leave the project.
+    opened: HashSet<Group>,
     /// The first row in view once you turned the wheel over the list; until
     /// then it follows what's lit.
     turned: Option<usize>,
@@ -103,9 +109,9 @@ impl App {
         self.kept().map_or(&Lit::Name, |kept| &kept.lit)
     }
 
-    /// Whether you asked for the rest of the column with this id.
-    fn is_opened(&self, column: &str) -> bool {
-        self.kept().is_some_and(|kept| kept.opened.contains(column))
+    /// Whether you asked for the rest of `group`.
+    fn is_opened(&self, group: &Group) -> bool {
+        self.kept().is_some_and(|kept| kept.opened.contains(group))
     }
 
     /// Whether the terminal has room for only one side of a project's page,
@@ -187,8 +193,8 @@ impl App {
     }
 
     /// `⏎` on `18 more`: the rest takes its place, its first card lit.
-    pub(super) fn open_rest(&mut self, column: &str) {
-        self.kept_mut().opened.insert(column.to_string());
+    pub(super) fn open_rest(&mut self, group: Group) {
+        self.kept_mut().opened.insert(group);
         self.light_what_took_its_place();
     }
 
@@ -268,7 +274,7 @@ impl App {
     }
 
     /// Another chat is about to open: the list keeps its place, and the
-    /// columns you opened are cut again.
+    /// groups you opened are cut again.
     pub(super) fn leaving_list(&mut self) {
         let top = self.spots.last_top(List::Project);
         if let Some(kept) = self.lists.kept.get_mut(&self.current) {
@@ -299,10 +305,10 @@ impl App {
             Lit::Card(card) if self.board.is_gone(card) => self.lit_card_left(card, &project),
             Lit::Card(card) => self.show_its_row(card),
             Lit::More(_) if self.board.info.is_none() => {}
-            Lit::More(column) => {
+            Lit::More(group) => {
                 let there = self.listing().lit_rows().any(|lit| lit == *self.lit());
                 if !there {
-                    self.kept_mut().opened.remove(&column);
+                    self.kept_mut().opened.remove(&group);
                     self.light_what_took_its_place();
                 }
             }
@@ -340,9 +346,9 @@ impl App {
 
     /// Card `number` has a row in the list: it isn't behind one that counts.
     fn show_its_row(&mut self, number: u64) {
-        let behind = self.listing().column_hiding(number).map(String::from);
-        if let Some(column) = behind {
-            self.kept_mut().opened.insert(column);
+        let behind = self.listing().group_hiding(number).cloned();
+        if let Some(group) = behind {
+            self.kept_mut().opened.insert(group);
         }
     }
 

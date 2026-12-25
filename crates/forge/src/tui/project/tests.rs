@@ -162,6 +162,10 @@ fn change(app: &mut App, how: impl FnOnce(&mut Vec<CardInfo>)) {
     cards_of(app, "shop", cards);
 }
 
+pub(crate) fn column(id: &str) -> Group {
+    Group::Column(id.into())
+}
+
 /// The cards the list has rows for, from its top.
 fn listed_cards(app: &App) -> Vec<u64> {
     let listing = app.listing();
@@ -205,9 +209,9 @@ fn every_one_of_forty_cards_is_reached_with_the_arrows() {
     loop {
         let before = app.lit().clone();
         press(&mut app, KeyCode::Down);
-        if let Lit::More(column) = app.lit().clone() {
+        if let Lit::More(group) = app.lit().clone() {
             press(&mut app, KeyCode::Enter);
-            assert!(app.is_opened(&column));
+            assert!(app.is_opened(&group));
         }
         match *app.lit() {
             _ if *app.lit() == before => break,
@@ -230,7 +234,7 @@ fn what_stands_at_the_right_is_the_lit_ones_and_nothing_on_other_pages() {
     assert_eq!(app.right(), Some(Right::Chat));
     on(&mut app, 83);
     assert_eq!(app.right(), Some(Right::Card(83)));
-    app.light(Lit::More("backlog".into()));
+    app.light(Lit::More(column("backlog")));
     assert_eq!(app.right(), Some(Right::Chat));
     on(&mut app, 83);
     press(&mut app, KeyCode::Char('b'));
@@ -369,7 +373,7 @@ fn what_is_lit_and_where_you_scrolled_wait_for_you() {
     app.go_to(at(7));
     on(&mut app, 83);
     app.go_to(at(3));
-    app.open_rest("backlog");
+    app.open_rest(column("backlog"));
     app.light(Lit::Card(83));
     let top = top_row(&app);
     assert_ne!(top, "backlog 11", "it's scrolled");
