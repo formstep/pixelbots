@@ -328,12 +328,11 @@ struct Scene: Equatable, CustomTestStringConvertible {
                 }
                 let drawn = try stage.picture()
                 expectOneLine(drawn, setting, scene)
-                // Its mark is grey before the words, and no red: it isn't
-                // a run that failed.
+                // Its mark is the soft red of what failed, before the words.
                 let mark = CGRect(
                     x: Space.margin, y: said.frame.minY, width: Measures(setting.size).lead,
                     height: Measures(setting.size).subheadline.line)
-                #expect(drawn.has(.muted, in: mark, setting.scheme), "\(scene), \(setting.name)")
+                #expect(drawn.has(.badSoft, in: mark, setting.scheme), "\(scene), \(setting.name)")
                 #expect(!drawn.has(.bad, in: mark, setting.scheme), "\(scene), \(setting.name)")
                 #expect(heard.contains { $0.label == stays } || setting.size != .large, "\(scene)")
                 try drawn.keep("\(scene.name)-failed-\(setting.name)")
@@ -773,7 +772,7 @@ struct Scene: Equatable, CustomTestStringConvertible {
         // The room beside the lead of a row, on the narrowest phone.
         let narrowest = 375 - 2 * Space.margin - Measures(size).lead - Space.m
         let states: [(WaitReason, Paint, Bool)] = [
-            (.permission, .accentFill, true), (.start, .bad, false),
+            (.permission, .accentFill, true), (.start, .badSoft, false),
         ]
         for (reason, paint, isWhole) in states {
             let standing = Standing.of(run: .known(.waiting), waits: .known(reason))
@@ -809,7 +808,7 @@ struct Scene: Equatable, CustomTestStringConvertible {
         for (mark, tone, paints) in [
             (Standing.Mark.asks, Standing.Tone.accent, (Paint.accentFill, Paint.text)),
             (.goes, .good, (.good, .muted)), (.stopped, .bad, (.bad, .text)),
-            (.failed, .bad, (.bad, .text)),
+            (.failed, .bad, (.badSoft, .text)),
         ] {
             let words = SecondLineView(line: SecondLine(.status(Standing(mark, "zzz", tone))))
                 .fixedSize()

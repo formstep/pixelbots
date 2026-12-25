@@ -83,7 +83,15 @@ enum Paint: String, CaseIterable, ShapeStyle {
             }
     }
 
-    /// A state's mark, which alone has its color.
+    /// A state's mark, which alone has its color. What failed has its own,
+    /// a softer red, in every place.
+    init(markOf standing: Standing) {
+        self = standing.mark == .failed ? Self.failed : Paint(markOf: standing.tone)
+    }
+
+    /// The one color of the mark of what failed, wherever it stands.
+    static let failed = Paint.badSoft
+
     init(markOf tone: Standing.Tone) {
         self =
             switch tone {

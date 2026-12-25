@@ -392,7 +392,8 @@ b, strong { font-weight: 600; }
 .mine { align-self: flex-end; max-width: 80%; display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-s); }
 .bubble { background: var(--panel); border-radius: var(--r-bubble); padding: 10px var(--space-l); line-height: calc(var(--line) + 2px); overflow-wrap: anywhere; }
 .under { color: var(--muted); font: 400 var(--footnote) var(--sans); display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 2px var(--space-m); }
-.under .bad { display: inline-flex; align-items: center; gap: 6px; }
+.under .bad { display: inline-flex; align-items: center; gap: 6px; color: var(--text); }
+.under .bad .sym { color: var(--bad-soft); }
 .under .sym { font-size: 0.8em; }
 .pictures { display: flex; flex-wrap: wrap; gap: 6px; }
 .picture { position: relative; width: 132px; height: 96px; border-radius: var(--r-picture); overflow: hidden; background: var(--raised); border: var(--hair) solid var(--glass-edge); flex: none; }
@@ -505,8 +506,8 @@ b, strong { font-weight: 600; }
 .choice.writing { align-items: flex-end; padding: 2px 2px 2px var(--space-l); border-color: var(--text); color: var(--text); }
 .choice.writing .words { flex: 1; padding: 12px 0; }
 .under-answers { font: 400 var(--footnote) var(--sans); color: var(--muted); }
-.under-answers.refused { color: var(--bad); display: flex; gap: var(--space-s); align-items: baseline; font: 400 var(--subheadline) var(--sans); }
-.under-answers.refused .sym { font-size: 0.8em; }
+.under-answers.refused { color: var(--text); display: flex; gap: var(--space-s); align-items: baseline; font: 400 var(--subheadline) var(--sans); }
+.under-answers.refused .sym { font-size: 0.8em; color: var(--bad-soft); }
 .on-mac { display: flex; gap: var(--space-m); align-items: flex-start; font: 400 var(--subheadline) var(--sans); color: var(--muted); }
 .on-mac .sym { font-size: 1.3em; color: var(--text); margin-top: 0.05em; }
 .on-mac b { display: block; color: var(--text); }
@@ -644,13 +645,14 @@ b, strong { font-weight: 600; }
 [data-size^="ax"] .row-tail { overflow-wrap: anywhere; min-width: 0; }
 [data-size^="ax"] .alone .lede { max-width: 100%; overflow-wrap: anywhere; }
 
-.row-lead.bad { color: var(--bad-soft); }   /* what failed: red halfway to grey */
+.row-lead.bad { color: var(--bad-soft); }   /* what failed, in every place: red halfway to grey */
 
 .status.asks .sym { color: var(--accent-fill); }
 
 .status.works .sym { color: var(--good); }
 
-.status.failed .sym, .status.stopped .sym { color: var(--bad); }
+.status.stopped .sym { color: var(--bad); }
+.status.failed .sym { color: var(--bad-soft); }
 
 .bubble code { background: var(--raised); }
 
@@ -730,7 +732,7 @@ html[data-device="se"] { --keyboard: 260px; }
 [data-theme="light"] .keyboard { background: var(--raised); }
 [data-theme="light"] .keys i { background: var(--field); }
 
-.failure > .sym { color: var(--muted); font-size: 0.9em; margin-top: 0.2em; }
+.failure > .sym { color: var(--bad-soft); font-size: 0.9em; margin-top: 0.2em; }
 
 /* A failure in a list: "Try again" is 44 high to tap and takes the room of one line. */
 .failure .row-lead { height: 1lh; }

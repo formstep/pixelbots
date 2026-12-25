@@ -332,6 +332,17 @@ private func drawn(_ lead: Lead) -> String {
         #expect(paints(.bad) == [.bad, .text])
     }
 
+    /// What failed has one mark in one color, the soft red, wherever it
+    /// stands, and its words say it: the full red is left to what stopped
+    /// and to a warning.
+    @Test func whatFailedHasOneColorAndSaysSoInWords() {
+        let failed = Standing(.failed, "failed", .bad)
+        #expect(Paint(markOf: failed) == .badSoft && Paint.failed == .badSoft)
+        #expect(Paint(wordOf: failed.tone) == .text, "the word is what's read")
+        #expect(Paint(markOf: Standing(.stopped, "stopped", .bad)) == .bad)
+        #expect(Paint(markOf: Standing(.asks, "asks you", .accent)) == .accentFill)
+    }
+
     @Test func aRunThatWasStoppedSaysSoUnderDoneLately() async throws {
         let demo = try await Demo()
         var run = try #require(demo.store.runs.value?.last)

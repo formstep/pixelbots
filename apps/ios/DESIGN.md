@@ -68,8 +68,8 @@ the contrast below.
 | `accent-fill` | `#D9A55B` | `#B8791F` | Amber: the diamond, the send button when it's ready, a first-run button |
 | `on-accent` | `#181818` | `#1A1A1A` | Text and symbols on `accent-fill` |
 | `good` | `#86C79A` | `#1B6E3F` | The mark of "working", an added line |
-| `bad` | `#E39187` | `#AD3527` | The mark of "failed" and "stopped", Stop's square, a refusal, a removed line, "Forget this Mac" |
-| `bad-soft` | `#C79A94` | `#854F49` | Red taken halfway to grey: what failed, before its row under "Needs a look" |
+| `bad` | `#E39187` | `#AD3527` | The mark of "stopped", a warning's mark, Stop's square, a removed line, "Forget this Mac" |
+| `bad-soft` | `#C79A94` | `#854F49` | Red taken halfway to grey: the mark of what failed or was refused, wherever it stands |
 | `bot-sky` | `#7FB4E0` | `#1B659F` | A bot's hue, for its spark and its name over a message |
 | `bot-violet` | `#B79BE8` | `#6646BC` | |
 | `bot-teal` | `#6FC7C1` | `#15716A` | |
@@ -87,7 +87,8 @@ the contrast below.
   forward button of a first-run screen, and a switch that's on (the system's switch, tinted
   `accent-fill`). It never colors a word, a tab, a link, a title, the cursor or a decoration.
   **An answer of an ask is never amber.**
-- **Green is "working" and "added". Red is "failed", "stopped", "refused" and "removed".** Each
+- **Green is "working" and "added". Red is "stopped", a warning and "removed".** What failed or
+  was refused has the softer red, and says so in words. Each
   always stands beside a word. In a status only the mark has the color.
 - **A bot's hue belongs to its spark and to its name over a message.** Never to its
   words, a row's background or a button. No bot's hue is close to amber.
@@ -405,12 +406,14 @@ old ones; the table says what the app draws.
 - **A tab is filled when it's chosen** and an outline when it isn't, in the same shape. Elsewhere
   the line form, except the marks of a state, which are filled so they read at a small size.
 - **Factory is a factory, not gears:** without a word under them, gears read as Settings.
-- **What failed has a ring with an exclamation mark, not a cross.** The words beside it say what
-  failed; a red cross said "error" louder than a routine that's off deserves. In a row's lead it
-  is `bad-soft`; on a read that failed, which loses nothing and often passes by itself, it's
-  `muted`; as the mark of a state it's `bad` like the other marks. A warning (`exclamation-mark`)
-  has no ring, and stands in a sentence that warns before something happens; the ring stands
-  for something that happened.
+- **What failed has a ring with an exclamation mark in `bad-soft`, and not a red cross.** One
+  mark in one color wherever it stands: before a row under "Needs a look", on a read that
+  failed, as the state "failed" of a card or a run, on a failed step, before a refusal. A red
+  cross read as an alarm. The color is quiet, so the words carry it: each of these places says
+  "failed" or what went wrong, in `text`, and VoiceOver reads those words. A refusal's words
+  are `text` too, not red: one soft mark, then plain words. A warning is another thing:
+  `exclamation-mark` has no ring, is `bad`, and stands in a sentence that warns before
+  something happens.
 - **An icon never stands alone** where it carries meaning: a word is beside it. The exceptions
   are the tabs, whose page says its name, the dashed ring, whose row says who it's for or "no bot
   yet", and the buttons to go back, close, share, send and add. Each has a VoiceOver label.
@@ -517,7 +520,7 @@ A mark and a word, always both, in Subheadline. The pairs are the terminal's and
 | Working | `circle-fill` | `good` | working | `muted` |
 | Queued | `circle-fill` | `muted` | queued | `muted` |
 | Done | `check` | `muted` | done | `muted` |
-| Failed | `warning-circle` | `bad` | failed | `text` |
+| Failed | `warning-circle` | `bad-soft` | failed | `text` |
 | Stopped, interrupted, paused, not started | `stop-fill` | `bad` | the state's word | `text` |
 | Quiet | none | | the bot's role in its place | `muted` |
 | A word the app doesn't know | none | | the word as sent | `muted` |
@@ -554,7 +557,7 @@ slides.
 
 - **Empty:** one sentence in Body, muted, where the list would start. No picture and no button:
   the prompt is right under it.
-- **Failure:** `warning-circle` in `muted` in the lead's column, the Mac's words in Subheadline `text`, and
+- **Failure:** `warning-circle` in `bad-soft` in the lead's column, the Mac's words in Subheadline `text`, and
   "Try again" as a text button at the trailing edge when trying again can help. It stands where
   the thing would be: on a tab, under the page's name and over the rows that are still shown; in a project, under
   its Chat row; in a chat, under the bar.
@@ -580,9 +583,9 @@ where a line holds code. Built on a `ScrollView` with a `LazyVStack`, anchored a
 |---|---|---|
 | A day | `.day` | Footnote, muted, centered: "Today", "12 June" |
 | Your message | `.mine` and `.bubble` | Body on `panel`, `r-bubble`, at the trailing edge, at most 80% wide |
-| Under your message | `.under` | Footnote, muted: "Not sent yet". A refusal in `bad` with `warning-circle`, then "Send again" and "Delete" |
+| Under your message | `.under` | Footnote, muted: "Not sent yet". A refusal in `text` after `warning-circle` in `bad-soft`, then "Send again" and "Delete" |
 | A bot's message | `.says` | Reading, full width, no bubble. `.who` over it, in every chat: spark, name in the bot's hue (Subheadline semibold), time muted |
-| What a bot did | `.fold` | 44 high to tap. `caret-right`, "read 3 files, ran 1 command"; Subheadline, muted. Open: `.steps`, one line each, a failed one with `warning-circle` in `bad` |
+| What a bot did | `.fold` | 44 high to tap. `caret-right`, "read 3 files, ran 1 command"; Subheadline, muted. Open: `.steps`, one line each, a failed one with `warning-circle` in `bad-soft` |
 | Forge's line about a card, in its project | `.card-line` in `.card-lines` | One line in Subheadline, muted: the card and its state as a [status](#status-status), " · ", the bot. Under it how its bot's last words begin, Body, two lines at most. `space-2xl` apart. The whole entry opens the card |
 | Forge's line when instructions change | `.card-line` | "instructions changed", and under it each line that went or came after "−" or "+", two at most. Opens the instructions |
 | Forge's other lines | `.forge-line` | Footnote, muted, with the state's mark if there's one: "stopped · you stopped it at 10:46" |
@@ -690,7 +693,7 @@ sending does (`.starts`): the bot's spark, then "Sending starts" in muted and th
 is on it · its answer is in Travis's chat", or "in the chat" on a project's page, with `caret-right` (`.starts.sent`). The whole line is
 tapped, at least `tap` high, and opens that chat. It goes when you write again or leave the
 screen. With the Mac away it says "Not sent yet · it's in Travis's chat". A message that wasn't
-posted has the Mac's words there after `warning-circle` in `bad`, and its text is back in the prompt.
+posted has the Mac's words there in `text` after `warning-circle` in `bad-soft`, and its text is back in the prompt.
 
 **Not connected:** the prompt stays on. In a chat, what you send is held under your bubble as "Not
 sent yet".
@@ -711,8 +714,8 @@ from a card, a project or a run. The same parts in both, in this order, `space-l
 4. **Facts** (`.facts`): the Mac's names in muted, the values in `text`, Subheadline,
    `space-xs` apart, two columns. One column at the accessibility sizes.
 5. **Answers** (`.answers`): see below.
-6. **Under the answers** (`.under-answers`): Footnote, muted. A refusal is Subheadline in `bad`
-   with `warning-circle` (`.refused`).
+6. **Under the answers** (`.under-answers`): Footnote, muted. A refusal is Subheadline in `text`
+   after `warning-circle` in `bad-soft` (`.refused`).
 
 **The answers, by what the ask is:**
 

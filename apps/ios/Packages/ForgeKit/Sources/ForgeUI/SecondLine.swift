@@ -62,7 +62,7 @@ extension Text {
         guard let mark = standing.mark else { return word }
         let symbol = Symbol(mark)
         let image = symbol.drawn(marking: .subheadline, measures)
-            .foregroundStyle(Paint(markOf: standing.tone))
+            .foregroundStyle(Paint(markOf: standing))
         return Text("\(image)\u{A0}\(word)")
     }
 }
