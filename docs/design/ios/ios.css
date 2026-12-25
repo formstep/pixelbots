@@ -349,6 +349,10 @@ b, strong { font-weight: 600; }
 .reach .sym { color: var(--text); }
 .reach b { display: block; margin-bottom: var(--space-xs); font: 400 var(--body) var(--sans); color: var(--text); }
 .sheet .reach { margin-top: var(--space-s); }
+/* The largest sizes, in a chat: its first line stays under the bar, and a tap opens the rest. */
+.reach .sym-chevron-right { display: none; }
+[data-size^="ax"] .reach .rest { display: none; }
+[data-size^="ax"] .reach .sym-chevron-right { display: block; flex: none; margin: calc((var(--line) - 0.7em) / 2) 0 0 auto; font-size: 0.7em; color: var(--muted); }
 
 /* One line where a list would be: nothing here yet, or what went wrong. */
 .empty { color: var(--muted); padding: var(--space-m) 0; }
@@ -769,6 +773,8 @@ html[data-device="se"] { --keyboard: 260px; }
 [data-size^="ax"] .content.newest.under-bar > .place-head.card { position: static; z-index: auto; flex: none; margin-bottom: auto; padding-top: 0; }
 [data-size^="ax"] .content.newest.under-bar > .place-head.card ~ .chat { flex: none; }
 [data-size^="ax"] .content.newest.under-bar > .place-head.card::before { display: none; }
+[data-size^="ax"] .place-head.card .reach { position: absolute; z-index: 16; left: var(--margin); right: var(--margin); top: calc(var(--top) + var(--bar) + var(--space-s)); }
+[data-size^="ax"] .place-head.card .reach::before { content: ""; position: absolute; z-index: -1; inset: calc(0px - var(--top) - var(--bar) - var(--space-s)) calc(0px - var(--margin)) calc(0px - var(--space-l)); background: linear-gradient(to bottom, var(--canvas) calc(100% - var(--space-l)), transparent); }
 
 /* Forge's line about a card, and under it the first sentence of what its bot wrote last. */
 .card-lines { display: flex; flex-direction: column; gap: var(--space-m); }
@@ -782,6 +788,10 @@ html[data-device="se"] { --keyboard: 260px; }
 
 /* A chat with the keyboard up: its newest line stands over the prompt and the line above it. */
 .content.above-keyboard { padding-bottom: calc(var(--keyboard) + var(--space-s) + 3 * var(--line) + 34px + var(--space-m) + 2 * var(--space-2xl)); }
+/* With no line over the prompt, the chat comes down to it. */
+.screen:not(:has(.dock .starts, .dock .suggest)) .content.above-keyboard { padding-bottom: calc(var(--keyboard) + var(--space-s) + 2 * var(--line) + 34px + var(--space-2xl)); }
+/* The prompt leaves less than a line of the chat clear: nothing of it shows. */
+[data-size="ax5"] .content.covered { visibility: hidden; }
 .dock .suggest { margin: 0; }
 [data-size^="ax"] .chip { height: auto; min-height: var(--tap); padding: var(--space-xs) var(--space-l); border-radius: calc((1lh + 2 * var(--space-xs)) / 2); }
 .text-button.off { opacity: 0.4; }
@@ -801,6 +811,6 @@ html[data-device="se"] { --keyboard: 260px; }
 /* The chat as it opens: at its end if all that waits fits, else with the open item's head on top. */
 .content.with-waits { display: flex; flex-direction: column; }
 .content.with-waits > * { flex: none; }
-.content.with-waits > .chat { flex: 0 1 auto; min-height: 0; margin-top: auto; overflow: hidden; justify-content: flex-end; }
+.content.with-waits > .chat { flex: 0 1 auto; min-height: 0; margin-top: auto; padding-top: 0; overflow: hidden; justify-content: flex-end; }
 .content.with-waits > .chat > * { flex: none; }
 .content.with-waits > .waits { margin-top: var(--space-2xl); }

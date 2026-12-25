@@ -474,9 +474,12 @@ slides.
 - **It has a row's shape:** a symbol in the lead's column in `text` (`moon.fill`, `network.slash`,
   `wifi.slash`, `clock`), what's wrong in Body, and under it in Subheadline, muted, how old the
   screen is. No fill and no line.
-- **It stays under the bar while the list scrolls,** as it holds for all of it. At the
-  accessibility sizes it scrolls with the list, since it would take half the screen.
-- **Words:** the spec's §4.3, whole.
+- **It stays under the bar while the list scrolls,** as it holds for all of it.
+- **At the accessibility sizes** it would fill the screen. In a list it scrolls with the rows. A chat
+  opens at its end, where a line that scrolls is out of sight, so there its first line stays under the
+  bar with `chevron.right` at the trailing edge, and a tap opens the rest as a fold does. VoiceOver
+  reads all of it either way.
+- **Words:** the spec's §4.3, whole, folded only as above.
 - **Nothing ever says "connected".** When the line is gone, the Mac is reached.
 - **It isn't red.** Being away from the Mac is ordinary.
 
@@ -559,7 +562,7 @@ one item open and the rest a row each. Built from the [ask](#ask-ask) and the [r
   all of them in place. Rows newer than the open item stand over it.
 - **A tap on a row** opens it in its place and makes the open one a row. No tap on a row answers.
 - **The chat opens at its end** if what waits fits. Else the open item's head stands right under the
-  bar, so its answers are never seen before what they cover. A long command is read by scrolling the
+  bar, or under the reach line, with nothing of the chat over it, so its answers are never seen before what they cover. A long command is read by scrolling the
   chat: nothing in the item scrolls by itself, folds or is pinned.
 - **While you write** all of it is one row, "4 waiting", and it stays one after you've sent, so the
   reply has the room. A tap opens it again, and so does coming back to the chat.
@@ -578,8 +581,9 @@ solid, `space-l` from the sides, 56 high with one line. The same in a chat, on a
   `raised`, 10 from the prompt's end.
 - **The hint** says who gets it, the lead by its name. In Travis's chat, in a project and on a page
   it's "Ask Travis · @ another bot", on a card "Write to developer", on a finished one "Say what's
-  missing", on a bot's page "Ask Travis about developer". At the accessibility sizes the first says
-  only "Ask Travis"; VoiceOver always reads "Ask Travis, or another bot with @" and "Ask Travis about
+  missing", on a bot's page "Ask Travis about developer". At the accessibility sizes the first and
+  the last say only "Ask Travis", and the line over the prompt adds "about developer" once you write.
+  VoiceOver always reads "Ask Travis, or another bot with @" and "Ask Travis about
   developer, or to change it". A hint is never cut: it wraps.
 - **Send** has a muted arrow on `raised` when there's nothing to send, and `on-accent` on
   `accent-fill` when there is (`.ready`). The cursor is `text`, and so is the bot you name, in
