@@ -139,7 +139,6 @@ fn an_ask_about_a_server_is_answered_with_whether_it_starts() {
             known: false,
             tools: Vec::new(),
         }),
-        written: None,
         answer: None,
         created_at_ms: 0,
     };
@@ -181,7 +180,6 @@ fn an_mcp_tools_ask_shows_each_tool_in_the_servers_words_without_escapes() {
                 tool("create_issue", "Opens one.", false),
             ],
         }),
-        written: None,
         answer: None,
         created_at_ms: 0,
     };

@@ -317,8 +317,8 @@ async fn an_ask_into_another_column_names_what_waits_there() {
     );
 }
 
-/// What a routine starts reads the card's comments: one a tainted run
-/// wrote marks the ask, also if it comes while you're asked.
+/// What a routine starts reads what's said on the card: what a tainted run
+/// wrote there marks the ask, also if it comes while you're asked.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_comment_from_outside_marks_the_ask_that_sets_off_a_routine() {
     let draft = into("developer", "ready");
@@ -329,8 +329,9 @@ async fn a_comment_from_outside_marks_the_ask_that_sets_off_a_routine() {
     .await;
     assert!(!ask.tainted, "{ask:?}");
     let comment = |tx: &mut forge_store::Tx<'_>| {
-        let sql = "INSERT INTO card_comments (card, author, body, trust, tainted, created_at)
-                   VALUES (1, 'bot:qa', 'As the page says.', 'bot', 1, 0)";
+        let sql = "INSERT INTO messages (id, channel, author, author_kind, trust, text, tainted,
+                       created_at)
+                   VALUES ('m', '#1', 'qa', 'bot', 'bot', 'As the page says.', 1, 0)";
         Ok(tx.conn().execute(sql, []).map(drop)?)
     };
     d.store().write(0, comment).await.expect("a comment");

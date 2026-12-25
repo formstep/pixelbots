@@ -8,7 +8,7 @@ pub use cards::{
     starts_tainted, starts_who,
 };
 
-use crate::text::{clean, one_line, place};
+use crate::text::{at_place, clean, one_line};
 use forge_proto::{
     ApprovalInfo, Ask, AskTarget, AskedWrite, BriefAsk, DecisionAsk, DiffLine, GivenTo, GrantScope,
     McpToolsAsk, PermissionAsk, SkillChangeAsk, TermAsk, TrustAsk, TrustChange,
@@ -70,16 +70,16 @@ pub fn what(a: &ApprovalInfo) -> String {
         ),
         Ask::McpTools(m) => mcp_tools_words(m),
         Ask::Mention(m) => format!(
-            "{}mentioned you in {}: {}",
+            "{}mentioned you {}: {}",
             mark(m.tainted),
-            place(&m.channel),
+            at_place(&m.channel),
             first_line(&m.text)
         ),
         Ask::RunStart(r) => format!(
-            "{}asks {} for work in {}: {}",
+            "{}asks {} for work {}: {}",
             mark(r.tainted),
             r.bot,
-            place(&r.channel),
+            at_place(&r.channel),
             first_line(&r.text)
         ),
         Ask::Gate(g) => gate_words(g),
@@ -479,7 +479,6 @@ mod tests {
                 reason: None,
                 keep: Keep::Rules(vec!["board.create_card".into()]),
             }),
-            written: None,
             answer: None,
             created_at_ms: 0,
         }

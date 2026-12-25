@@ -21,7 +21,7 @@ use forge::cards::{State, state, workflow_state};
 use forge::columns::wide;
 use forge::glyphs::StatusTone;
 use forge::text::clean;
-use forge_proto::{Actor, CardInfo};
+use forge_proto::{Actor, CardInfo, PlannedRun};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::Style;
@@ -365,9 +365,10 @@ fn draw_prompt(frame: &mut Frame<'_>, app: &App, t: &Theme, prompt: &Prompt, are
     frame.set_cursor_position((x.min(area.right().saturating_sub(1)), area.y));
 }
 
-/// What a comment's `@bot`s would start (spec §6.2): each bot, its model
-/// with the board's details on (§17.1), and the card if its run would be
-/// the card's; who it asks nobody for.
+/// What a comment would start (spec §6.2): each bot, its model with the
+/// board's details on (§17.1), and the card if its run would be the card's;
+/// who it asks nobody for. Too wide, the keys go first, then where the
+/// bots answer.
 fn confirm_line(
     app: &App,
     t: &Theme,
@@ -376,49 +377,48 @@ fn confirm_line(
     width: usize,
 ) -> Line<'static> {
     let models = app.details.shows(Screen::Board);
-    let who: Vec<String> = confirm
-        .runs
-        .iter()
-        .map(|r| {
-            let model = r
-                .model
-                .as_deref()
-                .filter(|_| models)
-                .map(|m| format!(" ({})", clean(m)));
-            let card = (r.card == Some(number)).then(|| format!(" on #{number} as its run"));
-            format!(
-                "{}{}{}",
-                clean(&r.bot),
-                model.unwrap_or_default(),
-                card.unwrap_or_default()
-            )
-        })
-        .collect();
-    let mut spans = Vec::new();
-    if who.is_empty() {
-        spans.push(Span::styled("starts nobody", t.muted));
+    // The card's own run first: what's said of the rest stands after them.
+    let (own, asked): (Vec<_>, Vec<_>) = confirm.runs.iter().partition(|r| r.card == Some(number));
+    let who = |r: &PlannedRun| {
+        let model = r.model.as_deref().filter(|_| models);
+        let model = model.map(|m| format!(" ({})", clean(m)));
+        format!("{}{}", clean(&r.bot), model.unwrap_or_default())
+    };
+    let own = own
+        .into_iter()
+        .map(|r| format!("{} on #{number} as its run", who(r)));
+    let names: Vec<String> = own.chain(asked.iter().map(|r| who(r))).collect();
+    let starts = if names.is_empty() {
+        vec![Span::styled("starts nobody", t.muted)]
     } else {
-        spans.push(Span::styled("starts ", t.muted));
-        spans.push(Span::styled(who.join(", "), t.accent));
-        spans.push(Span::styled(", each in its chat", t.muted));
+        vec![
+            Span::styled("starts ", t.muted),
+            Span::styled(names.join(", "), t.accent),
+        ]
+    };
+    let place = (!asked.is_empty()).then(|| Span::styled(" to answer on the card", t.muted));
+    let (all, unknown): (Vec<&String>, Vec<&String>) =
+        confirm.unknown.iter().partition(|m| *m == "all");
+    let mut nobody = Vec::new();
+    if !unknown.is_empty() {
+        let names: Vec<String> = unknown.iter().map(|m| format!("@{}", clean(m))).collect();
+        let none = format!(" · no bot {}", names.join(", "));
+        nobody.push(Span::styled(none, t.bad));
     }
-    if !confirm.unknown.is_empty() {
-        let names: Vec<String> = confirm
-            .unknown
-            .iter()
-            .map(|m| format!("@{}", clean(m)))
-            .collect();
-        spans.push(Span::styled(
-            format!(" · no bot {}", names.join(", ")),
-            t.bad,
-        ));
+    if !all.is_empty() {
+        nobody.push(Span::styled(" · @all asks nobody on a card", t.bad));
     }
-    let said: String = spans.iter().map(|s| s.content.as_ref()).collect();
-    let keys = " · ⏎ comment · esc edit";
-    if wide(&said) + wide(keys) <= width {
-        spans.push(Span::styled(keys, t.muted));
-    }
-    Line::from(spans)
+    let keys = Span::styled(" · ⏎ comment · esc edit", t.muted);
+    let line = |place: Option<&Span<'static>>, keys: Option<&Span<'static>>| {
+        let spans = starts.iter().chain(place).chain(&nobody).chain(keys);
+        Line::from(spans.cloned().collect::<Vec<_>>())
+    };
+    let ladder = [(place.as_ref(), Some(&keys)), (place.as_ref(), None)];
+    let fits = ladder
+        .into_iter()
+        .map(|(place, keys)| line(place, keys))
+        .find(|line| line.width() <= width);
+    fits.unwrap_or_else(|| line(None, None))
 }
 
 #[cfg(test)]

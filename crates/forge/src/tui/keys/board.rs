@@ -59,7 +59,9 @@ impl App {
         self.board.back_to = None;
         self.board.detail = None;
         self.board.scroll = 0;
-        board(BoardCall::Open(n))
+        let mut effects = board(BoardCall::Open(n));
+        effects.push(Self::read_card(n));
+        effects
     }
 
     /// Go back from the open card to the board, the keys on the card there;
@@ -155,7 +157,7 @@ impl App {
             return Vec::new();
         };
         let (number, text) = (prompt.number, prompt.text.trim().to_string());
-        // First what its `@bot`s would start; confirmed, it's sent.
+        // First what it would start; confirmed, it's sent.
         let call = match prompt.confirm {
             Some(_) => BoardCall::Comment { number, text },
             None => BoardCall::CommentPreview { number, text },
@@ -389,9 +391,10 @@ pub(crate) mod tests {
     #[test]
     fn enter_opens_a_card_where_c_comments_and_esc_goes_back() {
         let mut app = on_board();
+        let written = Request::LoadHistory("#64".into());
         assert_eq!(
-            call(&press(&mut app, KeyCode::Enter)),
-            Some(&BoardCall::Open(64))
+            press(&mut app, KeyCode::Enter),
+            [Request::Board(BoardCall::Open(64)), written].map(Effect::Request)
         );
         assert!(hint_line(&app).starts_with("tab ask · ⇧tab hide · c comment"));
         press(&mut app, KeyCode::Char('c'));
@@ -422,7 +425,7 @@ pub(crate) mod tests {
                 number: 64,
                 text: "esc? no: q".into()
             }),
-            "nobody mentioned: sent as it is"
+            "a note, which starts nobody: sent as it is"
         );
         app.update(Msg::Board(BoardMsg::Commented(Ok(Commented {
             number: 64,
@@ -432,6 +435,33 @@ pub(crate) mod tests {
         assert_eq!(app.board.prompt, None);
         press(&mut app, KeyCode::Esc);
         assert_eq!((app.board.open, app.screen), (None, Screen::Board));
+    }
+
+    /// Nothing on the board says that a comment that names nobody may start
+    /// the card's bot, so it's confirmed too.
+    #[test]
+    fn a_comment_that_names_nobody_and_starts_a_bot_is_confirmed() {
+        let mut app = on_board();
+        app.board.pick(61);
+        press(&mut app, KeyCode::Char('c'));
+        type_text(&mut app, "quote them");
+        press(&mut app, KeyCode::Enter);
+        let previewed = Msg::Board(BoardMsg::Previewed {
+            number: 61,
+            text: "quote them".into(),
+            preview: PostPreview {
+                mentioned: false,
+                runs: vec![planned("developer")],
+                unknown_mentions: Vec::new(),
+            },
+        });
+        assert_eq!(app.update(previewed), [], "not sent yet");
+        assert!(hint_line(&app).starts_with("⏎ comment and start"));
+        let sent = BoardCall::Comment {
+            number: 61,
+            text: "quote them".into(),
+        };
+        assert_eq!(call(&press(&mut app, KeyCode::Enter)), Some(&sent));
     }
 
     #[test]
@@ -455,13 +485,13 @@ pub(crate) mod tests {
         assert_eq!(preview(&mut app), [], "nothing sent before you confirm");
         let folded = crate::tui::view::tests::screen(&app, 120, 30);
         assert!(
-            folded.contains("starts qa, each in its chat · no bot @ghost"),
+            folded.contains("starts qa to answer on the card · no bot @ghost"),
             "who it starts, without the model, with details off: {folded}"
         );
         app.switch_details();
         let shown = crate::tui::view::tests::screen(&app, 120, 30);
         assert!(
-            shown.contains("starts qa (sonnet), each in its chat · no bot @ghost"),
+            shown.contains("starts qa (sonnet) to answer on the card · no bot @ghost"),
             "{shown}"
         );
         app.switch_details();

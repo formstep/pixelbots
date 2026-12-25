@@ -180,11 +180,11 @@ fn on_a_line(error: &str) -> String {
     clean(error).replace('\n', " ")
 }
 
-/// Where a run answers, in words: `#all`, `lead chat`.
+/// Where a run answers, in words: `#all`, `lead chat`, or card `#61`.
 pub(super) fn place(channel: &str) -> String {
     match channel.strip_prefix('@') {
         Some(bot) => format!("{} chat", clean(bot)),
-        None => format!("#{}", clean(channel)),
+        None => forge::text::place(channel),
     }
 }
 

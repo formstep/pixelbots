@@ -309,10 +309,9 @@ pub fn activity(e: &EventRecord, columns: &[ColumnInfo]) -> String {
             let fields: Vec<String> = fields.iter().map(|f| f.replace('_', " ")).collect();
             format!("{by} changed its {}", fields.join(", "))
         }
-        "card.commented" => format!("{by} commented"),
         "card.mentioned" => {
             let channel = e.data["channel"].as_str().unwrap_or("?");
-            format!("{by} mentioned it in {}", crate::text::place(channel))
+            format!("{by} mentioned it {}", crate::text::at_place(channel))
         }
         "card.started" => {
             if let Some(n) = e.data["workflow_run"].as_u64() {
@@ -618,10 +617,13 @@ mod tests {
                 "card.started",
                 json!({ "workflow_run": 3, "workflow": "build-feature", "by": "forge" }),
             ),
-            event("card.commented", json!({ "by": "you\u{1b}[2J" })),
             event(
                 "card.mentioned",
-                json!({ "channel": "all", "message": "m1", "by": "you" }),
+                json!({ "channel": "all", "message": "m1", "by": "you\u{1b}[2J" }),
+            ),
+            event(
+                "card.mentioned",
+                json!({ "channel": "#62", "message": "m3", "by": "you" }),
             ),
             event(
                 "card.mentioned",
@@ -640,8 +642,8 @@ mod tests {
                 "developer started on it as run #152",
                 "run #152 completed",
                 "workflow build-feature started on it as workflow run #3",
-                "you commented",
                 "you mentioned it in #all",
+                "you mentioned it on #62",
                 "developer mentioned it in @developer",
             ]
         );

@@ -38,7 +38,6 @@ fn other(by: &str, ask: Ask) -> ApprovalInfo {
         requested_by: by.into(),
         channel: Some("all".into()),
         ask,
-        written: None,
         answer: None,
         created_at_ms: 0,
     }

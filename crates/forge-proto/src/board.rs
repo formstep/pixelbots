@@ -6,7 +6,7 @@
 
 use crate::columns::{BoardColumn, ColumnInfo};
 use crate::events::EventRecord;
-use crate::status::{CardColumn, CardPriority, RunStatus, Trust, WaitReason};
+use crate::status::{CardColumn, CardPriority, RunStatus, WaitReason};
 use serde::{Deserialize, Serialize};
 
 /// Who did something on the board, or is responsible for a card. On the
@@ -148,7 +148,8 @@ pub struct CardParams {
     pub number: u64,
 }
 
-/// A card with its comments and its activity, oldest first.
+/// A card with its activity, oldest first. What's written on it is read as
+/// a channel's messages are, with `channel.history` of `#62`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CardDetail {
     pub card: CardInfo,
@@ -157,30 +158,7 @@ pub struct CardDetail {
     /// The columns of its board, whose ids its activity names.
     #[serde(default)]
     pub columns: Vec<ColumnInfo>,
-    pub comments: Vec<CommentInfo>,
     pub activity: Vec<EventRecord>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct CommentInfo {
-    pub id: u64,
-    pub author: Actor,
-    pub text: String,
-    pub trust: Trust,
-    pub created_at_ms: i64,
-}
-
-/// `card.comment`'s answer: the comment, and the runs its `@bot`s started
-/// (spec §6.2), each in its bot's chat.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct CommentResult {
-    pub comment: CommentInfo,
-    #[serde(default)]
-    pub runs: Vec<crate::RunSummary>,
-    /// `@mentions` that start nobody: not a bot, or `@all`, which needs a
-    /// channel.
-    #[serde(default)]
-    pub unknown_mentions: Vec<String>,
 }
 
 /// A card to make; on the default project's board without `project`.
@@ -248,17 +226,8 @@ pub struct CardMoveParams {
     pub column: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct CardCommentParams {
-    #[serde(default)]
-    pub factory: Option<String>,
-    pub number: u64,
-    pub text: String,
-}
-
-/// `card.search`: the cards whose title, description, a label or one of
-/// whose comments contains `text`, ignoring case; newest first.
+/// `card.search`: the cards whose title, description, a label or what you or
+/// a bot said on them contains `text`, ignoring case; newest first.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CardSearchParams {

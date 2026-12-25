@@ -3,7 +3,7 @@
 //! One line a run, and a run with its steps and what to know before going
 //! on with it. Fetching runs and acting on them stays with the commands.
 
-use crate::text::{clean, place, short};
+use crate::text::{at_place, clean, place, short};
 use forge_proto::{RunDetail, RunStatus, RunSummary, StepStatus, WaitReason};
 
 /// One run on one line: number, status, bot, channel, tokens.
@@ -63,7 +63,7 @@ pub const DOESNT_START: &str = "macOS may be asking you about it, in a window of
 /// run's number there would read as an approval's.
 pub fn waiting_line(r: &RunSummary) -> String {
     let n = r.number;
-    let who = format!("{} (run #{n}) in {}", clean(&r.bot), place(&r.channel));
+    let who = format!("{} (run #{n}) {}", clean(&r.bot), at_place(&r.channel));
     if doesnt_start(r) {
         return format!(
             "      not started  {who}: Claude Code says nothing; is macOS asking you about it? \

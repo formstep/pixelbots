@@ -32,7 +32,7 @@ use crate::host::FactoryHost;
 use crate::redaction;
 use crate::rpc::{stored, wire};
 use forge_core::approval::{
-    ApprovalStatus, Ask, AskTarget, AskedWrite, Keep, PermissionAsk, Written, YesNo,
+    ApprovalStatus, Ask, AskTarget, AskedWrite, Keep, PermissionAsk, YesNo,
 };
 use forge_core::command::Shown;
 use forge_core::diff::{Change, DiffKind};
@@ -99,7 +99,7 @@ pub async fn get(daemon: &Daemon, p: ApprovalParams) -> Result<ApprovalInfo, Fai
 /// what would change in a file as it is now.
 async fn describe(host: &FactoryHost, shown: &mut ApprovalInfo, ask: &Ask, secrets: &Redactor) {
     match ask {
-        Ask::RunStart(_) => request::describe(host, shown),
+        Ask::RunStart(r) => request::describe(host, shown, r).await,
         Ask::SkillChange(s) => skill::describe(host, shown, s, secrets).await,
         Ask::Brief(b) => brief::describe(host, shown, b, secrets).await,
         Ask::Term(t) => term::describe(host, shown, t, secrets).await,
@@ -277,26 +277,12 @@ fn info(a: &Approval, run: Option<&runs::Run>, secrets: &Redactor) -> ApprovalIn
         requested_by: a.requested_by.clone(),
         channel: a.channel.clone(),
         ask: ask_info(&a.ask, secrets),
-        written: written_info(&a.ask),
         answer: a
             .resolution
             .as_ref()
             .map(|r| super::grant_scope_info(r.answer)),
         created_at_ms: a.created_at_ms,
     }
-}
-
-/// Where the words a mention is about stand: Forge's own id or number.
-fn written_info(ask: &Ask) -> Option<forge_proto::Written> {
-    let Ask::Mention(m) = ask else {
-        return None;
-    };
-    m.written.as_ref().map(|written| match written {
-        Written::Message(id) => forge_proto::Written::Message { id: id.clone() },
-        Written::Card(number) => forge_proto::Written::Card {
-            number: wire(*number),
-        },
-    })
 }
 
 /// The name of something an ask would act on, or of who is in it: no value
@@ -389,6 +375,7 @@ fn ask_info(ask: &Ask, secrets: &Redactor) -> forge_proto::Ask {
         Ask::Mention(m) => W::Mention(forge_proto::MentionAsk {
             bot: named(&m.bot),
             channel: named(&m.channel),
+            message: m.message.clone(),
             run: m.run,
             text: prose(&m.text),
             tainted: m.tainted,
@@ -667,7 +654,15 @@ mod tests {
                     changed: false,
                 }],
             }),
-            Ask::Mention(MentionAsk::new(HIDING, HIDING, 1, HIDING, Written::Card(4))),
+            Ask::Mention(MentionAsk {
+                bot: text(),
+                channel: text(),
+                run: 1,
+                text: text(),
+                // Forge's own.
+                message: Some("m1".into()),
+                tainted: false,
+            }),
             Ask::RunStart(RunStartAsk::new(HIDING, HIDING, HIDING, 1, HIDING, HIDING)),
             Ask::Gate(GateAsk {
                 workflow: text(),

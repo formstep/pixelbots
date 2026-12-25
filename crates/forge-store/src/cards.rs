@@ -1,8 +1,8 @@
-//! The board's cards and their comments (spec §10.1).
+//! The board's cards (spec §10.1).
 //!
 //! Every change is an event on the card's subject `card:<n>`
-//! (`card.created`, `card.changed`, `card.moved`, `card.commented`), and
-//! those events are its activity.
+//! (`card.created`, `card.changed`, `card.moved`), and those events are its
+//! activity. What's written on a card is a message, in `messages`.
 //!
 //! A change names the version it was made from: a card changed since is
 //! refused, so two edits never silently overwrite each other. Every change
@@ -16,21 +16,19 @@
 //! Which cards a change starts, and who wrote what a started card asks,
 //! are in `ready` ([`starting`], [`authors`]); starting them is the
 //! daemon's. Reading every board at once (a [`search`], the [`counts`]) is
-//! in `boards`, and what is said under a card in `comments`.
+//! in `boards`.
 
 mod boards;
 mod bots;
-mod comments;
 mod ready;
 
 pub use boards::{Count, Scope, counts, numbers, open_of, search};
 pub use bots::{By, InRun, move_starting};
-pub use comments::{Comment, comment, comments};
 pub use ready::{
     Authors, Started, authors, going, not_workable, started, starting, starts, waiting_for,
 };
 
-use crate::{Result, StoreError, Tx, counters, named, named_if_any, runs, unknown};
+use crate::{Result, StoreError, Tx, channels, counters, named, named_if_any, runs, unknown};
 use forge_core::Slug;
 use forge_core::board::columns::{ColumnId, Spot};
 use forge_core::board::{self, Change, Column, Due, Priority, Readiness, Who};
@@ -257,6 +255,7 @@ fn insert(tx: &mut Tx<'_>, c: &NewCard<'_>, by: &Who) -> Result<Card> {
             place.id().map(ColumnId::as_str),
         ],
     )?;
+    channels::of_card(tx, number)?;
     let mut data = json!({
         "number": number,
         "title": c.title,

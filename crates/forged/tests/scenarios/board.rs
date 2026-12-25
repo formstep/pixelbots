@@ -1,20 +1,20 @@
 //! The board over the socket (spec §10.1): cards you make, move, change and
-//! comment on, each change named by the version it was made from, and the
+//! write on, each change named by the version it was made from, and the
 //! card's activity read back; cards found by their words on any board, and
 //! every board listed with its counts.
 
-use crate::harness::{Daemon, call, refusal};
+use crate::harness::{Daemon, call, events, history, post, refusal};
 use forge::client::Client;
 use forge_core::board::{Column, Priority, Who};
 use forge_proto::{
-    Actor, BoardInfo, BoardSummary, CardColumn, CardDetail, CardInfo, CommentResult, ProjectInfo,
-    Trust, code, method,
+    Actor, BoardInfo, BoardSummary, CardColumn, CardDetail, CardInfo, ChannelInfo, ProjectInfo,
+    code, method,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
 #[tokio::test(flavor = "multi_thread")]
-async fn you_make_move_change_and_comment_on_cards() {
+async fn you_make_move_change_and_write_on_cards() {
     let d = Daemon::start([]).await;
     let client = d.client().await;
 
@@ -67,17 +67,17 @@ async fn you_make_move_change_and_comment_on_cards() {
     .await;
     assert_eq!((edited.assignee, edited.due), (None, None));
 
-    let done: CommentResult = call(
-        &client,
-        method::CARD_COMMENT,
-        json!({ "number": 1, "text": "  Needs a header row.  " }),
-    )
-    .await;
-    assert!(done.runs.is_empty(), "no mention, no run");
-    let comment = done.comment;
+    let said = post(&client, "#1", "  @you: needs a header row.  ").await;
+    assert!(said.runs.is_empty(), "a note to yourself");
+    let said = said.message;
     assert_eq!(
-        (comment.author, comment.text.as_str(), comment.trust),
-        (Actor::You, "Needs a header row.", Trust::You)
+        history(&client, "#1").await,
+        std::slice::from_ref(&said),
+        "the card's one message"
+    );
+    assert_eq!(
+        (said.author.as_str(), said.text.as_str()),
+        ("you", "@you: needs a header row.")
     );
 
     let board: BoardInfo = call(&client, method::BOARD_SHOW, json!({})).await;
@@ -91,16 +91,13 @@ async fn you_make_move_change_and_comment_on_cards() {
     );
     let detail: CardDetail = call(&client, method::CARD_SHOW, json!({ "number": 1 })).await;
     let activity: Vec<&str> = detail.activity.iter().map(|e| e.kind.as_str()).collect();
-    assert_eq!(
-        activity,
-        [
-            "card.created",
-            "card.moved",
-            "card.changed",
-            "card.commented"
-        ]
-    );
-    assert_eq!(detail.comments.len(), 1);
+    assert_eq!(activity, ["card.created", "card.moved", "card.changed"]);
+    let channels: Vec<ChannelInfo> = call(&client, method::CHANNEL_LIST, json!({})).await;
+    assert!(channels.iter().all(|c| !c.name.starts_with('#')));
+    let all = events(&client).await;
+    let made = all.iter().filter(|e| e.kind == "channel.created");
+    let made: Vec<&str> = made.filter_map(|e| e.data["name"].as_str()).collect();
+    assert!(made.contains(&"all") && !made.contains(&"#1"), "{made:?}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -138,14 +135,9 @@ async fn a_card_is_yours_or_a_known_bots_and_nobody_writes_as_someone_else() {
         assert_eq!(code, expected, "{params}: {why}");
     }
     let _: CardInfo = call(&client, method::CARD_CREATE, json!({ "title": "x" })).await;
-    for params in [
-        json!({ "number": 1, "text": "hi", "author": { "bot": "qa" } }),
-        json!({ "number": 1, "text": "hi", "trust": "you" }),
-        json!({ "number": 1, "text": " " }),
-    ] {
-        let (code, why) = refusal(&client, method::CARD_COMMENT, params.clone()).await;
-        assert_eq!(code, code::INVALID_PARAMS, "{params}: {why}");
-    }
+    let empty = json!({ "channel": "#1", "text": " " });
+    let (code, why) = refusal(&client, method::CHANNEL_POST, empty).await;
+    assert_eq!(code, code::INVALID_PARAMS, "{why}");
     let board: BoardInfo = call(&client, method::BOARD_SHOW, json!({})).await;
     assert_eq!(board.cards.len(), 1, "nothing refused was kept");
 }
@@ -216,8 +208,8 @@ async fn a_change_names_a_column_a_known_bot_and_no_loop() {
             code::CONFLICT,
         ),
         (
-            method::CARD_COMMENT,
-            json!({ "number": 9, "text": "hi" }),
+            method::CHANNEL_POST,
+            json!({ "channel": "#9", "text": "hi" }),
             code::NOT_FOUND,
         ),
     ];
@@ -273,8 +265,8 @@ async fn a_card_belongs_to_its_factory() {
             json!({ "factory": there, "number": here.number, "version": 1, "title": "x" }),
         ),
         (
-            method::CARD_COMMENT,
-            json!({ "factory": there, "number": here.number, "text": "hi" }),
+            method::CHANNEL_POST,
+            json!({ "factory": there, "channel": format!("#{}", here.number), "text": "hi" }),
         ),
         (
             method::CARD_CREATE,
@@ -334,8 +326,7 @@ async fn three_boards() -> (Daemon, Client, [TempDir; 2]) {
     ] {
         let _: CardInfo = call(&client, method::CARD_CREATE, card).await;
     }
-    let note = json!({ "number": 4, "text": "The csv signing keys too" });
-    let _: CommentResult = call(&client, method::CARD_COMMENT, note).await;
+    post(&client, "#4", "The csv signing keys too").await;
     let link = json!({ "project": "web", "path": web.path().display().to_string() });
     let _: ProjectInfo = call(&client, method::PROJECT_LINK, link).await;
     (d, client, [app, web])

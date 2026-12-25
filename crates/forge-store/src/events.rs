@@ -150,7 +150,7 @@ mod tests {
         let (_dir, store) = store().await;
         store
             .write(1, |tx| {
-                for kind in ["card.created", "card.moved", "card.commented"] {
+                for kind in ["card.created", "card.moved", "card.changed"] {
                     tx.event(kind, "card:61", serde_json::json!({}))?;
                     tx.event(kind, "card:62", serde_json::json!({}))?;
                 }
@@ -160,9 +160,9 @@ mod tests {
             .unwrap();
         let kinds = |events: Vec<Event>| events.into_iter().map(|e| e.kind).collect::<Vec<_>>();
         let all = store.read(|c| about(c, "card:61", 10)).await.unwrap();
-        assert_eq!(kinds(all), ["card.created", "card.moved", "card.commented"]);
+        assert_eq!(kinds(all), ["card.created", "card.moved", "card.changed"]);
         let newest = store.read(|c| about(c, "card:61", 2)).await.unwrap();
-        assert_eq!(kinds(newest), ["card.moved", "card.commented"]);
+        assert_eq!(kinds(newest), ["card.moved", "card.changed"]);
     }
 
     #[tokio::test]

@@ -1,114 +1,49 @@
 //! Requests for work from one bot to another (spec §5.5, §6.2): an `@bot`
 //! a bot writes starts nothing by itself. It waits for you as a run-start
 //! approval, once per run and bot however often the run mentions it, with a
-//! notice in the channel where it was written. Approving it starts the bot
-//! with your approval (spec §7.5, `rpc/approvals/request.rs`).
-//!
-//! A bot's comment on a card asks the same way: what it says goes to each
-//! bot's chat it mentions, as its message naming the card, and is asked
-//! from there.
+//! notice where it was written: in a channel, a bot's chat or on a card.
+//! Approving it starts the bot there with your approval (spec §7.5,
+//! `rpc/approvals/request.rs`).
 
 use crate::host::post_approval_notice;
-use forge_core::approval::{Ask, MentionAsk, Notice, RunStartAsk, Written};
-use forge_core::chat::{Asked, Visibility, bot_chat};
+use forge_core::approval::{Ask, MentionAsk, Notice, RunStartAsk};
+use forge_core::chat::Asked;
 use forge_core::ids::IdGen;
 use forge_store::approvals::{self, NewApproval};
-use forge_store::messages::{self, NewMessage};
+use forge_store::messages::Message;
 use forge_store::runs::Run;
 use forge_store::{StoreError, Tx, runs};
 
-/// Where a bot's words that ask were written.
-#[derive(Debug, Clone, Copy)]
-pub enum Said<'a> {
-    /// As the message `message` in the run's channel.
-    InChannel { message: &'a str },
-    /// As a comment on card `card`: passed on to each bot it asks, in that
-    /// bot's chat.
-    OnCard(i64),
-}
-
-/// What a comment on card `number` says where it's passed on, in a bot's
-/// chat: it names the card, by number only. The card's title may be a
-/// bot's words, so it reaches the run with the card, fenced, not as part of
-/// your message.
-pub fn on_card(number: i64, text: &str) -> String {
-    format!("On card #{number}: {text}")
-}
-
-/// The approval key of `run_id`'s request for `bot`: once per run and bot.
-fn key(run_id: &str, bot: &str) -> String {
-    format!("start:{run_id}:{bot}")
-}
-
-/// Put what `run`'s words `text` ask in Waiting, in the caller's
-/// transaction, which writes them (spec §5.5, §6.2): a request for each bot
+/// Put what `run`'s message `said` asks in Waiting, in the caller's
+/// transaction, which writes it (spec §5.5, §6.2): a request for each bot
 /// in `asks`, once per run and bot, and a mention of you, once per run.
-/// Written on a card, the words go to each bot's chat it asks as the run's
-/// message naming the card (unless the run asked that bot already), and
-/// are asked from there.
 pub fn ask(
     tx: &mut Tx<'_>,
     ids: &dyn IdGen,
     run: &Run,
     asks: &Asked,
-    text: &str,
-    said: Said<'_>,
+    said: &Message,
 ) -> Result<(), StoreError> {
     let new_id = || ids.new_uuid().to_string();
-    let text = match said {
-        Said::InChannel { .. } => text.to_string(),
-        Said::OnCard(card) => on_card(card, text),
-    };
+    let Message {
+        id, channel, text, ..
+    } = said;
     for bot in &asks.bots {
-        let (channel, message) = match said {
-            Said::InChannel { message } => (run.channel.clone(), message.to_string()),
-            Said::OnCard(_) => {
-                if approvals::by_call(tx.conn(), &key(&run.id, bot))?.is_some() {
-                    continue;
-                }
-                let (channel, message) = (bot_chat(bot), new_id());
-                pass_on(tx, run, &channel, &message, &text)?;
-                (channel, message)
-            }
-        };
-        let ask = RunStartAsk::new(bot, &run.bot, &channel, run.number, &message, &text);
+        let ask = RunStartAsk::new(bot, &run.bot, channel, run.number, id, text);
         requested(tx, ask, &run.id, &new_id())?;
     }
     if asks.you {
-        let written = match said {
-            Said::InChannel { message } => Written::Message(message.to_string()),
-            Said::OnCard(card) => Written::Card(card),
+        let ask = MentionAsk {
+            bot: run.bot.clone(),
+            channel: channel.clone(),
+            run: run.number,
+            text: text.clone(),
+            message: Some(id.clone()),
+            tainted: false,
         };
-        let ask = MentionAsk::new(&run.bot, &run.channel, run.number, &text, written);
         crate::me::mentioned(tx, ask, &run.id, &new_id())?;
     }
     Ok(())
-}
-
-/// `run`'s words `text`, as its message `id` in `channel`.
-fn pass_on(
-    tx: &mut Tx<'_>,
-    run: &Run,
-    channel: &str,
-    id: &str,
-    text: &str,
-) -> Result<(), StoreError> {
-    messages::insert(
-        tx,
-        NewMessage {
-            id,
-            channel,
-            author: &run.bot,
-            author_kind: "bot",
-            trust: "bot",
-            text,
-            run_id: Some(&run.id),
-            reply: None,
-            visibility: Visibility::All,
-            approval: None,
-        },
-    )
-    .map(drop)
 }
 
 /// Put a bot's request for work in Waiting: `ask.by`'s run `run_id`
@@ -120,7 +55,7 @@ fn requested(
     run_id: &str,
     notice_id: &str,
 ) -> Result<(), StoreError> {
-    let key = key(run_id, &ask.bot);
+    let key = format!("start:{run_id}:{}", ask.bot);
     if approvals::by_call(tx.conn(), &key)?.is_some() {
         return Ok(());
     }

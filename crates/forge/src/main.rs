@@ -44,10 +44,14 @@ enum Command {
         #[arg(long, conflicts_with = "handle")]
         clear: bool,
     },
-    /// Post one message and print the replies.
+    /// Post one message, in a channel, a bot's chat or on a card, and print
+    /// the replies.
     Say {
         #[arg(short, long, default_value = "all")]
         channel: String,
+        /// Write it on this card of the board, e.g. `80`.
+        #[arg(long, conflicts_with = "channel", value_parser = card_number)]
+        card: Option<u64>,
         #[arg(required = true, trailing_var_arg = true)]
         text: Vec<String>,
     },
@@ -68,7 +72,8 @@ enum Command {
     /// Look at or act on one run.
     #[command(subcommand)]
     Run(cmd::runs::RunCommand),
-    /// The board's cards: make, change, move, comment on and find them.
+    /// The board's cards: make, change, move and find them; `forge say
+    /// --card` writes on one.
     #[command(subcommand)]
     Card(cmd::cards::CardCommand),
     /// What waits on you: permission asks and other approvals.
@@ -152,6 +157,11 @@ fn main() -> std::process::ExitCode {
     }
 }
 
+/// A card's number as you'd write it: `80` or `#80`.
+fn card_number(typed: &str) -> Result<u64, String> {
+    forge::text::number(typed).ok_or_else(|| "write a card's number, like 80".into())
+}
+
 /// What a command that failed says. forged's errors can carry what an MCP
 /// server or a bot wrote: they're cleaned of terminal escapes (spec §16.8).
 fn failed(e: &anyhow::Error) -> String {
@@ -170,8 +180,13 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
                 Command::Status => cmd::admin::status(&client).await,
                 Command::Doctor => cmd::admin::doctor(&client).await,
                 Command::Me { handle, clear } => cmd::admin::me(&client, handle, clear).await,
-                Command::Say { channel, text } => {
-                    cmd::chat::say(client, factory, channel, text.join(" ")).await
+                Command::Say {
+                    channel,
+                    card,
+                    text,
+                } => {
+                    let place = card.map_or(channel, |number| format!("#{number}"));
+                    cmd::chat::say(client, factory, place, text.join(" ")).await
                 }
                 Command::Watch { since } => cmd::chat::watch(client, factory, since).await,
                 Command::Channel(c) => cmd::channels::channel(&client, factory, c).await,
@@ -204,6 +219,25 @@ mod tests {
     fn a_failure_is_said_without_escapes() {
         let e = anyhow::anyhow!("github doesn't work: \u{1b}[2J\u{1b}]0;pwned\u{7}it crashed");
         assert_eq!(super::failed(&e), "forge: github doesn't work: it crashed");
+    }
+
+    #[test]
+    fn say_writes_on_a_card_or_in_a_channel_never_both() {
+        use super::{Cli, Command};
+        use clap::Parser;
+        let read = |line: &str| Cli::try_parse_from(line.split(' '));
+        for line in ["forge say --card 80 hi", "forge say --card #80 hi"] {
+            let said = read(line).expect(line).command;
+            assert!(matches!(said, Some(Command::Say { card: Some(80), .. })));
+        }
+        for line in [
+            "forge say --card 80 -c all hi",
+            "forge say --card 80x hi",
+            "forge say --card 80",
+            "forge card comment 80 hi",
+        ] {
+            assert!(read(line).is_err(), "{line}");
+        }
     }
 
     /// Servers of factories were written with the extension's old name.

@@ -72,9 +72,6 @@ pub mod method {
     pub const CARD_CREATE: &str = "card.create";
     pub const CARD_EDIT: &str = "card.edit";
     pub const CARD_MOVE: &str = "card.move";
-    pub const CARD_COMMENT: &str = "card.comment";
-    /// Which runs a comment's `@bot`s would start, to confirm them.
-    pub const CARD_COMMENT_PREVIEW: &str = "card.comment_preview";
     pub const CARD_SEARCH: &str = "card.search";
 
     pub const MEMORY_LIST: &str = "memory.list";
@@ -420,6 +417,7 @@ pub struct BotInfo {
 pub struct HistoryParams {
     #[serde(default)]
     pub factory: Option<String>,
+    /// Where: a channel's name, a bot's chat as `@qa`, or a card as `#62`.
     pub channel: String,
     /// Messages with a sequence number below this one; omit for the newest.
     #[serde(default)]
@@ -436,6 +434,7 @@ pub(crate) fn default_limit() -> u32 {
 pub struct PostParams {
     #[serde(default)]
     pub factory: Option<String>,
+    /// Where: a channel's name, a bot's chat as `@qa`, or a card as `#62`.
     pub channel: String,
     pub text: String,
 }
@@ -509,7 +508,8 @@ pub struct MessageShareParams {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PostPreview {
     /// True when the message @mentions anyone but you: then there's
-    /// something to confirm. False for a bot chat's own bot, or nothing.
+    /// something to confirm. False for the bot that answers what names
+    /// nobody, or nothing.
     pub mentioned: bool,
     pub runs: Vec<PlannedRun>,
     #[serde(default)]

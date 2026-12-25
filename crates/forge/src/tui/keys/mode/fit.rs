@@ -512,18 +512,17 @@ fn full_board() -> App {
 
 fn long_card() -> App {
     use crate::tui::board::BoardMsg;
-    use forge_proto::{Actor, CardDetail, CommentInfo, EventRecord, Trust};
+    use forge_proto::{CardDetail, EventRecord};
     let mut app = full_board();
     press(&mut app, KeyCode::Enter);
     let mut card = app.board.current().cloned().expect("a card on the board");
     card.description = (1..=30).map(long).collect::<Vec<_>>().join("\n");
-    let comment = |id| CommentInfo {
-        id,
-        author: Actor::Bot("qa".into()),
-        text: long(usize::try_from(id).unwrap()),
-        trust: Trust::Bot,
-        created_at_ms: 0,
-    };
+    let texts: Vec<String> = (1..=30).map(long).collect();
+    let said: Vec<_> = texts
+        .iter()
+        .map(|text| ("qa", "bot", text.as_str()))
+        .collect();
+    crate::tui::board::tests::written_on(&mut app, card.number, &said);
     let event = |seq| EventRecord {
         seq,
         factory: "acme".into(),
@@ -536,7 +535,6 @@ fn long_card() -> App {
         columns: Vec::new(),
         card: card.clone(),
         description_by: card.created_by.clone(),
-        comments: (1..=30).map(comment).collect(),
         activity: (1..=30).map(event).collect(),
     }))));
     app

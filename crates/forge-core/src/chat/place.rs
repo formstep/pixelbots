@@ -38,6 +38,14 @@ impl<'a> Place<'a> {
         }
         slug(name).then_some(Self::Channel(name))
     }
+
+    /// The card `name` is the place of, if it's a card's.
+    pub fn card_of(name: &str) -> Option<i64> {
+        match Place::read(name)? {
+            Place::Card(number) => Some(number),
+            Place::Channel(_) | Place::Bot(_) => None,
+        }
+    }
 }
 
 impl fmt::Display for Place<'_> {

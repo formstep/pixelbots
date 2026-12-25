@@ -7,11 +7,11 @@
 //! ```
 
 use super::*;
-use crate::tui::keys::asks::tests::{mention_ask, written_as};
+use crate::tui::keys::asks::tests::{mention_ask, written_in};
 use crate::tui::keys::tests::hint_line;
 use crate::tui::mouse::tests::click_on;
 use crate::tui::waiting::Item;
-use forge_proto::{ApprovalNotice, Written};
+use forge_proto::ApprovalNotice;
 
 const BIG: (u16, u16) = (108, 50);
 const SMALL_SIZE: (u16, u16) = (80, 24);
@@ -78,7 +78,7 @@ fn waits(card: &str) -> String {
 
 /// developer's mention `text`, its message `m10` of #all.
 fn mention(text: &str) -> ApprovalInfo {
-    let mut asked = written_as(mention_ask(150), Written::Message { id: "m10".into() });
+    let mut asked = written_in(mention_ask(150), "all", Some("m10"));
     asked.created_at_ms = 10;
     if let Ask::Mention(m) = &mut asked.ask {
         m.text = text.into();
@@ -86,12 +86,9 @@ fn mention(text: &str) -> ApprovalInfo {
     asked
 }
 
-/// `asked` as forged told of it before it said where its words stand.
+/// `asked` from before forged kept which message a mention is in.
 fn unsaid(asked: ApprovalInfo) -> ApprovalInfo {
-    ApprovalInfo {
-        written: None,
-        ..asked
-    }
+    written_in(asked, "all", None)
 }
 
 fn tainted(mut asked: ApprovalInfo) -> ApprovalInfo {
@@ -404,8 +401,7 @@ fn a_long_mention_leaves_the_chat_readable() {
 
 #[test]
 fn a_mention_in_a_comment_names_its_card() {
-    let mut asked = mention(&format!("On card #61: {SAYS}"));
-    asked.written = Some(Written::Card { number: 61 });
+    let asked = written_in(mention(SAYS), "#61", Some("m10"));
     let note = "\
 │     ◆ developer mentioned you
 │     It's in a comment on card #61 · o opens it
@@ -416,7 +412,7 @@ fn a_mention_in_a_comment_names_its_card() {
     let waiting = drawn("in a comment, in Waiting", &app, SMALL_SIZE);
     assert_holds(&waiting, note, "the card in Waiting");
     let head = "│   ✢ developer 01:00\n│   │ Two ways to fix #61";
-    assert_holds(&waiting, head, "its words without `On card #61: `");
+    assert_holds(&waiting, head, "its words");
     let cut = "│     ⋯ 5 more lines: o opens card #61";
     assert_holds(&waiting, cut, "what's cut");
     assert!(hint_line(&app).contains(" · o its card · "));
@@ -446,18 +442,6 @@ fn a_mention_from_before_offers_no_message() {
     let cut = "│     ⋯ 5 more lines, in #all at 01:00";
     assert_holds(&waiting, cut, "what's cut");
     assert!(!hint_line(&app).contains(" · o "));
-
-    // It may be a comment's: where it stands isn't known, and isn't said.
-    let app = in_waiting(unsaid(mention(&format!("On card #61: {SAYS}"))), SMALL_SIZE);
-    let waiting = drawn("an old one from a comment", &app, SMALL_SIZE);
-    let card = "│     ◆ developer mentioned you\n│       y  seen";
-    assert_holds(&waiting, card, "no place and no note");
-    let whole = "│   ✢ developer 01:00\n│   │ On card #61: ## Two ways to fix #61";
-    assert_holds(&waiting, whole, "all it says");
-    let cut = "\
-│     ⋯ 5 more lines of this request: `forge
-│     approval show 150` shows them";
-    assert_holds(&waiting, cut, "what's cut");
 }
 
 #[test]

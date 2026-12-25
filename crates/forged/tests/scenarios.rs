@@ -38,8 +38,6 @@ mod channel_removal;
 mod channels;
 #[path = "scenarios/commands.rs"]
 mod commands;
-#[path = "scenarios/comment_mentions.rs"]
-mod comment_mentions;
 #[path = "scenarios/cut_short.rs"]
 mod cut_short;
 #[path = "scenarios/env_commands.rs"]
@@ -96,6 +94,8 @@ mod moved_routines;
 mod not_starting;
 #[path = "scenarios/notes.rs"]
 mod notes;
+#[path = "scenarios/on_cards.rs"]
+mod on_cards;
 #[path = "scenarios/planted.rs"]
 mod planted;
 #[path = "scenarios/projects.rs"]

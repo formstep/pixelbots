@@ -16,11 +16,12 @@ use super::text::{clock, tail_cut, wrap, wrap_whole};
 use super::words::{EDGE, HANG, Words, bar, mine};
 use crate::tui::app::{App, Screen};
 use crate::tui::markup::Reply;
+use crate::tui::messages::{Author, Entry, Older};
 use crate::tui::spots::Target;
 use crate::tui::wheel;
 use forge::cards::{activity, assignee, column, replaced};
 use forge::text::clean;
-use forge_proto::{Actor, CardDetail, CardInfo, CardPriority, CommentInfo, EventRecord};
+use forge_proto::{Actor, CardDetail, CardInfo, CardPriority, EventRecord};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Modifier;
@@ -93,11 +94,50 @@ fn written(app: &App, who: Option<&Actor>, text: &str, t: &Theme, wide: usize) -
     }
 }
 
+/// The messages on a card: how many you and bots wrote, then each, with
+/// what Forge says there of its runs and asks.
+fn comments(app: &App, number: u64, t: &Theme, wide: usize) -> Vec<Row> {
+    let Some(log) = app.on_card(number) else {
+        return vec![Row::text(0, "loading comments…", t.muted)];
+    };
+    let said = |e: &&Entry| matches!(e.kind, Author::You | Author::Bot);
+    let count = log.entries.iter().filter(said).count();
+    let mut rows = vec![Row::new(
+        0,
+        vec![
+            Span::styled("comments", t.strong),
+            Span::styled(format!(" {count}"), t.muted),
+        ],
+    )];
+    if log.older != Older::None {
+        let whole = format!("⋯ earlier ones aren't here; `forge card show {number}` has them");
+        rows.push(Row::text(0, whole, t.muted));
+    }
+    if log.entries.is_empty() {
+        rows.push(Row::text(0, "none yet; c adds one", t.muted));
+    }
+    for (i, e) in log.entries.iter().enumerate() {
+        let (author, text) = match e.kind {
+            Author::You => (Actor::You, e.text.clone()),
+            Author::Bot => (Actor::Bot(e.author.clone()), e.text.clone()),
+            Author::Forge | Author::Shell | Author::Local => {
+                let Some(text) = app.notice_in(&log.entries, i) else {
+                    continue;
+                };
+                (Actor::Forge, text)
+            }
+        };
+        rows.push(Row::blank());
+        rows.extend(comment(app, &author, e.ts_ms, &text, t, wide));
+    }
+    rows
+}
+
 /// A comment: who wrote it and when, then what it says.
-fn comment(app: &App, c: &CommentInfo, t: &Theme, wide: usize) -> Vec<Row> {
-    let at = Span::styled(format!(" {}", clock(c.created_at_ms)), t.muted);
-    let name = clean(c.author.name());
-    let head = match &c.author {
+fn comment(app: &App, author: &Actor, ts_ms: i64, text: &str, t: &Theme, wide: usize) -> Vec<Row> {
+    let at = Span::styled(format!(" {}", clock(ts_ms)), t.muted);
+    let name = clean(author.name());
+    let head = match author {
         Actor::You => {
             let you = Span::styled(name, t.accent.add_modifier(Modifier::BOLD));
             mine(t, vec![you, at])
@@ -110,7 +150,7 @@ fn comment(app: &App, c: &CommentInfo, t: &Theme, wide: usize) -> Vec<Row> {
         }
     };
     let mut rows = vec![head];
-    rows.extend(written(app, Some(&c.author), &c.text, t, wide));
+    rows.extend(written(app, Some(author), text, t, wide));
     rows
 }
 
@@ -171,21 +211,7 @@ fn rows(app: &App, card: &CardInfo, t: &Theme, width: u16) -> Vec<Row> {
         return rows;
     };
     rows.push(Row::blank());
-    let count = detail.comments.len();
-    rows.push(Row::new(
-        0,
-        vec![
-            Span::styled("comments", t.strong),
-            Span::styled(format!(" {count}"), t.muted),
-        ],
-    ));
-    if count == 0 {
-        rows.push(Row::text(0, "none yet; c adds one", t.muted));
-    }
-    for c in &detail.comments {
-        rows.push(Row::blank());
-        rows.extend(comment(app, c, t, wide));
-    }
+    rows.extend(comments(app, card.number, t, wide));
     rows.push(Row::blank());
     rows.extend(activity_rows(app, detail, t, wide));
     rows

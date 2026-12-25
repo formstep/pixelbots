@@ -4,8 +4,8 @@
 use crate::tui::board::{BoardCall, BoardMsg, Commented, Hold};
 use forge::Client;
 use forge_proto::{
-    BoardParams, CardCommentParams, CardEditParams, CardInfo, CardParams, CommentResult,
-    FactoryParams, WorkflowRunInfo, WorkflowRunParams, method,
+    BoardParams, CardEditParams, CardInfo, CardParams, FactoryParams, PostParams, PostResult,
+    WorkflowRunInfo, WorkflowRunParams, method,
 };
 
 /// A board call forged didn't take, said where the board shows it; a
@@ -43,38 +43,27 @@ pub(super) async fn make(client: &Client, factory: Option<String>, call: BoardCa
             .call::<_, CardInfo>(method::CARD_EDIT, CardEditParams { factory, ..params })
             .await
             .map(|card| BoardMsg::Changed(Ok(Box::new(card)))),
-        BoardCall::Comment { number, text } => {
-            let params = CardCommentParams {
-                factory,
+        BoardCall::Comment { number, text } => client
+            .call::<_, PostResult>(method::CHANNEL_POST, on_card(factory, number, text))
+            .await
+            .map(|done| {
+                BoardMsg::Commented(Ok(Commented {
+                    number,
+                    started: done.runs.into_iter().map(|r| (r.bot, r.number)).collect(),
+                    unknown: done.unknown_mentions,
+                }))
+            }),
+        BoardCall::CommentPreview { number, text } => client
+            .call(
+                method::CHANNEL_PREVIEW,
+                on_card(factory, number, text.clone()),
+            )
+            .await
+            .map(|preview| BoardMsg::Previewed {
                 number,
                 text,
-            };
-            client
-                .call::<_, CommentResult>(method::CARD_COMMENT, params)
-                .await
-                .map(|done| {
-                    BoardMsg::Commented(Ok(Commented {
-                        number,
-                        started: done.runs.into_iter().map(|r| (r.bot, r.number)).collect(),
-                        unknown: done.unknown_mentions,
-                    }))
-                })
-        }
-        BoardCall::CommentPreview { number, text } => {
-            let params = CardCommentParams {
-                factory,
-                number,
-                text: text.clone(),
-            };
-            client
-                .call(method::CARD_COMMENT_PREVIEW, params)
-                .await
-                .map(|preview| BoardMsg::Previewed {
-                    number,
-                    text,
-                    preview,
-                })
-        }
+                preview,
+            }),
         BoardCall::Hold { run, hold } => held(client, factory, run, hold).await,
         BoardCall::Workflows => client
             .call(method::WORKFLOW_LIST, FactoryParams { factory })
@@ -82,6 +71,15 @@ pub(super) async fn make(client: &Client, factory: Option<String>, call: BoardCa
             .map(BoardMsg::Workflows),
     };
     reply.unwrap_or_else(|e| refused(&call, e.to_string()))
+}
+
+/// `text` as a message on card `number`.
+fn on_card(factory: Option<String>, number: u64, text: String) -> PostParams {
+    PostParams {
+        factory,
+        channel: format!("#{number}"),
+        text,
+    }
 }
 
 /// Pause workflow run `run`, or let it go on; what it is now.

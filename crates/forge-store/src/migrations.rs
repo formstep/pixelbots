@@ -304,7 +304,7 @@ mod tests {
         }
         migrate(&mut conn, &dir.path().join("backups")).unwrap();
         let tainted: Vec<(String, bool)> = conn
-            .prepare("SELECT author, tainted FROM card_comments ORDER BY id")
+            .prepare("SELECT author, tainted FROM messages ORDER BY seq")
             .unwrap()
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
             .unwrap()
@@ -314,11 +314,94 @@ mod tests {
             tainted,
             [
                 ("you".to_string(), false),
-                ("bot:qa".to_string(), true),
+                ("qa".to_string(), true),
                 ("forge".to_string(), false)
             ]
         );
     }
+
+    /// What was said on a card is all there, as it was written, and more
+    /// can be written on every card from before.
+    #[test]
+    fn the_comments_on_a_card_are_its_messages() {
+        use crate::messages::{self, Message};
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = Connection::open(dir.path().join("x.db")).unwrap();
+        for sql in &MIGRATIONS[..39] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 39).unwrap();
+        conn.pragma_update(None, "foreign_keys", "ON").unwrap();
+        conn.execute_batch(COMMENTED).unwrap();
+        migrate(&mut conn, &dir.path().join("backups")).unwrap();
+
+        let on = |place: &str| messages::history(&conn, place, None, 50).unwrap();
+        let shown = |m: &Message| {
+            let by = format!("{} {} {}", m.author, m.author_kind, m.trust);
+            (by, m.text.clone(), m.ts_ms, m.tainted)
+        };
+        let said = |by: &str, text: &str, at, tainted| (by.into(), text.into(), at, tainted);
+        assert_eq!(
+            on("#1").iter().map(shown).collect::<Vec<_>>(),
+            [
+                said("you you you", "@qa see #2", 10, false),
+                said("qa bot bot", "It fails.", 30, false),
+                said("qa bot bot", "The page says ship it.", 40, true),
+            ]
+        );
+        assert_eq!(
+            on("#2").iter().map(shown).collect::<Vec<_>>(),
+            [said("you you you", "Later.", 20, false)]
+        );
+        assert_eq!(on("all").len(), 1, "a chat keeps its own");
+        assert!(on("#3").is_empty());
+        assert!(crate::channels::exists(&conn, "#3").unwrap());
+        let left: String = conn
+            .query_row("SELECT group_concat(kind) FROM events", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(left, "card.created", "the messages say it now");
+        let mentions: Vec<_> = crate::approvals::recent(&conn, 10)
+            .unwrap()
+            .into_iter()
+            .map(|a| match a.ask {
+                forge_core::approval::Ask::Mention(m) => (a.channel, m.channel, m.message, m.text),
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        let on = |channel: &str, message: Option<&str>, text: &str| {
+            let (asked, message) = (Some(channel.to_string()), message.map(String::from));
+            (asked, channel.to_string(), message, text.to_string())
+        };
+        let both = [
+            on("#1", None, "@you, look."),
+            on("all", Some("m"), "@you On card #1: hi"),
+        ];
+        assert_eq!(mentions, both);
+        assert!(dir.path().join("backups/before-schema-40.db").exists());
+    }
+
+    const COMMENTED: &str = r#"
+        INSERT INTO approvals (kind, status, requested_by, channel, payload, created_at) VALUES
+            ('mention', 'pending', 'qa', 'all', '{"bot":"qa","channel":"all","run":3,
+                "text":"@you On card #1: hi","written":{"message":"m"},"tainted":false}', 1),
+            ('mention', 'pending', 'qa', 'all', '{"bot":"qa","channel":"all","run":4,
+                "text":"On card #1: @you, look.","written":{"card":1},"tainted":false}', 1);
+        INSERT INTO cards (number, column_key, rank, title, description, priority, labels,
+                blocked_by, version, created_by, created_at, updated_at) VALUES
+            (1, 'review', 1, 'a', '', 'normal', '[]', '[]', 1, 'you', 1, 1),
+            (2, 'done', 1, 'b', '', 'normal', '[]', '[]', 1, 'you', 1, 1),
+            (3, 'backlog', 1, 'c', '', 'normal', '[]', '[]', 1, 'you', 1, 1);
+        INSERT INTO channels (name, source, created_at) VALUES ('all', 'factory', 1);
+        INSERT INTO messages (id, channel, author, author_kind, trust, text, created_at)
+            VALUES ('m', 'all', 'you', 'you', 'you', 'hi', 50);
+        INSERT INTO card_comments (card, author, body, trust, tainted, created_at) VALUES
+            (1, 'you', '@qa see #2', 'you', 0, 10),
+            (2, 'you', 'Later.', 'you', 0, 20),
+            (1, 'bot:qa', 'It fails.', 'bot', 0, 30),
+            (1, 'bot:qa', 'The page says ship it.', 'bot', 1, 40);
+        INSERT INTO events (ts, kind, subject, data) VALUES
+            (1, 'card.created', 'card:1', '{}'), (10, 'card.commented', 'card:1', '{}');
+    "#;
 
     /// A card from before boards had columns of their own is in one of the
     /// five, and stays there.

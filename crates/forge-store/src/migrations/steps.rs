@@ -646,8 +646,37 @@ pub(super) const MIGRATIONS: &[&str] = &[
     DELETE FROM factory_files
         WHERE path GLOB 'automations/*' OR path GLOB 'templates/*/automations/*';
     ",
+    // 40: a card is a place to write in (ADR 46), so each has its row in
+    // `channels`, and what was a comment on it is a message there. The log's
+    // `card.commented` goes with the table: the message says the same. A
+    // mention of you names its message, in the channel it's asked in; for
+    // one in a comment, which it was isn't known, so it's only on the card.
+    r"
+    INSERT INTO channels (name, source, created_at)
+        SELECT '#' || number, 'card', created_at FROM cards;
+    INSERT INTO messages (id, channel, author, author_kind, trust, text, created_at, tainted)
+        SELECT 'comment-' || id, '#' || card,
+            CASE WHEN author LIKE 'bot:%' THEN substr(author, 5) ELSE author END,
+            CASE WHEN author LIKE 'bot:%' THEN 'bot' ELSE author END,
+            trust, body, created_at, tainted
+        FROM card_comments ORDER BY id;
+    DROP TABLE card_comments;
+    DELETE FROM events WHERE kind = 'card.commented';
+
+    UPDATE approvals SET
+            channel = '#' || json_extract(payload, '$.written.card'),
+            payload = json_set(payload,
+                '$.channel', '#' || json_extract(payload, '$.written.card'),
+                '$.text', replace(json_extract(payload, '$.text'),
+                    'On card #' || json_extract(payload, '$.written.card') || ': ', ''))
+        WHERE kind = 'mention' AND json_type(payload, '$.written.card') = 'integer';
+    UPDATE approvals SET payload = json_remove(
+            json_set(payload, '$.message', json_extract(payload, '$.written.message')),
+            '$.written')
+        WHERE kind = 'mention' AND json_type(payload, '$.written') IS NOT NULL;
+    ",
 ];
 
 /// The schema version this build writes: one per entry in `MIGRATIONS`.
-pub const SCHEMA_VERSION: u32 = 39;
+pub const SCHEMA_VERSION: u32 = 40;
 const _: () = assert!(MIGRATIONS.len() == SCHEMA_VERSION as usize);
