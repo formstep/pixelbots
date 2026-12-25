@@ -136,6 +136,11 @@ struct Measures {
     func spark(_ share: CGFloat = 1, isBold: Bool = true) -> Font {
         .custom(isBold ? "Menlo-Bold" : "Menlo-Regular", fixedSize: leadSize * share)
     }
+
+    /// A spark beside a name in running text: Menlo draws them small.
+    func spark(beside face: Typeface) -> Font {
+        .custom("Menlo-Bold", fixedSize: scale(face).size * 1.4)
+    }
 }
 
 extension EnvironmentValues {

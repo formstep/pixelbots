@@ -4,7 +4,7 @@ import SwiftUI
 /// they wrote and didn't send. Each tab keeps its own place.
 @MainActor @Observable
 final class Whereabouts {
-    private(set) var tab = Tabs.bots
+    private(set) var tab = Tabs.chats
     var open: [Tabs: [Place]] = [:]
     /// Grows each time a tab's first screen is asked to go to its top.
     private(set) var toTop: [Tabs: Int] = [:]
@@ -24,6 +24,11 @@ final class Whereabouts {
 
     func push(_ place: Place) {
         open[tab, default: []].append(place)
+    }
+
+    /// The lead's chat, where what waits for you stands, over what's open.
+    func openLead() {
+        if open[tab]?.last != .lead { push(.lead) }
     }
 
     /// Another tab comes to the front as it was left. The one in front goes

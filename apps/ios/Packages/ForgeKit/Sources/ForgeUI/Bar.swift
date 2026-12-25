@@ -3,8 +3,9 @@ import ForgeText
 import ForgeWire
 import SwiftUI
 
-// The top bar's two controls. The bar is the system's, and like its own
-// buttons they don't grow with the text: a long press shows them large.
+// The top bar's two controls, and a pushed screen's title between them. The
+// bar is the system's, and like its own buttons they don't grow with the
+// text: a long press shows the controls large.
 
 /// `◆ 4`, top right: what waits for you in this factory. Its place is empty
 /// when nothing does.
@@ -42,6 +43,72 @@ struct WaitingLabel: View {
                 .font(measures.font(.headline))
                 .foregroundStyle(Paint.text)
         }
+    }
+}
+
+/// What stands in the middle of a pushed screen's bar.
+enum BarTitle: Hashable {
+    /// The lead's spark and name.
+    case lead(Spark, String)
+    case project(String)
+    case words(String)
+
+    /// None where the screen's own head says it.
+    @MainActor
+    init?(_ place: Place, in store: FactoryStore) {
+        switch place {
+        case .lead:
+            switch store.leader {
+            case .bot(let lead):
+                let look = Sparks(bots: (store.bots.value ?? []).map(\.id))[lead.id]
+                self = .lead(Spark(look: look), inALine(lead.name))
+            case .unknown: self = .words("The lead")
+            case .nobody: self = .project(Leader.everyones)
+            }
+        case .project(let name): self = .project(inALine(name))
+        case .card(let number): self = .words("#\(number)")
+        case .quiet: self = .words("Quiet projects")
+        case .routines: self = .words("Routines")
+        case .runs: self = .words("Runs")
+        case .bot, .run, .routine: return nil
+        }
+    }
+
+    /// Without its mark, which VoiceOver passes over.
+    var words: String {
+        switch self {
+        case .lead(_, let words), .project(let words), .words(let words): words
+        }
+    }
+}
+
+struct BarTitleView: View {
+    let title: BarTitle
+
+    @Environment(\.measures) private var measures
+
+    var body: some View {
+        HStack(spacing: Space.xs) {
+            switch title {
+            case .lead(let spark, _):
+                Text(verbatim: String(spark.shown(at: .now, isStill: true)))
+                    .font(measures.spark(beside: .headline))
+                    .foregroundStyle(spark.paint)
+            case .project:
+                Symbol.project.image
+                    .font(Symbol.project.font(beside: .headline, measures))
+                    .foregroundStyle(Paint.muted)
+            case .words: EmptyView()
+            }
+            Text(verbatim: title.words)
+                .font(measures.font(.headline))
+                .foregroundStyle(Paint.text)
+        }
+        .lineLimit(1)
+        .dynamicTypeSize(.large)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: title.words))
+        .accessibilityAddTraits(.isHeader)
     }
 }
 

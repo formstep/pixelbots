@@ -1,3 +1,4 @@
+import ForgeText
 import ForgeWire
 import SwiftUI
 
@@ -7,32 +8,27 @@ import SwiftUI
 
 /// What the prompt says while it's empty, and so where it goes.
 enum Hint: Hashable {
-    /// To lead, or to the bot you name.
-    case askLead
+    /// To the lead, by what it's called, or to the bot you name.
+    case ask(String)
     /// The factory has no lead.
     case nameABot
 
     /// None in a factory without bots, as nobody would get what's written.
-    /// Until the bots are read lead is taken to be there.
-    init?(bots: [BotInfo]?) {
-        guard let bots else {
-            self = .askLead
-            return
-        }
-        guard !bots.isEmpty else { return nil }
-        self = bots.contains { $0.id == "lead" } ? .askLead : .nameABot
+    init?(_ leader: Leader, bots: [BotInfo]?) {
+        if let bots, bots.isEmpty { return nil }
+        self = leader.called.map(Hint.ask) ?? .nameABot
     }
 
     func shown(isLarge: Bool) -> String {
         switch self {
-        case .askLead: isLarge ? "Ask lead" : "Ask lead · @ another bot"
+        case .ask(let lead): isLarge ? "Ask \(lead)" : "Ask \(lead) · @ another bot"
         case .nameABot: "Name a bot with @"
         }
     }
 
     var spoken: String {
         switch self {
-        case .askLead: "Ask lead, or another bot with @"
+        case .ask(let lead): "Ask \(lead), or another bot with @"
         case .nameABot: "Name a bot with @"
         }
     }
@@ -192,6 +188,10 @@ struct Prompt: View {
                     Text(verbatim: hint.shown(isLarge: isLarge))
                         .type(.body)
                         .foregroundStyle(Paint.muted)
+                        // Never cut: the prompt grows with it.
+                        .fixedSize(horizontal: false, vertical: true)
+                        // The lead's name takes its place at once.
+                        .animation(nil, value: hint)
                         .accessibilityHidden(true)
                 }
                 TextField("", text: $whereabouts.draft, axis: .vertical)

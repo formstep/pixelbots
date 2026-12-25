@@ -114,6 +114,11 @@ func aTimeIsAsShortAsItStaysTrue(at: String, said: String) {
     #expect(thursday.when(moment(at).ms) == said)
 }
 
+@Test func aDayAloneIsItsDate() {
+    let said = ["2026-12-18T11:00:00Z", "2026-12-02T16:00:00Z"].map { thursday.day(moment($0).ms) }
+    #expect(said == ["18 December", "2 December"], "also in the week before")
+}
+
 @Test func aLengthIsInItsBiggestUnit() {
     let said = [-5, 40_000, 60_000, 150_000, 3_599_000, 3_600_000, 90_000_000].map(lasted)
     #expect(said == ["0 s", "40 s", "1 min", "2 min", "59 min", "1 h", "25 h"])
@@ -153,12 +158,13 @@ func aTimeIsAsShortAsItStaysTrue(at: String, said: String) {
         (.other("oracle"), nil),
     ] as [(Ask, String?)])
 func whatABotAsksIsSaidInAFewWords(ask: Ask, said: String?) {
-    #expect(ask.inAFewWords(card: nil) == said)
+    #expect(ask.inAFewWords(card: nil, .unknown) == said)
 }
 
 @Test func aQuestionNamesItsCard() {
     let ask = Ask.question(about: "which mock to build")
-    #expect(ask.inAFewWords(card: 62) == "which mock to build for #62")
+    #expect(ask.inAFewWords(card: 62, .unknown) == "which mock to build for #62")
+    #expect(Ask.runStart(bot: "lead").inAFewWords(card: nil, .bot(travis)) == "to start Travis")
     #expect(waitForYou(1) == "1 waits for you")
     #expect(waitForYou(4) == "4 wait for you")
 }

@@ -56,7 +56,10 @@ struct Demo {
     let session: Session
     let store: FactoryStore
 
-    init(factory: String = "acme", link: any Link = DemoLink()) async throws {
+    /// `board` is the one that's open; none is the main project's.
+    init(
+        factory: String = "acme", board: String? = nil, link: any Link = DemoLink()
+    ) async throws {
         session = Session(link: link, clock: .demo(), grace: .zero)
         session.start()
         try await until { [session] in
@@ -65,6 +68,7 @@ struct Demo {
         await session.settled()
         session.choose(factory)
         store = try #require(session.shown)
+        if let board { store.open(board: board) }
         store.show([.boards, .board(project: store.openBoard), .routines, .usage])
         await session.settled()
         store.show(store.boardsOfRuns)
@@ -78,9 +82,11 @@ struct Demo {
 }
 
 @MainActor
-func until(_ isSo: () -> Bool) async throws {
-    for _ in 0..<2_000 where !isSo() {
+func until(_ isSo: () throws -> Bool) async throws {
+    // A `for` with `where` would go on asking once it's so.
+    for _ in 0..<2_000 {
+        if try isSo() { return }
         try await Task.sleep(for: .milliseconds(1))
     }
-    try #require(isSo(), "it never came")
+    try #require(try isSo(), "it never came")
 }

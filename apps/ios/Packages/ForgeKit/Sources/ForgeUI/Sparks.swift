@@ -51,8 +51,8 @@ struct SparkView: View {
     }
 }
 
-/// A channel's lead: `#` in the sparks' face, smaller and not bold.
-struct ChannelLead: View {
+/// A project's lead: `#` in the sparks' face, smaller and not bold.
+struct ProjectLead: View {
     private static let share: CGFloat = 0.6
 
     var body: some View {

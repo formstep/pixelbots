@@ -3,7 +3,8 @@ import ForgeText
 import ForgeWire
 import SwiftUI
 
-/// A project's board as one list (docs/spec-ios.md §5.7).
+/// A project's board, or every project's, as one list (docs/spec-ios.md
+/// §5.7).
 struct BoardScreen: View {
     let session: Session
     let store: FactoryStore
@@ -13,16 +14,25 @@ struct BoardScreen: View {
 
     var body: some View {
         let board = store[board: store.openBoard]
-        let problems = [board.problem, store.boards.problem, store.bots.problem]
+        let problems = [
+            board.problem, store.boards.problem, store.projects.problem, store.bots.problem,
+        ]
+        // The bots and the projects say what the lead is called.
         Page(
-            session, store, .board, needs: [.bots, .boards, .board(project: store.openBoard)],
-            problems: problems, isRead: board.value != nil
+            session, store, .board,
+            needs: [.bots, .projects, .boards, .board(project: store.openBoard)],
+            problems: problems,
+            isRead: board.value != nil && store.bots.isSettled && store.projects.isSettled
         ) {
             PageName(tab: .board, of: project, choices: choices)
         } content: { seen in
             if let board = board.value {
                 if board.cards.isEmpty {
-                    EmptyLine("No cards yet. Tell a bot what you want built.")
+                    if let lead = store.leader.called {
+                        EmptyLine("No cards yet. Tell \(lead) what you want built.")
+                    } else {
+                        EmptyLine("No cards yet.")
+                    }
                 } else {
                     let columns = BoardList(board).columns
                     let isFirst = problems.allSatisfy { $0 == nil }
@@ -35,20 +45,22 @@ struct BoardScreen: View {
         .onChange(of: store.openBoard) { whole = [] }
     }
 
-    /// The project whose board it is. None until that's known.
+    /// Whose board it is. None until that's known.
     var project: String? {
-        store.openBoard.map(inALine)
+        store.openBoard.map(name)
     }
 
     /// The boards to choose from, when there's more than one.
     var choices: [PageName.Choice] {
-        let projects = store.openableBoards.compactMap(\.self)
-        guard projects.count > 1 else { return [] }
-        return projects.map { project in
+        store.openableBoards.map { board in
             PageName.Choice(
-                name: inALine(project), isChosen: project == store.openBoard,
-                choose: { store.open(board: project) })
+                name: name(board), isChosen: board == store.openBoard,
+                choose: { store.open(board: board) })
         }
+    }
+
+    private func name(_ board: String) -> String {
+        board == BoardParams.all ? "All" : inALine(board)
     }
 
     @ViewBuilder
@@ -70,7 +82,7 @@ struct BoardScreen: View {
     }
 
     private func row(_ card: CardInfo, _ seen: Seen) -> some View {
-        let second = seen.second(of: card)
+        let second = seen.second(of: card, amongAll: store.openBoard == BoardParams.all)
         let title = inALine(card.title)
         return Opening(
             place: .card(card.number), spoken: "#\(card.number) \(title), \(second.spoken)"

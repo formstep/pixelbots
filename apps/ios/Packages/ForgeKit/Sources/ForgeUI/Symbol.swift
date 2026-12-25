@@ -4,8 +4,8 @@ import SwiftUI
 
 /// The SF Symbols of apps/ios/DESIGN.md these screens use.
 enum Symbol: String, CaseIterable {
-    case bots = "bubble.left.and.bubble.right"
-    case botsChosen = "bubble.left.and.bubble.right.fill"
+    case chats = "bubble.left.and.bubble.right"
+    case chatsChosen = "bubble.left.and.bubble.right.fill"
     case board = "rectangle.split.3x1"
     case boardChosen = "rectangle.split.3x1.fill"
     case factory = "building.2"
@@ -19,6 +19,7 @@ enum Symbol: String, CaseIterable {
     case opens = "chevron.right"
     case menu = "chevron.down"
     case noBot = "circle.dashed"
+    case project = "number"
     case macAway = "moon.fill"
     case relayAway = "network.slash"
     case offline = "wifi.slash"

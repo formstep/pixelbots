@@ -11,7 +11,7 @@ private let run = """
     {"number": 152, "id": "r1", "bot": "ops", "channel": "@ops", "status": "waiting",
      "wait_reason": "provider", "authorization": "you", "mode": "interactive",
      "created_at_ms": 1, "updated_at_ms": 2, "error": null, "tokens_in": 1, "tokens_out": 2,
-     "project": null, "card": 62, "tainted": false, "taint_sources": [], "routine": null,
+     "project": "shop", "card": 62, "tainted": false, "taint_sources": [], "routine": null,
      "asked": "x", "said": null}
     """
 
@@ -21,6 +21,25 @@ private let run = """
     #expect(run.waitReason == .known(.provider))
     #expect(run.createdAtMs == 1)
     #expect(run.card == 62)
+}
+
+/// As crates/forge-proto/src/projects.rs has it.
+@Test func aProjectReadsAsForgedSendsIt() throws {
+    let shop = """
+        {"name": "shop", "about": "The web shop.", "bots": ["developer"], "answers": "lead",
+         "open": 8, "waits": true, "last_at_ms": 5, "quiet": false, "folder": "shop",
+         "path": "/code/shop", "columns": null, "main": true}
+        """
+    let read = try read(ProjectInfo.self, shop)
+    #expect(
+        read
+            == ProjectInfo(
+                name: "shop", about: "The web shop.", answers: "lead", open: 8, waits: true,
+                lastAtMs: 5, quiet: false, main: true))
+    // Where a folder is on the Mac is nothing this app needs.
+    let less = shop.replacing("\"/code/shop\"", with: "null")
+        .replacing("\"lead\"", with: "null")
+    #expect(try Wire.decode(ProjectInfo.self, from: Data(less.utf8)).answers == nil)
 }
 
 @Test func aFieldAndAWordFromANewerForgeAreNoError() throws {

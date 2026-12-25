@@ -3,24 +3,29 @@ import ForgeText
 import ForgeWire
 import SwiftUI
 
-/// What goes on in the factory (docs/spec-ios.md §5.9).
+/// What goes on in the factory, and its bots (docs/spec-ios.md §5.9).
 struct FactoryScreen: View {
     let session: Session
     let store: FactoryStore
 
     private var needs: Set<Need> {
-        store.boardsOfRuns.union([.bots, .runs, .routines, .usage, .boards])
+        store.boardsOfRuns.union([
+            .bots, .projects, .runs, .asks, .routines, .usage, .boards,
+        ])
     }
 
     /// Whether each of what the groups are made of is there, or won't come:
     /// a group that came later would push the others down.
     private var isRead: Bool {
         store.runs.isSettled && store.routines.isSettled && store.usage.isSettled
-            && store.bots.isSettled
+            && store.bots.isSettled && store.projects.isSettled
     }
 
     private var problems: [String?] {
-        [store.runs.problem, store.routines.problem, store.usage.problem, store.bots.problem]
+        [
+            store.runs.problem, store.routines.problem, store.usage.problem, store.bots.problem,
+            store.projects.problem, store.asks.problem,
+        ]
     }
 
     var body: some View {
@@ -37,7 +42,11 @@ struct FactoryScreen: View {
             runs: store.runs.value ?? [], routines: store.routines.value,
             usage: store.usage.value, at: seen.moment)
         if overview.groups.isEmpty, store.runs.value != nil {
-            EmptyLine("Nothing is going on. Write to a bot to start something.")
+            if let lead = store.leader.called {
+                EmptyLine("Nothing is going on. Tell \(lead) what you want built.")
+            } else {
+                EmptyLine("Nothing is going on.")
+            }
         }
         let isFirst = problems.allSatisfy { $0 == nil }
         ForEach(overview.groups, id: \.kind) { group in
@@ -53,6 +62,20 @@ struct FactoryScreen: View {
         }
         if store.routines.value != nil || store.usage.value != nil {
             factory.padding(.top, Space.xxxl)
+        }
+        bots(seen)
+    }
+
+    /// Last, and all of them, in the factory's own order.
+    @ViewBuilder
+    private func bots(_ seen: Seen) -> some View {
+        if let bots = store.bots.value, !bots.isEmpty {
+            SectionLabel(name: "Bots")
+            ForEach(bots, id: \.id) { bot in
+                NameRow(
+                    place: .bot(bot.id), lead: seen.lead(of: bot),
+                    name: store.leader.shown(bot.id), second: seen.second(of: bot))
+            }
         }
     }
 
@@ -82,7 +105,7 @@ struct FactoryScreen: View {
         }
     }
 
-    // MARK: The last group
+    // MARK: The group without a label
 
     /// It has no label: the page's name says whose these are.
     private var factory: some View {

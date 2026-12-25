@@ -58,7 +58,7 @@ struct PageName: View {
             ProjectButton(name: of ?? choices.first { $0.isChosen }?.name ?? "")
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(Text(verbatim: "\(of ?? ""), other boards"))
+        .accessibilityLabel(Text(verbatim: "\(of ?? ""). Boards"))
     }
 }
 

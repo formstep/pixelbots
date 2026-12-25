@@ -2,8 +2,8 @@ import ForgeStore
 import ForgeText
 import SwiftUI
 
-/// A tab's first screen: under the bar the reach line, then the page's name,
-/// what went wrong, and the list. It says what it needs when it comes and
+/// A list on a tab: under the bar the reach line, then the page's name if it
+/// says it itself, what went wrong, and the rows. It says what it needs when it comes and
 /// each minute it stays, and draws its times anew as they pass.
 struct Page<Name: View, Content: View>: View {
     let session: Session
@@ -41,7 +41,7 @@ struct Page<Name: View, Content: View>: View {
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: Self.tick)) { _ in
-            Scrolling(session: session, tab: tab, hint: Hint(bots: store.bots.value)) {
+            Scrolling(session: session, tab: tab, hint: Hint(store.leader, bots: store.bots.value)) {
                 name
                 if let problem {
                     FailureLine(words: problem) { session.retry(needs) }
@@ -68,7 +68,7 @@ struct Page<Name: View, Content: View>: View {
     }
 }
 
-/// What scrolls on a tab's first screen, between the bar and the dock, with
+/// What scrolls on a list's screen, between the bar and the dock, with
 /// the reach line over it.
 struct Scrolling<Content: View>: View {
     let session: Session
