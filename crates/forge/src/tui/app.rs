@@ -331,6 +331,7 @@ impl App {
                 self.frame = self.frame.wrapping_add(1);
                 Vec::new()
             }
+            Msg::ReadAgain => self.out_of_date(),
             Msg::Resized { width, height } => self.resized(width, height),
             Msg::Answered { id, reply } => self.answer_replied(id, reply),
             Msg::WhatsMissingRefused { answer, why } => self.whats_missing_refused(&answer, why),

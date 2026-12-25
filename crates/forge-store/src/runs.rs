@@ -274,6 +274,16 @@ pub fn of_card(conn: &Connection, card: i64) -> Result<Vec<Run>> {
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
+/// The runs that worked in the folder `path` or were to, whatever for,
+/// oldest first.
+pub fn in_folder(conn: &Connection, path: &str) -> Result<Vec<Run>> {
+    let mut st = conn.prepare_cached(&format!(
+        "SELECT {COLUMNS} FROM runs WHERE workspace_path = ?1 ORDER BY number"
+    ))?;
+    let rows = st.query_map([path], from_row)?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 /// The newest run each card started, by card.
 pub fn newest_by_card(conn: &Connection) -> Result<HashMap<i64, Run>> {
     let mut st = conn.prepare_cached(&format!(

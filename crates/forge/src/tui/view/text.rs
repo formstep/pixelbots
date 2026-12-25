@@ -4,6 +4,7 @@
 
 use crate::tui::spots::Broken;
 use forge::columns::{drawn, wide};
+pub(super) use forge::text::clock;
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 
@@ -76,15 +77,6 @@ pub(super) fn clock_seconds(ts_ms: i64) -> String {
         .unwrap_or_default()
 }
 
-pub(super) fn clock(ts_ms: i64) -> String {
-    jiff::Timestamp::from_millisecond(ts_ms)
-        .map(|t| {
-            t.to_zoned(jiff::tz::TimeZone::system())
-                .strftime("%H:%M")
-                .to_string()
-        })
-        .unwrap_or_default()
-}
 /// Wrap text to `width` columns at spaces, splitting words that don't fit.
 pub(super) fn wrap(text: &str, width: usize) -> Vec<String> {
     let mut out = Vec::new();

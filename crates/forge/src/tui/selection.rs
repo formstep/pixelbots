@@ -251,7 +251,7 @@ impl App {
     /// size of the screen.
     pub(super) fn selection_met(&mut self, msg: &Msg) {
         let over = match msg {
-            Msg::Tick => false,
+            Msg::Tick | Msg::ReadAgain => false,
             Msg::Resized { .. } => true,
             _ => matches!(&self.selection, Some(s) if s.stage == Stage::Copied),
         };

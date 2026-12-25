@@ -20,17 +20,11 @@ mod proof;
 mod wording;
 
 use super::work;
+use crate::checks::{Checking, Ran, Reach, end_of};
 use crate::daemon::Daemon;
 use crate::git::step;
 use crate::host::FactoryHost;
-use crate::platform::login_env;
-use crate::platform::sandbox::Sandbox;
-use crate::runner::{self, Ending};
-use crate::tools::{self, CommandArgs};
-use crate::workspace::Workspace;
 use crate::worktrees;
-use forge_core::budget::Limits;
-use forge_core::permissions::Hooks;
 use forge_core::workflow::{Check, WorkflowStatus};
 use forge_store::workflow_runs::{self, Ended, WorkflowRun};
 use forge_store::{StoreError, Tx};
@@ -38,12 +32,7 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, MutexGuard, PoisonError};
-use std::time::Duration;
 use tokio_util::sync::CancellationToken;
-
-/// What a check's commands said, kept: the end of it, where a test run
-/// says what failed.
-const MOST_SAID: usize = 8_000;
 
 /// A check to run: attempt `attempt` at the step `key` of `run`.
 #[derive(Debug, Clone)]
@@ -216,14 +205,15 @@ async fn tested(
     let checking = Checking {
         daemon,
         host,
-        job,
         top,
-        commands,
+        reach: Reach::Worktree,
+        env: &[],
+        snapshots: &job.snapshots(),
         stop,
     };
-    let ran = match checking.ran("").await {
+    let ran = match checking.ran(commands, "").await {
         Ok(ran) => ran,
-        Err(planted) => return planted,
+        Err(planted) => return Checked::Broken(planted),
     };
     if let Err(e) = step::restore(top, git_env, pin).await {
         return Checked::Broken(format!("its worktree can't be put back to {pin}: {e}"));
@@ -238,130 +228,9 @@ async fn tested(
     }
 }
 
-/// A check's commands, to run in its run's worktree.
-struct Checking<'a> {
-    daemon: &'a Daemon,
-    host: &'a FactoryHost,
-    job: &'a Job,
-    top: &'a Path,
-    commands: &'a [String],
-    stop: &'a CancellationToken,
-}
-
-/// How a check's commands ran on the worktree as it was.
-enum Ran {
-    /// Each exited 0.
-    Passed,
-    /// One didn't, and the rest weren't run.
-    Unpassed(Unpassed),
-    /// They couldn't be run, and why: the check can't be done.
-    Unrun(String),
-}
-
-/// How the first of a check's commands that didn't pass ended.
-struct Unpassed {
-    /// How it ended; `None` if it couldn't start.
-    ending: Option<Ending>,
-    /// What it said, as the model would be told it.
-    said: String,
-}
-
-impl Checking<'_> {
-    /// Run the commands in order, sandboxed, on the worktree as it is, until
-    /// one doesn't pass, then take out what they planted. `pass` tells this
-    /// run's snapshots from another's of the same attempt.
-    ///
-    /// The error is what they planted that couldn't be taken out: forged's
-    /// git mustn't run in the worktree then, which is left as it is, and
-    /// the check can't be done.
-    async fn ran(&self, pass: &str) -> Result<Ran, Checked> {
-        let (daemon, host) = (self.daemon, self.host);
-        let folder = worktrees::folder(daemon, host);
-        let ws = match Workspace::worktree(self.top, &folder, &host.path, &daemon.cfg.data_dir) {
-            Ok(ws) => ws,
-            Err(e) => return Ok(Ran::Unrun(format!("its worktree can't be used: {e}"))),
-        };
-        let folders: Vec<_> = host.local.folders().into_iter().map(|f| f.path).collect();
-        let sandbox = match ws.sandbox(&folders) {
-            Ok(sandbox) => sandbox,
-            Err(e) => {
-                return Ok(Ran::Unrun(format!(
-                    "its commands can't run in a sandbox: {e}"
-                )));
-            }
-        };
-        // What the commands plant is taken out against what was there
-        // before the first, even if a process of one outlived it.
-        let plants = sandbox.plants();
-        let sandbox = sandbox.keeping(Arc::clone(&plants));
-        let ran = self.each(&ws, sandbox, pass).await;
-        match runner::take_out(Some(&plants)).await {
-            Some(Err(told)) => Err(Checked::Broken(format!(
-                "its worktree can't be put back: {told}"
-            ))),
-            _ => Ok(ran),
-        }
+impl Job {
+    /// What the names of its commands' snapshots start with.
+    fn snapshots(&self) -> String {
+        format!("{}-{}-{}", self.run.id, self.key, self.attempt)
     }
-
-    /// Run each command in `ws`, in `sandbox`, until one doesn't pass.
-    async fn each(&self, ws: &Workspace, sandbox: Sandbox, pass: &str) -> Ran {
-        let (daemon, host, job) = (self.daemon, self.host, self.job);
-        let loaded = match host.loaded() {
-            Ok(loaded) => loaded,
-            Err(e) => return Ran::Unrun(format!("the factory can't be read: {e}")),
-        };
-        let timeout = Duration::from_millis(Limits::check_timeout_ms(&loaded.factory));
-        let secrets = crate::redaction::for_factory(daemon, host).await;
-        let env = login_env::for_command(&*daemon.login_env().await, &[]);
-        for (i, command) in self.commands.iter().enumerate() {
-            let args = CommandArgs {
-                command: command.clone(),
-                reason: None,
-                cwd: None,
-            };
-            let prepared = match tools::command::prepare(&args, ws, &secrets) {
-                Ok((prepared, None)) => prepared,
-                Ok((_, Some(_))) => {
-                    return Ran::Unrun(format!(
-                        "`{command}` drives the browser, which a check can't"
-                    ));
-                }
-                // The line is the team's, from the workflow file.
-                Err(said) => return Ran::Unrun(said),
-            };
-            let cx = tools::command::Context {
-                workspace: ws,
-                env: env.clone(),
-                sandbox: Some(sandbox.clone()),
-                timeout,
-                stop: self.stop.clone(),
-                hooks: Hooks::Off,
-                snapshot_prefix: format!("{}-{}-{}{pass}-{i}", job.run.id, job.key, job.attempt),
-                secrets: secrets.clone(),
-                granted: Vec::new(),
-            };
-            return Ran::Unpassed(match tools::command::ran(&prepared, cx).await {
-                Ok(ran) if ran.ending == Ending::Exited(0) => continue,
-                Ok(ran) => Unpassed {
-                    ending: Some(ran.ending),
-                    said: ran.outcome.text,
-                },
-                Err(refused) => Unpassed {
-                    ending: None,
-                    said: refused.text,
-                },
-            });
-        }
-        Ran::Passed
-    }
-}
-
-/// The last [`MOST_SAID`] bytes of `text`, cut where a character starts.
-fn end_of(text: &str) -> String {
-    let mut from = text.len().saturating_sub(MOST_SAID);
-    while !text.is_char_boundary(from) {
-        from += 1;
-    }
-    let cut = if from > 0 { "…\n" } else { "" };
-    format!("{cut}{}", &text[from..])
 }

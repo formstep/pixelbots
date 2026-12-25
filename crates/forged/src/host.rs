@@ -13,6 +13,7 @@ use crate::trust;
 use crate::workplaces::Workplaces;
 use forge_core::Slug;
 use forge_core::approval::Notice;
+use forge_core::arrival::News;
 use forge_core::chat::{EVERYONE, bot_chat};
 use forge_core::config::{
     Budgets, Factory, Issue, Made, left_boards, left_channels, load_factory, load_factory_with,
@@ -466,6 +467,24 @@ pub fn post_notice(
 ) -> Result<(), StoreError> {
     messages::insert(tx, notice(id, channel, text, run_id))?;
     Ok(())
+}
+
+/// Forge's `news` of a card's work (spec §7.1, §10.1), as `text` for
+/// whoever isn't shown more of it. It may quote what a bot's code printed,
+/// or name its files.
+pub fn post_news(
+    tx: &mut Tx<'_>,
+    id: &str,
+    channel: &str,
+    text: &str,
+    news: News,
+    run_id: Option<&str>,
+) -> Result<(), StoreError> {
+    let message = NewMessage {
+        trust: "bot",
+        ..notice(id, channel, text, run_id)
+    };
+    messages::insert_news(tx, message, news).map(drop)
 }
 
 /// Forge's notice about an approval (spec §8.4): the ask, posted where it

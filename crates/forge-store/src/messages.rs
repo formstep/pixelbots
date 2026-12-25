@@ -6,6 +6,7 @@ pub use on_card::{said_on_card, told_of_card, yours_since};
 
 use crate::{Result, StoreError, Tx, channels, named, unknown};
 use forge_core::approval::Notice;
+use forge_core::arrival::News;
 use forge_core::chat::{Place, Visibility, card_refs};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::Serialize;
@@ -36,6 +37,9 @@ pub struct Message {
     /// Written by a run that had read untrusted content by then (spec
     /// §16.1): a run that reads it is tainted too.
     pub tainted: bool,
+    /// For a notice from Forge about a card's work coming in: what came of
+    /// it.
+    pub news: Option<News>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -53,7 +57,7 @@ pub struct NewMessage<'a> {
 }
 
 const COLUMNS: &str = "seq, id, channel, author, author_kind, trust, text, run_id, created_at, \
-     visibility, approval, reply, tainted";
+     visibility, approval, reply, tainted, news";
 
 fn from_row(r: &Row<'_>) -> rusqlite::Result<Message> {
     Ok(Message {
@@ -73,10 +77,20 @@ fn from_row(r: &Row<'_>) -> rusqlite::Result<Message> {
             .transpose()?,
         reply: r.get(11)?,
         tainted: r.get(12)?,
+        news: crate::json_if_any(r, 13)?,
     })
 }
 
 pub fn insert(tx: &mut Tx<'_>, m: NewMessage<'_>) -> Result<Message> {
+    write(tx, m, None)
+}
+
+/// Insert Forge's notice `m` that says `news` of a card's work.
+pub fn insert_news(tx: &mut Tx<'_>, m: NewMessage<'_>, news: News) -> Result<Message> {
+    write(tx, m, Some(news))
+}
+
+fn write(tx: &mut Tx<'_>, m: NewMessage<'_>, news: Option<News>) -> Result<Message> {
     if !channels::exists(tx.conn(), m.channel)? {
         return Err(StoreError::NotFound(match Place::read(m.channel) {
             Some(Place::Card(number)) => format!("no card #{number}"),
@@ -88,6 +102,8 @@ pub fn insert(tx: &mut Tx<'_>, m: NewMessage<'_>) -> Result<Message> {
         .map(serde_json::to_string)
         .transpose()
         .map_err(|e| StoreError::Corrupt(format!("a notice's approval: {e}")))?;
+    let said = news.as_ref().map(serde_json::to_string).transpose();
+    let said = said.map_err(|e| StoreError::Corrupt(format!("a notice's news: {e}")))?;
     // Whether its run is tainted is read here, in the transaction that
     // writes it: what the run had read by then.
     let tainted = match m.run_id {
@@ -97,8 +113,8 @@ pub fn insert(tx: &mut Tx<'_>, m: NewMessage<'_>) -> Result<Message> {
     tx.conn().execute(
         "INSERT INTO messages
              (id, channel, author, author_kind, trust, text, run_id, created_at, visibility,
-              approval, reply, tainted)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+              approval, reply, tainted, news)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
         params![
             m.id,
             m.channel,
@@ -111,7 +127,8 @@ pub fn insert(tx: &mut Tx<'_>, m: NewMessage<'_>) -> Result<Message> {
             m.visibility.as_str(),
             approval,
             m.reply,
-            tainted
+            tainted,
+            said
         ],
     )?;
     let message = Message {
@@ -128,6 +145,7 @@ pub fn insert(tx: &mut Tx<'_>, m: NewMessage<'_>) -> Result<Message> {
         visibility: m.visibility,
         approval: m.approval.cloned(),
         tainted,
+        news,
     };
     let data = serde_json::to_value(&message).unwrap_or_default();
     tx.event("message.posted", &format!("channel:{}", m.channel), data)?;

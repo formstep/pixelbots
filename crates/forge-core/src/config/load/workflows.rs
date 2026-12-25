@@ -3,7 +3,7 @@
 //! issue isn't loaded.
 
 use super::{Files, Issues, read_toml};
-use crate::command::{parse, sets_variable};
+use crate::command::unrunnable;
 use crate::config::Bot;
 use crate::ids::Slug;
 use crate::workflow::{
@@ -427,16 +427,3 @@ impl Said<'_> {
 
 #[cfg(test)]
 mod tests;
-
-/// Why forged couldn't run a check's command, as it wouldn't run a bot's,
-/// if it couldn't.
-fn unrunnable(command: &str) -> Option<String> {
-    let line = match parse(command) {
-        Ok(line) => line,
-        Err(e) => return Some(e.to_string()),
-    };
-    // No shell reads it.
-    let mut programs = line.segments.iter().filter_map(|s| s.command().first());
-    let sets = programs.any(|word| sets_variable(word));
-    sets.then(|| "nothing sets a variable before a command; write `env NAME=value command`".into())
-}

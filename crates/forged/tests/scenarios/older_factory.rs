@@ -17,6 +17,9 @@ const AS_BEFORE: &str = "
     DROP TABLE projects;
     DROP TABLE card_copies;
     DROP TABLE card_checkouts;
+    DROP TABLE card_arrivals;
+    DROP TABLE cards_held;
+    ALTER TABLE messages DROP COLUMN news;
     ALTER TABLE watched_refs RENAME COLUMN folder TO project;
     ALTER TABLE file_changes DROP COLUMN shown;
     ALTER TABLE file_changes DROP COLUMN added;

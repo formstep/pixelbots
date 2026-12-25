@@ -311,6 +311,10 @@ fn on_card(app: &App, stage: Option<Stage>) -> String {
             let bot = id.map_or_else(|| "its bot".into(), |id| bot(&id));
             format!("Leave a note: {bot} reads it once the card starts · @ a bot to ask it")
         }
+        Some(Stage::ComesIn(id)) => {
+            let bot = id.map_or_else(|| "its bot".into(), |id| bot(&id));
+            format!("Leave a note: {bot} reads it if it comes back · @ a bot to ask it")
+        }
         Some(Stage::Done) => "Leave a note: it starts nobody · @ a bot to ask it".into(),
         Some(Stage::Begun(id)) => {
             format!("Write to {}, and it works on · @ another bot", bot(&id))

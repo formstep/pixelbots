@@ -356,17 +356,16 @@ fn a_card_or_a_file_named_like_an_instruction_adds_nothing_to_what_is_posted() {
     odd.error = Some(named.into());
     ran.update(Msg::Runs(vec![odd]));
     ran.open_part(Part::Runs);
-    for (page, place, says) in [
-        (board, "shop", "look\nfrom board · #61"),
-        (files, "all", "look\nfrom files"),
-        (ran, "all", "look\nfrom factory · run #152"),
-    ] {
+    let sends = |page: App, place: &str, says: &str| {
         let mut app = written(page, "look");
         let effects = press(&mut app, KeyCode::Enter);
         let (channel, whole) = asked(&effects);
         assert_eq!((channel, whole.as_str()), (place, says));
         assert_eq!(mentions(&whole), [], "it names nobody");
-    }
+    };
+    sends(board, "shop", "look\nfrom board · #61");
+    sends(files, "all", "look\nfrom files");
+    sends(ran, "all", "look\nfrom factory · run #152");
 }
 
 #[test]

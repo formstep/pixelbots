@@ -3,12 +3,14 @@
 //! good.
 //!
 //! Your yes puts the card in Done, which can start the cards that waited
-//! for it; your no has its bot work on, with what you write. The ask holds
+//! for it; the work of one with a branch comes in first
+//! ([`crate::arrival`]). Your no has its bot work on, with what you write. The ask holds
 //! all that a yes does, with the card's version, so an answer given to what
 //! has changed since is told by comparing the two.
 
 use super::{SetsOff, StartAsk};
 use crate::Slug;
+use crate::arrival::Missed;
 use crate::diff::{FilesChanged, LineCount};
 use serde::{Deserialize, Serialize};
 
@@ -42,15 +44,37 @@ pub struct DoneAsk {
     /// again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub changed: Option<DoneChanged>,
+    /// Your last yes, if its branch has other work since.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agreed: Option<Agreed>,
+    /// Why it didn't come in on your last yes, if its bot hasn't worked on
+    /// since.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub missed: Option<Missed>,
 }
 
-/// The branch a card's work is on, which you merge yourself.
+/// A yes of yours to a card, at the commit its branch was at.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Agreed {
+    pub tip: String,
+    pub at_ms: i64,
+}
+
+/// The branch a card's work is on, which your yes brings in.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DoneBranch {
     pub name: String,
-    /// The branch it began at.
+    /// The branch it goes back to.
     pub onto: String,
+    /// The commit it's at: your yes is to that one. Empty in an ask from
+    /// before a yes brought work in, which is asked anew.
+    #[serde(default)]
+    pub tip: String,
+    /// Its workflow ends as a pull request, so a yes merges nothing.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub by_pull_request: bool,
     /// How much it changed, if that's known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub changed: Option<FilesChanged>,
@@ -115,17 +139,30 @@ str_enum!(
     DoneChanged {
         /// The card itself.
         Card => "card",
+        /// The commit its work is at.
+        Commit => "commit",
         /// Only what its move to Done does.
         Starts => "starts",
     }
 );
 
 impl DoneAsk {
-    /// What isn't as `self` asks, if the card is at `version` now and a move
-    /// to Done does `after`: then your answer isn't to what is so.
-    pub fn changed_since(&self, version: i64, after: &AfterDone) -> Option<DoneChanged> {
+    /// What isn't as `self` asks, if the card is at `version` now, its work
+    /// is on `branch` and a move to Done does `after`: then your answer isn't
+    /// to what is so.
+    pub fn changed_since(
+        &self,
+        version: i64,
+        branch: Option<&DoneBranch>,
+        after: &AfterDone,
+    ) -> Option<DoneChanged> {
         if self.version != version {
             return Some(DoneChanged::Card);
+        }
+        // How much it changed is counted, and may be counted late.
+        let what = |branch: &DoneBranch| (branch.tip.clone(), branch.by_pull_request);
+        if self.branch.as_ref().map(what) != branch.map(what) {
+            return Some(DoneChanged::Commit);
         }
         (self.after != *after).then_some(DoneChanged::Starts)
     }
@@ -155,11 +192,23 @@ mod tests {
             said: None,
             tainted: false,
             edited: Vec::new(),
-            branch: None,
+            branch: Some(branch("aaa")),
             after: AfterDone {
                 starts: vec![starts(83)],
                 ..AfterDone::default()
             },
+            changed: None,
+            agreed: None,
+            missed: None,
+        }
+    }
+
+    fn branch(tip: &str) -> DoneBranch {
+        DoneBranch {
+            name: "forge/card-80".into(),
+            onto: "main".into(),
+            tip: tip.into(),
+            by_pull_request: false,
             changed: None,
         }
     }
@@ -168,8 +217,23 @@ mod tests {
     #[test]
     fn an_answer_counts_only_for_what_was_asked() {
         let ask = asked();
-        assert_eq!(ask.changed_since(3, &ask.after), None);
-        assert_eq!(ask.changed_since(4, &ask.after), Some(DoneChanged::Card));
+        let same = ask.branch.as_ref();
+        assert_eq!(ask.changed_since(3, same, &ask.after), None);
+        let card = ask.changed_since(4, same, &ask.after);
+        assert_eq!(card, Some(DoneChanged::Card));
+        let counted = DoneBranch {
+            changed: Some(FilesChanged::default()),
+            ..branch("aaa")
+        };
+        assert_eq!(ask.changed_since(3, Some(&counted), &ask.after), None);
+        let merged_there = DoneBranch {
+            by_pull_request: true,
+            ..branch("aaa")
+        };
+        for now in [None, Some(&branch("bbb")), Some(&merged_there)] {
+            let changed = ask.changed_since(3, now, &ask.after);
+            assert_eq!(changed, Some(DoneChanged::Commit), "{now:?}");
+        }
         let was = &ask.after;
         for now in [
             AfterDone::default(),
@@ -196,7 +260,7 @@ mod tests {
                 ..was.clone()
             },
         ] {
-            let changed = ask.changed_since(3, &now);
+            let changed = ask.changed_since(3, same, &now);
             assert_eq!(changed, Some(DoneChanged::Starts), "{now:?}");
         }
     }

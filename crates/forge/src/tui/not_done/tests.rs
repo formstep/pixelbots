@@ -49,6 +49,8 @@ pub(crate) fn done_ask(id: u64) -> ApprovalInfo {
         sets_off: Vec::new(),
         works_on: Some("developer".into()),
         changed: None,
+        agreed_at_ms: None,
+        missed: None,
     };
     ApprovalInfo {
         id,
@@ -56,7 +58,7 @@ pub(crate) fn done_ask(id: u64) -> ApprovalInfo {
         run: Some(2),
         requested_by: "developer".into(),
         channel: Some("#80".into()),
-        ask: Ask::Done(done),
+        ask: Ask::Done(Box::new(done)),
         answer: None,
         created_at_ms: at(13, 35),
     }
@@ -263,6 +265,88 @@ fn the_rule_says_who_isnt_started_by_what_you_write() {
     ] {
         assert!(shows(&saying(words), rule), "{words}");
     }
+}
+
+/// #80's work is on a branch, which `how` brings in.
+fn on_a_branch(how: impl FnOnce(&mut DoneAsk)) -> App {
+    let mut app = ended_twice();
+    let ask = but(done_ask(31), |d| {
+        d.branch = Some(forge_proto::DoneBranch {
+            name: "forge/card-80".into(),
+            onto: "main".into(),
+            changed: None,
+            files: None,
+            new: Vec::new(),
+            comes_in: Some(forge_proto::ComesIn {
+                checks: Vec::new(),
+                after: None,
+                ahead: 0,
+                folder: "/code/shop".into(),
+                yours: forge_proto::YourFiles::Along,
+                in_the_way: Vec::new(),
+                gone: false,
+                unlinked: false,
+            }),
+            by_pull_request: false,
+        });
+        how(d);
+    });
+    show(&mut app, vec![ask]);
+    app
+}
+
+/// Where there's nowhere to bring the work, `y` is no answer.
+#[test]
+fn y_is_no_key_while_theres_nowhere_to_bring_it() {
+    let takes_y = |app: &mut App| !press(app, KeyCode::Char('y')).is_empty();
+    assert!(takes_y(&mut on_a_branch(|_| ())));
+    let nowhere: [fn(&mut forge_proto::ComesIn); 2] =
+        [|way| way.gone = true, |way| way.unlinked = true];
+    for how in nowhere {
+        let mut app = on_a_branch(|d| {
+            let branch = d.branch.as_mut().expect("its branch");
+            how(branch.comes_in.as_mut().expect("how it comes in"));
+        });
+        assert_eq!(hint_line(&app), "↑/↓ pick · n not done · esc later");
+        assert!(!takes_y(&mut app));
+    }
+}
+
+#[test]
+fn twice_in_a_row_the_keys_are_to_try_again_or_not_yet() {
+    let app = on_a_branch(|d| {
+        d.missed = Some(forge_proto::DidntComeIn {
+            onto: "main".into(),
+            why: forge_proto::NotInWhy::Conflicts {
+                files: vec!["a.rs".into()],
+            },
+            at_ms: 0,
+            again: true,
+        });
+    });
+    assert_eq!(
+        hint_line(&app),
+        "↑/↓ pick · y try again · n not yet · esc later"
+    );
+}
+
+/// What you write while the work comes in starts nobody.
+#[test]
+fn a_message_while_the_work_comes_in_is_a_note() {
+    use crate::tui::card_page::tests::change;
+    let mut app = ended_twice();
+    press(&mut app, KeyCode::Tab);
+    type_text(&mut app, "one more thing");
+    assert!(shows(&app, "── developer works on ──"));
+    change(&mut app, |card| {
+        card.coming = Some(forge_proto::CardComing {
+            onto: "main".into(),
+            folder: "/code/shop".into(),
+            files: forge_proto::YourFiles::Along,
+            now: forge_proto::ComingNow::Merging { again: false },
+        });
+    });
+    assert!(shows(&app, "── a note: it starts nobody ──"));
 }
 
 /// With nobody to work on there's nothing to say: `y`, or move it yourself.

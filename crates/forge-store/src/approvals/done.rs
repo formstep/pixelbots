@@ -33,7 +33,7 @@ pub fn ask_done(tx: &mut Tx<'_>, asked: DoneAsk, run: Option<&Run>) -> Result<Ap
     }
     let channel = Place::Card(asked.card).to_string();
     let new = NewApproval {
-        ask: &Ask::Done(asked),
+        ask: &Ask::Done(Box::new(asked)),
         run_id: run.map(|r| r.id.as_str()),
         call_key: None,
         requested_by: run.map_or("forge", |r| r.bot.as_str()),
@@ -42,12 +42,14 @@ pub fn ask_done(tx: &mut Tx<'_>, asked: DoneAsk, run: Option<&Run>) -> Result<Ap
     ask(tx, new)
 }
 
-/// Ask `anew` in place of the open ask `was`, which your answer didn't fit
-/// any more.
+/// Ask `anew` in place of `was`: one that your answer didn't fit any more,
+/// or that you answered with a yes that came to nothing.
 pub fn ask_done_anew(tx: &mut Tx<'_>, was: &Approval, anew: DoneAsk) -> Result<Approval> {
-    close(tx, was.id, Closed::Superseded, "forge")?;
+    if let Some(open) = open_done(tx.conn(), anew.card)? {
+        close(tx, open.id, Closed::Superseded, "forge")?;
+    }
     let new = NewApproval {
-        ask: &Ask::Done(anew),
+        ask: &Ask::Done(Box::new(anew)),
         run_id: was.run_id.as_deref(),
         call_key: None,
         requested_by: &was.requested_by,
@@ -97,6 +99,8 @@ mod tests {
             branch: None,
             after: AfterDone::default(),
             changed: None,
+            agreed: None,
+            missed: None,
         }
     }
 

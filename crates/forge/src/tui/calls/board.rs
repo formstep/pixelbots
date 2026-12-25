@@ -13,7 +13,7 @@ pub(super) fn refused(call: &BoardCall, why: String) -> BoardMsg {
     match call {
         BoardCall::Load(_) => BoardMsg::Failed(why),
         BoardCall::Open(card) => BoardMsg::Unopened { card: *card, why },
-        BoardCall::Edit(_) => BoardMsg::Changed(Err(why)),
+        BoardCall::Edit(_) | BoardCall::TakeBack(_) => BoardMsg::Changed(Err(why)),
         BoardCall::Hold { .. } => BoardMsg::Held(Err(why)),
         // Offers only: none to offer until it's there.
         BoardCall::Workflows => BoardMsg::Workflows(Vec::new()),
@@ -44,6 +44,10 @@ pub(super) async fn make(client: &Client, factory: Option<String>, call: BoardCa
             .map(|d| BoardMsg::Opened(Box::new(d))),
         BoardCall::Edit(params) => client
             .call::<_, CardInfo>(method::CARD_EDIT, CardEditParams { factory, ..params })
+            .await
+            .map(|card| BoardMsg::Changed(Ok(Box::new(card)))),
+        BoardCall::TakeBack(number) => client
+            .call(method::CARD_TAKE_BACK, CardParams { factory, number })
             .await
             .map(|card| BoardMsg::Changed(Ok(Box::new(card)))),
         BoardCall::Hold { run, hold } => held(client, factory, run, hold).await,

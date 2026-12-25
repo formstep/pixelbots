@@ -418,6 +418,28 @@ fn the_lead_has_its_name_wherever_a_bot_is_named() {
     holds(&app, "   for         Travis");
     press(&mut app, KeyCode::Enter);
     holds(&app, "   #98 Ask the shops\n   review · ✹ Travis");
+    // As its work comes in, while Travis is still in its copy.
+    crate::tui::board::tests::written_on(&mut app, 98, &[("you", "you", "Is it right?")]);
+    let mut all = app.board.info.clone().expect("the board");
+    let led = all.cards.last_mut().expect("its card");
+    led.coming = Some(forge_proto::CardComing {
+        onto: "main".into(),
+        folder: "/code/shop".into(),
+        files: forge_proto::YourFiles::Along,
+        now: forge_proto::ComingNow::Once {
+            bots: vec!["lead".into(), "qa".into()],
+            asks: false,
+        },
+    });
+    app.update(Msg::Board(BoardMsg::Loaded(all)));
+    holds(
+        &app,
+        "     ● comes in once Travis and qa are through · they work in the card's",
+    );
+    holds(
+        &app,
+        "   Leave a note: Travis reads it if it comes back · @ a bot to ask it",
+    );
 
     let mut app = chat();
     type_text(&mut app, "@lead @qa how far is it?");

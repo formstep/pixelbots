@@ -20,6 +20,7 @@ pub fn message(seq: i64, channel: &str, author: &str, kind: &str, text: &str) ->
         reply: None,
         visibility: forge_proto::Visibility::All,
         approval: None,
+        news: None,
     }
 }
 

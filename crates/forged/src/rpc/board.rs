@@ -9,10 +9,10 @@
 //! [`super::chat`]'s.
 
 pub(super) mod columns;
+mod works;
 
-use super::approvals::files_changed;
 use super::projects::missing as no_project;
-use super::{Failure, admitting, host, run_status};
+use super::{Failure, admitting, arrivals, host, run_status};
 use crate::board::{self as starting, Starter};
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
@@ -23,11 +23,11 @@ use forge_core::board::columns::Spot;
 use forge_core::board::{self, Column, Due, Priority, Who};
 use forge_core::{Slug, config::Factory};
 use forge_proto::{
-    ALL, Actor, BoardColumn, BoardInfo, BoardParams, BoardSummary, CardColumn, CardCopy,
-    CardCreateParams, CardDetail, CardEditParams, CardInfo, CardMoveParams, CardParams,
-    CardPriority, CardRun, CardSearchParams, CardWorkflowRun, CardWorks, FactoryParams, Set,
+    ALL, Actor, BoardColumn, BoardInfo, BoardParams, BoardSummary, CardColumn, CardCreateParams,
+    CardDetail, CardEditParams, CardInfo, CardMoveParams, CardParams, CardPriority, CardRun,
+    CardSearchParams, CardWorkflowRun, FactoryParams, Set,
 };
-use forge_store::card_copies::{self, Copy};
+use forge_store::card_arrivals::{self, Arrival};
 use forge_store::cards::{self, By, Card, Edit, NewCard, Scope};
 use forge_store::projects::Project;
 use forge_store::runs::Run;
@@ -59,13 +59,14 @@ pub async fn show(daemon: &Daemon, p: BoardParams) -> Result<BoardInfo, Failure>
     }
     let project = project(&host, p.project.as_deref())?;
     let (on, boards) = (project.clone(), Boards::of(daemon, &host));
-    let (columns, cards) = host
+    let (columns, mut cards) = host
         .store
         .read(move |c| {
             let shown = infos(c, &boards, &cards::on_board(c, &on)?)?;
             Ok((boards.starting(c, &on)?.0, shown))
         })
         .await?;
+    arrivals::with_files(daemon, &mut cards).await;
     Ok(BoardInfo {
         project,
         columns,
@@ -83,7 +84,8 @@ async fn every(daemon: &Daemon, host: &FactoryHost) -> Result<BoardInfo, Failure
         }
         Ok((boards.every(c)?, shown))
     };
-    let (columns, cards) = host.store.read(read).await?;
+    let (columns, mut cards) = host.store.read(read).await?;
+    arrivals::with_files(daemon, &mut cards).await;
     Ok(BoardInfo {
         project: ALL.into(),
         columns,
@@ -134,7 +136,9 @@ pub async fn search(daemon: &Daemon, p: CardSearchParams) -> Result<Vec<CardInfo
         let scope = named.as_deref().map_or(Scope::Every, Scope::Project);
         infos(c, &boards, &cards::search(c, &words, scope, FOUND)?)
     });
-    Ok(found.await?)
+    let mut found = found.await?;
+    arrivals::with_files(daemon, &mut found).await;
+    Ok(found)
 }
 
 pub async fn card(daemon: &Daemon, p: CardParams) -> Result<CardDetail, Failure> {
@@ -149,14 +153,14 @@ pub async fn card(daemon: &Daemon, p: CardParams) -> Result<CardDetail, Failure>
                 return Ok(None);
             };
             let authors = cards::authors(c, n)?;
-            let where_it_is = (card_copies::of_card(c, n)?, card_copies::checkout(c, n)?);
-            Ok(Some((card, authors, activity(c, n)?, where_it_is)))
+            Ok(Some((card, authors, activity(c, n)?)))
         })
         .await?;
-    let (card, authors, activity, where_it_is) = found.ok_or_else(|| missing(p.number))?;
+    let (mut card, authors, activity) = found.ok_or_else(|| missing(p.number))?;
+    arrivals::with_files(daemon, std::slice::from_mut(&mut card)).await;
     let columns = boards.columns(&card.project);
     Ok(CardDetail {
-        works: works(&host, &card.project, where_it_is),
+        works: works::of(daemon, &host, &card).await?,
         columns: columns.iter().map(columns::info).collect(),
         card,
         description_by: actor(&authors.description),
@@ -164,31 +168,6 @@ pub async fn card(daemon: &Daemon, p: CardParams) -> Result<CardDetail, Failure>
             .into_iter()
             .map(|e| crate::rpc::event_record(&host, e))
             .collect(),
-    })
-}
-
-/// Where the work of a card on `project`'s board is: in its copy, or in
-/// your checkout and why.
-fn works(
-    host: &FactoryHost,
-    project: &str,
-    (copy, checkout): (Option<Copy>, Option<String>),
-) -> Option<CardWorks> {
-    if let Some(copy) = copy {
-        return Some(CardWorks::Copy(CardCopy {
-            branch: copy.branch,
-            onto: copy.onto,
-            folder: copy.there.then_some(copy.path),
-            changed: copy.changed.map(files_changed),
-            left_out: copy.left_out.files,
-            left_out_names: copy.left_out.names,
-            not_committed: copy.problem,
-        }));
-    }
-    let folder = host.workplaces().find(project).ok()?.folder?;
-    Some(CardWorks::Checkout {
-        folder: folder.path.display().to_string(),
-        why: checkout?,
     })
 }
 
@@ -297,10 +276,16 @@ pub async fn move_card(daemon: &Arc<Daemon>, p: CardMoveParams) -> Result<CardIn
 }
 
 /// A card as it is now, with its newest run and what it waits for.
-async fn shown(daemon: &Daemon, host: &FactoryHost, n: i64) -> Result<CardInfo, Failure> {
+pub(super) async fn shown(
+    daemon: &Daemon,
+    host: &FactoryHost,
+    n: i64,
+) -> Result<CardInfo, Failure> {
     let boards = Boards::of(daemon, host);
     let found = host.store.read(move |c| info(c, &boards, n)).await?;
-    found.ok_or_else(|| missing(wire(n)))
+    let mut card = found.ok_or_else(|| missing(wire(n)))?;
+    arrivals::with_files(daemon, std::slice::from_mut(&mut card)).await;
+    Ok(card)
 }
 
 fn info(c: &Connection, boards: &Boards, n: i64) -> Result<Option<CardInfo>, StoreError> {
@@ -309,15 +294,44 @@ fn info(c: &Connection, boards: &Boards, n: i64) -> Result<Option<CardInfo>, Sto
     };
     let newest = runs::of_card(c, n)?.pop();
     let workflow = workflow_runs::of_card(c, n)?.pop();
-    let waits = waits(c, &card)?;
     let place = boards.place(c, &card)?;
-    Ok(Some(card_info(
-        &card,
-        place,
-        newest.as_ref(),
-        workflow.as_ref(),
-        &waits,
-    )))
+    let info = card_info(&card, place, newest.as_ref(), workflow.as_ref());
+    Under::read(c, boards)?.way(c, &card, info).map(Some)
+}
+
+/// What's under way for cards beside their runs, read once for all that
+/// are shown.
+struct Under<'a> {
+    boards: &'a Boards,
+    /// Those whose work comes in, in their order.
+    coming: Vec<Arrival>,
+    /// Those in Ready that wait for a branch.
+    held: Vec<i64>,
+}
+
+impl<'a> Under<'a> {
+    fn read(c: &Connection, boards: &'a Boards) -> Result<Self, StoreError> {
+        Ok(Self {
+            boards,
+            coming: card_arrivals::coming(c)?,
+            held: cards::held(c)?,
+        })
+    }
+
+    /// `info` of `card`, with what it waits for and how far its work is on
+    /// its way in.
+    fn way(&self, c: &Connection, card: &Card, info: CardInfo) -> Result<CardInfo, StoreError> {
+        let mut coming = self.coming.iter();
+        let coming = coming.find(|arrival| arrival.card == card.number);
+        let coming = coming.map(|it| arrivals::coming_info(c, &self.coming, it));
+        let held = self.held.contains(&card.number);
+        Ok(CardInfo {
+            waits_for: cards::waiting_for(c, card)?.into_iter().map(wire).collect(),
+            coming: coming.transpose()?.flatten(),
+            on_no_branch: held.then(|| self.boards.folder(&card.project)).flatten(),
+            ..info
+        })
+    }
 }
 
 /// Cards as shown, each with its newest run and what it waits for.
@@ -325,15 +339,12 @@ fn infos(c: &Connection, boards: &Boards, found: &[Card]) -> Result<Vec<CardInfo
     let newest = runs::newest_by_card(c)?;
     let workflows = workflow_runs::newest_by_card(c)?;
     let places = boards.places(c, found)?;
+    let under = Under::read(c, boards)?;
     let info = |(card, place): (&Card, BoardColumn)| {
         let (run, workflow) = (newest.get(&card.number), workflows.get(&card.number));
-        Ok(card_info(card, place, run, workflow, &waits(c, card)?))
+        under.way(c, card, card_info(card, place, run, workflow))
     };
     found.iter().zip(places).map(info).collect()
-}
-
-fn waits(c: &Connection, card: &Card) -> Result<Vec<u64>, StoreError> {
-    Ok(cards::waiting_for(c, card)?.into_iter().map(wire).collect())
 }
 
 /// Make a change to a card (`change` returns it as it was, `None` if it's
@@ -493,7 +504,6 @@ fn card_info(
     place: BoardColumn,
     run: Option<&Run>,
     workflow_run: Option<&WorkflowRun>,
-    waits_for: &[u64],
 ) -> CardInfo {
     CardInfo {
         number: wire(c.number),
@@ -517,7 +527,10 @@ fn card_info(
             status: run_status(r.status),
             wait_reason: r.wait_reason.map(super::wait_reason),
         }),
-        waits_for: waits_for.to_vec(),
+        // These are [`Under::way`]'s.
+        waits_for: Vec::new(),
+        coming: None,
+        on_no_branch: None,
         workflow: c.workflow.clone(),
         workflow_run: workflow_run.map(|w| CardWorkflowRun {
             number: wire(w.number),

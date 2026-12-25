@@ -58,12 +58,13 @@ pub struct FolderEntry {
     /// Its repository on GitHub, once you connected it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub github: Option<Repo>,
-    /// How its cards' copies are made; not written while it's as it comes.
+    /// How its cards' copies are made and checked; not written while it's as it comes.
     #[serde(default, skip_serializing_if = "Copying::is_default")]
     pub copying: Copying,
 }
 
-/// How the copies its cards work in are made of a folder (spec §7.1).
+/// How the copies its cards work in are made of a folder, and what's
+/// checked before their work comes into it (spec §7.1).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Copying {
@@ -72,6 +73,9 @@ pub struct Copying {
     /// What Git ignores in the folder and a copy is to have all the same.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub bring: Vec<String>,
+    /// The commands that have to pass first, in their order.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub checks: Vec<String>,
 }
 
 impl Copying {
@@ -85,6 +89,7 @@ impl Default for Copying {
         Self {
             copies: true,
             bring: Vec::new(),
+            checks: Vec::new(),
         }
     }
 }
@@ -477,11 +482,14 @@ mod tests {
         let brought = vec![".env".to_string()];
         let changed = local.change_copying(&app, |c| c.bring.clone_from(&brought));
         assert_eq!(changed.unwrap().bring, brought);
-        local.change_copying(&app, |c| c.copies = false).unwrap();
+        let checks = vec!["cargo test".to_string()];
+        let change = |c: &mut Copying| (c.copies, c.checks) = (false, checks.clone());
+        local.change_copying(&app, change).unwrap();
         local.link(app.clone(), "/code/app2".into()).unwrap();
         let kept = Copying {
             copies: false,
             bring: brought,
+            checks,
         };
         assert_eq!(open(dir.path()).copying(&app), kept);
         local.change_copying(&slug("web"), |_| ()).unwrap_err();

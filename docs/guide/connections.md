@@ -45,7 +45,16 @@ forge folder change shop --bring node_modules,.env
 forge folder change shop --copies off
 ```
 
-Only you can set these. `--bring none` brings nothing again, and `--copies on` switches them back on.
+Before a finished card's work [comes into your branch](board-and-routines.md#your-yes-brings-the-work-in),
+Forge can test it. Name each command that has to pass, in one line, as it takes the place of the ones
+before:
+
+```sh
+forge folder change shop --check "cargo test" --check "cargo clippy"
+```
+
+Only you can set these. `--bring none` brings nothing again, `--check none` tests nothing, and
+`--copies on` switches copies back on.
 
 `forge folder unlink shop` makes Forge forget the folder and its connection to GitHub. What's in
 it stays. Forge refuses while a project works in it: give each of those another folder first, or

@@ -96,7 +96,7 @@ pub async fn prepare(
                 bot: &step_run.bot,
                 message: &message,
             };
-            let commit = step::commit(top, &env, branch, said).await;
+            let commit = step::commit(top, &env, branch, said, None).await;
             prepared.written.insert(run.id.clone(), commit);
         }
     }

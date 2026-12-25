@@ -10,38 +10,99 @@ use crate::tui::mentions::Stands;
 use crate::tui::not_done::whether_done;
 use crate::tui::view::Theme;
 use crate::tui::view::ask::{Room, card, card_less_a_row};
-use crate::tui::view::chat::{MEASURE, written};
+use crate::tui::view::chat::{MEASURE, news, shows_whole, written};
 use crate::tui::view::rows::Row;
 use crate::tui::view::text::{clock, tail_cut, wrap};
 use forge::text::{clean, place};
-use forge_proto::ApprovalInfo;
+use forge_proto::{ApprovalInfo, CardNews, LastSaid};
 
 /// The message an ask is about.
 pub(super) struct Quoted<'a> {
-    bot: &'a str,
-    text: &'a str,
+    said: Said<'a>,
     at_ms: i64,
     /// Where the rest of it is, in words.
     rest: String,
+}
+
+enum Said<'a> {
+    Bot {
+        bot: &'a str,
+        text: &'a str,
+    },
+    /// Forge, of the work of card `card`, that it didn't come in.
+    Forge {
+        card: u64,
+        news: CardNews,
+    },
+}
+
+impl Quoted<'_> {
+    /// All of it as rows, its words `width` wide; none if it has none.
+    fn rows(&self, app: &App, t: &Theme, width: u16) -> Vec<Row> {
+        let width = width.into();
+        match &self.said {
+            Said::Bot { bot, text } => {
+                let text = clean(text);
+                if text.trim().is_empty() {
+                    return Vec::new();
+                }
+                written(app, t, (&clean(bot), self.at_ms), text.trim_end(), width)
+            }
+            Said::Forge { card, news: it } => {
+                let (level, rest) = shows_whole(app, *card);
+                news(it, self.at_ms, t, width, (level, &rest))
+            }
+        }
+    }
+
+    /// What there's a line about where none of it fits.
+    fn name(&self) -> &'static str {
+        match self.said {
+            Said::Bot { .. } => "its message",
+            Said::Forge { .. } => "why it didn't",
+        }
+    }
+
+    /// What of it isn't there, if `rows` of its rows are cut. Forge's are
+    /// the last of more, so they aren't counted.
+    fn left_out(&self, rows: usize) -> String {
+        match self.said {
+            Said::Bot { .. } => format!("{rows} more lines"),
+            Said::Forge { .. } => "the rest".into(),
+        }
+    }
 }
 
 impl<'a> Quoted<'a> {
     /// The message `a` is about, if it's about one.
     pub(super) fn of(app: &App, a: &'a ApprovalInfo) -> Option<Self> {
         if let Some(done) = whether_done(a) {
-            let said = done.said.as_ref()?;
+            let card = done.card;
+            let rest = format!(": o opens card #{card}");
+            if let Some(missed) = done.missed.as_ref().filter(|missed| missed.again) {
+                let news = CardNews::DidntComeIn(missed.clone());
+                return Some(Self {
+                    said: Said::Forge { card, news },
+                    at_ms: missed.at_ms,
+                    rest,
+                });
+            }
+            let LastSaid {
+                bot, text, at_ms, ..
+            } = done.said.as_ref()?;
             return Some(Self {
-                bot: &said.bot,
-                text: &said.text,
-                at_ms: said.at_ms,
-                rest: format!(": o opens card #{}", done.card),
+                said: Said::Bot { bot, text },
+                at_ms: *at_ms,
+                rest,
             });
         }
         let (mention, stands) = app.mention_in(a)?;
         let place = place(&mention.channel);
         Some(Self {
-            bot: &mention.bot,
-            text: &mention.text,
+            said: Said::Bot {
+                bot: &mention.bot,
+                text: &mention.text,
+            },
             at_ms: a.created_at_ms,
             rest: match stands {
                 Stands::Message(_) => format!(": o opens it in {place}"),
@@ -66,12 +127,14 @@ pub(super) fn under_its_message(
 ) -> Vec<Row> {
     let asks = [room, Room::Tight].map(|room| card(app, a, t, width, room, most));
     let text = width.saturating_sub(PAD).clamp(10, MEASURE);
-    let words = clean(said.text);
-    let bot = clean(said.bot);
-    let whole = written(app, t, (&bot, said.at_ms), words.trim_end(), text.into());
+    let whole = said.rows(app, t, text);
+    if whole.is_empty() {
+        let [alone, _] = asks;
+        return alone;
+    }
     let left = |asked: &Vec<Row>| most.saturating_sub(asked.len() + 1);
     let says = |rows| {
-        let more = format!("⋯ {rows} more lines{}", said.rest);
+        let more = format!("⋯ {}{}", said.left_out(rows), said.rest);
         let lines = wrap(&more, text.into()).into_iter();
         lines.map(|line| Row::text(PAD, line, t.accent)).collect()
     };
@@ -88,26 +151,25 @@ pub(super) fn under_its_message(
         return rows;
     }
     let [alone, _] = asks;
-    if words.trim().is_empty() {
-        return alone;
-    }
     let Some(asked) = card_less_a_row(app, a, t, width, most) else {
         return alone;
     };
-    let line = tail_cut(&format!("⋯ its message{}", said.rest), text.into());
+    let line = format!("⋯ {}{}", said.name(), said.rest);
+    let line = tail_cut(&line, text.into());
     let mut rows = vec![Row::text(PAD, line, t.accent)];
     rows.extend(asked);
     rows
 }
 
 /// The start of `whole`, too long for `most` rows, in as many: at its end,
-/// and never right after a blank one, those that `says` how many are left
-/// out. `None` where not even its first row fits.
+/// and never right after a blank one or one that counts what's before the
+/// next, those that `says` how many are left out. `None` where not even its
+/// first row fits.
 fn cut(whole: &[Row], most: usize, says: impl Fn(usize) -> Vec<Row>) -> Option<Vec<Row>> {
     let all = whole.len();
     let kept = most.checked_sub(says(all).len()).filter(|kept| *kept > 0)?;
     let mut rows = whole[..kept].to_vec();
-    while rows.last().is_some_and(is_blank) {
+    while rows.last().is_some_and(|row| is_blank(row) || counts(row)) {
         rows.pop();
     }
     let more = says(all - rows.len());
@@ -119,6 +181,12 @@ fn cut(whole: &[Row], most: usize, says: impl Fn(usize) -> Vec<Row>) -> Option<V
 fn is_blank(row: &Row) -> bool {
     let mut said = row.line.spans.iter().flat_map(|span| span.content.chars());
     said.all(|c| c == '│' || c.is_whitespace())
+}
+
+/// Whether a row says how many lines are left out before the next. A bot's
+/// row begins with its edge, so none of its words can.
+fn counts(row: &Row) -> bool {
+    row.line.to_string().trim_start().starts_with('⋯')
 }
 
 #[cfg(test)]

@@ -185,7 +185,8 @@ column, so nothing a bot wrote starts a row where a name does.
   once, as its card has each by its key, then the other keys, from the end.
 - **Message:** the bot's spark and name, the time, then its words on the text edge, then what it did.
 - **A card's page:** its title and one line of facts stay at the top, and under them, in a row of its
-  own, where its work is. What it asks for is the first message under them, and all that was said and
+  own, where its work is: what its copy won't have, then its branch and how much changed, then how to
+  try it, then the commit it came in as. What it asks for is the first message under them, and all that was said and
   done on it follows, drawn as in the chat. It opens at the newest message, or at its top while no
   run has started. Where its details don't load, all else is there: its text is headed `· someone`,
   and why (`× who wrote its text didn't load: can't reach forged`) stays under the facts in rows of
@@ -251,10 +252,16 @@ column, so nothing a bot wrote starts a row where a name does.
 - **Mention card:** the head, a muted line that says where its message is and what `o` does, while `o`
   would do something, then `y` and `n`. The message itself stands once, as a message: in the chat
   where the bot wrote it, and in Waiting drawn the same way above the card.
-- **Done card:** `#80 is finished: done?`, the files its run edited in the box, then the branch with
-  its work and that you merge it first, which stay when a small window cuts the files, then `y` with
-  every card and bot it starts, and `n`, which hands the keys to the card's prompt. The bot's last
+- **Done card:** `#80 is finished: done?`, the files its work changed in the box (`changed`, or
+  `edited` where it worked in your checkout and only the edit tools' are known), then `y` with a row
+  for each thing it does: the branch it comes into and the check it has to pass, what happens to your
+  own files, and every card and bot it starts. `n` hands the keys to the card's prompt. The bot's last
   message stands once, above it.
+- **Forge's line about a card:** while a card's work comes in it's `● #80 comes in…`, and for one
+  behind it `● #82 comes in after #80`. On the card, where the number is left out, a row under it says
+  that your files are as they were. Work that couldn't be brought in is `! didn't come in`, why, and
+  that nothing of yours has changed. Files' names and what a check printed stand under it behind the
+  `│`. Work that can't be committed is `! not committed` and why, whole. Only the card has these lines so far: a project's chat has none yet.
 - **Box over the page:** a panel for a warning or a command's form, at most 72 wide, 3 rows down. It
   stands in the chat's pane where that's at least 66 wide, else across the page, and its rows are
   blank to each side, so no cut words show beside it. Its text starts 3 cells in; `›` and `!` hang 2

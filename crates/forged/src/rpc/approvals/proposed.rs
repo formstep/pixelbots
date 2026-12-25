@@ -281,7 +281,7 @@ pub async fn edit(daemon: &Arc<Daemon>, p: ProposalEditParams) -> Result<Approva
     .await?;
     let (edited, run) = find(&host, p.id).await?;
     let mut shown = info(&edited, run.as_ref(), &secrets);
-    super::describe(&host, &mut shown, &edited.ask, &secrets).await;
+    super::describe((daemon, &host), &mut shown, &edited.ask, &secrets).await;
     Ok(shown)
 }
 

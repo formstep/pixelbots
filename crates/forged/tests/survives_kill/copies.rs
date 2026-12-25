@@ -20,18 +20,18 @@ const FILES: usize = 3000;
 
 /// A forged with card #1 on developer, whose run leaves a mark in
 /// `marks.txt`, in a project with a lot of files.
-struct Card {
-    home: tempfile::TempDir,
+pub struct Card {
+    pub home: tempfile::TempDir,
     _factory: tempfile::TempDir,
-    project: tempfile::TempDir,
+    pub project: tempfile::TempDir,
     /// The commit the project is at.
     base: String,
     socket: String,
-    forged: Forged,
+    pub forged: Forged,
 }
 
 impl Card {
-    async fn new() -> Self {
+    pub async fn new() -> Self {
         let home = tempfile::tempdir().expect("a home");
         let factory = factory_and_program();
         let mark = |mark: &str| {
@@ -68,7 +68,7 @@ impl Card {
     }
 
     /// Make the card, in Ready, so its bot starts on it.
-    async fn begin(&self) {
+    pub async fn begin(&self) {
         let card = json!({
             "title": "Export CSV", "column": "ready", "assignee": { "bot": "developer" },
         });
@@ -78,7 +78,7 @@ impl Card {
     }
 
     /// forged is killed, `look` sees what it left, and it's started again.
-    async fn killed(self, look: impl FnOnce()) -> Self {
+    pub async fn killed(self, look: impl FnOnce()) -> Self {
         self.forged.kill();
         look();
         let vars = [("FORGE_FAKE_MODEL", self.socket.as_str())];
@@ -134,11 +134,25 @@ impl Card {
         .expect("it's asked whether the card is done")
     }
 
-    async fn say_done(&self) {
+    pub async fn say_done(&self) {
         let ask = self.asked().await;
         let yes = json!({ "id": ask.id, "answer": "once" });
         let you = self.forged.client().await;
         let _: Value = you.call(method::APPROVAL_RESOLVE, yes).await.expect("done");
+    }
+
+    pub async fn shown(&self) -> CardInfo {
+        let you = self.forged.client().await;
+        let shown = you.call::<_, CardDetail>(method::CARD_SHOW, json!({ "number": 1 }));
+        shown.await.expect("the card").card
+    }
+
+    /// Move the card yourself: into Done that merges nothing.
+    async fn put_in(&self, column: &str) {
+        let version = self.shown().await.version;
+        let to = json!({ "number": 1, "version": version, "column": column });
+        let you = self.forged.client().await;
+        let _: CardInfo = you.call(method::CARD_MOVE, to).await.expect("moved");
     }
 
     /// The card's work is on its branch once, all of it, in the one copy,
@@ -167,7 +181,7 @@ impl Card {
 }
 
 /// Wait until `there`, looked at so often that a kill can follow at once.
-async fn until(what: &str, there: impl Fn() -> bool) {
+pub async fn until(what: &str, there: impl Fn() -> bool) {
     timeout(WAIT, async {
         while !there() {
             tokio::time::sleep(Duration::from_micros(300)).await;
@@ -247,7 +261,8 @@ async fn a_copy_whose_removal_a_kill_cut_off_goes_and_comes_back_whole() {
         let mut you = card.forged.client().await;
         let mut notes = subscribe(&mut you).await;
         card.begin().await;
-        card.say_done().await;
+        card.asked().await;
+        card.put_in("done").await;
         let copy = card.copy();
         match point {
             "written down" => {
@@ -268,11 +283,7 @@ async fn a_copy_whose_removal_a_kill_cut_off_goes_and_comes_back_whole() {
         }
 
         // The card goes on, at once or later.
-        let you = card.forged.client().await;
-        let shown = you.call::<_, CardDetail>(method::CARD_SHOW, json!({ "number": 1 }));
-        let version = shown.await.expect("the card").card.version;
-        let to = json!({ "number": 1, "version": version, "column": "ready" });
-        let _: CardInfo = you.call(method::CARD_MOVE, to).await.expect("moved");
+        card.put_in("ready").await;
         card.asked().await;
         card.is_whole(point).await;
     }

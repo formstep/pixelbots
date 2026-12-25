@@ -5,7 +5,7 @@
 //! Changing a card is the parent module's; starting a run is the daemon's.
 
 use super::{By, COLUMNS, Card, found, from_row, get, move_to, subject};
-use crate::{Result, StoreError, Tx, approvals, runs, workflow_runs};
+use crate::{Result, StoreError, Tx, approvals, card_arrivals, runs, workflow_runs};
 use forge_core::Slug;
 use forge_core::board::columns::{Columns, Spot};
 use forge_core::board::{self, Column, Who};
@@ -48,8 +48,8 @@ fn waiting_on(conn: &Connection, number: i64) -> Result<Vec<Card>> {
         .collect())
 }
 
-/// What a card started that is still going, if anything: its newest run,
-/// or its newest workflow run.
+/// What a card started that is still going, if anything: its newest run, or
+/// its newest workflow run, or its work coming in on your yes.
 pub fn going(conn: &Connection, card: &Card) -> Result<Option<String>> {
     let runs = runs::of_card(conn, card.number)?;
     if let Some(run) = runs.last().filter(|r| !r.status.is_terminal()) {
@@ -57,7 +57,14 @@ pub fn going(conn: &Connection, card: &Card) -> Result<Option<String>> {
     }
     let workflows = workflow_runs::of_card(conn, card.number)?;
     let going = workflows.last().filter(|w| !w.status.is_over());
-    Ok(going.map(|w| format!("its workflow run #{} is still going", w.number)))
+    if let Some(w) = going {
+        return Ok(Some(format!(
+            "its workflow run #{} is still going",
+            w.number
+        )));
+    }
+    let coming = card_arrivals::coming_of(conn, card.number)?;
+    Ok(coming.map(|_| "its work comes in now".into()))
 }
 
 /// The bot a card starts now (spec §10.1), if any.

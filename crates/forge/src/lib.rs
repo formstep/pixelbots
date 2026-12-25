@@ -3,6 +3,7 @@
 //! The `forge` binary (CLI, later the TUI) is built on this; tests drive the
 //! daemon through it too, so they use the same path people do.
 
+pub mod arrivals;
 pub mod asks;
 pub mod builds;
 pub mod cards;

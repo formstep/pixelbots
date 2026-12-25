@@ -3,7 +3,7 @@
 Status: proposed (operator, 2026-12-25), as step 7 of [projects.md](projects.md), whose five decisions Onur
 accepted. It says how points 7 to 10 of
 [ADR 35](../../forge/knowledge/adr/0035-a-piece-of-work-gets-a-channel-and-bots-work-on-cards-in-parallel.md)
-work. Step 7a is built (card #121; the spec's §7.1 says what it does), 7b and 7c aren't.
+work. Steps 7a and 7b are built (cards #121 and #124; the spec's §7.1 and §10.1 say what they do), 7c isn't.
 [card-copies-screens.md](card-copies-screens.md) draws its screens, and what it
 says about them goes before this page: no key opens the changes, and the phrase is `didn't come in`.
 
@@ -87,7 +87,7 @@ the order of your yeses:
 
 | What goes wrong | What comes of it |
 |---|---|
-| A conflict | Forge merges the other way, your branch into the card's, and leaves both sides marked in the copy's files. The card's bot solves it there, Forge commits it, and you're asked again |
+| A conflict | Forge merges the other way, your branch into the card's, and leaves both sides marked in the copy's files. The card's bot solves it there, Forge commits it, and you're asked again. A file Git can't mark (a binary one, or one a side deleted) has to be changed, deleted or added to the index first |
 | A check that fails | The card's bot works on, with what the check said on the card, and you're asked again |
 | The same twice in a row | No third try: the card waits for you |
 | A file you changed is in the way | Nothing is changed. The card names the file, and you're asked again when you like |
@@ -149,7 +149,7 @@ A card that has read something from outside carries its mark, and `done?` says s
 
 | | Part | Usable when |
 |---|---|---|
-| 7a | The copy: made, found, brought along, committed at the run's end, removed. Workflows on a card use it | You start a card and your checkout stays untouched. Until 7b you merge its branch yourself |
+| 7a | The copy: made, found, brought along, committed at the run's end, removed. Workflows on a card use it | You start a card and your checkout stays untouched |
 | 7b | Your "done" brings it in: merge, checks, conflicts back to the bot | A finished card is on your branch after one key |
 | 7c | Several at once: `runs_at_once`, the sidebar, the plan's rule goes. The dogfood gives up its second clone | Two cards of developer are built at the same time and both come in |
 

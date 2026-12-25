@@ -4,6 +4,7 @@
 //! `session.*` lives in `server`, because it's about the connection.
 
 mod approvals;
+mod arrivals;
 mod artifacts;
 mod board;
 mod chat;
@@ -170,6 +171,7 @@ pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value) -> Rep
         method::CARD_CREATE => ok(board::create(daemon, params(p)?).await?),
         method::CARD_EDIT => ok(board::edit(daemon, params(p)?).await?),
         method::CARD_MOVE => ok(board::move_card(daemon, params(p)?).await?),
+        method::CARD_TAKE_BACK => ok(arrivals::take_back(daemon, params(p)?).await?),
         method::CARD_SEARCH => ok(board::search(daemon, params(p)?).await?),
         method::GIT_SNAPSHOTS => ok(git::snapshots(daemon, params(p)?).await?),
         method::GIT_RESTORE => ok(git::restore(daemon, params(p)?).await?),
@@ -323,6 +325,16 @@ fn message_info(m: forge_store::messages::Message) -> forge_proto::MessageInfo {
             forge_core::chat::Visibility::Humans => forge_proto::Visibility::Humans,
         },
         approval: m.approval.map(approval_notice),
+        news: m.news.map(arrivals::news),
+    }
+}
+
+/// Whether a run that waits because of `reason` waits for you.
+fn waits_for_you(reason: forge_core::run::WaitReason) -> bool {
+    use forge_core::run::WaitReason as D;
+    match reason {
+        D::Permission | D::Gate | D::Budget => true,
+        D::Question | D::Provider | D::Start => false,
     }
 }
 

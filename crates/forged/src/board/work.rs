@@ -25,7 +25,7 @@ use forge_store::cards::{self, Card};
 use forge_store::messages::{self, Message};
 use forge_store::runs::{NewRun, Run};
 use forge_store::workflow_runs::WorkflowRun;
-use forge_store::{Connection, StoreError, Tx, approvals};
+use forge_store::{Connection, StoreError, Tx, approvals, card_arrivals};
 
 /// Why a card's work starts.
 #[derive(Debug, Clone, Copy)]
@@ -37,12 +37,15 @@ pub enum Why<'a> {
     /// You wrote this, the newest that its bot hadn't read as the last run
     /// ended.
     Meanwhile(&'a Message),
+    /// Its work didn't come in on your yes, which the card says: one run of
+    /// its bot mends that, also where a workflow did the work.
+    CameBack,
 }
 
 impl<'a> Why<'a> {
     fn message(self) -> Option<&'a Message> {
         match self {
-            Self::Ready => None,
+            Self::Ready | Self::CameBack => None,
             Self::Asked(message) | Self::Meanwhile(message) => Some(message),
         }
     }
@@ -224,7 +227,14 @@ impl Starter {
             Ok(placed) => placed,
             Err(why) => return Ok(Err(why)),
         };
-        let work = match self.workflow(card.workflow.as_deref(), &place) {
+        let workflow = match why {
+            Why::CameBack => Ok(None),
+            Why::Ready | Why::Asked(_) | Why::Meanwhile(_) => {
+                card_arrivals::begin_anew(tx, card.number)?;
+                self.workflow(card.workflow.as_deref(), &place)
+            }
+        };
+        let work = match workflow {
             Err(why) => return Ok(Err(why)),
             Ok(Some(workflow)) => match self.flow(tx, card, &place, workflow)? {
                 Ok(run) => Work::Workflow(run),
@@ -262,6 +272,7 @@ impl Starter {
             Why::Ready => format!("card #{number} came into {}", self.ready_name(card)),
             Why::Asked(_) => format!("you asked for card #{number}"),
             Why::Meanwhile(_) => format!("you wrote on card #{number} meanwhile"),
+            Why::CameBack => format!("card #{number} didn't come in"),
         };
         self.tell(tx, number, &format!("{because}: {who}."), run)?;
         tracing::info!(card = number, "a card started: {who}");
@@ -421,6 +432,10 @@ impl Starter {
         opening.push(ChatMessage::user(task));
         opening.read(runs::trust::of_cards([card]));
         opening.read(said.sources);
+        let yes = card_arrivals::of_card(conn, card.number)?;
+        if let Some(missed) = yes.and_then(|yes| yes.missed) {
+            opening.push(ChatMessage::user(context::came_back(&missed)));
+        }
         let named = asked.map_or_else(Vec::new, |m| card_refs(&m.text));
         let others = named.into_iter().filter(|n| *n != card.number);
         let others = context::cards_about(conn, others)?;

@@ -1,6 +1,6 @@
-//! `forge card <list|show|create|edit|move|not-done|search|boards>`: the board (spec
-//! §10.1) from a script. A card moved into Ready starts its bot; `forge say
-//! --card 80` writes on one.
+//! `forge card <list|show|folder|create|edit|move|not-done|take-back|search|boards>`:
+//! the board (spec §10.1) from a script. A card moved into Ready starts its
+//! bot; `forge say --card 80` writes on one.
 //!
 //! A change names the version it was made from; without `--version` it's
 //! the card's version as read just before, so only a change made in
@@ -10,7 +10,10 @@ mod done;
 
 use clap::{Args, Subcommand, ValueEnum};
 use forge::Client;
-use forge::cards::{activity, assignee, column, list, numbers, off, replaced, starts, state};
+use forge::arrivals;
+use forge::cards::{
+    State, activity, assignee, column, list, numbers, off, replaced, says_something, starts, state,
+};
 use forge::text::{clean, one_line};
 use forge::works;
 use forge_proto::{
@@ -56,6 +59,9 @@ pub enum CardCommand {
         #[arg(required = true, num_args = 1..)]
         words: Vec<String>,
     },
+    /// Take back your yes to a card whose work comes into your branch, or
+    /// waits its turn to: Forge asks you again whether it's done.
+    TakeBack { number: u64 },
     /// Find cards by what they say: title, description, labels, or what you
     /// and bots wrote on them.
     ///
@@ -189,6 +195,10 @@ pub async fn card(
                 done::not_done(client, factory, number, &words.join(" ")).await?
             );
             return Ok(());
+        }
+        CardCommand::TakeBack { number } => {
+            let params = CardParams { factory, number };
+            client.call(method::CARD_TAKE_BACK, params).await?
         }
         CardCommand::Boards => {
             let boards: Vec<BoardSummary> = client
@@ -469,7 +479,14 @@ fn detail_text(d: &CardDetail, written: &[MessageInfo]) -> String {
         format!("#{} {}", c.number, clean(&c.title)),
         format!("  {}", facts.join(" · ")),
     ];
-    lines.extend(state(c).map(|s| format!("  {}", s.words())));
+    // Of one that comes in, the next line says more.
+    let state = state(c).filter(|s| !matches!(s, State::ComesIn { .. }));
+    lines.extend(state.map(|s| format!("  {}", s.words())));
+    if let Some(coming) = &c.coming {
+        let (state, rest) = arrivals::coming(coming, clean);
+        lines.push(format!("  {state}{rest}"));
+        lines.push(format!("    {}", arrivals::untouched(coming)));
+    }
     lines.extend(works_lines(d));
     if !c.description.trim().is_empty() {
         lines.push(String::new());
@@ -484,7 +501,7 @@ fn detail_text(d: &CardDetail, written: &[MessageInfo]) -> String {
     }
     lines.push(String::new());
     lines.push("activity".into());
-    for e in &d.activity {
+    for e in d.activity.iter().filter(|e| says_something(e)) {
         lines.push(format!("  {}", activity(e, &d.columns)));
         for (field, was) in replaced(e) {
             // The edge keeps it from passing for a line of Forge's.
@@ -564,6 +581,8 @@ mod tests {
             waits_for: Vec::new(),
             workflow: None,
             workflow_run: None,
+            coming: None,
+            on_no_branch: None,
         }
     }
 
@@ -664,6 +683,10 @@ mod tests {
             left_out: 5,
             left_out_names: vec!["src/a.rs".into(), "b\n  folder:  /etc".into()],
             not_committed: None,
+            brings: Vec::new(),
+            is_in: false,
+            merged: None,
+            by_pull_request: false,
         });
         let detail = CardDetail {
             columns: Vec::new(),
@@ -675,13 +698,46 @@ mod tests {
         assert_eq!(
             works_lines(&detail),
             [
-                "  work:    forge/card-80 · without 5 files you changed",
+                "  work:    forge/card-80 · what changed can't be read · without 5 files you changed",
                 "  folder:  /data/card-80",
                 "  without: src/a.rs",
                 "           b␊  folder:  /etc",
                 "           and 3 more",
             ]
         );
+    }
+
+    #[test]
+    fn a_card_whose_work_comes_in_says_what_forge_does_with_it() {
+        let mut coming = card(80, CardColumn::InProgress, "Export");
+        coming.coming = Some(forge_proto::CardComing {
+            onto: "main".into(),
+            folder: "/code/shop".into(),
+            files: forge_proto::YourFiles::Along,
+            now: forge_proto::ComingNow::Checking("cargo test".into()),
+        });
+        let event = |kind: &str| forge_proto::EventRecord {
+            seq: 1,
+            factory: "acme".into(),
+            ts_ms: 0,
+            kind: kind.into(),
+            subject: "card:80".into(),
+            data: serde_json::json!({ "number": 80, "by": "forge" }),
+        };
+        let detail = CardDetail {
+            columns: Vec::new(),
+            card: coming,
+            description_by: Actor::You,
+            activity: vec![event("card.held"), event("card.arrival")],
+            works: None,
+        };
+        let text = detail_text(&detail, &[]);
+        let block = "\n  ● comes in… · `cargo test` runs on it and main together\n    \
+                     main and your files in /code/shop are as they were\n";
+        assert_eq!(text.matches("comes in…").count(), 1, "{text}");
+        assert!(text.contains(block), "{text}");
+        let ends = "activity\n  it can't start: your checkout is on no branch\n";
+        assert!(text.ends_with(ends), "{text}");
     }
 
     #[test]

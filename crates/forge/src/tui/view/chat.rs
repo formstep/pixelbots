@@ -5,6 +5,7 @@
 //! `!` command's long output folds to its end. A card's page is drawn here
 //! too, over the whole screen: what's written on it is a chat's.
 
+mod arrival;
 mod card;
 mod flow;
 mod laid;
@@ -30,6 +31,7 @@ use crate::tui::mentions::Stands;
 use crate::tui::messages::{Place, Spot};
 use crate::tui::panes::sidebar_width;
 use crate::tui::spots::{Pane, Target};
+pub(super) use arrival::{aside, news, shows_whole};
 use flow::Flow;
 pub(in crate::tui) use flow::Scrolled;
 pub(in crate::tui) use laid::Laid;

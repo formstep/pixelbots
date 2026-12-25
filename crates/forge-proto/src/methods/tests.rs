@@ -164,7 +164,7 @@ fn a_replys_pieces_and_its_message_carry_its_number() {
     assert_eq!(serde_json::to_value(&d).unwrap(), piece, "round trip");
     let reply = json!({ "seq": 3, "id": "m3", "channel": "all", "author": "developer",
         "author_kind": "bot", "text": "Hi", "ts_ms": 1, "run_id": "r1", "reply": 2,
-        "visibility": "all", "approval": null });
+        "visibility": "all", "approval": null, "news": null });
     let m: MessageInfo = serde_json::from_value(reply.clone()).unwrap();
     assert_eq!(m.reply, Some(2));
     assert_eq!(serde_json::to_value(&m).unwrap(), reply, "round trip");
@@ -621,12 +621,13 @@ fn a_post_says_the_place_and_the_text_and_answers_with_what_it_started() {
         reply: None,
         visibility: Visibility::Humans,
         approval: None,
+        news: None,
     };
     assert!(message.hidden());
     let message_wire = json!({
         "seq": 3, "id": "m3", "channel": "all", "author": "you", "author_kind": "you",
         "text": "@qa test it", "ts_ms": 1, "run_id": null, "reply": null,
-        "visibility": "humans", "approval": null,
+        "visibility": "humans", "approval": null, "news": null,
     });
     on_the_wire(&message, &message_wire);
     // A message from before some were hidden from bots is for everyone.

@@ -97,7 +97,7 @@ fn read_ask(kind: ApprovalKind, payload: &str) -> std::result::Result<Ask, Strin
         ApprovalKind::Brief => serde_json::from_str::<BriefAsk>(payload).map(Ask::Brief),
         ApprovalKind::Term => serde_json::from_str::<TermAsk>(payload).map(Ask::Term),
         ApprovalKind::Decision => serde_json::from_str::<DecisionAsk>(payload).map(Ask::Decision),
-        ApprovalKind::Done => serde_json::from_str::<DoneAsk>(payload).map(Ask::Done),
+        ApprovalKind::Done => serde_json::from_str::<Box<DoneAsk>>(payload).map(Ask::Done),
         other => return Err(format!("a {other} ask isn't built yet")),
     };
     ask.map_err(|e| format!("a {kind} ask that doesn't read: {e}"))

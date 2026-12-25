@@ -331,6 +331,8 @@ pub async fn run(prepared: &Prepared, cx: Context<'_>) -> Outcome {
 #[derive(Debug)]
 pub struct Ran {
     pub ending: Ending,
+    /// What of that the line's commands printed.
+    pub printed: String,
     pub outcome: Outcome,
 }
 
@@ -389,11 +391,8 @@ pub async fn ran(prepared: &Prepared, cx: Context<'_>) -> Result<Ran, Outcome> {
             )));
         }
     };
-    let mut text = format!(
-        "{moved}$ {}\n{}",
-        prepared.line.shown(&cx_secrets),
-        super::files::read::shorten(&cx_secrets.redact(&finished.output))
-    );
+    let printed = super::files::read::shorten(&cx_secrets.redact(&finished.output));
+    let mut text = format!("{moved}$ {}\n{printed}", prepared.line.shown(&cx_secrets));
     if !text.ends_with('\n') {
         text.push('\n');
     }
@@ -413,6 +412,7 @@ pub async fn ran(prepared: &Prepared, cx: Context<'_>) -> Result<Ran, Outcome> {
         );
     }
     Ok(Ran {
+        printed,
         ending: finished.ending,
         outcome: Outcome {
             ok,

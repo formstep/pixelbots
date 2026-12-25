@@ -6,7 +6,7 @@
 
 use super::flow::Stack;
 use super::laid::Said;
-use super::{HANG, Theme, shell, steps};
+use super::{HANG, Theme, arrival, shell, steps};
 use crate::replies::Stream;
 use crate::tui::activity::ToolCall;
 use crate::tui::app::App;
@@ -95,6 +95,14 @@ impl Page<'_> {
             return Vec::new().into();
         };
         self.forge_says(e.ts_ms, &text).into()
+    }
+
+    /// What Forge says of a card's work; nothing if `e` isn't that.
+    pub fn news(&self, e: &Entry) -> Block {
+        let Some(news) = &e.news else {
+            return Vec::new().into();
+        };
+        arrival::news(news, e.ts_ms, self.t, self.width, (self.level, " · v")).into()
     }
 
     /// Forge's own `text`, as one of its notices.
@@ -200,22 +208,7 @@ impl Page<'_> {
             (RunStatus::Failed, None) => ("× failed", format!(" {at}")),
             _ => ("■ stopped", format!(" {at}")),
         };
-        // The rows after its first are set in under it.
-        let width = self.width.saturating_sub(usize::from(HANG));
-        let lines = wrap(&format!("{how}{rest}"), width).into_iter();
-        lines
-            .enumerate()
-            .map(|(i, line)| match line.strip_prefix(how) {
-                Some(rest) if i == 0 => {
-                    let how = Span::styled(how, self.t.bad);
-                    Row::new(
-                        HANG,
-                        vec![how, Span::styled(rest.to_string(), self.t.muted)],
-                    )
-                }
-                _ => Row::text(HANG * 2, line, self.t.muted),
-            })
-            .collect()
+        arrival::stated((how, self.t.bad), &rest, self.t, self.width)
     }
 
     /// A reply being written: its bot's spark spins, as in the sidebar.

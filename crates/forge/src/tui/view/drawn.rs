@@ -9,6 +9,7 @@
 //! cargo test -p forge --locked --bin forge a_cards_page_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge a_finished_card_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge no_room_for_its_message_as_drawn -- --nocapture --test-threads 1
+//! cargo test -p forge --locked --bin forge work_on_its_way_in_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge a_message_to_a_card_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge a_roll_call_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge the_projects_screens_as_drawn -- --nocapture --test-threads 1
@@ -35,6 +36,7 @@ use ratatui::buffer::Buffer;
 use ratatui::crossterm::event::KeyCode;
 use ratatui::style::Modifier;
 
+mod arriving;
 mod asks;
 mod card;
 mod done;

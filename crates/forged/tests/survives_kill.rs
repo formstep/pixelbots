@@ -3,6 +3,8 @@
 //! interrupted with its step unknown; resuming completes it. And a bot's
 //! session never outlives a killed daemon.
 
+#[path = "survives_kill/arriving.rs"]
+mod arriving;
 #[path = "survives_kill/chaos.rs"]
 mod chaos;
 #[path = "survives_kill/copies.rs"]

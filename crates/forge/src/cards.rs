@@ -5,11 +5,12 @@
 //! [`crate::text::clean`] before printing it (spec §16.8). What this module
 //! returns is made from numbers, names and statuses only, cleaned too.
 
+use crate::arrivals::{CANT_START, your_folder};
 use crate::glyphs;
 use crate::text::{clean, one_line};
 use forge_proto::{
-    Actor, BoardColumn, CardColumn, CardInfo, ColumnInfo, EventRecord, RunStatus, Starts,
-    WaitReason, WorkflowStatus,
+    Actor, BoardColumn, CardColumn, CardInfo, ColumnInfo, ComingNow, EventRecord, RunStatus,
+    Starts, WaitReason, WorkflowStatus,
 };
 use std::ops::Range;
 
@@ -25,6 +26,13 @@ pub enum State {
     /// Where a card starts its bot, with nobody or you responsible: there's
     /// no bot to start.
     NoBot,
+    /// This folder of yours is on no branch, so its copy can't be made.
+    NoBranch(String),
+    /// Its work comes into your branch, on your yes; behind this card's, if
+    /// it waits its turn.
+    ComesIn { after: Option<u64> },
+    /// Its work didn't come in twice in a row, so you're asked what to do.
+    DidntComeIn,
 }
 
 /// Before a card whose work ended by itself: it waits for your word that
@@ -75,6 +83,12 @@ impl State {
                 format!("waits for {}", numbers.join(", "))
             }
             Self::NoBot => "assign a bot to start it".into(),
+            Self::NoBranch(folder) => {
+                format!("{CANT_START}: {} is on no branch", your_folder(folder))
+            }
+            Self::ComesIn { after: Some(card) } => format!("● in after #{card}"),
+            Self::ComesIn { after: None } => "● comes in…".into(),
+            Self::DidntComeIn => "◆ didn't come in".into(),
         }
     }
 
@@ -102,7 +116,10 @@ impl State {
                 };
                 format!("{} workflow {words}", glyph(*status))
             }
-            Self::WaitsFor(_) | Self::NoBot => self.words(),
+            Self::NoBranch(_) => CANT_START.into(),
+            Self::WaitsFor(_) | Self::NoBot | Self::ComesIn { .. } | Self::DidntComeIn => {
+                self.words()
+            }
         }
     }
 }
@@ -118,11 +135,18 @@ pub fn shown(status: RunStatus, wait: Option<WaitReason>) -> RunStatus {
 
 /// What shows under a card, if anything.
 ///
-/// In Ready it's a run that still goes, else what it waits for, else that
-/// it has no bot, unless a routine starts one there; elsewhere its
-/// newest run, and what a card not yet started waits for. A done card says
-/// nothing of work that went well: its column does.
+/// That its work comes in, unless what that waits for asks you. In Ready
+/// it's a run that still goes, else what it waits for, else that your
+/// checkout is on no branch, else that it has no bot, unless a routine
+/// starts one there; elsewhere its newest run, and what a card not yet
+/// started waits for. A done card says nothing of work that went well: its
+/// column does.
 pub fn state(card: &CardInfo) -> Option<State> {
+    match card.coming.as_ref().map(|coming| &coming.now) {
+        None | Some(ComingNow::Once { asks: true, .. }) => {}
+        Some(ComingNow::After(card)) => return Some(State::ComesIn { after: Some(*card) }),
+        Some(_) => return Some(State::ComesIn { after: None }),
+    }
     let run = card.run.as_ref().map(|r| State::Run {
         number: r.number,
         status: shown(r.status, r.wait_reason),
@@ -140,6 +164,9 @@ pub fn state(card: &CardInfo) -> Option<State> {
     match card.column {
         CardColumn::Ready if run_live || flow_live => run,
         CardColumn::Ready => waits.or_else(|| {
+            if let Some(folder) = &card.on_no_branch {
+                return Some(State::NoBranch(folder.clone()));
+            }
             let bot = matches!(card.assignee, Some(Actor::Bot(_)));
             let only_its_bot = || card.place().starts == [Starts::ItsBot];
             if !bot && only_its_bot() {
@@ -308,6 +335,12 @@ pub fn before_a_run_number(text: &str) -> bool {
         && word.is_some_and(|w| w.eq_ignore_ascii_case("run") || w.eq_ignore_ascii_case("runs"))
 }
 
+/// Whether an entry of a card's activity says anything by itself: how far
+/// its work is on its way in, the card and what Forge writes on it say.
+pub fn says_something(e: &EventRecord) -> bool {
+    e.kind != "card.arrival"
+}
+
 /// One entry of a card's activity in words, e.g. `you moved it to ready`;
 /// `columns` are its board's.
 pub fn activity(e: &EventRecord, columns: &[ColumnInfo]) -> String {
@@ -350,6 +383,7 @@ pub fn activity(e: &EventRecord, columns: &[ColumnInfo]) -> String {
             }
         }
         "card.copied" => format!("{by} made its copy, on the branch {}", branch(e)),
+        "card.held" => "it can't start: your checkout is on no branch".into(),
         "card.copy_removed" => format!("{by} removed its copy; the branch {} stays", branch(e)),
         kind => match kind.strip_prefix("run.") {
             Some(status) => format!("run #{run} {status}"),
@@ -417,6 +451,8 @@ mod tests {
             waits_for: Vec::new(),
             workflow: None,
             workflow_run: None,
+            coming: None,
+            on_no_branch: None,
         }
     }
 
@@ -495,6 +531,50 @@ mod tests {
             };
             assert_eq!(activity(&e, &[]), says);
         }
+    }
+
+    fn coming(now: ComingNow) -> CardInfo {
+        let dev = Some(Actor::Bot("developer".into()));
+        let mut card = with_run(card(CardColumn::InProgress, dev), RunStatus::Waiting);
+        card.coming = Some(forge_proto::CardComing {
+            onto: "main".into(),
+            folder: "/code/shop".into(),
+            files: forge_proto::YourFiles::Along,
+            now,
+        });
+        card
+    }
+
+    /// Its work comes in, whatever its last run came to; what that waits
+    /// for asks you all the same.
+    #[test]
+    fn a_card_whose_work_comes_in_says_so() {
+        let once = |asks| ComingNow::Once {
+            bots: vec!["qa".into()],
+            asks,
+        };
+        for (now, words) in [
+            (ComingNow::After(80), "● in after #80"),
+            (ComingNow::Merging { again: false }, "● comes in…"),
+            (ComingNow::Checking("cargo test".into()), "● comes in…"),
+            (once(false), "● comes in…"),
+            (once(true), "◆ asks you"),
+        ] {
+            let said = state(&coming(now)).map(|state| state.overview());
+            assert_eq!(said.as_deref(), Some(words));
+        }
+    }
+
+    #[test]
+    fn a_card_that_found_no_branch_says_which_folder_is_on_none() {
+        let mut held = card(CardColumn::Ready, Some(Actor::Bot("developer".into())));
+        held.on_no_branch = Some("/code/shop".into());
+        let state_of = |card: &CardInfo| state(card).expect("a state");
+        let words = "! can't start: /code/shop is on no branch";
+        assert_eq!(state_of(&held).words(), words);
+        assert_eq!(state_of(&held).overview(), "! can't start");
+        held.waits_for = vec![62];
+        assert_eq!(state_of(&held), State::WaitsFor(vec![62]), "first of all");
     }
 
     fn with_run(mut card: CardInfo, status: RunStatus) -> CardInfo {

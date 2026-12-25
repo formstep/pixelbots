@@ -102,6 +102,7 @@ mod tests {
             ts_ms: 0,
             visibility: Visibility::All,
             approval: None,
+            news: None,
             tainted,
         }
     }

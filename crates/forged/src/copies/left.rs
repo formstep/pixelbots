@@ -5,14 +5,18 @@
 //! a forged stopped in between has the branch take it when it's back.
 
 use super::said;
+use crate::board::in_words;
 use crate::daemon::Daemon;
+use crate::git::merging::{self, Unsolved, Unsure};
 use crate::git::{copying, step};
-use crate::host::{FactoryHost, post_notice};
+use crate::host::{FactoryHost, post_news};
 use crate::worktrees;
+use forge_core::arrival::{Cause, Clash, News};
 use forge_core::chat::Place;
 use forge_core::diff::FilesChanged;
 use forge_core::run::RunStatus;
 use forge_core::text::in_a_line;
+use forge_store::card_arrivals::{self, Arrival};
 use forge_store::card_copies::{self, Copy, Left, Unlanded};
 use forge_store::run_moves::{self, Move};
 use forge_store::runs::{self, Run};
@@ -30,8 +34,9 @@ pub struct Ended {
     run: Option<String>,
     left: Left,
     changed: Option<FilesChanged>,
-    /// What's said on the card if the work isn't committed, by its id.
-    notice: Option<(String, String)>,
+    /// The id of the notice that says on the card why the work isn't
+    /// committed, unless it's said there already.
+    notice: Option<String>,
     /// `None` if whoever has it ended sees to that.
     _one_at_a_time: Option<OwnedMutexGuard<()>>,
 }
@@ -47,9 +52,10 @@ impl Ended {
             };
             run_moves::put(tx, run, &[moved])?;
         }
-        if let Some((id, text)) = &self.notice {
+        if let (Some(id), Left::Uncommitted(why)) = (&self.notice, &self.left) {
             let card = Place::Card(self.copy.card).to_string();
-            post_notice(tx, id, &card, text, self.run.as_deref())?;
+            let news = News::NotCommitted { why: why.clone() };
+            post_news(tx, id, &card, &in_words(&news), news, self.run.as_deref())?;
         }
         card_copies::worked(tx, self.copy.card, &self.left, self.changed).map(drop)
     }
@@ -126,6 +132,34 @@ pub(super) async fn settle(
     keep(daemon, host, ended).await
 }
 
+/// You answer whether `card` is done: commit what's in its copy, if nothing
+/// works in that, so that your answer is to all there is. A merge there is
+/// Forge's to go on with.
+pub async fn answering(daemon: &Daemon, host: &FactoryHost, card: i64) -> Result<(), StoreError> {
+    let _one_at_a_time = host.copies.lock().await;
+    let read = move |c: &Connection| {
+        let taken = card_arrivals::of_card(c, card)?.is_some_and(|yes| yes.has_the_copy());
+        let copy = card_copies::of_card(c, card)?.filter(|copy| copy.there && !taken);
+        let idle = |copy: &Copy| works_in(c, copy, None).map(|busy| !busy);
+        Ok(match copy {
+            Some(copy) if idle(&copy)? => Some(copy),
+            _ => None,
+        })
+    };
+    let Some(copy) = host.store.read(read).await? else {
+        return Ok(());
+    };
+    let top = Path::new(&copy.path);
+    if !top.is_dir() {
+        return Ok(());
+    }
+    let env = worktrees::wall(daemon, top).await;
+    if merging::under_way(top, &env).await.is_some() {
+        return Ok(());
+    }
+    settle(daemon, host, copy).await
+}
+
 /// Record `ended`, which no run's end does, and have the branch take it.
 async fn keep(daemon: &Daemon, host: &FactoryHost, ended: Ended) -> Result<(), StoreError> {
     let recorded = host.write(daemon.now_ms(), move |tx| {
@@ -169,18 +203,24 @@ pub(super) async fn busy(
     host.store.read(read).await
 }
 
-/// [`busy`], in a transaction: a run on the card that hasn't started counts,
+/// The runs that work in `copy`: one on the card that hasn't started counts,
 /// as it'll work there.
+pub fn working_in(conn: &Connection, copy: &Copy) -> Result<Vec<Run>, StoreError> {
+    let mut there = runs::unfinished(conn)?;
+    there.retain(|run| {
+        run.workspace_path.as_ref() == Some(&copy.path) || run.card == Some(copy.card)
+    });
+    Ok(there)
+}
+
+/// [`busy`], in a transaction.
 pub(super) fn works_in(
     conn: &Connection,
     copy: &Copy,
     besides: Option<&str>,
 ) -> Result<bool, StoreError> {
-    let there = runs::unfinished(conn)?.into_iter().any(|run| {
-        let works = run.workspace_path.as_ref() == Some(&copy.path) || run.card == Some(copy.card);
-        works && Some(run.id.as_str()) != besides
-    });
-    if there {
+    let there = working_in(conn, copy)?;
+    if there.iter().any(|run| Some(run.id.as_str()) != besides) {
         return Ok(true);
     }
     let workflows = forge_store::workflow_runs::of_card(conn, copy.card)?;
@@ -210,10 +250,7 @@ async fn ended(
         None => None,
     };
     let notice = match &left {
-        Left::Uncommitted(why) => {
-            let id = daemon.ids.new_uuid().to_string();
-            Some((id, format!("not committed: {why}")))
-        }
+        Left::Uncommitted(_) => Some(daemon.ids.new_uuid().to_string()),
         Left::Nothing { .. } | Left::Written(_) => None,
     };
     Ok(Ended {
@@ -240,15 +277,12 @@ async fn commit(
         let why = format!("its copy isn't on {branch} any more");
         return Ok(Left::Uncommitted(why));
     }
-    match copying::is_merging(top, &env).await {
-        Ok(false) => {}
-        Ok(true) => {
-            let why = "a merge in its copy isn't finished".into();
-            return Ok(Left::Uncommitted(why));
-        }
-        Err(why) => return Ok(Left::Uncommitted(why)),
-    }
     let card = copy.card;
+    let yes = host.store.read(move |c| card_arrivals::of_card(c, card));
+    let merging = match solved(top, &env, &copy.onto, yes.await?.as_ref()).await {
+        Ok(merging) => merging,
+        Err(why) => return Ok(Left::Uncommitted(why)),
+    };
     let title = host.store.read(move |c| cards::get(c, card)).await?;
     let title = title.map_or_else(String::new, |card| card.title);
     let message = message(card, &title, run);
@@ -256,7 +290,8 @@ async fn commit(
         bot: run.map_or("forge", |run| run.bot.as_str()),
         message: &message,
     };
-    Ok(match step::commit(top, &env, branch, said).await {
+    let commit = step::commit(top, &env, branch, said, merging.as_deref());
+    Ok(match commit.await {
         Ok(Some(work)) => Left::Written(Unlanded {
             sha: work.sha,
             parent: work.parent,
@@ -269,9 +304,94 @@ async fn commit(
     })
 }
 
+/// The commit that what's in the worktree `top` merges, if Forge began that
+/// for its bot to solve ([`super::arriving`]) and it's solved; or why it
+/// can't be committed. Whatever else is being merged there isn't Forge's to
+/// finish. `onto` is the branch the card goes back to.
+async fn solved(
+    top: &Path,
+    env: &[(String, String)],
+    onto: &str,
+    yes: Option<&Arrival>,
+) -> Result<Option<String>, String> {
+    let Some(with) = merging::under_way(top, env).await else {
+        return if copying::is_merging(top, env).await? {
+            Err("a merge in its copy isn't finished".into())
+        } else {
+            Ok(None)
+        };
+    };
+    let tip = step::tip(top, env).await?;
+    if copying::is_in(top, env, &with, &tip).await {
+        // Its commit is on the branch, by a forged that stopped then.
+        return merging::quit(top, env).await.map(|()| None);
+    }
+    if yes.and_then(began) != Some(with.as_str()) {
+        return Err("a merge in its copy isn't finished".into());
+    }
+    let unsolved = merging::unsolved(top, env).await?;
+    if unsolved.is_empty() {
+        return Ok(Some(with));
+    }
+    Err(not_solved(&unsolved, onto))
+}
+
+/// Why a merge of the branch `onto` with these files isn't committed: `both
+/// sides are still marked in a.rs, b.rs`, and of each other file what's true
+/// of it.
+fn not_solved(unsolved: &[Unsolved], onto: &str) -> String {
+    let mut marked = Vec::new();
+    let mut others = Vec::new();
+    let unknown = |path, why| format!("{path} {why}, so Forge can't tell whether it's solved");
+    for Unsolved { path, why } in unsolved {
+        let path = in_a_line(path);
+        others.push(match why {
+            Unsure::Marked => {
+                marked.push(path);
+                continue;
+            }
+            Unsure::TooLong => {
+                let why = format!("is longer than {} MiB", merging::MOST_READ_MIB);
+                unknown(path, why)
+            }
+            Unsure::Unreadable(why) => unknown(path, format!("can't be read ({why})")),
+            Unsure::NoMarkSize => {
+                let why = format!("has a {} that isn't a number", merging::MARK_SIZE);
+                unknown(path, why)
+            }
+            Unsure::Undecided(clash) => {
+                let what = clashes(&path, *clash, onto);
+                format!("{what}, and nobody has decided what becomes of it")
+            }
+        });
+    }
+    let marked = (!marked.is_empty())
+        .then(|| format!("both sides are still marked in {}", marked.join(", ")));
+    let all: Vec<String> = marked.into_iter().chain(others).collect();
+    all.join("; ")
+}
+
+/// What the branch `onto` and the card did to the file `path`.
+fn clashes(path: &str, clash: Clash, onto: &str) -> String {
+    match clash {
+        Clash::BothChanged => format!("both sides changed {path}, which Git can't merge"),
+        Clash::YoursDeleted => format!("{onto} deleted {path}, which the card changed"),
+        Clash::CardDeleted => format!("the card deleted {path}, which {onto} changed"),
+        Clash::Names => format!("the name of {path} doesn't go with what the other side did"),
+    }
+}
+
+/// The commit whose merge Forge began in the copy of the card of `yes`.
+pub(super) fn began(yes: &Arrival) -> Option<&str> {
+    match &yes.missed.as_ref()?.cause {
+        Cause::Conflicts { with, .. } => Some(with),
+        _ => None,
+    }
+}
+
 /// What a commit of a card's work says: the card's title, and which run and
 /// bot did it, for people (never trusted: ADR 13).
-fn message(card: i64, title: &str, run: Option<&Run>) -> String {
+pub(super) fn message(card: i64, title: &str, run: Option<&Run>) -> String {
     let title = in_a_line(title.trim());
     let title = if title.is_empty() {
         format!("Card #{card}")
@@ -289,16 +409,10 @@ async fn count(daemon: &Daemon, copy: &Copy, tip: &str) -> Option<FilesChanged> 
     let top = Path::new(&copy.path);
     let env = worktrees::wall(daemon, top).await;
     let counted = copying::changed(top, &env, (&copy.onto, &copy.base), tip).await;
-    let (files, added, removed) = counted
-        .inspect_err(|e| {
-            tracing::warn!(card = copy.card, error = %e, "what a card changed can't be counted");
-        })
-        .ok()?;
-    Some(FilesChanged {
-        files,
-        added,
-        removed,
-    })
+    let counted = counted.inspect_err(|e| {
+        tracing::warn!(card = copy.card, error = %e, "what a card changed can't be counted");
+    });
+    counted.ok()
 }
 
 /// A workflow run on a card committed a step's work in the card's copy at
@@ -344,6 +458,14 @@ pub(super) async fn land(daemon: &Daemon, host: &FactoryHost, copy: Copy) -> Res
         branch: full(&copy.branch),
     };
     let landed = step::land(top, &env, &work).await;
+    if landed.is_ok()
+        && let Some(with) = merging::under_way(top, &env).await
+        && copying::is_in(top, &env, &with, &unlanded.sha).await
+        && let Err(e) = merging::quit(top, &env).await
+    {
+        // The next commit there finds it done.
+        tracing::warn!(card = copy.card, error = %e, "a solved merge isn't forgotten yet");
+    }
     let card = copy.card;
     let kept = host.write(daemon.now_ms(), move |tx| {
         if let Err(why) = landed {
@@ -363,6 +485,42 @@ fn full(branch: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_merge_that_isnt_solved_says_what_is_true_of_each_file() {
+        let of = |path: &str, why| Unsolved {
+            path: path.into(),
+            why,
+        };
+        let denied = Unsure::Unreadable(std::io::ErrorKind::PermissionDenied);
+        let unsolved = [
+            of("a.rs", Unsure::Marked),
+            of("big.sql", Unsure::TooLong),
+            of("c.rs", Unsure::Marked),
+            of("d.rs", denied),
+            of("e.png", Unsure::Undecided(Clash::BothChanged)),
+            of("f.rs", Unsure::Undecided(Clash::YoursDeleted)),
+            of("g.rs", Unsure::Undecided(Clash::CardDeleted)),
+            of("h.rs", Unsure::Undecided(Clash::Names)),
+            of("i.rs", Unsure::NoMarkSize),
+        ];
+        assert_eq!(
+            not_solved(&unsolved, "main"),
+            "both sides are still marked in a.rs, c.rs; \
+             big.sql is longer than 16 MiB, so Forge can't tell whether it's solved; \
+             d.rs can't be read (permission denied), so Forge can't tell whether it's solved; \
+             both sides changed e.png, which Git can't merge, \
+             and nobody has decided what becomes of it; \
+             main deleted f.rs, which the card changed, \
+             and nobody has decided what becomes of it; \
+             the card deleted g.rs, which main changed, \
+             and nobody has decided what becomes of it; \
+             the name of h.rs doesn't go with what the other side did, \
+             and nobody has decided what becomes of it; \
+             i.rs has a conflict-marker-size that isn't a number, \
+             so Forge can't tell whether it's solved"
+        );
+    }
 
     /// A title is one line of the commit, whatever a bot put in it: no
     /// trailer of its own.

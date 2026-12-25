@@ -8,7 +8,7 @@
 use super::flow::Flow;
 use super::message::{Block, Page};
 use super::runs::{Runs, Stands};
-use super::{HANG, Theme, card, steps};
+use super::{HANG, Theme, arrival, card, steps};
 use crate::tui::app::App;
 use crate::tui::folds::Line;
 use crate::tui::messages::{Author, Entry, Older, Spot};
@@ -73,6 +73,10 @@ fn on_card(page: Page<'_>, number: u64) -> Flow {
     talk.flow.older(app.older(), t, width);
     talk.messages(entries, order.read, &changes);
     talk.at_work();
+    if let Some(coming) = &card.coming {
+        let rows = arrival::coming(app, coming, t, width);
+        talk.flow.push(None, rows.into());
+    }
     for (index, when) in &order.unread {
         let e = &entries[*index];
         talk.put(e, talk.page.yours(e, Some(when)));
@@ -254,6 +258,7 @@ impl<'a> Talk<'a> {
                 Author::Bot => self.reply(e, part),
                 Author::You => self.put(e, self.page.yours(e, None)),
                 Author::Shell => self.put(e, self.page.shell(e)),
+                Author::Forge if e.news.is_some() => self.news(e),
                 Author::Forge if self.runs.says_it(e, &silent) => {}
                 Author::Forge | Author::Local => self.put(e, self.page.notice(i, e)),
             }
@@ -275,6 +280,18 @@ impl<'a> Talk<'a> {
                 self.flow.push(None, card::changed(&self.page, change));
             }
         }
+    }
+
+    /// What came of a card's work, `e` has it, right under the run whose
+    /// work it was.
+    fn news(&mut self, e: &'a Entry) {
+        let under_it = self.did.is_some() || self.last == Last::Notice;
+        self.tell();
+        if !under_it {
+            self.gap();
+        }
+        self.last = Last::Notice;
+        self.flow.push(e.spot(), self.page.news(e));
     }
 
     /// `block`, the rows of `e`, after what the last run did.

@@ -314,7 +314,7 @@ Each step works by itself, and Forge's own bots build it.
 | 4 | "Done?" for a finished card (built: spec §10.1) | A row of waiting cards runs to its end on your yeses |
 | 5 | Travis proposes and changes projects; the old commands go | The day above works, from step 1 to step 6 |
 | 6 | Travis's message when a project is done | The last card is done, and he says what came of it |
-| 7 | A copy of the repository for each card (its own spec first) | Two features in one repository are built at the same time |
+| 7 | A copy of the repository for each card ([its own spec](card-copies.md); built: the copy, and your "done" brings its work in, spec §7.1 and §10.1; not yet: several cards of one bot at once) | Two features in one repository are built at the same time |
 
 Steps 1 to 7 change the protocol, the database, or what bots may do or how they start, and wait for
 Onur's review before `main`.

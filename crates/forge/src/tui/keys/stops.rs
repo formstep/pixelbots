@@ -2,6 +2,7 @@
 //! (§6.2) once no other run goes on in its chat.
 
 use crate::tui::app::{App, Effect, Request, Screen};
+use crate::tui::board::BoardCall;
 use crate::tui::roll_call;
 use crate::tui::waiting::Item;
 use forge_proto::{ALL, BotStatus, RunStatus};
@@ -12,20 +13,31 @@ pub(in crate::tui) enum Stops {
     Run(u64),
     /// Every run left of the open chat's roll calls.
     RollCall(Vec<u64>),
+    /// This card's work, on its way into your branch: your yes doesn't count
+    /// any more.
+    ComingIn(u64),
 }
 
 impl App {
     /// ^c: stop what [`App::to_stop`] names.
     pub(super) fn stop(&mut self) -> Vec<Effect> {
-        let stops = self.to_stop();
-        if let (Screen::Chat, Some(Stops::Run(number))) = (self.screen, &stops) {
+        let Some(stops) = self.to_stop() else {
+            return Vec::new();
+        };
+        if let (Screen::Chat, Stops::Run(number)) = (self.screen, &stops) {
             self.stopping = Some((*number, self.current.clone()));
         }
-        let request = stops.map(|stops| match stops {
+        let request = match stops {
             Stops::Run(number) => Request::Cancel(number),
             Stops::RollCall(runs) => Request::StopRollCall(runs),
-        });
-        request.map(Effect::Request).into_iter().collect()
+            // Pressed twice, the second doesn't stop what's behind it.
+            Stops::ComingIn(_) if self.board.awaiting => return Vec::new(),
+            Stops::ComingIn(card) => {
+                self.board.awaiting = true;
+                Request::Board(BoardCall::TakeBack(card))
+            }
+        };
+        vec![Effect::Request(request)]
     }
 
     /// Once the run you stopped from a chat has: which bots are still at
@@ -67,18 +79,20 @@ impl App {
     }
 
     /// What ^c stops: the selected run on the factory page, the selected
-    /// card's on the board, else the newest live run in the open chat or
-    /// on the open card, or the roll call there when nothing else goes on.
+    /// card's work on its way in on the board, or else its run there, else
+    /// the newest live run in the open chat or on the open card, or the roll
+    /// call there when nothing else goes on.
     pub(in crate::tui) fn to_stop(&self) -> Option<Stops> {
         let run = match self.screen {
             Screen::Factory => {
                 let selected = self.selected_run();
                 selected.filter(|run| run.status.is_active())?.number
             }
-            Screen::Board => match self.board.live_run() {
-                Some(number) => number,
-                None if self.card_page().is_some() => return self.to_stop_here(),
-                None => return None,
+            Screen::Board => match (self.board.coming(), self.board.live_run()) {
+                (Some(card), _) => return Some(Stops::ComingIn(card)),
+                (None, Some(number)) => number,
+                (None, None) if self.card_page().is_some() => return self.to_stop_here(),
+                (None, None) => return None,
             },
             Screen::Chat => return self.to_stop_here(),
             Screen::Waiting => match self.waiting_selected()? {
@@ -118,6 +132,57 @@ mod tests {
         let mut app = App::default();
         app.update(Msg::Runs(vec![run(4, "all", RunStatus::Running)]));
         assert_eq!(ctrl(&mut app, 'c'), [Effect::Request(Request::Cancel(4))]);
+    }
+
+    /// Your yes is taken back first, once, and only then does ^c stop the
+    /// bot that works in the card's copy.
+    #[test]
+    fn ctrl_c_takes_your_yes_back_before_it_stops_a_run() {
+        use crate::tui::board::BoardMsg;
+        use crate::tui::card_page::tests::{at_work, change};
+        use crate::tui::keys::tests::press;
+        use ratatui::crossterm::event::KeyCode;
+        let mut app = at_work();
+        change(&mut app, |card| {
+            card.coming = Some(forge_proto::CardComing {
+                onto: "main".into(),
+                folder: "/code/shop".into(),
+                files: forge_proto::YourFiles::Along,
+                now: forge_proto::ComingNow::Checking("cargo test".into()),
+            });
+        });
+        // The footer names what comes next, in the prompt too.
+        let named = |app: &mut App, on_page: &str, in_prompt: &str| {
+            let line = hint_line(app);
+            assert!(line.contains(&format!("^c {on_page} · ")), "{line}");
+            press(app, KeyCode::Tab);
+            let line = hint_line(app);
+            assert!(line.contains(&format!("^c {in_prompt} · ")), "{line}");
+            press(app, KeyCode::Esc);
+        };
+        named(&mut app, "take back", "take back");
+        let back = Request::Board(BoardCall::TakeBack(83));
+        assert_eq!(ctrl(&mut app, 'c'), [Effect::Request(back.clone())]);
+        assert_eq!(ctrl(&mut app, 'c'), [], "not twice");
+        let mut card = app.board.current().expect("the card").clone();
+        card.coming = None;
+        app.update(Msg::Board(BoardMsg::Changed(Ok(Box::new(card)))));
+        named(&mut app, "stop", "stop run");
+        assert_eq!(ctrl(&mut app, 'c'), [Effect::Request(Request::Cancel(7))]);
+
+        // From the board's columns too.
+        let mut app = at_work();
+        change(&mut app, |card| {
+            card.coming = Some(forge_proto::CardComing {
+                onto: "main".into(),
+                folder: "/code/shop".into(),
+                files: forge_proto::YourFiles::Along,
+                now: forge_proto::ComingNow::After(80),
+            });
+        });
+        press(&mut app, KeyCode::Esc);
+        assert_eq!(app.card_page(), None);
+        assert_eq!(ctrl(&mut app, 'c'), [Effect::Request(back)]);
     }
 
     /// It stops the run in the chat, and says who goes on with a card of the

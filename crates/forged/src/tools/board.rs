@@ -774,6 +774,7 @@ mod tests {
             ts_ms: 0,
             visibility: forge_core::chat::Visibility::All,
             approval: None,
+            news: None,
             tainted: false,
         }
     }

@@ -2,12 +2,14 @@
 //! itself, and what your yes does.
 
 use super::{SetsOff, StartAsk};
+use crate::arrivals::{DidntComeIn, YourFiles};
 use serde::{Deserialize, Serialize};
 
 /// A card whose work ended by itself.
 ///
-/// `once` puts it in Done. Its no is `deny` with `words`, which are written
-/// on the card for the bot that works on.
+/// `once` puts it in Done, once its work is in if that's on a branch. Its no
+/// is `deny` with `words`, which are written on the card for the bot that
+/// works on.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DoneAsk {
@@ -47,19 +49,84 @@ pub struct DoneAsk {
     /// What had changed when you answered, so that you're asked again.
     #[serde(default)]
     pub changed: Option<DoneChanged>,
+    /// When you said yes, if its branch has other work since.
+    #[serde(default)]
+    pub agreed_at_ms: Option<i64>,
+    /// Why it didn't come in on your last yes, if its bot hasn't worked on
+    /// since. `again`: twice in a row, so you're asked whether to try again.
+    #[serde(default)]
+    pub missed: Option<DidntComeIn>,
 }
 
-/// The branch a card's work is on. A yes doesn't merge it: you do.
+/// The branch a card's work is on, which a yes brings in.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DoneBranch {
     /// `forge/card-80`.
     pub name: String,
-    /// The branch it began at: `main`.
+    /// The branch it goes back to: `main`.
     pub onto: String,
     /// How much it changed, if that's known.
     #[serde(default)]
     pub changed: Option<FilesChanged>,
+    /// The files it changed, as Git has them; `None` if that can't be read.
+    #[serde(default)]
+    pub files: Option<Vec<BranchFile>>,
+    /// The files that are other than when you last said yes.
+    #[serde(default)]
+    pub new: Vec<EditedFile>,
+    /// How a yes would bring it in now; `None` if it merges nothing, as
+    /// the card's workflow ends as a pull request, or can't be told.
+    #[serde(default)]
+    pub comes_in: Option<ComesIn>,
+    /// A pull request brings it in, so a yes merges nothing.
+    #[serde(default)]
+    pub by_pull_request: bool,
+}
+
+/// A file a card's branch changed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BranchFile {
+    pub file: EditedFile,
+    /// The branch it goes back to changed it too since.
+    #[serde(default)]
+    pub both: bool,
+}
+
+/// How a yes would bring a card's work in, read as the ask is shown.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ComesIn {
+    /// The commands that have to pass first; none: it's not tested.
+    #[serde(default)]
+    pub checks: Vec<String>,
+    /// The last card that comes in there before it.
+    #[serde(default)]
+    pub after: Option<u64>,
+    /// How many commits the branch has that the card's hasn't.
+    #[serde(default)]
+    pub ahead: u32,
+    /// Your checkout, and what becomes of its files.
+    pub folder: String,
+    pub yours: YourFiles,
+    /// The files of yours that aren't committed and are in the way: a yes
+    /// brings nothing in until they aren't.
+    #[serde(default)]
+    pub in_the_way: Vec<String>,
+    /// The branch it goes back to is gone, so it takes no yes.
+    #[serde(default)]
+    pub gone: bool,
+    /// The folder isn't linked any more, so it takes no yes.
+    #[serde(default)]
+    pub unlinked: bool,
+}
+
+impl ComesIn {
+    /// Whether there's somewhere to bring it, so that a yes can be taken.
+    pub const fn has_place(&self) -> bool {
+        !self.gone && !self.unlinked
+    }
 }
 
 /// How much a branch changed since it began, a command's changes too.
@@ -122,6 +189,8 @@ pub struct StaysAsk {
 pub enum DoneChanged {
     /// The card itself.
     Card,
+    /// The commit its work is at.
+    Commit,
     /// Only what a yes does.
     Starts,
 }
@@ -130,12 +199,20 @@ pub enum DoneChanged {
 mod tests {
     use super::*;
     use crate::testing::{on_the_wire, refused};
-    use crate::{ApprovalKind, Ask};
+    use crate::{ApprovalKind, Ask, NotInWhy};
     use serde_json::json;
+
+    fn file(path: &str) -> EditedFile {
+        EditedFile {
+            path: path.into(),
+            lines: None,
+            deleted: false,
+        }
+    }
 
     #[test]
     fn an_ask_whether_a_card_is_done_says_all_that_a_yes_does() {
-        let ask = Ask::Done(DoneAsk {
+        let ask = DoneAsk {
             card: 80,
             title: "Export".into(),
             workflow: Some("feature".into()),
@@ -162,6 +239,22 @@ mod tests {
                     added: 156,
                     removed: 5,
                 }),
+                files: Some(vec![BranchFile {
+                    file: file("src/csv.rs"),
+                    both: true,
+                }]),
+                new: vec![file("src/date.rs")],
+                comes_in: Some(ComesIn {
+                    checks: vec!["cargo test".into()],
+                    after: Some(79),
+                    ahead: 4,
+                    folder: "/shop".into(),
+                    yours: YourFiles::Along,
+                    in_the_way: vec!["src/csv.rs".into()],
+                    gone: false,
+                    unlinked: false,
+                }),
+                by_pull_request: false,
             }),
             starts: vec![StartAsk {
                 card: 83,
@@ -180,20 +273,36 @@ mod tests {
             }],
             works_on: Some("developer".into()),
             changed: Some(DoneChanged::Starts),
-        });
+            agreed_at_ms: Some(5),
+            missed: Some(DidntComeIn {
+                onto: "main".into(),
+                why: NotInWhy::Gone,
+                at_ms: 7,
+                again: false,
+            }),
+        };
+        let ask = Ask::Done(Box::new(ask));
         assert_eq!(ask.kind(), ApprovalKind::Done);
+        let bare = |path: &str| json!({ "path": path, "lines": null, "deleted": false });
         let wire = json!({ "kind": "done", "card": 80, "title": "Export", "workflow": "feature",
             "said": { "bot": "developer", "message": "m1", "at_ms": 1, "text": "It works." },
             "tainted": true,
             "edited": [{ "path": "src/csv.rs", "lines": { "added": 84, "removed": 3 },
                 "deleted": false }],
             "branch": { "name": "forge/card-80", "onto": "main",
-                "changed": { "files": 3, "added": 156, "removed": 5 } },
+                "changed": { "files": 3, "added": 156, "removed": 5 },
+                "files": [{ "file": bare("src/csv.rs"), "both": true }],
+                "new": [bare("src/date.rs")],
+                "comes_in": { "checks": ["cargo test"], "after": 79, "ahead": 4,
+                    "folder": "/shop", "yours": "along", "in_the_way": ["src/csv.rs"],
+                    "gone": false, "unlinked": false },
+                "by_pull_request": false },
             "starts": [{ "card": 83, "title": "Dates", "bot": "developer",
                 "starts": "a run of developer", "after": [] }],
             "stays": [{ "card": 84, "why": "it has no bot" }],
             "sets_off": [{ "routine": "draft", "starts": "writer" }],
-            "works_on": "developer", "changed": "starts" });
+            "works_on": "developer", "changed": "starts", "agreed_at_ms": 5,
+            "missed": { "onto": "main", "why": "gone", "at_ms": 7, "again": false } });
         on_the_wire(&ask, &wire);
         // Whatever a client can't show, it doesn't pass over.
         let mut more = wire.clone();

@@ -6,7 +6,7 @@ use anyhow::Context;
 use forge::Client;
 use forge::text::one_line;
 use forge_proto::{
-    ApprovalInfo, ApprovalListParams, ApprovalResolveParams, Ask, DoneAsk, GrantScope, method,
+    ApprovalInfo, ApprovalListParams, ApprovalResolveParams, Ask, GrantScope, method,
 };
 
 /// The most asks forged gives in one answer.
@@ -45,12 +45,10 @@ pub(super) async fn not_done(
     };
     let answered: ApprovalInfo = client.call(method::APPROVAL_RESOLVE, answer).await?;
     let bot = match &answered.ask {
-        Ask::Done(DoneAsk {
-            works_on: Some(bot),
-            ..
-        }) => one_line(bot),
-        _ => "its bot".into(),
+        Ask::Done(done) => done.works_on.as_deref(),
+        _ => None,
     };
+    let bot = bot.map_or_else(|| "its bot".into(), one_line);
     Ok(format!("card #{number} isn't done: {bot} works on"))
 }
 
@@ -58,7 +56,7 @@ pub(super) async fn not_done(
 mod tests {
     use super::*;
     use crate::cmd::fake_forged::{self, ok};
-    use forge_proto::ApprovalStatus;
+    use forge_proto::{ApprovalStatus, DoneAsk};
 
     fn asked(id: u64, card: u64) -> ApprovalInfo {
         ApprovalInfo {
@@ -67,7 +65,7 @@ mod tests {
             run: Some(3),
             requested_by: "developer".into(),
             channel: Some(format!("#{card}")),
-            ask: Ask::Done(DoneAsk {
+            ask: Ask::Done(Box::new(DoneAsk {
                 card,
                 title: "Export".into(),
                 workflow: None,
@@ -80,7 +78,9 @@ mod tests {
                 sets_off: Vec::new(),
                 works_on: Some("developer".into()),
                 changed: None,
-            }),
+                agreed_at_ms: None,
+                missed: None,
+            })),
             answer: None,
             created_at_ms: 0,
         }

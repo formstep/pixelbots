@@ -4,6 +4,7 @@
 //! on this crate only, never on the daemon's internals.
 
 mod approvals;
+mod arrivals;
 mod board;
 mod columns;
 mod events;
@@ -30,15 +31,19 @@ mod workflows;
 
 pub use approvals::{
     ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, Ask, AskTarget,
-    AskedFolder, AskedWrite, BriefAsk, BudgetAsk, DecisionAsk, DiffKind, DiffLine, DoneAsk,
-    DoneBranch, DoneChanged, EditAsk, EditedFile, FilesChanged, GateAsk, GivenTo, Keep, LastSaid,
-    LineCount, MentionAsk, MoveAsk, PermissionAsk, ProposalAsk, ProposalEditParams, ProposalText,
-    ReadyAsk, RunStartAsk, SetsOff, SkillChangeAsk, StartAsk, StaysAsk, TermAsk, TrustAsk, Was,
+    AskedFolder, AskedWrite, BranchFile, BriefAsk, BudgetAsk, ComesIn, DecisionAsk, DiffKind,
+    DiffLine, DoneAsk, DoneBranch, DoneChanged, EditAsk, EditedFile, FilesChanged, GateAsk,
+    GivenTo, Keep, LastSaid, LineCount, MentionAsk, MoveAsk, PermissionAsk, ProposalAsk,
+    ProposalEditParams, ProposalText, ReadyAsk, RunStartAsk, SetsOff, SkillChangeAsk, StartAsk,
+    StaysAsk, TermAsk, TrustAsk, Was,
+};
+pub use arrivals::{
+    CameIn, CardComing, CardNews, ComingNow, DidntComeIn, NotInWhy, Trouble, YourFiles,
 };
 pub use board::{
     ALL, Actor, BoardInfo, BoardParams, BoardSummary, CardCopy, CardCreateParams, CardDetail,
     CardEditParams, CardInfo, CardMoveParams, CardParams, CardRun, CardSearchParams,
-    CardWorkflowRun, CardWorks, ColumnCount, Set,
+    CardWorkflowRun, CardWorks, ColumnCount, CopyToCome, Set,
 };
 pub use columns::{BoardColumn, ColumnInfo, Starts};
 pub use events::{EventQueryParams, EventRecord, RunChanged, ToolCalled};
@@ -105,9 +110,15 @@ pub use workflows::{
 
 /// Bumped on any change to methods, params or notifications that a client
 /// or a forged of before can't do without.
-pub const PROTOCOL_VERSION: u32 = 25;
+pub const PROTOCOL_VERSION: u32 = 26;
 /// The protocol of the oldest client this build's forged still serves.
 ///
+/// 26: your yes to a finished card brings its work in, which an older client
+/// can't read: a card says how far that got (`coming`) or that your checkout
+/// is on no branch (`on_no_branch`), `card.show` which copy a card gets
+/// (`gets_copy`), a message what came of it (`news`), and the ask what a yes
+/// would do now. `card.take_back` and a folder's `checks` are new, which an
+/// older forged doesn't know.
 /// 25: `project.list` says which projects are `quiet`, which an older client
 /// can't read, and `board.show` takes `all` for one board with every
 /// project's cards, which an older forged knows no project by.
@@ -190,7 +201,7 @@ pub const PROTOCOL_VERSION: u32 = 25;
 /// write on the board, which an older client can't read.
 /// 4: bots run in Claude Code: `tool.*` for their sessions, and a factory
 /// or a planned run names a model, no provider.
-pub const MIN_PROTOCOL_VERSION: u32 = 25;
+pub const MIN_PROTOCOL_VERSION: u32 = 26;
 
 /// Error codes. Negative codes are JSON-RPC's own; positive ones are Forge's.
 pub mod code {

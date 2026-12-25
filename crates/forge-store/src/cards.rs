@@ -20,11 +20,13 @@
 
 mod boards;
 mod bots;
+mod held;
 mod moved;
 mod ready;
 
 pub use boards::{Count, Scope, counts, numbers, on_every_board, open, open_of, search};
 pub use bots::{By, InRun, move_as_you};
+pub use held::{held, hold, is_held, let_go};
 pub use moved::{Moved, moved_since};
 pub use ready::{
     Authors, Started, authors, going, not_workable, started, starting, starts, waiting_for,
@@ -32,7 +34,8 @@ pub use ready::{
 };
 
 use crate::{
-    Result, StoreError, Tx, approvals, channels, counters, named, named_if_any, runs, unknown,
+    Result, StoreError, Tx, approvals, card_arrivals, channels, counters, named, named_if_any,
+    runs, unknown,
 };
 use forge_core::Slug;
 use forge_core::board::columns::{ColumnId, Spot};
@@ -482,6 +485,8 @@ fn moved(tx: &mut Tx<'_>, card: Card, to: &Spot, by: By<'_>) -> Result<Card> {
     names(&mut data, "to", to);
     tx.event("card.moved", &subject(number), by.event(data))?;
     approvals::close_done(tx, number)?;
+    card_arrivals::take_back(tx, number)?;
+    held::let_go(tx, number)?;
     found(tx.conn(), number)
 }
 

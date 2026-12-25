@@ -31,26 +31,51 @@ pub struct Said<'a> {
 }
 
 /// Write the commit of what changed in the worktree `top` since the
-/// commit its branch `branch` is at; none if nothing did. `env` walls
+/// commit its branch `branch` is at; none if nothing did. If what's there
+/// merges the commit `merging`, that's its second parent. `env` walls
 /// Forge's git there.
 pub async fn commit(
     top: &Path,
     env: &[(String, String)],
     branch: &str,
     said: Said<'_>,
+    merging: Option<&str>,
 ) -> Result<Option<Work>, String> {
     let branch = on(top, env, branch).await?;
     let parent = git(top, env, &["rev-parse", "--verify", "-q", &branch]).await?;
     git(top, env, &["add", "-A"]).await?;
     let tree = git(top, env, &["write-tree"]).await?;
     let before = git(top, env, &["rev-parse", &format!("{parent}^{{tree}}")]).await?;
-    if tree == before {
+    // A merge is a commit also where it changes no file.
+    if tree == before && merging.is_none() {
         return Ok(None);
     }
+    let mut parents = vec![parent.as_str()];
+    parents.extend(merging);
+    let sha = write(top, env, &tree, &parents, said).await?;
+    Ok(Some(Work {
+        sha,
+        parent,
+        branch,
+    }))
+}
+
+/// Write the commit of `tree` with `parents`, in order; its sha. No branch
+/// has it yet.
+pub(super) async fn write(
+    dir: &Path,
+    env: &[(String, String)],
+    tree: &str,
+    parents: &[&str],
+    said: Said<'_>,
+) -> Result<String, String> {
     let when = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
-    let mut text = format!("tree {tree}\nparent {parent}\n");
+    let mut text = format!("tree {tree}\n");
+    for parent in parents {
+        let _ = writeln!(text, "parent {parent}");
+    }
     let bot = said.bot;
     let _ = write!(
         text,
@@ -59,12 +84,7 @@ pub async fn commit(
         said.message
     );
     let write = ["hash-object", "-t", "commit", "-w", "--stdin"];
-    let sha = git_input(top, env, &write, &text).await?;
-    Ok(Some(Work {
-        sha,
-        parent,
-        branch,
-    }))
+    git_input(dir, env, &write, &text).await
 }
 
 /// Move the branch to `work`'s commit, if it's still where the commit was

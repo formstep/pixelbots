@@ -103,6 +103,27 @@ fn seqs(app: &App) -> Vec<i64> {
     app.entries().iter().filter_map(|e| e.seq).collect()
 }
 
+/// Forge's line that a card is done stands only under a message of Forge's.
+#[test]
+fn only_forge_has_news_of_a_cards_work() {
+    let news = CardNews::CameIn(forge_proto::CameIn {
+        onto: "main".into(),
+        merge: None,
+        checks: Vec::new(),
+        folder: "/code/shop".into(),
+        files: forge_proto::YourFiles::Along,
+    });
+    for (who, kind, has) in [
+        ("forge", "forge", true),
+        ("developer", "bot", false),
+        ("you", "you", false),
+    ] {
+        let mut said = message(1, "#80", who, kind, "It's in.");
+        said.news = Some(news.clone());
+        assert_eq!(Entry::from(said).news.is_some(), has, "{who}");
+    }
+}
+
 #[test]
 fn scrolling_up_by_key_or_by_wheel_loads_every_page_to_the_first_message() {
     let key = |app: &mut App| press(app, KeyCode::PageUp);

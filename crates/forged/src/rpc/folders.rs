@@ -80,8 +80,9 @@ pub async fn unlink(daemon: &Daemon, p: FolderUnlinkParams) -> Result<FolderInfo
     as_it_was.ok_or_else(|| LinkError::NotLinked(name).into())
 }
 
-/// Change how copies are made of a folder: from the next one on. All a copy
-/// is to bring along fits, or nothing changes.
+/// Change how copies are made of a folder, from the next one on, and what's
+/// checked before their work comes in. All a copy is to bring along fits
+/// and each check can run, or nothing changes.
 pub async fn change(daemon: &Daemon, p: FolderChangeParams) -> Result<FolderInfo, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
     let name = slug(&p.name)?;
@@ -93,15 +94,31 @@ pub async fn change(daemon: &Daemon, p: FolderChangeParams) -> Result<FolderInfo
         let fits = bring::check(&folder.path, &env, bring).await;
         fits.map_err(Failure::invalid)?;
     }
+    for command in p.checks.iter().flatten() {
+        if let Some(why) = forge_core::command::unrunnable(command) {
+            let command = forge_core::launch::shown(command);
+            return Err(Failure::invalid(format!(
+                "`{command}` can't be a check: {why}"
+            )));
+        }
+    }
     let was = host.local.copying(&name);
     let now = host.local.change_copying(&name, |copying| {
         copying.copies = p.copies.unwrap_or(copying.copies);
         if let Some(bring) = p.bring {
             copying.bring = bring;
         }
+        if let Some(checks) = p.checks {
+            copying.checks = checks;
+        }
     })?;
     if now != was {
-        let data = json!({ "folder": name, "copies": now.copies, "bring": now.bring });
+        let Copying {
+            copies,
+            bring,
+            checks,
+        } = now;
+        let data = json!({ "folder": name, "copies": copies, "bring": bring, "checks": checks });
         host.write(daemon.now_ms(), move |tx| {
             tx.event("folder.changed", "factory", data).map(drop)
         })
@@ -242,10 +259,15 @@ impl From<LinkError> for Failure {
 
 fn info(host: &FactoryHost, folder: &Folder) -> FolderInfo {
     let projects = projects_in(host, &folder.name);
-    let Copying { copies, bring } = host.local.copying(&folder.name);
+    let Copying {
+        copies,
+        bring,
+        checks,
+    } = host.local.copying(&folder.name);
     FolderInfo {
         copies,
         bring,
+        checks,
         name: folder.name.to_string(),
         path: folder.path.display().to_string(),
         github: host.local.github(&folder.name).map(|r| r.to_string()),

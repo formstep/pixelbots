@@ -466,6 +466,19 @@ pub fn sets_variable(word: &str) -> bool {
         .is_some_and(|(name, _)| !name.contains('/'))
 }
 
+/// Why forged couldn't run `command`, a check you or a workflow names, as it
+/// wouldn't run a bot's; `None` if it could.
+pub fn unrunnable(command: &str) -> Option<String> {
+    let line = match parse(command) {
+        Ok(line) => line,
+        Err(e) => return Some(e.to_string()),
+    };
+    // No shell reads it.
+    let mut programs = line.segments.iter().filter_map(|s| s.command().first());
+    let sets = programs.any(|word| sets_variable(word));
+    sets.then(|| "nothing sets a variable before a command; write `env NAME=value command`".into())
+}
+
 /// A program word's file name: `rm` for `/bin/rm`.
 pub fn program_name(word: &str) -> &str {
     word.rsplit('/').next().unwrap_or(word)

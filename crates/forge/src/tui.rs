@@ -32,6 +32,7 @@ mod mouse;
 mod new_factory;
 mod not_done;
 mod notices;
+mod out_of_date;
 mod page_prompt;
 mod panes;
 mod picked;
@@ -79,6 +80,9 @@ use wheel::Turn;
 
 /// How long a frame of what moves on screen lasts.
 const FRAME: Duration = Duration::from_millis(220);
+
+/// How old what no event tells of gets on screen before it's read again.
+const READ_AGAIN: Duration = Duration::from_secs(5);
 
 /// Put `text` on the clipboard, and say why if it can't be.
 async fn copy(text: String, tx: mpsc::UnboundedSender<Input>) {
@@ -250,6 +254,8 @@ async fn event_loop(
     // does, so a still screen is never drawn again for nothing.
     let mut frames = tokio::time::interval(FRAME);
     frames.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut again = tokio::time::interval(READ_AGAIN);
+    again.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         let shown = terminal.draw(|frame| view::draw(frame, &app))?;
         app.drawn(Instant::now());
@@ -259,6 +265,7 @@ async fn event_loop(
         let next = tokio::select! {
             input = rx.recv() => input,
             _ = frames.tick(), if app.animating() => Some(Input::App(Msg::Tick)),
+            _ = again.tick(), if !app.out_of_date().is_empty() => Some(Input::App(Msg::ReadAgain)),
         };
         let Some(first_input) = next else {
             return Ok(());

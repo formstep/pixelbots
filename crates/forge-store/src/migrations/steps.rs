@@ -743,8 +743,26 @@ pub(super) const MIGRATIONS: &[&str] = &[
         WHERE column_key != 'done' AND number IN
             (SELECT card FROM runs WHERE workspace = 'checkout' AND status != 'queued');
     ",
+    // 45: your yes brings a card's work in (spec §10.1), and Forge says on
+    // the card what came of it.
+    r"
+    CREATE TABLE card_arrivals (
+        card       INTEGER PRIMARY KEY REFERENCES cards(number),
+        repository TEXT NOT NULL,    -- the folder it comes into
+        tip        TEXT NOT NULL,    -- the commit you said yes to
+        agreed_at  INTEGER NOT NULL,
+        approval   INTEGER NOT NULL,
+        turn       INTEGER,          -- NULL if it doesn't come in now
+        step       TEXT NOT NULL,    -- JSON
+        missed     TEXT,             -- JSON: the last time it didn't come in
+        unclean    INTEGER NOT NULL DEFAULT 0 -- its copy has a merge's files
+    );
+    ALTER TABLE messages ADD COLUMN news TEXT; -- JSON
+    -- Cards in Ready that start once your checkout is on a branch.
+    CREATE TABLE cards_held (card INTEGER PRIMARY KEY REFERENCES cards(number));
+    ",
 ];
 
 /// The schema version this build writes: one per entry in `MIGRATIONS`.
-pub const SCHEMA_VERSION: u32 = 44;
+pub const SCHEMA_VERSION: u32 = 45;
 const _: () = assert!(MIGRATIONS.len() == SCHEMA_VERSION as usize);

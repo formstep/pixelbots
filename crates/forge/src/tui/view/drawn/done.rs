@@ -11,8 +11,8 @@ use crate::tui::not_done::tests::{asked, but, done_ask, saying, waiting};
 use crate::tui::theme::Theme;
 use crate::tui::view::tests::buffer;
 use forge_proto::{
-    CardCopy, CardWorks, DoneAsk, DoneBranch, DoneChanged, EditedFile, FilesChanged, LineCount,
-    StaysAsk,
+    BranchFile, CardCopy, CardWorks, ComesIn, DoneAsk, DoneBranch, DoneChanged, EditedFile,
+    FilesChanged, LineCount, StaysAsk, YourFiles,
 };
 
 type State = (&'static str, fn() -> App);
@@ -42,20 +42,22 @@ const STATES: &[State] = &[
     ("Much to say, from a copy, in Waiting", || {
         in_waiting(much_in_a_copy)
     }),
-    ("From a copy, on its card", in_a_copy_on_its_card),
+    ("From a copy, on its card", || {
+        copied(on_its_card(in_a_copy))
+    }),
     ("From a copy, in Waiting", || in_waiting(in_a_copy)),
     ("Nothing edited, nothing starts", || {
         on_its_card(|d| (d.edited, d.starts) = (Vec::new(), Vec::new()))
     }),
 ];
 
-fn on_its_card(how: fn(&mut DoneAsk)) -> App {
+pub(super) fn on_its_card(how: fn(&mut DoneAsk)) -> App {
     let mut app = ended_twice();
     show(&mut app, vec![but(done_ask(31), how)]);
     app
 }
 
-fn in_waiting(how: fn(&mut DoneAsk)) -> App {
+pub(super) fn in_waiting(how: fn(&mut DoneAsk)) -> App {
     let mut app = on_its_card(how);
     app.open_waiting();
     settle(&mut app);
@@ -69,18 +71,34 @@ const CHANGED: FilesChanged = FilesChanged {
     removed: 5,
 };
 
-/// Worked on in a copy of its own, whose branch you merge.
-fn in_a_copy(d: &mut DoneAsk) {
+/// Worked on in a copy of its own, whose branch a yes brings in.
+pub(super) fn in_a_copy(d: &mut DoneAsk) {
+    let files = d.edited.iter().map(|file| BranchFile {
+        file: file.clone(),
+        both: false,
+    });
     d.branch = Some(DoneBranch {
         name: BRANCH.into(),
         onto: "main".into(),
         changed: Some(CHANGED),
+        files: Some(files.collect()),
+        new: Vec::new(),
+        comes_in: Some(ComesIn {
+            checks: vec!["cargo test".into()],
+            after: None,
+            ahead: 0,
+            folder: "~/git/shop".into(),
+            yours: YourFiles::Along,
+            in_the_way: Vec::new(),
+            gone: false,
+            unlinked: false,
+        }),
+        by_pull_request: false,
     });
 }
 
-/// [`in_a_copy`], and the card's page says so too.
-fn in_a_copy_on_its_card() -> App {
-    let mut app = on_its_card(in_a_copy);
+/// #80's page, which says it was worked on in a copy.
+pub(super) fn copied(mut app: App) -> App {
     let mut detail = app.board.detail.clone().expect("the card's details");
     detail.works = Some(CardWorks::Copy(CardCopy {
         branch: BRANCH.into(),
@@ -90,6 +108,10 @@ fn in_a_copy_on_its_card() -> App {
         left_out: 0,
         left_out_names: Vec::new(),
         not_committed: None,
+        brings: Vec::new(),
+        is_in: false,
+        merged: None,
+        by_pull_request: false,
     }));
     app.update(Msg::Board(BoardMsg::Opened(Box::new(detail))));
     app
@@ -99,12 +121,6 @@ fn in_a_copy_on_its_card() -> App {
 fn much_in_a_copy(d: &mut DoneAsk) {
     much(d);
     in_a_copy(d);
-    let branch = d.branch.as_mut().expect("its branch");
-    branch.changed = Some(FilesChanged {
-        files: 9,
-        added: 156,
-        removed: 77,
-    });
 }
 
 /// Asked again, of a run that read from outside, with nine files and a card
@@ -184,16 +200,16 @@ const MUCH_IN_A_COPY: &str = "\
 │     ! What it starts has changed since. This is
 │     how it is now.
 │     ! developer had read content from outside
-│     edited   crates/export/src/csv.rs  +84 -3
+│     changed  crates/export/src/csv.rs  +84 -3
 │              crates/export/src/date.rs  +31 -0
 │              crates/export/tests/csv.rs  +41 -2
-│              crates/export/tests/country_1.rs
-│     ⋯ 5 more lines of this request: `forge
+│     ⋯ 6 more lines of this request: `forge
 │     approval show 31` shows them
-│     branch   forge/card-80 · 9 files +156 -77
-│              merge it into main yourself before
-│              you say yes
-│       y  done · starts developer on #83
+│       y  done · brings it into main if `cargo
+│          test` passes
+│          your files in ~/git/shop change with
+│          it
+│          then starts developer on #83
 │          #84 stays in Ready: it has no bot
 │       n  not done · say what's missing, and
 │          developer works on";
@@ -316,17 +332,20 @@ const SKETCHES: &[(&str, &str)] = &[
     ),
     (
         "From a copy, on its card",
-        "   forge/card-80 · 3 files +156 -5",
+        "   forge/card-80 · `cd \"$(forge card folder 80)\"` · without what Git ignores",
     ),
     (
         "From a copy, on its card",
         "     ◆ #80 is finished: done?
-     edited   crates/export/src/csv.rs  +84 -3
+     changed  crates/export/src/csv.rs  +84 -3
               crates/export/src/date.rs  +31 -0
               crates/export/tests/csv.rs  +41 -2
-     branch   forge/card-80 · 3 files +156 -5
-              merge it into main yourself before you say yes
-       y  done · starts developer on #83",
+       y  done · brings it into main if `cargo test` passes
+          your files in ~/git/shop change with it
+          then starts developer on #83
+       n  not done · say what's missing, and developer works on
+────────────────────────────────────────────────────────────────────────────────
+   Write to developer, and it works on · @ another bot",
     ),
     (
         "After n",

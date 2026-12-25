@@ -108,6 +108,23 @@ fn a_card_whose_run_ended_is_finished_until_its_done() {
     let shown = screen(&app, 164, 40);
     assert_eq!(shown.matches("◆ run #152 finished").count(), 1, "{shown}");
     assert!(shown.contains("run         ✓ run #152 finished"), "{shown}");
+
+    // Nor does one you said yes to, while its work comes in.
+    app.switch_details();
+    let mut board = app.board.info.clone().expect("the board");
+    let coming = board.cards.iter_mut().find(|card| card.number == 61);
+    coming.expect("#61").coming = Some(forge_proto::CardComing {
+        onto: "main".into(),
+        folder: "/code/shop".into(),
+        files: forge_proto::YourFiles::Along,
+        now: forge_proto::ComingNow::Merging { again: false },
+    });
+    app.update(Msg::Board(BoardMsg::Loaded(board)));
+    app.board.pick(61);
+    let shown = screen(&app, 164, 40);
+    assert!(shown.contains("developer · ● comes in…"), "{shown}");
+    assert!(shown.contains("run         ✓ finished"), "{shown}");
+    assert!(!shown.contains("◆ finished"), "{shown}");
 }
 
 /// A board of prospects like the mockup's, `board-columns/Board`.

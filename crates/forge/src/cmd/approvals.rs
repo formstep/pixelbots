@@ -2,21 +2,23 @@
 //! a script. People answer in the TUI, where the ask appears in place.
 //! A skill change's text is printed by `text` and replaced by `edit`.
 
+mod done;
+
 use crate::render::Printer;
 use clap::{Subcommand, ValueEnum};
 use forge::Client;
 use forge::asks::{
-    Act, CARD_FROM_OUTSIDE, Proposed, ProposedKind, answers, branch_words, changed_words, changes,
-    description_words, edited_words, given_words, if_kept, start_warning, start_words,
-    starts_tainted, starts_who, stays_words, what, whole_text, works_in, write_words,
+    Act, CARD_FROM_OUTSIDE, Proposed, ProposedKind, answers, changes, description_words,
+    given_words, if_kept, start_warning, start_words, starts_tainted, starts_who, what, whole_text,
+    works_in, write_words,
 };
 use forge::columns::hung;
 use forge::runs::{interrupted, not_starting, waiting_line};
-use forge::text::{Out, clean, one_line, printed};
+use forge::text::{Out, clean, printed};
 use forge_proto::{
     Actor, ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, ApprovalStatus,
-    Ask, AskTarget, DiffKind, DiffLine, DoneAsk, EditAsk, FileOp, GrantScope, Keep, MoveAsk,
-    PermissionAsk, ProposalEditParams, ProposalText, RunDetail, RunParams, RunStartAsk, method,
+    Ask, AskTarget, DiffKind, DiffLine, EditAsk, FileOp, GrantScope, Keep, MoveAsk, PermissionAsk,
+    ProposalEditParams, ProposalText, RunDetail, RunParams, RunStartAsk, method,
 };
 use ratatui::crossterm::terminal::size;
 use std::borrow::Cow;
@@ -328,7 +330,7 @@ fn show(a: &ApprovalInfo) -> Vec<String> {
             }
             out.extend(diff(&t.diff, t.more, "read them in the file"));
         }
-        Ask::Done(d) => out.extend(finished(d)),
+        Ask::Done(d) => out.extend(done::finished(d)),
         Ask::Permission(_) | Ask::Budget(_) | Ask::Proposal(_) | Ask::Gate(_) => {}
     }
     out.push(answers_line(&a.ask));
@@ -440,35 +442,6 @@ fn run_start(r: &RunStartAsk, status: ApprovalStatus) -> Vec<String> {
     out
 }
 
-/// Whether a card is done: what its bot said last, every file its work
-/// edited, the cards a yes frees that don't start, and how to say it isn't.
-fn finished(d: &DoneAsk) -> Vec<String> {
-    let mut out = vec![format!("  card:    #{} {}", d.card, one_line(&d.title))];
-    out.extend(changed_words(d).map(|changed| format!("  changed: {changed}")));
-    if let Some(said) = &d.said {
-        out.push(format!("  says:    {}", set_in(&said.text)));
-    }
-    out.extend(d.tainted.then(|| OUTSIDE.into()));
-    let mut edited: Vec<String> = d.edited.iter().map(edited_words).collect();
-    if edited.is_empty() {
-        edited.push("no files".into());
-    }
-    let next = format!("\n{}", " ".repeat(SET_IN));
-    out.push(format!("  edited:  {}", edited.join(&next)));
-    let branch = d.branch.as_ref().map(branch_words);
-    out.extend(branch.map(|words| format!("  branch:  {}", words.replace('\n', &next))));
-    let stays = d.stays.iter().map(stays_words);
-    out.extend(stays.map(|stays| format!("  frees:   {stays}")));
-    out.extend(d.works_on.as_deref().map(|bot| {
-        format!(
-            "  not done: forge card not-done {} \"what's missing\", and {} works on",
-            d.card,
-            one_line(bot)
-        )
-    }));
-    out
-}
-
 /// An ask about an MCP server: its entry, then each tool with all the
 /// model would be shown of it (its description and its input schema),
 /// cleaned and set in: the server wrote them.
@@ -503,11 +476,19 @@ fn answers_line(ask: &Ask) -> String {
         .filter(|a| a.offered())
         .filter_map(|a| match a.act {
             Act::Answer(scope) if permission => Some(scope.as_str().to_string()),
-            Act::Answer(scope) => Some(format!("{} ({})", scope.as_str(), a.label)),
+            Act::Answer(scope) => {
+                let does: Vec<&str> = std::iter::once(&*a.label)
+                    .chain(a.also.iter().map(String::as_str))
+                    .collect();
+                Some(format!("{} ({})", scope.as_str(), does.join("; ")))
+            }
             Act::Edit | Act::SayWhatsMissing => None,
         })
         .collect();
     let answers = offered.join(" · ");
+    if answers.is_empty() {
+        return "  answers: none that you can give here now".into();
+    }
     match ask {
         Ask::Permission(PermissionAsk {
             keep: Keep::OnlyOnce(why),

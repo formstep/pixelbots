@@ -10,6 +10,7 @@ mod mention;
 mod permission;
 
 use super::Theme;
+use super::chat::shows_whole;
 use super::rows::Row;
 use super::text::{tail_cut, wrap_styled, wrap_whole};
 use crate::tui::app::{App, Screen};
@@ -275,6 +276,9 @@ impl<'t> Card<'t> {
         let mark = Span::styled(mark, self.t.accent);
         let key = Span::styled(format!("{:<KEY$}", answer.key()), key_style);
         self.wrapped(vec![mark, key], parts);
+        for also in &answer.also {
+            self.beside(&[(also, self.t.text)]);
+        }
         if picked {
             self.lit = from..self.rows.len();
             for row in &mut self.rows[from..] {
@@ -317,7 +321,7 @@ impl<'t> Card<'t> {
     /// under the first ([`GOES_ON`]).
     fn inset(&mut self, lead: &str, what: &str) {
         self.apart(Last::Boxed);
-        self.flowed(lead, what);
+        self.flowed(lead, what, "");
         self.last = Last::Boxed;
     }
 
@@ -325,11 +329,17 @@ impl<'t> Card<'t> {
     /// The name has a column, and the words stand beside it on every row
     /// they take, so no row of a bot's words starts where a name does.
     fn named(&mut self, name: &str, what: &str) {
+        self.named_in(name, what, "");
+    }
+
+    /// The same, and after what isn't Forge's a `note` that is.
+    fn named_in(&mut self, name: &str, what: &str, note: &str) {
         self.apart(Last::Named);
+        let t = self.t;
+        let what = clean(what).replace(['\n', '\t'], " ");
         if self.names_beside() {
-            let t = self.t;
-            let what = clean(what).replace(['\n', '\t'], " ");
-            let mut lines = wrap_whole(&[(&what, t.text)], self.inner() - NAME);
+            let parts = [(what.as_str(), t.text), (note, t.muted)];
+            let mut lines = wrap_whole(&parts, self.inner() - NAME);
             if lines.is_empty() {
                 lines.push((ratatui::text::Line::default(), None));
             }
@@ -341,17 +351,22 @@ impl<'t> Card<'t> {
                 self.inset_row(spans, broken.map(|how| (how, NAME)));
             }
         } else {
-            self.flowed(&format!("{name} "), what);
+            let lead = match name {
+                "" => GOES_ON.to_string(),
+                name => format!("{name} "),
+            };
+            self.flowed(&lead, &what, note);
         }
         self.last = Last::Named;
     }
 
-    /// Rows of the box: Forge's `lead`, then `what`, which isn't Forge's.
-    fn flowed(&mut self, lead: &str, what: &str) {
+    /// Rows of the box: Forge's `lead`, then `what`, which isn't Forge's,
+    /// and Forge's `note` on it.
+    fn flowed(&mut self, lead: &str, what: &str, note: &str) {
         let t = self.t;
         let inner = self.inner().saturating_sub(GOES_ON.len());
         let what = clean(what).replace(['\n', '\t'], " ");
-        let lines = wrap_whole(&[(lead, t.muted), (&what, t.text)], inner);
+        let lines = wrap_whole(&[(lead, t.muted), (&what, t.text), (note, t.muted)], inner);
         for (line, broken) in lines {
             let mut spans = line.spans;
             if broken.is_some() {
@@ -383,11 +398,7 @@ impl<'t> Card<'t> {
     /// there's none, so none starts a row as a name of Forge's does.
     fn said(&mut self, name: &str, text: &str) {
         for (i, line) in clean(text).trim().lines().enumerate() {
-            match i {
-                0 => self.named(name, line),
-                _ if self.names_beside() => self.named("", line),
-                _ => self.flowed(GOES_ON, line),
-            }
+            self.named(if i == 0 { name } else { "" }, line);
         }
     }
 
@@ -631,7 +642,10 @@ fn built<'t>(
         Ask::Term(t) => proposed(&mut card, a, &t.into()),
         Ask::Decision(d) => proposed(&mut card, a, &d.into()),
         Ask::McpTools(m) => mcp_tools(&mut card, a.id, m),
-        Ask::Done(d) => done::done(&mut card, a, d),
+        Ask::Done(d) => {
+            let (level, rest) = shows_whole(app, d.card);
+            done::done(&mut card, a, d, (level, &rest));
+        }
         Ask::Gate(_) => {
             about(&mut card, &forge::asks::what(a), None);
             card.stay();
