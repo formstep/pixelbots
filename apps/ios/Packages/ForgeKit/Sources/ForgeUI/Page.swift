@@ -78,6 +78,8 @@ struct Scrolling<Content: View>: View {
     @ViewBuilder let content: Content
 
     @State private var position = ScrollPosition()
+    /// How much of the list's top the reach line takes.
+    @State private var head: CGFloat = 0
 
     @Environment(Whereabouts.self) private var whereabouts
     @Environment(\.dynamicTypeSize) private var size
@@ -102,8 +104,9 @@ struct Scrolling<Content: View>: View {
             TopEdge {
                 if isPinned { reach.padding(.horizontal, Space.margin) }
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { head = $0 }
         }
-        .docked(hint)
+        .docked(hint, under: head)
         .background(Paint.canvas)
         .animation(isStill ? nil : Motion.fade, value: session.reach == nil)
         .onChange(of: whereabouts.toTop[tab]) {

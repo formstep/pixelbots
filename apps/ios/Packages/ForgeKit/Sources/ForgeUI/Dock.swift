@@ -40,14 +40,16 @@ enum Hint: Hashable {
 
 extension View {
     /// Puts the dock at the foot of what scrolls. Without a hint there's no
-    /// prompt, only the tabs.
-    func docked(_ hint: Hint?) -> some View {
-        modifier(Docked(hint: hint))
+    /// prompt, only the tabs. `head` is how much of it, from the top bar
+    /// down, the reach line takes.
+    func docked(_ hint: Hint?, under head: CGFloat = 0) -> some View {
+        modifier(Docked(hint: hint, head: head))
     }
 }
 
 private struct Docked: ViewModifier {
     let hint: Hint?
+    let head: CGFloat
 
     /// From the top bar down to the keyboard, or to the screen's safe foot.
     @State private var room = CGFloat.infinity
@@ -56,7 +58,7 @@ private struct Docked: ViewModifier {
     func body(content: Content) -> some View {
         content
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                Dock(hint: hint, room: room, hasSafeFoot: hasSafeFoot)
+                Dock(hint: hint, room: room, head: head, hasSafeFoot: hasSafeFoot)
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room = $0 }
             .onGeometryChange(for: Bool.self) { $0.safeAreaInsets.bottom > 0 } action: {
@@ -68,6 +70,7 @@ private struct Docked: ViewModifier {
 struct Dock: View {
     let hint: Hint?
     let room: CGFloat
+    let head: CGFloat
     let hasSafeFoot: Bool
 
     @FocusState private var isWriting: Bool
@@ -75,7 +78,9 @@ struct Dock: View {
     @Environment(\.measures) private var measures
 
     var body: some View {
-        let free = room - height
+        let free = room - head - height
+        // Less than a line between the two fades would only be scraps of one.
+        let showsList = free - Space.l - Space.xxl >= measures.line
         VStack(spacing: Space.m) {
             if let hint {
                 Prompt(hint: hint, room: room, isWriting: $isWriting)
@@ -88,8 +93,7 @@ struct Dock: View {
         .padding(.bottom, isWriting || !hasSafeFoot ? Space.s : 0)
         .frame(maxWidth: .infinity)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
-        // Less than a line of the list would only be scraps of one.
-        .background { BottomEdge(over: free < measures.line ? max(0, free) : nil) }
+        .background { BottomEdge(over: showsList ? nil : max(0, free)) }
         .animation(Motion.fade, value: isWriting)
     }
 }
@@ -182,13 +186,32 @@ struct Prompt: View {
             Disc(symbol: .send, spoken: "Send")
         }
         .padding(Self.inset)
-        .background(Paint.field, in: .rect(cornerRadius: Corner.field, style: .circular))
+        // Behind the words and the buttons, so a drag that starts on one of
+        // them is theirs.
+        .background {
+            RoundedRectangle(cornerRadius: Corner.field, style: .circular)
+                .fill(Paint.field)
+                .gesture(dragDown)
+        }
         .overlay {
             RoundedRectangle(cornerRadius: Corner.field, style: .circular)
                 .strokeBorder(Paint.fieldEdge, lineWidth: Space.hair)
         }
         .contentShape(.rect(cornerRadius: Corner.field, style: .circular))
         .onTapGesture { isWriting.wrappedValue = true }
+    }
+
+    /// Closes the keyboard, as dragging the list does. A full prompt leaves
+    /// too little of the list to drag.
+    private var dragDown: some Gesture {
+        DragGesture().onChanged { drag in
+            if Self.closesKeyboard(drag.translation) { isWriting.wrappedValue = false }
+        }
+    }
+
+    /// Down, and more down than sideways.
+    static func closesKeyboard(_ way: CGSize) -> Bool {
+        way.height > abs(way.width)
     }
 
     /// The most lines it grows to before it scrolls inside: six, or as many

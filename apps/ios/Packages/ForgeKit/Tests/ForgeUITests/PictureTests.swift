@@ -293,6 +293,47 @@ import Testing
         }
     }
 
+    /// A line of the list that would only show in the two fades is no line:
+    /// between the bar and a full prompt it's canvas then.
+    @Test func aFullPromptLeavesNoScrapsOfTheList() async throws {
+        let link = StagedLink()
+        let session = try await Demo(link: link).session
+        let wide = Setting.dark.with { $0.foot = Setting.keyboard }
+        for isAway in [false, true] {
+            if isAway {
+                link.lose(.macAway)
+                try await until { session.reach != nil }
+            }
+            // The reach line, pinned at this size, takes its part of the room.
+            let setting = wide.with {
+                $0.name = isAway ? "xxxl-away" : "ax3-402"
+                $0.size = isAway ? .xxxLarge : .accessibility3
+                if isAway { $0.screen = CGSize(width: 393, height: 852) }
+            }
+            let whereabouts = at(.bots)
+            whereabouts.draft = String(repeating: "one line of words\n", count: 12)
+            let stage = try await Stage(
+                FirstScreen(session: session, tab: .bots), of: session, setting, whereabouts)
+            try await stage.write()
+            let drawn = try stage.picture()
+            try drawn.keep("bots-full-\(setting.name)")
+            let line = Measures(setting.size).line
+            let prompt = 6 * line + 2 * Fixed.promptWords + Fixed.prompt - Space.tap
+                + (setting.size.isAccessibilitySize ? Space.tap : 0)
+            let dock = setting.screen.height - Setting.keyboard - Space.s - prompt
+            var top = Stage.bar
+            if isAway {
+                let head = try #require(session.reach).head
+                let said = try await stage.heard().first { $0.label.hasPrefix(head) }
+                top = try #require(said).frame.maxY
+            }
+            #expect(dock - top > line, "\(setting.name): the old rule would show the list")
+            #expect(dock - top < line + Space.l + Space.xxl, "\(setting.name)")
+            let free = CGRect(x: 0, y: top, width: setting.screen.width, height: dock - top - 1)
+            #expect(drawn.isOnly(.canvas, in: free, setting.scheme), "\(setting.name)")
+        }
+    }
+
     /// At every width with room for it, a mark stands on the line its state
     /// begins on, and "asks you" is on that line whole.
     @Test(arguments: [DynamicTypeSize.accessibility3, .accessibility5])
