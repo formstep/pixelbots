@@ -209,10 +209,11 @@ fn earlier_runs(app: &App, t: &Theme, width: usize) -> Vec<Row> {
 /// The newest events, once the log has loaded.
 fn newest_events(app: &App, t: &Theme, width: usize) -> Vec<Row> {
     const TIME: usize = 10;
+    let leads = app.leads_chat();
     let events = app.log.events.iter().rev();
     let rows = events.map(|e| {
         let at = Span::styled(cell(&clock_seconds(e.ts_ms), TIME), t.muted);
-        let what = tail_cut(&describe(e), width.saturating_sub(TIME));
+        let what = tail_cut(&describe(e, &leads), width.saturating_sub(TIME));
         Row::new(0, vec![at, Span::styled(what, t.text)])
     });
     let mut rows: Vec<Row> = rows.collect();

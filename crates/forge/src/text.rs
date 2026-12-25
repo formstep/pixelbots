@@ -4,20 +4,27 @@
 //! characters, so they can't move the cursor, rewrite the screen, set the
 //! window title or hide links.
 
-/// Where something is written as you'd write it, cleaned: `#all`, a bot's
-/// chat as `@developer`, or a card as `#61`.
-pub fn place(name: &str) -> String {
-    if name.starts_with(['@', '#']) {
-        clean(name)
+/// The lead's chat where nothing says who leads.
+pub const LEADS_CHAT: &str = "the lead's chat";
+
+/// Where something is written as you'd write it, cleaned: a project's chat
+/// as `#shop`, a bot's as `@developer`, a card as `#61`, and the lead's chat
+/// as `leads`, the words for it.
+pub fn place(name: &str, leads: &str) -> String {
+    let name = clean(name);
+    if name == forge_proto::LEAD_CHAT {
+        leads.to_string()
+    } else if name.starts_with(['@', '#']) {
+        name
     } else {
-        format!("#{}", clean(name))
+        format!("#{name}")
     }
 }
 
-/// The same with the word a sentence has before it: `in #all`, `on #61`.
-pub fn at_place(name: &str) -> String {
+/// The same with the word a sentence has before it: `in #shop`, `on #61`.
+pub fn at_place(name: &str, leads: &str) -> String {
     let word = if card_of(name).is_some() { "on" } else { "in" };
-    format!("{word} {}", place(name))
+    format!("{word} {}", place(name, leads))
 }
 
 /// The card a place is, if it's one: `#61`, as forged names it.
@@ -298,13 +305,14 @@ mod tests {
     #[test]
     fn a_place_is_named_as_you_write_it() {
         for (name, said, card) in [
-            ("all", "in #all", None),
+            ("all", "in Travis's chat", None),
+            ("shop", "in #shop", None),
             ("@qa", "in @qa", None),
             ("#61", "on #61", Some(61)),
             // An old channel's name may be digits.
             ("61", "in #61", None),
         ] {
-            assert_eq!(super::at_place(name), said);
+            assert_eq!(super::at_place(name, "Travis's chat"), said);
             assert_eq!(super::card_of(name), card, "{name}");
         }
     }

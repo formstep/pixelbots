@@ -68,7 +68,7 @@ pub fn stop(
             }
             Stop::Bots(bots)
         }
-        Some(Place::All | Place::Project(_) | Place::Card(_)) | None => Stop::Everyone,
+        Some(Place::Lead | Place::Project(_) | Place::Card(_)) | None => Stop::Everyone,
     })
 }
 

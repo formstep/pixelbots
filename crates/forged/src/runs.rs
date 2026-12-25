@@ -39,7 +39,7 @@ use slots::{Line, Slots};
 use std::path::Path;
 use std::sync::Arc;
 
-/// A request to start a bot where it's asked: in `#all`, in a project, in
+/// A request to start a bot where it's asked: in the lead's chat, in a project, in
 /// its own chat or on a card, which says which project the run is for
 /// ([`Workplaces::asked_in`]). A card's own run starts as [`crate::board`]
 /// says instead.
@@ -594,7 +594,6 @@ fn stopped_status(kind: StopKind, mode: RunMode) -> (RunStatus, Option<&'static 
 mod tests {
     use super::*;
     use crate::testing::{forged_with_factory, new_run};
-    use forge_core::chat::bot_chat;
     use forge_store::{questions, setups};
 
     /// The run of a setup ended, with two runs its questions started, the
@@ -609,7 +608,7 @@ mod tests {
         let to = log.clone();
         let subscriber = crate::log::subscriber(move || to.clone(), daemon.cfg.secrets.clone());
         let _logging = tracing::subscriber::set_default(subscriber);
-        let chat = bot_chat("developer");
+        let chat = "@developer".to_string();
         let made = host.write(1, move |tx| {
             forge_store::snapshots::put(tx, "snap", "{}")?;
             for channel in ["all", &chat] {
@@ -649,7 +648,7 @@ mod tests {
             .read(|c| {
                 let first = runs::get(c, "first")?.map(|run| run.status);
                 let second = runs::get(c, "second")?.map(|run| run.status);
-                let chat = messages::for_bots(c, &bot_chat("developer"), 10)?;
+                let chat = messages::for_bots(c, "@developer", 10)?;
                 Ok((first, second, chat))
             })
             .await

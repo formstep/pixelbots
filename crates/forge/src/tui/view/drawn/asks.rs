@@ -43,7 +43,7 @@ pub(super) fn other(by: &str, ask: Ask) -> ApprovalInfo {
     }
 }
 
-/// qa asks developer for work in #all, for a project whose folder is here.
+/// qa asks developer for work in the lead's chat, for a project whose folder is here.
 pub(super) fn request_for_work() -> RunStartAsk {
     RunStartAsk {
         bot: "developer".into(),

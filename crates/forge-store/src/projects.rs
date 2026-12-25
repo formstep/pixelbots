@@ -67,7 +67,7 @@ impl Projects {
     /// channel of before is none until a project is made under its name.
     pub fn chat<'a>(&'a self, place: &'a str) -> Option<Chat<'a>> {
         match Place::read(place)? {
-            Place::All => Some(Chat::All),
+            Place::Lead => Some(Chat::Lead),
             Place::Project(name) => self.get(name).map(|p| Chat::Project(&p.bots)),
             Place::Bot(bot) => Some(Chat::Bot(bot)),
             Place::Card(_) => None,

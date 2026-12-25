@@ -404,7 +404,8 @@ pub(crate) mod tests {
         assert_eq!((app.picked(), app.current.as_str()), ("web", "web"));
         assert_eq!((app.screen, app.focus), (Screen::Board, Focus::Within));
         click_on(&mut app, "all 3");
-        assert_eq!((app.picked(), app.current.as_str()), ("all", "all"));
+        assert_eq!(app.board.picked, "all");
+        assert_eq!((app.picked(), app.current.as_str()), ("web", "web"));
     }
 
     /// A click selects an ask; only a key answers it, once it has been

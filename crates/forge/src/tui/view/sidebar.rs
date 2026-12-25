@@ -1,7 +1,7 @@
-//! The chat sidebar (spec §17.2): what waits on you, `# all`, the projects,
+//! The chat sidebar (spec §17.2): the lead, what waits on you, the projects,
 //! each with how many of its cards are left or that it asks you, the row
-//! that opens the quiet ones, then the bots of what's picked, each with what
-//! it's on. What a row says of its name stands at the right edge.
+//! that opens the quiet ones, then the other bots of what's picked, each
+//! with what it's on. What a row says of its name stands at the right edge.
 //!
 //! The projects and the bots are two lists, and each is cut by itself: it
 //! follows the open chat, and its last row counts what's out of view.
@@ -13,14 +13,14 @@ mod tests;
 use super::chrome::{Grip, edge};
 use super::rows::{Row, paint_targets};
 use super::text::{left_out, tail_cut};
-use super::{MARGIN, PICKED, Theme};
+use super::{MARGIN, PICKED, Theme, avatar};
 use crate::tui::app::{App, Focus, Screen};
 use crate::tui::side::{Row as SideRow, Side};
 use crate::tui::spots::{self, Pane, Target};
 use crate::tui::wheel;
 use forge::columns::wide;
 use forge::text::clean;
-use forge_proto::{ALL, ProjectInfo};
+use forge_proto::{BotInfo, BotStatus, LEAD_CHAT, ProjectInfo, RunStatus};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
@@ -48,11 +48,11 @@ pub(super) fn sidebar(frame: &mut Frame<'_>, app: &App, t: &Theme, [area, rule]:
     app.spots.note(near, Target::Edge);
 }
 
-/// Its rows: Waiting, `# all`, the projects and the bots.
+/// Its rows: the lead, Waiting, the projects and the other bots.
 fn listed(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     let across = area.width;
     let mut rows = vec![Row::blank(); usize::from(super::roomy(app, area))];
-    rows.extend([waiting(app, t, across), all(app, t, across)]);
+    rows.extend([lead(app, t, across), waiting(app, t, across)]);
     let room = usize::from(area.height).saturating_sub(rows.len());
     let projects = projects(app, t, across);
     let bots = bots::bots(app, t, across);
@@ -209,9 +209,9 @@ fn chat_row(app: &App, t: &Theme, name: &str, spans: Vec<Span<'static>>, across:
     row.fill(0, across, t.picked)
 }
 
-/// How the name of `#all` or a project is written: bold if it's picked and
-/// Waiting, the quiet ones or a bot's chat is open over it, as its row
-/// isn't lit then.
+/// How the name of a project is written: bold if it's picked and Waiting,
+/// the quiet ones or a bot's chat is open over it, as its row isn't lit
+/// then.
 fn place_style(app: &App, t: &Theme, name: &str) -> Style {
     if app.picked() == name && !is_open(app, &SideRow::Chat(name.into())) {
         t.strong
@@ -220,13 +220,57 @@ fn place_style(app: &App, t: &Theme, name: &str) -> Style {
     }
 }
 
-fn all(app: &App, t: &Theme, across: u16) -> Row {
-    let open = is_open(app, &SideRow::Chat(ALL.into()));
-    let spans = vec![
-        Span::styled("# ", if open { t.accent } else { t.muted }),
-        Span::styled(ALL, place_style(app, t, ALL)),
-    ];
-    chat_row(app, t, ALL, spans, across)
+/// The lead by its spark and its name, and that something in its chat asks
+/// you, unless you're there, or else that it works.
+fn lead(app: &App, t: &Theme, across: u16) -> Row {
+    let open = is_open(app, &SideRow::Chat(LEAD_CHAT.into()));
+    let asks = || {
+        let mut asks = app.asks.iter();
+        asks.any(|ask| ask.channel.as_deref() == Some(LEAD_CHAT))
+    };
+    let lead = app.lead();
+    let bot = app.bots.iter().find(|bot| Some(bot.id.as_str()) == lead);
+    let runs = |bot: &BotInfo| {
+        let mut runs = app.runs.iter().filter(|run| run.bot == bot.id);
+        bot.status == BotStatus::Running || runs.any(|run| run.status == RunStatus::Running)
+    };
+    let works = bot.is_some_and(runs);
+    let said = if !open && asks() {
+        Some(asks_you(t))
+    } else {
+        works.then(|| Span::styled("working", t.good))
+    };
+    let taken = said.as_ref().map_or(0, |said| said.width() + 1);
+    let room = usize::from(width(across)).saturating_sub(taken);
+    let row = chat_row(
+        app,
+        t,
+        LEAD_CHAT,
+        apart(leads_name(app, t, room), said.clone(), across),
+        across,
+    );
+    // An idle one's name alone says so.
+    let says = |bot: &&BotInfo| match said {
+        Some(ref said) => said.content == "working",
+        None => bot.status == BotStatus::Idle,
+    };
+    match bot.filter(says) {
+        Some(bot) if !app.only_reads(bot) => row.saying_work_of(&bot.id),
+        _ => row,
+    }
+}
+
+/// The lead's spark and its name in `room` columns.
+pub(super) fn leads_name(app: &App, t: &Theme, room: usize) -> Vec<Span<'static>> {
+    let Some(lead) = app.lead() else {
+        return vec![Span::styled(tail_cut("the lead", room), t.strong)];
+    };
+    let name = tail_cut(&app.shown_as(lead), room.saturating_sub(2));
+    vec![
+        avatar::mark(app, t, lead),
+        Span::raw(" "),
+        Span::styled(name, t.strong),
+    ]
 }
 
 /// The projects, and the row that opens the quiet ones.

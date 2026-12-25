@@ -46,7 +46,7 @@ fn blank(app: &App, area: Rect) -> u16 {
 /// said in it.
 fn parts(app: &App, area: Rect) -> [Rect; 5] {
     let pad = blank(app, area);
-    let around = if app.has_other_places() { pad } else { 0 };
+    let around = if app.has_other_boards() { pad } else { 0 };
     let bottom = if area.height >= STRIP { 5 + pad * 2 } else { 0 };
     Layout::vertical([
         Constraint::Length(around),
@@ -104,21 +104,21 @@ pub(super) fn board(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     }
 }
 
-/// What's picked between everything else there is to pick, or with where it
-/// is among it (`2 of 5`) where that doesn't fit, or while what the last
-/// change came to needs the room. How many cards it has, its columns say.
+/// The board shown by its name between the others', or with where it is
+/// among them (`2 of 5`) where they don't fit, or while what the last change
+/// came to needs the room. How many cards it has, its columns say.
 fn title_line(frame: &mut Frame<'_>, app: &App, t: &Theme, title: Rect) {
     let (b, area) = (&app.board, inside(title));
     let mut spans = Vec::new();
-    if app.has_other_places() {
+    if app.has_other_boards() {
         if b.notice.is_none() {
-            spans = in_a_row(app, places(app, t), area);
+            spans = in_a_row(app, named(app, t), area);
         }
         if spans.is_empty() {
-            let place = app.picked_place();
-            let place = place.map(|(at, of)| format!(" · {at} of {of}"));
-            spans.push(Span::styled(clean(app.picked()), t.strong));
-            spans.extend(place.map(|place| Span::styled(place, t.muted)));
+            let among = app.board_among();
+            let among = among.map(|(at, of)| format!(" · {at} of {of}"));
+            spans.push(Span::styled(clean(&b.picked), t.strong));
+            spans.extend(among.map(|among| Span::styled(among, t.muted)));
         }
     }
     if let Some(notice) = &b.notice {
@@ -136,25 +136,25 @@ fn title_line(frame: &mut Frame<'_>, app: &App, t: &Theme, title: Rect) {
 /// A board's name and what a click on it goes to.
 type Named = (Target, Span<'static>);
 
-/// Everything there is to pick, in its order: what's picked by its name, and
-/// the rest with how many of its cards are left, as the sidebar says it.
-fn places(app: &App, t: &Theme) -> Vec<Named> {
-    let left = |place: &str| match app.projects.named(place) {
+/// Every board, in their order: the one shown by its name, and the others
+/// with how many of their cards are left, as the sidebar says it.
+fn named(app: &App, t: &Theme) -> Vec<Named> {
+    let left = |board: &str| match app.projects.named(board) {
         Some(project) => project.open,
         None => app.projects.list.iter().map(|project| project.open).sum(),
     };
-    let named = |place: &str| {
-        if place == app.picked() {
-            let name = Span::styled(clean(place), t.strong);
+    let named = |board: &str| {
+        if board == app.board.picked {
+            let name = Span::styled(clean(board), t.strong);
             return (Target::Screen(Screen::Board), name);
         }
-        let name = match left(place) {
-            0 => clean(place),
-            left => format!("{} {left}", clean(place)),
+        let name = match left(board) {
+            0 => clean(board),
+            left => format!("{} {left}", clean(board)),
         };
-        (Target::Board(place.into()), Span::styled(name, t.muted))
+        (Target::Board(board.into()), Span::styled(name, t.muted))
     };
-    app.places().into_iter().map(named).collect()
+    app.boards().into_iter().map(named).collect()
 }
 
 /// `boards` side by side in `area`, noted for the mouse; none of them where

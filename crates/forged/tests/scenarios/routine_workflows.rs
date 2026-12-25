@@ -220,6 +220,8 @@ async fn a_tainted_card_taints_each_step_of_the_workflow_it_starts() {
     let d = Daemon::start_with(turns, |f| {
         with(MAC, &[("on-any-card", on_any)])(f);
         workflow(f, "look", look);
+        // So that `@lead` is a chat of its own, as any other bot's.
+        harness::developer_leads(f);
         harness::bot_toml(f, "lead", "[permissions.board]\ncreate_card = \"always\"");
     })
     .await;

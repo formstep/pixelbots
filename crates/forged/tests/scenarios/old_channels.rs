@@ -108,7 +108,7 @@ async fn an_old_channels_toml_is_refused_and_its_commands_make_the_same() {
     let (code, why) = refusal(&client, method::CHANNEL_POST, hi).await;
     assert_eq!(code, code::CONFLICT, "{why}");
     let lines = printed(&why);
-    assert_eq!(lines.len(), 2, "one for each but #all: {why}");
+    assert_eq!(lines.len(), 2, "one for each but `all`: {why}");
     assert!(why.contains("then delete the file"), "{why}");
     run(&client, &lines[0]).await;
     // Said again, it's changed and not made twice.
@@ -180,7 +180,7 @@ async fn a_channel_that_is_no_project_keeps_its_messages_and_takes_none() {
     assert_eq!(history(&client, "incidents").await.len(), 1);
 }
 
-/// A file that lists only `#all` says nothing the factory doesn't know.
+/// A file that lists only `all` says nothing the factory doesn't know.
 /// Trusted or not, it decides nothing.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_old_file_that_lists_only_all_is_left_alone() {

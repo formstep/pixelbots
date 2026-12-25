@@ -18,7 +18,7 @@ use tokio::sync::mpsc::UnboundedReceiver;
 const ASKED: &str = "@all how is it going?";
 const VALUE: &str = "tok-4f9a2c7e1b";
 
-/// Call the roll in `#all` with every bot silent, and wait for its end.
+/// Call the roll in the lead's chat with every bot silent, and wait for its end.
 async fn roll_call(
     d: &Daemon,
     client: &Client,
@@ -142,7 +142,7 @@ async fn a_roll_call_is_told_when_to_speak() {
     roll_call(&d, &client, &mut notes).await;
     let told = told(&d, "qa");
     for says in [
-        "the person asked every bot in #all at once",
+        "the person asked every bot in the lead's chat at once",
         "The bots don't see each other's answers",
         "about your own work",
         "work of yours that was finished or went wrong lately, a problem that holds you up, or \

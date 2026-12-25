@@ -1,4 +1,4 @@
-//! The bots of what's picked, a line each: its spark and name, and at the
+//! The bots of what's picked but the lead, a line each: its spark and name, and at the
 //! right edge the card it's on or else what it's doing, unless it's idle.
 //! The spark's shape is the status's glyph, so the words don't repeat one.
 
@@ -10,7 +10,7 @@ use super::{List, apart, chat_row, is_open, width};
 use crate::tui::app::{App, Screen};
 use crate::tui::side::{Row as SideRow, Side};
 use forge::columns::wide;
-use forge_proto::{ALL, BotInfo, BotStatus};
+use forge_proto::{BotInfo, BotStatus, LEAD_CHAT};
 use ratatui::style::Style;
 use ratatui::text::Span;
 
@@ -22,7 +22,7 @@ pub(super) fn bots(app: &App, t: &Theme, across: u16) -> List {
     let is_open = |bot: &&BotInfo| is_open(app, &SideRow::Chat(format!("@{}", bot.id)));
     List {
         side: Side::Bots,
-        heading: if app.picked() == ALL {
+        heading: if app.picked() == LEAD_CHAT {
             "bots"
         } else {
             "its bots"

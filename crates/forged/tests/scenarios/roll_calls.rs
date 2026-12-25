@@ -47,8 +47,8 @@ pub async fn all_end(notes: &mut UnboundedReceiver<Notification>, posted: &PostR
     }
 }
 
-/// What was written in `#all` after your message, as `author: text`, sorted:
-/// bots that run at once write in any order.
+/// What was written in the lead's chat after your message, as `author:
+/// text`, sorted: bots that run at once write in any order.
 pub async fn said(client: &Client) -> Vec<String> {
     let line = |m: &MessageInfo| format!("{}: {}", m.author, m.text);
     let written = history(client, "all").await;

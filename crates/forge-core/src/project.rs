@@ -1,8 +1,10 @@
 //! What a project may be called (spec §4.4, ADR 46), and what may be said of
-//! what it's about. Its name stands where `#all`, a card's (`#80`) and a
+//! what it's about.
+//!
+//! Its name stands where the lead's chat's (`all`), a card's (`#80`) and a
 //! bot's (`@qa`) do, so it's none of those.
 
-use crate::chat::EVERYONE;
+use crate::chat::LEAD_CHAT;
 use crate::config::Factory;
 use crate::ids::Slug;
 use crate::text::{Lines, unseen};
@@ -32,9 +34,9 @@ pub fn about(text: &str) -> Result<&str, String> {
 /// other has it already is the store's to say.
 pub fn name(name: &str, factory: Option<&Factory>) -> Result<Slug, String> {
     let slug = Slug::new(name).map_err(|e| e.to_string())?;
-    if slug.as_str() == EVERYONE {
+    if slug.as_str() == LEAD_CHAT {
         return Err(format!(
-            "a project can't be called `{EVERYONE}`: that's the chat every bot is in"
+            "a project can't be called `{LEAD_CHAT}`: Forge keeps the lead's chat under that name"
         ));
     }
     if factory.is_some_and(|f| f.bots.contains_key(&slug)) {
@@ -65,7 +67,7 @@ mod tests {
         let factory = load_factory(dir.path()).expect("it loads");
         let bot = factory.bots.keys().next().expect("a bot").to_string();
         for (called, why) in [
-            ("all", "that's the chat every bot is in"),
+            ("all", "Forge keeps the lead's chat under that name"),
             (bot.as_str(), "that's one of your bots"),
             ("#80", "is not a valid id"),
             ("80", "is not a valid id"),

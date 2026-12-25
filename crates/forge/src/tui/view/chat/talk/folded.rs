@@ -14,8 +14,8 @@ use crate::tui::view::tests::{app, screen};
 use forge_proto::{RunStatus, RunSummary, StepStatus};
 use ratatui::crossterm::event::KeyCode;
 
-/// developer's run #1 in `#all`, which is `status` now: three messages, one
-/// of yours before the last, and a step or two after each.
+/// developer's run #1 in the lead's chat, which is `status` now: three
+/// messages, one of yours before the last, and a step or two after each.
 fn worked(status: RunStatus) -> App {
     let mut app = app();
     app.update(Msg::Resized {

@@ -10,12 +10,10 @@ use forge_proto::{
 use std::collections::BTreeMap;
 use std::path::Path;
 
-/// A factory with no bots yet, as `forge factory init` makes one.
-async fn empty() -> Daemon {
+/// A factory with no bot but its lead yet, as `forge factory init` makes one.
+async fn only_a_lead() -> Daemon {
     Daemon::start_with([], |dir| {
-        std::fs::remove_dir_all(dir.join("bots")).expect("no bots");
-        let forge_toml = forge_testkit::FORGE_TOML.replace("[chat]\ndefault_bot = \"lead\"\n", "");
-        forge_testkit::write(dir, "forge.toml", &forge_toml);
+        std::fs::remove_dir_all(dir.join("bots/developer")).expect("no developer");
     })
     .await
 }
@@ -83,7 +81,7 @@ fn theirs(shown: &StarterSuggestions, id: &str) -> String {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_bots_you_pick_are_added_as_the_factorys_own() {
-    let d = empty().await;
+    let d = only_a_lead().await;
     let client = d.client().await;
     let repo = shop();
     let answer = "Turn my requests into working features, review and test every change, and keep \
@@ -132,14 +130,23 @@ async fn the_bots_you_pick_are_added_as_the_factorys_own() {
             .starts_with("asks before it edits files")
     );
 
+    // The lead is there already, so it isn't one to add.
+    let refused = client
+        .call::<_, StarterAdded>(method::STARTER_ADD, add(&ticked, &[]))
+        .await
+        .map_err(rpc)
+        .expect_err("the lead is there");
+    let there = "a bot `lead` is in the factory already";
+    assert_eq!(refused.message, there);
+    let others: Vec<&str> = ticked.iter().copied().filter(|id| *id != "lead").collect();
     let added: StarterAdded = client
         .call(
             method::STARTER_ADD,
-            add(&ticked, &[("developer", mine.clone())]),
+            add(&others, &[("developer", mine.clone())]),
         )
         .await
         .expect("starter.add");
-    assert_eq!(added.bots.len(), 8);
+    assert_eq!(added.bots.len(), 7);
     assert!(!d.factory_path().join("channels.toml").exists());
     let factory = d.factory_path();
     let written = std::fs::read_to_string(factory.join("bots/developer/bot.toml")).unwrap();
@@ -172,7 +179,7 @@ async fn the_bots_you_pick_are_added_as_the_factorys_own() {
 /// your home folder or one in no repository.
 #[tokio::test(flavor = "multi_thread")]
 async fn only_a_projects_folder_you_name_is_read() {
-    let d = empty().await;
+    let d = only_a_lead().await;
     let client = d.client().await;
     let none = suggest(&client, None, "").await;
     assert_eq!((none.folder, none.found, none.unread), (None, None, None));
@@ -284,7 +291,7 @@ async fn a_pick_that_cant_be_added_writes_nothing() {
 /// The factory's project is the repo read, whichever folder you're in.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_linked_project_is_the_one_read() {
-    let d = empty().await;
+    let d = only_a_lead().await;
     let repo = shop();
     d.link(repo.path()).await;
     let client = d.client().await;
@@ -313,10 +320,10 @@ async fn the_linked_project_is_the_one_read() {
     );
 }
 
-/// With no bots yet, what you write in #all is kept and starts nothing.
+/// What you write to a bot that isn't there yet is kept and starts nothing.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_message_with_no_bots_to_read_it_starts_nothing() {
-    let d = empty().await;
+async fn a_message_to_a_bot_you_havent_added_starts_nothing() {
+    let d = only_a_lead().await;
     let client = d.client().await;
     let posted = post(&client, "all", "@developer hello?").await;
     assert!(posted.runs.is_empty(), "{posted:?}");

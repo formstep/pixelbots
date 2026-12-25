@@ -1,7 +1,8 @@
-//! First launch (spec §13.1, ADR 22): while the factory has no bots, Forge
-//! asks in `#all`, in a form where an ask's card goes, whether it may read
-//! your project's folder, then what the bots should help with, and
-//! suggests bots from the built-in `starter` template.
+//! First launch (spec §13.1, ADR 22): while the lead is the factory's only
+//! bot and nothing has been said to it, Forge asks in its chat, in a form
+//! where an ask's card goes, whether it may read your project's folder, then
+//! what the bots should help with, and suggests others from the built-in
+//! `starter` template.
 //!
 //! The form is the TUI's: none of it is stored, and nothing is read before
 //! you say yes. In the list, `space` ticks a bot, `p` opens its `bot.toml`
@@ -13,8 +14,9 @@
 use crate::tui::app::{App, CARD_SETTLE, Editing, Effect, Request};
 use crate::tui::composer::{Edit, Writing};
 use crate::tui::keys::held;
+use crate::tui::messages::{Author, Entry};
 use forge::text::one_line;
-use forge_proto::{BotInfo, StarterAdded, StarterBot, StarterSuggestions};
+use forge_proto::{BotInfo, LEAD_CHAT, StarterAdded, StarterBot, StarterSuggestions};
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use std::collections::BTreeMap;
 use std::time::Instant;
@@ -23,8 +25,8 @@ use std::time::Instant;
 #[derive(Debug, Clone)]
 pub struct LaunchForm {
     pub step: Step,
-    /// The factory had no bots when the form opened.
-    pub first: bool,
+    /// The lead's name, if it was the only bot when the form opened.
+    pub alone: Option<String>,
     /// The folder forged would read, as it named it.
     pub folder: Option<String>,
     /// You said yes to reading it.
@@ -127,6 +129,14 @@ pub enum StarterCall {
     },
 }
 
+/// Whether `e` is what you or a bot said, and not Forge.
+fn is_talk(e: &Entry) -> bool {
+    match e.kind {
+        Author::You | Author::Shell | Author::Bot => true,
+        Author::Forge | Author::Local => false,
+    }
+}
+
 /// What forged said.
 #[derive(Debug, Clone)]
 pub enum StarterMsg {
@@ -136,10 +146,10 @@ pub enum StarterMsg {
 }
 
 impl LaunchForm {
-    fn new(first: bool) -> Self {
+    fn new(alone: Option<String>) -> Self {
         Self {
             step: Step::Opening,
-            first,
+            alone,
             folder: None,
             read: false,
             found: None,
@@ -184,7 +194,7 @@ impl App {
         if self.launch.is_some() {
             return Vec::new();
         }
-        self.launch = Some(LaunchForm::new(self.bots.is_empty()));
+        self.launch = Some(LaunchForm::new(self.lead_alone()));
         let call = StarterCall::Suggest {
             yes: None,
             answer: String::new(),
@@ -219,21 +229,44 @@ impl App {
         true
     }
 
-    /// The factory's bots, loaded. With none, the form opens, once (spec
-    /// §13.1). With some (you installed a template, or added them
-    /// elsewhere), a form opened for none has nothing left to ask.
+    /// The factory's bots, loaded.
     pub(crate) fn bots_loaded(&mut self, bots: Vec<BotInfo>) -> Vec<Effect> {
         self.bots = bots;
-        if self.bots.is_empty() && !self.launch_offered && !self.making_factory() {
-            self.launch_offered = true;
-            return self.open_launch();
+        let mut effects = self.lead_known();
+        effects.extend(self.offer_launch());
+        effects
+    }
+
+    /// The lead's name, if it's the factory's only bot.
+    fn lead_alone(&self) -> Option<String> {
+        let lead = self.lead().filter(|_| self.bots.len() == 1)?;
+        Some(self.shown_as(lead))
+    }
+
+    /// Open the form, once, if the lead is the only bot and nothing has been
+    /// said in its chat (spec §13.1). It's decided when the bots, the
+    /// projects and the chat are all here, whichever comes last. With
+    /// another bot (you installed a template, or added it elsewhere), a form
+    /// opened for the lead alone has nothing left to ask.
+    pub(super) fn offer_launch(&mut self) -> Vec<Effect> {
+        if self.lead().is_none() {
+            return Vec::new();
         }
-        let open = self.launch.as_ref();
-        if !self.bots.is_empty() && open.is_some_and(|f| f.first && f.step != Step::Adding) {
-            self.launch = None;
-            self.note("The factory has bots now. /starter suggests more.");
+        if self.lead_alone().is_none() {
+            let open = self.launch.as_ref();
+            if open.is_some_and(|f| f.alone.is_some() && f.step != Step::Adding) {
+                self.launch = None;
+                self.note("The factory has more bots now. /starter suggests others.");
+            }
+            return Vec::new();
         }
-        Vec::new()
+        let chat = self.logs.get(LEAD_CHAT).filter(|log| log.is_loaded());
+        let untouched = chat.is_some_and(|log| !log.entries.iter().any(is_talk));
+        if !untouched || self.launch_offered || self.making_factory() {
+            return Vec::new();
+        }
+        self.launch_offered = true;
+        self.open_launch()
     }
 
     /// Whether the form takes what you type as your answer.
@@ -308,6 +341,7 @@ impl App {
             }
             Step::Suggesting => {
                 let here: Vec<&str> = self.bots.iter().map(|b| b.id.as_str()).collect();
+                let first = form.alone.is_some();
                 form.picks = s
                     .bots
                     .into_iter()
@@ -324,6 +358,8 @@ impl App {
                             here,
                         }
                     })
+                    // At first launch that's the lead, which the welcome names.
+                    .filter(|pick| !(first && pick.here))
                     .collect();
                 form.at = 0;
                 form.to(Step::Picking);
@@ -371,7 +407,8 @@ impl App {
         }
     }
 
-    /// `esc`: leave the form; nothing is added. Not while forged writes.
+    /// `esc`, or a message to the lead: leave the form; nothing is added. Not
+    /// while forged writes.
     pub(super) fn drop_launch(&mut self) -> Vec<Effect> {
         if self.launch.as_ref().is_some_and(|f| f.step == Step::Adding) {
             return Vec::new();

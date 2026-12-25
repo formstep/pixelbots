@@ -120,7 +120,7 @@ mod tests {
         assert_eq!(
             of_messages(&history),
             [
-                "shell output in #all",
+                "shell output in the lead's chat",
                 "qa's message, written after reading untrusted content"
             ]
         );

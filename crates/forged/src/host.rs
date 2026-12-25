@@ -14,7 +14,7 @@ use crate::workplaces::Workplaces;
 use forge_core::Slug;
 use forge_core::approval::Notice;
 use forge_core::arrival::News;
-use forge_core::chat::{EVERYONE, bot_chat};
+use forge_core::chat::{LEAD_CHAT, Place};
 use forge_core::config::{
     Budgets, Factory, Issue, Made, left_boards, left_channels, load_factory, load_factory_with,
 };
@@ -241,8 +241,12 @@ impl FactoryHost {
 
         let body = serde_json::to_string(&factory).unwrap_or_default();
         let snapshot = sha256_hex(body.as_bytes());
-        let mut names = vec![(EVERYONE.to_string(), "factory")];
-        names.extend(factory.bots.keys().map(|b| (bot_chat(b.as_str()), "bot")));
+        // The lead's chat, where all are, and each other bot's own.
+        let team = factory.team();
+        let lead = team.lead.to_string();
+        let others = team.bots.keys().filter(|bot| *bot != team.lead);
+        let mut names = vec![(LEAD_CHAT.to_string(), "factory")];
+        names.extend(others.map(|b| (team.own_chat(b.as_str()).to_string(), "bot")));
         let snap = snapshot.clone();
         let bots = factory.bots.len();
         let stored = self
@@ -257,6 +261,7 @@ impl FactoryHost {
                 for (name, source) in &names {
                     channels::ensure_in(tx, name, source, loaded)?;
                 }
+                channels::join_leads(tx, &lead)?;
                 if new {
                     let data = json!({ "snapshot": snap, "bots": bots });
                     tx.event("factory.loaded", "factory", data)?;
@@ -358,6 +363,14 @@ impl FactoryHost {
     /// Every project, as it is now.
     pub fn projects(&self) -> Arc<Projects> {
         Arc::clone(&self.projects.read().expect("projects lock poisoned"))
+    }
+
+    /// Where Forge writes what's about no card and no project (ADR 50): the
+    /// main project's chat, which is there however broken the factory's
+    /// files are.
+    pub fn main_chat(&self) -> String {
+        let projects = self.projects();
+        Place::Project(projects.main().name.as_str()).to_string()
     }
 
     /// Every project with where it's worked on, as they are now.

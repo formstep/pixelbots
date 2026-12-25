@@ -6,6 +6,7 @@
 use crate::render::{Printer, Seen};
 use anyhow::Context;
 use forge::Client;
+use forge::text::LEADS_CHAT;
 use forge_proto::{
     ApprovalNotice, EventRecord, MessageInfo, Notification, PostParams, PostResult, RunChanged,
     RunStatus, SubscribeParams, SubscribeResult, method,
@@ -28,7 +29,8 @@ enum Forged {
 pub async fn say(
     mut client: Client,
     factory: Option<String>,
-    // `all`, a project, a bot's chat as `@qa`, or a card as `#80`.
+    // The lead's chat as `all`, a project, a bot's chat as `@qa`, or a card
+    // as `#80`.
     place: String,
     text: String,
 ) -> anyhow::Result<()> {
@@ -182,7 +184,8 @@ fn printed<T>(result: io::Result<T>) -> anyhow::Result<Option<T>> {
 /// Print what came of a message written in `place` besides its runs.
 fn report(result: &PostResult, place: &str, printer: &mut Printer<impl Write>) -> io::Result<()> {
     if result.message.channel != place {
-        printer.note(&format!("forge: sent to {}", result.message.channel))?;
+        let to = forge::text::place(&result.message.channel, LEADS_CHAT);
+        printer.note(&format!("forge: sent to {to}"))?;
     }
     // Only on a card is `@all` nobody's name.
     let (all, unknown): (Vec<&String>, Vec<&String>) =
@@ -326,7 +329,7 @@ mod tests {
 
     #[test]
     fn say_tells_where_a_message_went_and_what_no_run_says_of_it() {
-        let told = |to: &str, note: Option<&str>| {
+        let told = |place: &str, to: &str, note: Option<&str>| {
             let message = MessageInfo {
                 channel: to.into(),
                 ..reply("run-1", None, "take #80")
@@ -338,16 +341,20 @@ mod tests {
                 unknown_mentions: Vec::new(),
             };
             let mut out = Vec::new();
-            report(&result, "all", &mut Printer::to(&mut out)).expect("printed");
+            report(&result, place, &mut Printer::to(&mut out)).expect("printed");
             String::from_utf8(out).expect("text")
         };
         assert_eq!(
-            told("#80", Some("workflow `build` works on #80")),
+            told("all", "#80", Some("workflow `build` works on #80")),
             "forge: sent to #80\nforge: workflow `build` works on #80\n"
         );
         assert_eq!(
-            told("all", None),
+            told("all", "all", None),
             "forge: nobody was asked; mention a bot with @\n"
+        );
+        assert_eq!(
+            told("@lead", "all", Some("read")),
+            "forge: sent to the lead's chat\nforge: read\n"
         );
     }
 

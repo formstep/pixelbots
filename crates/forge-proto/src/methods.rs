@@ -24,9 +24,11 @@ pub mod method {
     pub const FACTORY_RELOAD: &str = "factory.reload";
     pub const FACTORY_INIT: &str = "factory.init";
 
-    /// What's written in a place, and writing there: `#all`, a project, a
-    /// card or a bot's chat, by the name their params' `channel` gives. They
-    /// kept their names from when a project's chat was a channel.
+    /// What's written in a place, by the name `channel` gives it.
+    ///
+    /// The place is the lead's chat ([`crate::LEAD_CHAT`]), a project, a
+    /// card or another bot's chat. This and the two under it kept their
+    /// names from when a project's chat was a channel.
     pub const CHANNEL_HISTORY: &str = "channel.history";
     pub const CHANNEL_POST: &str = "channel.post";
     pub const CHANNEL_PREVIEW: &str = "channel.preview";

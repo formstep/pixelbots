@@ -134,10 +134,7 @@ const WHOLE: Most = Most {
 
 /// Whether `run` is one of the factory's lead.
 pub fn leads(factory: &Factory, run: &Run) -> bool {
-    factory
-        .team()
-        .lead
-        .is_some_and(|lead| lead.as_str() == run.bot)
+    factory.team().lead.as_str() == run.bot
 }
 
 /// What `run` opens with, if it's one of the lead's that does: any but its

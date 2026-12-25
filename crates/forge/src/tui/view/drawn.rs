@@ -22,7 +22,7 @@ use crate::tui::activity::tests::{call, event};
 use crate::tui::app::tests::{message, posted};
 use crate::tui::app::{App, Focus, Msg, Part, Screen};
 use crate::tui::board::BoardMsg;
-use crate::tui::board::tests::board;
+use crate::tui::board::tests::shop_board;
 use crate::tui::files::FilesMsg;
 use crate::tui::files::tests::file;
 use crate::tui::keys::asks::tests::{ask, settle, show};
@@ -63,7 +63,7 @@ const SAID: &str = "I found the cause. **Checks:**\n\
 /// wrote before `calls`.
 fn chat(said: &str, calls: &[(&str, &str)]) -> App {
     let mut app = app();
-    app.update(Msg::Board(BoardMsg::Loaded(board())));
+    app.update(Msg::Board(BoardMsg::Loaded(shop_board())));
     app.update(Msg::Runs(vec![run(1, "all", RunStatus::Waiting)]));
     let yours = "Fix the flaky checkout test, see #61";
     app.update(posted(1, &message(1, "all", "you", "you", yours)));
@@ -481,10 +481,8 @@ mod the_chat_screens_as_drawn {
         let with_a_lead = || {
             let mut app = app();
             let mut bots = app.bots.clone();
-            let mut lead = bots[0].clone();
-            (lead.id, lead.name) = ("lead".into(), "Travis".into());
-            lead.description = "Turns requests into specs".into();
-            bots.push(lead);
+            let lead = bots.iter_mut().find(|bot| bot.id == "lead");
+            lead.expect("Travis").description = "Turns requests into specs".into();
             app.update(Msg::Bots(bots));
             app.update(listed(vec![
                 shop(&["developer"]),
@@ -499,7 +497,7 @@ mod the_chat_screens_as_drawn {
             let mut app = with_a_lead();
             app.open(open);
             for size in [SMALL_SIZE, (130, 50)] {
-                for drawn in print_whole(&format!("#{open}, nothing written"), &app, size) {
+                for drawn in print_whole(&format!("{open}, nothing written"), &app, size) {
                     assert_in_order(&drawn, &[" Travis ", &format!("{asks} {shell}")]);
                 }
             }
@@ -507,18 +505,21 @@ mod the_chat_screens_as_drawn {
         let mut app = with_a_lead();
         app.show(crate::tui::app::Screen::Files, Focus::Within);
         print_whole("the files' prompt", &app, SMALL_SIZE);
-        for (open, typed, about) in [
-            ("all", "@", "Travis · Turns requests into specs"),
-            ("all", "@tra", "Travis · Turns requests into specs"),
-            ("night", "@", "Travis · Turns requests into specs"),
+        // In its own chat every message without a name is the lead's.
+        let about = "Travis · Turns requests into specs";
+        for (open, typed, listed) in [
+            ("all", "@", None),
+            ("night", "@", Some(about)),
+            ("night", "@tra", Some(about)),
         ] {
             let mut app = with_a_lead();
             app.open(open);
             crate::tui::keys::tests::type_text(&mut app, typed);
             for size in [SMALL_SIZE, (130, 50)] {
-                for drawn in print_whole(&format!("{typed} in #{open}"), &app, size) {
+                for drawn in print_whole(&format!("{typed} in {open}"), &app, size) {
                     let row = drawn.iter().find(|row| row.contains("@lead"));
-                    assert!(row.is_some_and(|row| row.contains(about)), "{row:?}");
+                    let holds = listed.is_none_or(|about| row.is_some_and(|r| r.contains(about)));
+                    assert!(holds && row.is_some() == listed.is_some(), "{row:?}");
                 }
             }
         }
@@ -863,7 +864,7 @@ const JOBS_SMALL: &str = "\
 /// The chat where developer wrote `said` and nothing else is.
 fn said(said: &str) -> App {
     let mut app = app();
-    app.update(Msg::Board(BoardMsg::Loaded(board())));
+    app.update(Msg::Board(BoardMsg::Loaded(shop_board())));
     app.update(posted(1, &message(1, "all", "developer", "bot", said)));
     app
 }

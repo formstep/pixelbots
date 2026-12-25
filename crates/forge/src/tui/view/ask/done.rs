@@ -10,8 +10,8 @@ use crate::tui::view::chat::aside;
 use crate::tui::view::text::clock;
 use forge::arrivals::{COMMIT_OR_STASH, beside, in_the_way, missed_at, no_place, reason};
 use forge::asks::{
-    Act, ahead_words, both_words, changed_words, edited_words, lines_words, since_words,
-    stays_words, what,
+    Act, ahead_words, both_words, changed_words, edited_words, finished, lines_words, since_words,
+    stays_words,
 };
 use forge::text::clean;
 use forge_proto::{
@@ -25,7 +25,7 @@ const FILES: usize = 5;
 /// shows the rest.
 pub(super) fn done(card: &mut Card<'_>, a: &ApprovalInfo, d: &DoneAsk, printed: (Level, &str)) {
     let t = card.t;
-    card.title(&what(a));
+    card.title(&finished(d));
     let missed = d.missed.as_ref();
     let missed_at = missed.and_then(|missed| missed_at(missed, &clock(missed.at_ms)));
     let from_outside = d.tainted.then(|| {

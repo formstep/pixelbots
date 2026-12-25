@@ -35,7 +35,7 @@ pub use schema::{
     SetupSection,
 };
 pub use skills::{MAX_DESCRIPTION, MAX_SKILL, Skill, SkillError, front_matter, read_skill};
-pub use team::Team;
+pub use team::{LEAD, Team};
 
 use crate::board::BoardAction;
 use crate::board::columns::Columns;
@@ -88,6 +88,9 @@ pub struct Factory {
     #[serde(skip)]
     pub root: PathBuf,
     pub forge: ForgeToml,
+    /// Which of `bots` leads them, as `forge` and they say.
+    #[serde(skip)]
+    lead: Slug,
     pub bots: BTreeMap<Slug, Bot>,
     /// `policies/<name>.toml`, by name.
     pub policies: BTreeMap<String, PolicyToml>,
@@ -159,7 +162,10 @@ impl Factory {
 
     /// Its bots, with the one that leads them.
     pub fn team(&self) -> Team<'_> {
-        Team::of(Some(&self.forge), &self.bots)
+        Team {
+            bots: &self.bots,
+            lead: &self.lead,
+        }
     }
 
     /// The secrets a bot's commands are given, from its `bot.toml`. Like

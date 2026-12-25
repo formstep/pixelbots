@@ -13,7 +13,7 @@ use forge_proto::{
 
 /// `#80 is finished: done?`, `#80 has gone through feature: done?`, or
 /// `#80 didn't come in, twice in a row: try again?`.
-pub(super) fn finished(d: &DoneAsk) -> String {
+pub fn finished(d: &DoneAsk) -> String {
     if is_another_try(d) {
         return format!("#{} didn't come in, twice in a row: try again?", d.card);
     }

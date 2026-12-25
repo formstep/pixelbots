@@ -1,10 +1,10 @@
-//! A message that goes to the card it names, from `#all`, a bot's chat
+//! A message that goes to the card it names, from the lead's chat, a bot's
 //! and every page: what you confirm, and what's said once it's there.
 
 use super::*;
 use crate::tui::app::{App, Effect, Focus, Msg, Request, Screen};
 use crate::tui::board::BoardMsg;
-use crate::tui::board::tests::board;
+use crate::tui::board::tests::shop_board;
 use crate::tui::composer::ComposerMode;
 use crate::tui::keys::tests::{hint_line, planned, press, type_text, with_bots};
 use crate::tui::mouse::tests::{click, click_on};
@@ -99,7 +99,7 @@ fn sized(mut app: App, (width, height): (u16, u16)) -> App {
 
 /// `page` with the board's cards known and `text` written in its prompt.
 fn wrote(mut page: App, text: &str) -> App {
-    page.update(Msg::Board(BoardMsg::Loaded(board())));
+    page.update(Msg::Board(BoardMsg::Loaded(shop_board())));
     if page.screen != Screen::Chat {
         press(&mut page, KeyCode::Tab);
     }
@@ -119,7 +119,7 @@ pub(crate) fn in_chat(channel: &str, text: &str) -> App {
 fn from_everywhere() -> Vec<(&'static str, App, u64)> {
     let named = "@developer take #61";
     let mut all = vec![
-        ("#all", in_chat("all", named), 61),
+        ("the lead's chat", in_chat("all", named), 61),
         ("its chat", in_chat("@developer", "take #61"), 61),
     ];
     for (name, page, _) in PAGES {
@@ -270,14 +270,14 @@ fn it_is_said_until_you_write_again_or_change_the_chat() {
     assert_eq!(app.page_said(), None);
 
     let mut app = after();
-    app.open("@lead");
+    app.open("@developer");
     assert_eq!(app.page_said(), None);
 
     // You left before forged had answered: it's no news there.
     let mut app = in_chat("all", "@developer take #61");
     let message = enter(&mut app, preview(Comes::Run, 61));
     press(&mut app, KeyCode::Enter);
-    app.open("@lead");
+    app.open("@developer");
     let answer = Ok(posted(Comes::Run, 61));
     app.update(Msg::Posted { message, answer });
     assert_eq!(app.page_said(), None);

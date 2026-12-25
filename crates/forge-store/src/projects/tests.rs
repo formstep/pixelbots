@@ -85,7 +85,7 @@ async fn a_project_has_its_chat_from_when_it_is_made() {
     assert_eq!(before.chat("export"), None);
     let developer = [slug("developer")];
     for (place, chat) in [
-        ("all", Some(Chat::All)),
+        ("all", Some(Chat::Lead)),
         ("export", Some(Chat::Project(&developer))),
         ("web", Some(Chat::Project(&developer))),
         ("shop", Some(Chat::Project(&[]))),

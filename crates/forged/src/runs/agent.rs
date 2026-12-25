@@ -639,11 +639,18 @@ impl Agent {
     /// Whether this run is part of its bot's open setup (ADR 23), which
     /// offers it `finish_setup`.
     async fn in_setup(&self) -> Result<bool, StoreError> {
+        if !self.may_be_setup() {
+            return Ok(false);
+        }
         let run = self.run.clone();
         self.host
             .store
             .read(move |c| crate::setups::open_for(c, &run))
             .await
+    }
+
+    fn may_be_setup(&self) -> bool {
+        crate::setups::may_be_part(self.loaded.factory.team(), &self.run)
     }
 
     /// Run one of the bot's own tools: read one of its skills, from the
@@ -661,7 +668,8 @@ impl Agent {
                     bot: self.run.bot.clone(),
                     run_id: self.run.id.clone(),
                     run_number: self.run.number,
-                    may_be_part: crate::setups::may_be_part(&self.run),
+                    channel: self.run.channel.clone(),
+                    may_be_part: self.may_be_setup(),
                     have: crate::setups::with_setup(&self.loaded.factory),
                     notice_id: self.daemon.ids.new_uuid().to_string(),
                 });

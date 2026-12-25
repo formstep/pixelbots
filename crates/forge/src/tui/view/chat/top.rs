@@ -8,9 +8,11 @@ use super::{MARGIN, Theme};
 use crate::tui::app::{App, Screen};
 use crate::tui::spots::Target;
 use crate::tui::view::rows::Row;
+use crate::tui::view::sidebar::leads_name;
 use crate::tui::view::text::{first_lines, tail_cut, wrap};
 use forge::columns::wide;
 use forge::text::clean;
+use forge_proto::LEAD_CHAT;
 use ratatui::text::Span;
 
 /// The rows a long text has until you ask for the rest.
@@ -103,25 +105,32 @@ fn whole(app: &App) -> bool {
 }
 
 /// The chat's name, where the sidebar doesn't have it: there's none, or no
-/// row of it is this chat's. Without one a project's bots are named too.
+/// row of it is this chat's. Without one a project's bots are named too, the
+/// lead first. An ask in the lead's chat has the row of its name.
 fn name(app: &App, t: &Theme, beside: Beside, width: usize) -> Option<Row> {
     let listed = || app.sidebar_rows().contains(&app.current);
     if beside == Beside::Sidebar && listed() {
         return None;
     }
+    if app.current == LEAD_CHAT {
+        let named = || Row::new(0, leads_name(app, t, width));
+        return app.card().is_none().then(named);
+    }
     let project = app.projects.named(&app.current).is_some();
-    let name = match app.chat_bot() {
-        Some(id) => app.shown_as(id),
-        None if project => clean(&app.current),
-        None => format!("# {}", clean(&app.current)),
-    };
-    let name = tail_cut(&name, width);
+    let name = app.chat_bot().unwrap_or(&app.current);
+    let name = tail_cut(&clean(name), width);
     let left = width.saturating_sub(wide(&name) + usize::from(MARGIN));
     let mut spans = vec![Span::styled(name, t.strong)];
     let bots = app.listed_bots();
+    let bots = bots.iter().map(|bot| bot.id.as_str());
+    let names: Vec<String> = app
+        .lead()
+        .into_iter()
+        .chain(bots)
+        .map(|id| app.shown_as(id))
+        .collect();
     // A name or two, or it says nothing.
-    if project && beside == Beside::Nothing && !bots.is_empty() && left >= 12 {
-        let names: Vec<String> = bots.iter().map(|bot| app.shown_as(&bot.id)).collect();
+    if project && beside == Beside::Nothing && !names.is_empty() && left >= 12 {
         let listed = tail_cut(&format!("with {}", names.join(", ")), left);
         spans.push(Span::raw(" ".repeat(usize::from(MARGIN))));
         spans.push(Span::styled(listed, t.muted));
@@ -145,8 +154,8 @@ mod tests {
     use crate::tui::keys::tests::{press, type_text};
     use crate::tui::mouse::tests::{at, click_on};
     use crate::tui::projects::tests::{listed, project, shop};
-    use crate::tui::view::tests::{app, bot, screen};
-    use forge_proto::{BotStatus, ProjectInfo};
+    use crate::tui::view::tests::{app, screen};
+    use forge_proto::ProjectInfo;
     use ratatui::crossterm::event::{KeyCode, MouseButton, MouseEventKind};
 
     /// `#wins`, about this, with 60 messages in it.
@@ -195,10 +204,7 @@ mod tests {
         none.update(posted(61, &message(61, "shop", "you", "you", "Hello")));
         assert_eq!(top(&none, (80, 24), 2)[1], "   ▌ Hello");
         none.open("all");
-        assert_eq!(
-            top(&none, (80, 24), 1),
-            ["     Nothing here yet. @all asks every bot."]
-        );
+        assert_eq!(top(&none, (80, 24), 1), ["     Nothing here yet."]);
     }
 
     #[test]
@@ -273,12 +279,6 @@ mod tests {
     #[test]
     fn a_name_stands_over_it_only_where_the_sidebar_has_none() {
         let mut app = about("Three lines, no plans.");
-        let lead = forge_proto::BotInfo {
-            name: "Travis".into(),
-            ..bot("lead", BotStatus::Idle, None)
-        };
-        let bots = app.bots.clone();
-        app.update(Msg::Bots([lead].into_iter().chain(bots).collect()));
         let narrow = (60, 20);
         let rows = top(&app, narrow, 3);
         let says = ["   wins   with Travis, qa", "   Three lines, no plans.", ""];
@@ -291,6 +291,8 @@ mod tests {
         let says = ["   developer", "   writes and fixes the code", ""];
         assert_eq!(top(&app, (80, 24), 3), says);
         app.open("all");
-        assert_eq!(top(&app, narrow, 2), ["   # all", ""]);
+        assert_eq!(top(&app, narrow, 2), ["   ✹ Travis", ""]);
+        show(&mut app, vec![ask(7, "all", "cargo test", &["cargo test"])]);
+        assert!(!top(&app, narrow, 1)[0].contains("Travis"), "the ask's row");
     }
 }

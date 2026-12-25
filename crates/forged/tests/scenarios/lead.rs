@@ -1,17 +1,17 @@
 //! The factory's lead (spec §6.1, §6.2): it answers your message that names
-//! no bot, in `#all` and in every project, whichever bots a project has. A
+//! no bot, in its own chat (`all`) and in every project, whichever bots a project has. A
 //! bot is called by its name too.
 
 use crate::harness::{
-    Daemon, MAIN, call, chat_seen, event, incidents, post, project_of, projects, qa_bot, resolve,
-    runs,
+    Daemon, MAIN, call, chat_seen, event, history, incidents, load_refused, post, project_of,
+    projects, qa_bot, refusal, resolve, rpc, runs,
 };
 use crate::roll_calls::all_end;
 use forge::Client;
 use forge_llm::FakeTurn;
 use forge_proto::{
-    Ask, Check, CheckStatus, GrantScope, MeSetParams, MessageInfo, MessageShareParams, PostParams,
-    PostPreview, PostResult, ProjectInfo, ShellRecordParams, method,
+    Ask, GrantScope, Issue, MeSetParams, MessageInfo, MessageShareParams, PostParams, PostPreview,
+    PostResult, ProjectInfo, ShellRecordParams, method,
 };
 use serde_json::json;
 use std::path::Path;
@@ -26,6 +26,13 @@ fn named(factory: &Path, id: &str, name: &str) {
 fn without_a_lead(factory: &Path) {
     std::fs::remove_dir_all(factory.join("bots/lead")).expect("no lead");
     let toml = forge_testkit::FORGE_TOML.replace("[chat]\ndefault_bot = \"lead\"\n", "");
+    forge_testkit::write(factory, "forge.toml", &toml);
+}
+
+/// A factory [`without_a_lead`] whose lead `bot` is from now on.
+fn led_by(factory: &Path, bot: &str) {
+    let toml = std::fs::read_to_string(factory.join("forge.toml")).expect("forge.toml");
+    let toml = format!("{toml}\n[chat]\ndefault_bot = \"{bot}\"\n");
     forge_testkit::write(factory, "forge.toml", &toml);
 }
 
@@ -142,40 +149,122 @@ async fn a_slip_a_note_to_yourself_shell_output_and_a_bots_words_start_nobody() 
     assert_eq!(runs(&client).await.len(), 1, "only the one you asked");
 }
 
+/// A factory nobody leads is refused with the line that names a lead, on
+/// this Mac already or not, and works again once that line is there and you
+/// trust it, as any change of `forge.toml`.
 #[tokio::test(flavor = "multi_thread")]
-async fn without_a_lead_nobody_answers_and_doctor_says_so() {
-    let d = Daemon::start_with([FakeTurn::text("On it.")], without_a_lead).await;
-    let (client, mut notes) = d.watcher().await;
-    assert_eq!(incidents(&client).await.answers, None);
-    for place in ["all", "incidents"] {
-        let posted = post(&client, place, "what's next?").await;
-        assert!(posted.runs.is_empty(), "{place}: {posted:?}");
-        assert!(posted.unknown_mentions.is_empty(), "{place}");
-    }
-    let posted = post(&client, "incidents", "@developer what's next?").await;
-    assert_eq!(started(&posted), ["developer"], "asked by name, it does");
-    all_end(&mut notes, &posted).await;
-
-    let about_leads = |checks: Vec<Check>| -> Vec<Check> {
-        let about = checks.into_iter().filter(|c| c.name.starts_with("lead"));
-        about.collect()
+async fn a_factory_without_a_lead_is_refused_with_the_line_that_names_one() {
+    // Its lead is only the bot called so: no word of it in `forge.toml`.
+    let unnamed = |f: &Path| {
+        without_a_lead(f);
+        named(f, "lead", "Lead");
+        forge_testkit::write(f, "bots/lead/system.md", "Lead.");
     };
-    let checks: Vec<Check> = client.call(method::DAEMON_DOCTOR, ()).await.expect("said");
-    let said = about_leads(checks);
-    assert_eq!(said.len(), 1, "one line: {said:?}");
-    assert_eq!(said[0].name, "lead of test-factory");
-    assert_eq!(said[0].status, CheckStatus::Warn);
+    let mut d = Daemon::start_with([], unnamed).await;
+    d.stop().await;
+    without_a_lead(d.factory_path());
+    d.boot().await;
+    let client = d.client().await;
+    let line = "add `default_bot = \"developer\"`";
+    let why = load_refused(&client).await;
+    assert!(why.starts_with("forge.toml: no bot leads"), "{why}");
+    assert!(why.contains(line), "{why}");
+    let hi = json!({ "channel": "all", "text": "hi" });
+    refusal(&client, method::CHANNEL_POST, hi).await;
+
+    let other = tempfile::tempdir().expect("a folder");
+    forge_testkit::write_factory(other.path());
+    without_a_lead(other.path());
+    let there = json!({ "path": other.path().display().to_string() });
+    let registered = client.call::<_, serde_json::Value>(method::FACTORY_REGISTER, there);
+    let refused = rpc(registered.await.expect_err("refused"));
+    let issues: Vec<Issue> =
+        serde_json::from_value(refused.data.expect("the issues")).expect("issues");
     assert!(
-        said[0]
-            .detail
-            .contains("a message that names no bot starts nothing"),
-        "{said:?}"
+        matches!(&*issues, [one] if one.message.contains(line)),
+        "{issues:?}"
     );
 
-    let with = Daemon::start([]).await;
-    let client = with.client().await;
-    let checks: Vec<Check> = client.call(method::DAEMON_DOCTOR, ()).await.expect("said");
-    assert_eq!(about_leads(checks), [], "nothing to say of a lead there is");
+    led_by(d.factory_path(), "developer");
+    load_refused(&client).await;
+    // One for the bot that left, one for the line.
+    for ask in crate::harness::approvals(&client).await {
+        assert!(matches!(ask.ask, Ask::Trust(_)), "{ask:?}");
+        let trusted = resolve(&client, ask.id, GrantScope::Once, None).await;
+        trusted.expect("trusted");
+    }
+    d.fake.push([FakeTurn::text("Me.")]);
+    let (client, mut notes) = d.watcher().await;
+    let posted = post(&client, "all", "who leads now?").await;
+    assert_eq!(started(&posted), ["developer"]);
+    all_end(&mut notes, &posted).await;
+}
+
+/// The lead's own chat is the one you share with every bot: by either name
+/// it's one place, where a message, an answer and a stop are the same.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_leads_chat_is_one_place_by_either_name() {
+    let d = Daemon::start(["One.", "Two."].map(FakeTurn::text)).await;
+    let (client, mut notes) = d.watcher().await;
+    for place in ["@lead", "all"] {
+        assert_eq!(preview(&client, place, "hi").await.channel, "all");
+        let posted = post(&client, place, &format!("In {place}.")).await;
+        assert_eq!(started(&posted), ["lead"], "{place}");
+        assert_eq!(posted.message.channel, "all", "{place}");
+        assert_eq!(posted.runs[0].channel, "all", "{place}");
+        all_end(&mut notes, &posted).await;
+    }
+    let read = history(&client, "@lead").await;
+    let said: Vec<&str> = read.iter().map(|m| m.text.as_str()).collect();
+    assert_eq!(said, ["In @lead.", "One.", "In all.", "Two."]);
+    assert_eq!(read, history(&client, "all").await);
+    // As in any chat of several bots, not as in another bot's own.
+    let everyone = preview(&client, "@lead", "@all who's here?").await;
+    assert_eq!(everyone.runs.len(), 2, "{everyone:?}");
+    let shown = json!({ "channel": "@lead", "command": "ls", "cwd": "/", "output": "a",
+        "exit_code": 0 });
+    let ran: PostResult = call(&client, method::SHELL_RECORD, shown).await;
+    assert!(ran.runs.is_empty(), "hidden from the bots: {ran:?}");
+    assert_eq!(ran.message.channel, "all");
+}
+
+/// What a factory of before has in the lead's own chat, when it's next
+/// loaded.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_was_said_to_the_lead_alone_stands_in_its_chat_in_time_order() {
+    let mut d = Daemon::start([]).await;
+    let said = async |d: &Daemon, at: i64, id: &'static str, channel: &'static str| {
+        let write = move |tx: &mut forge_store::Tx<'_>| {
+            forge_store::channels::ensure(tx, channel, "bot")?;
+            let sql = "INSERT INTO messages (id, channel, author, author_kind, trust, text,
+                       created_at) VALUES (?1, ?2, 'you', 'you', 'you', ?1, ?3)";
+            Ok(tx.conn().execute(sql, (id, channel, at))?)
+        };
+        d.store().write(at, write).await.expect("said");
+    };
+    let texts = async |d: &Daemon| -> Vec<String> {
+        let read = history(&d.client().await, "all").await;
+        read.into_iter().map(|m| m.text).collect()
+    };
+    // Nothing was said yet, in either.
+    d.restart().await;
+    assert_eq!(texts(&d).await, [""; 0]);
+
+    d.stop().await;
+    let chats = [
+        (1, "a", "all"),
+        (2, "b", "@lead"),
+        (3, "c", "@developer"),
+        (4, "d", "all"),
+        (5, "e", "@lead"),
+    ];
+    for (at, id, channel) in chats {
+        said(&d, at, id, channel).await;
+    }
+    d.boot().await;
+    assert_eq!(texts(&d).await, ["a", "b", "d", "e"]);
+    let developers = history(&d.client().await, "@developer").await;
+    assert_eq!(developers.len(), 1, "its own chat is its own");
 }
 
 /// Which bot leads is `[chat] default_bot`'s to say, whatever its id.
@@ -184,11 +273,7 @@ async fn the_lead_is_the_bot_forge_toml_names() {
     let d = Daemon::start_with([FakeTurn::text("Me.")], |f| {
         without_a_lead(f);
         qa_bot(f);
-        let toml = format!(
-            "{}\n[chat]\ndefault_bot = \"qa\"\n",
-            std::fs::read_to_string(f.join("forge.toml")).expect("forge.toml")
-        );
-        forge_testkit::write(f, "forge.toml", &toml);
+        led_by(f, "qa");
     })
     .await;
     let (client, mut notes) = d.watcher().await;

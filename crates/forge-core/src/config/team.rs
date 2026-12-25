@@ -1,44 +1,76 @@
 //! A factory's bots and the one that leads them (spec §6.1): which bot that
-//! is, who is in a chat, who answers there a message that names no bot, and
-//! which bot a word after `@` calls. What a message does with that is
-//! `chat`'s.
+//! is, which chat is each one's own, who is in a chat, who answers there a
+//! message that names no bot, and which bot a word after `@` calls. What a
+//! message does with that is `chat`'s.
 
 use super::Bot;
 use super::schema::ForgeToml;
-use crate::chat::{Chat, EVERYONE, FORGE};
+use crate::chat::{Chat, EVERYONE, FORGE, Place};
 use crate::ids::Slug;
 use std::collections::BTreeMap;
 
 /// The id of the lead in a factory whose `forge.toml` names none.
-const LEAD: &str = "lead";
+pub const LEAD: &str = "lead";
 
-/// The bots of a factory, and its lead if it has one.
+/// The bots of a factory, and the one that leads them.
 #[derive(Debug, Clone, Copy)]
 pub struct Team<'a> {
     pub bots: &'a BTreeMap<Slug, Bot>,
     /// In every project, and who a message that names no bot is for.
-    pub lead: Option<&'a Slug>,
+    pub lead: &'a Slug,
+}
+
+/// The lead of `bots`: the one `forge` names under `[chat] default_bot`, or
+/// the bot with the id `lead` where it names none. Where there's no such bot,
+/// what's wrong with `forge.toml`, with the line that names one.
+pub(super) fn lead(forge: &ForgeToml, bots: &BTreeMap<Slug, Bot>) -> Result<Slug, String> {
+    let named = forge.chat.default_bot.as_ref();
+    let id = named.map_or(LEAD, Slug::as_str);
+    if let Some((id, _)) = bots.get_key_value(id) {
+        return Ok(id.clone());
+    }
+    let name_one = match bots.keys().next() {
+        Some(bot) => format!(
+            "add `default_bot = \"{bot}\"`, or another of its bots, under `[chat]`, or a bot \
+             `{LEAD}` in bots/{LEAD}/"
+        ),
+        None => format!("add a bot `{LEAD}` in bots/{LEAD}/"),
+    };
+    Err(match named {
+        Some(bot) => format!("chat.default_bot `{bot}` isn't a bot in bots/"),
+        None => format!(
+            "no bot leads this factory, so nobody would answer what you write without naming \
+             one: {name_one}"
+        ),
+    })
 }
 
 impl<'a> Team<'a> {
-    /// `bots` with the lead `forge` names under `[chat] default_bot`, or
-    /// the bot with the id `lead` where it names none.
-    pub(super) fn of(forge: Option<&ForgeToml>, bots: &'a BTreeMap<Slug, Bot>) -> Self {
-        let named = forge.and_then(|f| f.chat.default_bot.as_ref());
-        let lead = bots.get_key_value(named.map_or(LEAD, Slug::as_str));
-        Self {
-            bots,
-            lead: lead.map(|(id, _)| id),
+    /// The place `name` names, as [`Place::read`] reads it, where the lead's
+    /// own chat is the lead's chat (ADR 50).
+    pub fn place(self, name: &str) -> Option<Place<'_>> {
+        Some(match Place::read(name)? {
+            Place::Bot(bot) => self.own_chat(bot),
+            place @ (Place::Lead | Place::Project(_) | Place::Card(_)) => place,
+        })
+    }
+
+    /// Where you and `bot` talk alone, or with the lead, where all are.
+    pub fn own_chat(self, bot: &str) -> Place<'_> {
+        if bot == self.lead.as_str() {
+            Place::Lead
+        } else {
+            Place::Bot(bot)
         }
     }
 
-    /// The bots in `chat`, which read it: every one in `#all`, a project's
-    /// own and the lead in its, and a bot's page its bot. One that a project
-    /// lists and the factory hasn't is none.
+    /// The bots in `chat`, which read it: every one in the lead's, a
+    /// project's own and the lead in its, and a bot's page its bot. One that
+    /// a project lists and the factory hasn't is none.
     pub fn members(self, chat: Chat<'_>) -> impl Iterator<Item = &'a Slug> {
         self.bots.keys().filter(move |bot| match chat {
-            Chat::All => true,
-            Chat::Project(bots) => bots.contains(bot) || self.lead == Some(*bot),
+            Chat::Lead => true,
+            Chat::Project(bots) => bots.contains(bot) || self.lead == *bot,
             Chat::Bot(own) => own == bot.as_str(),
         })
     }
@@ -49,10 +81,10 @@ impl<'a> Team<'a> {
     }
 
     /// The bot a message of yours in `chat` that names none is for: the lead,
-    /// and on a bot's page its bot.
+    /// and on a bot's page its bot, if the factory has it.
     pub fn answers_in(self, chat: Chat<'_>) -> Option<&'a Slug> {
         match chat {
-            Chat::All | Chat::Project(_) => self.lead,
+            Chat::Lead | Chat::Project(_) => Some(self.lead),
             Chat::Bot(own) => self.bots.get_key_value(own).map(|(id, _)| id),
         }
     }
@@ -108,6 +140,12 @@ mod tests {
         toml::from_str(&toml).unwrap()
     }
 
+    /// `bots` led by the one with the id `lead`.
+    fn led<'a>(bots: &'a BTreeMap<Slug, Bot>, lead: &'a str) -> Team<'a> {
+        let (lead, _) = bots.get_key_value(lead).expect("it's one of them");
+        Team { bots, lead }
+    }
+
     #[test]
     fn the_lead_is_the_bot_forge_toml_names_or_the_one_called_lead() {
         let (both, other) = (
@@ -115,15 +153,49 @@ mod tests {
             bots(&[("po", "PO")]),
         );
         for (chat, bots, leads) in [
-            ("default_bot = \"po\"", &both, Some("po")),
-            ("", &both, Some("lead")),
-            ("default_bot = \"po\"", &other, Some("po")),
-            ("", &other, None),
+            ("default_bot = \"po\"", &both, "po"),
+            ("", &both, "lead"),
+            ("default_bot = \"po\"", &other, "po"),
         ] {
-            let forge = forge(chat);
-            let team = Team::of(Some(&forge), bots);
-            assert_eq!(team.lead.map(Slug::as_str), leads, "{chat:?}");
+            let lead = lead(&forge(chat), bots).expect("it has one");
+            assert_eq!(lead.as_str(), leads, "{chat:?}");
         }
+    }
+
+    /// The refusal holds the line to add, with a bot that's there.
+    #[test]
+    fn bots_nobody_leads_are_refused_with_the_line_that_names_one() {
+        let refused = |chat, ids| lead(&forge(chat), &bots(ids)).expect_err("nobody leads");
+        let why = refused("", &[("qa", "QA")]);
+        assert!(
+            why.contains("add `default_bot = \"qa\"`, or another of its bots, under `[chat]`"),
+            "{why}"
+        );
+        let why = refused("", &[]);
+        assert!(why.ends_with("add a bot `lead` in bots/lead/"), "{why}");
+        let why = refused("default_bot = \"po\"", &[("lead", "Lead")]);
+        assert_eq!(why, "chat.default_bot `po` isn't a bot in bots/");
+    }
+
+    /// Yours and the lead's chat is the one everybody is in, under either
+    /// name; any other bot's is its own.
+    #[test]
+    fn the_leads_own_chat_is_the_leads_chat() {
+        let bots = bots(&[("lead", "Travis"), ("qa", "QA")]);
+        let team = led(&bots, "qa");
+        for (name, place) in [
+            ("@qa", Some(Place::Lead)),
+            ("all", Some(Place::Lead)),
+            ("@lead", Some(Place::Bot("lead"))),
+            ("@gone", Some(Place::Bot("gone"))),
+            ("qa", Some(Place::Project("qa"))),
+            ("#80", Some(Place::Card(80))),
+            ("@", None),
+        ] {
+            assert_eq!(team.place(name), place, "{name}");
+        }
+        assert_eq!(team.own_chat("qa"), Place::Lead);
+        assert_eq!(team.own_chat("lead"), Place::Bot("lead"));
     }
 
     /// Who is in each chat, and who answers there what names no bot.
@@ -133,9 +205,9 @@ mod tests {
         let slug = |id| Slug::new(id).unwrap();
         // It lists one that the factory lost since.
         let listed = [slug("qa"), slug("gone")];
-        let team = Team::of(None, &bots);
+        let team = led(&bots, "lead");
         for (chat, members, answers) in [
-            (Chat::All, &["lead", "ops", "qa"][..], Some("lead")),
+            (Chat::Lead, &["lead", "ops", "qa"][..], Some("lead")),
             (Chat::Project(&listed), &["lead", "qa"], Some("lead")),
             (Chat::Project(&[]), &["lead"], Some("lead")),
             (Chat::Bot("qa"), &["qa"], Some("qa")),
@@ -148,15 +220,12 @@ mod tests {
                 assert_eq!(team.is_in(chat, bot), members.contains(&bot), "{bot}");
             }
         }
-        let leaderless = Team { lead: None, ..team };
-        assert_eq!(leaderless.answers_in(Chat::Project(&listed)), None);
-        assert_eq!(leaderless.members(Chat::Project(&listed)).count(), 1);
     }
 
     #[test]
     fn an_id_or_a_name_in_any_case_calls_its_bot() {
         let bots = bots(&[("lead", "Travis"), ("qa", "QA"), ("domain-expert", "Dom-1")]);
-        let team = Team::of(None, &bots);
+        let team = led(&bots, "lead");
         for (word, id) in [
             ("lead", "lead"),
             ("travis", "lead"),
@@ -189,7 +258,7 @@ mod tests {
             ("g", "Onur"),
             ("h", "Domain expert"),
         ]);
-        let team = Team::of(None, &bots);
+        let team = led(&bots, "a");
         let is_you = |name: &str| name == "you" || name == "onur";
         for word in [
             "twin", "Twin", "Travis", "Dev", "you", "You", "all", "All", "ALL", "forge", "Forge",

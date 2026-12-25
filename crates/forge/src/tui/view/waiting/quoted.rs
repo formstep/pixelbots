@@ -97,7 +97,7 @@ impl<'a> Quoted<'a> {
             });
         }
         let (mention, stands) = app.mention_in(a)?;
-        let place = place(&mention.channel);
+        let place = place(&mention.channel, &app.leads_chat());
         Some(Self {
             said: Said::Bot {
                 bot: &mention.bot,
@@ -253,11 +253,11 @@ mod tests {
             ),
             (
                 mention("all", Some("m10")),
-                "⋯ its message: o opens it in #all".to_string(),
+                "⋯ its message: o opens it in lead's chat".to_string(),
             ),
             (
                 mention("all", None),
-                format!("⋯ its message, in #all at {at}"),
+                format!("⋯ its message, in lead's chat at {at}"),
             ),
         ] {
             let [_, whole] = drawn(&asked, WIDTH, Room::Tight, 100);

@@ -16,7 +16,7 @@ use forge_proto::{
     Visibility,
 };
 
-/// What `author` wrote in #all, a bot in run `run`.
+/// What `author` wrote in the lead's chat, a bot in run `run`.
 fn say(app: &mut App, seq: i64, (author, kind): (&str, &str), run: Option<&str>, text: &str) {
     let mut said = message(seq, "all", author, kind, text);
     said.run_id = run.map(Into::into);
@@ -27,7 +27,7 @@ fn say(app: &mut App, seq: i64, (author, kind): (&str, &str), run: Option<&str>,
 /// one step of it failed; a command of yours; and qa's run, at work.
 fn ran() -> App {
     let mut app = app();
-    app.update(Msg::Board(BoardMsg::Loaded(board())));
+    app.update(Msg::Board(BoardMsg::Loaded(shop_board())));
     let mut qas = run(2, "all", RunStatus::Running);
     qas.bot = "qa".into();
     app.update(Msg::Runs(vec![qas, run(1, "all", RunStatus::Completed)]));
@@ -301,7 +301,7 @@ pub(super) fn factory() -> Vec<(&'static str, App)> {
     );
     let mut paused = on(&routine(), big);
     pause(&mut paused);
-    let mut new = super::prompts::with_lead(app());
+    let mut new = app();
     new.open_part(Part::Overview);
     vec![
         ("factory", acme()),
@@ -355,7 +355,7 @@ fn long_waiting() -> App {
 
 /// `screen` before there's anything on it.
 fn empty(screen: Screen, loaded: Msg) -> App {
-    let mut app = super::prompts::with_lead(app());
+    let mut app = app();
     app.update(Msg::Runs(Vec::new()));
     app.show(screen, Focus::Within);
     app.update(loaded);

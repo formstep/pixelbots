@@ -1,9 +1,5 @@
-//! Which board the screen shows (spec §10.1): that of the picked project, or
-//! with `#all` picked the one of every project's cards. What's picked is one
-//! thing in the chat and here, and [`App::open`] is what picks
-//! (`crate::tui::picked`).
-//!
-//! [`App::open`]: crate::tui::app::App::open
+//! Which board the screen shows (spec §10.1): a project's, or the one of
+//! every project's cards. `crate::tui::picked` says which.
 
 use super::{Board, BoardCall};
 use forge_proto::{BoardInfo, CardInfo};
@@ -14,8 +10,18 @@ impl Board {
         if self.picked == picked {
             return Vec::new();
         }
-        self.picked = picked.into();
         self.leave_cards();
+        self.turn_to(picked)
+    }
+
+    /// Show the board of `picked` once it's loaded, and until then the one
+    /// before, whose cards you may be on: what there is to show changed, and
+    /// you didn't go anywhere.
+    pub fn turn_to(&mut self, picked: &str) -> Vec<BoardCall> {
+        if self.picked == picked {
+            return Vec::new();
+        }
+        self.picked = picked.into();
         if self.visited {
             self.reload()
         } else {

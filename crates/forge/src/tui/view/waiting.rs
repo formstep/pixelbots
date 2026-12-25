@@ -149,10 +149,11 @@ fn line(app: &App, t: &Theme, kind: &str, item: Item, picked: bool, width: u16) 
                     // Its kind asks the rest.
                     format!("#{} {}", done.card, one_line(&done.title))
                 } else {
-                    forge::asks::what(a)
+                    forge::asks::what(a, &app.leads_chat())
                 };
                 let mut source = vec![clean(&a.requested_by)];
-                source.extend(a.channel.as_deref().map(place));
+                let channel = a.channel.as_deref();
+                source.extend(channel.map(|channel| place(channel, &app.leads_chat())));
                 source.push(clock(a.created_at_ms));
                 (what, source)
             },
@@ -205,7 +206,8 @@ fn of_run(app: &App, n: u64, does: &str) -> (String, Vec<String>) {
     let Some(r) = app.runs.iter().find(|r| r.number == n) else {
         return (String::new(), Vec::new());
     };
-    let source = vec![clean(&r.bot), place(&r.channel), clock(r.updated_at_ms)];
+    let place = place(&r.channel, &app.leads_chat());
+    let source = vec![clean(&r.bot), place, clock(r.updated_at_ms)];
     (format!("run #{n} {does}"), source)
 }
 
@@ -236,7 +238,7 @@ fn detail(
             let held = format!(
                 "{}'s run #{n} {} has started Claude Code, which says nothing.",
                 clean(&run.bot),
-                at_place(&run.channel)
+                at_place(&run.channel, &app.leads_chat())
             );
             let mut rows = said(&held, t.strong, width);
             rows.extend(said(forge::runs::DOESNT_START, t.muted, width));
@@ -249,7 +251,7 @@ fn detail(
             let stopped = format!(
                 "{}'s run #{n} {} stopped when Forge did.",
                 clean(&run.bot),
-                at_place(&run.channel)
+                at_place(&run.channel, &app.leads_chat())
             );
             let resuming = "Resuming goes on from its last finished step; a step that may have \
                             run shows as unknown on the factory's runs. Discarding ends it.";
@@ -343,7 +345,8 @@ mod tests {
             wide.contains("› ◆ waiting"),
             "the sidebar marks it:\n{wide}"
         );
-        assert!(wide.contains("developer · #all"), "{wide}");
+        let wider = screen(&app, 150, 40);
+        assert!(wider.contains("developer · lead's chat"), "{wider}");
     }
 
     #[test]
@@ -432,13 +435,13 @@ mod tests {
         app.drawn(std::time::Instant::now());
         let shown = super::super::tests::flat(&screen(&app, 120, 40));
         assert!(
-            shown.contains("developer asks lead for work in #all"),
+            shown.contains("developer asks lead for work in lead's chat"),
             "{shown}"
         );
         assert!(shown.contains("y start it"), "{shown}");
         assert!(
             shown.contains(
-                "starts lead on sonnet in #all, for csv-export in your checkout of shop \
+                "starts lead on sonnet in lead's chat, for csv-export in your checkout of shop \
                  reads it as developer's words, not yours"
             ),
             "{shown}"
@@ -466,7 +469,7 @@ mod tests {
             "{shown}"
         );
         assert!(
-            shown.contains("! asks lead for work in #all"),
+            shown.contains("! asks lead for work in lead's chat"),
             "the list marks it:\n{shown}"
         );
         crate::tui::keys::tests::press(&mut app, ratatui::crossterm::event::KeyCode::Down);
@@ -475,7 +478,7 @@ mod tests {
             shown.contains("! developer had read content from outside"),
             "{shown}"
         );
-        assert!(shown.contains("! mentioned you in #all"), "{shown}");
+        assert!(shown.contains("! mentioned you in lead's chat"), "{shown}");
     }
 
     #[test]
@@ -599,8 +602,8 @@ mod tests {
     #[test]
     fn what_an_item_wants_goes_before_when_and_where() {
         let line = "cargo test --workspace --locked";
-        let app = waiting(vec![ask(3, "all", line, &["cargo test"])], &[]);
-        for (width, source) in [(164, "developer · #all · "), (108, "developer")] {
+        let app = waiting(vec![ask(3, "shop", line, &["cargo test"])], &[]);
+        for (width, source) in [(164, "developer · #shop · "), (108, "developer")] {
             let shown = screen(&app, width, 40);
             let row = shown.lines().find(|l| l.contains("› permission")).unwrap();
             assert!(

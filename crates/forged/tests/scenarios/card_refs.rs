@@ -55,7 +55,7 @@ fn asked_with(d: &Daemon, needle: &str) -> Vec<String> {
         .collect()
 }
 
-/// Which bot each run posting `text` in `#all` would start, and the card
+/// Which bot each run posting `text` in the lead's chat would start, and the card
 /// it would work, with where the message goes: the confirm line.
 async fn planned(client: &Client, text: &str) -> (String, Vec<(String, Option<u64>)>) {
     let preview = previewed(client, text).await;
@@ -63,7 +63,7 @@ async fn planned(client: &Client, text: &str) -> (String, Vec<(String, Option<u6
     (preview.channel, runs.collect())
 }
 
-/// What posting `text` in `#all` would start.
+/// What posting `text` in the lead's chat would start.
 async fn previewed(client: &Client, text: &str) -> PostPreview {
     call(
         client,
@@ -403,7 +403,7 @@ async fn only_what_you_type_names_a_card() {
 }
 
 /// Which project a run is for follows from where you write: a card's from
-/// its card, `#all` and a bot's page from the main one, whatever cards the
+/// its card, the lead's chat (by either name) from the main one, whatever cards the
 /// message names. It works in that project's folder, and changes cards on
 /// that project's board only.
 #[tokio::test(flavor = "multi_thread")]

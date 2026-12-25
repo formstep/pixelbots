@@ -307,7 +307,8 @@ fn card_rows(
     }
     let (doing, who, run) = who_and_state(app, card, t, text);
     rows.push(Row::new(MARGIN, doing));
-    if app.picked() == ALL {
+    let shown = app.board.info.as_ref();
+    if shown.is_some_and(|board| board.project == ALL) {
         let project = tail_cut(&clean(&card.project), text.saturating_sub(avatar::WIDTH));
         let project = format!("{}{project}", " ".repeat(avatar::WIDTH));
         rows.push(Row::text(MARGIN, project, t.muted));

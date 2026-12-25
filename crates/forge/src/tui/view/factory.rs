@@ -375,7 +375,7 @@ fn work(app: &App, run: &RunSummary) -> String {
     }
     let asked = asked_of(run);
     let first = asked.as_deref().and_then(|asked| asked.lines().next());
-    first.map_or_else(|| format!("from {}", place_of(&run.channel)), flowing)
+    first.map_or_else(|| format!("from {}", place_of(app, &run.channel)), flowing)
 }
 
 /// What a run was asked, without the name of the bot it was asked of.

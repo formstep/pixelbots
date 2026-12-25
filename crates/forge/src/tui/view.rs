@@ -447,6 +447,8 @@ pub(crate) mod tests {
         }
     }
 
+    /// developer at work, qa and Travis, who leads, with `shop` the one
+    /// project.
     pub(super) fn app() -> App {
         let mut app = App::default();
         app.update(Msg::Connected {
@@ -454,9 +456,14 @@ pub(crate) mod tests {
             factory: "acme".into(),
         });
         app.update(listed(vec![shop(&["developer", "qa"])]));
+        let travis = BotInfo {
+            name: "Travis".into(),
+            ..bot("lead", BotStatus::Idle, None)
+        };
         app.update(Msg::Bots(vec![
             bot("developer", BotStatus::Running, Some(3)),
             bot("qa", BotStatus::Idle, None),
+            travis,
         ]));
         app
     }
@@ -550,8 +557,8 @@ pub(crate) mod tests {
             "the current screen is underlined: {}",
             rows[1]
         );
-        assert!(text.contains("  # all"), "{text}");
-        assert_eq!(text.matches("# all").count(), 1, "its row says it: {text}");
+        assert!(rows[2].starts_with("   ✹ Travis"), "{text}");
+        assert_eq!(text.matches("✹ Travis").count(), 1, "its row says it");
         assert!(
             text.contains("  ·✢· developer"),
             "at work, spinning: {text}"
@@ -563,10 +570,8 @@ pub(crate) mod tests {
         assert!(text.contains("developer  ● writing\n"), "{text}");
         assert!(!text.contains("run #"), "run numbers are details: {text}");
         assert!(text.contains("On it, looking at▍"));
-        assert!(
-            text.contains("\n   Ask for something · @ a bot · / commands · ! shell\n"),
-            "{text}"
-        );
+        let asks = "Ask Travis for something · @ another bot · / commands · ! shell";
+        assert!(text.contains(&format!("\n   {asks}\n")), "{text}");
         assert!(
             rows[23].starts_with("   ⏎ send   esc screens, projects   ^c stop run  "),
             "a narrow footer has its keys, then the state: {}",
@@ -716,14 +721,10 @@ pub(crate) mod tests {
     #[test]
     fn an_empty_chat_says_who_reads_what_you_write() {
         let mut app = app();
-        let text = flat(&screen(&app, 120, 32));
-        let says = "Nothing here yet. @all asks every bot.";
-        assert!(text.contains(says), "{text}");
-        assert!(text.contains("Ask for something · @ a bot"), "{text}");
-        // `@all` asks the project's own bots there.
         for (chat, asks) in [
-            ("shop", "Ask for something"),
-            ("@developer", "Ask developer"),
+            ("all", "Ask Travis for something · @ another bot"),
+            ("shop", "Ask Travis for something · @ another bot"),
+            ("@developer", "Ask developer for something · /"),
         ] {
             app.open(chat);
             let text = flat(&screen(&app, 120, 32));
@@ -867,11 +868,11 @@ pub(crate) mod tests {
         });
         let text = screen(&app, 90, 24);
         assert!(
-            text.contains("tool.called         run #3      run cargo test · failed"),
+            text.contains("tool.called         run #3        run cargo test · failed"),
             "{text}"
         );
         assert!(
-            text.contains("run.granted         run #3      may read files for the rest of the run"),
+            text.contains("run.granted         run #3        may read files for the rest"),
             "{text}"
         );
         assert!(!text.contains('{'), "no JSON: {text}");

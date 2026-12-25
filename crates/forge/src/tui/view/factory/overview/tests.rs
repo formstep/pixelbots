@@ -157,7 +157,7 @@ fn a_run_without_a_card_says_what_it_was_asked() {
         (Some("nightly-e2e"), asked.clone(), "nightly-e2e"),
         (None, asked, "please look at the red test"),
         (None, Some("@developer build it".into()), "build it"),
-        (None, None, "from #all"),
+        (None, None, "from lead's chat"),
     ];
     for (routine, asked, said) in cases {
         let app = with(152, |run| {

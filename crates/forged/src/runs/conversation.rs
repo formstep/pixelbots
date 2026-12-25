@@ -70,10 +70,14 @@ pub async fn start(
         return Ok(conversation);
     }
     let (asked, projects) = (run.clone(), host.projects());
-    let member = reads(factory, &projects, &run.bot, &run.channel);
+    let reader = Reader {
+        member: reads(factory, &projects, &run.bot, &run.channel),
+        may_be_setup: run.authorization == Authorization::YouConfirmed
+            && crate::setups::may_be_part(factory.team(), run),
+    };
     let read = host
         .store
-        .read(move |c| Read::of(c, &asked, member))
+        .read(move |c| Read::of(c, &asked, reader))
         .await?;
     let you = daemon.me.handle();
     let mut first = read.first(run, factory, &projects, bot, you.as_ref());
@@ -116,10 +120,19 @@ struct Read {
     in_setup: bool,
 }
 
+/// What the factory says of a run where it's asked.
+#[derive(Clone, Copy)]
+struct Reader {
+    /// Whether its bot [`reads`] what's said there.
+    member: bool,
+    /// Whether it's your answer to its bot, which goes on with a setup of
+    /// the bot's that's open.
+    may_be_setup: bool,
+}
+
 impl Read {
-    /// `member` says whether the run's bot [`reads`] what's said where it's
-    /// asked.
-    fn of(conn: &Connection, run: &Run, member: bool) -> Result<Self, StoreError> {
+    fn of(conn: &Connection, run: &Run, reader: Reader) -> Result<Self, StoreError> {
+        let member = reader.member;
         let trigger = run
             .trigger_message
             .as_deref()
@@ -138,10 +151,7 @@ impl Read {
             _ if member => messages::for_bots(conn, &run.channel, recent)?,
             _ => asking(&run.channel, trigger.as_ref()),
         };
-        // Your answer in a bot's chat while its setup is open goes on with
-        // the setup.
-        let in_setup =
-            run.authorization == Authorization::YouConfirmed && crate::setups::open_for(conn, run)?;
+        let in_setup = reader.may_be_setup && crate::setups::open_for(conn, run)?;
         Ok(Self {
             cards: context::cards_about(conn, about(&run.channel, trigger.as_ref()))?,
             trigger,
@@ -308,8 +318,8 @@ mod tests {
         }
     }
 
-    /// Who reads what's said where: every bot in `#all` and on a card, a
-    /// project's bots and the lead there, and nobody else.
+    /// Who reads what's said where: every bot in the lead's chat and on a
+    /// card, a project's bots and the lead there, and nobody else.
     #[tokio::test]
     async fn a_bot_reads_what_is_said_where_it_is_in() {
         use forge_store::projects;

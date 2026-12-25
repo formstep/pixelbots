@@ -13,7 +13,7 @@ mod writing;
 
 use super::app::{App, ComposerMode, Effect, Focus, Request, Screen};
 use super::{cards, commands};
-use forge_proto::RunStatus;
+use forge_proto::{LEAD_CHAT, RunStatus};
 pub(super) use mode::KeyMode;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
@@ -256,8 +256,9 @@ impl App {
         Vec::new()
     }
 
-    /// Open the shell prompt (spec §6.5). In a bot's chat the bot sees what
-    /// you run; anywhere else it goes to `#all`, hidden from bots.
+    /// Open the shell prompt (spec §6.5). In another bot's chat than the
+    /// lead's the bot sees what you run; anywhere else it goes to the lead's
+    /// chat, hidden from bots.
     pub(in crate::tui) fn shell_here(&mut self) -> Vec<Effect> {
         let mut effects = self.show(Screen::Chat, Focus::Typing);
         if matches!(
@@ -272,14 +273,14 @@ impl App {
         effects
     }
 
-    /// Where a shell command is recorded (spec §6.5): a bot's chat, where
-    /// the bot sees it, or else `#all`, hidden from bots; opened if it
-    /// isn't open.
+    /// Where a shell command is recorded (spec §6.5): another bot's chat,
+    /// where the bot sees it, or else the lead's, hidden from bots; opened if
+    /// it isn't open.
     fn open_shell_chat(&mut self) -> Vec<Effect> {
-        if self.current.starts_with('@') || self.current == "all" {
+        if self.current.starts_with('@') || self.current == LEAD_CHAT {
             Vec::new()
         } else {
-            self.open("all")
+            self.open(LEAD_CHAT)
         }
     }
 
@@ -436,7 +437,7 @@ pub(crate) mod tests {
         app
     }
 
-    /// `#all`, 11 projects and 30 idle bots, more than 24 rows hold.
+    /// 11 projects and 30 idle bots, more than 24 rows hold.
     pub(crate) fn crowded() -> App {
         let mut app = with_bots();
         let others = (1..=10).map(|n| project(&format!("team-{n}"), &[]));
@@ -635,14 +636,12 @@ pub(crate) mod tests {
     #[test]
     fn ctrl_j_walks_the_projects_then_the_bots_chats() {
         let mut app = with_bots();
-        for chat in ["shop", "@lead"] {
+        for chat in ["shop", "@developer"] {
             assert_eq!(
                 ctrl(&mut app, 'j'),
                 [Effect::Request(Request::LoadHistory(chat.into()))]
             );
         }
-        ctrl(&mut app, 'j');
-        assert_eq!(app.current, "@developer");
         ctrl(&mut app, 'j');
         assert_eq!(app.current, "all", "wraps around");
     }
@@ -665,6 +664,13 @@ pub(crate) mod tests {
              / commands · ! shell · \
              ^q quit"
         );
+        press(&mut app, KeyCode::Down);
+        assert_eq!(app.screen, Screen::Waiting, "under the lead's is Waiting");
+        assert_eq!(
+            hint_line(&app),
+            "←/→ screens · ↑/↓ projects, bots · esc back to the chat · / commands · ! shell · \
+             ^q quit"
+        );
         assert_eq!(
             press(&mut app, KeyCode::Down),
             [Effect::Request(Request::LoadHistory("shop".into()))],
@@ -674,30 +680,23 @@ pub(crate) mod tests {
             press(&mut app, KeyCode::Down);
         }
         assert_eq!(app.current, "@developer", "and stops at the last");
-        for _ in 0..3 {
+        for _ in 0..2 {
             press(&mut app, KeyCode::Up);
         }
-        assert_eq!(app.current, "all");
+        assert_eq!(app.screen, Screen::Waiting);
         press(&mut app, KeyCode::Up);
-        assert_eq!(app.screen, Screen::Waiting, "above the first is Waiting");
-        press(&mut app, KeyCode::Up);
-        assert_eq!(app.screen, Screen::Waiting, "and up stops there");
-        assert_eq!(
-            hint_line(&app),
-            "←/→ screens · ↓ projects, bots · esc back to the chat · / commands · ! shell · \
-             ^q quit"
-        );
-        press(&mut app, KeyCode::Down);
         assert_eq!(
             (app.screen, app.focus, app.current.as_str()),
             (Screen::Chat, Focus::Navigating, "all"),
             "Waiting is passed with arrows alone"
         );
         press(&mut app, KeyCode::Up);
+        assert_eq!(app.screen, Screen::Chat, "and up stops at the first");
+        press(&mut app, KeyCode::Down);
         press(&mut app, KeyCode::Right);
         assert_eq!((app.screen, app.focus), (Screen::Board, Focus::Navigating));
         press(&mut app, KeyCode::Left);
-        press(&mut app, KeyCode::Up);
+        press(&mut app, KeyCode::Down);
         press(&mut app, KeyCode::Esc);
         assert_eq!(
             (app.screen, app.focus, app.current.as_str()),
@@ -839,7 +838,7 @@ pub(crate) mod tests {
         assert_eq!(press(&mut app, KeyCode::Char('x')), [], "not an answer");
         assert!(app.composer.is_empty(), "and the card keeps the letters");
         press(&mut app, KeyCode::Down);
-        assert_eq!(app.current, "shop", "arrows still move");
+        assert_eq!(app.screen, Screen::Waiting, "arrows still move");
         press(&mut app, KeyCode::Up);
         crate::tui::keys::asks::tests::settle(&mut app);
         assert!(app.live_card().is_some());
@@ -853,7 +852,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn bang_opens_the_shell_in_all_unless_in_a_bot_chat() {
+    fn bang_opens_the_shell_in_the_leads_chat_unless_in_another_bots() {
         let mut app = with_bots();
         app.open("general");
         app.focus = Focus::Navigating;
@@ -915,7 +914,7 @@ pub(crate) mod tests {
                 channel: "all".into(),
                 command: "ls".into()
             }),
-            "recorded in #all, hidden from bots, as `!` there would be"
+            "recorded in the lead's chat, hidden from bots, as `!` there would be"
         );
         assert_eq!(app.current, "all");
         assert!(app.composer.is_empty());

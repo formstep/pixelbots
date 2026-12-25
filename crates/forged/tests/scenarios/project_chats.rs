@@ -63,7 +63,7 @@ async fn a_bot_reads_only_the_chats_it_is_in() {
     assert!(seen.contains("any thoughts?"), "{seen}");
     assert!(!seen.contains("ship friday"), "a stranger read it:\n{seen}");
 
-    // In #all is every bot.
+    // In the lead's chat is every bot.
     post(&client, "all", "@you the demo moved to 3pm").await;
     asks(&client, &mut notes, "all", "@qa anything new?").await;
     let seen = chat_seen(&d);
@@ -262,17 +262,18 @@ const PLAN: &str = "\n[[step]]\nkey = \"plan\"\nkind = \"bot\"\nbot = \"lead\"\n
                     instruction = \"Plan it.\"\n";
 
 /// Work that nobody asked for in a chat is told of on its card, else in its
-/// project's chat, else in `#all`; never in its bot's.
+/// project's chat, else in the main project's; never in its bot's or the
+/// lead's.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_run_without_a_chat_writes_on_its_card_or_in_its_project_or_in_all() {
+async fn a_run_without_a_chat_writes_on_its_card_or_in_its_project_or_the_main_one() {
     let nightly = "on = \"schedule\"\ncron = \"0 3 * * *\"";
-    let of_main = format!("{nightly}\nproject = \"{MAIN}\"");
+    let of_night = format!("{nightly}\nproject = \"night\"");
     let plan = "[action]\nworkflow = \"plan\"\n";
     let routines = [
         ("on-commit", "on = \"commit\"", LOOK),
         ("on-card", "on = \"card\"\nevents = [\"created\"]", LOOK),
         ("nightly", nightly, LOOK),
-        ("mains-nightly", &of_main, LOOK),
+        ("nights", &of_night, LOOK),
         ("reports", nightly, plan),
     ]
     .map(|(name, trigger, action)| (name, format!("[trigger]\n{trigger}\n\n{action}")));
@@ -288,6 +289,7 @@ async fn a_run_without_a_chat_writes_on_its_card_or_in_its_project_or_in_all() {
     seen(&d).await;
     looked(&d).await;
     let (client, mut notes) = d.watcher().await;
+    project_of(&client, "night", &["developer"]).await;
     let says = |n: u32| format!("Told of {n}.");
     d.fake.push((1..=7).map(|n| FakeTurn::text(&says(n))));
 
@@ -298,7 +300,7 @@ async fn a_run_without_a_chat_writes_on_its_card_or_in_its_project_or_in_all() {
     let _: CardInfo = call(&client, method::CARD_CREATE, new).await;
     let run = started(&client, &mut notes, "on-card").await;
     assert_eq!(run.channel, "#1", "a card's");
-    for (routine, place) in [("nightly", "all"), ("mains-nightly", MAIN)] {
+    for (routine, place) in [("nightly", MAIN), ("nights", "night")] {
         let by_hand = json!({ "name": routine });
         let _: Value = call(&client, method::ROUTINE_RUN_NOW, by_hand).await;
         let run = started(&client, &mut notes, routine).await;
@@ -307,23 +309,23 @@ async fn a_run_without_a_chat_writes_on_its_card_or_in_its_project_or_in_all() {
 
     // A workflow's notices, by the same rule.
     let done = |n: u64, of: &str| format!("workflow `{of}` #{n} is done.");
-    let main = start(&client, begin("plan", Some(MAIN))).await;
+    let night = start(&client, begin("plan", Some("night"))).await;
     let card = forge_proto::WorkflowStartParams {
         card: Some(1),
         ..begin("card", None)
     };
     let card = start(&client, card).await;
-    let (main, card) = (main.expect("it starts"), card.expect("it starts"));
-    for run in [&main, &card] {
+    let (night, card) = (night.expect("it starts"), card.expect("it starts"));
+    for run in [&night, &card] {
         until(&client, run.number, WorkflowStatus::Completed).await;
     }
     let by_hand = json!({ "name": "reports" });
     let _: Value = call(&client, method::ROUTINE_RUN_NOW, by_hand).await;
     let nobodys = until(&client, 3, WorkflowStatus::Completed).await;
     for (place, told) in [
-        (MAIN, vec![says(1), says(4), done(main.number, "plan")]),
+        (MAIN, vec![says(1), says(3), done(nobodys.number, "plan")]),
         ("#1", vec![says(2), done(card.number, "card")]),
-        ("all", vec![says(3), done(nobodys.number, "plan")]),
+        ("night", vec![says(4), done(night.number, "plan")]),
     ] {
         let written = history(&client, place).await;
         for line in told {
@@ -333,8 +335,8 @@ async fn a_run_without_a_chat_writes_on_its_card_or_in_its_project_or_in_all() {
             );
         }
     }
-    for bot in ["@developer", "@lead"] {
-        assert_eq!(history(&client, bot).await, [], "{bot}");
+    for chat in ["@developer", "all"] {
+        assert_eq!(history(&client, chat).await, [], "{chat}");
     }
 }
 

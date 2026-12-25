@@ -36,9 +36,9 @@ pub enum FactoryCommand {
         /// Claude Code's own.
         #[arg(long)]
         model: Option<String>,
-        /// Starter bots to add at once, e.g. `developer,reviewer`, or `all`;
-        /// `lead` comes with them, as every factory has one. Without
-        /// `--bots`, `forge` suggests bots the first time it opens.
+        /// Starter bots to add at once, e.g. `developer,reviewer`, or `all`.
+        /// The lead is there without it, as every factory has one, and `forge`
+        /// suggests others the first time it opens.
         #[arg(long, value_delimiter = ',')]
         bots: Vec<String>,
     },
@@ -261,25 +261,14 @@ fn next(main: Option<&str>, picked: bool) -> String {
     )
 }
 
-/// The starter's bot that leads (spec §6.1): forge.toml, which could name
-/// another, has just been made and names none.
+/// The starter's bot that leads (spec §6.1), which a new factory has.
 const LEAD: &str = "lead";
 
-/// Add the starter bots named to the factory, every one of them for `all`,
-/// and the lead, which every factory has: which were added, and whose
+/// Add the starter bots named to the new factory, every one of them for
+/// `all`, beside the lead, which is there: which were added, and whose
 /// setups wait for you.
-async fn add_starters(
-    client: &Client,
-    factory: &str,
-    mut bots: Vec<String>,
-) -> anyhow::Result<String> {
-    let all = bots.iter().any(|b| b == "all");
-    let mut leads = "";
-    if !all && !bots.iter().any(|b| b == LEAD) {
-        bots.insert(0, LEAD.into());
-        leads = " lead is there too: it answers your messages that name no bot.";
-    }
-    let bots = if all {
+async fn add_starters(client: &Client, factory: &str, bots: Vec<String>) -> anyhow::Result<String> {
+    let mut bots: Vec<String> = if bots.iter().any(|b| b == "all") {
         let ask = forge_proto::StarterSuggestParams {
             factory: Some(factory.to_string()),
             ..Default::default()
@@ -290,6 +279,11 @@ async fn add_starters(
     } else {
         bots
     };
+    bots.retain(|bot| bot != LEAD);
+    let leads = "lead is there: it answers your messages that name no bot.";
+    if bots.is_empty() {
+        return Ok(leads.into());
+    }
     let params = forge_proto::StarterAddParams {
         factory: Some(factory.to_string()),
         bots,
@@ -297,7 +291,7 @@ async fn add_starters(
     };
     let added: forge_proto::StarterAdded = client.call(method::STARTER_ADD, params).await?;
     Ok(format!(
-        "added {}.{leads}{}",
+        "added {}. {leads}{}",
         clean(&added.bots.join(", ")),
         forge::setups::waiting(&added.setups, "forge setup")
     ))
@@ -577,16 +571,25 @@ mod tests {
         );
     }
 
-    /// Every factory has a lead, so one you leave out comes anyway, and
-    /// you're told.
+    /// A new factory has its lead: forged is never asked to add it, and
+    /// you're told it's there.
     #[tokio::test]
-    async fn the_lead_is_added_with_the_bots_you_name_and_said() {
-        let told = " lead is there too: it answers your messages that name no bot.";
-        for (named, added, says) in [
-            (&["qa"][..], &["lead", "qa"][..], told),
-            (&["qa", "lead"], &["qa", "lead"], ""),
+    async fn the_lead_is_there_with_the_bots_you_name_and_said() {
+        let told = "lead is there: it answers your messages that name no bot.";
+        for (named, added) in [
+            (&["qa"][..], &["qa"][..]),
+            (&["qa", "lead"], &["qa"]),
+            (&["all"], &["developer", "qa"]),
+            (&["lead"], &[]),
         ] {
             let (client, forged) = fake_forged::start(|call| {
+                if call.method == method::STARTER_SUGGEST {
+                    let bots = ["lead", "developer", "qa"].map(|id| {
+                        serde_json::json!({ "id": id, "name": id, "job": "",
+                            "permissions": "", "bot_toml": "", "ticked": true })
+                    });
+                    return fake_forged::ok(call, serde_json::json!({ "bots": bots }));
+                }
                 let bots = call.params["bots"].clone();
                 let bots = serde_json::from_value(bots).expect("bots");
                 let answer = forge_proto::StarterAdded {
@@ -599,10 +602,16 @@ mod tests {
             .await;
             let named = named.iter().map(ToString::to_string).collect();
             let said = add_starters(&client, "acme", named).await.expect("added");
-            assert_eq!(said, format!("added {}.{says}", added.join(", ")));
             drop(client);
             let calls = forged.calls().await;
-            assert_eq!(calls.last().expect("a call").method, method::STARTER_ADD);
+            let adds = calls.iter().any(|c| c.method == method::STARTER_ADD);
+            assert_eq!(adds, !added.is_empty(), "{calls:?}");
+            let says = if adds {
+                format!("added {}. {told}", added.join(", "))
+            } else {
+                told.into()
+            };
+            assert_eq!(said, says);
         }
     }
 

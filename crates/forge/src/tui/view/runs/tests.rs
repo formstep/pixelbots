@@ -13,7 +13,7 @@ fn runs_screen_lists_runs_by_day_with_the_selected_runs_steps() {
     interrupted.tokens_in = 2_449;
     interrupted.project = "shop".into();
     interrupted.tainted = true;
-    interrupted.taint_sources = vec!["shell output in #all".into()];
+    interrupted.taint_sources = vec!["shell output in the lead's chat".into()];
     let mut asking = run(5, "all", RunStatus::Waiting);
     asking.wait_reason = Some(WaitReason::Question);
     let effects = app.update(Msg::Runs(vec![
@@ -41,7 +41,7 @@ fn runs_screen_lists_runs_by_day_with_the_selected_runs_steps() {
             text.contains("run #6    developer       ✓ completed"),
             "{text}"
         );
-        assert!(text.contains("from #all"), "{text}");
+        assert!(text.contains("from Travis's chat"), "{text}");
         assert!(
             text.contains("run #5    developer       ● waiting"),
             "a run waiting for a bot's answer is at work: {text}"
@@ -49,15 +49,14 @@ fn runs_screen_lists_runs_by_day_with_the_selected_runs_steps() {
         if height == 40 {
             // Under 30 rows the list keeps a third: run #5's second line
             // is below it there.
-            assert!(text.contains("#all · shop · waits: question"), "{text}");
+            let waits = "Travis's chat · shop · waits: question";
+            assert!(text.contains(waits), "{text}");
         }
-        assert_eq!(
-            text.matches("run #7").count(),
-            1,
-            "its line says it: {text}"
-        );
+        let asks = "Ask Travis about run #7";
+        let said = text.matches("run #7").count() - text.matches(asks).count();
+        assert_eq!(said, 1, "its line says it: {text}");
         assert!(
-            text.contains("! it read shell output in #all: it can't widen"),
+            text.contains("! it read shell output in the lead's chat: it can't"),
             "{text}"
         );
         assert!(text.contains("loading its steps…"), "{text}");
@@ -438,7 +437,7 @@ fn what_a_run_names_is_drawn_clean() {
     for (width, height) in [(164, 40), (90, 28)] {
         let text = screen(&app, width, height);
         assert!(text.contains("run #7    dev "), "{text}");
-        assert!(text.contains("from #all · shop"), "{text}");
+        assert!(text.contains("from Travis's chat · shop"), "{text}");
         assert!(text.contains("in /work/shop"), "{text}");
         assert!(!text.contains("[2J"), "{text}");
     }
@@ -593,7 +592,7 @@ fn a_run_in_its_projects_chat_names_it_once() {
     let text = screen(&app, 80, 40);
     assert!(text.contains("from #shop"), "{text}");
     assert!(!text.contains("#shop · shop"), "{text}");
-    assert!(text.contains("from #all · shop"), "{text}");
+    assert!(text.contains("from Travis's chat · shop"), "{text}");
 }
 
 /// With nothing to say of a run but its steps, they start beside its line's

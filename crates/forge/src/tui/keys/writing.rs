@@ -153,7 +153,7 @@ mod tests {
         app.key(KeyEvent::new(code, modifiers))
     }
 
-    /// #all with three messages of yours, a bot's among them.
+    /// The lead's chat with three messages of yours, a bot's among them.
     fn talked() -> App {
         let mut app = with_bots();
         for (seq, author, kind, text) in [

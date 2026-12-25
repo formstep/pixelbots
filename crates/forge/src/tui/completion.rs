@@ -11,8 +11,8 @@
 
 use super::app::{App, Composer, Focus, Screen};
 use super::commands;
-use forge::text::clean;
-use forge_proto::BotInfo;
+use forge::text::{at_place, clean};
+use forge_proto::{BotInfo, LEAD_CHAT};
 
 /// What an item of the list is, which is how the list draws it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -226,16 +226,20 @@ impl App {
             here.as_ref()
                 .is_none_or(|members| members.iter().any(|m| m == id))
         };
+        let page = self.page_about().map(|about| self.page_place(about));
+        // What names nobody in the lead's chat is the lead's already.
+        let leads = page.as_ref().unwrap_or(&self.current) == LEAD_CHAT;
+        let asked = |b: &&BotInfo| !leads || self.lead() != Some(b.id.as_str());
         let bot = |b: &BotInfo, about: String| (b.id.clone(), with_name(b, about), Kind::Bot);
         let mut out: Vec<_> = self
             .bots
             .iter()
-            .filter(|b| inside(&b.id))
+            .filter(|b| inside(&b.id) && asked(b))
             .map(|b| bot(b, clean(&b.description)))
             .collect();
         let outside = self.bots.iter().filter(|b| !inside(&b.id));
         // In a bot's chat no other is.
-        let page = self.has_page_prompt();
+        let page = page.is_some();
         let shared = page || !self.current.starts_with('@');
         let away = if shared {
             "not in this project; reads only this message"
@@ -246,8 +250,8 @@ impl App {
         let all = match self.card_page() {
             // `@all` asks nobody on a card.
             Some(_) => None,
-            None if page && here.is_some() => Some("every bot in this project"),
-            None if page => Some("every bot, in #all"),
+            None if leads => Some("every bot in the factory"),
+            None if page => Some("every bot in this project"),
             None => shared.then_some("every bot in this chat"),
         };
         out.extend(all.map(|about| ("all".into(), about.into(), Kind::Word)));
@@ -335,10 +339,10 @@ fn runs(app: &App, fits: fn(forge_proto::RunStatus) -> bool) -> Vec<Item> {
             insert: format!("{} ", r.number),
             label: format!("#{}", r.number),
             about: format!(
-                "{} · {} · in {}",
+                "{} · {} · {}",
                 clean(&r.bot),
                 r.status,
-                clean(&r.channel)
+                at_place(&r.channel, &app.leads_chat())
             ),
             kind: Kind::Word,
         })
@@ -425,8 +429,8 @@ mod tests {
             .unwrap_or_default()
     }
 
-    /// `#all` with every bot, and `#ops` with only the developer, in a
-    /// factory where no bot leads.
+    /// The lead's chat with every bot, and `ops` with only the developer,
+    /// before it's known who leads.
     fn with_ops() -> App {
         let mut app = with_bots();
         app.update(listed(vec![ProjectInfo {
@@ -470,6 +474,31 @@ mod tests {
             app.composer = text.into();
             let mentions = app.completion().filter(|l| l.what == What::Mentions);
             assert!(mentions.is_none(), "{text}");
+        }
+    }
+
+    /// What names nobody in the lead's chat is the lead's, so it's offered
+    /// everywhere else; `@all` there is the whole factory's.
+    #[test]
+    fn the_lead_isnt_offered_in_its_own_chat() {
+        let mut app = with_bots();
+        let offers = |app: &mut App| {
+            app.focus = Focus::Typing;
+            app.composer = "@".into();
+            let items = app.completion().expect("a list").items;
+            let all = items.iter().find(|i| i.label == "@all");
+            let all = all.map(|i| i.about.clone()).unwrap_or_default();
+            (labels(app), all)
+        };
+        let others = ["@developer", "@all", "@you"].map(String::from).to_vec();
+        let factory = "every bot in the factory";
+        assert_eq!(offers(&mut app), (others.clone(), factory.into()));
+        app.show(Screen::Files, Focus::Within);
+        assert_eq!(offers(&mut app), (others, factory.into()), "sent there");
+        app.show(Screen::Chat, Focus::Typing);
+        for open in ["shop", "@developer"] {
+            app.open(open);
+            assert!(labels(&app).contains(&"@lead".into()), "{open}");
         }
     }
 

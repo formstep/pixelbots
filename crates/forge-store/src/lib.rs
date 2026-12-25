@@ -278,7 +278,7 @@ fn from_json<T: DeserializeOwned>(at: usize, text: &str) -> rusqlite::Result<T> 
 pub(crate) mod testing {
     use super::*;
 
-    /// A fresh store with `#all`, a config snapshot `snap` and the project `shop`.
+    /// A fresh store with the lead's chat, a config snapshot `snap` and the project `shop`.
     pub async fn store() -> (tempfile::TempDir, Store) {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open(&dir.path().join("forge.db")).unwrap();

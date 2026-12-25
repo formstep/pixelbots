@@ -1,5 +1,5 @@
-//! `channel.*` and `bot.list`: reading and writing in `#all`, in projects, in
-//! bot chats and on cards.
+//! `channel.*` and `bot.list`: reading and writing in the lead's chat, in
+//! projects, in other bots' chats and on cards.
 //!
 //! Your message starts one run per @mentioned bot and a roll call of the
 //! chat's other bots for `@all`. When nobody is mentioned, the factory's
@@ -21,7 +21,7 @@ use crate::runs::{Planned, Start};
 use forge_core::Slug;
 use forge_core::authz::Authorization;
 use forge_core::chat::{
-    Chat, Place, Stop, Visibility, Writer, answers_on_card, asked, mentions, stop,
+    Chat, LEAD_CHAT, Place, Stop, Visibility, Writer, answers_on_card, asked, mentions, stop,
 };
 use forge_core::config::Factory;
 use forge_core::run::{RunMode, RunStatus, WaitReason};
@@ -43,11 +43,25 @@ const MAX_MESSAGE: usize = 100_000;
 pub async fn history(daemon: &Daemon, p: HistoryParams) -> Result<Vec<MessageInfo>, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
     let limit = p.limit.min(500);
+    // Read as it's named where the factory can't say who leads it.
+    let channel = match host.loaded() {
+        Ok(loaded) => as_kept(&loaded.factory, p.channel),
+        Err(_) => p.channel,
+    };
     let found = host
         .store
-        .read(move |c| messages::history(c, &p.channel, p.before, limit))
+        .read(move |c| messages::history(c, &channel, p.before, limit))
         .await?;
     Ok(found.into_iter().map(message_info).collect())
+}
+
+/// The place `name` by the one name it's kept under: the lead's own chat is
+/// the lead's chat (ADR 50).
+fn as_kept(factory: &Factory, name: String) -> String {
+    match factory.team().place(&name) {
+        Some(Place::Lead) => LEAD_CHAT.to_string(),
+        Some(Place::Project(_) | Place::Card(_) | Place::Bot(_)) | None => name,
+    }
 }
 
 pub async fn post(daemon: &Arc<Daemon>, p: PostParams) -> Result<PostResult, Failure> {
@@ -56,14 +70,15 @@ pub async fn post(daemon: &Arc<Daemon>, p: PostParams) -> Result<PostResult, Fai
     let loaded = crate::rpc::loaded(&host)?;
     let text = words(&p.text)?;
     let projects = host.projects();
-    let on = place(&host, &loaded.factory, &projects, &p.channel).await?;
+    let channel = as_kept(&loaded.factory, p.channel);
+    let on = place(&host, &loaded.factory, &projects, &channel).await?;
     let mut new = Posted {
-        channel: &p.channel,
+        channel: &channel,
         text: &text,
         from: Origin::You,
     };
     let you = |m: &str| daemon.me.is(m, |_| false);
-    if let Some(whom) = stop(&loaded.factory, &p.channel, &text, you) {
+    if let Some(whom) = stop(&loaded.factory, &channel, &text, you) {
         return Ok(PostResult {
             message: message_info(stop_runs(daemon, &host, new, whom).await?),
             runs: Vec::new(),
@@ -73,7 +88,7 @@ pub async fn post(daemon: &Arc<Daemon>, p: PostParams) -> Result<PostResult, Fai
     }
     let asked = asked(&loaded.factory, &text, on.you_write(&loaded.factory), you);
     let starter = starter(daemon, &host).await?;
-    let written = (p.channel.as_str(), text.as_str());
+    let written = (channel.as_str(), text.as_str());
     let Goes { place, not_as } = goes(&host, &starter, &loaded.factory, written, &asked).await?;
     new.channel = &place;
     let targets: Vec<_> = asked.runs().collect();
@@ -163,7 +178,7 @@ pub(super) async fn place<'a>(
 fn chat<'a>(factory: &Factory, projects: &'a Projects, name: &'a str) -> Result<Chat<'a>, Failure> {
     let there = |chat: &Chat<'_>| match chat {
         Chat::Bot(bot) => factory.bots.contains_key(*bot),
-        Chat::All | Chat::Project(_) => true,
+        Chat::Lead | Chat::Project(_) => true,
     };
     projects.chat(name).filter(there).ok_or_else(|| {
         if let Some(Place::Project(project)) = Place::read(name) {
@@ -328,9 +343,9 @@ impl Said {
 const SHELL_HEAD: usize = 48 * 1024;
 const SHELL_TAIL: usize = 16 * 1024;
 
-/// Record a command you ran with `!` (spec §6.5). In a bot's chat the bot
-/// sees it and starts a run to react; in any other it's hidden from bots
-/// until you share it. A card takes none: what's on it is what somebody
+/// Record a command you ran with `!` (spec §6.5). In another bot's chat than
+/// the lead's the bot sees it and starts a run to react; anywhere else it's
+/// hidden from bots until you share it. A card takes none: what's on it is what somebody
 /// said of it. Secrets are removed from it first (spec §16.2).
 pub async fn shell_record(
     daemon: &Arc<Daemon>,
@@ -344,9 +359,10 @@ pub async fn shell_record(
         return Err(Failure::invalid("the command is empty"));
     }
     let projects = host.projects();
-    let (visibility, targets) = match chat(&loaded.factory, &projects, &p.channel)? {
+    let channel = as_kept(&loaded.factory, p.channel);
+    let (visibility, targets) = match chat(&loaded.factory, &projects, &channel)? {
         Chat::Bot(bot) => (Visibility::All, vec![(bot, RunMode::Interactive)]),
-        Chat::All | Chat::Project(_) => (Visibility::Humans, Vec::new()),
+        Chat::Lead | Chat::Project(_) => (Visibility::Humans, Vec::new()),
     };
     let ending = p
         .exit_code
@@ -360,7 +376,7 @@ pub async fn shell_record(
     let secrets = redaction::redactor(daemon, Some(Path::new(&p.cwd))).await;
     let text = secrets.redact(&text).into_owned();
     let new = Posted {
-        channel: &p.channel,
+        channel: &channel,
         text: &text,
         from: Origin::Shell(visibility),
     };
@@ -414,13 +430,14 @@ pub async fn preview(daemon: &Daemon, p: &PostParams) -> Result<PostPreview, Fai
     let loaded = crate::rpc::loaded(&host)?;
     let f = &loaded.factory;
     let projects = host.projects();
-    let on = place(&host, f, &projects, &p.channel).await?;
+    let channel = as_kept(f, p.channel.clone());
+    let on = place(&host, f, &projects, &channel).await?;
     let you = |m: &str| daemon.me.is(m, |_| false);
     // A stop starts nothing: nothing to confirm.
-    if stop(f, &p.channel, &p.text, you).is_some() {
+    if stop(f, &channel, &p.text, you).is_some() {
         return Ok(PostPreview {
             mentioned: false,
-            channel: p.channel.clone(),
+            channel,
             runs: Vec::new(),
             note: None,
             unknown_mentions: Vec::new(),
@@ -428,7 +445,7 @@ pub async fn preview(daemon: &Daemon, p: &PostParams) -> Result<PostPreview, Fai
     }
     let asked = asked(f, &p.text, on.you_write(f), you);
     let starter = starter(daemon, &host).await?;
-    let to = goes(&host, &starter, f, (&p.channel, &p.text), &asked).await?;
+    let to = goes(&host, &starter, f, (&channel, &p.text), &asked).await?;
     // A message that mentions only you is one with no mention: nothing to
     // confirm.
     let mentioned = mentions(&p.text)
@@ -563,7 +580,7 @@ mod tests {
     /// A channel of before that has messages is no place to write in until
     /// a project is made under its name.
     #[tokio::test]
-    async fn a_place_is_all_a_project_a_card_or_a_bot_that_there_is() {
+    async fn a_place_is_the_leads_chat_a_project_a_card_or_a_bot_that_there_is() {
         let (_home, _daemon, host) = forged_with_factory().await;
         let left = host.write(1, |tx| {
             forge_store::channels::ensure(tx, "retro", "factory")

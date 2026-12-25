@@ -53,7 +53,8 @@ pub(super) async fn answer(
     let resolution = Resolution::yes_no(yes);
     let text = answered(ask, yes);
     let notice_id = daemon.ids.new_uuid().to_string();
-    let channel = approval.channel.clone().unwrap_or_else(|| "all".into());
+    let asked_in = approval.channel.clone();
+    let channel = asked_in.unwrap_or_else(|| host.main_chat());
     let (id, ask) = (approval.id, ask.clone());
     let answered = host
         .write(daemon.now_ms(), move |tx| {

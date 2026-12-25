@@ -779,7 +779,7 @@ mod tests {
         }
     }
 
-    /// A store with `#all`, a message you typed and one shell output, and
+    /// A store with the lead's chat, a message you typed and one shell output, and
     /// the run `r` your message started.
     async fn store() -> (tempfile::TempDir, forge_store::Store) {
         let dir = tempfile::tempdir().expect("a folder");

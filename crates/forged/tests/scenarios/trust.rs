@@ -3,8 +3,8 @@
 //! or once you confirm a change made any other way.
 
 use crate::harness::{
-    Daemon, approval_notices, approvals, bot_toml, call, command, events, git, next_ask_of, reload,
-    resolve, run_answering, run_to_end, tool_results, trust,
+    Daemon, MAIN, approval_notices, approvals, bot_toml, call, command, events, git, next_ask_of,
+    reload, resolve, run_answering, run_to_end, tool_results, trust,
 };
 use forge_llm::FakeTurn;
 use forge_proto::{
@@ -283,8 +283,9 @@ async fn a_change_you_refuse_keeps_the_old_version_and_isnt_asked_again() {
                change, or keep the old version"
             .into(),
     };
+    // It's of no card and no project.
     assert_eq!(
-        approval_notices(&client, "all").await,
+        approval_notices(&client, MAIN).await,
         [asks(id), ApprovalNotice::Answers { id }, asks(again)]
     );
 }

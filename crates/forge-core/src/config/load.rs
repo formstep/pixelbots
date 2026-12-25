@@ -13,7 +13,7 @@ pub(super) mod workflows;
 use super::guarded::{MAX_GUARDED, is_guarded};
 use super::read::read_text;
 use super::schema::ForgeToml;
-use super::{Factory, Issue, SCHEMA_VERSION, parse_duration};
+use super::{Factory, Issue, LEAD, SCHEMA_VERSION, parse_duration, team};
 use serde::de::DeserializeOwned;
 use std::collections::BTreeMap;
 use std::path::{Component, Path};
@@ -143,26 +143,26 @@ fn load(root: &Path, files: Files<'_>) -> Result<Factory, Vec<Issue>> {
         &mut issues,
     );
 
-    if let Some(f) = &forge
-        && let Some(bot) = &f.chat.default_bot
-        && !bots.contains_key(bot)
-    {
-        issues.push(
-            "forge.toml",
-            format!("chat.default_bot `{bot}` isn't a bot in bots/"),
-        );
-    }
-
-    match forge {
-        Some(forge) if issues.0.is_empty() => Ok(Factory {
+    let lead = forge.as_ref().map(|forge| team::lead(forge, &bots));
+    match (forge, lead) {
+        (Some(forge), Some(Ok(lead))) if issues.0.is_empty() => Ok(Factory {
             root: root.to_path_buf(),
             forge,
+            lead,
             bots,
             policies,
             mcp,
             routines,
             workflows,
         }),
+        (Some(forge), Some(Err(why))) => {
+            // A bot `lead` that has problems is there: they're said already.
+            let has_one = |i: &Issue| Path::new(&i.file).starts_with(format!("bots/{LEAD}"));
+            if forge.chat.default_bot.is_some() || !issues.0.iter().any(has_one) {
+                issues.push("forge.toml", why);
+            }
+            Err(issues.0)
+        }
         _ => Err(issues.0),
     }
 }
@@ -393,7 +393,7 @@ commands = [{ rule = "cargo test …", mode = "always" }]
         let f = load_factory(dir.path()).unwrap();
         let po = Slug::new("lead").unwrap();
         assert_eq!(f.id().as_str(), "acme");
-        assert_eq!(f.team().lead, Some(&po));
+        assert_eq!(f.team().lead, &po);
         assert_eq!(f.rules_for(&po).unwrap().commands.len(), 1);
         assert_eq!(f.bots[&po].system_prompt, "You turn requests into cards.");
 
@@ -790,6 +790,38 @@ commands = [{ rule = "npm test && rm -rf x", mode = "always" }]
         );
     }
 
+    /// Every factory has a lead (ADR 50), whether nobody was named or there's
+    /// no bot at all. One that's there with a problem isn't said to be
+    /// missing.
+    #[test]
+    fn a_factory_nobody_leads_is_refused() {
+        let unnamed = &FORGE.replace("[chat]\ndefault_bot = \"lead\"\n", "");
+        let bot = |id: &str| format!("[bot]\nid = \"{id}\"\nname = \"{id}\"\n");
+        let (qa, lead) = (bot("qa"), bot("lead"));
+        let with_qa = [
+            ("forge.toml", unnamed.as_str()),
+            ("bots/qa/bot.toml", &qa),
+            ("bots/qa/system.md", "Test it."),
+        ];
+        let said = messages(&factory(&with_qa));
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert!(
+            said[0].starts_with("forge.toml: no bot leads this factory")
+                && said[0].contains("`default_bot = \"qa\"`"),
+            "{said:?}"
+        );
+        let none = messages(&factory(&with_qa[..1]));
+        assert!(none[0].contains("add a bot `lead`"), "{none:?}");
+
+        let mut files = with_qa.to_vec();
+        files.push(("bots/lead/bot.toml", &lead));
+        let broken = messages(&factory(&files));
+        assert_eq!(broken, ["bots/lead/system.md: is missing"]);
+        files.push(("bots/lead/system.md", "Lead."));
+        let whole = load_factory(factory(&files).path()).expect("it has a lead");
+        assert_eq!(whole.team().lead.as_str(), "lead");
+    }
+
     #[test]
     fn newer_schema_asks_for_an_upgrade() {
         let dir = factory(&[(
@@ -813,10 +845,12 @@ commands = [{ rule = "npm test && rm -rf x", mode = "always" }]
         let outside = tempfile::tempdir().unwrap();
         fs::write(outside.path().join("system.md"), "stolen").unwrap();
         let dir = factory(&[
+            ("forge.toml", FORGE),
             (
-                "forge.toml",
-                &FORGE.replace("[chat]\ndefault_bot = \"lead\"", ""),
+                "bots/lead/bot.toml",
+                "[bot]\nid = \"lead\"\nname = \"Lead\"\n",
             ),
+            ("bots/lead/system.md", "Lead."),
             ("bots/qa/bot.toml", "[bot]\nid = \"qa\"\nname = \"QA\"\n"),
         ]);
         std::os::unix::fs::symlink(

@@ -257,8 +257,8 @@ mod tests {
     /// A name that's a part of another word isn't said by it.
     #[test]
     fn a_line_says_whole_words_only() {
-        let line = Shown("run #6  release-man…  ✓ completed\nfrom #all · qa-team · 2 notes".into());
-        for said in ["run #6", "✓ completed", "from #all", "qa-team", "2 notes"] {
+        let line = Shown("run #6  release-man…  ✓ completed\nfrom #web · qa-team · 2 notes".into());
+        for said in ["run #6", "✓ completed", "from #web", "qa-team", "2 notes"] {
             assert!(line.says(said), "{said}");
         }
         for not in [

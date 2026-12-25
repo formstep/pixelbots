@@ -6,7 +6,7 @@ use crate::config::{Issue, load_factory};
 /// `rest`.
 fn loaded(trigger: &str, rest: &str) -> Result<Routine, Vec<String>> {
     let dir = forge_testkit::temp_factory();
-    let toml = "[bot]\nid = \"stranger\"\nname = \"In #all alone\"\n";
+    let toml = "[bot]\nid = \"stranger\"\nname = \"In no project\"\n";
     forge_testkit::write(dir.path(), "bots/stranger/bot.toml", toml);
     forge_testkit::write(dir.path(), "bots/stranger/system.md", "Look on.");
     let text = format!(

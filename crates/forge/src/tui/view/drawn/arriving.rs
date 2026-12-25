@@ -7,7 +7,7 @@ use super::{assert_holds, rows};
 use crate::tui::app::tests::{message, posted};
 use crate::tui::app::{App, Msg};
 use crate::tui::board::BoardMsg;
-use crate::tui::board::tests::{board, card};
+use crate::tui::board::tests::{card, shop_board as board};
 use crate::tui::card_page::tests::{BIG, SMALL, at, change, ended_twice, resize, worked};
 use crate::tui::keys::tests::press;
 use crate::tui::theme::Theme;
@@ -435,8 +435,9 @@ const SKETCHES: &[(&str, &str)] = &[
         "                          │     ! didn't come in 14:12 ·
    projects               │       `cargo test` failed again ·
    shop                   │       nothing of yours has changed
-                          │     ⋯ the rest: o opens card #80
-   its bots               │",
+   csv-export             │     ⋯ the rest: o opens card #80
+                          │
+   its bots               │     ◆ #80 didn't come in, twice in a row: try",
     ),
     (
         "Not tested",

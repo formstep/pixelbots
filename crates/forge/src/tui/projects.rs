@@ -1,10 +1,10 @@
 //! The factory's projects as the TUI knows them (spec §6.1): which there
 //! are, what each is about and which bots are in it. The sidebar lists
-//! them under `# all`, the header names the main one, and Settings says
+//! them under the lead, the header names the main one, and Settings says
 //! where their folders are. forged makes and changes them; the TUI only
 //! asks for the list again when one is.
 
-use super::app::{App, Effect};
+use super::app::{App, Effect, board};
 use forge_proto::ProjectInfo;
 
 /// The projects, and how the last time they were asked for went.
@@ -43,8 +43,15 @@ impl App {
         &mut self,
         listed: Result<Vec<ProjectInfo>, String>,
     ) -> Vec<Effect> {
+        let had_one = self.projects.list.len() == 1;
         self.keep_line_shown(|app| app.projects.take(listed));
-        self.quiet_listed()
+        let mut effects = self.quiet_listed();
+        if had_one || !self.has_other_boards() {
+            effects.extend(board(self.board.turn_to(&self.board_of_picked())));
+        }
+        effects.extend(self.lead_known());
+        effects.extend(self.offer_launch());
+        effects
     }
 }
 
@@ -94,7 +101,7 @@ pub(crate) mod tests {
         app.update(listed(vec![old, shop(&[]), project("new", &[])]));
         assert_eq!(
             app.sidebar_rows(),
-            ["all", "shop", "new", "old", "@lead", "@developer"]
+            ["all", "shop", "new", "old", "@developer"]
         );
         assert_eq!(app.projects.main().map(|p| p.name.as_str()), Some("shop"));
     }

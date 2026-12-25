@@ -84,7 +84,8 @@ pub async fn event(
     next_event(notes, &what, |e| e.kind == kind && e.subject == subject).await
 }
 
-/// Post `text` in `#all` and wait for the run it starts to end as `status`.
+/// Post `text` in the lead's chat and wait for the run it starts to end as
+/// `status`.
 pub async fn run_to_end(
     client: &Client,
     notes: &mut UnboundedReceiver<Notification>,
@@ -97,8 +98,8 @@ pub async fn run_to_end(
     run_detail(client, number).await
 }
 
-/// Post `text` in `#all`, answer each permission ask it raises in turn,
-/// and wait for its run to end as `status`.
+/// Post `text` in the lead's chat, answer each permission ask it raises in
+/// turn, and wait for its run to end as `status`.
 pub async fn run_answering(
     client: &Client,
     notes: &mut UnboundedReceiver<Notification>,

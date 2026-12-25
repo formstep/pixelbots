@@ -1,12 +1,13 @@
 //! `channels.toml`, which a factory has no more, nor a template (ADR 46):
-//! what bots talk about together is a project, and every one is in `#all`.
+//! what bots talk about together is a project, and every one is in the lead's
+//! chat, `all` in such a file.
 //! One that's left is refused with the commands that make each of its
 //! channels a project: under the channel's name, so its messages are the
 //! project's, with its bots, and its instructions as what it's about.
 
 use super::read::read_text;
 use super::{Issue, guarded_files};
-use crate::chat::EVERYONE;
+use crate::chat::LEAD_CHAT;
 use crate::ids::Slug;
 use crate::{project, template};
 use serde::Deserialize;
@@ -41,7 +42,7 @@ pub struct Made<'a> {
 }
 
 /// What's wrong with each `channels.toml` under `root` that lists more than
-/// `#all`, the factory's own and its templates'.
+/// `all`, the factory's own and its templates'.
 ///
 /// They're read as they are on disk, whatever version of them was trusted.
 /// `made` is `None` if the factory isn't registered yet.
@@ -86,11 +87,11 @@ fn said(root: &Path, file: &str, made: Option<Made<'_>>) -> Option<String> {
         ),
     };
     Some(format!(
-        "isn't read any more: a project has the chat, and every bot is in #{EVERYONE}; {next}"
+        "isn't read any more: a project has the chat, and every bot is in the lead's; {next}"
     ))
 }
 
-/// The command that makes each channel in `text` but `#all` a project, or
+/// The command that makes each channel in `text` but `all` a project, or
 /// changes the one that's there under its name.
 ///
 /// What's in the file goes into a command you may run as it's printed: a
@@ -101,7 +102,7 @@ fn commands(root: &Path, text: &str, made: Option<Made<'_>>) -> Result<Vec<Strin
     let bots = bots(root);
     let mut commands = Vec::new();
     for channel in file.channels {
-        if channel.name.as_str() == EVERYONE {
+        if channel.name.as_str() == LEAD_CHAT {
             continue;
         }
         // A project can't be called as a bot is: that one's old messages
@@ -185,8 +186,8 @@ mod tests {
         assert_eq!(
             said_of(&text, Some(&["shop"])),
             [
-                "isn't read any more: a project has the chat, and every bot is in #all; make \
-                 each a project with `forge project new ops --bots developer --about 'What'\\''s \
+                "isn't read any more: a project has the chat, and every bot is in the lead's; \
+                 make each a project with `forge project new ops --bots developer --about 'What'\\''s \
                  `down`, and why.' --folder shop` and `forge project new open --bots \
                  developer,lead --folder shop`, then delete the file"
             ]
@@ -200,7 +201,7 @@ mod tests {
         let unregistered = said_of(OPEN, None).concat();
         assert!(
             unregistered.ends_with(
-                "in #all; delete the file, and once the factory is registered, make each a \
+                "in the lead's; delete the file, and once the factory is registered, make each a \
                  project with `forge project new open --bots developer,lead`; add `--folder` \
                  for the folder its bots work in"
             ),
@@ -208,7 +209,7 @@ mod tests {
         );
     }
 
-    /// `#all` needs no file, and one that says no more loses nothing.
+    /// `all` needs no file, and one that says no more loses nothing.
     #[test]
     fn a_file_that_lists_only_all_is_left_alone() {
         for text in ["", ALL] {

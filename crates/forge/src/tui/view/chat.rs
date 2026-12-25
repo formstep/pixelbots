@@ -557,7 +557,9 @@ mod tests {
             width: 120,
             height: 32,
         });
-        app.update(Msg::Board(BoardMsg::Loaded(board())));
+        let mut shop = board();
+        shop.project = "shop".into();
+        app.update(Msg::Board(BoardMsg::Loaded(shop)));
         let said = "after #61 comes #777, see run #58";
         app.update(posted(1, &message(1, "all", "developer", "bot", said)));
         // A run's number that wraps away from its word, at 120 columns.
@@ -618,13 +620,17 @@ mod tests {
         use crate::tui::keys::asks::tests::{ask, show};
         let t = Theme::plain();
         let mut filled = 0;
-        for height in [20, 29, 30, 46] {
+        // A project's chat has its name over it, and the lead's gives that
+        // row to an ask.
+        let sizes = [20, 29, 30, 46].map(|height| [("all", 0, height), ("shop", 1, height)]);
+        for (place, title, height) in sizes.into_iter().flatten() {
             for lines in 1..60 {
                 let mut app = app();
+                app.open(place);
                 let command = "cargo-test-all ".repeat(lines * 4);
-                show(&mut app, vec![ask(7, "all", &command, &["cargo test"])]);
+                show(&mut app, vec![ask(7, place, &command, &["cargo test"])]);
                 let parts = Parts::of(&app, &t, Rect::new(0, 0, 80, height));
-                let at = format!("{lines} lines in {height} rows");
+                let at = format!("{lines} lines in {height} rows of {place}");
                 assert!(parts.asked.len() <= parts.room, "{at}");
                 filled += usize::from(parts.asked.len() == parts.room);
                 assert_eq!(
@@ -633,11 +639,11 @@ mod tests {
                     "{at}"
                 );
                 let pad = u16::from(height >= 30);
-                assert_eq!(parts.head_area.height, 1 + pad, "{at}");
+                assert_eq!(parts.head_area.height, title + pad, "{at}");
                 // Only the blank rows around the card give way to it, the
                 // one under the title last.
                 let spare = u16::try_from(parts.room - parts.asked.len()).unwrap();
-                let under = spare.min(1);
+                let under = spare.min(title);
                 assert_eq!(parts.messages.y, parts.head_area.bottom() + under, "{at}");
                 let spare = spare - under;
                 let above = spare.min(1);
@@ -723,10 +729,10 @@ mod tests {
             let rows: Vec<&str> = text.lines().collect();
             assert_eq!(rows.len(), usize::from(height));
             assert!(rows[0].contains("forge") && rows[0].contains("waiting"));
-            assert!(text.contains("# all"), "{width}x{height}:\n{text}");
+            assert!(text.contains("✹ Travis"), "{width}x{height}:\n{text}");
             assert!(text.contains("twice over."), "{width}x{height}:\n{text}");
             assert!(text.contains("thanks"), "{width}x{height}:\n{text}");
-            assert!(text.contains("\n   Ask for something"), "{text}");
+            assert!(text.contains("\n   Ask Travis for something"), "{text}");
             assert!(
                 rows.last().unwrap().contains("⏎ send"),
                 "{width}x{height}: {text}"

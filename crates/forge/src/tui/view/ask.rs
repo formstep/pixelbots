@@ -19,7 +19,7 @@ use forge::asks::{
     Act, Answer, Proposed, ProposedKind, start_warning, trust_words, whole_text, works_in,
 };
 use forge::columns::{cut, wide};
-use forge::text::{at_place, clean, closed_up};
+use forge::text::{at_place, clean, closed_up, place};
 use forge_proto::{
     ApprovalInfo, Ask, BudgetAsk, DiffKind, DiffLine, ProposalAsk, RunStartAsk, TrustAsk,
 };
@@ -622,6 +622,7 @@ fn built<'t>(
     card.picked = app.asks.picked(a.id);
     card.takes = app.answers_shown(&a.ask);
     card.gap();
+    let leads = app.leads_chat();
     match &a.ask {
         Ask::Permission(p) => permission::permission(&mut card, app, a, p),
         Ask::Budget(b) => budget(&mut card, a, b),
@@ -633,9 +634,11 @@ fn built<'t>(
                 (_, Start::OutOfView) => Some("shows it"),
                 (_, Start::InView) => None,
             };
-            mention::mention(&mut card, m, app.where_stands(m), a.created_at_ms, does);
+            let place = place(&m.channel, &leads);
+            let stands = app.where_stands(m);
+            mention::mention(&mut card, m, (stands, &place), a.created_at_ms, does);
         }
-        Ask::RunStart(r) => run_start(&mut card, r),
+        Ask::RunStart(r) => run_start(&mut card, r, &leads),
         Ask::Proposal(p) => proposal(&mut card, p),
         Ask::SkillChange(s) => proposed(&mut card, a, &s.into()),
         Ask::Brief(b) => proposed(&mut card, a, &b.into()),
@@ -647,7 +650,7 @@ fn built<'t>(
             done::done(&mut card, a, d, (level, &rest));
         }
         Ask::Gate(_) => {
-            about(&mut card, &forge::asks::what(a), None);
+            about(&mut card, &forge::asks::what(a, &leads), None);
             card.stay();
             let stopped = "Stopped there, it waits for you, and resuming it asks again.";
             decided(&mut card, stopped);
@@ -662,10 +665,11 @@ fn built<'t>(
 }
 
 /// A bot's request for work: its message, what makes a yes fail, then what
-/// would start, for which project and where.
-fn run_start(card: &mut Card<'_>, r: &RunStartAsk) {
+/// would start, for which project and where, `leads` being the words for the
+/// lead's chat.
+fn run_start(card: &mut Card<'_>, r: &RunStartAsk, leads: &str) {
     let (bot, by) = (clean(&r.bot), clean(&r.by));
-    let place = at_place(&r.channel);
+    let place = at_place(&r.channel, leads);
     let title = format!("{by} asks {bot} for work {place}");
     let why =
         format!("! {by} had read content from outside: {bot} would count as having read it too");

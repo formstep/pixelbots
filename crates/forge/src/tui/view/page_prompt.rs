@@ -208,7 +208,7 @@ fn came_of_it(app: &App, t: &Theme, said: &Said, width: usize) -> Line<'static> 
         Said::OnCard { card, does } => return on_its_card(app, t, *card, does, width),
         Said::Sent { channel, posted } => (channel, posted),
     };
-    let place = chat_name(channel);
+    let place = chat_name(channel, &app.leads_chat());
     let mut spans = Vec::new();
     for (i, bot) in posted.bots.iter().enumerate() {
         if i > 0 {
@@ -300,6 +300,9 @@ pub(super) fn placeholder(app: &App, about: About) -> String {
     };
     let picked = about.picked().map(|picked| format!(" about {picked}"));
     let of = picked.unwrap_or_else(|| card.into());
+    if app.bots.len() == 1 {
+        return format!("Ask {lead}{of}");
+    }
     format!("Ask {lead}{of} · @ another bot")
 }
 

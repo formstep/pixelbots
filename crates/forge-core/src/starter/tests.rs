@@ -1,5 +1,5 @@
 use super::*;
-use crate::config::{BotToml, load_factory};
+use crate::config::{BotToml, LEAD, load_factory};
 use crate::template::{check_text, check_toml};
 
 /// A factory holding the starter bots `ids`, as a factory's own.
@@ -25,9 +25,15 @@ fn factory(ids: &[&str]) -> tempfile::TempDir {
 #[test]
 fn every_starter_bot_loads_alone_and_all_load_together() {
     for id in BOTS {
-        let dir = factory(&[id]);
+        // With the lead, which every factory has.
+        let ids = if *id == LEAD {
+            vec![LEAD]
+        } else {
+            vec![LEAD, id]
+        };
+        let dir = factory(&ids);
         let f = load_factory(dir.path()).unwrap_or_else(|e| panic!("{id}: {e:?}"));
-        assert_eq!(f.bots.len(), 1, "{id}");
+        assert_eq!(f.bots.len(), ids.len(), "{id}");
     }
     let dir = factory(BOTS);
     let f = load_factory(dir.path()).expect("all of them");
@@ -40,8 +46,8 @@ fn the_starters_lead_is_travis_and_in_every_project() {
     let dir = factory(BOTS);
     let f = load_factory(dir.path()).expect("all of them");
     let team = f.team();
-    assert!(team.lead.is_some_and(|id| id.as_str() == "lead"));
-    assert_eq!(team.called("travis", |m| m == "you"), team.lead);
+    assert_eq!(team.lead.as_str(), "lead");
+    assert_eq!(team.called("travis", |m| m == "you"), Some(team.lead));
     let one_that_lists_nobody = crate::chat::Chat::Project(&[]);
     assert!(team.is_in(one_that_lists_nobody, "lead"));
 }

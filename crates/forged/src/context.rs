@@ -82,14 +82,15 @@ pub fn in_a_copy(branch: &str) -> String {
     )
 }
 
-/// Where `place` is, as a person reads it: `in #all`, `in shop's chat`,
-/// `in developer chat` or `on card #80`.
+/// Where `place` is, as a person reads it: `in the lead's chat`, `in shop's
+/// chat`, `in developer chat` or `on card #80`.
 pub fn whereabouts(place: &str) -> String {
     match Place::read(place) {
         Some(Place::Project(name)) => format!("in {name}'s chat"),
         Some(Place::Bot(bot)) => format!("in {bot} chat"),
         Some(Place::Card(card)) => format!("on card #{card}"),
-        Some(Place::All) | None => format!("in #{place}"),
+        Some(Place::Lead) => "in the lead's chat".into(),
+        None => format!("in #{place}"),
     }
 }
 
@@ -105,7 +106,7 @@ pub fn seed(
 ) -> Vec<ChatMessage> {
     let id = bot.config.bot.id.as_str();
     let mut system = system_prompt(factory, bot, work, you);
-    if factory.team().lead == Some(&bot.config.bot.id) {
+    if *factory.team().lead == bot.config.bot.id {
         system.push_str("\n\n");
         system.push_str(leading::LEADING);
     }

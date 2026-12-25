@@ -117,7 +117,9 @@ fn placeholder(app: &App) -> String {
     if let Some(about) = app.page_about() {
         return page_prompt::placeholder(app, about);
     }
-    match (app.chat_bot(), app.lead()) {
+    // With one bot there's no other to ask.
+    let alone = || app.lead().filter(|_| app.bots.len() == 1);
+    match (app.chat_bot().or_else(alone), app.lead()) {
         (Some(bot), _) => format!(
             "Ask {} for something · / commands · ! shell",
             app.shown_as(bot)
@@ -176,8 +178,8 @@ mod tests {
         assert_eq!(composer(&app, (50, 24)), [some]);
     }
 
-    /// The bot forged says answers, in `#all` and in a project, and nobody
-    /// by name where it says none.
+    /// The bot forged says answers, in the lead's chat and in a project, and
+    /// nobody by name where it says none.
     #[test]
     fn a_chat_says_who_answers_a_message_without_an_at() {
         for (answers, asks) in [
@@ -205,8 +207,8 @@ mod tests {
     #[test]
     fn a_bots_chat_says_whom_it_asks() {
         let mut app = with_bots();
-        app.open("@lead");
-        let all = "Ask lead for something · / commands · ! shell";
+        app.open("@developer");
+        let all = "Ask developer for something · / commands · ! shell";
         assert_eq!(composer(&app, SIZE), [all]);
     }
 
@@ -322,7 +324,7 @@ mod tests {
                 let drawn = buffer(&app, &t, size.0, size.1);
                 let text = |y| (0..size.0).map(|x| drawn[(x, y)].symbol()).collect();
                 let rows: Vec<String> = (area.y - 1..size.1 - 1).map(text).collect();
-                let page = drawn[(area.x, 2)].bg;
+                let page = drawn[(size.0 - 1, 2)].bg;
                 let mut within = area.positions();
                 assert!(within.all(|at| drawn[at].bg == page), "{size:?}");
                 rows

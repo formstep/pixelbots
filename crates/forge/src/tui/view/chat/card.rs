@@ -358,7 +358,8 @@ pub(super) fn changes<'a>(app: &'a App, card: &CardInfo) -> Vec<&'a EventRecord>
 pub(super) fn changed(page: &Page<'_>, change: &EventRecord) -> Block {
     let Page { app, t, width, .. } = *page;
     let columns = app.board.detail.as_ref().map_or(&[][..], |d| &d.columns);
-    let mut rows = page.forge_says(change.ts_ms, &activity(change, columns));
+    let words = activity(change, columns, &app.leads_chat());
+    let mut rows = page.forge_says(change.ts_ms, &words);
     for (field, was) in replaced(change) {
         rows.push(Row::text(HANG * 2, format!("its {field} was"), t.muted));
         let room = width.saturating_sub(usize::from(HANG)).max(1);

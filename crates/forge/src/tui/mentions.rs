@@ -199,13 +199,13 @@ mod tests {
     /// Something that ends the search, and what it's called.
     type Way = (&'static str, Box<dyn Fn(&mut App)>);
 
-    /// developer's mention in message `seq` of #all.
+    /// developer's mention in message `seq` of the lead's chat.
     fn mention_in(seq: i64) -> ApprovalInfo {
         let id = format!("m{seq}");
         written_in(mention_ask(8), "all", Some(&id))
     }
 
-    /// `#all` of 450 messages, the newest 200 loaded, with the card of a
+    /// The lead's chat of 450 messages, the newest 200 loaded, with the card of a
     /// mention in message `seq`.
     fn asked(seq: i64, size: (u16, u16)) -> App {
         let mut app = opened(450, size);
@@ -392,7 +392,7 @@ mod tests {
         let before = chat(&app);
         press(&mut app, KeyCode::Char('o'));
         older(&mut app, Ok(page("all", 300, Some(101))));
-        let says = format!("   {} isn't in #all  ", message_of());
+        let says = format!("   {} isn't in lead's chat  ", message_of());
         assert!(footer(&app).starts_with(&says), "{}", footer(&app));
         assert_eq!(chat(&app), before);
         // It's said until you do something else, which still does it.

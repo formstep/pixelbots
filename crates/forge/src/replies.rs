@@ -419,7 +419,7 @@ pub(crate) mod tests {
         REVIEW_10.iter().copied()
     }
 
-    /// A piece of `run`'s reply `number` by `developer` in `#all`.
+    /// A piece of `run`'s reply `number` by `developer` in the lead's chat.
     pub fn piece(run: &str, number: u32, text: &str) -> RunDelta {
         RunDelta {
             factory: "acme".into(),

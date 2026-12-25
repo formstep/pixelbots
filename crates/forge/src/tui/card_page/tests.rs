@@ -14,7 +14,7 @@ use crate::tui::keys::asks::tests::{ask, show};
 use crate::tui::keys::tests::{confirm, planned, press, run, type_text};
 use crate::tui::messages::Page;
 use crate::tui::mouse::tests::click_on;
-use crate::tui::projects::tests::{listed, shop};
+use crate::tui::projects::tests::{listed, project, shop};
 use crate::tui::view::tests::screen;
 use crate::tui::wheel::Turn;
 use forge_proto::{
@@ -109,7 +109,10 @@ fn page(cards: Vec<CardInfo>, runs: Vec<RunSummary>, said: Vec<MessageInfo>) -> 
         bot("developer", status),
         bot("qa", BotStatus::Idle),
     ]));
-    app.update(listed(vec![shop(&["developer", "qa"])]));
+    app.update(listed(vec![
+        shop(&["developer", "qa"]),
+        project(PROJECT, &["developer", "qa"]),
+    ]));
     app.update(Msg::Runs(runs));
     let its = |card| CardInfo {
         project: PROJECT.into(),

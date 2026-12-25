@@ -378,15 +378,17 @@ fn after_an_all_it_says_how_many_were_asked_and_where_any_answers_come() {
         words(&rule).join(" | ")
     };
     let more = ["lead", "qa", "reviewer"];
-    assert_eq!(said(&[], &more), "asked all 3 · any answers are in #all");
-    assert_eq!(said(&[], &["qa"]), "asked qa · any answer is in #all");
+    let there = "any answers are in lead's chat";
+    assert_eq!(said(&[], &more), format!("asked all 3 · {there}"));
+    let one = "asked qa · any answer is in lead's chat";
+    assert_eq!(said(&[], &["qa"]), one);
     assert_eq!(
         said(&["developer"], &more),
-        "✢ developer is on it · asked 3 more · any answers are in #all"
+        format!("✢ developer is on it · asked 3 more · {there}")
     );
     assert_eq!(
         said(&["lead", "developer"], &["qa"]),
-        "✹ lead, ✢ developer are on it · asked 1 more · any answers are in #all"
+        format!("✹ lead, ✢ developer are on it · asked 1 more · {there}")
     );
 }
 

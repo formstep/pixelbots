@@ -178,8 +178,7 @@ impl App {
             return Vec::new();
         }
         self.close_new_factory();
-        self.launch_offered = true;
-        self.open_launch()
+        self.offer_launch()
     }
 
     /// Text pasted into the field you're in, on one line; `false` if the

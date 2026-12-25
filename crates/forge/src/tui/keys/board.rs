@@ -41,8 +41,8 @@ impl App {
             KeyCode::Char('j') | KeyCode::Down => self.board.step_card(1),
             KeyCode::Char('k') | KeyCode::Up => self.board.step_card(-1),
             KeyCode::Enter => return self.open_current_card(),
-            KeyCode::Char('p') => return self.step_place(1),
-            KeyCode::Char('P') => return self.step_place(-1),
+            KeyCode::Char('p') => return self.step_board(1),
+            KeyCode::Char('P') => return self.step_board(-1),
             _ => {}
         }
         Vec::new()
@@ -75,10 +75,10 @@ impl App {
         was_open
     }
 
-    /// The board of `place`, a project or `all`, the keys in it.
-    pub(in crate::tui) fn go_to_board(&mut self, place: &str) -> Vec<Effect> {
+    /// The board `name`, a project's or `all`, the keys in it.
+    pub(in crate::tui) fn go_to_board(&mut self, name: &str) -> Vec<Effect> {
         self.focus = Focus::Within;
-        self.open(place)
+        self.show_board(name)
     }
 
     /// The keys that act on a card, on the board and on its page alike;
@@ -129,7 +129,7 @@ pub fn hints(app: &App) -> Vec<Hint> {
         .filter(|(k, _)| *k != "o" || app.board.run_of().is_some())
         .map(|(k, l)| ((*k).into(), (*l).into()))
         .collect();
-    if app.has_other_places() {
+    if app.has_other_boards() {
         // After the arrows, which move on the one that's shown.
         let arrows = hints.iter().take_while(|(k, _)| k.contains(['→', '↓']));
         hints.insert(arrows.count(), ("p".into(), "project".into()));
@@ -183,12 +183,14 @@ pub(crate) mod tests {
     };
     use crate::tui::board::{BoardMsg, Hold};
     use crate::tui::keys::tests::{ctrl, hint_line, press, run, type_text, with_bots};
-    use crate::tui::projects::tests::listed;
+    use crate::tui::projects::tests::{listed, project, shop};
     use forge_proto::{CardColumn, CardWorkflowRun, RunStatus, Set, WorkflowStatus};
 
-    /// The app on the board of `shop`, loaded with the canvas's cards.
+    /// The app on the board of `shop`, one of two projects, loaded with the
+    /// canvas's cards.
     pub(crate) fn on_board() -> App {
         let mut app = with_bots();
+        app.update(listed(vec![shop(&["developer"]), project("web", &[])]));
         app.open("shop");
         press(&mut app, KeyCode::Esc);
         press(&mut app, KeyCode::Right);
@@ -224,6 +226,7 @@ pub(crate) mod tests {
     #[test]
     fn right_of_the_chat_is_the_board_and_down_steps_into_its_cards() {
         let mut app = with_bots();
+        app.update(listed(vec![shop(&["developer"]), project("web", &[])]));
         press(&mut app, KeyCode::Esc);
         let loads = press(&mut app, KeyCode::Right);
         assert_eq!((app.screen, app.focus), (Screen::Board, Focus::Navigating));
@@ -279,8 +282,7 @@ pub(crate) mod tests {
             "←/→ column · ↑/↓ card · p project · ⏎ open · tab ask · ⇧tab hide · esc screens · \
              o open run · / commands · ! shell"
         );
-        app.open("all");
-        app.update(listed(Vec::new()));
+        app.update(listed(vec![shop(&["developer"])]));
         assert!(
             !hint_line(&app).contains("p project"),
             "nothing else to pick"

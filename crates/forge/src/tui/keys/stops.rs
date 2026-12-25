@@ -5,7 +5,7 @@ use crate::tui::app::{App, Effect, Request, Screen};
 use crate::tui::board::BoardCall;
 use crate::tui::roll_call;
 use crate::tui::waiting::Item;
-use forge_proto::{ALL, BotStatus, RunStatus};
+use forge_proto::{BotStatus, LEAD_CHAT, RunStatus};
 
 /// What `^c` stops now.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,15 +59,15 @@ impl App {
         }
     }
 
-    /// The bots at work on a card of the project `chat`, or with `#all` on
-    /// any, or in a bot's chat that bot: `developer is still on #83, qa on
-    /// #84`.
+    /// The bots at work on a card of the project `chat`, or in the lead's chat
+    /// on any, or in another bot's that bot: `developer is still on #83, qa
+    /// on #84`.
     fn working_in(&self, chat: &str) -> String {
         let bots = self.bots.iter().filter_map(|bot| {
             let card = bot.card.filter(|_| bot.status == BotStatus::Running)?;
             let here = match chat.strip_prefix('@') {
                 Some(id) => bot.id == id,
-                None => chat == ALL || self.board.project_of(card) == Some(chat),
+                None => chat == LEAD_CHAT || self.board.project_of(card) == Some(chat),
             };
             here.then(|| (self.shown_as(&bot.id), card))
         });
@@ -191,9 +191,11 @@ mod tests {
     fn a_stop_in_a_project_says_who_is_still_on_its_cards() {
         use crate::tui::board::tests::{board, card};
         use crate::tui::board::{BoardMsg, shown_tests};
+        use crate::tui::projects::tests::{listed, project, shop};
         use BotStatus::{Queued, Running, Waiting};
         let stopped = |chat: &str, bots: &[(&str, BotStatus, u64)], ends| {
             let mut app = with_bots();
+            app.update(listed(vec![shop(&[]), project("web", &[])]));
             app.update(Msg::Board(BoardMsg::Boards(shown_tests::boards())));
             let mut all = board();
             let mut other = card(90, forge_proto::CardColumn::InProgress, "Another's");
@@ -208,7 +210,7 @@ mod tests {
                 ..bot.clone()
             });
             app.update(Msg::Bots(bots.collect()));
-            // As with #all picked, whose board has them all.
+            // As with the lead's picked, whose board has them all.
             app.current = chat.into();
             app.update(Msg::Runs(vec![run(4, chat, RunStatus::Running)]));
             ctrl(&mut app, 'c');
@@ -283,7 +285,7 @@ mod tests {
         }
         app.open("ops");
         assert_eq!(ctrl(&mut app, 'c'), [Effect::Request(Request::Cancel(1))]);
-        app.open("@lead");
+        app.open("@developer");
         assert_eq!(ctrl(&mut app, 'c'), [], "it reads elsewhere");
     }
 }
