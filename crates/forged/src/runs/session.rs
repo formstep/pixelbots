@@ -599,7 +599,7 @@ impl Agent {
                 plugins,
                 api_key_source,
             } => {
-                if let Err(why) = claude::check_init(&tools, &servers, &api_key_source)
+                if let Err(why) = claude::check_init(tools.as_deref(), &servers, &api_key_source)
                     .and_then(|()| claude::check_plugins(plugins.as_deref()))
                 {
                     return Ok(Some(End::Failed {

@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
+use std::time::{Duration, Instant};
 use tokio::net::UnixListener;
 use tokio::process::Command;
 
@@ -24,6 +25,10 @@ exit 0"#;
 /// a test that leaves the lock out fails all but always.
 const PROGRAMS: usize = 800;
 
+/// How long programs are started for `making` to make enough, on a Mac that's
+/// busy with something else.
+const MOST: Duration = Duration::from_secs(120);
+
 /// Programs started at once.
 const AT_ONCE: usize = 8;
 
@@ -35,8 +40,10 @@ const CONNECT_TO: &str = "FORGE_TEST_CONNECT_TO";
 static ONE_AT_A_TIME: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// What [`PROGRAMS`] programs started while `making` runs say they were
-/// given, and how many times `making` made something.
+/// given, and how many times `making` made something. More programs are
+/// started until it made more than `enough`, or [`MOST`] is up.
 async fn seen_while(
+    enough: usize,
     making: impl FnOnce(Arc<AtomicBool>, Arc<AtomicUsize>),
 ) -> (Vec<String>, usize) {
     let _alone = ONE_AT_A_TIME.lock().await;
@@ -46,7 +53,9 @@ async fn seen_while(
     );
     making(Arc::clone(&done), Arc::clone(&made));
     let mut got = Vec::new();
-    for _ in 0..PROGRAMS / AT_ONCE {
+    let (mut programs, end) = (0, Instant::now() + MOST);
+    while programs < PROGRAMS || (made.load(Relaxed) <= enough && Instant::now() < end) {
+        programs += AT_ONCE;
         let started: Vec<_> = (0..AT_ONCE)
             .map(|_| {
                 let mut looks = Command::new("/bin/sh");
@@ -82,7 +91,8 @@ async fn a_program_gets_no_connection_of_anyone_elses() {
     let path = dir.path().join("s");
     let listener = unshared(|| UnixListener::bind(&path)).expect("a listener");
     let mut tasks = None;
-    let (got, made) = seen_while(|done, made| {
+    let enough = PROGRAMS * 5;
+    let (got, made) = seen_while(enough, |done, made| {
         let accepting = tokio::spawn(async move {
             while polled(|cx| listener.poll_accept(cx)).await.is_ok() {
                 made.fetch_add(1, Relaxed);
@@ -102,24 +112,21 @@ async fn a_program_gets_no_connection_of_anyone_elses() {
     let (accepting, connecting) = tasks.expect("started");
     drop(connecting);
     accepting.abort();
-    assert!(
-        made > PROGRAMS * 5,
-        "{made} connections are too few to show it"
-    );
-    assert!(got.is_empty(), "of {PROGRAMS} programs: {got:?}");
+    assert!(made > enough, "{made} connections are too few to show it");
+    assert!(got.is_empty(), "programs were given {got:?}");
 }
 
 /// Not a test: the client of [`a_program_gets_no_connection_of_anyone_elses`],
 /// which starts it as a program. One connection at a time, until it's
-/// stopped or a minute is up.
+/// stopped or twice [`MOST`] is up, should nothing stop it.
 #[test]
 #[ignore = "a program another test starts"]
 fn a_client_connects_until_stopped() {
     let Some(path) = std::env::var_os(CONNECT_TO) else {
         return;
     };
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
-    while std::time::Instant::now() < end {
+    let end = Instant::now() + MOST * 2;
+    while Instant::now() < end {
         let Ok(mut stream) = std::os::unix::net::UnixStream::connect(&path) else {
             return;
         };
@@ -132,7 +139,8 @@ fn a_client_connects_until_stopped() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_program_gets_no_pipe_of_anyone_elses() {
     let mut piping = None;
-    let (got, made) = seen_while(|done, made| {
+    let enough = PROGRAMS * 10;
+    let (got, made) = seen_while(enough, |done, made| {
         piping = Some(tokio::task::spawn_blocking(move || {
             while !done.load(Relaxed) {
                 drop(unshared(std::io::pipe).expect("a pipe"));
@@ -144,8 +152,8 @@ async fn a_program_gets_no_pipe_of_anyone_elses() {
     })
     .await;
     piping.expect("started").await.expect("piping");
-    assert!(made > PROGRAMS * 10, "{made} pipes are too few to show it");
-    assert!(got.is_empty(), "of {PROGRAMS} programs: {got:?}");
+    assert!(made > enough, "{made} pipes are too few to show it");
+    assert!(got.is_empty(), "programs were given {got:?}");
 }
 
 /// Calls that make a descriptor or start a program.

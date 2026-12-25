@@ -90,6 +90,15 @@ pub enum Access {
     Setup,
 }
 
+/// What a call of a tool does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Effect {
+    /// It reads, and changes nothing.
+    Reads,
+    /// It may change something, or start work.
+    Changes,
+}
+
 impl Tool {
     pub const ALL: [Self; 22] = [
         Self::ReadFile,
@@ -116,31 +125,48 @@ impl Tool {
         Self::FinishSetup,
     ];
 
-    pub fn name(self) -> &'static str {
+    /// Its name, the permission a call needs and what one does: all three
+    /// here, so a new tool doesn't build until each is said.
+    fn facts(self) -> (&'static str, Access, Effect) {
+        use Access::{Ask, Board, Command, Files, Lead, Own, Setup, Skills};
+        use Effect::{Changes, Reads};
         match self {
-            Self::ReadFile => "read_file",
-            Self::ListFiles => "list_files",
-            Self::SearchFiles => "search_files",
-            Self::WriteFile => "write_file",
-            Self::EditFile => "edit_file",
-            Self::DeleteFile => "delete_file",
-            Self::RunCommand => "run_command",
-            Self::CreateCard => "create_card",
-            Self::CreateReadyCard => "create_ready_card",
-            Self::CommentOnCard => "comment_on_card",
-            Self::MoveCard => "move_card",
-            Self::EditCard => "edit_card",
-            Self::ReadSkill => "read_skill",
-            Self::ProposeSkillChange => "propose_skill_change",
-            Self::ProposeBrief => "propose_brief",
-            Self::ProposeGlossaryTerm => "propose_glossary_term",
-            Self::ProposeAdr => "propose_adr",
-            Self::SaveMemory => "save_memory",
-            Self::LeaveNote => "leave_note",
-            Self::FinishSetup => "finish_setup",
-            Self::AskBot => "ask_bot",
-            Self::FactoryOverview => "factory_overview",
+            Self::ReadFile => ("read_file", Files(FileOp::Read), Reads),
+            Self::ListFiles => ("list_files", Files(FileOp::Read), Reads),
+            Self::SearchFiles => ("search_files", Files(FileOp::Read), Reads),
+            Self::WriteFile => ("write_file", Files(FileOp::Write), Changes),
+            Self::EditFile => ("edit_file", Files(FileOp::Write), Changes),
+            Self::DeleteFile => ("delete_file", Files(FileOp::Delete), Changes),
+            Self::RunCommand => ("run_command", Command, Changes),
+            Self::CreateCard => ("create_card", Board(BoardAction::CreateCard), Changes),
+            Self::CreateReadyCard => ("create_ready_card", Board(BoardAction::ReadyCard), Changes),
+            Self::CommentOnCard => ("comment_on_card", Board(BoardAction::Comment), Changes),
+            Self::MoveCard => ("move_card", Board(BoardAction::MoveCard), Changes),
+            Self::EditCard => ("edit_card", Board(BoardAction::EditCard), Changes),
+            Self::ReadSkill => ("read_skill", Skills, Reads),
+            Self::ProposeSkillChange => ("propose_skill_change", Skills, Changes),
+            // Offered by its rule; the proposal is itself the ask.
+            Self::ProposeBrief => ("propose_brief", Board(BoardAction::ProposeBrief), Changes),
+            Self::ProposeGlossaryTerm => (
+                "propose_glossary_term",
+                Board(BoardAction::ProposeGlossaryTerm),
+                Changes,
+            ),
+            Self::ProposeAdr => ("propose_adr", Board(BoardAction::ProposeAdr), Changes),
+            Self::SaveMemory => ("save_memory", Own, Changes),
+            Self::LeaveNote => ("leave_note", Own, Changes),
+            Self::AskBot => ("ask_bot", Ask, Changes),
+            Self::FactoryOverview => ("factory_overview", Lead, Reads),
+            Self::FinishSetup => ("finish_setup", Setup, Changes),
         }
+    }
+
+    pub fn name(self) -> &'static str {
+        self.facts().0
+    }
+
+    pub fn access(self) -> Access {
+        self.facts().1
     }
 
     pub fn from_name(name: &str) -> Option<Self> {
@@ -150,49 +176,7 @@ impl Tool {
     /// Whether a call changes something. A side-effecting call whose outcome
     /// is unknown after a crash is never run again by itself (spec §7.4).
     pub fn side_effect(self) -> bool {
-        matches!(
-            self,
-            Self::WriteFile
-                | Self::EditFile
-                | Self::DeleteFile
-                | Self::RunCommand
-                | Self::CreateCard
-                | Self::CreateReadyCard
-                | Self::CommentOnCard
-                | Self::MoveCard
-                | Self::EditCard
-                | Self::ProposeSkillChange
-                | Self::ProposeBrief
-                | Self::ProposeGlossaryTerm
-                | Self::ProposeAdr
-                | Self::SaveMemory
-                | Self::LeaveNote
-                | Self::AskBot
-                | Self::FinishSetup
-        )
-    }
-
-    pub fn access(self) -> Access {
-        match self {
-            Self::ReadFile | Self::ListFiles | Self::SearchFiles => Access::Files(FileOp::Read),
-            Self::WriteFile | Self::EditFile => Access::Files(FileOp::Write),
-            Self::DeleteFile => Access::Files(FileOp::Delete),
-            Self::RunCommand => Access::Command,
-            Self::CreateCard => Access::Board(BoardAction::CreateCard),
-            Self::CreateReadyCard => Access::Board(BoardAction::ReadyCard),
-            // Offered by its rule; the proposal is itself the ask.
-            Self::ProposeBrief => Access::Board(BoardAction::ProposeBrief),
-            Self::ProposeGlossaryTerm => Access::Board(BoardAction::ProposeGlossaryTerm),
-            Self::ProposeAdr => Access::Board(BoardAction::ProposeAdr),
-            Self::CommentOnCard => Access::Board(BoardAction::Comment),
-            Self::MoveCard => Access::Board(BoardAction::MoveCard),
-            Self::EditCard => Access::Board(BoardAction::EditCard),
-            Self::ReadSkill | Self::ProposeSkillChange => Access::Skills,
-            Self::SaveMemory | Self::LeaveNote => Access::Own,
-            Self::AskBot => Access::Ask,
-            Self::FactoryOverview => Access::Lead,
-            Self::FinishSetup => Access::Setup,
-        }
+        self.facts().2 == Effect::Changes
     }
 
     /// What the model is told about the tool, in a run whose board has
@@ -562,6 +546,24 @@ mod tests {
         assert_eq!(
             Tool::CommentOnCard.access(),
             Access::Board(BoardAction::Comment)
+        );
+    }
+
+    /// Every other tool changes something, so a call of it that forged
+    /// stopped in the middle of is never run again by itself.
+    #[test]
+    fn only_these_tools_change_nothing() {
+        let mut reads = Tool::ALL.to_vec();
+        reads.retain(|tool| !tool.side_effect());
+        assert_eq!(
+            reads,
+            [
+                Tool::ReadFile,
+                Tool::ListFiles,
+                Tool::SearchFiles,
+                Tool::ReadSkill,
+                Tool::FactoryOverview
+            ]
         );
     }
 

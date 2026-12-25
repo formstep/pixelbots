@@ -481,6 +481,16 @@ async fn a_session_that_would_reach_past_forge_is_stopped() {
             "Claude Code offered tools that aren't Forge's (Bash), so Forge stopped it",
         ),
         (
+            "FORGE_FAKE_EXTRA_TOOL",
+            "unlisted",
+            "Claude Code didn't say which tools it has, so Forge stopped it",
+        ),
+        (
+            "FORGE_FAKE_EXTRA_TOOL",
+            "nameless",
+            "Claude Code didn't say which tools it has, so Forge stopped it",
+        ),
+        (
             "FORGE_FAKE_API_KEY_SOURCE",
             "ANTHROPIC_API_KEY",
             "Claude Code would use an API key (ANTHROPIC_API_KEY), not your subscription, so \
