@@ -100,6 +100,8 @@ mod move_sets_off;
 mod moved_routines;
 #[path = "scenarios/not_arriving.rs"]
 mod not_arriving;
+#[path = "scenarios/not_committed.rs"]
+mod not_committed;
 #[path = "scenarios/not_starting.rs"]
 mod not_starting;
 #[path = "scenarios/notes.rs"]

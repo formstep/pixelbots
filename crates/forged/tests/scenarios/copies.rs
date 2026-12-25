@@ -58,13 +58,13 @@ async fn gone(client: &Client, number: u64) {
     .await;
 }
 
-fn log(at: &Path, branch: &str) -> String {
+pub fn log(at: &Path, branch: &str) -> String {
     git(at, &["log", "--format=%s", branch])
 }
 
 /// Wait until card `number`'s branch in `dir` has `file`, and return all it
 /// has: a run's end is told as its commit is kept, before the branch has it.
-async fn on_the_branch(dir: &Path, number: u64, file: &str) -> String {
+pub async fn on_the_branch(dir: &Path, number: u64, file: &str) -> String {
     let branch = format!("forge/card-{number}");
     eventually(&format!("{file} is on {branch}"), async || {
         let files = git(dir, &["ls-tree", "-r", "--name-only", &branch]);
@@ -75,7 +75,7 @@ async fn on_the_branch(dir: &Path, number: u64, file: &str) -> String {
 
 /// A day later, wait until forged has swept: it removes what's left of a
 /// copy no card has after it looked at those that are there.
-async fn swept(d: &Daemon, days: u64) {
+pub async fn swept(d: &Daemon, days: u64) {
     let left = d.factory_data().join("worktrees/card-99");
     std::fs::create_dir(&left).expect("a folder");
     d.clock.sleep(Duration::from_secs(days * 24 * 3600));
@@ -340,35 +340,6 @@ async fn a_copy_that_something_works_in_stays() {
     assert_eq!(log(dir.path(), "forge/card-1"), "change src/lib.rs");
 }
 
-/// A merge that isn't finished is its bot's to finish: what's left of it is
-/// no commit of Forge's, which would have it as the card's own work.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_merge_that_isnt_finished_is_not_committed() {
-    let turns = [
-        command("git merge --no-ff --no-commit yours"),
-        FakeTurn::text("Merged, nearly."),
-    ];
-    let d = Daemon::start_with(turns, developer_runs(&["git …"])).await;
-    let dir = project();
-    git(dir.path(), &["config", "user.name", "Bot"]);
-    git(dir.path(), &["config", "user.email", "bot@example.com"]);
-    git(dir.path(), &["checkout", "-q", "-b", "yours"]);
-    commit(dir.path(), "src/yours.rs", "fn yours() {}\n");
-    git(dir.path(), &["checkout", "-q", "main"]);
-    d.link(dir.path()).await;
-    let (client, mut notes) = d.watcher().await;
-    let card = export(&client).await;
-    ready(&client, &card).await;
-    event(&mut notes, "run.completed", "run:1").await;
-    let why = "a merge in its copy isn't finished";
-    let copy = copy_of(&client, 1).await;
-    assert_eq!(copy.not_committed.as_deref(), Some(why));
-    let at = PathBuf::from(copy.folder.expect("its copy is there"));
-    assert!(at.join("src/yours.rs").exists(), "it's all still there");
-    git(&at, &["rev-parse", "--verify", "MERGE_HEAD"]);
-    assert_eq!(log(dir.path(), "forge/card-1"), "change src/lib.rs");
-}
-
 /// Card #1 in the project `dir`, worked on and done, so its copy is gone,
 /// and moved to Ready again after `then` changed something. Its second run
 /// must not start; returns why.
@@ -534,49 +505,6 @@ async fn the_file_tools_in_a_copy_dont_reach_your_checkout() {
     );
     assert_eq!(git(&real, &["status", "--porcelain"]), "");
     assert_eq!(log(&real, "forge/card-1"), "change src/lib.rs");
-}
-
-/// A program can move a copy off its branch where git's words don't show
-/// it. Then nothing is committed, the card says so and doesn't ask whether
-/// it's done, until the copy is back on its branch.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_copy_that_left_its_branch_is_committed_nowhere() {
-    let turns = [
-        writes("src/csv.rs", "one\n"),
-        command("./leave.sh"),
-        FakeTurn::text("Exported."),
-        command("./back.sh"),
-        FakeTurn::text("It's back."),
-    ];
-    let d = Daemon::start_with(turns, developer_runs(&["./leave.sh", "./back.sh"])).await;
-    let dir = project();
-    program(dir.path(), "leave.sh", "git checkout -q -b other");
-    program(dir.path(), "back.sh", "git checkout -q forge/card-1");
-    d.link(dir.path()).await;
-    let (client, mut notes) = d.watcher().await;
-    let card = export(&client).await;
-    ready(&client, &card).await;
-    event(&mut notes, "run.completed", "run:1").await;
-    let why = "its copy isn't on forge/card-1 any more";
-    let copy = copy_of(&client, 1).await;
-    assert_eq!(copy.not_committed.as_deref(), Some(why));
-    let told = crate::harness::history(&client, "#1").await;
-    let told = told.last().expect("why");
-    assert_eq!(told.text, format!("not committed: {why}"));
-    let news = forge_proto::CardNews::NotCommitted { why: why.into() };
-    assert_eq!(told.news, Some(news), "a client can set it apart");
-    assert!(told.run_id.is_some(), "it's about the run");
-    for branch in ["forge/card-1", "other"] {
-        assert_eq!(log(dir.path(), branch).lines().count(), 3, "{branch}");
-    }
-    let asks = crate::harness::approvals(&client).await;
-    assert_eq!(asks, [], "no \"done?\"");
-
-    post(&client, "#1", "@developer go back to your branch").await;
-    let asked = next_ask_of(&client, &mut notes, ApprovalKind::Done).await;
-    assert_eq!(asked.run, Some(2));
-    assert_eq!(copy_of(&client, 1).await.not_committed, None);
-    on_the_branch(dir.path(), 1, "src/csv.rs").await;
 }
 
 /// What the run of card #1 came to in the project `dir`, as `setup` left
@@ -948,57 +876,4 @@ fn cargo_and_npm() -> Vec<PathBuf> {
     let npm = said("/usr/bin/which", &["npm"]);
     let npm = npm.parent().expect("npm is installed").to_path_buf();
     vec![npm, said("rustc", &["--print", "sysroot"]).join("bin")]
-}
-
-/// Work that can't be committed is lost nowhere: here Git can't write it,
-/// as on a full disk. The copy stays, though its card is done, until it
-/// can be.
-#[tokio::test(flavor = "multi_thread")]
-async fn work_that_cant_be_committed_stays_in_the_copy() {
-    use std::os::unix::fs::PermissionsExt;
-    let turns = [
-        writes("src/csv.rs", "one\n"),
-        command("true"),
-        FakeTurn::text("Exported."),
-    ];
-    let d = Daemon::start_with(turns, may_write).await;
-    let dir = project();
-    d.link(dir.path()).await;
-    let (client, mut notes) = d.watcher().await;
-    let card = export(&client).await;
-    ready(&client, &card).await;
-    let ask = next_ask(&mut notes).await;
-    let objects = dir.path().join(".git/objects");
-    let folders = std::fs::read_dir(&objects).expect("the objects");
-    let mut folders: Vec<PathBuf> = folders.flatten().map(|entry| entry.path()).collect();
-    folders.push(objects);
-    let mode = |mode| {
-        for folder in &folders {
-            let mode = std::fs::Permissions::from_mode(mode);
-            std::fs::set_permissions(folder, mode).expect("its mode");
-        }
-    };
-    mode(0o500);
-    let no = resolve(&client, ask, GrantScope::Deny, None).await;
-    no.expect("taken");
-    event(&mut notes, "run.completed", "run:1").await;
-    let copy = copy_of(&client, 1).await;
-    assert!(copy.not_committed.is_some(), "{copy:?}");
-    let told = texts(&client, "#1").await;
-    let last = told.last().expect("why");
-    assert!(last.starts_with("not committed: "), "{last}");
-
-    // Done all the same: the look and the sweep leave the copy.
-    let card: CardInfo = crate::move_cards::card(&client, 1).await;
-    let to = json!({ "number": 1, "version": card.version, "column": "done" });
-    let _: CardInfo = call(&client, method::CARD_MOVE, to).await;
-    swept(&d, 1).await;
-    let at = folder_of(&client, 1).await;
-    assert!(at.join("src/csv.rs").exists());
-
-    mode(0o700);
-    swept(&d, 1).await;
-    assert_eq!(copy_of(&client, 1).await.folder, None);
-    let files = on_the_branch(dir.path(), 1, "src/csv.rs").await;
-    assert_eq!(files, "src/csv.rs\nsrc/lib.rs");
 }
