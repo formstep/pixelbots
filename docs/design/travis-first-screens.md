@@ -142,8 +142,7 @@ that bot.
 
 ## 2b. What waits for you
 
-What waits stands at the end of Travis's chat: cards that are finished first, then the rest, each
-with the newest first. One item is open, the others are one line each.
+What waits stands at the end of Travis's chat, the newest first: one item open, the rest one line each.
 
 **One thing,** 80×24:
 
@@ -196,7 +195,7 @@ with the newest first. One item is open, the others are one line each.
                           │       n  deny
                           │       e  edit the command first
                           │     ◆ qa asks developer for work on #82   14:40
-                          │     ◆ designer mentioned you on #58       11:20
+                          │     ◆ developer · #80 is finished: done?  13:34
 ────────────────────────────────────────────────────────────────────────────────
    Answer above, or press esc to write to Travis
 ────────────────────────────────────────────────────────────────────────────────
@@ -233,7 +232,7 @@ with the newest first. One item is open, the others are one line each.
                           │     as qa's words, not yours
                           │       y  start it
                           │       n  start nothing
-                          │     ◆ designer mentioned you on #58       11:20
+                          │     ◆ developer · #80 is finished: done?  13:34
                           │     ↓ 12 more
 ────────────────────────────────────────────────────────────────────────────────
    Answer above, or press esc to write to Travis
@@ -305,7 +304,7 @@ with the newest first. One item is open, the others are one line each.
                               │       e  edit the command first
                               │
                               │     ◆ qa asks developer for work on #82                                       14:40
-                              │     ◆ designer mentioned you on #58                                           11:20
+                              │     ◆ developer · #80 is finished: done?                                      13:34
                               │
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -322,7 +321,7 @@ with the newest first. One item is open, the others are one line each.
 │       e  edit the command first
 │
 │     ◆ qa asks developer for work on #82                                       14:40
-│     ◆ ops · call `create_issue` of github                                     13:34
+│     ◆ developer · #80 is finished: done?                                      13:34
 │     ◆ designer mentioned you on #58                                           11:20
 │     ◆ ops · run `gh run list --limit 5`                                       09:12
 │     ↓ 10 more
@@ -356,13 +355,14 @@ with the newest first. One item is open, the others are one line each.
 
 ### An item with a bot's message
 
-A finished card, the first of fifteen, 80×24:
+A finished card, the third of fifteen, 80×24:
 
 ```
 │   ✹ Travis 14:50
 │   │ csv-export is halfway: the endpoint works,
 │   │ and developer is on the button.
 │
+│     ↑ 2 more
 │     ◆ #80 is finished: done?              13:34
 │   ✢ developer
 │   │ Dates follow the shop's country now, and so
@@ -374,9 +374,8 @@ A finished card, the first of fifteen, 80×24:
 │       y  done · starts developer on #83
 │       n  not done · say what's missing, and
 │          developer works on
-│     ◆ developer · run `cargo test`        15:02
-│     ◆ qa asks developer for work on #82   14:40
-│     ↓ 12 more
+│     ◆ designer mentioned you on #58       11:20
+│     ↓ 11 more
 ```
 
 A mention with a long message:
@@ -411,8 +410,8 @@ The finished card without color. The blank row keeps the message's `│` apart f
 
 ### The rules: the list
 
-- **Finished cards first,** as they hold up the most: every `done?`, the newest first. Then all the rest, the newest
-  first, with no other groups. Old asks sink by themselves, so they never push a new one of their group out of view. They stay in the count until you answer them.
+- **Newest first,** by when it was asked. There are no groups by kind. Old asks sink by themselves, so they never
+  push a new one out of view. They stay in the count until you answer them.
 - **An item's line:** `◆` in the accent, what's asked in `text`, and when in `muted` at the right edge: `15:02`
   today, `24 dec` before. What's asked gives way with `…`, never the time.
 - **The open item** is the ask card, in place of its line, on its panel. Its title is bold and has the same time at
@@ -420,7 +419,7 @@ The finished card without color. The blank row keeps the message's `│` apart f
 - **How many lines show:** under 30 rows, one over the open ask and two under it. From 30 rows, two and five.
   If more are left out, the row farthest from the ask counts them: `↑ 2 more`, `↓ 13 more`.
 - **With nothing open** the first two show and a row counts the rest. From 30 rows, the first five.
-- **A new one comes in at its place in that order,** and the open ask stays open, on its rows.
+- **A new one comes in over the open one,** so the ask and what's under it stay on their rows.
 - **One blank row** stands between the conversation and the first item. With nothing open there's one under the
   lines too.
 - **Nothing waits:** nothing stands there, and no word says so.
@@ -439,9 +438,9 @@ The finished card without color. The blank row keeps the message's `│` apart f
 
 ### The rules: keys
 
-- **Coming to the chat opens the first,** however you come. From a card you opened with `o`, `esc` comes back to the
+- **Coming to the chat opens the newest,** however you come. From a card you opened with `o`, `esc` comes back to the
   item you left.
-- **`tab` opens the next one,** `⇧tab` the one before, around the ends: `⇧tab` from the first is the last. The
+- **`tab` opens the next one,** `⇧tab` the one before, around the ends: `⇧tab` from the newest is the oldest. The
   one you leave is a line again. That's putting one off: it keeps its place.
 - **A click on a line** opens it, and on `↓ 13 more` the first one it counts. No click answers.
 - **`↑/↓`, `⏎` and the answers' keys** are the card's, as everywhere. `e` edits a command here too. If the prompt
@@ -465,7 +464,7 @@ On every page but Travis's chat its key stands beside it, `muted`:
    forge   chat  board  files  factory  settings     ◆ 3 waiting ^o   csv-export
 ```
 
-- **`^o` or a click** on the count goes to Travis's chat with the first open, from every page, a card's too, and
+- **`^o` or a click** on the count goes to Travis's chat with the newest open, from every page, a card's too, and
   from the middle of a draft. The draft stays in the prompt, and the ask has the keys.
 - **`^o` there goes back** to the page as you left it: the same card, the same row, the same place in the text. The
   footer says where to:
@@ -567,7 +566,7 @@ hold on the item you picked stay, at the foot of the lead's chat.
 
 **DESIGN.md**
 - **Layout:** "Waiting's list is as wide as the card under it. The first item of a kind […] as a form's does."
-  becomes "**What waits** stands at the end of the lead's chat, finished cards first, then the newest: one item open as its ask card, the
+  becomes "**What waits** stands at the end of the lead's chat, the newest first: one item open as its ask card, the
   rest one line each, with when at the right edge. One line stands over the open one and two under it, two and five
   from 30 rows up, and the last row counts the rest. An ask's words come before the conversation, and the
   conversation before the lines, but one row always counts them."
@@ -593,9 +592,9 @@ hold on the item you picked stay, at the foot of the lead's chat.
   **◆ N waiting**".
 - **§6.1, forge's posts:** "or on the Waiting screen" becomes "or in the lead's chat".
 - **§10.4:** its name becomes "The factory page and what waits". "**Waiting** lists everything that needs you,
-  grouped by kind" becomes "**What waits** stands at the end of the lead's chat, finished cards first, then the newest".
+  grouped by kind" becomes "**What waits** stands at the end of the lead's chat, the newest first".
 - **§17.2:** the point "waiting" becomes "**what waits:** everything waiting on you, at the end of the lead's chat,
-  finished cards first, then the newest: one item open with its keys, the rest one line each. Each is also where it arose, and answered in
+  the newest first: one item open with its keys, the rest one line each. Each is also where it arose, and answered in
   either place it goes from both. An item is Forge's: it names the bot that asks and shows exactly what it asks for,
   and the lead never retells it. `tab` and `⇧tab` open the next and the one before, `esc` closes the open one and
   gives the prompt the keys, `o` opens where it arose. The open item is held, so one answered elsewhere never moves a
@@ -607,7 +606,7 @@ hold on the item you picked stay, at the foot of the lead's chat.
 - **Elsewhere** (§5, §6.2, §8.4, §10.1, §16): "goes to Waiting" and "is in Waiting" become "waits for you".
 
 **Decided**
-- **Finished cards first,** Onur's choice of 2026-12-25 over newest first for all.
+- **Newest first,** also before a card that's finished (Onur, 2026-12-25). Waiting had those first.
 - **`esc` closes the open one and opens no other,** so one key is enough to write to Travis.
 
 ## 3. The plan, with a new bot
@@ -1138,7 +1137,7 @@ The board keeps what it shows by itself. A pick in the sidebar sets it.
   without it. A card of its own if whole paragraphs turn out hard to compare.
 - **A tour of the first launch.** Travis answers questions about Forge as he answers all others.
 - **The kinds as names or groups.** Each line says what it is.
-- **Folding or ending old asks by themselves.** An ask is yours to answer, and the last is one `⇧tab` away.
+- **Folding or ending old asks by themselves.** An ask is yours to answer, and the oldest is one `⇧tab` away.
 - **Sending an item along with a question to Travis.** He can read what waits, so naming the card is enough. A card
   of its own if that turns out not to be so.
 - **`/asks`** can go: `^o` does the same from everywhere.
