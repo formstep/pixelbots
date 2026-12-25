@@ -205,7 +205,7 @@ const MUCH_IN_A_COPY: &str = "     ⋯ its message: o opens card #80
      changed  crates/export/src/csv.rs  +84 -3
               crates/export/src/date.rs  +31 -0
               crates/export/tests/csv.rs  +41 -2
-     ⋯ 3 more lines of this request: `forge approval show 31` shows them
+     ⋯ 3 more lines · forge approval show 31
        y  done · brings it into main if `cargo test` passes
           your files in ~/git/shop change with it
           then starts developer on #83
@@ -259,7 +259,7 @@ const NO_ROOM: &[(&str, u16, &str)] = &[
      edited   crates/export/src/csv.rs  +84 -3
               crates/export/src/date.rs  +31 -0
               crates/export/tests/csv.rs  +41 -2
-     ⋯ 3 more lines of this request: `forge approval show 31` shows them
+     ⋯ 3 more lines · forge approval show 31
        y  done · starts developer on #83
           #84 stays in Ready: it has no bot
        n  not done · say what's missing, and developer works on",
@@ -271,7 +271,7 @@ const NO_ROOM: &[(&str, u16, &str)] = &[
      ◆ #80 is finished: done?
      ! What it starts has changed since. This is how it is now.
      ! developer had read content from outside
-     ⋯ 6 more lines of this request: `forge approval show 31` shows them
+     ⋯ 6 more lines · forge approval show 31
        y  done · starts developer on #83
           #84 stays in Ready: it has no bot
        n  not done · say what's missing, and developer works on",

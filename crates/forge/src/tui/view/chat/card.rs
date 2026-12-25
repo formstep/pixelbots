@@ -40,22 +40,27 @@ const REPLACED: usize = 8;
 /// Words that stay together, each in its style.
 pub(super) type Fact = Vec<Span<'static>>;
 
-/// What stands at the top of card `number`'s page, `width` wide: its title,
-/// whole, and its facts.
-pub(super) fn head(app: &App, t: &Theme, number: u64, width: usize) -> Vec<Row> {
+/// The title of card `number`, whole, at the top of its page, `width` wide.
+pub(super) fn title(app: &App, t: &Theme, number: u64, width: usize) -> Vec<Row> {
     let width = width.max(1);
     let title = app.board.card(number).map(|card| one_line(&card.title));
     let title = format!("#{number} {}", title.unwrap_or_default());
     let title = wrap(title.trim_end(), width).into_iter();
-    let mut rows: Vec<Row> = title.map(|line| Row::text(0, line, t.strong)).collect();
-    if let Some(card) = app.board.card(number) {
-        let labels = match app.level_here() {
-            Level::Details => card.labels.len(),
-            Level::Overview => labels_shown(app, card, t, width),
-        };
-        rows.extend(facts(app, card, t, width, labels));
-        rows.extend(works(app, card, t, width));
-    }
+    title.map(|line| Row::text(0, line, t.strong)).collect()
+}
+
+/// What stands under that title: the card's facts, and where its work is.
+pub(super) fn under_title(app: &App, t: &Theme, number: u64, width: usize) -> Vec<Row> {
+    let width = width.max(1);
+    let Some(card) = app.board.card(number) else {
+        return Vec::new();
+    };
+    let labels = match app.level_here() {
+        Level::Details => card.labels.len(),
+        Level::Overview => labels_shown(app, card, t, width),
+    };
+    let mut rows = facts(app, card, t, width, labels);
+    rows.extend(works(app, card, t, width));
     rows
 }
 
