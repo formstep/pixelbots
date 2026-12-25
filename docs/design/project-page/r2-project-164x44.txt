@@ -1,0 +1,44 @@
+   forge   ✹ Travis  projects  files  factory  settings                                                                                     ◆ 3 waiting ^o   acme
+─────────────────────━━━━━━━━───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+   csv-export                                     Customers can export their orders as CSV, so that their bookkeeping opens them without work by hand.
+                                                  Semicolons, not commas. It begins with one shop's orders of a month.
+   backlog 0
+                                                    ✓ #58 done · ✢ developer · yesterday 15:20
+   ready 1                                          Paginated GET /orders, with 3 tests.
+   #63 Document the CSV columns
+    ✢  developer · waits for #61                    you 09:10
+                                                    Excel here needs semicolons, not commas.
+   in progress 2
+   #61 Export endpoint GET /orders.csv            ✹ Travis 09:12
+    ✢  developer · ◆ asks you                       I put it on #61. #62 and #63 aren't touched by it.
+                                                    · 3 steps
+   #62 Export button
+    ✺  designer · ◆ asks you                        ● #61 started · ✢ developer · 10:28
+                                                    ● #62 started · ✺ designer · 10:29
+   review 0
+
+   done 1
+   #58 Paginate GET /orders
+    ✢  developer
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+   Ask Travis for something in csv-export · @ another bot · / commands
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+   ⏎ send   esc its cards   ^j/^k next project   ↑ your last message                                                                                ● Forge is on

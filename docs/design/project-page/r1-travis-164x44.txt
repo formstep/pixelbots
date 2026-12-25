@@ -1,0 +1,44 @@
+   forge   ✹ Travis  projects  files  factory  settings                                                                                        ◆ 3 waiting   acme
+───────────━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+     you 10:02
+     Customers should be able to export their orders. What would that take?
+
+   ✹ Travis 10:04
+     I'd make a project of it, csv-export, with three cards:
+
+     • the endpoint, GET /orders.csv, for developer
+     • the button on the orders page, for designer
+     • the columns written down, once the endpoint is in
+
+     Is the file for Excel? Then it matters which separator it has.
+     · read 6 files
+
+     you 10:30
+     Yes, Excel. How far is it?
+
+   ✹ Travis 10:33
+     csv-export is halfway: the endpoint works, and designer is on the button. #63 waits for #61.
+     order-search hasn't started: its first card has no bot yet.
+     · read 4 files
+
+     ◆ developer wants to run a command                                                           10:31
+     $ cargo test --workspace --locked
+     in       ~/code/shop
+     reason   check the fix
+     asked on #61 in csv-export · as you, on this Mac
+       1  allow once
+       2  allow for this run · recommended
+       3  always allow cargo test … for developer, on this Mac
+       n  deny
+     ◆ designer asks which mock to build for #62                                                  10:20
+     ◆ Forge · 4 new tools of gmail                                                               09:12
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+   Answer above, or press esc to write to Travis
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+   ↑/↓ pick   1–3 allow   n deny   tab next   esc later                                                                                             ● Forge is on
