@@ -213,4 +213,7 @@ struct Skeleton: View {
 enum Motion {
     /// What comes, goes, or takes another's place in a list.
     static let fade = Animation.easeInOut(duration: 0.2)
+    /// The keyboard's own, for what changes with it. The system has no name
+    /// for it: this is what a film of iOS 27.3 measures.
+    static let keyboard = Animation.spring(duration: 0.27, bounce: 0)
 }

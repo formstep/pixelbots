@@ -184,6 +184,8 @@ final class Stage {
     struct Heard {
         var role: String
         var label: String
+        /// What's written, where something can be.
+        var value: String?
         var isSelected: Bool
         /// From the screen's top left.
         var frame: CGRect
@@ -218,6 +220,9 @@ final class Stage {
             x: frame.minX, y: host.bounds.height - frame.maxY, width: frame.width,
             height: frame.height)
         let isSelected = element.isAccessibilitySelected()
-        return [Heard(role: role, label: label, isSelected: isSelected, frame: turned)] + below
+        let value = element.accessibilityValue() as? String
+        return [
+            Heard(role: role, label: label, value: value, isSelected: isSelected, frame: turned)
+        ] + below
     }
 }

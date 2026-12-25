@@ -74,6 +74,11 @@ struct Dock: View {
     let hasSafeFoot: Bool
 
     @FocusState private var isWriting: Bool
+    /// What the dock is laid out for. It follows `isWriting`, whose own
+    /// changes the system never animates.
+    @State private var isRaised = false
+    /// Whether the way down is over.
+    @State private var isAtRest = true
     @State private var height: CGFloat = 0
     @Environment(\.measures) private var measures
 
@@ -83,18 +88,28 @@ struct Dock: View {
         let showsList = free - Space.l - Space.xxl >= measures.line
         VStack(spacing: Space.m) {
             if let hint {
-                Prompt(hint: hint, room: room, isWriting: $isWriting)
-                    .padding(.horizontal, Space.l)
+                Prompt(
+                    hint: hint, room: room, isRaised: isRaised, isAtRest: isAtRest,
+                    isWriting: $isWriting
+                )
+                .padding(.horizontal, Space.l)
             }
-            if !isWriting {
-                TabRow().transition(.opacity)
+            if !isRaised {
+                TabRow().transition(.opacity.animation(Motion.fade))
             }
         }
-        .padding(.bottom, isWriting || !hasSafeFoot ? Space.s : 0)
+        .padding(.bottom, isRaised || !hasSafeFoot ? Space.s : 0)
         .frame(maxWidth: .infinity)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         .background { BottomEdge(over: showsList ? nil : max(0, free)) }
-        .animation(Motion.fade, value: isWriting)
+        .onChange(of: isWriting) {
+            if isWriting { isAtRest = false }
+            withAnimation(Motion.keyboard) {
+                isRaised = isWriting
+            } completion: {
+                isAtRest = !isRaised
+            }
+        }
     }
 }
 
@@ -146,6 +161,9 @@ private struct TabRow: View {
 struct Prompt: View {
     let hint: Hint
     let room: CGFloat
+    /// Whether it stands over the keyboard, at its full height.
+    let isRaised: Bool
+    let isAtRest: Bool
     var isWriting: FocusState<Bool>.Binding
 
     @Environment(Whereabouts.self) private var whereabouts
@@ -155,12 +173,18 @@ struct Prompt: View {
     /// Around the buttons: a prompt of one line is `Fixed.prompt` high.
     private static let inset = (Fixed.prompt - Space.tap) / 2
     private static let mostLines = 6
+    /// The most it shows at the accessibility sizes while you aren't writing,
+    /// so that the list stays in reach.
+    private static let restingLines = 2
 
     var body: some View {
         @Bindable var whereabouts = whereabouts
         let isLarge = size.isAccessibilitySize
         let isEmpty = whereabouts.draft.isEmpty
         let isStacked = isLarge && !isEmpty
+        let isResting = isStacked && !isRaised
+        let grownLines = Self.lines(in: room, measures, isStacked: isStacked)
+        let lines = isResting ? min(Self.restingLines, grownLines) : grownLines
         PromptLayout(isStacked: isStacked, isCentered: isLarge) {
             Disc(symbol: .add, spoken: "Add a picture")
             ZStack(alignment: .topLeading) {
@@ -174,13 +198,23 @@ struct Prompt: View {
                     .textFieldStyle(.plain)
                     .type(.body)
                     .foregroundStyle(Paint.text)
-                    .lineLimit(1...Self.lines(in: room, measures, isStacked: isStacked))
+                    // It takes a new limit at once, so on the way down it
+                    // keeps the old one, and `AtMost` does the moving.
+                    .lineLimit(1...(isAtRest ? lines : grownLines))
                     .focused(isWriting)
                     // Empty, it's one line. The system's field has been seen
                     // to give the height of one drawn before it, at another
                     // text size.
                     .frame(height: isEmpty ? measures.line : nil, alignment: .top)
                     .accessibilityLabel(Text(verbatim: hint.spoken))
+                    .modifier(AtMost(height: CGFloat(lines) * (measures.line + 1)))
+                    .animation(Motion.keyboard, value: lines)
+                    .overlay {
+                        if isResting {
+                            Resting(draft: whereabouts.draft, lines: lines)
+                                .transition(.opacity.animation(Motion.fade))
+                        }
+                    }
             }
             .padding(.vertical, Fixed.promptWords)
             Disc(symbol: .send, spoken: "Send")
@@ -220,6 +254,66 @@ struct Prompt: View {
         guard room.isFinite else { return mostLines }
         let around = 2 * (Space.s + inset + Fixed.promptWords) + (isStacked ? Space.tap : 0)
         return min(mostLines, max(1, Int((room - around) / measures.line)))
+    }
+}
+
+/// Cuts what's higher at its foot, and moves when the height changes. The
+/// system's line is up to a point higher than `Measures` has it, so a caller
+/// gives that much more.
+private struct AtMost: ViewModifier {
+    let height: CGFloat
+
+    func body(content: Content) -> some View {
+        Cut(height: height) { content }.clipped()
+    }
+
+    private struct Cut: Layout {
+        var height: CGFloat
+
+        var animatableData: CGFloat {
+            get { height }
+            set { height = newValue }
+        }
+
+        func sizeThatFits(
+            proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
+        ) -> CGSize {
+            let whole = subviews[0].sizeThatFits(proposal)
+            return CGSize(width: whole.width, height: min(whole.height, height))
+        }
+
+        func placeSubviews(
+            in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
+        ) {
+            let whole = ProposedViewSize(width: bounds.width, height: nil)
+            subviews[0].place(at: bounds.origin, proposal: whole)
+        }
+    }
+}
+
+/// The start of a draft, drawn over the field while you aren't writing: the
+/// field itself stops wherever it was scrolled to, and has no "…". The field
+/// stays under it, with its cursor, and is what VoiceOver reads.
+struct Resting: View {
+    let draft: String
+    let lines: Int
+
+    var body: some View {
+        Text(verbatim: draft)
+            .type(.body)
+            .foregroundStyle(Paint.text)
+            .lineLimit(lines)
+            .truncationMode(.tail)
+            // The field can be a little lower than these lines, and then the
+            // last would be left out.
+            .fixedSize(horizontal: false, vertical: true)
+            // As high as the field all the same, so they hold to its top.
+            .frame(maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
+            .background(Paint.field)
+            // A tap here is the prompt's: the field's own would move the
+            // cursor.
+            .contentShape(.rect)
+            .accessibilityHidden(true)
     }
 }
 
