@@ -177,8 +177,11 @@ column, so nothing a bot wrote starts a row where a name does.
   once, as its card has each by its key, then the other keys, from the end.
 - **Message:** the bot's spark and name, the time, then its words on the text edge, then what it did.
 - **A card's page:** its title and one line of facts stay at the top. What it asks for is the first
-  message under them, and all that was said and done on it follows, drawn as in the chat. It opens at
-  the newest message, or at its top while no run has started.
+  message under them, and all that was said and done on it follows, drawn as in the chat. It opens
+  at the newest message, or at its top while no run has started. Where its details don't load, all
+  else is there: its text is headed `· someone`, and why (`× who wrote its text didn't load: can't
+  reach forged`) stays under the facts in rows of its own until they do. What a key came to takes
+  that place until the next key.
 - **Roll call's line:** while bots read for your `@all`, one muted line stands last in the chat, on
   the text's edge: `9 bots haven't finished reading`. It names no bot, not even the last, and has no
   spark and no time. It goes when the last has finished.

@@ -138,6 +138,7 @@ impl App {
     pub(super) fn enter_card(&mut self, number: u64) {
         self.board.open = Some(number);
         self.board.detail = None;
+        self.board.unopened = None;
         self.board.place = None;
         self.folds.left();
         self.left_page();
@@ -163,12 +164,14 @@ impl App {
 
     /// Whether what card `number`'s page shows is here: the card, what was
     /// said on it, and who wrote what it asks for, which only its details
-    /// tell of one that changed since it was made.
+    /// tell of one that changed since it was made. Details that didn't load
+    /// hold back nothing else.
     pub fn has_all_of(&self, number: u64) -> bool {
         let detail = self.board.detail.as_ref();
         let known = detail.is_some_and(|detail| detail.card.number == number);
+        let settled = known || self.board.unopened.is_some();
         let card = self.board.card(number);
-        card.is_some_and(|card| card.version == 1 || known) && self.on_card(number).is_some()
+        card.is_some_and(|card| card.version == 1 || settled) && self.on_card(number).is_some()
     }
 
     /// Whether a run of card `number` has started, one of its own or a step

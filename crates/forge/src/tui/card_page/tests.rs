@@ -8,7 +8,7 @@ use crate::tui::activity::tests::{call, called, event};
 use crate::tui::app::tests::{message, posted};
 use crate::tui::app::{Effect, Focus, Msg, Request};
 use crate::tui::board::tests::{card, five, running};
-use crate::tui::board::{BoardMsg, Notice};
+use crate::tui::board::{BoardCall, BoardMsg, Notice};
 use crate::tui::composer::Posted;
 use crate::tui::keys::asks::tests::{ask, show};
 use crate::tui::keys::tests::{confirm, planned, press, run, type_text};
@@ -23,7 +23,8 @@ use forge_proto::{
 use ratatui::crossterm::event::KeyCode;
 use ratatui::layout::Position;
 
-mod written;
+pub(crate) mod unopened;
+pub(crate) mod written;
 
 pub(crate) type Size = (u16, u16);
 pub(crate) const SMALL: Size = (80, 24);

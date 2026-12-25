@@ -764,6 +764,7 @@ fn changed(run: &RunSummary) -> Msg {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tui::board::BoardCall;
     use crate::tui::composer::Outgoing;
     use crate::tui::page_prompt::About;
     use forge_proto::GrantScope;
@@ -794,6 +795,11 @@ mod tests {
         assert!(matches!(
             unsent(&Request::Preview(message), String::new()),
             Msg::Preview { answer: Err(_), .. }
+        ));
+        let open = Request::Board(BoardCall::Open(83));
+        assert!(matches!(
+            unsent(&open, String::new()),
+            Msg::Board(BoardMsg::Unopened { card: 83, .. })
         ));
         assert!(matches!(
             unsent(&Request::LoadAsks, String::new()),

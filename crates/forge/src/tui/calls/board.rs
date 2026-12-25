@@ -11,7 +11,8 @@ use forge_proto::{
 /// A board call forged didn't take, said where the board shows it.
 pub(super) fn refused(call: &BoardCall, why: String) -> BoardMsg {
     match call {
-        BoardCall::Load(_) | BoardCall::Open(_) => BoardMsg::Failed(why),
+        BoardCall::Load(_) => BoardMsg::Failed(why),
+        BoardCall::Open(card) => BoardMsg::Unopened { card: *card, why },
         BoardCall::Edit(_) => BoardMsg::Changed(Err(why)),
         BoardCall::Hold { .. } => BoardMsg::Held(Err(why)),
         // Offers only: none to offer until it's there.

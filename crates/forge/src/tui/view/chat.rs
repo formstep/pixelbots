@@ -248,10 +248,15 @@ struct Parts {
     body: Rect,
     /// Where what the channel is stands, which doesn't scroll.
     head_area: Rect,
+    /// The rows between that and the messages: a blank one, or those that
+    /// `unopened` holds.
+    under: Rect,
     messages: Rect,
     card_area: Rect,
     /// A blank row where there's room, its name, and what it's for.
     head: Vec<Row>,
+    /// Why the open card's details aren't here ([`card::unopened`]).
+    unopened: Vec<Row>,
     asked: Vec<Row>,
     /// Where the cursor is in it, while you write there.
     cursor: Option<At>,
@@ -318,7 +323,12 @@ impl Parts {
         let card_height = u16::try_from(asked.len()).unwrap_or(u16::MAX);
         let spare = room_asked.saturating_sub(asked.len());
         let spare = u16::try_from(spare).unwrap_or(u16::MAX);
-        let under = spare.min(1);
+        let open = app.card_page();
+        let measure = usize::from(body.width + HANG);
+        let unopened = open.map_or_else(Vec::new, |card| card::unopened(app, t, card, measure));
+        // It stays, so it stands over no message.
+        let tall = u16::try_from(unopened.len()).unwrap_or(u16::MAX);
+        let under = spare.min(tall.max(1));
         let (above, below) = if card_height == 0 {
             (0, pad)
         } else {
@@ -328,7 +338,7 @@ impl Parts {
         // A form's text stands on the messages' edge; an ask's does inside
         // its panel.
         let column = if form { body } else { inner };
-        let [head_area, _, messages, _, card_area, _] = Layout::vertical([
+        let [head_area, under, messages, _, card_area, _] = Layout::vertical([
             Constraint::Length(fixed),
             Constraint::Length(under),
             Constraint::Min(0),
@@ -343,6 +353,7 @@ impl Parts {
         Self {
             body,
             head_area,
+            under,
             messages,
             card_area: Rect {
                 x: column.x,
@@ -351,6 +362,7 @@ impl Parts {
                 ..card_area
             },
             head,
+            unopened,
             asked,
             cursor,
             room: most,
@@ -360,16 +372,20 @@ impl Parts {
 
 /// The rows a card's page has under its facts, over the row that's blank
 /// there and as many of the text's first ones as they need: what came of a
-/// key, or that what the card asks for is above.
-fn under_facts(app: &App, t: &Theme, flow: &Flow, [body, blank, messages]: [Rect; 3]) -> Vec<Row> {
+/// key, else why the card's details aren't here, else that what the card
+/// asks for is above.
+fn under_facts(app: &App, t: &Theme, flow: &Flow, parts: &Parts) -> Vec<Row> {
     if app.card_page().is_none() {
         return Vec::new();
     }
-    let notice = card::notice(app, t, usize::from(body.width + HANG));
-    if !notice.is_empty() || blank.height == 0 {
+    let notice = card::notice(app, t, usize::from(parts.body.width + HANG));
+    if !notice.is_empty() || parts.under.height == 0 {
         return notice;
     }
-    let height = usize::from(messages.height);
+    if !parts.unopened.is_empty() {
+        return parts.unopened.clone();
+    }
+    let height = usize::from(parts.messages.height);
     let above = flow.starts_above(&Spot::Text, app.chat_place(), height);
     above.then(|| card::above(app, t)).into_iter().collect()
 }
@@ -377,34 +393,28 @@ fn under_facts(app: &App, t: &Theme, flow: &Flow, [body, blank, messages]: [Rect
 /// The place you're in, in `main`: what it is, its messages, and what's
 /// asked there.
 fn messages(frame: &mut Frame<'_>, app: &App, t: &Theme, main: Rect) {
+    let parts = Parts::of(app, t, main);
+    app.spots.pane(main, Pane::Text);
+    paint_targets(frame, &app.spots, parts.head_area, &parts.head);
+    note_links(app, t, parts.head_area, &parts.head);
+    let flow = message_rows(app, t, parts.body.width);
+    let said = under_facts(app, t, &flow, &parts);
     let Parts {
-        body,
-        head_area,
+        under,
         messages,
         card_area,
-        head,
         asked,
         cursor,
         ..
-    } = Parts::of(app, t, main);
-    app.spots.pane(main, Pane::Text);
-    paint_targets(frame, &app.spots, head_area, &head);
-    note_links(app, t, head_area, &head);
-    let flow = message_rows(app, t, body.width);
-    let blank = Rect {
-        y: head_area.bottom(),
-        height: messages.y - head_area.bottom(),
-        ..messages
-    };
-    let under = under_facts(app, t, &flow, [body, blank, messages]);
+    } = parts;
     let (mut part, mut shown) = flow.shown(app.chat_place(), messages);
-    if !under.is_empty() {
-        let tall = u16::try_from(under.len()).unwrap_or(u16::MAX);
+    if !said.is_empty() {
+        let tall = u16::try_from(said.len()).unwrap_or(u16::MAX);
         let area = Rect {
-            height: tall.min(messages.bottom() - blank.y),
-            ..blank
+            height: tall.min(messages.bottom() - under.y),
+            ..under
         };
-        paint_targets(frame, &app.spots, area, &under);
+        paint_targets(frame, &app.spots, area, &said);
         // The text gives up the rows it takes, and nothing else moves.
         let taken = area.bottom().saturating_sub(part.y).min(part.height);
         part.y += taken;

@@ -204,7 +204,7 @@ pub(super) fn above(app: &App, t: &Theme) -> Row {
     Row::text(0, says, t.muted).on(Target::Text)
 }
 
-/// The rows a notice takes at most between the top and the text.
+/// The rows that what's said between the top and the text takes at most.
 const NOTICE_ROWS: usize = 3;
 
 /// What came of a key you pressed on the page, or why nothing did.
@@ -213,7 +213,22 @@ pub(super) fn notice(app: &App, t: &Theme, width: usize) -> Vec<Row> {
         return Vec::new();
     };
     let style = if notice.refused { t.bad } else { t.muted };
-    let mut lines = wrap(&one_line(&notice.text), width.max(1));
+    under_the_top(&one_line(&notice.text), style, width)
+}
+
+/// Why it isn't known who wrote what card `number` asks for, once its
+/// details didn't load: the text's head can't say it.
+pub(super) fn unopened(app: &App, t: &Theme, number: u64, width: usize) -> Vec<Row> {
+    let card = app.board.card(number);
+    let unknown = card
+        .is_some_and(|card| !card.description.trim().is_empty() && describer(app, card).is_none());
+    let why = app.board.unopened.as_ref().filter(|_| unknown);
+    let says = why.map(|why| format!("× who wrote its text didn't load: {}", one_line(why)));
+    says.map_or_else(Vec::new, |says| under_the_top(&says, t.bad, width))
+}
+
+fn under_the_top(says: &str, style: Style, width: usize) -> Vec<Row> {
+    let mut lines = wrap(says, width.max(1));
     if lines.len() > NOTICE_ROWS {
         let rest = lines.split_off(NOTICE_ROWS - 1).join(" ");
         lines.push(tail_cut(&rest, width));

@@ -53,8 +53,13 @@ pub enum BoardMsg {
     Held(Result<(u64, WorkflowStatus), String>),
     /// The factory's workflows.
     Workflows(Vec<WorkflowInfo>),
-    /// The board or a card couldn't be loaded.
+    /// The board couldn't be loaded.
     Failed(String),
+    /// Card `card`'s details couldn't.
+    Unopened {
+        card: u64,
+        why: String,
+    },
 }
 
 /// The last thing a change said, shown on the board's title line, and on a
@@ -99,6 +104,9 @@ pub struct Board {
     /// The card whose page is open (⏎), and its activity once it's loaded.
     pub open: Option<u64>,
     pub detail: Option<CardDetail>,
+    /// Why its details didn't load the last time they were asked for, until
+    /// they do.
+    pub unopened: Option<String>,
     /// The chat or Waiting, where the open card was opened from there, and
     /// the focus you had: `esc` goes back to it.
     pub back_to: Option<(Screen, Focus)>,
@@ -168,7 +176,6 @@ impl Board {
     pub fn take(&mut self, msg: BoardMsg) {
         match msg {
             BoardMsg::Loaded(info) if self.wants(&info) => self.loaded(info),
-            BoardMsg::Loaded(_) => {}
             BoardMsg::Boards(boards) => self.boards = boards,
             BoardMsg::Opened(detail) => self.opened(*detail),
             BoardMsg::Changed(reply) => self.changed(reply),
@@ -177,6 +184,10 @@ impl Board {
             BoardMsg::Failed(why) => {
                 self.notice = Some(Notice::refusal(clean(&why)));
             }
+            BoardMsg::Unopened { card, why } if self.open == Some(card) => {
+                self.unopened = Some(clean(&why));
+            }
+            BoardMsg::Loaded(_) | BoardMsg::Unopened { .. } => {}
         }
     }
 
@@ -260,6 +271,7 @@ impl Board {
     pub fn opened(&mut self, detail: CardDetail) {
         if self.open == Some(detail.card.number) {
             self.detail = Some(detail);
+            self.unopened = None;
         }
     }
 
