@@ -173,15 +173,18 @@ final class Stage {
 
     // MARK: What a person does
 
-    /// Scrolls down by so many points, or to the end.
-    func scroll(by points: CGFloat = .infinity) async throws {
+    /// Scrolls down by so many points, or to the end. Says how far it went.
+    @discardableResult
+    func scroll(by points: CGFloat = .infinity) async throws -> CGFloat {
         // The prompt's text may scroll too: the list is the first.
         let list = try #require(views(NSScrollView.self).first)
         let clip = list.contentView
         let start = clip.bounds.minY
         let end = {
             let high = try #require(list.documentView).frame.height
-            return min(start + points, high - clip.bounds.height + list.contentInsets.bottom)
+            let last = high - clip.bounds.height + list.contentInsets.bottom
+            // A list that fits has its end on the screen, and stays at its top.
+            return max(start, min(start + points, last))
         }
         // Rows are made as they come on screen, and the end moves with them.
         for _ in 0..<12 where try abs(clip.bounds.minY - end()) >= Space.hair {
@@ -190,6 +193,7 @@ final class Stage {
             try await settle()
         }
         try #require(try abs(clip.bounds.minY - end()) < Space.hair, "it never came there")
+        return clip.bounds.minY - start
     }
 
     /// Taps the prompt.

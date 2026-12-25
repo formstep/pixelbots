@@ -159,15 +159,27 @@ import Testing
 
     @Test func theEndOfEachTabClearsTheDock() async throws {
         let session = try await Demo().session
+        let largestLight = Setting.largest.with {
+            $0.name = "light-ax3"
+            $0.scheme = .light
+        }
         for tab in Tabs.allCases {
-            for setting in Setting.all {
+            for setting in Setting.all + [.narrow, largestLight] {
                 let stage = try await stage(tab, session, setting)
-                try await stage.scroll()
+                let atTop = try stage.picture()
+                let gone = try await stage.scroll()
                 let drawn = try stage.picture()
+                // Chats and the Board fit at the usual size: only the largest
+                // text brings each tab to a real end.
+                if setting.size.isAccessibilitySize {
+                    #expect(gone > 0, "\(tab) \(setting.name)")
+                } else if gone <= 0 {
+                    #expect(drawn.looksLike(atTop), "\(tab) \(setting.name) fits, and moved")
+                }
                 try drawn.keep("\(shot(tab))-end-\(setting.name)")
                 // The dock begins 146 from the foot with one line of text.
-                let dock = setting.screen.height - setting.foot - Space.tap - Space.m
-                    - setting.prompt
+                let dock = setting.screen.height - max(setting.foot, Space.s) - Space.tap
+                    - Space.m - setting.prompt
                 let over = CGRect(
                     x: 0, y: dock - Space.xxl, width: setting.screen.width, height: Space.xxl)
                 #expect(drawn.isOnly(.canvas, in: over, setting.scheme), "\(tab) \(setting.name)")
