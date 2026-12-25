@@ -58,11 +58,12 @@ enum BarTitle: Hashable {
     init?(_ place: Place, in store: FactoryStore) {
         switch place {
         case .lead:
-            if let lead = store.lead {
+            switch store.leader {
+            case .bot(let lead):
                 let look = Sparks(bots: (store.bots.value ?? []).map(\.id))[lead.id]
                 self = .lead(Spark(look: look), inALine(lead.name))
-            } else {
-                self = store.leader.called.map(BarTitle.words) ?? .project(Leader.everyones)
+            case .unknown: self = .words("The lead")
+            case .nobody: self = .project(Leader.everyones)
             }
         case .project(let name): self = .project(inALine(name))
         case .card(let number): self = .words("#\(number)")

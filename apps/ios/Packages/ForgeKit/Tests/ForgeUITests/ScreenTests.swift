@@ -258,6 +258,10 @@ private func drawn(_ lead: Lead) -> String {
         }
         let notes = try await Demo(factory: "notes-app").store
         #expect(BarTitle(.lead, in: notes) == .project("all"), "a factory without a lead")
+        let link = StagedLink()
+        link.refuse(.projectList, "not now")
+        let early = try await Demo(link: link).store
+        #expect(BarTitle(.lead, in: early) == .words("The lead"), "until its name is known")
     }
 
     @Test func theWaitingMarkOpensTheLeadsChatOnTheTabYoureOn() {

@@ -419,12 +419,13 @@ or a `Button` in a `LazyVStack`.
   wait isn't said here: the mark in the bar counts them.
 - **A project's second line** is "asks you" with its mark if something in it waits, then "3 cards
   left". With no card left it's how its instructions begin. The quiet projects are one line at the
-  list's end, "4 quiet" (`.show-more.in-list`), which opens a page of them.
+  list's end, "4 quiet" (`.show-more.in-list`), which opens a page of them. If the last one wakes
+  while that page is open, it says "No project is quiet now." and stays.
 - **A project with nothing to say** (no card left, no instructions, nothing that asks) is one
   line, 46 high.
 - **Before the lead's name is known** he's "the lead": "Ask the lead · @ another bot", "from the
   lead's chat". A factory without a lead has no row for him, its prompt says "Name a bot with @",
-  and his chat is "#all".
+  and his chat is "#all". Alone in a bar's title it's "The lead", without a spark.
 - **Unread** is an 8 point dot in `text` at the trailing edge. It isn't amber: unread isn't "waits
   for you".
 - **Without leads** (`.no-lead`, for a whole group) the text starts at `margin`.
@@ -589,7 +590,8 @@ solid, `space-l` from the sides, 56 high with one line. The same in a chat, on a
   missing", on a bot's page "Ask Travis about developer". At the accessibility sizes the first and
   the last say only "Ask Travis", and the line over the prompt adds "about developer" once you write.
   VoiceOver always reads "Ask Travis, or another bot with @" and "Ask Travis about
-  developer, or to change it". A hint is never cut: it wraps.
+  developer, or to change it". A hint is never cut: it wraps. "Name a bot with @" is the same at
+  every size, and at rest all its lines show.
 - **Send** has a muted arrow on `raised` when there's nothing to send, and `on-accent` on
   `accent-fill` when there is (`.ready`). The cursor is `text`, and so is the bot you name, in
   semibold.

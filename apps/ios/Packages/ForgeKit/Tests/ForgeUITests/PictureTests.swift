@@ -59,6 +59,18 @@ import Testing
         }
     }
 
+    /// Its last one can wake while the page is open.
+    @Test func thePageOfQuietProjectsSaysWhenNoneIs() async throws {
+        let session = try await Demo(factory: "notes-app").session
+        for setting in Setting.all {
+            let stage = try await Stage(
+                PushedScreen(session: session, place: .quiet, tab: .chats), of: session, setting,
+                at(.chats), at: .quiet)
+            #expect(try await stage.heard().first?.label == "No project is quiet now.")
+            try stage.picture().keep("projects-none-quiet-\(setting.name)")
+        }
+    }
+
     /// The Mac allows it still: no row for a lead, and nothing says there is
     /// one. Its one project has nothing to say.
     @Test func aFactoryWithoutALeadSaysSoNowhere() async throws {
@@ -86,8 +98,12 @@ import Testing
     /// Where the hint doesn't fit on a line, the prompt grows by one.
     @Test func aHintIsNeverCut() async throws {
         let session = try await Demo(factory: "notes-app").session
+        let tightest = Setting.narrow.with {
+            $0.name = "375-ax5"
+            $0.size = .accessibility5
+        }
         for (setting, lines) in [
-            (Setting.dark, 1), (.narrow, 1), (.largest, 2), (.ax5, 2),
+            (Setting.dark, 1), (.narrow, 1), (.largest, 2), (.ax5, 2), (tightest, 3),
         ] as [(Setting, CGFloat)] {
             let drawn = try await stage(.chats, session, setting).picture()
             let high = drawn.promptHeight(setting.scheme)

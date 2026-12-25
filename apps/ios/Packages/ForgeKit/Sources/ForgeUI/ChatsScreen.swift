@@ -60,6 +60,10 @@ struct QuietScreen: View {
             isRead: store.projects.value != nil
         ) {
         } content: { seen in
+            if store.projects.value != nil, store.quietProjects.isEmpty {
+                // The last one woke while this was open.
+                EmptyLine("No project is quiet now.")
+            }
             ForEach(store.quietProjects, id: \.name) { project in
                 NameRow(
                     place: .project(project.name), lead: .project, name: inALine(project.name),
