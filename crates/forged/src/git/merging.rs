@@ -11,6 +11,7 @@
 use super::{copying, git, git_raw, output, step};
 use std::collections::HashSet;
 use std::path::Path;
+use std::time::Duration;
 
 /// What merging one commit into another comes to.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -233,6 +234,8 @@ pub async fn bring_in(
         let Some(files) = on_it else {
             return Ok(());
         };
+        // The git that forged had started may be at it still.
+        index_is_free(files, env).await.map_err(refused)?;
         return along(files, env, to_there).await.map_err(refused);
     }
     if at != step.from {
@@ -275,6 +278,24 @@ pub async fn bring_in(
             Err(e) => NotIn::Stays(format!("{why}\n{e}")),
         });
     }
+    Ok(())
+}
+
+/// How long another git may take with the index of a checkout before it's
+/// tried anyway: a git that was killed leaves its lock for good.
+const INDEX_FREE_WITHIN: Duration = Duration::from_secs(10);
+
+/// Wait until no git holds the index of the checkout `files`, for at most
+/// [`INDEX_FREE_WITHIN`]. Git says what's wrong if one still does then.
+async fn index_is_free(files: &Path, env: &[(String, String)]) -> Result<(), String> {
+    let lock = ["rev-parse", "--git-path", "index.lock"];
+    let lock = files.join(git(files, env, &lock).await?);
+    let free = async {
+        while lock.symlink_metadata().is_ok() {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    };
+    let _ = tokio::time::timeout(INDEX_FREE_WITHIN, free).await;
     Ok(())
 }
 

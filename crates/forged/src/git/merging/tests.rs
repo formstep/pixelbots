@@ -247,6 +247,25 @@ async fn files_left_behind_by_a_stop_are_brought_along() {
     }
 }
 
+/// The git a killed forged had started goes on without it: until that ends,
+/// the files are its to bring along, and nothing went wrong.
+#[tokio::test]
+async fn files_another_git_still_brings_along_are_waited_for() {
+    let repo = Repo::with_card(&[("a.txt", "the card's\n")]);
+    let (main, merge) = repo.merge().await;
+    repo.git(&["update-ref", "refs/heads/main", &merge]);
+    let lock = repo.at.join(".git/index.lock");
+    std::fs::write(&lock, "").expect("a lock");
+    let ends = async {
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        std::fs::remove_file(&lock).expect("it ended");
+    };
+    let (came, ()) = tokio::join!(repo.bring(&main, &merge), ends);
+    assert_eq!(came, Ok(()));
+    assert_eq!(repo.git(&["status", "--porcelain"]), "");
+    assert_eq!(repo.read("a.txt"), "the card's\n");
+}
+
 #[tokio::test]
 async fn a_conflict_names_its_files_and_is_left_marked_the_other_way() {
     let repo = Repo::with_card(&[("a.txt", "the card's\n"), ("c.txt", "c\n")]);
