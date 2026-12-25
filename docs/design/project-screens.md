@@ -1,5 +1,9 @@
 # The screens for projects
 
+Since [ADR 54](../../forge/knowledge/adr/0054-a-project-is-one-page.md) Travis is a tab and a project is one
+page. Where things stand and which keys go there is in
+[project-page-screens.md](project-page-screens.md), and where they differ, that holds.
+
 Status: designer's sketch for card #109 (2026-12-25). Part 1 (card #114), part 6 (card #119) and parts 2, 3
 and 5 (card #123) are built, but for Forge's lines about cards in part 3; nothing else here is. It draws what [projects.md](projects.md) decides. Sentences for the spec are proposed
 and wait for Onur's word.

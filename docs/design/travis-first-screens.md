@@ -1,5 +1,9 @@
 # The screens for Travis first
 
+Since [ADR 54](../../forge/knowledge/adr/0054-a-project-is-one-page.md) Travis is a tab and a project is one
+page. Where things stand and which keys go there is in
+[project-page-screens.md](project-page-screens.md), and where they differ, that holds.
+
 Status: designer's sketch for card #128 (2026-12-25). Card #127 built his row, his chat and the
 board of the only project; what waits still has its own screen, the other bots their own chats, and a new
 factory its form, until the cards that change those. It draws what
