@@ -35,6 +35,16 @@ pub(crate) fn unopened_at_length() -> App {
     without_details(at_work(), why)
 }
 
+/// The row the reason starts on.
+fn reason_at(app: &App, size: Size) -> usize {
+    row_of(app, size, "× who wrote its text").expect("the reason")
+}
+
+/// The row that says the text is above, as it's drawn.
+fn above() -> String {
+    format!("   {ABOVE}")
+}
+
 #[test]
 fn a_card_whose_details_dont_load_shows_what_was_said_and_why() {
     for size in [SMALLEST, SMALL, BIG] {
@@ -49,8 +59,10 @@ fn a_card_whose_details_dont_load_shows_what_was_said_and_why() {
             let facts = shown.iter().position(|row| row.contains("in progress ·"));
             assert_eq!(shown[facts.expect("the facts") + 1], SAYS, "{key:?}");
         }
-        // `home` goes to the text, though the row that says so gave way.
-        assert_shows(&app, size, "· someone");
+        // With the text in view, the row between them is blank.
+        let shown = rows(&app, size);
+        let reason = reason_at(&app, size);
+        assert_eq!(shown[reason + 1..reason + 3], ["", "   · someone"]);
         assert_shows(&app, size, "Excel in German and Norwegian");
 
         let card = app.board.current().expect("the card").clone();
@@ -62,33 +74,91 @@ fn a_card_whose_details_dont_load_shows_what_was_said_and_why() {
     }
 }
 
-/// It has rows of its own: the text starts under its last one.
+/// It has rows of its own: under its last one comes the row that's always
+/// there, and then the text.
 #[test]
 fn a_long_reason_covers_nothing_of_the_text() {
     let mut app = unopened_at_length();
     resize(&mut app, SMALLEST);
     press(&mut app, KeyCode::Home);
     let shown = rows(&app, SMALLEST);
-    let first = row_of(&app, SMALLEST, "× who wrote its text").expect("the reason");
+    let first = reason_at(&app, SMALLEST);
     assert!(shown[first + 2].ends_with('…'), "{shown:#?}");
-    assert!(shown[first + 3].contains("· someone"), "{shown:#?}");
+    assert_eq!(shown[first + 3..first + 5], ["", "   · someone"]);
+}
+
+/// The reason is about a text that's out of view, so the page says where.
+#[test]
+fn under_the_reason_a_click_goes_to_the_text_above() {
+    for (mut app, tall) in [(unopened(), 1), (unopened_at_length(), 3)] {
+        resize(&mut app, SMALLEST);
+        let under = reason_at(&app, SMALLEST) + tall;
+        assert_eq!(rows(&app, SMALLEST)[under], above());
+        click_on(&mut app, ABOVE);
+        assert_shows(&app, SMALLEST, "· someone");
+        assert_eq!(rows(&app, SMALLEST)[under], "");
+    }
 }
 
 /// What a key came to stands in its rows until the next key, and nothing
 /// under them moves.
 #[test]
 fn what_came_of_a_key_takes_the_reasons_place_for_as_long() {
-    let mut app = unopened_at_length();
+    for (mut app, tall) in [(unopened(), 1), (unopened_at_length(), 3)] {
+        resize(&mut app, SMALLEST);
+        let before = rows(&app, SMALLEST);
+        let first = reason_at(&app, SMALLEST);
+        let under = first + tall;
+        app.board.notice = Some(Notice::refusal("developer works on it".into()));
+        let after = rows(&app, SMALLEST);
+        assert_eq!(after[first], "   developer works on it");
+        assert!(after[first + 1..under].iter().all(String::is_empty));
+        assert_eq!(after[under], above());
+        assert_eq!(after[under..], before[under..]);
+        press(&mut app, KeyCode::Down);
+        assert_shows(&app, SMALLEST, "× who wrote its text");
+    }
+}
+
+/// Taller than the reason, it takes the row under it too and covers the
+/// text's first rows, which stay where they are.
+#[test]
+fn a_notice_taller_than_the_reason_moves_nothing_either() {
+    let mut app = unopened();
     resize(&mut app, SMALLEST);
     let before = rows(&app, SMALLEST);
-    let first = row_of(&app, SMALLEST, "× who wrote its text").expect("the reason");
-    app.board.notice = Some(Notice::refusal("developer works on it".into()));
+    let first = reason_at(&app, SMALLEST);
+    let long = "developer works on it ".repeat(12);
+    app.board.notice = Some(Notice::refusal(long));
     let after = rows(&app, SMALLEST);
-    assert_eq!(after[first], "   developer works on it");
-    assert_eq!(after[first + 1..first + 3], ["", ""]);
+    for row in &after[first..first + 3] {
+        assert!(row.contains("works on"), "{after:#?}");
+    }
+    assert_eq!(row_of(&app, SMALLEST, ABOVE), None);
     assert_eq!(after[first + 3..], before[first + 3..]);
-    press(&mut app, KeyCode::Down);
-    assert_shows(&app, SMALLEST, "× who wrote its text");
+}
+
+/// An ask that needs the rows takes the one under the reason first, and
+/// then the reason's own from its end.
+#[test]
+fn an_ask_takes_the_row_under_the_reason_before_the_reasons_own() {
+    let mut app = unopened_at_length();
+    resize(&mut app, SMALLEST);
+    let first = reason_at(&app, SMALLEST);
+    let reason = rows(&app, SMALLEST)[first..first + 3].to_vec();
+    show(&mut app, vec![ask(7, "#83", "cargo test", &["cargo test"])]);
+    let mut left = Vec::new();
+    for height in (20..30).rev() {
+        let size = (SMALLEST.0, height);
+        resize(&mut app, size);
+        let shown = rows(&app, size);
+        let pairs = reason.iter().zip(&shown[first..]);
+        let kept = pairs.take_while(|(was, is)| was == is).count();
+        left.push((kept, shown.contains(&above())));
+    }
+    left.dedup();
+    let gives_way = [(3, true), (3, false), (2, false), (1, false), (0, false)];
+    assert_eq!(left, gives_way);
 }
 
 /// It says only what the page lacks.

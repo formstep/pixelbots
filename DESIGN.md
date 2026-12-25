@@ -180,8 +180,8 @@ column, so nothing a bot wrote starts a row where a name does.
   message under them, and all that was said and done on it follows, drawn as in the chat. It opens
   at the newest message, or at its top while no run has started. Where its details don't load, all
   else is there: its text is headed `· someone`, and why (`× who wrote its text didn't load: can't
-  reach forged`) stays under the facts in rows of its own until they do. What a key came to takes
-  that place until the next key.
+  reach forged`) stays under the facts in rows of its own until they do, over the row that's blank
+  or says what's above. What a key came to takes the reason's place until the next key.
 - **Roll call's line:** while bots read for your `@all`, one muted line stands last in the chat, on
   the text's edge: `9 bots haven't finished reading`. It names no bot, not even the last, and has no
   spark and no time. It goes when the last has finished.

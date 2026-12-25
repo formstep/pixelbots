@@ -248,8 +248,8 @@ struct Parts {
     body: Rect,
     /// Where what the channel is stands, which doesn't scroll.
     head_area: Rect,
-    /// The rows between that and the messages: a blank one, or those that
-    /// `unopened` holds.
+    /// The rows between that and the messages: those of `unopened`, then a
+    /// blank one.
     under: Rect,
     messages: Rect,
     card_area: Rect,
@@ -326,9 +326,10 @@ impl Parts {
         let open = app.card_page();
         let measure = usize::from(body.width + HANG);
         let unopened = open.map_or_else(Vec::new, |card| card::unopened(app, t, card, measure));
-        // It stays, so it stands over no message.
+        // It stays, so it stands over no message, nor over the row that says
+        // what's above them.
         let tall = u16::try_from(unopened.len()).unwrap_or(u16::MAX);
-        let under = spare.min(tall.max(1));
+        let under = spare.min(tall.saturating_add(1));
         let (above, below) = if card_height == 0 {
             (0, pad)
         } else {
@@ -370,24 +371,30 @@ impl Parts {
     }
 }
 
-/// The rows a card's page has under its facts, over the row that's blank
-/// there and as many of the text's first ones as they need: what came of a
-/// key, else why the card's details aren't here, else that what the card
-/// asks for is above.
+/// The rows a card's page has under its facts: why the card's details aren't
+/// here, or what came of a key in its place, and then that what the card
+/// asks for is above. What came of a key may need more rows than the reason
+/// has: it takes the next one too, and the text's first ones.
 fn under_facts(app: &App, t: &Theme, flow: &Flow, parts: &Parts) -> Vec<Row> {
     if app.card_page().is_none() {
         return Vec::new();
     }
+    let reason = parts.unopened.len();
     let notice = card::notice(app, t, usize::from(parts.body.width + HANG));
-    if !notice.is_empty() || parts.under.height == 0 {
+    if notice.len() > reason {
         return notice;
     }
-    if !parts.unopened.is_empty() {
-        return parts.unopened.clone();
-    }
+    let mut said = if notice.is_empty() {
+        parts.unopened.clone()
+    } else {
+        notice
+    };
     let height = usize::from(parts.messages.height);
-    let above = flow.starts_above(&Spot::Text, app.chat_place(), height);
-    above.then(|| card::above(app, t)).into_iter().collect()
+    if flow.starts_above(&Spot::Text, app.chat_place(), height) {
+        said.resize_with(reason, Row::blank);
+        said.push(card::above(app, t));
+    }
+    said
 }
 
 /// The place you're in, in `main`: what it is, its messages, and what's
