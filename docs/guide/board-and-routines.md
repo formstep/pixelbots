@@ -24,8 +24,9 @@ ends, the card stays in In progress and shows how the run ended; moving it on is
 bot's you ask.
 
 **Then Forge asks you whether it's done.** When the run ends by itself, `#41 is finished: done?` is on
-the card and in Waiting, with what the bot said last, the files it edited and what your yes would
-start. `y` puts the card in Done, and the cards that waited for it start. `n` puts you in the card's
+the card and in Waiting, with what the bot said last, the files it changed and what your yes would
+do. `y` [brings the work into your branch](#your-yes-brings-the-work-in) and puts the card in Done,
+and the cards that waited for it start. `n` puts you in the card's
 prompt: write what's missing, and its bot works on. Or from a shell, where 31 is the ask's number:
 
 ```sh
@@ -70,12 +71,34 @@ forge card folder 41
 ```
 
 `show` says which branch the work is on, how much it changed and which of your files the copy lacks;
-`folder` prints where the copy is, so you can run what was built. **Merge the branch yourself** before
-you say that the card is done: `git merge forge/card-41`. Then the copy goes and the branch stays. A
-copy that nothing ran in for 7 days goes too, and is made again when work goes on.
+`folder` prints where the copy is, so you can run what was built. A copy that nothing ran in for 7 days
+goes, and is made again when work goes on.
 
 Cards work in your checkout, and each says why, if the project's folder isn't the top of a Git
-repository, or the repository has no commit yet or uses Git LFS, submodules or another filter.
+repository, or the repository has no commit yet or uses Git LFS, submodules or another filter. If your
+checkout is on no branch, a card stays in Ready and starts once it's on one.
+
+### Your yes brings the work in
+
+When you answer `y`, Forge merges the card's branch with the one you were on when its work began, runs
+the [checks you named](connections.md#folders) on the result, and only then moves your branch to it. If
+you're on that branch, your files change with it; on another they stay. Then the card is in Done, and
+its copy and its branch go. Forge pushes nothing.
+
+Cards of one folder come in one after another. Until one is in, you can take your yes back with `^c`
+on the card, or:
+
+```sh
+forge card take-back 41
+```
+
+If it doesn't come in, nothing of yours has changed, and the card says why:
+
+- **It conflicts with your branch, or a check fails:** the card's bot works on it, and Forge asks you
+  again. The second time in a row it asks you first.
+- **A file you changed is in the way:** commit or stash it, and say yes again.
+
+A card you move to Done yourself is only moved: nothing is merged, and its branch stays.
 
 ### Ask a bot to change a card
 

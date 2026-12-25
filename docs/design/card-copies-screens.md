@@ -1,10 +1,11 @@
 # The screens for a card's own copy
 
-Status: designer's sketch for card #122 (2026-12-25). None of its screens is built. What step 7a (card #121)
-shows until they are, agreed with designer, is in [the last part](#what-7a-shows-until-then). It draws what
-[card-copies.md](card-copies.md) decides and adds to parts 1, 2, 3, 5 and 6 of
-[project-screens.md](project-screens.md). What isn't named here stays as drawn there. Sentences for the
-spec are proposed and wait for Onur's word.
+Status: designer's sketch for card #122 (2026-12-25). Parts 1 to 4 and 6 are built (card #124), but for the
+lines in a project's chat, which has none of Forge's lines yet, the size with `v`, and a pull request's number,
+as Forge opens none yet. Part 5 isn't. What was silent, and agreed with designer as it was built, is in
+[the last part](#agreed-as-it-was-built). It draws what [card-copies.md](card-copies.md) decides and adds to
+parts 1, 2, 3, 5 and 6 of [project-screens.md](project-screens.md). What isn't named here stays as drawn there.
+The sentences for the spec and DESIGN.md of the built parts are in them, and wait for Onur's word.
 
 The drawings are made by hand. Where 120×40 isn't drawn, it has the same rows with the blank ones DESIGN.md
 gives a tall terminal, and what wraps at 80 stands in one row.
@@ -889,25 +890,48 @@ test that prints `✓ done` can't pass for Forge.
 - **The disk a copy takes,** but for `v`. It helps when the disk is full, not when you read a card.
 - **A time or a bar for the checks.** Forge doesn't know how long they take.
 
-## What 7a shows until then
+## Agreed as it was built
 
-Built with card #121 and agreed with designer. These stand in until the screens above are built, and go with
-them.
+With designer, for card #124.
 
-- **The card's line** is one row under the facts: `forge/card-80 · 3 files +156 -5 · without 2 files you
-  changed`. While a run works the count is left out, since it's only counted as a run ends. `nothing changed
-  yet` stands for none. Once the copy is removed the last fact is `its copy is made again when work goes on`, but
-  not on a card in Done. In your checkout it's part 1.e. Before the card starts there's no line, and no `cd` in it.
-- **"Done?"** names the branch after the files, only if there's work on it:
+**With `v`** the row has the copy's path alone. Its size takes a while to count, and is a card of its own.
+
+**A workflow that ends as a pull request.** Forge opens none yet, so the card's line is `forge/card-80 ·
+3 files +156 -5 · comes in as a pull request`, and while it asks the usual one with `cd`. The ask:
 
 ```
-     edited   crates/export/src/csv.rs  +84 -3
-     branch   forge/card-80 · 3 files +156 -5
-              merge it into main yourself before you say yes
-       y  done · starts developer on #83
+       y  done · brings nothing into main: that takes a pull request
+          Forge doesn't open one yet: forge/card-80 stays for you
+          then starts developer on #83
 ```
 
-- **What isn't committed** is a message of Forge's on the card, `not committed: its copy isn't on
-  forge/card-80 any more`, and there's no "done?" until it is.
-- **`forge card show 80`** has `work:`, `folder:` and `without:`, which names three of your files and counts the
-  rest. `forge card folder 80` is as in part 1.
+**A bot you asked is at work in the copy** when you say yes. It's waited for:
+
+| | |
+|---|---|
+| On the card | `● comes in once qa is through · it works in the card's copy` |
+| It asks you something | `● comes in once you've answered qa` |
+| Several | `once qa and reviewer are through`; if one asks you, that one alone |
+| On the board | `● comes in…`, or that ask's `◆` if it asks you |
+
+The second row is the usual one. `^c` takes your yes back first, and pressed again it stops qa's run. The
+footer names whichever comes next.
+
+**Something else goes wrong,** as when Git refuses, the folder isn't linked or a check can't be started:
+
+```
+     ◆ #80 is finished: done?
+     ! It didn't come in at 14:12. Nothing of yours has changed.
+     changed  crates/export/src/csv.rs  +84 -3
+     ! `crgo test` couldn't be started: there's no such program.
+     Change it with `forge folder change shop --check "…"`, or try again with `y`.
+       y  done · brings it into main if `crgo test` passes
+```
+
+- The reason is in Forge's words and stands where part 4.d has your file, until your next `y`. `Nothing of
+  yours has changed` is left out where that isn't known.
+- What Git printed is never in the `!` row. Its last three rows stand under it behind the `│`, `muted`, and `v`
+  shows all of it.
+- A `muted` row says what you can do, if there's something.
+- With the folder not linked there's no `y` until it is.
+- It doesn't count to twice in a row.
