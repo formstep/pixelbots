@@ -173,6 +173,11 @@ async fn a_message_on_a_card_that_names_another_stays_on_it() {
     let (client, mut notes) = d.watcher().await;
     export(&client).await;
     for_developer(&client, "Import CSV").await;
+    let mark = |tx: &mut forge_store::Tx<'_>| {
+        let mark = "UPDATE cards SET tainted = 1 WHERE number = 2";
+        Ok(tx.conn().execute(mark, []).map(drop)?)
+    };
+    d.store().write(0, mark).await.expect("marked");
     let text = "@developer do it like #2";
     assert_eq!(preview(&client, "#1", text).await.channel, "#1");
     let posted = post(&client, "#1", text).await;
@@ -183,6 +188,7 @@ async fn a_message_on_a_card_that_names_another_stays_on_it() {
     event(&mut notes, "run.completed", "run:1").await;
     let told = given(&d, 0).join("\n");
     assert!(told.contains("Card #2 is on project `app`"), "{told}");
+    assert!(run_detail(&client, 1).await.run.tainted, "by what #2 holds");
     assert_eq!(history(&client, "#2").await, []);
 }
 
