@@ -119,5 +119,5 @@ state over one stylesheet, drawn by `ios/render.sh` at an iPhone's size. They're
 How the app looks is in [apps/ios/DESIGN.md](../../apps/ios/DESIGN.md); what it does, in
 [docs/spec-ios.md](../spec-ios.md).
 
-[channels.md](channels.md) proposes what channels should become (purpose, inbox, a tool limit,
-rituals); it's a written proposal, not a mockup.
+[channels.md](channels.md) proposed what channels should become, before they became projects
+([projects.md](projects.md)); it's a record, not a mockup.

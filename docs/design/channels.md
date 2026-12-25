@@ -1,7 +1,8 @@
 # Channels: what they're for, and what comes next
 
-Status: a proposal, except where a section says "built" or "being built". Nothing here is in
-the spec until Onur accepts it; [Needs you](#needs-you) lists every decision.
+Status: a record. Channels became projects ([ADR 46](../../forge/knowledge/adr/0046-channels-become-projects-and-a-cards-work-stays-on-the-card.md),
+[projects.md](projects.md)), so what's below about `channels.toml` and its commands is gone, and
+nothing here is to be built as it's written.
 
 ## What a channel is
 

@@ -11,7 +11,7 @@ answered comes out of this file: git and the ADRs keep the story.
 - [x] forged: socket, versioning, factories, store, event log and subscriptions, run journal,
   interrupt and resume, suspend on shutdown, config snapshots, `/doctor`
 - [x] xAI streaming adapter with a Keychain key; fake provider (replaced by Claude Code, ADR 6)
-- [x] TUI: chat with channels and bot chats, streamed replies, mention confirm, runs screen,
+- [x] TUI: `#all`, projects' chats and bot chats, streamed replies, mention confirm, runs screen,
   reconnect; CLI
 - [x] Usable when: `kill -9` mid-reply → interrupted → `r` resumes; two clients stream the same
   reply (`crates/forged/tests/survives_kill.rs`)
@@ -73,10 +73,10 @@ Closed after nine thermo-nuclear reviews; what they suggested is under "Follow-u
   (`scenarios/memories.rs`)
 - [x] Notes (`leave_note`) and questions (`ask_bot`, answer-only runs, depth 3)
   (`scenarios/notes.rs`, `scenarios/questions.rs`)
-- [x] Custom channels (`/new-channel`), message visibility, the slash command palette
-  (8641ecd..1da7fc8)
-- [x] Channel instructions and changing a channel's bots (`channel.update`). What could come
-  next for channels is proposed in [design/channels.md](design/channels.md), not built.
+- [x] Message visibility, the slash command palette (8641ecd..1da7fc8)
+- [x] A project has a chat, its bots and what it's about (ADR 46; `scenarios/project_chats.rs`,
+  `scenarios/project_list.rs`). It took the place of custom channels and their instructions, which
+  [design/channels.md](design/channels.md) was about.
 - [x] TUI navigation and look
 - [x] TUI polish, responsive layout and completion (dd92a5f and after)
 - [x] Files screen collections; artifacts (§10.2) (`scenarios/files.rs`). Nothing makes a file
@@ -291,7 +291,7 @@ Started on `draft/m7`, whose copy of this file says what's built.
     - 13: build-feature reaches its `pr` step; pushing waits on ADR 14.
     - 15: a retro after Done (ADR 25); no finished-workflow trigger, no proposal forms.
     - 16: `nothing_kept_at_runtime_is_written_in_the_factorys_folder`,
-      `a_clone_of_the_factory_runs_the_same_bots_channels_and_skills`,
+      `a_clone_of_the_factory_runs_the_same_bots_and_skills`,
       `a_workflow_a_routine_starts_leaves_a_factory_in_its_project_as_committed`,
       `redaction.rs`, `secrets.rs`; a `.env` value a bot writes can probe another (under "Needs
       you").
@@ -1106,6 +1106,13 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     changes the code that limits bots: which board and which folder a run may touch follow from its
     place alone. Copy `home/` before the dogfood runs it: the database and `local.toml` are brought
     along one way. Also yours: `schema_version` 4 and the glossary's words, both in `forge/`.
+  - **Step 3b, a project has the chat and channels go** (card #120; protocol 24, database 43). It
+    changes the code that limits bots: who reads a project's chat comes from the database alone, and
+    `channels.toml` decides nothing. It's still among the guarded files, as `boards.toml` is, so a bot
+    can't write one that stops the factory. What you do in `forge/`: delete `channels.toml` (this
+    build refuses a factory that lists more than `#all` in it, and says which commands make the
+    projects), take `#retro` out of retro-bot's `system.md`, and the glossary's words Channel,
+    Member, Default bot and Lead.
 
 - **The spec's words for the new look of the TUI** (you asked for the polish on 2026-12-21; built
   on `draft/m6`, the spec not changed yet). Say yes, or what to change:
@@ -1261,29 +1268,6 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   https only stopped the same fetch. That rule is off in it now, and it fails without the wall. It also
   failed about 1 time in 200 under load, when git died of the refused fetch: it reads again then, and
   checks each time that the program never ran.
-
-- **`/remove-channel`, built on card #69, for your review** (`90e390c` on `draft/m6`; it changes
-  `forge-proto`, so it isn't merged on its own). You asked for it on 2026-12-20. `channel.update`
-  takes a new change, `remove`, which forged answers by cutting the channel's own table from the
-  `channels.toml` it's in, uncommitted and asking no trust; `forge channel remove <name>` does
-  the same from the shell. Refused, each saying why: `#all`, a bot's chat, a channel that isn't
-  there, one a routine posts in (naming its file), and a bot's session. A forged from before
-  refuses it, and the CLI and TUI say to restart it. Checks: gate on `90e390c` 2022 tests, 0
-  failed; each of the 8 refusals and moves, switched off, fails a test; designer: "looks right".
-  The TUI and CLI parts had my read only, not a second reviewer's. It found one gap, fixed in
-  `8571454`: a channel removed from another client (`forge channel remove`, or a hand edit) while
-  the TUI had it open left you in it, where a post is refused; now the chat goes to `#all` and
-  says why. A run still working in a removed channel
-  answers into it, shown again if the channel is made again. Two things for you:
-  - The spec sentence, yours from the card, isn't in `docs/spec.md` yet (§4.1, after `/add-bot`
-    and `/remove-bot`): "`/remove-channel <name>` takes a channel out of `channels.toml`,
-    uncommitted until `/commit`, and only you can; `#all` and a bot's chat can't be removed, nor
-    a channel a routine posts to, which Forge names. Its messages stay in Forge's data, and
-    a channel made later under that name shows them again." Say yes or reword.
-  - A channel made again under a removed one's name shows its old messages to whoever is in it
-    then, a bot never in the old channel included. The developer asked; I kept it, since §4.1
-    says every bot in a channel reads what's written there, as a bot added with `/add-bot` does.
-    If you'd rather not, a channel made again starts empty.
 
 - **Card #60 against the real Claude Code** (one short run, on your subscription): whether it
   sends its first event before or after it saves a session. Forge now resumes a session once it
@@ -1724,10 +1708,6 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     to know the cards.
   - *`@all` is offered by `@` completion* in channels.
 
-- **Channel instructions and `channel.update`** (spec §4.3, §6.1, §6.4; protocol, additive):
-  see [design/channels.md](design/channels.md), which also lists the decisions for what
-  isn't built (inbox, tool limit per channel, rituals).
-
 - **The concept, distilled** ([docs/design/concept.md](design/concept.md)): two designers' merged
   answer to "how do channels, cards, workflow runs and the bots fit together, and how do bots
   talk to each other". Five nouns (card, channel, bot, run, Waiting), workflows as a card's
@@ -1741,21 +1721,6 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   `MentionAsk`), so an older client can't connect. There's no desktop notification yet (none of
   Waiting has one; §8.4's is unbuilt), and the TUI doesn't ask for your handle at first launch
   (§13.1 doesn't have it ask; say if it should); `forge me <handle>` sets it.
-
-- **`channels.toml` waits for your trust now** (you said guard it; ae8aa96 and the commit after
-  it; trust code, never auto-merged). Review the behaviour: an edit, a new file or a deletion
-  made outside Forge waits for you, and the version in force stays; `/new-channel` writes as you
-  and asks nothing, but refuses while a change waits (`/asks`) or after you refused one (put the
-  version in force back); a factory from before asks once about a `channels.toml` that isn't its
-  last commit's, its custom channels hidden and `/new-channel` refused ("isn't trusted yet")
-  until you answer; deleting a bot that a channel names leaves the factory unusable until you
-  answer both asks (the bot's and `channels.toml`'s). Spec §6.1 and §8.6 say so.
-
-- **Spec sentences added with custom channels** (8641ecd..1da7fc8); accept or reword: who is
-  in a channel and that a bot asked in a channel it isn't in reads only that message (§6.2);
-  what `/new-channel` refuses and that it writes `channels.toml` uncommitted (§6.1); the
-  palette lists only commands this version runs (§6.4). Protocol, additive: `channel.create`
-  with `ChannelCreateParams { factory, name, bots }`, answering a `ChannelInfo`.
 
 - **`dogfood/card-1-stream-order`** (8342516, the developer bot's first fix): a subscriber gets
   a reply's pieces before its stored message. It changes `crates/forged/src/server.rs`, on the
