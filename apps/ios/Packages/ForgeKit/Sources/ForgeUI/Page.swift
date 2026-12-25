@@ -165,9 +165,9 @@ struct Opening<Label: View>: View {
                 label
             }
             .buttonStyle(.plain)
-            .accessibilityElement(children: .ignore)
+            // The button is the one element: another round it would be met
+            // as a second.
             .accessibilityLabel(Text(verbatim: spoken))
-            .accessibilityAddTraits(.isButton)
         } else {
             label
                 .accessibilityElement(children: .ignore)
