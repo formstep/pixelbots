@@ -1,14 +1,14 @@
 [
   {
     "id": "acme", "name": "acme", "path": "/Users/you/factories/acme", "state": "ok",
-    "problem": null, "bots": 6, "channels": 2
+    "problem": null, "bots": 6
   },
   {
     "id": "notes-app", "name": "notes-app", "path": "/Users/you/factories/notes-app",
-    "state": "ok", "problem": null, "bots": 1, "channels": 1
+    "state": "ok", "problem": null, "bots": 1
   },
   {
     "id": "old-site", "name": "old-site", "path": "/Users/you/factories/old-site",
-    "state": "degraded", "problem": "not loaded: forge.toml is missing", "bots": 0, "channels": 0
+    "state": "degraded", "problem": "not loaded: forge.toml is missing", "bots": 0
   }
 ]
