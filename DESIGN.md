@@ -144,7 +144,7 @@ Space is counted in cells across and rows down.
   then has one inside its top and its bottom, and one between what it holds of different kinds: the
   command or file, a file's change, the named rows. Below that, words come before space: a
   card's facts follow one another in a line (`in the project · as you`) where that takes fewer rows,
-  and in the chat an ask that needs it has the blank row under the channel's name too. The board's
+  and in the chat an ask that needs it has the blank row under the chat's name too. The board's
   detail has one on each side of its rule, and the factory page one between its groups. The prompt has one
   over what you write and one under it in a terminal of 38 rows or more, where the screen above
   keeps its own. The rows your text grows by never take a screen's blank ones, so nothing jumps.
@@ -225,7 +225,7 @@ column, so nothing a bot wrote starts a row where a name does.
   isn't there: the title says it. In the chat, `↓ newer
   messages` stands on the same rule.
 - **Under a page** the empty prompt says whom you'd ask and about what (`Ask lead about #61 · @
-  another bot`). In a channel it names the bot that answers a message without `@` (`Ask lead for
+  another bot`). In a chat it names the bot that answers a message without `@` (`Ask lead for
   something · @ another bot`). The completion list lies over the page, right above the prompt, and its rows are
   blank to each side.
 - **Hidden prompt:** `⇧tab` hides it on every screen and the screen gets its rows, down to the
@@ -253,7 +253,7 @@ column, so nothing a bot wrote starts a row where a name does.
   cells before that.
 - **Warning:** `!` in coral and the question in bold, then `goes` and `stays`, muted, each with its
   words beside it, then `y` in coral and `any other key`. Nothing in it is lit and it has no `⏎`.
-- **Form:** a title that says the whole action and names the channel it changes, at most a line or two
+- **Form:** a title that says the whole action and names what it changes, at most a line or two
   on what comes of it, then its parts: a name in bold, with a muted hint after `·` if it may stay
   empty or takes more than one, and a field or a list under it. The line the keys are on is marked
   `›`; a choice is lit too, a field isn't.

@@ -590,7 +590,7 @@ pub(crate) mod tests {
     }
 
     /// Right after "always, shared with the team", its proposal is the
-    /// channel's card: accepted or rejected, never kept as a grant.
+    /// chat's card: accepted or rejected, never kept as a grant.
     #[test]
     fn a_proposal_in_the_chat_is_accepted_or_rejected() {
         let mut app = with_bots();

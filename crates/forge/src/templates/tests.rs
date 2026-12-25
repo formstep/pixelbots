@@ -19,7 +19,6 @@ fn preview() -> TemplatePreview {
             narrowed_from: None,
             grants: vec!["kind = \"command\", rule = \"git push\", mode = \"always\"".into()],
         }],
-        channels: vec!["retro".into()],
         skills: vec!["retro".into()],
         routines: vec!["look-back".into()],
         mcp: vec![TemplateMcp {
@@ -52,7 +51,6 @@ fn a_preview_says_everything_installing_writes() {
         "    read = \"always\"",
         "your grants on this Mac for a bot named retro-bot",
         "rule = \"git push\"",
-        "Channels: #retro",
         "Skills: retro",
         "Routines: look-back (installed switched off",
         "MCP server tracker: not in this factory",

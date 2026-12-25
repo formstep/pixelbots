@@ -43,7 +43,6 @@ pub struct TemplatePreview {
     /// narrowed included), which installing takes back.
     pub digest: String,
     pub bots: Vec<TemplateBot>,
-    pub channels: Vec<String>,
     pub skills: Vec<String>,
     /// Its routines: each starts switched off.
     pub routines: Vec<String>,
@@ -431,7 +430,6 @@ mod tests {
                 narrowed_from: None,
                 grants: vec!["network".into()],
             }],
-            channels: vec!["web".into()],
             skills: vec!["testing".into()],
             routines: vec!["nightly".into()],
             mcp: vec![TemplateMcp {
@@ -454,7 +452,7 @@ mod tests {
                     "id": "qa", "name": "QA", "description": "Tests.",
                     "permissions": "standard", "grants": ["network"],
                 }],
-                "channels": ["web"], "skills": ["testing"], "routines": ["nightly"],
+                "skills": ["testing"], "routines": ["nightly"],
                 "mcp": [{ "server": "github", "in_factory": false }],
                 "files": [{ "path": "bots/qa/bot.toml", "text": "id = \"qa\"" }],
                 "refused": ["hooks/pre-commit"],

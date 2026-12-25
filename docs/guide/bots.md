@@ -3,17 +3,16 @@
 ## What your factory's folder holds
 
 A factory is a folder like this. `forge factory init ~/factories/acme --bots all` makes
-`forge.toml`, `channels.toml`, the bots and the glossary; you add the rest as you need it.
+`forge.toml`, the bots and the glossary; you add the rest as you need it.
 
 ```text
 forge.toml              the factory: its id, the default model, budgets
-channels.toml           the channels besides #all, and which bots are in each
 bots/<id>/bot.toml      one bot: its name, model, skills and rules
 bots/<id>/system.md     what the bot is for, in your words
 skills/<id>/SKILL.md    instructions a bot reads when the work fits them
 knowledge/GLOSSARY.md   your words for things, which bots may be given
 policies/*.toml         limits for every bot (see asks.md)
-routines/*.toml      what starts bots without you typing
+routines/*.toml         what starts bots without you typing
 workflows/*.toml        steps a card or a routine runs through
 mcp/servers.toml        MCP servers bots may use
 ```
@@ -96,48 +95,46 @@ you've confirmed it in Waiting (see [asks.md](asks.md)). More bots come from the
 
 ## Ask a bot
 
-In a channel, mention the bots you want, by id or by name (`@lead` or `@Travis`), and they
-answer. Forge first shows `starts docs-writer · ⏎ start · esc edit`: Enter starts them. A bot's
-own chat (`@docs-writer` in the sidebar) needs no mention.
+You talk to bots in `#all`, in a project's chat, which has the project's name (`#shop`), on a card
+and on a bot's own page. In `#all` is every bot; in a project's chat are its bots and the lead.
+
+Mention the bots you want, by id or by name (`@lead` or `@Travis`), and they answer. Forge first
+shows `starts docs-writer · ⏎ start · esc edit`: Enter starts them. A bot's own chat
+(`@docs-writer` in the sidebar) needs no mention.
 
 A message that names no bot goes to your factory's lead, at once: each one is a run. The lead is
 the bot `lead`, or the one `default_bot` under `[chat]` in `forge.toml` names, and it's in every
-channel. A channel can have another bot answer there: `default_bot = "docs-writer"` in its table
-in `channels.toml`. A message with an `@name` no bot has starts nothing, so a slip goes to nobody.
+project. A message with an `@name` no bot has starts nothing, so a slip goes to nobody.
 
-`@all` asks every bot in the channel at once, say `@all how is it going?`. They only read, and
+`@all` asks every bot in the chat at once, say `@all how is it going?`. They only read, and
 only those with something to tell you write; if none has, Forge says so in one line. None of them
 does any work for it or asks you for anything, so mention the bots that should do something by
 name: `@all @docs-writer fix the build` starts docs-writer and only asks the rest.
 
 A message that's only `stop` ends what goes on there: `stop` or `@all stop` every run in the
-channel, `@docs-writer stop` only docs-writer's. `stop guys` and `please stop now` do too, but
+chat, `@docs-writer stop` only docs-writer's. `stop guys` and `please stop now` do too, but
 `stop using tabs` is a message like any other. Forge says in one line which runs it stopped.
 
 From a shell:
 
 ```sh
-forge say -c docs "@docs-writer the install steps changed in #41; update the README"
+forge say --in shop "@docs-writer the install steps changed in #41; update the README"
 ```
 
-`channels.toml` lists each channel's bots and says what it's for. A bot outside a channel reads
-only the message that asks it there:
+You say which bots are in a project, and what it's about, which every run in it is told. Neither
+is in the factory's files, so nothing you pull changes them, and no bot can:
 
-```toml
-# channels.toml
-[[channel]]
-name = "docs"
-members = ["docs-writer", "reviewer"]
-instructions = "Changes to the README and the user guide."
-
-[[channel]]
-name = "retro"
-members = ["retro-bot"]
+```sh
+forge project new docs --bots docs-writer,reviewer --about "The README and the user guide." --folder shop
+forge project change docs --bots docs-writer,reviewer,qa
+forge project list
 ```
 
-`/new-channel`, `/add-bot`, `/remove-bot`, `/instructions` and `/remove-channel` in the TUI
-change this file for you. A channel you remove keeps its messages in Forge: make it again under
-its name and whoever is in it sees them.
+A bot that isn't in a project reads only the message that asks it there.
+
+A factory from before had channels in a file, `channels.toml`. Forge refuses a factory whose file
+lists more than `#all`, and says which commands make each channel a project before you delete the
+file. The project made under a channel's name has its messages.
 
 Bots leave each other notes and ask each other questions without you. A bot that writes
 `@developer` starts nothing: it waits in Waiting until you say yes. Its `@you` lands there too.

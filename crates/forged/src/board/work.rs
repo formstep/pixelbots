@@ -8,7 +8,7 @@
 //! work here. A bot's words on a card start nothing and make nothing follow.
 
 use super::Starter;
-use crate::context::{self, Place, said};
+use crate::context::{self, said};
 use crate::host::post_notice;
 use crate::runs::{self, opening::Opening};
 use crate::workflows::{Begin, StartError};
@@ -337,7 +337,7 @@ impl Starter {
             workflow: workflow.clone(),
             project: place.project.to_string(),
             commit: None,
-            channel: place_of(card.number),
+            told_in: place_of(card.number),
             card: Some(card.number),
             authorization: Authorization::YouConfirmed,
             // A bot's card for your request: in that run's chain.
@@ -403,8 +403,9 @@ impl Starter {
     ) -> Result<Opening, StoreError> {
         let factory = &self.loaded.factory;
         let you = self.you.as_ref().map(Slug::as_str);
-        let place = Place::of(place.checkout(), &card.project);
-        let seed = context::seed(factory, bot, None, &[], place, you);
+        let projects = self.places.projects();
+        let work = context::Work::on(projects, &card.project, place.checkout());
+        let seed = context::seed(factory, bot, &[], work, you);
         let asked = why.message();
         // Its memories are found for the card and what you ask of it.
         let mut request = format!("{}\n{}", card.title, card.description);

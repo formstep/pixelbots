@@ -14,11 +14,11 @@ use crate::tui::keys::asks::tests::{ask, show};
 use crate::tui::keys::tests::{confirm, planned, press, run, type_text};
 use crate::tui::messages::Page;
 use crate::tui::mouse::tests::click_on;
+use crate::tui::projects::tests::{listed, shop};
 use crate::tui::view::tests::screen;
 use crate::tui::wheel::Turn;
 use forge_proto::{
-    BoardInfo, BotInfo, BotStatus, CardDetail, CardWorkflowRun, ChannelInfo, GrantScope,
-    MessageInfo, StepStatus,
+    BoardInfo, BotInfo, BotStatus, CardDetail, CardWorkflowRun, GrantScope, MessageInfo, StepStatus,
 };
 use ratatui::crossterm::event::KeyCode;
 use ratatui::layout::Position;
@@ -105,12 +105,7 @@ fn page(cards: Vec<CardInfo>, runs: Vec<RunSummary>, said: Vec<MessageInfo>) -> 
         bot("developer", status),
         bot("qa", BotStatus::Idle),
     ]));
-    app.update(Msg::Channels(vec![ChannelInfo {
-        name: "all".into(),
-        members: Vec::new(),
-        default_bot: Some("lead".into()),
-        instructions: None,
-    }]));
+    app.update(listed(vec![shop(&["developer", "qa"])]));
     app.update(Msg::Runs(runs));
     let opens = cards[0].clone();
     on_the_board(&mut app, cards);

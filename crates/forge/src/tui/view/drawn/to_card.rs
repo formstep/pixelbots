@@ -1,5 +1,5 @@
 //! A message that goes to a card, as you confirm it and once it's sent, from
-//! a channel, a bot's chat and the board.
+//! `#all`, a bot's chat and the board.
 
 use super::rows;
 use crate::tui::app::{App, Msg};
@@ -13,7 +13,7 @@ use ratatui::crossterm::event::KeyCode;
 /// `name`'s page with a message for the card it's about, and that card.
 fn written(name: &str) -> (App, u64) {
     match name {
-        "a channel" => (in_chat("all", "@developer take #61"), 61),
+        "#all" => (in_chat("all", "@developer take #61"), 61),
         "a bot's chat" => (in_chat("@developer", "take #61"), 61),
         _ => {
             let page = PAGES.iter().find(|(page, _, _)| *page == name);
@@ -27,7 +27,7 @@ fn written(name: &str) -> (App, u64) {
 
 #[test]
 fn a_message_to_a_card_as_drawn() {
-    for from in ["a channel", "a bot's chat", "the board"] {
+    for from in ["#all", "a bot's chat", "the board"] {
         for comes in ALL_COMES {
             let (mut asked, card) = written(from);
             enter(&mut asked, preview(comes, card));

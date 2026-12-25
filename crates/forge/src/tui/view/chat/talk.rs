@@ -22,7 +22,7 @@ use std::collections::HashMap;
 /// so a long run's messages still tell when they came.
 const HEAD_AGAIN_MS: i64 = 5 * 60 * 1000;
 
-/// Every message of the open channel as rows of text `width` wide, after
+/// Every message of the open chat as rows of text `width` wide, after
 /// the columns marks hang in.
 pub(super) fn message_rows(app: &App, t: &Theme, width: u16) -> Flow {
     app.laid.next_layout();
@@ -109,7 +109,7 @@ fn still_reading(bots: usize) -> Option<String> {
     }
 }
 
-/// The runs that work in the open channel and aren't writing now. Those that
+/// The runs that work in the open chat and aren't writing now. Those that
 /// read for your `@all` are only counted ([`still_reading`]).
 fn working(app: &App) -> impl Iterator<Item = &RunSummary> {
     let writes = |run: &RunSummary| app.streams_here().any(|s| s.reply.run_id == run.id);
@@ -482,7 +482,7 @@ mod tests {
         app.update(posted(seq, &said));
     }
 
-    /// The chat's own rows, from under the channel's name to the composer.
+    /// The chat's own rows, from under its name to the composer.
     pub fn drawn(app: &App) -> Vec<String> {
         let text = screen(app, 120, 32);
         let composer = composer_area(app, 120, 32).expect("a composer");

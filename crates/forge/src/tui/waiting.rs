@@ -1,6 +1,6 @@
 //! Waiting (spec §10.4, §17.2; mockup `Waiting`): everything that waits on
 //! you, grouped by kind and oldest first in each group. It's the sidebar's
-//! first row: `↑` above the first channel opens it, and the arrows still
+//! first row: `↑` above the first chat opens it, and the arrows still
 //! navigate there, so passing by it takes no other key. `⏎` steps into its
 //! items, whose arrows pick one then, and `esc` goes back to the chat.
 //!
@@ -141,14 +141,14 @@ impl App {
     }
 
     /// A key while you navigate and Waiting is open: its place is above the
-    /// sidebar's first channel.
+    /// sidebar's first chat.
     pub(super) fn waiting_passed(&mut self, key: KeyEvent) -> Vec<Effect> {
         if held(key) {
             return Vec::new();
         }
         match key.code {
             KeyCode::Up => Vec::new(),
-            KeyCode::Down => self.go_to_the_first_channel(),
+            KeyCode::Down => self.go_to_the_first_chat(),
             KeyCode::Esc => self.show(Screen::Chat, Focus::Navigating),
             KeyCode::Enter => {
                 if self.waiting() > 0 {
@@ -238,20 +238,20 @@ impl App {
     }
 
     /// `o`: a mention's message, or where anything else arose: its card on
-    /// the board, or its channel in the chat.
+    /// the board, or its chat.
     fn open_source(&mut self, item: Item) -> Vec<Effect> {
         if let Item::Ask(id) = item
             && matches!(self.asks.get(id).map(|a| &a.ask), Some(Ask::Mention(_)))
         {
             return self.show_mention(id);
         }
-        let channel = self.arose_in(item).map(String::from);
-        if let Some(card) = channel.as_deref().and_then(card_of) {
+        let place = self.arose_in(item).map(String::from);
+        if let Some(card) = place.as_deref().and_then(card_of) {
             return self.open_card(card);
         }
         let mut effects = self.show(Screen::Chat, Focus::Navigating);
-        if let Some(channel) = channel {
-            effects.extend(self.open(&channel));
+        if let Some(place) = place {
+            effects.extend(self.open(&place));
         }
         effects
     }
@@ -330,7 +330,7 @@ mod tests {
         }
     }
 
-    /// Navigating in the chat, on its first channel, with these waiting.
+    /// Navigating in the first chat, `#all`, with these waiting.
     fn waiting_on(asks: Vec<ApprovalInfo>, interrupted: &[u64]) -> App {
         let mut app = with_bots();
         app.update(Msg::Runs(
@@ -340,7 +340,7 @@ mod tests {
                 .collect(),
         ));
         show(&mut app, asks);
-        // As after esc: a card in the channel holds no arrow then.
+        // As after esc: an ask's card there holds no arrow then.
         app.focus = Focus::Navigating;
         app
     }
@@ -380,7 +380,7 @@ mod tests {
     }
 
     #[test]
-    fn up_above_the_first_channel_opens_waiting_by_kind_oldest_first() {
+    fn up_above_the_first_chat_opens_waiting_by_kind_oldest_first() {
         let mut app = waiting_on(
             vec![
                 proposal(6, 0),
@@ -435,7 +435,7 @@ mod tests {
         let mut app = passing(asks());
         assert!(
             hint_line(&app).starts_with(
-                "←/→ screens · ↓ channels, bots · ⏎ items · tab pick · y start it · n start nothing"
+                "←/→ screens · ↓ projects, bots · ⏎ items · tab pick · y start it · n start nothing"
             ),
             "{}",
             hint_line(&app)
@@ -573,7 +573,7 @@ mod tests {
             "y doesn't answer a run"
         );
 
-        // `o` opens where it arose: the ask's channel.
+        // `o` opens where it arose: the ask's chat.
         press(&mut app, KeyCode::Up);
         press(&mut app, KeyCode::Up);
         press(&mut app, KeyCode::Char('o'));

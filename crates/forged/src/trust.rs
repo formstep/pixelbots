@@ -11,6 +11,7 @@ use crate::host::{FactoryHost, post_approval_notice, post_notice};
 use crate::platform::login_env;
 use crate::platform::sandbox::walled;
 use forge_core::approval::{ApprovalStatus, Ask, Closed, Notice, TrustAsk, TrustChange};
+use forge_core::chat::EVERYONE;
 use forge_core::config::{Found, MAX_GUARDED, Verified, guarded_files};
 use forge_core::trust::{
     Committed, DiskState, FactoryFile, Hold, Load, TrustSource, Verdict, Version, decide,
@@ -21,9 +22,6 @@ use forge_store::{StoreError, Tx, channels};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-
-/// Where trust asks and notices go.
-const CHANNEL: &str = "all";
 
 /// One guarded path after the check.
 #[derive(Debug)]
@@ -219,13 +217,13 @@ fn pending_asks(tx: &Tx<'_>) -> Result<BTreeMap<String, (i64, DiskState)>, Store
 
 /// Say once that a file is too big to apply.
 fn too_big(tx: &mut Tx<'_>, path: &str, notice_id: &str) -> Result<(), StoreError> {
-    channels::ensure(tx, CHANNEL, "factory")?;
+    channels::ensure(tx, EVERYONE, "factory")?;
     let mib = MAX_GUARDED / (1024 * 1024);
     let text = format!(
         "`{path}` is over {mib} MiB, so Forge won't apply it; the version you trusted, \
          if any, still applies."
     );
-    post_notice(tx, notice_id, CHANNEL, &text, None)
+    post_notice(tx, notice_id, EVERYONE, &text, None)
 }
 
 /// Ask about a held change.
@@ -236,7 +234,7 @@ fn ask(
     state: DiskState,
     notice_id: &str,
 ) -> Result<(), StoreError> {
-    channels::ensure(tx, CHANNEL, "factory")?;
+    channels::ensure(tx, EVERYONE, "factory")?;
     let asked = Ask::Trust(TrustAsk {
         path: path.into(),
         change,
@@ -249,7 +247,7 @@ fn ask(
             run_id: None,
             call_key: None,
             requested_by: "forge",
-            channel: Some(CHANNEL),
+            channel: Some(EVERYONE),
         },
     )?;
     let what = match change {
@@ -270,5 +268,5 @@ fn ask(
     let id = approval.id;
     let text = format!("{what}: `forge approval show {id}` shows the change.");
     let about = Notice::Asks { id, what };
-    post_approval_notice(tx, notice_id, CHANNEL, &text, None, "factory", &about)
+    post_approval_notice(tx, notice_id, EVERYONE, &text, None, "factory", &about)
 }

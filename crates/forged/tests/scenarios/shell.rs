@@ -1,4 +1,4 @@
-//! Your `!` shell (spec §6.5): what you run is recorded in the channel. In a
+//! Your `!` shell (spec §6.5): what you run is recorded in the chat. In a
 //! bot's chat the bot sees it and reacts; anywhere else it's hidden from
 //! bots until you share it. Secrets are removed from it first (spec §16.2).
 
@@ -13,7 +13,7 @@ const TOKEN: &str = "ghp_abcdefghijklmnopqrstuvwxyz0123456789";
 
 async fn record(
     client: &Client,
-    channel: &str,
+    chat: &str,
     command: &str,
     output: &str,
     exit_code: Option<i32>,
@@ -23,7 +23,7 @@ async fn record(
             method::SHELL_RECORD,
             ShellRecordParams {
                 factory: None,
-                channel: channel.into(),
+                channel: chat.into(),
                 command: command.into(),
                 cwd: std::env::temp_dir().display().to_string(),
                 output: output.into(),
@@ -129,7 +129,7 @@ async fn shell_records_are_checked() {
     assert_eq!(empty.code, code::INVALID_PARAMS, "{}", empty.message);
     record(&client, "nowhere", "ls", "", Some(0))
         .await
-        .expect_err("no such channel");
+        .expect_err("no such project");
     let killed = record(&client, "all", "sleep 100", "", None)
         .await
         .expect("recorded");

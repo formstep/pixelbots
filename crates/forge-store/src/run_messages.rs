@@ -1,7 +1,7 @@
 //! A run's own conversation with the model (spec §7.4, §15.2).
 //!
 //! The messages it started with, each model turn and each tool result. A
-//! resumed run continues from exactly this, not from the channel as it is now.
+//! resumed run continues from exactly this, not from the chat as it is now.
 
 use crate::{Result, StoreError, Tx};
 use forge_core::run::MessageRole;

@@ -182,9 +182,6 @@ pub(super) fn whole(app: &App, a: &RoutineInfo, t: &Theme, width: usize, shown: 
             if !shown.says(&clean(bot)) {
                 say("bot", bot);
             }
-            if let Some(channel) = &a.channel {
-                say("in", &format!("#{channel}"));
-            }
             say("does", &a.instruction);
             // As forged decides (`Permissions::automated`): a run that has
             // a project, the event's or the routine's, works in a copy
@@ -259,7 +256,6 @@ mod tests {
             action: RoutineAction::Bot {
                 bot: "reviewer".into(),
             },
-            channel: None,
             instruction: "Review the diff.".into(),
             guards: vec!["once for each event".into()],
             switch: RoutineSwitch::On,
@@ -360,18 +356,6 @@ mod tests {
         assert!(text.contains("review "), "{text}");
         assert!(text.contains("routines/review.toml"), "{text}");
         assert!(!text.contains("[2J"), "{text}");
-    }
-
-    /// A routine whose runs answer in a channel says which.
-    #[test]
-    fn the_channel_a_routine_answers_in_is_shown() {
-        let mut list = listed(None);
-        for a in &mut list.routines {
-            a.channel = Some("retro".into());
-        }
-        let text = screen(&on_routines(list), 164, 40);
-        assert!(text.contains("#retro"), "{text}");
-        assert!(!screen(&on_routines(listed(None)), 164, 40).contains("#retro"));
     }
 
     /// The answer for one selected before, late, doesn't take the place of

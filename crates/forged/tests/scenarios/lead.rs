@@ -1,27 +1,20 @@
-//! The factory's lead (spec §6.1, §6.2): your message in a channel that
-//! names no bot starts the channel's default bot, or the lead where it has
-//! none. The lead is in every channel, and a bot is called by its name too.
+//! The factory's lead (spec §6.1, §6.2): it answers your message that names
+//! no bot, in `#all` and in every project, whichever bots a project has. A
+//! bot is called by its name too.
 
 use crate::harness::{
-    Daemon, channels, channels_toml, chat_seen, event, post, qa_bot, resolve, rpc, runs,
+    Daemon, MAIN, call, chat_seen, event, incidents, post, project_of, projects, qa_bot, resolve,
+    runs,
 };
 use crate::roll_calls::all_end;
 use forge::Client;
 use forge_llm::FakeTurn;
 use forge_proto::{
-    Ask, ChannelChange, ChannelInfo, ChannelUpdateParams, Check, CheckStatus, GrantScope,
-    MeSetParams, MessageInfo, MessageShareParams, PostParams, PostPreview, PostResult, RpcError,
-    ShellRecordParams, code, method,
+    Ask, Check, CheckStatus, GrantScope, MeSetParams, MessageInfo, MessageShareParams, PostParams,
+    PostPreview, PostResult, ProjectInfo, ShellRecordParams, method,
 };
+use serde_json::json;
 use std::path::Path;
-
-/// `#night`, which lists only qa and has no default bot.
-fn with_night(factory: &Path) {
-    qa_bot(factory);
-    let night = "\n[[channel]]\nname = \"night\"\nmembers = [\"qa\"]\n";
-    let text = format!("{}{night}", channels_toml(factory));
-    forge_testkit::write(factory, "channels.toml", &text);
-}
 
 /// The testkit's factory with `name` as the name of the bot `id`.
 fn named(factory: &Path, id: &str, name: &str) {
@@ -34,14 +27,12 @@ fn without_a_lead(factory: &Path) {
     std::fs::remove_dir_all(factory.join("bots/lead")).expect("no lead");
     let toml = forge_testkit::FORGE_TOML.replace("[chat]\ndefault_bot = \"lead\"\n", "");
     forge_testkit::write(factory, "forge.toml", &toml);
-    let text = channels_toml(factory).replace("default_bot = \"lead\"\n", "");
-    forge_testkit::write(factory, "channels.toml", &text);
 }
 
-async fn preview(client: &Client, channel: &str, text: &str) -> PostPreview {
+async fn preview(client: &Client, place: &str, text: &str) -> PostPreview {
     let params = PostParams {
         factory: None,
-        channel: channel.into(),
+        channel: place.into(),
         text: text.into(),
     };
     let preview = client.call(method::CHANNEL_PREVIEW, params).await;
@@ -52,40 +43,32 @@ fn started(posted: &PostResult) -> Vec<&str> {
     posted.runs.iter().map(|run| run.bot.as_str()).collect()
 }
 
-async fn update(
-    client: &Client,
-    name: &str,
-    change: ChannelChange,
-) -> Result<ChannelInfo, RpcError> {
-    let params = ChannelUpdateParams {
-        factory: None,
-        name: name.into(),
-        change,
-    };
-    let changed = client.call(method::CHANNEL_UPDATE, params).await;
-    changed.map_err(rpc)
-}
-
 #[tokio::test(flavor = "multi_thread")]
-async fn a_message_that_names_no_bot_is_answered_once_by_the_right_one() {
-    let turns = ["In #all.", "In #incidents.", "In #night."];
-    let d = Daemon::start_with(turns.map(FakeTurn::text), with_night).await;
-    let (client, mut notes) = d.watcher().await;
-    for (channel, answers) in [
+async fn a_message_that_names_no_bot_is_answered_once_by_the_lead() {
+    let places = [
         ("all", "lead"),
-        // It has a default bot of its own.
-        ("incidents", "developer"),
-        // It doesn't list the lead.
+        // Its one bot is another.
         ("night", "lead"),
-    ] {
-        let text = format!("What's next in {channel}?");
-        let shown = preview(&client, channel, &text).await;
-        assert!(!shown.mentioned, "{channel}: nothing to confirm");
-        assert_eq!(shown.runs.len(), 1, "{channel}");
-        assert_eq!(shown.runs[0].bot, answers, "{channel}");
+        // It has none.
+        (MAIN, "lead"),
+        // A bot's chat is its bot's.
+        ("@qa", "qa"),
+    ];
+    let turns = places.map(|(place, _)| FakeTurn::text(&format!("In {place}.")));
+    let d = Daemon::start_with(turns, qa_bot).await;
+    let (client, mut notes) = d.watcher().await;
+    let night = project_of(&client, "night", &["qa"]).await;
+    assert_eq!(night.answers.as_deref(), Some("lead"), "clients are told");
+    for (place, answers) in places {
+        let text = format!("What's next in {place}?");
+        let shown = preview(&client, place, &text).await;
+        let asks_its_bot = place == "@qa";
+        assert_eq!(shown.mentioned, asks_its_bot, "{place}");
+        assert_eq!(shown.runs.len(), 1, "{place}");
+        assert_eq!(shown.runs[0].bot, answers, "{place}");
 
-        let posted = post(&client, channel, &text).await;
-        assert_eq!(started(&posted), [answers], "{channel}");
+        let posted = post(&client, place, &text).await;
+        assert_eq!(started(&posted), [answers], "{place}");
         let run = &posted.runs[0];
         assert_eq!(
             (
@@ -93,24 +76,15 @@ async fn a_message_that_names_no_bot_is_answered_once_by_the_right_one() {
                 run.mode.as_str(),
                 run.authorization.as_str()
             ),
-            (channel, "interactive", "you_confirmed")
+            (place, "interactive", "you_confirmed")
         );
         event(&mut notes, "run.completed", &format!("run:{}", run.number)).await;
-        let said = crate::harness::history(&client, channel).await;
+        let said = crate::harness::history(&client, place).await;
         let answer = said.last().expect("an answer");
         assert_eq!(answer.author, answers);
-        assert_eq!(answer.text, format!("In #{channel}."));
+        assert_eq!(answer.text, format!("In {place}."));
     }
-    assert_eq!(runs(&client).await.len(), 3, "once each");
-
-    // Clients are told who answers in each.
-    let told = channels(&client).await;
-    let told = |name: &str| told.iter().find(|c| c.name == name).expect("listed");
-    assert_eq!(told("all").default_bot.as_deref(), Some("lead"));
-    assert!(told("all").members.is_empty(), "every bot");
-    assert_eq!(told("incidents").default_bot.as_deref(), Some("developer"));
-    assert_eq!(told("night").default_bot.as_deref(), Some("lead"));
-    assert_eq!(told("night").members, ["qa"], "as its file lists them");
+    assert_eq!(runs(&client).await.len(), 4, "once each");
 }
 
 /// What isn't words of yours for whoever answers starts nobody.
@@ -169,15 +143,17 @@ async fn a_slip_a_note_to_yourself_shell_output_and_a_bots_words_start_nobody() 
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_factory_without_a_lead_works_as_before_and_doctor_says_so() {
+async fn without_a_lead_nobody_answers_and_doctor_says_so() {
     let d = Daemon::start_with([FakeTurn::text("On it.")], without_a_lead).await;
     let (client, mut notes) = d.watcher().await;
-    let posted = post(&client, "all", "what's next?").await;
-    assert!(posted.runs.is_empty(), "{posted:?}");
-    assert!(posted.unknown_mentions.is_empty());
-    // A channel's own default bot needs no lead.
-    let posted = post(&client, "incidents", "what's next?").await;
-    assert_eq!(started(&posted), ["developer"]);
+    assert_eq!(incidents(&client).await.answers, None);
+    for place in ["all", "incidents"] {
+        let posted = post(&client, place, "what's next?").await;
+        assert!(posted.runs.is_empty(), "{place}: {posted:?}");
+        assert!(posted.unknown_mentions.is_empty(), "{place}");
+    }
+    let posted = post(&client, "incidents", "@developer what's next?").await;
+    assert_eq!(started(&posted), ["developer"], "asked by name, it does");
     all_end(&mut notes, &posted).await;
 
     let about_leads = |checks: Vec<Check>| -> Vec<Check> {
@@ -216,27 +192,19 @@ async fn the_lead_is_the_bot_forge_toml_names() {
     })
     .await;
     let (client, mut notes) = d.watcher().await;
-    let posted = post(&client, "all", "who leads?").await;
+    assert_eq!(incidents(&client).await.answers.as_deref(), Some("qa"));
+    let posted = post(&client, "incidents", "who leads?").await;
     assert_eq!(started(&posted), ["qa"]);
     all_end(&mut notes, &posted).await;
-    let stays = update(
-        &client,
-        "incidents",
-        ChannelChange::RemoveBots {
-            bots: vec!["qa".into()],
-        },
-    )
-    .await
-    .expect_err("qa leads");
-    assert!(stays.message.contains("qa is the factory's lead"));
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_lead_is_in_every_channel_and_stays_there() {
-    let turns = ["Noted.", "At noon.", "Here.", "Here too."];
-    let d = Daemon::start_with(turns.map(FakeTurn::text), with_night).await;
+async fn the_lead_is_in_every_project_whether_its_named_or_not() {
+    let turns = ["Noted.", "At noon.", "Here."];
+    let d = Daemon::start_with(turns.map(FakeTurn::text), qa_bot).await;
     let (client, mut notes) = d.watcher().await;
-    // It reads the channel, though `members` doesn't list it.
+    project_of(&client, "night", &["qa"]).await;
+    // It reads the chat, though the project's bots don't name it.
     let posted = post(&client, "night", "@qa the db password rotates at noon").await;
     all_end(&mut notes, &posted).await;
     let posted = post(&client, "night", "when was that?").await;
@@ -244,54 +212,24 @@ async fn the_lead_is_in_every_channel_and_stays_there() {
     let seen = chat_seen(&d);
     assert!(seen.contains("the db password rotates at noon"), "{seen}");
 
-    let called = post(&client, "night", "@all who's here?").await;
-    let mut asked = started(&called);
-    asked.sort_unstable();
-    assert_eq!(asked, ["lead", "qa"]);
-    all_end(&mut notes, &called).await;
-
-    let before = channels_toml(d.factory_path());
-    let lead = || vec!["lead".to_string()];
-    let both = || vec!["qa".to_string(), "lead".to_string()];
-    for (change, says) in [
-        (
-            ChannelChange::RemoveBots { bots: lead() },
-            "lead is the factory's lead, which is in every channel",
-        ),
-        (
-            ChannelChange::RemoveBots { bots: both() },
-            "lead is the factory's lead, which is in every channel",
-        ),
-        (
-            ChannelChange::AddBots { bots: lead() },
-            "lead is already in #night",
-        ),
+    // Named beside it too, it's asked once; with nobody named, it alone is.
+    for (bots, asks) in [
+        (&["qa", "lead"][..], &["lead", "qa"][..]),
+        (&["qa"], &["lead", "qa"]),
+        (&[], &["lead"]),
     ] {
-        let refused = update(&client, "night", change).await.expect_err(says);
-        assert_eq!(refused.code, code::CONFLICT, "{}", refused.message);
-        assert!(refused.message.contains(says), "{}", refused.message);
+        let named = json!({ "name": "night", "bots": bots });
+        let changed: ProjectInfo = call(&client, method::PROJECT_CHANGE, named).await;
+        assert_eq!(changed.answers.as_deref(), Some("lead"), "{bots:?}");
+        let would = preview(&client, "night", "@all who's here?").await;
+        let mut asked: Vec<&str> = would.runs.iter().map(|run| run.bot.as_str()).collect();
+        asked.sort_unstable();
+        assert_eq!(asked, asks, "{bots:?}");
     }
-    assert_eq!(channels_toml(d.factory_path()), before, "nothing written");
-}
-
-/// Listed or not, it's the lead: a channel that lists it keeps it too.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_lead_a_channel_lists_isnt_taken_out_either() {
-    let d = Daemon::start_with([], |f| {
-        let text = channels_toml(f).replace(
-            "members = [\"developer\"]",
-            "members = [\"lead\", \"developer\"]",
-        );
-        forge_testkit::write(f, "channels.toml", &text);
-    })
-    .await;
-    let client = d.client().await;
-    let bots = vec!["lead".into()];
-    let refused = update(&client, "incidents", ChannelChange::RemoveBots { bots })
-        .await
-        .expect_err("it stays");
-    assert_eq!(refused.code, code::CONFLICT);
-    assert!(refused.message.contains("lead is the factory's lead"));
+    assert_eq!(projects(&client).await[1].bots, [] as [&str; 0]);
+    let called = post(&client, "night", "@all who's here?").await;
+    assert_eq!(started(&called), ["lead"]);
+    all_end(&mut notes, &called).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -302,6 +240,7 @@ async fn you_call_a_bot_by_its_name_in_any_case() {
     })
     .await;
     let (client, mut notes) = d.watcher().await;
+    incidents(&client).await;
     for text in ["@travis hi", "@Travis hi", "@TRAVIS, @lead and @travis: hi"] {
         let shown = preview(&client, "incidents", text).await;
         assert!(shown.mentioned, "{text}: you confirm it like any mention");

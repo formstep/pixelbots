@@ -439,8 +439,8 @@ fn marks_a_line(app: &App) -> bool {
 /// Apps of this test's own, each with more than 24 rows hold.
 const TALL_FIXTURES: &[Fixture] = &[
     ("a chat of 40 messages", long_chat),
-    ("a sidebar of 12 channels and 30 bots", crowded),
-    ("moving in a sidebar of 12 channels and 30 bots", || {
+    ("a sidebar of 11 projects and 30 bots", crowded),
+    ("moving in a sidebar of 11 projects and 30 bots", || {
         let mut app = crowded();
         app.focus = Focus::Navigating;
         app
@@ -576,7 +576,6 @@ fn many_routines() -> App {
         action: RoutineAction::Bot {
             bot: "reviewer".into(),
         },
-        channel: None,
         instruction: long(n),
         guards: vec!["once for each event".into()],
         switch: RoutineSwitch::On,

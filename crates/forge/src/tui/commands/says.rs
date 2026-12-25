@@ -3,58 +3,45 @@
 //! do with what you filled in.
 
 use crate::tui::app::App;
-use crate::tui::dialog::form::Head;
-use forge::text::place;
 
 /// The words of a command's form.
 #[derive(Debug)]
 pub struct Says {
-    pub title: Title,
-    /// What comes of it, in a sentence; empty when the title says it all.
-    pub under: fn(&App) -> &'static str,
-    /// What its first part starts with when you typed nothing for it: what
-    /// it is now, for you to change.
-    pub now: fn(&App) -> String,
+    /// The whole action.
+    pub title: &'static str,
+    /// What comes of it, in a sentence.
+    pub under: &'static str,
     /// Why there's nothing to pick from, so that it doesn't open.
     pub nothing: fn(&App) -> String,
-    /// Its last line until it can be sent: `make the channel`.
+    /// Its last line until it can be sent: `stop the run`.
     pub act: &'static str,
-    /// Its last line then: what it does with these words, in the channel
-    /// it was opened in. ` · ` starts what else comes of it.
-    pub ready: fn(&[&str], &str) -> String,
-    /// What it's `making` while forged hasn't answered. `None` where the
+    /// Its last line then: what it does with these words. ` · ` starts what
+    /// else comes of it.
+    pub ready: fn(&[&str]) -> String,
+    /// What it's `stopping` while forged hasn't answered. `None` where the
     /// form closes at once, since what it's about opens or asks you first.
     pub doing: Option<&'static str>,
-    /// What `⏎` does on the last line, for the footer: `make it`.
+    /// What `⏎` does on the last line, for the footer: `stop it`.
     pub key: &'static str,
-}
-
-/// The whole action.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Title {
-    Plain(&'static str),
-    /// With the channel it changes after it: the open one.
-    Here(&'static str),
 }
 
 /// What most of them have.
 const PLAIN: Says = Says {
-    title: Title::Plain(""),
-    under: |_| "",
-    now: |_| String::new(),
+    title: "",
+    under: "",
     nothing: |_| String::new(),
     act: "",
-    ready: |_, _| String::new(),
+    ready: |_| String::new(),
     doing: None,
     key: "",
 };
 
 pub const WORKFLOW: Says = Says {
-    title: Title::Plain("Set a card's workflow"),
-    under: |_| "The card starts it in ready. Nothing starts now.",
+    title: "Set a card's workflow",
+    under: "The card starts it in ready. Nothing starts now.",
     nothing: no_card,
     act: "set the workflow",
-    ready: |words, _| match words {
+    ready: |words| match words {
         [card, "none"] => format!("set #{card}'s workflow to the factory's"),
         [card, workflow] => format!("set #{card}'s workflow to {workflow}"),
         _ => WORKFLOW.act.into(),
@@ -64,151 +51,46 @@ pub const WORKFLOW: Says = Says {
 };
 
 pub const CANCEL: Says = Says {
-    title: Title::Plain("Stop a run"),
-    under: |_| "It can't be resumed after.",
+    title: "Stop a run",
+    under: "It can't be resumed after.",
     nothing: |_| "no run is going".into(),
     act: "stop the run",
-    ready: |words, _| format!("stop run #{}", words.concat()),
+    ready: |words| format!("stop run #{}", words.concat()),
     doing: Some("stopping"),
     key: "stop it",
-    ..PLAIN
 };
 
 pub const DISCARD: Says = Says {
-    title: Title::Plain("Discard a run"),
-    under: |_| "You're asked once more before it goes.",
+    title: "Discard a run",
+    under: "You're asked once more before it goes.",
     nothing: |_| "no run is interrupted".into(),
     act: "discard the run",
-    ready: |words, _| format!("discard run #{} · asks first", words.concat()),
+    ready: |words| format!("discard run #{} · asks first", words.concat()),
     key: "go on",
-    ..PLAIN
-};
-
-pub const NEW_CHANNEL: Says = Says {
-    title: Title::Plain("New channel"),
-    nothing: |_| "the factory has no bots yet; /starter suggests some".into(),
-    act: "make the channel",
-    ready: |words, _| match words.first() {
-        Some(name) => format!("make #{}", name.trim_start_matches('#')),
-        None => NEW_CHANNEL.act.into(),
-    },
-    doing: Some("making"),
-    key: "make it",
-    ..PLAIN
-};
-
-pub const REMOVE_CHANNEL: Says = Says {
-    title: Title::Plain("Remove a channel"),
-    under: |_| "You're asked once more before it goes.",
-    nothing: |_| {
-        "there's no channel to remove: #all stays, and so does one a routine posts in".into()
-    },
-    act: "remove the channel",
-    ready: |words, _| format!("remove #{} · asks first", words.concat()),
-    key: "go on",
-    ..PLAIN
-};
-
-pub const INSTRUCTIONS: Says = Says {
-    title: Title::Here("Instructions for"),
-    under: |app| {
-        if purpose(app).is_empty() {
-            "Shown at the channel's top, and read by its bots."
-        } else {
-            "Shown at the channel's top, and read by its bots. `clear` takes them away."
-        }
-    },
-    now: purpose,
-    act: "save the instructions",
-    ready: |_, _| "save the instructions".into(),
-    doing: Some("saving"),
-    key: "save it",
-    ..PLAIN
-};
-
-pub const ADD_BOT: Says = Says {
-    title: Title::Here("Add bots to"),
-    under: |_| "They read the channel from now on.",
-    nothing: |app| match app.current.as_str() {
-        "all" => ALL_IN_ALL.into(),
-        here => format!("every bot is in #{here} already"),
-    },
-    act: "add the bots",
-    ready: |bots, here| format!("add {} to #{here}", named(bots)),
-    doing: Some("adding"),
-    key: "add",
-    ..PLAIN
-};
-
-pub const REMOVE_BOT: Says = Says {
-    title: Title::Here("Take bots out of"),
-    under: |_| "They stop reading the channel. One bot has to stay.",
-    nothing: |app| match app.current.as_str() {
-        "all" => ALL_IN_ALL.into(),
-        here => match app.lead() {
-            Some(lead) => format!("{lead} is in every channel, and no other bot is in #{here}"),
-            None => format!("no bot is in #{here}"),
-        },
-    },
-    act: "take the bots out",
-    ready: |bots, here| format!("take {} out of #{here}", named(bots)),
-    doing: Some("taking"),
-    key: "take out",
     ..PLAIN
 };
 
 pub const INSTALL: Says = Says {
-    title: Title::Plain("Install a template"),
-    under: |_| "You look it over before anything is written.",
+    title: "Install a template",
+    under: "You look it over before anything is written.",
     act: "look at the template",
-    ready: |_, _| "look at the template".into(),
+    ready: |_| "look at the template".into(),
     key: "look",
     ..PLAIN
 };
 
 pub const CONNECT: Says = Says {
-    title: Title::Plain("Connect an MCP server"),
-    under: |_| "Settings opens, where you sign in or type its key.",
+    title: "Connect an MCP server",
+    under: "Settings opens, where you sign in or type its key.",
     act: "connect the server",
-    ready: |words, _| format!("connect {}", words.concat()),
+    ready: |words| format!("connect {}", words.concat()),
     key: "connect",
     ..PLAIN
 };
-
-const ALL_IN_ALL: &str = "every bot is in #all; /new-channel makes a channel for fewer";
 
 fn no_card(app: &App) -> String {
     match app.board.info {
         Some(_) => "there's no card to pick; ask a bot for one".into(),
         None => "the board is still loading; try again in a moment".into(),
-    }
-}
-
-/// What the open channel is for.
-fn purpose(app: &App) -> String {
-    let about = app.about.get(&app.current);
-    about
-        .and_then(|channel| channel.instructions.clone())
-        .unwrap_or_default()
-}
-
-/// One bot by its name, more by how many.
-fn named(bots: &[&str]) -> String {
-    match bots {
-        [bot] => (*bot).to_string(),
-        bots => format!("{} bots", bots.len()),
-    }
-}
-
-impl Says {
-    /// What its form says above its parts, opened in the channel `here`.
-    pub fn head(&self, app: &App, here: &str) -> Head {
-        Head {
-            title: match self.title {
-                Title::Plain(title) => title.to_string(),
-                Title::Here(title) => format!("{title} {}", place(here)),
-            },
-            under: (self.under)(app).into(),
-        }
     }
 }

@@ -1,4 +1,4 @@
-//! Chat messages, in channel order. Posting one appends `message.posted`.
+//! Chat messages, in each place's order. Posting one appends `message.posted`.
 
 mod on_card;
 
@@ -80,7 +80,7 @@ pub fn insert(tx: &mut Tx<'_>, m: NewMessage<'_>) -> Result<Message> {
     if !channels::exists(tx.conn(), m.channel)? {
         return Err(StoreError::NotFound(match Place::read(m.channel) {
             Some(Place::Card(number)) => format!("no card #{number}"),
-            _ => format!("there's no #{} channel", m.channel),
+            _ => format!("there's no `{}` to write in", m.channel),
         }));
     }
     let approval = m
@@ -169,7 +169,7 @@ fn mentioned_cards(tx: &mut Tx<'_>, message: &Message) -> Result<()> {
     Ok(())
 }
 
-/// The `limit` newest messages in a channel before `before`, oldest first.
+/// The `limit` newest messages in a place before `before`, oldest first.
 pub fn history(
     conn: &Connection,
     channel: &str,
@@ -188,13 +188,13 @@ pub fn history(
     Ok(out)
 }
 
-/// What a bot may see of a channel: its `limit` newest messages that
+/// What a bot may see of a chat: its `limit` newest messages that
 /// aren't hidden from bots, oldest first.
 pub fn for_bots(conn: &Connection, channel: &str, limit: u32) -> Result<Vec<Message>> {
     for_bots_up_to(conn, channel, i64::MAX, limit)
 }
 
-/// What a bot could see of a channel when its message `seq` was the newest.
+/// What a bot could see of a chat when its message `seq` was the newest.
 pub fn for_bots_up_to(
     conn: &Connection,
     channel: &str,
@@ -212,7 +212,7 @@ pub fn for_bots_up_to(
     Ok(out)
 }
 
-/// Share a message that was hidden from bots with the channel's bots.
+/// Share a message that was hidden from bots with the chat's bots.
 pub fn share(tx: &mut Tx<'_>, id: &str) -> Result<Message> {
     let changed = tx.conn().execute(
         "UPDATE messages SET visibility = ?2 WHERE id = ?1 AND visibility = ?3",
@@ -239,12 +239,12 @@ pub fn last_reply(conn: &Connection, run: &str) -> Result<Option<u32>> {
         .query_row([run], |r| r.get(0))?)
 }
 
-/// What `run` wrote last in its channel, whole, as [`last_of`] finds it.
+/// What `run` wrote last in its chat, whole, as [`last_of`] finds it.
 pub fn last_said(conn: &Connection, run: &str) -> Result<Option<String>> {
     Ok(last_of(conn, run)?.map(|message| message.text))
 }
 
-/// The last message `run` wrote in its channel. Nothing for one that hasn't
+/// The last message `run` wrote in its chat. Nothing for one that hasn't
 /// written there: what Forge says of a run isn't the run's.
 pub fn last_of(conn: &Connection, run: &str) -> Result<Option<Message>> {
     Ok(conn
@@ -455,7 +455,7 @@ mod tests {
     }
 
     /// What came after a message isn't in what a bot could see of the
-    /// channel then, and what was hidden from bots still isn't.
+    /// chat then, and what was hidden from bots still isn't.
     #[tokio::test]
     async fn a_channel_up_to_a_message_ends_with_it() {
         let (_dir, store) = store().await;
@@ -657,8 +657,8 @@ mod tests {
     }
 
     /// Whether a message is a bot's word or a run's that read untrusted
-    /// content is kept with it on a card as in a channel, and making the
-    /// card tells nobody of a channel.
+    /// content is kept with it on a card as in a project, and making the
+    /// card tells nobody of a new chat.
     #[tokio::test]
     async fn a_card_is_written_on_from_when_it_is_made() {
         use crate::cards::testing::make;

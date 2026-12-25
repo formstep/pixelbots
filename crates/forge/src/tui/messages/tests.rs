@@ -1,4 +1,4 @@
-//! Scrolling a long channel: what's asked for, what's on screen while it
+//! Scrolling a long chat: what's asked for, what's on screen while it
 //! comes, and where each message ends up.
 
 use super::*;
@@ -198,7 +198,7 @@ fn a_reply_you_read_stays_where_it_is_when_it_is_stored() {
 }
 
 #[test]
-fn the_first_row_says_there_are_older_messages_until_the_channels_start() {
+fn the_first_row_says_there_are_older_messages_until_the_chats_start() {
     for size in SIZES {
         let mut app = opened(450, size);
         app.place = Place::At {
@@ -228,7 +228,7 @@ fn the_first_row_says_there_are_older_messages_until_the_channels_start() {
 }
 
 #[test]
-fn one_page_is_asked_for_at_a_time_and_shows_only_in_its_channel() {
+fn one_page_is_asked_for_at_a_time_and_shows_only_in_its_chat() {
     for size in SIZES {
         let mut app = opened(450, size);
         assert_eq!(to_the_top(&mut app), asks(251));
@@ -291,7 +291,7 @@ fn a_long_reason_is_scrolled_into_view_before_it_tries_again() {
     }
 }
 
-/// A channel of 201: the one older message takes fewer rows than what was
+/// A chat of 201: the one older message takes fewer rows than what was
 /// said of it, and the blank rows left go as they scroll out.
 #[test]
 fn fewer_rows_than_were_held_leave_blank_ones_until_they_scroll_out() {
@@ -368,7 +368,7 @@ fn a_place_whose_message_is_gone_is_the_newest() {
 }
 
 #[test]
-fn reading_again_after_a_reconnect_knows_the_channels_start_was_reached() {
+fn reading_again_after_a_reconnect_knows_the_chats_start_was_reached() {
     let mut app = opened(450, SIZES[0]);
     for before in [251, 51] {
         assert_eq!(to_the_top(&mut app), asks(before));

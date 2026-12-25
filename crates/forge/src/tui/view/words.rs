@@ -17,7 +17,7 @@ use ratatui::text::Span;
 use std::ops::Range;
 
 /// The columns a mark hangs in, left of the text: a bot's spark before its
-/// name, as `#` before a channel's and the bar before what you write.
+/// name, as `#` before a project's and the bar before what you write.
 /// Every line of text starts on the one edge after it.
 pub(super) const HANG: u16 = 2;
 /// What starts every row of a bot's words, in the marks' column, with

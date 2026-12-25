@@ -4,7 +4,7 @@
 use clap::Subcommand;
 use forge::Client;
 use forge::routines::near;
-use forge::text::{clean, short};
+use forge::text::{clean, place, short};
 use forge_proto::{
     FactoryParams, WorkflowAttempt, WorkflowInfo, WorkflowRunInfo, WorkflowRunParams,
     WorkflowRunsParams, WorkflowStartParams, method,
@@ -34,9 +34,6 @@ pub enum WorkflowCommand {
         /// The card it works on.
         #[arg(long)]
         card: Option<u64>,
-        /// Where it tells and asks you; `all` if none.
-        #[arg(long)]
-        channel: Option<String>,
     },
     /// Pause a running workflow run; its step's run goes on.
     Pause { number: u64 },
@@ -87,7 +84,6 @@ pub async fn workflow(
             project,
             commit,
             card,
-            channel,
         } => {
             let project = match (project, card) {
                 // The card says which project it's on.
@@ -102,7 +98,6 @@ pub async fn workflow(
                 workflow,
                 project,
                 commit,
-                channel,
                 card,
             };
             let r: WorkflowRunInfo = client.call(method::WORKFLOW_START, params).await?;
@@ -177,7 +172,7 @@ fn shown(r: &WorkflowRunInfo, now_ms: i64) -> String {
     if let Some(why) = &r.error {
         let _ = write!(text, "\n  why     {}", clean(why));
     }
-    let _ = write!(text, "\n  in      #{}", clean(&r.channel));
+    let _ = write!(text, "\n  in      {}", place(&r.channel));
     let _ = write!(text, "\n  project {}", clean(&r.project));
     if let Some(card) = r.card {
         let _ = write!(text, "\n  card    #{card}");
@@ -243,7 +238,6 @@ mod tests {
             project: project.map(String::from),
             commit: None,
             card,
-            channel: None,
         };
         workflow(&client, None, start).await.expect("started");
         drop(client);

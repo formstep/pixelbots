@@ -704,7 +704,17 @@ pub(super) const MIGRATIONS: &[&str] = &[
     ALTER TABLE file_changes ADD COLUMN added INTEGER;
     ALTER TABLE file_changes ADD COLUMN removed INTEGER;
     ",
-    // 43: a card works in its own copy of the repository (spec §7.1), or in
+    // 43: a project has the chat (ADR 46), so each has its row in
+    // `channels`. One made under a channel's name has that one's.
+    // `channels.toml` is read no more, so its file going is no change to
+    // ask you about.
+    r"
+    INSERT OR IGNORE INTO channels (name, source, created_at)
+        SELECT name, 'project', created_at FROM projects;
+    DELETE FROM factory_files
+        WHERE path = 'channels.toml' OR path GLOB 'templates/*/channels.toml';
+    ",
+    // 44: a card works in its own copy of the repository (spec §7.1), or in
     // your checkout and why. One whose work began in the checkout before
     // there were copies left it there, so it goes on there; so does a
     // workflow run, in the worktree it has.
@@ -736,5 +746,5 @@ pub(super) const MIGRATIONS: &[&str] = &[
 ];
 
 /// The schema version this build writes: one per entry in `MIGRATIONS`.
-pub const SCHEMA_VERSION: u32 = 43;
+pub const SCHEMA_VERSION: u32 = 44;
 const _: () = assert!(MIGRATIONS.len() == SCHEMA_VERSION as usize);

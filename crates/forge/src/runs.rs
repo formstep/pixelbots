@@ -6,16 +6,16 @@
 use crate::text::{at_place, clean, place, short};
 use forge_proto::{RunDetail, RunStatus, RunSummary, StepStatus, WaitReason};
 
-/// One run on one line: number, status, bot, channel, tokens.
+/// One run on one line: number, status, bot, place, tokens.
 pub fn line(r: &RunSummary) -> String {
     let error = r
         .error
         .as_deref()
         .map(|e| format!(" · {}", clean(e)))
         .unwrap_or_default();
-    let channel = place(&r.channel);
+    let place = place(&r.channel);
     format!(
-        "#{:<5} {:<12} {:<16} {channel:<13} {} in / {} out{error}",
+        "#{:<5} {:<12} {:<16} {place:<13} {} in / {} out{error}",
         r.number,
         status(r),
         clean(&r.bot),

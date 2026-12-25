@@ -8,7 +8,6 @@ fn slug(s: &str) -> Slug {
 fn each_file_of_the_layout_is_its_part() {
     let parts = [
         ("template.toml", Part::About),
-        ("channels.toml", Part::Channels),
         ("bots/retro-bot/bot.toml", Part::Bot(slug("retro-bot"))),
         (
             "bots/retro-bot/system.md",
@@ -31,6 +30,7 @@ fn a_file_the_layout_has_no_place_for_is_refused() {
     for path in [
         "README.md",
         "forge.toml",
+        "channels.toml",
         "workflows/heal.toml",
         "policies/caps.toml",
         "bots/retro-bot/notes.md",
@@ -75,7 +75,6 @@ fn listed(paths: &[&str]) -> Vec<Listed> {
 
 const FITS: &[&str] = &[
     "template.toml",
-    "channels.toml",
     "bots/retro-bot/bot.toml",
     "bots/retro-bot/system.md",
     "skills/retro/SKILL.md",
@@ -236,6 +235,19 @@ fn forge_lock_names_the_new_path_of_a_file_in_the_old_folder() {
         ForgeLock::parse(&old.to_toml()).unwrap_err(),
         "template `retro`: `automations/weekly.toml` is `routines/weekly.toml` since \
          schema_version 3; rename it in forge.lock"
+    );
+}
+
+/// One from before channels were projects says what to delete.
+#[test]
+fn forge_lock_says_that_a_template_has_no_channels() {
+    let mut old = lock();
+    let files = &mut old.templates[0].files;
+    files.insert("channels.toml".into(), "b".repeat(64));
+    assert_eq!(
+        ForgeLock::parse(&old.to_toml()).unwrap_err(),
+        "template `retro`: a template has no `channels.toml` any more; delete its line in \
+         forge.lock"
     );
 }
 

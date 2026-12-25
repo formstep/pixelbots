@@ -45,9 +45,10 @@ Still missing:
 
 ## Words used here
 
-- **factory**: a Git folder with your bots, their skills and rules, channels, routines and
-  workflows. One Forge serves several.
-- **project**: something your bots work on, with a board of its own and mostly a folder with code.
+- **factory**: a Git folder with your bots, their skills and rules, routines and workflows.
+  One Forge serves several.
+- **project**: something your bots work on, with a chat and a board of its own and mostly a folder
+  with code.
 - **forged**: Forge's background service. `forge` (the TUI and the commands) talks to it.
 - **run**: one bot doing one piece of work, from your message, a card or a routine.
 - **ask**: a run waiting for your answer before it does something its rules don't allow.

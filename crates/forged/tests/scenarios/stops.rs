@@ -17,9 +17,9 @@ use forge_proto::{
 };
 use serde_json::json;
 
-/// What forge said in `channel`, oldest first, but for its notices of asks.
-async fn forge_said(client: &Client, channel: &str) -> Vec<String> {
-    let written = history(client, channel).await.into_iter();
+/// What forge said in `place`, oldest first, but for its notices of asks.
+async fn forge_said(client: &Client, place: &str) -> Vec<String> {
+    let written = history(client, place).await.into_iter();
     let notices = written.filter(|m| m.author == "forge" && m.approval.is_none());
     notices.map(|m| m.text).collect()
 }
@@ -56,7 +56,7 @@ async fn asking() -> (Daemon, tempfile::TempDir) {
 /// The evening this is about (card #97): "Stop guys" did nothing, and
 /// "@all stop" started nine runs more while those that were meant went on.
 #[tokio::test(flavor = "multi_thread")]
-async fn stop_guys_ends_every_run_in_the_channel_and_starts_none() {
+async fn stop_guys_ends_every_run_in_the_chat_and_starts_none() {
     let mut d = Daemon::start_with([], |f| bot(f, "qa")).await;
     d.session_env = vec![("FORGE_FAKE_HOLD".into(), "unsaved".into())];
     d.restart().await;
@@ -246,10 +246,10 @@ async fn a_workflows_step_goes_on_and_the_line_says_how_to_stop_it() {
     let started = start(&client, begin("two", Some(MAIN))).await;
     let n = started.expect("it starts").number;
     next_ask(&mut notes).await;
-    let before = forge_said(&client, "all").await.len();
+    let before = forge_said(&client, MAIN).await.len();
 
     for text in ["stop", "@lead stop", "@developer stop"] {
-        post(&client, "all", text).await;
+        post(&client, MAIN, text).await;
     }
     assert_eq!(status(&client, 1).await, RunStatus::Waiting);
     assert_eq!(get(&client, n).await.status, WorkflowStatus::Running);
@@ -258,7 +258,7 @@ async fn a_workflows_step_goes_on_and_the_line_says_how_to_stop_it() {
         "The workflow `two` goes on, with lead's #1: `forge workflow cancel {n}` stops it."
     );
     assert_eq!(
-        forge_said(&client, "all").await[before..],
+        forge_said(&client, MAIN).await[before..],
         [line.clone(), line, "Nothing is running here.".into()]
     );
 }
@@ -303,7 +303,7 @@ async fn only_your_message_stops_runs() {
     let writes = number(&post(&client, "all", "@qa what do you say?").await);
     event(&mut notes, "run.completed", &format!("run:{writes}")).await;
 
-    // `!` prints it: in a channel for you alone, in a bot's chat for it.
+    // `!` prints it: in `#all` for you alone, in a bot's chat for it.
     d.fake.push_for("qa", [FakeTurn::text(SILENT)]);
     for channel in ["all", "@qa"] {
         let ran = json!({ "channel": channel, "command": "stop", "cwd": "/", "output": "stop",

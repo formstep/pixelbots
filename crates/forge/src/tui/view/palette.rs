@@ -412,7 +412,7 @@ mod tests {
             "/resume [run]",
             "resume a stopped run",
             "forge",
-            "/new-channel name bots…",
+            "/workflow card workflow",
             "/git [restore snapshot]",
             "↑/↓ select",
             "tab fill in",
@@ -497,15 +497,14 @@ mod tests {
     #[test]
     fn typing_narrows_it_and_the_picked_one_is_lit() {
         let mut app = app();
-        type_text(&mut app, "/new-ch");
+        type_text(&mut app, "/can");
         let text = screen(&app, 164, 40);
         assert!(text.contains("1 command"), "{text}");
-        assert!(text.contains("/new-channel"), "{text}");
         assert!(!text.contains("/resume"), "{text}");
         let lit = buffer(&app, &Theme::color(), 164, 40);
         let at = text
             .lines()
-            .position(|l| l.contains("/new-channel name"))
+            .position(|l| l.contains("/cancel run"))
             .unwrap();
         let picked = Theme::color().picked.bg;
         let row: Vec<_> = (0..164)
@@ -515,30 +514,7 @@ mod tests {
 
         type_text(&mut app, "z");
         let text = screen(&app, 164, 40);
-        assert!(text.contains("no command starts with /new-chz"), "{text}");
-    }
-
-    /// Card #65: `/new-channel` shows an example, whole, picked or not, in
-    /// the smallest terminal and a wide one.
-    #[test]
-    fn new_channel_shows_a_whole_example() {
-        let row = "/new-channel name bots…  e.g. ops qa : logs";
-        for (typed, size) in [
-            ("/new-ch", (80, 24)),
-            ("/new", (80, 24)),
-            ("/new-ch", (130, 50)),
-            ("/", (130, 50)),
-        ] {
-            let mut app = app();
-            type_text(&mut app, typed);
-            let text = screen(&app, size.0, size.1);
-            let line = text.lines().find(|l| l.contains("/new-channel"));
-            let line = line.unwrap_or_else(|| panic!("{typed} at {size:?}:\n{text}"));
-            assert!(
-                line.trim_end().ends_with(row),
-                "{typed} at {size:?}:\n{text}"
-            );
-        }
+        assert!(text.contains("no command starts with /canz"), "{text}");
     }
 
     /// A workflow's name is its file's and its steps are its keys: the
@@ -575,7 +551,7 @@ mod tests {
             };
             assert!(rows[at("✢ @developer")].contains("writes and fixes the code"));
             assert_eq!(at("❋ @qa"), at("✢ @developer") + 1, "a line each");
-            assert_eq!(at("@you"), at("every bot in this channel") + 1);
+            assert_eq!(at("@you"), at("every bot in this chat") + 1);
             assert!(at("@you") < at("\u{20}ask @"), "over the composer: {text}");
             assert!(text.contains("tab fill in"), "{text}");
         }

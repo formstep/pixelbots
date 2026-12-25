@@ -121,9 +121,6 @@ fn shown(a: &RoutineInfo, fires: &[RoutineFire], now_ms: i64) -> Vec<String> {
     match &a.action {
         RoutineAction::Bot { bot } => {
             lines.push(format!("  bot     {}", clean(bot)));
-            if let Some(channel) = &a.channel {
-                lines.push(format!("  in      #{}", clean(channel)));
-            }
             lines.push(format!(
                 "  does    {}",
                 clean(&a.instruction).replace('\n', "\n          ")
@@ -179,7 +176,6 @@ mod tests {
             when: odd("every night"),
             project: Some(odd("shop")),
             action,
-            channel: Some(odd("ops")),
             instruction: odd("Run the suite.\nSay what failed."),
             guards: vec![odd("at most 3 a day"), odd("off after 3 failures")],
             switch: RoutineSwitch::On,
@@ -208,23 +204,22 @@ mod tests {
         };
         let lines = shown(&a, &[fire], 0);
         assert_eq!(
-            lines[..6],
+            lines[..5],
             [
                 "nightly · on",
                 "  when    every night",
                 "  project shop",
                 "  bot     qa",
-                "  in      #ops",
                 "  does    Run the suite.\n          Say what failed.",
             ]
         );
         assert_eq!(
-            lines[6],
+            lines[5],
             "  guards  at most 3 a day\n          off after 3 failures"
         );
         let happened = "at 02:00 · not started: its folder isn't linked here";
-        assert!(lines[7].ends_with(happened), "{lines:#?}");
-        assert_eq!(lines.len(), 8);
+        assert!(lines[6].ends_with(happened), "{lines:#?}");
+        assert_eq!(lines.len(), 7);
 
         let flow = nightly(RoutineAction::Workflow {
             workflow: odd("heal"),

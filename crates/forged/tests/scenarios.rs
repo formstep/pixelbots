@@ -34,12 +34,6 @@ mod card_work;
 mod card_workflows;
 #[path = "scenarios/change_cards.rs"]
 mod change_cards;
-#[path = "scenarios/channel_changes.rs"]
-mod channel_changes;
-#[path = "scenarios/channel_removal.rs"]
-mod channel_removal;
-#[path = "scenarios/channels.rs"]
-mod channels;
 #[path = "scenarios/commands.rs"]
 mod commands;
 #[path = "scenarios/copies.rs"]
@@ -104,12 +98,18 @@ mod moved_routines;
 mod not_starting;
 #[path = "scenarios/notes.rs"]
 mod notes;
+#[path = "scenarios/old_channels.rs"]
+mod old_channels;
 #[path = "scenarios/older_factory.rs"]
 mod older_factory;
 #[path = "scenarios/on_cards.rs"]
 mod on_cards;
 #[path = "scenarios/planted.rs"]
 mod planted;
+#[path = "scenarios/project_chats.rs"]
+mod project_chats;
+#[path = "scenarios/project_list.rs"]
+mod project_list;
 #[path = "scenarios/projects.rs"]
 mod projects;
 #[path = "scenarios/proposals.rs"]

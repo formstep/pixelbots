@@ -7,7 +7,7 @@
 //! one, one at a time; when one is over, its chat is told which is next,
 //! and nothing starts it.
 
-use crate::context::{self, HISTORY_LIMIT, Place};
+use crate::context::{self, HISTORY_LIMIT, Work};
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, Loaded, post_notice};
 use crate::runs::{self, opening::Opening, trust};
@@ -54,8 +54,8 @@ impl Starting {
         let project = self.places.asked_in(tx.conn(), &chat)?;
         let place = self.places.find(&project).map_err(StoreError::Conflict)?;
         let you = self.you.as_ref().map(Slug::as_str);
-        let works = Place::of(place.checkout(), &project);
-        let seed = context::seed(factory, bot, Some(&chat), &history, works, you);
+        let work = Work::on(self.places.projects(), &project, place.checkout());
+        let seed = context::seed(factory, bot, &history, work, you);
         let request = context::setup(&self.skill);
         let mode = RunMode::Interactive;
         let mut opening = Opening::new(tx.conn(), seed, id, &request, mode, &self.secrets)?;
@@ -381,7 +381,7 @@ mod tests {
 
     /// Only a run you talk to, in the bot's own chat, started by its setup
     /// or by your message there, may be part of its setup: no other mode,
-    /// authorization or channel.
+    /// authorization or place.
     #[test]
     fn only_a_run_you_talk_to_in_its_chat_may_be_part_of_its_setup() {
         let run = |channel: &str, mode, authorization| Run {

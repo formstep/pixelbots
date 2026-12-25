@@ -1,8 +1,8 @@
 //! The templates installed in a factory (spec §13.2, ADR 21): each folder
-//! under `templates/`, named by its `template.toml`. Their bots, channels
-//! and routines load beside the factory's own (`bots.rs`, `load.rs`,
-//! `routines.rs`); a skill of theirs is a folder in their own
-//! `skills/`, whose name no other may have ([`check_skills`]).
+//! under `templates/`, named by its `template.toml`. Their bots and routines
+//! load beside the factory's own (`bots.rs`, `routines.rs`); a skill of
+//! theirs is a folder in their own `skills/`, whose name no other may have
+//! ([`check_skills`]).
 
 use super::{Files, Issues};
 use crate::ids::Slug;

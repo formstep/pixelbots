@@ -56,13 +56,12 @@ pub use memory::{
     MemoryUpdateParams,
 };
 pub use methods::{
-    BotInfo, ChannelInfo, Check, DaemonStatus, FactoryParams, FactorySummary, HelloParams,
-    HelloResult, HistoryParams, InitParams, Issue, MessageInfo, MessageShareParams, PathParams,
-    PingResult, PlannedRun, PostParams, PostPreview, PostResult, RestartParams, RunDelta,
-    RunDetail, RunListParams, RunParams, RunSummary, ShellRecordParams, StepInfo, SubscribeParams,
-    SubscribeResult, ValidateResult,
+    BotInfo, Check, DaemonStatus, FactoryParams, FactorySummary, HelloParams, HelloResult,
+    HistoryParams, InitParams, Issue, MeInfo, MeSetParams, MessageInfo, MessageShareParams,
+    PathParams, PingResult, PlannedRun, PostParams, PostPreview, PostResult, RestartParams,
+    RunDelta, RunDetail, RunListParams, RunParams, RunSummary, ShellRecordParams, StepInfo,
+    SubscribeParams, SubscribeResult, ValidateResult,
 };
-pub use methods::{ChannelChange, ChannelCreateParams, ChannelUpdateParams, MeInfo, MeSetParams};
 pub use methods::{method, notify};
 pub use notices::ApprovalNotice;
 pub use program::ProgramFile;
@@ -109,7 +108,14 @@ pub use workflows::{
 pub const PROTOCOL_VERSION: u32 = 24;
 /// The protocol of the oldest client this build's forged still serves.
 ///
-/// 24: a card works in a copy of its own. `folder.change` is new, which an
+/// 24: a project has the chat, and channels are gone (ADR 46), so
+/// `channel.list`, `.create` and `.update` are too. `project.list` says of
+/// each project who answers there, how many cards are open, whether
+/// something waits and when it was last written in. `channel.post`,
+/// `.preview` and `.history` take a place: `all`, a project's name, a bot's
+/// chat or a card. `workflow.start` and a routine name no `channel`, a
+/// factory's summary counts none (`channels`), and a template brings none.
+/// A card works in a copy of its own too. `folder.change` is new, which an
 /// older forged doesn't serve, and a folder says how copies of it are made
 /// (`copies`, `bring`) and a `done` ask the `branch` the work is on, which
 /// an older client can't read.

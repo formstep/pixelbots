@@ -26,12 +26,11 @@ use crate::launch;
 use forge::Client;
 use forge_proto::{
     ApprovalInfo, ApprovalListParams, ApprovalResolveParams, ArtifactDetail, ArtifactInfo,
-    ArtifactListParams, ArtifactParams, ArtifactPinParams, ChannelChange, ChannelCreateParams,
-    ChannelUpdateParams, EventQueryParams, EventRecord, FactoryParams, GitRestoreParams,
-    GitSnapshotsParams, GrantScope, HistoryParams, McpConnectParams, McpConnectReply,
-    McpServerInfo, McpServerParams, MeInfo, MemoryCreateParams, MemoryInfo, MemoryList,
-    MemoryListParams, MemoryParams, MemoryUpdateParams, MessageInfo, MessageShareParams,
-    ProjectInfo, ProposalEditParams, RestoreResult, RoutineHistoryParams, RoutineInfo,
+    ArtifactListParams, ArtifactParams, ArtifactPinParams, EventQueryParams, EventRecord,
+    FactoryParams, GitRestoreParams, GitSnapshotsParams, GrantScope, HistoryParams,
+    McpConnectParams, McpConnectReply, McpServerInfo, McpServerParams, MeInfo, MemoryCreateParams,
+    MemoryInfo, MemoryList, MemoryListParams, MemoryParams, MemoryUpdateParams, MessageInfo,
+    MessageShareParams, ProposalEditParams, RestoreResult, RoutineHistoryParams, RoutineInfo,
     RoutineParams, RoutineStarted, RoutinesPaused, RunListParams, RunParams, RunSummary,
     SecretNameParams, SecretSetParams, SetupLaterParams, SetupListParams, SetupStartParams,
     SetupStarted, SnapshotInfo, StarterAddParams, StarterSuggestParams, TemplateInstallParams,
@@ -142,11 +141,6 @@ async fn call(
         Request::Preview(message) => posts::preview(client, factory, message).await,
         Request::LoadHistory(channel) => history(client, factory, channel).await?,
         Request::LoadOlder { channel, before } => older(client, factory, channel, before).await,
-        Request::LoadChannels => Msg::Channels(
-            client
-                .call(method::CHANNEL_LIST, FactoryParams { factory })
-                .await?,
-        ),
         Request::LoadBots => Msg::Bots(
             client
                 .call(method::BOT_LIST, FactoryParams { factory })
@@ -155,7 +149,6 @@ async fn call(
         Request::LoadRuns => runs(client, factory).await?,
         Request::LoadUsage => usage(client, factory).await,
         Request::LoadRun(n) => Msg::Run(Box::new(client.call(method::RUN_GET, run(n)).await?)),
-        Request::LoadProject => project(client, factory).await?,
         Request::LoadProjects => projects(client, factory).await,
         Request::LoadMe => Msg::Me(client.call::<_, MeInfo>(method::ME_GET, ()).await?.handle),
         Request::LoadShellFolder => Msg::ShellFolder(shell_folder_from(client, factory).await),
@@ -202,22 +195,11 @@ async fn call(
         // Made on a connection of its own, and what a form sent: neither
         // comes here, see [`said`] and [`perform`].
         Request::NewFactory(_) | Request::Filled(_) => return Ok(None),
-        Request::NewChannel {
-            name,
-            bots,
-            instructions,
-        } => {
-            let params = (factory, name, bots, instructions);
-            Msg::ChannelMade(new_channel(client, params).await?)
-        }
-        Request::ChangeChannel { name, change } => {
-            change_channel(client, factory, name, change).await?
-        }
         Request::Share(id) => {
             let _: MessageInfo = client
                 .call(method::MESSAGE_SHARE, MessageShareParams { factory, id })
                 .await?;
-            Msg::Note("shared with the channel's bots".into())
+            Msg::Note("shared with the chat's bots".into())
         }
         Request::EditProposal { id, content } => edit_text(client, factory, id, content).await?,
         Request::Memory(call) => memory(client, factory, call).await?,
@@ -569,44 +551,6 @@ async fn routine_call(
     Ok(RoutinesMsg::Did(asked, note))
 }
 
-/// Make a channel (`/new-channel`): the factory, its name, its bots and
-/// what it's for.
-async fn new_channel(
-    client: &Client,
-    (factory, name, bots, instructions): (Option<String>, String, Vec<String>, Option<String>),
-) -> Result<forge_proto::ChannelInfo, forge::ClientError> {
-    let params = ChannelCreateParams {
-        factory,
-        name,
-        bots,
-        instructions,
-    };
-    client.call(method::CHANNEL_CREATE, params).await
-}
-
-/// Change what a channel is for, or its bots (`/instructions`, `/add-bot`,
-/// `/remove-bot`), or take it out (`/remove-channel`): a forged from
-/// before that refuses it, which is said plainly.
-async fn change_channel(
-    client: &Client,
-    factory: Option<String>,
-    name: String,
-    change: ChannelChange,
-) -> Result<Msg, forge::ClientError> {
-    let params = ChannelUpdateParams {
-        factory,
-        name,
-        change: change.clone(),
-    };
-    match client.call(method::CHANNEL_UPDATE, params).await {
-        Ok(now) => Ok(Msg::ChannelChanged { now, change }),
-        Err(e) if crate::cmd::channels::unknown_to_forged(&e) => {
-            Ok(Msg::Note(crate::cmd::channels::OLDER_FORGED.into()))
-        }
-        Err(e) => Err(e),
-    }
-}
-
 /// The newest runs.
 async fn runs(client: &Client, factory: Option<String>) -> Result<Msg, forge::ClientError> {
     let params = RunListParams {
@@ -623,7 +567,7 @@ async fn usage(client: &Client, factory: Option<String>) -> Msg {
     Msg::Usage(asked.await.map_err(|e| e.to_string()))
 }
 
-/// The newest messages of a channel.
+/// The newest messages of a chat.
 async fn history(
     client: &Client,
     factory: Option<String>,
@@ -633,7 +577,7 @@ async fn history(
     Ok(Msg::History { channel, page })
 }
 
-/// The messages of a channel before the one numbered `before`; the chat
+/// The messages of a chat before the one numbered `before`; the chat
 /// says why when they don't load.
 async fn older(client: &Client, factory: Option<String>, channel: String, before: i64) -> Msg {
     let answer = messages(client, factory, channel.clone(), Some(before)).await;
@@ -643,7 +587,7 @@ async fn older(client: &Client, factory: Option<String>, channel: String, before
     }
 }
 
-/// The last page of a channel's messages before the one numbered `before`.
+/// The last page of a chat's messages before the one numbered `before`.
 async fn messages(
     client: &Client,
     factory: Option<String>,
@@ -660,17 +604,7 @@ async fn messages(
     Ok(Page::new(found))
 }
 
-/// The main project, which work that names none is for.
-async fn project(client: &Client, factory: Option<String>) -> Result<Msg, forge::ClientError> {
-    let projects: Vec<ProjectInfo> = client
-        .call(method::PROJECT_LIST, FactoryParams { factory })
-        .await?;
-    let main = projects.into_iter().find(|p| p.main);
-    Ok(Msg::Project(main.map(|p| p.name)))
-}
-
-/// The factory's projects and their folders, for Settings; why forged
-/// couldn't list them is said there.
+/// The factory's projects; Settings says why forged couldn't list them.
 async fn projects(client: &Client, factory: Option<String>) -> Msg {
     let listed = client
         .call(method::PROJECT_LIST, FactoryParams { factory })

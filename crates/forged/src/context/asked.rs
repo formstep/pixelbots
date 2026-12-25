@@ -11,16 +11,13 @@ use std::fmt::Write as _;
 /// What a run a routine started is asked (spec §9.1): what happened,
 /// in Forge's words (`told`), what others wrote of it (`given`, fenced by
 /// whoever made it), and the file's instruction, which is trusted as the
-/// file is.
-pub fn automated(routine: &Routine, told: &str, given: Option<&str>) -> String {
-    let place = routine
-        .channel
-        .as_ref()
-        .map_or_else(|| "your chat".to_string(), |c| format!("#{c}"));
+/// file is. What it says is read in `place`.
+pub fn automated(routine: &Routine, told: &str, given: Option<&str>, place: &str) -> String {
     let mut text = format!(
         "forge: The routine `{}` started you: {told}. Nobody is at the keyboard: what you \
-         say is read later, in {place}.",
-        routine.name
+         say is read later, {}.",
+        routine.name,
+        whereabouts(place)
     );
     if let Some(given) = given {
         text.push_str("\n\n");
@@ -168,12 +165,13 @@ pub fn question(asker: &str, run: i64, text: &str) -> String {
     )
 }
 
-/// What a run of a roll call in `channel` is asked (spec §6.2): when to
-/// speak and when not, then what Forge knows of its bot's work (`known`),
+/// What a run of a roll call in the chat `place` is asked (spec §6.2): when
+/// to speak and when not, then what Forge knows of its bot's work (`known`),
 /// which it can't look up.
-pub fn roll_call(channel: &str, known: &str) -> String {
+pub fn roll_call(place: &str, known: &str) -> String {
+    let place = whereabouts(place);
     format!(
-        "forge: With the message above the person asked every bot in #{channel} at once. The \
+        "forge: With the message above the person asked every bot {place} at once. The \
          bots don't see each other's answers, so speak only for yourself, about your own work, \
          and only if you have one of these to tell: work of yours that was finished or went wrong \
          lately, a problem that holds you up, or an answer to what they asked that's yours to \

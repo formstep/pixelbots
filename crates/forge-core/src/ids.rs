@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
-/// A validated identifier for factories, bots, channels and skills.
+/// A validated identifier for factories, bots, projects and skills.
 ///
 /// Lowercase ASCII letters, digits and `-`; starts with a letter, doesn't end
 /// with `-`, at most 63 characters. Bot ids are stable: renaming a bot changes

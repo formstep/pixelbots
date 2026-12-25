@@ -7,8 +7,6 @@ use crate::daemon::Daemon;
 use crate::workflows::{self, Begin, Control, StartError};
 use forge_core::Slug;
 use forge_core::authz::Authorization;
-use forge_core::chat::Place;
-use forge_core::config::ALL_CHANNEL;
 use forge_proto::{
     FactoryParams, WorkflowAttempt, WorkflowInfo, WorkflowRunInfo, WorkflowRunParams,
     WorkflowRunsParams, WorkflowStartParams,
@@ -23,21 +21,18 @@ pub async fn start(daemon: &Daemon, p: WorkflowStartParams) -> Result<WorkflowRu
     let slug = |what: &str, text: String| {
         Slug::new(&text).map_err(|e| Failure::invalid(format!("{what}: {e}")))
     };
-    let channel = p.channel.unwrap_or_else(|| ALL_CHANNEL.into());
-    let card = p.card.map(stored);
-    let project = if let Some(named) = p.project {
-        named
-    } else {
-        let places = host.workplaces();
-        let about = card.map_or(channel.clone(), |n| Place::Card(n).to_string());
-        let read = move |c: &forge_store::Connection| places.asked_in(c, &about);
-        host.store.read(read).await?
+    let (card, places) = (p.card.map(stored), host.workplaces());
+    let read = move |c: &forge_store::Connection| {
+        let told_in = places.told_in(c, card, p.project.as_deref())?;
+        let project = p.project.map_or_else(|| places.asked_in(c, &told_in), Ok)?;
+        Ok((told_in, project))
     };
+    let (told_in, project) = host.store.read(read).await?;
     let begin = Begin {
         workflow: slug("workflow", p.workflow)?,
         project,
         commit: p.commit,
-        channel,
+        told_in,
         card,
         authorization: Authorization::YouConfirmed,
         chain: None,

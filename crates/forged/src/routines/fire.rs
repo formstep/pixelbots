@@ -4,7 +4,7 @@
 
 use super::Look;
 use super::story::Story;
-use crate::context::{self, Place};
+use crate::context::{self, Work};
 use crate::git::branches::Moved;
 use crate::github::PullRequest;
 use crate::host::post_notice;
@@ -12,7 +12,7 @@ use crate::runs::{self, opening::Opening, trust};
 use crate::workflows::{Begin, StartError, Told};
 use forge_core::Slug;
 use forge_core::authz::Authorization;
-use forge_core::chat::{EVERYONE, bot_chat};
+use forge_core::chat;
 use forge_core::github::Repo;
 use forge_core::redact::Redactor;
 use forge_core::routine::{
@@ -33,8 +33,9 @@ pub(super) struct Happened<'a> {
     pub(super) routine: &'a Routine,
     /// The event's key.
     pub(super) key: String,
-    /// What it starts is in this project.
-    pub(super) project: Slug,
+    /// The project it happened in or the routine names, whose chat is told
+    /// of it. What it starts is in the main one if there's none.
+    pub(super) project: Option<Slug>,
     pub(super) cause: Cause,
 }
 
@@ -51,6 +52,9 @@ pub(super) struct Cause {
     sources: Vec<String>,
     /// The card it's about, if it's a card's.
     card: Option<i64>,
+    /// The card what comes of it is written on: that one, or the one that
+    /// the run which ended was asked or worked on.
+    on: Option<i64>,
     /// The pull request it's about, if it's one's.
     pull: Option<u64>,
     /// The run that did it.
@@ -81,7 +85,7 @@ struct Held {
 }
 
 impl Held {
-    /// Told where it tells, or to you when you started it.
+    /// Told where what it starts writes, or to you when you started it.
     fn why(&self, routine: &Routine) -> String {
         let (name, starts) = (&routine.name, routine.action.words());
         format!("the routine `{name}` didn't start {starts}: {}.", self.why)
@@ -117,6 +121,7 @@ impl Cause {
     fn by_hand() -> Self {
         Self {
             card: None,
+            on: None,
             pull: None,
             commit: None,
             told: "you started it by hand".into(),
@@ -146,6 +151,7 @@ impl Cause {
         };
         Self {
             card: None,
+            on: None,
             pull: None,
             commit: Some(moved.sha.clone()),
             told: format!(
@@ -167,6 +173,7 @@ impl Cause {
         };
         Self {
             card: Some(card.number),
+            on: Some(card.number),
             pull: None,
             commit: None,
             told: format!("card #{} {did}", card.number),
@@ -191,6 +198,7 @@ impl Cause {
         }
         Self {
             card: None,
+            on: run.card.or_else(|| chat::Place::card_of(&run.channel)),
             pull: None,
             commit: None,
             told: format!("run #{} of the bot `{}` {how}", run.number, run.bot),
@@ -203,6 +211,7 @@ impl Cause {
     pub(super) fn due(at: &jiff::Zoned) -> Self {
         Self {
             card: None,
+            on: None,
             pull: None,
             commit: None,
             told: format!("it was due at {}", at.strftime("%Y-%m-%d %H:%M")),
@@ -226,6 +235,7 @@ impl Cause {
         let number = pull.number;
         Self {
             card: None,
+            on: None,
             pull: Some(number),
             commit: Some(pull.head.sha.clone()),
             told: format!(
@@ -268,7 +278,7 @@ impl Look {
             },
         };
         if !self.said_today(tx, routine, held.by)? {
-            self.say(tx, routine, &held.why(routine), None)?;
+            self.say(tx, happened, &held.why(routine), None)?;
         }
         routines::fired(tx, name, key, held.by, None)?;
         Ok(None)
@@ -290,7 +300,7 @@ impl Look {
         let happened = Happened {
             routine,
             key: routine::by_hand(&self.ids.new_uuid().to_string()),
-            project: self.project(routine),
+            project: routine.project.clone(),
             cause: Cause::by_hand(),
         };
         if let Some(held) = self.held_back(tx, &happened)? {
@@ -352,9 +362,9 @@ impl Look {
         };
         let begin = Begin {
             workflow: workflow.clone(),
-            project: happened.project.to_string(),
+            project: self.works_in(happened).to_string(),
             commit: cause.commit.clone(),
-            channel: EVERYONE.into(),
+            told_in: self.told_in(tx, happened)?,
             card: cause.card.filter(|_| takes_card),
             pull_request: cause.pull.filter(|_| input == Some(Input::PullRequest)),
             authorization: Authorization::StandingPolicy,
@@ -371,7 +381,7 @@ impl Look {
             "the routine `{name}` started the workflow `{workflow}` as workflow run #{}: {}.",
             run.number, cause.told
         );
-        self.say(tx, routine, &text, None)?;
+        self.say(tx, happened, &text, None)?;
         Ok(run)
     }
 
@@ -416,7 +426,7 @@ impl Look {
                 ),
             );
         }
-        match self.places.find(happened.project.as_str()) {
+        match self.places.find(self.works_in(happened).as_str()) {
             Ok(_) => Ok(None),
             Err(why) => held(FireOutcome::NoProject, why),
         }
@@ -438,7 +448,7 @@ impl Look {
             .bots
             .get(bot)
             .ok_or_else(|| StoreError::Conflict(format!("the bot `{id}` isn't in the factory")))?;
-        let project = happened.project.as_str();
+        let project = self.works_in(happened).as_str();
         let folder = self
             .places
             .find(project)
@@ -451,9 +461,9 @@ impl Look {
         };
         let mode = RunMode::Automated;
         let you = self.you.as_ref().map(Slug::as_str);
-        let channel = routine.channel.as_ref().map(Slug::as_str);
-        let place = Place::of(workspace, project);
-        let seed = context::seed(factory, bot, channel, &[], place, you);
+        let place = self.told_in(tx, happened)?;
+        let work = Work::on(self.places.projects(), project, workspace);
+        let seed = context::seed(factory, bot, &[], work, you);
         // Its memories are found for what it's asked to do.
         let request = &routine.instruction;
         let mut opening = Opening::new(tx.conn(), seed, id, request, mode, secrets)?;
@@ -461,16 +471,16 @@ impl Look {
             routine,
             &cause.told,
             cause.given.as_deref(),
+            &place,
         )));
         opening.read(cause.sources.clone());
         let (budget, budget_tokens) = runs::budgets_for(factory, id);
         let run_id = self.ids.new_uuid().to_string();
         let at = self.worktrees.join(&run_id);
-        let channel = told_in(routine);
         let new = NewRun {
             id: &run_id,
             bot: id,
-            channel: &channel,
+            channel: &place,
             authorization: Authorization::StandingPolicy,
             mode,
             workspace,
@@ -492,12 +502,11 @@ impl Look {
             "the routine `{}` started {id} as run #{}: {}.",
             routine.name, run.number, cause.told
         );
-        self.say(tx, routine, &text, Some(&run.id))?;
+        self.say(tx, happened, &text, Some(&run.id))?;
         Ok(run)
     }
 
-    /// Whether the same already held it back today, so its bot's chat was
-    /// told.
+    /// Whether the same already held it back today, so you were told.
     fn said_today(
         &self,
         tx: &Tx<'_>,
@@ -551,25 +560,28 @@ impl Look {
         Ok(())
     }
 
-    /// Tell it where `routine` tells, where its runs answer too.
+    /// Tell what came of what `happened` where what it starts writes too.
     fn say(
         &self,
         tx: &mut Tx<'_>,
-        routine: &Routine,
+        happened: &Happened<'_>,
         text: &str,
         run: Option<&str>,
     ) -> Result<(), StoreError> {
         let id = self.ids.new_uuid().to_string();
-        post_notice(tx, &id, &told_in(routine), text, run)
+        let place = self.told_in(tx, happened)?;
+        post_notice(tx, &id, &place, text, run)
     }
-}
 
-/// Where `routine` tells and its runs answer: the channel its file
-/// names, else its bot's chat, or `#all` for a workflow.
-fn told_in(routine: &Routine) -> String {
-    match (&routine.channel, &routine.action) {
-        (Some(channel), _) => channel.to_string(),
-        (None, Action::Bot(bot)) => bot_chat(bot.as_str()),
-        (None, Action::Workflow(_)) => EVERYONE.into(),
+    /// Where what `happened` is told, and what it starts writes.
+    fn told_in(&self, tx: &Tx<'_>, happened: &Happened<'_>) -> Result<String, StoreError> {
+        let project = happened.project.as_ref().map(Slug::as_str);
+        self.places.told_in(tx.conn(), happened.cause.on, project)
+    }
+
+    /// The project that what `happened` starts is in.
+    fn works_in<'h>(&'h self, happened: &'h Happened<'_>) -> &'h Slug {
+        let main = || &self.places.projects().main().name;
+        happened.project.as_ref().unwrap_or_else(main)
     }
 }

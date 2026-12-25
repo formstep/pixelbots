@@ -461,7 +461,7 @@ fn help(app: &App, setting: Setting) -> Vec<String> {
             }
             return vec![
                 format!(
-                    "The chat's list of channels and bots; under {SIDEBAR_FROM} columns it \
+                    "The chat's list of projects and bots; under {SIDEBAR_FROM} columns it \
                      hides."
                 ),
                 "Dragging its edge in the chat changes it too.".into(),

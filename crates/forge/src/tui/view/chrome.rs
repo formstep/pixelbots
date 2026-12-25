@@ -10,7 +10,7 @@ use crate::tui::mentions::{Looking, Sought};
 use crate::tui::roll_call;
 use crate::tui::spots::Target;
 use forge::columns::wide;
-use forge::text::{clean, place as channel_name};
+use forge::text::{clean, place as chat_name};
 use forge_proto::{RunStatus, RunSummary};
 use ratatui::Frame;
 use ratatui::layout::{Position, Rect};
@@ -212,7 +212,7 @@ fn places(app: &App) -> Vec<String> {
     let project = match shown {
         _ if columns && app.board.has_others() => None,
         Some(project) if app.screen == Screen::Board => Some(project),
-        _ => app.project.clone(),
+        _ => app.projects.main().map(|main| main.name.clone()),
     };
     let Some(project) = project else {
         return vec![factory.clone()];
@@ -319,7 +319,7 @@ fn looks(looking: Looking<'_>) -> String {
             format!(
                 "{} isn't in {}",
                 message(sought),
-                channel_name(&sought.channel)
+                chat_name(&sought.channel)
             )
         }
     }
@@ -519,7 +519,7 @@ mod tests {
             text.lines()
                 .last()
                 .unwrap()
-                .starts_with("   ←/→ screens   ↑/↓ channels, bots, waiting   ⏎ or type to write  "),
+                .starts_with("   ←/→ screens   ↑/↓ projects, bots, waiting   ⏎ or type to write  "),
             "{text}"
         );
         app.screen = Screen::Factory;
@@ -576,7 +576,7 @@ mod tests {
                 place.trim().to_string()
             })
         };
-        app.project = Some("reddit-signals".into());
+        app.projects.list[0].name = "reddit-signals".into();
         assert_eq!(headers(&mut app, 80), ["acme"; 3]);
         if let Connection::Connected { factory, .. } = &mut app.connection {
             *factory = "reddit-signals".into();
@@ -689,7 +689,7 @@ mod tests {
             let text = screen(&app, width, 24);
             let footer = text.lines().last().unwrap();
             assert!(footer.ends_with(says), "{footer}");
-            let keys = "   ⏎ send   esc screens, channels";
+            let keys = "   ⏎ send   esc screens, projects";
             assert!(footer.starts_with(keys), "{footer}");
         }
     }

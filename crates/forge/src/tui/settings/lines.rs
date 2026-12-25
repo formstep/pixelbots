@@ -9,7 +9,7 @@
 //! for This Mac, `routines`, `secrets`); drawing it is `view::settings`'.
 
 use super::Setting;
-use crate::tui::app::{App, Effect, Request, of_projects};
+use crate::tui::app::{App, Effect, Request};
 use crate::tui::panes::SIDEBAR_FROM;
 use crate::tui::secrets::{SecretCall, connectable};
 
@@ -131,14 +131,13 @@ impl App {
 
     /// What the Settings screen loads again for an event of `kind`: a
     /// factory load may change the routines, the secrets bots are
-    /// granted and the servers.
+    /// granted and the servers. The projects come whatever screen shows.
     pub(in crate::tui) fn settings_heard(kind: &str) -> Vec<Effect> {
         match kind {
             "factory.loaded" => vec![
                 Self::load_routines(),
                 Effect::Request(Request::Secrets(SecretCall::Load)),
             ],
-            kind if of_projects(kind) => vec![Effect::Request(Request::LoadProjects)],
             kind if kind.starts_with("routine.") => vec![Self::load_routines()],
             _ => Vec::new(),
         }
@@ -185,7 +184,6 @@ pub(crate) mod tests {
             action: RoutineAction::Bot {
                 bot: "reviewer".into(),
             },
-            channel: None,
             instruction: "Review the diff.".into(),
             guards: Vec::new(),
             switch,
@@ -197,13 +195,8 @@ pub(crate) mod tests {
     /// A project that works in a folder of its name.
     pub(crate) fn project(name: &str, main: bool) -> ProjectInfo {
         ProjectInfo {
-            name: name.into(),
-            about: String::new(),
-            bots: Vec::new(),
-            folder: Some(name.into()),
-            path: Some(format!("/code/{name}")),
-            columns: None,
             main,
+            ..crate::tui::projects::tests::project(name, &[])
         }
     }
 
@@ -396,12 +389,8 @@ pub(crate) mod tests {
             "folder.changed",
         ] {
             let effects = heard(&mut app, kind);
-            // The list here, the header, and the folder `!` runs in.
-            for load in [
-                Request::LoadProjects,
-                Request::LoadProject,
-                Request::LoadShellFolder,
-            ] {
+            // The list here, and the folder `!` runs in.
+            for load in [Request::LoadProjects, Request::LoadShellFolder] {
                 assert!(effects.contains(&Effect::Request(load)), "{effects:?}");
             }
         }

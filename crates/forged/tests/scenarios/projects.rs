@@ -3,8 +3,8 @@
 //! main one's, which the factory always has.
 
 use crate::harness::{
-    Daemon, MAIN, assert_refused, call, event, link_folder, make_project, next_ask, post, refusal,
-    resolve, rpc, run_detail, works_in,
+    Daemon, MAIN, assert_refused, call, event, link_folder, make_project, next_ask, post, projects,
+    refusal, resolve, rpc, run_detail, works_in,
 };
 use forge_llm::FakeTurn;
 use forge_proto::{
@@ -13,11 +13,6 @@ use forge_proto::{
 };
 use serde_json::json;
 use std::path::Path;
-
-/// The factory's projects, the oldest first.
-async fn projects(client: &forge::Client) -> Vec<ProjectInfo> {
-    call(client, method::PROJECT_LIST, json!({})).await
-}
 
 /// The folders linked on this Mac.
 async fn folders(client: &forge::Client) -> Vec<FolderInfo> {
@@ -138,7 +133,13 @@ async fn two_projects_in_one_folder_each_have_their_board() {
     // After a restart too.
     d.restart().await;
     let client = d.client().await;
-    assert_eq!(projects(&client).await[1], made);
+    let now = projects(&client).await.remove(1);
+    let with_a_card = ProjectInfo {
+        open: 1,
+        last_at_ms: now.last_at_ms,
+        ..made
+    };
+    assert_eq!(now, with_a_card);
     let boards: Vec<BoardSummary> = call(&client, method::BOARD_LIST, json!({})).await;
     let boards: Vec<_> = boards.iter().map(|b| (&*b.project, &b.numbers)).collect();
     assert_eq!(

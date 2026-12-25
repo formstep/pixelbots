@@ -10,7 +10,7 @@ they differ, the spec decides. How it looks is in [DESIGN.md](DESIGN.md).
 
 **Forge is a terminal app where a team of AI bots builds, tests, reviews and repairs your software.**
 You talk to the team in a chat. The bots have the tools a team has: a board, files, routines and
-channels where they work together. You follow what happens and step in where they need your yes.
+projects they work on together. You follow what happens and step in where they need your yes.
 
 ## Where it's going
 
@@ -24,9 +24,9 @@ answering an ask, the stops (a routine's on/off, pause all, cancel a run), a com
 card, a secret's value, and this Mac's display.
 
 This is where Forge is going, not all of what's built. The board is there: no key moves, adds,
-edits or assigns a card, and you ask a bot for it in the prompt at the foot of the screen. Channels,
-bots, their instructions and permissions still have their commands and forms, and each stays until
-asking a bot does the same.
+edits or assigns a card, and you ask a bot for it in the prompt at the foot of the screen. A
+project is still made and changed in the shell, and bots, their instructions and permissions still
+have their commands and forms; each stays until asking a bot does the same.
 
 ## Users
 

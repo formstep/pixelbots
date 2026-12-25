@@ -39,12 +39,12 @@ pub fn delta(text: &str) -> Msg {
     Msg::Delta(piece("run-1", 0, text))
 }
 
-/// What the replies being written in the open channel show.
+/// What the replies being written in the open chat show.
 fn writing(app: &App) -> Vec<&str> {
     app.streams_here().map(Stream::text).collect()
 }
 
-/// The bots' replies stored in the open channel.
+/// The bots' replies stored in the open chat.
 fn stored_replies(app: &App) -> Vec<&str> {
     app.entries()
         .iter()
@@ -98,12 +98,11 @@ fn connecting_loads_everything_and_drops_stale_streams() {
     assert_eq!(
         effects,
         [
-            Effect::Request(Request::LoadChannels),
+            Effect::Request(Request::LoadProjects),
             Effect::Request(Request::LoadBots),
             Effect::Request(Request::LoadRuns),
             Effect::Request(Request::LoadAsks),
             Effect::Request(Request::LoadHistory("all".into())),
-            Effect::Request(Request::LoadProject),
             Effect::Request(Request::LoadMe),
             Effect::Request(Request::LoadShellFolder),
             Effect::Request(Request::LoadActivity),
@@ -360,24 +359,7 @@ fn an_accepted_answer_adds_no_note_and_a_refused_one_says_why() {
 }
 
 #[test]
-fn channels_say_which_bot_gets_messages_without_a_mention() {
-    let mut app = App::default();
-    let channel = |name: &str, default_bot: Option<&str>| ChannelInfo {
-        name: name.into(),
-        members: Vec::new(),
-        default_bot: default_bot.map(String::from),
-        instructions: None,
-    };
-    app.update(Msg::Channels(vec![
-        channel("all", Some("lead")),
-        channel("@developer", None),
-    ]));
-    assert_eq!(app.channels, ["all"], "bot chats are listed with the bots");
-    assert_eq!(app.running(), 0);
-}
-
-#[test]
-fn opening_a_channel_loads_its_history_once() {
+fn opening_a_chat_loads_its_history_once() {
     let mut app = App::default();
     assert_eq!(
         app.open("@developer"),
@@ -461,7 +443,7 @@ fn an_open_ask_is_read_again_when_a_project_or_a_folder_changes() {
 fn the_screen_on_show_loads_again_what_an_event_changes() {
     let files = App::load_files();
     let listed = [
-        Effect::Request(Request::LoadChannels),
+        Effect::Request(Request::LoadProjects),
         Effect::Request(Request::LoadBots),
     ];
     let mut app = App::default();
@@ -475,19 +457,8 @@ fn the_screen_on_show_loads_again_what_an_event_changes() {
         std::slice::from_ref(&files)
     );
     let mut loaded = vec![files];
-    loaded.extend(listed.clone());
+    loaded.extend(listed);
     assert_eq!(heard(&mut app, "factory.loaded"), loaded);
-    assert_eq!(heard(&mut app, "channel.created"), loaded);
-    // One a load made: its factory.loaded brings all of that.
-    let made = app.update(Msg::Event(EventRecord {
-        seq: 2,
-        factory: "acme".into(),
-        ts_ms: 1,
-        kind: "channel.created".into(),
-        subject: "channel:ops".into(),
-        data: json!({ "name": "ops", "snapshot": "ab12" }),
-    }));
-    assert_eq!(made, []);
 
     app.screen = Screen::Memory;
     app.memory.bot = "qa".into();

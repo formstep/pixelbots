@@ -5,7 +5,6 @@ use super::board;
 use super::mode::KeyMode;
 use super::stops::Stops;
 use crate::tui::app::{App, ComposerMode, Connection, Focus, Part, Screen};
-use crate::tui::commands::Takes;
 use crate::tui::completion::What;
 use crate::tui::dialog::{Dialog, form};
 use crate::tui::factory;
@@ -194,11 +193,9 @@ fn form(app: &App) -> Vec<Hint> {
     }
     let (enter, tab) = match &form.at {
         form::Line::Field(_) => ("next", None),
-        form::Line::Choice(at, _) if form.fields[*at].takes == Takes::One => ("pick", Some(NEXT)),
-        form::Line::Choice(at, word) if form.fields[*at].has(word) => ("untick", Some(NEXT)),
-        form::Line::Choice(..) => ("tick", Some(NEXT)),
+        form::Line::Choice(..) => ("pick", Some(NEXT)),
         form::Line::Send => match form.last() {
-            form::Last::Does(_) => (form.key(), Some(TOP)),
+            form::Last::Does(_) => (form.says().map_or("", |says| says.key), Some(TOP)),
             form::Last::Needs(_) | form::Last::Sent(_) => ("what's missing", None),
         },
     };
@@ -232,7 +229,7 @@ fn typing(app: &App, mode: ComposerMode) -> Vec<Hint> {
     let out = if app.has_page_prompt() {
         "back to the page"
     } else {
-        "screens, channels"
+        "screens, projects"
     };
     if app.saying_whats_missing().is_some() {
         return fixed(&[("⏎", "send"), ("esc", out)]);
@@ -280,7 +277,7 @@ fn navigating(app: &App, screen: Screen) -> Vec<Hint> {
     let mut keys: Vec<(&str, &str)> = vec![("←/→", "screens")];
     match screen {
         Screen::Chat => keys.extend([
-            ("↑/↓", "channels, bots, waiting"),
+            ("↑/↓", "projects, bots, waiting"),
             ("⏎", "or type to write"),
         ]),
         Screen::Board if app.card_page().is_some() => keys.push(("↓", "card")),
@@ -604,7 +601,7 @@ fn factory(app: &App) -> Vec<Hint> {
 /// Waiting while you navigate: the way on from it, the way into its items,
 /// and the selected one's keys.
 fn passing_waiting(app: &App) -> Vec<Hint> {
-    let mut keys = fixed(&[("←/→", "screens"), ("↓", "channels, bots")]);
+    let mut keys = fixed(&[("←/→", "screens"), ("↓", "projects, bots")]);
     if app.waiting() > 0 {
         keys.extend(fixed(&[("⏎", "items")]));
     }
@@ -756,10 +753,10 @@ mod tests {
         let mut app = with_bots();
         assert_eq!(
             hint_line(&app),
-            "⏎ send · esc screens, channels · ⇧tab hide"
+            "⏎ send · esc screens, projects · ⇧tab hide"
         );
         type_text(&mut app, "look at this");
-        let keys = "⏎ send · esc screens, channels · @ ask a bot · alt+⏎ new line · ⇧tab hide";
+        let keys = "⏎ send · esc screens, projects · @ ask a bot · alt+⏎ new line · ⇧tab hide";
         assert_eq!(hint_line(&app), keys);
     }
 

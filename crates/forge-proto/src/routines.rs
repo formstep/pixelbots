@@ -53,10 +53,6 @@ pub struct RoutineInfo {
     /// The project it watches or works in, if its file names one.
     pub project: Option<String>,
     pub action: RoutineAction,
-    /// The channel its bot's runs answer in, if its file names one; its
-    /// bot's chat if none.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub channel: Option<String>,
     /// What its bot is told to do; empty for a workflow, whose file says
     /// what each step does.
     pub instruction: String,
@@ -140,7 +136,6 @@ mod tests {
             when: "every day at 02:00".into(),
             project: Some("shop".into()),
             action: RoutineAction::Bot { bot: "qa".into() },
-            channel: None,
             instruction: "Run the tests.".into(),
             guards: vec!["3 runs a day".into()],
             switch: RoutineSwitch::Tripped,
@@ -168,13 +163,6 @@ mod tests {
             "next_ms": null,
         });
         on_the_wire(&nightly, &wire);
-        let in_ops = RoutineInfo {
-            channel: Some("ops".into()),
-            last: None,
-            ..nightly.clone()
-        };
-        let sent = serde_json::to_value(&in_ops).unwrap();
-        assert_eq!(sent["channel"], "ops", "said only when it's named");
         on_the_wire(
             &RoutineList {
                 host: Some("studio".into()),

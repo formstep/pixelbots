@@ -2,7 +2,6 @@
 //! field or a list for each thing it takes, and the line that says what
 //! it's about to do, which is always in view.
 
-use super::super::avatar;
 use super::super::field::{self, At, Keys};
 use super::super::rows::Row;
 use super::super::text::{tail_cut, wrap};
@@ -10,7 +9,7 @@ use super::super::{PICKED, Theme};
 use super::{Boxed, PAD};
 use crate::tui::app::App;
 use crate::tui::commands::Takes;
-use crate::tui::completion::{Item, Kind};
+use crate::tui::completion::Item;
 use crate::tui::dialog::form::{Field, Filled, Form, Last, Line, Refused, Stage, offered};
 use crate::tui::spots::{List, Target};
 use forge::columns::wide;
@@ -176,12 +175,11 @@ impl Page<'_> {
 
     /// The title, and what comes of it.
     fn head(&self) -> Vec<Row> {
-        let head = self.form.head(self.app);
-        let mut rows: Vec<Row> = self.say(&head.title, self.t.strong).collect();
-        if !head.under.is_empty() {
-            rows.extend(self.say(&head.under, self.t.muted));
-        }
-        rows
+        let Some(says) = self.form.says() else {
+            return Vec::new();
+        };
+        let title = self.say(says.title, self.t.strong);
+        title.chain(self.say(says.under, self.t.muted)).collect()
     }
 
     /// The name of the part `at` over it, and what to know of it, or why it
@@ -208,8 +206,8 @@ impl Page<'_> {
             Filled::Picked(_) => return Part::Offers(self.form.offers(self.app, at)),
         };
         let such_as = match field.takes {
-            Takes::Word(text) | Takes::Text(text) | Takes::Purpose(text) => text,
-            Takes::One | Takes::Several | Takes::Written => "",
+            Takes::Word(text) => text,
+            Takes::One | Takes::Written => "",
         };
         let keys = if self.on(&Line::Field(at)) {
             Keys::Here
@@ -306,10 +304,9 @@ impl Page<'_> {
         };
         let line = |item: &Item| Line::Choice(at, offered(item).to_string());
         let keys = offers.iter().position(|item| self.on(&line(item)));
-        let one = field.takes == Takes::One;
         let picked = || offers.iter().position(|item| field.has(offered(item)));
         let list = List::Choices(at);
-        let keep = match keys.or_else(|| picked().filter(|_| one)) {
+        let keep = match keys.or_else(picked) {
             Some(row) => row..row + 1,
             // It stays where you left it.
             None => self.app.spots.last_top(list)..0,
@@ -318,10 +315,9 @@ impl Page<'_> {
 
         let names = offers.iter().map(|item| wide(&clean(&item.label)));
         let names = names.max().unwrap_or(0);
-        let sparks = offers.iter().any(|item| item.kind == Kind::Bot);
         let visible = offers.iter().skip(top).take(shown);
         let mut rows: Vec<Row> = visible
-            .map(|item| self.line(&line(item), self.choice(field, item, sparks, names)))
+            .map(|item| self.line(&line(item), self.choice(field, item, names)))
             .collect();
         if len > shown {
             let count = |mark, more: usize| (more > 0).then(|| format!("{mark} {more} more"));
@@ -333,26 +329,16 @@ impl Page<'_> {
     }
 
     /// A word to pick: whether it is, its name in a column `names` wide,
-    /// after a bot's spark in a list that has `sparks`, and what it is.
-    fn choice(&self, field: &Field, item: &Item, sparks: bool, names: usize) -> Vec<Span<'static>> {
+    /// and what it is.
+    fn choice(&self, field: &Field, item: &Item, names: usize) -> Vec<Span<'static>> {
         let t = self.t;
-        let picked = field.has(offered(item));
-        let tick = match (field.takes, picked) {
-            (Takes::One, true) => "(x) ",
-            (Takes::One, false) => "( ) ",
-            (_, true) => "[x] ",
-            (_, false) => "[ ] ",
+        let (tick, style) = if field.has(offered(item)) {
+            ("(x) ", t.accent)
+        } else {
+            ("( ) ", t.muted)
         };
-        let mut spans = vec![Span::styled(tick, if picked { t.accent } else { t.muted })];
-        let mut room = self.width.saturating_sub(wide(tick));
-        if sparks {
-            spans.push(match item.kind {
-                Kind::Bot => avatar::mark(self.app, t, offered(item)),
-                Kind::Word | Kind::History => Span::raw(" "),
-            });
-            spans.push(Span::raw(" "));
-            room = room.saturating_sub(2);
-        }
+        let mut spans = vec![Span::styled(tick, style)];
+        let room = self.width.saturating_sub(wide(tick));
         let name = tail_cut(&clean(&item.label), room);
         let gap = names.saturating_sub(wide(&name)) + 2;
         let room = room.saturating_sub(wide(&name) + gap);

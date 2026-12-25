@@ -16,7 +16,7 @@ const BESIDE: [&str; 7] = [
     "it",
 ];
 
-/// Whose runs in a channel a stop is about.
+/// Whose runs in a place a stop is about.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Stop {
     Everyone,
@@ -24,7 +24,7 @@ pub enum Stop {
     Bots(Vec<String>),
 }
 
-/// Whom `text`, written by you in `channel`, tells to stop; `None` for a
+/// Whom `text`, written by you in `place`, tells to stop; `None` for a
 /// message that says anything else.
 ///
 /// It's a stop if `stop` is in it, and nothing but [`BESIDE`], mentions of
@@ -32,7 +32,7 @@ pub enum Stop {
 /// name is yours, and so no bot's.
 pub fn stop(
     factory: &Factory,
-    channel: &str,
+    place: &str,
     text: &str,
     is_you: impl Fn(&str) -> bool,
 ) -> Option<Stop> {
@@ -59,7 +59,7 @@ pub fn stop(
     {
         return None;
     }
-    Some(match Place::read(channel) {
+    Some(match Place::read(place) {
         _ if !bots.is_empty() && !everyone => Stop::Bots(bots),
         // Everyone in a bot's chat is its bot, and those you name there.
         Some(Place::Bot(own)) => {
@@ -68,7 +68,7 @@ pub fn stop(
             }
             Stop::Bots(bots)
         }
-        Some(Place::Channel(_) | Place::Card(_)) | None => Stop::Everyone,
+        Some(Place::All | Place::Project(_) | Place::Card(_)) | None => Stop::Everyone,
     })
 }
 
@@ -111,10 +111,10 @@ fn is_page_line(line: &str) -> bool {
 mod tests {
     use super::*;
 
-    fn told(channel: &str, text: &str) -> Option<Stop> {
+    fn told(place: &str, text: &str) -> Option<Stop> {
         let dir = forge_testkit::temp_factory();
         let factory = crate::config::load_factory(dir.path()).unwrap();
-        stop(&factory, channel, text, |name| name == "you")
+        stop(&factory, place, text, |name| name == "you")
     }
 
     fn bots(names: &[&str]) -> Stop {
@@ -144,6 +144,7 @@ mod tests {
         ] {
             assert_eq!(told("all", text), Some(Stop::Everyone), "{text:?}");
             assert_eq!(told("#80", text), Some(Stop::Everyone), "{text:?} on #80");
+            assert_eq!(told("shop", text), Some(Stop::Everyone), "{text:?} in shop");
         }
     }
 
@@ -184,7 +185,7 @@ mod tests {
 
     #[test]
     fn it_ends_the_named_bots_runs_and_in_a_bots_chat_its_bots() {
-        for (channel, text, whose) in [
+        for (place, text, whose) in [
             ("all", "@developer stop", bots(&["developer"])),
             // By its name, `Developer`.
             ("all", "@Developer stop", bots(&["developer"])),
@@ -205,7 +206,7 @@ mod tests {
                 bots(&["lead", "developer"]),
             ),
         ] {
-            assert_eq!(told(channel, text), Some(whose), "{channel}: {text}");
+            assert_eq!(told(place, text), Some(whose), "{place}: {text}");
         }
     }
 

@@ -1,7 +1,7 @@
 //! Moving around the TUI (spec §17.3). Esc steps out to navigating, from
 //! the composer or from a screen's own list. While navigating, ←/→ change
 //! the screen in the header's order and, in the chat, ↑/↓ change the
-//! channel or bot, Waiting above them; Enter or typing goes back to the
+//! project or bot, Waiting above them; Enter or typing goes back to the
 //! composer, and ↓ or Enter steps into the list of a screen that has one. Arrows alone do it
 //! all: no letter is needed to move. From a page's list or its header, tab
 //! writes in the prompt under it (`page_prompt`), and esc there goes back
@@ -56,8 +56,8 @@ impl App {
             _ => {}
         }
         match (self.screen, key.code) {
-            (Screen::Chat, KeyCode::Up) => return self.move_channel(-1),
-            (Screen::Chat, KeyCode::Down) => return self.move_channel(1),
+            (Screen::Chat, KeyCode::Up) => return self.move_chat(-1),
+            (Screen::Chat, KeyCode::Down) => return self.move_chat(1),
             (Screen::Chat, KeyCode::Enter | KeyCode::Backspace) => self.focus = Focus::Typing,
             // A bot's chat is its page's first tab; its memory the next.
             (Screen::Chat, KeyCode::Tab) => {
@@ -133,9 +133,9 @@ impl App {
         effects
     }
 
-    /// The channel or bot above (`-1`) or below (`1`) the open one in the
-    /// sidebar, opened; above the first is Waiting, and none past the end.
-    fn move_channel(&mut self, by: isize) -> Vec<Effect> {
+    /// The chat above (`-1`) or below (`1`) the open one in the sidebar,
+    /// opened; above the first is Waiting, and none past the end.
+    fn move_chat(&mut self, by: isize) -> Vec<Effect> {
         let rows = self.sidebar_rows();
         let here = rows.iter().position(|r| *r == self.current).unwrap_or(0);
         if here == 0 && by < 0 {
@@ -147,8 +147,8 @@ impl App {
         }
     }
 
-    /// `↓` from Waiting: the sidebar's next row is its first channel.
-    pub(in crate::tui) fn go_to_the_first_channel(&mut self) -> Vec<Effect> {
+    /// `↓` from Waiting: the sidebar's next row is its first chat.
+    pub(in crate::tui) fn go_to_the_first_chat(&mut self) -> Vec<Effect> {
         let mut effects = self.show(Screen::Chat, Focus::Navigating);
         if let Some(first) = self.sidebar_rows().first()
             && *first != self.current
@@ -158,9 +158,9 @@ impl App {
         effects
     }
 
-    /// `^j`/`^k`: the next or previous channel or bot from any screen,
+    /// `^j`/`^k`: the sidebar's next or previous chat from any screen,
     /// around the ends.
-    pub(super) fn step_channel(&mut self, by: isize) -> Vec<Effect> {
+    pub(super) fn step_chat(&mut self, by: isize) -> Vec<Effect> {
         let rows = self.sidebar_rows();
         let Some(here) = rows.iter().position(|r| *r == self.current) else {
             return Vec::new();

@@ -147,7 +147,7 @@ mod tests {
     }
 
     #[test]
-    fn it_scrolls_the_open_channel_as_far_down_as_up() {
+    fn it_scrolls_the_open_chat_as_far_down_as_up() {
         let mut app = opened(100, (120, 40));
         turn(&mut app, (60, 10), -1);
         let up = app.place.clone();
@@ -159,7 +159,7 @@ mod tests {
         assert_eq!(app.place, Place::Newest);
     }
 
-    /// Over the sidebar it's the channels and the bots that move, and the
+    /// Over the sidebar it's the projects and the bots that move, and the
     /// chat stays: the one that's open, and where you read in it. A click on
     /// a count of those out of view goes on to them, and opening one goes
     /// back to following it.
@@ -180,13 +180,13 @@ mod tests {
         let mut app = sized(app, 120, 24);
         assert!(turn(&mut app, (5, 10), 4).is_empty());
         let shown = screen(&app, 120, 24);
-        assert!(shown.contains("↑ 9 more"), "{shown}");
+        assert!(shown.contains("↑ 8 more"), "{shown}");
         // The chat's title beside it says `# all` too.
         let mut listed = shown.lines().filter_map(|row| row.split('│').next());
         assert!(listed.all(|row| !row.contains("# all")), "{shown}");
         click_on(&mut app, "↓ ");
         let on = screen(&app, 120, 24);
-        assert!(!on.contains("↑ 9 more") && on.contains("↑ "), "{on}");
+        assert!(!on.contains("↑ 8 more") && on.contains("↑ "), "{on}");
         turn(&mut app, (5, 10), 90);
         let shown = screen(&app, 120, 24);
         assert!(shown.contains("bot-40") && !shown.contains('↓'), "{shown}");
@@ -200,8 +200,8 @@ mod tests {
         turn(&mut app, (5, 10), 90);
         press(&mut app, KeyCode::Esc);
         press(&mut app, KeyCode::Down);
-        assert_eq!(app.current, "@bot-1");
-        assert!(screen(&app, 120, 24).contains("bot-1 "));
+        assert_eq!(app.current, "shop");
+        assert!(screen(&app, 120, 24).contains("   projects"));
     }
 
     /// The files' list moves on, the file beside it is read on.

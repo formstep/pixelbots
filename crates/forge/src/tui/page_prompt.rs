@@ -12,7 +12,7 @@ use forge::mentions::mentions;
 use forge::text::card_of;
 use std::fmt;
 
-/// Everyone's channel, by its name; `@all` in a message names them too.
+/// Everyone's chat, by its name; `@all` in a message names them too.
 pub(super) const ALL: &str = "all";
 
 /// What a message written under a page is about: the page, and what's
@@ -283,7 +283,7 @@ impl App {
 
     /// Where `text`, written under a page, goes: to the chat of the one bot
     /// it names, to the lead's if it names none, and to `#all` for several.
-    pub(super) fn page_channel(&self, text: &str) -> Result<String, String> {
+    pub(super) fn page_chat(&self, text: &str) -> Result<String, String> {
         let named: Vec<&str> = mentions(text).into_iter().map(|(_, name)| name).collect();
         // Until forged has listed the bots, it's the one to refuse a name.
         let connected = matches!(self.connection, Connection::Connected { .. });
@@ -306,7 +306,7 @@ impl App {
                 Some(nobody) => Err(format!("No bot is called @{nobody}.")),
                 None => match self.lead() {
                     Some(lead) => Ok(format!("@{lead}")),
-                    None if self.about.is_empty() => {
+                    None if self.projects.list.is_empty() => {
                         Err("Name a bot with @: who leads isn't loaded yet.".into())
                     }
                     None => Err("Name a bot with @: this factory has no lead.".into()),

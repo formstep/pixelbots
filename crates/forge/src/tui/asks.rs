@@ -52,12 +52,12 @@ impl Asks {
         self.list.iter().find(|a| a.id == id)
     }
 
-    /// The oldest ask in `channel` that takes a card there: not put off,
-    /// not answered.
-    pub fn card_in(&self, channel: &str) -> Option<&ApprovalInfo> {
+    /// The oldest ask in the chat `place` that takes a card there: not put
+    /// off, not answered.
+    pub fn card_in(&self, place: &str) -> Option<&ApprovalInfo> {
         self.list
             .iter()
-            .find(|a| a.channel.as_deref() == Some(channel) && !self.held.contains_key(&a.id))
+            .find(|a| a.channel.as_deref() == Some(place) && !self.held.contains_key(&a.id))
     }
 
     /// The ask whether card `number` is done, put off or not, unless you

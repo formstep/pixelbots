@@ -117,7 +117,7 @@ fn placeholder(app: &App) -> String {
     if let Some(about) = app.page_about() {
         return page_prompt::placeholder(app, about);
     }
-    match (app.chat_bot(), app.answers_here()) {
+    match (app.chat_bot(), app.lead()) {
         (Some(bot), _) => format!("Ask {} for something · / commands · ! shell", clean(bot)),
         (None, Some(bot)) => format!(
             "Ask {} for something · @ another bot · / commands · ! shell",
@@ -133,9 +133,10 @@ mod tests {
     use crate::tui::keys::asks::tests::{ask, show};
     use crate::tui::keys::tests::{press, type_text, with_bots};
     use crate::tui::mouse::tests::click;
+    use crate::tui::projects::tests::{listed, shop};
     use crate::tui::theme::Theme;
     use crate::tui::view::tests::{buffer, composer_area, cursor};
-    use forge_proto::ChannelInfo;
+    use forge_proto::ProjectInfo;
     use ratatui::crossterm::event::KeyCode;
     use ratatui::layout::{Position, Rect};
 
@@ -172,30 +173,28 @@ mod tests {
         assert_eq!(composer(&app, (50, 24)), [some]);
     }
 
-    /// The bot forged says answers there, whichever channel it is, and
-    /// nobody by name where it says none.
+    /// The bot forged says answers, in `#all` and in a project, and nobody
+    /// by name where it says none.
     #[test]
-    fn a_channel_says_who_answers_a_message_without_an_at() {
-        let mut app = with_bots();
-        let channel = |name: &str, answers: Option<&str>| ChannelInfo {
-            name: name.into(),
-            members: Vec::new(),
-            default_bot: answers.map(Into::into),
-            instructions: None,
-        };
-        app.update(Msg::Channels(vec![
-            channel("all", Some("lead")),
-            channel("incidents", Some("developer")),
-            channel("quiet", None),
-        ]));
-        for (open, asks) in [
-            ("all", "Ask lead for something · @ another bot"),
-            ("incidents", "Ask developer for something · @ another bot"),
-            ("quiet", "Ask for something · @ a bot"),
+    fn a_chat_says_who_answers_a_message_without_an_at() {
+        for (answers, asks) in [
+            (Some("lead"), "Ask lead for something · @ another bot"),
+            (
+                Some("developer"),
+                "Ask developer for something · @ another bot",
+            ),
+            (None, "Ask for something · @ a bot"),
         ] {
-            app.open(open);
-            let all = format!("{asks} · / commands · ! shell");
-            assert_eq!(composer(&app, SIZE), [all], "{open}");
+            let mut app = with_bots();
+            app.update(listed(vec![ProjectInfo {
+                answers: answers.map(Into::into),
+                ..shop(&["developer"])
+            }]));
+            for open in ["all", "shop"] {
+                app.open(open);
+                let all = format!("{asks} · / commands · ! shell");
+                assert_eq!(composer(&app, SIZE), [all], "{open}");
+            }
         }
     }
 

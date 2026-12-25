@@ -90,7 +90,7 @@ impl Me {
 
 /// Put what a bot said in Waiting: it mentioned you (spec §6.2). Once per
 /// run (`run_id`), however often it mentions you: a looping bot can't
-/// fill Waiting. A notice in its channel says so. Neither is about the run
+/// fill Waiting. A notice where it said so tells you. Neither is about the run
 /// (the ask has no run, the notice no run id), so the run goes on and ends
 /// as it would, and a client following it reads on.
 pub fn mentioned(

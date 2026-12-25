@@ -23,9 +23,6 @@ pub struct Routine {
     pub project: Option<Slug>,
     pub trigger: Trigger,
     pub action: Action,
-    /// The channel its bot's runs answer in and it tells in; its bot's chat
-    /// if none, and `#all` for a workflow.
-    pub channel: Option<Slug>,
     /// What its bot is told to do; empty for a workflow, whose file says
     /// what each step does.
     pub instruction: String,
@@ -538,7 +535,6 @@ mod tests {
             project: None,
             trigger,
             action: Action::Bot(slug("reviewer")),
-            channel: None,
             instruction: "Look at it.".into(),
             guards: Guards::default(),
             template: None,

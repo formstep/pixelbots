@@ -7,7 +7,6 @@
 /// Every file of the starter, by its path in the template.
 pub const FILES: &[(&str, &str)] = &[
     ("template.toml", include_str!("../starter/template.toml")),
-    ("channels.toml", include_str!("../starter/channels.toml")),
     (
         "bots/lead/bot.toml",
         include_str!("../starter/bots/lead/bot.toml"),
@@ -95,11 +94,8 @@ pub const BOTS: &[&str] = &[
     "architect",
 ];
 
-/// The bot that the starter's `#retro` channel is for.
-pub const RETRO_BOT: &str = "retro-bot";
-
 /// The starter's file at `path`.
-pub fn file(path: &str) -> Option<&'static str> {
+fn file(path: &str) -> Option<&'static str> {
     FILES
         .iter()
         .find(|(p, _)| *p == path)

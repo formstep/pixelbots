@@ -420,7 +420,7 @@ fn the_number_column_fits_the_largest_step_number() {
     assert_eq!(text(&many[1], 5), "1000 read     a");
 }
 
-/// A run's bot, channel, project and folder are names from a factory's
+/// A run's bot, chat, project and folder are names from a factory's
 /// files and from forged: none is drawn with the letters of an escape in
 /// it, in the list or beside it.
 #[test]
@@ -580,9 +580,9 @@ fn a_run_that_waits_says_since_when_once() {
     assert!(text.contains(&since), "{since}: {text}");
 }
 
-/// A project's own channel has its name, which is said once.
+/// A project's chat has its name, which is said once.
 #[test]
-fn a_projects_own_channel_is_named_once() {
+fn a_run_in_its_projects_chat_names_it_once() {
     let mut app = app();
     app.open_part(Part::Runs);
     let mut own = run(6, "shop", RunStatus::Completed);

@@ -71,7 +71,7 @@ str_enum!(
         Automated => "automated",
         WorkflowStep => "workflow_step",
         Question => "question",
-        /// By your `@all` in a channel (spec §6.2): it only reads, asks you
+        /// By your `@all` in a chat (spec §6.2): it only reads, asks you
         /// for nothing, and says one thing or nothing.
         RollCall => "roll_call",
         Setup => "setup",

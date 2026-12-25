@@ -1,5 +1,5 @@
 //! A card's page (spec §17.2): the card open on the board is a place like a
-//! channel, and its page draws that place with the chat's own rows. Here is
+//! project, and its page draws that place with the chat's own rows. Here is
 //! which place the screen shows and where that's scrolled to, what a message
 //! of yours on the card does, and which of them its bot has yet to read.
 //! How it looks is `view::chat::card`'s.
@@ -89,14 +89,14 @@ impl App {
         open.filter(|_| self.screen == Screen::Board)
     }
 
-    /// Whether the screen shows a place's messages: the open channel's or a
+    /// Whether the screen shows a place's messages: the open chat's or a
     /// card's.
     pub fn shows_a_place(&self) -> bool {
         self.screen == Screen::Chat || self.card_page().is_some()
     }
 
     /// The place you're in: the card whose page is on screen, or else the
-    /// open channel.
+    /// open chat.
     pub fn here(&self) -> Cow<'_, str> {
         match self.card_page() {
             Some(card) => Cow::Owned(format!("#{card}")),

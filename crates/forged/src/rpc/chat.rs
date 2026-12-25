@@ -1,11 +1,10 @@
-//! `channel.*` and `bot.list`: reading and posting in channels, in bot chats
-//! and on cards.
+//! `channel.*` and `bot.list`: reading and writing in `#all`, in projects, in
+//! bot chats and on cards.
 //!
 //! Your message starts one run per @mentioned bot and a roll call of the
-//! channel's other bots for `@all`. When nobody is mentioned, the channel's
-//! default bot answers, or the factory's lead where it has none, in a bot
-//! chat the bot itself, and on a card its bot, once its work has begun
-//! ([`answers_on_card`]; spec §6.2). A card's own bot asked works on the
+//! chat's other bots for `@all`. When nobody is mentioned, the factory's
+//! lead answers, in a bot chat the bot itself, and on a card its bot, once
+//! its work has begun ([`answers_on_card`]; spec §6.2). A card's own bot asked works on the
 //! card ([`to_card`]). Mentions written by bots never start runs. A message
 //! that's only a stop ends runs instead (`runs::stops`).
 
@@ -22,16 +21,17 @@ use crate::runs::{Planned, Start};
 use forge_core::Slug;
 use forge_core::authz::Authorization;
 use forge_core::chat::{
-    Place, Stop, Visibility, Writer, answers_on_card, asked, bot_chat, mentions, stop,
+    Chat, Place, Stop, Visibility, Writer, answers_on_card, asked, mentions, stop,
 };
 use forge_core::config::Factory;
 use forge_core::run::{RunMode, RunStatus, WaitReason};
 use forge_proto::{
-    BotInfo, BotStatus, ChannelInfo, FactoryParams, HistoryParams, MessageInfo, MessageShareParams,
-    PlannedRun, PostParams, PostPreview, PostResult, RunSummary, ShellRecordParams,
+    BotInfo, BotStatus, FactoryParams, HistoryParams, MessageInfo, MessageShareParams, PlannedRun,
+    PostParams, PostPreview, PostResult, RunSummary, ShellRecordParams,
 };
 use forge_store::cards::{self, Card};
 use forge_store::messages::{self, NewMessage};
+use forge_store::projects::Projects;
 use forge_store::{StoreError, Tx};
 use std::path::Path;
 use std::sync::Arc;
@@ -39,24 +39,6 @@ use to_card::{Came, Goes, goes, starter};
 
 /// The longest message you can post, in characters.
 const MAX_MESSAGE: usize = 100_000;
-
-pub fn channels(daemon: &Daemon, p: &FactoryParams) -> Result<Vec<ChannelInfo>, Failure> {
-    let host = host(daemon, p.factory.as_deref())?;
-    let loaded = crate::rpc::loaded(&host)?;
-    let f = &loaded.factory;
-    let team = f.team();
-    let shared = f
-        .channels
-        .iter()
-        .map(|channel| super::channels::info(team, channel));
-    let bot_chats = f.bots.keys().map(|b| ChannelInfo {
-        name: bot_chat(b.as_str()),
-        members: vec![b.to_string()],
-        default_bot: Some(b.to_string()),
-        instructions: None,
-    });
-    Ok(shared.chain(bot_chats).collect())
-}
 
 pub async fn history(daemon: &Daemon, p: HistoryParams) -> Result<Vec<MessageInfo>, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
@@ -73,7 +55,8 @@ pub async fn post(daemon: &Arc<Daemon>, p: PostParams) -> Result<PostResult, Fai
     let host = host(daemon, p.factory.as_deref())?;
     let loaded = crate::rpc::loaded(&host)?;
     let text = words(&p.text)?;
-    let card = place(&host, &loaded.factory, &p.channel).await?;
+    let projects = host.projects();
+    let on = place(&host, &loaded.factory, &projects, &p.channel).await?;
     let mut new = Posted {
         channel: &p.channel,
         text: &text,
@@ -88,8 +71,7 @@ pub async fn post(daemon: &Arc<Daemon>, p: PostParams) -> Result<PostResult, Fai
             unknown_mentions: Vec::new(),
         });
     }
-    let by = you_write(&loaded.factory, &p.channel, card.as_ref());
-    let asked = asked(&loaded.factory, &text, by, you);
+    let asked = asked(&loaded.factory, &text, on.you_write(&loaded.factory), you);
     let starter = starter(daemon, &host).await?;
     let written = (p.channel.as_str(), text.as_str());
     let Goes { place, not_as } = goes(&host, &starter, &loaded.factory, written, &asked).await?;
@@ -141,27 +123,54 @@ pub(super) fn to_work_on(
     })
 }
 
-/// Refuse a name that's no place to write in, and give the card if it's a
-/// card's: whether there is such a card is the board's to say, and a
-/// channel or a bot's chat the factory's.
-pub(super) async fn place(
-    host: &FactoryHost,
-    factory: &Factory,
-    name: &str,
-) -> Result<Option<Card>, Failure> {
-    let Some(number) = Place::card_of(name) else {
-        check_channel(factory, name)?;
-        return Ok(None);
-    };
-    let card = host.store.read(move |c| cards::get(c, number)).await?;
-    card.map(Some).ok_or_else(|| missing(wire(number)))
+/// A place there is, to write in.
+#[derive(Debug)]
+pub(super) enum There<'a> {
+    Chat(Chat<'a>),
+    Card(Box<Card>),
 }
 
-/// You, writing in `place`, which is `card` if it's one.
-fn you_write<'a>(factory: &'a Factory, place: &'a str, card: Option<&Card>) -> Writer<'a> {
-    card.map_or(Writer::YouIn(place), |card| {
-        let answers = answers_on_card(factory, card.column, card.assignee.as_ref());
-        Writer::YouOnCard(answers.map(Slug::as_str))
+impl There<'_> {
+    /// You, writing there.
+    fn you_write<'a>(&'a self, factory: &'a Factory) -> Writer<'a> {
+        match self {
+            Self::Chat(chat) => Writer::YouIn(*chat),
+            Self::Card(card) => {
+                let answers = answers_on_card(factory, card.column, card.assignee.as_ref());
+                Writer::YouOnCard(answers.map(Slug::as_str))
+            }
+        }
+    }
+}
+
+/// The place `name` names, or a refusal if there is none: whether there is
+/// such a card or project is the store's to say, and a bot the factory's.
+pub(super) async fn place<'a>(
+    host: &FactoryHost,
+    factory: &Factory,
+    projects: &'a Projects,
+    name: &'a str,
+) -> Result<There<'a>, Failure> {
+    let Some(number) = Place::card_of(name) else {
+        return chat(factory, projects, name).map(There::Chat);
+    };
+    let card = host.store.read(move |c| cards::get(c, number)).await?;
+    let card = card.ok_or_else(|| missing(wire(number)))?;
+    Ok(There::Card(Box::new(card)))
+}
+
+/// The chat `name` names, if there is one.
+fn chat<'a>(factory: &Factory, projects: &'a Projects, name: &'a str) -> Result<Chat<'a>, Failure> {
+    let there = |chat: &Chat<'_>| match chat {
+        Chat::Bot(bot) => factory.bots.contains_key(*bot),
+        Chat::All | Chat::Project(_) => true,
+    };
+    projects.chat(name).filter(there).ok_or_else(|| {
+        if let Some(Place::Project(project)) = Place::read(name) {
+            return super::projects::missing(project);
+        }
+        let name = forge_core::launch::shown(name);
+        Failure::not_found(format!("there's no chat `{name}`"))
     })
 }
 
@@ -223,7 +232,7 @@ async fn publish(
 }
 
 /// Store a message of yours that's only a stop, and end the runs that are
-/// going on in its channel as it's stored (spec §6.2).
+/// going on where it's written as it's stored (spec §6.2).
 async fn stop_runs(
     daemon: &Daemon,
     host: &FactoryHost,
@@ -320,7 +329,7 @@ const SHELL_HEAD: usize = 48 * 1024;
 const SHELL_TAIL: usize = 16 * 1024;
 
 /// Record a command you ran with `!` (spec §6.5). In a bot's chat the bot
-/// sees it and starts a run to react; in a channel it's hidden from bots
+/// sees it and starts a run to react; in any other it's hidden from bots
 /// until you share it. A card takes none: what's on it is what somebody
 /// said of it. Secrets are removed from it first (spec §16.2).
 pub async fn shell_record(
@@ -334,7 +343,11 @@ pub async fn shell_record(
     if command.is_empty() {
         return Err(Failure::invalid("the command is empty"));
     }
-    check_channel(&loaded.factory, &p.channel)?;
+    let projects = host.projects();
+    let (visibility, targets) = match chat(&loaded.factory, &projects, &p.channel)? {
+        Chat::Bot(bot) => (Visibility::All, vec![(bot, RunMode::Interactive)]),
+        Chat::All | Chat::Project(_) => (Visibility::Humans, Vec::new()),
+    };
     let ending = p
         .exit_code
         .map_or_else(|| "[killed]".to_string(), |c| format!("[exit code {c}]"));
@@ -346,10 +359,6 @@ pub async fn shell_record(
     };
     let secrets = redaction::redactor(daemon, Some(Path::new(&p.cwd))).await;
     let text = secrets.redact(&text).into_owned();
-    let (visibility, targets) = match Place::read(&p.channel) {
-        Some(Place::Bot(bot)) => (Visibility::All, vec![(bot, RunMode::Interactive)]),
-        _ => (Visibility::Humans, Vec::new()),
-    };
     let new = Posted {
         channel: &p.channel,
         text: &text,
@@ -365,7 +374,7 @@ pub async fn shell_record(
     })
 }
 
-/// Share shell output with the channel's bots. It starts nothing: they see
+/// Share shell output with the chat's bots. It starts nothing: they see
 /// it the next time they run there.
 pub async fn share(daemon: &Daemon, p: MessageShareParams) -> Result<MessageInfo, Failure> {
     admitting(daemon)?;
@@ -404,7 +413,8 @@ pub async fn preview(daemon: &Daemon, p: &PostParams) -> Result<PostPreview, Fai
     let host = host(daemon, p.factory.as_deref())?;
     let loaded = crate::rpc::loaded(&host)?;
     let f = &loaded.factory;
-    let card = place(&host, f, &p.channel).await?;
+    let projects = host.projects();
+    let on = place(&host, f, &projects, &p.channel).await?;
     let you = |m: &str| daemon.me.is(m, |_| false);
     // A stop starts nothing: nothing to confirm.
     if stop(f, &p.channel, &p.text, you).is_some() {
@@ -416,8 +426,7 @@ pub async fn preview(daemon: &Daemon, p: &PostParams) -> Result<PostPreview, Fai
             unknown_mentions: Vec::new(),
         });
     }
-    let by = you_write(f, &p.channel, card.as_ref());
-    let asked = asked(f, &p.text, by, you);
+    let asked = asked(f, &p.text, on.you_write(f), you);
     let starter = starter(daemon, &host).await?;
     let to = goes(&host, &starter, f, (&p.channel, &p.text), &asked).await?;
     // A message that mentions only you is one with no mention: nothing to
@@ -545,30 +554,40 @@ fn bot_status(run: Option<RunStatus>) -> BotStatus {
     }
 }
 
-fn check_channel(factory: &Factory, channel: &str) -> Result<(), Failure> {
-    let exists = match Place::read(channel) {
-        Some(Place::Bot(bot)) => factory.bots.contains_key(bot),
-        Some(Place::Channel(name)) => factory.channel(name).is_some(),
-        Some(Place::Card(_)) | None => false,
-    };
-    if exists {
-        Ok(())
-    } else {
-        Err(Failure::not_found(format!(
-            "there's no channel `{channel}`"
-        )))
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::forged_with_factory;
 
-    #[test]
-    fn a_channel_is_one_of_the_factory_or_a_bots_chat() {
-        let dir = forge_testkit::temp_factory();
-        let f = forge_core::config::load_factory(dir.path()).unwrap();
-        check_channel(&f, "@ghost").unwrap_err();
-        check_channel(&f, "incidents").unwrap();
+    /// A channel of before that has messages is no place to write in until
+    /// a project is made under its name.
+    #[tokio::test]
+    async fn a_place_is_all_a_project_a_card_or_a_bot_that_there_is() {
+        let (_home, _daemon, host) = forged_with_factory().await;
+        let left = host.write(1, |tx| {
+            forge_store::channels::ensure(tx, "retro", "factory")
+        });
+        left.await.expect("written");
+        let loaded = host.loaded().expect("it loads");
+        let projects = host.projects();
+        let main = projects.main().name.to_string();
+        for (name, why) in [
+            ("all", None),
+            (main.as_str(), None),
+            ("@developer", None),
+            ("@ghost", Some("there's no chat `@ghost`")),
+            ("retro", Some("there's no project `retro`; ")),
+            ("#7", Some("there's no card #7")),
+            ("../x", Some("there's no chat `../x`")),
+        ] {
+            let found = place(&host, &loaded.factory, &projects, name).await;
+            let said = found.err().map(|refused| refused.into_rpc().message);
+            let as_expected = match (&said, why) {
+                (Some(said), Some(why)) => said.contains(why),
+                (None, None) => true,
+                _ => false,
+            };
+            assert!(as_expected, "{name}: {said:?}");
+        }
     }
 }

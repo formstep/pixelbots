@@ -6,14 +6,13 @@
 pub mod form;
 
 use super::app::{App, Effect, Request};
-use super::commands::{Ran, Refusal};
 use super::keys::KeyMode;
 use super::memory::MemoryCall;
 use super::secrets::{Item, SecretCall, connectable};
 use super::settings::lines::Line;
 use forge::columns::fitted;
 use forge::text::{all_of, closed_up, one_line};
-use forge_proto::{ChannelChange, McpConnect, McpServerInfo, MemoryInfo, RunStatus};
+use forge_proto::{McpConnect, McpServerInfo, MemoryInfo, RunStatus};
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
 /// The columns of a memory's first line that a warning quotes.
@@ -39,12 +38,12 @@ impl Dialog {
 /// What's about to go, and what `y` does about it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Warning {
-    /// The question: `Remove #ops?`
+    /// The question: `Discard run #7?`
     pub asks: String,
     /// What's lost.
     pub goes: String,
     pub stays: String,
-    /// What `y` does: `remove #ops`.
+    /// What `y` does: `discard run #7`.
     pub act: String,
     /// The same in two words, for the footer.
     pub does: &'static str,
@@ -53,18 +52,11 @@ pub struct Warning {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum About {
-    Channel(String),
     /// A run, and whether it had stopped halfway when you were asked.
-    Run {
-        number: u64,
-        interrupted: bool,
-    },
+    Run { number: u64, interrupted: bool },
     /// A memory of the open Memory tab, as it was last written when you
     /// were asked.
-    Memory {
-        id: i64,
-        updated_at_ms: i64,
-    },
+    Memory { id: i64, updated_at_ms: i64 },
     /// This Mac's value for a secret.
     Secret(String),
     /// What this Mac keeps for an MCP server.
@@ -72,29 +64,6 @@ enum About {
 }
 
 impl App {
-    /// Ask before the channel `name` goes. `#all` and a bot's chat never
-    /// do: forged says why.
-    pub(super) fn warn_of_channel(&mut self, name: &str) -> Ran {
-        if name == "all" || name.starts_with('@') {
-            return Ok(vec![Effect::Request(removal(name))]);
-        }
-        if !self.channels.iter().any(|c| c == name) {
-            let why = format!("there's no #{name} to remove");
-            return Err(Refusal::Why(why));
-        }
-        self.dialog = Some(Dialog::Warning(Warning {
-            asks: format!("Remove #{name}?"),
-            goes: "The channel, from the sidebar. Its bots stop reading it.".into(),
-            stays: format!(
-                "Its messages. A channel made again as #{name} shows them to whoever is in it."
-            ),
-            act: format!("remove #{name}"),
-            does: "remove it",
-            about: About::Channel(name.to_string()),
-        }));
-        Ok(Vec::new())
-    }
-
     /// Ask before run `number` is discarded. One that has ended has
     /// nothing to lose: forged says so.
     pub(super) fn warn_of_discard(&mut self, number: u64) -> Vec<Effect> {
@@ -214,8 +183,6 @@ impl App {
     /// were asked about changed while you read.
     fn agreed(&self, about: About) -> Result<Request, String> {
         match about {
-            About::Channel(name) if self.channels.contains(&name) => Ok(removal(&name)),
-            About::Channel(name) => Err(format!("#{name} is gone already")),
             About::Run {
                 number,
                 interrupted,
@@ -258,14 +225,6 @@ fn quotable(line: &str) -> String {
     closed_up(&one_line(line)).replace(['“', '”'], "\"")
 }
 
-/// Take the channel `name` out, for forged to do or refuse.
-fn removal(name: &str) -> Request {
-    Request::ChangeChannel {
-        name: name.to_string(),
-        change: ChannelChange::Remove {},
-    }
-}
-
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -277,39 +236,31 @@ pub(crate) mod tests {
     use crate::tui::secrets::tests::{on_secrets, secret, server};
     use crate::tui::view::tests::screen;
     use crate::tui::wheel::Turn;
-    use forge_proto::ChannelInfo;
     use ratatui::crossterm::event::KeyModifiers;
     use ratatui::layout::Position;
 
-    /// The factory's bots, `#all` and a channel `name`.
-    fn with_channel(name: &str) -> App {
+    /// A factory whose run 7 is interrupted.
+    fn interrupted() -> App {
         let mut app = with_bots();
-        let made = ChannelInfo {
-            name: name.into(),
-            members: vec!["qa".into()],
-            default_bot: None,
-            instructions: None,
-        };
-        app.update(Msg::ChannelMade(made));
+        app.update(Msg::Runs(vec![run(7, "all", RunStatus::Interrupted)]));
         app
     }
 
-    /// In the chat, asked whether `#ops` goes.
-    pub fn removing() -> App {
-        let mut app = with_channel("ops");
+    /// In the chat, asked whether the interrupted run 7 goes.
+    pub fn discarding_by_command() -> App {
+        let mut app = interrupted();
         app.update(Msg::Resized {
             width: 108,
             height: 40,
         });
-        type_text(&mut app, "/remove-channel ops");
+        type_text(&mut app, "/discard 7");
         assert!(press(&mut app, KeyCode::Enter).is_empty(), "it asks first");
         app
     }
 
     /// On Runs, asked whether the interrupted run 7 goes.
     pub fn discarding() -> App {
-        let mut app = with_channel("ops");
-        app.update(Msg::Runs(vec![run(7, "all", RunStatus::Interrupted)]));
+        let mut app = interrupted();
         app.open_part(Part::Runs);
         assert!(
             press(&mut app, KeyCode::Char('d')).is_empty(),
@@ -359,7 +310,13 @@ pub(crate) mod tests {
     }
 
     /// Every question there is.
-    const WARNED: [fn() -> App; 5] = [removing, discarding, forgetting, unsetting, disconnecting];
+    const WARNED: [fn() -> App; 5] = [
+        discarding_by_command,
+        discarding,
+        forgetting,
+        unsetting,
+        disconnecting,
+    ];
 
     /// What the chat was last told.
     fn told(app: &App) -> Option<String> {
@@ -371,22 +328,6 @@ pub(crate) mod tests {
             [Effect::Request(request)] => Some(request),
             _ => None,
         }
-    }
-
-    #[test]
-    fn a_channel_goes_only_after_y() {
-        let mut app = removing();
-        let shot = screen(&app, 108, 40);
-        assert!(shot.contains("Remove #ops?"), "{shot}");
-        assert!(shot.contains("stays  Its messages."), "{shot}");
-        let effects = press(&mut app, KeyCode::Char('y'));
-        assert!(
-            matches!(sent(&effects), Some(Request::ChangeChannel { name, change: ChannelChange::Remove {} })
-                if name == "ops"),
-            "{effects:?}"
-        );
-        assert_eq!(app.dialog, None);
-        assert!(press(&mut app, KeyCode::Char('y')).is_empty(), "once");
     }
 
     /// `⏎` above all: you pressed it to send the command.
@@ -440,11 +381,6 @@ pub(crate) mod tests {
 
     #[test]
     fn what_changed_while_you_were_asked_stays_as_it_is() {
-        let mut app = removing();
-        app.update(Msg::Channels(Vec::new()));
-        assert!(press(&mut app, KeyCode::Char('y')).is_empty());
-        assert_eq!(told(&app).as_deref(), Some("#ops is gone already"));
-
         let mut app = discarding();
         app.update(Msg::Runs(vec![run(7, "all", RunStatus::Running)]));
         assert!(press(&mut app, KeyCode::Char('y')).is_empty());
@@ -629,28 +565,24 @@ pub(crate) mod tests {
 
     #[test]
     fn a_run_is_discarded_only_after_y_by_its_key_or_its_command() {
-        let mut app = discarding();
-        let effects = press(&mut app, KeyCode::Char('y'));
-        assert_eq!(sent(&effects), Some(&Request::Discard(7)));
-
-        type_text(&mut app, "/discard 7");
-        assert!(press(&mut app, KeyCode::Enter).is_empty());
-        assert!(app.dialog.is_some());
-        let effects = press(&mut app, KeyCode::Char('y'));
-        assert_eq!(sent(&effects), Some(&Request::Discard(7)));
+        for asked in [discarding, discarding_by_command] {
+            let mut app = asked();
+            let shot = screen(&app, 108, 40);
+            assert!(shot.contains("Discard run #7?"), "{shot}");
+            assert!(shot.contains("stays  What it wrote in the chat."), "{shot}");
+            let effects = press(&mut app, KeyCode::Char('y'));
+            assert_eq!(sent(&effects), Some(&Request::Discard(7)));
+            assert_eq!(app.dialog, None);
+            assert!(press(&mut app, KeyCode::Char('y')).is_empty(), "once");
+        }
     }
 
     /// Nothing goes for these: forged only says why not.
     #[test]
     fn what_cant_go_isnt_warned_of() {
-        let mut app = with_channel("ops");
+        let mut app = with_bots();
         app.update(Msg::Runs(vec![run(7, "all", RunStatus::Completed)]));
-        assert_eq!(app.warn_of_channel("all").map(|e| e.len()), Ok(1));
         assert_eq!(app.warn_of_discard(7).len(), 1);
-        assert_eq!(
-            app.warn_of_channel("nope"),
-            Err(Refusal::Why("there's no #nope to remove".into()))
-        );
         assert_eq!(app.dialog, None);
     }
 }

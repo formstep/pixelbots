@@ -11,7 +11,7 @@ use forge::text::clean;
 use forge_proto::ApprovalNotice;
 
 impl App {
-    /// What the chat shows for the entry at `index` of the open channel if
+    /// What the chat shows for the entry at `index` of the open chat if
     /// it is a notice: its text, shortened, or `None` for nothing, when a
     /// card on screen or the answer below says it already.
     pub fn notice(&self, index: usize) -> Option<String> {

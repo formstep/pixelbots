@@ -195,10 +195,10 @@ async fn a_message_on_a_card_that_names_another_stays_on_it() {
     assert_eq!(history(&client, "#2").await, []);
 }
 
-/// A message that asks nobody by name is its channel's: the lead answers
+/// A message that asks nobody by name stays in its chat: the lead answers
 /// there, though the card it names is its own.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_message_that_names_a_card_and_no_bot_stays_in_its_channel() {
+async fn a_message_that_names_a_card_and_no_bot_stays_in_its_chat() {
     let (d, _dir) = Daemon::start_in_app([FakeTurn::text("Soon.")], |_| {}).await;
     let (client, mut notes) = d.watcher().await;
     let lead = json!({ "assignee": { "bot": "lead" } });
@@ -216,7 +216,7 @@ async fn a_message_that_names_a_card_and_no_bot_stays_in_its_channel() {
 /// It goes to a card only if it names that card, its bot and nothing else:
 /// each bot it asks then answers where it's written, and works no card.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_message_with_another_bot_or_card_in_it_stays_in_its_channel() {
+async fn a_message_with_another_bot_or_card_in_it_stays_in_its_chat() {
     let (d, _dir) = Daemon::start_in_app([], |_| {}).await;
     let client = d.client().await;
     export(&client).await;

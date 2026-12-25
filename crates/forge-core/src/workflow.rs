@@ -96,7 +96,7 @@ str_enum!(
 /// What a check that fails its attempts does.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum OnFail {
-    /// The workflow pauses and asks you in its channel.
+    /// The workflow pauses and asks you where it's told of.
     Pause,
     /// The workflow goes back to this earlier bot step, and on from there.
     Retry(Slug),

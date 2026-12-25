@@ -2,7 +2,7 @@
 //! - its instructions;
 //! - what it's given: the bot's memories that fit its request, then the
 //!   notes other bots left it;
-//! - what it reads of its channel;
+//! - what it reads of its chat;
 //! - its task.
 //!
 //! It is built, journaled and marked in the transaction that makes or
@@ -29,7 +29,7 @@ pub struct Opening {
 
 impl Opening {
     /// `seed` comes from [`context::seed`]: the bot's instructions, then
-    /// what it reads of its channel. Between them go its memories that fit
+    /// what it reads of its chat. Between them go its memories that fit
     /// `request` and, unless a run of `mode` only answers, the notes
     /// waiting for it, each without the secrets known now.
     pub fn new(

@@ -1,7 +1,7 @@
 //! The line that confirms the runs a message with @mentions would start
 //! (spec §6.2): `starts developer · ⏎ start · esc edit`. With the chat's
 //! details on (spec §17.1) it also gives each bot's model and marks a bot
-//! that isn't in the open channel. The bots that `@all` alone asks are
+//! that isn't in the open project. The bots that `@all` alone asks are
 //! counted, not listed, as none of them does any work. A message that goes
 //! to a card says that first: `goes to #80, and starts developer`. It
 //! doesn't decide which runs start, nor where a message goes: forged's
@@ -22,7 +22,7 @@ use ratatui::text::{Line, Span};
 /// least.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Detail {
-    /// Its model, and a bot outside the channel marked with why that
+    /// Its model, and a bot outside the project marked with why that
     /// matters: it reads only your message.
     Full,
     /// The same without the why.
@@ -317,19 +317,11 @@ mod tests {
     use crate::tui::app::{App, Msg};
     use crate::tui::composer::Outgoing;
     use crate::tui::keys::tests::{confirm, planned, starts};
+    use crate::tui::projects::tests::{listed, project};
     use crate::tui::theme::Theme;
     use crate::tui::to_card::tests::{Comes, enter, in_chat, preview};
     use crate::tui::view::tests::{app, screen};
-    use forge_proto::{ChannelInfo, PlannedRun};
-
-    fn channel(name: &str, members: &[&str]) -> ChannelInfo {
-        ChannelInfo {
-            name: name.into(),
-            members: members.iter().map(ToString::to_string).collect(),
-            default_bot: None,
-            instructions: None,
-        }
-    }
+    use forge_proto::PlannedRun;
 
     /// The drawn confirm line, from its `starts` on.
     fn line_of(app: &App, width: u16) -> String {
@@ -343,12 +335,9 @@ mod tests {
     }
 
     #[test]
-    fn the_confirm_line_marks_a_bot_that_isnt_in_the_channel() {
+    fn the_confirm_line_marks_a_bot_that_isnt_in_the_project() {
         let mut app = app();
-        app.update(Msg::Channels(vec![
-            channel("all", &[]),
-            channel("reviews", &["qa"]),
-        ]));
+        app.update(listed(vec![project("reviews", &["qa"])]));
         app.switch_details();
         app.open("reviews");
         app.composer = "@developer look".into();
@@ -475,7 +464,7 @@ mod tests {
     #[test]
     fn beside_all_the_named_bots_details_give_way_and_the_count_doesnt() {
         let mut app = app();
-        app.update(Msg::Channels(vec![channel("reviews", &["qa", "lead"])]));
+        app.update(listed(vec![project("reviews", &["qa", "lead"])]));
         app.switch_details();
         app.open("reviews");
         let asked = ["developer", "qa", "lead"];
@@ -564,7 +553,7 @@ mod tests {
     #[test]
     fn at_80_by_24_the_confirm_line_names_every_bot_and_marks_the_outsider() {
         let mut app = app();
-        app.update(Msg::Channels(vec![channel("reviews", &["qa"])]));
+        app.update(listed(vec![project("reviews", &["qa"])]));
         app.switch_details();
         app.open("reviews");
         app.composer = "@developer @qa look".into();
@@ -584,7 +573,7 @@ mod tests {
     #[test]
     fn with_details_off_the_confirm_line_names_the_bots_and_the_keys_alone() {
         let mut app = app();
-        app.update(Msg::Channels(vec![channel("reviews", &["qa"])]));
+        app.update(listed(vec![project("reviews", &["qa"])]));
         app.open("reviews");
         app.composer = "@developer @qa look".into();
         confirm(&mut app, &["developer", "qa"]);
@@ -592,7 +581,7 @@ mod tests {
             assert_eq!(
                 line_of(&app, width),
                 "starts developer, qa · ⏎ start · esc edit",
-                "no model, no channel note at {width}"
+                "no model, no note of the project at {width}"
             );
         }
         app.switch_details();

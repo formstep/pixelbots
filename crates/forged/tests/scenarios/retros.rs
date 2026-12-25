@@ -1,7 +1,7 @@
 //! Retros (spec §5.4, ADR 25): a routine on a card coming into Done
-//! starts retro-bot in `#retro`, given the card's story, once per card.
+//! starts retro-bot on the card, given the card's story, once per card.
 
-use crate::harness::{self, Daemon, MAC, asked, call, history, post, run_to_end};
+use crate::harness::{self, Daemon, MAC, MAIN, asked, call, history, post, run_to_end};
 use crate::routines::{MANY_LOOKS, looked, started, with};
 use forge::Client;
 use forge_llm::FakeTurn;
@@ -16,15 +16,13 @@ column = "done"
 
 [action]
 bot = "retro-bot"
-channel = "retro"
 instruction = "Look back at the card: what went well, what slowed it down, what to change."
 
 [guards]
 once_per = "card"
 "#;
 
-/// The test factory with retro-bot, its `#retro`, and the retro
-/// routine.
+/// The test factory with retro-bot and the retro routine.
 fn team(factory: &Path) {
     with(MAC, &[("retro", RETRO)])(factory);
     forge_testkit::write(
@@ -33,12 +31,6 @@ fn team(factory: &Path) {
         "[bot]\nid = \"retro-bot\"\nname = \"Retro bot\"\n\n[model]\nmodel = \"opus\"\n",
     );
     forge_testkit::write(factory, "bots/retro-bot/system.md", "Look back.");
-    let channels = format!(
-        "{}\n[[channel]]\nname = \"retro\"\nmembers = [\"retro-bot\"]\n\
-         instructions = \"Retros of finished cards.\"\n",
-        forge_testkit::CHANNELS_TOML
-    );
-    forge_testkit::write(factory, "channels.toml", &channels);
 }
 
 /// Move card `number` to `column` from the version it's at now.
@@ -48,11 +40,11 @@ async fn move_to(client: &Client, number: u64, column: &str) -> CardInfo {
     call(client, method::CARD_MOVE, params).await
 }
 
-/// A card that comes into Done gets one retro, in `#retro`, given the runs
+/// A card that comes into Done gets one retro, on the card, given the runs
 /// that worked on it and what was said on it, a bot's fenced; coming back into
 /// Done later starts none.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_card_done_gets_one_retro_in_retro_with_its_story() {
+async fn a_card_done_gets_one_retro_on_it_with_its_story() {
     let turns = [
         FakeTurn::text("Exported."),
         FakeTurn::text("It went well; the tests were slow."),
@@ -92,12 +84,8 @@ async fn a_card_done_gets_one_retro_in_retro_with_its_story() {
         "{told}"
     );
     assert!(
-        told.contains("what you say is read later, in #retro."),
+        told.contains("what you say is read later, on card #1."),
         "{told}"
-    );
-    assert!(
-        told.contains("Retros of finished cards."),
-        "its channel's purpose: {told}"
     );
     assert!(
         told.contains("Its runs, oldest first:\n- run #1 of developer: completed after"),
@@ -119,7 +107,7 @@ async fn a_card_done_gets_one_retro_in_retro_with_its_story() {
     );
     assert!(!retro.tainted, "no run on it read untrusted content");
 
-    let said: Vec<String> = history(&client, "retro")
+    let said: Vec<String> = history(&client, "#1")
         .await
         .into_iter()
         .map(|m| m.text)
@@ -134,8 +122,10 @@ async fn a_card_done_gets_one_retro_in_retro_with_its_story() {
             .any(|t| t == "It went well; the tests were slow."),
         "{said:#?}"
     );
-    let chat = history(&client, "@retro-bot").await;
-    assert!(chat.is_empty(), "nothing in its chat: {chat:#?}");
+    for elsewhere in ["@retro-bot", "all", MAIN] {
+        let chat = history(&client, elsewhere).await;
+        assert!(chat.is_empty(), "nothing in {elsewhere}: {chat:#?}");
+    }
 
     move_to(&client, card.number, "review").await;
     move_to(&client, card.number, "done").await;

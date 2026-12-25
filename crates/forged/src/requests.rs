@@ -1,7 +1,7 @@
 //! Requests for work from one bot to another (spec §5.5, §6.2): an `@bot`
 //! a bot writes starts nothing by itself. It waits for you as a run-start
 //! approval, once per run and bot however often the run mentions it, with a
-//! notice where it was written: in a channel, a bot's chat or on a card.
+//! notice where it was written: in a chat or on a card.
 //! Approving it starts the bot there with your approval (spec §7.5,
 //! `rpc/approvals/request.rs`).
 

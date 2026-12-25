@@ -6,13 +6,13 @@
 //! What the mouse does is in `mouse`.
 
 /// The narrowest terminal that has a sidebar: under it the chat gets every
-/// column, and `esc` then ↑/↓ still change the channel.
+/// column, and `esc` then ↑/↓ still change the chat.
 pub const SIDEBAR_FROM: u16 = 64;
 /// The narrowest the sidebar gets: a spark and a short name still fit.
 pub const SIDEBAR_MIN: u16 = 16;
 /// The widest the sidebar gets, however wide the terminal.
 pub const SIDEBAR_MAX: u16 = 48;
-/// The columns the open channel always keeps, whatever you drag.
+/// The columns the open chat always keeps, whatever you drag.
 pub const MAIN_MIN: u16 = 44;
 
 /// The terminal's size and how you divided it.
@@ -50,7 +50,7 @@ impl Panes {
 
 /// The sidebar's width in a terminal `terminal` columns wide when you
 /// asked for `wanted`: none in a narrow terminal, else what you asked for
-/// between [`SIDEBAR_MIN`] and [`SIDEBAR_MAX`] that leaves the channel
+/// between [`SIDEBAR_MIN`] and [`SIDEBAR_MAX`] that leaves the chat
 /// [`MAIN_MIN`] columns, else a width that grows with the terminal.
 pub fn sidebar_width(terminal: u16, wanted: Option<u16>) -> u16 {
     if terminal < SIDEBAR_FROM {
@@ -65,7 +65,7 @@ pub fn sidebar_width(terminal: u16, wanted: Option<u16>) -> u16 {
 }
 
 /// The widest the sidebar gets in a terminal `terminal` columns wide: as
-/// wide as leaves the channel [`MAIN_MIN`] columns and the divider one, up
+/// wide as leaves the chat [`MAIN_MIN`] columns and the divider one, up
 /// to [`SIDEBAR_MAX`], and never under [`SIDEBAR_MIN`].
 pub fn widest(terminal: u16) -> u16 {
     terminal
@@ -82,7 +82,7 @@ mod tests {
         let usual = |terminal| sidebar_width(terminal, None);
         assert_eq!(usual(60), 0, "no room: the chat has every column");
         assert_eq!(usual(63), 0);
-        assert_eq!(usual(64), 19, "narrowed, so the channel keeps its columns");
+        assert_eq!(usual(64), 19, "narrowed, so the chat keeps its columns");
         assert_eq!(usual(72), 22);
         assert_eq!(usual(80), 26);
         assert_eq!(usual(120), 30);
@@ -90,12 +90,12 @@ mod tests {
         for terminal in 64..=250 {
             let side = usual(terminal);
             assert!(side >= SIDEBAR_MIN, "{terminal}: {side}");
-            assert!(terminal - side > MAIN_MIN, "{terminal}: the channel fits");
+            assert!(terminal - side > MAIN_MIN, "{terminal}: the chat fits");
         }
     }
 
     #[test]
-    fn a_dragged_width_stays_between_its_ends_and_leaves_the_channel_room() {
+    fn a_dragged_width_stays_between_its_ends_and_leaves_the_chat_room() {
         assert_eq!(sidebar_width(120, Some(40)), 40);
         assert_eq!(sidebar_width(120, Some(3)), SIDEBAR_MIN);
         assert_eq!(sidebar_width(250, Some(200)), SIDEBAR_MAX);

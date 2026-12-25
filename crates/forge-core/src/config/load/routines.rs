@@ -4,7 +4,7 @@
 
 use super::{Files, Issues, read_toml};
 use crate::board::columns::{ColumnId, Columns};
-use crate::config::{ALL_CHANNEL, Bot, ChannelToml, Team};
+use crate::config::Bot;
 use crate::ids::Slug;
 use crate::routine::{
     Action, Branches, CardEvent, Guards, Level, OncePer, PullEvent, Routine, ToColumn, Trigger,
@@ -92,9 +92,6 @@ pub struct ActionToml {
     pub bot: Option<Slug>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workflow: Option<Slug>,
-    /// The channel the bot's runs answer in; its chat if absent.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub channel: Option<Slug>,
     #[serde(default)]
     pub instruction: String,
 }
@@ -160,10 +157,9 @@ fn refuse_old_folder(root: &Path, top: &str, issues: &mut Issues) {
     }
 }
 
-/// What a routine may name: the factory's bots, channels and workflows.
+/// What a routine may name: the factory's bots and workflows.
 pub(super) struct Named<'a> {
-    pub(super) team: Team<'a>,
-    pub(super) channels: &'a [ChannelToml],
+    pub(super) bots: &'a BTreeMap<Slug, Bot>,
     pub(super) workflows: &'a BTreeMap<Slug, Workflow>,
 }
 
@@ -207,13 +203,12 @@ fn in_folder(
 
 /// The routine a file says, or everything wrong with it.
 fn check(file: RoutineToml, named: &Named<'_>) -> Result<Routine, Vec<String>> {
-    let (bots, workflows) = (named.team.bots, named.workflows);
+    let (bots, workflows) = (named.bots, named.workflows);
     let mut wrong = Vec::new();
     let on = file.trigger.on;
     let project = file.trigger.project.clone();
     let trigger = trigger(file.trigger, named, &mut wrong);
     let instruction = file.action.instruction.trim().to_string();
-    let channel = channel(&file.action, named, &mut wrong);
     let action = action(file.action, on, bots, workflows, &mut wrong);
     if instruction.chars().count() > MAX_INSTRUCTION {
         wrong.push(format!(
@@ -237,7 +232,6 @@ fn check(file: RoutineToml, named: &Named<'_>) -> Result<Routine, Vec<String>> {
             project,
             trigger,
             action,
-            channel,
             instruction,
             guards: Guards {
                 once_per,
@@ -307,34 +301,6 @@ fn action(
             None
         }
     }
-}
-
-/// The channel `[action]` names for its bot's runs: one the factory has,
-/// with the bot in it. A workflow's runs answer in `#all`.
-fn channel(file: &ActionToml, named: &Named<'_>, wrong: &mut Vec<String>) -> Option<Slug> {
-    let name = file.channel.as_ref()?;
-    let Some(bot) = &file.bot else {
-        wrong.push(format!(
-            "action.channel: a workflow's runs answer in #{ALL_CHANNEL}; give a channel only to a bot"
-        ));
-        return None;
-    };
-    if name.as_str() == ALL_CHANNEL {
-        return Some(name.clone());
-    }
-    let Some(found) = named.channels.iter().find(|c| c.name == *name) else {
-        wrong.push(format!(
-            "action.channel: there's no channel `{name}` in channels.toml"
-        ));
-        return None;
-    };
-    if !named.team.is_in(found, bot.as_str()) {
-        wrong.push(format!(
-            "action.channel: `{bot}` isn't in the channel `{name}`"
-        ));
-        return None;
-    }
-    Some(name.clone())
 }
 
 /// Whether what the trigger `on` gives is what a workflow that starts
@@ -414,7 +380,7 @@ fn trigger(file: TriggerToml, names: &Named<'_>, wrong: &mut Vec<String>) -> Opt
         }),
         On::RunFinished => {
             if let Some(bot) = &bot
-                && !names.team.bots.contains_key(bot)
+                && !names.bots.contains_key(bot)
             {
                 wrong.push(format!("trigger.bot: `{bot}` isn't a bot in bots/"));
             }

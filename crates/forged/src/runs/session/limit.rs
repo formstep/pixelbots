@@ -33,7 +33,7 @@ impl Limit {
         }
     }
 
-    /// When it resets, as the run's channel is told at `now_ms`.
+    /// When it resets, as it's said where the run writes at `now_ms`.
     fn when(self, now_ms: i64) -> String {
         match self.resets_at {
             Some(at) => {

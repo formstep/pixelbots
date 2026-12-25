@@ -25,7 +25,7 @@ pub fn ended_since(conn: &Connection, since_ms: i64) -> Result<Vec<Run>> {
 /// taken up again, the one that failed last first.
 ///
 /// The same work is a card's, a routine's, or what's asked for in one
-/// channel (ADR 41). The TUI's factory page has the same rule: both are
+/// chat (ADR 41). The TUI's factory page has the same rule: both are
 /// tested against `forge_testkit::overview::TRIES`.
 pub fn failed_since(conn: &Connection, since_ms: i64) -> Result<Vec<Run>> {
     let mut st = conn.prepare_cached(&format!(

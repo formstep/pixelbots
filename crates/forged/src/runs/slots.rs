@@ -399,13 +399,8 @@ mod tests {
     async fn a_factory_without_a_lead_has_no_place_for_one() {
         let no_lead = |factory: &Path| {
             std::fs::remove_dir_all(factory.join("bots/lead")).expect("no lead");
-            for (file, text) in [
-                ("forge.toml", forge_testkit::FORGE_TOML),
-                ("channels.toml", forge_testkit::CHANNELS_TOML),
-            ] {
-                let without = text.replace("default_bot = \"lead\"\n", "");
-                forge_testkit::write(factory, file, &without);
-            }
+            let without = forge_testkit::FORGE_TOML.replace("default_bot = \"lead\"\n", "");
+            forge_testkit::write(factory, "forge.toml", &without);
         };
         assert_eq!(in_the_leads(no_lead).await, [] as [&str; 0]);
     }

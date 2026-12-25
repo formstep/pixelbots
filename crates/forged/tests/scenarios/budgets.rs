@@ -233,36 +233,16 @@ async fn going_on_without_a_kept_budget_needs_the_bot() {
     d.forget_budget(number).await;
 
     // You delete its bot.
-    let f = d.factory_path();
-    std::fs::remove_dir_all(f.join("bots/developer")).expect("delete");
-    forge_testkit::write(
-        f,
-        "channels.toml",
-        "[[channel]]\nname = \"all\"\ndefault_bot = \"lead\"\n",
-    );
-    // Both changes wait for you (channels.toml is guarded too), and until
-    // you trust the new channels.toml the one in force names a bot that's
-    // gone, so this load fails.
-    client
-        .call::<_, forge_proto::FactorySummary>(
-            forge_proto::method::FACTORY_RELOAD,
-            forge_proto::FactoryParams { factory: None },
-        )
+    std::fs::remove_dir_all(d.factory_path().join("bots/developer")).expect("delete");
+    reload(&client).await;
+    let trust = next_ask_of(&client, &mut notes, ApprovalKind::Trust).await;
+    let forge_proto::Ask::Trust(file) = &trust.ask else {
+        panic!("a trust ask: {:?}", trust.ask);
+    };
+    assert_eq!(file.path, "bots/developer/bot.toml");
+    resolve(&client, trust.id, GrantScope::Once, None)
         .await
-        .expect_err("the channels in force name a bot that's gone");
-    let mut asked = Vec::new();
-    for _ in 0..2 {
-        let trust = next_ask_of(&client, &mut notes, ApprovalKind::Trust).await;
-        let forge_proto::Ask::Trust(file) = &trust.ask else {
-            panic!("a trust ask: {:?}", trust.ask);
-        };
-        asked.push(file.path.clone());
-        resolve(&client, trust.id, GrantScope::Once, None)
-            .await
-            .expect("trusted");
-    }
-    asked.sort();
-    assert_eq!(asked, ["bots/developer/bot.toml", "channels.toml"]);
+        .expect("trusted");
     let gone = resolve(&client, ask.id, GrantScope::Once, None)
         .await
         .expect_err("no bot");

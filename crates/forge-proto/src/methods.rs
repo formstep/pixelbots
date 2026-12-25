@@ -23,7 +23,9 @@ pub mod method {
     pub const FACTORY_RELOAD: &str = "factory.reload";
     pub const FACTORY_INIT: &str = "factory.init";
 
-    pub const CHANNEL_LIST: &str = "channel.list";
+    /// What's written in a place, and writing there: `#all`, a project, a
+    /// card or a bot's chat, by the name their params' `channel` gives. They
+    /// kept their names from when a project's chat was a channel.
     pub const CHANNEL_HISTORY: &str = "channel.history";
     pub const CHANNEL_POST: &str = "channel.post";
     pub const CHANNEL_PREVIEW: &str = "channel.preview";
@@ -33,8 +35,12 @@ pub mod method {
     pub const SHELL_RECORD: &str = "shell.record";
     pub const MESSAGE_SHARE: &str = "message.share";
 
-    /// The factory's projects (spec §4.4). Yours alone; a bot's session
-    /// can't call them, nor `folder.*`.
+    /// The factory's projects (spec §4.4), and how each stands. Yours alone;
+    /// a bot's session can't call them, nor `folder.*`.
+    ///
+    /// One event says that the list isn't as it was: `project.*` for what a
+    /// project is, `card.*` for how many are open, `approval.*` for whether
+    /// it waits, and `message.posted` for when it was last written in.
     pub const PROJECT_LIST: &str = "project.list";
     pub const PROJECT_NEW: &str = "project.new";
     pub const PROJECT_CHANGE: &str = "project.change";
@@ -175,13 +181,6 @@ pub mod method {
     /// Put a bot's open setup off: it waits until you start it again.
     pub const SETUP_LATER: &str = "setup.later";
 
-    /// Make a channel (`/new-channel`): written to the factory's
-    /// `channels.toml`. Yours alone; a bot's session can't call it.
-    pub const CHANNEL_CREATE: &str = "channel.create";
-    /// Change a channel in `channels.toml`: what it's for, or its bots.
-    /// Yours alone, like making one.
-    pub const CHANNEL_UPDATE: &str = "channel.update";
-
     /// Connect a folder to its repository on GitHub with your token, kept
     /// on this Mac, and forget it again. Yours alone; a bot's session can't
     /// call them.
@@ -292,7 +291,6 @@ pub struct FactorySummary {
     #[serde(default)]
     pub problem: Option<String>,
     pub bots: u32,
-    pub channels: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -337,18 +335,7 @@ pub struct ValidateResult {
     pub issues: Vec<Issue>,
 }
 
-// ------------------------------------------------------------ channels, bots
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ChannelInfo {
-    pub name: String,
-    pub members: Vec<String>,
-    #[serde(default)]
-    pub default_bot: Option<String>,
-    /// What the channel is for, if its `channels.toml` says (spec §6.1).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub instructions: Option<String>,
-}
+// -------------------------------------------------------- you, bots, messages
 
 /// Who you are on this Mac: the handle bots may mention you by, beside
 /// `@you`. The answer to `me.get` and `me.set`.
@@ -363,53 +350,6 @@ pub struct MeInfo {
 #[serde(deny_unknown_fields)]
 pub struct MeSetParams {
     pub handle: Option<String>,
-}
-
-/// A channel to make (spec §6.1); the answer is its [`ChannelInfo`].
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ChannelCreateParams {
-    #[serde(default)]
-    pub factory: Option<String>,
-    /// Lowercase letters, digits and `-`, starting with a letter.
-    pub name: String,
-    /// Its bots, each once; the first answers messages without an
-    /// @mention.
-    pub bots: Vec<String>,
-    /// What it's for: one paragraph of plain text, at most 500 characters.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub instructions: Option<String>,
-}
-
-/// A change to a channel (spec §6.1); the answer is its [`ChannelInfo`].
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ChannelUpdateParams {
-    #[serde(default)]
-    pub factory: Option<String>,
-    /// A channel of `channels.toml`, never a bot's chat.
-    pub name: String,
-    pub change: ChannelChange,
-}
-
-/// The one thing a `channel.update` changes, or the channel taken out.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-pub enum ChannelChange {
-    /// What the channel is for; empty text takes its instructions away.
-    Instructions { text: String },
-    /// Bots to add to it, each a bot of the factory not in it yet.
-    AddBots { bots: Vec<String> },
-    /// Bots to take out of it; one bot at least stays.
-    RemoveBots { bots: Vec<String> },
-    /// Take the channel out of `channels.toml`; the answer is the channel
-    /// as it was. Its messages stay. A forged from before refuses it as
-    /// invalid params.
-    #[expect(
-        clippy::empty_enum_variants_with_brackets,
-        reason = "braced, serde refuses a field beside its kind; a unit variant takes any"
-    )]
-    Remove {},
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -429,7 +369,8 @@ pub struct BotInfo {
 pub struct HistoryParams {
     #[serde(default)]
     pub factory: Option<String>,
-    /// Where: a channel's name, a bot's chat as `@qa`, or a card as `#62`.
+    /// The place: `all`, a project's name, a bot's chat as `@qa`, or a card
+    /// as `#62`.
     pub channel: String,
     /// Messages with a sequence number below this one; omit for the newest.
     #[serde(default)]
@@ -446,7 +387,8 @@ pub(crate) fn default_limit() -> u32 {
 pub struct PostParams {
     #[serde(default)]
     pub factory: Option<String>,
-    /// Where: a channel's name, a bot's chat as `@qa`, or a card as `#62`.
+    /// The place: `all`, a project's name, a bot's chat as `@qa`, or a card
+    /// as `#62`.
     pub channel: String,
     pub text: String,
 }
@@ -506,7 +448,7 @@ pub struct ShellRecordParams {
     pub exit_code: Option<i32>,
 }
 
-/// Share your shell output with the channel's bots.
+/// Share your shell output with the bots that read where it stands.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MessageShareParams {
@@ -604,8 +546,7 @@ pub struct RunSummary {
     /// `run.list` says it, and `said`.
     #[serde(default)]
     pub asked: Option<String>,
-    /// How the last thing its bot wrote in its channel begins, which says
-    /// of a run that completed what came of it.
+    /// How the last thing its bot wrote there begins, which says of a run that completed what came of it.
     #[serde(default)]
     pub said: Option<String>,
 }
@@ -654,7 +595,7 @@ pub struct RunDetail {
     /// The folder the run works in (your checkout for interactive runs).
     #[serde(default)]
     pub workspace: Option<String>,
-    /// The last thing its bot wrote in its channel, whole.
+    /// The last thing its bot wrote there, whole.
     #[serde(default)]
     pub said: Option<String>,
 }

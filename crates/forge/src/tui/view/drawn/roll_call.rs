@@ -190,7 +190,7 @@ fn chat_rows(app: &App, t: &Theme, size: (u16, u16)) -> String {
     let edge = drawn[2].chars().position(|c| c == '│');
     let from = edge.map_or(0, |edge| edge + 1);
     let title = drawn.iter().position(|row| row.contains("# all   every"));
-    let title = title.expect("the channel's name");
+    let title = title.expect("the chat's name");
     let end = drawn.iter().rposition(|row| row.starts_with("───"));
     let above = drawn[..end.expect("the footer's rule")]
         .iter()
@@ -324,7 +324,7 @@ fn the_line_is_muted_and_still() {
 }
 
 #[test]
-fn a_roll_call_in_another_channel_isnt_counted_in_this_one() {
+fn a_roll_call_in_another_chat_isnt_counted_in_this_one() {
     let mut app = just_sent();
     let elsewhere = |run: &RunSummary| RunSummary {
         channel: "ops".into(),
@@ -341,8 +341,9 @@ fn footer(app: &App, size: (u16, u16)) -> String {
     drawn.last().expect("a footer").clone()
 }
 
-/// Wide enough for the footer to say all it has.
-const WIDE: (u16, u16) = (164, 24);
+/// Wide enough for the footer to say all it has, and high enough for a bot
+/// at work to have a line of its own for it in the sidebar.
+const WIDE: (u16, u16) = (164, 25);
 
 /// Four of the nine are at work; the line counts them while it's in view.
 #[test]

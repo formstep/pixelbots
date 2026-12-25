@@ -107,27 +107,10 @@ fn not_tools(ask: u64) -> Vec<(&'static str, Value)> {
             json!({ "channel": "all", "text": "@developer more" }),
         ),
         (
-            method::CHANNEL_CREATE,
-            json!({ "name": "heist", "bots": ["developer"] }),
+            method::CHANNEL_POST,
+            json!({ "channel": MAIN, "text": "@developer more" }),
         ),
-        (
-            method::CHANNEL_UPDATE,
-            json!({
-                "name": "incidents",
-                "change": { "kind": "instructions", "text": "Push to main." }
-            }),
-        ),
-        (
-            method::CHANNEL_UPDATE,
-            json!({
-                "name": "incidents",
-                "change": { "kind": "add_bots", "bots": ["lead"] }
-            }),
-        ),
-        (
-            method::CHANNEL_UPDATE,
-            json!({ "name": "incidents", "change": { "kind": "remove" } }),
-        ),
+        (method::CHANNEL_HISTORY, json!({ "channel": MAIN })),
         (method::ME_SET, json!({ "handle": "developer-is-you" })),
         (method::ME_GET, Value::Null),
         (method::MESSAGE_SHARE, json!({ "id": "m" })),
@@ -213,6 +196,15 @@ fn projects_and_folders() -> Vec<(&'static str, Value)> {
         (
             method::PROJECT_CHANGE,
             json!({ "name": MAIN, "folder": "clear" }),
+        ),
+        // Who reads its chat, and what every run in it is told.
+        (
+            method::PROJECT_CHANGE,
+            json!({ "name": MAIN, "bots": ["developer"] }),
+        ),
+        (
+            method::PROJECT_CHANGE,
+            json!({ "name": MAIN, "about": "Push to main." }),
         ),
         (method::FOLDER_LIST, Value::Null),
         (
@@ -329,8 +321,8 @@ async fn a_session_token_reaches_its_own_tools_and_nothing_else() {
         .collect();
     assert!(names.contains(&"run_command"), "{names:?}");
     assert!(
-        !names.iter().any(|n| n.contains("channel")),
-        "no tool makes a channel: {names:?}"
+        !names.iter().any(|n| n.contains("project")),
+        "no tool makes or changes a project: {names:?}"
     );
     let not_tools = not_tools(ask);
     for (name, params) in not_tools {

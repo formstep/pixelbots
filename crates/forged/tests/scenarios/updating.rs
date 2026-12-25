@@ -380,18 +380,26 @@ async fn a_guarded_file_changed_outside_forge_refuses_the_update() {
 #[tokio::test(flavor = "multi_thread")]
 async fn an_update_the_factory_wouldnt_load_with_is_refused() {
     let repo = tempfile::tempdir().unwrap();
-    let answers = "[routine]\nname = \"answers\"\n[trigger]\non = \"commit\"\n\
-                   [action]\nbot = \"retro-bot\"\nchannel = \"retro\"\ninstruction = \"Say.\"\n";
-    let (d, client) = installed(repo.path(), &[("routines/answers.toml", answers)]).await;
-    // Its channels gone while a routine still answers in #retro: a
-    // guarded file removed isn't in force any more.
-    commit(repo.path(), &[], &["channels.toml"]);
+    let (d, client) = installed(repo.path(), &[]).await;
+    // Its bot gone while a routine still starts it: a guarded file removed
+    // isn't in force any more.
+    commit(repo.path(), &[], &[BOT, SYSTEM]);
     let u = shown(&client, &[]).await;
-    assert_eq!(sorted(&u), [("channels.toml", ChangedBy::Theirs, true)]);
-    assert!(u.refused.join("\n").contains("retro"), "{:?}", u.refused);
+    assert_eq!(
+        sorted(&u),
+        [
+            (BOT, ChangedBy::Theirs, true),
+            (SYSTEM, ChangedBy::Theirs, true)
+        ]
+    );
+    assert!(
+        u.refused.join("\n").contains("retro-bot"),
+        "{:?}",
+        u.refused
+    );
     let e = apply(&client, &u, &[]).await.expect_err("refused");
     assert_eq!(e.code, code::CONFLICT);
-    assert!(in_factory(&d, "channels.toml").is_some());
+    assert!(in_factory(&d, BOT).is_some());
 }
 
 #[tokio::test(flavor = "multi_thread")]

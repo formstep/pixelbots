@@ -46,7 +46,7 @@ impl<'a> Quoted<'a> {
             rest: match stands {
                 Stands::Message(_) => format!(": o opens it in {place}"),
                 Stands::OnCard(card) => format!(": o opens card #{card}"),
-                Stands::InChannel => format!(", in {place} at {}", clock(a.created_at_ms)),
+                Stands::InChat => format!(", in {place} at {}", clock(a.created_at_ms)),
             },
         })
     }
@@ -147,9 +147,9 @@ mod tests {
         [both, card(&app, a, &t, width, room, most)].map(|rows| words(&rows))
     }
 
-    /// A mention of 30 lines in `channel`, in `message`.
-    fn mention(channel: &str, message: Option<&str>) -> ApprovalInfo {
-        let mut asked = written_in(mention_ask(8), channel, message);
+    /// A mention of 30 lines in `place`, in `message`.
+    fn mention(place: &str, message: Option<&str>) -> ApprovalInfo {
+        let mut asked = written_in(mention_ask(8), place, message);
         if let Ask::Mention(m) = &mut asked.ask {
             m.text = "a line\n".repeat(30);
         }

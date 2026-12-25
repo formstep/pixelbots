@@ -63,8 +63,8 @@ fn line(indent: u16, tone: Tone, text: impl Into<String>) -> Line {
 
 /// Every line of `p`, in order.
 ///
-/// What it is, its bots with their permissions, its channels, skills,
-/// routines and MCP needs, then each file, by path or in full, then why
+/// What it is, its bots with their permissions, its skills, routines
+/// and MCP needs, then each file, by path or in full, then why
 /// it can't be installed, if it can't.
 pub fn shown(p: &TemplatePreview, files: Shown) -> Vec<Line> {
     let mut lines = vec![line(0, Tone::Title, heading(p))];
@@ -88,8 +88,6 @@ pub fn shown(p: &TemplatePreview, files: Shown) -> Vec<Line> {
         };
         line(0, Tone::Plain, format!("{label}: {names}{after}"))
     };
-    let channels = p.channels.iter().map(|c| format!("#{}", one_line(c)));
-    lines.push(named("Channels", channels.collect(), ""));
     let skills = p.skills.iter().map(|s| one_line(s));
     lines.push(named("Skills", skills.collect(), ""));
     let routines: Vec<String> = p.routines.iter().map(|a| one_line(a)).collect();

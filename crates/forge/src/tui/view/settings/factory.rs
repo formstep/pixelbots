@@ -34,11 +34,14 @@ pub(super) fn projects(page: &mut Page, app: &App, t: &Theme) {
              where their folders are on this Mac.",
         ],
     );
-    let list = match &app.settings.projects {
+    match &app.projects.asked {
         None => return page.say("Loading the projects…", t.muted),
         Some(Err(why)) => return page.say(&format!("× can't list them: {}", clean(why)), t.bad),
-        Some(Ok(list)) => list,
-    };
+        Some(Ok(())) => {}
+    }
+    // The main one, then by name, as the board has them.
+    let mut list: Vec<_> = app.projects.list.iter().collect();
+    list.sort_by_key(|project| (!project.main, &project.name));
     let details = app.details.level(Screen::Settings) == Level::Details;
     for p in list {
         let (folder, style) = match (&p.folder, &p.path) {

@@ -15,9 +15,9 @@ pub use awaited::{
 };
 pub use calls::{
     all_approvals, approval, approval_notices, approvals, asked_by_runs, assert_refused, budget,
-    call, channels, edit_proposal, events, history, link_folder, make_project, not_done,
-    permission, post, refusal, reload, resolve, restore, rpc, run_detail, runs, snapshots,
-    stored_asks, tainted, trust, works_in,
+    call, edit_proposal, events, history, incidents, link_folder, load_refused, make_project,
+    not_done, permission, post, project_of, projects, refusal, reload, resolve, restore, rpc,
+    run_detail, runs, snapshots, stored_asks, tainted, trust, works_in,
 };
 pub use model::{
     all_results, asked, asked_with, chat_seen, command, last_results, resume_note, saying,
@@ -527,8 +527,8 @@ pub fn qa_bot(factory: &Path) {
     forge_testkit::write(factory, "bots/qa/system.md", "Test it.");
 }
 
-/// Make developer the lead, so that `#incidents` has no other bot: the lead
-/// is in every channel (spec §6.1).
+/// Make developer the lead, so that [`incidents`] has no other bot: the lead
+/// is in every project (spec §6.1).
 pub fn developer_leads(factory: &Path) {
     let path = factory.join("forge.toml");
     let text = std::fs::read_to_string(&path).expect("forge.toml");
@@ -565,11 +565,6 @@ pub fn may_write(factory: &Path) {
 /// Give a testkit bot these `[permissions.board]` modes.
 pub fn board_rules(factory: &Path, bot: &str, rules: &str) {
     bot_toml(factory, bot, &format!("[permissions.board]\n{rules}"));
-}
-
-/// The factory's `channels.toml`.
-pub fn channels_toml(factory: &Path) -> String {
-    std::fs::read_to_string(factory.join("channels.toml")).expect("channels.toml")
 }
 
 /// Whether the process `pid` is there.

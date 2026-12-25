@@ -16,8 +16,8 @@ use crate::tui::secrets::SecretsMsg;
 use crate::tui::setups::SetupMsg;
 use forge::folders::Here;
 use forge_proto::{
-    ApprovalInfo, BotInfo, ChannelChange, ChannelInfo, Check, EventRecord, MemoryList, PostPreview,
-    ProjectInfo, RunDelta, RunDetail, RunSummary, UsageSummary,
+    ApprovalInfo, BotInfo, Check, EventRecord, MemoryList, PostPreview, ProjectInfo, RunDelta,
+    RunDetail, RunSummary, UsageSummary,
 };
 use std::path::PathBuf;
 
@@ -43,24 +43,16 @@ pub enum Msg {
     Refused(String),
     Event(EventRecord),
     Delta(RunDelta),
-    /// A channel's newest messages.
+    /// A chat's newest messages.
     History {
         channel: String,
         page: Page,
     },
-    /// The messages of a channel before the loaded ones, or why they
+    /// The messages of a chat before the loaded ones, or why they
     /// didn't load.
     Older {
         channel: String,
         answer: Result<Page, String>,
-    },
-    Channels(Vec<ChannelInfo>),
-    /// forged made the channel you asked for.
-    ChannelMade(ChannelInfo),
-    /// forged changed a channel as you asked; this is the channel now.
-    ChannelChanged {
-        now: ChannelInfo,
-        change: ChannelChange,
     },
     Bots(Vec<BotInfo>),
     Runs(Vec<RunSummary>),
@@ -72,10 +64,7 @@ pub enum Msg {
     },
     /// What the factory's runs used, or why forged couldn't say.
     Usage(Result<UsageSummary, String>),
-    /// The factory's main project.
-    Project(Option<String>),
-    /// The factory's projects and their folders, or why forged couldn't
-    /// list them.
+    /// The factory's projects, or why forged couldn't list them.
     Projects(Result<Vec<ProjectInfo>, String>),
     /// The folder your `!` commands run in.
     ShellFolder(PathBuf),
@@ -112,7 +101,7 @@ pub enum Msg {
         message: Outgoing,
         answer: Result<Posted, String>,
     },
-    /// A line from the client itself, shown in the current channel.
+    /// A line from the client itself, shown in the open chat.
     Note(String),
     /// What came of a request a form sent.
     Filled(Box<Answered>),

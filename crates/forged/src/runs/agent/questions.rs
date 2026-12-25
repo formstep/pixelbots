@@ -7,7 +7,7 @@
 
 use super::super::opening::Opening;
 use super::{Agent, Gate, Settle};
-use crate::context::{self, Place};
+use crate::context::{self, Work};
 use crate::tools::questions::{self as tool, AskBotArgs};
 use forge_core::authz::Authorization;
 use forge_core::run::{MessageRole, RunMode, RunStatus, WaitReason};
@@ -90,7 +90,7 @@ impl Agent {
     async fn start_question(&self, key: &str, args: &AskBotArgs) -> Result<Gate, StoreError> {
         let secrets = self.secrets().await;
         let loaded = Arc::clone(&self.loaded);
-        let you = self.daemon.me.handle();
+        let (you, projects) = (self.daemon.me.handle(), self.host.projects());
         let (asker_id, key, args) = (self.run.id.clone(), key.to_string(), args.clone());
         let child_id = self.daemon.ids.new_uuid().to_string();
         let asked = self
@@ -111,9 +111,9 @@ impl Agent {
                     )));
                 };
                 let you = you.as_ref().map(forge_core::Slug::as_str);
-                let place = Place::of(asker.workspace, &asker.project);
+                let work = Work::on(&projects, &asker.project, asker.workspace);
                 // Its memories are found for the question.
-                let seed = context::seed(factory, bot, None, &[], place, you);
+                let seed = context::seed(factory, bot, &[], work, you);
                 let (to, text) = (&question.bot, &question.text);
                 let mode = RunMode::Question;
                 let mut opening = Opening::new(tx.conn(), seed, to, text, mode, &secrets)?;

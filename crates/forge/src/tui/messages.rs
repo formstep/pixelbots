@@ -1,8 +1,8 @@
-//! The messages of each channel that the TUI has loaded: the newest page
-//! when a channel opens, what's posted from then on, and the older pages
+//! The messages of each chat that the TUI has loaded: the newest page
+//! when a chat opens, what's posted from then on, and the older pages
 //! scrolling up asks for, each message once and in forged's order. It also
 //! owns a chat's place: which message you're reading, so nothing that
-//! comes in moves it. A card is a channel of its own here (`card_page`).
+//! comes in moves it. A card is a chat of its own here (`card_page`).
 //! How rows are laid out, and so where a scroll ends up, is the chat
 //! view's.
 
@@ -125,17 +125,17 @@ pub enum Older {
     Failed(String),
 }
 
-/// A page of a channel's messages, oldest first.
+/// A page of a chat's messages, oldest first.
 #[derive(Debug, Clone)]
 pub struct Page {
     messages: Vec<MessageInfo>,
-    /// Whether the channel has messages before these.
+    /// Whether the chat has messages before these.
     more: bool,
 }
 
 impl Page {
     /// How many messages to ask forged for: one more than a page, which
-    /// tells the channel's start from a page that just ends there.
+    /// tells the chat's start from a page that just ends there.
     pub const ASK: u32 = PAGE + 1;
 
     /// forged's answer to [`Page::ASK`] messages, oldest first.
@@ -159,14 +159,14 @@ impl Page {
 }
 
 #[derive(Debug, Default)]
-pub struct ChannelLog {
+pub struct ChatLog {
     pub entries: Vec<Entry>,
     ids: HashSet<String>,
     loaded: bool,
     pub older: Older,
 }
 
-impl ChannelLog {
+impl ChatLog {
     /// A message just posted, or posted while forged was out of reach: in
     /// its place by forged's number, which is the end but for one that a
     /// page read after a reconnect overtook.
@@ -180,7 +180,7 @@ impl ChannelLog {
         self.entries.insert(at, message.into());
     }
 
-    /// Whether the channel's newest page is here.
+    /// Whether the chat's newest page is here.
     pub fn is_loaded(&self) -> bool {
         self.loaded
     }
@@ -191,7 +191,7 @@ impl ChannelLog {
         entry.and_then(Entry::spot)
     }
 
-    /// The channel's newest page. Read again after a reconnect, it says
+    /// The chat's newest page. Read again after a reconnect, it says
     /// nothing new of what comes before the older pages already here.
     fn newest(&mut self, page: Page) {
         if !self.loaded {
@@ -246,7 +246,7 @@ impl ChannelLog {
 }
 
 impl App {
-    /// A channel's newest messages, loaded.
+    /// A chat's newest messages, loaded.
     pub(super) fn history(&mut self, channel: String, page: Page) -> Vec<Effect> {
         self.logs.entry(channel).or_default().newest(page);
         self.look_on()
@@ -271,7 +271,7 @@ impl App {
     pub(super) fn load_older(&mut self) -> Vec<Effect> {
         let channel = self.here().into_owned();
         let log = self.logs.get_mut(&channel);
-        let Some(before) = log.and_then(ChannelLog::load_older) else {
+        let Some(before) = log.and_then(ChatLog::load_older) else {
             return Vec::new();
         };
         vec![Effect::Request(Request::LoadOlder { channel, before })]
@@ -342,7 +342,7 @@ impl App {
         });
     }
 
-    /// Open a channel or bot chat at its newest message, loading its
+    /// Open a chat at its newest message, loading its
     /// history the first time.
     pub fn open(&mut self, channel: &str) -> Vec<Effect> {
         self.folds.left();
@@ -365,7 +365,7 @@ impl App {
     }
 
     /// What's written on card `number`, once its newest page is here.
-    pub fn on_card(&self, number: u64) -> Option<&ChannelLog> {
+    pub fn on_card(&self, number: u64) -> Option<&ChatLog> {
         let log = self.logs.get(&format!("#{number}"));
         log.filter(|log| log.is_loaded())
     }

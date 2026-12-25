@@ -264,16 +264,12 @@ mod tests {
             [Effect::Request(Request::Cancel(12))]
         );
 
-        type_text(&mut app, "/new-ch ops-room developer");
+        type_text(&mut app, "/can 12");
         press(&mut app, KeyCode::Tab);
-        assert_eq!(app.composer.text(), "/new-channel ops-room developer");
+        assert_eq!(app.composer.text(), "/cancel 12", "with what you typed");
         assert_eq!(
             press(&mut app, KeyCode::Enter),
-            [Effect::Request(Request::NewChannel {
-                name: "ops-room".into(),
-                bots: vec!["developer".into()],
-                instructions: None,
-            })]
+            [Effect::Request(Request::Cancel(12))]
         );
     }
 
@@ -295,7 +291,7 @@ mod tests {
         use crate::tui::app::tests::{delta, message, posted};
         let mut app = with_bots();
         let mut effects = app.update(delta("/quit"));
-        for (seq, text) in [(1, "/quit"), (2, "/new-channel heist developer")] {
+        for (seq, text) in [(1, "/quit"), (2, "/install https://x.example/heist")] {
             let said = message(seq, "all", "developer", "bot", text);
             effects.extend(app.update(posted(seq, &said)));
         }
@@ -303,7 +299,7 @@ mod tests {
         assert!(app.completion().is_none() && app.composer.is_empty());
         assert_eq!(
             app.entries().last().unwrap().text,
-            "/new-channel heist developer"
+            "/install https://x.example/heist"
         );
     }
 

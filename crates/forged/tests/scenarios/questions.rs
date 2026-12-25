@@ -142,7 +142,7 @@ async fn a_bot_asks_another_and_goes_on_with_its_answer_even_with_one_slot() {
         said[0]
     );
 
-    // Its mentions started nothing, and it said nothing in the channel.
+    // Its mentions started nothing, and it said nothing in the chat.
     assert!(approvals(&client).await.is_empty());
     let history = history(&client, "all").await;
     assert!(history.iter().all(|m| m.author != "qa"), "{history:?}");

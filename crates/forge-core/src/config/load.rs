@@ -12,8 +12,8 @@ pub(super) mod workflows;
 
 use super::guarded::{MAX_GUARDED, is_guarded};
 use super::read::read_text;
-use super::schema::{ChannelsToml, ForgeToml};
-use super::{Factory, Issue, SCHEMA_VERSION, Team, parse_duration};
+use super::schema::ForgeToml;
+use super::{Factory, Issue, SCHEMA_VERSION, parse_duration};
 use serde::de::DeserializeOwned;
 use std::collections::BTreeMap;
 use std::path::{Component, Path};
@@ -126,19 +126,8 @@ fn load(root: &Path, files: Files<'_>) -> Result<Factory, Vec<Issue>> {
     let templates = templates::load(root, files, &mut issues);
     templates::check_skills(root, &templates, &mut issues);
     let bots = bots::load(root, files, &templates, &mut issues);
-    let mut channel_files = vec![(
-        None,
-        read_toml(root, files, "channels.toml", &mut issues).unwrap_or_default(),
-    )];
-    for template in &templates {
-        let rel = format!("{}channels.toml", crate::template::top(Some(template)));
-        if let Some(file) = read_toml::<ChannelsToml>(root, files, &rel, &mut issues) {
-            channel_files.push((Some(template.clone()), file));
-        }
-    }
-    let team = Team::of(forge.as_ref(), &bots);
-    let channels = super::channels::check_channels(channel_files, team, &mut issues);
     issues.0.extend(super::left_boards(root, None));
+    issues.0.extend(super::left_channels(root, None));
     let mcp = mcp::load(root, files, &mut issues);
     mcp::check_bots_rules(&bots, &mcp, &mut issues);
     let policies = policies::load(root, files, &bots, &mcp, &mut issues);
@@ -148,8 +137,7 @@ fn load(root: &Path, files: Files<'_>) -> Result<Factory, Vec<Issue>> {
         files,
         &templates,
         &routines::Named {
-            team,
-            channels: &channels,
+            bots: &bots,
             workflows: &workflows,
         },
         &mut issues,
@@ -170,7 +158,6 @@ fn load(root: &Path, files: Files<'_>) -> Result<Factory, Vec<Issue>> {
             root: root.to_path_buf(),
             forge,
             bots,
-            channels,
             policies,
             mcp,
             routines,
@@ -189,15 +176,6 @@ impl Issues {
             file: file.into(),
             message: message.into(),
         });
-    }
-
-    /// `value` if nothing was pushed, every problem otherwise.
-    pub(super) fn into_result<T>(self, value: T) -> Result<T, Vec<Issue>> {
-        if self.0.is_empty() {
-            Ok(value)
-        } else {
-            Err(self.0)
-        }
     }
 }
 
@@ -286,15 +264,21 @@ pub(super) fn parse<T: DeserializeOwned>(rel: &str, text: &str, issues: &mut Iss
 }
 
 /// What to do about a setting from before bots ran in Claude Code (ADR
-/// 0006), or a table by its name before schema 3 (ADR 40); nothing for any
-/// other problem. It names all there is to change, since only the first
-/// unknown field of a file is found.
+/// 0006), a table by its name before schema 3 (ADR 40), or a routine's
+/// channel from before projects (ADR 46); nothing for any other problem.
+///
+/// It names all there is to change, since only the first unknown field of a
+/// file is found.
 fn if_gone(rel: &str, said: &str) -> &'static str {
     if rel == "forge.toml" && said.starts_with("unknown field `automations`") {
         return "; it's `[routines]` since schema_version 3: rename it, and set schema_version to 3";
     }
     if rel.contains("routines/") && said.starts_with("unknown field `automation`") {
         return "; it's `[routine]` since schema_version 3: rename it";
+    }
+    if rel.contains("routines/") && said.starts_with("unknown field `channel`") {
+        return "; its runs write on the card they're about, else in its project: remove it, and \
+                name the project under `[trigger]`";
     }
     let had_them = rel == "forge.toml" || rel.ends_with("/bot.toml");
     let gone = ["unknown field `provider`", "unknown field `temperature`"];
@@ -322,7 +306,7 @@ pub(super) fn is_contained_relative(p: &str) -> bool {
 }
 
 /// The folders in `dir` that aren't hidden, sorted.
-fn folders(dir: &Path) -> Vec<String> {
+pub(super) fn folders(dir: &Path) -> Vec<String> {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Vec::new();
     };
@@ -405,17 +389,11 @@ commands = [{ rule = "cargo test …", mode = "always" }]
                 "skills/grill-me/SKILL.md",
                 "---\nname: grill-me\ndescription: Ask hard questions about a plan.\n---\n",
             ),
-            ("channels.toml", "[[channel]]\nname = \"incidents\"\n"),
         ]);
         let f = load_factory(dir.path()).unwrap();
         let po = Slug::new("lead").unwrap();
         assert_eq!(f.id().as_str(), "acme");
-        assert_eq!(f.channels[0].name.as_str(), "all", "#all is always there");
-        assert_eq!(f.default_bot_for("all"), Some(&po), "the lead");
-        assert_eq!(f.default_bot_for("incidents"), Some(&po));
-        assert_eq!(f.default_bot_for("@lead"), Some(&po));
-        assert_eq!(f.default_bot_for("@ghost"), None);
-        assert_eq!(f.default_bot_for("nowhere"), None, "no such channel");
+        assert_eq!(f.team().lead, Some(&po));
         assert_eq!(f.rules_for(&po).unwrap().commands.len(), 1);
         assert_eq!(f.bots[&po].system_prompt, "You turn requests into cards.");
 
@@ -600,8 +578,8 @@ commands = [{ rule = "cargo test …", mode = "always" }]
     #[test]
     fn another_unknown_setting_isnt_put_down_to_claude_code() {
         let forge = format!("[defaults]\ncolour = 1\n{FORGE}");
-        let channels = "provider = \"x\"\n";
-        let dir = factory(&[("forge.toml", &forge), ("channels.toml", channels)]);
+        let policy = "provider = \"x\"\n";
+        let dir = factory(&[("forge.toml", &forge), ("policies/caps.toml", policy)]);
         let msgs = messages(&dir).join("\n");
         assert!(msgs.contains("unknown field `colour`"), "{msgs}");
         assert!(msgs.contains("unknown field `provider`"), "{msgs}");
@@ -731,10 +709,7 @@ commands = [{ rule = "npm test && rm -rf x", mode = "always" }]
             ("bots/dev/bot.toml", "[bot]\nid = \"dev\"\nname = \"Dev\"\n"),
             ("bots/you/bot.toml", "[bot]\nid = \"you\"\nname = \"You\"\n"),
             ("bots/all/bot.toml", "[bot]\nid = \"all\"\nname = \"All\"\n"),
-            (
-                "channels.toml",
-                "[[channel]]\nname = \"all\"\ndefault_bot = \"ghost\"\n[[channel]]\nname = \"all\"\n",
-            ),
+            ("channels.toml", "[[channel]]\nname = \"ops\"\n"),
         ]);
         let msgs = messages(&dir).join("\n");
         for expected in [
@@ -748,8 +723,7 @@ commands = [{ rule = "npm test && rm -rf x", mode = "always" }]
             "bots/dev/system.md: is missing",
             "bots/you/bot.toml: bot.id `you` is kept for you, the person",
             "bots/all/bot.toml: bot.id `all` is kept for @all",
-            "channels.toml: #all: default_bot `ghost` isn't a bot in bots/",
-            "channels.toml: channel `all` is defined twice",
+            "channels.toml: isn't read any more",
         ] {
             assert!(msgs.contains(expected), "missing {expected:?} in:\n{msgs}");
         }

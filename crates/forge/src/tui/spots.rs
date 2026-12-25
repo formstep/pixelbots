@@ -23,8 +23,8 @@ pub enum Target {
     Screen(Screen),
     /// What waits on you: the count in the header, its row in the sidebar.
     Waiting,
-    /// A channel or a bot's chat in the sidebar.
-    Channel(String),
+    /// A chat in the sidebar: `all`, a project's or `@bot`.
+    Chat(String),
     /// A card named somewhere, by its number: it opens.
     Link(u64),
     /// The run a card started, by its number, on the factory page.
@@ -86,7 +86,7 @@ impl From<Listed> for Target {
 /// stays in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pane {
-    /// The channels and the bots, beside the chat.
+    /// The projects and the bots, beside the chat.
     Sidebar,
     /// A screen's list, where it stands beside or above [`Pane::Text`].
     List,
@@ -162,7 +162,7 @@ impl Spots {
     }
 
     /// The screen counts the bots that read for your `@all` in the open
-    /// channel.
+    /// chat.
     pub fn note_readers(&self) {
         self.readers.set(true);
     }

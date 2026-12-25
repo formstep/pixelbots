@@ -516,33 +516,17 @@ fn an_action_or_a_guard_that_names_nothing_real_is_refused() {
     refused("on = \"commit\"", &long, "longer than 20000");
 }
 
-/// A bot's runs answer in the channel `[action]` names, one the
-/// factory has with the bot in it; a workflow's answer in `#all`.
+/// Where its runs write follows from what they're about: a file that still
+/// names a channel is told so.
 #[test]
-fn a_bot_s_runs_answer_in_a_channel_it_is_in() {
-    let to = |bot: &str, channel: &str| {
-        format!("[action]\nbot = \"{bot}\"\nchannel = \"{channel}\"\ninstruction = \"x\"")
-    };
-    for channel in ["incidents", "all"] {
-        let routine = loaded("on = \"commit\"", &to("developer", channel)).expect(channel);
-        assert_eq!(routine.channel.as_ref().map(Slug::as_str), Some(channel));
-    }
-    loaded("on = \"commit\"", &to("lead", "incidents")).expect("the lead is in every one");
-    let mine = loaded("on = \"commit\"", ACTION).expect("its chat");
-    assert_eq!(mine.channel, None);
-    for (rest, why) in [
-        (to("developer", "retro"), "there's no channel `retro`"),
-        (
-            to("stranger", "incidents"),
-            "`stranger` isn't in the channel `incidents`",
-        ),
-        (
-            "[action]\nworkflow = \"build\"\nchannel = \"all\"".into(),
-            "give a channel only to a bot",
-        ),
-    ] {
-        refused("on = \"commit\"", &rest, why);
-    }
+fn a_channel_it_names_is_refused_with_what_decides_instead() {
+    let to_ops = "[action]\nbot = \"developer\"\nchannel = \"ops\"\ninstruction = \"x\"";
+    refused("on = \"commit\"", to_ops, "unknown field `channel`");
+    refused(
+        "on = \"commit\"",
+        to_ops,
+        "its runs write on the card they're about, else in its project: remove it",
+    );
 }
 
 #[test]

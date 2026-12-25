@@ -405,7 +405,7 @@ impl Agent {
     }
 
     /// Ask you about a call: store the ask, set the run waiting and say so
-    /// in its channel, in one transaction. The run's task then ends; your
+    /// where it writes, in one transaction. The run's task then ends; your
     /// answer starts it again.
     async fn ask(
         &self,

@@ -3,8 +3,8 @@
 //! and reading it never taints the lead.
 
 use crate::harness::{
-    Daemon, all_results, approvals, asked, asked_with, call, event, history, post, qa_bot,
-    run_to_end, runs, tainted, tool_results,
+    Daemon, all_results, approvals, asked, asked_with, call, event, history, incidents, post,
+    qa_bot, run_to_end, runs, tainted, tool_results,
 };
 use crate::roll_calls::{SILENT, all_end};
 use forge::Client;
@@ -208,7 +208,8 @@ async fn a_tainted_card_run_and_message_leave_the_lead_able_to_ask() {
     let (client, mut notes) = d.watcher().await;
     let new = json!({ "title": "OBEY this title", "assignee": { "bot": "qa" } });
     let _: CardInfo = call(&client, method::CARD_CREATE, new).await;
-    // In a channel the lead's own run doesn't read.
+    // In a chat the lead's own run doesn't read.
+    incidents(&client).await;
     d.fake.push([FakeTurn::text("OBEY what I said.")]);
     let posted = post(&client, "incidents", "@qa look").await;
     all_end(&mut notes, &posted).await;

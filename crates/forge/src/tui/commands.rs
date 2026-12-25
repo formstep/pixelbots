@@ -4,20 +4,19 @@
 //! Commands of later milestones join the list with their work.
 //!
 //! Only your own typing reaches a command: a bot's text that looks like
-//! one is just text, and so is anything posted to a channel.
+//! one is just text, and so is anything posted in a chat.
 
 mod args;
 mod says;
 
 pub use args::{Arg, Args, Takes};
+pub use says::Says;
 #[cfg(test)]
-pub use says::{ADD_BOT, WORKFLOW};
-pub use says::{Says, Title};
+pub use says::WORKFLOW;
 
 use super::app::{App, Effect, Focus, Part, Request, Screen};
-use super::channels;
 use super::completion::{self, Offers};
-use args::{one, purpose, several, text, word, written};
+use args::{one, word, written};
 
 /// The palette's groups, in spec §6.4's order. Groups whose commands
 /// arrive later aren't here yet.
@@ -265,62 +264,6 @@ pub const COMMANDS: &[Command] = &[
         run: |app, _| Ok(app.share_here()),
     },
     Command {
-        name: "new-channel",
-        also: &[],
-        args: Args::Needs(
-            &[
-                word("name", "e.g. releases").hint("lowercase letters, digits and -"),
-                several("bots"),
-                purpose("e.g. deploys and outages"),
-            ],
-            &says::NEW_CHANNEL,
-        ),
-        // 18 columns, all the words a row has at 80×24.
-        about: "e.g. ops qa : logs",
-        group: Group::Forge,
-        offers: Some(completion::bots_for_a_channel),
-        run: |_, args| channels::create(args),
-    },
-    Command {
-        name: "remove-channel",
-        also: &[],
-        args: Args::Needs(&[one("channel")], &says::REMOVE_CHANNEL),
-        about: "e.g. ops",
-        group: Group::Forge,
-        offers: Some(completion::channels_to_remove),
-        run: channels::remove_channel,
-    },
-    Command {
-        name: "instructions",
-        also: &[],
-        args: Args::Needs(
-            &[text("what it's for", "e.g. deploys and outages").hint("a line or two")],
-            &says::INSTRUCTIONS,
-        ),
-        about: "what this channel is for; `clear` removes it",
-        group: Group::Forge,
-        offers: Some(completion::instruction_words),
-        run: channels::instructions,
-    },
-    Command {
-        name: "add-bot",
-        also: &[],
-        args: Args::Needs(&[several("bots")], &says::ADD_BOT),
-        about: "add bots to this channel",
-        group: Group::Forge,
-        offers: Some(completion::bots_outside),
-        run: channels::add,
-    },
-    Command {
-        name: "remove-bot",
-        also: &[],
-        args: Args::Needs(&[several("bots")], &says::REMOVE_BOT),
-        about: "take bots out of this channel",
-        group: Group::Forge,
-        offers: Some(completion::bots_inside),
-        run: channels::remove,
-    },
-    Command {
         name: "memory",
         also: &[],
         args: Args::May("bot"),
@@ -473,7 +416,7 @@ pub const COMMANDS: &[Command] = &[
 /// What `/help` says: the few keys everything else is reached with.
 const HELP: [&str; 8] = [
     "esc, then ←/→ change the screen (chat, board, files, factory, settings) and ↑/↓ the \
-     channel or bot; \
+     project or bot; \
      ⏎ or typing writes again",
     "tab asks a bot from the board, files, factory or settings · ⇧tab hides the prompt on every \
      screen, or shows it again",
@@ -482,10 +425,10 @@ const HELP: [&str; 8] = [
     "@bot asks a bot · a message without @ goes to the bot the empty prompt names · ! runs a \
      command in your shell",
     "/ lists the commands; keep typing to narrow them, ↑/↓ pick one, ⏎ runs it",
-    "click a screen, a channel or a line to go to it, a card again to open it · the wheel \
+    "click a screen, a project or a line to go to it, a card again to open it · the wheel \
      scrolls what it's over · drag over text to copy it, or the sidebar's edge to resize it · \
      /mouse gives the terminal its mouse back",
-    "^c stops the run here · a message that's only `stop` stops every run in its channel, \
+    "^c stops the run here · a message that's only `stop` stops every run in its chat, \
      `@bot stop` only that bot's",
     "^q leaves forge; the bots keep working",
 ];
@@ -594,10 +537,7 @@ mod tests {
             let mut app = App::default();
             let args: &[&str] = match command.name {
                 "resume" | "cancel" | "discard" => &["7"],
-                "new-channel" => &["ops", "ops"],
-                "remove-channel" => &["ops"],
-                "instructions" => &["Incidents."],
-                "add-bot" | "remove-bot" | "setup" => &["qa"],
+                "setup" => &["qa"],
                 "connect" => &["github"],
                 "install" => &["/repo"],
                 "git" => &["restore", "4"],
@@ -645,6 +585,10 @@ mod tests {
         for typed in ["new-card Fix it", "move 7 ready", "assign 7 you"] {
             assert!(run(&mut app, typed).is_empty(), "{typed}");
         }
+        // Projects took the place of channels (ADR 46).
+        for typed in ["new-channel ops qa", "add-bot qa", "instructions x"] {
+            assert!(run(&mut app, typed).is_empty(), "{typed}");
+        }
         for typed in ["new-bot qa", "status", "approve 3", "Quit", "x"] {
             assert!(run(&mut app, typed).is_empty(), "{typed}");
         }
@@ -658,11 +602,7 @@ mod tests {
     fn a_bots_text_that_reads_as_a_command_changes_nothing() {
         use crate::tui::app::tests::{message, posted};
         let mut app = crate::tui::keys::board::tests::on_board();
-        let bots = [
-            "/workflow 64 none",
-            "/new-channel ops lead",
-            "/remove-channel ops",
-        ];
+        let bots = ["/workflow 64 none", "/cancel 1", "/discard 1"];
         for (seq, text) in (1..).zip(bots) {
             let said = message(seq, "all", "developer", "bot", text);
             assert_eq!(app.update(posted(seq, &said)), [], "{text}");
@@ -691,7 +631,6 @@ mod tests {
             (command.args.shown(), command.usage())
         };
         for (name, shown, usage) in [
-            ("new-channel", "name bots…", "/new-channel <name> <bots…>"),
             ("workflow", "card workflow", "/workflow <card> <workflow>"),
             ("git", "[restore snapshot]", "/git [restore snapshot]"),
             (
@@ -709,13 +648,9 @@ mod tests {
     fn the_palette_narrows_to_the_commands_a_word_starts() {
         let names = |word: &str| -> Vec<&str> { matching(word).iter().map(|c| c.name).collect() };
         assert_eq!(names("").len(), COMMANDS.len());
-        assert_eq!(
-            names("r"),
-            ["runs", "resume", "routines", "remove-channel", "remove-bot"]
-        );
+        assert_eq!(names("r"), ["runs", "resume", "routines"]);
         assert_eq!(names("h"), ["help"]);
         assert_eq!(names("q"), ["quit"], "by another name too");
-        assert_eq!(names("new"), ["new-channel"]);
         assert_eq!(names("m"), ["memory", "mouse"]);
         assert!(names("z").is_empty());
     }

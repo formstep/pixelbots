@@ -384,7 +384,7 @@ mod the_chat_screens_as_drawn {
         })
     }
 
-    /// 12 channels and 30 bots (card #49), with bot-14 open; a terminal of
+    /// 11 projects and 30 bots (card #49), with bot-14 open; a terminal of
     /// 60 columns has no sidebar.
     #[test]
     fn a_sidebar_that_is_cut() {
@@ -416,7 +416,7 @@ mod the_chat_screens_as_drawn {
         }
     }
 
-    /// Card #55: what the top of a channel says of its older messages. The
+    /// Card #55: what the top of a chat says of its older messages. The
     /// chat's pane starts on the screen's row 4 at 80×24, 5 at 108×50.
     #[test]
     fn older_messages() {
@@ -449,93 +449,57 @@ mod the_chat_screens_as_drawn {
         }
     }
 
-    /// Card #65: the `/` menu, all of it and narrowed to `/new-channel`,
-    /// which `/new` shows unpicked and `/new-ch` picked.
+    /// Card #65: the `/` menu, all of it and narrowed to `/cancel`, which
+    /// `/c` shows with others and `/ca` alone.
     #[test]
     fn the_command_palette() {
-        for typed in ["/", "/new", "/new-ch"] {
+        for typed in ["/", "/c", "/ca"] {
             let mut app = app();
             crate::tui::keys::tests::type_text(&mut app, typed);
             for size in [SMALL_SIZE, (130, 50)] {
                 for drawn in print_whole(&format!("the palette, {typed}"), &app, size) {
-                    let shown = drawn.iter().any(|row| row.contains("/new-channel"));
-                    let example = "/new-channel name bots…  e.g. ops qa : logs";
-                    let whole = drawn.iter().any(|row| row.contains(example));
-                    assert_eq!(shown, whole, "{typed} at {size:?}");
+                    let of = |row: &String| row.contains("/cancel run") && row.contains("stop a");
+                    let shown = drawn.iter().any(|row| row.contains("/cancel"));
+                    assert_eq!(shown, drawn.iter().any(of), "{typed} at {size:?}");
+                    assert!(shown || typed == "/", "{typed} at {size:?}");
                 }
-            }
-        }
-        let mut app = app();
-        crate::tui::commands::run(&mut app, "new-channel ops");
-        for size in [SMALL_SIZE, (130, 50)] {
-            for drawn in print_whole("/new-channel ops, sent", &app, size) {
-                let last = "make the channel · needs bots";
-                assert_in_order(&drawn, &["New channel", "ops", "[ ] ", last]);
             }
         }
     }
 
-    /// Card #69: `/remove-channel` in the `/` menu, unpicked (`/rem`) and
-    /// picked, the channels it offers, and what's said once the open
-    /// channel is removed and the chat is in `#all`.
+    /// Card #120: the sidebar with one project, with more than fit, and
+    /// before they're listed.
     #[test]
-    fn the_remove_channel_screens() {
-        use forge_proto::{ChannelChange, ChannelInfo};
-        let channel = |name: &str, about: Option<&str>| ChannelInfo {
-            name: name.into(),
-            members: vec!["developer".into()],
-            default_bot: None,
-            instructions: about.map(String::from),
-        };
-        let with_channels = || {
-            let mut app = app();
-            app.update(Msg::Channels(vec![
-                channel("all", None),
-                channel("ops", Some("Deploys and outages: what broke, who's on it.")),
-                channel("friday-wins", None),
-            ]));
-            app
-        };
-        for typed in ["/rem", "/remove-c", "/remove-channel "] {
-            let mut app = with_channels();
-            crate::tui::keys::tests::type_text(&mut app, typed);
-            for size in [SMALL_SIZE, (130, 50)] {
-                for drawn in print_whole(&format!("the palette, {typed}"), &app, size) {
-                    let row: &[&str] = match typed {
-                        "/remove-channel " => &["#ops", "Deploys and"],
-                        _ => &["/remove-channel channel", "e.g. ops"],
-                    };
-                    let shown = |r: &&String| row.iter().all(|w| r.contains(w));
-                    assert!(drawn.iter().any(|r| shown(&r)), "{typed} at {size:?}");
-                }
+    fn the_sidebars_projects() {
+        let sizes = [SMALL_SIZE, (120, 40)];
+        let one = ["◆ waiting", "# all", "projects", "# shop", "bots", "qa"];
+        for size in sizes {
+            for drawn in print_whole("one project", &app(), size) {
+                assert_in_order(&drawn, &one);
             }
         }
-        let mut app = with_channels();
-        app.open("ops");
-        app.update(Msg::ChannelChanged {
-            now: channel("ops", None),
-            change: ChannelChange::Remove {},
-        });
-        for size in [SMALL_SIZE, (130, 50)] {
-            for drawn in print_whole("#ops removed while open", &app, size) {
-                assert_in_order(&drawn, &["you removed #ops", "whoever is in it."]);
-                assert!(!drawn.iter().any(|r| r.contains("# ops")), "not listed");
+        for size in sizes {
+            for drawn in print_whole("more than fit", &crowded(), size) {
+                assert_in_order(&drawn, &["# all", "projects", "# shop", "# team-10"]);
+                assert!(drawn.iter().any(|row| row.starts_with("   ↓ ")));
+            }
+        }
+        let mut app = app();
+        app.projects = crate::tui::projects::Projects::default();
+        for size in sizes {
+            for drawn in print_whole("before they're listed", &app, size) {
+                assert_in_order(&drawn, &["# all", "bots", "qa"]);
+                assert!(!drawn.iter().any(|row| row.starts_with("   projects")));
             }
         }
     }
 
     /// Card #95: who answers a message without `@`, in the empty prompt of a
-    /// channel and of the board; the lead, last in a title that doesn't list
+    /// project and of the board; the lead, last in a title that doesn't list
     /// it; and a bot by its name in the `@` list.
     #[test]
     fn the_lead_screens() {
-        use forge_proto::ChannelInfo;
-        let channel = |name: &str, members: &[&str], answers: &str| ChannelInfo {
-            name: name.into(),
-            members: members.iter().map(ToString::to_string).collect(),
-            default_bot: Some(answers.into()),
-            instructions: None,
-        };
+        use crate::tui::projects::tests::{listed, project, shop};
         let with_a_lead = || {
             let mut app = app();
             let mut bots = app.bots.clone();
@@ -544,22 +508,19 @@ mod the_chat_screens_as_drawn {
             lead.description = "Turns requests into specs".into();
             bots.push(lead);
             app.update(Msg::Bots(bots));
-            app.update(Msg::Channels(vec![
-                channel("all", &[], "lead"),
-                channel("incidents", &["developer", "qa"], "developer"),
-                channel("night", &["qa"], "lead"),
+            app.update(listed(vec![
+                shop(&["developer"]),
+                project("incidents", &["developer", "qa"]),
+                project("night", &["qa"]),
             ]));
             app
         };
         let shell = "· @ another bot · / commands · ! shell";
-        for (open, title, asks) in [
-            ("all", "every bot is in it", "Ask lead for something"),
-            (
-                "incidents",
-                "with developer, qa, lead",
-                "Ask developer for something",
-            ),
-            ("night", "with qa, lead", "Ask lead for something"),
+        let asks = "Ask lead for something";
+        for (open, title) in [
+            ("all", "every bot is in it"),
+            ("incidents", "with developer, qa, lead"),
+            ("night", "with qa, lead"),
         ] {
             let mut app = with_a_lead();
             app.open(open);

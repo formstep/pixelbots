@@ -1,5 +1,5 @@
 //! Your `@all` while it goes on (spec §6.2): which runs are of a roll call,
-//! and which bots still read for one in the open channel. How the chat says
+//! and which bots still read for one in the open chat. How the chat says
 //! it is the view's; what `^c` does with it is `keys::stops`'s.
 
 use super::app::App;
@@ -21,7 +21,7 @@ impl App {
     }
 
     /// How many bots haven't finished reading for your `@all` in the open
-    /// channel: each once, however often you asked.
+    /// chat: each once, however often you asked.
     pub(super) fn readers_here(&self) -> usize {
         let bots: HashSet<&str> = self.roll_call_here().map(|run| run.bot.as_str()).collect();
         bots.len()
@@ -43,17 +43,17 @@ pub(super) mod tests {
     use crate::tui::app::Msg;
     use crate::tui::keys::tests::run;
 
-    /// Run `number`, in which `bot` reads for an `@all` in `channel`.
-    pub fn reads(number: u64, bot: &str, channel: &str, status: RunStatus) -> RunSummary {
+    /// Run `number`, in which `bot` reads for an `@all` in the chat `place`.
+    pub fn reads(number: u64, bot: &str, place: &str, status: RunStatus) -> RunSummary {
         RunSummary {
             bot: bot.into(),
             mode: "roll_call".into(),
-            ..run(number, channel, status)
+            ..run(number, place, status)
         }
     }
 
     #[test]
-    fn a_bot_is_counted_once_over_the_roll_calls_of_the_open_channel() {
+    fn a_bot_is_counted_once_over_the_roll_calls_of_the_open_chat() {
         use RunStatus::{Cancelled, Completed, Failed, Queued, Running};
         let mut app = App::default();
         app.update(Msg::Runs(vec![

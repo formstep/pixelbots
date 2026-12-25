@@ -22,7 +22,7 @@ their `permissions.env` names from your login environment, never one that looks 
 ## Answer an ask
 
 A run that needs your answer waits (`waiting: permission`). Its ask appears in the chat where
-it works and in Waiting (`↑` above the first channel in the TUI). It shows the exact command or
+it works and in Waiting (`↑` above `# all` in the TUI). It shows the exact command or
 file, the bot's reason, and the rule that `always` would keep:
 
 | Key | Answer | What it does |
@@ -76,7 +76,7 @@ board = { ready_card = "never" }
 
 ## Changes to the factory's files
 
-Forge uses a `bot.toml`, `forge.toml`, `channels.toml`, policy, routine, workflow or MCP
+Forge uses a `bot.toml`, `forge.toml`, policy, routine, workflow or MCP
 file only in a version it trusts: the one in your last commit, one Forge wrote for you, or one
 you confirmed. Edit one by hand and it waits in Waiting as a trust ask; until you say yes, the
 version before stays in force. Commit the change and run `forge factory reload` instead, and

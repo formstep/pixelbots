@@ -3,7 +3,6 @@
 pub mod admin;
 pub mod approvals;
 pub mod cards;
-pub mod channels;
 pub mod chat;
 pub mod chrome_extension;
 #[cfg(test)]

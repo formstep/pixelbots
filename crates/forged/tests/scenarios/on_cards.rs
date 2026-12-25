@@ -1,7 +1,7 @@
 //! What's written on a card (spec §6.2, §10.1, ADR 46, M2's usable-when):
 //! your message's `@bot` starts that bot there, after you've seen what it
 //! starts, and one that names nobody is answered once the card's work has
-//! begun; a bot's `@bot` starts nothing and waits for you, as in a channel.
+//! begun; a bot's `@bot` starts nothing and waits for you, as in a project.
 //! `@all` on a card asks nobody; a bot never asks itself.
 
 use crate::harness::{
@@ -103,12 +103,13 @@ async fn runs(client: &Client) -> Vec<RunSummary> {
     runs
 }
 
-/// A channel's messages: who wrote each, what, and whether as you or a bot.
-async fn said_in(client: &Client, channel: &str) -> Vec<(String, String, String)> {
+/// The messages in `place`: who wrote each, what, and whether as you or a
+/// bot.
+async fn said_in(client: &Client, place: &str) -> Vec<(String, String, String)> {
     let history: Vec<MessageInfo> = call(
         client,
         method::CHANNEL_HISTORY,
-        json!({ "channel": channel, "limit": 50 }),
+        json!({ "channel": place, "limit": 50 }),
     )
     .await;
     history
@@ -598,7 +599,7 @@ async fn what_is_no_place_takes_no_message() {
         let would = client.call::<_, PostPreview>(method::CHANNEL_PREVIEW, &to);
         assert!(missing(would.await.expect_err(place)), "{place}");
     }
-    // A card is no channel, so it takes nothing a program printed.
+    // A card is no chat, so it takes nothing a program printed.
     let shell = json!({ "channel": "#1", "command": "ls", "cwd": "/", "output": "x" });
     let recorded = client.call::<_, PostResult>(method::SHELL_RECORD, shell);
     assert!(missing(recorded.await.expect_err("a card")));

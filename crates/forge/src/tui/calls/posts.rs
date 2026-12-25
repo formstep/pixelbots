@@ -1,5 +1,5 @@
 //! The calls that send what you write: which runs it would start, and then
-//! the message. Reading a channel's messages is the parent module's.
+//! the message. Reading a chat's messages is the parent module's.
 
 use crate::tui::app::Msg;
 use crate::tui::composer::{Outgoing, Posted};

@@ -10,6 +10,7 @@ use crate::host::{FactoryHost, post_approval_notice, post_notice};
 use forge_core::approval::{
     ApprovalKind, ApprovalStatus, Ask, Closed, McpToolAsked, McpToolsAsk, Notice,
 };
+use forge_core::chat::EVERYONE;
 use forge_core::config::McpServer;
 use forge_mcp::Tool;
 use forge_store::approvals::{self, NewApproval};
@@ -18,9 +19,6 @@ use forge_store::{Connection, StoreError, Tx, channels};
 use serde_json::Value;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
-
-/// Where asks about tools are posted.
-const CHANNEL: &str = "all";
 
 /// The hash of `server`'s entry: an OK is for the entry as it was.
 pub fn entry(server: &McpServer) -> String {
@@ -115,8 +113,8 @@ async fn tell_unlisted(
     );
     let notice_id = daemon.ids.new_uuid().to_string();
     host.write(daemon.now_ms(), move |tx| {
-        channels::ensure(tx, CHANNEL, "factory")?;
-        post_notice(tx, &notice_id, CHANNEL, &text, None)
+        channels::ensure(tx, EVERYONE, "factory")?;
+        post_notice(tx, &notice_id, EVERYONE, &text, None)
     })
     .await
 }
@@ -238,7 +236,7 @@ fn raise(tx: &mut Tx<'_>, ask: &McpToolsAsk, notice_id: &str) -> Result<(), Stor
     if asked_already || nothing {
         return Ok(());
     }
-    channels::ensure(tx, CHANNEL, "factory")?;
+    channels::ensure(tx, EVERYONE, "factory")?;
     let approval = approvals::ask(
         tx,
         NewApproval {
@@ -246,7 +244,7 @@ fn raise(tx: &mut Tx<'_>, ask: &McpToolsAsk, notice_id: &str) -> Result<(), Stor
             run_id: None,
             call_key: None,
             requested_by: "forge",
-            channel: Some(CHANNEL),
+            channel: Some(EVERYONE),
         },
     )?;
     let (server, count) = (&ask.server, ask.tools.len());
@@ -272,7 +270,7 @@ fn raise(tx: &mut Tx<'_>, ask: &McpToolsAsk, notice_id: &str) -> Result<(), Stor
     let id = approval.id;
     let text = format!("{what} (approval {id}).");
     let about = Notice::Asks { id, what };
-    post_approval_notice(tx, notice_id, CHANNEL, &text, None, "factory", &about)
+    post_approval_notice(tx, notice_id, EVERYONE, &text, None, "factory", &about)
 }
 
 #[cfg(test)]

@@ -94,7 +94,7 @@ async fn a_commit_starts_its_workflow_from_it_and_the_workflow_s_own_never_does(
     let fired = fires(&client, "build-on-commit").await;
     assert_eq!(fired.len(), 1, "{fired:#?}");
     assert_eq!(fired[0].outcome, FireOutcome::Started);
-    let said = history(&client, "all").await;
+    let said = history(&client, MAIN).await;
     let started = format!(
         "the routine `build-on-commit` started the workflow `one` as workflow run #1: the \
          branch `side` in the folder `app` has a new commit, {sha}."
@@ -194,7 +194,8 @@ async fn a_card_starts_its_workflow_on_it_or_is_written_down_why_not() {
     let refused = fired.iter().filter(|f| f.outcome == FireOutcome::Refused);
     let refused: Vec<_> = refused.map(|f| f.event.as_str()).collect();
     assert_eq!(refused, ["card #2", "card #1"], "{fired:#?}");
-    let said = history(&client, "all").await;
+    let mut said = history(&client, "#1").await;
+    said.extend(history(&client, "#2").await);
     let why = "the routine `on-card` didn't start the workflow `card`: `card` works in a \
                branch, and the project `plans` has no folder";
     let times = said.iter().filter(|m| m.text.starts_with(why)).count();

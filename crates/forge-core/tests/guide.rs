@@ -5,7 +5,7 @@
 //! language (```` ```markdown skills/x/SKILL.md ````). Each `toml` example is
 //! loaded with [`load_factory`], the loader every factory goes through, in a
 //! new factory with the starter's bots and the guide's other examples, so an
-//! example may name a bot, a channel or a server another one makes.
+//! example may name a bot or a server another one makes.
 
 use forge_core::config::{is_guarded, load_factory};
 use forge_testkit::guide::{self, Block};
@@ -25,7 +25,7 @@ fn starter_factory(root: &Path) {
         "# Glossary\n\n| Term | Meaning |\n|---|---|\n",
     );
     for (path, text) in forge_core::starter::FILES {
-        if path.starts_with("bots/") || *path == "channels.toml" {
+        if path.starts_with("bots/") {
             forge_testkit::write(root, path, text);
         }
     }

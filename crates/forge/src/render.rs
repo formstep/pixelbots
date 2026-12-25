@@ -29,8 +29,8 @@ pub struct Printer<W: Write = Stdout> {
     line: Option<Reply>,
     /// Messages you posted from this terminal; not echoed again.
     own: Vec<String>,
-    /// Only print messages and deltas of this channel, if set.
-    channel: Option<String>,
+    /// Only print messages and deltas of this place, if set.
+    place: Option<String>,
 }
 
 /// What a notification turned out to be.
@@ -47,12 +47,6 @@ impl Default for Printer {
     }
 }
 
-impl Printer {
-    pub fn for_channel(channel: &str) -> Self {
-        Self::default().only(channel)
-    }
-}
-
 impl<W: Write> Printer<W> {
     pub fn to(out: W) -> Self {
         Self {
@@ -60,13 +54,13 @@ impl<W: Write> Printer<W> {
             replies: Replies::default(),
             line: None,
             own: Vec::new(),
-            channel: None,
+            place: None,
         }
     }
 
-    /// Print only what's said in `channel`.
-    pub fn only(mut self, channel: &str) -> Self {
-        self.channel = Some(channel.to_string());
+    /// Print only what's said in `place`.
+    pub fn only(mut self, place: &str) -> Self {
+        self.place = Some(place.to_string());
         self
     }
 
@@ -182,8 +176,8 @@ impl<W: Write> Printer<W> {
         Ok(())
     }
 
-    fn wants(&self, channel: &str) -> bool {
-        self.channel.as_deref().is_none_or(|c| c == channel)
+    fn wants(&self, place: &str) -> bool {
+        self.place.as_deref().is_none_or(|only| only == place)
     }
 }
 
