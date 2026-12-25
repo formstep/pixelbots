@@ -11,13 +11,14 @@ use crate::tui::board::tests::{card, five, running};
 use crate::tui::board::{BoardMsg, Notice};
 use crate::tui::composer::Posted;
 use crate::tui::keys::asks::tests::{ask, show};
-use crate::tui::keys::tests::{confirm, press, run, type_text};
+use crate::tui::keys::tests::{confirm, planned, press, run, type_text};
 use crate::tui::messages::Page;
 use crate::tui::mouse::tests::click_on;
 use crate::tui::view::tests::screen;
 use crate::tui::wheel::Turn;
 use forge_proto::{
-    BoardInfo, BotInfo, BotStatus, CardDetail, ChannelInfo, GrantScope, MessageInfo, StepStatus,
+    BoardInfo, BotInfo, BotStatus, CardDetail, CardWorkflowRun, ChannelInfo, GrantScope,
+    MessageInfo, StepStatus,
 };
 use ratatui::crossterm::event::KeyCode;
 use ratatui::layout::Position;
@@ -768,6 +769,7 @@ fn a_message_sent_from_the_page_lands_on_the_card_though_it_changed_meanwhile() 
         card.column = CardColumn::InProgress;
         card.assignee = Some(Actor::Bot("qa".into()));
         card.title = "Another title".into();
+        card.waits_for.clear();
         card.description = "Another text".into();
     });
     assert_eq!(app.composer.text(), "And an icon.");

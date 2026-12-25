@@ -11,9 +11,10 @@ use super::page_prompt::{ALL, About};
 use super::{roll_call, view};
 use forge::cards::ended;
 use forge::mentions::mentions;
-use forge_proto::{Actor, CardColumn, CardInfo, RunStatus, RunSummary};
+use forge_proto::{Actor, CardColumn, CardInfo, RunStatus, RunSummary, WorkflowStatus};
 use std::borrow::Cow;
 use std::collections::HashMap;
+use std::fmt;
 
 /// Where a card opens: at its newest message, or at what it asks for while
 /// no run of it has started.
@@ -32,10 +33,34 @@ pub enum Stage {
     Done,
     /// It has begun, and nobody is at work: this bot goes on.
     Begun(String),
-    /// This bot is at work, and reads it when its run ends.
-    AtWork(String),
+    /// Something works on it, and this bot, the card's, reads it then.
+    AtWork(String, When),
+    /// It can't be worked before these cards are done, and this bot, the
+    /// card's, answers.
+    Answers(String, Vec<u64>),
     /// It has begun, and there's neither a bot on it nor a lead.
     Nobody,
+}
+
+/// When a card's bot reads what you wrote while something worked on it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum When {
+    /// Its run goes on.
+    RunEnds,
+    /// The card's workflow goes on, whoever's step it's at.
+    NextRun,
+    /// Its work broke off, and nothing follows by itself.
+    WorksOn,
+}
+
+impl fmt::Display for When {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::RunEnds => "when its run ends",
+            Self::NextRun => "in its next run",
+            Self::WorksOn => "when it works on",
+        })
+    }
 }
 
 /// Whom a message on a card names.
@@ -186,15 +211,13 @@ impl App {
             (CardColumn::Backlog | CardColumn::Ready, bot) => Stage::Before(bot),
             (CardColumn::Done, _) => Stage::Done,
             (_, None) => Stage::Nobody,
-            (_, Some(bot)) => {
-                let own = card.run.as_ref().is_some_and(|run| !ended(run.status));
-                let here = self.own_runs(card).iter().any(|run| !ended(run.status));
-                if own || here {
-                    Stage::AtWork(bot)
-                } else {
-                    Stage::Begun(bot)
-                }
-            }
+            // Who leads answers on a card of nobody's, whatever goes on.
+            (_, Some(bot)) if card.assignee.is_none() => Stage::Begun(bot),
+            (_, Some(bot)) => match going(card) {
+                Some(when) => Stage::AtWork(bot, when),
+                None if card.waits_for.is_empty() => Stage::Begun(bot),
+                None => Stage::Answers(bot, card.waits_for.clone()),
+            },
         })
     }
 
@@ -223,7 +246,15 @@ impl App {
             _ if named.you => "a note: it starts nobody".into(),
             Stage::Before(_) | Stage::Done => "a note: it starts nobody".into(),
             Stage::Begun(bot) => format!("{bot} works on"),
-            Stage::AtWork(bot) => format!("{bot} reads it when its run ends"),
+            Stage::AtWork(bot, when) => format!("{bot} reads it {when}"),
+            Stage::Answers(bot, waits_for) => {
+                let more = match waits_for.len() {
+                    0 | 1 => String::new(),
+                    all => format!(" and {} more", all - 1),
+                };
+                let first = waits_for.first()?;
+                format!("{bot} answers: the card waits for #{first}{more}")
+            }
             Stage::Nobody => return None,
         })
     }
@@ -249,9 +280,20 @@ impl App {
         named.bots.contains(&bot) || named == Named::default()
     }
 
+    /// When the workflow run that `card` has now began, once its details say.
+    fn workflow_began(&self, card: &CardInfo) -> Option<i64> {
+        let workflow = card.workflow_run.as_ref()?.number;
+        let detail = self.board.detail.as_ref();
+        let detail = detail.filter(|detail| detail.card.number == card.number)?;
+        let began = detail.activity.iter().rfind(|e| {
+            e.kind == "card.started" && e.data["workflow_run"].as_u64() == Some(workflow)
+        });
+        began.map(|e| e.ts_ms)
+    }
+
     /// The order the messages on card `number` stand in. One of yours that
-    /// came while its bot was at work stands last until the bot reads it,
-    /// and from then on after what that run wrote.
+    /// came while something worked on it stands last until its bot reads
+    /// it, and from then on after what the run it came in wrote.
     pub fn order_on(&self, number: u64) -> Order {
         let entries = self.entries();
         let Some((card, bot)) = self
@@ -265,6 +307,7 @@ impl App {
             };
         };
         let runs = self.own_runs(card);
+        let began = self.workflow_began(card);
         let mut order = Order::default();
         let mut last_of: HashMap<&str, usize> = HashMap::new();
         for (index, e) in entries.iter().enumerate() {
@@ -276,20 +319,13 @@ impl App {
         let mut moved: HashMap<usize, Vec<usize>> = HashMap::new();
         for (index, e) in entries.iter().enumerate() {
             let to_it = e.kind == Author::You && !is_a_stop(&e.text) && self.is_for(&bot, &e.text);
-            match came_during(&runs, e).filter(|_| to_it) {
-                Some((run, _)) if !ended(run.status) => {
-                    let says = format!("{bot} reads it when its run ends");
-                    order.unread.push((index, says));
-                }
-                Some((run, true)) if broke_off(run) => {
-                    let says = format!("{bot} reads it when it works on");
-                    order.unread.push((index, says));
-                }
-                Some((run, _)) => match last_of.get(run.id.as_str()) {
-                    Some(&last) if last > index => moved.entry(last).or_default().push(index),
-                    _ => order.read.push(index),
-                },
-                None => order.read.push(index),
+            let unread = to_it.then(|| unread(card, &runs, began, e)).flatten();
+            let during = came_during(&runs, e).filter(|_| to_it);
+            let last = during.and_then(|run| last_of.get(run.id.as_str()));
+            match (unread, last) {
+                (Some(when), _) => order.unread.push((index, format!("{bot} reads it {when}"))),
+                (None, Some(&last)) if last > index => moved.entry(last).or_default().push(index),
+                _ => order.read.push(index),
             }
             order.read.extend(moved.remove(&index).unwrap_or_default());
         }
@@ -312,13 +348,66 @@ impl App {
     }
 }
 
-/// The run of `runs`, the oldest first, that went as `e` came, and whether
-/// it's the newest.
-fn came_during<'a>(runs: &[&'a RunSummary], e: &Entry) -> Option<(&'a RunSummary, bool)> {
-    let at = runs.iter().rposition(|run| run.created_at_ms < e.ts_ms)?;
-    let run = runs[at];
-    let went = !ended(run.status) || e.ts_ms <= run.updated_at_ms;
-    went.then_some((run, at + 1 == runs.len()))
+/// What works on `card` now, by when its bot reads what you write
+/// meanwhile: its newest run or its newest workflow run, as forged counts
+/// them (`going` in forge-store's `cards::ready`). A run it only answered
+/// in is neither.
+fn going(card: &CardInfo) -> Option<When> {
+    let workflow = card.workflow_run.as_ref();
+    if workflow.is_some_and(|run| !is_over(run.status)) {
+        return Some(When::NextRun);
+    }
+    let run = card.run.as_ref().filter(|run| !ended(run.status))?;
+    Some(until(run.status))
+}
+
+/// When a message is read that came during a run which is at `status` and
+/// hasn't ended.
+fn until(status: RunStatus) -> When {
+    match status {
+        RunStatus::Interrupted => When::WorksOn,
+        _ => When::RunEnds,
+    }
+}
+
+/// When `card`'s bot reads `e`, a message for it, if it hasn't: whatever
+/// went on as it came hasn't begun a run of that bot since. `runs` are the
+/// bot's on the card, the oldest first, and `began` is when its workflow
+/// did.
+fn unread(card: &CardInfo, runs: &[&RunSummary], began: Option<i64>, e: &Entry) -> Option<When> {
+    if runs.last().is_some_and(|run| run.created_at_ms >= e.ts_ms) {
+        return None;
+    }
+    let workflow = card.workflow_run.as_ref();
+    if let Some(workflow) = workflow.filter(|_| began.is_some_and(|began| began < e.ts_ms)) {
+        return match workflow.status {
+            WorkflowStatus::Completed => None,
+            WorkflowStatus::Failed | WorkflowStatus::Cancelled => Some(When::WorksOn),
+            _ => Some(When::NextRun),
+        };
+    }
+    // One that only answered you holds nothing back.
+    let run = came_during(runs, e).filter(|run| run.card == Some(card.number))?;
+    if ended(run.status) {
+        broke_off(run).then_some(When::WorksOn)
+    } else {
+        Some(until(run.status))
+    }
+}
+
+/// The run of `runs`, the oldest first, that went as `e` came.
+fn came_during<'a>(runs: &[&'a RunSummary], e: &Entry) -> Option<&'a RunSummary> {
+    let run = runs.iter().rfind(|run| run.created_at_ms < e.ts_ms)?;
+    (!ended(run.status) || e.ts_ms <= run.updated_at_ms).then_some(run)
+}
+
+/// Whether a workflow run is over: it goes on neither by itself nor by your
+/// answer.
+fn is_over(status: WorkflowStatus) -> bool {
+    matches!(
+        status,
+        WorkflowStatus::Completed | WorkflowStatus::Failed | WorkflowStatus::Cancelled
+    )
 }
 
 /// Whether `run` was stopped or failed, and so starts no other by itself.

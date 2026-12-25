@@ -9,6 +9,8 @@
 
 use super::Theme;
 use crate::tui::app::App;
+use crate::tui::composer::Outgoing;
+use crate::tui::page_prompt::About;
 use crate::tui::to_card::{Does, Plan};
 use crate::tui::view::text::tail_cut;
 use forge::columns::wide;
@@ -206,6 +208,13 @@ fn goes_to(app: &App, t: &Theme, card: u64, width: usize) -> Option<Line<'static
     Some(fits.unwrap_or_else(|| line(Told::Card)))
 }
 
+/// Whether `run`, planned for `message`, is the workflow of the card it's
+/// written on. forged names the card's bot for it, and has a note besides.
+fn starts_the_workflow(message: &Outgoing, plan: &Plan, run: &PlannedRun) -> bool {
+    let on_its_page = matches!(message.about, Some(About::Card(card)) if run.card == Some(card));
+    on_its_page && plan.note.is_some()
+}
+
 /// What a message would do, to confirm: the runs one with @mentions would
 /// start, dropping detail to fit `width` columns (see [`SHOWN`], [`FOLDED`]
 /// and [`with_a_roll_call`]), or where it goes if that's a card. Only when
@@ -231,6 +240,9 @@ pub(super) fn line(app: &App, t: &Theme, width: usize) -> Option<Line<'static>> 
         let named: Vec<String> = runs
             .iter()
             .map(|r| {
+                if starts_the_workflow(message, plan, r) {
+                    return "the card's workflow".to_string();
+                }
                 let mut notes: Vec<String> = Vec::new();
                 if d <= Detail::NoWhy {
                     notes.extend(r.model.iter().cloned());

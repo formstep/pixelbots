@@ -314,9 +314,12 @@ fn on_card(stage: Option<Stage>) -> String {
         Some(Stage::Begun(bot)) => {
             format!("Write to {}, and it works on · @ another bot", clean(&bot))
         }
-        Some(Stage::AtWork(bot)) => {
+        Some(Stage::AtWork(bot, when)) => {
             let bot = clean(&bot);
-            format!("Write to {bot}: it reads it when its run ends · @ another bot")
+            format!("Write to {bot}: it reads it {when} · @ another bot")
+        }
+        Some(Stage::Answers(bot, _)) => {
+            format!("Write to {}, and it answers · @ another bot", clean(&bot))
         }
         Some(Stage::Nobody) | None => "@ a bot to ask it".into(),
     }
