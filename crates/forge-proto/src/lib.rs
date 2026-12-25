@@ -11,6 +11,7 @@ mod events;
 mod files;
 mod git;
 mod github;
+mod limits;
 mod mcp;
 mod memory;
 mod methods;
@@ -52,6 +53,7 @@ pub use files::{
 };
 pub use git::{GitRestoreParams, GitSnapshotsParams, RestoreResult, SnapshotInfo};
 pub use github::{GithubConnectParams, GithubConnected, GithubDisconnectParams};
+pub use limits::{LimitsRead, ProviderLimits, UsageLimit, UsageLimits};
 pub use mcp::{
     McpConnect, McpConnectParams, McpConnectReply, McpServerInfo, McpServerParams, McpTestReport,
     McpToolAsked, McpToolInfo, McpToolsAsk,
@@ -110,9 +112,11 @@ pub use workflows::{
 
 /// Bumped on any change to methods, params or notifications that a client
 /// or a forged of before can't do without.
-pub const PROTOCOL_VERSION: u32 = 26;
+pub const PROTOCOL_VERSION: u32 = 27;
 /// The protocol of the oldest client this build's forged still serves.
 ///
+/// 27 has `usage.limits`, which an older forged doesn't know and an older
+/// client does without: it's still served.
 /// 26: your yes to a finished card brings its work in, which an older client
 /// can't read: a card says how far that got (`coming`) or that your checkout
 /// is on no branch (`on_no_branch`), `card.show` which copy a card gets

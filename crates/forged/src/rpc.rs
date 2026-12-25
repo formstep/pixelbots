@@ -198,6 +198,7 @@ pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value) -> Rep
         method::ROUTINE_PAUSE_ALL => ok(routines::pause_all(daemon, params(p)?).await?),
         method::ROUTINE_RESUME_ALL => ok(routines::resume_all(daemon, params(p)?).await?),
         method::USAGE_SUMMARY => ok(usage::summary(daemon, params(p)?).await?),
+        method::USAGE_LIMITS => ok(usage::limits(daemon)),
 
         other => more(daemon, other, p).await,
     }

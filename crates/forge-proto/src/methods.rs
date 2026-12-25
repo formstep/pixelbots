@@ -144,9 +144,14 @@ pub mod method {
     pub const ROUTINE_PAUSE_ALL: &str = "routine.pause_all";
     pub const ROUTINE_RESUME_ALL: &str = "routine.resume_all";
 
+    /// What the factory's runs used, and how much of your subscriptions'
+    /// limits is used on the whole Mac (ADR 56). Yours alone; a bot's
+    /// session can't call them.
+    pub const USAGE_SUMMARY: &str = "usage.summary";
+    pub const USAGE_LIMITS: &str = "usage.limits";
+
     /// Workflow runs (spec §9.2). Yours alone; a bot's session can't call
     /// them. Start one of the factory's workflows.
-    pub const USAGE_SUMMARY: &str = "usage.summary";
     pub const WORKFLOW_START: &str = "workflow.start";
     /// One workflow run, with each attempt at its steps.
     pub const WORKFLOW_GET_RUN: &str = "workflow.get_run";

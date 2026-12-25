@@ -1,9 +1,9 @@
 //! What's picked in one of the factory page's lists, in full: a bot and
 //! what it did last, a connection, the newest runs or events, and the list a
 //! line opens. A run is drawn by `run`, a routine by `routines`, what the day
-//! used by `usage`.
+//! used by `usage` and your limits by `limits`.
 
-use super::{counted, run, setup, usage, work};
+use super::{counted, limits, run, setup, usage, work};
 use crate::tui::app::{App, Part};
 use crate::tui::factory::Item;
 use crate::tui::log::describe;
@@ -83,14 +83,19 @@ enum Whose {
     Anyones,
 }
 
-/// What the day's work used. Its total stands low, so where `height` rows cut
-/// it, it goes on top.
+/// Your limits, and what the day's work used. The day's total stands low, so
+/// where `height` rows cut it, it goes under its title.
 fn used(app: &App, t: &Theme, width: usize, height: usize, shown: &Shown) -> Vec<Row> {
-    let (mut rows, total) = usage::rows(app, t, width, shown);
-    let is_cut = rows.len() > height && total.is_some_and(|at| at + 1 >= height);
+    let mut rows = limits::rows(app, t, width, jiff::Timestamp::now().as_millisecond());
+    rows.push(Row::blank());
+    let title = rows.len();
+    let (today, total) = usage::rows(app, t, width, shown);
+    rows.extend(today);
+    let is_cut = rows.len() > height && total.is_some_and(|at| title + at + 1 >= height);
     let total = app.factory.used().map(usage::total);
     if let Some(total) = total.filter(|total| is_cut && !shown.says(total)) {
-        rows.insert(1, Row::text(0, tail_cut(&total, width), t.text));
+        let total = Row::text(0, tail_cut(&total, width), t.text);
+        rows.insert(title + 1, total);
     }
     rows
 }

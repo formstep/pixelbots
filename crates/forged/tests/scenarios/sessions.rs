@@ -239,6 +239,7 @@ fn starting_and_installing() -> Vec<(&'static str, Value)> {
         (method::ROUTINE_RESUME_ALL, Value::Null),
         // What your day's work used, and on which cards.
         (method::USAGE_SUMMARY, Value::Null),
+        (method::USAGE_LIMITS, Value::Null),
         (
             method::TEMPLATE_PREVIEW,
             json!({ "url": "https://example.com/t.git" }),

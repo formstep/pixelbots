@@ -309,6 +309,10 @@ impl App {
                 self.factory.usage = Some(usage);
                 self.relisted()
             }
+            Msg::Limits(told) => {
+                self.factory.limits_told(told);
+                Vec::new()
+            }
             Msg::Run(detail) => self.run_read(*detail),
             Msg::RunUnread { run, why } => {
                 self.unread = Some((run, why));

@@ -26,6 +26,7 @@ fn reads(effect: &Effect) -> bool {
                 | Request::LoadRun(_)
                 | Request::LoadRuns
                 | Request::LoadUsage
+                | Request::LoadLimits
                 | Request::Board(
                     BoardCall::Load(_)
                         | BoardCall::Boards
