@@ -27,7 +27,7 @@ and the tabs under it are ours, and are built as drawn.
    ground. Amber is yours: the mark of what waits for you, and the send button when it's ready.
 2. **You write from where you are.** A prompt stands at the foot of every screen, over the tabs.
    The app is a team to talk to, not a list to read.
-3. **The color is in the mark, not in the word.** An amber diamond, then "asks you" in near
+3. **The color is in the mark, not in the word.** An amber tray, then "asks you" in near
    white. A green dot, then "working" in grey.
 4. **iOS decides the structure.** The navigation stack, sheets, menus, swipe back, the keyboard,
    text styles and the system's own buttons are the system's. The app draws only what iOS has no part for, and
@@ -65,7 +65,7 @@ the contrast below.
 | `edge` | `#707070` | `#7A7A7A` | An outline that must be seen: "Answer in words", the field for the pairing code |
 | `text` | `#EDEDED` | `#1A1A1A` | Names, titles, what a bot or you wrote, a button's label, "asks you", the chosen tab, an unread dot |
 | `muted` | `#9C9C9C` | `#5C5C5C` | Second lines, labels, times, fact names, Forge's lines, the prompt's hint, the other tabs |
-| `accent-fill` | `#D9A55B` | `#B8791F` | Amber: the diamond, the send button when it's ready, a first-run button |
+| `accent-fill` | `#D9A55B` | `#B8791F` | Amber: the tray, the send button when it's ready, a first-run button |
 | `on-accent` | `#181818` | `#1A1A1A` | Text and symbols on `accent-fill` |
 | `good` | `#86C79A` | `#1B6E3F` | The mark of "working", an added line |
 | `bad` | `#E39187` | `#AD3527` | The mark of "stopped", a warning's mark, Stop's square, a removed line, "Forget this Mac" |
@@ -82,7 +82,7 @@ the contrast below.
 
 **What a color means, and it means only that:**
 
-- **Amber is the person's.** The diamond of what waits for you, and the send button when there's
+- **Amber is the person's.** The tray of what waits for you, and the send button when there's
   something to send. Besides those it has two places, as the spec's §2 lists them: the one
   forward button of a first-run screen, and a switch that's on (the system's switch, tinted
   `accent-fill`). It never colors a word, a tab, a link, a title, the cursor or a decoration.
@@ -264,12 +264,12 @@ under the top bar's buttons, sheets and menus. The app adds none of its own.
 | A sheet | One button: `xmark` | A project's name over its instructions, in Headline as a pushed screen's. An ask has none | Nothing |
 | A picture, whole | `xmark` | Nothing | `square.and.arrow.up` |
 
-- **The Waiting mark** is `diamond-fill` in `accent-fill` and the count in `text`, on the system's
+- **The Waiting mark** is `tray` in `accent-fill` and the count in `text`, on the system's
   glass button. It's on every screen that isn't a sheet or first run. It goes to Travis's tab, with the
   newest item open. With nothing waiting, it isn't there. In Travis's chat it's there only once you've
   scrolled what waits out of view, and brings you down to it. It's the only amber in a bar.
-- **Asks in another factory** are a small grey diamond after the factory's name (`.elsewhere`): a square
-  of 6 on its corner, in `muted`. It's the sign of an ask, and grey as it isn't about what's shown. Not a
+- **Asks in another factory** are a small grey `tray` after the factory's name (`.elsewhere`), 13 points
+  wide, in `muted`. It's the sign of an ask, and grey as it isn't about what's shown. Not a
   dot, which says "something new" everywhere else in the app, and not amber: the amber one beside it
   counts this factory's. It has to be there, as the Mac sends no notification while the app is in front.
 - **On Travis's tab the bar holds three things.** His name stays in the middle and whole; the factory's
@@ -353,7 +353,9 @@ sheet's close button, a menu's rows, the share sheet, Face ID and Touch ID.
 
 The mockups were drawn before, with SF Symbols' shapes as masks in classes named after those
 (`.sym-chevron-right`, `.sym-xmark`, `.sym-building-2`). Their class names and shapes are the
-old ones; the table says what the app draws.
+old ones; the table says what the app draws. Only what waits for you is
+Phosphor's there too, a tray, in the class still named `.sym-diamond-fill`: Onur chose it on
+2026-12-25, as a diamond doesn't say that something waits.
 
 | Use | Icon |
 |---|---|
@@ -362,7 +364,7 @@ old ones; the table says what the app draws.
 | A project's chat, on its page | `chats` |
 | Tab: Projects, chosen and not | `kanban-fill`, `kanban` |
 | Tab: Factory, chosen and not | `factory-fill`, `factory` |
-| The Waiting mark, an ask's head, "asks you", an ask's notice, an item that waits | `diamond-fill` |
+| The Waiting mark, an ask's head, "asks you", an ask's notice, an item that waits | `tray` |
 | Working, queued | `circle-fill` |
 | Quiet | `circle` |
 | Done, "answered" | `check` |
@@ -516,7 +518,7 @@ A mark and a word, always both, in Subheadline. The pairs are the terminal's and
 
 | State | Mark | Its color | Word | Its color |
 |---|---|---|---|---|
-| Asks you | `diamond-fill` | `accent-fill` | asks you | `text` |
+| Asks you | `tray` | `accent-fill` | asks you | `text` |
 | Working | `circle-fill` | `good` | working | `muted` |
 | Queued | `circle-fill` | `muted` | queued | `muted` |
 | Done | `check` | `muted` | done | `muted` |
@@ -528,9 +530,8 @@ A mark and a word, always both, in Subheadline. The pairs are the terminal's and
 What follows a state on the same line is joined with " · " in muted: "asks you · to run a
 command", "working · 2 min". A round or square mark is set out by the room its symbol has inside,
 so that it starts where text would. A mark's middle is the middle of the small letters beside it (half
-the x-height over the line they stand on), to within half a point; a diamond is as wide as its symbol is
-at 0.72 of the text's size. The mark never parts from the first word of its state: where
-they don't fit on a line, both go to the next. "asks you" is held whole with its mark. A longer
+the x-height over the line they stand on), to within half a point. The mark never parts from the
+first word of its state: where they don't fit on a line, both go to the next. "asks you" is held whole with its mark. A longer
 state may wrap between its later words ("Claude Code" / "doesn't start"), never inside a word, and
 is never shortened.
 
@@ -592,7 +593,7 @@ where a line holds code. Built on a `ScrollView` with a `LazyVStack`, anchored a
 | A bot's Markdown | `.md-heading`, `code`, `a`, `ul`, `.table` | A heading is Body semibold in `text`. Bullets are muted and hang. Code in a line is monospaced on a chip of `panel`. A link is `mark-link`, underlined |
 | A code block | `.code-block` | Footnote monospaced on `panel`, `r-box`, no outline, its language in muted over it. It wraps, and where a line goes on it's set in by two characters. Past 40 lines, "Show all 212 lines" |
 | A reply being written | `.caret`, `.live` | A block caret after the last word, which never stands on a line alone. Under it the bot's status at the leading edge and Stop at the trailing edge |
-| An ask where it arose | `.ask-notice` | A `panel` row, `r-box`, at least `control` high: `diamond-fill` in `accent-fill`, the ask's head, `caret-right`. It opens the ask's sheet |
+| An ask where it arose | `.ask-notice` | A `panel` row, `r-box`, at least `control` high: `tray` in `accent-fill`, the ask's head, `caret-right`. It opens the ask's sheet |
 | Pictures | `.pictures`, `.picture` | 132 by 96, `r-picture`, at most four. Yours at the trailing edge over your bubble, a bot's under its words |
 | A picture's note | `.picture-note` | Footnote, muted: "from outside" |
 | A picture not kept | `.picture.gone` | `photo` and "no longer kept" on `raised` |
@@ -631,7 +632,7 @@ one item open and the rest a row each. Built from the [ask](#ask-ask) and the [r
 - **The open item is the ask itself,** as its sheet has it, with one more fact: `asked`, when. It
   stands on `panel` with `r-bubble` corners. The panel reaches `space-m` out of the margins and is
   padded by as much, so the words stand on the screen's one left edge and are as wide as in the sheet.
-- **The others** are rows: `diamond-fill` in `accent-fill` at `margin`, Forge's one line for it in
+- **The others** are rows: `tray` in `accent-fill` at `margin`, Forge's one line for it in
   Body, whole, and under it when, "10:20". One the phone can't answer has "09:41 · answer on your Mac".
   The text starts where the open one's head does.
 - **Every line is Forge's** and names who asks: "designer asks which mock to build for #62", "Forge ·
@@ -703,7 +704,7 @@ sent yet".
 On `panel`: in place at the end of Travis's chat ([What waits](#what-waits-waits)), and as a sheet
 from a card, a project or a run. The same parts in both, in this order, `space-l` apart, in one scroll:
 
-1. **Head** (`.ask-head`): `diamond-fill` in `accent-fill` and the Mac's sentence in Title 3.
+1. **Head** (`.ask-head`): `tray` in `accent-fill` and the Mac's sentence in Title 3.
 2. **Warning** (`.warning`), when there is one: `exclamation-mark` in `bad` and the sentence in
    Subheadline `text`.
 3. **Box** (`.box`): on `canvas`, `r-box`. Everything that isn't Forge's, and nothing that is but
@@ -960,7 +961,7 @@ Every mockup, what the eye lands on first, and what must not go wrong. Files are
 | `projects-quiet` | The names | Each says when something last happened and what it's about |
 | `projects-mac-away` | The reach line | Nothing says "connected". The prompt is on |
 | `projects-loading`, `projects-failed` | The skeleton, the failure | The bar, the page's name and the dock are there. What's known stays under a failure |
-| `factories` | The chosen factory | A factory that isn't loaded says why under its name, and can still be chosen. Settings is last. The diamond on the name is grey |
+| `factories` | The chosen factory | A factory that isn't loaded says why under its name, and can still be chosen. Settings is last. The tray on the name is grey |
 | `travis`, `travis-one` | The open ask | It's Forge's, whole and exact, and can't pass for Travis's words. Both answers alike. The rest are rows that answer nothing |
 | `travis-long`, `travis-long-end` | The command, from its first word | Whole at every text size, by scrolling the chat. The answers come after all of it |
 | `travis-writing` | Your words, and the chat over them | What waits is one row, "4 waiting", and can't be answered by a slip |
@@ -973,7 +974,7 @@ Every mockup, what the eye lands on first, and what must not go wrong. Files are
 | `chat-ask` | The ask's notice | The notice is the Mac's line for the ask and opens it: no answer is given from the chat |
 | `chat-long` | The text, then "Show all 212 lines" | Nothing scrolls sideways. The count is said |
 | `chat-failed` | The refusal under your message | The Mac's words, then "Send again" and "Delete" |
-| `project`, `project-long`, `project-long-end` | The Chat row, then the amber diamonds | One list. A card's number is muted, its title isn't and wraps whole. Backlog and Done show five and say how many there are. An empty column is its label alone |
+| `project`, `project-long`, `project-long-end` | The Chat row, then the amber trays | One list. A card's number is muted, its title isn't and wraps whole. Backlog and Done show five and say how many there are. An empty column is its label alone |
 | `project-empty`, `project-loading`, `project-failed`, `project-mac-away` | The sentence, the skeleton, the failure, the reach line | The head and the Chat row are there, and the prompt is on |
 | `project-sent` | The line over the prompt | It says who is on it and where the answer comes. You're still where you were |
 | `project-chat`, `project-lines`, `project-chat-empty` | The newest line | Forge's lines are muted with a mark. A bot's words under one are how its message begins |

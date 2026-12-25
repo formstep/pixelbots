@@ -72,11 +72,8 @@ enum Corner {
 enum Fixed {
     /// Something new in a chat.
     static let unread: CGFloat = 8
-    /// Asks wait in a factory that isn't shown: the side of a square on its
-    /// corner, how round that is, and the room its corners take each side.
-    static let elsewhere: CGFloat = 6
-    static let elsewhereCorner: CGFloat = 1
-    static let elsewhereRoom: CGFloat = 1
+    /// Asks wait in a factory that isn't shown: the tray's square.
+    static let elsewhere: CGFloat = 13
     static let meter: CGFloat = 6
     /// The prompt's height with one line.
     static let prompt: CGFloat = 56

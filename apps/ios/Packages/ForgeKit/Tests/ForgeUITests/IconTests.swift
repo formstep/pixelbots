@@ -54,7 +54,7 @@ private func ink(_ symbol: Symbol) throws -> CGRect {
     }
     let filled = Symbol.allCases.filter(\.isFilled)
     #expect(
-        Set(filled) == [.chatChosen, .projectsChosen, .factoryChosen, .asks, .goes, .stopped, .macAway])
+        Set(filled) == [.chatChosen, .projectsChosen, .factoryChosen, .goes, .stopped, .macAway])
     for (plain, chosen) in [
         (Symbol.chat, Symbol.chatChosen), (.projects, .projectsChosen), (.factory, .factoryChosen),
     ] {
@@ -66,6 +66,8 @@ private func ink(_ symbol: Symbol) throws -> CGRect {
 /// A character's number says nothing of its shape, so the shapes are held
 /// to what they must be: a mark's box is as wide as high, an exclamation
 /// mark is thin, and what failed is a ring, not a cross.
+/// What asks you is a tray, not the diamond it was, which said nothing of
+/// waiting.
 @Test func theMarksHaveTheirShapes() throws {
     for symbol in [Symbol.asks, .goes, .stopped, .failed, .noBot, .tooMany] {
         let ink = try ink(symbol)
@@ -75,10 +77,11 @@ private func ink(_ symbol: Symbol) throws -> CGRect {
     #expect(try ink(.opens).width < ink(.opens).height * 0.7)
     #expect(try ink(.menu).height < ink(.menu).width * 0.7)
     // A ring fills its box's sides; a cross of the same family doesn't.
+    #expect(Symbol.asks.rawValue == "tray")
     #expect(Symbol.failed.rawValue == "warning-circle")
     #expect(try ink(.failed).width > 80)
     // Each is one shape: no two uses share a character but a tab's two cuts.
-    let plain = Symbol.allCases.filter { !$0.rawValue.hasSuffix("-fill") || $0 == .asks || $0 == .goes || $0 == .stopped || $0 == .macAway }
+    let plain = Symbol.allCases.filter { !$0.rawValue.hasSuffix("-fill") || $0 == .goes || $0 == .stopped || $0 == .macAway }
     #expect(Set(plain.map(\.glyph)).count == plain.count)
 }
 

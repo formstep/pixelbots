@@ -7,7 +7,7 @@ import SwiftUI
 // bar is the system's, and like its own buttons they don't grow with the
 // text: a long press shows the controls large.
 
-/// `◆ 4`, top right: what waits for you in this factory. Its place is empty
+/// The tray and a number, top right: what waits for you in this factory. Its place is empty
 /// when nothing does.
 struct WaitingMark: View {
     let count: Int
@@ -245,11 +245,8 @@ struct FactoryLabel: View {
                 .foregroundStyle(Paint.text)
                 .lineLimit(1)
             if waitsElsewhere {
-                RoundedRectangle(cornerRadius: Fixed.elsewhereCorner)
-                    .fill(Paint.muted)
-                    .frame(width: Fixed.elsewhere, height: Fixed.elsewhere)
-                    .rotationEffect(.degrees(45))
-                    .padding(.horizontal, Fixed.elsewhereRoom)
+                Symbol.asks.drawn(Fixed.elsewhere)
+                    .foregroundStyle(Paint.muted)
             }
             Symbol.menu.drawn(beside: .headline, measures)
                 .foregroundStyle(Paint.muted)

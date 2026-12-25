@@ -40,7 +40,7 @@ private func drawn(_ lead: Lead) -> String {
         #expect(store.waiting == 4)
         #expect(
             store.busyProjects.map { drawn(seen.second(of: $0)) } == [
-                "2 cards left", "diamond-fill asks you · 3 cards left",
+                "2 cards left", "tray asks you · 3 cards left",
                 "Find an order by its customer",
             ])
         #expect(["shop", "csv-export", "order-search"].map(store.hasNews) == [false, true, false])
@@ -65,8 +65,8 @@ private func drawn(_ lead: Lead) -> String {
         #expect(
             bots.map { drawn(demo.seen().second(of: $0)) } == [
                 "Plans the work and writes the cards",
-                "diamond-fill asks you · to run a command",
-                "diamond-fill asks you · which mock to build for #62",
+                "tray asks you · to run a command",
+                "tray asks you · which mock to build for #62",
                 "Reads every change before it lands",
                 "Tests what the others built",
                 "circle-fill working · 2 min",
@@ -86,8 +86,8 @@ private func drawn(_ lead: Lead) -> String {
         #expect(cards.map { drawn(demo.seen().lead(of: $0)) } == ["✢", "✢", "❋", "✢"])
         #expect(
             cards.map { drawn(demo.seen().second(of: $0)) } == [
-                "developer · waits for #61", "developer · diamond-fill asks you",
-                "designer · diamond-fill asks you", "developer",
+                "developer · waits for #61", "developer · tray asks you",
+                "designer · tray asks you", "developer",
             ])
         let project = try #require(demo.store.project("csv-export"))
         let about = About(project: project, leader: demo.store.leader)
@@ -135,8 +135,8 @@ private func drawn(_ lead: Lead) -> String {
                 "warning-circle bad-soft | qa failed: playwright exited 1 | Check the export in Safari · yesterday 16:02",
                 "warning-circle bad-soft | heal-incident is off after failing",
                 "Now",
-                "❋ | #62 Export button | designer · diamond-fill asks you · 24 min",
-                "✢ | #61 Export endpoint GET /orders.csv | developer · diamond-fill asks you · 13 min",
+                "❋ | #62 Export button | designer · tray asks you · 24 min",
+                "✢ | #61 Export endpoint GET /orders.csv | developer · tray asks you · 13 min",
                 "✷ working | The docs site shows a 404 on /export. Find out why. | ops · circle-fill working · 2 min",
                 "Next",
                 "✹ | board-summary | Travis · 17:45",
@@ -145,7 +145,7 @@ private func drawn(_ lead: Lead) -> String {
                 "✹ | The board has 2 cards in progress and nothing blocked. | Travis · board-summary · yesterday 17:45",
                 "✢ | Paginated GET /orders, with 3 tests. | developer · yesterday 15:20",
             ])
-        #expect(lines(true)[4] == "❋ | #62 Export button | designer · diamond-fill asks you")
+        #expect(lines(true)[4] == "❋ | #62 Export button | designer · tray asks you")
         let usage = try #require(demo.store.usage.value)
         #expect(TokensToday(usage).words == "412k of 2M")
     }
@@ -166,7 +166,7 @@ private func drawn(_ lead: Lead) -> String {
         let demo = try await Demo(factory: "notes-app")
         #expect(demo.store.waiting == 1)
         let writer = try #require(demo.store.bots.value?.first)
-        #expect(drawn(demo.seen().second(of: writer)) == "diamond-fill asks you · to go on")
+        #expect(drawn(demo.seen().second(of: writer)) == "tray asks you · to go on")
         #expect(demo.store.leader == .nobody, "it has no lead")
         #expect(LeadTab(demo.store) == LeadTab(name: "#all"), "two bubbles, and no spark")
         #expect(demo.seen().second(ofChat: "notes-app") == nil, "nothing was said yet")
@@ -197,7 +197,7 @@ private func drawn(_ lead: Lead) -> String {
             ])
             let demo = try await Demo(link: link)
             let said = drawn(demo.seen().second(ofChat: "shop"))
-            #expect(said == (isIts ? "diamond-fill asks you" : "You: Go on."), "\(channel)")
+            #expect(said == (isIts ? "tray asks you" : "You: Go on."), "\(channel)")
         }
     }
 
@@ -206,9 +206,9 @@ private func drawn(_ lead: Lead) -> String {
         var project = try #require(demo.store.projects.value?.last)
         let says = { drawn(demo.seen().second(of: project)) }
         (project.waits, project.open) = (true, 1)
-        #expect(says() == "diamond-fill asks you · 1 card left")
+        #expect(says() == "tray asks you · 1 card left")
         project.open = 0
-        #expect(says() == "diamond-fill asks you", "and not what it's about")
+        #expect(says() == "tray asks you", "and not what it's about")
         project.waits = false
         #expect(
             says() == "Customers can export their orders as CSV, so that their bookkeeping opens "
@@ -319,7 +319,7 @@ private func drawn(_ lead: Lead) -> String {
         }
         // An ask this app can't name is only said to be one.
         bot.status = .known(.waiting)
-        #expect(drawn(demo.seen().second(of: bot)) == "diamond-fill asks you")
+        #expect(drawn(demo.seen().second(of: bot)) == "tray asks you")
     }
 
     /// DESIGN.md's table of a status: the color is in the mark, not in the

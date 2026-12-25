@@ -171,7 +171,7 @@ Your answer, in this order:
 - **A bar louder than the page.** Three filled symbols with three words on glass outweighed
   everything they led to.
 - **Too much bold or colored at once:** semibold names, amber words in several rows, two amber
-  diamonds in one bar. The color is in the mark, and the word is grey or near white.
+  marks in one bar. The color is in the mark, and the word is grey or near white.
 - **Amber on "Allow once".** No answer of an ask has the accent, ever.
 - **Face ID's symbol on one of two signed answers.** Both are signed, so both carry it.
 - **A summary over a list** ("4 waiting" above four rows).

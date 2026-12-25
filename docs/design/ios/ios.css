@@ -227,7 +227,7 @@ b, strong { font-weight: 600; }
 .factory-button { max-width: 180px; font-weight: 400; }
 .factory-button .name { overflow: hidden; text-overflow: ellipsis; }
 .waiting-mark { color: var(--text); }
-.waiting-mark .sym { font-size: 12px; color: var(--accent-fill); }
+.waiting-mark .sym { font-size: 14px; color: var(--accent-fill); }
 .bar-gap { width: var(--tap); flex: none; }
 
 /* The scrolling part of a screen, under the top bar. */
@@ -267,7 +267,8 @@ b, strong { font-weight: 600; }
 .sym-xmark { --m: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round'%3E%3Cpath d='M6.5 6.5l11 11M17.5 6.5l-11 11'/%3E%3C/svg%3E"); }
 .sym-checkmark { --m: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.8l4.5 4.5L19 7'/%3E%3C/svg%3E"); }
 .sym-circle-fill { --m: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='7'/%3E%3C/svg%3E"); }
-.sym-diamond-fill { --m: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2l10 10-10 10L2 12z'/%3E%3C/svg%3E"); }
+/* What waits for you: Phosphor's tray, as the app draws it. The class keeps the name of the diamond it was. */
+.sym-diamond-fill, .elsewhere { --m: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Cpath d='M208,28H48A20,20,0,0,0,28,48V208a20,20,0,0,0,20,20H208a20,20,0,0,0,20-20V48A20,20,0,0,0,208,28Zm-4,24v92H179.31a19.86,19.86,0,0,0-14.14,5.86L147,168H109L90.83,149.86A19.86,19.86,0,0,0,76.69,144H52V52ZM52,204V168H75l18.14,18.14A19.86,19.86,0,0,0,107.31,192h41.38a19.86,19.86,0,0,0,14.14-5.86L181,168h23v36Z'/%3E%3C/svg%3E"); }
 .sym-stop-fill { --m: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='5' y='5' width='14' height='14' rx='3'/%3E%3C/svg%3E"); }
 .sym-exclamationmark { --m: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round'%3E%3Cpath d='M12 4.5v9.5M12 19.4v.1'/%3E%3C/svg%3E"); }
 .sym-ellipsis { --m: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='5' cy='12' r='2.2'/%3E%3Ccircle cx='12' cy='12' r='2.2'/%3E%3Ccircle cx='19' cy='12' r='2.2'/%3E%3C/svg%3E"); }
@@ -348,6 +349,7 @@ b, strong { font-weight: 600; }
 .status { white-space: nowrap; color: var(--muted); }
 .status .sym { font-size: 0.72em; vertical-align: -0.07em; margin-right: 0.4em; }
 .status .sym-xmark, .status .sym-checkmark { font-size: 0.8em; vertical-align: -0.08em; }
+.status .sym-diamond-fill { font-size: 1em; vertical-align: -0.13em; }
 .status.asks { color: var(--text); }
 .status.works { color: var(--muted); }
 .status.failed, .status.stopped { color: var(--text); }
@@ -435,7 +437,7 @@ b, strong { font-weight: 600; }
 .live { display: flex; align-items: center; justify-content: space-between; gap: var(--space-m); color: var(--muted); font: 400 var(--subheadline) var(--sans); margin: calc(0px - var(--space-s)) 0; }
 .caret { display: inline-block; width: 0.45em; height: 1em; border-radius: 2px; background: var(--text); vertical-align: -0.16em; margin-left: 3px; margin-right: calc(-0.45em - 3px); }
 .ask-notice { display: flex; align-items: center; gap: var(--space-m); min-height: var(--control); padding: var(--space-m) var(--space-l); border-radius: var(--r-box); background: var(--panel); }
-.ask-notice .sym-diamond-fill { color: var(--accent-fill); font-size: 0.66em; }
+.ask-notice .sym-diamond-fill { color: var(--accent-fill); font-size: 0.86em; }
 .ask-notice .words { flex: 1; min-width: 0; }
 .ask-notice .sym-chevron-right { color: var(--muted); font-size: 0.8em; opacity: 0.6; }
 .to-newest { position: absolute; left: 50%; margin-left: -22px; bottom: calc(var(--foot) + 64px); z-index: 24; }
@@ -473,7 +475,7 @@ b, strong { font-weight: 600; }
 
 .ask { display: flex; flex-direction: column; gap: var(--space-l); padding-top: var(--space-xs); }
 .ask-head { overflow-wrap: anywhere; display: flex; gap: var(--space-m); align-items: baseline; font: 600 var(--title3) var(--sans); }
-.ask-head .sym-diamond-fill { color: var(--accent-fill); font-size: 0.55em; vertical-align: 0.1em; }
+.ask-head .sym-diamond-fill { color: var(--accent-fill); font-size: 0.8em; vertical-align: -0.02em; }
 .warning { display: flex; gap: var(--space-s); align-items: baseline; font: 400 var(--subheadline) var(--sans); }
 .warning .sym { color: var(--bad); font-size: 0.86em; vertical-align: -0.08em; }
 .box { background: var(--canvas); border-radius: var(--r-box); padding: var(--space-m) 14px; display: flex; flex-direction: column; gap: var(--space-m); }
@@ -747,7 +749,7 @@ html[data-device="se"] { --keyboard: 260px; }
 .show-more.in-list { padding-left: calc(var(--lead) + var(--space-m)); }
 
 /* Asks wait in a factory that isn't shown: the sign of an ask, grey as it isn't here. A square of 6 on its corner. */
-.elsewhere { width: 6px; height: 6px; margin: 0 1px; border-radius: 1px; background: var(--muted); transform: rotate(45deg); flex: none; }
+.elsewhere { width: 13px; height: 13px; background: var(--muted); -webkit-mask: var(--m) center/contain no-repeat; mask: var(--m) center/contain no-repeat; flex: none; }
 
 /* After sending from a tab: the whole line is tapped and opens the chat. */
 .dock .starts.sent { align-items: center; min-height: var(--tap); margin: 0 var(--space-xs) calc(0px - var(--space-m)); }

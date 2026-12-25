@@ -486,7 +486,7 @@ struct Scene: Equatable, CustomTestStringConvertible {
     }
 
     /// Amber is only for what asks you here.
-    @Test func whatAsksElsewhereIsAGreyDiamond() throws {
+    @Test func whatAsksElsewhereIsAGreyTray() throws {
         let draw = { (waits: Bool) in
             let label = FactoryLabel(name: "acme", waitsElsewhere: waits)
                 .padding(Space.s)
@@ -498,9 +498,10 @@ struct Scene: Equatable, CustomTestStringConvertible {
         }
         let (with, without) = (try draw(true), try draw(false))
         #expect(!with.has(.accentFill, .dark))
-        // Its square on its corner, the room beside it, and the bar's space.
+        #expect(with.has(.muted, .dark))
+        // The tray's square and the bar's space beside it.
         let wider = CGFloat(with.image.width - without.image.width) / CGFloat(Drawn.scale)
-        #expect(wider >= Fixed.elsewhere + 2 * Fixed.elsewhereRoom)
+        #expect(wider >= Fixed.elsewhere + Space.xs - 1)
     }
 
     /// Between the bar's buttons, over the prompt's edge, and beside and
@@ -802,7 +803,7 @@ struct Scene: Equatable, CustomTestStringConvertible {
     }
 
     /// The middle of a mark is the middle of the small letters beside it. A
-    /// diamond was drawn about a point too low.
+    /// mark was drawn about a point too low.
     @Test(arguments: [DynamicTypeSize.large, .xxxLarge, .accessibility3, .accessibility5])
     func aMarkStandsInTheMiddleOfTheSmallLetters(size: DynamicTypeSize) throws {
         for (mark, tone, paints) in [

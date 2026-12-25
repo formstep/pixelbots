@@ -4,7 +4,7 @@ import ForgeWire
 /// knows the word (docs/spec-ios.md §4.9).
 public struct Standing: Hashable, Sendable {
     public enum Mark: Hashable, Sendable {
-        /// `◆`
+        /// A tray: it has come in and waits for you.
         case asks
         /// `●`
         case goes

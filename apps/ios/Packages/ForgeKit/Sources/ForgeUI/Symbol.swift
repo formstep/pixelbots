@@ -13,7 +13,7 @@ enum Symbol: String, CaseIterable {
     case projectsChosen = "kanban-fill"
     case factory = "factory"
     case factoryChosen = "factory-fill"
-    case asks = "diamond-fill"
+    case asks = "tray"
     case goes = "circle-fill"
     case done = "check"
     case failed = "warning-circle"
@@ -52,8 +52,8 @@ enum Symbol: String, CaseIterable {
             }
     }
 
-    /// The filled cut: the chosen tab, and the marks of a state, which read
-    /// at a small size only when they're filled.
+    /// The filled cut: the chosen tab, and the marks of a state that read at
+    /// a small size only when they're filled.
     var isFilled: Bool {
         rawValue.hasSuffix(Self.filled)
     }
@@ -67,7 +67,7 @@ enum Symbol: String, CaseIterable {
         case .chat, .chatChosen: "\u{E17C}"
         case .projects, .projectsChosen: "\u{EB54}"
         case .factory, .factoryChosen: "\u{E760}"
-        case .asks: "\u{E1EC}"
+        case .asks: "\u{E4AA}"
         case .goes: "\u{E18A}"
         case .done: "\u{E182}"
         case .failed: "\u{E4E2}"
@@ -124,7 +124,7 @@ enum Symbol: String, CaseIterable {
     /// room than a filled one.
     var share: CGFloat {
         switch self {
-        case .asks: 0.82
+        case .asks: 1
         case .failed: 0.86
         case .done: 0.8
         case .opens: 0.78
