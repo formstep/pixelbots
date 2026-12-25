@@ -198,8 +198,11 @@ fn long_yes_nos(long: &str) -> Vec<(&'static str, Ask)> {
         text: long.into(),
         trust: forge_proto::Trust::Bot,
         model: Some("sonnet".into()),
-        project: "shop".into(),
-        folder: Some("shop".into()),
+        project: Some("shop".into()),
+        folder: Some(forge_proto::AskedFolder {
+            name: "shop".into(),
+            linked: false,
+        }),
         tainted: true,
     };
     let mut asks = vec![

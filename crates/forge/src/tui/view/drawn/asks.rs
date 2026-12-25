@@ -4,9 +4,9 @@
 
 use super::*;
 use forge_proto::{
-    Actor, ApprovalStatus, Budget, BudgetAsk, CardColumn, CardPriority, EditAsk, GateAsk,
-    McpToolAsked, McpToolsAsk, MoveAsk, ProposalAsk, ReadyAsk, RunStartAsk, SkillChangeAsk,
-    StartAsk, TermAsk, Trust, TrustAsk, TrustChange, Was,
+    Actor, ApprovalStatus, AskedFolder, Budget, BudgetAsk, CardColumn, CardPriority, EditAsk,
+    GateAsk, McpToolAsked, McpToolsAsk, MoveAsk, ProposalAsk, ReadyAsk, RunStartAsk,
+    SkillChangeAsk, StartAsk, TermAsk, Trust, TrustAsk, TrustChange, Was,
 };
 
 fn line(kind: DiffKind, line: u32, text: &str) -> DiffLine {
@@ -30,7 +30,7 @@ fn permission(tool: &str, rule: &str, reason: &str, target: AskTarget) -> Approv
 }
 
 /// What Forge or a bot asks besides a permission.
-fn other(by: &str, ask: Ask) -> ApprovalInfo {
+pub(super) fn other(by: &str, ask: Ask) -> ApprovalInfo {
     ApprovalInfo {
         id: 9,
         status: ApprovalStatus::Pending,
@@ -40,6 +40,25 @@ fn other(by: &str, ask: Ask) -> ApprovalInfo {
         ask,
         answer: None,
         created_at_ms: 0,
+    }
+}
+
+/// qa asks developer for work in #all, for a project whose folder is here.
+pub(super) fn request_for_work() -> RunStartAsk {
+    RunStartAsk {
+        bot: "developer".into(),
+        by: "qa".into(),
+        channel: "all".into(),
+        run: 1,
+        text: "@developer the retry test is flaky again, can you look at #61?".into(),
+        trust: Trust::Bot,
+        model: Some("sonnet".into()),
+        project: Some("csv-export".into()),
+        folder: Some(AskedFolder {
+            name: "shop".into(),
+            linked: true,
+        }),
+        tainted: false,
     }
 }
 
@@ -242,16 +261,8 @@ fn forges() -> Vec<(&'static str, ApprovalInfo)> {
         stale: false,
     };
     let start = RunStartAsk {
-        bot: "developer".into(),
-        by: "qa".into(),
-        channel: "all".into(),
-        run: 1,
-        text: "@developer the retry test is flaky again, can you look at #61?".into(),
-        trust: Trust::Bot,
-        model: Some("sonnet".into()),
-        project: "shop".into(),
-        folder: Some("shop".into()),
         tainted: true,
+        ..request_for_work()
     };
     let budget = BudgetAsk {
         budget: Budget::ToolCalls,

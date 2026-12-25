@@ -66,6 +66,11 @@ impl Workplaces {
         Ok(named.unwrap_or_else(|| self.projects.main().name.to_string()))
     }
 
+    /// The folder `name`, if it's linked on this Mac.
+    pub fn linked(&self, name: &Slug) -> Option<&Folder> {
+        self.folders.iter().find(|f| f.name == *name)
+    }
+
     /// Where `project`'s work is done, or why it can't be done here.
     pub fn find(&self, project: &str) -> Result<Workplace, String> {
         let Some(Project { name, folder, .. }) = self.projects.get(project) else {
@@ -77,7 +82,7 @@ impl Workplaces {
                 folder: None,
             });
         };
-        let Some(linked) = self.folders.iter().find(|f| f.name == *named) else {
+        let Some(linked) = self.linked(named) else {
             return Err(format!(
                 "the project `{name}` works in the folder `{named}`, which isn't linked on this \
                  Mac; link it with `forge folder link {named} <path>`"

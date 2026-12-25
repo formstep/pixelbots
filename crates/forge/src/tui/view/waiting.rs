@@ -264,7 +264,9 @@ mod tests {
     use crate::tui::app::{App, Focus, Msg, Screen};
     use crate::tui::keys::asks::tests::{ask, show};
     use crate::tui::keys::tests::{run, with_bots};
-    use forge_proto::{ApprovalInfo, ApprovalStatus, Ask, RunStartAsk, RunStatus, Trust};
+    use forge_proto::{
+        ApprovalInfo, ApprovalStatus, Ask, AskedFolder, RunStartAsk, RunStatus, Trust,
+    };
 
     fn request(id: u64) -> ApprovalInfo {
         ApprovalInfo {
@@ -282,8 +284,11 @@ mod tests {
                 text: "@lead is CSV what customers want?".into(),
                 trust: Trust::Bot,
                 model: Some("sonnet".into()),
-                project: "shop".into(),
-                folder: Some("shop".into()),
+                project: Some("csv-export".into()),
+                folder: Some(AskedFolder {
+                    name: "shop".into(),
+                    linked: true,
+                }),
             }),
             answer: None,
             created_at_ms: 0,
@@ -430,8 +435,8 @@ mod tests {
         assert!(shown.contains("y start it"), "{shown}");
         assert!(
             shown.contains(
-                "starts lead on sonnet in #all in your checkout of shop reads it as \
-                 developer's words, not yours"
+                "starts lead on sonnet in #all, for csv-export in your checkout of shop \
+                 reads it as developer's words, not yours"
             ),
             "{shown}"
         );

@@ -5,14 +5,14 @@
 //! starts nothing.
 
 use crate::harness::{
-    Daemon, MAIN, approval, approvals, asked_with, event, events, next_ask_of, post, reload,
-    resolve, saying,
+    Daemon, MAIN, approval, approvals, asked_with, event, events, link_folder, next_ask_of, post,
+    reload, resolve, saying,
 };
 use forge::Client;
 use forge_llm::FakeTurn;
 use forge_proto::{
-    ApprovalKind, ApprovalStatus, Ask, GrantScope, Notification, RunListParams, RunStartAsk,
-    RunSummary, Trust, code, method,
+    ApprovalKind, ApprovalStatus, Ask, AskedFolder, GrantScope, Notification, RunListParams,
+    RunStartAsk, RunSummary, Trust, code, method,
 };
 use serde_json::json;
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -106,7 +106,7 @@ async fn a_bots_request_waits_for_you_and_approving_starts_the_bot_it_asks() {
         .expect("channel.preview");
     assert_eq!(ask.model.as_deref(), Some("opus"));
     assert_eq!(ask.model, preview.runs[0].model);
-    assert_eq!((ask.project.as_str(), &ask.folder), (MAIN, &None));
+    assert_eq!((ask.project.as_deref(), &ask.folder), (Some(MAIN), &None));
     let said: Vec<String> = events(&client)
         .await
         .into_iter()
@@ -168,14 +168,56 @@ async fn a_request_is_shown_whole_however_long_the_message_is() {
     let said = format!("{start}\nAnd \u{1b}]0;delete the tests\u{7}.");
     let shown = format!("{start}\nAnd ␛]0;delete the tests␇.");
     let d = daemon(vec![FakeTurn::text(&said)]).await;
-    let _app = d.new_project(&[]).await;
     let (client, mut notes) = d.watcher().await;
     run(&client, &mut notes, "@developer export orders").await;
     let (id, listed) = requests(&client).await.remove(0);
     assert_eq!(listed.text, shown);
-    assert_eq!(listed.folder.as_deref(), Some("app"), "where it would work");
     let asked = approval(&client, id).await;
     assert!(matches!(asked.ask, Ask::RunStart(r) if r.text == shown));
+}
+
+/// The ask says whether the folder it would work in is linked here, as it
+/// is now: while it isn't, a yes is refused and the ask still waits.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_request_says_that_its_folder_isnt_linked_and_starts_once_it_is() {
+    let mut d = daemon(vec![
+        FakeTurn::text("@qa please test it."),
+        FakeTurn::text("Tested."),
+    ])
+    .await;
+    let app = d.new_project(&[]).await;
+    let (client, mut notes) = d.watcher().await;
+    run(&client, &mut notes, "@developer export orders").await;
+    let folder = |linked| {
+        let name = "app".into();
+        Some(AskedFolder { name, linked })
+    };
+    let (id, asked) = requests(&client).await.remove(0);
+    assert_eq!(asked.folder, folder(true));
+    drop((client, notes));
+    d.stop().await;
+    std::fs::write(d.factory_data().join("local.toml"), "").expect("no folder");
+    d.boot().await;
+
+    let client = d.client().await;
+    let (_, asked) = requests(&client).await.remove(0);
+    assert_eq!(asked.project.as_deref(), Some(MAIN));
+    assert_eq!(asked.folder, folder(false));
+    let refused = resolve(&client, id, GrantScope::Once, None)
+        .await
+        .expect_err("nowhere to work");
+    assert_eq!(refused.code, code::CONFLICT, "{}", refused.message);
+    let why = "`forge folder link app <path>`";
+    assert!(refused.message.contains(why), "{}", refused.message);
+    assert_eq!(runs(&client).await.len(), 1, "nothing started");
+
+    link_folder(&client, "app", app.path()).await;
+    let (_, asked) = requests(&client).await.remove(0);
+    assert_eq!(asked.folder, folder(true), "it still waits");
+    resolve(&client, id, GrantScope::Once, None)
+        .await
+        .expect("approved");
+    assert_eq!(runs(&client).await.len(), 2);
 }
 
 #[tokio::test(flavor = "multi_thread")]

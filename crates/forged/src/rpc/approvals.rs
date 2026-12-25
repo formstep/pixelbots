@@ -389,8 +389,7 @@ fn ask_info(ask: &Ask, secrets: &Redactor) -> forge_proto::Ask {
             trust: super::trust_label(r.trust),
             // Said by [`request::describe`], which knows the factory.
             model: None,
-            // Which that is now, `request::describe` says.
-            project: String::new(),
+            project: None,
             folder: None,
             tainted: r.tainted,
         }),
