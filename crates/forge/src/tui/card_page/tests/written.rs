@@ -53,6 +53,7 @@ fn the_prompt_says_what_a_message_does_before_and_while_you_write_it() {
         (Review, &developer, ran, begun, "developer works on"),
         (InProgress, &developer, runs, waits, when_it_ends),
         (InProgress, &None, None, lead, "lead works on"),
+        (InProgress, &None, runs, lead, "lead works on"),
         (Done, &developer, ran, done, note),
     ] {
         let mut app = in_backlog();

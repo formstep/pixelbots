@@ -245,6 +245,21 @@ fn what_came_of_it_is_forgeds_to_say_where_it_isnt_what_you_confirmed() {
     assert_eq!(rule(&sized(app, (60, 20)), (60, 20)), "It's on #61");
 }
 
+/// Another message is on its way when forged answers the first: what you
+/// confirmed of the one says nothing of the other.
+#[test]
+fn what_you_confirmed_is_kept_for_the_message_it_was_of() {
+    let mut app = in_chat("all", "@developer take #61");
+    enter(&mut app, preview(Comes::Waits, 61));
+    press(&mut app, KeyCode::Enter);
+    let message = Outgoing::in_chat("all", "@developer see #61");
+    let answer = Ok(posted(Comes::Waits, 61));
+    app.update(Msg::Posted { message, answer });
+    let app = sized(app, (164, 44));
+    let note = note(Comes::Waits, 61).expect("a note");
+    assert_eq!(rule(&app, (164, 44)), note);
+}
+
 #[test]
 fn it_is_said_until_you_write_again_or_change_the_channel() {
     let after = || sent(in_chat("all", "@developer take #61"), Comes::Run, 61);
