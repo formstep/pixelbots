@@ -421,7 +421,7 @@ button brings you back down. In the lead's chat, while something waits, the Wait
 | **A notice of an ask** (`approval` is `asks`): while that ask waits, a row with `◆`, forged's `what` and a chevron, which opens the ask ([§6](#6-asks)). Once it's answered, the notice is Forge's muted line | `approval.id`, `approval.what`, and whether `approval.list` still has that id |
 | A message's pictures, at most four in a row | `pictures[]`: `id`, `width`, `height`, `trust`, `gone`; each from `image.get { id, size: "small" }` |
 | **A reply being written:** its text as it comes | `run.delta` → `run_id`, `reply`, `text`, for this `channel`. When the message with that `run_id` and `reply` is posted, it takes the draft's place |
-| **The live line,** last in the chat while a run of this chat goes on: its state ([§4.9](#49-states)) and `■ Stop` | `run.list`: runs whose `channel` is this one and whose `status` is `queued`, `running` or `waiting` |
+| **The live line,** one for each run of this chat that goes on, under its run's newest words, or at the chat's end while it has none: its state ([§4.9](#49-states)) and `■ Stop` | `run.list`: runs whose `channel` is this one and whose `status` is `queued`, `running` or `waiting` |
 | A run that ended otherwise than by finishing: a muted line under its last message: `■ stopped · 10:46`, `× failed · cargo test exited 101`, `■ interrupted · resume it on your Mac` | `run.list`: `status`, `updated_at_ms`, `error`. A run this phone stopped reads `■ stopped · you stopped it at 10:46` |
 
 **Stop** asks first, in Apple's confirmation dialog: "Stop ops's run?", **Stop run**, **Keep
