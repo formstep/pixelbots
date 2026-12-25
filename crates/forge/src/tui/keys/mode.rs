@@ -28,7 +28,7 @@ pub enum KeyMode {
     Completing(What),
     /// Writing in the composer.
     Typing(ComposerMode),
-    /// Moving between screens, channels and bots.
+    /// Moving between screens, projects and bots.
     Navigating(Screen),
     /// In a screen's own list: letters act on what's selected.
     Within(Screen),
@@ -251,7 +251,6 @@ pub(crate) mod tests {
                 action: RoutineAction::Bot {
                     bot: "reviewer".into(),
                 },
-                channel: None,
                 instruction: "Review the diff.".into(),
                 guards: vec!["once for each event".into()],
                 switch: forge_proto::RoutineSwitch::On,
@@ -383,7 +382,10 @@ pub(crate) mod tests {
 
     /// An app in every mode the keys can be in, and on every screen.
     pub(super) const FIXTURES: &[Fixture] = &[
-        ("a warning", crate::tui::dialog::tests::removing),
+        (
+            "a warning",
+            crate::tui::dialog::tests::discarding_by_command,
+        ),
         ("a warning on runs", crate::tui::dialog::tests::discarding),
         ("deleting a memory", crate::tui::dialog::tests::forgetting),
         ("deleting a secret", crate::tui::dialog::tests::unsetting),
@@ -392,7 +394,6 @@ pub(crate) mod tests {
             crate::tui::dialog::tests::disconnecting,
         ),
         ("a form, writing", crate::tui::dialog::form::tests::writing),
-        ("a form, ticking", crate::tui::dialog::form::tests::ticking),
         ("a form, picking", crate::tui::dialog::form::tests::picking),
         (
             "a form, filled in",
@@ -400,10 +401,6 @@ pub(crate) mod tests {
         ),
         ("a form, refused", crate::tui::dialog::form::tests::refused),
         ("a form, sent", crate::tui::dialog::form::tests::sent),
-        (
-            "a form, long",
-            crate::tui::dialog::form::tests::with_nine_bots,
-        ),
         (
             "a form, missing a part",
             crate::tui::dialog::form::tests::missing,

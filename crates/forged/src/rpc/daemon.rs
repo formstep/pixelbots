@@ -48,22 +48,15 @@ pub async fn doctor(daemon: &Daemon) -> Vec<Check> {
         let summary = host.summary();
         let name = format!("factory {}", summary.id);
         checks.push(match summary.problem {
-            None => ok(
-                &name,
-                format!(
-                    "{} bots, {} channels at {}",
-                    summary.bots, summary.channels, summary.path
-                ),
-            ),
+            None => ok(&name, format!("{} bots at {}", summary.bots, summary.path)),
             Some(why) => fail(&name, why),
         });
         let leads = |factory: &Factory| factory.team().lead.is_some();
         if host.loaded().is_ok_and(|l| !leads(&l.factory)) {
             checks.push(warn(
                 &format!("lead of {}", summary.id),
-                "none, so a message that names no bot starts nothing in a channel without its \
-                 own default bot; add a bot `lead`, or name one as `default_bot` under `[chat]` \
-                 in forge.toml",
+                "none, so a message that names no bot starts nothing in #all or a project; add a \
+                 bot `lead`, or name one as `default_bot` under `[chat]` in forge.toml",
             ));
         }
     }

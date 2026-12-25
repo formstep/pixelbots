@@ -3,12 +3,11 @@
 
 use super::{Answered, Field, Filled, Form, Line, Refused, Stage};
 use crate::tui::app::{App, Effect, Request};
-use crate::tui::commands::{Arg, Command, Says, Takes, Title};
+use crate::tui::commands::{Arg, Command, Says};
 use crate::tui::composer::Edit;
 use crate::tui::dialog::Dialog;
 use crate::tui::keys::held;
 use crate::tui::spots::List;
-use forge::text::place;
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use std::time::Instant;
 
@@ -23,17 +22,16 @@ impl App {
         says: &'static Says,
         typed: &[&str],
     ) -> Result<(), String> {
-        let mut form = Form::new(command, needs, self.current.clone());
+        let mut form = Form::new(command, needs);
         let left = form.fill(self, typed);
         let picks = |field: &Field| matches!(field.filled, Filled::Picked(_));
         let nothing = |at| picks(&form.fields[at]) && form.offers(self, at).is_empty();
         if (0..form.fields.len()).any(nothing) {
             return Err((says.nothing)(self));
         }
-        let started = form.start_with((says.now)(self));
         let first = match form.lacks() {
             Some((at, _)) => at,
-            None if started || !left.is_empty() => 0,
+            None if !left.is_empty() => 0,
             None => form.fields.len(),
         };
         form.at = form.line_of(self, first);
@@ -85,10 +83,8 @@ impl App {
         form.refused = None;
         match form.at.clone() {
             Line::Choice(at, word) => {
-                form.fields[at].pick(&word);
-                if form.fields[at].takes == Takes::One {
-                    form.step_field(self, 1);
-                }
+                form.fields[at].filled = Filled::Picked(Some(word));
+                form.step_field(self, 1);
             }
             Line::Field(at) => match form.lacks() {
                 Some((lacks, why)) if lacks == at => {
@@ -136,8 +132,8 @@ impl App {
         true
     }
 
-    /// The line you clicked: the keys are on it, and a choice is picked or
-    /// put back. The one that sends waits for its `⏎`.
+    /// The line you clicked: the keys are on it, and a choice is picked. The
+    /// one that sends waits for its `⏎`.
     pub(in crate::tui) fn click_form(&mut self, line: Line) {
         let Some(Dialog::Form(mut form)) = self.dialog.take() else {
             return;
@@ -154,16 +150,12 @@ impl App {
 
     /// `⏎` on the last line: the command runs with the form's words.
     fn send_form(&mut self, mut form: Form) -> Vec<Effect> {
-        form.refused = self.elsewhere(&form).map(Refused::All);
-        if form.refused.is_some() {
-            self.dialog = Some(Dialog::Form(form));
-            return Vec::new();
-        }
+        form.refused = None;
         let gone = form.drop_gone(self);
-        let lacks = || form.lacks().map(|(at, why)| (at, why.to_string()));
-        if let Some((at, why)) = gone.or_else(lacks) {
+        let gone = gone.map(|at| (at, "what you picked is gone; pick again"));
+        if let Some((at, why)) = gone.or_else(|| form.lacks()) {
             form.at = form.line_of(self, at);
-            form.refused = Some(Refused::Field(at, why));
+            form.refused = Some(Refused::Field(at, why.into()));
             self.dialog = Some(Dialog::Form(form));
             return Vec::new();
         }
@@ -171,9 +163,9 @@ impl App {
         let words: Vec<&str> = words.iter().map(String::as_str).collect();
         match form.command.run_with(self, &words) {
             Err(why) => form.refused = Some(Refused::All(why.why(form.command))),
-            // It may have asked something itself, as `/remove-channel` does.
+            // It may have asked something itself, as `/discard` does.
             Ok(effects) if self.dialog.is_some() => return effects,
-            Ok(effects) => match (effects.as_slice(), form.doing()) {
+            Ok(effects) => match (effects.as_slice(), form.says().and_then(|says| says.doing)) {
                 ([Effect::Request(request)], Some(_)) => {
                     let request = Box::new(request.clone());
                     form.stage = Stage::Sent(request.clone());
@@ -185,15 +177,6 @@ impl App {
         }
         self.dialog = Some(Dialog::Form(form));
         Vec::new()
-    }
-
-    /// Why a form about the channel it was opened in can't be sent now,
-    /// if another one is open by now.
-    fn elsewhere(&self, form: &Form) -> Option<String> {
-        let title = form.command.says()?.title;
-        let moved = matches!(title, Title::Here(_)) && self.current != form.channel;
-        let (now, then) = (place(&self.current), place(&form.channel));
-        moved.then(|| format!("{now} is open now, and this is about {then}"))
     }
 
     /// forged answered what a form sent. Done, the form closes; refused, it

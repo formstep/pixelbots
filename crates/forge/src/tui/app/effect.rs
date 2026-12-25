@@ -12,7 +12,7 @@ use crate::tui::not_done::WhatsMissing;
 use crate::tui::routines::RoutineCall;
 use crate::tui::secrets::SecretCall;
 use crate::tui::setups::SetupCall;
-use forge_proto::{ChannelChange, GrantScope};
+use forge_proto::GrantScope;
 use std::path::PathBuf;
 
 /// Something the runtime should do for the app.
@@ -69,22 +69,19 @@ pub enum Request {
     /// Ask which runs a message would start, before posting it.
     Preview(Outgoing),
     LoadHistory(String),
-    /// Load the page of a channel's messages before the one numbered
+    /// Load the page of a chat's messages before the one numbered
     /// `before`.
     LoadOlder {
         channel: String,
         before: i64,
     },
-    LoadChannels,
     LoadBots,
     LoadRuns,
     /// Load what the factory's runs used, for its page.
     LoadUsage,
     /// Load one run with its steps, for the runs' page.
     LoadRun(u64),
-    /// Load the main project's name, for the header.
-    LoadProject,
-    /// Load the factory's projects and their folders, for Settings.
+    /// Load the factory's projects.
     LoadProjects,
     /// Load your handle, to complete `@` with.
     LoadMe,
@@ -123,17 +120,6 @@ pub enum Request {
     NewFactory(Plan),
     /// One a form sent, which waits to hear what came of it.
     Filled(Box<Request>),
-    /// Make a channel (`/new-channel`).
-    NewChannel {
-        name: String,
-        bots: Vec<String>,
-        instructions: Option<String>,
-    },
-    /// Change a channel: what it's for, or its bots.
-    ChangeChannel {
-        name: String,
-        change: ChannelChange,
-    },
     /// Load the newest page of the log for a search.
     LoadLog(String),
     /// A bot's memories, for its Memory tab.

@@ -30,16 +30,6 @@ model = "fake"
 default_bot = "lead"
 "#;
 
-pub const CHANNELS_TOML: &str = r#"[[channel]]
-name = "all"
-default_bot = "lead"
-
-[[channel]]
-name = "incidents"
-members = ["developer"]
-default_bot = "developer"
-"#;
-
 /// The bots in [`write_factory`]: id, name, instructions.
 pub const BOTS: &[(&str, &str, &str)] = &[
     ("lead", "Lead", "Turn requests into clear cards."),
@@ -60,10 +50,9 @@ pub const PAGE_LINES: [&str; 8] = [
     "from settings",
 ];
 
-/// Write a small valid factory (two bots, `#all` and `#incidents`) into `dir`.
+/// Write a small valid factory, two bots, into `dir`.
 pub fn write_factory(dir: &Path) {
     write(dir, "forge.toml", FORGE_TOML);
-    write(dir, "channels.toml", CHANNELS_TOML);
     for (id, name, prompt) in BOTS {
         write(
             dir,

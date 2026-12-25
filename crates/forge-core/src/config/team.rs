@@ -1,11 +1,11 @@
 //! A factory's bots and the one that leads them (spec §6.1): which bot that
-//! is, who is in a channel, who answers there a message that names no bot,
-//! and which bot a word after `@` calls. What a message does with that is
+//! is, who is in a chat, who answers there a message that names no bot, and
+//! which bot a word after `@` calls. What a message does with that is
 //! `chat`'s.
 
 use super::Bot;
-use super::schema::{ChannelToml, ForgeToml};
-use crate::chat::{EVERYONE, FORGE};
+use super::schema::ForgeToml;
+use crate::chat::{Chat, EVERYONE, FORGE};
 use crate::ids::Slug;
 use std::collections::BTreeMap;
 
@@ -16,7 +16,7 @@ const LEAD: &str = "lead";
 #[derive(Debug, Clone, Copy)]
 pub struct Team<'a> {
     pub bots: &'a BTreeMap<Slug, Bot>,
-    /// In every channel, and who a message that names no bot is for.
+    /// In every project, and who a message that names no bot is for.
     pub lead: Option<&'a Slug>,
 }
 
@@ -32,17 +32,29 @@ impl<'a> Team<'a> {
         }
     }
 
-    /// Whether `bot` is in `channel`: listed there, or every bot is, or it's
-    /// the lead.
-    pub fn is_in(self, channel: &ChannelToml, bot: &str) -> bool {
-        let listed = channel.members.iter().any(|m| m.as_str() == bot);
-        channel.members.is_empty() || listed || self.lead.is_some_and(|lead| lead.as_str() == bot)
+    /// The bots in `chat`, which read it: every one in `#all`, a project's
+    /// own and the lead in its, and a bot's page its bot. One that a project
+    /// lists and the factory hasn't is none.
+    pub fn members(self, chat: Chat<'_>) -> impl Iterator<Item = &'a Slug> {
+        self.bots.keys().filter(move |bot| match chat {
+            Chat::All => true,
+            Chat::Project(bots) => bots.contains(bot) || self.lead == Some(*bot),
+            Chat::Bot(own) => own == bot.as_str(),
+        })
     }
 
-    /// The bot a message of yours in `channel` that names none is for: the
-    /// channel's own default bot, else the lead.
-    pub fn answers_in(self, channel: &'a ChannelToml) -> Option<&'a Slug> {
-        channel.default_bot.as_ref().or(self.lead)
+    /// Whether `bot` is among the [`Team::members`] of `chat`.
+    pub fn is_in(self, chat: Chat<'_>, bot: &str) -> bool {
+        self.members(chat).any(|member| member.as_str() == bot)
+    }
+
+    /// The bot a message of yours in `chat` that names none is for: the lead,
+    /// and on a bot's page its bot.
+    pub fn answers_in(self, chat: Chat<'_>) -> Option<&'a Slug> {
+        match chat {
+            Chat::All | Chat::Project(_) => self.lead,
+            Chat::Bot(own) => self.bots.get_key_value(own).map(|(id, _)| id),
+        }
     }
 
     /// The bot `word` calls, as written after an `@`: the one with that id,
@@ -112,6 +124,33 @@ mod tests {
             let team = Team::of(Some(&forge), bots);
             assert_eq!(team.lead.map(Slug::as_str), leads, "{chat:?}");
         }
+    }
+
+    /// Who is in each chat, and who answers there what names no bot.
+    #[test]
+    fn a_projects_bots_and_the_lead_are_in_it_and_the_lead_answers() {
+        let bots = bots(&[("lead", "Travis"), ("ops", "Ops"), ("qa", "QA")]);
+        let slug = |id| Slug::new(id).unwrap();
+        // It lists one that the factory lost since.
+        let listed = [slug("qa"), slug("gone")];
+        let team = Team::of(None, &bots);
+        for (chat, members, answers) in [
+            (Chat::All, &["lead", "ops", "qa"][..], Some("lead")),
+            (Chat::Project(&listed), &["lead", "qa"], Some("lead")),
+            (Chat::Project(&[]), &["lead"], Some("lead")),
+            (Chat::Bot("qa"), &["qa"], Some("qa")),
+            (Chat::Bot("gone"), &[], None),
+        ] {
+            let ids: Vec<&str> = team.members(chat).map(Slug::as_str).collect();
+            assert_eq!(ids, members, "{chat:?}");
+            assert_eq!(team.answers_in(chat).map(Slug::as_str), answers, "{chat:?}");
+            for bot in ["lead", "ops", "qa", "gone"] {
+                assert_eq!(team.is_in(chat, bot), members.contains(&bot), "{bot}");
+            }
+        }
+        let leaderless = Team { lead: None, ..team };
+        assert_eq!(leaderless.answers_in(Chat::Project(&listed)), None);
+        assert_eq!(leaderless.members(Chat::Project(&listed)).count(), 1);
     }
 
     #[test]

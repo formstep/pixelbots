@@ -149,7 +149,7 @@ pub struct CardParams {
 }
 
 /// A card with its activity, oldest first. What's written on it is read as
-/// a channel's messages are, with `channel.history` of `#62`.
+/// a project's messages are, with `channel.history` of `#62`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CardDetail {
     pub card: CardInfo,

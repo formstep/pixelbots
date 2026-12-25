@@ -2,8 +2,7 @@
 //! form, inline in the chat where an ask's card goes.
 //!
 //! forged fetches the template and the form shows what installing it would
-//! write: its bots with their permissions, channels, skills, routines,
-//! MCP needs and files by path; `v` shows every file's full text, each line
+//! write: its bots with their permissions, skills, routines, MCP needs and files by path; `v` shows every file's full text, each line
 //! after a gutter no line of Forge's has. `⏎` installs exactly what it
 //! showed, at its commit, and only once you've read the form to its end;
 //! `esc` drops it. Like an ask's card, it isn't drawn over a draft and
@@ -307,7 +306,7 @@ impl App {
                 self.note(&installed(&done, "/setup"));
                 vec![
                     Effect::Request(Request::LoadBots),
-                    Effect::Request(Request::LoadChannels),
+                    Effect::Request(Request::LoadProjects),
                 ]
             }
             TemplateMsg::Failed(call, why) => {

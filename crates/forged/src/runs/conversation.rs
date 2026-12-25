@@ -1,9 +1,9 @@
 //! A run's conversation as it starts running: read back from its journal,
-//! or, for a run a message in a channel started, made on its first start
+//! or, for a run a message in a chat started, made on its first start
 //! from what its bot reads there (spec §6.2).
 //!
-//! What it reads is decided here: in its channel or on the card it's asked
-//! on, the recent messages; asked in a channel it isn't in, only the one that
+//! What it reads is decided here: in a chat it's in or on the card it's asked
+//! on, the recent messages; asked in a chat it isn't in, only the one that
 //! asked it; the card it's asked on and those your message names; a bot's
 //! request you approved, fenced as the bot's words; in a roll call, what
 //! Forge knows of its bot's work; and for the factory's lead, how the whole
@@ -69,17 +69,18 @@ pub async fn start(
         conversation.extend(opening);
         return Ok(conversation);
     }
-    let (asked, member) = (run.clone(), factory.is_member(&run.bot, &run.channel));
+    let (asked, projects) = (run.clone(), host.projects());
+    let member = reads(factory, &projects, &run.bot, &run.channel);
     let read = host
         .store
         .read(move |c| Read::of(c, &asked, member))
         .await?;
     let you = daemon.me.handle();
-    let mut first = read.first(run, factory, &host.projects(), bot, you.as_ref());
+    let mut first = read.first(run, factory, &projects, bot, you.as_ref());
     // Its memories are found for the message that asked it.
     let secrets = redaction::for_factory(daemon, host).await;
     if let Some(opening) = overview::opening(daemon, host, factory, run, &secrets).await? {
-        // After its instructions, before what it reads of its channel.
+        // After its instructions, before what it reads of its chat.
         first.seed.insert(first.seed.len().min(1), opening);
     }
     if run.mode == RunMode::RollCall {
@@ -94,11 +95,19 @@ pub async fn start(
         .await
 }
 
+/// Whether `bot`, asked in `place`, reads what's said there: every bot what's
+/// said on a card, and those in a chat what's said in it (spec §6.1). In one
+/// it isn't in, it reads only what asked it.
+fn reads(factory: &Factory, projects: &Projects, bot: &str, place: &str) -> bool {
+    let is_in = |chat| factory.team().is_in(chat, bot);
+    Place::card_of(place).is_some() || projects.chat(place).is_some_and(is_in)
+}
+
 /// What the store holds of what a run reads on its first start.
 struct Read {
     /// The message that started it, if one did.
     trigger: Option<Message>,
-    /// What it reads of its channel.
+    /// What it reads of its chat.
     history: Vec<Message>,
     /// The card it's asked on and those the message that started it names,
     /// each with who wrote its title and description.
@@ -108,7 +117,8 @@ struct Read {
 }
 
 impl Read {
-    /// `member` says whether the run's bot is in the run's channel.
+    /// `member` says whether the run's bot [`reads`] what's said where it's
+    /// asked.
     fn of(conn: &Connection, run: &Run, member: bool) -> Result<Self, StoreError> {
         let trigger = run
             .trigger_message
@@ -116,7 +126,7 @@ impl Read {
             .map(|id| messages::get(conn, id))
             .transpose()?
             .flatten();
-        // What the bot reads of its channel (spec §6.2): in it, the recent
+        // What the bot reads of its chat (spec §6.2): in it, the recent
         // messages; asked there without being in it, only the one that
         // asked it. Your shell output stays out until you share it (§6.5).
         let recent = context::HISTORY_LIMIT;
@@ -165,9 +175,8 @@ impl Read {
         let seed = context::seed(
             factory,
             bot,
-            Some(&run.channel),
             &history,
-            context::Place::of(run.workspace, &run.project),
+            context::Work::on(projects, &run.project, run.workspace),
             you.map(Slug::as_str),
         );
         // After what it reads: the card it's asked on and those your message
@@ -207,7 +216,7 @@ impl Read {
 
 /// What a run a message started starts from, ready to be journaled.
 struct First {
-    /// Its bot's instructions, then what it reads of its channel.
+    /// Its bot's instructions, then what it reads of its chat.
     seed: Vec<ChatMessage>,
     /// What comes after what it reads.
     after: Vec<ChatMessage>,
@@ -248,7 +257,7 @@ impl First {
     }
 }
 
-/// The cards a run in `channel` is about: the one `channel` is, whoever asks
+/// The cards a run in the place `channel` is about: the one it is, whoever asks
 /// there, then those the message that started it names as `#62`. Only a
 /// message you typed for bots to read names cards (spec §6.2), not shell
 /// output or a bot's words.
@@ -266,7 +275,7 @@ fn names_cards(message: &Message) -> bool {
     message.author_kind == "you" && message.visibility == Visibility::All
 }
 
-/// The message that asked a bot in a channel it isn't in, if it was posted
+/// The message that asked a bot in a chat it isn't in, if it was posted
 /// there for bots to read.
 fn asking(channel: &str, trigger: Option<&Message>) -> Vec<Message> {
     trigger
@@ -298,11 +307,54 @@ mod tests {
         }
     }
 
-    /// A bot asked in a channel it isn't in reads the message that asked
+    /// Who reads what's said where: every bot in `#all` and on a card, a
+    /// project's bots and the lead there, and nobody else.
+    #[tokio::test]
+    async fn a_bot_reads_what_is_said_where_it_is_in() {
+        use forge_store::projects;
+        let dir = forge_testkit::temp_factory();
+        let qa = "[bot]\nid = \"qa\"\nname = \"QA\"\n";
+        forge_testkit::write(dir.path(), "bots/qa/bot.toml", qa);
+        forge_testkit::write(dir.path(), "bots/qa/system.md", "Test it.");
+        let factory = forge_core::config::load_factory(dir.path()).expect("a factory");
+        let store = forge_store::Store::open(&dir.path().join("forge.db")).expect("a store");
+        let (projects, _) = store
+            .write(1, |tx| {
+                let slug = |name| Slug::new(name).expect("a name");
+                projects::settle(tx, &slug("shop"), None, &projects::Before::default())?;
+                let export = projects::NewProject {
+                    name: slug("export"),
+                    about: String::new(),
+                    folder: None,
+                    columns: None,
+                    bots: vec![slug("developer")],
+                };
+                projects::make(tx, &export)?;
+                projects::all(tx.conn())
+            })
+            .await
+            .expect("made");
+        for (place, readers) in [
+            ("all", &["developer", "lead", "qa"][..]),
+            ("export", &["developer", "lead"]),
+            ("shop", &["lead"]),
+            ("#1", &["developer", "lead", "qa"]),
+            ("@qa", &["qa"]),
+            // A channel of before, which is no project.
+            ("retro", &[]),
+        ] {
+            for bot in ["developer", "lead", "qa"] {
+                let read = reads(&factory, &projects, bot, place);
+                assert_eq!(read, readers.contains(&bot), "{bot} in {place}");
+            }
+        }
+    }
+
+    /// A bot asked in a chat it isn't in reads the message that asked
     /// it and no other: not one posted elsewhere, and not what's hidden
     /// from bots.
     #[test]
-    fn a_bot_outside_the_channel_reads_only_the_message_that_asked_it_there() {
+    fn a_bot_outside_the_chat_reads_only_the_message_that_asked_it_there() {
         let asked = message("you", Visibility::All);
         let read = asking("all", Some(&asked));
         assert_eq!(read.len(), 1);

@@ -72,7 +72,7 @@ fn no_line_is_listed_twice() {
 }
 
 /// A failed run is one to look at until its bot takes the same work up
-/// again: its card, its routine, or what's asked in its channel. forged says
+/// again: its card, its routine, or what's asked in its chat. forged says
 /// the same to the factory's lead.
 #[test]
 fn a_failed_run_is_looked_at_until_the_same_work_is_tried_again() {

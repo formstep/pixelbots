@@ -2,7 +2,7 @@
 //! names, whatever forged was doing meanwhile.
 
 use crate::harness::{
-    self, Daemon, MAC, command, event, eventually, git, history, next_event, run_detail, runs,
+    self, Daemon, MAC, MAIN, command, event, eventually, git, history, next_event, run_detail, runs,
 };
 use forge::Client;
 use forge_llm::{FakeTurn, LlmError};
@@ -169,7 +169,7 @@ async fn review_on_commit_posts_once_for_each_commit_even_after_a_restart() {
     assert!(harness::chat_seen(&d).contains(&newest));
     tokio::time::sleep(MANY_LOOKS).await;
     assert_eq!(runs(&client).await.len(), 2);
-    let said: Vec<String> = history(&client, "@developer")
+    let said: Vec<String> = history(&client, MAIN)
         .await
         .into_iter()
         .filter(|m| m.author == "developer")
@@ -300,7 +300,7 @@ async fn a_routine_that_keeps_failing_switches_itself_off() {
     commit(dir.path(), "src/lib.rs", "fn last() {}\n");
     tokio::time::sleep(MANY_LOOKS).await;
     assert_eq!(runs(&client).await.len(), 5);
-    let said = history(&client, "@developer").await;
+    let said = history(&client, MAIN).await;
     let off = said
         .iter()
         .filter(|m| m.text.contains("switched itself off"));
@@ -428,7 +428,9 @@ daily_tokens = 1
         let fired = next_event(&mut notes, "a fire", |e| e.kind == "routine.fired").await;
         assert_eq!(fired.data["outcome"], "over_budget", "{title}");
     }
-    let said = history(&client, "@developer").await;
+    // On the card it would have started for first.
+    let mut said = history(&client, "#2").await;
+    said.extend(history(&client, "#3").await);
     let told = said.iter().filter(|m| m.text.contains("daily_tokens"));
     assert_eq!(told.count(), 1, "once a day: {said:#?}");
     assert_eq!(runs(&client).await.len(), 1);
@@ -712,7 +714,7 @@ async fn a_review_forged_was_killed_in_goes_on_by_itself_once() {
     d.restart().await;
     let (client, mut notes) = d.watcher_after(last).await;
     event(&mut notes, "run.completed", "run:1").await;
-    let said = history(&client, "@developer").await;
+    let said = history(&client, MAIN).await;
     assert!(
         said.iter().any(|m| m.text.contains("goes on by itself")),
         "{said:#?}"

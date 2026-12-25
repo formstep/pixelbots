@@ -534,7 +534,6 @@ async fn a_workflow_killed_in_step_3_resumes_at_step_3() {
         workflow: "four".into(),
         project: None,
         commit: None,
-        channel: None,
         card: None,
     };
     let started: WorkflowRunInfo = you

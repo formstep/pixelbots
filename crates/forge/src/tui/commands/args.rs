@@ -28,15 +28,8 @@ pub struct Arg {
 pub enum Takes {
     /// One word you write, such as this.
     Word(&'static str),
-    /// All you write, to the end, such as this.
-    Text(&'static str),
     /// One of the words the command offers.
     One,
-    /// One or more of them.
-    Several,
-    /// Text after ` : `, if you want to say it. The list of commands has no
-    /// room to name it.
-    Purpose(&'static str),
     /// Words it may take, which its form doesn't ask for.
     Written,
 }
@@ -60,20 +53,8 @@ pub const fn word(name: &'static str, such_as: &'static str) -> Arg {
     Arg::new(name, Takes::Word(such_as))
 }
 
-pub const fn text(name: &'static str, such_as: &'static str) -> Arg {
-    Arg::new(name, Takes::Text(such_as))
-}
-
 pub const fn one(name: &'static str) -> Arg {
     Arg::new(name, Takes::One)
-}
-
-pub const fn several(name: &'static str) -> Arg {
-    Arg::new(name, Takes::Several).hint("one or more")
-}
-
-pub const fn purpose(such_as: &'static str) -> Arg {
-    Arg::new("what it's for", Takes::Purpose(such_as)).hint("may stay empty")
 }
 
 /// Words it may take, written as `name` says: `[--at ref]`.
@@ -82,13 +63,14 @@ pub const fn written(name: &'static str) -> Arg {
 }
 
 impl Args {
-    /// As the list of commands shows them: `name bots…`,
+    /// As the list of commands shows them: `card workflow`,
     /// `[restore snapshot]`.
     pub fn shown(self) -> String {
         self.each(str::to_string)
     }
 
-    /// As a usage line writes them: `<name> <bots…>`, `[restore snapshot]`.
+    /// As a usage line writes them: `<card> <workflow>`,
+    /// `[restore snapshot]`.
     pub fn usage(self) -> String {
         self.each(|name| format!("<{name}>"))
     }
@@ -100,11 +82,9 @@ impl Args {
             Self::May(words) => return format!("[{words}]"),
             Self::Needs(args, _) => args,
         };
-        let words = args.iter().filter_map(|arg| match arg.takes {
-            Takes::Word(_) | Takes::Text(_) | Takes::One => Some(write(arg.name)),
-            Takes::Several => Some(write(&format!("{}…", arg.name))),
-            Takes::Purpose(_) => None,
-            Takes::Written => Some(arg.name.to_string()),
+        let words = args.iter().map(|arg| match arg.takes {
+            Takes::Word(_) | Takes::One => write(arg.name),
+            Takes::Written => arg.name.to_string(),
         });
         words.collect::<Vec<_>>().join(" ")
     }

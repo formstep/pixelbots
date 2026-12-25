@@ -1,5 +1,5 @@
 //! What the mouse's button does (spec §17.3). A click goes where the arrow
-//! keys and `⏎` could: to a screen, a channel, a line of a list, a card, or
+//! keys and `⏎` could: to a screen, a chat, a line of a list, a card, or
 //! a place in what you're writing. Dragging the sidebar's edge resizes it;
 //! dragging over text selects it (`selection`), so a click counts once you
 //! let go. No click answers an ask, runs a command, changes a setting or starts a
@@ -76,7 +76,7 @@ impl App {
             Target::Screen(Screen::Chat) => return self.show(Screen::Chat, Focus::Typing),
             Target::Screen(screen) => return self.show(screen, Focus::Navigating),
             Target::Waiting => return self.go_to_waiting(),
-            Target::Channel(name) => return self.go_to_channel(&name),
+            Target::Chat(name) => return self.go_to_chat(&name),
             Target::Composer { text, first } => {
                 // An ask or a form over it has the keys.
                 if matches!(
@@ -130,8 +130,8 @@ impl App {
         Vec::new()
     }
 
-    /// The chat of `name`, a channel or a bot, ready to write in.
-    fn go_to_channel(&mut self, name: &str) -> Vec<Effect> {
+    /// The chat `name` of the sidebar, ready to write in.
+    fn go_to_chat(&mut self, name: &str) -> Vec<Effect> {
         let mut effects = self.show(Screen::Chat, Focus::Typing);
         if name != self.current && self.sidebar_rows().iter().any(|row| row == name) {
             effects.extend(self.open(name));
@@ -286,7 +286,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_click_goes_to_a_screen_a_channel_and_back_to_writing() {
+    fn a_click_goes_to_a_screen_a_chat_and_back_to_writing() {
         let mut app = with_bots();
         type_text(&mut app, "half a thought");
         let mut app = drawn(app, 120, 40);
@@ -308,7 +308,7 @@ pub(crate) mod tests {
             (Screen::Waiting, Focus::Navigating)
         );
         // Waiting covers the chat; its row in the sidebar goes back to it.
-        click_target(&mut app, Target::Channel("@developer".into()));
+        click_target(&mut app, Target::Chat("@developer".into()));
         assert_eq!(
             (app.screen, app.current.as_str()),
             (Screen::Chat, "@developer")
@@ -525,7 +525,7 @@ pub(crate) mod tests {
     #[test]
     fn a_click_goes_to_what_was_pressed() {
         let mut app = drawn(with_bots(), 120, 40);
-        let bot = Some(Target::Channel("@developer".into()));
+        let bot = Some(Target::Chat("@developer".into()));
         let y = (0..40).find(|y| app.spots.at(Position::new(5, *y)) == bot);
         let y = y.expect("developer in the sidebar");
         app.mouse(at(DOWN, 5, y));

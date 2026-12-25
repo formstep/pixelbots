@@ -174,7 +174,7 @@ async fn routines_stop_when_the_factory_used_its_tokens_of_the_day() {
     let refused = by_hand(&client, "review").await.expect_err("over budget");
     assert!(refused.contains("daily_tokens"), "{refused}");
     assert_eq!(runs(&client).await.len(), 1, "yours alone");
-    let said = history(&client, "@developer").await;
+    let said = history(&client, harness::MAIN).await;
     assert!(
         said.iter().any(|m| m.text.contains("forge.toml")),
         "{said:#?}"

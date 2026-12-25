@@ -1,19 +1,23 @@
 //! Where something is written (ADR 46): one type for the names messages and
 //! runs are stored under, so what kind of place a name is is asked once.
-//! Whether there is such a place is the factory's to say, and for a card the
-//! board's.
+//! Whether there is such a place is the factory's to say of a bot, and the
+//! store's of a project and a card.
 
+use super::EVERYONE;
 use crate::Slug;
 use std::fmt;
 
-/// A place to write in, by its name: `all`, `#80` or `@qa`.
+/// A place to write in, by its name: `all`, `csv-export`, `#80` or `@qa`.
 ///
-/// The three can't be taken for each other: a channel's name is a [`Slug`],
-/// which starts with a letter.
+/// The four can't be taken for each other: a project's name is a [`Slug`],
+/// which starts with a letter, and none is called `all`
+/// ([`crate::project::name`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Place<'a> {
-    /// A channel, `all` among them.
-    Channel(&'a str),
+    /// The factory's chat, `#all`.
+    All,
+    /// A project's chat.
+    Project(&'a str),
     /// A card, by its number.
     Card(i64),
     /// A bot's own chat.
@@ -36,14 +40,17 @@ impl<'a> Place<'a> {
             let printed = digits && !card.starts_with('0') && card.len() <= CARD_DIGITS;
             return card.parse().ok().filter(|_| printed).map(Self::Card);
         }
-        slug(name).then_some(Self::Channel(name))
+        if name == EVERYONE {
+            return Some(Self::All);
+        }
+        slug(name).then_some(Self::Project(name))
     }
 
     /// The card `name` is the place of, if it's a card's.
     pub fn card_of(name: &str) -> Option<i64> {
         match Place::read(name)? {
             Place::Card(number) => Some(number),
-            Place::Channel(_) | Place::Bot(_) => None,
+            Place::All | Place::Project(_) | Place::Bot(_) => None,
         }
     }
 }
@@ -51,7 +58,8 @@ impl<'a> Place<'a> {
 impl fmt::Display for Place<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Channel(name) => f.write_str(name),
+            Self::All => f.write_str(EVERYONE),
+            Self::Project(name) => f.write_str(name),
             Self::Card(number) => write!(f, "#{number}"),
             Self::Bot(bot) => write!(f, "@{bot}"),
         }
@@ -65,9 +73,9 @@ mod tests {
     #[test]
     fn a_place_is_read_as_it_is_printed() {
         for (name, place) in [
-            ("all", Place::Channel("all")),
-            ("csv-export", Place::Channel("csv-export")),
-            ("c80", Place::Channel("c80")),
+            ("all", Place::All),
+            ("csv-export", Place::Project("csv-export")),
+            ("c80", Place::Project("c80")),
             ("#80", Place::Card(80)),
             ("#999999999999", Place::Card(999_999_999_999)),
             ("@qa", Place::Bot("qa")),

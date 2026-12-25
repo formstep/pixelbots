@@ -262,7 +262,7 @@ impl App {
                 ));
                 vec![
                     Effect::Request(Request::LoadBots),
-                    Effect::Request(Request::LoadChannels),
+                    Effect::Request(Request::LoadProjects),
                 ]
             }
             StarterMsg::Failed(call, why) => {

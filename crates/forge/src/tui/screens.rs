@@ -122,7 +122,7 @@ pub enum Focus {
     /// Writing in the composer, the chat's or under a page: letters are
     /// text.
     Typing,
-    /// Moving around: ←/→ change the screen, ↑/↓ the channel or bot.
+    /// Moving around: ←/→ change the screen, ↑/↓ the project or bot.
     Navigating,
     /// In a screen's own list (the board's cards, the runs): arrows move
     /// in it and letters act on what's selected.

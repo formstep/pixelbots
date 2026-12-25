@@ -382,13 +382,6 @@ fn shown(
             })
             .collect()
     });
-    let channels = loaded.map_or_else(Vec::new, |f| {
-        f.channels
-            .iter()
-            .filter(|c| c.template.as_ref() == Some(&about.template.name))
-            .map(|c| c.name.to_string())
-            .collect()
-    });
     let routines = loaded.map_or_else(Vec::new, |f| {
         ours(&f.routines, read).map(ToString::to_string).collect()
     });
@@ -420,7 +413,6 @@ fn shown(
         commit: read.commit.clone(),
         digest: template::digest(&read.hashes),
         bots,
-        channels,
         skills,
         routines,
         mcp,

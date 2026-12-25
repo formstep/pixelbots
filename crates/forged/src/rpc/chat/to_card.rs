@@ -42,7 +42,7 @@ impl Goes {
     }
 }
 
-/// Where `text`, which you wrote in `channel` and which asks whom `asked`
+/// Where `text`, which you wrote in the place `channel` and which asks whom `asked`
 /// says, goes: from a chat to the card it names, if it names one and that
 /// card's bot and no other, and the card can be worked or is at work. What
 /// you write on a card stays there, whichever others it names.

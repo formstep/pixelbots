@@ -66,7 +66,7 @@ impl Agent {
             .collect()
     }
 
-    /// A new session's message: the channel's recent conversation the run
+    /// A new session's message: the chat's recent conversation the run
     /// was seeded with, as a transcript.
     pub(super) fn seed_message(&self) -> String {
         self.conversation

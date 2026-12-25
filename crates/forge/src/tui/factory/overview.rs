@@ -72,7 +72,7 @@ fn is_broken(server: &McpServerInfo) -> bool {
 }
 
 /// Whether two runs of a bot are tries at the same work: a card's, a
-/// routine's, or what's asked for in one channel.
+/// routine's, or what's asked for in one chat.
 fn same_work(a: &RunSummary, b: &RunSummary) -> bool {
     a.bot == b.bot
         && match (a.card, &a.routine) {

@@ -759,7 +759,7 @@ impl Agent {
 
     /// Text the model is streaming, to whoever watches the run.
     fn forward(&mut self, text: String) {
-        // A run that answers a question says nothing in its channel, and a
+        // A run that answers a question says nothing in a chat, and a
         // roll call perhaps nothing: that's known when it ends.
         if self.run.mode.only_answers() {
             return;
@@ -801,7 +801,7 @@ impl Agent {
             .await
     }
 
-    /// What the bot said, its reply number `reply`: in its channel and in
+    /// What the bot said, its reply number `reply`: where it writes and in
     /// the run's journal.
     async fn said(&mut self, text: &str, reply: u32) -> Result<(), StoreError> {
         let message = ChatMessage::assistant(text);
@@ -918,7 +918,7 @@ impl Agent {
     }
 }
 
-/// `run`'s reply number `reply`, saying `text` in its channel, as the
+/// `run`'s reply number `reply`, saying `text` where it writes, as the
 /// message `id`.
 fn reply_of<'a>(run: &'a Run, id: &'a str, text: &'a str, reply: u32) -> NewMessage<'a> {
     NewMessage {

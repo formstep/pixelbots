@@ -3,8 +3,8 @@
 //! `forge-proto`'s type and back, so it holds what forged would send.
 
 use forge_proto::{
-    ApprovalInfo, BoardInfo, BoardSummary, BotInfo, ChannelInfo, FactorySummary, RoutineList,
-    RunSummary, UsageSummary,
+    ApprovalInfo, BoardInfo, BoardSummary, BotInfo, FactorySummary, RoutineList, RunSummary,
+    UsageSummary,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -72,22 +72,33 @@ fn of_projects(answer: &mut Value, main: &str) {
     }
 }
 
+/// Protocol 24 has no channels: a factory doesn't count them, and a routine
+/// names none. Until the app speaks it, `field` of each of `all` is left out,
+/// and its `channel.list` isn't checked.
+fn without(field: &str, all: &mut Value) {
+    for one in all.as_array_mut().expect("a list") {
+        one.as_object_mut().expect("an object").remove(field);
+    }
+}
+
 #[test]
 fn the_made_up_factory_is_in_the_wires_shape() {
-    is_wire::<Vec<FactorySummary>>("factory.list", &read("factories.json"));
+    let mut factories = read("factories.json");
+    without("channels", &mut factories);
+    is_wire::<Vec<FactorySummary>>("factory.list", &factories);
     for file in ["acme.json", "notes-app.json"] {
         let mut factory = read(file);
         without_questions(&mut factory);
         for method in ["run.list", "approval.list", "board.list", "board.show"] {
             of_projects(&mut factory[method], "notes-app");
         }
+        without("channel", &mut factory["routine.list"]["routines"]);
         let answer = |method: &str| (format!("{file} {method}"), factory[method].clone());
         let check = |method, is_wire: fn(&str, &Value)| {
             let (what, value) = answer(method);
             is_wire(&what, &value);
         };
         check("bot.list", is_wire::<Vec<BotInfo>>);
-        check("channel.list", is_wire::<Vec<ChannelInfo>>);
         check("run.list", is_wire::<Vec<RunSummary>>);
         check("approval.list", is_wire::<Vec<ApprovalInfo>>);
         check("board.list", is_wire::<Vec<BoardSummary>>);

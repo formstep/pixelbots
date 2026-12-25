@@ -153,7 +153,6 @@ branches = ["main", "release/*"]
 
 [action]
 bot = "reviewer"
-channel = "docs"
 instruction = "Review the newest commit. Say what must change, file by file."
 
 [guards]
@@ -162,7 +161,8 @@ daily_tokens = 200000
 skip_if_author = ["docs-writer"]
 ```
 
-Without `channel`, the bot answers in its own chat. A commit by the routine's own bot, or by
+The bot answers on the card it was started for, else in the chat of its project, else in `#all`:
+here in the project whose folder has the commit. A commit by the routine's own bot, or by
 a bot in `skip_if_author`, starts nothing. `daily_tokens` caps what its runs spend in a day.
 
 Each trigger and what it takes besides `on`:
@@ -180,7 +180,7 @@ Where projects share a folder, a commit or a pull request there starts a routine
 `project`, or without one in the oldest project of that folder.
 
 A pull request trigger needs the folder connected to GitHub (see
-[connections.md](connections.md)). A card that comes into Done, looked back on once:
+[connections.md](connections.md)). A card that comes into Done, looked back on once, on the card:
 
 ```toml
 # routines/retro.toml
@@ -193,7 +193,6 @@ column = "done"
 
 [action]
 bot = "retro-bot"
-channel = "retro"
 instruction = "Look back at this card's runs. Propose one change that would have saved time."
 
 [guards]

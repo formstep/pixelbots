@@ -355,10 +355,10 @@ pub(crate) mod tests {
     use crate::tui::app::{Focus, Msg, Part};
     use crate::tui::keys::asks::tests::{ask, budget_ask, show, trust_ask};
     use crate::tui::keys::tests::run;
+    use crate::tui::projects::tests::{listed, shop};
     use crate::tui::spots::Target;
     use forge_proto::{
-        Ask, BotInfo, BotStatus, ChannelInfo, Keep, RunDetail, RunStatus, StepInfo, StepKind,
-        StepStatus,
+        Ask, BotInfo, BotStatus, Keep, RunDetail, RunStatus, StepInfo, StepKind, StepStatus,
     };
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
@@ -450,13 +450,7 @@ pub(crate) mod tests {
             daemon: "0.1.0".into(),
             factory: "acme".into(),
         });
-        app.update(Msg::Project(Some("shop".into())));
-        app.update(Msg::Channels(vec![ChannelInfo {
-            name: "all".into(),
-            members: Vec::new(),
-            default_bot: Some("lead".into()),
-            instructions: None,
-        }]));
+        app.update(listed(vec![shop(&["developer", "qa"])]));
         app.update(Msg::Bots(vec![
             bot("developer", BotStatus::Running, Some(3)),
             bot("qa", BotStatus::Idle, None),
@@ -575,12 +569,12 @@ pub(crate) mod tests {
             "{text}"
         );
         assert!(
-            rows[23].starts_with("   ⏎ send   esc screens, channels   ^c stop run  "),
+            rows[23].starts_with("   ⏎ send   esc screens, projects   ^c stop run  "),
             "a narrow footer has its keys, then the state: {}",
             rows[23]
         );
         let wide = screen(&app, 180, 40);
-        let all = "   ⏎ send   esc screens, channels   ^c stop run   ↑ your last message  ";
+        let all = "   ⏎ send   esc screens, projects   ^c stop run   ↑ your last message  ";
         let wide_footer = wide.lines().last().unwrap();
         assert!(wide_footer.starts_with(all), "{wide}");
         assert!(rows[23].ends_with("● Forge is on"), "{}", rows[23]);

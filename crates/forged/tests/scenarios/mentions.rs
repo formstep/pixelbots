@@ -114,7 +114,6 @@ fn the_tui_reads_whom_a_name_calls_as_forged_does() {
     ];
     let dir = forge_testkit::temp_factory();
     std::fs::remove_dir_all(dir.path().join("bots")).expect("other bots");
-    forge_testkit::write(dir.path(), "channels.toml", "");
     for (id, name) in named {
         let toml = format!("[bot]\nid = \"{id}\"\nname = \"{name}\"\n");
         forge_testkit::write(dir.path(), &format!("bots/{id}/bot.toml"), &toml);
@@ -302,7 +301,7 @@ async fn a_handle_that_isnt_yours_to_take_is_refused() {
         (
             "all",
             code::INVALID_PARAMS,
-            "`@all` asks every bot in a channel",
+            "`@all` asks every bot in a chat",
         ),
         (
             "developer",

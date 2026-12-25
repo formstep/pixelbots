@@ -1,0 +1,129 @@
+//! The factory's projects as the TUI knows them (spec §6.1): which there
+//! are, what each is about and which bots are in it. The sidebar lists
+//! them under `# all`, the header names the main one, and Settings says
+//! where their folders are. forged makes and changes them; the TUI only
+//! asks for the list again when one is.
+
+use super::app::{App, Effect};
+use forge_proto::ProjectInfo;
+
+/// The projects, and how the last time they were asked for went.
+#[derive(Debug, Clone, Default)]
+pub struct Projects {
+    /// The main one first, then the newest first. They stay when forged
+    /// can't list them again.
+    pub list: Vec<ProjectInfo>,
+    /// Whether forged listed them, or why it couldn't; `None` until it
+    /// answered.
+    pub asked: Option<Result<(), String>>,
+}
+
+impl Projects {
+    /// The one work is for that names none.
+    pub fn main(&self) -> Option<&ProjectInfo> {
+        self.list.iter().find(|project| project.main)
+    }
+
+    pub fn named(&self, name: &str) -> Option<&ProjectInfo> {
+        self.list.iter().find(|project| project.name == name)
+    }
+
+    /// Take what forged `listed`, which it does the oldest first.
+    fn take(&mut self, listed: Result<Vec<ProjectInfo>, String>) {
+        self.asked = Some(listed.map(|mut list| {
+            list.reverse();
+            list.sort_by_key(|project| !project.main);
+            self.list = list;
+        }));
+    }
+}
+
+impl App {
+    pub(super) fn projects_listed(
+        &mut self,
+        listed: Result<Vec<ProjectInfo>, String>,
+    ) -> Vec<Effect> {
+        self.keep_line_shown(|app| app.projects.take(listed));
+        Vec::new()
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use crate::tui::app::{Msg, Request};
+    use crate::tui::keys::tests::with_bots;
+    use forge_proto::EventRecord;
+
+    /// The project `name` with `bots` in it, where the lead answers. It
+    /// works in a folder of its name.
+    pub(crate) fn project(name: &str, bots: &[&str]) -> ProjectInfo {
+        ProjectInfo {
+            name: name.into(),
+            about: String::new(),
+            bots: bots.iter().map(ToString::to_string).collect(),
+            answers: Some("lead".into()),
+            open: 0,
+            waits: false,
+            last_at_ms: 0,
+            folder: Some(name.into()),
+            path: Some(format!("/code/{name}")),
+            columns: None,
+            main: false,
+        }
+    }
+
+    /// The main project, `shop`, with `bots` in it.
+    pub(crate) fn shop(bots: &[&str]) -> ProjectInfo {
+        ProjectInfo {
+            main: true,
+            ..project("shop", bots)
+        }
+    }
+
+    /// forged lists `projects`.
+    pub(crate) fn listed(projects: Vec<ProjectInfo>) -> Msg {
+        Msg::Projects(Ok(projects))
+    }
+
+    #[test]
+    fn the_main_project_is_listed_first_then_the_newest() {
+        let mut app = with_bots();
+        let old = project("old", &[]);
+        app.update(listed(vec![old, shop(&[]), project("new", &[])]));
+        assert_eq!(
+            app.sidebar_rows(),
+            ["all", "shop", "new", "old", "@lead", "@developer"]
+        );
+        assert_eq!(app.projects.main().map(|p| p.name.as_str()), Some("shop"));
+    }
+
+    #[test]
+    fn the_projects_stay_when_they_cant_be_listed_again() {
+        let mut app = with_bots();
+        app.update(listed(vec![shop(&["developer"])]));
+        app.update(Msg::Projects(Err("no factory `acme`".into())));
+        assert!(app.projects.named("shop").is_some());
+        assert!(matches!(&app.projects.asked, Some(Err(why)) if why.contains("acme")));
+    }
+
+    /// Who's in a project and what it's about show as they are now, and
+    /// each change asks for the list once.
+    #[test]
+    fn a_project_made_or_changed_anywhere_brings_the_list_once() {
+        for kind in ["project.made", "project.changed", "factory.loaded"] {
+            let mut app = with_bots();
+            let effects = app.update(Msg::Event(EventRecord {
+                seq: 1,
+                factory: "acme".into(),
+                ts_ms: 1,
+                kind: kind.into(),
+                subject: "project:shop".into(),
+                data: serde_json::json!({}),
+            }));
+            let load = Effect::Request(Request::LoadProjects);
+            let asked = effects.iter().filter(|e| **e == load).count();
+            assert_eq!(asked, 1, "{kind}: {effects:?}");
+        }
+    }
+}

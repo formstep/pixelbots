@@ -41,7 +41,7 @@ pub(super) fn memory(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     let tab = &app.memory;
     let bot = clean(&tab.bot);
     let (spans, (from, under)) = tabs(&["chat", "memory"], 1, t);
-    let chat = Target::Channel(format!("@{}", tab.bot));
+    let chat = Target::Chat(format!("@{}", tab.bot));
     let names = [("chat", chat), ("memory", Target::Screen(Screen::Memory))];
     let tab_rows = Rect {
         height: 2.min(page.height),

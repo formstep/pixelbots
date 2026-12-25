@@ -11,6 +11,7 @@ use crate::tui::keys::board::tests::on_board;
 use crate::tui::keys::mode::tests::{runs, worked};
 use crate::tui::keys::tests::{confirm, hint_line, planned, press, run, type_text, with_bots};
 use crate::tui::mouse::tests::click;
+use crate::tui::projects::tests::{listed, project, shop};
 use crate::tui::settings::tests::on_settings;
 use crate::tui::view::tests::composer_area;
 use forge_proto::{ArtifactKind, CardColumn, PostPreview, RunStatus};
@@ -245,8 +246,8 @@ fn a_message_goes_to_the_one_bot_it_names_to_the_lead_or_to_all() {
         ("@ghost split it", Err("No bot is called @ghost.")),
         ("mail erik@developer.example", Ok("@lead")),
     ] {
-        let channel = app.page_channel(text);
-        let shown = channel.as_ref().map(|channel| match channel.as_str() {
+        let chat = app.page_chat(text);
+        let shown = chat.as_ref().map(|chat| match chat.as_str() {
             "all" => "#all",
             chat => chat,
         });
@@ -262,11 +263,9 @@ fn a_lead_of_another_id_is_whom_the_prompt_asks() {
     let mut bots = app.bots.clone();
     bots[1].name = "Travis".into();
     app.update(Msg::Bots(bots));
-    app.update(Msg::Channels(vec![forge_proto::ChannelInfo {
-        name: "all".into(),
-        members: Vec::new(),
-        default_bot: Some("developer".into()),
-        instructions: None,
+    app.update(listed(vec![forge_proto::ProjectInfo {
+        answers: Some("developer".into()),
+        ..shop(&["developer"])
     }]));
     for (text, goes) in [
         ("split it", "@developer"),
@@ -276,19 +275,19 @@ fn a_lead_of_another_id_is_whom_the_prompt_asks() {
         ("@TRAVIS and @lead, talk", "all"),
         ("@lead split it", "@lead"),
     ] {
-        assert_eq!(app.page_channel(text).as_deref(), Ok(goes), "{text}");
+        assert_eq!(app.page_chat(text).as_deref(), Ok(goes), "{text}");
     }
     let shown = crate::tui::view::tests::screen(&app, 100, 24);
     let says = "Ask developer about #64 · @ another bot";
     assert!(shown.contains(says), "{shown}");
 }
 
-/// Until the channels are listed nobody knows who leads.
+/// Until the projects are listed nobody knows who leads.
 #[test]
 fn a_lead_that_isnt_known_yet_isnt_said_to_be_missing() {
     let mut app = on_board();
-    app.about.clear();
-    let why = app.page_channel("split it").expect_err("no lead yet");
+    app.projects.list.clear();
+    let why = app.page_chat("split it").expect_err("no lead yet");
     assert_eq!(why, "Name a bot with @: who leads isn't loaded yet.");
 }
 
@@ -573,19 +572,14 @@ fn a_draft_follows_you_between_the_screens() {
     let message = app.outgoing().expect("the lead's");
     assert_eq!(message.whole(), "split it, please\nfrom files");
     app.show(Screen::Chat, Focus::Typing);
-    let message = app.outgoing().expect("the open channel's");
+    let message = app.outgoing().expect("the open chat's");
     assert_eq!(message, Outgoing::in_chat("all", "split it, please"));
 }
 
 #[test]
 fn the_lists_of_names_cards_and_commands_open_there_too() {
     let mut app = with_bots();
-    app.update(Msg::Channels(vec![forge_proto::ChannelInfo {
-        name: "reviews".into(),
-        members: vec!["lead".into()],
-        default_bot: None,
-        instructions: None,
-    }]));
+    app.update(listed(vec![shop(&["developer"]), project("reviews", &[])]));
     app.open("reviews");
     app.update(Msg::Board(BoardMsg::Loaded(cards())));
     app.show(Screen::Board, Focus::Within);
@@ -598,7 +592,7 @@ fn the_lists_of_names_cards_and_commands_open_there_too() {
         .collect();
     assert!(offered.contains(&("@all", "every bot, in #all")));
     assert!(
-        !offered.iter().any(|(_, about)| about.contains("channel")),
+        !offered.iter().any(|(_, about)| about.contains("not in")),
         "who is in the chat behind doesn't count: {offered:?}"
     );
     type_text(&mut app, "dev");

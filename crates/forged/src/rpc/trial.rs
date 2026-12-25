@@ -172,12 +172,12 @@ mod tests {
             tempfile::tempdir().unwrap(),
         );
         forge_testkit::write(factory.path(), "forge.toml", "[factory]\n");
-        forge_testkit::write(outside.path(), "channels.toml", "outside\n");
-        let theirs = outside.path().join("channels.toml");
-        std::os::unix::fs::symlink(&theirs, factory.path().join("channels.toml")).unwrap();
-        let files = [("channels.toml".to_string(), "mine\n".to_string())];
+        forge_testkit::write(outside.path(), "boards.toml", "outside\n");
+        let theirs = outside.path().join("boards.toml");
+        std::os::unix::fs::symlink(&theirs, factory.path().join("boards.toml")).unwrap();
+        let files = [("boards.toml".to_string(), "mine\n".to_string())];
         let copy = copied(factory.path(), tries.path(), &files, &[]).unwrap();
-        let there = copy.path().join("channels.toml");
+        let there = copy.path().join("boards.toml");
         assert!(!there.symlink_metadata().unwrap().is_symlink());
         assert_eq!(std::fs::read_to_string(there).unwrap(), "mine\n");
         assert_eq!(std::fs::read_to_string(theirs).unwrap(), "outside\n");

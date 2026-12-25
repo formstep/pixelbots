@@ -18,9 +18,6 @@ pub struct WorkflowStartParams {
     /// The commit its branch starts from; the project's newest if none.
     #[serde(default)]
     pub commit: Option<String>,
-    /// The channel it tells and asks you in; `all` if none.
-    #[serde(default)]
-    pub channel: Option<String>,
     /// The card it works on.
     #[serde(default)]
     pub card: Option<u64>,
@@ -70,6 +67,8 @@ pub struct WorkflowRunInfo {
     pub status: WorkflowStatus,
     /// Why it's paused or failed.
     pub error: Option<String>,
+    /// Where it tells and asks you: its card, else its project's chat, else
+    /// `all`.
     pub channel: String,
     pub project: String,
     pub card: Option<u64>,
@@ -118,7 +117,6 @@ mod tests {
                 workflow: "ship".into(),
                 project: None,
                 commit: None,
-                channel: None,
                 card: None,
             }
         );
@@ -128,17 +126,23 @@ mod tests {
                 workflow: "ship".into(),
                 project: Some("shop".into()),
                 commit: Some("4f2a91c".into()),
-                channel: Some("dev".into()),
                 card: Some(62),
             },
             &json!({
                 "factory": "acme", "workflow": "ship", "project": "shop", "commit": "4f2a91c",
-                "channel": "dev", "card": 62,
+                "card": 62,
             }),
         );
         refused::<WorkflowStartParams>(json!({}));
-        // What a run is allowed and how much it may spend isn't the caller's.
-        for extra in ["authorization", "budget_tokens", "inputs", "routine"] {
+        // What a run is allowed, how much it may spend and where it tells
+        // you isn't the caller's.
+        for extra in [
+            "authorization",
+            "budget_tokens",
+            "inputs",
+            "routine",
+            "channel",
+        ] {
             let mut start = json!({ "workflow": "ship" });
             start[extra] = json!("x");
             refused::<WorkflowStartParams>(start);
@@ -169,7 +173,7 @@ mod tests {
             version: 2,
             status: WorkflowStatus::WaitingGate,
             error: None,
-            channel: "dev".into(),
+            channel: "#62".into(),
             project: "shop".into(),
             card: Some(62),
             branch: Some("forge/ship-3".into()),
@@ -192,7 +196,7 @@ mod tests {
             &run,
             &json!({
                 "number": 3, "workflow": "ship", "version": 2, "status": "waiting_gate",
-                "error": null, "channel": "dev", "project": "shop", "card": 62,
+                "error": null, "channel": "#62", "project": "shop", "card": 62,
                 "branch": "forge/ship-3", "base_sha": null, "round": 1, "budget_tokens": 1000,
                 "tokens_used": 250, "started_at_ms": 5, "ended_at_ms": null,
                 "attempts": [{

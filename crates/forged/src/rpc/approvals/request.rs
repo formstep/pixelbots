@@ -1,8 +1,8 @@
 //! Answering a bot's request for work (spec §5.5, §7.5): `once` starts the
-//! bot it asks, in the channel or on the card it was asked on, with your
+//! bot it asks, in the chat or on the card it was asked on, with your
 //! approval; `deny` starts nothing. Approving checks again what starting
 //! needs: the factory loads, the bot is still one of its bots and the
-//! channel or the card is still there.
+//! chat or the card is still there.
 //! The approval is answered in the transaction that makes the run, so two
 //! answers at once start one run.
 
@@ -81,7 +81,7 @@ pub(super) async fn answer(
             ),
         ));
     }
-    place(host, &loaded.factory, &ask.channel).await?;
+    place(host, &loaded.factory, &host.projects(), &ask.channel).await?;
     let start = Start {
         bot: &ask.bot,
         mode: RunMode::Interactive,

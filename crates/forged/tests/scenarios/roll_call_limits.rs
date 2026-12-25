@@ -3,7 +3,7 @@
 
 use crate::harness::{
     Daemon, MAIN, all_approvals, all_results, approvals, asked, bot_toml, call, developer_leads,
-    event, eventually, history, next_ask, post, resolve, run_detail, run_to_end, runs,
+    event, eventually, history, incidents, next_ask, post, resolve, run_detail, run_to_end, runs,
 };
 use crate::mcp_trust::{next_tools_ask, offered, open_asks, servers_toml, tools};
 use crate::roll_calls::{SILENT, all_end, said};
@@ -30,13 +30,14 @@ const EVERYTHING: &str = "[context]\nskills = [\"test-design\"]\n\n[permissions]
     propose_glossary_term = \"always\", propose_adr = \"always\" }\n\n\
     [[permissions.mcp]]\nserver = \"github\"\nmode = \"always\"";
 
-/// Call the roll in `#incidents`, whose one bot is developer when it leads
-/// ([`developer_leads`]), and wait for its end.
+/// Make [`incidents`] and call the roll in it, whose one bot is developer
+/// when it leads ([`developer_leads`]), and wait for its end.
 async fn roll_call(
     client: &Client,
     notes: &mut UnboundedReceiver<Notification>,
     text: &str,
 ) -> PostResult {
+    incidents(client).await;
     let posted = post(client, "incidents", text).await;
     assert_eq!(posted.runs.len(), 1);
     assert_eq!(posted.runs[0].mode, "roll_call");
@@ -254,12 +255,8 @@ async fn a_roll_call_that_names_a_card_reads_it_and_never_works_it() {
     let _: CardInfo = call(&client, method::CARD_CREATE, new).await;
 
     let text = "@all how is #1 going?";
-    let preview: PostPreview = call(
-        &client,
-        method::CHANNEL_PREVIEW,
-        json!({ "channel": "incidents", "text": text }),
-    )
-    .await;
+    let preview = json!({ "channel": "all", "text": text });
+    let preview: PostPreview = call(&client, method::CHANNEL_PREVIEW, preview).await;
     assert_eq!(preview.runs[0].card, None, "the confirm line promises none");
     let posted = roll_call(&client, &mut notes, text).await;
 

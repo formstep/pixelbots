@@ -44,13 +44,15 @@ enum Command {
         #[arg(long, conflicts_with = "handle")]
         clear: bool,
     },
-    /// Post one message, in a channel, a bot's chat or on a card, and print
-    /// the replies.
+    /// Post one message, in `#all`, a project, a bot's chat or on a card, and
+    /// print the replies.
     Say {
-        #[arg(short, long, default_value = "all")]
-        channel: String,
+        /// Where: `all`, a project's name, or `@bot` for a bot's chat.
+        // `--channel` was its name while there were channels.
+        #[arg(short = 'c', long = "in", alias = "channel", default_value = "all")]
+        chat: String,
         /// Write it on this card of the board, e.g. `80`.
-        #[arg(long, conflicts_with = "channel", value_parser = card_number)]
+        #[arg(long, conflicts_with = "chat", value_parser = card_number)]
         card: Option<u64>,
         #[arg(required = true, trailing_var_arg = true)]
         text: Vec<String>,
@@ -61,9 +63,6 @@ enum Command {
         #[arg(long)]
         since: Option<i64>,
     },
-    /// The factory's channels: make one, or take one out.
-    #[command(subcommand)]
-    Channel(cmd::channels::ChannelCommand),
     /// List recent runs, and older ones that haven't ended.
     Runs {
         #[arg(long, default_value_t = 20)]
@@ -184,16 +183,11 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
                 Command::Status => cmd::admin::status(&client).await,
                 Command::Doctor => cmd::admin::doctor(&client).await,
                 Command::Me { handle, clear } => cmd::admin::me(&client, handle, clear).await,
-                Command::Say {
-                    channel,
-                    card,
-                    text,
-                } => {
-                    let place = card.map_or(channel, |number| format!("#{number}"));
+                Command::Say { chat, card, text } => {
+                    let place = card.map_or(chat, |number| format!("#{number}"));
                     cmd::chat::say(client, factory, place, text.join(" ")).await
                 }
                 Command::Watch { since } => cmd::chat::watch(client, factory, since).await,
-                Command::Channel(c) => cmd::channels::channel(&client, factory, c).await,
                 Command::Runs { limit } => cmd::runs::list(&client, factory, limit).await,
                 Command::Run(c) => cmd::runs::run(&client, factory, c).await,
                 Command::Card(c) => cmd::cards::card(&client, factory, c).await,
@@ -227,13 +221,20 @@ mod tests {
     }
 
     #[test]
-    fn say_writes_on_a_card_or_in_a_channel_never_both() {
+    fn say_writes_on_a_card_or_in_a_chat_never_both() {
         use super::{Cli, Command};
         use clap::Parser;
         let read = |line: &str| Cli::try_parse_from(line.split(' '));
         for line in ["forge say --card 80 hi", "forge say --card #80 hi"] {
             let said = read(line).expect(line).command;
             assert!(matches!(said, Some(Command::Say { card: Some(80), .. })));
+        }
+        for how in ["-c", "--in", "--channel"] {
+            let said = read(&format!("forge say {how} shop hi")).expect(how);
+            let Some(Command::Say { chat, .. }) = said.command else {
+                panic!("not said: {how}");
+            };
+            assert_eq!(chat, "shop", "{how}");
         }
         for line in [
             "forge say --card 80 -c all hi",
@@ -261,58 +262,6 @@ mod tests {
                 ),
                 "{name}"
             );
-        }
-    }
-
-    #[test]
-    fn channel_create_takes_a_name_its_bots_in_order_and_what_it_is_for() {
-        use super::{Cli, Command, cmd::channels::ChannelCommand};
-        use clap::Parser;
-        let cli = Cli::try_parse_from([
-            "forge",
-            "channel",
-            "create",
-            "ops",
-            "qa",
-            "developer",
-            "--about",
-            "release checks",
-        ])
-        .expect("a name, bots and --about parse");
-        let Some(Command::Channel(made)) = cli.command else {
-            panic!("not a channel command");
-        };
-        assert_eq!(
-            made,
-            ChannelCommand::Create {
-                name: "ops".into(),
-                bots: vec!["qa".into(), "developer".into()],
-                about: Some("release checks".into()),
-            }
-        );
-        let no_bots = Cli::try_parse_from(["forge", "channel", "create", "ops"]);
-        assert!(no_bots.is_err(), "a channel needs one bot at least");
-    }
-
-    #[test]
-    fn channel_remove_takes_one_name() {
-        use super::{Cli, Command, cmd::channels::ChannelCommand};
-        use clap::Parser;
-        let cli = Cli::try_parse_from(["forge", "channel", "remove", "#ops"]).expect("a name");
-        let Some(Command::Channel(removed)) = cli.command else {
-            panic!("not a channel command");
-        };
-        assert_eq!(
-            removed,
-            ChannelCommand::Remove {
-                name: "#ops".into()
-            }
-        );
-        for words in [
-            &["forge", "channel", "remove"][..],
-            &["forge", "channel", "remove", "ops", "qa"],
-        ] {
-            assert!(Cli::try_parse_from(words).is_err(), "{words:?}");
         }
     }
 

@@ -1,6 +1,5 @@
 //! Changing a file in the factory folder the one way Forge does (spec
-//! §8.6): `channels.toml` when you make or change a channel, a bot's
-//! `bot.toml` when you accept rules proposed for the team, a skill's
+//! §8.6): a bot's `bot.toml` when you accept rules proposed for the team, a skill's
 //! `SKILL.md` when you accept a change proposed to it ([`rewrite_skill`]),
 //! a brief when you accept one proposed ([`make_brief`]), the glossary
 //! when you accept a term ([`write_term`]) and a decision record when you
@@ -47,7 +46,7 @@ impl Answering {
     }
 }
 
-/// Change the factory file `rel` (`channels.toml`, `bots/qa/bot.toml`).
+/// Change the factory file `rel` (`bots/qa/bot.toml`).
 /// `edit` gets the text in force (empty if there's none) and the factory,
 /// and gives the new text and what to answer; the new text is written and
 /// trusted as yours. With `answering`, the approval must still be pending
@@ -380,7 +379,7 @@ pub(super) fn trust_yours(
 }
 
 /// The factory file `rel` as it is ([`read`]), off the async threads.
-pub(super) async fn text_of(host: &FactoryHost, rel: &str) -> Result<Option<String>, Failure> {
+async fn text_of(host: &FactoryHost, rel: &str) -> Result<Option<String>, Failure> {
     let (root, key) = (host.path.clone(), rel.to_string());
     blocking(rel, move || read(&root, &key)).await
 }
@@ -421,12 +420,7 @@ pub(super) fn rewrite(root: &Path, rel: &str, text: &str) -> Result<(), Failure>
 /// [`rewrite`] the file `rel`, read as `was`, with `text`. Yours, made
 /// outside Forge since it was read, isn't written over: it was never asked
 /// about.
-pub(super) fn rewrite_from(
-    root: &Path,
-    rel: &str,
-    was: Option<&str>,
-    text: &str,
-) -> Result<(), Failure> {
+fn rewrite_from(root: &Path, rel: &str, was: Option<&str>, text: &str) -> Result<(), Failure> {
     if read(root, rel)?.as_deref() != was {
         return Err(Failure::conflict(format!(
             "{rel} was changed outside Forge just now; try again"

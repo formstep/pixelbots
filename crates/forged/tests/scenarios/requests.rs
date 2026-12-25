@@ -17,8 +17,7 @@ use forge_proto::{
 use serde_json::json;
 use tokio::sync::mpsc::UnboundedReceiver;
 
-/// A daemon with a third bot, qa, in every channel that lists none, whose
-/// developer may run `echo`.
+/// A daemon with a third bot, qa, whose developer may run `echo`.
 async fn daemon(turns: Vec<FakeTurn>) -> Daemon {
     Daemon::start_with(turns, |f| {
         crate::harness::qa_bot(f);
@@ -148,7 +147,7 @@ async fn a_bots_request_waits_for_you_and_approving_starts_the_bot_it_asks() {
     assert_eq!(
         read[0].matches("please test the CSV export").count(),
         1,
-        "only fenced, not in the channel's history too: {}",
+        "only fenced, not in the chat's history too: {}",
         read[0]
     );
 

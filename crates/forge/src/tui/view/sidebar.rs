@@ -1,9 +1,9 @@
 //! The chat sidebar (spec §17.2, mockup `Main`): what waits on you,
-//! channels, then each bot with its spark and, unless it's idle, what
-//! it's doing in words, with its run's number when the chat shows its
-//! details. The spark's shape is the status's glyph, so the words don't
-//! repeat one. When the channels and bots don't all fit, the open one
-//! stays in view and a line above and below says how many are left out.
+//! `# all`, the projects, then each bot with its spark and, unless it's
+//! idle, what it's doing in words, with its run's number when the chat
+//! shows its details. The spark's shape is the status's glyph, so the words
+//! don't repeat one. When the chats don't all fit, the open one stays in
+//! view and a line above and below says how many are left out.
 
 use super::avatar;
 use super::chrome::{Grip, edge};
@@ -44,29 +44,34 @@ pub(super) fn sidebar(frame: &mut Frame<'_>, app: &App, t: &Theme, [area, rule]:
     app.spots.note(near, Target::Edge);
 }
 
-/// Its rows: Waiting, the channels and the bots.
+/// Its rows: Waiting, `# all`, the projects and the bots.
 fn listed(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     let width = area.width.saturating_sub(MARGIN * 2);
     let top = usize::from(super::roomy(app, area));
-    let busy = app.bots.iter().filter(|b| b.status != BotStatus::Idle);
-    let rows_wanted = top + 6 + app.channels.len() + app.bots.len() + busy.count();
-    // A second line for what a bot is doing when they all fit; else it
-    // goes beside the name, so every bot shows on a small terminal (spec
-    // §17.4).
-    let roomy = rows_wanted <= usize::from(area.height);
     let mut rows = vec![Row::blank(); top];
     rows.extend([waiting(app, t, width), Row::blank()]);
     let room = usize::from(area.height).saturating_sub(rows.len());
-    rows.extend(list(app, t, area.width, roomy).fitted(app, room, t));
+    // A second line for what a bot is doing when they all fit, with one to
+    // spare; else it goes beside the name, so every bot shows on a small
+    // terminal (spec §17.4).
+    let busy = app.bots.iter().filter(|b| b.status != BotStatus::Idle);
+    let close = list(app, t, area.width, false);
+    let roomy = close.rows.len() + busy.count() < room;
+    let list = if roomy {
+        list(app, t, area.width, true)
+    } else {
+        close
+    };
+    rows.extend(list.fitted(app, room, t));
     paint_targets(frame, &app.spots, area, &rows);
     app.spots.pane(area, Pane::Sidebar);
 }
 
-/// The channels and the bots under their headings, however many rows
-/// they take.
+/// `# all`, then the projects and the bots under their headings, however
+/// many rows they take.
 struct List {
     rows: Vec<Row>,
-    /// The row each channel or bot starts on.
+    /// The row each chat starts on.
     starts: Vec<usize>,
     /// The row of the current chat, also while Waiting is open over it;
     /// the first when the list doesn't have it.
@@ -76,8 +81,7 @@ struct List {
 impl List {
     /// The rows that show in `room` lines: all when they fit, else those
     /// you turned the wheel to or that keep the current chat in view,
-    /// between lines that say how many channels and bots are above and
-    /// below.
+    /// between lines that say how many chats are above and below.
     fn fitted(self, app: &App, room: usize, t: &Theme) -> Vec<Row> {
         let window = match app.sidebar_from {
             Some(from) => self.window_from(from, room),
@@ -137,18 +141,30 @@ impl List {
     }
 }
 
-/// Every channel and bot, each bot on two lines when the sidebar is
-/// `roomy`, in a sidebar `across` columns wide.
+/// What the chat `name` is listed under: `#all` stands above them all.
+fn heading(name: &str) -> Option<&'static str> {
+    match name {
+        "all" => None,
+        bot if bot.starts_with('@') => Some("bots"),
+        _ => Some("projects"),
+    }
+}
+
+/// Every chat, each bot on two lines when the sidebar is `roomy`, in a
+/// sidebar `across` columns wide.
 fn list(app: &App, t: &Theme, across: u16, roomy: bool) -> List {
     let width = across.saturating_sub(MARGIN * 2);
     let navigating = app.focus == Focus::Navigating && app.screen == Screen::Chat;
-    let mut rows = vec![Row::text(MARGIN, "channels", t.muted)];
+    let mut rows = Vec::new();
     let mut starts = Vec::new();
     let mut at = 0;
-    for (i, name) in app.sidebar_rows().iter().enumerate() {
-        if i == app.channels.len() {
+    let mut under = None;
+    for name in &app.sidebar_rows() {
+        let heading = heading(name);
+        if heading != under {
             rows.push(Row::blank());
-            rows.push(Row::text(MARGIN, "bots", t.muted));
+            rows.extend(heading.map(|heading| Row::text(MARGIN, heading, t.muted)));
+            under = heading;
         }
         starts.push(rows.len());
         let current = *name == app.current;
@@ -170,7 +186,7 @@ fn list(app: &App, t: &Theme, across: u16, roomy: bool) -> List {
             ])],
         };
         for (n, line) in lines.into_iter().enumerate() {
-            let mut row = Row::new(MARGIN, line.spans).on(Target::Channel(name.clone()));
+            let mut row = Row::new(MARGIN, line.spans).on(Target::Chat(name.clone()));
             // That it reads for your `@all` isn't said here.
             if let Some(bot) = bot.filter(|b| line.says_work && !app.only_reads(b)) {
                 row = row.saying_work_of(&bot.id);
@@ -189,7 +205,7 @@ fn list(app: &App, t: &Theme, across: u16, roomy: bool) -> List {
 }
 
 /// `◆ waiting`, lit while something waits: how many, the header says.
-/// Marked and filled like an open channel while Waiting is open.
+/// Marked and filled like an open chat while Waiting is open.
 fn waiting(app: &App, t: &Theme, width: u16) -> Row {
     let open = app.screen == Screen::Waiting;
     let spans = if app.waiting() == 0 {
@@ -334,7 +350,7 @@ mod tests {
     fn a_cut_sidebar_keeps_the_open_chat_and_counts_what_is_above_and_below() {
         let mut app = crowded();
         for (open, said, last) in [
-            ("all", vec![(19, "↓ 28 more")], "bot-2"),
+            ("all", vec![(19, "↓ 29 more")], "bot-1"),
             (
                 "@bot-14",
                 vec![(2, "↑ 12 more"), (19, "↓ 16 more")],
@@ -342,7 +358,7 @@ mod tests {
             ),
             ("@bot-29", vec![(2, "↑ 25 more")], "bot-30"),
             ("@bot-30", vec![(2, "↑ 25 more")], "bot-30"),
-            ("gone", vec![(19, "↓ 28 more")], "bot-2"),
+            ("gone", vec![(19, "↓ 29 more")], "bot-1"),
         ] {
             app.current = open.into();
             let rows = side(&app, 26);
@@ -380,15 +396,16 @@ mod tests {
 
     #[test]
     fn a_list_that_just_fits_has_no_counts() {
-        // 45 rows of list, 3 above it, 4 of header and footer, 4 of prompt.
+        // 46 rows of list, 3 above it, 4 of header and footer, 4 of prompt.
         let mut app = crowded();
         for open in ["all", "@bot-30"] {
             app.current = open.into();
-            let fits = side(&app, 56);
+            let fits = side(&app, 57);
             assert!(counts(&fits).is_empty(), "{}", fits.join("\n"));
-            assert_eq!(fits[3], "   channels");
-            assert!(fits[47].ends_with(" bot-30"), "{}", fits.join("\n"));
-            assert_eq!(counts(&side(&app, 55)).len(), 1, "a row fewer, {open}");
+            let top = ["   ◆ waiting", "", "   # all", "", "   projects"];
+            assert_eq!(fits[1..6], top.map(String::from));
+            assert!(fits[48].ends_with(" bot-30"), "{}", fits.join("\n"));
+            assert_eq!(counts(&side(&app, 56)).len(), 1, "a row fewer, {open}");
         }
     }
 
@@ -448,7 +465,7 @@ mod tests {
         app.update(posted(1, &message(1, "all", "developer", "bot", "Done.")));
         let text = screen(&app, 60, 20);
         assert!(
-            sidebars_edge(&text).is_none() && !text.contains("\n   channels"),
+            sidebars_edge(&text).is_none() && !text.contains("\n   projects"),
             "{text}"
         );
         assert!(text.contains("# all"), "{text}");
@@ -456,7 +473,7 @@ mod tests {
             text.lines()
                 .last()
                 .unwrap()
-                .starts_with("   ⏎ send   esc screens, channels"),
+                .starts_with("   ⏎ send   esc screens, projects"),
             "how to send and to move stay: {text}"
         );
         assert!(

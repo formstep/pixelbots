@@ -34,13 +34,13 @@ pub struct Going {
     channel: String,
     /// The runs it ends, oldest first.
     runs: Vec<Run>,
-    /// The workflow runs in the channel, each with its runs under way: they
+    /// The workflow runs in its place, each with its runs under way: they
     /// go on, but on a card they end.
     workflows: Vec<(WorkflowRun, Vec<Run>)>,
     /// The cards at work that you may have meant, but which only a stop on
     /// the card ends, each with who works on it.
     cards: Vec<(String, i64)>,
-    /// The same bots' runs in other channels, which go on.
+    /// The same bots' runs in other places, which go on.
     elsewhere: Vec<Run>,
 }
 
@@ -117,7 +117,7 @@ impl Going {
     }
 
     /// End the runs it's about as you cancel one ([`super::cancel`]), and
-    /// say in the channel what came of it once they have ended.
+    /// say there what came of it once they have ended.
     pub async fn stop(mut self, daemon: &Daemon, host: &FactoryHost) -> Result<(), StoreError> {
         if self.is_on_a_card() {
             self.end_workflows(daemon, host).await?;
@@ -303,7 +303,8 @@ fn is_elsewhere(run: &Run) -> String {
         Some(Place::Bot(bot)) if bot == run.bot => "in its own chat".into(),
         Some(Place::Bot(bot)) => format!("in {bot}'s chat"),
         Some(Place::Card(card)) => format!("on card #{card}"),
-        Some(Place::Channel(_)) | None => format!("in #{}", run.channel),
+        Some(Place::Project(project)) => format!("in {project}'s chat"),
+        Some(Place::All) | None => format!("in #{}", run.channel),
     };
     format!("{} is {} {place}.", its(run), run.status)
 }
@@ -478,8 +479,8 @@ mod tests {
             [
                 "Nothing is running here. lead's #3 is queued in developer's chat.",
                 "Nothing is running here. developer's #1 is queued in its own chat. \
-                 developer's #2 is queued in #incidents. lead's #3 is queued in developer's \
-                 chat. developer's #4 is queued on card #80.",
+                 developer's #2 is queued in incidents's chat. lead's #3 is queued in \
+                 developer's chat. developer's #4 is queued on card #80.",
             ]
         );
         for id in ["a", "b", "c"] {
@@ -547,7 +548,7 @@ mod tests {
         queued(&host, new).await;
         let mut of = going(&host, "all", Stop::Everyone).await;
         let line = of.came_of_it(&[]);
-        assert_eq!(line.matches("in #incidents.").count(), 5, "{line}");
+        assert_eq!(line.matches("in incidents's chat.").count(), 5, "{line}");
         assert!(line.ends_with(" 2 more are running elsewhere."), "{line}");
         of.elsewhere.pop();
         let line = of.came_of_it(&[]);

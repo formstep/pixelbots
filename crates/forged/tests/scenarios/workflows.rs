@@ -1,6 +1,6 @@
 //! Workflow runs (spec §9.2): forged starts each step in turn, in a
 //! worktree on a branch of its own, decides what comes next from the run's
-//! attempts, and asks you in its channel when a step can't go on.
+//! attempts, and asks you in its project's chat when a step can't go on.
 
 use crate::harness::{self, Daemon, MAIN, git, history};
 use crate::routines::project;
@@ -53,7 +53,6 @@ pub fn begin(workflow: &str, project: Option<&str>) -> WorkflowStartParams {
         workflow: workflow.into(),
         project: project.map(Into::into),
         commit: None,
-        channel: None,
         card: None,
     }
 }
@@ -150,7 +149,7 @@ async fn a_workflow_runs_its_steps_in_order_on_its_own_branch() {
     // Yours is where it was; the branch is the run's.
     assert_eq!(git(dir.path(), &["branch", "--show-current"]), "main");
     assert_eq!(git(dir.path(), &["rev-parse", "forge/two-1"]), head);
-    let said = history(&client, "all").await;
+    let said = history(&client, MAIN).await;
     assert!(
         said.iter().any(|m| m.text == "workflow `two` #1 is done."),
         "{said:#?}"
@@ -159,7 +158,7 @@ async fn a_workflow_runs_its_steps_in_order_on_its_own_branch() {
 
 /// A step that fails goes again, told why the last attempt failed, until
 /// it has failed its attempts: then the run pauses and asks you in its
-/// channel.
+/// project's chat.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_step_that_fails_its_attempts_asks_you() {
     let broken = || FakeTurn::Fail(LlmError::Provider("it broke".into()));
@@ -186,7 +185,7 @@ async fn a_step_that_fails_its_attempts_asks_you() {
         asked.contains("The last attempt at this step failed: "),
         "{asked}"
     );
-    let said = history(&client, "all").await;
+    let said = history(&client, MAIN).await;
     let asks = "workflow `one` #1 is paused and waits for you: step `build` failed 2 times.";
     assert!(said.iter().any(|m| m.text == asks), "{said:#?}");
     // Nothing more starts by itself.
@@ -219,12 +218,6 @@ async fn a_workflow_starts_only_as_its_file_says() {
     assert!(why.contains("there's no project `app`"), "{why}");
     let dir = project();
     d.link(dir.path()).await;
-    let nowhere = WorkflowStartParams {
-        channel: Some("nowhere".into()),
-        ..begin("two", Some(MAIN))
-    };
-    let why = refused(nowhere).await;
-    assert!(why.contains("there's no channel #nowhere"), "{why}");
     let from = WorkflowStartParams {
         commit: Some("no-such-commit".into()),
         ..begin("two", Some(MAIN))

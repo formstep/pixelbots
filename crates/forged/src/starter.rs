@@ -1,5 +1,5 @@
 //! The new factory that `forge factory init` writes (spec §13.1): no bots
-//! yet, and `#all`. First launch suggests bots from the built-in `starter`
+//! yet. First launch suggests bots from the built-in `starter`
 //! template (`forge_core::starter`), and `starter.add` writes the ones you
 //! pick (ADR 22).
 
@@ -40,7 +40,6 @@ pub fn write(dir: &Path, id: &str, name: &str, model: Option<&str>) -> anyhow::R
              [defaults]\n{defaults}"
         ),
     )?;
-    put(dir, "channels.toml", "[[channel]]\nname = \"all\"\n")?;
     put(
         dir,
         "knowledge/GLOSSARY.md",
@@ -93,7 +92,6 @@ mod tests {
         assert_eq!(f.forge.factory.name, "ACME \"Software\"");
         assert_eq!(f.forge.defaults.model, None);
         assert!(f.bots.is_empty(), "first launch suggests them");
-        assert!(f.channel("all").is_some());
     }
 
     #[test]

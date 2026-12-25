@@ -21,76 +21,6 @@ fn a_mention_says_where_its_words_stand() {
 }
 
 #[test]
-fn a_channel_to_make_has_a_name_and_bots_and_nothing_else() {
-    let ok: ChannelCreateParams =
-        serde_json::from_value(json!({ "name": "ops", "bots": ["ops", "qa"] })).unwrap();
-    assert_eq!((ok.name.as_str(), ok.bots.len()), ("ops", 2));
-    for bad in [
-        json!({ "name": "ops" }),
-        json!({ "bots": ["ops"] }),
-        json!({ "name": "ops", "bots": "ops" }),
-        json!({ "name": "ops", "bots": ["ops"], "members": ["qa"] }),
-        json!({ "name": "ops", "bots": ["ops"], "default_bot": "qa" }),
-        json!({ "name": "ops", "bots": ["ops"], "instructions": ["x"] }),
-    ] {
-        serde_json::from_value::<ChannelCreateParams>(bad.clone()).expect_err(&bad.to_string());
-    }
-    let about: ChannelCreateParams = serde_json::from_value(
-        json!({ "name": "ops", "bots": ["ops"], "instructions": "Incidents." }),
-    )
-    .unwrap();
-    assert_eq!(about.instructions.as_deref(), Some("Incidents."));
-}
-
-#[test]
-fn a_channel_update_makes_one_change_of_the_four_and_nothing_else() {
-    let read = |v: serde_json::Value| serde_json::from_value::<ChannelUpdateParams>(v);
-    let set = read(json!({
-        "name": "ops", "change": { "kind": "instructions", "text": "Incidents." }
-    }))
-    .unwrap();
-    assert_eq!(
-        set.change,
-        ChannelChange::Instructions {
-            text: "Incidents.".into()
-        }
-    );
-    let add = read(json!({ "name": "ops", "change": { "kind": "add_bots", "bots": ["qa"] } }));
-    assert_eq!(
-        add.unwrap().change,
-        ChannelChange::AddBots {
-            bots: vec!["qa".into()]
-        }
-    );
-    read(json!({ "name": "ops", "change": { "kind": "remove_bots", "bots": ["qa"] } })).unwrap();
-    let remove = json!({ "name": "ops", "change": { "kind": "remove" } });
-    assert_eq!(
-        read(remove.clone()).unwrap().change,
-        ChannelChange::Remove {}
-    );
-    assert_eq!(
-        serde_json::to_value(read(remove.clone()).unwrap()).unwrap()["change"],
-        remove["change"],
-        "round trip"
-    );
-    for bad in [
-        json!({ "name": "ops", "change": { "kind": "remove", "bots": ["qa"] } }),
-        json!({ "name": "ops", "change": "remove" }),
-        json!({ "name": "ops" }),
-        json!({ "change": { "kind": "instructions", "text": "x" } }),
-        json!({ "name": "ops", "change": { "kind": "rename", "to": "x" } }),
-        json!({ "name": "ops", "change": { "kind": "default_bot", "bot": "qa" } }),
-        json!({ "name": "ops", "change": { "kind": "instructions" } }),
-        json!({ "name": "ops", "change": { "kind": "add_bots", "bots": "qa" } }),
-        json!({ "name": "ops", "change": { "kind": "add_bots", "bots": ["qa"], "text": "x" } }),
-        json!({ "name": "ops", "change": { "kind": "instructions", "text": "x" }, "bots": [] }),
-        json!({ "name": "ops", "change": [{ "kind": "add_bots", "bots": ["qa"] }] }),
-    ] {
-        read(bad.clone()).expect_err(&bad.to_string());
-    }
-}
-
-#[test]
 fn an_answer_is_one_of_the_five_and_nothing_else() {
     let ok: ApprovalResolveParams =
         serde_json::from_value(json!({ "id": 3, "answer": "run", "command": "cargo test" }))
@@ -509,7 +439,6 @@ fn forged_says_what_it_is_and_which_factories_it_has() {
             state: FactoryState::Degraded,
             problem: Some("bots/qa/bot.toml: no model".into()),
             bots: 3,
-            channels: 2,
         }],
         active_runs: 1,
         program: Some(ProgramFile {
@@ -523,7 +452,7 @@ fn forged_says_what_it_is_and_which_factories_it_has() {
         "data_dir": "/data", "socket": "/data/forged.sock",
         "factories": [{
             "id": "acme", "name": "Acme", "path": "/acme", "state": "degraded",
-            "problem": "bots/qa/bot.toml: no model", "bots": 3, "channels": 2,
+            "problem": "bots/qa/bot.toml: no model", "bots": 3,
         }],
         "active_runs": 1,
         "program": { "path": "/bin/forged", "bytes": 100, "modified_ms": 7 },
@@ -668,7 +597,7 @@ fn a_run_says_who_runs_what_and_how_it_stands() {
 }
 
 #[test]
-fn a_post_says_the_channel_and_the_text_and_answers_with_what_it_started() {
+fn a_post_says_the_place_and_the_text_and_answers_with_what_it_started() {
     on_the_wire(
         &PostParams {
             factory: None,
@@ -749,16 +678,7 @@ fn a_post_says_the_channel_and_the_text_and_answers_with_what_it_started() {
 }
 
 #[test]
-fn channels_and_bots_are_listed_as_they_always_were() {
-    on_the_wire(
-        &ChannelInfo {
-            name: "ops".into(),
-            members: vec!["ops".into(), "qa".into()],
-            default_bot: Some("ops".into()),
-            instructions: None,
-        },
-        &json!({ "name": "ops", "members": ["ops", "qa"], "default_bot": "ops" }),
-    );
+fn bots_are_listed_as_they_always_were() {
     on_the_wire(
         &BotInfo {
             id: "qa".into(),

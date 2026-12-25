@@ -372,7 +372,7 @@ fn changing_the_sidebars_width_shows_it_between_the_arrows_that_still_move_it() 
     let text = sized(&mut app, 80, 24);
     let words = flat(&text);
     assert!(
-        words.contains("The chat's list of channels and bots; under 64 columns it hides."),
+        words.contains("The chat's list of projects and bots; under 64 columns it hides."),
         "{text}"
     );
     assert!(

@@ -39,8 +39,8 @@ use slots::{Line, Slots};
 use std::path::Path;
 use std::sync::Arc;
 
-/// A request to start a bot where it's asked: in a channel, in its chat or
-/// on a card, which says which project the run is for
+/// A request to start a bot where it's asked: in `#all`, in a project, in
+/// its own chat or on a card, which says which project the run is for
 /// ([`Workplaces::asked_in`]). A card's own run starts as [`crate::board`]
 /// says instead.
 #[derive(Debug, Clone, Copy)]
@@ -68,7 +68,7 @@ pub fn budgets_for(factory: &Factory, bot: &str) -> (Option<RunBudget>, i64) {
 }
 
 /// Create a queued run whose conversation starts from `seed` instead of
-/// its channel's, in the caller's transaction: a card's task (spec
+/// its chat's, in the caller's transaction: a card's task (spec
 /// §10.1), with the card and what was said on it as they were then.
 /// [`spawn`] drives it once the transaction is in.
 pub fn queue(tx: &mut Tx<'_>, new: NewRun<'_>, seed: &[ChatMessage]) -> Result<Run, StoreError> {
@@ -376,7 +376,7 @@ async fn drive(
 }
 
 /// Set a queued run up to be driven: its bot, `claude` and workspace, and
-/// its conversation, seeded from the channel on its first start and read
+/// its conversation, seeded from the chat on its first start and read
 /// back from the journal on a resume, or when it was queued with its
 /// seed ([`queue`]). The inner error says why it can't run.
 async fn prepare(
@@ -510,7 +510,7 @@ pub fn last_words(
     agent::last_reply(conn, run_id)
 }
 
-/// Fail the run (and its step, if one started), and say so in its channel;
+/// Fail the run (and its step, if one started), and say so where it writes;
 /// of a roll call's, that's said once for all of them.
 async fn fail(
     daemon: &Daemon,

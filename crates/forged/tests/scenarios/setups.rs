@@ -382,7 +382,7 @@ async fn one_setup_at_a_time_until_it_is_done_or_put_off() {
 }
 
 /// `finish_setup` changes nothing outside a run that's part of its bot's
-/// open setup: not another bot's, not in another channel, not a card's
+/// open setup: not another bot's, not in another chat, not a card's
 /// work, not once it's put off. Only its setup's runs are offered it, or told the setup.
 #[tokio::test(flavor = "multi_thread")]
 async fn finish_setup_changes_nothing_outside_its_setup() {

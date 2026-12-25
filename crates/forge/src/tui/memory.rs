@@ -213,7 +213,7 @@ pub(crate) mod tests {
         );
         assert_eq!(press(&mut app, KeyCode::Esc), []);
         assert_eq!((app.screen, app.focus), (Screen::Chat, Focus::Navigating));
-        // A channel isn't a bot: tab does nothing there.
+        // `#all` isn't a bot: tab does nothing there.
         app.current = "all".into();
         assert_eq!(press(&mut app, KeyCode::Tab), []);
         assert_eq!(app.screen, Screen::Chat);

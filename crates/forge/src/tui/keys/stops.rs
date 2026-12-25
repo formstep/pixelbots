@@ -1,5 +1,5 @@
 //! What `^c` stops (spec §17.3): one run, or all that's left of a roll call
-//! (§6.2) once no other run goes on in its channel.
+//! (§6.2) once no other run goes on in its chat.
 
 use crate::tui::app::{App, Effect, Request, Screen};
 use crate::tui::roll_call;
@@ -10,7 +10,7 @@ use forge_proto::RunStatus;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::tui) enum Stops {
     Run(u64),
-    /// Every run left of the open channel's roll calls.
+    /// Every run left of the open chat's roll calls.
     RollCall(Vec<u64>),
 }
 
@@ -25,7 +25,7 @@ impl App {
     }
 
     /// What ^c stops: the selected run on the factory page, the selected
-    /// card's on the board, else the newest live run in the open channel or
+    /// card's on the board, else the newest live run in the open chat or
     /// on the open card, or the roll call there when nothing else goes on.
     pub(in crate::tui) fn to_stop(&self) -> Option<Stops> {
         let run = match self.screen {

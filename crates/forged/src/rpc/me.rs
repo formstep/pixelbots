@@ -16,7 +16,7 @@ pub fn get(daemon: &Daemon) -> MeInfo {
 
 /// Set your handle, or clear it. Refused: one that isn't a slug, `you`
 /// (it's you already), `forge` (Forge's own name in chat), `all` (`@all`
-/// asks every bot in a channel), and a bot's id in any factory here (a
+/// asks every bot in a chat), and a bot's id in any factory here (a
 /// mention of it would be the bot's).
 pub async fn set(daemon: &Arc<Daemon>, p: MeSetParams) -> Result<MeInfo, Failure> {
     admitting(daemon)?;
@@ -50,7 +50,7 @@ fn refused(daemon: &Daemon, handle: &Slug) -> Result<(), Failure> {
         YOU => return taken("`@you` already means you; pick your own name".into()),
         "forge" => return taken("`forge` is Forge's own name in chat; pick your own".into()),
         EVERYONE => {
-            return taken("`@all` asks every bot in a channel; pick your own name".into());
+            return taken("`@all` asks every bot in a chat; pick your own name".into());
         }
         _ => {}
     }

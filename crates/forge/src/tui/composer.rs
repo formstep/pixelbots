@@ -14,7 +14,7 @@ pub use writing::{Breaks, Edit, Step, Writing};
 /// Enter: what's previewed is what you confirm, and what's posted.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Outgoing {
-    /// A shared channel, or `@bot` for a bot's chat.
+    /// `all`, a project, or `@bot` for a bot's chat.
     pub channel: String,
     /// What you wrote.
     pub text: String,
@@ -43,7 +43,7 @@ impl Outgoing {
         }
     }
 
-    /// Whether it asks `bot` by `@all` in a channel alone, for a roll call
+    /// Whether it asks `bot` by `@all` alone, for a roll call
     /// (spec §6.2): a bot it also names gets an ordinary run. The preview
     /// doesn't say which a run would be, so this reads the message by the
     /// rule forged does. `called` says which bot a name calls.

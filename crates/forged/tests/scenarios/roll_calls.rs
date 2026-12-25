@@ -1,11 +1,11 @@
-//! Roll calls (spec §6.2): your `@all` in a channel has each of its bots
+//! Roll calls (spec §6.2): your `@all` in a chat has each of its bots
 //! read the message, and only a bot with something to say writes. A roll
 //! call only reads, asks you for nothing, and says one thing or nothing.
 
 use crate::harness::{
     Daemon, MAC, WAIT, all_approvals, all_results, asked_with, bot_toml, call, command,
-    developer_leads, eventually, file_permissions, history, may_write, next_event, post, runs,
-    writes,
+    developer_leads, eventually, file_permissions, history, incidents, may_write, next_event, post,
+    runs, writes,
 };
 use crate::roll_call_ends::held;
 use crate::routines;
@@ -78,6 +78,7 @@ async fn a_roll_call_posts_its_last_reply_and_streams_nothing() {
         FakeTurn::text("It ships on friday."),
     ]);
     let (client, mut notes) = d.streams().await;
+    incidents(&client).await;
     let posted = post(&client, "incidents", ASKED).await;
     let ended = format!("run:{}", posted.runs[0].number);
     let mut seen = 0;
@@ -111,6 +112,7 @@ async fn the_silent_answer_is_never_posted_however_its_written() {
     ] {
         let d = Daemon::start_with([FakeTurn::text(reply)], developer_leads).await;
         let (client, mut notes) = d.watcher().await;
+        incidents(&client).await;
         let called = post(&client, "incidents", ASKED).await;
         all_end(&mut notes, &called).await;
         let written = history(&client, "incidents").await;
@@ -240,6 +242,7 @@ async fn the_end_of_a_roll_call_starts_no_routine() {
     .await;
     let (client, mut notes) = d.watcher().await;
     routines::looked(&d).await;
+    incidents(&client).await;
     let posted = post(&client, "incidents", ASKED).await;
     all_end(&mut notes, &posted).await;
     // Looked at in order: once the ordinary run's end started one, the roll

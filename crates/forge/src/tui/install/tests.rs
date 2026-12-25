@@ -26,7 +26,6 @@ pub(crate) fn preview(bots: usize) -> TemplatePreview {
         commit: "a".repeat(40),
         digest: "b".repeat(64),
         bots: (0..bots).map(bot).collect(),
-        channels: vec!["retro".into()],
         skills: Vec::new(),
         routines: Vec::new(),
         mcp: Vec::new(),

@@ -1,5 +1,5 @@
 //! The chat screen (spec §17.2, mockups `Main` and `QaChat`): the sidebar,
-//! then the open channel: what it is, its messages with what bots did and
+//! then the open chat: what it is, its messages with what bots did and
 //! are writing, an ask in place, and the composer. With the chat's details
 //! off (spec §17.1) a message's run number and its calls fold away, and a
 //! `!` command's long output folds to its end. A card's page is drawn here
@@ -45,7 +45,7 @@ use talk::message_rows;
 /// terminal.
 pub(super) const MEASURE: u16 = 100;
 
-/// The sidebar, the divider and the open channel, side by side in `area`.
+/// The sidebar, the divider and the open chat, side by side in `area`.
 pub(super) fn panes(app: &App, area: Rect) -> [Rect; 3] {
     let side = sidebar_width(area.width, app.panes.wanted);
     Layout::horizontal([
@@ -74,7 +74,7 @@ fn theme(app: &App) -> Theme {
     Theme::shown(app.settings.colored())
 }
 
-/// The open channel's rows in a chat screen whose body is `area`, and how
+/// The open chat's rows in a chat screen whose body is `area`, and how
 /// many of them show.
 fn flow_in(app: &App, area: Rect) -> (Flow, usize) {
     let t = theme(app);
@@ -146,7 +146,7 @@ pub(in crate::tui) fn message_starts_in_view(app: &App, area: Rect, id: &str) ->
     start_of(app, &theme(app), main_of(app, area), id) == Start::InView
 }
 
-/// Where the first row of message `id` is in the open channel in `main`.
+/// Where the first row of message `id` is in the open chat in `main`.
 /// It's decided with the longer of its card's two notes. The shorter one
 /// only makes the messages' pane taller, so what's in view stays in view.
 fn start_of(app: &App, t: &Theme, main: Rect, id: &str) -> Start {
@@ -241,12 +241,12 @@ pub(super) fn newer(app: &App, t: &Theme, area: Rect) -> Option<Line<'static>> {
     })
 }
 
-/// Where each part of the open channel goes, and the parts whose height
+/// Where each part of the open chat goes, and the parts whose height
 /// decides it.
 struct Parts {
-    /// The text's own columns of the channel.
+    /// The text's own columns of the chat.
     body: Rect,
-    /// Where what the channel is stands, which doesn't scroll.
+    /// Where what the chat is stands, which doesn't scroll.
     head_area: Rect,
     /// The rows between that and the messages: those of `unopened`, then a
     /// blank one.
@@ -296,7 +296,7 @@ impl Parts {
             head.extend(card::head(app, t, card, width));
         } else {
             head.push(title_of(app, t, width));
-            head.extend(purpose_of(app, t, width));
+            head.extend(about(app, t, width));
         }
         let fixed = u16::try_from(head.len()).unwrap_or(u16::MAX);
         // The rows a form may take leave one blank under the title. An ask's
@@ -438,7 +438,7 @@ fn messages(frame: &mut Frame<'_>, app: &App, t: &Theme, main: Rect) {
     }
 }
 
-/// What the open channel is: its name and which bots are in it, or what
+/// What the open chat is: its name and which bots are in it, or what
 /// the bot does. How to ask one is the composer's to say.
 fn title_of(app: &App, t: &Theme, width: usize) -> Row {
     let (name, about) = if let Some(id) = app.current.strip_prefix('@') {
@@ -446,10 +446,11 @@ fn title_of(app: &App, t: &Theme, width: usize) -> Row {
         let about = bot.map(|b| clean(&b.description)).unwrap_or_default();
         (id.to_string(), about)
     } else {
-        let about = match (app.about.get(&app.current), app.members_here()) {
-            (_, Some(bots)) => format!("with {}", clean(&bots.join(", "))),
-            (Some(_), None) => "every bot is in it".to_string(),
-            (None, None) => String::new(),
+        let about = match app.members_here() {
+            Some(bots) => format!("with {}", clean(&bots.join(", "))),
+            None if app.current == "all" => "every bot is in it".to_string(),
+            // A channel's messages from before there were projects.
+            None => String::new(),
         };
         (format!("# {}", app.current), about)
     };
@@ -464,22 +465,19 @@ fn title_of(app: &App, t: &Theme, width: usize) -> Row {
     Row::line(line)
 }
 
-/// The most lines a channel's instructions take at its top.
-const PURPOSE_LINES: usize = 2;
+/// The most lines what a project is about takes at its chat's top.
+const ABOUT_LINES: usize = 2;
 
-/// What the open channel is for (spec §6.1), under its name: its
-/// instructions on two lines at most, cut with `…` if they're longer.
-fn purpose_of(app: &App, t: &Theme, width: usize) -> Vec<Row> {
-    let Some(about) = app
-        .about
-        .get(&app.current)
-        .and_then(|c| c.instructions.as_deref())
-    else {
+/// What the open project is about (spec §6.1), under its name: on two
+/// lines at most, cut with `…` if it's longer.
+fn about(app: &App, t: &Theme, width: usize) -> Vec<Row> {
+    let project = app.projects.named(&app.current);
+    let Some(project) = project.filter(|project| !project.about.is_empty()) else {
         return Vec::new();
     };
-    let mut lines = wrap(&clean(about), width.max(10));
-    if lines.len() > PURPOSE_LINES {
-        lines.truncate(PURPOSE_LINES);
+    let mut lines = wrap(&clean(&project.about), width.max(10));
+    if lines.len() > ABOUT_LINES {
+        lines.truncate(ABOUT_LINES);
         if let Some(last) = lines.last_mut() {
             // A character too many, so the cut shows.
             *last = tail_cut(&format!("{last}  "), wide(last));
@@ -790,24 +788,25 @@ mod tests {
     }
 
     #[test]
-    fn a_channel_says_at_its_top_what_it_is_for_and_which_bots_are_in_it() {
-        use crate::tui::app::Msg;
-        use forge_proto::ChannelInfo;
+    fn a_project_says_at_its_top_what_it_is_about_and_which_bots_are_in_it() {
+        use crate::tui::projects::tests::{listed, project, shop};
+        use forge_proto::ProjectInfo;
         let mut app = app();
         let long = "Once a week every bot reports what it finished. ".repeat(8);
-        let channel = |name: &str, about: Option<&str>| ChannelInfo {
-            name: name.into(),
-            members: vec!["developer".into(), "qa".into()],
-            default_bot: Some("developer".into()),
-            instructions: about.map(String::from),
+        let about = |name: &str, about: &str| ProjectInfo {
+            about: about.into(),
+            ..project(name, &["developer", "qa"])
         };
-        app.update(Msg::Channels(vec![
-            channel("all", None),
-            channel("wins", Some("Three lines, no plans.\u{1b}[2J")),
-            channel("long", Some(long.trim())),
+        app.update(listed(vec![
+            shop(&["developer", "qa"]),
+            about("wins", "Three lines, no plans.\u{1b}[2J"),
+            about("long", long.trim()),
         ]));
         let bare = screen(&app, 120, 24);
-        assert!(bare.contains("# all   with developer, qa"), "{bare}");
+        assert!(bare.contains("# all   every bot is in it"), "{bare}");
+        app.open("shop");
+        let bare = screen(&app, 120, 24);
+        assert!(bare.contains("# shop   with developer, qa"), "{bare}");
         app.open("wins");
         let text = screen(&app, 120, 24);
         let rows: Vec<&str> = text.lines().collect();

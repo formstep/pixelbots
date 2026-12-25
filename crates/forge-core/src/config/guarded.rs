@@ -1,10 +1,11 @@
 //! The factory files that decide what bots may do (spec §8.6): forge.toml,
-//! each bot's bot.toml, policies, routines, workflows, MCP servers,
-//! channels.toml, which decides which bots read a channel; and in each
-//! installed template (ADR 21), its bots' bot.toml, its routines and its
-//! channels.toml. So is boards.toml, which decided which column of a board
-//! starts a card's bot: one that's left is refused ([`super::left_boards`]),
-//! and stays yours to write.
+//! each bot's bot.toml, policies, routines, workflows and MCP servers; and in
+//! each installed template (ADR 21), its bots' bot.toml and its routines.
+//! Two that decide nothing any more are among them: boards.toml, which said
+//! which column of a board starts a card's bot, and channels.toml, which said
+//! which bots read a channel. One that's left stops the factory
+//! ([`super::left_boards`], [`super::left_channels`]), so it stays yours to
+//! write.
 //! A change to one applies only once it's trusted: forged reads them here,
 //! decides which version is in force and hands those bytes to
 //! [`super::load_factory_with`], which reads no guarded file from disk.

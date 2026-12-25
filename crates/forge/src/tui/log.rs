@@ -117,7 +117,6 @@ pub fn describe(e: &EventRecord) -> String {
         "git.restored" => format!("snapshot {} put back", d["id"]),
         "factory.trusted" if d["deleted"] == true => format!("{} is gone", s("path")),
         "factory.trusted" => format!("{} is trusted", s("path")),
-        "channel.created" => format!("#{} was created", s("name")),
         kind if kind.starts_with("run.") => {
             let error = d["error"]
                 .as_str()

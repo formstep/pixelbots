@@ -18,10 +18,7 @@ mod skills;
 mod team;
 
 pub use boards::left_boards;
-pub use channels::{
-    Added, ChangeError, Changed, ChannelChange, MAX_INSTRUCTIONS, NewChannelError, Removed,
-    add_channel, change_channel, remove_channel,
-};
+pub use channels::{Made, left_channels};
 pub use duration::parse_duration;
 pub use grants::{GrantError, grant_in_bot_toml};
 pub use guarded::{Found, MAX_GUARDED, guarded_files, is_guarded, read_guarded};
@@ -32,17 +29,16 @@ pub use load::{Verified, load_factory, load_factory_with};
 pub use narrowing::{narrowed, taken as narrowing_taken, widenings};
 pub use read::{Unread, read_bytes, read_text};
 pub use schema::{
-    AutoMerge, BoardModes, BotBudgets, BotSection, BotToml, Budgets, ChannelToml, ChannelsToml,
-    ChatSection, CommandRuleToml, ContextSection, Defaults, FactorySection, FileModes, FilePerms,
-    ForgeToml, GitPerms, McpRuleToml, ModelSection, PermissionsSection, PolicyToml,
-    RoutinesSection, Sandbox, SetupSection,
+    AutoMerge, BoardModes, BotBudgets, BotSection, BotToml, Budgets, ChatSection, CommandRuleToml,
+    ContextSection, Defaults, FactorySection, FileModes, FilePerms, ForgeToml, GitPerms,
+    McpRuleToml, ModelSection, PermissionsSection, PolicyToml, RoutinesSection, Sandbox,
+    SetupSection,
 };
 pub use skills::{MAX_DESCRIPTION, MAX_SKILL, Skill, SkillError, front_matter, read_skill};
 pub use team::Team;
 
 use crate::board::BoardAction;
 use crate::board::columns::Columns;
-use crate::chat::Place;
 use crate::git::GitAction;
 use crate::ids::Slug;
 use crate::permissions::{
@@ -83,10 +79,6 @@ pub fn is_credential_name(name: &str) -> bool {
 /// The newest factory schema this build understands.
 pub const SCHEMA_VERSION: u32 = 3;
 
-/// The channel every bot is in (spec §6.1); a factory has it whether its
-/// `channels.toml` lists it or not, and it lists no members.
-pub const ALL_CHANNEL: &str = "all";
-
 /// Knowledge a bot can opt into (spec §5.2). Nothing is included by default.
 pub const KNOWLEDGE_KINDS: &[&str] = &["glossary", "adr", "briefs"];
 
@@ -97,8 +89,6 @@ pub struct Factory {
     pub root: PathBuf,
     pub forge: ForgeToml,
     pub bots: BTreeMap<Slug, Bot>,
-    /// `#all` first, then the channels from `channels.toml` in file order.
-    pub channels: Vec<ChannelToml>,
     /// `policies/<name>.toml`, by name.
     pub policies: BTreeMap<String, PolicyToml>,
     /// `mcp/servers.toml`'s servers, by id.
@@ -140,10 +130,6 @@ impl Factory {
         &self.forge.factory.id
     }
 
-    pub fn channel(&self, name: &str) -> Option<&ChannelToml> {
-        self.channels.iter().find(|c| c.name.as_str() == name)
-    }
-
     /// The routines that wait for a card in a column its project's board
     /// hasn't, where `columns` are the boards of the projects there are:
     /// one that's renamed away is said, and not waited for.
@@ -174,44 +160,6 @@ impl Factory {
     /// Its bots, with the one that leads them.
     pub fn team(&self) -> Team<'_> {
         Team::of(Some(&self.forge), &self.bots)
-    }
-
-    /// Whether `bot` reads the messages of the place called `name` when it's
-    /// asked there (spec §6.2): a channel that lists no members has every
-    /// bot, any other those it lists and the lead, a bot's chat only its
-    /// bot, a card whichever bot is asked on it, and what's no place of the
-    /// factory's none.
-    pub fn is_member(&self, bot: &str, name: &str) -> bool {
-        match Place::read(name) {
-            Some(Place::Bot(owner)) => owner == bot,
-            Some(Place::Card(_)) => self.bots.contains_key(bot),
-            Some(Place::Channel(name)) => self
-                .channel(name)
-                .is_some_and(|c| self.team().is_in(c, bot)),
-            None => false,
-        }
-    }
-
-    /// The bot that answers a message of yours in the chat called `name`
-    /// that names none (spec §6.2): the bot itself in its own chat; in a
-    /// shared channel the default bot it names, else the factory's lead.
-    /// None in a factory with neither. On a card it depends on the card:
-    /// [`answers_on_card`](crate::chat::answers_on_card).
-    pub fn default_bot_for(&self, name: &str) -> Option<&Slug> {
-        match Place::read(name)? {
-            Place::Bot(bot) => self.bots.get_key_value(bot).map(|(id, _)| id),
-            Place::Channel(name) => self.team().answers_in(self.channel(name)?),
-            Place::Card(_) => None,
-        }
-    }
-
-    /// The bots that read `channel` (spec §6.2): its members and the lead,
-    /// every bot when it lists none, or the bot of a bot chat.
-    pub fn members_of(&self, channel: &str) -> Vec<&Slug> {
-        self.bots
-            .keys()
-            .filter(|bot| self.is_member(bot.as_str(), channel))
-            .collect()
     }
 
     /// The secrets a bot's commands are given, from its `bot.toml`. Like
@@ -347,60 +295,5 @@ pub struct Issue {
 impl fmt::Display for Issue {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}: {}", self.file, self.message)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn bots_are_in_the_channels_that_list_them_or_list_nobody() {
-        let dir = tempfile::tempdir().unwrap();
-        let write = |rel: &str, text: &str| {
-            let path = dir.path().join(rel);
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(path, text).unwrap();
-        };
-        write(
-            "forge.toml",
-            "[factory]\nid = \"acme\"\nname = \"ACME\"\nschema_version = 3\n",
-        );
-        for bot in ["ops", "qa"] {
-            write(
-                &format!("bots/{bot}/bot.toml"),
-                &format!("[bot]\nid = \"{bot}\"\nname = \"{bot}\"\n"),
-            );
-            write(&format!("bots/{bot}/system.md"), "x");
-        }
-        write(
-            "channels.toml",
-            "[[channel]]\nname = \"incidents\"\nmembers = [\"ops\"]\ndefault_bot = \"ops\"\n",
-        );
-        let f = load_factory(dir.path()).unwrap();
-        assert!(f.is_member("ops", "all") && f.is_member("qa", "all"));
-        assert!(f.is_member("ops", "incidents"));
-        assert!(!f.is_member("qa", "incidents"));
-        assert!(f.is_member("qa", "@qa"));
-        assert!(
-            !f.is_member("ops", "@qa"),
-            "a bot's chat is its bot's alone"
-        );
-        assert!(!f.is_member("ops", "retro"), "a channel there isn't");
-        assert!(f.is_member("ops", "#80"), "asked on a card, it reads it");
-        assert!(!f.is_member("ghost", "#80") && !f.is_member("ops", "#80x"));
-
-        // #all is every bot's: one that lists some is refused.
-        write(
-            "channels.toml",
-            "[[channel]]\nname = \"all\"\nmembers = [\"ops\"]\n",
-        );
-        let issues = load_factory(dir.path()).unwrap_err();
-        assert!(
-            issues
-                .iter()
-                .any(|i| i.file == "channels.toml" && i.message.starts_with("#all is every bot's")),
-            "{issues:?}"
-        );
     }
 }

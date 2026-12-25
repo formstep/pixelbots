@@ -37,7 +37,6 @@ fn routine(name: &str, on: TriggerKind, when: &str, bot: &str) -> RoutineInfo {
         when: when.into(),
         project: Some("shop".into()),
         action: RoutineAction::Bot { bot: bot.into() },
-        channel: None,
         instruction: "Review the diff against the coding standards and the card's spec.".into(),
         guards: vec!["once for each commit".into()],
         switch: RoutineSwitch::On,

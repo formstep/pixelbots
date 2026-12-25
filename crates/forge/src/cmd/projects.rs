@@ -9,7 +9,8 @@ use forge_proto::{FactoryParams, ProjectChangeParams, ProjectInfo, ProjectNewPar
 
 #[derive(Debug, PartialEq, Eq, Subcommand)]
 pub enum ProjectCommand {
-    /// List the factory's projects: the folder each works in and its bots.
+    /// List the factory's projects: the folder each works in, its bots, how
+    /// many of its cards are open and whether something there waits on you.
     List,
     /// Make a project, with a board of its own.
     New {
@@ -30,10 +31,11 @@ pub enum ProjectCommand {
 /// What you say a project is.
 #[derive(Debug, PartialEq, Eq, Args)]
 pub struct ProjectArgs {
-    /// What it's about, in a sentence or a few.
-    #[arg(long)]
+    /// What it's about, in a sentence or a few: every run in it is told.
+    #[arg(long, allow_hyphen_values = true)]
     about: Option<String>,
     /// Its bots, comma-separated, e.g. `developer,qa`; `none` for none.
+    /// They read its chat, and the lead always does.
     #[arg(long)]
     bots: Option<String>,
     /// The folder its bots work in, by the name `forge folder link` gave
@@ -112,7 +114,7 @@ fn change(factory: Option<String>, name: String, to: ProjectArgs) -> ProjectChan
     }
 }
 
-/// `shop (main) · ~/code/shop · developer, qa · The web shop.`
+/// `shop (main) · ~/code/shop · developer, qa · The web shop. · 2 cards open`
 fn line(p: &ProjectInfo) -> String {
     let main = if p.main { " (main)" } else { "" };
     let mut facts = vec![format!("{}{main}", clean(&p.name)), works_in(p)];
@@ -124,6 +126,14 @@ fn line(p: &ProjectInfo) -> String {
     }
     if let Some(columns) = &p.columns {
         facts.push(format!("columns {}", clean(columns)));
+    }
+    match p.open {
+        0 => {}
+        1 => facts.push("1 card open".into()),
+        n => facts.push(format!("{n} cards open")),
+    }
+    if p.waits {
+        facts.push("◆ something waits on you".into());
     }
     facts.join(" · ")
 }
@@ -161,6 +171,10 @@ mod tests {
             name: "shop".into(),
             about: String::new(),
             bots: Vec::new(),
+            answers: None,
+            open: 0,
+            waits: false,
+            last_at_ms: 0,
             folder: None,
             path: None,
             columns: None,
@@ -197,6 +211,26 @@ mod tests {
             json!({ "factory": "acme", "name": "faq", "about": "", "bots": [],
                 "folder": null, "columns": null })
         );
+    }
+
+    /// A factory with an old `channels.toml` prints such commands, the
+    /// channel's instructions as what it's about, whatever they begin with.
+    #[tokio::test]
+    async fn what_an_old_factory_prints_is_read_as_it_means() {
+        for about in ["What's `down`, and why.", "- what's down", "--folder x"] {
+            let (bots, folder) = (["--bots", "developer,lead"], ["--folder", "shop"]);
+            let is = [&bots[..], &["--about", about], &folder].concat();
+            for (what, method) in [
+                ("new", method::PROJECT_NEW),
+                ("change", method::PROJECT_CHANGE),
+            ] {
+                let (asked, params) = asked(&[&[what, "ops"], &*is].concat()).await;
+                assert_eq!(asked, method);
+                assert_eq!(params["name"], "ops");
+                assert_eq!(params["about"], about);
+                assert_eq!(params["bots"], json!(["developer", "lead"]));
+            }
+        }
     }
 
     #[tokio::test]
@@ -256,11 +290,15 @@ mod tests {
             folder: Some("shop\u{1b}[2J".into()),
             path: Some("/code/sh\u{1b}]0;pwned\u{7}op".into()),
             columns: Some("Found=backlog".into()),
+            open: 2,
+            waits: true,
             main: false,
+            ..shop()
         };
         assert_eq!(
             line(&csv),
-            "csv · /code/shop · developer, qa · Exports. Fast ones. · columns Found=backlog"
+            "csv · /code/shop · developer, qa · Exports. Fast ones. · columns Found=backlog \
+             · 2 cards open · ◆ something waits on you"
         );
         let elsewhere = ProjectInfo { path: None, ..csv };
         assert!(line(&elsewhere).starts_with("csv · folder shop isn't linked here · "));

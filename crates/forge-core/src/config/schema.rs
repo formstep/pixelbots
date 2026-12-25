@@ -1,7 +1,7 @@
 //! The files of a factory repository, exactly as written on disk (spec §4).
 //!
-//! These types only describe shapes; cross-file rules (a channel's default
-//! bot exists, a skill folder exists) are checked in `load`. Unknown keys are
+//! These types only describe shapes; cross-file rules (the default bot
+//! exists, a skill folder exists) are checked in `load`. Unknown keys are
 //! errors everywhere.
 
 use crate::ids::Slug;
@@ -76,7 +76,7 @@ impl Default for Budgets {
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct ChatSection {
-    /// The factory's lead (spec §6.1): in every channel, and who a message
+    /// The factory's lead (spec §6.1): in every project, and who a message
     /// of yours that names no bot is for. The bot `lead` if absent.
     pub default_bot: Option<Slug>,
 }
@@ -366,47 +366,6 @@ pub struct PolicyToml {
     /// Caps on MCP servers' tools: `[{ server = "github", mode = "ask" }]`.
     #[serde(default)]
     pub mcp: Vec<McpRuleToml>,
-}
-
-// ------------------------------------------------------------- channels.toml
-
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ChannelsToml {
-    #[serde(default, rename = "channel")]
-    pub channels: Vec<ChannelToml>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ChannelToml {
-    pub name: Slug,
-    /// Empty means every bot. The lead is in it, listed or not: ask
-    /// [`Team::is_in`](super::Team::is_in).
-    #[serde(default)]
-    pub members: Vec<Slug>,
-    /// Who answers here a message of yours that names no bot, in the lead's
-    /// place (spec §6.2). Forge writes none.
-    #[serde(default)]
-    pub default_bot: Option<Slug>,
-    /// What the channel is for, in a line or two: shown at its top and
-    /// given to its bots (spec §6.1).
-    #[serde(default)]
-    pub instructions: Option<String>,
-    /// The installed template whose `channels.toml` has it; the factory's
-    /// own if none (ADR 21). Not in the file: the folder it's in says.
-    #[serde(skip)]
-    pub template: Option<Slug>,
-}
-
-impl ChannelToml {
-    /// The `channels.toml` it's in, from the factory folder.
-    pub fn file(&self) -> String {
-        format!(
-            "{}channels.toml",
-            crate::template::top(self.template.as_ref())
-        )
-    }
 }
 
 #[cfg(test)]

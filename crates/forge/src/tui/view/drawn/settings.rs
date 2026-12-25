@@ -252,7 +252,7 @@ mod the_settings_screens_as_drawn {
         select(&mut app, &Line::Mac(Setting::Sidebar));
         let before = print("the sidebar's width picked", &mut app, (80, 24));
         for drawn in before {
-            let words = "   The chat's list of channels and bots; under 64 columns it hides.";
+            let words = "   The chat's list of projects and bots; under 64 columns it hides.";
             assert!(has(&drawn, words), "{}", drawn.join("\n"));
         }
         press(&mut app, KeyCode::Enter);
@@ -458,6 +458,7 @@ mod the_settings_screens_as_drawn {
     #[test]
     fn loading_and_cant_list() {
         let mut app = on_settings();
+        app.projects = crate::tui::projects::Projects::default();
         select(&mut app, &Line::Mac(Setting::Sidebar));
         for drawn in print("loading", &mut app, (80, 24)) {
             assert!(has(&drawn, "   Loading the projects…"), "{drawn:?}");

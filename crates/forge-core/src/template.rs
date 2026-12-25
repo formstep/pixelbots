@@ -1,7 +1,7 @@
 //! Templates (spec §13.2, ADR 21), and `forge.lock`, which pins them.
 //!
-//! A template is a folder in a Git repository with bots, skills, channels
-//! and routines, installed into a factory's `templates/<name>/`; the
+//! A template is a folder in a Git repository with bots, skills and
+//! routines, installed into a factory's `templates/<name>/`; the
 //! factory's `forge.lock` pins each installed one to its commit.
 //!
 //! What a template may hold is decided here, by path, before anything of
@@ -115,8 +115,6 @@ fn version(text: &str) -> Option<(u64, u64, u64)> {
 pub enum Part {
     /// `template.toml`.
     About,
-    /// `channels.toml`.
-    Channels,
     /// `bots/<id>/bot.toml`.
     Bot(Slug),
     /// `bots/<id>/system.md`.
@@ -138,7 +136,6 @@ impl Part {
         let slug = |name: &str| Slug::new(name).map_err(|e| format!("`{path}`: {e}"));
         match parts.as_slice() {
             [TEMPLATE_TOML] => Ok(Self::About),
-            ["channels.toml"] => Ok(Self::Channels),
             ["bots", id, "bot.toml"] => slug(id).map(Self::Bot),
             ["bots", id, "system.md"] => slug(id).map(Self::Instructions),
             ["skills", id, _, ..] => slug(id).map(Self::Skill),
@@ -147,8 +144,8 @@ impl Part {
                 None => Err(format!("`{path}`: a routine is a `.toml` file")),
             },
             _ => Err(format!(
-                "`{path}` isn't part of a template: it holds template.toml, channels.toml, \
-                 bots/<id>/bot.toml and system.md, skills/<id>/ and routines/<name>.toml"
+                "`{path}` isn't part of a template: it holds template.toml, bots/<id>/bot.toml \
+                 and system.md, skills/<id>/ and routines/<name>.toml"
             )),
         }
     }
@@ -279,6 +276,12 @@ impl ForgeLock {
                     return Err(format!(
                         "template `{name}`: `{path}` is `routines/{file}` since schema_version 3; \
                          rename it in forge.lock"
+                    ));
+                }
+                if path == "channels.toml" {
+                    return Err(format!(
+                        "template `{name}`: a template has no `{path}` any more; delete its line \
+                         in forge.lock"
                     ));
                 }
                 Part::of(path).map_err(|why| format!("template `{name}`: {why}"))?;

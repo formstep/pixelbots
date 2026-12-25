@@ -680,13 +680,9 @@ fn a_rule_too_tall_to_show_leaves_none_of_it_above_the_answers() {
         assert!(!shown.contains("rule above"), "{cols}x{rows}:\n{text}");
         let keeps = "always allow its rule (`forge approval show 9` shows it) for developer";
         assert!(shown.contains(keeps), "{cols}x{rows}:\n{text}");
-        let lines: Vec<&str> = text.lines().collect();
-        let first = lines.iter().position(|row| row.contains("allow once"));
-        let first = first.unwrap_or_else(|| panic!("the answers:\n{text}"));
-        // The line that says what's left out, on the rows right above.
-        let above = flat(&lines[first.saturating_sub(2)..first].join("\n"));
-        let says = "more lines of this request: `forge approval show 9` shows them";
-        assert!(above.contains(says), "{cols}x{rows}:\n{text}");
+        // The line that says what's left out, right above the answers.
+        let says = "more lines of this request: `forge approval show 9` shows them 1 allow once";
+        assert!(shown.contains(says), "{cols}x{rows}:\n{text}");
     }
 }
 

@@ -704,8 +704,18 @@ pub(super) const MIGRATIONS: &[&str] = &[
     ALTER TABLE file_changes ADD COLUMN added INTEGER;
     ALTER TABLE file_changes ADD COLUMN removed INTEGER;
     ",
+    // 43: a project has the chat (ADR 46), so each has its row in
+    // `channels`. One made under a channel's name has that one's.
+    // `channels.toml` is read no more, so its file going is no change to
+    // ask you about.
+    r"
+    INSERT OR IGNORE INTO channels (name, source, created_at)
+        SELECT name, 'project', created_at FROM projects;
+    DELETE FROM factory_files
+        WHERE path = 'channels.toml' OR path GLOB 'templates/*/channels.toml';
+    ",
 ];
 
 /// The schema version this build writes: one per entry in `MIGRATIONS`.
-pub const SCHEMA_VERSION: u32 = 42;
+pub const SCHEMA_VERSION: u32 = 43;
 const _: () = assert!(MIGRATIONS.len() == SCHEMA_VERSION as usize);

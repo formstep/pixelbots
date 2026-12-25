@@ -94,12 +94,12 @@ struct Answer {
     run_grants: Vec<Grant>,
     /// A proposal to the team.
     proposal: Option<Ask>,
-    /// What the run's channel is told.
+    /// What's said of it where the run writes.
     notice: String,
 }
 
-/// Store an answer, its run grants and its proposal, and say so in the
-/// run's channel, in one transaction, if the run still waits.
+/// Store an answer, its run grants and its proposal, and say so where the
+/// run writes, in one transaction, if the run still waits.
 async fn store(
     daemon: &Daemon,
     host: &FactoryHost,

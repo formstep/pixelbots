@@ -1,5 +1,5 @@
-//! Installed templates (spec §13, ADR 21): a template's bots, skills,
-//! channels and routines work as the factory's own do, from its folder
+//! Installed templates (spec §13, ADR 21): a template's bots, skills and
+//! routines work as the factory's own do, from its folder
 //! under `templates/`, but its routines wait for you to switch them on.
 
 use crate::harness::{
@@ -9,15 +9,14 @@ use crate::harness::{
 use crate::routines::{MANY_LOOKS, commit, looked, project, seen, seen_commit, started, with};
 use forge_llm::{FakeTurn, LlmError};
 use forge_proto::{
-    ApprovalStatus, Ask, ChannelChange, ChannelCreateParams, ChannelInfo, ChannelUpdateParams,
-    FactoryParams, GrantScope, RoutineInfo, RoutineList, RoutineSwitch, method,
+    ApprovalStatus, Ask, FactoryParams, GrantScope, RoutineInfo, RoutineList, RoutineSwitch, method,
 };
 use serde_json::json;
 use std::path::Path;
 use std::time::Duration;
 
-/// The `retro` template: a bot with its own skill, a channel, and a
-/// routine that starts it on each commit.
+/// The `retro` template: a bot with its own skill, and a routine that
+/// starts it on each commit.
 pub const RETRO: &[(&str, &str)] = &[
     (
         "template.toml",
@@ -32,10 +31,6 @@ pub const RETRO: &[(&str, &str)] = &[
     (
         "skills/retro/SKILL.md",
         "---\nname: retro\ndescription: How a retro goes.\n---\n# Retro\n\nWhat went well.\n",
-    ),
-    (
-        "channels.toml",
-        "[[channel]]\nname = \"retro\"\nmembers = [\"retro-bot\"]\n",
     ),
     (
         "routines/look-back.toml",
@@ -233,53 +228,5 @@ async fn one_never_switched_on_that_fails_by_hand_stays_as_it_was() {
     assert!(
         !said.iter().any(|m| m.text.contains("switched itself off")),
         "{said:#?}"
-    );
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_templates_channel_is_changed_in_its_file_and_keeps_its_name() {
-    let d = Daemon::start_with(Vec::<FakeTurn>::new(), install).await;
-    let client = d.client().await;
-    let factory = d.factory_path();
-    let ours = std::fs::read_to_string(factory.join("channels.toml")).unwrap();
-
-    let params = ChannelCreateParams {
-        factory: None,
-        name: "retro".into(),
-        bots: vec!["developer".into()],
-        instructions: None,
-    };
-    let refused = client
-        .call::<_, ChannelInfo>(method::CHANNEL_CREATE, params)
-        .await
-        .expect_err("the template has it");
-    assert!(
-        refused.to_string().contains("#retro already exists"),
-        "{refused}"
-    );
-
-    let params = ChannelUpdateParams {
-        factory: None,
-        name: "retro".into(),
-        change: ChannelChange::AddBots {
-            bots: vec!["developer".into()],
-        },
-    };
-    let changed: ChannelInfo = client
-        .call(method::CHANNEL_UPDATE, params)
-        .await
-        .expect("changed in the template's file");
-    assert_eq!(changed.members, ["retro-bot", "developer"]);
-    let theirs = factory.join("templates/retro/channels.toml");
-    let theirs = std::fs::read_to_string(theirs).unwrap();
-    assert!(theirs.contains("\"retro-bot\", \"developer\""), "{theirs}");
-    assert_eq!(
-        std::fs::read_to_string(factory.join("channels.toml")).unwrap(),
-        ours
-    );
-    crate::harness::reload(&client).await;
-    assert!(
-        approvals(&client).await.is_empty(),
-        "Forge's write is trusted as yours"
     );
 }

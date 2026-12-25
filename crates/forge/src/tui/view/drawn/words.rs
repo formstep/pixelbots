@@ -15,11 +15,11 @@ fn a_letter_with_thousands_of_marks_is_drawn_whole() {
     assert!(shown.contains(" end"), "what follows it is drawn too");
 }
 
-/// What a draw of a long channel takes, as each reads every message again:
+/// What a draw of a long chat takes, as each reads every message again:
 /// 200 and 2000 messages, all marked up and then all plain.
 #[test]
 #[ignore = "a measure, not a check: run it by its name, with --nocapture"]
-fn the_time_a_long_channel_takes_to_draw() {
+fn the_time_a_long_chat_takes_to_draw() {
     const DRAWS: u32 = 20;
     let prose = "I read the test again and the retry races the timer. ".repeat(12);
     for (what, said) in [("marked up", MARKED), ("plain", prose.trim())] {

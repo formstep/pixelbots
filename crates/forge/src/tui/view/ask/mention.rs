@@ -25,7 +25,7 @@ pub(super) fn mention(
     let place = place(&m.channel);
     // On a card the note says which, as a link to it.
     card.title(&match stands {
-        Stands::Message(_) | Stands::InChannel => format!("{bot} mentioned you in {place}"),
+        Stands::Message(_) | Stands::InChat => format!("{bot} mentioned you in {place}"),
         Stands::OnCard(_) => format!("{bot} mentioned you"),
     });
     if m.tainted {
@@ -55,7 +55,7 @@ pub(super) fn mention(
                 (" opens it", muted),
             ]
         }
-        Stands::InChannel => {
+        Stands::InChat => {
             says = format!("Its message of {at} is in {place}");
             &[(&says, muted)]
         }

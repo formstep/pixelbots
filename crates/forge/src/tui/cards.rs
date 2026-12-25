@@ -1,6 +1,6 @@
 //! Cards named in chat (spec §6.2): `#62` in a message is the card with
 //! that number. Here is what counts as naming one, what `#` completes to
-//! while you write (cards and channels), and how a named card is opened
+//! while you write (cards and projects), and how a named card is opened
 //! on the board. Everything is read from the board the TUI already has;
 //! nothing here calls forged for a card it wasn't asked to open.
 
@@ -9,6 +9,7 @@ use super::board::Notice;
 use super::completion::{Item, Kind, What};
 use forge::cards::{before_a_run_number, card_spans};
 use forge::text::clean;
+use forge_proto::ProjectInfo;
 use std::ops::Range;
 
 /// Each `#<number>` in `text` that names a card, with where it is: the
@@ -69,9 +70,9 @@ impl App {
         effects
     }
 
-    /// What the `#` word at the end of `text` could be: a channel by the
-    /// start of its name, a card by the start of its number or a word of
-    /// its title, the newest card first.
+    /// What the `#` word at the end of `text` could be: `#all` or a project
+    /// by the start of its name, a card by the start of its number or a
+    /// word of its title, the newest card first.
     pub(super) fn references_for(&self, text: &str) -> Option<(What, String, Vec<Item>)> {
         let word = text.rsplit(char::is_whitespace).next()?;
         let typed = word.strip_prefix('#')?;
@@ -95,11 +96,12 @@ impl App {
             kind: Kind::Word,
         };
         let digits = !wanted.is_empty() && wanted.chars().all(|c| c.is_ascii_digit());
-        let channels = self
-            .channels
-            .iter()
-            .filter(|name| !digits && name.to_lowercase().starts_with(&wanted))
-            .map(|name| item(name.clone(), "channel".into()));
+        let project = |project: &ProjectInfo| (project.name.clone(), "project");
+        let projects = self.projects.list.iter().map(project);
+        let chats = std::iter::once(("all".into(), "every bot"))
+            .chain(projects)
+            .filter(|(name, _)| !digits && name.to_lowercase().starts_with(&wanted))
+            .map(|(name, what)| item(name, what.into()));
         let mut cards: Vec<_> = self.board.info.iter().flat_map(|b| &b.cards).collect();
         cards.sort_by_key(|c| std::cmp::Reverse(c.number));
         let cards = cards
@@ -115,7 +117,7 @@ impl App {
         Some((
             What::References,
             word.to_string(),
-            channels.chain(cards).collect(),
+            chats.chain(cards).collect(),
         ))
     }
 }
@@ -127,18 +129,12 @@ mod tests {
     use crate::tui::board::tests::board;
     use crate::tui::board::{BoardCall, BoardMsg, shown_tests};
     use crate::tui::keys::tests::{press, type_text, with_bots};
-    use forge_proto::ChannelInfo;
+    use crate::tui::projects::tests::{listed, project};
     use ratatui::crossterm::event::KeyCode;
 
     fn with_cards() -> App {
         let mut app = with_bots();
-        let channel = |name: &str| ChannelInfo {
-            name: name.into(),
-            members: Vec::new(),
-            default_bot: None,
-            instructions: None,
-        };
-        app.update(Msg::Channels(vec![channel("all"), channel("launch")]));
+        app.update(listed(vec![project("launch", &[])]));
         app.update(Msg::Board(BoardMsg::Loaded(board())));
         app
     }
@@ -171,7 +167,7 @@ mod tests {
     }
 
     #[test]
-    fn a_hash_completes_channels_and_cards_the_newest_first() {
+    fn a_hash_completes_projects_and_cards_the_newest_first() {
         let mut app = with_cards();
         type_text(&mut app, "look at #");
         let all = labels(&app);
@@ -188,6 +184,8 @@ mod tests {
         assert_eq!(list.what, What::References);
         let card = list.items.iter().find(|i| i.label == "#61").unwrap();
         assert_eq!(card.about, app.board.card(61).unwrap().title);
+        let said: Vec<&str> = list.items[..2].iter().map(|i| i.about.as_str()).collect();
+        assert_eq!(said, ["every bot", "project"]);
 
         type_text(&mut app, "6");
         assert!(
@@ -200,7 +198,7 @@ mod tests {
         press(&mut app, KeyCode::Tab);
         assert_eq!(app.composer.text(), format!("look at {picked}"));
 
-        // By a word of the title, and a channel by how its name starts.
+        // By a word of the title, and a project by how its name starts.
         app.composer = "#la".into();
         assert_eq!(labels(&app)[0], "#launch");
         let title = app.board.card(61).unwrap().title.to_lowercase();

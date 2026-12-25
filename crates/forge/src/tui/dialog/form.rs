@@ -11,7 +11,7 @@
 mod keys;
 
 use crate::tui::app::{App, CARD_SETTLE, Msg, Request};
-use crate::tui::commands::{Arg, Command, Takes};
+use crate::tui::commands::{Arg, Command, Says, Takes};
 use crate::tui::completion::Item;
 use crate::tui::composer::{Breaks, Writing};
 use crate::tui::view;
@@ -22,9 +22,6 @@ use std::time::Instant;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Form {
     command: &'static Command,
-    /// The channel that was open when it was: what it says and does is
-    /// about that one.
-    channel: String,
     pub fields: Vec<Field>,
     /// The line the keys are on.
     pub at: Line,
@@ -34,15 +31,6 @@ pub struct Form {
     /// When `⏎` last came. One held down, or pressed twice, goes through
     /// the lines faster than you read them, and would send at the last.
     entered: Option<Instant>,
-}
-
-/// What a form says above its parts.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Head {
-    /// The whole action.
-    pub title: String,
-    /// What comes of it, in a sentence; empty when the title says it all.
-    pub under: String,
 }
 
 /// Why a form is still open.
@@ -67,8 +55,8 @@ pub struct Field {
 pub enum Filled {
     /// What you've written.
     Written(Writing),
-    /// The words you've picked of those offered.
-    Picked(Vec<String>),
+    /// The word you've picked of those offered.
+    Picked(Option<String>),
 }
 
 /// A line the keys can be on. A choice is the word it stands for and not
@@ -139,10 +127,8 @@ impl Field {
     /// What asks for `arg`: empty, or with nothing picked.
     fn of(arg: &Arg) -> Option<Self> {
         let filled = match arg.takes {
-            Takes::One | Takes::Several => Filled::Picked(Vec::new()),
-            Takes::Word(_) | Takes::Text(_) | Takes::Purpose(_) => {
-                Filled::Written(Writing::default())
-            }
+            Takes::One => Filled::Picked(None),
+            Takes::Word(_) => Filled::Written(Writing::default()),
             Takes::Written => return None,
         };
         Some(Self {
@@ -154,59 +140,29 @@ impl Field {
     }
 
     pub fn has(&self, word: &str) -> bool {
-        matches!(&self.filled, Filled::Picked(words) if words.iter().any(|w| w == word))
+        matches!(&self.filled, Filled::Picked(Some(picked)) if picked == word)
     }
 
     fn is_empty(&self) -> bool {
-        match &self.filled {
-            Filled::Written(writing) => writing.text().trim().is_empty(),
-            Filled::Picked(words) => words.is_empty(),
-        }
-    }
-
-    /// Whether it has to be filled in and isn't.
-    fn is_missing(&self) -> bool {
-        !matches!(self.takes, Takes::Purpose(_)) && self.is_empty()
-    }
-
-    /// Pick `word`, or put it back; of those that take one, only it.
-    pub fn pick(&mut self, word: &str) {
-        let (had, one) = (self.has(word), self.takes == Takes::One);
-        let Filled::Picked(words) = &mut self.filled else {
-            return;
-        };
-        if one {
-            words.clear();
-        }
-        if had && !one {
-            words.retain(|w| w != word);
-        } else {
-            words.push(word.to_string());
-        }
+        self.word().is_none()
     }
 
     /// What it gives the command: nothing if it's empty.
-    fn words(&self) -> Vec<String> {
+    fn word(&self) -> Option<String> {
         match &self.filled {
-            _ if self.is_empty() => Vec::new(),
-            Filled::Picked(words) => words.clone(),
+            Filled::Picked(word) => word.clone(),
             Filled::Written(writing) => {
-                let text = writing.text().trim().to_string();
-                match self.takes {
-                    Takes::Purpose(_) => vec![":".into(), text],
-                    _ => vec![text],
-                }
+                Some(writing.text().trim().to_string()).filter(|text| !text.is_empty())
             }
         }
     }
 }
 
 impl Form {
-    /// The words `needs` names, asked for in the open channel, `channel`.
-    fn new(command: &'static Command, needs: &[Arg], channel: String) -> Self {
+    /// The words `needs` names, asked for.
+    fn new(command: &'static Command, needs: &[Arg]) -> Self {
         Self {
             command,
-            channel,
             fields: needs.iter().filter_map(Field::of).collect(),
             at: Line::Send,
             stage: Stage::Asking,
@@ -216,40 +172,25 @@ impl Form {
         }
     }
 
-    pub fn head(&self, app: &App) -> Head {
-        let says = self.command.says();
-        says.map_or_else(Head::default, |says| says.head(app, &self.channel))
-    }
-
-    /// What `⏎` does on the last line, for the footer.
-    pub fn key(&self) -> &'static str {
-        self.command.says().map_or("", |says| says.key)
+    /// What it says around its parts.
+    pub fn says(&self) -> Option<&'static Says> {
+        self.command.says()
     }
 
     /// The words it gives the command.
     pub fn words(&self) -> Vec<String> {
-        self.fields.iter().flat_map(Field::words).collect()
+        self.fields.iter().filter_map(Field::word).collect()
     }
 
     /// The words the field `at` offers now, given the ones before it.
     pub fn offers(&self, app: &App, at: usize) -> Vec<Item> {
         let takes = self.fields.get(at).map(|field| field.takes);
-        let Some(Takes::One | Takes::Several) = takes else {
-            return Vec::new();
-        };
-        let Some(offers) = self.command.offers else {
+        let (Some(Takes::One), Some(offers)) = (takes, self.command.offers) else {
             return Vec::new();
         };
         // One still empty holds its place.
-        let before = self.fields.iter().take(at).flat_map(|field| {
-            let words = field.words();
-            if words.is_empty() {
-                vec![String::new()]
-            } else {
-                words
-            }
-        });
-        let before: Vec<String> = before.collect();
+        let before = self.fields.iter().take(at);
+        let before: Vec<String> = before.map(|f| f.word().unwrap_or_default()).collect();
         let before: Vec<&str> = before.iter().map(String::as_str).collect();
         offers(app, &before)
     }
@@ -274,8 +215,7 @@ impl Form {
         let mut here = lines.iter().filter(|line| line.field() == Some(at));
         let picked =
             |line: &&Line| matches!(line, Line::Choice(at, word) if self.fields[*at].has(word));
-        let one = self.fields.get(at).is_some_and(|f| f.takes == Takes::One);
-        let chosen = here.clone().find(picked).filter(|_| one);
+        let chosen = here.clone().find(picked);
         chosen.or(here.next()).cloned().unwrap_or(Line::Send)
     }
 
@@ -314,46 +254,40 @@ impl Form {
 
     /// The names of the fields still to fill in.
     pub fn needs(&self) -> Vec<&'static str> {
-        let missing = self.fields.iter().filter(|field| field.is_missing());
+        let missing = self.fields.iter().filter(|field| field.is_empty());
         missing.map(|field| field.name).collect()
     }
 
     /// The first field that's still to fill in, and what to do about it.
     fn lacks(&self) -> Option<(usize, &'static str)> {
-        let at = self.fields.iter().position(Field::is_missing)?;
-        let why = match self.fields[at].takes {
-            Takes::One => "pick one",
-            Takes::Several => "tick one or more",
-            _ => "it can't stay empty",
+        let at = self.fields.iter().position(Field::is_empty)?;
+        let why = match self.fields[at].filled {
+            Filled::Picked(_) => "pick one",
+            Filled::Written(_) => "it can't stay empty",
         };
         Some((at, why))
     }
 
     /// Put back what you picked that isn't offered any more. The first
-    /// field that had some, and what it lost.
-    fn drop_gone(&mut self, app: &App) -> Option<(usize, String)> {
+    /// field that had some.
+    fn drop_gone(&mut self, app: &App) -> Option<usize> {
         let mut first = None;
         for at in 0..self.fields.len() {
             let offers = self.offers(app, at);
-            let Filled::Picked(words) = &mut self.fields[at].filled else {
-                continue;
-            };
-            let offered = |word: &String| offers.iter().any(|item| offered(item) == word);
-            let (stay, gone): (Vec<_>, Vec<_>) = words.drain(..).partition(offered);
-            *words = stay;
-            let why = match (gone.as_slice(), words.as_slice()) {
-                ([], _) => continue,
-                (_, []) => "what you picked is gone; pick again".to_string(),
-                (gone, _) => format!("{} is gone; the rest stay ticked", gone.join(", ")),
-            };
-            first.get_or_insert((at, why));
+            if let Filled::Picked(picked) = &mut self.fields[at].filled
+                && let Some(word) = picked
+                && !offers.iter().any(|item| offered(item) == word)
+            {
+                *picked = None;
+                first.get_or_insert(at);
+            }
         }
         first
     }
 
     /// The last line, as what you filled in has it now.
     pub fn last(&self) -> Last {
-        let Some(says) = self.command.says() else {
+        let Some(says) = self.says() else {
             return Last::Does(String::new());
         };
         let needs = self.needs();
@@ -362,70 +296,33 @@ impl Form {
         }
         let words = self.words();
         let words: Vec<&str> = words.iter().map(String::as_str).collect();
-        let does = (says.ready)(&words, &self.channel);
+        let does = (says.ready)(&words);
         match (&self.stage, says.doing) {
             (Stage::Sent(_), Some(doing)) => Last::Sent(under_way(&does, doing)),
             _ => Last::Does(does),
         }
     }
 
-    /// What it's `making` while forged hasn't answered. `None` where the
-    /// form closes at once.
-    fn doing(&self) -> Option<&'static str> {
-        self.command.says()?.doing
-    }
-
     /// Fill in what you typed after the command's name, as far as it fits;
     /// what doesn't is left out, and returned.
     fn fill(&mut self, app: &App, typed: &[&str]) -> Vec<String> {
         let mut left = Vec::new();
-        let has_purpose = |field: &Field| matches!(field.takes, Takes::Purpose(_));
-        let colon = typed.iter().position(|word| *word == ":");
-        let (typed, about) = match colon.filter(|_| self.fields.iter().any(has_purpose)) {
-            Some(at) => (&typed[..at], typed[at + 1..].join(" ")),
-            None => (typed, String::new()),
-        };
         let mut typed = typed.iter().map(|word| word.trim_start_matches(['#', '@']));
         for at in 0..self.fields.len() {
+            let Some(word) = typed.next().map(String::from) else {
+                break;
+            };
             let offers = self.offers(app, at);
-            let mut fits = |word: &&str| {
-                let fits = offers.iter().any(|item| offered(item) == *word);
-                if !fits {
-                    left.push((*word).to_string());
-                }
-                fits
-            };
-            let words: Vec<String> = match self.fields[at].takes {
-                Takes::Several => typed.by_ref().filter(fits).map(String::from).collect(),
-                Takes::One => {
-                    let word = typed.next().filter(&mut fits);
-                    word.map(String::from).into_iter().collect()
-                }
-                Takes::Word(_) => typed.next().map(String::from).into_iter().collect(),
-                Takes::Text(_) => vec![typed.by_ref().collect::<Vec<_>>().join(" ")],
-                Takes::Purpose(_) => vec![about.clone()],
-                Takes::Written => Vec::new(),
-            };
             match &mut self.fields[at].filled {
-                Filled::Picked(picked) => *picked = words,
-                Filled::Written(writing) => *writing = words.concat().into(),
+                Filled::Written(writing) => *writing = word.into(),
+                Filled::Picked(picked) if offers.iter().any(|item| offered(item) == word) => {
+                    *picked = Some(word);
+                }
+                Filled::Picked(_) => left.push(word),
             }
         }
         left.extend(typed.map(String::from));
         left
-    }
-
-    /// Start its first field with `now`, if you typed nothing for it;
-    /// whether it did.
-    fn start_with(&mut self, now: String) -> bool {
-        let Some(first) = self.fields.first_mut() else {
-            return false;
-        };
-        let starts = first.is_empty() && !now.is_empty();
-        if let (true, Filled::Written(writing)) = (starts, &mut first.filled) {
-            *writing = now.into();
-        }
-        starts
     }
 
     /// Whether `⏎` comes soon after the one before it, that opened the
@@ -436,7 +333,7 @@ impl Form {
     }
 }
 
-/// What a last line `does`, once it's sent: `making #releases…`.
+/// What a last line `does`, once it's sent: `stopping run #7…`.
 fn under_way(does: &str, doing: &str) -> String {
     let act = does.split(" · ").next().unwrap_or_default();
     let rest = act.split_once(' ').map_or("", |(_, rest)| rest);

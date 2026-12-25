@@ -33,7 +33,7 @@ pub async fn preview(client: &forge::Client, repo: &Path) -> TemplatePreview {
         .expect("a preview")
 }
 
-fn params(repo: &Path) -> TemplatePreviewParams {
+pub fn params(repo: &Path) -> TemplatePreviewParams {
     TemplatePreviewParams {
         factory: None,
         url: repo.display().to_string(),
@@ -87,7 +87,6 @@ async fn a_template_is_shown_in_full_then_installed_as_you_saw_it() {
         (shown.bots[0].id.as_str(), shown.bots[0].name.as_str()),
         ("retro-bot", "Retro bot")
     );
-    assert_eq!(shown.channels, ["retro"]);
     assert_eq!(shown.skills, ["retro"]);
     assert_eq!(shown.routines, ["look-back"]);
     assert_eq!(shown.files.len(), RETRO.len());

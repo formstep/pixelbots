@@ -56,13 +56,12 @@ pub use memory::{
     MemoryUpdateParams,
 };
 pub use methods::{
-    BotInfo, ChannelInfo, Check, DaemonStatus, FactoryParams, FactorySummary, HelloParams,
-    HelloResult, HistoryParams, InitParams, Issue, MessageInfo, MessageShareParams, PathParams,
-    PingResult, PlannedRun, PostParams, PostPreview, PostResult, RestartParams, RunDelta,
-    RunDetail, RunListParams, RunParams, RunSummary, ShellRecordParams, StepInfo, SubscribeParams,
-    SubscribeResult, ValidateResult,
+    BotInfo, Check, DaemonStatus, FactoryParams, FactorySummary, HelloParams, HelloResult,
+    HistoryParams, InitParams, Issue, MeInfo, MeSetParams, MessageInfo, MessageShareParams,
+    PathParams, PingResult, PlannedRun, PostParams, PostPreview, PostResult, RestartParams,
+    RunDelta, RunDetail, RunListParams, RunParams, RunSummary, ShellRecordParams, StepInfo,
+    SubscribeParams, SubscribeResult, ValidateResult,
 };
-pub use methods::{ChannelChange, ChannelCreateParams, ChannelUpdateParams, MeInfo, MeSetParams};
 pub use methods::{method, notify};
 pub use notices::ApprovalNotice;
 pub use program::ProgramFile;
@@ -106,9 +105,16 @@ pub use workflows::{
 
 /// Bumped on any change to methods, params or notifications that a client
 /// or a forged of before can't do without.
-pub const PROTOCOL_VERSION: u32 = 23;
+pub const PROTOCOL_VERSION: u32 = 24;
 /// The protocol of the oldest client this build's forged still serves.
 ///
+/// 24: a project has the chat, and channels are gone (ADR 46), so
+/// `channel.list`, `.create` and `.update` are too. `project.list` says of
+/// each project who answers there, how many cards are open, whether
+/// something waits and when it was last written in. `channel.post`,
+/// `.preview` and `.history` take a place: `all`, a project's name, a bot's
+/// chat or a card. `workflow.start` and a routine name no `channel`, a
+/// factory's summary counts none (`channels`), and a template brings none.
 /// 23: a project is one thing (ADR 46), made and changed with
 /// `project.new` and `project.change`; the folders it may work in are
 /// `folder.*`'s, and `project.link`, `.default` and `.unlink` are gone.
@@ -177,7 +183,7 @@ pub const PROTOCOL_VERSION: u32 = 23;
 /// write on the board, which an older client can't read.
 /// 4: bots run in Claude Code: `tool.*` for their sessions, and a factory
 /// or a planned run names a model, no provider.
-pub const MIN_PROTOCOL_VERSION: u32 = 23;
+pub const MIN_PROTOCOL_VERSION: u32 = 24;
 
 /// Error codes. Negative codes are JSON-RPC's own; positive ones are Forge's.
 pub mod code {

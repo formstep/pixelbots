@@ -6,7 +6,6 @@
 mod approvals;
 mod artifacts;
 mod board;
-mod channels;
 mod chat;
 mod daemon;
 mod factory;
@@ -128,19 +127,16 @@ pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value) -> Rep
         method::READER_STEP => ok(reader::step(daemon, params(p)?).await?),
         method::READER_STATUS => ok(reader::status(daemon)),
 
-        method::CHANNEL_LIST => ok(chat::channels(daemon, &params(p)?)?),
         method::CHANNEL_HISTORY => ok(chat::history(daemon, params(p)?).await?),
         method::CHANNEL_POST => ok(chat::post(daemon, params(p)?).await?),
         method::SHELL_RECORD => ok(chat::shell_record(daemon, params(p)?).await?),
         method::MESSAGE_SHARE => ok(chat::share(daemon, params(p)?).await?),
         method::CHANNEL_PREVIEW => ok(chat::preview(daemon, &params(p)?).await?),
         method::BOT_LIST => ok(chat::bots(daemon, params(p)?).await?),
-        method::CHANNEL_CREATE => ok(channels::create(daemon, params(p)?).await?),
-        method::CHANNEL_UPDATE => ok(channels::update(daemon, params(p)?).await?),
         method::ME_GET => ok(me::get(daemon)),
         method::ME_SET => ok(me::set(daemon, params(p)?).await?),
 
-        method::PROJECT_LIST => ok(projects::list(daemon, &params(p)?)?),
+        method::PROJECT_LIST => ok(projects::list(daemon, params(p)?).await?),
         method::PROJECT_NEW => ok(projects::new(daemon, params(p)?).await?),
         method::PROJECT_CHANGE => ok(projects::change(daemon, params(p)?).await?),
         method::FOLDER_LIST => ok(folders::list(daemon, &params(p)?)?),

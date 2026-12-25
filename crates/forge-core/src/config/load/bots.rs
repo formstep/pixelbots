@@ -105,7 +105,7 @@ fn check_bot(folder: &str, rel: &str, config: &BotToml, issues: &mut Issues) {
     if config.bot.id.as_str() == crate::chat::EVERYONE {
         issues.push(
             rel,
-            "bot.id `all` is kept for @all, which asks every bot in a channel",
+            "bot.id `all` is kept for @all, which asks every bot in a chat",
         );
     }
     if config.bot.name.trim().is_empty() {

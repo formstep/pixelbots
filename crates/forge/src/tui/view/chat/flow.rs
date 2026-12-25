@@ -1,4 +1,4 @@
-//! The open channel's rows from its oldest loaded message to its newest,
+//! The open chat's rows from its oldest loaded message to its newest,
 //! where each message starts in them, and which of them a pane shows. A
 //! place is kept by the message it's at, so rows that come above or below
 //! it move nothing on screen. What a message's own rows say is the chat's.

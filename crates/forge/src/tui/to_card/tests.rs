@@ -1,4 +1,4 @@
-//! A message that goes to the card it names, from a channel, a bot's chat
+//! A message that goes to the card it names, from `#all`, a bot's chat
 //! and every page: what you confirm, and what's said once it's there.
 
 use super::*;
@@ -119,7 +119,7 @@ pub(crate) fn in_chat(channel: &str, text: &str) -> App {
 fn from_everywhere() -> Vec<(&'static str, App, u64)> {
     let named = "@developer take #61";
     let mut all = vec![
-        ("a channel", in_chat("all", named), 61),
+        ("#all", in_chat("all", named), 61),
         ("its chat", in_chat("@developer", "take #61"), 61),
     ];
     for (name, page, _) in PAGES {
@@ -261,7 +261,7 @@ fn what_you_confirmed_is_kept_for_the_message_it_was_of() {
 }
 
 #[test]
-fn it_is_said_until_you_write_again_or_change_the_channel() {
+fn it_is_said_until_you_write_again_or_change_the_chat() {
     let after = || sent(in_chat("all", "@developer take #61"), Comes::Run, 61);
     let mut app = after();
     press(&mut app, KeyCode::Esc);

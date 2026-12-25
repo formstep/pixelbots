@@ -154,7 +154,7 @@ fn run_line(r: &RunSummary, selected: bool, t: &Theme, width: usize) -> Row {
 /// Where a run came from and what it waits for.
 fn came(r: &RunSummary) -> String {
     let mut parts = vec![format!("from {}", place(&r.channel))];
-    // A project's own channel has its name.
+    // A project's chat has its name.
     let project = Some(&r.project).filter(|p| **p != r.channel);
     parts.extend(project.map(|p| clean(p)));
     parts.extend(r.wait_reason.map(|why| format!("waits: {why}")));
@@ -181,10 +181,10 @@ fn on_a_line(error: &str) -> String {
 }
 
 /// Where a run answers, in words: `#all`, `lead chat`, or card `#61`.
-pub(super) fn place(channel: &str) -> String {
-    match channel.strip_prefix('@') {
+pub(super) fn place(chat: &str) -> String {
+    match chat.strip_prefix('@') {
         Some(bot) => format!("{} chat", clean(bot)),
-        None => forge::text::place(channel),
+        None => forge::text::place(chat),
     }
 }
 

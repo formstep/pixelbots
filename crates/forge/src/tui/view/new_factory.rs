@@ -1,5 +1,5 @@
 //! What Forge asks where there's no factory yet (spec §13.1), in the whole
-//! of the chat's place: with no factory there are no channels or bots to
+//! of the chat's place: with no factory there are no projects or bots to
 //! show beside it. Two fields like the composer's, the one you're in with
 //! your bar, and why forged wouldn't make it.
 

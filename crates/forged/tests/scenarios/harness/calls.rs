@@ -5,7 +5,7 @@ use super::Daemon;
 use forge::client::{Client, ClientError};
 use forge_proto::{
     ApprovalInfo, ApprovalKind, ApprovalListParams, ApprovalNotice, ApprovalParams,
-    ApprovalResolveParams, ChannelInfo, EventQueryParams, EventRecord, FactoryParams, FolderInfo,
+    ApprovalResolveParams, EventQueryParams, EventRecord, FactoryParams, FolderInfo,
     GitRestoreParams, GitSnapshotsParams, GrantScope, HistoryParams, MessageInfo, PostParams,
     PostResult, ProjectInfo, ProposalEditParams, RestoreResult, RpcError, RunDetail, RunListParams,
     RunParams, RunSummary, SnapshotInfo, method,
@@ -14,13 +14,13 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use std::path::Path;
 
-pub async fn post(client: &Client, channel: &str, text: &str) -> PostResult {
+pub async fn post(client: &Client, place: &str, text: &str) -> PostResult {
     client
         .call(
             method::CHANNEL_POST,
             PostParams {
                 factory: None,
-                channel: channel.into(),
+                channel: place.into(),
                 text: text.into(),
             },
         )
@@ -28,14 +28,14 @@ pub async fn post(client: &Client, channel: &str, text: &str) -> PostResult {
         .expect("post")
 }
 
-/// The messages in `channel`, oldest first.
-pub async fn history(client: &Client, channel: &str) -> Vec<MessageInfo> {
+/// The messages in `place`, oldest first.
+pub async fn history(client: &Client, place: &str) -> Vec<MessageInfo> {
     client
         .call(
             method::CHANNEL_HISTORY,
             HistoryParams {
                 factory: None,
-                channel: channel.into(),
+                channel: place.into(),
                 before: None,
                 limit: 200,
             },
@@ -95,17 +95,17 @@ pub fn rpc(e: ClientError) -> RpcError {
     }
 }
 
-/// What Forge's notices in `channel` say about approvals, oldest first, as
+/// What Forge's notices in `place` say about approvals, oldest first, as
 /// its history has them. The `message.posted` events that brought them
 /// live say the same: that's checked here.
-pub async fn approval_notices(client: &Client, channel: &str) -> Vec<ApprovalNotice> {
-    let history = history(client, channel).await;
+pub async fn approval_notices(client: &Client, place: &str) -> Vec<ApprovalNotice> {
+    let history = history(client, place).await;
     let posted: Vec<MessageInfo> = events(client)
         .await
         .into_iter()
         .filter(|e| e.kind == "message.posted")
         .map(|e| serde_json::from_value(e.data).expect("a message"))
-        .filter(|m: &MessageInfo| m.channel == channel)
+        .filter(|m: &MessageInfo| m.channel == place)
         .collect();
     let about = |messages: Vec<MessageInfo>| -> Vec<ApprovalNotice> {
         messages.into_iter().filter_map(|m| m.approval).collect()
@@ -257,6 +257,20 @@ pub async fn make_project(client: &Client, name: &str, folder: Option<&str>) -> 
     call(client, method::PROJECT_NEW, new).await
 }
 
+/// Make the project `name` with `bots` in it, which works where the main one
+/// does.
+pub async fn project_of(client: &Client, name: &str, bots: &[&str]) -> ProjectInfo {
+    let main = projects(client).await.into_iter().find(|p| p.main);
+    let folder = main.expect("a main project").folder;
+    let new = json!({ "name": name, "bots": bots, "folder": folder });
+    call(client, method::PROJECT_NEW, new).await
+}
+
+/// Make the project `incidents`, with developer in it.
+pub async fn incidents(client: &Client) -> ProjectInfo {
+    project_of(client, "incidents", &["developer"]).await
+}
+
 /// Have the project `name` work in `folder` from now on.
 pub async fn works_in(client: &Client, name: &str, folder: &str) -> ProjectInfo {
     let change = json!({ "name": name, "folder": { "to": folder } });
@@ -300,12 +314,9 @@ pub async fn edit_proposal(
     edited.map_err(rpc)
 }
 
-/// The factory's channels.
-pub async fn channels(client: &Client) -> Vec<ChannelInfo> {
-    client
-        .call(method::CHANNEL_LIST, FactoryParams { factory: None })
-        .await
-        .expect("channel.list")
+/// The factory's projects, the oldest first.
+pub async fn projects(client: &Client) -> Vec<ProjectInfo> {
+    call(client, method::PROJECT_LIST, json!({})).await
 }
 
 /// Whether the run `number` has read untrusted content.

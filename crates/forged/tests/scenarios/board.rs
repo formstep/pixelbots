@@ -5,9 +5,7 @@
 
 use crate::harness::{Daemon, MAIN, call, events, history, make_project, post, refusal};
 use forge::client::Client;
-use forge_proto::{
-    Actor, BoardInfo, BoardSummary, CardColumn, CardDetail, CardInfo, ChannelInfo, code, method,
-};
+use forge_proto::{Actor, BoardInfo, BoardSummary, CardColumn, CardDetail, CardInfo, code, method};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -90,8 +88,6 @@ async fn you_make_move_change_and_write_on_cards() {
     let detail: CardDetail = call(&client, method::CARD_SHOW, json!({ "number": 1 })).await;
     let activity: Vec<&str> = detail.activity.iter().map(|e| e.kind.as_str()).collect();
     assert_eq!(activity, ["card.created", "card.moved", "card.changed"]);
-    let channels: Vec<ChannelInfo> = call(&client, method::CHANNEL_LIST, json!({})).await;
-    assert!(channels.iter().all(|c| !c.name.starts_with('#')));
     let all = events(&client).await;
     let made = all.iter().filter(|e| e.kind == "channel.created");
     let made: Vec<&str> = made.filter_map(|e| e.data["name"].as_str()).collect();

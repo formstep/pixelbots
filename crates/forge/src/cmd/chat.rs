@@ -28,18 +28,18 @@ enum Forged {
 pub async fn say(
     mut client: Client,
     factory: Option<String>,
-    // A channel, a bot's chat as `@qa`, or a card as `#80`.
-    channel: String,
+    // `all`, a project, a bot's chat as `@qa`, or a card as `#80`.
+    place: String,
     text: String,
 ) -> anyhow::Result<()> {
     let mut notes = subscribed(&mut client, factory.clone()).await?;
     let result: PostResult = client
-        .call(method::CHANNEL_POST, post(factory, &channel, &text))
+        .call(method::CHANNEL_POST, post(factory, &place, &text))
         .await?;
-    let mut printer = Printer::for_channel(&result.message.channel);
+    let mut printer = Printer::default().only(&result.message.channel);
     printer.posted(&text);
     let started = result.runs.iter().map(|r| r.id.clone());
-    let said = match report(&result, &channel, &mut printer) {
+    let said = match report(&result, &place, &mut printer) {
         Ok(()) => replies(&mut printer, &mut notes, started).await,
         Err(e) => Err(e),
     };
@@ -179,9 +179,9 @@ fn printed<T>(result: io::Result<T>) -> anyhow::Result<Option<T>> {
     }
 }
 
-/// Print what came of a message written in `channel` besides its runs.
-fn report(result: &PostResult, channel: &str, printer: &mut Printer<impl Write>) -> io::Result<()> {
-    if result.message.channel != channel {
+/// Print what came of a message written in `place` besides its runs.
+fn report(result: &PostResult, place: &str, printer: &mut Printer<impl Write>) -> io::Result<()> {
+    if result.message.channel != place {
         printer.note(&format!("forge: sent to {}", result.message.channel))?;
     }
     // Only on a card is `@all` nobody's name.
@@ -225,10 +225,10 @@ fn subscribe(factory: Option<String>, since_seq: Option<i64>) -> SubscribeParams
     }
 }
 
-fn post(factory: Option<String>, channel: &str, text: &str) -> PostParams {
+fn post(factory: Option<String>, place: &str, text: &str) -> PostParams {
     PostParams {
         factory,
-        channel: channel.to_string(),
+        channel: place.to_string(),
         text: text.to_string(),
     }
 }

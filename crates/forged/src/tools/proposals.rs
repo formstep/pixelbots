@@ -1,8 +1,8 @@
 //! A text a bot proposes for a factory file: a change to one of its skills
 //! (spec §5.2, [`super::skills`]), or knowledge ([`super::knowledge`]): a
 //! new brief (ADR 19), a glossary term or a decision record (ADR 24). It
-//! waits for you as a proposal, with a notice in the
-//! run's channel, and nothing is written until you accept it (the accept is
+//! waits for you as a proposal, with a notice where the
+//! run writes, and nothing is written until you accept it (the accept is
 //! `rpc/approvals/proposed.rs`). The run goes on meanwhile.
 
 use crate::host::post_approval_notice;
@@ -199,7 +199,7 @@ fn term_waits(conn: &Connection, term: &str) -> Result<bool, StoreError> {
 }
 
 /// Put a checked proposal in Waiting, in the caller's transaction, with a
-/// notice in the run's channel: what the model is told, and whether it was
+/// notice where the run writes: what the model is told, and whether it was
 /// proposed.
 pub fn put(tx: &mut Tx<'_>, p: &Proposed) -> Result<(String, bool), StoreError> {
     if let Some(why) = p.asking.waits(tx.conn(), &p.run_id)? {

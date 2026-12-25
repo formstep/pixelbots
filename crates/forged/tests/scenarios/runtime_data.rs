@@ -4,12 +4,12 @@
 //! the factory's folder; a workflow run a routine starts adds only its
 //! branch to the project, even one holding the factory. So a clone of the
 //! factory, without that folder,
-//! runs the same bots, channels and skills on another Mac. Secrets, the
+//! runs the same bots and skills on another Mac. Secrets, the
 //! criterion's other half, are `secrets.rs` and `redaction.rs`.
 
 use crate::harness::{
-    self, Daemon, MAC, MAIN, bot_toml, channels, eventually, git, last_results, run_answering,
-    run_to_end, stored_asks,
+    self, Daemon, MAC, MAIN, bot_toml, eventually, git, last_results, run_answering, run_to_end,
+    stored_asks,
 };
 use crate::routines::{looked, with};
 use crate::workflows::{until, workflow};
@@ -251,7 +251,7 @@ async fn nothing_kept_at_runtime_is_written_in_the_factorys_folder() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_clone_of_the_factory_runs_the_same_bots_channels_and_skills() {
+async fn a_clone_of_the_factory_runs_the_same_bots_and_skills() {
     let mine = Daemon::start_with(
         [save_memory(), read_skill(), FakeTurn::text("Done.")],
         committed,
@@ -270,7 +270,6 @@ async fn a_clone_of_the_factory_runs_the_same_bots_channels_and_skills() {
     let (their_client, mut their_notes) = theirs.watcher().await;
 
     assert_eq!(bots(&their_client).await, bots(&client).await);
-    assert_eq!(channels(&their_client).await, channels(&client).await);
     let ran = run_to_end(
         &their_client,
         &mut their_notes,

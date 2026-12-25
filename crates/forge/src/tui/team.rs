@@ -1,27 +1,16 @@
 //! Who is where (spec §6.1): the factory's lead, the bots in the open
-//! channel, who answers a message there that names none, and which bot a
-//! name calls. forged decides each of them when you send; this is what the
+//! chat, who answers a message there that names none, and which bot a name
+//! calls. forged decides each of them when you send; this is what the
 //! prompt, the lists and the titles say of it before.
 
 use super::app::App;
-use super::page_prompt::ALL;
 
 impl App {
-    /// The factory's lead, if it has one: the bot that answers in `#all`.
-    /// forged tells clients who answers in each channel and not who leads,
-    /// so a factory whose `#all` has another default bot shows that one.
+    /// The factory's lead, if it has one: the bot that answers what names
+    /// no bot, in `#all` and in every project. forged says it with each
+    /// project, and there's always one.
     pub(super) fn lead(&self) -> Option<&str> {
-        self.answers_in(ALL)
-    }
-
-    /// The bot that answers a message of yours in the open channel that
-    /// names none, as forged says it.
-    pub(super) fn answers_here(&self) -> Option<&str> {
-        self.answers_in(&self.current)
-    }
-
-    fn answers_in(&self, channel: &str) -> Option<&str> {
-        let answers = self.about.get(channel)?.default_bot.as_deref()?;
+        let answers = self.projects.list.first()?.answers.as_deref()?;
         let bot = self.bots.iter().find(|bot| bot.id == answers)?;
         Some(&bot.id)
     }
@@ -36,9 +25,9 @@ impl App {
         name == "you" || self.handle.as_deref() == Some(name)
     }
 
-    /// The bots in the open channel, the lead after those it lists; `None`
-    /// when every bot is, and under a page, from where a message goes to
-    /// whoever it names.
+    /// The bots in the open chat, the lead after those it lists; `None`
+    /// when every bot is, as in `#all`, and under a page, from where a
+    /// message goes to whoever it names.
     pub(super) fn members_here(&self) -> Option<Vec<String>> {
         if self.has_page_prompt() {
             return None;
@@ -46,10 +35,7 @@ impl App {
         if let Some(bot) = self.current.strip_prefix('@') {
             return Some(vec![bot.to_string()]);
         }
-        let mut members = self.about.get(&self.current)?.members.clone();
-        if members.is_empty() {
-            return None;
-        }
+        let mut members = self.projects.named(&self.current)?.bots.clone();
         let lead = self.lead().map(ToString::to_string);
         members.extend(lead.filter(|lead| !members.contains(lead)));
         Some(members)
@@ -58,39 +44,34 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use crate::tui::app::{App, Msg};
+    use crate::tui::app::App;
     use crate::tui::keys::tests::with_bots;
-    use forge_proto::ChannelInfo;
+    use crate::tui::projects::tests::{listed, shop};
+    use forge_proto::ProjectInfo;
 
-    /// `#all` where `answers` does, and `#ops` with `members`, where
-    /// developer does.
-    fn app(answers: Option<&str>, members: &[&str]) -> App {
-        let channel = |name: &str, members: &[&str], answers: Option<&str>| ChannelInfo {
-            name: name.into(),
-            members: members.iter().map(ToString::to_string).collect(),
-            default_bot: answers.map(Into::into),
-            instructions: None,
-        };
+    /// The project `shop` with `bots`, where `answers` does.
+    fn app(answers: Option<&str>, bots: &[&str]) -> App {
         let mut app = with_bots();
-        app.update(Msg::Channels(vec![
-            channel("all", &[], answers),
-            channel("ops", members, Some("developer")),
-        ]));
+        app.update(listed(vec![ProjectInfo {
+            answers: answers.map(Into::into),
+            ..shop(bots)
+        }]));
         app
     }
 
     #[test]
-    fn the_lead_is_in_every_channel_where_its_listed_or_last() {
-        for (members, here) in [
-            (&["developer"][..], ["developer", "lead"]),
-            (&["lead", "developer"], ["lead", "developer"]),
+    fn the_lead_is_in_every_project_where_its_listed_or_last() {
+        for (bots, here) in [
+            (&["developer"][..], &["developer", "lead"][..]),
+            (&["lead", "developer"], &["lead", "developer"]),
+            (&[], &["lead"]),
         ] {
-            let mut app = app(Some("lead"), members);
+            let mut app = app(Some("lead"), bots);
             assert_eq!(app.members_here(), None, "every bot is in #all");
-            app.open("ops");
-            assert_eq!(app.members_here(), Some(here.map(Into::into).into()));
+            app.open("shop");
+            let here = here.iter().map(ToString::to_string).collect();
+            assert_eq!(app.members_here(), Some(here));
             assert_eq!(app.lead(), Some("lead"), "wherever you are");
-            assert_eq!(app.answers_here(), Some("developer"));
             app.open("@developer");
             assert_eq!(app.members_here(), Some(vec!["developer".into()]));
         }
@@ -101,7 +82,7 @@ mod tests {
         for answers in [None, Some("ghost")] {
             let mut app = app(answers, &["developer"]);
             assert_eq!(app.lead(), None, "{answers:?}");
-            app.open("ops");
+            app.open("shop");
             assert_eq!(app.members_here(), Some(vec!["developer".into()]));
         }
     }

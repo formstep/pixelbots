@@ -388,7 +388,7 @@ impl Look {
                 happened.push(Happened {
                     routine,
                     key,
-                    project: project.clone(),
+                    project: Some(project.clone()),
                     cause: cause.clone(),
                 });
             }
@@ -401,7 +401,7 @@ impl Look {
                 happened.push(Happened {
                     routine,
                     key: format!("schedule:{}", at.timestamp()),
-                    project: self.project(routine),
+                    project: routine.project.clone(),
                     cause: Cause::due(at),
                 });
             }
@@ -449,13 +449,6 @@ impl Look {
         };
         let after = Timestamp::from_millisecond(state.looked_until_ms?).ok()?;
         schedule.due(after, self.now, &self.here.zone)
-    }
-
-    /// The project that what `routine` starts on its schedule, or by hand,
-    /// is in: the one its file names, else the main one.
-    fn project(&self, routine: &Routine) -> Slug {
-        let main = || self.places.projects().main().name.clone();
-        routine.project.clone().unwrap_or_else(main)
     }
 }
 

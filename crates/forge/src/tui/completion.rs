@@ -49,7 +49,7 @@ pub enum What {
     Arguments,
     /// A bot or person after `@`.
     Mentions,
-    /// A card or a channel after `#`.
+    /// A card or a project after `#`.
     References,
     /// A `!` command for your shell.
     Shell,
@@ -186,7 +186,7 @@ impl App {
     }
 
     /// Who the `@` word at the end of `text` could mention (spec §6.2):
-    /// the channel's bots first, then the others, then everyone and you. A
+    /// the chat's bots first, then the others, then everyone and you. A
     /// bot is found by its id and, after those, by its name.
     fn mentions_for(&self, text: &str) -> Option<(What, String, Vec<Item>)> {
         let word = text.rsplit(char::is_whitespace).next()?;
@@ -234,13 +234,19 @@ impl App {
             .map(|b| bot(b, clean(&b.description)))
             .collect();
         let outside = self.bots.iter().filter(|b| !inside(&b.id));
-        out.extend(outside.map(|b| bot(b, "not in this channel; reads only this message".into())));
+        // In a bot's chat no other is.
+        let away = if self.current.starts_with('@') {
+            "not in this chat; reads only this message"
+        } else {
+            "not in this project; reads only this message"
+        };
+        out.extend(outside.map(|b| bot(b, away.into())));
         let shared = !self.current.starts_with('@');
         let all = match self.card_page() {
             // `@all` asks nobody on a card.
             Some(_) => None,
             None if self.has_page_prompt() => Some("every bot, in #all"),
-            None => shared.then_some("every bot in this channel"),
+            None => shared.then_some("every bot in this chat"),
         };
         out.extend(all.map(|about| ("all".into(), about.into(), Kind::Word)));
         out.push(("you".into(), "yourself; starts nothing".into(), Kind::Word));
@@ -382,17 +388,14 @@ pub fn routine_words(app: &App, before: &[&str]) -> Vec<Item> {
     }
 }
 
-/// `/instructions clear`.
-pub fn instruction_words(_: &App, before: &[&str]) -> Vec<Item> {
-    first_word(before, "clear", "take this channel's instructions away")
-}
-
-/// The bots among the team that `keep` keeps and `before` doesn't name.
-fn bots(app: &App, before: &[&str], keep: impl Fn(&str) -> bool) -> Vec<Item> {
-    let named = |id: &str| before.iter().any(|w| w.trim_start_matches('@') == id);
+/// The bot whose memory `/memory` opens, or that `/setup` starts: one of
+/// them.
+pub fn a_bot(app: &App, before: &[&str]) -> Vec<Item> {
+    if !before.is_empty() {
+        return Vec::new();
+    }
     app.bots
         .iter()
-        .filter(|b| keep(&b.id) && !named(&b.id))
         .map(|b| Item {
             from: 0,
             insert: format!("{} ", b.id),
@@ -403,75 +406,14 @@ fn bots(app: &App, before: &[&str], keep: impl Fn(&str) -> bool) -> Vec<Item> {
         .collect()
 }
 
-/// The bots `/add-bot` can add: those not in the open channel.
-pub fn bots_outside(app: &App, before: &[&str]) -> Vec<Item> {
-    let Some(here) = app.members_here() else {
-        return Vec::new();
-    };
-    bots(app, before, |id| !here.iter().any(|m| m == id))
-}
-
-/// The bots `/remove-bot` can take out: those in the open channel but the
-/// lead, which is in every one, and none of one that every bot is in.
-pub fn bots_inside(app: &App, before: &[&str]) -> Vec<Item> {
-    let Some(here) = app.members_here() else {
-        return Vec::new();
-    };
-    let leads = |id: &str| app.lead() == Some(id);
-    bots(app, before, |id| !leads(id) && here.iter().any(|m| m == id))
-}
-
-/// The bot whose memory `/memory` opens: one of them.
-pub fn a_bot(app: &App, before: &[&str]) -> Vec<Item> {
-    if !before.is_empty() {
-        return Vec::new();
-    }
-    bots(app, before, |_| true)
-}
-
-/// The channels `/remove-channel` can take out: every channel but `#all`,
-/// and, as far as the factory page has listed them, those no routine
-/// posts in. forged refuses the rest anyway.
-pub fn channels_to_remove(app: &App, before: &[&str]) -> Vec<Item> {
-    if !before.is_empty() {
-        return Vec::new();
-    }
-    let routines = app.routines.list.iter().flat_map(|l| &l.routines);
-    let posted_in = |name: &str| routines.clone().any(|a| a.channel.as_deref() == Some(name));
-    app.channels
-        .iter()
-        .filter(|name| *name != "all" && !posted_in(name))
-        .map(|name| Item {
-            from: 0,
-            insert: format!("{name} "),
-            label: format!("#{}", clean(name)),
-            about: app
-                .about
-                .get(name)
-                .and_then(|c| c.instructions.as_deref())
-                .map(clean)
-                .unwrap_or_default(),
-            kind: Kind::Word,
-        })
-        .collect()
-}
-
-/// The bots `/new-channel` can start with: after the channel's name, and
-/// before the ` : ` that starts what it's for.
-pub fn bots_for_a_channel(app: &App, before: &[&str]) -> Vec<Item> {
-    if before.is_empty() || before.contains(&":") {
-        return Vec::new();
-    }
-    bots(app, &before[1..], |_| true)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::tui::app::{Effect, Msg, Request};
     use crate::tui::composer::Outgoing;
     use crate::tui::keys::tests::{press, run, type_text, with_bots};
-    use forge_proto::{ChannelInfo, RunStatus};
+    use crate::tui::projects::tests::{listed, project};
+    use forge_proto::{ProjectInfo, RunStatus};
     use ratatui::crossterm::event::KeyCode;
     use std::path::PathBuf;
 
@@ -481,25 +423,20 @@ mod tests {
             .unwrap_or_default()
     }
 
-    /// `#all` with every bot, and `#ops` with only the developer.
-    fn with_channels() -> App {
+    /// `#all` with every bot, and `#ops` with only the developer, in a
+    /// factory where no bot leads.
+    fn with_ops() -> App {
         let mut app = with_bots();
-        let channel = |name: &str, members: &[&str]| ChannelInfo {
-            name: name.into(),
-            members: members.iter().map(|m| (*m).to_string()).collect(),
-            default_bot: None,
-            instructions: None,
-        };
-        app.update(Msg::Channels(vec![
-            channel("all", &[]),
-            channel("ops", &["developer"]),
-        ]));
+        app.update(listed(vec![ProjectInfo {
+            answers: None,
+            ..project("ops", &["developer"])
+        }]));
         app
     }
 
     #[test]
-    fn an_at_lists_the_bots_to_ask_the_channels_first() {
-        let mut app = with_channels();
+    fn an_at_lists_the_bots_to_ask_the_projects_first() {
+        let mut app = with_ops();
         type_text(&mut app, "@");
         assert_eq!(labels(&app), ["@lead", "@developer", "@all", "@you"]);
         type_text(&mut app, "d");
@@ -514,11 +451,11 @@ mod tests {
         assert_eq!(
             labels(&app),
             ["@developer", "@lead", "@all", "@you", "@onur"],
-            "mid-text too, the channel's bots first, then you by both names"
+            "mid-text too, the project's bots first, then you by both names"
         );
         let list = app.completion().unwrap();
         assert_eq!(list.what, What::Mentions);
-        assert!(list.items[1].about.starts_with("not in this channel"));
+        assert!(list.items[1].about.starts_with("not in this project"));
 
         app.open("@developer");
         app.composer = "@".into();
@@ -537,7 +474,7 @@ mod tests {
     /// Called by its name or its id, a bot is offered by its id.
     #[test]
     fn a_bot_is_found_by_its_name_too_after_those_found_by_id() {
-        let mut app = with_channels();
+        let mut app = with_ops();
         let mut team = app.bots.clone();
         team[0].name = "Travis\u{1b}".into();
         team[0].description = "Turns requests into specs".into();
@@ -565,13 +502,13 @@ mod tests {
 
         app.open("ops");
         app.composer = "@tra".into();
-        let outside = "Travis · not in this channel; reads only this message";
+        let outside = "Travis · not in this project; reads only this message";
         assert_eq!(offers(&app), [offer("@lead", outside)]);
     }
 
     #[test]
     fn tab_or_enter_accepts_a_mention_and_esc_closes_the_list_only() {
-        let mut app = with_channels();
+        let mut app = with_ops();
         type_text(&mut app, "hi @d");
         assert!(
             press(&mut app, KeyCode::Enter).is_empty(),
@@ -616,7 +553,7 @@ mod tests {
 
     #[test]
     fn a_name_written_out_is_sent_though_a_longer_one_starts_with_it() {
-        let mut app = with_channels();
+        let mut app = with_ops();
         let mut bots = app.bots.clone();
         for id in ["allan", "developer-lead"] {
             let mut bot = bots[0].clone();
@@ -641,7 +578,7 @@ mod tests {
 
     #[test]
     fn a_commands_arguments_complete_from_what_it_can_take() {
-        let mut app = with_channels();
+        let mut app = with_ops();
         app.update(Msg::Runs(vec![
             run(3, "all", RunStatus::Interrupted),
             run(12, "all", RunStatus::Running),
@@ -694,71 +631,15 @@ mod tests {
             Some(What::Commands),
             "nothing more to offer: the command's own line shows"
         );
-        app.composer = "/instructions cl".into();
-        assert_eq!(labels(&app), ["clear"]);
+        app.composer = "/cancel 1".into();
+        assert_eq!(labels(&app), ["#12"]);
         assert_eq!(
             press(&mut app, KeyCode::Enter),
-            [Effect::Request(Request::ChangeChannel {
-                name: "all".into(),
-                change: forge_proto::ChannelChange::Instructions { text: "cl".into() }
-            })],
+            [Effect::Request(Request::Cancel(1))],
             "what you typed runs unless you picked"
         );
-    }
-
-    #[test]
-    fn bot_arguments_know_who_is_in_the_channel() {
-        let mut app = with_channels();
-        app.composer = "/add-bot ".into();
-        assert!(
-            labels(&app).iter().all(|l| l.starts_with('/')),
-            "#all has all"
-        );
-        app.open("ops");
-        app.composer = "/add-bot ".into();
-        assert_eq!(labels(&app), ["lead"]);
-        app.composer = "/remove-bot @d".into();
-        assert_eq!(labels(&app), ["developer"]);
-        app.composer = "/new-channel ".into();
-        assert_eq!(
-            app.completion().map(|l| l.what),
-            Some(What::Commands),
-            "its name is yours to choose"
-        );
-        app.composer = "/new-channel launch developer ".into();
-        assert_eq!(labels(&app), ["lead"], "not a bot twice");
-        app.composer = "/new-channel launch developer : for p".into();
-        assert_eq!(app.completion().map(|l| l.what), Some(What::Commands));
-    }
-
-    #[test]
-    fn remove_channel_offers_the_channels_it_can_take_out() {
-        let mut app = with_channels();
-        app.composer = "/remove-channel ".into();
-        assert_eq!(labels(&app), ["#ops"], "not #all, nor a bot's chat");
-        app.composer = "/remove-channel #o".into();
-        assert_eq!(labels(&app), ["#ops"]);
-        assert_eq!(press(&mut app, KeyCode::Tab), [], "tab fills it in");
-        assert_eq!(app.composer.text(), "/remove-channel ops ");
-        app.composer = "/remove-channel ops ".into();
-        assert_eq!(
-            app.completion().map(|l| l.what),
-            Some(What::Commands),
-            "one channel at a time"
-        );
-        // One a routine posts in, as the factory page listed it, stays.
-        let mut watch =
-            crate::tui::settings::lines::tests::routine("watch", forge_proto::RoutineSwitch::On);
-        watch.channel = Some("ops".into());
-        app.routines.list = Some(forge_proto::RoutineList {
-            host: None,
-            here: true,
-            this_mac: None,
-            paused_at_ms: None,
-            routines: vec![watch],
-        });
-        app.composer = "/remove-channel ".into();
-        assert_eq!(app.completion().map(|l| l.what), Some(What::Commands));
+        app.composer = "/memory @d".into();
+        assert_eq!(labels(&app), ["developer"], "`@` as you'd write it");
     }
 
     fn item(from: usize, insert: &str, kind: Kind) -> Item {

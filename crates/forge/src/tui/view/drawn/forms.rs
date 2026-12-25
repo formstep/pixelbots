@@ -4,7 +4,7 @@ use super::super::Theme;
 use super::super::tests::buffer;
 use super::{assert_holds, rows};
 use crate::tui::app::App;
-use crate::tui::dialog::form::tests::{instructing, picking, ticking};
+use crate::tui::dialog::form::tests::{picking, writing};
 use crate::tui::keys::tests::{press, type_text};
 use ratatui::crossterm::event::KeyCode;
 
@@ -44,11 +44,10 @@ fn what_you_pick_from() {
 /// write in it, else its first.
 #[test]
 fn a_long_field_says_what_is_out_of_view() {
-    let mut app = ticking();
-    press(&mut app, KeyCode::Tab);
+    let mut app = writing();
     let words = "What ships and when, one line for each shop. ";
     type_text(&mut app, &words.repeat(10));
-    let end = "       what it's for · may stay empty · ↑ 4
+    let end = "       url · ↑ 4
        ▌ one line for each shop. What ships and when, one line for each
        ▌ shop. What ships and when, one line for each shop. What ships
        ▌ and when, one line for each shop. What ships and when, one line
@@ -57,45 +56,45 @@ fn a_long_field_says_what_is_out_of_view() {
     for _ in 0..5 {
         press(&mut app, KeyCode::Up);
     }
-    let between = "       what it's for · may stay empty · ↑ 2 ↓ 2
+    let between = "       url · ↑ 2 ↓ 2
      › ▌ each shop. What ships and when, one line for each shop. What
        ▌ ships and when, one line for each shop. What ships and when,
        ▌ one line for each shop. What ships and when, one line for each
        ▌ shop. What ships and when, one line for each shop. What ships";
     drawn("on its way up", &app, (80, 24), between);
     press(&mut app, KeyCode::Tab);
-    let start = "      what it's for · may stay empty · ↓ 6
+    let start = "      url · ↓ 6
       ▌ What ships and when, one line for each shop.
       ▌ What ships and when, one line for each shop.
       ▌ What ships and when, one line for each shop.
       ▌ What ships and when, one line for each shop.
 
-    › ⏎  make the channel · needs bots";
+    › ⏎  look at the template";
     drawn("its start", &app, (60, 20), start);
 }
 
 /// A form loses its blank rows before it cuts a field shorter.
 #[test]
 fn a_blank_row_goes_before_the_rows_of_a_field() {
-    let mut app = instructing();
+    let mut app = writing();
     type_text(&mut app, &"orders ".repeat(40));
-    let whole = "      bots.
+    let whole = "      You look it over before anything is written.
 
-      what it's for · a line or two · ↑ 3
+      url · ↑ 3
       ▌ orders orders orders orders orders orders
       ▌ orders orders orders orders orders orders
       ▌ orders orders orders orders orders orders
     › ▌ orders orders orders orders";
     drawn("whole", &app, (60, 17), whole);
-    let close = "      bots.
-      what it's for · a line or two · ↑ 3
+    let close = "      You look it over before anything is written.
+      url · ↑ 3
       ▌ orders orders orders orders orders orders";
-    drawn("without the blank row", &app, (60, 16), close);
-    let cut = "      bots.
-      what it's for · a line or two · ↑ 5
+    drawn("without the blank row", &app, (60, 15), close);
+    let cut = "      You look it over before anything is written.
+      url · ↑ 5
       ▌ orders orders orders orders orders orders
     › ▌ orders orders orders orders
 
-         save the instructions";
-    drawn("cut", &app, (60, 15), cut);
+         look at the template";
+    drawn("cut", &app, (60, 14), cut);
 }

@@ -118,8 +118,8 @@ impl App {
         match key.code {
             KeyCode::Char('c') if ctrl => return self.stop(),
             KeyCode::Char('q') if ctrl => return vec![Effect::Quit],
-            KeyCode::Char('j') if ctrl => return self.step_channel(1),
-            KeyCode::Char('k') if ctrl => return self.step_channel(-1),
+            KeyCode::Char('j') if ctrl => return self.step_chat(1),
+            KeyCode::Char('k') if ctrl => return self.step_chat(-1),
             KeyCode::PageUp => return self.page(-10),
             KeyCode::PageDown => return self.page(10),
             KeyCode::End if self.end_is_newest() => {
@@ -266,7 +266,7 @@ impl App {
             self.note("the composer holds a draft; ^u clears it");
             return effects;
         }
-        effects.extend(self.open_shell_channel());
+        effects.extend(self.open_shell_chat());
         self.composer = "!".into();
         effects
     }
@@ -274,7 +274,7 @@ impl App {
     /// Where a shell command is recorded (spec §6.5): a bot's chat, where
     /// the bot sees it, or else `#all`, hidden from bots; opened if it
     /// isn't open.
-    fn open_shell_channel(&mut self) -> Vec<Effect> {
+    fn open_shell_chat(&mut self) -> Vec<Effect> {
         if self.current.starts_with('@') || self.current == "all" {
             Vec::new()
         } else {
@@ -318,7 +318,7 @@ impl App {
                 return effects;
             }
             self.composer.clear();
-            effects.extend(self.open_shell_channel());
+            effects.extend(self.open_shell_chat());
             effects.push(Effect::Shell {
                 channel: self.current.clone(),
                 command,
@@ -332,7 +332,7 @@ impl App {
             return effects;
         }
         // A card's number and nothing else: you're going to it, not
-        // telling the channel its number.
+        // telling the chat its number.
         if let Some(card) = self.card_alone(&text) {
             self.composer.clear();
             return self.open_card(card);
@@ -368,7 +368,7 @@ impl App {
         self.show(Screen::Chat, Focus::Typing)
     }
 
-    /// `/resume` without a run: resume the newest interrupted run in this channel.
+    /// `/resume` without a run: resume the newest interrupted run in this chat.
     pub(super) fn resume_here(&mut self) -> Vec<Effect> {
         let run = self
             .runs
@@ -391,8 +391,9 @@ pub(crate) mod tests {
     use crate::tui::app::{Msg, Part};
     use crate::tui::composer::Outgoing;
     use crate::tui::factory::Item;
+    use crate::tui::projects::tests::{listed, project, shop};
     use crate::tui::to_card::Plan;
-    use forge_proto::{BotInfo, BotStatus, ChannelInfo, PlannedRun, PostPreview, RunSummary};
+    use forge_proto::{BotInfo, BotStatus, PlannedRun, PostPreview, RunSummary};
 
     /// The footer's hints on one line, `key label · key label`.
     pub(crate) fn hint_line(app: &App) -> String {
@@ -414,7 +415,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// The lead and developer, in `#all`.
+    /// The lead and developer, with `shop` the one project.
     pub(crate) fn with_bots() -> App {
         let mut app = App::default();
         let bots = ["lead", "developer"]
@@ -429,27 +430,15 @@ pub(crate) mod tests {
             })
             .collect();
         app.update(Msg::Bots(bots));
-        app.update(Msg::Channels(vec![ChannelInfo {
-            name: "all".into(),
-            members: Vec::new(),
-            default_bot: Some("lead".into()),
-            instructions: None,
-        }]));
+        app.update(listed(vec![shop(&["developer"])]));
         app
     }
 
-    /// A chat with 12 channels and 30 idle bots, more than 24 rows hold.
+    /// `#all`, 11 projects and 30 idle bots, more than 24 rows hold.
     pub(crate) fn crowded() -> App {
         let mut app = with_bots();
-        let channel = |name: String| ChannelInfo {
-            name,
-            members: Vec::new(),
-            default_bot: None,
-            instructions: None,
-        };
-        let names = ["all".to_string()].into_iter();
-        let channels = names.chain((1..=11).map(|n| format!("team-{n}")));
-        app.update(Msg::Channels(channels.map(channel).collect()));
+        let others = (1..=10).map(|n| project(&format!("team-{n}"), &[]));
+        app.update(listed([shop(&[])].into_iter().chain(others).collect()));
         let bot = |n| BotInfo {
             id: format!("bot-{n}"),
             name: format!("bot-{n}"),
@@ -627,7 +616,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn resume_without_a_run_resumes_the_interrupted_run_in_this_channel() {
+    fn resume_without_a_run_resumes_the_interrupted_run_in_this_chat() {
         let mut app = App::default();
         app.update(Msg::Runs(vec![
             run(3, "@developer", RunStatus::Interrupted),
@@ -641,12 +630,14 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn ctrl_j_walks_channels_then_bot_chats() {
+    fn ctrl_j_walks_the_projects_then_the_bots_chats() {
         let mut app = with_bots();
-        assert_eq!(
-            ctrl(&mut app, 'j'),
-            [Effect::Request(Request::LoadHistory("@lead".into()))]
-        );
+        for chat in ["shop", "@lead"] {
+            assert_eq!(
+                ctrl(&mut app, 'j'),
+                [Effect::Request(Request::LoadHistory(chat.into()))]
+            );
+        }
         ctrl(&mut app, 'j');
         assert_eq!(app.current, "@developer");
         ctrl(&mut app, 'j');
@@ -654,7 +645,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn esc_then_arrows_move_between_screens_and_between_channels_and_bots() {
+    fn esc_then_arrows_move_between_screens_and_between_projects_and_bots() {
         let mut app = with_bots();
         press(&mut app, KeyCode::Left);
         press(&mut app, KeyCode::Down);
@@ -667,20 +658,22 @@ pub(crate) mod tests {
         assert_eq!(app.focus, Focus::Navigating);
         assert_eq!(
             hint_line(&app),
-            "←/→ screens · ↑/↓ channels, bots, waiting · ⏎ or type to write · ⇧tab hide · \
+            "←/→ screens · ↑/↓ projects, bots, waiting · ⏎ or type to write · ⇧tab hide · \
              / commands · ! shell · \
              ^q quit"
         );
         assert_eq!(
             press(&mut app, KeyCode::Down),
-            [Effect::Request(Request::LoadHistory("@lead".into()))],
+            [Effect::Request(Request::LoadHistory("shop".into()))],
             "down opens the next chat"
         );
-        press(&mut app, KeyCode::Down);
-        press(&mut app, KeyCode::Down);
+        for _ in 0..3 {
+            press(&mut app, KeyCode::Down);
+        }
         assert_eq!(app.current, "@developer", "and stops at the last");
-        press(&mut app, KeyCode::Up);
-        press(&mut app, KeyCode::Up);
+        for _ in 0..3 {
+            press(&mut app, KeyCode::Up);
+        }
         assert_eq!(app.current, "all");
         press(&mut app, KeyCode::Up);
         assert_eq!(app.screen, Screen::Waiting, "above the first is Waiting");
@@ -688,7 +681,7 @@ pub(crate) mod tests {
         assert_eq!(app.screen, Screen::Waiting, "and up stops there");
         assert_eq!(
             hint_line(&app),
-            "←/→ screens · ↓ channels, bots · esc back to the chat · / commands · ! shell · \
+            "←/→ screens · ↓ projects, bots · esc back to the chat · / commands · ! shell · \
              ^q quit"
         );
         press(&mut app, KeyCode::Down);
@@ -843,7 +836,7 @@ pub(crate) mod tests {
         assert_eq!(press(&mut app, KeyCode::Char('x')), [], "not an answer");
         assert!(app.composer.is_empty(), "and the card keeps the letters");
         press(&mut app, KeyCode::Down);
-        assert_eq!(app.current, "@lead", "arrows still move");
+        assert_eq!(app.current, "shop", "arrows still move");
         press(&mut app, KeyCode::Up);
         crate::tui::keys::asks::tests::settle(&mut app);
         assert!(app.live_card().is_some());

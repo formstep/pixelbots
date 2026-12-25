@@ -93,7 +93,7 @@ Stop a run that's going wrong:
 forge run cancel 12
 ```
 
-Or write `stop` in the channel it's in: that ends every run there, and `@docs-writer stop` only
+Or write `stop` in the chat it's in: that ends every run there, and `@docs-writer stop` only
 that bot's. A workflow goes on; Forge's line says how to stop it.
 
 A command a bot started isn't stopped if forged itself is killed (not built yet): after a

@@ -21,10 +21,11 @@ use super::folds::Folds;
 use super::install::InstallForm;
 use super::log::EventLog;
 use super::memory::MemoryTab;
-use super::messages::{ChannelLog, Place};
+use super::messages::{ChatLog, Place};
 use super::new_factory::NewFactory;
 use super::page_prompt::{About, PagePrompt};
 use super::panes::Panes;
+use super::projects::Projects;
 use super::routines::RoutinesTab;
 pub use super::screens::{Focus, Part, Screen};
 use super::secrets::SecretsPage;
@@ -35,8 +36,8 @@ use super::to_card::Plan;
 use super::view::Laid;
 use crate::replies::{Replies, Stream};
 use forge_proto::{
-    ApprovalInfo, Ask, BotInfo, ChannelInfo, Check, EventRecord, MessageInfo, PostPreview,
-    RunChanged, RunDetail, RunStatus, RunSummary, ToolCalled,
+    ApprovalInfo, Ask, BotInfo, Check, EventRecord, MessageInfo, PostPreview, RunChanged,
+    RunDetail, RunStatus, RunSummary, ToolCalled,
 };
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
@@ -86,22 +87,17 @@ pub struct App {
     pub focus: Focus,
     /// Which screens show their details (spec §17.1).
     pub details: Details,
-    /// The first of the sidebar's channels' and bots' rows in view, once you
+    /// The first of the sidebar's chats' and bots' rows in view, once you
     /// turned the wheel over them; until then they follow the open chat.
     pub(super) sidebar_from: Option<usize>,
     /// Which runs stand whole in a chat, and which show their steps.
     pub(super) folds: Folds,
     pub connection: Connection,
-    /// Shared channels in sidebar order (`all` first).
-    pub channels: Vec<String>,
-    /// What forged says of each channel: its bots and what it's for.
-    pub about: HashMap<String, ChannelInfo>,
-    /// The main project, for the header; `None` until it's loaded.
-    pub project: Option<String>,
+    pub projects: Projects,
     pub bots: Vec<BotInfo>,
-    /// The open channel: a shared one, or `@bot` for a bot chat.
+    /// The open chat: `all`, a project by its name, or `@bot` for a bot's.
     pub current: String,
-    pub logs: HashMap<String, ChannelLog>,
+    pub logs: HashMap<String, ChatLog>,
     /// Bots' replies being written right now.
     replies: Replies,
     pub runs: Vec<RunSummary>,
@@ -190,9 +186,7 @@ impl Default for App {
             sidebar_from: None,
             folds: Folds::default(),
             connection: Connection::Connecting,
-            channels: vec!["all".into()],
-            about: HashMap::new(),
-            project: None,
+            projects: Projects::default(),
             bots: Vec::new(),
             current: "all".into(),
             logs: HashMap::new(),
@@ -275,9 +269,6 @@ impl App {
             }
             Msg::History { channel, page } => self.history(channel, page),
             Msg::Older { channel, answer } => self.older_came(channel, answer),
-            Msg::Channels(list) => self.take_channels(list),
-            Msg::ChannelMade(made) => self.channel_made(made),
-            Msg::ChannelChanged { now, change } => self.channel_changed(now, &change),
             Msg::Bots(bots) => self.bots_loaded(bots),
             Msg::Runs(runs) => self.runs_listed(runs),
             Msg::Usage(usage) => {
@@ -287,10 +278,6 @@ impl App {
             Msg::Run(detail) => self.run_read(*detail),
             Msg::RunUnread { run, why } => {
                 self.unread = Some((run, why));
-                Vec::new()
-            }
-            Msg::Project(project) => {
-                self.project = project;
                 Vec::new()
             }
             Msg::Projects(listed) => self.projects_listed(listed),
@@ -440,12 +427,11 @@ impl App {
         self.replies.reconnected();
         self.asks.reconnected();
         let mut effects = vec![
-            Effect::Request(Request::LoadChannels),
+            Effect::Request(Request::LoadProjects),
             Effect::Request(Request::LoadBots),
             Effect::Request(Request::LoadRuns),
             Effect::Request(Request::LoadAsks),
             Effect::Request(Request::LoadHistory(self.current.clone())),
-            Effect::Request(Request::LoadProject),
             Effect::Request(Request::LoadMe),
             Effect::Request(Request::LoadShellFolder),
             Effect::Request(Request::LoadActivity),
@@ -496,7 +482,7 @@ impl App {
         self.asks.settled(id, CARD_SETTLE).then_some(id)
     }
 
-    /// What Enter sends now: the composer's text, to the open channel or,
+    /// What Enter sends now: the composer's text, to the open chat or,
     /// under a page, where it says (`page_prompt`); or why it can't be sent.
     pub fn outgoing(&self) -> Result<Outgoing, String> {
         let text = self.composer.text().trim();
@@ -506,7 +492,7 @@ impl App {
         Ok(Outgoing {
             channel: match about {
                 About::Card(card) => format!("#{card}"),
-                _ => self.page_channel(text)?,
+                _ => self.page_chat(text)?,
             },
             text: text.into(),
             about: Some(about),
@@ -606,14 +592,15 @@ impl App {
                 }
                 Vec::new()
             }
-            _ if lists_changed(&e) => vec![
-                Effect::Request(Request::LoadChannels),
+            // Who leads, and so answers in each project, is the factory's.
+            "factory.loaded" => vec![
+                Effect::Request(Request::LoadProjects),
                 Effect::Request(Request::LoadBots),
             ],
             // A request for work says where it would work, and whether that
             // folder is linked here.
-            kind if of_projects(kind) => vec![
-                Effect::Request(Request::LoadProject),
+            kind if kind.starts_with("project.") || kind.starts_with("folder.") => vec![
+                Effect::Request(Request::LoadProjects),
                 Effect::Request(Request::LoadShellFolder),
                 Effect::Request(Request::LoadAsks),
             ],
@@ -643,7 +630,7 @@ impl App {
         let kind = e.kind.as_str();
         match self.screen {
             // Pins, and the factory's knowledge, which a load may change.
-            Screen::Files if kind.starts_with("artifact.") || lists_changed(e) => {
+            Screen::Files if kind.starts_with("artifact.") || kind == "factory.loaded" => {
                 vec![Self::load_files()]
             }
             Screen::Memory if kind.starts_with("memory.") => vec![self.memory.load()],
@@ -660,11 +647,11 @@ impl App {
         }
     }
 
-    /// Sidebar rows: shared channels, then each bot's chat (`@id`).
+    /// Sidebar rows: `all`, the projects, then each bot's chat (`@id`).
     pub fn sidebar_rows(&self) -> Vec<String> {
-        self.channels
-            .iter()
-            .cloned()
+        let projects = self.projects.list.iter().map(|p| p.name.clone());
+        std::iter::once("all".into())
+            .chain(projects)
             .chain(self.bots.iter().map(|b| format!("@{}", b.id)))
             .collect()
     }
@@ -837,24 +824,6 @@ pub fn board(calls: Vec<BoardCall>) -> Vec<Effect> {
         .into_iter()
         .map(|c| Effect::Request(Request::Board(c)))
         .collect()
-}
-
-/// Whether an event of `kind` changes the projects or where their folders
-/// are.
-pub(super) fn of_projects(kind: &str) -> bool {
-    kind.starts_with("project.") || kind.starts_with("folder.")
-}
-
-/// Whether event `e` changes the channels and bots forged lists: a factory
-/// load, or a channel made outside one. A channel a new load makes names
-/// its snapshot; that load's `factory.loaded`, in the same write, brings
-/// the lists, so asking for them on both would ask twice.
-fn lists_changed(e: &EventRecord) -> bool {
-    match e.kind.as_str() {
-        "factory.loaded" => true,
-        "channel.created" => e.data.get("snapshot").is_none(),
-        _ => false,
-    }
 }
 
 #[cfg(test)]

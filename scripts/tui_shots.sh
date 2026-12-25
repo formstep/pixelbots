@@ -9,7 +9,7 @@
 # the finished chat, a bot's chat, the files, the runs, the log and the settings. Then a
 # few cards go on the board, one of them moved to Ready, which starts the
 # developer on it: the board, a card open with its comments and activity, and
-# what you ask a bot about it; last, a channel made with /new-channel. The
+# what you ask a bot about it; last, a second project's chat. The
 # chat, the runs, the board and the card are shot with their details folded
 # and shown (`v`). The TUI keeps that switch for its next start, so each pass
 # puts it back.
@@ -112,7 +112,7 @@ FORGE_TUI_SIZE=164x40 FORGE_TUI_SHOTS="$out" "$python" "$root/scripts/drive_tui.
   "2" "until:wants to write" "wait:1" "2" \
   "until:Fixed:" "wait:2" "show:5-done" \
   "/details" "\r" "wait:1" "show:5-done-details" "/details" "\r" "wait:1" \
-  "$esc" "wait:1" "show:16-navigating" "$down" "\r" "wait:1" "show:6-bot-chat" \
+  "$esc" "wait:1" "show:16-navigating" "$down" "$down" "\r" "wait:1" "show:6-bot-chat" \
   "$esc" "$right" "$right" "$down" "wait:1" "show:17-files" \
   "$esc" "$right" "$down" "wait:1" "show:7-runs" \
   "v" "wait:1" "show:7-runs-details" "$right" "$right" "wait:1" "show:8-log" "v" \
@@ -144,12 +144,13 @@ FORGE_TUI_SIZE=90x26 FORGE_TUI_SHOTS="$out" "$python" "$root/scripts/drive_tui.p
   "$esc" "$right" "$down" "until:asks you" "$right" "$right" "wait:1" "show:9-board-90x26" \
   "\r" "wait:1" "show:10-card-90x26" >>"$out/screens.txt"
 
-# The palette narrowed as you type, and a channel made with /new-channel.
+# The palette narrowed as you type, and a second project, which stands under
+# the main one in the sidebar.
+"$forge" project new launch --bots developer --folder demo \
+  --about "Launch week only: what ships, what blocks it." >/dev/null
 FORGE_TUI_SIZE=164x40 FORGE_TUI_SHOTS="$out" "$python" "$root/scripts/drive_tui.py" "$forge" \
-  "/new" "wait:1" "show:14-palette-narrowed" \
-  "-channel launch developer lead : Launch week only: what ships, what blocks it." "\r" \
-  "until:you made #launch" "wait:1" "show:15-new-channel" \
-  "/remove-bot lead" "\r" "until:left #launch" "wait:1" "show:18-channel-bots" \
+  "/se" "wait:1" "show:14-palette-narrowed" "$esc" \
+  "$esc" "$down" "$down" "\r" "until:Launch week only" "wait:1" "show:15-project" \
   >>"$out/screens.txt"
 FORGE_TUI_SIZE=90x26 FORGE_TUI_SHOTS="$out" "$python" "$root/scripts/drive_tui.py" "$forge" \
   "/" "wait:1" "show:0-palette-90x26" >>"$out/screens.txt"

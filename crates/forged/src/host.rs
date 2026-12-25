@@ -13,7 +13,7 @@ use crate::trust;
 use crate::workplaces::Workplaces;
 use forge_core::Slug;
 use forge_core::approval::Notice;
-use forge_core::chat::bot_chat;
+use forge_core::chat::{EVERYONE, bot_chat};
 use forge_core::config::{Budgets, Factory, Issue, left_boards, load_factory, load_factory_with};
 use forge_core::digest::sha256_hex;
 use forge_core::project::first_name;
@@ -221,8 +221,8 @@ impl FactoryHost {
         let factory = match loaded {
             Ok(f) => f,
             Err(mut issues) => {
-                // Said with the main project's name, which its files can't say.
-                if let Some(left) = left_boards(&self.path, Some(&self.projects().main().name)) {
+                // Said with the projects there are, which its files can't say.
+                for left in self.left_files() {
                     issues.retain(|issue| issue.file != left.file);
                     issues.push(left);
                 }
@@ -233,17 +233,13 @@ impl FactoryHost {
 
         let body = serde_json::to_string(&factory).unwrap_or_default();
         let snapshot = sha256_hex(body.as_bytes());
-        let mut names: Vec<(String, &'static str)> = factory
-            .channels
-            .iter()
-            .map(|c| (c.name.to_string(), "factory"))
-            .collect();
+        let mut names = vec![(EVERYONE.to_string(), "factory")];
         names.extend(factory.bots.keys().map(|b| (bot_chat(b.as_str()), "bot")));
         let snap = snapshot.clone();
         let bots = factory.bots.len();
         let stored = self
             .write(daemon.now_ms(), move |tx| {
-                // A new load's `factory.loaded` announces the channels it
+                // A new load's `factory.loaded` announces the chats it
                 // makes too: each one's `channel.created` says so. Going
                 // back to files it had before is a new load too, also after
                 // some that couldn't be loaded.
@@ -254,7 +250,7 @@ impl FactoryHost {
                     channels::ensure_in(tx, name, source, loaded)?;
                 }
                 if new {
-                    let data = json!({ "snapshot": snap, "bots": bots, "channels": names.len() });
+                    let data = json!({ "snapshot": snap, "bots": bots });
                     tx.event("factory.loaded", "factory", data)?;
                 }
                 Ok(())
@@ -271,6 +267,13 @@ impl FactoryHost {
         let loaded = Arc::new(Loaded { factory, snapshot });
         *self.config.write().expect("config lock poisoned") = Config::Ready(Arc::clone(&loaded));
         Ok(loaded)
+    }
+
+    /// The files that a factory has no more and this one still does, each
+    /// with the commands that make what it said.
+    fn left_files(&self) -> impl Iterator<Item = Issue> {
+        let projects = self.projects();
+        left_boards(&self.path, Some(&projects.main().name)).into_iter()
     }
 
     fn check_id(&self, factory: Factory) -> Result<Factory, Vec<Issue>> {
@@ -370,8 +373,7 @@ impl FactoryHost {
                 path,
                 state: FactoryState::Ok,
                 problem: None,
-                bots: count(l.factory.bots.len()),
-                channels: count(l.factory.channels.len()),
+                bots: u32::try_from(l.factory.bots.len()).unwrap_or(u32::MAX),
             },
             Config::Degraded(why) => FactorySummary {
                 id: self.id.clone(),
@@ -380,7 +382,6 @@ impl FactoryHost {
                 state: FactoryState::Degraded,
                 problem: Some(why.clone()),
                 bots: 0,
-                channels: 0,
             },
         }
     }
@@ -532,10 +533,6 @@ fn run_limit(budgets: &Budgets) -> usize {
 /// what one that doesn't say has.
 fn unloaded_run_limit() -> usize {
     run_limit(&Budgets::default())
-}
-
-fn count(n: usize) -> u32 {
-    u32::try_from(n).unwrap_or(u32::MAX)
 }
 
 /// Read the value of every secret `factory`'s bots are granted, so that

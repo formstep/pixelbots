@@ -3,20 +3,26 @@
 //! to make.
 
 use super::folders::{self, linked, still_open};
-use super::{Failure, host, loaded};
+use super::{Failure, host};
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
 use forge_core::Slug;
 use forge_core::board::columns::Columns;
-use forge_core::project::{MAX_ABOUT, name};
+use forge_core::chat::Chat;
+use forge_core::project::name;
 use forge_proto::{FactoryParams, ProjectChangeParams, ProjectInfo, ProjectNewParams, Set};
-use forge_store::cards;
-use forge_store::projects::{self, Change, NewProject, Project};
+use forge_store::projects::{self, Change, NewProject, Project, Standing};
+use forge_store::{Connection, StoreError, Tx, cards};
 
-pub fn list(daemon: &Daemon, p: &FactoryParams) -> Result<Vec<ProjectInfo>, Failure> {
+pub async fn list(daemon: &Daemon, p: FactoryParams) -> Result<Vec<ProjectInfo>, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
-    let all = host.projects();
-    Ok(all.iter().map(|project| info(&host, project)).collect())
+    let read = |c: &Connection| Ok((projects::all(c)?, projects::standings(c)?));
+    let (all, standings) = host.store.read(read).await?;
+    let each = all.iter().filter_map(|project| {
+        let standing = standings.get(&project.name)?;
+        Some(info(&host, project, standing))
+    });
+    Ok(each.collect())
 }
 
 pub async fn new(daemon: &Daemon, p: ProjectNewParams) -> Result<ProjectInfo, Failure> {
@@ -42,9 +48,29 @@ pub async fn new(daemon: &Daemon, p: ProjectNewParams) -> Result<ProjectInfo, Fa
         if let Some(begins) = &begins {
             begins.forget(tx)?;
         }
-        projects::make(tx, &new)
+        let made = projects::make(tx, &new)?;
+        standing(tx, made)
     });
-    Ok(info(&host, &made.await?))
+    let (made, stands) = made.await?;
+    look_again(daemon, &host).await;
+    Ok(info(&host, &made, &stands))
+}
+
+/// Load a factory that can't be used once more: what its projects are now
+/// may be what it lacked, and what's wrong still is said as they are.
+async fn look_again(daemon: &Daemon, host: &FactoryHost) {
+    if host.loaded().is_err() {
+        let _ = host.reload(daemon).await;
+    }
+}
+
+/// `project`, with how it stands.
+fn standing(tx: &Tx<'_>, project: Project) -> forge_store::Result<(Project, Standing)> {
+    let stands = projects::standings(tx.conn())?.remove(&project.name);
+    let stands = stands.ok_or_else(|| {
+        StoreError::NotFound(format!("there's no project `{}` any more", project.name))
+    })?;
+    Ok((project, stands))
 }
 
 pub async fn change(daemon: &Daemon, p: ProjectChangeParams) -> Result<ProjectInfo, Failure> {
@@ -81,15 +107,12 @@ pub async fn change(daemon: &Daemon, p: ProjectChangeParams) -> Result<ProjectIn
         if let Some(begins) = &begins {
             begins.forget(tx)?;
         }
-        projects::change(tx, &named, &change)
+        let changed = projects::change(tx, &named, &change)?;
+        standing(tx, changed)
     });
-    let changed = info(&host, &changed.await?);
-    // Its columns may be what a routine lacked: what's wrong still is said
-    // where the factory is.
-    if host.loaded().is_err() {
-        let _ = host.reload(daemon).await;
-    }
-    Ok(changed)
+    let (changed, stands) = changed.await?;
+    look_again(daemon, &host).await;
+    Ok(info(&host, &changed, &stands))
 }
 
 pub(super) fn missing(named: &str) -> Failure {
@@ -101,30 +124,29 @@ pub(super) fn missing(named: &str) -> Failure {
 
 /// `text` as what a project is about.
 fn about(text: &str) -> Result<String, Failure> {
-    let text = text.trim();
-    if text.chars().count() > MAX_ABOUT {
-        return Err(Failure::invalid(format!(
-            "what a project is about takes at most {MAX_ABOUT} characters"
-        )));
-    }
-    Ok(text.to_string())
+    let about = forge_core::project::about(text).map_err(Failure::invalid)?;
+    Ok(about.to_string())
 }
 
-/// Bots of the factory, each once.
+/// Bots of the factory, each once. One that can't be used may need a project
+/// with its bots to be used again, and doesn't say which it has: any id will
+/// do there, and one that turns out to be no bot's is in no chat.
 fn bots(host: &FactoryHost, ids: Vec<String>) -> Result<Vec<Slug>, Failure> {
+    let loaded = host.loaded().ok();
     let mut bots = Vec::new();
-    if ids.is_empty() {
-        return Ok(bots);
-    }
-    let loaded = loaded(host)?;
     for id in ids {
         let id = id.trim_start_matches('@');
-        let Some((bot, _)) = loaded.factory.bots.get_key_value(id) else {
+        let bot = Slug::new(id).ok().filter(|bot| {
+            loaded
+                .as_ref()
+                .is_none_or(|l| l.factory.bots.contains_key(bot))
+        });
+        let Some(bot) = bot else {
             let id = forge_core::launch::shown(id);
             return Err(Failure::not_found(format!("there's no bot `{id}`")));
         };
-        if !bots.contains(bot) {
-            bots.push(bot.clone());
+        if !bots.contains(&bot) {
+            bots.push(bot);
         }
     }
     Ok(bots)
@@ -150,13 +172,22 @@ fn columns(
     Ok(Some(columns))
 }
 
-fn info(host: &FactoryHost, project: &Project) -> ProjectInfo {
+fn info(host: &FactoryHost, project: &Project, stands: &Standing) -> ProjectInfo {
+    let loaded = host.loaded().ok();
+    let answers = loaded.as_ref().and_then(|l| {
+        let team = l.factory.team();
+        team.answers_in(Chat::Project(&project.bots))
+    });
     let folder = project.folder.as_ref();
     let linked = folder.and_then(|f| host.local.folder(f));
     ProjectInfo {
         name: project.name.to_string(),
         about: project.about.clone(),
         bots: project.bots.iter().map(ToString::to_string).collect(),
+        answers: answers.map(ToString::to_string),
+        open: stands.open,
+        waits: stands.waits,
+        last_at_ms: stands.last_at_ms,
         folder: folder.map(ToString::to_string),
         path: linked.map(|f| f.path.display().to_string()),
         columns: project.own_columns.as_ref().map(ToString::to_string),

@@ -21,7 +21,6 @@ use super::details::Details;
 use super::panes::{SIDEBAR_FROM, SIDEBAR_MAX, SIDEBAR_MIN, widest};
 use super::view::{self, SettingsWalk};
 use anyhow::Context;
-use forge_proto::ProjectInfo;
 use lines::Line;
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use serde::{Deserialize, Serialize};
@@ -231,9 +230,6 @@ pub struct Settings {
     pub file: Option<PathBuf>,
     /// The line selected; `App::settings_line` is the one the keys are on.
     pub selected: Line,
-    /// The factory's projects and their folders, the main one first and
-    /// then by name, once forged listed them, or why it couldn't.
-    pub projects: Option<Result<Vec<ProjectInfo>, String>>,
     /// Whether `/secrets` opened the screen, to land on the secrets once
     /// they're listed.
     pub to_secrets: bool,
@@ -252,7 +248,6 @@ impl Default for Settings {
             no_color: false,
             file: None,
             selected: Line::default(),
-            projects: None,
             to_secrets: false,
             resizing: None,
             read: None,
@@ -351,18 +346,6 @@ impl App {
             (KeyCode::Char('d'), Line::Secret(_) | Line::Server(_)) => self.ask_to_delete(&line),
             _ => {}
         }
-        Vec::new()
-    }
-
-    /// The projects as they are now, in the order the board has them.
-    pub(in crate::tui) fn projects_listed(
-        &mut self,
-        mut listed: Result<Vec<ProjectInfo>, String>,
-    ) -> Vec<Effect> {
-        if let Ok(projects) = &mut listed {
-            projects.sort_by(|a, b| (!a.main, &a.name).cmp(&(!b.main, &b.name)));
-        }
-        self.keep_line_shown(|app| app.settings.projects = Some(listed));
         Vec::new()
     }
 

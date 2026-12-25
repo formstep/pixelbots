@@ -7,6 +7,7 @@ use crate::projects::{self, Before, settle};
 use crate::{Store, StoreError, approvals, cards, git_snapshots, runs, workflow_runs};
 use forge_core::Slug;
 use forge_core::approval::{Ask, AskTarget};
+use forge_core::chat::Chat;
 use rusqlite::Connection;
 use std::collections::BTreeMap;
 
@@ -154,6 +155,61 @@ async fn each_name_becomes_a_project_and_what_had_none_is_the_main_ones() {
     let named = |name: &str| Some(name.to_string());
     let app = || named("app");
     assert_eq!(asked, [app(), named("site"), app(), app(), None, None]);
+}
+
+/// The projects of the Forge that kept channels beside them have their chat
+/// after: a channel of the same name gives its messages, and one of another
+/// stays, with no project's chat.
+#[tokio::test]
+async fn each_project_there_is_has_its_chat_and_a_channels_messages_stay() {
+    let dir = tempfile::tempdir().expect("a folder");
+    let path = dir.path().join("forge.db");
+    let mut conn = Connection::open(&path).expect("a database");
+    for sql in &MIGRATIONS[..42] {
+        conn.execute_batch(sql).expect("a step");
+    }
+    conn.pragma_update(None, "user_version", 42).expect("set");
+    conn.execute_batch(
+        r#"
+        INSERT INTO channels VALUES ('all', 'factory', 1), ('launch', 'factory', 2),
+            ('retro', 'factory', 3);
+        INSERT INTO messages (id, channel, author, author_kind, trust, text, created_at) VALUES
+            ('m1', 'launch', 'you', 'you', 'you', 'The 4th of May.', 4),
+            ('m2', 'retro', 'qa', 'bot', 'bot', 'Too long.', 5);
+        INSERT INTO projects (name, about, bots, main, created_at) VALUES
+            ('shop', '', '[]', 1, 6), ('launch', 'The launch.', '["qa"]', 0, 7);
+        INSERT INTO factory_files (path, changed_at) VALUES
+            ('channels.toml', 1), ('templates/bug/channels.toml', 1), ('forge.toml', 1);
+        "#,
+    )
+    .expect("its rows");
+    migrate(&mut conn, &dir.path().join("backups")).expect("migrated");
+    drop(conn);
+    let store = Store::open(&path).expect("it opens");
+    let (all, launch, retro, asked_of) = store
+        .read(|c| {
+            for place in ["shop", "launch"] {
+                assert!(crate::channels::exists(c, place)?, "{place}");
+            }
+            let files = crate::factory_files::all(c)?;
+            Ok((
+                projects::all(c)?,
+                crate::messages::history(c, "launch", None, 9)?,
+                crate::messages::history(c, "retro", None, 9)?,
+                files.into_keys().collect::<Vec<_>>(),
+            ))
+        })
+        .await
+        .expect("read");
+    assert_eq!((launch.len(), retro.len()), (1, 1));
+    assert_eq!(launch[0].text, "The 4th of May.");
+    assert_eq!(all.chat("launch"), Some(Chat::Project(&[slug("qa")])));
+    assert_eq!(
+        all.chat("retro"),
+        None,
+        "no project, so nobody writes there"
+    );
+    assert_eq!(asked_of, ["forge.toml"]);
 }
 
 /// Nothing says which was the default, as where two were linked and none

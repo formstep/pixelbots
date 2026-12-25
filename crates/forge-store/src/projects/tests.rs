@@ -66,6 +66,42 @@ async fn a_project_is_kept_as_it_was_made_and_changed() {
     assert!(events.is_empty(), "nothing changed: {events:?}");
 }
 
+/// Whether there's a project is the store's to say, as of a card: the row a
+/// channel of before left is none.
+#[tokio::test]
+async fn a_project_has_its_chat_from_when_it_is_made() {
+    let (_dir, store) = store().await;
+    let ((before, after), events) = store
+        .write(1, |tx| {
+            channels::ensure(tx, "export", "factory")?;
+            channels::ensure(tx, "retro", "factory")?;
+            let before = all(tx.conn())?;
+            make(tx, &new("export"))?;
+            make(tx, &new("web"))?;
+            Ok((before, all(tx.conn())?))
+        })
+        .await
+        .expect("made");
+    assert_eq!(before.chat("export"), None);
+    let developer = [slug("developer")];
+    for (place, chat) in [
+        ("all", Some(Chat::All)),
+        ("export", Some(Chat::Project(&developer))),
+        ("web", Some(Chat::Project(&developer))),
+        ("shop", Some(Chat::Project(&[]))),
+        ("@qa", Some(Chat::Bot("qa"))),
+        ("retro", None),
+        ("#1", None),
+        ("../x", None),
+    ] {
+        assert_eq!(after.chat(place), chat, "{place}");
+    }
+    let there = store.read(|c| channels::exists(c, "web")).await;
+    assert!(there.expect("read"), "what's written there is kept");
+    let made: Vec<_> = events.iter().skip(2).map(|e| e.kind.as_str()).collect();
+    assert_eq!(made, ["project.made"; 2], "one event says each");
+}
+
 #[tokio::test]
 async fn a_name_is_taken_once_and_only_a_project_there_is_changes() {
     let (_dir, store) = store().await;

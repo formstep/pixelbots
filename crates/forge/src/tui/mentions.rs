@@ -1,6 +1,6 @@
 //! A bot's mention of you (spec §6.2): where its words stand, and `o`,
-//! which brings them into view. A message far up its channel is looked for a
-//! page at a time, and a scroll, an answer or leaving the channel ends that.
+//! which brings them into view. A message far up its chat is looked for a
+//! page at a time, and a scroll, an answer or leaving the chat ends that.
 //! What the mention's card and Waiting say of it is the view's to draw.
 
 use super::app::{App, Effect, Focus, Screen};
@@ -17,16 +17,16 @@ const YOU: &str = "you";
 /// Where a mention's words stand, by what forged says of it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stands<'a> {
-    /// In its channel, as the message with this id.
+    /// In its chat, as the message with this id.
     Message(&'a str),
     /// On this card.
     OnCard(u64),
-    /// In its channel, but not as which message: forged told of the mention
+    /// In its chat, but not as which message: forged told of the mention
     /// before it kept that.
-    InChannel,
+    InChat,
 }
 
-/// A mention's message that `o` looks for in the open channel.
+/// A mention's message that `o` looks for in the open chat.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Sought {
     message: String,
@@ -34,7 +34,7 @@ pub struct Sought {
     pub bot: String,
     pub at_ms: i64,
     pub channel: String,
-    /// The channel ends before it: there's no such message.
+    /// The chat ends before it: there's no such message.
     missing: bool,
 }
 
@@ -43,7 +43,7 @@ pub struct Sought {
 pub enum Looking<'a> {
     /// An older page is on its way.
     On(&'a Sought),
-    /// It isn't in the channel.
+    /// It isn't in the chat.
     Missing(&'a Sought),
 }
 
@@ -67,7 +67,7 @@ impl App {
         match (elsewhere, &mention.message) {
             (Some(card), _) => Stands::OnCard(card),
             (None, Some(id)) => Stands::Message(id),
-            (None, None) => Stands::InChannel,
+            (None, None) => Stands::InChat,
         }
     }
 
@@ -87,11 +87,11 @@ impl App {
         match stands {
             Stands::Message(id) => !self.shows_a_place() || !view::message_starts_in_view(self, id),
             Stands::OnCard(_) => true,
-            Stands::InChannel => false,
+            Stands::InChat => false,
         }
     }
 
-    /// `o` on ask `id`, a mention: its message at the top of its channel, or
+    /// `o` on ask `id`, a mention: its message at the top of its chat, or
     /// the card its comment is on. A second `o` ends looking for it.
     pub(super) fn show_mention(&mut self, id: u64) -> Vec<Effect> {
         let Some(ask) = self.asks.get(id) else {
@@ -111,7 +111,7 @@ impl App {
                 missing: false,
             },
             Stands::OnCard(card) => return self.open_card(card),
-            Stands::InChannel => return Vec::new(),
+            Stands::InChat => return Vec::new(),
         };
         let mut effects = Vec::new();
         if !self.shows_a_place() {
@@ -330,7 +330,7 @@ mod tests {
     }
 
     #[test]
-    fn a_scroll_an_answer_or_leaving_the_channel_ends_the_search() {
+    fn a_scroll_an_answer_or_leaving_the_chat_ends_the_search() {
         let key = |code| move |app: &mut App| drop(press(app, code));
         let ways: [Way; 9] = [
             ("pgup", Box::new(key(KeyCode::PageUp))),
@@ -346,7 +346,7 @@ mod tests {
             ("y", Box::new(key(KeyCode::Char('y')))),
             ("n", Box::new(key(KeyCode::Char('n')))),
             ("esc", Box::new(key(KeyCode::Esc))),
-            ("another channel", Box::new(|app| drop(app.open("@qa")))),
+            ("another chat", Box::new(|app| drop(app.open("@qa")))),
             (
                 "another screen",
                 Box::new(|app| drop(app.show(Screen::Factory, Focus::Navigating))),
@@ -405,9 +405,9 @@ mod tests {
         assert_eq!(app.looking(), None);
     }
 
-    /// From Waiting, a channel not opened before loads first.
+    /// From Waiting, a chat not opened before loads first.
     #[test]
-    fn o_in_waiting_opens_the_channel_at_the_message() {
+    fn o_in_waiting_opens_the_chat_at_the_message() {
         let mut app = asked(400, SMALL);
         app.open("@qa");
         app.open_waiting();

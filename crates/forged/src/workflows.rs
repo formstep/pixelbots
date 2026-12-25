@@ -1,7 +1,7 @@
 //! Workflow runs (spec §9.2): forged starts each step in turn, in the
 //! worktree the run works in, and decides what comes next from the run's
 //! attempts ([`Workflow::next`]), never from a bot's word. A step that
-//! fails its attempts pauses the run and asks you in its channel.
+//! fails its attempts pauses the run and asks you where the run tells you.
 //!
 //! Nothing here keeps state of its own: a run's attempts in the store are
 //! where it is, so a forged that stopped goes on where they say. Each look
@@ -16,7 +16,7 @@ mod work;
 pub use control::{Control, YOU_PAUSED, control};
 
 use crate::board::{self, Starter};
-use crate::context::{self, Failed, Place, said};
+use crate::context::{self, Failed, Work, said};
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, Loaded, post_notice};
 use crate::runs::{self, opening::Opening};
@@ -24,7 +24,6 @@ use crate::workplaces::Workplaces;
 use crate::{git, worktrees};
 use forge_core::Slug;
 use forge_core::authz::Authorization;
-use forge_core::chat;
 use forge_core::config::{Bot, Factory};
 use forge_core::redact::Redactor;
 use forge_core::run::{RunMode, RunStatus, WorkspaceKind};
@@ -32,6 +31,7 @@ use forge_core::workflow::{
     AttemptStatus, Check, Does, Input, Next, Step, System, Workflow, WorkflowStatus, Workspace,
 };
 use forge_llm::ChatMessage;
+use forge_store::projects::Projects;
 use forge_store::runs::{NewRun, Run};
 use forge_store::workflow_runs::{self, Attempt, Ended, NewWorkflowRun, WorkflowRun, Worktree};
 use forge_store::{StoreError, Tx, cards, snapshots};
@@ -69,8 +69,8 @@ pub struct Begin {
     /// The commit its branch starts from; the newest in the project's
     /// folder if none.
     pub commit: Option<String>,
-    /// Where it tells and asks you, if it's about no card: on that then.
-    pub channel: String,
+    /// Where it tells and asks you, as [`Workplaces::told_in`] says.
+    pub told_in: String,
     pub card: Option<i64>,
     /// The pull request it starts from, for a workflow that starts from
     /// one: only a routine on one gives it.
@@ -166,14 +166,6 @@ impl Starting {
         let Some(workflow) = factory.workflows.get(&begin.workflow) else {
             return refused(format!("there's no workflow `{id}` in workflows/"));
         };
-        // A card's work talks on the card, whoever starts it.
-        let channel = match begin.card {
-            Some(card) => chat::Place::Card(card).to_string(),
-            None if factory.channel(&begin.channel).is_none() => {
-                return refused(format!("there's no channel #{}", begin.channel));
-            }
-            None => begin.channel.clone(),
-        };
         if let Some(why) = input_refused(tx.conn(), workflow, begin)? {
             return refused(why);
         }
@@ -209,7 +201,7 @@ impl Starting {
             version: workflow.version,
             config_snapshot: &self.loaded.snapshot,
             inputs: &inputs,
-            channel: &channel,
+            channel: &begin.told_in,
             project: &begin.project,
             card: begin.card,
             worktree: in_branch.then_some(Worktree {
@@ -306,6 +298,7 @@ pub async fn go_on(daemon: &Arc<Daemon>, host: &Arc<FactoryHost>) -> Result<(), 
     let secrets = crate::redaction::for_factory(daemon, host).await;
     let engine = Engine {
         loaded,
+        projects: host.projects(),
         follows: Starter::new(daemon, host, secrets.clone()).ok(),
         secrets,
         you: daemon.me.handle(),
@@ -347,6 +340,7 @@ enum Begun {
 /// What a look at the workflow runs works from.
 struct Engine {
     loaded: Arc<Loaded>,
+    projects: Arc<Projects>,
     secrets: Redactor,
     you: Option<Slug>,
     ids: Arc<dyn forge_core::IdGen>,
@@ -606,9 +600,9 @@ impl Engine {
         attempts: &[Attempt],
         ready: &Ready<'_>,
     ) -> Result<Opening, StoreError> {
-        let place = Place::of(ready.workspace, &run.project);
+        let work = Work::on(&self.projects, &run.project, ready.workspace);
         let you = self.you.as_ref().map(Slug::as_str);
-        let seed = context::seed(&self.loaded.factory, ready.config, None, &[], place, you);
+        let seed = context::seed(&self.loaded.factory, ready.config, &[], work, you);
         let (bot, mode) = (ready.bot.as_str(), RunMode::WorkflowStep);
         let mut opening =
             Opening::new(tx.conn(), seed, bot, ready.instruction, mode, &self.secrets)?;
@@ -788,7 +782,7 @@ enum Settled {
     },
 }
 
-/// Pause `run`, and say why in its channel.
+/// Pause `run`, and say why where it tells you.
 fn pause(
     tx: &mut Tx<'_>,
     ids: &dyn forge_core::IdGen,

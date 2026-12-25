@@ -2,7 +2,7 @@
 //! suggested from what your project's folder holds, read only with your OK,
 //! and the ones you pick are written into the factory as its own.
 
-use crate::harness::{Daemon, approvals, channels, git, history, post, rpc};
+use crate::harness::{Daemon, approvals, git, history, post, rpc};
 use forge_proto::{
     Ask, BotInfo, FactoryParams, StarterAddParams, StarterAdded, StarterSuggestParams,
     StarterSuggestions, code, method,
@@ -16,7 +16,6 @@ async fn empty() -> Daemon {
         std::fs::remove_dir_all(dir.join("bots")).expect("no bots");
         let forge_toml = forge_testkit::FORGE_TOML.replace("[chat]\ndefault_bot = \"lead\"\n", "");
         forge_testkit::write(dir, "forge.toml", &forge_toml);
-        forge_testkit::write(dir, "channels.toml", "[[channel]]\nname = \"all\"\n");
     })
     .await
 }
@@ -141,22 +140,17 @@ async fn the_bots_you_pick_are_added_as_the_factorys_own() {
         .await
         .expect("starter.add");
     assert_eq!(added.bots.len(), 8);
-    assert!(added.files.contains(&"channels.toml".to_string()));
+    assert!(!d.factory_path().join("channels.toml").exists());
     let factory = d.factory_path();
     let written = std::fs::read_to_string(factory.join("bots/developer/bot.toml")).unwrap();
     assert_eq!(written, mine);
 
-    // In force at once, nothing waiting for you to trust it; retro-bot has
-    // #retro, and #all is as it was.
+    // In force at once, nothing waiting for you to trust it.
     let mut there = bots(&client).await;
     there.sort();
     let mut want: Vec<String> = ticked.iter().map(ToString::to_string).collect();
     want.sort();
     assert_eq!(there, want);
-    let channels = channels(&client).await;
-    let retro = channels.iter().find(|c| c.name == "retro").expect("#retro");
-    assert_eq!(retro.members, ["retro-bot"]);
-    assert!(channels.iter().any(|c| c.name == "all"));
     let asks = approvals(&client).await;
     assert!(
         !asks.iter().any(|a| matches!(a.ask, Ask::Trust(_))),
@@ -285,24 +279,6 @@ async fn a_pick_that_cant_be_added_writes_nothing() {
     for id in ["qa", "reviewer", "ghost"] {
         assert!(!d.factory_path().join("bots").join(id).exists(), "{id}");
     }
-
-    // channels.toml changed outside Forge isn't written over for #retro.
-    let channels = d.factory_path().join("channels.toml");
-    let mut text = std::fs::read_to_string(&channels).unwrap();
-    text.push_str("\n# mine\n");
-    std::fs::write(&channels, &text).unwrap();
-    let refused = client
-        .call::<_, StarterAdded>(method::STARTER_ADD, add(&["retro-bot"], &[]))
-        .await
-        .map_err(rpc)
-        .expect_err("refused");
-    assert!(
-        refused.message.contains("channels.toml"),
-        "{}",
-        refused.message
-    );
-    assert!(!d.factory_path().join("bots/retro-bot").exists());
-    assert_eq!(std::fs::read_to_string(&channels).unwrap(), text);
 }
 
 /// The factory's project is the repo read, whichever folder you're in.

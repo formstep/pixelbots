@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 #[derive(Subcommand)]
 pub enum TemplateCommand {
     /// Show all a template would write: its bots and their permissions,
-    /// channels, skills, routines and every file. Nothing is written.
+    /// skills, routines and every file. Nothing is written.
     Preview {
         /// The repository: `https://…`, or a folder on this Mac.
         url: String,
@@ -278,7 +278,6 @@ mod tests {
                 narrowed_from: None,
                 grants: Vec::new(),
             }],
-            channels: Vec::new(),
             skills: Vec::new(),
             routines: Vec::new(),
             mcp: Vec::new(),

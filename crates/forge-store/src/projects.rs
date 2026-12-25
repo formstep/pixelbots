@@ -5,11 +5,19 @@
 //! `local.toml`'s. One project is the main one, always: [`settle`] makes it
 //! in a store that has none, and nothing takes it away. Making one and
 //! changing one are events, `project.made` and `project.changed`.
+//!
+//! A project is a place too: what's written in it stands under its name.
+//! How it stands there and on its board is [`standings`]'.
+
+mod standing;
+
+pub use standing::{Standing, standings};
 
 use crate::cards::Set;
-use crate::{Result, StoreError, Tx, json, json_if_any};
+use crate::{Result, StoreError, Tx, channels, json, json_if_any};
 use forge_core::Slug;
 use forge_core::board::columns::Columns;
+use forge_core::chat::{Chat, Place};
 use rusqlite::{Connection, Row, params};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
@@ -52,6 +60,18 @@ impl Projects {
         self.iter()
             .find(|p| p.main)
             .expect("reading the projects checks that one is the main one")
+    }
+
+    /// The chat `place` names, with the bots a project's has. `None` for a
+    /// card, for what names no place, and for a project there isn't: a
+    /// channel of before is none until a project is made under its name.
+    pub fn chat<'a>(&'a self, place: &'a str) -> Option<Chat<'a>> {
+        match Place::read(place)? {
+            Place::All => Some(Chat::All),
+            Place::Project(name) => self.get(name).map(|p| Chat::Project(&p.bots)),
+            Place::Bot(bot) => Some(Chat::Bot(bot)),
+            Place::Card(_) => None,
+        }
     }
 
     /// The columns of `name`'s board.
@@ -148,6 +168,7 @@ fn insert(tx: &mut Tx<'_>, new: &NewProject, main: bool, created_at: i64) -> Res
             created_at,
         ],
     )?;
+    channels::of_project(tx, project.name.as_str())?;
     let data = json!({ "project": project.name, "folder": project.folder, "main": main });
     tx.event("project.made", "factory", data)?;
     Ok(project)

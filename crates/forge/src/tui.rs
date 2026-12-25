@@ -10,7 +10,6 @@ mod board;
 mod calls;
 mod card_page;
 mod cards;
-mod channels;
 mod clipboard;
 mod commands;
 mod completion;
@@ -35,6 +34,7 @@ mod not_done;
 mod notices;
 mod page_prompt;
 mod panes;
+mod projects;
 mod roll_call;
 mod routines;
 mod screens;
@@ -363,7 +363,7 @@ fn keep_display(app: &mut App, kept: &mut settings::Kept) {
 const RECORDING_GRACE: Duration = Duration::from_secs(5);
 
 /// Let the shell commands you ran reach forged before the TUI goes: what
-/// you ran is part of the channel's record (spec §6.5). Said once the
+/// you ran is part of the chat's record (spec §6.5). Said once the
 /// screen is back, if one couldn't.
 async fn finish_recording(records: &mut JoinSet<()>) -> anyhow::Result<()> {
     let all = async { while records.join_next().await.is_some() {} };
@@ -614,7 +614,7 @@ struct Shot {
     ran: std::io::Result<shell::Ran>,
 }
 
-/// Put a `!` command and its output in the channel (spec §6.5).
+/// Put a `!` command and its output in the chat (spec §6.5).
 async fn record(shot: Shot, session: Arc<Session>, tx: mpsc::UnboundedSender<Input>) {
     let note = |text: String| {
         let _ = tx.send(Input::App(Msg::Note(text)));
@@ -804,7 +804,7 @@ mod tests {
         ));
         let one = status(
             serde_json::json!([{ "id": "acme", "name": "acme", "path": "/f",
-            "state": "ok", "bots": 4, "channels": 1 }]),
+            "state": "ok", "bots": 4 }]),
         );
         for given in [Some(&one), None] {
             assert!(matches!(unserved("why".into(), given).await, Msg::Refused(w) if w == "why"));

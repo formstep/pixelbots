@@ -5,16 +5,16 @@
 //! offered.
 
 use crate::harness::{
-    Daemon, alive, bot_toml, event, eventually, history, last_results, next_ask_of, post, reload,
-    resolve, run_detail,
+    Daemon, alive, bot_toml, event, eventually, history, last_results, next_ask_of, post,
+    project_of, reload, resolve, run_detail,
 };
 use crate::mcp_trust::{next_tools_ask, offered, open_asks, servers_toml, tools};
 use forge::Client;
 use forge_llm::FakeTurn;
 use forge_proto::{
-    ApprovalKind, Ask, AskTarget, ChannelCreateParams, ChannelInfo, FactoryParams, GrantScope,
-    Keep, McpConnectParams, McpConnectReply, McpServerInfo, McpServerParams, McpTestReport,
-    Notification, PermissionAsk, RunParams, code, method,
+    ApprovalKind, Ask, AskTarget, FactoryParams, GrantScope, Keep, McpConnectParams,
+    McpConnectReply, McpServerInfo, McpServerParams, McpTestReport, Notification, PermissionAsk,
+    RunParams, code, method,
 };
 use serde_json::json;
 use std::time::Duration;
@@ -22,19 +22,10 @@ use tokio::sync::mpsc::UnboundedReceiver;
 
 const SECRET: &str = "ghp_abcdefghijklmnopqrstuvwxyz0123456789";
 
-/// `#ops`, with developer in it: a channel no tainted run has said
-/// anything in.
+/// The project `ops`, with developer in it: no tainted run has said
+/// anything in its chat.
 async fn ops(client: &Client) {
-    let ops = ChannelCreateParams {
-        factory: None,
-        name: "ops".into(),
-        bots: vec!["developer".into()],
-        instructions: None,
-    };
-    let _: ChannelInfo = client
-        .call(method::CHANNEL_CREATE, ops)
-        .await
-        .expect("channel.create");
+    project_of(client, "ops", &["developer"]).await;
 }
 
 /// Whether `github` is running now.

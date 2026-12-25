@@ -1,6 +1,6 @@
 //! States of a screen that only a person looking at the pages needs
 //! (`pages`): a chat full of runs, a day of runs with one's steps, what a
-//! bot remembers, the log, many channels and bots, and screens with
+//! bot remembers, the log, many projects and bots, and screens with
 //! nothing on them yet.
 
 use super::*;
@@ -214,7 +214,7 @@ fn remembered() -> App {
     app
 }
 
-/// 12 channels and 30 bots, more than a sidebar holds, some at work.
+/// 12 projects and 30 bots, more than a sidebar holds, some at work.
 fn many() -> App {
     let mut app = crowded();
     let bot = |n: u64| BotInfo {

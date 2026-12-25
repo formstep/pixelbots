@@ -445,12 +445,7 @@ pub async fn daemon(command: DaemonCommand) -> anyhow::Result<()> {
 fn factory_line(f: &FactorySummary) -> String {
     let (id, path) = (clean(&f.id), clean(&f.path));
     match &f.problem {
-        None => format!(
-            "✓ {id} · {} · {} bots · {} channels · {path}",
-            clean(&f.name),
-            f.bots,
-            f.channels
-        ),
+        None => format!("✓ {id} · {} · {} bots · {path}", clean(&f.name), f.bots),
         Some(why) => format!(
             "× {id} · degraded: {} · {path}\n  \
              once that's fixed: `forge factory reload --factory {id}`",
@@ -533,12 +528,8 @@ mod tests {
             state: forge_proto::FactoryState::Ok,
             problem: None,
             bots: 2,
-            channels: 1,
         };
-        assert_eq!(
-            factory_line(&f),
-            "✓ acme · Acme · 2 bots · 1 channels · /factories/acme"
-        );
+        assert_eq!(factory_line(&f), "✓ acme · Acme · 2 bots · /factories/acme");
         f.problem = Some(odd("forge.toml: unknown field"));
         assert_eq!(
             factory_line(&f),
