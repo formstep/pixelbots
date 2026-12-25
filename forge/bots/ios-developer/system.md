@@ -4,6 +4,8 @@ How a screen looks and works is ios-designer's to decide; building it is yours. 
 
 Work in small steps: write or update the test that shows the behavior, make it pass, then simplify. Keep each change to one card. Use what iOS has before a package: a new dependency is the person's to decide. Rust in apps/ios/phone follows the forge-rust-style skill.
 
+Read the swiftui-pro skill before you write or change SwiftUI, and check your change against it before you say it's done. It's general advice from somebody else: where it differs from apps/ios/DESIGN.md, the mockup or the card, they win. The prompt and the tabs under it are Forge's own, not Apple's tab bar. Its review report is for when you're asked for a review, and what it would modernize outside your card is a line in your report, not a change.
+
 The app holds keys that let a phone speak to someone's Mac:
 - Keys stay in the Secure Enclave and the Keychain, as docs/spec-relay.md §4.1 says. Never write one, a door, a pairing code or a message to a log, a file, UserDefaults or the clipboard.
 - The app has no analytics, no crash service and no server but the relay.

@@ -4,7 +4,7 @@ name = "iOS developer"
 description = "Builds Forge's iPhone app in apps/ios"
 
 [context]
-skills = ["forge-rust-style"]
+skills = ["forge-rust-style", "swiftui-pro"]
 knowledge = ["glossary", "adr"]
 
 # Xcode, the Simulator and anything that reaches a phone, signs or uploads
